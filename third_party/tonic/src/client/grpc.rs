@@ -1,3 +1,7 @@
+#[cfg(feature = "channel")]
+mod native_encoded;
+#[cfg(feature = "channel")]
+pub use native_encoded::NativeClientError;
 use crate::codec::EncodeBody;
 use crate::codec::{CompressionEncoding, EnabledCompressionEncodings};
 use crate::metadata::GRPC_CONTENT_TYPE;
@@ -44,6 +48,7 @@ struct GrpcConfig {
     max_decoding_message_size: Option<usize>,
     /// Limits the maximum size of an encoded message.
     max_encoding_message_size: Option<usize>,
+    native_current: Option<bytes::native_funding::ScopeRef>,
 }
 
 impl<T> Grpc<T> {
@@ -65,6 +70,7 @@ impl<T> Grpc<T> {
                 accept_compression_encodings: EnabledCompressionEncodings::default(),
                 max_decoding_message_size: None,
                 max_encoding_message_size: None,
+                native_current: None,
             },
         }
     }
@@ -436,6 +442,7 @@ impl<T: Clone> Clone for Grpc<T> {
                 accept_compression_encodings: self.config.accept_compression_encodings,
                 max_encoding_message_size: self.config.max_encoding_message_size,
                 max_decoding_message_size: self.config.max_decoding_message_size,
+                native_current: self.config.native_current.clone(),
             },
         }
     }

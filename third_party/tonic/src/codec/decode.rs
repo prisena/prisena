@@ -33,6 +33,8 @@ struct StreamingInner {
     decompress_buf: BytesMut,
     encoding: Option<CompressionEncoding>,
     max_message_size: Option<usize>,
+    #[cfg(feature = "server")]
+    native_read_binding: Option<hyper::server::conn::http2::NativeCurrentReadBinding>,
 }
 
 impl<T> Unpin for Streaming<T> {}
@@ -101,13 +103,20 @@ impl<T> Streaming<T> {
         B::Error: Into<crate::BoxError>,
         D: Decoder<Item = T, Error = Status> + Send + 'static,
     {
-        Self::new(
+        #[cfg(feature = "server")]
+        let native_read_binding = <dyn std::any::Any>::downcast_ref::<Body>(&body)
+            .and_then(Body::native_current_read_binding);
+        #[allow(unused_mut)] // field exists only with server feature
+        let mut result = Self::new(
             decoder,
             body,
             Direction::Request,
             encoding,
             max_message_size,
-        )
+        );
+        #[cfg(feature = "server")]
+        { result.inner.native_read_binding = native_read_binding; }
+        result
     }
 
     fn new<B, D>(
@@ -139,6 +148,8 @@ impl<T> Streaming<T> {
                 decompress_buf: BytesMut::new(),
                 encoding,
                 max_message_size,
+                #[cfg(feature = "server")]
+                native_read_binding: None,
             },
         }
     }
@@ -185,6 +196,11 @@ impl StreamingInner {
                     return Err(Status::internal(message));
                 }
             };
+
+            #[cfg(feature = "server")]
+            if self.native_read_binding.is_some() && compression_encoding.is_some() {
+                return Err(Status::new(Code::FailedPrecondition, ""));
+            }
 
             let len = self.buf.get_u32() as usize;
             let limit = self
@@ -294,13 +310,13 @@ impl StreamingInner {
     }
 
     fn response(&mut self) -> Result<(), Status> {
-        if let Direction::Response(status) = self.direction {
-            if let Err(Some(e)) = crate::status::infer_grpc_status(self.trailers.as_ref(), status) {
-                // If the trailers contain a grpc-status, then we should return that as the error
-                // and otherwise stop the stream (by taking the error state)
-                self.trailers.take();
-                return Err(e);
-            }
+        if let Direction::Response(status) = self.direction
+            && let Err(Some(e)) = crate::status::infer_grpc_status(self.trailers.as_ref(), status)
+        {
+            // If the trailers contain a grpc-status, then we should return that as the error
+            // and otherwise stop the stream (by taking the error state)
+            self.trailers.take();
+            return Err(e);
         }
         Ok(())
     }
@@ -379,16 +395,31 @@ impl<T> Streaming<T> {
     }
 
     fn decode_chunk(&mut self) -> Result<Option<T>, Status> {
+        #[cfg(feature = "server")]
+        let native_read_binding = self.inner.native_read_binding.clone();
         match self
             .inner
             .decode_chunk(self.decoder.get_mut().buffer_settings())?
         {
-            Some(mut decode_buf) => match self.decoder.get_mut().decode(&mut decode_buf)? {
+            Some(mut decode_buf) => {
+                #[cfg(feature = "server")]
+                if let Some(binding) = native_read_binding.as_ref() {
+                    // DecodeBuf is the exact contiguous full protobuf extent,
+                    // bounded by its actual wire length. No Prost-owned field
+                    // or re-encoded representation exists at this boundary.
+                    if decode_buf.chunk().len() != decode_buf.remaining() {
+                        return Err(Status::new(Code::FailedPrecondition, ""));
+                    }
+                    binding.before_raw_message(decode_buf.chunk())
+                        .map_err(|_| Status::new(Code::FailedPrecondition, ""))?;
+                }
+                match self.decoder.get_mut().decode(&mut decode_buf)? {
                 Some(msg) => {
                     self.inner.state = State::ReadHeader;
                     Ok(Some(msg))
                 }
                 None => Ok(None),
+                }
             },
             None => Ok(None),
         }

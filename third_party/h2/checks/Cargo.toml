@@ -69,3 +69,7 @@ app_graph_valuable_0_1_1 = { package = "valuable", version = "=0.1.1", default-f
 app_graph_wasi_0_11_1_wasi_snapshot_preview1 = { package = "wasi", version = "=0.11.1", default-features = false }
 app_graph_windows_link_0_2_1 = { package = "windows-link", version = "=0.2.1", default-features = false }
 app_graph_windows_sys_0_61_2 = { package = "windows-sys", version = "=0.61.2", default-features = false }
+
+[patch.crates-io]
+bytes = { path = "../../bytes" }
+http = { path = "../../http" }

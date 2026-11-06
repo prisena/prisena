@@ -1,9 +1,14 @@
 --- a/src/client.rs
 +++ b/src/client.rs
-@@ -354,6 +354,57 @@
+@@ -354,6 +354,62 @@
  where
      B: Buf,
  {
++    /// Capture local source affinity during ordinary connection setup. No new
++    /// transport/stream/RPC/allocation or native funding authority is created.
++    pub fn native_connection_origin(&self)->crate::native_connection_origin::NativeConnectionOrigin {
++        self.inner.native_connection_origin()
++    }
 +    /// Queue a genuine already-original-prepaid fixed bootstrap wake on the
 +    /// existing connection/task/writer. No HTTP request or new stream is made.
 +    /// Refusal returns the exact original transient owner, without mutation.
@@ -58,25 +63,97 @@
      /// Returns `Ready` when the connection can initialize a new HTTP/2
      /// stream.
      ///
+@@ -1607,6 +1663,18 @@
+         protocol: Option<Protocol>,
+         end_of_stream: bool,
+     ) -> Result<Headers, SendError> {
++        Self::convert_send_message_scoped(id, request, protocol, end_of_stream, None)
++    }
++    pub(crate) fn convert_send_message_native(
++        id: StreamId, request: Request<()>, protocol: Option<Protocol>, end_of_stream: bool,
++        scope: &bytes::native_funding::ScopeRef,
++    ) -> Result<Headers, SendError> {
++        Self::convert_send_message_scoped(id, request, protocol, end_of_stream, Some(scope))
++    }
++    fn convert_send_message_scoped(
++        id: StreamId, request: Request<()>, protocol: Option<Protocol>, end_of_stream: bool,
++        scope: Option<&bytes::native_funding::ScopeRef>,
++    ) -> Result<Headers, SendError> {
+         use http::request::Parts;
+ 
+         let (
+@@ -1624,7 +1692,13 @@
+ 
+         // Build the set pseudo header set. All requests will include `method`
+         // and `path`.
+-        let mut pseudo = Pseudo::request(method, uri, protocol);
++        if let Some(scope) = scope {
++            headers.validate_native_scope(scope).map_err(|_| UserError::Rejected)?;
++        }
++        let mut pseudo = match scope {
++            Some(scope) => Pseudo::request_native(method, uri, protocol, scope).map_err(|_| UserError::Rejected)?,
++            None => Pseudo::request(method, uri, protocol),
++        };
+ 
+         if pseudo.scheme.is_none() {
+             // If the scheme is not set, then there are a two options.
+@@ -1661,6 +1735,9 @@
+             frame.set_end_stream()
+         }
+ 
++        if let Some(scope) = scope {
++            frame = frame.try_attach_native_scope(scope).map_err(|_| UserError::Rejected)?;
++        }
+         Ok(frame)
+     }
+ }
 --- a/src/codec/framed_write.rs
 +++ b/src/codec/framed_write.rs
-@@ -26,6 +26,7 @@
+@@ -26,6 +26,8 @@
      final_flush_done: bool,
  
      encoder: Encoder<B>,
 +    native_current: Option<crate::native_current::WriteWatch>,
++    native_read_hook: Option<crate::native_read::NativeCurrentReadHook>,
  }
  
  #[derive(Debug)]
-@@ -91,6 +92,7 @@
+@@ -52,6 +54,7 @@
+ 
+     /// Min buffer required to attempt to write a frame
+     min_buffer_capacity: usize,
++    native_expected_scope: Option<bytes::native_funding::ScopeRef>,
+ }
+ 
+ #[derive(Debug)]
+@@ -77,6 +80,12 @@
+ const CHAIN_THRESHOLD_WITHOUT_VECTORED_IO: usize = 1024;
+ 
+ // TODO: Make generic
++impl<T, B> FramedWrite<T, B> {
++    pub(crate) fn set_native_current_read(&mut self, hook: Option<crate::native_read::NativeCurrentReadHook>) {
++        self.native_read_hook = hook;
++    }
++}
++
+ impl<T, B> FramedWrite<T, B>
+ where
+     T: AsyncWrite + Unpin,
+@@ -91,6 +100,8 @@
          FramedWrite {
              inner,
              final_flush_done: false,
 +            native_current: None,
++            native_read_hook: None,
              encoder: Encoder {
                  hpack: hpack::Encoder::default(),
                  buf: Cursor::new(BytesMut::with_capacity(DEFAULT_BUFFER_CAPACITY)),
-@@ -103,6 +105,30 @@
+@@ -99,10 +110,35 @@
+                 max_frame_size: frame::DEFAULT_MAX_FRAME_SIZE,
+                 chain_threshold,
+                 min_buffer_capacity: chain_threshold + frame::HEADER_LEN,
++                native_expected_scope: None,
+             },
          }
      }
  
@@ -107,7 +184,7 @@
      /// Returns `Ready` when `send` is able to accept a frame
      ///
      /// Calling this function may result in the current contents of the buffer
-@@ -125,7 +151,17 @@
+@@ -125,7 +161,34 @@
      /// `poll_ready` must be called first to ensure that a frame may be
      /// accepted.
      pub fn buffer(&mut self, item: Frame<B>) -> Result<(), UserError> {
@@ -116,6 +193,23 @@
 +            (Frame::Headers(headers), Some(watch)) => watch.accepts(headers.stream_id().into()),
 +            _ => false,
 +        };
++        if let Frame::Headers(headers) = &item {
++            let expected = if let Some(watch) = self.native_current.as_ref()
++                .filter(|watch| watch.accepts(headers.stream_id().into())) {
++                watch.physical_scope()
++            } else if let Some(hook) = self.native_read_hook.as_ref() {
++                hook.expected_write_scope(headers.stream_id().into()).map_err(|_| Rejected)?
++            } else { None };
++            match (expected.as_ref(), headers.physical_scope().as_ref()) {
++                (Some(expected), Some(actual)) if expected.is_same_scope(actual) => (),
++                (None, None) => (),
++                _ => return Err(Rejected),
++            }
++        }
++        if let Frame::PushPromise(frame) = &item {
++            // The private native-current RPC profile does not admit push.
++            if frame.physical_scope().is_some() { return Err(Rejected); }
++        }
 +        self.encoder.buffer(item)?;
 +        if native_headers {
 +            if let Some(watch) = self.native_current.as_mut() {
@@ -126,7 +220,16 @@
      }
  
      /// Flush buffered data to the wire
-@@ -162,6 +198,15 @@
+@@ -152,7 +215,7 @@
+                 };
+             }
+ 
+-            match self.encoder.unset_frame() {
++            match self.encoder.unset_frame()? {
+                 ControlFlow::Continue => (),
+                 ControlFlow::Break => break,
+             }
+@@ -162,6 +225,15 @@
          // Flush the upstream
          ready!(Pin::new(&mut self.inner).poll_flush(cx))?;
  
@@ -142,7 +245,118 @@
          Poll::Ready(Ok(()))
      }
  
-@@ -365,3 +410,251 @@
+@@ -185,7 +257,7 @@
+ where
+     B: Buf,
+ {
+-    fn unset_frame(&mut self) -> ControlFlow {
++    fn unset_frame(&mut self) -> io::Result<ControlFlow> {
+         // Clear internal buffer
+         self.buf.set_position(0);
+         self.buf.get_mut().clear();
+@@ -195,18 +267,65 @@
+             Some(Next::Data(frame)) => {
+                 self.last_data_frame = Some(frame);
+                 debug_assert!(self.is_empty());
+-                ControlFlow::Break
++                self.release_completed_native_write_backing();
++                Ok(ControlFlow::Break)
+             }
+             Some(Next::Continuation(frame)) => {
+                 // Buffer the continuation frame, then try to write again
++                let scope = frame.physical_scope();
++                match (self.native_expected_scope.as_ref(), scope.as_ref()) {
++                    (Some(expected), Some(actual)) if expected.is_same_scope(actual) => (),
++                    (None, None) => (),
++                    _ => return Err(io::Error::from(io::ErrorKind::PermissionDenied)),
++                }
++                if let Some(scope) = scope.as_ref() {
++                    self.prepare_native_write(scope)
++                        .map_err(|_| io::Error::from(io::ErrorKind::PermissionDenied))?;
++                }
+                 let mut buf = limited_write_buf!(self);
+-                if let Some(continuation) = frame.encode(&mut buf) {
++                let continuation = if scope.is_some() {
++                    frame.try_encode_native(&mut buf)
++                        .map_err(|_| io::Error::from(io::ErrorKind::PermissionDenied))?
++                } else { frame.encode(&mut buf) };
++                if let Some(continuation) = continuation {
+                     self.next = Some(Next::Continuation(continuation));
+-                }
+-                ControlFlow::Continue
+-            }
+-            None => ControlFlow::Break,
+-        }
++                } else { self.native_expected_scope = None; }
++                Ok(ControlFlow::Continue)
++            }
++            None => {
++                self.release_completed_native_write_backing();
++                Ok(ControlFlow::Break)
++            },
++        }
++    }
++
++    fn release_completed_native_write_backing(&mut self) {
++        if self.buf.get_ref().is_native_funded() {
++            // Every buffered byte was actually written before unset_frame.
++            // Replace by allocation-free empty ordinary state. The actual old
++            // backing/shell is physically freed before its own fee; this is not
++            // whole stream/current retirement. A later ordinary write creates
++            // its own ordinary backing, and later native writes prepay anew.
++            let old = std::mem::replace(&mut self.buf, Cursor::new(BytesMut::new()));
++            drop(old);
++        }
++    }
++
++    fn prepare_native_write(&mut self, scope: &bytes::native_funding::ScopeRef) -> Result<(), bytes::native_funding::Error> {
++        use bytes::native_funding::{IpcCharge, IpcSubshare};
++        let additional = self.max_frame_size().checked_add(frame::HEADER_LEN)
++            .ok_or(bytes::native_funding::Error::Capacity)?;
++        let buffer = self.buf.get_mut();
++        let actual = buffer.native_requested_layouts()?;
++        let old_ipc = [IpcSubshare { layout_index: 0, bytes: actual[0].layout.size() }];
++        // SAFETY: this exact private FramedWrite buffer was created ordinary,
++        // before first native use. Once funded, Bytes checks same/independent
++        // originals and full actual capacity; unknown alias ownership refuses.
++        unsafe { buffer.try_adopt_native_request(scope, IpcCharge::Subshares(&old_ipc))?; }
++        let desired = buffer.len().checked_add(additional)
++            .ok_or(bytes::native_funding::Error::Capacity)?;
++        let new_ipc = [IpcSubshare { layout_index: 0, bytes: desired }];
++        buffer.try_reserve_native_request(additional, scope, IpcCharge::Subshares(&new_ipc))
+     }
+ 
+     fn buffer(&mut self, item: Frame<B>) -> Result<(), UserError> {
+@@ -251,14 +370,26 @@
+                 }
+             }
+             Frame::Headers(v) => {
++                let scope = v.physical_scope();
++                if let Some(scope) = scope.as_ref() { self.prepare_native_write(scope).map_err(|_| Rejected)?; }
+                 let mut buf = limited_write_buf!(self);
+-                if let Some(continuation) = v.encode(&mut self.hpack, &mut buf) {
++                let continuation = if scope.is_some() {
++                    v.try_encode_native(&mut self.hpack, &mut buf).map_err(|_| Rejected)?
++                } else { v.encode(&mut self.hpack, &mut buf) };
++                self.native_expected_scope = if continuation.is_some() { scope } else { None };
++                if let Some(continuation) = continuation {
+                     self.next = Some(Next::Continuation(continuation));
+                 }
+             }
+             Frame::PushPromise(v) => {
++                let scope = v.physical_scope();
++                if let Some(scope) = scope.as_ref() { self.prepare_native_write(scope).map_err(|_| Rejected)?; }
+                 let mut buf = limited_write_buf!(self);
+-                if let Some(continuation) = v.encode(&mut self.hpack, &mut buf) {
++                let continuation = if scope.is_some() {
++                    v.try_encode_native(&mut self.hpack, &mut buf).map_err(|_| Rejected)?
++                } else { v.encode(&mut self.hpack, &mut buf) };
++                self.native_expected_scope = if continuation.is_some() { scope } else { None };
++                if let Some(continuation) = continuation {
+                     self.next = Some(Next::Continuation(continuation));
+                 }
+             }
+@@ -365,3 +496,251 @@
          }
      }
  }
@@ -396,7 +610,19 @@
 +}
 --- a/src/codec/mod.rs
 +++ b/src/codec/mod.rs
-@@ -131,6 +131,16 @@
+@@ -59,6 +59,11 @@
+ }
+ 
+ impl<T, B> Codec<T, B> {
++    pub(crate) fn set_native_current_read(&mut self, hook: Option<crate::native_read::NativeCurrentReadHook>) {
++        self.inner.get_mut().set_native_current_read(hook.clone());
++        self.inner.set_native_current_read(hook);
++    }
++
+     /// Updates the max received frame size.
+     ///
+     /// The change takes effect the next time a frame is decoded. In other
+@@ -131,6 +136,16 @@
      T: AsyncWrite + Unpin,
      B: Buf,
  {
@@ -415,13 +641,15 @@
          self.framed_write().poll_ready(cx)
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -109,6 +109,9 @@
+@@ -109,6 +109,11 @@
  mod codec;
  mod error;
  mod hpack;
 +/// Original-prepaid same-writer bootstrap wake; no native source qualification.
 +pub mod native_bootstrap;
 +pub mod native_current;
++pub mod native_connection_origin;
++pub mod native_read;
  
  #[cfg(not(feature = "unstable"))]
  mod proto;
@@ -527,7 +755,16 @@
          ready!(self.inner.ping_pong.send_pending_ping(cx, &mut self.codec))?;
 --- a/src/proto/streams/streams.rs
 +++ b/src/proto/streams/streams.rs
-@@ -93,6 +93,10 @@
+@@ -80,6 +80,8 @@
+     refs: usize,
+ }
+ 
++impl crate::native_connection_origin::SourceOrigin for Mutex<Inner> {}
++
+ #[derive(Debug)]
+ struct Actions {
+     /// Manages state transitions initiated by receiving frames
+@@ -93,6 +95,10 @@
  
      /// If the connection errors, a copy is kept for any StreamRefs.
      conn_error: Option<proto::Error>,
@@ -538,7 +775,18 @@
  }
  
  /// Contains the buffer of frames to be written to the wire.
-@@ -153,6 +157,53 @@
+@@ -108,6 +114,10 @@
+     B: Buf,
+     P: Peer,
+ {
++    pub(crate) fn native_connection_origin(&self)->crate::native_connection_origin::NativeConnectionOrigin {
++        crate::native_connection_origin::NativeConnectionOrigin::from_existing(self.inner.clone())
++    }
++
+     pub fn new(config: Config) -> Self {
+         let peer = P::r#dyn();
+ 
+@@ -153,6 +163,53 @@
          })
      }
  
@@ -592,7 +840,7 @@
      pub fn send_pending_refusal<T>(
          &mut self,
          cx: &mut Context,
-@@ -215,11 +266,63 @@
+@@ -215,11 +272,63 @@
          me.actions.recv.apply_local_settings(frame, &mut me.store)
      }
  
@@ -656,7 +904,7 @@
      ) -> Result<(StreamRef<B>, bool), SendError> {
          use super::stream::ContentLength;
          use http::Method;
-@@ -241,7 +344,10 @@
+@@ -241,7 +350,10 @@
          let send_buffer = &mut *send_buffer;
  
          me.actions.ensure_no_conn_error()?;
@@ -668,7 +916,7 @@
  
          // The `pending` argument is provided by the `Client`, and holds
          // a store `Key` of a `Stream` that may have been not been opened
-@@ -260,7 +366,23 @@
+@@ -260,7 +372,23 @@
              return Err(UserError::UnexpectedFrameType.into());
          }
  
@@ -693,7 +941,21 @@
  
          let mut stream = Stream::new(
              stream_id,
-@@ -292,6 +414,10 @@
+@@ -273,8 +401,11 @@
+         }
+ 
+         // Convert the message
+-        let headers =
+-            client::Peer::convert_send_message(stream_id, request, protocol, end_of_stream)?;
++        let native_scope = reservation.and_then(|reservation| reservation.physical_scope());
++        let headers = match native_scope.as_ref() {
++            Some(scope) => client::Peer::convert_send_message_native(stream_id, request, protocol, end_of_stream, scope)?,
++            None => client::Peer::convert_send_message(stream_id, request, protocol, end_of_stream)?,
++        };
+ 
+         let mut stream = me.store.insert(stream.id, stream);
+ 
+@@ -292,6 +423,10 @@
              stream.unlink();
              stream.remove();
              return Err(err.into());
@@ -704,7 +966,7 @@
          }
  
          // Given that the stream has been initialized, it should not be in the
-@@ -412,6 +538,9 @@
+@@ -412,6 +547,9 @@
                  send: Send::new(&config),
                  task: None,
                  conn_error: None,
@@ -714,7 +976,7 @@
              },
              store: Store::new(),
              refs: 1,
-@@ -912,6 +1041,11 @@
+@@ -912,6 +1050,11 @@
          T: AsyncWrite + Unpin,
          B: Buf,
      {
@@ -726,7 +988,7 @@
          let mut send_buffer = send_buffer.inner.lock().unwrap();
          let send_buffer = &mut *send_buffer;
  
-@@ -1002,7 +1136,14 @@
+@@ -1002,7 +1145,14 @@
          let me = &mut *me;
  
          me.actions.ensure_no_conn_error()?;
@@ -742,7 +1004,31 @@
  
          if let Some(pending) = pending {
              let mut stream = me.store.resolve(pending.key);
-@@ -1636,6 +1777,18 @@
+@@ -1226,7 +1376,11 @@
+         let send_buffer = &mut *send_buffer;
+ 
+         me.counts.transition(stream, |counts, stream| {
+-            let frame = server::Peer::convert_send_message(stream.id, response, end_of_stream);
++            let frame = if let Some(binding) = stream.native_read_binding.clone() {
++                let mut frame = server::Peer::convert_send_message_native(stream.id, response, end_of_stream, &binding.physical_scope())?;
++                frame.set_native_read_binding(binding);
++                frame
++            } else { server::Peer::convert_send_message(stream.id, response, end_of_stream) };
+ 
+             actions
+                 .send
+@@ -1427,6 +1581,10 @@
+             })
+     }
+ 
++    pub(crate) fn native_current_read_binding(&self) -> Option<crate::native_read::NativeCurrentReadBinding> {
++        self.inner.lock().unwrap().store[self.key].native_read_binding.clone()
++    }
++
+     pub fn is_end_stream(&self) -> bool {
+         let mut me = self.inner.lock().unwrap();
+         let me = &mut *me;
+@@ -1636,6 +1794,18 @@
  // ===== impl Actions =====
  
  impl Actions {
@@ -1189,6 +1475,19 @@
      pub fn recv_headers(
          &mut self,
          frame: frame::Headers,
+@@ -232,6 +235,12 @@
+         }
+ 
+         let stream_id = frame.stream_id();
++        if let Some(binding) = frame.native_read_binding() {
++            if stream.native_read_binding.is_some() {
++                return Err(Error::library_reset(stream.id, Reason::PROTOCOL_ERROR).into());
++            }
++            stream.native_read_binding = Some(binding);
++        }
+         let (pseudo, fields) = frame.into_parts();
+ 
+         if pseudo.protocol.is_some()
 --- a/src/proto/streams/store.rs
 +++ b/src/proto/streams/store.rs
 @@ -87,10 +87,7 @@
@@ -1205,7 +1504,23 @@
              key: Key {
 --- a/src/proto/streams/stream.rs
 +++ b/src/proto/streams/stream.rs
-@@ -341,11 +341,7 @@
+@@ -18,6 +18,7 @@
+ /// (such as an accept queue), this is **not** tracked by a reference count.
+ /// Thus, `ref_count` can be zero and the stream still has to be kept around.
+ pub(super) struct Stream {
++    pub native_read_binding: Option<crate::native_read::NativeCurrentReadBinding>,
+     /// The h2 stream identifier
+     pub id: StreamId,
+ 
+@@ -159,6 +160,7 @@
+             .expect("invalid initial send window size");
+ 
+         Stream {
++            native_read_binding: None,
+             id,
+             state: State::default(),
+             ref_count: 0,
+@@ -341,11 +343,7 @@
                  Some(val) => *rem = val,
                  None => return Err(()),
              },
@@ -1403,16 +1718,414 @@
 -}
 --- a/src/frame/headers.rs
 +++ b/src/frame/headers.rs
-@@ -936,7 +936,7 @@
+@@ -86,8 +86,10 @@
+     fields: header::IntoIter<HeaderValue>,
+ }
+ 
+-#[derive(Debug, PartialEq, Eq)]
++#[derive(Debug)]
+ struct HeaderBlock {
++    native_read_binding: Option<crate::native_read::NativeCurrentReadBinding>,
++    native_scope: Option<bytes::native_funding::ScopeRef>,
+     /// The decoded header fields
+     fields: HeaderMap,
+ 
+@@ -105,6 +107,7 @@
+ #[derive(Debug)]
+ struct EncodingHeaderBlock {
+     hpack: Bytes,
++    native_scope: Option<bytes::native_funding::ScopeRef>,
+ }
+ 
+ const END_STREAM: u8 = 0x1;
+@@ -112,6 +115,14 @@
+ const PADDED: u8 = 0x8;
+ const PRIORITY: u8 = 0x20;
+ const ALL: u8 = END_STREAM | END_HEADERS | PADDED | PRIORITY;
++
++impl PartialEq for HeaderBlock {
++    fn eq(&self, other: &Self) -> bool {
++        self.fields == other.fields && self.field_size == other.field_size
++            && self.is_over_size == other.is_over_size && self.pseudo == other.pseudo
++    }
++}
++impl Eq for HeaderBlock {}
+ 
+ // ===== impl Headers =====
+ 
+@@ -122,6 +133,8 @@
+             stream_id,
+             stream_dep: None,
+             header_block: HeaderBlock {
++                native_read_binding: None,
++                native_scope: None,
+                 field_size: calculate_headermap_size(&fields),
+                 fields,
+                 is_over_size: false,
+@@ -139,6 +152,8 @@
+             stream_id,
+             stream_dep: None,
+             header_block: HeaderBlock {
++                native_read_binding: None,
++                native_scope: None,
+                 field_size: calculate_headermap_size(&fields),
+                 fields,
+                 is_over_size: false,
+@@ -151,7 +166,17 @@
+     /// Loads the header frame but doesn't actually do HPACK decoding.
+     ///
+     /// HPACK decoding is done in the `load_hpack` step.
+-    pub fn load(head: Head, mut src: BytesMut) -> Result<(Self, BytesMut), Error> {
++    pub fn load(head: Head, src: BytesMut) -> Result<(Self, BytesMut), Error> {
++        Self::load_scoped(head, src, None)
++    }
++    pub fn load_native(
++        head: Head, src: BytesMut, scope: &bytes::native_funding::ScopeRef,
++    ) -> Result<(Self, BytesMut), Error> {
++        Self::load_scoped(head, src, Some(scope))
++    }
++    fn load_scoped(
++        head: Head, mut src: BytesMut, scope: Option<&bytes::native_funding::ScopeRef>,
++    ) -> Result<(Self, BytesMut), Error> {
+         let flags = HeadersFlag(head.flag());
+         let mut pad = 0;
+ 
+@@ -204,7 +229,13 @@
+             stream_id: head.stream_id(),
+             stream_dep,
+             header_block: HeaderBlock {
+-                fields: HeaderMap::new(),
++                native_read_binding: None,
++                native_scope: scope.cloned(),
++                fields: match scope {
++                    Some(scope) => HeaderMap::try_with_native_capacity(0, 0, scope)
++                        .map_err(|_| Error::Hpack(hpack::DecoderError::NativeFunding))?,
++                    None => HeaderMap::new(),
++                },
+                 field_size: 0,
+                 is_over_size: false,
+                 pseudo: Pseudo::default(),
+@@ -224,6 +255,35 @@
+         self.header_block.load(src, max_header_list_size, decoder)
+     }
+ 
++    pub(crate) fn set_native_read_binding(&mut self, binding: crate::native_read::NativeCurrentReadBinding) {
++        self.header_block.native_read_binding = Some(binding);
++    }
++    pub(crate) fn native_read_binding(&self) -> Option<crate::native_read::NativeCurrentReadBinding> {
++        self.header_block.native_read_binding.clone()
++    }
++    pub fn physical_scope(&self) -> Option<bytes::native_funding::ScopeRef> {
++        self.header_block.native_scope.clone()
++    }
++    pub fn load_hpack_native(
++        &mut self, src: &mut BytesMut, max_header_list_size: usize,
++        decoder: &mut hpack::Decoder, scope: &bytes::native_funding::ScopeRef,
++    ) -> Result<(), Error> {
++        if !matches!(self.header_block.native_scope.as_ref(), Some(bound) if bound.is_same_scope(scope)) {
++            return Err(Error::Hpack(hpack::DecoderError::NativeFunding));
++        }
++        self.header_block.load_scoped(src, max_header_list_size, decoder, Some(scope))
++    }
++    /// Bind only already-paid fields and make separate paid pseudo copies.
++    /// The actual caller still owes all containing Request/queue/frame shells.
++    pub fn try_attach_native_scope(
++        mut self, scope: &bytes::native_funding::ScopeRef,
++    ) -> Result<Self, Error> {
++        self.header_block.fields.validate_native_scope(scope)
++            .map_err(|_| Error::Hpack(hpack::DecoderError::NativeFunding))?;
++        self.header_block.pseudo = self.header_block.pseudo.try_copy_native(scope)?;
++        self.header_block.native_scope = Some(scope.clone());
++        Ok(self)
++    }
+     pub fn stream_id(&self) -> StreamId {
+         self.stream_id
+     }
+@@ -290,6 +350,12 @@
+             .encode(&head, dst, |_| {})
+     }
+ 
++    pub fn try_encode_native(
++        self, encoder: &mut hpack::Encoder, dst: &mut EncodeBuf<'_>,
++    ) -> Result<Option<Continuation>, Error> {
++        let head = self.head();
++        Ok(self.header_block.try_into_encoding_native(encoder)?.encode(&head, dst, |_| {}))
++    }
+     fn head(&self) -> Head {
+         Head::new(Kind::Headers, self.flags.into(), self.stream_id)
+     }
+@@ -364,6 +430,8 @@
+         PushPromise {
+             flags: PushPromiseFlag::default(),
+             header_block: HeaderBlock {
++                native_read_binding: None,
++                native_scope: None,
+                 field_size: calculate_headermap_size(&fields),
+                 fields,
+                 is_over_size: false,
+@@ -414,7 +482,17 @@
+     /// Loads the push promise frame but doesn't actually do HPACK decoding.
+     ///
+     /// HPACK decoding is done in the `load_hpack` step.
+-    pub fn load(head: Head, mut src: BytesMut) -> Result<(Self, BytesMut), Error> {
++    pub fn load(head: Head, src: BytesMut) -> Result<(Self, BytesMut), Error> {
++        Self::load_scoped(head, src, None)
++    }
++    pub fn load_native(
++        head: Head, src: BytesMut, scope: &bytes::native_funding::ScopeRef,
++    ) -> Result<(Self, BytesMut), Error> {
++        Self::load_scoped(head, src, Some(scope))
++    }
++    fn load_scoped(
++        head: Head, mut src: BytesMut, scope: Option<&bytes::native_funding::ScopeRef>,
++    ) -> Result<(Self, BytesMut), Error> {
+         let flags = PushPromiseFlag(head.flag());
+         let mut pad = 0;
+ 
+@@ -455,7 +533,13 @@
+         let frame = PushPromise {
+             flags,
+             header_block: HeaderBlock {
+-                fields: HeaderMap::new(),
++                native_read_binding: None,
++                native_scope: scope.cloned(),
++                fields: match scope {
++                    Some(scope) => HeaderMap::try_with_native_capacity(0, 0, scope)
++                        .map_err(|_| Error::Hpack(hpack::DecoderError::NativeFunding))?,
++                    None => HeaderMap::new(),
++                },
+                 field_size: 0,
+                 is_over_size: false,
+                 pseudo: Pseudo::default(),
+@@ -475,6 +559,21 @@
+         self.header_block.load(src, max_header_list_size, decoder)
+     }
+ 
++    pub(crate) fn set_native_read_binding(&mut self, binding: crate::native_read::NativeCurrentReadBinding) {
++        self.header_block.native_read_binding = Some(binding);
++    }
++    pub fn physical_scope(&self) -> Option<bytes::native_funding::ScopeRef> {
++        self.header_block.native_scope.clone()
++    }
++    pub fn load_hpack_native(
++        &mut self, src: &mut BytesMut, max_header_list_size: usize,
++        decoder: &mut hpack::Decoder, scope: &bytes::native_funding::ScopeRef,
++    ) -> Result<(), Error> {
++        if !matches!(self.header_block.native_scope.as_ref(), Some(bound) if bound.is_same_scope(scope)) {
++            return Err(Error::Hpack(hpack::DecoderError::NativeFunding));
++        }
++        self.header_block.load_scoped(src, max_header_list_size, decoder, Some(scope))
++    }
+     pub fn stream_id(&self) -> StreamId {
+         self.stream_id
+     }
+@@ -513,6 +612,15 @@
+             })
+     }
+ 
++    pub fn try_encode_native(
++        self, encoder: &mut hpack::Encoder, dst: &mut EncodeBuf<'_>,
++    ) -> Result<Option<Continuation>, Error> {
++        let head = self.head();
++        let promised_id = self.promised_id;
++        Ok(self.header_block.try_into_encoding_native(encoder)?.encode(&head, dst, |dst| {
++            dst.put_u32(promised_id.into());
++        }))
++    }
+     fn head(&self) -> Head {
+         Head::new(Kind::PushPromise, self.flags.into(), self.stream_id)
+     }
+@@ -543,6 +651,19 @@
+ // ===== impl Continuation =====
+ 
+ impl Continuation {
++    pub fn physical_scope(&self) -> Option<bytes::native_funding::ScopeRef> {
++        self.header_block.native_scope.clone()
++    }
++    pub fn try_encode_native(self, dst: &mut EncodeBuf<'_>) -> Result<Option<Continuation>, Error> {
++        let scope = self.header_block.native_scope.as_ref()
++            .ok_or(Error::Hpack(hpack::DecoderError::NativeFunding))?;
++        let actual = self.header_block.hpack.native_requested_layouts()
++            .map_err(|_| Error::Hpack(hpack::DecoderError::NativeFunding))?;
++        let share = [bytes::native_funding::IpcSubshare { layout_index: 0, bytes: actual[0].layout.size() }];
++        self.header_block.hpack.try_attach_native_scope_request(scope, bytes::native_funding::IpcCharge::Subshares(&share))
++            .map_err(|_| Error::Hpack(hpack::DecoderError::NativeFunding))?;
++        Ok(self.encode(dst))
++    }
+     fn head(&self) -> Head {
+         Head::new(Kind::Continuation, END_HEADERS, self.stream_id)
+     }
+@@ -558,6 +679,71 @@
+ // ===== impl Pseudo =====
+ 
+ impl Pseudo {
++    pub fn try_copy_native(&self, scope: &bytes::native_funding::ScopeRef) -> Result<Self, Error> {
++        use crate::hpack::Header;
++        let mut result = Self::default();
++        macro_rules! copy {
++            ($field:ident, $kind:ident, $name:expr) => {
++                if let Some(value) = &self.$field {
++                    match Header::new_native($name, value.as_str().as_bytes(), scope)? {
++                        Header::$kind(value) => result.$field = Some(value),
++                        _ => return Err(Error::Hpack(hpack::DecoderError::InvalidPseudoheader)),
++                    }
++                }
++            }
++        }
++        copy!(method, Method, b":method");
++        copy!(scheme, Scheme, b":scheme");
++        copy!(authority, Authority, b":authority");
++        copy!(path, Path, b":path");
++        copy!(protocol, Protocol, b":protocol");
++        result.status = self.status;
++        Ok(result)
++    }
++    /// Construct native request pseudos before any ordinary URI-to-BytesStr
++    /// allocator runs. The original input URI/Method/base owners remain the
++    /// caller's separate pre-adoption obligation; no old backing is laundered.
++    pub fn request_native(
++        method: Method, uri: Uri, protocol: Option<Protocol>,
++        scope: &bytes::native_funding::ScopeRef,
++    ) -> Result<Self, Error> {
++        use crate::hpack::Header;
++        let parts = uri::Parts::from(uri);
++        let ordinary_connect = method == Method::CONNECT && protocol.is_none();
++        let options = method == Method::OPTIONS;
++        let mut pseudo = Pseudo::default();
++        match Header::new_native(b":method", method.as_str().as_bytes(), scope)? {
++            Header::Method(method) => pseudo.method = Some(method),
++            _ => return Err(Error::Hpack(hpack::DecoderError::InvalidPseudoheader)),
++        }
++        if !ordinary_connect {
++            let path = parts.path_and_query.as_ref().map(|value| value.as_str()).unwrap_or("");
++            let path = if !path.is_empty() { path } else if options { "*" } else { "/" };
++            match Header::new_native(b":path", path.as_bytes(), scope)? {
++                Header::Path(path) => pseudo.path = Some(path),
++                _ => return Err(Error::Hpack(hpack::DecoderError::InvalidPseudoheader)),
++            }
++            if let Some(scheme) = &parts.scheme {
++                match Header::new_native(b":scheme", scheme.as_str().as_bytes(), scope)? {
++                    Header::Scheme(scheme) => pseudo.scheme = Some(scheme),
++                    _ => return Err(Error::Hpack(hpack::DecoderError::InvalidPseudoheader)),
++                }
++            }
++        }
++        if let Some(authority) = &parts.authority {
++            match Header::new_native(b":authority", authority.as_str().as_bytes(), scope)? {
++                Header::Authority(authority) => pseudo.authority = Some(authority),
++                _ => return Err(Error::Hpack(hpack::DecoderError::InvalidPseudoheader)),
++            }
++        }
++        if let Some(protocol) = &protocol {
++            match Header::new_native(b":protocol", protocol.as_str().as_bytes(), scope)? {
++                Header::Protocol(protocol) => pseudo.protocol = Some(protocol),
++                _ => return Err(Error::Hpack(hpack::DecoderError::InvalidPseudoheader)),
++            }
++        }
++        Ok(pseudo)
++    }
+     pub fn request(method: Method, uri: Uri, protocol: Option<Protocol>) -> Self {
+         let parts = uri::Parts::from(uri);
+ 
+@@ -853,6 +1039,19 @@
+         max_header_list_size: usize,
+         decoder: &mut hpack::Decoder,
+     ) -> Result<(), Error> {
++        self.load_scoped(src, max_header_list_size, decoder, None)
++    }
++    fn load_scoped(
++        &mut self, src: &mut BytesMut, max_header_list_size: usize,
++        decoder: &mut hpack::Decoder, scope: Option<&bytes::native_funding::ScopeRef>,
++    ) -> Result<(), Error> {
++        match scope {
++            Some(scope) => self.fields.validate_native_scope(scope)
++                .map_err(|_| Error::Hpack(hpack::DecoderError::NativeFunding))?,
++            None if self.native_scope.is_some() => return Err(Error::Hpack(hpack::DecoderError::NativeFunding)),
++            None => {},
++        }
++        let mut native_refused = false;
+         let mut reg = !self.fields.is_empty();
+         let mut malformed = false;
+         let mut header_list_way_too_large = false;
+@@ -904,7 +1103,7 @@
+         // the headers. A malformed header frame is a stream level error, but
+         // the hpack state is connection level. In order to maintain correct
+         // state for other streams, the hpack decoding process must complete.
+-        let res = decoder.decode(&mut cursor, |header| {
++        let on_header = |header: hpack::Header<HeaderName>| {
+             use crate::hpack::Header::*;
+ 
+             match header {
+@@ -936,7 +1135,12 @@
                          }
                          if !self.is_over_size {
                              self.field_size += header_size;
 -                            if let Err(_) = self.fields.try_append(name, value) {
-+                            if self.fields.try_append(name, value).is_err() {
++                            if let Some(scope) = scope {
++                                if self.fields.try_append_native(name, value, scope).is_err() {
++                                    native_refused = true;
++                                    return ControlFlow::Break(());
++                                }
++                            } else if self.fields.try_append(name, value).is_err() {
                                  // HeaderMap capacity exceeded — treat as over-size
                                  // so the stream is rejected downstream (RST_STREAM / 431)
                                  // instead of panicking on the 24,577th unique header.
-@@ -1234,16 +1234,13 @@
+@@ -954,7 +1158,12 @@
+             }
+ 
+             ControlFlow::Continue(())
+-        });
++        };
++        let res = match scope {
++            Some(scope) => decoder.decode_native(&mut cursor, scope, on_header),
++            None => decoder.decode(&mut cursor, on_header),
++        };
++        if native_refused { return Err(Error::Hpack(hpack::DecoderError::NativeFunding)); }
+ 
+         match res {
+             Ok(()) => {}
+@@ -977,6 +1186,32 @@
+         Ok(())
+     }
+ 
++    fn try_into_encoding_native(mut self, encoder: &mut hpack::Encoder) -> Result<EncodingHeaderBlock, Error> {
++        use bytes::native_funding::{IpcCharge, IpcSubshare};
++        let scope = self.native_scope.take().ok_or(Error::Hpack(hpack::DecoderError::NativeFunding))?;
++        self.fields.validate_native_scope(&scope).map_err(|_| Error::Hpack(hpack::DecoderError::NativeFunding))?;
++        let mut capacity = 32usize;
++        for (name, value) in &self.fields {
++            capacity = capacity.checked_add(name.as_str().len()).and_then(|v| v.checked_add(value.len()))
++                .and_then(|v| v.checked_add(32)).ok_or(Error::Hpack(hpack::DecoderError::NativeFunding))?;
++        }
++        macro_rules! quote {
++            ($field:ident, $name:expr) => {
++                if let Some(value) = &self.pseudo.$field {
++                    capacity = capacity.checked_add($name.len()).and_then(|v| v.checked_add(value.as_str().len()))
++                        .and_then(|v| v.checked_add(32)).ok_or(Error::Hpack(hpack::DecoderError::NativeFunding))?;
++                }
++            }
++        }
++        quote!(method, ":method"); quote!(scheme, ":scheme"); quote!(authority, ":authority");
++        quote!(path, ":path"); quote!(protocol, ":protocol"); quote!(status, ":status");
++        let share = [IpcSubshare { layout_index: 0, bytes: capacity }];
++        let mut hpack = BytesMut::try_with_native_capacity_request(capacity, &scope, IpcCharge::Subshares(&share))
++            .map_err(|_| Error::Hpack(hpack::DecoderError::NativeFunding))?;
++        let headers = Iter { pseudo: Some(self.pseudo), fields: self.fields.into_iter() };
++        encoder.encode_native(headers, &mut hpack, &scope)?;
++        Ok(EncodingHeaderBlock { hpack: hpack.freeze(), native_scope: Some(scope) })
++    }
+     fn into_encoding(self, encoder: &mut hpack::Encoder) -> EncodingHeaderBlock {
+         let mut hpack = BytesMut::new();
+         let headers = Iter {
+@@ -988,6 +1223,7 @@
+ 
+         EncodingHeaderBlock {
+             hpack: hpack.freeze(),
++            native_scope: None,
+         }
+     }
+ 
+@@ -1234,16 +1470,13 @@
          let num_headers = 25_000;
  
          // Build the HPACK block
@@ -1438,7 +2151,7 @@
          // 25,000 unique headers: "literal without indexing, new name"
 --- /dev/null
 +++ b/src/native_current.rs
-@@ -0,0 +1,427 @@
+@@ -0,0 +1,430 @@
 +//! Original-prepaid affine reservation on this actual existing h2 connection.
 +//! Local stream identity/write observations grant no Ready, account, Source,
 +//! funding qualification or remote physical retirement receipt.
@@ -1720,6 +2433,9 @@
 +    pub(crate) fn arm(&mut self) {
 +        self.armed = true;
 +    }
++    pub(crate) fn physical_scope(&self) -> Option<bytes::native_funding::ScopeRef> {
++        self.state.physical_scope.clone()
++    }
 +    pub(crate) fn accepts(&self, id: u32) -> bool {
 +        self.state.id == id
 +    }
@@ -1865,4 +2581,1066 @@
 +            }
 +        }
 +    }
++}
+--- a/src/hpack/header.rs
++++ b/src/hpack/header.rs
+@@ -100,6 +100,73 @@
+ 
+             Ok(Header::Field { name, value })
+         }
++    }
++
++    pub(crate) fn new_native(
++        name: &[u8],
++        value: &[u8],
++        scope: &bytes::native_funding::ScopeRef,
++    ) -> Result<Header, DecoderError> {
++        use bytes::native_funding::{IpcCharge, IpcSubshare};
++        if name.is_empty() {
++            return Err(DecoderError::NeedMore(NeedMore::UnexpectedEndOfStream));
++        }
++        let share = [IpcSubshare { layout_index: 0, bytes: value.len() }];
++        if name[0] != b':' {
++            let name_share = [IpcSubshare { layout_index: 0, bytes: name.len() }];
++            let name = HeaderName::try_from_native_lowercase_bytes_request(
++                name, scope, IpcCharge::Subshares(&name_share),
++            ).map_err(|_| DecoderError::NativeFunding)?;
++            let value = HeaderValue::try_from_native_bytes_request(
++                value, scope, IpcCharge::Subshares(&share),
++            ).map_err(|_| DecoderError::NativeFunding)?;
++            return Ok(Header::Field { name, value });
++        }
++        match &name[1..] {
++            b"method" => Ok(Header::Method(http::Method::try_from_native_bytes_request(
++                value, scope, IpcCharge::Subshares(&share),
++            ).map_err(|_| DecoderError::NativeFunding)?)),
++            b"status" => Ok(Header::Status(StatusCode::from_bytes(value)?)),
++            b"authority" | b"scheme" | b"path" | b"protocol" => {
++                // This exact source constructor creates a new full-capacity IPC
++                // byte backing; it never adopts an unknown old table alias.
++                let bytes = bytes::BytesMut::try_copy_native_request(
++                    value, scope, IpcCharge::Subshares(&share),
++                ).map_err(|_| DecoderError::NativeFunding)?.freeze();
++                match &name[1..] {
++                    b"authority" => Ok(Header::Authority(BytesStr::try_from(bytes)?)),
++                    b"scheme" => Ok(Header::Scheme(BytesStr::try_from(bytes)?)),
++                    b"path" => Ok(Header::Path(BytesStr::try_from(bytes)?)),
++                    b"protocol" => Ok(Header::Protocol(Protocol::try_from(bytes)?)),
++                    _ => unreachable!("closed pseudo-header branch"),
++                }
++            }
++            _ => Err(DecoderError::InvalidPseudoheader),
++        }
++    }
++    pub(crate) fn has_native_backing(&self) -> bool {
++        match self {
++            Header::Field { name, value } => {
++                matches!(name.native_requested_layouts(), Ok(Some(_)))
++                    || matches!(value.native_requested_layouts(), Ok(Some(_)))
++            }
++            Header::Authority(value) | Header::Scheme(value) | Header::Path(value) => value.0.is_native_funded(),
++            Header::Method(value) => matches!(value.native_requested_layouts(), Ok(Some(_))),
++            Header::Protocol(value) => value.is_native_funded(),
++            Header::Status(_) => false,
++        }
++    }
++    pub(crate) fn try_copy_native(
++        &self,
++        scope: &bytes::native_funding::ScopeRef,
++    ) -> Result<Header, DecoderError> {
++        let mut copied = Self::new_native(self.name().as_slice(), self.value_slice(), scope)?;
++        if let (Header::Field { value: old, .. }, Header::Field { value: new, .. }) =
++            (self, &mut copied)
++        {
++            new.set_sensitive(old.is_sensitive());
++        }
++        Ok(copied)
+     }
+ 
+     pub fn len(&self) -> usize {
+@@ -264,6 +331,9 @@
+ // ===== impl BytesStr =====
+ 
+ impl BytesStr {
++    pub(crate) fn is_native_funded(&self) -> bool {
++        self.0.is_native_funded()
++    }
+     pub(crate) const fn from_static(value: &'static str) -> Self {
+         BytesStr(Bytes::from_static(value.as_bytes()))
+     }
+--- a/src/hpack/decoder.rs
++++ b/src/hpack/decoder.rs
+@@ -27,6 +27,12 @@
+ #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+ pub enum DecoderError {
+     InvalidRepresentation,
++    /// A native constructor refused original payment or source ownership.
++    NativeFunding,
++    /// A native private stream attempted incremental dynamic-table ownership.
++    NativeIndexing,
++    /// Persistent compression input/table origin is not demonstrably ordinary.
++    NativeOrigin,
+     InvalidIntegerPrefix,
+     InvalidTableIndex,
+     InvalidHuffmanCode,
+@@ -184,6 +190,11 @@
+     {
+         use self::Representation::*;
+ 
++        // This ordinary decoder is the only dynamic-table producer. A real
++        // native frame must use the selected native path before constructors.
++        if src.get_ref().is_native_funded() {
++            return Err(DecoderError::NativeOrigin);
++        }
+         let mut can_resize = true;
+ 
+         if let Some(size) = self.max_size_update.take() {
+@@ -259,6 +270,119 @@
+         Ok(())
+     }
+ 
++    /// Decode one selected private native block without creating persistent
++    /// dynamic-table aliases. Ordinary decoder/table behavior remains separate.
++    pub(crate) fn decode_native<F>(
++        &mut self,
++        src: &mut Cursor<&mut BytesMut>,
++        scope: &bytes::native_funding::ScopeRef,
++        mut f: F,
++    ) -> Result<(), DecoderError>
++    where F: FnMut(Header) -> ControlFlow<()>,
++    {
++        use self::Representation::*;
++        let mut can_resize = true;
++        if let Some(size) = self.max_size_update.take() {
++            self.last_max_update = size;
++        }
++        while let Some(ty) = peek_u8(src) {
++            let entry = match Representation::load(ty)? {
++                LiteralWithIndexing => {
++                    // Reject before decoding strings, allocating a field or
++                    // inserting into the connection's ordinary dynamic table.
++                    return Err(DecoderError::NativeIndexing);
++                }
++                Indexed => {
++                    can_resize = false;
++                    let index = decode_int(src, 7)?;
++                    self.table.get_native(index, scope)?
++                }
++                LiteralWithoutIndexing | LiteralNeverIndexed => {
++                    can_resize = false;
++                    self.decode_literal_native(src, scope)?
++                }
++                SizeUpdate => {
++                    if !can_resize { return Err(DecoderError::InvalidMaxDynamicSize); }
++                    self.process_size_update(src)?;
++                    consume(src);
++                    continue;
++                }
++            };
++            consume(src);
++            if f(entry).is_break() { break; }
++        }
++        Ok(())
++    }
++    fn decode_literal_native(
++        &mut self,
++        src: &mut Cursor<&mut BytesMut>,
++        scope: &bytes::native_funding::ScopeRef,
++    ) -> Result<Header, DecoderError> {
++        let table_idx = decode_int(src, 4)?;
++        if table_idx == 0 {
++            let old_pos = src.position();
++            let name_marker = self.try_decode_string_native(src, scope)?;
++            let value_marker = self.try_decode_string_native(src, scope)?;
++            src.set_position(old_pos);
++            let name = name_marker.consume(src);
++            let value = value_marker.consume(src);
++            Header::new_native(&name, &value, scope)
++        } else {
++            // Borrow the ordinary original only to make separately paid copies;
++            // no ordinary Header/Method clone runs before native payment.
++            if table_idx > 61 {
++                let original = self.table.entries.get(table_idx - 62)
++                    .ok_or(DecoderError::InvalidTableIndex)?;
++                if original.has_native_backing() { return Err(DecoderError::NativeOrigin); }
++            }
++            let value = self.decode_string_native(src, scope)?;
++            if table_idx <= 61 {
++                let entry = get_static(table_idx);
++                Header::new_native(entry.name().as_slice(), &value, scope)
++            } else {
++                let entry = self.table.entries.get(table_idx - 62)
++                    .ok_or(DecoderError::InvalidTableIndex)?;
++                Header::new_native(entry.name().as_slice(), &value, scope)
++            }
++        }
++    }
++    fn try_decode_string_native(
++        &mut self,
++        src: &mut Cursor<&mut BytesMut>,
++        scope: &bytes::native_funding::ScopeRef,
++    ) -> Result<StringMarker, DecoderError> {
++        let old_pos = src.position();
++        let huff = peek_u8(src).ok_or(DecoderError::NeedMore(NeedMore::UnexpectedEndOfStream))? & 0x80 != 0;
++        let len = decode_int(src, 7)?;
++        if len > src.remaining() { return Err(DecoderError::NeedMore(NeedMore::StringUnderflow)); }
++        let offset = (src.position() - old_pos) as usize;
++        if !huff {
++            src.advance(len);
++            return Ok(StringMarker { offset, len, string: None });
++        }
++        // The existing Huffman implementation requests exactly twice the
++        // encoded extent. This source scratch is new IPC storage, paid before
++        // construction, and never uses the ordinary persistent decode buffer.
++        let capacity = len.checked_mul(2).ok_or(DecoderError::NativeFunding)?;
++        let share = [bytes::native_funding::IpcSubshare { layout_index: 0, bytes: capacity }];
++        let mut scratch = BytesMut::try_with_native_capacity_request(
++            capacity, scope, bytes::native_funding::IpcCharge::Subshares(&share),
++        ).map_err(|_| DecoderError::NativeFunding)?;
++        let decoded = huffman::decode(&src.chunk()[..len], &mut scratch)?;
++        src.advance(len);
++        Ok(StringMarker { offset, len, string: Some(decoded.freeze()) })
++    }
++    fn decode_string_native(
++        &mut self,
++        src: &mut Cursor<&mut BytesMut>,
++        scope: &bytes::native_funding::ScopeRef,
++    ) -> Result<Bytes, DecoderError> {
++        let old_pos = src.position();
++        let marker = self.try_decode_string_native(src, scope)?;
++        src.set_position(old_pos);
++        Ok(marker.consume(src))
++    }
++
+     fn process_size_update(&mut self, buf: &mut Cursor<&mut BytesMut>) -> Result<(), DecoderError> {
+         let new_size = decode_int(buf, 5)?;
+ 
+@@ -529,6 +653,18 @@
+             Some(e) => Ok(e.clone()),
+             None => Err(DecoderError::InvalidTableIndex),
+         }
++    }
++
++    fn get_native(
++        &self,
++        index: usize,
++        scope: &bytes::native_funding::ScopeRef,
++    ) -> Result<Header, DecoderError> {
++        if index == 0 { return Err(DecoderError::InvalidTableIndex); }
++        if index <= 61 { return get_static(index).try_copy_native(scope); }
++        let original = self.entries.get(index - 62).ok_or(DecoderError::InvalidTableIndex)?;
++        if original.has_native_backing() { return Err(DecoderError::NativeOrigin); }
++        original.try_copy_native(scope)
+     }
+ 
+     fn insert(&mut self, entry: Header) {
+@@ -947,3 +1083,300 @@
+         }
+     }
+ }
++
++#[cfg(test)]
++mod native_current_tests {
++    use super::*;
++    use bytes::native_funding::{AllocationOwner, AllocationRequest, AllocationScope, Charge, Error, IpcCharge, IpcSubshare, RequestedLayout, ScopeRef};
++    use std::{alloc::Layout, sync::{Arc, atomic::{AtomicBool, AtomicUsize, Ordering}}};
++    #[derive(Default)]
++    struct Current { live: AtomicUsize, calls: AtomicUsize, refuse: AtomicBool }
++    struct Owner { current: Arc<Current>, live: usize }
++    #[inline(never)]
++    #[allow(clippy::boxed_local)]
++    fn unbox<T>(owner: Box<T>) -> T { *owner }
++    // SAFETY: these fixture charges cover the complete selected source layouts
++    // and this real Owner Box; consuming unbox physically frees that shell
++    // before the modeled original debit returns. Source owners invoke it only
++    // after their actual backing/control release; no producer/profile is minted.
++    unsafe impl AllocationOwner for Owner {
++        fn destroy(self: Box<Self>) {
++            let owner = unbox(self);
++            owner.current.live.fetch_sub(owner.live, Ordering::SeqCst);
++        }
++    }
++    // SAFETY: fixture admission validates the exact selected source family and
++    // accounts all actual layouts plus the real Owner Box before construction.
++    // It retains the received canonical Arc and creates no production currency.
++    unsafe impl AllocationScope for Current {
++        fn reserve(&self, _: &[RequestedLayout]) -> Result<Charge, Error> { Err(Error::ScopeMismatch) }
++        fn reserve_request(self: Arc<Self>, request: AllocationRequest<'_>) -> Result<Charge, Error> {
++            self.calls.fetch_add(1, Ordering::SeqCst);
++            request.total_ipc_bytes()?;
++            assert!(bytes::native_funding::matches_bytes_layouts(request.actual)
++                || http::native_funding::matches_header_map_layouts(request.actual));
++            if self.refuse.load(Ordering::SeqCst) { return Err(Error::Refused); }
++            let live = request.actual.iter().try_fold(Layout::new::<Owner>().size(), |sum, part| {
++                sum.checked_add(part.layout.size()).ok_or(Error::Capacity)
++            })?;
++            self.live.fetch_add(live, Ordering::SeqCst);
++            // SAFETY: the exact complete layouts and real Owner Box were
++            // accounted above, and Owner unboxes before returning that debit.
++            Ok(unsafe { Charge::from_prepaid_owner(Box::new(Owner { current: self, live })) })
++        }
++    }
++    fn scope(current: &Arc<Current>) -> ScopeRef {
++        // SAFETY: the concrete fixture Arc already exists; only its exact
++        // selected-layout fixture payer is imported, never native authority.
++        unsafe { ScopeRef::from_prepaid_scope(current.clone()) }
++    }
++
++    #[test]
++    fn native_incremental_indexing_refuses_before_field_constructor_or_table_mutation() {
++        let mut bytes = BytesMut::from(&b"\x40\x05x-old\x03old"[..]);
++        let current = Arc::new(Current::default());
++        let scope = scope(&current);
++        let mut decoder = Decoder::default();
++        assert_eq!(decoder.decode_native(&mut Cursor::new(&mut bytes), &scope, |_| ControlFlow::Continue(())), Err(DecoderError::NativeIndexing));
++        assert_eq!(decoder.table.size, 0);
++        assert_eq!(decoder.table.entries.len(), 0);
++        assert_eq!(current.calls.load(Ordering::SeqCst), 0);
++    }
++    #[test]
++    fn native_existing_ordinary_index_makes_paid_copies_without_aliasing_the_table() {
++        let mut ordinary = BytesMut::from(&b"\x40\x05x-old\x03old"[..]);
++        let mut decoder = Decoder::default();
++        decoder.decode(&mut Cursor::new(&mut ordinary), |_| ControlFlow::Continue(())).unwrap();
++        assert_eq!(decoder.table.entries.len(), 1);
++        let mut index = BytesMut::from(&b"\xbe"[..]);
++        let current = Arc::new(Current::default()); let scope = scope(&current);
++        let mut copied = None;
++        decoder.decode_native(&mut Cursor::new(&mut index), &scope, |header| { copied = Some(header); ControlFlow::Continue(()) }).unwrap();
++        match copied.as_ref().unwrap() {
++            Header::Field { name, value } => {
++                assert_eq!(name.as_str(), "x-old"); assert_eq!(value, "old");
++                name.try_attach_native_scope(&scope).unwrap(); value.try_attach_native_scope(&scope).unwrap();
++            },
++            _ => panic!("fixture expected actual field"),
++        }
++        match decoder.table.entries.front().unwrap() {
++            Header::Field { name, value } => { assert!(name.native_requested_layouts().is_err()); assert!(value.native_requested_layouts().is_err()); },
++            _ => panic!("fixture expected ordinary table field"),
++        }
++        assert!(current.live.load(Ordering::SeqCst) > 0);
++        drop(copied);
++        assert_eq!(current.live.load(Ordering::SeqCst), 0);
++        assert_eq!(decoder.table.entries.len(), 1);
++    }
++    #[test]
++    fn native_uppercase_and_huffman_refusal_precede_field_or_scratch_constructors() {
++        let current = Arc::new(Current::default()); let scope = scope(&current);
++        assert!(Header::new_native(b"X-Bad", b"value", &scope).is_err());
++        assert_eq!(current.calls.load(Ordering::SeqCst), 0);
++        current.refuse.store(true, Ordering::SeqCst);
++        let mut input = BytesMut::from(&b"\x10\x81\xff\x00"[..]);
++        let mut decoder = Decoder::default();
++        assert_eq!(decoder.decode_native(&mut Cursor::new(&mut input), &scope, |_| ControlFlow::Continue(())), Err(DecoderError::NativeFunding));
++        assert_eq!(current.calls.load(Ordering::SeqCst), 1);
++        assert_eq!(current.live.load(Ordering::SeqCst), 0);
++        assert_eq!(decoder.table.entries.len(), 0);
++    }
++    #[test]
++    fn native_table_copy_refuses_a_foreign_native_original_before_new_constructors() {
++        let first = Arc::new(Current::default()); let first_scope = scope(&first);
++        let mut decoder = Decoder::default();
++        // Deliberately violate the private ordinary-only table invariant to
++        // exercise the source guard. This is never an admitted table producer.
++        decoder.table.insert(Header::new_native(b"x-foreign", b"old native", &first_scope).unwrap());
++        let second = Arc::new(Current::default()); let second_scope = scope(&second);
++        let mut index = BytesMut::from(&b"\xbe"[..]);
++        assert_eq!(decoder.decode_native(&mut Cursor::new(&mut index), &second_scope, |_| ControlFlow::Continue(())), Err(DecoderError::NativeOrigin));
++        assert_eq!(second.calls.load(Ordering::SeqCst), 0);
++        assert!(first.live.load(Ordering::SeqCst) > 0);
++        drop(decoder);
++        assert_eq!(first.live.load(Ordering::SeqCst), 0);
++    }
++    #[test]
++    fn ordinary_decoder_refuses_actual_native_input_before_table_or_field_constructors() {
++        let current = Arc::new(Current::default()); let scope = scope(&current);
++        let raw = b"\x40\x05x-old\x03old";
++        let share = [IpcSubshare { layout_index: 0, bytes: raw.len() }];
++        let mut input = BytesMut::try_copy_native_request(raw, &scope, IpcCharge::Subshares(&share)).unwrap();
++        let calls = current.calls.load(Ordering::SeqCst);
++        let mut decoder = Decoder::default();
++        assert_eq!(decoder.decode(&mut Cursor::new(&mut input), |_| ControlFlow::Continue(())), Err(DecoderError::NativeOrigin));
++        assert_eq!(decoder.table.entries.len(), 0);
++        assert_eq!(current.calls.load(Ordering::SeqCst), calls);
++        drop(input);
++        assert_eq!(current.live.load(Ordering::SeqCst), 0);
++    }
++    #[test]
++    fn native_encoder_never_indexes_and_ordinary_dynamic_table_coexists() {
++        fn ordinary() -> Header<Option<header::HeaderName>> {
++            Header::Field { name: Some(header::HeaderName::from_static("x-ordinary")), value: header::HeaderValue::from_static("ordinary") }
++        }
++        let mut expected = super::super::Encoder::default();
++        let mut actual = super::super::Encoder::default();
++        let mut warm = BytesMut::new(); let mut warm_expected = BytesMut::new();
++        expected.encode([ordinary()], &mut warm_expected); actual.encode([ordinary()], &mut warm);
++        assert_eq!(warm, warm_expected);
++        let current = Arc::new(Current::default()); let scope = scope(&current);
++        let field = Header::new_native(b"x-native", b"actual native value", &scope).unwrap();
++        let field: Header<Option<header::HeaderName>> = field.into();
++        let shares = [IpcSubshare { layout_index: 0, bytes: 256 }];
++        let mut wire = BytesMut::try_with_native_capacity_request(256, &scope, IpcCharge::Subshares(&shares)).unwrap();
++        actual.encode_native([field], &mut wire, &scope).unwrap();
++        assert_eq!(wire[0], 0x10, "native encoder inserted/indexed instead of literal never-index");
++        let mut receiver = Decoder::default(); let mut received = None;
++        receiver.decode_native(&mut Cursor::new(&mut wire), &scope, |header| { received = Some(header); ControlFlow::Continue(()) }).unwrap();
++        assert_eq!(receiver.table.entries.len(), 0);
++        let mut after = BytesMut::new(); let mut expected_after = BytesMut::new();
++        actual.encode([ordinary()], &mut after); expected.encode([ordinary()], &mut expected_after);
++        assert_eq!(after, expected_after, "native output mutated the ordinary compression table");
++        drop(received); drop(wire);
++        assert_eq!(current.live.load(Ordering::SeqCst), 0, "persistent encoder retained a native backing alias");
++    }
++}
++
++#[cfg(test)]
++mod native_frame_current_tests {
++    use crate::{frame::{Headers, Head, Kind, Pseudo, StreamId}, hpack};
++    use http::{HeaderMap, HeaderValue, header};
++    use bytes::{BytesMut, BufMut};
++    use bytes::native_funding::{AllocationOwner, AllocationRequest, AllocationScope, Charge, IpcCharge, IpcSubshare, RequestedLayout, ScopeRef};
++    use std::{alloc::Layout, sync::{Arc, atomic::{AtomicUsize, Ordering}}};
++    use std::alloc::{GlobalAlloc, System};
++    use std::sync::atomic::AtomicBool;
++    static TRACK_BEFORE_PAYMENT: AtomicBool = AtomicBool::new(false);
++    static PAYMENTS: AtomicUsize = AtomicUsize::new(0);
++    static BEFORE_PAYMENT_ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
++    struct Observed;
++    // SAFETY: every request delegates unchanged to System. Atomic observation
++    // records completed allocation events only and changes no allocator choice.
++    unsafe impl GlobalAlloc for Observed {
++        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
++            // SAFETY: preserve the exact layout and System allocator contract.
++            let result = unsafe { System.alloc(layout) };
++            if !result.is_null() && TRACK_BEFORE_PAYMENT.load(Ordering::SeqCst)
++                && PAYMENTS.load(Ordering::SeqCst) == 0
++            {
++                BEFORE_PAYMENT_ALLOCATIONS.fetch_add(1, Ordering::SeqCst);
++            }
++            result
++        }
++        unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
++            // SAFETY: preserve System's exact original pointer/layout pair.
++            unsafe { System.dealloc(pointer, layout) };
++        }
++    }
++    #[global_allocator]
++    static ALLOCATOR: Observed = Observed;
++    struct TrackGuard;
++    impl Drop for TrackGuard {
++        fn drop(&mut self) { TRACK_BEFORE_PAYMENT.store(false, Ordering::SeqCst); }
++    }
++    #[derive(Default)]
++    struct Current(AtomicUsize);
++    struct Owner(Arc<Current>, usize);
++    #[inline(never)]
++    #[allow(clippy::boxed_local)]
++    fn unbox<T>(value: Box<T>) -> T { *value }
++    // SAFETY: these fixture charges cover the complete selected source layouts
++    // and this real Owner Box; consuming unbox physically frees that shell
++    // before the modeled original debit returns. Source owners invoke it only
++    // after their actual backing/control release; no producer/profile is minted.
++    unsafe impl AllocationOwner for Owner {
++        fn destroy(self: Box<Self>) { let owner = unbox(self); owner.0.0.fetch_sub(owner.1, Ordering::SeqCst); }
++    }
++    // SAFETY: this component fixture validates and accounts the selected exact
++    // source layouts plus its real Owner Box before construction; outer queues,
++    // frames/IO and the real original remain separate source/caller gates.
++    unsafe impl AllocationScope for Current {
++        fn reserve(&self, _: &[RequestedLayout]) -> Result<Charge, bytes::native_funding::Error> { Err(bytes::native_funding::Error::ScopeMismatch) }
++        fn reserve_request(self: Arc<Self>, request: AllocationRequest<'_>) -> Result<Charge, bytes::native_funding::Error> {
++            if TRACK_BEFORE_PAYMENT.load(Ordering::SeqCst) {
++                assert_eq!(BEFORE_PAYMENT_ALLOCATIONS.load(Ordering::SeqCst), 0,
++                    "actual native pseudo constructor ran before its first original payment");
++                PAYMENTS.fetch_add(1, Ordering::SeqCst);
++            }
++            request.total_ipc_bytes()?;
++            assert!(bytes::native_funding::matches_bytes_layouts(request.actual) || http::native_funding::matches_header_map_layouts(request.actual));
++            let bytes = request.actual.iter().try_fold(Layout::new::<Owner>().size(), |sum, value| sum.checked_add(value.layout.size()).ok_or(bytes::native_funding::Error::Capacity))?;
++            self.0.fetch_add(bytes, Ordering::SeqCst);
++            // SAFETY: the complete source layouts and real Owner Box were
++            // accounted above; its consuming finalizer frees the Box first.
++            Ok(unsafe { Charge::from_prepaid_owner(Box::new(Owner(self, bytes))) })
++        }
++    }
++    fn scope(current: &Arc<Current>) -> ScopeRef {
++        // SAFETY: the concrete fixture Arc already exists; only its exact
++        // selected-layout fixture payer is imported, never native authority.
++        unsafe { ScopeRef::from_prepaid_scope(current.clone()) }
++    }
++    #[test]
++    fn native_pseudo_constructs_without_ordinary_uri_allocators_before_first_payment() {
++        let method = http::Method::from_bytes(b"CUSTOM-LONG-ACTUAL-METHOD").unwrap();
++        let uri: http::Uri = "custom://actual.example/real/path?x=y".parse().unwrap();
++        let expected = Pseudo::request(method.clone(), uri.clone(), None);
++        let current = Arc::new(Current::default()); let source = scope(&current);
++        PAYMENTS.store(0, Ordering::SeqCst);
++        BEFORE_PAYMENT_ALLOCATIONS.store(0, Ordering::SeqCst);
++        TRACK_BEFORE_PAYMENT.store(true, Ordering::SeqCst);
++        let guard = TrackGuard;
++        let native = Pseudo::request_native(method, uri, None, &source).unwrap();
++        drop(guard);
++        assert_eq!(BEFORE_PAYMENT_ALLOCATIONS.load(Ordering::SeqCst), 0);
++        assert!(PAYMENTS.load(Ordering::SeqCst) >= 4);
++        assert_eq!(native, expected);
++        drop(native);
++        assert_eq!(current.0.load(Ordering::SeqCst), 0);
++    }
++    #[test]
++    fn native_pseudo_preserves_connect_options_and_extended_protocol_semantics() {
++        for (method, uri, protocol) in [
++            (http::Method::CONNECT, "actual.example:443".parse::<http::Uri>().unwrap(), None),
++            (http::Method::OPTIONS, "*".parse::<http::Uri>().unwrap(), None),
++            (http::Method::CONNECT, "https://actual.example/extended".parse::<http::Uri>().unwrap(), Some(crate::ext::Protocol::from_static("websocket"))),
++        ] {
++            let expected = Pseudo::request(method.clone(), uri.clone(), protocol.clone());
++            let current = Arc::new(Current::default()); let source = scope(&current);
++            let native = Pseudo::request_native(method, uri, protocol, &source).unwrap();
++            assert_eq!(native, expected);
++            drop(native);
++            assert_eq!(current.0.load(Ordering::SeqCst), 0);
++        }
++    }
++    #[test]
++    fn native_load_pays_actual_http_map_and_preserves_the_exact_scope() {
++        let input = BytesMut::from(&b"\x10\x08x-native\x05value"[..]);
++        let current = Arc::new(Current::default()); let source = scope(&current);
++        let (mut headers, mut hpack) = Headers::load_native(Head::new(Kind::Headers, 4, StreamId::from(1)), input, &source).unwrap();
++        assert!(headers.physical_scope().unwrap().is_same_scope(&source));
++        let mut decoder = hpack::Decoder::default();
++        headers.load_hpack_native(&mut hpack, 4096, &mut decoder, &source).unwrap();
++        assert_eq!(headers.fields()["x-native"], "value");
++        headers.fields().validate_native_scope(&source).unwrap();
++        let other = Arc::new(Current::default()); let wrong = scope(&other);
++        assert!(headers.load_hpack_native(&mut hpack, 4096, &mut decoder, &wrong).is_err());
++        assert_eq!(other.0.load(Ordering::SeqCst), 0);
++        drop(headers); drop(hpack);
++        assert_eq!(current.0.load(Ordering::SeqCst), 0);
++    }
++    #[test]
++    fn native_continuation_keeps_the_actual_paid_hpack_backing() {
++        let mut wire = BytesMut::with_capacity(64);
++        let current = Arc::new(Current::default()); let source = scope(&current);
++        let mut fields = HeaderMap::try_with_native_capacity(1, 0, &source).unwrap();
++        let share = [IpcSubshare { layout_index: 0, bytes: 128 }];
++        let value = HeaderValue::try_from_native_bytes_request(&[b'x'; 128], &source, IpcCharge::Subshares(&share)).unwrap();
++        fields.try_insert_native(header::CONTENT_TYPE, value, &source).unwrap();
++        let mut headers = Headers::new(StreamId::from(1), Pseudo::default(), fields).try_attach_native_scope(&source).unwrap();
++        headers.set_end_headers();
++        let mut encoder = hpack::Encoder::default();
++        let continuation = headers.try_encode_native(&mut encoder, &mut (&mut wire).limit(17)).unwrap().unwrap();
++        assert!(continuation.physical_scope().unwrap().is_same_scope(&source));
++        assert!(current.0.load(Ordering::SeqCst) > 0);
++        drop(continuation);
++        assert_eq!(current.0.load(Ordering::SeqCst), 0);
++    }
++}
+--- a/src/hpack/encoder.rs
++++ b/src/hpack/encoder.rs
+@@ -96,6 +96,43 @@
+         }
+     }
+ 
++    /// Encode the selected private native block as never-index literals. No
++    /// native Header is inserted into, or aliased by, the persistent table.
++    pub(crate) fn encode_native<I>(
++        &mut self, headers: I, dst: &mut BytesMut,
++        scope: &bytes::native_funding::ScopeRef,
++    ) -> Result<(), super::DecoderError>
++    where I: IntoIterator<Item = Header<Option<HeaderName>>>,
++    {
++        let actual = dst.native_requested_layouts().map_err(|_| super::DecoderError::NativeFunding)?;
++        let share = [bytes::native_funding::IpcSubshare { layout_index: 0, bytes: actual[0].layout.size() }];
++        dst.try_attach_native_scope_request(scope, bytes::native_funding::IpcCharge::Subshares(&share))
++            .map_err(|_| super::DecoderError::NativeFunding)?;
++        if dst.capacity().saturating_sub(dst.len()) < 32 {
++            return Err(super::DecoderError::NativeFunding);
++        }
++        // Size updates retire only ordinary existing entries and allocate no
++        // new table backing. Their bounded wire prefix is already prepaid.
++        self.encode_size_updates(dst);
++        let mut last_name: Option<HeaderName> = None;
++        for header in headers {
++            match header.reify() {
++                Ok(header) => {
++                    encode_native_literal(header.name().as_slice(), header.value_slice(), dst)?;
++                    last_name = match header {
++                        Header::Field { name, .. } => Some(name),
++                        _ => None,
++                    };
++                }
++                Err(value) => {
++                    let name = last_name.as_ref().ok_or(super::DecoderError::InvalidRepresentation)?;
++                    encode_native_literal(name.as_str().as_bytes(), value.as_bytes(), dst)?;
++                }
++            }
++        }
++        Ok(())
++    }
++
+     fn encode_size_updates(&mut self, dst: &mut BytesMut) {
+         match self.size_update.take() {
+             Some(SizeUpdate::One(val)) => {
+@@ -186,6 +223,20 @@
+     fn default() -> Encoder {
+         Encoder::new(4096, 0)
+     }
++}
++
++fn encode_native_literal(name: &[u8], value: &[u8], dst: &mut BytesMut) -> Result<(), super::DecoderError> {
++    let needed = name.len().checked_add(value.len()).and_then(|v| v.checked_add(21))
++        .ok_or(super::DecoderError::NativeFunding)?;
++    if dst.capacity().saturating_sub(dst.len()) < needed {
++        return Err(super::DecoderError::NativeFunding);
++    }
++    // Literal header field never indexed, name index zero. Raw string encoding
++    // avoids a temporary Huffman buffer; all destination bytes were prepaid.
++    dst.put_u8(0x10);
++    encode_int(name.len(), 7, 0, dst); dst.put_slice(name);
++    encode_int(value.len(), 7, 0, dst); dst.put_slice(value);
++    Ok(())
+ }
+ 
+ fn encode_size_update(val: usize, dst: &mut BytesMut) {
+--- a/src/server.rs
++++ b/src/server.rs
+@@ -234,6 +234,7 @@
+ /// ```
+ #[derive(Clone, Debug)]
+ pub struct Builder {
++    native_current_read: Option<crate::native_read::NativeCurrentReadHook>,
+     /// Time to keep locally reset streams around before reaping.
+     reset_stream_duration: Duration,
+ 
+@@ -382,6 +383,7 @@
+ 
+         // Create the codec.
+         let mut codec = Codec::new(io);
++        codec.set_native_current_read(builder.native_current_read.clone());
+ 
+         if let Some(max) = builder.settings.max_frame_size() {
+             codec.set_max_recv_frame_size(max as usize);
+@@ -649,6 +651,7 @@
+     /// ```
+     pub fn new() -> Builder {
+         Builder {
++            native_current_read: None,
+             reset_stream_duration: Duration::from_secs(proto::DEFAULT_RESET_STREAM_SECS),
+             reset_stream_max: proto::DEFAULT_RESET_STREAM_MAX,
+             pending_accept_reset_stream_max: proto::DEFAULT_REMOTE_RESET_STREAM_MAX,
+@@ -658,6 +661,14 @@
+ 
+             local_max_error_reset_streams: Some(proto::DEFAULT_LOCAL_RESET_COUNT_MAX),
+         }
++    }
++
++    /// Install the already-paid actual connection registry before any polling.
++    /// This enables fixed-header-first framing on this SAME existing IO/task.
++    /// Ordinary builders retain their original framing path.
++    pub fn native_current_read_hook(&mut self, hook: crate::native_read::NativeCurrentReadHook) -> &mut Self {
++        self.native_current_read = Some(hook);
++        self
+     }
+ 
+     /// Indicates the initial window size (in octets) for stream-level
+@@ -1564,6 +1575,17 @@
+         frame
+     }
+ 
++    pub(crate) fn convert_send_message_native(
++        id: StreamId, response: Response<()>, end_of_stream: bool,
++        scope: &bytes::native_funding::ScopeRef,
++    ) -> Result<frame::Headers, UserError> {
++        // Response pseudo contains only copied StatusCode, with no string
++        // constructor. HeaderMap/values must already belong to this original.
++        response.headers().validate_native_scope(scope).map_err(|_| UserError::Rejected)?;
++        Self::convert_send_message(id, response, end_of_stream)
++            .try_attach_native_scope(scope).map_err(|_| UserError::Rejected)
++    }
++
+     pub fn convert_push_message(
+         stream_id: StreamId,
+         promised_id: StreamId,
+--- /dev/null
++++ b/src/native_read.rs
+@@ -0,0 +1,74 @@
++//! Same actual connection/stream original lookup BEFORE payload/HPACK allocation.
++//! No callback, scope link or raw header creates current/Source/Ready authority.
++use bytes::native_funding::ScopeRef;
++use std::{fmt, sync::Arc};
++
++/// Fixed refusal before native frame payload or HPACK constructors.
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub struct NativeCurrentReadError;
++
++/// Actual existing same-connection registry, installed before reader polling.
++///
++/// # Safety
++/// Implementation must bind the genuine original current by this actual
++/// connection and literal nine-byte frame header, never first-pending/body echo.
++/// Returned scope is already genuine, prepaid and closed-source-qualified. The
++/// existing actual registry/control backing needs its own original adoption and
++/// physical outer-owner/reap policy. Unknown/replayed/unbound streams refuse.
++pub unsafe trait NativeCurrentReadResolver: Send + Sync + 'static {
++    /// No payload copy, HPACK or header object has occurred for this frame.
++    fn before_frame(&self, header: &[u8; 9]) -> Result<Option<ScopeRef>, NativeCurrentReadError>;
++    /// Independently expected server response payer from the SAME actual
++    /// already-bound stream. Header metadata cannot select its own payer.
++    fn expected_write_scope(&self, _actual_stream_id: u32) -> Result<Option<ScopeRef>, NativeCurrentReadError> {
++        Err(NativeCurrentReadError)
++    }
++    /// Literal full protobuf message, still before decoder-owned construction.
++    /// A resolver without the actual raw-body binding must remain unavailable.
++    fn before_raw_message(&self, _actual_stream_id: u32, _raw: &[u8]) -> Result<(), NativeCurrentReadError> {
++        Err(NativeCurrentReadError)
++    }
++}
++/// Opaque clone of an EXISTING actual registry Arc; construction allocates no
++/// carrier Arc. Its real outer lifetime remains independently accounted.
++#[derive(Clone)]
++pub struct NativeCurrentReadHook(Arc<dyn NativeCurrentReadResolver>);
++impl NativeCurrentReadHook {
++    /// # Safety
++    /// The same actual registry/control Arc is original-paid/adopted before
++    /// native use. No new account or raw/Weak ownership may escape this wrapper.
++    pub unsafe fn from_existing_registry(registry: Arc<dyn NativeCurrentReadResolver>) -> Self {
++        Self(registry)
++    }
++    pub(crate) fn expected_write_scope(&self, stream_id: u32) -> Result<Option<ScopeRef>, NativeCurrentReadError> {
++        self.0.expected_write_scope(stream_id)
++    }
++    pub(crate) fn before_frame(&self, header: &[u8; 9]) -> Result<Option<ScopeRef>, NativeCurrentReadError> {
++        self.0.before_frame(header)
++    }
++}
++impl fmt::Debug for NativeCurrentReadHook {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.debug_struct("NativeCurrentReadHook").finish_non_exhaustive()
++    }
++}
++
++/// Actual same-connection/stream binding retained into the raw message decoder.
++/// Fields are private; only this source constructs it from a selected frame.
++#[derive(Clone, Debug)]
++pub struct NativeCurrentReadBinding {
++    hook: NativeCurrentReadHook,
++    scope: ScopeRef,
++    stream_id: u32,
++}
++impl NativeCurrentReadBinding {
++    pub(crate) fn from_frame(hook: NativeCurrentReadHook, scope: ScopeRef, stream_id: u32) -> Self {
++        Self { hook, scope, stream_id }
++    }
++    /// The SAME original source scope, with no new issuer/carrier allocation.
++    pub fn physical_scope(&self) -> ScopeRef { self.scope.clone() }
++    /// Validate original raw bytes exactly once before Prost-owned fields.
++    pub fn before_raw_message(&self, raw: &[u8]) -> Result<(), NativeCurrentReadError> {
++        self.hook.0.before_raw_message(self.stream_id, raw)
++    }
++}
+--- a/src/share.rs
++++ b/src/share.rs
+@@ -408,6 +408,12 @@
+         RecvStream { inner }
+     }
+ 
++    /// Actual same-connection/stream selected by the literal fixed header.
++    /// It is a scope/identity link, never new funding or a cleanup receipt.
++    pub fn native_current_read_binding(&self) -> Option<crate::native_read::NativeCurrentReadBinding> {
++        self.inner.inner.native_current_read_binding()
++    }
++
+     /// Get the next data frame.
+     pub async fn data(&mut self) -> Option<Result<Bytes, crate::Error>> {
+         crate::poll_fn(move |cx| self.poll_data(cx)).await
+--- a/src/codec/framed_read.rs
++++ b/src/codec/framed_read.rs
+@@ -14,7 +14,7 @@
+ 
+ use std::pin::Pin;
+ use std::task::{Context, Poll};
+-use tokio::io::AsyncRead;
++use tokio::io::{AsyncRead, ReadBuf};
+ use tokio_util::codec::FramedRead as InnerFramedRead;
+ use tokio_util::codec::{LengthDelimitedCodec, LengthDelimitedCodecError};
+ 
+@@ -33,11 +33,23 @@
+     max_continuation_frames: usize,
+ 
+     partial: Option<Partial>,
++    native_current_read: Option<crate::native_read::NativeCurrentReadHook>,
++    native_frame: NativeFrameRead,
++}
++
++#[derive(Debug, Default)]
++struct NativeFrameRead {
++    header: [u8; 9],
++    header_read: usize,
++    frame: Option<BytesMut>,
++    used: usize,
++    physical_scope: Option<bytes::native_funding::ScopeRef>,
+ }
+ 
+ /// Partially loaded headers frame
+ #[derive(Debug)]
+ struct Partial {
++    physical_scope: Option<bytes::native_funding::ScopeRef>,
+     /// Empty frame
+     frame: Continuable,
+ 
+@@ -64,7 +76,15 @@
+             max_header_list_size,
+             max_continuation_frames,
+             partial: None,
+-        }
++            native_current_read: None,
++            native_frame: NativeFrameRead::default(),
++        }
++    }
++
++    pub(crate) fn set_native_current_read(&mut self, hook: Option<crate::native_read::NativeCurrentReadHook>) {
++        // Source-private setter is called only by handshake before first poll;
++        // no buffered old reader bytes can be lost at a live framing switch.
++        self.native_current_read = hook;
+     }
+ 
+     pub fn get_ref(&self) -> &T {
+@@ -125,6 +145,8 @@
+     max_continuation_frames: usize,
+     partial_inout: &mut Option<Partial>,
+     mut bytes: BytesMut,
++    physical_scope: Option<bytes::native_funding::ScopeRef>,
++    native_read_binding: Option<crate::native_read::NativeCurrentReadBinding>,
+ ) -> Result<Option<Frame>, Error> {
+     let span = tracing::trace_span!("FramedRead::decode_frame", offset = bytes.len());
+     let _e = span.enter();
+@@ -149,7 +171,11 @@
+             $bytes.advance(frame::HEADER_LEN);
+ 
+             // Parse the header frame w/o parsing the payload
+-            let (mut frame, mut payload) = match frame::$frame::load($head, $bytes) {
++            let loaded = match physical_scope.as_ref() {
++                Some(scope) => frame::$frame::load_native($head, $bytes, scope),
++                None => frame::$frame::load($head, $bytes),
++            };
++            let (mut frame, mut payload) = match loaded {
+                 Ok(res) => res,
+                 Err(frame::Error::InvalidDependencyId) => {
+                     proto_err!(stream: "invalid HEADERS dependency ID");
+@@ -164,10 +190,17 @@
+                 }
+             };
+ 
++            if let Some(binding) = native_read_binding.clone() {
++                frame.set_native_read_binding(binding);
++            }
+             let is_end_headers = frame.is_end_headers();
+ 
+             // Load the HPACK encoded headers
+-            match frame.load_hpack(&mut payload, max_header_list_size, hpack) {
++            let loaded = match physical_scope.as_ref() {
++                Some(scope) => frame.load_hpack_native(&mut payload, max_header_list_size, hpack, scope),
++                None => frame.load_hpack(&mut payload, max_header_list_size, hpack),
++            };
++            match loaded {
+                 Ok(_) => {},
+                 Err(frame::Error::Hpack(hpack::DecoderError::NeedMore(_))) if !is_end_headers => {},
+                 Err(frame::Error::MalformedMessage) => {
+@@ -194,6 +227,7 @@
+                 tracing::trace!("loaded partial header block");
+                 // Defer returning the frame
+                 *partial_inout = Some(Partial {
++                    physical_scope,
+                     frame: Continuable::$frame(frame),
+                     buf: payload,
+                     continuation_frames_count: 0,
+@@ -294,6 +328,12 @@
+                     return Err(Error::library_go_away(Reason::PROTOCOL_ERROR));
+                 }
+             };
++
++            match (partial.physical_scope.as_ref(), physical_scope.as_ref()) {
++                (Some(a), Some(b)) if a.is_same_scope(b) => (),
++                (None, None) => (),
++                _ => return Err(Error::library_go_away(Reason::PROTOCOL_ERROR)),
++            }
+ 
+             // The stream identifiers must match
+             if partial.frame.stream_id() != head.stream_id() {
+@@ -340,12 +380,22 @@
+                         return Err(Error::library_go_away(Reason::COMPRESSION_ERROR));
+                     }
+                 }
+-                partial.buf.extend_from_slice(&bytes[frame::HEADER_LEN..]);
++                if let Some(scope) = partial.physical_scope.as_ref() {
++                    let amount = bytes.len() - frame::HEADER_LEN;
++                    let capacity = partial.buf.len().checked_add(amount)
++                        .ok_or_else(|| Error::library_go_away(Reason::ENHANCE_YOUR_CALM))?;
++                    let ipc = [bytes::native_funding::IpcSubshare { layout_index: 0, bytes: capacity }];
++                    partial.buf.try_extend_from_slice_native_request(&bytes[frame::HEADER_LEN..], scope,
++                        bytes::native_funding::IpcCharge::Subshares(&ipc))
++                        .map_err(|_| Error::library_go_away(Reason::ENHANCE_YOUR_CALM))?;
++                } else {
++                    partial.buf.extend_from_slice(&bytes[frame::HEADER_LEN..]);
++                }
+             }
+ 
+             match partial
+                 .frame
+-                .load_hpack(&mut partial.buf, max_header_list_size, hpack)
++                .load_hpack_scoped(&mut partial.buf, max_header_list_size, hpack, partial.physical_scope.as_ref())
+             {
+                 Ok(_) => {}
+                 Err(frame::Error::Hpack(hpack::DecoderError::NeedMore(_))) if !is_end_headers => {}
+@@ -383,6 +433,60 @@
+     Ok(Some(frame))
+ }
+ 
++impl<T: AsyncRead + Unpin> FramedRead<T> {
++    fn poll_native_frame(&mut self, cx: &mut Context<'_>)
++        -> Poll<Option<Result<(BytesMut, Option<bytes::native_funding::ScopeRef>), io::Error>>> {
++        let deny = || io::Error::from(io::ErrorKind::PermissionDenied);
++        let invalid = || io::Error::from(io::ErrorKind::InvalidData);
++        while self.native_frame.header_read < frame::HEADER_LEN {
++            let state = &mut self.native_frame;
++            let mut buffer = ReadBuf::new(&mut state.header[state.header_read..]);
++            ready!(Pin::new(self.inner.get_mut()).poll_read(cx, &mut buffer))?;
++            let n = buffer.filled().len();
++            if n == 0 {
++                return Poll::Ready(if state.header_read == 0 { None } else {
++                    Some(Err(io::Error::from(io::ErrorKind::UnexpectedEof)))
++                });
++            }
++            state.header_read += n;
++        }
++        if self.native_frame.frame.is_none() {
++            let header = &self.native_frame.header;
++            let length = ((header[0] as usize) << 16) | ((header[1] as usize) << 8) | header[2] as usize;
++            if length > self.max_frame_size() { return Poll::Ready(Some(Err(invalid()))); }
++            let scope = self.native_current_read.as_ref().expect("native reader")
++                .before_frame(header).map_err(|_| deny())?;
++            let capacity = length + frame::HEADER_LEN;
++            let mut bytes = if let Some(scope) = scope.as_ref() {
++                // Full source requested byte capacity is explicit IPC storage;
++                // fixed framing has not copied a header or payload into it yet.
++                let ipc = [bytes::native_funding::IpcSubshare { layout_index: 0, bytes: capacity }];
++                BytesMut::try_with_native_capacity_request(capacity, scope,
++                    bytes::native_funding::IpcCharge::Subshares(&ipc)).map_err(|_| deny())?
++            } else { BytesMut::with_capacity(capacity) };
++            bytes.resize(capacity, 0);
++            bytes[..frame::HEADER_LEN].copy_from_slice(header);
++            self.native_frame.physical_scope = scope;
++            self.native_frame.used = frame::HEADER_LEN;
++            self.native_frame.frame = Some(bytes);
++        }
++        let state = &mut self.native_frame;
++        let bytes = state.frame.as_mut().expect("paid native frame");
++        while state.used < bytes.len() {
++            let mut buffer = ReadBuf::new(&mut bytes[state.used..]);
++            ready!(Pin::new(self.inner.get_mut()).poll_read(cx, &mut buffer))?;
++            let n = buffer.filled().len();
++            if n == 0 { return Poll::Ready(Some(Err(io::Error::from(io::ErrorKind::UnexpectedEof)))); }
++            state.used += n;
++        }
++        let bytes = state.frame.take().expect("complete native frame");
++        let scope = state.physical_scope.take();
++        state.header_read = 0;
++        state.used = 0;
++        Poll::Ready(Some(Ok((bytes, scope))))
++    }
++}
++
+ impl<T> Stream for FramedRead<T>
+ where
+     T: AsyncRead + Unpin,
+@@ -394,12 +498,26 @@
+         let _e = span.enter();
+         loop {
+             tracing::trace!("poll");
+-            let bytes = match ready!(Pin::new(&mut self.inner).poll_next(cx)) {
+-                Some(Ok(bytes)) => bytes,
+-                Some(Err(e)) => return Poll::Ready(Some(Err(map_err(e)))),
+-                None => return Poll::Ready(None),
++            let (bytes, physical_scope) = if self.native_current_read.is_some() {
++                match ready!(self.poll_native_frame(cx)) {
++                    Some(Ok(value)) => value,
++                    Some(Err(e)) => return Poll::Ready(Some(Err(map_err(e)))),
++                    None => return Poll::Ready(None),
++                }
++            } else {
++                match ready!(Pin::new(&mut self.inner).poll_next(cx)) {
++                    Some(Ok(bytes)) => (bytes, None),
++                    Some(Err(e)) => return Poll::Ready(Some(Err(map_err(e)))),
++                    None => return Poll::Ready(None),
++                }
+             };
+ 
++            let native_read_binding = match (self.native_current_read.as_ref(), physical_scope.as_ref()) {
++                (Some(hook), Some(scope)) => Some(crate::native_read::NativeCurrentReadBinding::from_frame(
++                    hook.clone(), scope.clone(), u32::from_be_bytes(bytes[5..9].try_into().expect("complete source frame")) & 0x7fff_ffff,
++                )),
++                _ => None,
++            };
+             tracing::trace!(read.bytes = bytes.len());
+             let Self {
+                 ref mut hpack,
+@@ -414,6 +532,8 @@
+                 max_continuation_frames,
+                 partial,
+                 bytes,
++                physical_scope,
++                native_read_binding,
+             )? {
+                 tracing::debug!(?frame, "received");
+                 return Poll::Ready(Some(Ok(frame)));
+@@ -447,6 +567,17 @@
+         match *self {
+             Continuable::Headers(ref h) => h.is_over_size(),
+             Continuable::PushPromise(ref p) => p.is_over_size(),
++        }
++    }
++
++    fn load_hpack_scoped(
++        &mut self, src: &mut BytesMut, max_header_list_size: usize,
++        decoder: &mut hpack::Decoder, scope: Option<&bytes::native_funding::ScopeRef>,
++    ) -> Result<(), frame::Error> {
++        match (self, scope) {
++            (Continuable::Headers(h), Some(scope)) => h.load_hpack_native(src, max_header_list_size, decoder, scope),
++            (Continuable::PushPromise(p), Some(scope)) => p.load_hpack_native(src, max_header_list_size, decoder, scope),
++            (this, None) => this.load_hpack(src, max_header_list_size, decoder),
+         }
+     }
+ 
+--- a/src/ext.rs
++++ b/src/ext.rs
+@@ -27,6 +27,9 @@
+         self.value.as_str()
+     }
+ 
++    pub(crate) fn is_native_funded(&self) -> bool {
++        self.value.is_native_funded()
++    }
+     pub(crate) fn try_from(bytes: Bytes) -> Result<Self, std::str::Utf8Error> {
+         Ok(Self {
+             value: BytesStr::try_from(bytes)?,
+--- /dev/null
++++ b/src/native_connection_origin.rs
+@@ -0,0 +1,18 @@
++//! Source-private actual existing transport affinity, not a generation minter.
++//! This proves only local object identity. Actual inherited IO, validated lane
++//! binding, full epoch and trusted peer PID must be joined by the real caller.
++use std::{fmt,sync::Arc};
++pub(crate) trait SourceOrigin: Send + Sync + 'static {}
++/// Clone of the ACTUAL existing h2 Streams inner Arc, not a new carrier Arc.
++/// No pointer/Weak/raw Arc or arbitrary-number constructor is exposed.
++#[derive(Clone)]
++pub struct NativeConnectionOrigin { source:Arc<dyn SourceOrigin> }
++impl NativeConnectionOrigin {
++    pub(crate) fn from_existing<T:SourceOrigin>(source:Arc<T>)->Self {Self{source}}
++    /// Same actual source object, even if wire epochs/IDs happen to be equal.
++    /// This alone grants no base debit, Ready, Source/profile or native authority.
++    pub fn is_same_connection(&self,other:&Self)->bool {Arc::ptr_eq(&self.source,&other.source)}
++}
++impl fmt::Debug for NativeConnectionOrigin {
++    fn fmt(&self,f:&mut fmt::Formatter<'_>)->fmt::Result {f.debug_struct("NativeConnectionOrigin").finish_non_exhaustive()}
 +}

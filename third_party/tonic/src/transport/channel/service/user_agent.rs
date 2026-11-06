@@ -59,6 +59,33 @@ where
     }
 }
 
+impl<T> Service<crate::transport::channel::ChannelCommand> for UserAgent<T>
+where
+    T: Service<crate::transport::channel::ChannelCommand>,
+{
+    type Response = T::Response;
+    type Error = T::Error;
+    type Future = T::Future;
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        self.inner.poll_ready(cx)
+    }
+    fn call(&mut self, mut command: crate::transport::channel::ChannelCommand) -> Self::Future {
+        if let Some(request) = command.request.as_mut()
+            && let Ok(Some(user_agent)) = request.headers_mut().try_insert(USER_AGENT, self.user_agent.clone())
+        {
+            let mut buf = Vec::new();
+            buf.extend(user_agent.as_bytes());
+            buf.push(b' ');
+            buf.extend(self.user_agent.as_bytes());
+            request.headers_mut().insert(
+                USER_AGENT,
+                HeaderValue::from_bytes(&buf).expect("user-agent should be valid"),
+            );
+        }
+        self.inner.call(command)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,35 +182,5 @@ mod tests {
             Some(HeaderValue::from_static("Greeter 1.1")),
         );
         let _ = ua.call(req).await;
-    }
-}
-
-impl<T> Service<crate::transport::channel::ChannelCommand> for UserAgent<T>
-where
-    T: Service<crate::transport::channel::ChannelCommand>,
-{
-    type Response = T::Response;
-    type Error = T::Error;
-    type Future = T::Future;
-    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        self.inner.poll_ready(cx)
-    }
-    fn call(&mut self, mut command: crate::transport::channel::ChannelCommand) -> Self::Future {
-        if let Some(request) = command.request.as_mut() {
-            if let Ok(Some(user_agent)) = request
-                .headers_mut()
-                .try_insert(USER_AGENT, self.user_agent.clone())
-            {
-                let mut buf = Vec::new();
-                buf.extend(user_agent.as_bytes());
-                buf.push(b' ');
-                buf.extend(self.user_agent.as_bytes());
-                request.headers_mut().insert(
-                    USER_AGENT,
-                    HeaderValue::from_bytes(&buf).expect("user-agent should be valid"),
-                );
-            }
-        }
-        self.inner.call(command)
     }
 }

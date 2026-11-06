@@ -4,7 +4,7 @@ import difflib,hashlib,json,stat,tarfile
 ROOT=Path(__file__).resolve().parent
 ARCHIVE_NAME='tonic-0.14.6.crate'
 ARCHIVE_SHA='ac2a5518c70fa84342385732db33fb3f44bc4cc748936eb5833d2df34d6445ef'
-PATCHED=('src/transport/channel/mod.rs', 'src/transport/channel/service/add_origin.rs', 'src/transport/channel/service/connection.rs', 'src/transport/channel/service/user_agent.rs', 'src/transport/service/grpc_timeout.rs')
+PATCHED=('src/transport/channel/mod.rs', 'src/transport/channel/service/add_origin.rs', 'src/transport/channel/service/connection.rs', 'src/transport/channel/service/user_agent.rs', 'src/transport/service/grpc_timeout.rs', 'src/body.rs', 'src/codec/decode.rs', 'src/server/grpc.rs', 'src/transport/server/mod.rs')
 def sha(x):return hashlib.sha256(x).hexdigest()
 def originals():
  archive=ROOT/'upstream'/ARCHIVE_NAME;assert sha(archive.read_bytes())==ARCHIVE_SHA

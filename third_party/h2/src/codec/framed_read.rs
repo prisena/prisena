@@ -14,7 +14,7 @@ use std::io;
 
 use std::pin::Pin;
 use std::task::{Context, Poll};
-use tokio::io::AsyncRead;
+use tokio::io::{AsyncRead, ReadBuf};
 use tokio_util::codec::FramedRead as InnerFramedRead;
 use tokio_util::codec::{LengthDelimitedCodec, LengthDelimitedCodecError};
 
@@ -33,11 +33,23 @@ pub struct FramedRead<T> {
     max_continuation_frames: usize,
 
     partial: Option<Partial>,
+    native_current_read: Option<crate::native_read::NativeCurrentReadHook>,
+    native_frame: NativeFrameRead,
+}
+
+#[derive(Debug, Default)]
+struct NativeFrameRead {
+    header: [u8; 9],
+    header_read: usize,
+    frame: Option<BytesMut>,
+    used: usize,
+    physical_scope: Option<bytes::native_funding::ScopeRef>,
 }
 
 /// Partially loaded headers frame
 #[derive(Debug)]
 struct Partial {
+    physical_scope: Option<bytes::native_funding::ScopeRef>,
     /// Empty frame
     frame: Continuable,
 
@@ -64,7 +76,15 @@ impl<T> FramedRead<T> {
             max_header_list_size,
             max_continuation_frames,
             partial: None,
+            native_current_read: None,
+            native_frame: NativeFrameRead::default(),
         }
+    }
+
+    pub(crate) fn set_native_current_read(&mut self, hook: Option<crate::native_read::NativeCurrentReadHook>) {
+        // Source-private setter is called only by handshake before first poll;
+        // no buffered old reader bytes can be lost at a live framing switch.
+        self.native_current_read = hook;
     }
 
     pub fn get_ref(&self) -> &T {
@@ -125,6 +145,8 @@ fn decode_frame(
     max_continuation_frames: usize,
     partial_inout: &mut Option<Partial>,
     mut bytes: BytesMut,
+    physical_scope: Option<bytes::native_funding::ScopeRef>,
+    native_read_binding: Option<crate::native_read::NativeCurrentReadBinding>,
 ) -> Result<Option<Frame>, Error> {
     let span = tracing::trace_span!("FramedRead::decode_frame", offset = bytes.len());
     let _e = span.enter();
@@ -149,7 +171,11 @@ fn decode_frame(
             $bytes.advance(frame::HEADER_LEN);
 
             // Parse the header frame w/o parsing the payload
-            let (mut frame, mut payload) = match frame::$frame::load($head, $bytes) {
+            let loaded = match physical_scope.as_ref() {
+                Some(scope) => frame::$frame::load_native($head, $bytes, scope),
+                None => frame::$frame::load($head, $bytes),
+            };
+            let (mut frame, mut payload) = match loaded {
                 Ok(res) => res,
                 Err(frame::Error::InvalidDependencyId) => {
                     proto_err!(stream: "invalid HEADERS dependency ID");
@@ -164,10 +190,17 @@ fn decode_frame(
                 }
             };
 
+            if let Some(binding) = native_read_binding.clone() {
+                frame.set_native_read_binding(binding);
+            }
             let is_end_headers = frame.is_end_headers();
 
             // Load the HPACK encoded headers
-            match frame.load_hpack(&mut payload, max_header_list_size, hpack) {
+            let loaded = match physical_scope.as_ref() {
+                Some(scope) => frame.load_hpack_native(&mut payload, max_header_list_size, hpack, scope),
+                None => frame.load_hpack(&mut payload, max_header_list_size, hpack),
+            };
+            match loaded {
                 Ok(_) => {},
                 Err(frame::Error::Hpack(hpack::DecoderError::NeedMore(_))) if !is_end_headers => {},
                 Err(frame::Error::MalformedMessage) => {
@@ -194,6 +227,7 @@ fn decode_frame(
                 tracing::trace!("loaded partial header block");
                 // Defer returning the frame
                 *partial_inout = Some(Partial {
+                    physical_scope,
                     frame: Continuable::$frame(frame),
                     buf: payload,
                     continuation_frames_count: 0,
@@ -295,6 +329,12 @@ fn decode_frame(
                 }
             };
 
+            match (partial.physical_scope.as_ref(), physical_scope.as_ref()) {
+                (Some(a), Some(b)) if a.is_same_scope(b) => (),
+                (None, None) => (),
+                _ => return Err(Error::library_go_away(Reason::PROTOCOL_ERROR)),
+            }
+
             // The stream identifiers must match
             if partial.frame.stream_id() != head.stream_id() {
                 proto_err!(conn: "CONTINUATION frame stream ID does not match previous frame stream ID");
@@ -340,12 +380,22 @@ fn decode_frame(
                         return Err(Error::library_go_away(Reason::COMPRESSION_ERROR));
                     }
                 }
-                partial.buf.extend_from_slice(&bytes[frame::HEADER_LEN..]);
+                if let Some(scope) = partial.physical_scope.as_ref() {
+                    let amount = bytes.len() - frame::HEADER_LEN;
+                    let capacity = partial.buf.len().checked_add(amount)
+                        .ok_or_else(|| Error::library_go_away(Reason::ENHANCE_YOUR_CALM))?;
+                    let ipc = [bytes::native_funding::IpcSubshare { layout_index: 0, bytes: capacity }];
+                    partial.buf.try_extend_from_slice_native_request(&bytes[frame::HEADER_LEN..], scope,
+                        bytes::native_funding::IpcCharge::Subshares(&ipc))
+                        .map_err(|_| Error::library_go_away(Reason::ENHANCE_YOUR_CALM))?;
+                } else {
+                    partial.buf.extend_from_slice(&bytes[frame::HEADER_LEN..]);
+                }
             }
 
             match partial
                 .frame
-                .load_hpack(&mut partial.buf, max_header_list_size, hpack)
+                .load_hpack_scoped(&mut partial.buf, max_header_list_size, hpack, partial.physical_scope.as_ref())
             {
                 Ok(_) => {}
                 Err(frame::Error::Hpack(hpack::DecoderError::NeedMore(_))) if !is_end_headers => {}
@@ -383,6 +433,60 @@ fn decode_frame(
     Ok(Some(frame))
 }
 
+impl<T: AsyncRead + Unpin> FramedRead<T> {
+    fn poll_native_frame(&mut self, cx: &mut Context<'_>)
+        -> Poll<Option<Result<(BytesMut, Option<bytes::native_funding::ScopeRef>), io::Error>>> {
+        let deny = || io::Error::from(io::ErrorKind::PermissionDenied);
+        let invalid = || io::Error::from(io::ErrorKind::InvalidData);
+        while self.native_frame.header_read < frame::HEADER_LEN {
+            let state = &mut self.native_frame;
+            let mut buffer = ReadBuf::new(&mut state.header[state.header_read..]);
+            ready!(Pin::new(self.inner.get_mut()).poll_read(cx, &mut buffer))?;
+            let n = buffer.filled().len();
+            if n == 0 {
+                return Poll::Ready(if state.header_read == 0 { None } else {
+                    Some(Err(io::Error::from(io::ErrorKind::UnexpectedEof)))
+                });
+            }
+            state.header_read += n;
+        }
+        if self.native_frame.frame.is_none() {
+            let header = &self.native_frame.header;
+            let length = ((header[0] as usize) << 16) | ((header[1] as usize) << 8) | header[2] as usize;
+            if length > self.max_frame_size() { return Poll::Ready(Some(Err(invalid()))); }
+            let scope = self.native_current_read.as_ref().expect("native reader")
+                .before_frame(header).map_err(|_| deny())?;
+            let capacity = length + frame::HEADER_LEN;
+            let mut bytes = if let Some(scope) = scope.as_ref() {
+                // Full source requested byte capacity is explicit IPC storage;
+                // fixed framing has not copied a header or payload into it yet.
+                let ipc = [bytes::native_funding::IpcSubshare { layout_index: 0, bytes: capacity }];
+                BytesMut::try_with_native_capacity_request(capacity, scope,
+                    bytes::native_funding::IpcCharge::Subshares(&ipc)).map_err(|_| deny())?
+            } else { BytesMut::with_capacity(capacity) };
+            bytes.resize(capacity, 0);
+            bytes[..frame::HEADER_LEN].copy_from_slice(header);
+            self.native_frame.physical_scope = scope;
+            self.native_frame.used = frame::HEADER_LEN;
+            self.native_frame.frame = Some(bytes);
+        }
+        let state = &mut self.native_frame;
+        let bytes = state.frame.as_mut().expect("paid native frame");
+        while state.used < bytes.len() {
+            let mut buffer = ReadBuf::new(&mut bytes[state.used..]);
+            ready!(Pin::new(self.inner.get_mut()).poll_read(cx, &mut buffer))?;
+            let n = buffer.filled().len();
+            if n == 0 { return Poll::Ready(Some(Err(io::Error::from(io::ErrorKind::UnexpectedEof)))); }
+            state.used += n;
+        }
+        let bytes = state.frame.take().expect("complete native frame");
+        let scope = state.physical_scope.take();
+        state.header_read = 0;
+        state.used = 0;
+        Poll::Ready(Some(Ok((bytes, scope))))
+    }
+}
+
 impl<T> Stream for FramedRead<T>
 where
     T: AsyncRead + Unpin,
@@ -394,12 +498,26 @@ where
         let _e = span.enter();
         loop {
             tracing::trace!("poll");
-            let bytes = match ready!(Pin::new(&mut self.inner).poll_next(cx)) {
-                Some(Ok(bytes)) => bytes,
-                Some(Err(e)) => return Poll::Ready(Some(Err(map_err(e)))),
-                None => return Poll::Ready(None),
+            let (bytes, physical_scope) = if self.native_current_read.is_some() {
+                match ready!(self.poll_native_frame(cx)) {
+                    Some(Ok(value)) => value,
+                    Some(Err(e)) => return Poll::Ready(Some(Err(map_err(e)))),
+                    None => return Poll::Ready(None),
+                }
+            } else {
+                match ready!(Pin::new(&mut self.inner).poll_next(cx)) {
+                    Some(Ok(bytes)) => (bytes, None),
+                    Some(Err(e)) => return Poll::Ready(Some(Err(map_err(e)))),
+                    None => return Poll::Ready(None),
+                }
             };
 
+            let native_read_binding = match (self.native_current_read.as_ref(), physical_scope.as_ref()) {
+                (Some(hook), Some(scope)) => Some(crate::native_read::NativeCurrentReadBinding::from_frame(
+                    hook.clone(), scope.clone(), u32::from_be_bytes(bytes[5..9].try_into().expect("complete source frame")) & 0x7fff_ffff,
+                )),
+                _ => None,
+            };
             tracing::trace!(read.bytes = bytes.len());
             let Self {
                 ref mut hpack,
@@ -414,6 +532,8 @@ where
                 max_continuation_frames,
                 partial,
                 bytes,
+                physical_scope,
+                native_read_binding,
             )? {
                 tracing::debug!(?frame, "received");
                 return Poll::Ready(Some(Ok(frame)));
@@ -447,6 +567,17 @@ impl Continuable {
         match *self {
             Continuable::Headers(ref h) => h.is_over_size(),
             Continuable::PushPromise(ref p) => p.is_over_size(),
+        }
+    }
+
+    fn load_hpack_scoped(
+        &mut self, src: &mut BytesMut, max_header_list_size: usize,
+        decoder: &mut hpack::Decoder, scope: Option<&bytes::native_funding::ScopeRef>,
+    ) -> Result<(), frame::Error> {
+        match (self, scope) {
+            (Continuable::Headers(h), Some(scope)) => h.load_hpack_native(src, max_header_list_size, decoder, scope),
+            (Continuable::PushPromise(p), Some(scope)) => p.load_hpack_native(src, max_header_list_size, decoder, scope),
+            (this, None) => this.load_hpack(src, max_header_list_size, decoder),
         }
     }
 

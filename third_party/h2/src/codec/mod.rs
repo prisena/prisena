@@ -59,6 +59,11 @@ where
 }
 
 impl<T, B> Codec<T, B> {
+    pub(crate) fn set_native_current_read(&mut self, hook: Option<crate::native_read::NativeCurrentReadHook>) {
+        self.inner.get_mut().set_native_current_read(hook.clone());
+        self.inner.set_native_current_read(hook);
+    }
+
     /// Updates the max received frame size.
     ///
     /// The change takes effect the next time a frame is decoded. In other

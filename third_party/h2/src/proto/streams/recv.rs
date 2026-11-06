@@ -235,6 +235,12 @@ impl Recv {
         }
 
         let stream_id = frame.stream_id();
+        if let Some(binding) = frame.native_read_binding() {
+            if stream.native_read_binding.is_some() {
+                return Err(Error::library_reset(stream.id, Reason::PROTOCOL_ERROR).into());
+            }
+            stream.native_read_binding = Some(binding);
+        }
         let (pseudo, fields) = frame.into_parts();
 
         if pseudo.protocol.is_some()

@@ -60,3 +60,75 @@ h2, Hyper and Tonic sources over bounded partial-I/O DuplexStream; normalization
 must preserve the exact application cohort rather than choosing newer cached
 versions. Source inventories, behavior mutants, ordinary compatibility, full
 feature/artifact/caller and native workflows remain separate acceptance gates.
+
+
+## Fixed-header native read and raw-message candidate (uncompiled)
+
+An explicit existing-registry hook enables same-IO/same-task fixed nine-byte
+HTTP/2 header reads before native payload BytesMut allocation or payload IO.
+Actual connection/stream lookup selects the same original scope before HPACK,
+HeaderMap, fields, strings or request construction. Ordinary builders keep the
+original framing path. Full frame and continuation byte backing capacities use
+explicit IPC subshares and actual paid growth overlaps. Partial frames preserve
+the same scope; continuation scope mismatch refuses before copy/HPACK.
+
+Typed actual binding passes from h2 Headers to its real Stream/RecvStream,
+Hyper Incoming, Tonic Body before erasure, and Streaming's exact contiguous
+DecodeBuf before Prost-owned fields. The original raw bytes/extent are observed,
+never a re-encoding of a decoded message. Missing raw observer hard-refuses;
+native compression and streaming RPC decoding are refused before their decoder
+work. No HTTP Extensions map or new carrier Arc/queue/task/connection is added.
+Tonic explicitly configured native servers use direct Hyper HTTP/2 in the same
+accept loop/service/connection task; ordinary auto-server behavior is unchanged.
+
+Native writer dispatch prepays/adopts its exact actual output BytesMut capacity
+and growth before checked native HEADERS/CONTINUATION encoding. Refusal propagates
+as a static existing rejection/io kind and cannot complete the HEADERS witness.
+Host's independent ADR-0265 source path emits literal never-index native fields;
+ordinary HPACK tables retain their previous semantics.
+
+This is uncompiled source groundwork, not full codec, provider, Source/Some or
+native acceptance. Worker matching lookup still hard-refuses while the canonical
+source bridge/full constructor/failure/outer-owner family installation is absent.
+Earlier Tonic Body/decoder Box/status/Prost-owned field allocations, h2 stream
+stores and all failure/alias/backing retirement need their original payments and
+source/caller/cohort/mutation/native gates. No positive native profile is opened.
+
+
+## Original encoded native sender candidate
+
+Grpc<NativeReservedChannel>::new_native independently compares the exact affine
+reservation's SAME ScopeRef before any request header/body constructor. Its
+server_streaming_native_encoded method sends the existing original-owned raw
+protobuf slice with one new complete original-paid five-byte gRPC prefix/payload
+backing, preserving the same RPC and wire bytes without re-encoding protobuf or
+JSON. A source-owned inline Body::NativeUnary holds that paid immutable alias;
+no generic EncodeBody/BoxBody/encoder future allocation is introduced. Its HTTP
+size hint matches the prior streaming path, avoiding new Content-Length behavior.
+
+A paid native HeaderMap holds TE/contenttype and the exact new timeout name/value
+backings. Timeout formatting uses nine stack bytes and matches existing unit/
+eight-digit selection; invalid huge duration returns a copy error before any
+constructor. Local binding/funding/input errors allocate no Status or message.
+Body Debug never prints private protobuf bytes. Existing input/base ownership,
+transport queues/futures/request/response shells and all receiver/decoder/error
+owners remain separate controlled original obligations; no UI residual applies.
+Persistent controllers use their genuine typed base in the already-prepared
+transport, while these bytes and temporary fields remain on the real current.
+
+The receiver path is deliberately unchanged by this sender candidate. The
+before-Prost identity observer, Status/Streaming/body decoding and actual
+receiver payment/retirement remain Runtime gates, never inferred from this
+sender's successful return. Root must run primary/source/harness checks,
+ordinary compatibility and actual caller mutations before any profile opens.
+Three private sender regressions exercise exact original protobuf bytes/prefix,
+paid alias retention, refusal without owned Status, and timeout compatibility.
+Child did not compile or execute any helper/test. No Source/Some/native claim.
+
+The independent checks/source-tests primary target now compiles actual
+src/lib.rs with the complete selected default transport/server/channel/router/
+codegen cohort and source-declared Rust1.88 floor. Package version0.14.6 keeps
+the actual env-based user-agent unchanged. Only quickcheck1.1.0/macros1.2.0
+are original upstream test additions; the source cohort helper rejects any
+unexpected version/source/checksum. Root alone normalizes its lock and runs
+private native sender/all unit/doc/strict gates. No child executed a check.

@@ -60,3 +60,36 @@ h2, Hyper and Tonic sources over bounded partial-I/O DuplexStream; normalization
 must preserve the exact application cohort rather than choosing newer cached
 versions. Source inventories, behavior mutants, ordinary compatibility, full
 feature/artifact/caller and native workflows remain separate acceptance gates.
+
+
+## Fixed-header native read and raw-message candidate (uncompiled)
+
+An explicit existing-registry hook enables same-IO/same-task fixed nine-byte
+HTTP/2 header reads before native payload BytesMut allocation or payload IO.
+Actual connection/stream lookup selects the same original scope before HPACK,
+HeaderMap, fields, strings or request construction. Ordinary builders keep the
+original framing path. Full frame and continuation byte backing capacities use
+explicit IPC subshares and actual paid growth overlaps. Partial frames preserve
+the same scope; continuation scope mismatch refuses before copy/HPACK.
+
+Typed actual binding passes from h2 Headers to its real Stream/RecvStream,
+Hyper Incoming, Tonic Body before erasure, and Streaming's exact contiguous
+DecodeBuf before Prost-owned fields. The original raw bytes/extent are observed,
+never a re-encoding of a decoded message. Missing raw observer hard-refuses;
+native compression and streaming RPC decoding are refused before their decoder
+work. No HTTP Extensions map or new carrier Arc/queue/task/connection is added.
+Tonic explicitly configured native servers use direct Hyper HTTP/2 in the same
+accept loop/service/connection task; ordinary auto-server behavior is unchanged.
+
+Native writer dispatch prepays/adopts its exact actual output BytesMut capacity
+and growth before checked native HEADERS/CONTINUATION encoding. Refusal propagates
+as a static existing rejection/io kind and cannot complete the HEADERS witness.
+Host's independent ADR-0265 source path emits literal never-index native fields;
+ordinary HPACK tables retain their previous semantics.
+
+This is uncompiled source groundwork, not full codec, provider, Source/Some or
+native acceptance. Worker matching lookup still hard-refuses while the canonical
+source bridge/full constructor/failure/outer-owner family installation is absent.
+Earlier Tonic Body/decoder Box/status/Prost-owned field allocations, h2 stream
+stores and all failure/alias/backing retirement need their original payments and
+source/caller/cohort/mutation/native gates. No positive native profile is opened.

@@ -18,6 +18,8 @@ use crate::rt::bounds::Http2ServerConnExec;
 use crate::service::HttpService;
 use crate::{common::time::Time, rt::Timer};
 
+pub use h2::native_read::{NativeCurrentReadBinding, NativeCurrentReadError, NativeCurrentReadHook, NativeCurrentReadResolver};
+
 pin_project! {
     /// A [`Future`](core::future::Future) representing an HTTP/2 connection, bound to a
     /// [`Service`](crate::service::Service), returned from
@@ -118,6 +120,12 @@ impl<E> Builder<E> {
             timer: Time::Empty,
             h2_builder: proto::h2::server::Config::default(),
         }
+    }
+
+    /// Install the genuine same-connection original registry before serving.
+    pub fn native_current_read_hook(&mut self, hook: NativeCurrentReadHook) -> &mut Self {
+        self.h2_builder.native_current_read = Some(hook);
+        self
     }
 
     /// Configures the maximum number of pending reset streams allowed before a GOAWAY will be sent.

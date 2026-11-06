@@ -42,6 +42,7 @@ const DEFAULT_MAX_LOCAL_ERROR_RESET_STREAMS: usize = 1024;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Config {
+    pub(crate) native_current_read: Option<h2::native_read::NativeCurrentReadHook>,
     pub(crate) adaptive_window: bool,
     pub(crate) initial_conn_window_size: u32,
     pub(crate) initial_stream_window_size: u32,
@@ -61,6 +62,7 @@ pub(crate) struct Config {
 impl Default for Config {
     fn default() -> Config {
         Config {
+            native_current_read: None,
             adaptive_window: false,
             initial_conn_window_size: DEFAULT_CONN_WINDOW,
             initial_stream_window_size: DEFAULT_STREAM_WINDOW,
@@ -133,6 +135,9 @@ where
         timer: Time,
     ) -> Server<T, S, B, E> {
         let mut builder = h2::server::Builder::default();
+        if let Some(hook) = config.native_current_read.as_ref() {
+            builder.native_current_read_hook(hook.clone());
+        }
         builder
             .initial_window_size(config.initial_stream_window_size)
             .initial_connection_window_size(config.initial_conn_window_size)

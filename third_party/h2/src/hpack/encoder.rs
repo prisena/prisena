@@ -96,6 +96,43 @@ impl Encoder {
         }
     }
 
+    /// Encode the selected private native block as never-index literals. No
+    /// native Header is inserted into, or aliased by, the persistent table.
+    pub(crate) fn encode_native<I>(
+        &mut self, headers: I, dst: &mut BytesMut,
+        scope: &bytes::native_funding::ScopeRef,
+    ) -> Result<(), super::DecoderError>
+    where I: IntoIterator<Item = Header<Option<HeaderName>>>,
+    {
+        let actual = dst.native_requested_layouts().map_err(|_| super::DecoderError::NativeFunding)?;
+        let share = [bytes::native_funding::IpcSubshare { layout_index: 0, bytes: actual[0].layout.size() }];
+        dst.try_attach_native_scope_request(scope, bytes::native_funding::IpcCharge::Subshares(&share))
+            .map_err(|_| super::DecoderError::NativeFunding)?;
+        if dst.capacity().saturating_sub(dst.len()) < 32 {
+            return Err(super::DecoderError::NativeFunding);
+        }
+        // Size updates retire only ordinary existing entries and allocate no
+        // new table backing. Their bounded wire prefix is already prepaid.
+        self.encode_size_updates(dst);
+        let mut last_name: Option<HeaderName> = None;
+        for header in headers {
+            match header.reify() {
+                Ok(header) => {
+                    encode_native_literal(header.name().as_slice(), header.value_slice(), dst)?;
+                    last_name = match header {
+                        Header::Field { name, .. } => Some(name),
+                        _ => None,
+                    };
+                }
+                Err(value) => {
+                    let name = last_name.as_ref().ok_or(super::DecoderError::InvalidRepresentation)?;
+                    encode_native_literal(name.as_str().as_bytes(), value.as_bytes(), dst)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn encode_size_updates(&mut self, dst: &mut BytesMut) {
         match self.size_update.take() {
             Some(SizeUpdate::One(val)) => {
@@ -186,6 +223,20 @@ impl Default for Encoder {
     fn default() -> Encoder {
         Encoder::new(4096, 0)
     }
+}
+
+fn encode_native_literal(name: &[u8], value: &[u8], dst: &mut BytesMut) -> Result<(), super::DecoderError> {
+    let needed = name.len().checked_add(value.len()).and_then(|v| v.checked_add(21))
+        .ok_or(super::DecoderError::NativeFunding)?;
+    if dst.capacity().saturating_sub(dst.len()) < needed {
+        return Err(super::DecoderError::NativeFunding);
+    }
+    // Literal header field never indexed, name index zero. Raw string encoding
+    // avoids a temporary Huffman buffer; all destination bytes were prepaid.
+    dst.put_u8(0x10);
+    encode_int(name.len(), 7, 0, dst); dst.put_slice(name);
+    encode_int(value.len(), 7, 0, dst); dst.put_slice(value);
+    Ok(())
 }
 
 fn encode_size_update(val: usize, dst: &mut BytesMut) {

@@ -15,6 +15,7 @@ hyper-util={version="=0.1.20",features=["tokio"]}
 tower={version="=0.5.3",features=["util"]}
 [patch.crates-io]
 bytes={path="../bytes"}
+http={path="../http"}
 h2={path="../h2"}
 hyper={path="../hyper"}
 tonic={path="../tonic"}

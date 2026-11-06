@@ -354,6 +354,11 @@ impl<B> SendRequest<B>
 where
     B: Buf,
 {
+    /// Capture local source affinity during ordinary connection setup. No new
+    /// transport/stream/RPC/allocation or native funding authority is created.
+    pub fn native_connection_origin(&self)->crate::native_connection_origin::NativeConnectionOrigin {
+        self.inner.native_connection_origin()
+    }
     /// Queue a genuine already-original-prepaid fixed bootstrap wake on the
     /// existing connection/task/writer. No HTTP request or new stream is made.
     /// Refusal returns the exact original transient owner, without mutation.
@@ -1658,6 +1663,18 @@ impl Peer {
         protocol: Option<Protocol>,
         end_of_stream: bool,
     ) -> Result<Headers, SendError> {
+        Self::convert_send_message_scoped(id, request, protocol, end_of_stream, None)
+    }
+    pub(crate) fn convert_send_message_native(
+        id: StreamId, request: Request<()>, protocol: Option<Protocol>, end_of_stream: bool,
+        scope: &bytes::native_funding::ScopeRef,
+    ) -> Result<Headers, SendError> {
+        Self::convert_send_message_scoped(id, request, protocol, end_of_stream, Some(scope))
+    }
+    fn convert_send_message_scoped(
+        id: StreamId, request: Request<()>, protocol: Option<Protocol>, end_of_stream: bool,
+        scope: Option<&bytes::native_funding::ScopeRef>,
+    ) -> Result<Headers, SendError> {
         use http::request::Parts;
 
         let (
@@ -1675,7 +1692,13 @@ impl Peer {
 
         // Build the set pseudo header set. All requests will include `method`
         // and `path`.
-        let mut pseudo = Pseudo::request(method, uri, protocol);
+        if let Some(scope) = scope {
+            headers.validate_native_scope(scope).map_err(|_| UserError::Rejected)?;
+        }
+        let mut pseudo = match scope {
+            Some(scope) => Pseudo::request_native(method, uri, protocol, scope).map_err(|_| UserError::Rejected)?,
+            None => Pseudo::request(method, uri, protocol),
+        };
 
         if pseudo.scheme.is_none() {
             // If the scheme is not set, then there are a two options.
@@ -1712,6 +1735,9 @@ impl Peer {
             frame.set_end_stream()
         }
 
+        if let Some(scope) = scope {
+            frame = frame.try_attach_native_scope(scope).map_err(|_| UserError::Rejected)?;
+        }
         Ok(frame)
     }
 }

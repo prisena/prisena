@@ -145,6 +145,34 @@ fn try_parse_grpc_timeout(
     Ok(Some(duration))
 }
 
+#[cfg(feature = "channel")]
+impl<S> Service<crate::transport::channel::ChannelCommand> for GrpcTimeout<S>
+where
+    S: Service<crate::transport::channel::ChannelCommand>,
+    S::Error: Into<crate::BoxError>,
+{
+    type Response = S::Response;
+    type Error = crate::BoxError;
+    type Future = ResponseFuture<S::Future>;
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        self.inner.poll_ready(cx).map_err(Into::into)
+    }
+    fn call(&mut self, command: crate::transport::channel::ChannelCommand) -> Self::Future {
+        let timeout = command.request.as_ref().and_then(|request| {
+            let client = try_parse_grpc_timeout(request.headers()).unwrap_or(None);
+            match (client, self.server_timeout) {
+                (None, None) => None,
+                (Some(d), None) | (None, Some(d)) => Some(d),
+                (Some(a), Some(b)) => Some(a.min(b)),
+            }
+        });
+        ResponseFuture {
+            inner: self.inner.call(command),
+            sleep: timeout.map(tokio::time::sleep),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -258,33 +286,5 @@ mod tests {
             .collect();
 
         String::from_utf8(bytes).unwrap()
-    }
-}
-
-#[cfg(feature = "channel")]
-impl<S> Service<crate::transport::channel::ChannelCommand> for GrpcTimeout<S>
-where
-    S: Service<crate::transport::channel::ChannelCommand>,
-    S::Error: Into<crate::BoxError>,
-{
-    type Response = S::Response;
-    type Error = crate::BoxError;
-    type Future = ResponseFuture<S::Future>;
-    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        self.inner.poll_ready(cx).map_err(Into::into)
-    }
-    fn call(&mut self, command: crate::transport::channel::ChannelCommand) -> Self::Future {
-        let timeout = command.request.as_ref().and_then(|request| {
-            let client = try_parse_grpc_timeout(request.headers()).unwrap_or(None);
-            match (client, self.server_timeout) {
-                (None, None) => None,
-                (Some(d), None) | (None, Some(d)) => Some(d),
-                (Some(a), Some(b)) => Some(a.min(b)),
-            }
-        });
-        ResponseFuture {
-            inner: self.inner.call(command),
-            sleep: timeout.map(tokio::time::sleep),
-        }
     }
 }

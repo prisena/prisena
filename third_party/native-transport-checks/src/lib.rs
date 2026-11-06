@@ -266,3 +266,52 @@ async fn actual_tonic_fifo_reserved_service_is_affine_and_header_witness_ignores
     peer.abort();
     let _ = peer.await;
 }
+
+
+#[tokio::test]
+async fn actual_origin_capture_uses_same_tonic_fifo_without_http_or_response_serialization() {
+    async fn pair()->(tonic::transport::Channel,tokio::task::JoinHandle<()>,Arc<AtomicUsize>,Arc<tokio::sync::Notify>) {
+        let (client,server)=tokio::io::duplex(32768);
+        let seen=Arc::new(AtomicUsize::new(0));let count=seen.clone();
+        let release=Arc::new(tokio::sync::Notify::new());let gate=release.clone();
+        let peer=tokio::spawn(async move {
+            let mut connection=h2::server::handshake(server).await.unwrap();
+            let mut pending=Vec::new();
+            loop {tokio::select!{
+                request=connection.accept()=>match request {
+                    Some(Ok((request,response)))=>{assert_eq!(request.uri().path(),"/ordinary");count.fetch_add(1,Ordering::AcqRel);pending.push(response);},
+                    _=>break,
+                },
+                _=gate.notified()=>{for mut response in pending.drain(..){response.send_response(http::Response::new(()),true).unwrap();}},
+            }}
+        });
+        let stream=Arc::new(Mutex::new(Some(client)));
+        let channel=tonic::transport::Endpoint::from_static("http://same-label.invalid")
+            .connect_with_connector(tower::service_fn(move |_| {
+                let stream=stream.lock().unwrap().take().ok_or_else(||std::io::Error::from(std::io::ErrorKind::NotConnected));
+                async move {stream.map(hyper_util::rt::TokioIo::new)}
+            })).await.unwrap();
+        (channel,peer,seen,release)
+    }
+    let (mut a,peer_a,seen_a,release_a)=pair().await;
+    let (mut b,peer_b,seen_b,_release_b)=pair().await;
+    let origin_a=a.capture_native_connection_origin().await.unwrap();
+    let clone_origin_a=a.clone().capture_native_connection_origin().await.unwrap();
+    let origin_b=b.capture_native_connection_origin().await.unwrap();
+    assert!(origin_a.is_same_connection(&clone_origin_a));
+    assert!(!origin_a.is_same_connection(&origin_b),"same URI/labels cannot substitute actual connection origin");
+    assert_eq!(seen_a.load(Ordering::Acquire),0,"capture emits no HTTP RPC");
+    assert_eq!(seen_b.load(Ordering::Acquire),0);
+    let response=a.ready().await.unwrap().call(http::Request::builder().uri("/ordinary").body(tonic::body::Body::empty()).unwrap());
+    let captured=tokio::time::timeout(std::time::Duration::from_secs(3),a.capture_native_connection_origin()).await.unwrap().unwrap();
+    assert!(origin_a.is_same_connection(&captured),"real FIFO metadata capture follows same actual Channel");
+    let mut response=Box::pin(response);
+    assert!(std::future::poll_fn(|cx|std::task::Poll::Ready(std::future::Future::poll(response.as_mut(),cx).is_pending())).await,
+        "metadata FIFO capture must not wait for outstanding server response");
+    tokio::time::timeout(std::time::Duration::from_secs(3),async{
+        while seen_a.load(Ordering::Acquire)==0 {tokio::task::yield_now().await;}
+    }).await.unwrap();
+    release_a.notify_one();assert_eq!(response.await.unwrap().status(),http::StatusCode::OK);
+    drop(origin_a);drop(clone_origin_a);drop(origin_b);drop(captured);drop(a);drop(b);
+    peer_a.abort();peer_b.abort();let _=peer_a.await;let _=peer_b.await;
+}

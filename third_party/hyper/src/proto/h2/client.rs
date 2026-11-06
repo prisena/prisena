@@ -447,6 +447,10 @@ where
     B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
     T: Read + Write + Unpin,
 {
+    pub(crate) fn native_connection_origin(&self)->h2::native_connection_origin::NativeConnectionOrigin {
+        self.h2_tx.native_connection_origin()
+    }
+
     pub(crate) fn is_extended_connect_protocol_enabled(&self) -> bool {
         self.h2_tx.is_extended_connect_protocol_enabled()
     }

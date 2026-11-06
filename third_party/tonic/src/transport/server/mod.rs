@@ -1,5 +1,7 @@
 //! Server implementation and builder.
 
+pub use hyper::server::conn::http2::{NativeCurrentReadBinding, NativeCurrentReadError, NativeCurrentReadHook, NativeCurrentReadResolver};
+
 mod conn;
 mod display_error_stack;
 mod incoming;
@@ -107,6 +109,7 @@ pub struct Server<L = Identity> {
     http2_max_pending_accept_reset_streams: Option<usize>,
     http2_max_local_error_reset_streams: Option<usize>,
     http2_max_header_list_size: Option<u32>,
+    native_current_read: Option<hyper::server::conn::http2::NativeCurrentReadHook>,
     max_frame_size: Option<u32>,
     accept_http1: bool,
     service_builder: ServiceBuilder<L>,
@@ -136,6 +139,7 @@ impl Default for Server<Identity> {
             http2_max_pending_accept_reset_streams: None,
             http2_max_local_error_reset_streams: None,
             http2_max_header_list_size: None,
+            native_current_read: None,
             max_frame_size: None,
             accept_http1: false,
             service_builder: Default::default(),
@@ -376,6 +380,8 @@ impl<L> Server<L> {
 
     /// Configures the maximum number of local reset streams allowed before a GOAWAY will be sent.
     ///
+    /// Sets the max size of received header frames.
+    ///
     /// This will default to whatever the default in hyper is.
     #[must_use]
     pub fn http2_max_local_error_reset_streams(self, max: Option<usize>) -> Self {
@@ -449,6 +455,14 @@ impl<L> Server<L> {
             tcp_nodelay: enabled,
             ..self
         }
+    }
+
+    /// Bind the actual registry before reading frame payload or HPACK state.
+    /// Explicit native configuration uses direct HTTP/2 on the SAME existing
+    /// accept loop, IO, service and connection task. It adds no source family.
+    pub fn native_current_read_hook(mut self, hook: hyper::server::conn::http2::NativeCurrentReadHook) -> Self {
+        self.native_current_read = Some(hook);
+        self
     }
 
     /// Sets the max size of received header frames.
@@ -642,6 +656,7 @@ impl<L> Server<L> {
             http2_adaptive_window: self.http2_adaptive_window,
             http2_max_pending_accept_reset_streams: self.http2_max_pending_accept_reset_streams,
             http2_max_header_list_size: self.http2_max_header_list_size,
+            native_current_read: self.native_current_read,
             http2_max_local_error_reset_streams: self.http2_max_local_error_reset_streams,
             max_frame_size: self.max_frame_size,
             accept_http1: self.accept_http1,
@@ -770,6 +785,7 @@ impl<L> Server<L> {
         let max_concurrent_streams = self.max_concurrent_streams;
         let timeout = self.timeout;
         let max_header_list_size = self.http2_max_header_list_size;
+        let native_current_read = self.native_current_read.clone();
         let max_frame_size = self.max_frame_size;
         let http2_only = !self.accept_http1;
 
@@ -824,6 +840,23 @@ impl<L> Server<L> {
             builder
         };
 
+        let native_server = native_current_read.map(|hook| {
+            let mut builder = hyper::server::conn::http2::Builder::new(TokioExecutor::new());
+            builder.native_current_read_hook(hook)
+                .timer(TokioTimer::new())
+                .initial_connection_window_size(init_connection_window_size)
+                .initial_stream_window_size(init_stream_window_size)
+                .max_concurrent_streams(max_concurrent_streams)
+                .keep_alive_interval(http2_keepalive_interval)
+                .keep_alive_timeout(http2_keepalive_timeout)
+                .adaptive_window(http2_adaptive_window.unwrap_or_default())
+                .max_pending_accept_reset_streams(http2_max_pending_accept_reset_streams)
+                .max_local_error_reset_streams(http2_max_local_error_reset_streams)
+                .max_frame_size(max_frame_size);
+            if let Some(max) = max_header_list_size { builder.max_header_list_size(max); }
+            builder
+        });
+
         let (signal_tx, signal_rx) = tokio::sync::watch::channel(());
         let signal_tx = Arc::new(signal_tx);
 
@@ -859,7 +892,11 @@ impl<L> Server<L> {
                     let hyper_io = TokioIo::new(io);
                     let hyper_svc = TowerToHyperService::new(req_svc.map_request(|req: Request<Incoming>| req.map(Body::new)));
 
-                    serve_connection(hyper_io, hyper_svc, server.clone(), graceful.then(|| signal_rx.clone()), max_connection_age, max_connection_age_grace);
+                    if let Some(native) = native_server.as_ref() {
+                        serve_native_connection(hyper_io, hyper_svc, native.clone(), graceful.then(|| signal_rx.clone()), max_connection_age, max_connection_age_grace);
+                    } else {
+                        serve_connection(hyper_io, hyper_svc, server.clone(), graceful.then(|| signal_rx.clone()), max_connection_age, max_connection_age_grace);
+                    }
                 }
             }
         }
@@ -940,6 +977,67 @@ fn serve_connection<B, IO, S, E>(
                     rv = &mut conn => {
                         if let Err(err) = rv {
                             debug!("failed serving connection: {}", DisplayErrorStack(&*err));
+                        }
+                        break;
+                    },
+                    timeout_action = &mut connection_timeout => {
+                        match timeout_action {
+                            TimeoutAction::GracefulShutdown => {
+                                conn.as_mut().graceful_shutdown();
+                            },
+                            TimeoutAction::ForcefulShutdown => {
+                                debug!("forcefully closed connection");
+                                break;
+                            }
+                        }
+                    },
+                    _ = &mut sig => {
+                        conn.as_mut().graceful_shutdown();
+                    },
+                }
+            }
+        }
+
+        drop(watcher);
+        trace!("connection closed");
+    });
+}
+
+fn serve_native_connection<B, IO, S, E>(
+    hyper_io: IO,
+    hyper_svc: S,
+    builder: hyper::server::conn::http2::Builder<E>,
+    mut watcher: Option<tokio::sync::watch::Receiver<()>>,
+    max_connection_age: Option<Duration>,
+    max_connection_age_grace: Option<Duration>,
+) where
+    B: http_body::Body + Send + 'static,
+    B::Data: Send,
+    B::Error: Into<Box<dyn std::error::Error + Send + Sync>> + Send + Sync,
+    IO: hyper::rt::Read + hyper::rt::Write + Unpin + Send + 'static,
+    S: HyperService<Request<Incoming>, Response = Response<B>> + Clone + Send + 'static,
+    S::Future: Send + 'static,
+    S::Error: Into<Box<dyn std::error::Error + Send + Sync>> + Send,
+    E: hyper::rt::bounds::Http2ServerConnExec<S::Future, B> + Send + Sync + 'static,
+{
+    tokio::spawn(async move {
+        {
+            let mut sig = pin!(Fuse {
+                inner: watcher.as_mut().map(|w| w.changed()),
+            });
+
+            let mut conn = pin!(builder.serve_connection(hyper_io, hyper_svc));
+
+            let mut connection_timeout = pin!(connection_timeout_future(
+                max_connection_age,
+                max_connection_age_grace,
+            ));
+
+            loop {
+                tokio::select! {
+                    rv = &mut conn => {
+                        if let Err(err) = rv {
+                            debug!("failed serving connection: {}", DisplayErrorStack(&err));
                         }
                         break;
                     },

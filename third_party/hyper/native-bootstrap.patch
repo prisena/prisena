@@ -1,10 +1,11 @@
 --- a/src/client/conn/http2.rs
 +++ b/src/client/conn/http2.rs
-@@ -22,13 +22,80 @@
+@@ -22,13 +22,83 @@
  
  /// The sender side of an established connection.
  pub struct SendRequest<B> {
 -    dispatch: dispatch::UnboundedSender<Request<B>, Response<IncomingBody>>,
++    native_origin: h2::native_connection_origin::NativeConnectionOrigin,
 +    dispatch: dispatch::UnboundedSender<ClientCommand<B>, Response<IncomingBody>>,
  }
  
@@ -12,11 +13,13 @@
      fn clone(&self) -> SendRequest<B> {
          SendRequest {
              dispatch: self.dispatch.clone(),
++            native_origin: self.native_origin.clone(),
 +        }
 +    }
 +}
 +
 +/// Original-prepaid fixed h2 wake; no HTTP request, stream or native authority.
++pub use h2::native_connection_origin::NativeConnectionOrigin;
 +pub use h2::native_bootstrap::{
 +    BootstrapOwner as NativeBootstrapOwner, BootstrapWake as NativeBootstrapWake,
 +};
@@ -82,7 +85,18 @@
          }
      }
  }
-@@ -130,6 +197,71 @@
+@@ -91,6 +161,10 @@
+ // ===== impl SendRequest
+ 
+ impl<B> SendRequest<B> {
++    /// Actual existing h2 source affinity, without a new carrier allocation.
++    /// Full native generation additionally requires actual IO/handshake proof.
++    pub fn native_connection_origin(&self)->NativeConnectionOrigin {self.native_origin.clone()}
++
+     /// Polls to determine whether this sender can be used yet for a request.
+     ///
+     /// If the associated connection is closed, this returns an Error.
+@@ -130,6 +204,71 @@
  where
      B: Body + 'static,
  {
@@ -154,7 +168,7 @@
      /// Sends a `Request` on the associated connection.
      ///
      /// Returns a future that if successful, yields the `Response`.
-@@ -151,7 +283,7 @@
+@@ -151,7 +290,7 @@
          &mut self,
          req: Request<B>,
      ) -> impl Future<Output = crate::Result<Response<IncomingBody>>> {
@@ -163,7 +177,7 @@
  
          async move {
              match sent {
-@@ -182,12 +314,15 @@
+@@ -182,12 +321,15 @@
          &mut self,
          req: Request<B>,
      ) -> impl Future<Output = Result<Response<IncomingBody>, TrySendError<Request<B>>>> {
@@ -181,7 +195,7 @@
                      // this is definite bug if it happens, but it shouldn't happen!
                      Err(_) => panic!("dispatch dropped without returning error"),
                  },
-@@ -196,7 +331,7 @@
+@@ -196,7 +338,7 @@
                      let error = crate::Error::new_canceled().with("connection was not ready");
                      Err(TrySendError {
                          error,
@@ -190,6 +204,14 @@
                      })
                  }
              }
+@@ -568,6 +710,7 @@
+                 .await?;
+             Ok((
+                 SendRequest {
++                    native_origin: h2.native_connection_origin(),
+                     dispatch: tx.unbound(),
+                 },
+                 Connection {
 --- a/src/proto/h2/client.rs
 +++ b/src/proto/h2/client.rs
 @@ -32,7 +32,10 @@
@@ -213,7 +235,18 @@
  }
  
  impl<B: Body> Unpin for FutCtx<B> {}
-@@ -698,12 +701,39 @@
+@@ -444,6 +447,10 @@
+     B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+     T: Read + Write + Unpin,
+ {
++    pub(crate) fn native_connection_origin(&self)->h2::native_connection_origin::NativeConnectionOrigin {
++        self.h2_tx.native_connection_origin()
++    }
++
+     pub(crate) fn is_extended_connect_protocol_enabled(&self) -> bool {
+         self.h2_tx.is_extended_connect_protocol_enabled()
+     }
+@@ -698,12 +705,39 @@
              }
  
              match self.req_rx.poll_recv(cx) {
@@ -254,7 +287,7 @@
                      let (head, body) = req.into_parts();
                      let mut req = ::http::Request::from_parts(head, ());
                      super::strip_connection_headers(req.headers_mut(), super::MessageKind::Request);
-@@ -732,7 +762,14 @@
+@@ -732,7 +766,14 @@
                          req.extensions_mut().insert(protocol.into_inner());
                      }
  
@@ -402,3 +435,74 @@
                  Poll::Ready(())
              }
          }
+--- a/src/body/incoming.rs
++++ b/src/body/incoming.rs
+@@ -100,6 +100,16 @@
+ const WANT_READY: usize = 2;
+ 
+ impl Incoming {
++    /// Preserve the actual h2 original binding before a caller erases this
++    /// Incoming body. Ordinary bodies return None; no carrier Arc is created.
++    #[cfg(all(feature = "http2", any(feature = "client", feature = "server")))]
++    pub fn native_current_read_binding(&self) -> Option<h2::native_read::NativeCurrentReadBinding> {
++        match &self.kind {
++            Kind::H2 { recv, .. } => recv.native_current_read_binding(),
++            _ => None,
++        }
++    }
++
+     /// Create a `Body` stream with an associated sender half.
+     ///
+     /// Useful when wanting to stream chunks from another thread.
+--- a/src/proto/h2/server.rs
++++ b/src/proto/h2/server.rs
+@@ -42,6 +42,7 @@
+ 
+ #[derive(Clone, Debug)]
+ pub(crate) struct Config {
++    pub(crate) native_current_read: Option<h2::native_read::NativeCurrentReadHook>,
+     pub(crate) adaptive_window: bool,
+     pub(crate) initial_conn_window_size: u32,
+     pub(crate) initial_stream_window_size: u32,
+@@ -61,6 +62,7 @@
+ impl Default for Config {
+     fn default() -> Config {
+         Config {
++            native_current_read: None,
+             adaptive_window: false,
+             initial_conn_window_size: DEFAULT_CONN_WINDOW,
+             initial_stream_window_size: DEFAULT_STREAM_WINDOW,
+@@ -133,6 +135,9 @@
+         timer: Time,
+     ) -> Server<T, S, B, E> {
+         let mut builder = h2::server::Builder::default();
++        if let Some(hook) = config.native_current_read.as_ref() {
++            builder.native_current_read_hook(hook.clone());
++        }
+         builder
+             .initial_window_size(config.initial_stream_window_size)
+             .initial_connection_window_size(config.initial_conn_window_size)
+--- a/src/server/conn/http2.rs
++++ b/src/server/conn/http2.rs
+@@ -17,6 +17,8 @@
+ use crate::rt::bounds::Http2ServerConnExec;
+ use crate::service::HttpService;
+ use crate::{common::time::Time, rt::Timer};
++
++pub use h2::native_read::{NativeCurrentReadBinding, NativeCurrentReadError, NativeCurrentReadHook, NativeCurrentReadResolver};
+ 
+ pin_project! {
+     /// A [`Future`](core::future::Future) representing an HTTP/2 connection, bound to a
+@@ -118,6 +120,12 @@
+             timer: Time::Empty,
+             h2_builder: proto::h2::server::Config::default(),
+         }
++    }
++
++    /// Install the genuine same-connection original registry before serving.
++    pub fn native_current_read_hook(&mut self, hook: NativeCurrentReadHook) -> &mut Self {
++        self.h2_builder.native_current_read = Some(hook);
++        self
+     }
+ 
+     /// Configures the maximum number of pending reset streams allowed before a GOAWAY will be sent.

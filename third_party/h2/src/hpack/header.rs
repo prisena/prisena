@@ -102,6 +102,73 @@ impl Header {
         }
     }
 
+    pub(crate) fn new_native(
+        name: &[u8],
+        value: &[u8],
+        scope: &bytes::native_funding::ScopeRef,
+    ) -> Result<Header, DecoderError> {
+        use bytes::native_funding::{IpcCharge, IpcSubshare};
+        if name.is_empty() {
+            return Err(DecoderError::NeedMore(NeedMore::UnexpectedEndOfStream));
+        }
+        let share = [IpcSubshare { layout_index: 0, bytes: value.len() }];
+        if name[0] != b':' {
+            let name_share = [IpcSubshare { layout_index: 0, bytes: name.len() }];
+            let name = HeaderName::try_from_native_lowercase_bytes_request(
+                name, scope, IpcCharge::Subshares(&name_share),
+            ).map_err(|_| DecoderError::NativeFunding)?;
+            let value = HeaderValue::try_from_native_bytes_request(
+                value, scope, IpcCharge::Subshares(&share),
+            ).map_err(|_| DecoderError::NativeFunding)?;
+            return Ok(Header::Field { name, value });
+        }
+        match &name[1..] {
+            b"method" => Ok(Header::Method(http::Method::try_from_native_bytes_request(
+                value, scope, IpcCharge::Subshares(&share),
+            ).map_err(|_| DecoderError::NativeFunding)?)),
+            b"status" => Ok(Header::Status(StatusCode::from_bytes(value)?)),
+            b"authority" | b"scheme" | b"path" | b"protocol" => {
+                // This exact source constructor creates a new full-capacity IPC
+                // byte backing; it never adopts an unknown old table alias.
+                let bytes = bytes::BytesMut::try_copy_native_request(
+                    value, scope, IpcCharge::Subshares(&share),
+                ).map_err(|_| DecoderError::NativeFunding)?.freeze();
+                match &name[1..] {
+                    b"authority" => Ok(Header::Authority(BytesStr::try_from(bytes)?)),
+                    b"scheme" => Ok(Header::Scheme(BytesStr::try_from(bytes)?)),
+                    b"path" => Ok(Header::Path(BytesStr::try_from(bytes)?)),
+                    b"protocol" => Ok(Header::Protocol(Protocol::try_from(bytes)?)),
+                    _ => unreachable!("closed pseudo-header branch"),
+                }
+            }
+            _ => Err(DecoderError::InvalidPseudoheader),
+        }
+    }
+    pub(crate) fn has_native_backing(&self) -> bool {
+        match self {
+            Header::Field { name, value } => {
+                matches!(name.native_requested_layouts(), Ok(Some(_)))
+                    || matches!(value.native_requested_layouts(), Ok(Some(_)))
+            }
+            Header::Authority(value) | Header::Scheme(value) | Header::Path(value) => value.0.is_native_funded(),
+            Header::Method(value) => matches!(value.native_requested_layouts(), Ok(Some(_))),
+            Header::Protocol(value) => value.is_native_funded(),
+            Header::Status(_) => false,
+        }
+    }
+    pub(crate) fn try_copy_native(
+        &self,
+        scope: &bytes::native_funding::ScopeRef,
+    ) -> Result<Header, DecoderError> {
+        let mut copied = Self::new_native(self.name().as_slice(), self.value_slice(), scope)?;
+        if let (Header::Field { value: old, .. }, Header::Field { value: new, .. }) =
+            (self, &mut copied)
+        {
+            new.set_sensitive(old.is_sensitive());
+        }
+        Ok(copied)
+    }
+
     pub fn len(&self) -> usize {
         match *self {
             Header::Field {
@@ -264,6 +331,9 @@ impl<'a> Name<'a> {
 // ===== impl BytesStr =====
 
 impl BytesStr {
+    pub(crate) fn is_native_funded(&self) -> bool {
+        self.0.is_native_funded()
+    }
     pub(crate) const fn from_static(value: &'static str) -> Self {
         BytesStr(Bytes::from_static(value.as_bytes()))
     }

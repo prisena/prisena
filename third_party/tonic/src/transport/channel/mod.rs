@@ -69,6 +69,7 @@ pub struct Channel {
 }
 
 /// Genuine prior-original-prepaid fixed wake; no HTTP request or native qualifier.
+pub use hyper::client::conn::http2::NativeConnectionOrigin;
 pub use hyper::client::conn::http2::{NativeBootstrapOwner, NativeBootstrapWake};
 /// Original-paid affine actual stream reservation and local write witness.
 pub use hyper::client::conn::http2::{
@@ -78,38 +79,50 @@ pub use hyper::client::conn::http2::{
 pub(crate) struct ChannelReply {
     pub(crate) response: Option<Response<Body>>,
     pub(crate) reservation: Option<NativeCurrentStreamReservation>,
+    pub(crate) origin: Option<NativeConnectionOrigin>,
 }
 impl ChannelReply {
     pub(crate) fn response(response: Response<Body>) -> Self {
         Self {
             response: Some(response),
             reservation: None,
+            origin: None,
         }
     }
     pub(crate) fn reserved(reservation: NativeCurrentStreamReservation) -> Self {
         Self {
             response: None,
             reservation: Some(reservation),
+            origin: None,
         }
+    }
+    pub(crate) fn origin(origin: NativeConnectionOrigin)->Self {
+        Self { response:None,reservation:None,origin:Some(origin) }
     }
     pub(crate) fn empty() -> Self {
         Self {
             response: None,
             reservation: None,
+            origin: None,
         }
     }
 }
 // Both resource variants use the existing service queue. Fields are real
 // optional resources, not artificial enum padding or an additional channel.
 pub(crate) struct ChannelCommand {
+    pub(crate) capture_origin: bool,
     pub(crate) request: Option<Request<Body>>,
     pub(crate) bootstrap: Option<NativeBootstrapWake>,
     pub(crate) reserve: Option<NativeCurrentStreamRequest>,
     pub(crate) reserved: Option<NativeCurrentStreamReservation>,
 }
 impl ChannelCommand {
+    fn capture_origin()->Self {
+        Self {capture_origin:true,request:None,bootstrap:None,reserve:None,reserved:None}
+    }
     fn request(request: Request<Body>) -> Self {
         Self {
+            capture_origin: false,
             request: Some(request),
             bootstrap: None,
             reserve: None,
@@ -118,6 +131,7 @@ impl ChannelCommand {
     }
     fn bootstrap(bootstrap: NativeBootstrapWake) -> Self {
         Self {
+            capture_origin: false,
             request: None,
             bootstrap: Some(bootstrap),
             reserve: None,
@@ -126,6 +140,7 @@ impl ChannelCommand {
     }
     fn reserve(request: NativeCurrentStreamRequest) -> Self {
         Self {
+            capture_origin: false,
             request: None,
             bootstrap: None,
             reserve: Some(request),
@@ -134,6 +149,7 @@ impl ChannelCommand {
     }
     fn reserved(request: Request<Body>, reserved: NativeCurrentStreamReservation) -> Self {
         Self {
+            capture_origin: false,
             request: Some(request),
             bootstrap: None,
             reserve: None,
@@ -150,6 +166,14 @@ pub struct ResponseFuture {
 }
 
 impl Channel {
+    /// Capture the actual existing connection origin on the SAME service FIFO
+    /// during ordinary setup, before HDFS ownership. This emits no HTTP RPC or
+    /// stream and creates no generation/funding qualifier by itself.
+    pub async fn capture_native_connection_origin(&mut self)->Result<NativeConnectionOrigin,super::Error> {
+        let service=self.svc.ready().await.map_err(super::Error::from_source)?;
+        let mut reply=service.call(ChannelCommand::capture_origin()).await.map_err(super::Error::from_source)?;
+        reply.origin.take().ok_or_else(||super::Error::from_source(std::io::Error::from(std::io::ErrorKind::InvalidData)))
+    }
     /// Reserve on THIS existing service/dispatch FIFO and actual h2 connection.
     /// No HTTP request or HEADERS is emitted. Genuine payment precedes request.
     pub async fn reserve_native_current_stream(
@@ -365,6 +389,13 @@ impl fmt::Debug for ResponseFuture {
 pub struct NativeReservedChannel {
     channel: Channel,
     reservation: Option<NativeCurrentStreamReservation>,
+}
+impl NativeReservedChannel {
+    /// SAME actual affine reservation's current scope; no binding is inferred
+    /// from a request/header, connection pointer or equal amount.
+    pub fn native_current_physical_scope(&self) -> Option<bytes::native_funding::ScopeRef> {
+        self.reservation.as_ref().and_then(NativeCurrentStreamReservation::physical_scope)
+    }
 }
 impl std::fmt::Debug for NativeReservedChannel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

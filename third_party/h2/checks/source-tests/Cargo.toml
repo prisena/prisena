@@ -8,6 +8,7 @@ publish = false
 [workspace]
 
 [lib]
+name="prisena_h2_combined_r3_20261106"
 path = "../../src/lib.rs"
 
 [features]
@@ -129,3 +130,7 @@ app_graph_windows_sys_0_61_2 = { package = "windows-sys", version = "=0.61.2", d
 rand = { package = "rand", version = "=0.10.2", default-features = false }
 app_test_graph_zerocopy_0_8_55 = { package = "zerocopy", version = "=0.8.55", default-features = false }
 app_test_graph_zerocopy_derive_0_8_55 = { package = "zerocopy-derive", version = "=0.8.55", default-features = false }
+
+[patch.crates-io]
+bytes = { path = "../../../bytes" }
+http = { path = "../../../http" }

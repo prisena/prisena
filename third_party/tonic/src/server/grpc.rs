@@ -402,6 +402,11 @@ where
         B: HttpBody + Send + 'static,
         B::Error: Into<crate::BoxError> + Send,
     {
+        #[cfg(feature = "server")]
+        if <dyn std::any::Any>::downcast_ref::<crate::body::Body>(request.body())
+            .and_then(crate::body::Body::native_current_read_binding).is_some() {
+            return Err(Status::new(crate::Code::FailedPrecondition, ""));
+        }
         let encoding = self.request_encoding_if_supported(&request)?;
 
         let request = request.map(|body| {

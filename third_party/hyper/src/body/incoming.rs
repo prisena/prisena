@@ -100,6 +100,16 @@ const WANT_PENDING: usize = 1;
 const WANT_READY: usize = 2;
 
 impl Incoming {
+    /// Preserve the actual h2 original binding before a caller erases this
+    /// Incoming body. Ordinary bodies return None; no carrier Arc is created.
+    #[cfg(all(feature = "http2", any(feature = "client", feature = "server")))]
+    pub fn native_current_read_binding(&self) -> Option<h2::native_read::NativeCurrentReadBinding> {
+        match &self.kind {
+            Kind::H2 { recv, .. } => recv.native_current_read_binding(),
+            _ => None,
+        }
+    }
+
     /// Create a `Body` stream with an associated sender half.
     ///
     /// Useful when wanting to stream chunks from another thread.

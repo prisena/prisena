@@ -31,7 +31,7 @@
  };
  
  type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
-@@ -65,17 +65,132 @@
+@@ -65,17 +65,156 @@
  /// cloning the `Channel` type is cheap and encouraged.
  #[derive(Clone)]
  pub struct Channel {
@@ -40,6 +40,7 @@
 +}
 +
 +/// Genuine prior-original-prepaid fixed wake; no HTTP request or native qualifier.
++pub use hyper::client::conn::http2::NativeConnectionOrigin;
 +pub use hyper::client::conn::http2::{NativeBootstrapOwner, NativeBootstrapWake};
 +/// Original-paid affine actual stream reservation and local write witness.
 +pub use hyper::client::conn::http2::{
@@ -49,38 +50,50 @@
 +pub(crate) struct ChannelReply {
 +    pub(crate) response: Option<Response<Body>>,
 +    pub(crate) reservation: Option<NativeCurrentStreamReservation>,
++    pub(crate) origin: Option<NativeConnectionOrigin>,
 +}
 +impl ChannelReply {
 +    pub(crate) fn response(response: Response<Body>) -> Self {
 +        Self {
 +            response: Some(response),
 +            reservation: None,
++            origin: None,
 +        }
 +    }
 +    pub(crate) fn reserved(reservation: NativeCurrentStreamReservation) -> Self {
 +        Self {
 +            response: None,
 +            reservation: Some(reservation),
++            origin: None,
 +        }
++    }
++    pub(crate) fn origin(origin: NativeConnectionOrigin)->Self {
++        Self { response:None,reservation:None,origin:Some(origin) }
 +    }
 +    pub(crate) fn empty() -> Self {
 +        Self {
 +            response: None,
 +            reservation: None,
++            origin: None,
 +        }
 +    }
 +}
 +// Both resource variants use the existing service queue. Fields are real
 +// optional resources, not artificial enum padding or an additional channel.
 +pub(crate) struct ChannelCommand {
++    pub(crate) capture_origin: bool,
 +    pub(crate) request: Option<Request<Body>>,
 +    pub(crate) bootstrap: Option<NativeBootstrapWake>,
 +    pub(crate) reserve: Option<NativeCurrentStreamRequest>,
 +    pub(crate) reserved: Option<NativeCurrentStreamReservation>,
 +}
 +impl ChannelCommand {
++    fn capture_origin()->Self {
++        Self {capture_origin:true,request:None,bootstrap:None,reserve:None,reserved:None}
++    }
 +    fn request(request: Request<Body>) -> Self {
 +        Self {
++            capture_origin: false,
 +            request: Some(request),
 +            bootstrap: None,
 +            reserve: None,
@@ -89,6 +102,7 @@
 +    }
 +    fn bootstrap(bootstrap: NativeBootstrapWake) -> Self {
 +        Self {
++            capture_origin: false,
 +            request: None,
 +            bootstrap: Some(bootstrap),
 +            reserve: None,
@@ -97,6 +111,7 @@
 +    }
 +    fn reserve(request: NativeCurrentStreamRequest) -> Self {
 +        Self {
++            capture_origin: false,
 +            request: None,
 +            bootstrap: None,
 +            reserve: Some(request),
@@ -105,6 +120,7 @@
 +    }
 +    fn reserved(request: Request<Body>, reserved: NativeCurrentStreamReservation) -> Self {
 +        Self {
++            capture_origin: false,
 +            request: Some(request),
 +            bootstrap: None,
 +            reserve: None,
@@ -122,6 +138,14 @@
  }
  
  impl Channel {
++    /// Capture the actual existing connection origin on the SAME service FIFO
++    /// during ordinary setup, before HDFS ownership. This emits no HTTP RPC or
++    /// stream and creates no generation/funding qualifier by itself.
++    pub async fn capture_native_connection_origin(&mut self)->Result<NativeConnectionOrigin,super::Error> {
++        let service=self.svc.ready().await.map_err(super::Error::from_source)?;
++        let mut reply=service.call(ChannelCommand::capture_origin()).await.map_err(super::Error::from_source)?;
++        reply.origin.take().ok_or_else(||super::Error::from_source(std::io::Error::from(std::io::ErrorKind::InvalidData)))
++    }
 +    /// Reserve on THIS existing service/dispatch FIFO and actual h2 connection.
 +    /// No HTTP request or HEADERS is emitted. Genuine payment precedes request.
 +    pub async fn reserve_native_current_stream(
@@ -166,7 +190,7 @@
      /// Create an [`Endpoint`] builder that can create [`Channel`]s.
      pub fn builder(uri: Uri) -> Endpoint {
          Endpoint::from(uri)
-@@ -215,7 +330,7 @@
+@@ -215,7 +354,7 @@
      }
  
      fn call(&mut self, request: http::Request<Body>) -> Self::Future {
@@ -175,7 +199,7 @@
  
          ResponseFuture { inner }
      }
-@@ -225,9 +340,12 @@
+@@ -225,9 +364,12 @@
      type Output = Result<Response<Body>, super::Error>;
  
      fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
@@ -191,7 +215,7 @@
      }
  }
  
-@@ -242,3 +360,72 @@
+@@ -242,3 +384,79 @@
          f.debug_struct("ResponseFuture").finish()
      }
  }
@@ -200,6 +224,13 @@
 +pub struct NativeReservedChannel {
 +    channel: Channel,
 +    reservation: Option<NativeCurrentStreamReservation>,
++}
++impl NativeReservedChannel {
++    /// SAME actual affine reservation's current scope; no binding is inferred
++    /// from a request/header, connection pointer or equal amount.
++    pub fn native_current_physical_scope(&self) -> Option<bytes::native_funding::ScopeRef> {
++        self.reservation.as_ref().and_then(NativeCurrentStreamReservation::physical_scope)
++    }
 +}
 +impl std::fmt::Debug for NativeReservedChannel {
 +    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -362,7 +393,7 @@
      type Error = crate::BoxError;
      type Future = BoxFuture<'static, Result<Self::Response, Self::Error>>;
  
-@@ -156,10 +157,54 @@
+@@ -156,10 +157,58 @@
          self.inner.poll_ready(cx).map_err(Into::into)
      }
  
@@ -371,6 +402,10 @@
 -
 -        Box::pin(async move { fut.await.map_err(Into::into).map(|res| res.map(Body::new)) })
 +    fn call(&mut self, req: ChannelCommand) -> Self::Future {
++        if req.capture_origin {
++            let origin=self.inner.native_connection_origin();
++            return Box::pin(async move {Ok(ChannelReply::origin(origin))});
++        }
 +        if let Some(request) = req.reserve {
 +            let future = self.inner.reserve_native_current_stream(request);
 +            return Box::pin(async move {
@@ -429,10 +464,12 @@
  use std::task::{Context, Poll};
  use tower_service::Service;
  
-@@ -157,3 +157,33 @@
-         let _ = ua.call(req).await;
-     }
- }
+@@ -56,6 +56,33 @@
+         }
+ 
+         self.inner.call(req)
++    }
++}
 +
 +impl<T> Service<crate::transport::channel::ChannelCommand> for UserAgent<T>
 +where
@@ -445,24 +482,22 @@
 +        self.inner.poll_ready(cx)
 +    }
 +    fn call(&mut self, mut command: crate::transport::channel::ChannelCommand) -> Self::Future {
-+        if let Some(request) = command.request.as_mut() {
-+            if let Ok(Some(user_agent)) = request
-+                .headers_mut()
-+                .try_insert(USER_AGENT, self.user_agent.clone())
-+            {
-+                let mut buf = Vec::new();
-+                buf.extend(user_agent.as_bytes());
-+                buf.push(b' ');
-+                buf.extend(self.user_agent.as_bytes());
-+                request.headers_mut().insert(
-+                    USER_AGENT,
-+                    HeaderValue::from_bytes(&buf).expect("user-agent should be valid"),
-+                );
-+            }
++        if let Some(request) = command.request.as_mut()
++            && let Ok(Some(user_agent)) = request.headers_mut().try_insert(USER_AGENT, self.user_agent.clone())
++        {
++            let mut buf = Vec::new();
++            buf.extend(user_agent.as_bytes());
++            buf.push(b' ');
++            buf.extend(self.user_agent.as_bytes());
++            request.headers_mut().insert(
++                USER_AGENT,
++                HeaderValue::from_bytes(&buf).expect("user-agent should be valid"),
++            );
 +        }
 +        self.inner.call(command)
-+    }
-+}
+     }
+ }
+ 
 --- a/src/transport/service/grpc_timeout.rs
 +++ b/src/transport/service/grpc_timeout.rs
 @@ -1,10 +1,10 @@
@@ -478,11 +513,10 @@
      time::Duration,
  };
  use tokio::time::Sleep;
-@@ -260,3 +260,31 @@
-         String::from_utf8(bytes).unwrap()
-     }
+@@ -145,6 +145,34 @@
+     Ok(Some(duration))
  }
-+
+ 
 +#[cfg(feature = "channel")]
 +impl<S> Service<crate::transport::channel::ChannelCommand> for GrpcTimeout<S>
 +where
@@ -510,3 +544,707 @@
 +        }
 +    }
 +}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+--- a/src/body.rs
++++ b/src/body.rs
+@@ -11,22 +11,57 @@
+ #[derive(Debug)]
+ pub struct Body {
+     kind: Kind,
++    #[cfg(feature = "server")]
++    native_read_binding: Option<hyper::server::conn::http2::NativeCurrentReadBinding>,
+ }
+ 
+-#[derive(Debug)]
+ enum Kind {
+     Empty,
+     Wrap(BoxBody),
++    // Concrete source-owned inline body; no generic BoxBody allocation.
++    NativeUnary(Option<bytes::Bytes>),
++}
++impl std::fmt::Debug for Kind {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        match self {
++            Self::Empty => f.write_str("Empty"),
++            Self::Wrap(body) => f.debug_tuple("Wrap").field(body).finish(),
++            Self::NativeUnary(_) => f.write_str("NativeUnary(..)"),
++        }
++    }
+ }
+ 
+ impl Body {
+     fn from_kind(kind: Kind) -> Self {
+-        Self { kind }
++        Self { kind,
++            #[cfg(feature = "server")]
++            native_read_binding: None,
++        }
++    }
++
++    /// Frame an already-original-owned protobuf extent into a separately paid
++    /// complete gRPC wire backing. The old payload remains paid by its caller.
++    pub(crate) fn new_native_unary(
++        encoded: &[u8], scope: &bytes::native_funding::ScopeRef,
++    ) -> Result<Self, bytes::native_funding::Error> {
++        use bytes::{BufMut, BytesMut};
++        use bytes::native_funding::{IpcCharge, IpcSubshare, Error};
++        let length = u32::try_from(encoded.len()).map_err(|_| Error::Capacity)?;
++        let capacity = encoded.len().checked_add(5).ok_or(Error::Capacity)?;
++        let share = [IpcSubshare { layout_index: 0, bytes: capacity }];
++        let mut wire = BytesMut::try_with_native_capacity_request(capacity, scope, IpcCharge::Subshares(&share))?;
++        wire.put_u8(0); // uncompressed; this private caller has no codec/compressor
++        wire.put_u32(length);
++        wire.extend_from_slice(encoded);
++        Ok(Self::from_kind(Kind::NativeUnary(Some(wire.freeze()))))
+     }
+ 
+     /// Create a new empty `Body`.
+     pub const fn empty() -> Self {
+-        Self { kind: Kind::Empty }
++        Self { kind: Kind::Empty,
++            #[cfg(feature = "server")]
++            native_read_binding: None,
++        }
+     }
+ 
+     /// Create a new `Body` from an existing `Body`.
+@@ -35,8 +70,15 @@
+         B: http_body::Body<Data = bytes::Bytes> + Send + 'static,
+         B::Error: Into<crate::BoxError>,
+     {
++        #[cfg(feature = "server")]
++        let native_read_binding = <dyn std::any::Any>::downcast_ref::<hyper::body::Incoming>(&body)
++            .and_then(hyper::body::Incoming::native_current_read_binding);
+         if body.is_end_stream() {
+-            return Self::empty();
++            #[allow(unused_mut)] // field exists only with server feature
++            let mut result = Self::empty();
++            #[cfg(feature = "server")]
++            { result.native_read_binding = native_read_binding; }
++            return result;
+         }
+ 
+         let mut body = Some(body);
+@@ -54,7 +96,16 @@
+             .map_err(crate::Status::map_error)
+             .boxed_unsync();
+ 
+-        Self::from_kind(Kind::Wrap(body))
++        #[allow(unused_mut)] // field exists only with server feature
++        let mut result = Self::from_kind(Kind::Wrap(body));
++        #[cfg(feature = "server")]
++        { result.native_read_binding = native_read_binding; }
++        result
++    }
++
++    #[cfg(feature = "server")]
++    pub(crate) fn native_current_read_binding(&self) -> Option<hyper::server::conn::http2::NativeCurrentReadBinding> {
++        self.native_read_binding.clone()
+     }
+ }
+ 
+@@ -75,6 +126,7 @@
+         match &mut self.kind {
+             Kind::Empty => Poll::Ready(None),
+             Kind::Wrap(body) => Pin::new(body).poll_frame(cx),
++            Kind::NativeUnary(bytes) => Poll::Ready(bytes.take().map(|bytes| Ok(http_body::Frame::data(bytes)))),
+         }
+     }
+ 
+@@ -82,6 +134,10 @@
+         match &self.kind {
+             Kind::Empty => http_body::SizeHint::with_exact(0),
+             Kind::Wrap(body) => body.size_hint(),
++            // Match the existing streaming gRPC request's unknown HTTP length;
++            // the paid payload extent remains explicit inside its gRPC prefix.
++            Kind::NativeUnary(Some(_)) => http_body::SizeHint::default(),
++            Kind::NativeUnary(None) => http_body::SizeHint::with_exact(0),
+         }
+     }
+ 
+@@ -89,6 +145,7 @@
+         match &self.kind {
+             Kind::Empty => true,
+             Kind::Wrap(body) => body.is_end_stream(),
++            Kind::NativeUnary(bytes) => bytes.is_none(),
+         }
+     }
+ }
+--- a/src/codec/decode.rs
++++ b/src/codec/decode.rs
+@@ -33,6 +33,8 @@
+     decompress_buf: BytesMut,
+     encoding: Option<CompressionEncoding>,
+     max_message_size: Option<usize>,
++    #[cfg(feature = "server")]
++    native_read_binding: Option<hyper::server::conn::http2::NativeCurrentReadBinding>,
+ }
+ 
+ impl<T> Unpin for Streaming<T> {}
+@@ -101,13 +103,20 @@
+         B::Error: Into<crate::BoxError>,
+         D: Decoder<Item = T, Error = Status> + Send + 'static,
+     {
+-        Self::new(
++        #[cfg(feature = "server")]
++        let native_read_binding = <dyn std::any::Any>::downcast_ref::<Body>(&body)
++            .and_then(Body::native_current_read_binding);
++        #[allow(unused_mut)] // field exists only with server feature
++        let mut result = Self::new(
+             decoder,
+             body,
+             Direction::Request,
+             encoding,
+             max_message_size,
+-        )
++        );
++        #[cfg(feature = "server")]
++        { result.inner.native_read_binding = native_read_binding; }
++        result
+     }
+ 
+     fn new<B, D>(
+@@ -139,6 +148,8 @@
+                 decompress_buf: BytesMut::new(),
+                 encoding,
+                 max_message_size,
++                #[cfg(feature = "server")]
++                native_read_binding: None,
+             },
+         }
+     }
+@@ -185,6 +196,11 @@
+                     return Err(Status::internal(message));
+                 }
+             };
++
++            #[cfg(feature = "server")]
++            if self.native_read_binding.is_some() && compression_encoding.is_some() {
++                return Err(Status::new(Code::FailedPrecondition, ""));
++            }
+ 
+             let len = self.buf.get_u32() as usize;
+             let limit = self
+@@ -294,13 +310,13 @@
+     }
+ 
+     fn response(&mut self) -> Result<(), Status> {
+-        if let Direction::Response(status) = self.direction {
+-            if let Err(Some(e)) = crate::status::infer_grpc_status(self.trailers.as_ref(), status) {
+-                // If the trailers contain a grpc-status, then we should return that as the error
+-                // and otherwise stop the stream (by taking the error state)
+-                self.trailers.take();
+-                return Err(e);
+-            }
++        if let Direction::Response(status) = self.direction
++            && let Err(Some(e)) = crate::status::infer_grpc_status(self.trailers.as_ref(), status)
++        {
++            // If the trailers contain a grpc-status, then we should return that as the error
++            // and otherwise stop the stream (by taking the error state)
++            self.trailers.take();
++            return Err(e);
+         }
+         Ok(())
+     }
+@@ -379,16 +395,31 @@
+     }
+ 
+     fn decode_chunk(&mut self) -> Result<Option<T>, Status> {
++        #[cfg(feature = "server")]
++        let native_read_binding = self.inner.native_read_binding.clone();
+         match self
+             .inner
+             .decode_chunk(self.decoder.get_mut().buffer_settings())?
+         {
+-            Some(mut decode_buf) => match self.decoder.get_mut().decode(&mut decode_buf)? {
++            Some(mut decode_buf) => {
++                #[cfg(feature = "server")]
++                if let Some(binding) = native_read_binding.as_ref() {
++                    // DecodeBuf is the exact contiguous full protobuf extent,
++                    // bounded by its actual wire length. No Prost-owned field
++                    // or re-encoded representation exists at this boundary.
++                    if decode_buf.chunk().len() != decode_buf.remaining() {
++                        return Err(Status::new(Code::FailedPrecondition, ""));
++                    }
++                    binding.before_raw_message(decode_buf.chunk())
++                        .map_err(|_| Status::new(Code::FailedPrecondition, ""))?;
++                }
++                match self.decoder.get_mut().decode(&mut decode_buf)? {
+                 Some(msg) => {
+                     self.inner.state = State::ReadHeader;
+                     Ok(Some(msg))
+                 }
+                 None => Ok(None),
++                }
+             },
+             None => Ok(None),
+         }
+--- a/src/server/grpc.rs
++++ b/src/server/grpc.rs
+@@ -402,6 +402,11 @@
+         B: HttpBody + Send + 'static,
+         B::Error: Into<crate::BoxError> + Send,
+     {
++        #[cfg(feature = "server")]
++        if <dyn std::any::Any>::downcast_ref::<crate::body::Body>(request.body())
++            .and_then(crate::body::Body::native_current_read_binding).is_some() {
++            return Err(Status::new(crate::Code::FailedPrecondition, ""));
++        }
+         let encoding = self.request_encoding_if_supported(&request)?;
+ 
+         let request = request.map(|body| {
+--- a/src/transport/server/mod.rs
++++ b/src/transport/server/mod.rs
+@@ -1,4 +1,6 @@
+ //! Server implementation and builder.
++
++pub use hyper::server::conn::http2::{NativeCurrentReadBinding, NativeCurrentReadError, NativeCurrentReadHook, NativeCurrentReadResolver};
+ 
+ mod conn;
+ mod display_error_stack;
+@@ -107,6 +109,7 @@
+     http2_max_pending_accept_reset_streams: Option<usize>,
+     http2_max_local_error_reset_streams: Option<usize>,
+     http2_max_header_list_size: Option<u32>,
++    native_current_read: Option<hyper::server::conn::http2::NativeCurrentReadHook>,
+     max_frame_size: Option<u32>,
+     accept_http1: bool,
+     service_builder: ServiceBuilder<L>,
+@@ -136,6 +139,7 @@
+             http2_max_pending_accept_reset_streams: None,
+             http2_max_local_error_reset_streams: None,
+             http2_max_header_list_size: None,
++            native_current_read: None,
+             max_frame_size: None,
+             accept_http1: false,
+             service_builder: Default::default(),
+@@ -376,6 +380,8 @@
+ 
+     /// Configures the maximum number of local reset streams allowed before a GOAWAY will be sent.
+     ///
++    /// Sets the max size of received header frames.
++    ///
+     /// This will default to whatever the default in hyper is.
+     #[must_use]
+     pub fn http2_max_local_error_reset_streams(self, max: Option<usize>) -> Self {
+@@ -449,6 +455,14 @@
+             tcp_nodelay: enabled,
+             ..self
+         }
++    }
++
++    /// Bind the actual registry before reading frame payload or HPACK state.
++    /// Explicit native configuration uses direct HTTP/2 on the SAME existing
++    /// accept loop, IO, service and connection task. It adds no source family.
++    pub fn native_current_read_hook(mut self, hook: hyper::server::conn::http2::NativeCurrentReadHook) -> Self {
++        self.native_current_read = Some(hook);
++        self
+     }
+ 
+     /// Sets the max size of received header frames.
+@@ -642,6 +656,7 @@
+             http2_adaptive_window: self.http2_adaptive_window,
+             http2_max_pending_accept_reset_streams: self.http2_max_pending_accept_reset_streams,
+             http2_max_header_list_size: self.http2_max_header_list_size,
++            native_current_read: self.native_current_read,
+             http2_max_local_error_reset_streams: self.http2_max_local_error_reset_streams,
+             max_frame_size: self.max_frame_size,
+             accept_http1: self.accept_http1,
+@@ -770,6 +785,7 @@
+         let max_concurrent_streams = self.max_concurrent_streams;
+         let timeout = self.timeout;
+         let max_header_list_size = self.http2_max_header_list_size;
++        let native_current_read = self.native_current_read.clone();
+         let max_frame_size = self.max_frame_size;
+         let http2_only = !self.accept_http1;
+ 
+@@ -823,6 +839,23 @@
+ 
+             builder
+         };
++
++        let native_server = native_current_read.map(|hook| {
++            let mut builder = hyper::server::conn::http2::Builder::new(TokioExecutor::new());
++            builder.native_current_read_hook(hook)
++                .timer(TokioTimer::new())
++                .initial_connection_window_size(init_connection_window_size)
++                .initial_stream_window_size(init_stream_window_size)
++                .max_concurrent_streams(max_concurrent_streams)
++                .keep_alive_interval(http2_keepalive_interval)
++                .keep_alive_timeout(http2_keepalive_timeout)
++                .adaptive_window(http2_adaptive_window.unwrap_or_default())
++                .max_pending_accept_reset_streams(http2_max_pending_accept_reset_streams)
++                .max_local_error_reset_streams(http2_max_local_error_reset_streams)
++                .max_frame_size(max_frame_size);
++            if let Some(max) = max_header_list_size { builder.max_header_list_size(max); }
++            builder
++        });
+ 
+         let (signal_tx, signal_rx) = tokio::sync::watch::channel(());
+         let signal_tx = Arc::new(signal_tx);
+@@ -859,7 +892,11 @@
+                     let hyper_io = TokioIo::new(io);
+                     let hyper_svc = TowerToHyperService::new(req_svc.map_request(|req: Request<Incoming>| req.map(Body::new)));
+ 
+-                    serve_connection(hyper_io, hyper_svc, server.clone(), graceful.then(|| signal_rx.clone()), max_connection_age, max_connection_age_grace);
++                    if let Some(native) = native_server.as_ref() {
++                        serve_native_connection(hyper_io, hyper_svc, native.clone(), graceful.then(|| signal_rx.clone()), max_connection_age, max_connection_age_grace);
++                    } else {
++                        serve_connection(hyper_io, hyper_svc, server.clone(), graceful.then(|| signal_rx.clone()), max_connection_age, max_connection_age_grace);
++                    }
+                 }
+             }
+         }
+@@ -966,6 +1003,67 @@
+     });
+ }
+ 
++fn serve_native_connection<B, IO, S, E>(
++    hyper_io: IO,
++    hyper_svc: S,
++    builder: hyper::server::conn::http2::Builder<E>,
++    mut watcher: Option<tokio::sync::watch::Receiver<()>>,
++    max_connection_age: Option<Duration>,
++    max_connection_age_grace: Option<Duration>,
++) where
++    B: http_body::Body + Send + 'static,
++    B::Data: Send,
++    B::Error: Into<Box<dyn std::error::Error + Send + Sync>> + Send + Sync,
++    IO: hyper::rt::Read + hyper::rt::Write + Unpin + Send + 'static,
++    S: HyperService<Request<Incoming>, Response = Response<B>> + Clone + Send + 'static,
++    S::Future: Send + 'static,
++    S::Error: Into<Box<dyn std::error::Error + Send + Sync>> + Send,
++    E: hyper::rt::bounds::Http2ServerConnExec<S::Future, B> + Send + Sync + 'static,
++{
++    tokio::spawn(async move {
++        {
++            let mut sig = pin!(Fuse {
++                inner: watcher.as_mut().map(|w| w.changed()),
++            });
++
++            let mut conn = pin!(builder.serve_connection(hyper_io, hyper_svc));
++
++            let mut connection_timeout = pin!(connection_timeout_future(
++                max_connection_age,
++                max_connection_age_grace,
++            ));
++
++            loop {
++                tokio::select! {
++                    rv = &mut conn => {
++                        if let Err(err) = rv {
++                            debug!("failed serving connection: {}", DisplayErrorStack(&err));
++                        }
++                        break;
++                    },
++                    timeout_action = &mut connection_timeout => {
++                        match timeout_action {
++                            TimeoutAction::GracefulShutdown => {
++                                conn.as_mut().graceful_shutdown();
++                            },
++                            TimeoutAction::ForcefulShutdown => {
++                                debug!("forcefully closed connection");
++                                break;
++                            }
++                        }
++                    },
++                    _ = &mut sig => {
++                        conn.as_mut().graceful_shutdown();
++                    },
++                }
++            }
++        }
++
++        drop(watcher);
++        trace!("connection closed");
++    });
++}
++
+ #[cfg(feature = "router")]
+ impl<L> Router<L> {
+     pub(crate) fn new(server: Server<L>, routes: Routes) -> Self {
+--- a/src/client/grpc.rs
++++ b/src/client/grpc.rs
+@@ -1,3 +1,7 @@
++#[cfg(feature = "channel")]
++mod native_encoded;
++#[cfg(feature = "channel")]
++pub use native_encoded::NativeClientError;
+ use crate::codec::EncodeBody;
+ use crate::codec::{CompressionEncoding, EnabledCompressionEncodings};
+ use crate::metadata::GRPC_CONTENT_TYPE;
+@@ -44,6 +48,7 @@
+     max_decoding_message_size: Option<usize>,
+     /// Limits the maximum size of an encoded message.
+     max_encoding_message_size: Option<usize>,
++    native_current: Option<bytes::native_funding::ScopeRef>,
+ }
+ 
+ impl<T> Grpc<T> {
+@@ -65,6 +70,7 @@
+                 accept_compression_encodings: EnabledCompressionEncodings::default(),
+                 max_decoding_message_size: None,
+                 max_encoding_message_size: None,
++                native_current: None,
+             },
+         }
+     }
+@@ -436,6 +442,7 @@
+                 accept_compression_encodings: self.config.accept_compression_encodings,
+                 max_encoding_message_size: self.config.max_encoding_message_size,
+                 max_decoding_message_size: self.config.max_decoding_message_size,
++                native_current: self.config.native_current.clone(),
+             },
+         }
+     }
+--- a/src/client/mod.rs
++++ b/src/client/mod.rs
+@@ -20,4 +20,6 @@
+ mod service;
+ 
+ pub use self::grpc::Grpc;
++#[cfg(feature = "channel")]
++pub use self::grpc::NativeClientError;
+ pub use self::service::GrpcService;
+--- /dev/null
++++ b/src/client/grpc/native_encoded.rs
+@@ -0,0 +1,170 @@
++//! One native unary request/server-streaming response over the existing affine
++//! reservation. No generic EncodeBody/BoxBody, re-encoding or extra RPC is used.
++use super::Grpc;
++use crate::client::GrpcService;
++use crate::{body::Body, codec::{Decoder, Streaming}, Response, Status};
++use crate::transport::channel::NativeReservedChannel;
++use bytes::native_funding::{IpcCharge, IpcSubshare, ScopeRef};
++use http::{HeaderMap, HeaderValue, header::{CONTENT_TYPE, TE}, uri::{Parts, PathAndQuery, Uri}};
++use std::time::Duration;
++
++/// Allocation-free local refusal or an existing transport/receiver error.
++/// Transport and response owners retain their own separate source obligations;
++/// this sender seam never qualifies their constructor or physical retirement.
++#[derive(Debug)]
++pub enum NativeClientError {
++    /// The affine reservation is absent or belongs to a different current.
++    Binding,
++    /// Exact original payment was refused before a source constructor.
++    Funding,
++    /// Input/configuration is outside this exact uncompressed private path.
++    InvalidInput,
++    /// The existing service/dispatch returned its own error owner.
++    Transport(crate::transport::Error),
++    /// The existing receiver produced its own status owner.
++    Response(Status),
++}
++impl Grpc<NativeReservedChannel> {
++    /// Construct only on the genuine affine reservation's SAME current scope.
++    /// Persistent controllers belong to the already-prepared typed connection
++    /// base inside the transport; this object creates no persistent controller.
++    pub fn new_native(inner: NativeReservedChannel, scope: ScopeRef) -> Result<Self, NativeClientError> {
++        let actual = inner.native_current_physical_scope().ok_or(NativeClientError::Binding)?;
++        if !actual.is_same_scope(&scope) { return Err(NativeClientError::Binding); }
++        let mut client = Self::new(inner);
++        client.config.native_current = Some(scope);
++        Ok(client)
++    }
++    /// Send the caller's exact already-paid protobuf bytes on the SAME reserved
++    /// unary-request/server-streaming RPC. Only a new paid five-byte gRPC prefix
++    /// and full payload backing are constructed; protobuf/JSON is not re-encoded.
++    /// The original payload/input/base, receiver/decoder, queue/future/request
++    /// shells and errors remain their respective actual-source obligations.
++    pub async fn server_streaming_native_encoded<D>(
++        &mut self, encoded: &[u8], path: PathAndQuery, decoder: D, timeout: Duration,
++    ) -> Result<Response<Streaming<D::Item>>, NativeClientError>
++    where D: Decoder<Error = Status> + Send + 'static,
++          D::Item: Send + Sync + 'static,
++    {
++        let scope = self.config.native_current.as_ref().ok_or(NativeClientError::Binding)?;
++        let actual = self.inner.native_current_physical_scope().ok_or(NativeClientError::Binding)?;
++        if !actual.is_same_scope(scope) { return Err(NativeClientError::Binding); }
++        if self.config.send_compression_encodings.is_some()
++            || !self.config.accept_compression_encodings.is_empty()
++            || encoded.len() > self.config.max_encoding_message_size.unwrap_or(usize::MAX)
++            || encoded.len() > u32::MAX as usize
++        { return Err(NativeClientError::InvalidInput); }
++        self.ready().await.map_err(NativeClientError::Transport)?;
++        let scope = self.config.native_current.as_ref().ok_or(NativeClientError::Binding)?;
++        let request = prepare(encoded, path, timeout, scope)?;
++        let response = self.inner.call(request).await.map_err(NativeClientError::Transport)?;
++        // Receiver/Status/Streaming construction is a distinct Runtime-owned
++        // gate. Sender payment is deliberately not a full decoder qualification.
++        self.create_response(decoder, response).map_err(NativeClientError::Response)
++    }
++}
++fn prepare(encoded: &[u8], path: PathAndQuery, timeout: Duration, scope: &ScopeRef) -> Result<http::Request<Body>, NativeClientError> {
++    let mut timeout_bytes = [0u8; 9];
++    let timeout = timeout_bytes_view(timeout, &mut timeout_bytes)?;
++    let mut headers = HeaderMap::try_with_native_capacity(3, 0, scope).map_err(|_| NativeClientError::Funding)?;
++    headers.try_insert_native(TE, HeaderValue::from_static("trailers"), scope).map_err(|_| NativeClientError::Funding)?;
++    headers.try_insert_native(CONTENT_TYPE, crate::metadata::GRPC_CONTENT_TYPE, scope).map_err(|_| NativeClientError::Funding)?;
++    let timeout_share = [IpcSubshare { layout_index: 0, bytes: timeout.len() }];
++    let timeout_value = HeaderValue::try_from_native_bytes_request(timeout, scope, IpcCharge::Subshares(&timeout_share)).map_err(|_| NativeClientError::Funding)?;
++    let timeout_name = http::HeaderName::try_from_native_lowercase_bytes_request(
++        b"grpc-timeout", scope, IpcCharge::Subshares(&[IpcSubshare { layout_index: 0, bytes: 12 }]),
++    ).map_err(|_| NativeClientError::Funding)?;
++    headers.try_insert_native(timeout_name, timeout_value, scope).map_err(|_| NativeClientError::Funding)?;
++    let mut parts = Parts::default(); parts.path_and_query = Some(path);
++    let uri = Uri::from_parts(parts).map_err(|_| NativeClientError::InvalidInput)?;
++    let body = Body::new_native_unary(encoded, scope).map_err(|_| NativeClientError::Funding)?;
++    let mut request = http::Request::new(body);
++    *request.method_mut() = http::Method::POST;
++    *request.version_mut() = http::Version::HTTP_2;
++    *request.uri_mut() = uri;
++    *request.headers_mut() = headers;
++    Ok(request)
++}
++fn timeout_bytes_view(duration: Duration, output: &mut [u8; 9]) -> Result<&[u8], NativeClientError> {
++    let choices = [(duration.as_nanos(), b'n'), (duration.as_micros(), b'u'), (duration.as_millis(), b'm'), (duration.as_secs() as u128, b'S'), ((duration.as_secs() / 60) as u128, b'M'), ((duration.as_secs() / 3600) as u128, b'H')];
++    let (mut value, unit) = choices.into_iter().find(|(value, _)| *value <= 99_999_999).ok_or(NativeClientError::InvalidInput)?;
++    output[8] = unit; let mut position = 8;
++    loop { position -= 1; output[position] = b'0' + (value % 10) as u8; value /= 10; if value == 0 { break; } }
++    Ok(&output[position..])
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use bytes::{Bytes, native_funding::{AllocationOwner, AllocationRequest, AllocationScope, Charge, Error, RequestedLayout}};
++    use http_body::Body as _;
++    use std::{alloc::Layout, pin::Pin, sync::{Arc, atomic::{AtomicBool, AtomicUsize, Ordering}}, task::{Context, Poll, Waker}};
++    #[derive(Default)]
++    struct Current { live: AtomicUsize, calls: AtomicUsize, deny: AtomicBool }
++    struct Owner { current: Arc<Current>, live: usize }
++    #[inline(never)]
++    #[allow(clippy::boxed_local)]
++    fn unbox<T>(value: Box<T>) -> T { *value }
++    unsafe impl AllocationOwner for Owner {
++        fn destroy(self: Box<Self>) { let owner = unbox(self); owner.current.live.fetch_sub(owner.live, Ordering::SeqCst); }
++    }
++    // Fixture only. Neither this payer nor a header/body test qualifies an
++    // original current, source, transport/receiver or complete physical scope.
++    unsafe impl AllocationScope for Current {
++        fn reserve(&self, _: &[RequestedLayout]) -> Result<Charge, Error> { Err(Error::ScopeMismatch) }
++        fn reserve_request(self: Arc<Self>, request: AllocationRequest<'_>) -> Result<Charge, Error> {
++            request.total_ipc_bytes()?;
++            assert!(bytes::native_funding::matches_bytes_layouts(request.actual) || http::native_funding::matches_header_map_layouts(request.actual));
++            self.calls.fetch_add(1, Ordering::SeqCst);
++            if self.deny.load(Ordering::SeqCst) { return Err(Error::Refused); }
++            let live = request.actual.iter().try_fold(Layout::new::<Owner>().size(), |sum, value| sum.checked_add(value.layout.size()).ok_or(Error::Capacity))?;
++            self.live.fetch_add(live, Ordering::SeqCst);
++            Ok(unsafe { Charge::from_prepaid_owner(Box::new(Owner { current: self, live })) })
++        }
++    }
++    #[test]
++    fn native_wire_body_is_exact_original_protobuf_with_paid_prefix_and_alias_retention() {
++        let waker = Waker::noop();
++        let current = Arc::new(Current::default());
++        let source = unsafe { ScopeRef::from_prepaid_scope(current.clone()) };
++        let encoded = b"\x0a\x03raw\x12\x02\x00\xff";
++        let request = prepare(encoded, PathAndQuery::from_static("/existing.Service/Call"), Duration::from_millis(123), &source).unwrap();
++        request.headers().validate_native_scope(&source).unwrap();
++        assert_eq!(request.headers()[TE], "trailers");
++        assert_eq!(request.headers()[CONTENT_TYPE], "application/grpc");
++        assert_eq!(request.headers()["grpc-timeout"], "123000u");
++        assert!(request.extensions().is_empty());
++        let (parts, mut body) = request.into_parts();
++        assert!(!body.is_end_stream());
++        assert!(body.size_hint().exact().is_none());
++        let mut cx = Context::from_waker(waker);
++        let frame = match Pin::new(&mut body).poll_frame(&mut cx) { Poll::Ready(Some(Ok(frame))) => frame, other => panic!("unexpected native body frame: {other:?}") };
++        let wire: Bytes = frame.into_data().unwrap();
++        assert_eq!(wire[0], 0);
++        assert_eq!(u32::from_be_bytes(wire[1..5].try_into().unwrap()) as usize, encoded.len());
++        assert_eq!(&wire[5..], encoded);
++        assert!(body.is_end_stream());
++        drop(parts); drop(body);
++        assert!(current.live.load(Ordering::SeqCst) > 0);
++        drop(wire);
++        assert_eq!(current.live.load(Ordering::SeqCst), 0);
++    }
++    #[test]
++    fn invalid_timeout_and_funding_refuse_without_status_or_partial_payload_owners() {
++        let current = Arc::new(Current::default());
++        let source = unsafe { ScopeRef::from_prepaid_scope(current.clone()) };
++        assert!(matches!(prepare(b"body", PathAndQuery::from_static("/same/Call"), Duration::MAX, &source), Err(NativeClientError::InvalidInput)));
++        assert_eq!(current.calls.load(Ordering::SeqCst), 0);
++        current.deny.store(true, Ordering::SeqCst);
++        assert!(matches!(prepare(b"body", PathAndQuery::from_static("/same/Call"), Duration::from_secs(1), &source), Err(NativeClientError::Funding)));
++        assert_eq!(current.calls.load(Ordering::SeqCst), 1);
++        assert_eq!(current.live.load(Ordering::SeqCst), 0);
++    }
++    #[test]
++    fn native_timeout_matches_existing_units_and_exact_eight_digit_rule() {
++        for (duration, expected) in [(Duration::ZERO, "0n"), (Duration::from_nanos(99_999_999), "99999999n"), (Duration::from_nanos(100_000_000), "100000u"), (Duration::from_secs(1), "1000000u"), (Duration::from_secs(100_000_000), "1666666M")] {
++            let mut bytes = [0u8; 9];
++            assert_eq!(timeout_bytes_view(duration, &mut bytes).unwrap(), expected.as_bytes());
++        }
++    }
++}
+--- a/src/transport/server/incoming.rs
++++ b/src/transport/server/incoming.rs
+@@ -146,10 +146,10 @@
+     nodelay: Option<bool>,
+     keepalive: &Option<TcpKeepalive>,
+ ) {
+-    if let Some(nodelay) = nodelay {
+-        if let Err(e) = stream.set_nodelay(nodelay) {
+-            warn!("error trying to set TCP_NODELAY: {e}");
+-        }
++    if let Some(nodelay) = nodelay
++        && let Err(e) = stream.set_nodelay(nodelay)
++    {
++        warn!("error trying to set TCP_NODELAY: {e}");
+     }
+ 
+     if let Some(keepalive) = keepalive {
+--- a/src/transport/server/io_stream.rs
++++ b/src/transport/server/io_stream.rs
+@@ -126,8 +126,8 @@
+ fn handle_tcp_accept_error(e: impl Into<crate::BoxError>) -> ControlFlow<crate::BoxError> {
+     let e = e.into();
+     tracing::debug!(error = %e, "accept loop error");
+-    if let Some(e) = e.downcast_ref::<io::Error>() {
+-        if matches!(
++    if let Some(e) = e.downcast_ref::<io::Error>()
++        && matches!(
+             e.kind(),
+             io::ErrorKind::ConnectionAborted
+                 | io::ErrorKind::ConnectionReset
+@@ -135,9 +135,9 @@
+                 | io::ErrorKind::Interrupted
+                 | io::ErrorKind::WouldBlock
+                 | io::ErrorKind::TimedOut
+-        ) {
+-            return ControlFlow::Continue(());
+-        }
++        )
++    {
++        return ControlFlow::Continue(());
+     }
+ 
+     ControlFlow::Break(e)
+--- a/src/status.rs
++++ b/src/status.rs
+@@ -778,13 +778,13 @@
+     trailers: Option<&HeaderMap>,
+     status_code: http::StatusCode,
+ ) -> Result<(), Option<Status>> {
+-    if let Some(trailers) = trailers {
+-        if let Some(status) = Status::from_header_map(trailers) {
+-            if status.code() == Code::Ok {
+-                return Ok(());
+-            } else {
+-                return Err(status.into());
+-            }
++    if let Some(trailers) = trailers
++        && let Some(status) = Status::from_header_map(trailers)
++    {
++        if status.code() == Code::Ok {
++            return Ok(());
++        } else {
++            return Err(status.into());
+         }
+     }
+     trace!("trailers missing grpc-status");

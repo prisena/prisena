@@ -158,6 +158,10 @@ impl tower::Service<ChannelCommand> for SendRequest {
     }
 
     fn call(&mut self, req: ChannelCommand) -> Self::Future {
+        if req.capture_origin {
+            let origin=self.inner.native_connection_origin();
+            return Box::pin(async move {Ok(ChannelReply::origin(origin))});
+        }
         if let Some(request) = req.reserve {
             let future = self.inner.reserve_native_current_stream(request);
             return Box::pin(async move {

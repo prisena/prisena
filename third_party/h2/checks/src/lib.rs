@@ -402,6 +402,15 @@ async fn actual_reserved_origin_rejects_other_connection_even_when_epoch_and_str
         .unwrap();
     assert_eq!(a.stream_id(), b.stream_id());
     assert_eq!(a.connection_epoch(), b.connection_epoch());
+    {
+        let actual_a=sender_a.native_connection_origin();
+        let clone_a=actual_a.clone();
+        let actual_b=sender_b.native_connection_origin();
+        assert!(actual_a.is_same_connection(&clone_a));
+        assert!(!actual_a.is_same_connection(&actual_b),
+            "actual independent Streams must differ even when real epoch and stream IDs above match");
+    }
+
     let witness = a.take_headers_dispatched().unwrap();
     assert!(
         sender_b
@@ -436,4 +445,67 @@ async fn actual_reserved_origin_rejects_other_connection_even_when_epoch_and_str
     let _ = task_b.await;
     let _ = peer_a.await;
     let _ = peer_b.await;
+}
+
+
+#[derive(Debug)]
+struct BeforePayloadRead<T> { inner: T, delivered: Arc<AtomicUsize> }
+impl<T: AsyncRead + Unpin> AsyncRead for BeforePayloadRead<T> {
+    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<std::io::Result<()>> {
+        let before = buf.filled().len();
+        let result = Pin::new(&mut self.inner).poll_read(cx, buf);
+        if matches!(result, Poll::Ready(Ok(()))) {
+            let total = self.delivered.fetch_add(buf.filled().len() - before, Ordering::AcqRel)
+                + buf.filled().len() - before;
+            // Actual HTTP2 preface24 + emptySETTINGS9 + literalHEADERS9 only.
+            assert!(total <= 42, "payload read occurred before actual raw9B native resolver refusal");
+        }
+        result
+    }
+}
+impl<T: AsyncWrite + Unpin> AsyncWrite for BeforePayloadRead<T> {
+    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, b: &[u8]) -> Poll<std::io::Result<usize>> {
+        Pin::new(&mut self.inner).poll_write(cx,b)
+    }
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.inner).poll_flush(cx)
+    }
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.inner).poll_shutdown(cx)
+    }
+}
+struct RejectNativeHeader(Arc<AtomicUsize>);
+// SAFETY: isolated source-negative fixture returns no scope/amount/authority.
+// It proves raw9B refusal precedes payload IO and all HPACK/field allocation.
+unsafe impl h2::native_read::NativeCurrentReadResolver for RejectNativeHeader {
+    fn before_frame(&self, header: &[u8;9]) -> Result<Option<bytes::native_funding::ScopeRef>, h2::native_read::NativeCurrentReadError> {
+        if header[3] == 1 {
+            assert_eq!(&header[5..9], &3u32.to_be_bytes());
+            self.0.fetch_add(1,Ordering::AcqRel);
+            return Err(h2::native_read::NativeCurrentReadError);
+        }
+        Ok(None)
+    }
+}
+#[tokio::test]
+async fn actual_native_raw9_header_refuses_before_frame_payload_read_and_hpack() {
+    use tokio::io::AsyncWriteExt;
+    let (mut peer, io) = tokio::io::duplex(4096);
+    let delivered=Arc::new(AtomicUsize::new(0));
+    let rejected=Arc::new(AtomicUsize::new(0));
+    let registry=Arc::new(RejectNativeHeader(rejected.clone()));
+    let hook=unsafe { h2::native_read::NativeCurrentReadHook::from_existing_registry(registry) };
+    let mut builder=h2::server::Builder::new();
+    builder.native_current_read_hook(hook);
+    peer.write_all(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n").await.unwrap();
+    peer.write_all(&[0,0,0,4,0,0,0,0,0]).await.unwrap();
+    // Header is present with payload already readable. An ordinary length-
+    // delimited first read can copy payload before lookup; it must fail here.
+    peer.write_all(&[0,0,5,1,4,0,0,0,3,0xff,0xff,0xff,0xff,0xff]).await.unwrap();
+    let server=builder.handshake::<_,bytes::Bytes>(BeforePayloadRead {inner:io,delivered:delivered.clone()}).await;
+    if let Ok(mut server)=server {
+        assert!(matches!(server.accept().await,Some(Err(_)) | None));
+    }
+    assert_eq!(rejected.load(Ordering::Acquire),1);
+    assert_eq!(delivered.load(Ordering::Acquire),42);
 }

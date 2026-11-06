@@ -22,6 +22,7 @@ use crate::rt::Timer;
 
 /// The sender side of an established connection.
 pub struct SendRequest<B> {
+    native_origin: h2::native_connection_origin::NativeConnectionOrigin,
     dispatch: dispatch::UnboundedSender<ClientCommand<B>, Response<IncomingBody>>,
 }
 
@@ -29,11 +30,13 @@ impl<B> Clone for SendRequest<B> {
     fn clone(&self) -> SendRequest<B> {
         SendRequest {
             dispatch: self.dispatch.clone(),
+            native_origin: self.native_origin.clone(),
         }
     }
 }
 
 /// Original-prepaid fixed h2 wake; no HTTP request, stream or native authority.
+pub use h2::native_connection_origin::NativeConnectionOrigin;
 pub use h2::native_bootstrap::{
     BootstrapOwner as NativeBootstrapOwner, BootstrapWake as NativeBootstrapWake,
 };
@@ -158,6 +161,10 @@ where
 // ===== impl SendRequest
 
 impl<B> SendRequest<B> {
+    /// Actual existing h2 source affinity, without a new carrier allocation.
+    /// Full native generation additionally requires actual IO/handshake proof.
+    pub fn native_connection_origin(&self)->NativeConnectionOrigin {self.native_origin.clone()}
+
     /// Polls to determine whether this sender can be used yet for a request.
     ///
     /// If the associated connection is closed, this returns an Error.
@@ -703,6 +710,7 @@ where
                 .await?;
             Ok((
                 SendRequest {
+                    native_origin: h2.native_connection_origin(),
                     dispatch: tx.unbound(),
                 },
                 Connection {

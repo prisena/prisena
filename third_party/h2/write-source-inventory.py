@@ -3,7 +3,7 @@
 from pathlib import Path
 import difflib,hashlib,json,stat,tarfile
 ROOT=Path(__file__).resolve().parent
-PATCHED=('src/client.rs','src/codec/framed_write.rs','src/codec/mod.rs','src/lib.rs','src/native_bootstrap.rs','src/proto/connection.rs','src/proto/streams/streams.rs','src/hpack/table.rs','src/proto/streams/prioritize.rs','src/proto/streams/recv.rs','src/proto/streams/store.rs','src/proto/streams/stream.rs','src/frame/data.rs','src/frame/headers.rs','src/native_current.rs')
+PATCHED=('src/client.rs', 'src/codec/framed_write.rs', 'src/codec/mod.rs', 'src/lib.rs', 'src/native_bootstrap.rs', 'src/proto/connection.rs', 'src/proto/streams/streams.rs', 'src/hpack/table.rs', 'src/proto/streams/prioritize.rs', 'src/proto/streams/recv.rs', 'src/proto/streams/store.rs', 'src/proto/streams/stream.rs', 'src/frame/data.rs', 'src/frame/headers.rs', 'src/native_current.rs', 'src/server.rs', 'src/native_read.rs', 'src/share.rs', 'src/codec/framed_read.rs', 'src/ext.rs')
 ARCHIVE_SHA='6cb093c84e8bd9b188d4c4a8cb6579fc016968d14c99882163cd3ff402a4f155'
 def sha(data):return hashlib.sha256(data).hexdigest()
 def main():

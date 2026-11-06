@@ -408,6 +408,12 @@ impl RecvStream {
         RecvStream { inner }
     }
 
+    /// Actual same-connection/stream selected by the literal fixed header.
+    /// It is a scope/identity link, never new funding or a cleanup receipt.
+    pub fn native_current_read_binding(&self) -> Option<crate::native_read::NativeCurrentReadBinding> {
+        self.inner.inner.native_current_read_binding()
+    }
+
     /// Get the next data frame.
     pub async fn data(&mut self) -> Option<Result<Bytes, crate::Error>> {
         crate::poll_fn(move |cx| self.poll_data(cx)).await

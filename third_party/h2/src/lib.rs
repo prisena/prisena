@@ -112,6 +112,8 @@ mod hpack;
 /// Original-prepaid same-writer bootstrap wake; no native source qualification.
 pub mod native_bootstrap;
 pub mod native_current;
+pub mod native_connection_origin;
+pub mod native_read;
 
 #[cfg(not(feature = "unstable"))]
 mod proto;

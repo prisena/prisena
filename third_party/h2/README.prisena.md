@@ -85,3 +85,99 @@ Only Root owns application dependency selection, build identity and acceptance.
 The independent checks establish their named component behavior, not full ordinary
 upstream compatibility, original payment, complete native memory/RSS bounds,
 source authority, application feature/artifact admission or release promotion.
+
+
+## Native private header policy candidate (ADR-0265)
+
+The staged native HeaderMap loader obtains its actual same-stream ScopeRef from
+the real FramedRead caller. It reserves private map backing before construction;
+all normal names, values, pseudo byte strings and long Methods use the exact
+HTTP/Bytes paid constructors with explicit IPC subshares. Native Huffman decode
+uses a new paid bounded scratch, never the ordinary persistent decoder buffer.
+Uppercase HTTP/2 names refuse before their native name constructor.
+
+Native incremental-indexing literals refuse before field allocation or table
+insertion. Existing ordinary indexed entries are borrowed only to make new paid
+current copies; native aliases never enter the persistent ordinary table. The
+selected native encoder emits literal-never-index raw name/value strings, while
+the ordinary encoder and dynamic-table ownership remain unchanged. Required
+queued size updates still run; they allocate no new table and retire only old
+ordinary entries. The complete new HPACK byte backing is paid as explicit IPC
+before construction. Continuations retain that same backing and source lease.
+
+Headers/PushPromise expose load_native/load_hpack_native, physical_scope,
+try_attach_native_scope and try_encode_native. Continuation has the matching
+physical_scope and checked encoder. These source seams do not prove their actual
+caller chooses them; Runtime's genuine raw-nine-byte registry binding and checked
+FramedWrite dispatch are separate coordinated patches. HeaderScope alone is not
+the genuine raw-body producer witness. Queues, stream storage, containing
+Request/Response/Box/Arc and Tonic/Hyper/Prost outer controls remain separate
+original-paid obligations. No profile/Some/Source or native acceptance opens.
+
+The private unit regressions cover before-field incremental-index refusal,
+ordinary indexed-entry paid copies, uppercase and scratch refusal, native
+never-index wire form, ordinary compression coexistence and no retained native
+encoder alias. Root must compile and run them plus real caller/artifact mutation
+and native gates. This stage has not been compiled by the child agent.
+
+
+## Fixed-header native read and raw-message candidate (uncompiled)
+
+An explicit existing-registry hook enables same-IO/same-task fixed nine-byte
+HTTP/2 header reads before native payload BytesMut allocation or payload IO.
+Actual connection/stream lookup selects the same original scope before HPACK,
+HeaderMap, fields, strings or request construction. Ordinary builders keep the
+original framing path. Full frame and continuation byte backing capacities use
+explicit IPC subshares and actual paid growth overlaps. Partial frames preserve
+the same scope; continuation scope mismatch refuses before copy/HPACK.
+
+Typed actual binding passes from h2 Headers to its real Stream/RecvStream,
+Hyper Incoming, Tonic Body before erasure, and Streaming's exact contiguous
+DecodeBuf before Prost-owned fields. The original raw bytes/extent are observed,
+never a re-encoding of a decoded message. Missing raw observer hard-refuses;
+native compression and streaming RPC decoding are refused before their decoder
+work. No HTTP Extensions map or new carrier Arc/queue/task/connection is added.
+Tonic explicitly configured native servers use direct Hyper HTTP/2 in the same
+accept loop/service/connection task; ordinary auto-server behavior is unchanged.
+
+Native writer dispatch prepays/adopts its exact actual output BytesMut capacity
+and growth before checked native HEADERS/CONTINUATION encoding. Refusal propagates
+as a static existing rejection/io kind and cannot complete the HEADERS witness.
+Host's independent ADR-0265 source path emits literal never-index native fields;
+ordinary HPACK tables retain their previous semantics.
+
+This is uncompiled source groundwork, not full codec, provider, Source/Some or
+native acceptance. Worker matching lookup still hard-refuses while the canonical
+source bridge/full constructor/failure/outer-owner family installation is absent.
+Earlier Tonic Body/decoder Box/status/Prost-owned field allocations, h2 stream
+stores and all failure/alias/backing retirement need their original payments and
+source/caller/cohort/mutation/native gates. No positive native profile is opened.
+
+
+The actual writer independently checks expected scope from its real reservation
+WriteWatch (client) or genuine same-stream original registry (server) against
+header payment metadata before choosing ordinary/native HPACK. A missing/swapped
+Header scope cannot supply ordinary fallback. Continuations compare a separately
+retained expected scope in the actual Encoder before encoding. Component tokens
+without a physical scope remain unqualified minimum fixtures; application native
+callers must independently require the original physical scope before reserve.
+Known native Runtime registry writes remain unavailable until source installation.
+
+
+After an actual fully written native output buffer (all continuations included),
+the source replaces it with allocation-free empty ordinary state and physically
+frees the exact native backing before its associated byte fee. A later ordinary
+write can allocate ordinary storage; a later native write prepays anew. This
+preserves ordinary growth compatibility without ordinary reserve on a funded
+BytesMut, synthetic flush cleanup or a persistent debt refund. Stream/current
+and all other original backing retirement remain independent.
+
+
+Native client source conversion now chooses Pseudo::request_native BEFORE the
+ordinary URI/long-method constructors; input HeaderMap must already validate
+against the genuine reservation scope. Native server responses choose their
+same read-binding scope before conversion and reject unpaid fields. Ordinary
+paths are unchanged. Actual native backing provenance prevents either native
+input or a native-backed old table entry laundering through ordinary HPACK.
+These fixes still do not qualify containing Request/Stream/queue/task/control
+owners or a positive Source profile; all original caller/retirement gates remain.

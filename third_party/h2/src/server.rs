@@ -234,6 +234,7 @@ pub struct Connection<T, B: Buf> {
 /// ```
 #[derive(Clone, Debug)]
 pub struct Builder {
+    native_current_read: Option<crate::native_read::NativeCurrentReadHook>,
     /// Time to keep locally reset streams around before reaping.
     reset_stream_duration: Duration,
 
@@ -382,6 +383,7 @@ where
 
         // Create the codec.
         let mut codec = Codec::new(io);
+        codec.set_native_current_read(builder.native_current_read.clone());
 
         if let Some(max) = builder.settings.max_frame_size() {
             codec.set_max_recv_frame_size(max as usize);
@@ -649,6 +651,7 @@ impl Builder {
     /// ```
     pub fn new() -> Builder {
         Builder {
+            native_current_read: None,
             reset_stream_duration: Duration::from_secs(proto::DEFAULT_RESET_STREAM_SECS),
             reset_stream_max: proto::DEFAULT_RESET_STREAM_MAX,
             pending_accept_reset_stream_max: proto::DEFAULT_REMOTE_RESET_STREAM_MAX,
@@ -658,6 +661,14 @@ impl Builder {
 
             local_max_error_reset_streams: Some(proto::DEFAULT_LOCAL_RESET_COUNT_MAX),
         }
+    }
+
+    /// Install the already-paid actual connection registry before any polling.
+    /// This enables fixed-header-first framing on this SAME existing IO/task.
+    /// Ordinary builders retain their original framing path.
+    pub fn native_current_read_hook(&mut self, hook: crate::native_read::NativeCurrentReadHook) -> &mut Self {
+        self.native_current_read = Some(hook);
+        self
     }
 
     /// Indicates the initial window size (in octets) for stream-level
@@ -1562,6 +1573,17 @@ impl Peer {
         }
 
         frame
+    }
+
+    pub(crate) fn convert_send_message_native(
+        id: StreamId, response: Response<()>, end_of_stream: bool,
+        scope: &bytes::native_funding::ScopeRef,
+    ) -> Result<frame::Headers, UserError> {
+        // Response pseudo contains only copied StatusCode, with no string
+        // constructor. HeaderMap/values must already belong to this original.
+        response.headers().validate_native_scope(scope).map_err(|_| UserError::Rejected)?;
+        Self::convert_send_message(id, response, end_of_stream)
+            .try_attach_native_scope(scope).map_err(|_| UserError::Rejected)
     }
 
     pub fn convert_push_message(

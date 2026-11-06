@@ -222,3 +222,45 @@ impl ScopeRef {
         self.is_same_scope(other)
     }
 }
+
+
+/// Affine-lease structural control capability over the SAME canonical ScopeRef.
+/// Clones retain that one existing scope; this creates no Arc, issuer, account,
+/// pool, source authority or extra allowance. Current payload never uses it.
+#[derive(Clone)]
+pub struct ConnectionControlScopeRef(ScopeRef);
+impl fmt::Debug for ConnectionControlScopeRef {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ConnectionControlScopeRef").finish_non_exhaustive()
+    }
+}
+impl ConnectionControlScopeRef {
+    /// Wrap a genuine predebited connection-structural scope without allocation.
+    ///
+    /// # Safety
+    /// The same existing aggregate/ledger base lease has paid this canonical
+    /// scope and keeper before construction and is bound to its actual affine
+    /// connection/epoch and genuine physical generations. Its implementation
+    /// independently accepts only qualified source-enumerated structural
+    /// families. Generic F/T, Control, role, layout or amount coincidence cannot
+    /// select the base. No current/native payload, IPC or old debt may use it.
+    pub unsafe fn from_prepaid_scope(scope: ScopeRef) -> Self {
+        Self(scope)
+    }
+    /// Borrow only inside a selected structural source constructor.
+    ///
+    /// # Safety
+    /// The actual source/caller/artifact cohort must prove this exact concrete
+    /// allocation is eligible structural control. Mixed state must retain its
+    /// original-prepaid per-call envelope/affine handle or checked exact split.
+    /// Do not extract/clone this raw reference for bytes, generic captures,
+    /// header/status/URI/codec/IO/output storage or another current. Retain every
+    /// actual charge through complete backing and controller physical free.
+    pub unsafe fn as_source_scope(&self) -> &ScopeRef {
+        &self.0
+    }
+    /// Compare the same canonical scope only; equality grants no base authority.
+    pub fn is_same_scope(&self, other: &Self) -> bool {
+        self.0.is_same_scope(&other.0)
+    }
+}

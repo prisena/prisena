@@ -18,6 +18,7 @@ use std::time::Instant;
 /// (such as an accept queue), this is **not** tracked by a reference count.
 /// Thus, `ref_count` can be zero and the stream still has to be kept around.
 pub(super) struct Stream {
+    pub native_read_binding: Option<crate::native_read::NativeCurrentReadBinding>,
     /// The h2 stream identifier
     pub id: StreamId,
 
@@ -159,6 +160,7 @@ impl Stream {
             .expect("invalid initial send window size");
 
         Stream {
+            native_read_binding: None,
             id,
             state: State::default(),
             ref_count: 0,

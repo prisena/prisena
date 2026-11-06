@@ -27,6 +27,7 @@ pub struct FramedWrite<T, B> {
 
     encoder: Encoder<B>,
     native_current: Option<crate::native_current::WriteWatch>,
+    native_read_hook: Option<crate::native_read::NativeCurrentReadHook>,
 }
 
 #[derive(Debug)]
@@ -53,6 +54,7 @@ struct Encoder<B> {
 
     /// Min buffer required to attempt to write a frame
     min_buffer_capacity: usize,
+    native_expected_scope: Option<bytes::native_funding::ScopeRef>,
 }
 
 #[derive(Debug)]
@@ -78,6 +80,12 @@ const CHAIN_THRESHOLD: usize = 256;
 const CHAIN_THRESHOLD_WITHOUT_VECTORED_IO: usize = 1024;
 
 // TODO: Make generic
+impl<T, B> FramedWrite<T, B> {
+    pub(crate) fn set_native_current_read(&mut self, hook: Option<crate::native_read::NativeCurrentReadHook>) {
+        self.native_read_hook = hook;
+    }
+}
+
 impl<T, B> FramedWrite<T, B>
 where
     T: AsyncWrite + Unpin,
@@ -93,6 +101,7 @@ where
             inner,
             final_flush_done: false,
             native_current: None,
+            native_read_hook: None,
             encoder: Encoder {
                 hpack: hpack::Encoder::default(),
                 buf: Cursor::new(BytesMut::with_capacity(DEFAULT_BUFFER_CAPACITY)),
@@ -101,6 +110,7 @@ where
                 max_frame_size: frame::DEFAULT_MAX_FRAME_SIZE,
                 chain_threshold,
                 min_buffer_capacity: chain_threshold + frame::HEADER_LEN,
+                native_expected_scope: None,
             },
         }
     }
@@ -155,6 +165,23 @@ where
             (Frame::Headers(headers), Some(watch)) => watch.accepts(headers.stream_id().into()),
             _ => false,
         };
+        if let Frame::Headers(headers) = &item {
+            let expected = if let Some(watch) = self.native_current.as_ref()
+                .filter(|watch| watch.accepts(headers.stream_id().into())) {
+                watch.physical_scope()
+            } else if let Some(hook) = self.native_read_hook.as_ref() {
+                hook.expected_write_scope(headers.stream_id().into()).map_err(|_| Rejected)?
+            } else { None };
+            match (expected.as_ref(), headers.physical_scope().as_ref()) {
+                (Some(expected), Some(actual)) if expected.is_same_scope(actual) => (),
+                (None, None) => (),
+                _ => return Err(Rejected),
+            }
+        }
+        if let Frame::PushPromise(frame) = &item {
+            // The private native-current RPC profile does not admit push.
+            if frame.physical_scope().is_some() { return Err(Rejected); }
+        }
         self.encoder.buffer(item)?;
         if native_headers {
             if let Some(watch) = self.native_current.as_mut() {
@@ -188,7 +215,7 @@ where
                 };
             }
 
-            match self.encoder.unset_frame() {
+            match self.encoder.unset_frame()? {
                 ControlFlow::Continue => (),
                 ControlFlow::Break => break,
             }
@@ -230,7 +257,7 @@ impl<B> Encoder<B>
 where
     B: Buf,
 {
-    fn unset_frame(&mut self) -> ControlFlow {
+    fn unset_frame(&mut self) -> io::Result<ControlFlow> {
         // Clear internal buffer
         self.buf.set_position(0);
         self.buf.get_mut().clear();
@@ -240,18 +267,65 @@ where
             Some(Next::Data(frame)) => {
                 self.last_data_frame = Some(frame);
                 debug_assert!(self.is_empty());
-                ControlFlow::Break
+                self.release_completed_native_write_backing();
+                Ok(ControlFlow::Break)
             }
             Some(Next::Continuation(frame)) => {
                 // Buffer the continuation frame, then try to write again
-                let mut buf = limited_write_buf!(self);
-                if let Some(continuation) = frame.encode(&mut buf) {
-                    self.next = Some(Next::Continuation(continuation));
+                let scope = frame.physical_scope();
+                match (self.native_expected_scope.as_ref(), scope.as_ref()) {
+                    (Some(expected), Some(actual)) if expected.is_same_scope(actual) => (),
+                    (None, None) => (),
+                    _ => return Err(io::Error::from(io::ErrorKind::PermissionDenied)),
                 }
-                ControlFlow::Continue
+                if let Some(scope) = scope.as_ref() {
+                    self.prepare_native_write(scope)
+                        .map_err(|_| io::Error::from(io::ErrorKind::PermissionDenied))?;
+                }
+                let mut buf = limited_write_buf!(self);
+                let continuation = if scope.is_some() {
+                    frame.try_encode_native(&mut buf)
+                        .map_err(|_| io::Error::from(io::ErrorKind::PermissionDenied))?
+                } else { frame.encode(&mut buf) };
+                if let Some(continuation) = continuation {
+                    self.next = Some(Next::Continuation(continuation));
+                } else { self.native_expected_scope = None; }
+                Ok(ControlFlow::Continue)
             }
-            None => ControlFlow::Break,
+            None => {
+                self.release_completed_native_write_backing();
+                Ok(ControlFlow::Break)
+            },
         }
+    }
+
+    fn release_completed_native_write_backing(&mut self) {
+        if self.buf.get_ref().is_native_funded() {
+            // Every buffered byte was actually written before unset_frame.
+            // Replace by allocation-free empty ordinary state. The actual old
+            // backing/shell is physically freed before its own fee; this is not
+            // whole stream/current retirement. A later ordinary write creates
+            // its own ordinary backing, and later native writes prepay anew.
+            let old = std::mem::replace(&mut self.buf, Cursor::new(BytesMut::new()));
+            drop(old);
+        }
+    }
+
+    fn prepare_native_write(&mut self, scope: &bytes::native_funding::ScopeRef) -> Result<(), bytes::native_funding::Error> {
+        use bytes::native_funding::{IpcCharge, IpcSubshare};
+        let additional = self.max_frame_size().checked_add(frame::HEADER_LEN)
+            .ok_or(bytes::native_funding::Error::Capacity)?;
+        let buffer = self.buf.get_mut();
+        let actual = buffer.native_requested_layouts()?;
+        let old_ipc = [IpcSubshare { layout_index: 0, bytes: actual[0].layout.size() }];
+        // SAFETY: this exact private FramedWrite buffer was created ordinary,
+        // before first native use. Once funded, Bytes checks same/independent
+        // originals and full actual capacity; unknown alias ownership refuses.
+        unsafe { buffer.try_adopt_native_request(scope, IpcCharge::Subshares(&old_ipc))?; }
+        let desired = buffer.len().checked_add(additional)
+            .ok_or(bytes::native_funding::Error::Capacity)?;
+        let new_ipc = [IpcSubshare { layout_index: 0, bytes: desired }];
+        buffer.try_reserve_native_request(additional, scope, IpcCharge::Subshares(&new_ipc))
     }
 
     fn buffer(&mut self, item: Frame<B>) -> Result<(), UserError> {
@@ -296,14 +370,26 @@ where
                 }
             }
             Frame::Headers(v) => {
+                let scope = v.physical_scope();
+                if let Some(scope) = scope.as_ref() { self.prepare_native_write(scope).map_err(|_| Rejected)?; }
                 let mut buf = limited_write_buf!(self);
-                if let Some(continuation) = v.encode(&mut self.hpack, &mut buf) {
+                let continuation = if scope.is_some() {
+                    v.try_encode_native(&mut self.hpack, &mut buf).map_err(|_| Rejected)?
+                } else { v.encode(&mut self.hpack, &mut buf) };
+                self.native_expected_scope = if continuation.is_some() { scope } else { None };
+                if let Some(continuation) = continuation {
                     self.next = Some(Next::Continuation(continuation));
                 }
             }
             Frame::PushPromise(v) => {
+                let scope = v.physical_scope();
+                if let Some(scope) = scope.as_ref() { self.prepare_native_write(scope).map_err(|_| Rejected)?; }
                 let mut buf = limited_write_buf!(self);
-                if let Some(continuation) = v.encode(&mut self.hpack, &mut buf) {
+                let continuation = if scope.is_some() {
+                    v.try_encode_native(&mut self.hpack, &mut buf).map_err(|_| Rejected)?
+                } else { v.encode(&mut self.hpack, &mut buf) };
+                self.native_expected_scope = if continuation.is_some() { scope } else { None };
+                if let Some(continuation) = continuation {
                     self.next = Some(Next::Continuation(continuation));
                 }
             }

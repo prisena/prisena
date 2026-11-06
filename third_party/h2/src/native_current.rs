@@ -279,6 +279,9 @@ impl WriteWatch {
     pub(crate) fn arm(&mut self) {
         self.armed = true;
     }
+    pub(crate) fn physical_scope(&self) -> Option<bytes::native_funding::ScopeRef> {
+        self.state.physical_scope.clone()
+    }
     pub(crate) fn accepts(&self, id: u32) -> bool {
         self.state.id == id
     }

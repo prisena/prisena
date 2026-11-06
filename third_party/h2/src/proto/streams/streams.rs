@@ -80,6 +80,8 @@ struct Inner {
     refs: usize,
 }
 
+impl crate::native_connection_origin::SourceOrigin for Mutex<Inner> {}
+
 #[derive(Debug)]
 struct Actions {
     /// Manages state transitions initiated by receiving frames
@@ -112,6 +114,10 @@ where
     B: Buf,
     P: Peer,
 {
+    pub(crate) fn native_connection_origin(&self)->crate::native_connection_origin::NativeConnectionOrigin {
+        crate::native_connection_origin::NativeConnectionOrigin::from_existing(self.inner.clone())
+    }
+
     pub fn new(config: Config) -> Self {
         let peer = P::r#dyn();
 
@@ -395,8 +401,11 @@ where
         }
 
         // Convert the message
-        let headers =
-            client::Peer::convert_send_message(stream_id, request, protocol, end_of_stream)?;
+        let native_scope = reservation.and_then(|reservation| reservation.physical_scope());
+        let headers = match native_scope.as_ref() {
+            Some(scope) => client::Peer::convert_send_message_native(stream_id, request, protocol, end_of_stream, scope)?,
+            None => client::Peer::convert_send_message(stream_id, request, protocol, end_of_stream)?,
+        };
 
         let mut stream = me.store.insert(stream.id, stream);
 
@@ -1367,7 +1376,11 @@ impl<B> StreamRef<B> {
         let send_buffer = &mut *send_buffer;
 
         me.counts.transition(stream, |counts, stream| {
-            let frame = server::Peer::convert_send_message(stream.id, response, end_of_stream);
+            let frame = if let Some(binding) = stream.native_read_binding.clone() {
+                let mut frame = server::Peer::convert_send_message_native(stream.id, response, end_of_stream, &binding.physical_scope())?;
+                frame.set_native_read_binding(binding);
+                frame
+            } else { server::Peer::convert_send_message(stream.id, response, end_of_stream) };
 
             actions
                 .send
@@ -1566,6 +1579,10 @@ impl OpaqueStreamRef {
                     OpaqueStreamRef::new(self.inner.clone(), &mut me.store.resolve(key));
                 (h, opaque_ref)
             })
+    }
+
+    pub(crate) fn native_current_read_binding(&self) -> Option<crate::native_read::NativeCurrentReadBinding> {
+        self.inner.lock().unwrap().store[self.key].native_read_binding.clone()
     }
 
     pub fn is_end_stream(&self) -> bool {
