@@ -8,6 +8,7 @@ rust-version = "1.94"
 publish = false
 
 [dependencies]
+bytes.workspace = true
 prisena-worker-diagnostics = { path = "../prisena-worker-diagnostics" }
 futures-util.workspace = true
 libc = "0.2"

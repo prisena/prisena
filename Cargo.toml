@@ -87,6 +87,9 @@ hyper = { path = "third_party/hyper" }
 tonic = { path = "third_party/tonic" }
 # ADR-0269: exact existing HTTP source, no source/profile promotion.
 http = { path = "third_party/http" }
+# ADR-0273: exact existing-version runtime/cancellation controls; caller gates remain.
+tokio = { path = "third_party/tokio" }
+tokio-util = { path = "third_party/tokio-util" }
 # ADR-0232: complete published krb5 archive and exact inventoried checked patch.
 krb5 = { path = "third_party/krb5" }
 libsqlite3-sys = { git = "https://github.com/prisena/rusqlite.git", rev = "c78cf9e63d8a0d53fd97c79446fcc4923a2f4f4a" }

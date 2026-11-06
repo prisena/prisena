@@ -11,6 +11,10 @@ and its current successor. Archival does not revoke surviving constraints:
 where an old composition was replaced, the successor and current guide own them.
 Numbered navigation notices are not decision bodies.
 
+[ADR-0273](docs/decisions/0273-select-inventoried-runtime-cancellation-sources.md) selects complete existing-version Tokio/native Notify and tokio-util cancellation sources for build integration. Actual caller/source/physical and paired native qualification remain closed.
+
+[ADR-0272](docs/decisions/0272-bound-reader-test-barriers-on-the-existing-control-lane.md) selects a default-off 160-byte mutation-test barrier protocol on the existing Reader control lane. Exact source positions, ownership, actual 15-cell native matrix and confinement remain required.
+
 [ADR-0271](docs/decisions/0271-order-original-pregrants-with-a-connection-local-ordinal.md) selects explicit pregrant version 2 with a connection-local dispatch ordinal, preserving bounded replay refusal across sequential Opens. Implementation and source/caller/native qualification remain open.
 
 [ADR-0270](docs/decisions/0270-inventory-the-native-cancellation-control-source.md) authorizes a narrow existing-version cancellation-control source candidate to close the real pre-Job first-constructor gap. It selects no dependency or profile.

@@ -12,6 +12,7 @@ publish = false
 storage-browser-measurements = []
 
 [dependencies]
+tonic-prost.workspace = true
 bytes.workspace = true
 prisena-worker-diagnostics = { path = "../prisena-worker-diagnostics" }
 hyper-util.workspace = true
