@@ -46,6 +46,7 @@ struct ChannelState {
     // Independent of Job views/Pending; settlement and ordinary map removal
     // cannot discard original Source/WORK/VALUES notification ownership.
     retirements: super::retirement::Registry,
+    retained_currents: super::retained_current::Registry,
 }
 
 struct Pending {
@@ -186,6 +187,64 @@ impl JobChannel {
         Ok(channel)
     }
 
+    pub(super) fn try_send_retained_current(
+        &self,
+        current: &super::retained_current::State,
+        connection: &super::ConnectionInner,
+    ) -> Result<bool, WorkerConnectionError> {
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
+        if state.ended.is_some() || state.physically_reaped {
+            return Err(WorkerConnectionError::WorkerLost);
+        }
+        let lane = connection
+            .descriptors
+            .lock()
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
+        state.retained_currents.try_send(
+            current,
+            lane.as_ref()
+                .ok_or(WorkerConnectionError::FailedPrecondition)?,
+        )
+    }
+    pub(super) fn install_retained_current(
+        &self,
+        node: Box<dyn super::retained_current::Pending>,
+    ) -> Result<
+        (),
+        (
+            WorkerConnectionError,
+            Box<dyn super::retained_current::Pending>,
+        ),
+    > {
+        let mut state = match self.state.lock() {
+            Ok(state) => state,
+            Err(_) => return Err((WorkerConnectionError::ProtocolFailure, node)),
+        };
+        if state.ended.is_some() || state.physically_reaped {
+            return Err((WorkerConnectionError::WorkerLost, node));
+        }
+        state.retained_currents.install(node)?;
+        drop(state);
+        self.retirement_changed.notify_one();
+        Ok(())
+    }
+    pub(super) fn quarantine_retained_current(
+        &self,
+        node: Box<dyn super::retained_current::Pending>,
+    ) {
+        // Retention-only recovery: poison cannot discard an already paid owning
+        // node, dispatch another request or claim any physical retirement.
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.retained_currents.quarantine(node);
+        drop(state);
+        self.retirement_changed.notify_one();
+    }
     pub(super) fn install_retirement<S: super::retirement::NativeRetirementSink>(
         &self,
         prepared: &super::PreparedHostJob,
@@ -283,6 +342,7 @@ impl JobChannel {
         let failure = WorkerConnectionError::ProtocolFailure;
         let mut state = self.state.lock().map_err(|_| failure)?;
         state.physically_reaped = true;
+        state.retained_currents.reaped();
         state.retirements.reaped(actual)?;
         let mut failed = false;
         while let Some(mut delivery) = state.retirements.take_delivery() {
@@ -342,7 +402,7 @@ impl JobChannel {
                 let frame = {
                     let lane = connection.descriptors.lock().map_err(|_| failure)?;
                     match lane.as_ref() {
-                        Some(lane) => crate::descriptor_lane::control_retired::receive(lane)
+                        Some(lane) => crate::descriptor_lane::control_retired::receive_any(lane)
                             .map_err(|_| {
                                 // The explicit abort/connection-loss flag is
                                 // published BEFORE socket shutdown. A read
@@ -361,7 +421,14 @@ impl JobChannel {
                 let Some(frame) = frame else {
                     break;
                 };
-                state.retirements.reverse(&frame)?;
+                match frame {
+                    crate::descriptor_lane::control_retired::ReverseFrame::Retirement(frame) => {
+                        state.retirements.reverse(&frame)?
+                    }
+                    crate::descriptor_lane::control_retired::ReverseFrame::Current(frame) => {
+                        state.retained_currents.reverse(&frame)?
+                    }
+                }
             }
         }
         while let Some(mut delivery) = state.retirements.take_delivery() {
@@ -381,7 +448,12 @@ impl JobChannel {
             delivery.finish()?;
             state = self.state.lock().map_err(|_| failure)?;
         }
-        Ok(state.retirements.control_wait())
+        while let Some(node) = state.retained_currents.take_complete() {
+            drop(state);
+            node.finish()?;
+            state = self.state.lock().map_err(|_| failure)?;
+        }
+        Ok(state.retirements.control_wait() || state.retained_currents.pending())
     }
     pub(super) fn require_reader_retirement(
         &self,

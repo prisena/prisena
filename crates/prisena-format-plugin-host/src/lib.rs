@@ -58,10 +58,13 @@ pub use operation::{
     NativeReaderCompletionAuthority, NativeReaderDelivery, NativeReaderImportLayouts,
     NativeReaderMetadataOwner, NativeReaderOpenExpectation, NativeReaderReadinessWaiter,
     NativeReaderSupplyOutcome, NativeReaderSupplyStatus, NativeReaderUnusedSupply,
-    NativeReceiverRetired, NativeRetirementInstallRefused, NativeRetirementSink, PreparedHostJob,
-    ReaderRetirementSource, RetainedProjectionError, RetirementFact, RetirementNode,
-    RetirementRole, WorkerConnection, WorkerConnectionConfig, WorkerConnectionError,
-    WorkerWireCounts, native_reader_custody_layouts, set_wire_counting,
+    NativeReceiverRetired, NativeRetainedCurrentFailure, NativeRetainedCurrentFunding,
+    NativeRetainedCurrentHostScope, NativeRetainedCurrentLoan, NativeRetainedCurrentProfile,
+    NativeRetainedCurrentRequest, NativeRetainedCurrentResponse, NativeRetirementInstallRefused,
+    NativeRetirementSink, PreparedHostJob, PreparedNativeRetainedCurrent, ReaderRetirementSource,
+    RetainedProjectionError, RetirementFact, RetirementNode, RetirementRole, WorkerConnection,
+    WorkerConnectionConfig, WorkerConnectionError, WorkerWireCounts, native_reader_custody_layouts,
+    set_wire_counting,
 };
 pub use recognition::{
     DirectoryLayoutRule, RecognitionCatalog, RecognitionOutcome, RecognitionRejection,

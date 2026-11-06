@@ -70,6 +70,12 @@ pub(crate) mod host_native_base;
 use host_native_base::HostThreadRole;
 pub use host_native_base::{NativeHostBaseLoan, NativeHostBasePayer};
 mod job_channel;
+pub(crate) mod retained_current;
+pub use retained_current::{
+    NativeRetainedCurrentFailure, NativeRetainedCurrentFunding, NativeRetainedCurrentHostScope,
+    NativeRetainedCurrentLoan, NativeRetainedCurrentProfile, NativeRetainedCurrentRequest,
+    NativeRetainedCurrentResponse, PreparedNativeRetainedCurrent,
+};
 mod reader_delivery;
 mod reader_description;
 mod reader_expectation;
@@ -476,6 +482,8 @@ struct ConnectionInner {
     runtime: Arc<Runtime>,
     control: Mutex<ControlLaneClient<Channel>>,
     bulk: Mutex<BulkLaneClient<Channel>>,
+    // SAME actual transport; needed for the prepaid native BULK writer wake.
+    native_bulk_channel: Channel,
     declarations: BTreeMap<String, OperationDeclarationV1>,
     inspection_target_kinds: Vec<InspectionTargetKindV1>,
     live: AtomicBool,
@@ -505,6 +513,36 @@ struct ConnectionInner {
     job_channel: Mutex<Option<Arc<JobChannel>>>,
     /// Counts what the channel delivered: each pushed snapshot and its end.
     job_changes: Arc<tokio::sync::watch::Sender<u64>>,
+}
+
+/// Stack-only first-dispatch guard. The existing BULK mutex protects ordering
+/// only until Channel::call has inserted this actual request into its existing
+/// Buffer queue. Waiting for response headers would serialize adapter callbacks.
+struct BulkDispatch<'a, C = Channel> {
+    channel: C,
+    gate: Option<std::sync::MutexGuard<'a, BulkLaneClient<Channel>>>,
+}
+impl<C> tower::Service<tonic::codegen::http::Request<tonic::body::Body>> for BulkDispatch<'_, C>
+where
+    C: tower::Service<tonic::codegen::http::Request<tonic::body::Body>>,
+{
+    type Response = C::Response;
+    type Error = C::Error;
+    type Future = C::Future;
+    fn poll_ready(
+        &mut self,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Result<(), Self::Error>> {
+        tower::Service::poll_ready(&mut self.channel, cx)
+    }
+    fn call(&mut self, request: tonic::codegen::http::Request<tonic::body::Body>) -> Self::Future {
+        // Channel::call synchronously enqueues into the already-existing Buffer.
+        // Keep the gate through that source operation, then allow other RPCs to
+        // enqueue while this response and adapter callback remain in flight.
+        let response = tower::Service::call(&mut self.channel, request);
+        drop(self.gate.take());
+        response
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -796,7 +834,7 @@ impl WorkerConnection {
         let mut control_client = ControlLaneClient::new(control_channel)
             .max_decoding_message_size(CONTROL_ENCODED_MESSAGE_BYTES)
             .max_encoding_message_size(CONTROL_ENCODED_MESSAGE_BYTES);
-        let mut bulk_client = BulkLaneClient::new(bulk_channel)
+        let mut bulk_client = BulkLaneClient::new(bulk_channel.clone())
             .max_decoding_message_size(BULK_ENCODED_MESSAGE_BYTES)
             .max_encoding_message_size(BULK_ENCODED_MESSAGE_BYTES);
         let bootstrap_nonce =
@@ -893,6 +931,7 @@ impl WorkerConnection {
             runtime,
             control: Mutex::new(control_client),
             bulk: Mutex::new(bulk_client),
+            native_bulk_channel: bulk_channel,
             declarations: config
                 .operation_catalog
                 .operations
@@ -2067,20 +2106,29 @@ impl WorkerConnection {
             .map(tonic::Response::into_inner)
     }
 
-    fn bulk_rpc<T, F, Fut>(&self, timeout: Duration, build: F) -> Result<T, WorkerConnectionError>
+    fn bulk_rpc<'a, T, F, Fut>(
+        &'a self,
+        timeout: Duration,
+        build: F,
+    ) -> Result<T, WorkerConnectionError>
     where
-        F: FnOnce(BulkLaneClient<Channel>, Duration) -> Fut,
+        F: FnOnce(BulkLaneClient<BulkDispatch<'a>>, Duration) -> Fut,
         Fut: Future<Output = Result<tonic::Response<T>, Status>>,
     {
         if !self.is_live() {
             return Err(WorkerConnectionError::WorkerLost);
         }
-        let client = self
+        let gate = self
             .inner
             .bulk
             .lock()
-            .map_err(|_| WorkerConnectionError::ProtocolFailure)?
-            .clone();
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
+        let client = BulkLaneClient::new(BulkDispatch {
+            channel: self.inner.native_bulk_channel.clone(),
+            gate: Some(gate),
+        })
+        .max_decoding_message_size(BULK_ENCODED_MESSAGE_BYTES)
+        .max_encoding_message_size(BULK_ENCODED_MESSAGE_BYTES);
         self.inner
             .runtime
             .block_on(async { tokio::time::timeout(timeout, build(client, timeout)).await })
@@ -2100,24 +2148,29 @@ impl WorkerConnection {
         error
     }
 
-    fn projection_rpc<T, F, Fut>(
-        &self,
+    fn projection_rpc<'a, T, F, Fut>(
+        &'a self,
         timeout: Duration,
         build: F,
     ) -> Result<T, RetainedProjectionError>
     where
-        F: FnOnce(BulkLaneClient<Channel>, Duration) -> Fut,
+        F: FnOnce(BulkLaneClient<BulkDispatch<'a>>, Duration) -> Fut,
         Fut: Future<Output = Result<tonic::Response<T>, Status>>,
     {
         if !self.is_live() {
             return Err(WorkerConnectionError::WorkerLost.into());
         }
-        let client = self
+        let gate = self
             .inner
             .bulk
             .lock()
-            .map_err(|_| WorkerConnectionError::ProtocolFailure)?
-            .clone();
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
+        let client = BulkLaneClient::new(BulkDispatch {
+            channel: self.inner.native_bulk_channel.clone(),
+            gate: Some(gate),
+        })
+        .max_decoding_message_size(BULK_ENCODED_MESSAGE_BYTES)
+        .max_encoding_message_size(BULK_ENCODED_MESSAGE_BYTES);
         self.inner
             .runtime
             .block_on(async { tokio::time::timeout(timeout, build(client, timeout)).await })
@@ -3105,7 +3158,8 @@ mod tests {
                 native_host_threads: host_native_base::NativeHostThreads::default(),
                 runtime,
                 control: Mutex::new(ControlLaneClient::new(channel.clone())),
-                bulk: Mutex::new(BulkLaneClient::new(channel)),
+                bulk: Mutex::new(BulkLaneClient::new(channel.clone())),
+                native_bulk_channel: channel,
                 declarations: BTreeMap::new(),
                 inspection_target_kinds: Vec::new(),
                 live: AtomicBool::new(true),

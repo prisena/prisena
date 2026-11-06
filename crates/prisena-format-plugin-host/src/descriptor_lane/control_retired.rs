@@ -12,7 +12,20 @@ use std::os::unix::net::UnixDatagram;
 
 /// No duplicate descriptor, registration, heap, timer, thread or blocking read.
 /// Caller must separately bind the actual channel/native original subscription.
+#[cfg(test)]
 pub(crate) fn receive(lane: &UnixDatagram) -> io::Result<Option<[u8; CONTROL_RETIRED_BYTES]>> {
+    match receive_any(lane)? {
+        None => Ok(None),
+        Some(ReverseFrame::Retirement(frame)) => Ok(Some(frame)),
+        Some(ReverseFrame::Current(_)) => Err(io::Error::from(io::ErrorKind::InvalidData)),
+    }
+}
+pub(crate) enum ReverseFrame {
+    Retirement([u8; CONTROL_RETIRED_BYTES]),
+    Current([u8; CONTROL_RETIRED_BYTES]),
+}
+/// The existing Job reader remains the sole reverse descriptor consumer.
+pub(crate) fn receive_any(lane: &UnixDatagram) -> io::Result<Option<ReverseFrame>> {
     let mut payload = [0; CONTROL_RETIRED_BYTES + 1];
     let mut ancillary = [MaybeUninit::<u8>::uninit(); rustix::cmsg_space!(ScmRights(4))];
     let mut control = RecvAncillaryBuffer::new(&mut ancillary);
@@ -42,7 +55,6 @@ pub(crate) fn receive(lane: &UnixDatagram) -> io::Result<Option<[u8; CONTROL_RET
         || received
             .flags
             .intersects(ReturnFlags::TRUNC | ReturnFlags::CTRUNC)
-        || ControlRetired::decode(&payload[..CONTROL_RETIRED_BYTES]).is_err()
     {
         // ErrorKind's simple representation avoids allocating an owned error
         // while rejecting an untrusted packet under the original control quote.
@@ -50,7 +62,13 @@ pub(crate) fn receive(lane: &UnixDatagram) -> io::Result<Option<[u8; CONTROL_RET
     }
     let mut frame = [0; CONTROL_RETIRED_BYTES];
     frame.copy_from_slice(&payload[..CONTROL_RETIRED_BYTES]);
-    Ok(Some(frame))
+    if ControlRetired::decode(&frame).is_ok() {
+        Ok(Some(ReverseFrame::Retirement(frame)))
+    } else if prisena_format_plugin_contract::retained_current::Frame::decode(&frame, 0).is_ok() {
+        Ok(Some(ReverseFrame::Current(frame)))
+    } else {
+        Err(io::Error::from(io::ErrorKind::InvalidData))
+    }
 }
 
 #[cfg(test)]
