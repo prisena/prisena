@@ -7,6 +7,7 @@
 //! this crate's own sources by its build script (ADR-0155).
 
 pub mod captured_copy;
+pub mod connection_control_base;
 mod failure;
 mod generation;
 pub mod grpc;
