@@ -1,5 +1,7 @@
 # HDFS Reader role and private handoff
 
+[ADR-0263](decisions/0263-fund-selected-http-and-runtime-control-owners.md) authorizes narrow candidates for the existing HTTP header and Tokio/Tower control owners, sharing the same original scope. Exact source hooks, outer physical retirement, dependency selection and native qualification remain separate gates; it grants no framework exception, new account or Source/Some profile.
+
 [ADR-0262](decisions/0262-bind-retained-current-before-http2-header-allocation.md) refines the retained-current prelude to explicit version 2 with a genuine reserved HTTP/2 stream ID before header allocation. The 1,024-byte frame now has 817 meaningful bytes and 207 zero bytes. Actual reservation, codec ownership and paired native qualification remain open; no Source or Some profile is enabled.
 
 [ADR-0260](decisions/0260-prepay-source-free-current-before-control-decoding.md) binds the real source-free retained-current call to one existing Host original and one moved/reused Worker current before native copies or decoding. Its fixed zero-rights 1,024-byte same-lane prelude, original disjoint live/IPC subdivisions, prior finite future escrow and independent physical retirement are selected contracts. The syntax codec is implemented; actual callers, selected source hooks, complete qualification and paired native acceptance remain open. No Source or Some profile is enabled.
