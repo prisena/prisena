@@ -641,3 +641,68 @@ fn checked_real_source_ownership_and_refusal() {
     drop(frozen);
     assert_eq!(Vec::<u8>::from(clone), b"ordinary growth");
 }
+
+#[test]
+fn actual_scope_arc_and_value_retire_after_real_charge_controller_system_free() {
+    let _serial = TEST_SERIAL.lock().unwrap();
+    struct Probe {
+        controller: AtomicUsize,
+        value_retired: AtomicBool,
+    }
+    struct OrderedScope {
+        payer: Arc<State>,
+        probe: Arc<Probe>,
+    }
+    unsafe impl AllocationScope for OrderedScope {
+        fn reserve(&self, actual: &[RequestedLayout]) -> Result<Charge, Error> {
+            let first = USED.load(Ordering::SeqCst);
+            let charge = self.payer.reserve(actual)?;
+            let controller = (first..USED.load(Ordering::SeqCst))
+                .find(|&index| PHASES[index].load(Ordering::SeqCst) == PAYER_CONTROLLER)
+                .expect("actual fixture controller generation");
+            self.probe.controller.store(controller, Ordering::SeqCst);
+            Ok(charge)
+        }
+    }
+    impl Drop for OrderedScope {
+        fn drop(&mut self) {
+            let controller = allocation(self.probe.controller.load(Ordering::SeqCst));
+            assert!(
+                released(controller),
+                "source scope dropped before actual charge owner Box System::dealloc"
+            );
+            self.probe.value_retired.store(true, Ordering::SeqCst);
+        }
+    }
+    let payer = State::new();
+    let probe = Arc::new(Probe {
+        controller: AtomicUsize::new(usize::MAX),
+        value_retired: AtomicBool::new(false),
+    });
+    let concrete = Arc::new(OrderedScope {
+        payer: payer.clone(),
+        probe: probe.clone(),
+    });
+    let (scope_layout, offset) = Layout::new::<[usize; 2]>()
+        .extend(Layout::new::<OrderedScope>())
+        .unwrap();
+    let scope_pointer = (Arc::as_ptr(&concrete) as usize)
+        .checked_sub(offset)
+        .unwrap();
+    let scope_generation = record_allocation(scope_pointer as *mut u8, scope_layout.pad_to_align());
+    let scope = unsafe { ScopeRef::from_prepaid_scope(concrete.clone()) };
+    drop(concrete);
+    let (value, allocations) =
+        capture(|| BytesMut::try_copy_native(b"actual ordered lease", &scope).unwrap());
+    tracked_native(&payer, allocations);
+    drop(scope);
+    assert!(!probe.value_retired.load(Ordering::SeqCst));
+    assert!(!released(scope_generation));
+    drop(value);
+    assert!(probe.value_retired.load(Ordering::SeqCst));
+    assert!(
+        released(scope_generation),
+        "real scope Arc allocation must be physically freed"
+    );
+    assert_eq!(payer.live.load(Ordering::SeqCst), 0);
+}

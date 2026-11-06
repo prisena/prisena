@@ -18,7 +18,7 @@ use crate::loom::sync::atomic::AtomicMut;
 use crate::loom::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 use crate::native_funding::{Charge, Error as NativeError, RequestedLayout, Role, ScopeRef};
 use crate::{Buf, BufMut, Bytes, TryGetError};
-use alloc::alloc::{alloc, dealloc, Layout};
+use alloc::alloc::{Layout, alloc, dealloc};
 
 /// A unique reference to a contiguous slice of memory.
 ///
@@ -109,8 +109,11 @@ unsafe fn native_destroy_invoices(mut node: *mut NativeInvoice) {
             charge,
             next,
         } = native_unbox(Box::from_raw(node));
-        drop(scope);
+        // Keep the actual source lease through consuming payer-control
+        // destruction; an independent outer keeper must not see the last
+        // scope reference disappear while that real owning Box is live.
         drop(charge);
+        drop(scope);
         node = next;
     }
 }

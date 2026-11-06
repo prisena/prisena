@@ -68,8 +68,8 @@
     },
     "checks/tests/native_funding.rs": {
       "mode": "0o644",
-      "bytes": 25323,
-      "sha256": "00d13d144792b623aa6a610518412c2193f90266deffb02ee217c62edef34419"
+      "bytes": 27835,
+      "sha256": "83f0c4329cb87753f54f956753657ca7339bb2b366af446a20e8cd27637866a1"
     },
     "checks/tests/scope_reserve.rs": {
       "mode": "0o644",
@@ -83,8 +83,8 @@
     },
     "native-funding.patch": {
       "mode": "0o644",
-      "bytes": 26048,
-      "sha256": "c258da1836090396178f29011b6e648077c6e78596358b18a213d36897ea6058"
+      "bytes": 26270,
+      "sha256": "569b4b1622334d555c572d553dfa49dec103298d55753794e4f1ef1d6e331391"
     },
     "src/buf/buf_impl.rs": {
       "mode": "0o644",
@@ -148,8 +148,8 @@
     },
     "src/bytes_mut.rs": {
       "mode": "0o644",
-      "bytes": 75761,
-      "sha256": "7fb2cba8a6a225501ba3a738fabec83182b1009118b1a20733c4c11fb0891d03"
+      "bytes": 75980,
+      "sha256": "75230daccb904a3ec40ff31c972794abbd4e28f836d5c86ce74725d886a0545b"
     },
     "src/fmt/debug.rs": {
       "mode": "0o644",
