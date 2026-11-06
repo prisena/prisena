@@ -38,6 +38,8 @@ pub enum Error {
     FundedEscape,
     /// This operation requires a scope already attached to the backing.
     ScopeMismatch,
+    /// Explicit IPC subshares do not match the actual requested layouts.
+    InvalidRequest,
 }
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -48,11 +50,64 @@ impl fmt::Display for Error {
             Self::UnknownOwnership => "native adoption requires proven non-HDFS origin and unique ownership; use a prepaid copy",
             Self::FundedEscape => "funded backing cannot escape as a raw Vec; retain Bytes/BytesMut",
             Self::ScopeMismatch => "native allocation scope is not attached to this backing",
+            Self::InvalidRequest => "native IPC subshare is invalid for the actual source layouts",
         })
     }
 }
 #[cfg(feature = "std")]
 impl std::error::Error for Error {}
+
+/// Explicit IPC portion of one actual source-owned allocator layout.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct IpcSubshare {
+    /// Index into this request's exact actual layouts; no role-based inference.
+    pub layout_index: usize,
+    /// Actual covered IPC storage bytes, at most this layout's requested size.
+    pub bytes: usize,
+}
+/// Source-selected IPC classification; no unspecified or implicit-zero variant.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum IpcCharge<'a> {
+    /// The actual source storage contains control only, with no IPC byte share.
+    Control,
+    /// Exact IPC portions named by the actual source constructor/call site.
+    Subshares(&'a [IpcSubshare]),
+}
+/// Borrowed source request. An amount is neither payment nor Source authority.
+#[derive(Clone, Copy, Debug)]
+pub struct AllocationRequest<'a> {
+    /// Complete actual backing and owning-control layouts before construction.
+    pub actual: &'a [RequestedLayout],
+    /// Explicit classification of the actual covered IPC byte storage.
+    pub ipc: IpcCharge<'a>,
+}
+impl AllocationRequest<'_> {
+    /// Check every explicit layout index, uniqueness, size and total arithmetic.
+    /// This validates syntax only; actual source/caller qualification owns the
+    /// classification and may never substitute role/size coincidence for proof.
+    pub fn total_ipc_bytes(&self) -> Result<usize, Error> {
+        let shares = match self.ipc {
+            IpcCharge::Control => return Ok(0),
+            IpcCharge::Subshares(shares) => shares,
+        };
+        let mut total = 0usize;
+        for (position, share) in shares.iter().enumerate() {
+            let actual = self
+                .actual
+                .get(share.layout_index)
+                .ok_or(Error::InvalidRequest)?;
+            if share.bytes > actual.layout.size()
+                || shares[..position]
+                    .iter()
+                    .any(|old| old.layout_index == share.layout_index)
+            {
+                return Err(Error::InvalidRequest);
+            }
+            total = total.checked_add(share.bytes).ok_or(Error::Capacity)?;
+        }
+        Ok(total)
+    }
+}
 
 /// A real original-operation allocation scope.
 ///
@@ -64,6 +119,12 @@ impl std::error::Error for Error {}
 pub unsafe trait AllocationScope: Send + Sync {
     /// Reserve these complete actual layouts before any associated constructor.
     fn reserve(&self, actual: &[RequestedLayout]) -> Result<Charge, Error>;
+    /// Spend the SAME original/future escrow for an explicitly classified source
+    /// request. Legacy implementations fail closed; current implementations must
+    /// reject unclassified legacy reserve rather than guess IPC attribution.
+    fn reserve_request(self: Arc<Self>, _request: AllocationRequest<'_>) -> Result<Charge, Error> {
+        Err(Error::ScopeMismatch)
+    }
 }
 /// A move-only paid owner whose consuming finalizer observes physical release.
 ///
@@ -126,6 +187,23 @@ impl ScopeRef {
     /// account, allowance, adoption or physical-retirement authority.
     pub fn reserve(&self, actual: &[RequestedLayout]) -> Result<Charge, Error> {
         self.0.reserve(actual)
+    }
+    /// Forward a validated explicit IPC request to this SAME actual scope.
+    /// No scope Arc, account, allowance, original loan or retirement fact is made.
+    pub fn reserve_request(&self, request: AllocationRequest<'_>) -> Result<Charge, Error> {
+        request.total_ipc_bytes()?;
+        // Clone the SAME canonical control only; no new allocation or scope.
+        self.0.clone().reserve_request(request)
+    }
+    pub(crate) fn reserve_optional(
+        &self,
+        actual: &[RequestedLayout],
+        ipc: Option<IpcCharge<'_>>,
+    ) -> Result<Charge, Error> {
+        match ipc {
+            Some(ipc) => self.reserve_request(AllocationRequest { actual, ipc }),
+            None => self.reserve(actual),
+        }
     }
     /// Compare only opaque scope identity for checked ownership transitions.
     /// Equal accounts or budgets do not imply equal scopes; identity grants no

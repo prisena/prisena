@@ -16,9 +16,11 @@ use crate::bytes::Vtable;
 #[allow(unused)]
 use crate::loom::sync::atomic::AtomicMut;
 use crate::loom::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
-use crate::native_funding::{Charge, Error as NativeError, RequestedLayout, Role, ScopeRef};
+use crate::native_funding::{
+    Charge, Error as NativeError, IpcCharge, RequestedLayout, Role, ScopeRef,
+};
 use crate::{Buf, BufMut, Bytes, TryGetError};
-use alloc::alloc::{Layout, alloc, dealloc};
+use alloc::alloc::{alloc, dealloc, Layout};
 
 /// A unique reference to a contiguous slice of memory.
 ///
@@ -154,8 +156,23 @@ impl BytesMut {
         capacity: usize,
         scope: &ScopeRef,
     ) -> Result<Self, NativeError> {
+        Self::try_with_native_capacity_inner(capacity, scope, None)
+    }
+    /// Construct with explicit source IPC attribution, never an inferred default.
+    pub fn try_with_native_capacity_request(
+        capacity: usize,
+        scope: &ScopeRef,
+        ipc: IpcCharge<'_>,
+    ) -> Result<Self, NativeError> {
+        Self::try_with_native_capacity_inner(capacity, scope, Some(ipc))
+    }
+    fn try_with_native_capacity_inner(
+        capacity: usize,
+        scope: &ScopeRef,
+        ipc: Option<IpcCharge<'_>>,
+    ) -> Result<Self, NativeError> {
         let layouts = native_layouts(capacity)?;
-        let charge = scope.reserve(&layouts)?;
+        let charge = scope.reserve_optional(&layouts, ipc)?;
         unsafe {
             let invoice = native_alloc::<NativeInvoice>()?;
             let shared = match native_alloc::<Shared>() {
@@ -203,6 +220,26 @@ impl BytesMut {
         result.len = source.len();
         Ok(result)
     }
+    /// Make a separate prior-paid copy with explicit source IPC subshares.
+    pub fn try_copy_native_request(
+        source: &[u8],
+        scope: &ScopeRef,
+        ipc: IpcCharge<'_>,
+    ) -> Result<Self, NativeError> {
+        let mut result = Self::try_with_native_capacity_request(source.len(), scope, ipc)?;
+        unsafe {
+            ptr::copy_nonoverlapping(source.as_ptr(), result.ptr.as_ptr(), source.len());
+        }
+        result.len = source.len();
+        Ok(result)
+    }
+    /// Quote full actual funded backing and private controls; creates no credit.
+    pub fn native_requested_layouts(&self) -> Result<[RequestedLayout; 3], NativeError> {
+        if !self.is_native_funded() {
+            return Err(NativeError::UnknownOwnership);
+        }
+        unsafe { native_layouts((*self.data).vec.capacity()) }
+    }
     /// Adopt proven preexisting non-HDFS storage before its first HDFS-owned use.
     /// Refusal leaves every byte, alias, and original identity untouched.
     ///
@@ -211,8 +248,27 @@ impl BytesMut {
     /// no unpaid HDFS use. Unique ownership is checked here; unknown origin is
     /// not established by this method and must use a prepaid copy instead.
     pub unsafe fn try_adopt_native(&mut self, scope: &ScopeRef) -> Result<(), NativeError> {
+        self.try_adopt_native_inner(scope, None)
+    }
+    /// Adopt using explicit actual source IPC shares.
+    ///
+    /// # Safety
+    /// The same exact proven ordinary non-HDFS origin and first-use requirements
+    /// as try_adopt_native apply; the tag creates no adoption authority.
+    pub unsafe fn try_adopt_native_request(
+        &mut self,
+        scope: &ScopeRef,
+        ipc: IpcCharge<'_>,
+    ) -> Result<(), NativeError> {
+        self.try_adopt_native_inner(scope, Some(ipc))
+    }
+    unsafe fn try_adopt_native_inner(
+        &mut self,
+        scope: &ScopeRef,
+        ipc: Option<IpcCharge<'_>>,
+    ) -> Result<(), NativeError> {
         if self.is_native_funded() {
-            return self.try_attach_native_scope(scope);
+            return self.try_attach_native_scope_inner(scope, ipc);
         }
         if self.kind() == KIND_ARC && !(*self.data).is_unique() {
             return Err(NativeError::UnknownOwnership);
@@ -225,7 +281,7 @@ impl BytesMut {
             (*self.data).vec.capacity()
         };
         let layouts = native_layouts(capacity)?;
-        let charge = scope.reserve(&layouts)?;
+        let charge = scope.reserve_optional(&layouts, ipc)?;
         let invoice = native_alloc::<NativeInvoice>()?;
         // Allocate promotion shell after the same payment, before mutation.
         let promotion = if self.kind() == KIND_VEC {
@@ -264,6 +320,21 @@ impl BytesMut {
     /// backing/header and its own invoice before that operation uses an alias.
     /// Existing funded aliases keep their independent complete charges.
     pub fn try_attach_native_scope(&self, scope: &ScopeRef) -> Result<(), NativeError> {
+        self.try_attach_native_scope_inner(scope, None)
+    }
+    /// Attach this original with explicit shares of the full actual backing.
+    pub fn try_attach_native_scope_request(
+        &self,
+        scope: &ScopeRef,
+        ipc: IpcCharge<'_>,
+    ) -> Result<(), NativeError> {
+        self.try_attach_native_scope_inner(scope, Some(ipc))
+    }
+    fn try_attach_native_scope_inner(
+        &self,
+        scope: &ScopeRef,
+        ipc: Option<IpcCharge<'_>>,
+    ) -> Result<(), NativeError> {
         if !self.is_native_funded() {
             return Err(NativeError::UnknownOwnership);
         }
@@ -276,7 +347,7 @@ impl BytesMut {
                 }
                 node = (*node).next;
             }
-            let charge = scope.reserve(&native_layouts(shared.vec.capacity())?)?;
+            let charge = scope.reserve_optional(&native_layouts(shared.vec.capacity())?, ipc)?;
             let invoice = native_alloc::<NativeInvoice>()?;
             invoice.write(NativeInvoice {
                 scope: scope.clone(),
@@ -305,6 +376,23 @@ impl BytesMut {
         &mut self,
         additional: usize,
         scope: &ScopeRef,
+    ) -> Result<(), NativeError> {
+        self.try_reserve_native_inner(additional, scope, None)
+    }
+    /// Grow with explicit IPC portions for the full newly allocated backing.
+    pub fn try_reserve_native_request(
+        &mut self,
+        additional: usize,
+        scope: &ScopeRef,
+        ipc: IpcCharge<'_>,
+    ) -> Result<(), NativeError> {
+        self.try_reserve_native_inner(additional, scope, Some(ipc))
+    }
+    fn try_reserve_native_inner(
+        &mut self,
+        additional: usize,
+        scope: &ScopeRef,
+        ipc: Option<IpcCharge<'_>>,
     ) -> Result<(), NativeError> {
         if !self.is_native_funded() {
             return Err(NativeError::UnknownOwnership);
@@ -335,7 +423,7 @@ impl BytesMut {
         if invoice_count > 1 && self.len != 0 {
             return Err(NativeError::ScopeMismatch);
         }
-        let mut replacement = Self::try_with_native_capacity(capacity, scope)?;
+        let mut replacement = Self::try_with_native_capacity_inner(capacity, scope, ipc)?;
         unsafe {
             ptr::copy_nonoverlapping(self.ptr.as_ptr(), replacement.ptr.as_ptr(), self.len);
         }
@@ -357,6 +445,20 @@ impl BytesMut {
         self.len += bytes.len();
         Ok(())
     }
+    /// Extend with explicit source IPC attribution if a new backing is needed.
+    pub fn try_extend_from_slice_native_request(
+        &mut self,
+        bytes: &[u8],
+        scope: &ScopeRef,
+        ipc: IpcCharge<'_>,
+    ) -> Result<(), NativeError> {
+        self.try_reserve_native_inner(bytes.len(), scope, Some(ipc))?;
+        unsafe {
+            ptr::copy_nonoverlapping(bytes.as_ptr(), self.ptr.as_ptr().add(self.len), bytes.len());
+        }
+        self.len += bytes.len();
+        Ok(())
+    }
     /// Refuse raw extraction while retaining the exact funded owner on Err.
     pub fn try_into_native_vec(self) -> Result<Vec<u8>, Self> {
         if self.is_native_funded() {
@@ -368,6 +470,7 @@ impl BytesMut {
     pub(crate) unsafe fn native_bytes_attach(
         data: *mut (),
         scope: &ScopeRef,
+        ipc: Option<IpcCharge<'_>>,
     ) -> Result<(), NativeError> {
         // Construct no alias and mutate only the atomic immutable invoice list.
         let view = ManuallyDrop::new(Self {
@@ -376,7 +479,12 @@ impl BytesMut {
             cap: 0,
             data: data.cast(),
         });
-        view.try_attach_native_scope(scope)
+        view.try_attach_native_scope_inner(scope, ipc)
+    }
+    pub(crate) unsafe fn native_bytes_requested_layouts(
+        data: *mut (),
+    ) -> Result<[RequestedLayout; 3], NativeError> {
+        native_layouts((*(data.cast::<Shared>())).vec.capacity())
     }
     pub(crate) unsafe fn native_bytes_is_funded(data: *mut ()) -> bool {
         !(*(data.cast::<Shared>()))

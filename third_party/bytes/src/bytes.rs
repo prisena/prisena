@@ -139,7 +139,29 @@ impl Bytes {
         if !self.is_native_funded() {
             return Err(crate::native_funding::Error::UnknownOwnership);
         }
-        unsafe { BytesMut::native_bytes_attach(self.data.load(Ordering::Acquire), scope) }
+        unsafe { BytesMut::native_bytes_attach(self.data.load(Ordering::Acquire), scope, None) }
+    }
+    /// Quote full actual native backing/private controls, not this alias length.
+    pub fn native_requested_layouts(
+        &self,
+    ) -> Result<[crate::native_funding::RequestedLayout; 3], crate::native_funding::Error> {
+        if !self.is_native_funded() {
+            return Err(crate::native_funding::Error::UnknownOwnership);
+        }
+        unsafe { BytesMut::native_bytes_requested_layouts(self.data.load(Ordering::Acquire)) }
+    }
+    /// Attach another original using explicit source IPC subshares.
+    pub fn try_attach_native_scope_request(
+        &self,
+        scope: &crate::native_funding::ScopeRef,
+        ipc: crate::native_funding::IpcCharge<'_>,
+    ) -> Result<(), crate::native_funding::Error> {
+        if !self.is_native_funded() {
+            return Err(crate::native_funding::Error::UnknownOwnership);
+        }
+        unsafe {
+            BytesMut::native_bytes_attach(self.data.load(Ordering::Acquire), scope, Some(ipc))
+        }
     }
     /// Refuse raw Vec extraction while native backing has an original invoice.
     /// The Err retains this exact alias and all original ownership.

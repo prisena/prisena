@@ -178,3 +178,22 @@ no scope Arc, account, allowance, Source/adoption permission or retirement fact.
 The actual caller must reserve before its actual constructors and retain each
 charge until every covered backing and outer controller shell is physically freed.
 A scope field's inner Drop is not proof that its containing Box/Arc has freed.
+
+The explicit current-source interface uses borrowed AllocationRequest metadata:
+all actual Layouts plus IpcCharge::Control or explicit layout-index/byte
+Subshares. The source call site supplies each classification and subshare;
+neither Role::Backing, visible length, coincidentally equal Layouts nor a default
+zero/full-IPC rule determines it. Validation checks unique valid indices, each
+subshare within its actual layout and checked total arithmetic. It grants no
+currency, Source or classification proof.
+
+ScopeRef::reserve_request forwards to the SAME actual scope after validation.
+AllocationScope's default request implementation refuses. Real current scopes
+must implement that method and reject ambiguous legacy reserve; old strict
+bootstrap adapters remain independent. The tagged Bytes/BytesMut methods ending
+in _request take an explicit IpcCharge. They share the same actual constructors,
+backing, invoice, aliases and physical release as legacy methods, without a new
+Arc, account, lane or allowance. Existing entry points remain unclassified
+legacy calls and never silently choose Control or all-IPC. Read-only
+native_requested_layouts quotes exact already-funded full backing and private
+controls, not an alias length, Source/payment/retirement authority or raw owner.
