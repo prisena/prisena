@@ -1,3 +1,5 @@
+> **Financial ownership refined by [ADR-0274](0274-own-prejob-replay-state-on-one-original-until-epoch-reap.md), 2026-11-06:** The SAME persistent dispatch word has one first-original loan until genuine epoch reap; it is excluded from BootstrapValues and later base charging. The accepted protocol body below stays verbatim.
+
 # Order original pregrants with a connection-local ordinal
 
 **Status:** Accepted private protocol refinement, 2026-11-06, by the coordinator

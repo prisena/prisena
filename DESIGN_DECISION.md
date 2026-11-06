@@ -11,6 +11,10 @@ and its current successor. Archival does not revoke surviving constraints:
 where an old composition was replaced, the successor and current guide own them.
 Numbered navigation notices are not decision bodies.
 
+[ADR-0275](docs/decisions/0275-confine-native-tower-operations-to-one-source-boundary.md) preserves ordinary Tower unsafe-code denial and confines candidate native pointer operations to one explicit source boundary. Actual source gates, adoption and native qualification remain separate.
+
+[ADR-0274](docs/decisions/0274-own-prejob-replay-state-on-one-original-until-epoch-reap.md) assigns the persistent dispatch word once to the first genuine original until epoch reap, excluding duplicate bootstrap/base charges. Exact source split, warm baseline and native qualification remain required.
+
 [ADR-0273](docs/decisions/0273-select-inventoried-runtime-cancellation-sources.md) selects complete existing-version Tokio/native Notify and tokio-util cancellation sources for build integration. Actual caller/source/physical and paired native qualification remain closed.
 
 [ADR-0272](docs/decisions/0272-bound-reader-test-barriers-on-the-existing-control-lane.md) selects a default-off 160-byte mutation-test barrier protocol on the existing Reader control lane. Exact source positions, ownership, actual 15-cell native matrix and confinement remain required.

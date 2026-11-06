@@ -1,5 +1,7 @@
 # Native Host HDFS resource account
 
+[ADR-0274](decisions/0274-own-prejob-replay-state-on-one-original-until-epoch-reap.md) assigns the actual persistent dispatch word once to its first original until genuine epoch reap; bootstrap and base exclude duplicate charging. The fixed warm obligation remains visible. [ADR-0275](decisions/0275-confine-native-tower-operations-to-one-source-boundary.md) limits candidate native Tower unsafe operations to one explicit source boundary. Implementation and qualification remain open.
+
 [ADR-0264](decisions/0264-select-inventoried-native-transport-sources.md) selects complete inventoried Bytes/h2/Hyper/Tonic sources at the existing exact versions for build integration. Actual caller ownership, full source/profile qualification and native Reader acceptance remain open.
 
 [ADR-0263](decisions/0263-fund-selected-http-and-runtime-control-owners.md) authorizes narrow candidates for the existing HTTP header and Tokio/Tower control owners, sharing the same original scope. Exact source hooks, outer physical retirement, dependency selection and native qualification remain separate gates; it grants no framework exception, new account or Source/Some profile.

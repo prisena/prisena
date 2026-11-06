@@ -1,5 +1,7 @@
 # HDFS Reader role and private handoff
 
+[ADR-0274](decisions/0274-own-prejob-replay-state-on-one-original-until-epoch-reap.md) assigns the actual persistent dispatch word once to its first original until genuine epoch reap; bootstrap and base exclude duplicate charging. The fixed warm obligation remains visible. [ADR-0275](decisions/0275-confine-native-tower-operations-to-one-source-boundary.md) limits candidate native Tower unsafe operations to one explicit source boundary. Implementation and qualification remain open.
+
 The owner accepted [ADR-0267](decisions/0267-bound-development-native-ui-through-public-apis.md) on 2026-11-06 for local development native UI qualification. Application, Reader, transport and controlled byte ownership remain accounted; opaque system-framework metadata/runtime caches are an explicit external residual. No native heap/RSS or complete framework account-zero claim follows. Implementation and paired native acceptance remain open.
 
 [ADR-0266](decisions/0266-own-persistent-native-controls-on-the-connection.md) assigns source-enumerated persistent controls to one connection/epoch base in the existing ledgers; per-call data/IPC and temporary owners keep their original current. Defaults remain four active callbacks, 64 outstanding payload operations and 64 MiB shared bytes. Implementation, source/caller and native qualification remain open.
