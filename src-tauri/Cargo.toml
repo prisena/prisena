@@ -16,7 +16,7 @@ crate-type = ["rlib"]
 tauri-build = { version = "2", features = [] }
 
 [features]
-hdfs-reader-test-barriers = ["prisena-core/hdfs-reader-test-barriers","prisena-format-plugin-host/hdfs-reader-test-barriers"]
+hdfs-reader-test-barriers = ["prisena-core/hdfs-reader-test-barriers", "prisena-format-plugin-host/hdfs-reader-test-barriers"]
 
 [dependencies]
 # Every inspection, evidence, and execution behaviour lives in the Default
