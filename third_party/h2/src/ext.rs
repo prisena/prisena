@@ -27,9 +27,7 @@ impl Protocol {
         self.value.as_str()
     }
 
-    pub(crate) fn is_native_funded(&self) -> bool {
-        self.value.is_native_funded()
-    }
+
     pub(crate) fn try_from(bytes: Bytes) -> Result<Self, std::str::Utf8Error> {
         Ok(Self {
             value: BytesStr::try_from(bytes)?,

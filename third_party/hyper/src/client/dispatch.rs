@@ -1,4 +1,14 @@
 use std::task::{Context, Poll};
+#[cfg(all(feature="native-current-funding",feature="http2"))]
+pub(crate) mod native;
+#[cfg(all(feature="native-current-funding",feature="http2"))]
+type DispatchTx<T,U>=native::Tx<T,U>;
+#[cfg(not(all(feature="native-current-funding",feature="http2")))]
+type DispatchTx<T,U>=mpsc::UnboundedSender<Envelope<T,U>>;
+#[cfg(all(feature="native-current-funding",feature="http2"))]
+type DispatchRx<T,U>=native::Rx<T,U>;
+#[cfg(not(all(feature="native-current-funding",feature="http2")))]
+type DispatchRx<T,U>=mpsc::UnboundedReceiver<Envelope<T,U>>;
 #[cfg(feature = "http2")]
 use std::{future::Future, pin::Pin};
 
@@ -30,6 +40,8 @@ pub struct TrySendError<T> {
 
 pub(crate) fn channel<T, U>() -> (Sender<T, U>, Receiver<T, U>) {
     let (tx, rx) = mpsc::unbounded_channel();
+    #[cfg(all(feature="native-current-funding",feature="http2"))]
+    let (tx,rx)=(native::Tx::Ordinary(tx),native::Rx::Ordinary(rx));
     let (giver, taker) = want::new();
     let tx = Sender {
         #[cfg(feature = "http1")]
@@ -41,6 +53,11 @@ pub(crate) fn channel<T, U>() -> (Sender<T, U>, Receiver<T, U>) {
     (tx, rx)
 }
 
+#[cfg(all(feature="native-current-funding",feature="http2"))]
+pub(crate) fn channel_source_named<T:Send+'static,U:Send+'static>()->(Sender<T,U>,Receiver<T,U>){
+    let (tx,rx)=native::channel();let (giver,taker)=want::new();
+    (Sender{#[cfg(feature="http1")]buffered_once:false,giver,inner:tx},Receiver{inner:rx,taker})
+}
 /// A bounded sender of requests and callbacks for when responses are ready.
 ///
 /// While the inner sender is unbounded, the Giver is used to determine
@@ -57,7 +74,7 @@ pub(crate) struct Sender<T, U> {
     /// for more.
     giver: want::Giver,
     /// Actually bounded by the Giver, plus `buffered_once`.
-    inner: mpsc::UnboundedSender<Envelope<T, U>>,
+    inner: DispatchTx<T,U>,
 }
 
 /// An unbounded version.
@@ -68,10 +85,17 @@ pub(crate) struct Sender<T, U> {
 pub(crate) struct UnboundedSender<T, U> {
     /// Only used for `is_closed`, since `mpsc::UnboundedSender` cannot be checked.
     giver: want::SharedGiver,
-    inner: mpsc::UnboundedSender<Envelope<T, U>>,
+    inner: DispatchTx<T,U>,
 }
 
 impl<T, U> Sender<T, U> {
+    fn inner_send(&self,envelope:Envelope<T,U>)->Result<(),Envelope<T,U>>{
+        #[cfg(all(feature="native-current-funding",feature="http2"))]
+        {self.inner.send(envelope)}
+        #[cfg(not(all(feature="native-current-funding",feature="http2")))]
+        {self.inner.send(envelope).map_err(|error|error.0)}
+    }
+
     #[cfg(feature = "http1")]
     pub(crate) fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<crate::Result<()>> {
         self.giver
@@ -109,10 +133,9 @@ impl<T, U> Sender<T, U> {
             return Err(val);
         }
         let (tx, rx) = oneshot::channel();
-        self.inner
-            .send(Envelope(Some((val, Callback::Retry(Some(tx))))))
+        self.inner_send(Envelope(Some((val, Callback::retry(tx)))))
             .map(move |_| rx)
-            .map_err(|mut e| (e.0).0.take().expect("envelope not dropped").0)
+            .map_err(|mut e| e.0.take().expect("envelope not dropped").0)
     }
 
     #[cfg(feature = "http1")]
@@ -121,10 +144,9 @@ impl<T, U> Sender<T, U> {
             return Err(val);
         }
         let (tx, rx) = oneshot::channel();
-        self.inner
-            .send(Envelope(Some((val, Callback::NoRetry(Some(tx))))))
+        self.inner_send(Envelope(Some((val, Callback::no_retry(tx)))))
             .map(move |_| rx)
-            .map_err(|mut e| (e.0).0.take().expect("envelope not dropped").0)
+            .map_err(|mut e| e.0.take().expect("envelope not dropped").0)
     }
 
     #[cfg(feature = "http2")]
@@ -138,6 +160,13 @@ impl<T, U> Sender<T, U> {
 
 #[cfg(feature = "http2")]
 impl<T, U> UnboundedSender<T, U> {
+    fn inner_send(&self,envelope:Envelope<T,U>)->Result<(),Envelope<T,U>>{
+        #[cfg(all(feature="native-current-funding",feature="http2"))]
+        {self.inner.send(envelope)}
+        #[cfg(not(all(feature="native-current-funding",feature="http2")))]
+        {self.inner.send(envelope).map_err(|error|error.0)}
+    }
+
     pub(crate) fn is_ready(&self) -> bool {
         !self.giver.is_canceled()
     }
@@ -148,10 +177,9 @@ impl<T, U> UnboundedSender<T, U> {
 
     pub(crate) fn try_send(&mut self, val: T) -> Result<RetryPromise<T, U>, T> {
         let (tx, rx) = oneshot::channel();
-        self.inner
-            .send(Envelope(Some((val, Callback::Retry(Some(tx))))))
+        self.inner_send(Envelope(Some((val, Callback::retry(tx)))))
             .map(move |_| rx)
-            .map_err(|mut e| (e.0).0.take().expect("envelope not dropped").0)
+            .map_err(|mut e| e.0.take().expect("envelope not dropped").0)
     }
 
     pub(crate) fn send_native_reserve(
@@ -164,17 +192,15 @@ impl<T, U> UnboundedSender<T, U> {
         T,
     > {
         let (tx, rx) = oneshot::channel();
-        self.inner
-            .send(Envelope(Some((val, Callback::NativeReserve(Some(tx))))))
+        self.inner_send(Envelope(Some((val, Callback::native_reserve(tx)))))
             .map(move |_| rx)
-            .map_err(|mut error| (error.0).0.take().expect("envelope not dropped").0)
+            .map_err(|mut error| error.0.take().expect("envelope not dropped").0)
     }
     pub(crate) fn send(&mut self, val: T) -> Result<Promise<U>, T> {
         let (tx, rx) = oneshot::channel();
-        self.inner
-            .send(Envelope(Some((val, Callback::NoRetry(Some(tx))))))
+        self.inner_send(Envelope(Some((val, Callback::no_retry(tx)))))
             .map(move |_| rx)
-            .map_err(|mut e| (e.0).0.take().expect("envelope not dropped").0)
+            .map_err(|mut e| e.0.take().expect("envelope not dropped").0)
     }
 }
 
@@ -189,16 +215,25 @@ impl<T, U> Clone for UnboundedSender<T, U> {
 }
 
 pub(crate) struct Receiver<T, U> {
-    inner: mpsc::UnboundedReceiver<Envelope<T, U>>,
+    inner: DispatchRx<T,U>,
     taker: want::Taker,
 }
 
 impl<T, U> Receiver<T, U> {
+    #[cfg(feature="http1")]
+    fn inner_poll_recv(&mut self,cx:&mut Context<'_>)->Poll<Option<(T,Callback<T,U>)>>{
+        #[cfg(all(feature="native-current-funding",feature="http2"))]
+        {self.inner.poll_recv(cx)}
+        #[cfg(not(all(feature="native-current-funding",feature="http2")))]
+        {self.inner.poll_recv(cx).map(|item|item.map(|mut envelope|envelope.0.take().expect("ordinary envelope")))}
+    }
     pub(crate) fn poll_recv(&mut self, cx: &mut Context<'_>) -> Poll<Option<(T, Callback<T, U>)>> {
-        match self.inner.poll_recv(cx) {
-            Poll::Ready(item) => {
-                Poll::Ready(item.map(|mut env| env.0.take().expect("envelope not dropped")))
-            }
+        #[cfg(all(feature="native-current-funding",feature="http2"))]
+        let received=self.inner.poll_recv(cx);
+        #[cfg(not(all(feature="native-current-funding",feature="http2")))]
+        let received=self.inner.poll_recv(cx).map(|item|item.map(|mut env|env.0.take().expect("envelope not dropped")));
+        match received {
+            Poll::Ready(item) => {Poll::Ready(item)}
             Poll::Pending => {
                 self.taker.want();
                 Poll::Pending
@@ -214,8 +249,8 @@ impl<T, U> Receiver<T, U> {
 
     #[cfg(feature = "http1")]
     pub(crate) fn try_recv(&mut self) -> Option<(T, Callback<T, U>)> {
-        match crate::common::task::now_or_never(self.inner.recv()) {
-            Some(Some(mut env)) => env.0.take(),
+        match crate::common::task::now_or_never(crate::common::future::poll_fn(|cx| self.inner_poll_recv(cx))) {
+            Some(Some(parts))=>Some(parts),
             _ => None,
         }
     }
@@ -242,114 +277,67 @@ impl<T, U> Drop for Envelope<T, U> {
     }
 }
 
-pub(crate) enum Callback<T, U> {
-    #[cfg(feature = "http2")]
-    NativeReserve(
-        Option<
-            oneshot::Sender<
-                Result<crate::client::conn::http2::NativeCurrentStreamReservation, crate::Error>,
-            >,
-        >,
-    ),
-    #[allow(unused)]
-    Retry(Option<oneshot::Sender<Result<U, TrySendError<T>>>>),
-    NoRetry(Option<oneshot::Sender<Result<U, crate::Error>>>),
+pub(crate) struct Callback<T,U>{
+    kind:CallbackKind<T,U>,
+    #[cfg(all(feature="native-current-funding",feature="http2"))]
+    native:Option<native::Guard>,
 }
-
-impl<T, U> Drop for Callback<T, U> {
-    fn drop(&mut self) {
-        match self {
-            #[cfg(feature = "http2")]
-            Callback::NativeReserve(tx) => {
-                if let Some(tx) = tx.take() {
-                    let _ = tx.send(Err(dispatch_gone()));
-                }
-            }
-            Callback::Retry(tx) => {
-                if let Some(tx) = tx.take() {
-                    let _ = tx.send(Err(TrySendError {
-                        error: dispatch_gone(),
-                        message: None,
-                    }));
-                }
-            }
-            Callback::NoRetry(tx) => {
-                if let Some(tx) = tx.take() {
-                    let _ = tx.send(Err(dispatch_gone()));
-                }
-            }
-        }
+enum CallbackKind<T,U>{
+    #[cfg(feature="http2")]
+    NativeReserve(Option<oneshot::Sender<Result<crate::client::conn::http2::NativeCurrentStreamReservation,crate::Error>>>),
+    #[allow(unused)]Retry(Option<oneshot::Sender<Result<U,TrySendError<T>>>>),
+    NoRetry(Option<oneshot::Sender<Result<U,crate::Error>>>),
+}
+impl<T,U> Callback<T,U>{
+    fn new(kind:CallbackKind<T,U>)->Self{Self{kind,#[cfg(all(feature="native-current-funding",feature="http2"))]native:None}}
+    fn no_retry(sender:oneshot::Sender<Result<U,crate::Error>>)->Self{Self::new(CallbackKind::NoRetry(Some(sender)))}
+    fn retry(sender:oneshot::Sender<Result<U,TrySendError<T>>>)->Self{Self::new(CallbackKind::Retry(Some(sender)))}
+    #[cfg(feature="http2")]
+    fn native_reserve(sender:oneshot::Sender<Result<crate::client::conn::http2::NativeCurrentStreamReservation,crate::Error>>)->Self{Self::new(CallbackKind::NativeReserve(Some(sender)))}
+    #[cfg(feature="http2")]
+    pub(crate) fn is_canceled(&self)->bool{match &self.kind{
+        CallbackKind::NativeReserve(Some(sender))=>sender.is_closed(),CallbackKind::Retry(Some(sender))=>sender.is_closed(),CallbackKind::NoRetry(Some(sender))=>sender.is_closed(),_=>unreachable!(),
+    }}
+    pub(crate) fn poll_canceled(&mut self,cx:&mut Context<'_>)->Poll<()>{match &mut self.kind{
+        #[cfg(feature="http2")]CallbackKind::NativeReserve(Some(sender))=>sender.poll_closed(cx),
+        CallbackKind::Retry(Some(sender))=>sender.poll_closed(cx),CallbackKind::NoRetry(Some(sender))=>sender.poll_closed(cx),_=>unreachable!(),
+    }}
+    #[cfg(feature="http2")]
+    pub(crate) fn send_native_reserved(mut self,value:Result<crate::client::conn::http2::NativeCurrentStreamReservation,crate::Error>){
+        if let CallbackKind::NativeReserve(sender)=&mut self.kind{let _=sender.take().expect("native reserve sender").send(value);}
     }
+    pub(crate) fn send(mut self,value:Result<U,TrySendError<T>>){match &mut self.kind{
+        #[cfg(feature="http2")]CallbackKind::NativeReserve(sender)=>{let error=match value{Err(error)=>error.error,Ok(_)=>dispatch_gone()};let _=sender.take().expect("native reserve sender").send(Err(error));}
+        CallbackKind::Retry(sender)=>{let _=sender.take().expect("callback sender").send(value);}
+        CallbackKind::NoRetry(sender)=>{let _=sender.take().expect("callback sender").send(value.map_err(|error|error.error));}
+    }}
+    #[cfg(all(feature="native-current-funding",feature="http2"))]
+    fn discard_unused(mut self){match &mut self.kind{
+        CallbackKind::NativeReserve(sender)=>{drop(sender.take());},CallbackKind::Retry(sender)=>{drop(sender.take());},CallbackKind::NoRetry(sender)=>{drop(sender.take());}
+    }}
 }
-
+impl<T,U> Drop for Callback<T,U>{fn drop(&mut self){match &mut self.kind{
+    #[cfg(feature="http2")]CallbackKind::NativeReserve(sender)=>{if let Some(sender)=sender.take(){let _=sender.send(Err(dispatch_gone()));}}
+    CallbackKind::Retry(sender)=>{if let Some(sender)=sender.take(){let _=sender.send(Err(TrySendError{error:dispatch_gone(),message:None}));}}
+    CallbackKind::NoRetry(sender)=>{if let Some(sender)=sender.take(){let _=sender.send(Err(dispatch_gone()));}}
+}}}
 #[cold]
-fn dispatch_gone() -> crate::Error {
-    // FIXME(nox): What errors do we want here?
-    crate::Error::new_user_dispatch_gone().with(if std::thread::panicking() {
-        "user code panicked"
-    } else {
-        "runtime dropped the dispatch task"
-    })
-}
+fn dispatch_gone()->crate::Error{crate::Error::new_user_dispatch_gone().with(if std::thread::panicking(){"user code panicked"}else{"runtime dropped the dispatch task"})}
 
-impl<T, U> Callback<T, U> {
-    #[cfg(feature = "http2")]
-    pub(crate) fn is_canceled(&self) -> bool {
-        match *self {
-            Callback::NativeReserve(Some(ref tx)) => tx.is_closed(),
-            Callback::Retry(Some(ref tx)) => tx.is_closed(),
-            Callback::NoRetry(Some(ref tx)) => tx.is_closed(),
-            _ => unreachable!(),
+#[cfg(all(feature="native-current-funding",feature="http2"))]
+impl<T,U> UnboundedSender<T,U>{
+    pub(crate) fn native_pointer_origin(&self)->Option<native::Origin>{self.inner.origin(&self.giver)}
+    pub(crate) fn send_current(&mut self,value:T,scope:&bytes::native_funding::ScopeRef)->Result<Promise<U>,(bytes::native_funding::Error,T)>{
+        let (sender,receiver)=match oneshot::channel_native(scope,bytes::native_funding::IpcCharge::Control){Ok(pair)=>pair,Err(error)=>return Err((error,value))};
+        match self.inner.send_current(Envelope(Some((value,Callback::no_retry(sender)))),scope){
+            Ok(())=>Ok(receiver),Err((error,mut envelope))=>{let (value,callback)=envelope.0.take().expect("same unused envelope");callback.discard_unused();drop(receiver);Err((error,value))}
         }
     }
-
-    pub(crate) fn poll_canceled(&mut self, cx: &mut Context<'_>) -> Poll<()> {
-        match *self {
-            #[cfg(feature = "http2")]
-            Callback::NativeReserve(Some(ref mut tx)) => tx.poll_closed(cx),
-            Callback::Retry(Some(ref mut tx)) => tx.poll_closed(cx),
-            Callback::NoRetry(Some(ref mut tx)) => tx.poll_closed(cx),
-            _ => unreachable!(),
-        }
-    }
-
-    #[cfg(feature = "http2")]
-    pub(crate) fn send_native_reserved(
-        mut self,
-        val: Result<crate::client::conn::http2::NativeCurrentStreamReservation, crate::Error>,
-    ) {
-        if let Callback::NativeReserve(ref mut tx) = self {
-            let _ = tx
-                .take()
-                .expect("native reserve sender not consumed")
-                .send(val);
-        }
-    }
-    pub(crate) fn send(mut self, val: Result<U, TrySendError<T>>) {
-        match self {
-            #[cfg(feature = "http2")]
-            Callback::NativeReserve(ref mut tx) => {
-                let error = match val {
-                    Err(error) => error.error,
-                    Ok(_) => dispatch_gone(),
-                };
-                let _ = tx
-                    .take()
-                    .expect("native reserve sender not consumed")
-                    .send(Err(error));
-            }
-            Callback::Retry(ref mut tx) => {
-                let _ = tx
-                    .take()
-                    .expect("callback sender not dropped before send")
-                    .send(val);
-            }
-            Callback::NoRetry(ref mut tx) => {
-                let _ = tx
-                    .take()
-                    .expect("callback sender not dropped before send")
-                    .send(val.map_err(|e| e.error));
-            }
+    pub(crate) fn send_current_reserve(&mut self,value:T,scope:&bytes::native_funding::ScopeRef)
+        ->Result<oneshot::Receiver<Result<crate::client::conn::http2::NativeCurrentStreamReservation,crate::Error>>,(bytes::native_funding::Error,T)>{
+        let (sender,receiver)=match oneshot::channel_native(scope,bytes::native_funding::IpcCharge::Control){Ok(pair)=>pair,Err(error)=>return Err((error,value))};
+        match self.inner.send_current(Envelope(Some((value,Callback::native_reserve(sender)))),scope){
+            Ok(())=>Ok(receiver),Err((error,mut envelope))=>{let (value,callback)=envelope.0.take().expect("same unused envelope");callback.discard_unused();drop(receiver);Err((error,value))}
         }
     }
 }

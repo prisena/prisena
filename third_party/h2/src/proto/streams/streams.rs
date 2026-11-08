@@ -4,7 +4,7 @@ use super::{Buffer, Config, Counts, Prioritized, Recv, Send, Stream, StreamId};
 use crate::codec::{Codec, SendError, UserError};
 use crate::ext::Protocol;
 use crate::frame::{self, Frame, Reason};
-use crate::proto::{peer, Error, Initiator, Open, Peer, WindowSize};
+use crate::proto::{Error, Initiator, Open, Peer, WindowSize, peer};
 use crate::{client, proto, server};
 
 use bytes::{Buf, Bytes};
@@ -67,6 +67,9 @@ pub(crate) struct OpaqueStreamRef {
 /// TODO: better name
 #[derive(Debug)]
 struct Inner {
+    native_inner_owner: Option<crate::native_inner::Marker>,
+    native_raw_stream: Option<u32>,
+    native_raw_request_profile: bool,
     /// Tracks send & recv stream concurrency.
     counts: Counts,
 
@@ -80,7 +83,434 @@ struct Inner {
     refs: usize,
 }
 
-impl crate::native_connection_origin::SourceOrigin for Mutex<Inner> {}
+impl crate::native_connection_origin::SourceOrigin for Mutex<Inner> {
+    fn enable_raw_request_profile(&self) -> Result<(), crate::native_read::NativeCurrentReadError> {
+        let mut inner = self
+            .lock()
+            .map_err(|_| crate::native_read::NativeCurrentReadError)?;
+        if !inner.counts.peer().is_server() {
+            return Err(crate::native_read::NativeCurrentReadError);
+        }
+        inner.native_raw_request_profile = true;
+        Ok(())
+    }
+    fn notify_raw_read_ready(&self) -> Result<(), crate::native_read::NativeCurrentReadError> {
+        let task = self
+            .lock()
+            .map_err(|_| crate::native_read::NativeCurrentReadError)?
+            .actions
+            .task
+            .clone();
+        if let Some(task) = task {
+            task.wake();
+        }
+        Ok(())
+    }
+    fn install_raw_read_resolver(
+        &self,
+        id: u32,
+        kind: crate::native_read::NativeRawPrefixKind,
+        resolver: std::sync::Weak<dyn crate::native_read::NativeRawReadResolver>,
+    ) -> Result<(), crate::native_read::NativeCurrentReadError> {
+        use crate::native_read::NativeCurrentReadError;
+        // Weak upgrade, callback/destructor and wake occur outside Inner.
+        let task = {
+            let mut inner = self.lock().map_err(|_| NativeCurrentReadError)?;
+            let mut stream = inner
+                .store
+                .find_mut(&id.into())
+                .ok_or(NativeCurrentReadError)?;
+            let route = stream
+                .native_raw_read_route
+                .as_mut()
+                .ok_or(NativeCurrentReadError)?;
+            if route.kind != kind || !route.valid_profile {
+                return Err(NativeCurrentReadError);
+            }
+            if let Some(old) = route.resolver.as_ref() {
+                if !old.ptr_eq(&resolver) {
+                    return Err(NativeCurrentReadError);
+                }
+            } else {
+                route.resolver = Some(resolver);
+            }
+            { let _ended_stream_borrow = stream; }
+            inner.actions.task.clone()
+        };
+        if let Some(task) = task {
+            task.wake();
+        }
+        Ok(())
+    }
+    fn raw_read_route(
+        &self,
+        id: u32,
+        waker: &std::task::Waker,
+    ) -> Result<
+        Option<crate::native_read::NativeRawReadRoute>,
+        crate::native_read::NativeCurrentReadError,
+    > {
+        let mut inner = self
+            .lock()
+            .map_err(|_| crate::native_read::NativeCurrentReadError)?;
+        let actual_id = if id == 0 {
+            match inner.native_raw_stream {
+                Some(id) => id,
+                None => return Ok(None),
+            }
+        } else {
+            id
+        };
+        let route = inner
+            .store
+            .find_mut(&actual_id.into())
+            .and_then(|stream| stream.native_raw_read_route.clone());
+        if route.as_ref().map_or(false, |route| route.valid_profile) {
+            // Register the actual existing driver BEFORE source prepare can
+            // observe Pending. Descriptor installation racing that observation
+            // then wakes this exact task; no new wait queue/task is created.
+            if !inner
+                .actions
+                .task
+                .as_ref()
+                .map_or(false, |task| task.will_wake(waker))
+            {
+                inner.actions.task = Some(waker.clone());
+            }
+        }
+        Ok(route)
+    }
+
+    fn adopt_inner_control(
+        self: Arc<Self>,
+        base: &bytes::native_funding::ConnectionControlScopeRef,
+    ) -> Result<crate::native_inner::NativeInnerRetirement, bytes::native_funding::Error> {
+        use bytes::native_funding::{AllocationRequest, Error, IpcCharge};
+        {
+            let inner = self.lock().map_err(|_| Error::UnknownOwnership)?;
+            if let Some(owner) = inner.native_inner_owner {
+                return Err(if owner.same_original(base) {
+                    Error::UnknownOwnership
+                } else {
+                    Error::ScopeMismatch
+                });
+            }
+        }
+        let actual = native_inner_control_requested_layouts()?;
+        // No source/kernel callback while holding Streams.Inner. The original
+        // validates this fixed family/IPC0 independently, before Owner Box.
+        let fee =
+            // SAFETY: This private actual nongeneric Inner path quotes only its independent Arc/backend/Owner structural family at IPC0; the same original validates before Owner construction.
+            unsafe { base.as_source_scope() }.reserve_request(AllocationRequest {
+            actual: &actual,
+            ipc: IpcCharge::Control,
+        })?;
+        let owner = crate::native_inner::Marker::new(base, fee);
+        let install = match self.lock() {
+            Ok(mut inner) => {
+                if inner.native_inner_owner.is_some() {
+                    Err(Error::ScopeMismatch)
+                } else {
+                    inner.native_inner_owner = Some(owner);
+                    Ok(())
+                }
+            }
+            Err(_) => Err(Error::UnknownOwnership),
+        };
+        if let Err(error) = install {
+            owner.discard_uninstalled();
+            return Err(error);
+        }
+        Ok(crate::native_inner::NativeInnerRetirement::new(self, owner))
+    }
+    fn retire_inner_control(
+        self: Arc<Self>,
+        owner: crate::native_inner::Marker,
+    ) -> crate::native_inner::Attempt {
+        use crate::native_inner::Attempt;
+        let mutex = match Arc::try_unwrap(self) {
+            Ok(mutex) => mutex,
+            Err(source) => return Attempt::Pending(source),
+        };
+        // Consuming final Arc has physically freed its entire allocation.
+        // Consuming Mutex destroys the SAME selected native backend before
+        // returning actual Inner; neither strong_count nor Inner::drop claims it.
+        let mut inner = match mutex.into_inner() {
+            Ok(inner) => inner,
+            Err(poisoned) => {
+                // Arc/backend physical free alone cannot prove a poisoned Inner's
+                // partially operated child owners clean. Keep every remaining child
+                // and the stable outside Owner/whole original debt; enclosing Root
+                // marks the genuine original poisoned rather than crediting it.
+                std::mem::forget(poisoned.into_inner());
+                return Attempt::Unknown;
+            }
+        };
+        if inner.native_inner_owner != Some(owner) {
+            std::mem::forget(inner);
+            return Attempt::Unknown;
+        }
+        inner.native_inner_owner = None;
+        drop(inner);
+        owner.destroy();
+        Attempt::Done
+    }
+
+    fn request_prepared_bootstrap_wake(
+        &self,
+        wake: crate::native_bootstrap::PreparedBootstrapWake,
+    ) -> Result<(), crate::native_bootstrap::PreparedBootstrapWake> {
+        if !wake.is_bound() {
+            return Err(wake);
+        }
+        let mut inner = match self.lock() {
+            Ok(inner) => inner,
+            Err(_) => return Err(wake),
+        };
+        if inner.actions.conn_error.is_some() || inner.actions.native_bootstrap.is_some() {
+            return Err(wake);
+        }
+        let cell = wake.into_cell();
+        inner.actions.native_ping_started |= cell.wake().is_selected();
+        inner.actions.native_bootstrap = Some(cell);
+        if let Some(task) = &inner.actions.task {
+            task.wake_by_ref();
+        }
+        Ok(())
+    }
+    fn retire_known_rejected_written_bootstrap(
+        &self,
+        selector: &[u8; 8],
+        scope: &bytes::native_funding::ScopeRef,
+    ) -> Result<crate::native_bootstrap::BootstrapWake, crate::native_read::NativeCurrentReadError>
+    {
+        let mut inner = self
+            .lock()
+            .map_err(|_| crate::native_read::NativeCurrentReadError)?;
+        if !inner
+            .actions
+            .native_bootstrap
+            .as_ref()
+            .map_or(false, |cell| {
+                cell.wake().matches_written_ack(selector, scope)
+            })
+        {
+            return Err(crate::native_read::NativeCurrentReadError);
+        }
+        let cell = inner
+            .actions
+            .native_bootstrap
+            .take()
+            .ok_or(crate::native_read::NativeCurrentReadError)?;
+        drop(inner);
+        Ok(cell.into_wake()) // actualCellBox/scope/fee gone outsideInner
+    }
+    fn request_bootstrap_wake(
+        &self,
+        wake: crate::native_bootstrap::BootstrapWake,
+    ) -> Result<(), crate::native_bootstrap::BootstrapWake> {
+        if !wake.has_bound_native_selector() {
+            return Err(wake);
+        }
+        match self.lock() {
+            Ok(mut inner) => inner.queue_bootstrap_wake(wake),
+            Err(_) => Err(wake),
+        }
+    }
+
+    fn before_client_frame(
+        &self,
+        header: &[u8; 9],
+    ) -> Result<Option<bytes::native_funding::ScopeRef>, crate::native_read::NativeCurrentReadError>
+    {
+        let inner = self
+            .lock()
+            .map_err(|_| crate::native_read::NativeCurrentReadError)?;
+        if inner.counts.peer().is_server() {
+            return Ok(None);
+        }
+        let id = u32::from_be_bytes([header[5], header[6], header[7], header[8]]) & 0x7fff_ffff;
+        // Connection-wide non-PING controls retain their independent source
+        // obligation; never assign them to an arbitrary active stream/current.
+        if id == 0 {
+            return Ok(None);
+        }
+        match inner.store.native_scope_for_frame(id.into()) {
+            Some(scope) => Ok(scope),
+            None if !inner.actions.native_stream_started => Ok(None),
+            // Explicit adopted native development profile only: an unknown
+            // late native OR ordinary stream is fatal BEFORE payload copy.
+            // Known ordinary StreamCells continue with their ordinary scope.
+            None => Err(crate::native_read::NativeCurrentReadError),
+        }
+    }
+    fn native_ping_staging_scope(
+        &self,
+    ) -> Result<Option<bytes::native_funding::ScopeRef>, crate::native_read::NativeCurrentReadError>
+    {
+        let inner = self
+            .lock()
+            .map_err(|_| crate::native_read::NativeCurrentReadError)?;
+        if let Some(cell) = inner.actions.native_bootstrap.as_ref() {
+            if cell.wake().has_bound_native_selector() {
+                return cell
+                    .wake()
+                    .physical_scope()
+                    .map(Some)
+                    .ok_or(crate::native_read::NativeCurrentReadError);
+            }
+        }
+        if inner.actions.native_ping_started {
+            Err(crate::native_read::NativeCurrentReadError)
+        } else {
+            Ok(None)
+        }
+    }
+    fn native_ping_pending(&self) -> Result<bool, crate::native_read::NativeCurrentReadError> {
+        let inner = self
+            .lock()
+            .map_err(|_| crate::native_read::NativeCurrentReadError)?;
+        Ok(inner
+            .actions
+            .native_bootstrap
+            .as_ref()
+            .map_or(false, |cell| cell.wake().is_selected()))
+    }
+    fn check_native_ping_ack(
+        &self,
+        selector: &[u8; 8],
+        scope: &bytes::native_funding::ScopeRef,
+    ) -> Result<(), crate::native_read::NativeCurrentReadError> {
+        let inner = self
+            .lock()
+            .map_err(|_| crate::native_read::NativeCurrentReadError)?;
+        if inner
+            .actions
+            .native_bootstrap
+            .as_ref()
+            .map_or(false, |cell| {
+                cell.wake().matches_written_ack(selector, scope)
+            })
+        {
+            Ok(())
+        } else {
+            Err(crate::native_read::NativeCurrentReadError)
+        }
+    }
+    fn finish_native_ping_ack(
+        &self,
+        selector: &[u8; 8],
+        scope: &bytes::native_funding::ScopeRef,
+    ) -> Result<crate::native_bootstrap::BootstrapWake, crate::native_read::NativeCurrentReadError>
+    {
+        let mut inner = self
+            .lock()
+            .map_err(|_| crate::native_read::NativeCurrentReadError)?;
+        if !inner
+            .actions
+            .native_bootstrap
+            .as_ref()
+            .map_or(false, |cell| {
+                cell.wake().matches_written_ack(selector, scope)
+            })
+        {
+            return Err(crate::native_read::NativeCurrentReadError);
+        }
+        // into_wake destroys the real WakeCell after releasing Inner. The
+        // returned original owner is likewise consumed by the caller outside.
+        let cell = inner
+            .actions
+            .native_bootstrap
+            .take()
+            .ok_or(crate::native_read::NativeCurrentReadError)?;
+        drop(inner);
+        Ok(cell.into_wake())
+    }
+    fn stream_store_capacity(&self) -> Result<usize, bytes::native_funding::Error> {
+        Ok(self
+            .lock()
+            .map_err(|_| bytes::native_funding::Error::UnknownOwnership)?
+            .store
+            .source_capacity())
+    }
+    fn known_stream_and_frame_source_fee_owners_4_8(
+        &self,
+    ) -> Result<[usize; 2], bytes::native_funding::Error> {
+        let inner = self
+            .lock()
+            .map_err(|_| bytes::native_funding::Error::UnknownOwnership)?;
+        Ok([
+            inner.store.source_fee_owner_4_8()?,
+            inner.actions.recv.source_buffer_fee_owner_4_8()?,
+        ])
+    }
+    fn known_stream_and_frame_source_allocations_4_8(
+        &self,
+    ) -> Result<([usize; 2], [(usize, std::alloc::Layout); 4]), bytes::native_funding::Error> {
+        let inner = self
+            .lock()
+            .map_err(|_| bytes::native_funding::Error::UnknownOwnership)?;
+        let stream = inner.store.source_capacity();
+        let frame = inner.actions.recv.source_buffer_capacity();
+        let a = inner.store.source_allocations_4_8()?;
+        let b = inner.actions.recv.source_buffer_allocations_4_8()?;
+        Ok(([stream, frame], [a[0], a[1], b[0], b[1]]))
+    }
+    fn known_stream_and_frame_capacities_4_8(
+        &self,
+    ) -> Result<(usize, usize), bytes::native_funding::Error> {
+        let inner = self
+            .lock()
+            .map_err(|_| bytes::native_funding::Error::UnknownOwnership)?;
+        let stream = inner.store.source_capacity();
+        let frame = inner.actions.recv.source_buffer_capacity();
+        if [stream, frame]
+            .iter()
+            .any(|capacity| *capacity != 0 && *capacity != 4 && *capacity != 8)
+        {
+            return Err(bytes::native_funding::Error::ScopeMismatch);
+        }
+        Ok((stream, frame))
+    }
+    fn install_known_stream_and_frame_base_4_8(
+        &self,
+        base: &bytes::native_funding::ConnectionControlScopeRef,
+    ) -> Result<(usize, usize), bytes::native_funding::Error> {
+        let mut inner = self
+            .lock()
+            .map_err(|_| bytes::native_funding::Error::UnknownOwnership)?;
+        let stream = inner.store.source_capacity();
+        let frame = inner.actions.recv.source_buffer_capacity();
+        if [stream, frame]
+            .iter()
+            .any(|capacity| *capacity != 0 && *capacity != 4 && *capacity != 8)
+        {
+            return Err(bytes::native_funding::Error::ScopeMismatch);
+        }
+        inner.store.try_adopt_known_4_8(base)?;
+        inner.actions.recv.adopt_known_buffer_base(base)?;
+        Ok((stream, frame))
+    }
+    fn install_known_stream_store_base_4_8(
+        &self,
+        base: &bytes::native_funding::ConnectionControlScopeRef,
+    ) -> Result<usize, bytes::native_funding::Error> {
+        self.lock()
+            .map_err(|_| bytes::native_funding::Error::UnknownOwnership)?
+            .store
+            .try_adopt_known_4_8(base)
+    }
+
+    fn install_stream_store_base(
+        &self,
+        base: &bytes::native_funding::ConnectionControlScopeRef,
+    ) -> Result<(), bytes::native_funding::Error> {
+        self.lock()
+            .map_err(|_| bytes::native_funding::Error::UnknownOwnership)?
+            .store
+            .try_adopt_connection_base(base)
+    }
+}
 
 #[derive(Debug)]
 struct Actions {
@@ -96,7 +526,9 @@ struct Actions {
     /// If the connection errors, a copy is kept for any StreamRefs.
     conn_error: Option<proto::Error>,
     // Lazy transient only; no startup HDFS owner/control allocation.
-    native_bootstrap: Option<crate::native_bootstrap::BootstrapWake>,
+    native_bootstrap: Option<crate::native_bootstrap::OwnedWakeCell>,
+    native_ping_started: bool,
+    native_stream_started: bool,
     native_current: Option<Box<crate::native_current::Slot>>,
     native_retired: Option<Box<crate::native_current::Slot>>,
 }
@@ -114,7 +546,9 @@ where
     B: Buf,
     P: Peer,
 {
-    pub(crate) fn native_connection_origin(&self)->crate::native_connection_origin::NativeConnectionOrigin {
+    pub(crate) fn native_connection_origin(
+        &self,
+    ) -> crate::native_connection_origin::NativeConnectionOrigin {
         crate::native_connection_origin::NativeConnectionOrigin::from_existing(self.inner.clone())
     }
 
@@ -182,14 +616,7 @@ where
             Ok(me) => me,
             Err(_) => return Err(wake),
         };
-        if me.actions.conn_error.is_some() || me.actions.native_bootstrap.is_some() {
-            return Err(wake);
-        }
-        me.actions.native_bootstrap = Some(wake);
-        if let Some(task) = &me.actions.task {
-            task.wake_by_ref();
-        }
-        Ok(())
+        me.queue_bootstrap_wake(wake)
     }
     pub(crate) fn poll_native_bootstrap<T>(
         &mut self,
@@ -204,11 +631,20 @@ where
             .lock()
             .map_err(|_| io::Error::from(io::ErrorKind::Other))?;
         if let Some(wake) = me.actions.native_bootstrap.as_mut() {
-            ready!(dst.poll_native_bootstrap(cx, wake))?;
+            ready!(dst.poll_native_bootstrap(cx, wake.wake_mut()))?;
+            // A selected wake keeps this exact single slot/owner/scope until
+            // the reader validates its genuine ACK. No new queue or clone.
+            if wake.wake().is_selected() {
+                return Poll::Ready(Ok(None));
+            }
         }
         // Return the actual transient owner to Connection: its consuming Drop
         // and original loan callbacks must never run under the Streams mutex.
-        Poll::Ready(Ok(me.actions.native_bootstrap.take()))
+        Poll::Ready(Ok(me
+            .actions
+            .native_bootstrap
+            .take()
+            .map(crate::native_bootstrap::OwnedWakeCell::into_wake)))
     }
     pub fn send_pending_refusal<T>(
         &mut self,
@@ -293,6 +729,37 @@ where
         {
             return Err((UserError::Rejected, request));
         }
+        if request.physical_scope_ref().is_some() {
+            let Some(base) = request.connection_control_base() else {
+                return Err((UserError::Rejected, request));
+            };
+            // Preserve the established Inner -> SendBuffer lock order. This
+            // SAME typed actual sender is available here without a new erased
+            // carrier/Arc or weakening ordinary non-Send API contracts.
+            let mut outgoing = match self.send_buffer.inner.lock() {
+                Ok(buffer) => buffer,
+                Err(_) => return Err((UserError::Rejected, request)),
+            };
+            let capacities = [
+                me.store.source_capacity(),
+                me.actions.recv.source_buffer_capacity(),
+                outgoing.capacity(),
+            ];
+            if capacities
+                .iter()
+                .any(|capacity| *capacity != 0 && *capacity != 4 && *capacity != 8)
+            {
+                return Err((UserError::Rejected, request));
+            }
+            if me.store.try_adopt_known_4_8(base).is_err()
+                || me.actions.recv.adopt_known_buffer_base(base).is_err()
+            {
+                return Err((UserError::Rejected, request));
+            }
+            if outgoing.adopt_known_base(base).is_err() {
+                return Err((UserError::Rejected, request));
+            }
+        }
         let id = match me.actions.send.reserve_local() {
             Ok(id) => id,
             Err(error) => return Err((error, request)),
@@ -300,6 +767,9 @@ where
         let raw_id: u32 = id.into();
         if raw_id == 0 || raw_id & 1 == 0 {
             return Err((UserError::Rejected, request));
+        }
+        if request.physical_scope().is_some() {
+            me.actions.native_stream_started = true;
         }
         let (slot, reservation) =
             crate::native_current::Slot::new(raw_id, request, me.actions.task.clone());
@@ -334,6 +804,17 @@ where
         use http::Method;
 
         let protocol = request.extensions_mut().remove::<Protocol>();
+        let extension_raw = request
+            .extensions_mut()
+            .remove::<crate::native_read::NativeRawResponseRequired>();
+        let reserved_raw = reservation.and_then(|reserved| reserved.raw_response_required());
+        // Exactly one source route: native caller uses the affine inline
+        // reservation, ordinary/old component extension behavior is retained.
+        // A mixed route cannot override or shadow the actual reservation.
+        if extension_raw.is_some() && reserved_raw.is_some() {
+            return Err(UserError::UnexpectedFrameType.into());
+        }
+        let raw_response_required = reserved_raw.or(extension_raw);
 
         // Clear before taking lock, incase extensions contain a StreamRef.
         request.extensions_mut().clear();
@@ -390,24 +871,55 @@ where
             }
         };
 
-        let mut stream = Stream::new(
-            stream_id,
-            me.actions.send.init_window_sz(),
-            me.actions.recv.init_window_sz(),
-        );
+        let native_scope = reservation.and_then(|reservation| reservation.physical_scope());
+        let mut stream = match native_scope.as_ref() {
+            Some(scope) => store::StreamOwner::new_native(
+                scope,
+                stream_id,
+                me.actions.send.init_window_sz(),
+                me.actions.recv.init_window_sz(),
+            )
+            .map_err(|_| UserError::Rejected)?,
+            None => store::StreamOwner::ordinary(Stream::new(
+                stream_id,
+                me.actions.send.init_window_sz(),
+                me.actions.recv.init_window_sz(),
+            )),
+        };
 
+        if let Some(required) = raw_response_required {
+            if me.native_raw_stream.is_some() {
+                return Err(UserError::Rejected.into());
+            }
+            me.native_raw_stream = Some(stream_id.into());
+            stream.native_raw_read_route = Some(crate::native_read::NativeRawReadRoute {
+                kind: crate::native_read::NativeRawPrefixKind::Response,
+                valid_profile: true,
+                resolver: Some(required.resolver),
+            });
+        }
         if *request.method() == Method::HEAD {
             stream.content_length = ContentLength::Head;
         }
 
         // Convert the message
-        let native_scope = reservation.and_then(|reservation| reservation.physical_scope());
         let headers = match native_scope.as_ref() {
-            Some(scope) => client::Peer::convert_send_message_native(stream_id, request, protocol, end_of_stream, scope)?,
-            None => client::Peer::convert_send_message(stream_id, request, protocol, end_of_stream)?,
+            Some(scope) => client::Peer::convert_send_message_native(
+                stream_id,
+                request,
+                protocol,
+                end_of_stream,
+                scope,
+            )?,
+            None => {
+                client::Peer::convert_send_message(stream_id, request, protocol, end_of_stream)?
+            }
         };
 
-        let mut stream = me.store.insert(stream.id, stream);
+        let mut stream = me
+            .store
+            .insert_owned(stream.id, stream)
+            .map_err(|_| UserError::Rejected)?;
 
         let sent = me.actions.send.send_headers(
             headers,
@@ -539,8 +1051,32 @@ impl<B> DynStreams<'_, B> {
 }
 
 impl Inner {
+    // SAME preexisting single Actions slot and source writer/driver. Both the
+    // original Streams path and opaque-origin path use this one implementation.
+    fn queue_bootstrap_wake(
+        &mut self,
+        wake: crate::native_bootstrap::BootstrapWake,
+    ) -> Result<(), crate::native_bootstrap::BootstrapWake> {
+        if self.actions.conn_error.is_some() || self.actions.native_bootstrap.is_some() {
+            return Err(wake);
+        }
+        let cell = match crate::native_bootstrap::OwnedWakeCell::try_new(wake) {
+            Ok(cell) => cell,
+            Err((_error, wake)) => return Err(wake),
+        };
+        self.actions.native_ping_started |= cell.wake().is_selected();
+        self.actions.native_bootstrap = Some(cell);
+        if let Some(task) = &self.actions.task {
+            task.wake_by_ref();
+        }
+        Ok(())
+    }
+
     fn new(peer: peer::Dyn, config: Config) -> Arc<Mutex<Self>> {
-        Arc::new(Mutex::new(Inner {
+        let source = Arc::new(Mutex::new(Inner {
+            native_inner_owner: None,
+            native_raw_stream: None,
+            native_raw_request_profile: false,
             counts: Counts::new(peer, &config),
             actions: Actions {
                 recv: Recv::new(peer, &config),
@@ -548,12 +1084,17 @@ impl Inner {
                 task: None,
                 conn_error: None,
                 native_bootstrap: None,
+                native_ping_started: false,
+                native_stream_started: false,
                 native_current: None,
                 native_retired: None,
             },
             store: Store::new(),
             refs: 1,
-        }))
+        }));
+        #[cfg(test)]
+        crate::native_inner::probe::ordinary_ctor(&source);
+        source
     }
 
     fn recv_headers<B>(
@@ -563,6 +1104,27 @@ impl Inner {
         frame: frame::Headers,
     ) -> Result<(), Error> {
         let id = frame.stream_id();
+        // Header syntax selects only a private framing/refusal gate, never a
+        // payer. Presence of an invalid private mode cannot fall into generic
+        // ordinary DATA constructors before the actual Router rejects it.
+        let raw_request_required = self.native_raw_request_profile
+            && peer.is_server()
+            && frame.pseudo().path.as_ref().map_or(false, |path| {
+                path.as_str() == "/prisena.format_worker.v2.ControlLane/RunJobs"
+            })
+            && frame
+                .fields()
+                .contains_key("x-prisena-job-channel-source-mode");
+        let raw_request_valid = raw_request_required
+            && frame.pseudo().method.as_ref() == Some(&http::Method::POST)
+            && frame
+                .fields()
+                .get("x-prisena-job-channel-source-mode")
+                .map_or(false, |value| value.as_bytes() == b"raw-v1")
+            && frame
+                .fields()
+                .get(http::header::CONTENT_TYPE)
+                .map_or(false, |value| value.as_bytes() == b"application/grpc");
 
         // The GOAWAY process has begun. All streams with a greater ID than
         // specified as part of GOAWAY should be ignored.
@@ -575,6 +1137,7 @@ impl Inner {
             return Ok(());
         }
 
+        let native_scope = frame.physical_scope();
         let key = match self.store.find_entry(id) {
             Entry::Occupied(e) => e.key(),
             Entry::Vacant(e) => {
@@ -600,21 +1163,54 @@ impl Inner {
                     .recv
                     .open(id, Open::Headers, &mut self.counts)?
                 {
-                    Some(stream_id) => {
-                        let stream = Stream::new(
-                            stream_id,
-                            self.actions.send.init_window_sz(),
-                            self.actions.recv.init_window_sz(),
-                        );
-
-                        e.insert(stream)
-                    }
+                    Some(stream_id) => match native_scope.as_ref() {
+                        Some(scope) => {
+                            let stream = store::StreamOwner::new_native(
+                                scope,
+                                stream_id,
+                                self.actions.send.init_window_sz(),
+                                self.actions.recv.init_window_sz(),
+                            )
+                            .map_err(|_| Error::library_reset(stream_id, Reason::REFUSED_STREAM))?;
+                            e.insert_owned(stream).map_err(|_| {
+                                Error::library_reset(stream_id, Reason::REFUSED_STREAM)
+                            })?
+                        }
+                        None => e
+                            .insert(Stream::new(
+                                stream_id,
+                                self.actions.send.init_window_sz(),
+                                self.actions.recv.init_window_sz(),
+                            ))
+                            .map_err(|_| Error::library_reset(stream_id, Reason::REFUSED_STREAM))?,
+                    },
                     None => return Ok(()),
                 }
             }
         };
 
-        let stream = self.store.resolve(key);
+        if native_scope.as_ref().map_or(false, |scope| {
+            !self.store.check_native_stream_scope(key, scope)
+        }) {
+            return Err(Error::library_reset(id, Reason::PROTOCOL_ERROR));
+        }
+        if raw_request_required {
+            if self.native_raw_stream.is_some() {
+                return Err(Error::library_reset(id, Reason::PROTOCOL_ERROR));
+            }
+            self.native_raw_stream = Some(id.into());
+        }
+        let mut stream = self.store.resolve(key);
+        if raw_request_required {
+            if stream.native_raw_read_route.is_some() {
+                return Err(Error::library_reset(id, Reason::PROTOCOL_ERROR));
+            }
+            stream.native_raw_read_route = Some(crate::native_read::NativeRawReadRoute {
+                kind: crate::native_read::NativeRawPrefixKind::Request,
+                valid_profile: raw_request_valid,
+                resolver: None,
+            });
+        }
 
         if stream.is_pending_open {
             proto_err!(conn: "recv_headers: received frame on idle stream {:?}", id);
@@ -962,13 +1558,16 @@ impl Inner {
         // this requires a bit of indirection to make the borrow checker happy.
         let child_key: Option<store::Key> = {
             // Create state for the stream
-            let stream = self.store.insert(promised_id, {
-                Stream::new(
-                    promised_id,
-                    self.actions.send.init_window_sz(),
-                    self.actions.recv.init_window_sz(),
-                )
-            });
+            let stream = self
+                .store
+                .insert(promised_id, {
+                    Stream::new(
+                        promised_id,
+                        self.actions.send.init_window_sz(),
+                        self.actions.recv.init_window_sz(),
+                    )
+                })
+                .map_err(|_| Error::library_reset(promised_id, Reason::REFUSED_STREAM))?;
 
             let actions = &mut self.actions;
 
@@ -1062,10 +1661,11 @@ impl Inner {
         //
         // TODO: It would probably be better to interleave updates w/ data
         // frames.
-        ready!(self
-            .actions
-            .recv
-            .poll_complete(cx, &mut self.store, &mut self.counts, dst))?;
+        ready!(
+            self.actions
+                .recv
+                .poll_complete(cx, &mut self.store, &mut self.counts, dst)
+        )?;
 
         // Send any other pending frames
         ready!(self.actions.send.poll_complete(
@@ -1115,7 +1715,10 @@ impl Inner {
 
                 let stream = Stream::new(id, 0, 0);
 
-                e.insert(stream)
+                e.insert(stream).map_err(|_| crate::proto::error::GoAway {
+                    debug_data: Bytes::new(),
+                    reason: Reason::INTERNAL_ERROR,
+                })?
             }
         };
 
@@ -1377,10 +1980,17 @@ impl<B> StreamRef<B> {
 
         me.counts.transition(stream, |counts, stream| {
             let frame = if let Some(binding) = stream.native_read_binding.clone() {
-                let mut frame = server::Peer::convert_send_message_native(stream.id, response, end_of_stream, &binding.physical_scope())?;
+                let mut frame = server::Peer::convert_send_message_native(
+                    stream.id,
+                    response,
+                    end_of_stream,
+                    &binding.physical_scope(),
+                )?;
                 frame.set_native_read_binding(binding);
                 frame
-            } else { server::Peer::convert_send_message(stream.id, response, end_of_stream) };
+            } else {
+                server::Peer::convert_send_message(stream.id, response, end_of_stream)
+            };
 
             actions
                 .send
@@ -1404,14 +2014,17 @@ impl<B> StreamRef<B> {
         let promised_id = actions.send.reserve_local()?;
 
         let child_key = {
-            let mut child_stream = me.store.insert(
-                promised_id,
-                Stream::new(
+            let mut child_stream = me
+                .store
+                .insert(
                     promised_id,
-                    actions.send.init_window_sz(),
-                    actions.recv.init_window_sz(),
-                ),
-            );
+                    Stream::new(
+                        promised_id,
+                        actions.send.init_window_sz(),
+                        actions.recv.init_window_sz(),
+                    ),
+                )
+                .map_err(|_| UserError::Rejected)?;
             child_stream.state.reserve_local()?;
             child_stream.is_pending_push = true;
             child_stream.key()
@@ -1581,8 +2194,31 @@ impl OpaqueStreamRef {
             })
     }
 
-    pub(crate) fn native_current_read_binding(&self) -> Option<crate::native_read::NativeCurrentReadBinding> {
-        self.inner.lock().unwrap().store[self.key].native_read_binding.clone()
+    pub(crate) fn native_current_read_binding(
+        &self,
+    ) -> Option<crate::native_read::NativeCurrentReadBinding> {
+        self.inner.lock().unwrap().store[self.key]
+            .native_read_binding
+            .clone()
+    }
+
+    pub(crate) fn native_raw_job_stream_binding(
+        &self,
+    ) -> Option<crate::native_read::NativeRawJobStreamBinding> {
+        // The actual live RecvStream reference owns this same Store key. Do not
+        // retain a Runtime hook in Inner: that would introduce a new reverse
+        // registry->origin->Inner->registry strong cycle. Borrow only identity.
+        let id: u32 = {
+            let inner = self.inner.lock().ok()?;
+            inner.store[self.key].id.into()
+        };
+        if id == 0 {
+            return None;
+        }
+        let origin = crate::native_connection_origin::NativeConnectionOrigin::from_existing(
+            self.inner.clone(),
+        );
+        Some(crate::native_read::NativeRawJobStreamBinding::from_actual_stream(origin, id))
     }
 
     pub fn is_end_stream(&self) -> bool {
@@ -1920,5 +2556,434 @@ impl Actions {
     fn clear_queues(&mut self, clear_pending_accept: bool, store: &mut Store, counts: &mut Counts) {
         self.recv.clear_queues(clear_pending_accept, store, counts);
         self.send.clear_queues(store, counts);
+    }
+}
+
+pub(crate) fn native_inner_control_requested_layouts()
+-> Result<[bytes::native_funding::RequestedLayout; 3], bytes::native_funding::Error> {
+    use bytes::native_funding::{Error, RequestedLayout, Role};
+    use std::alloc::Layout;
+    let arc = Layout::new::<[usize; 2]>()
+        .extend(Layout::new::<Mutex<Inner>>())
+        .map_err(|_| Error::Capacity)?
+        .0
+        .pad_to_align();
+    Ok([
+        RequestedLayout {
+            role: Role::Shared,
+            layout: arc,
+        },
+        RequestedLayout {
+            role: Role::Backing,
+            layout: crate::native_inner::mutex_backend_layout()?,
+        },
+        RequestedLayout {
+            role: Role::Invoice,
+            layout: crate::native_inner::owner_layout(),
+        },
+    ])
+}
+
+#[cfg(test)]
+mod native_inner_control_tests {
+    use super::*;
+    use crate::native_inner::probe;
+    use bytes::native_funding::{
+        AllocationOwner, AllocationRequest, AllocationScope, Charge, ConnectionControlScopeRef,
+        Error as FundingError, RequestedLayout, ScopeRef,
+    };
+    use std::{
+        alloc::Layout,
+        sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+    };
+    #[derive(Default)]
+    struct Original {
+        live: AtomicUsize,
+        calls: AtomicUsize,
+        refuse: AtomicBool,
+    }
+    struct Paid {
+        original: Arc<Original>,
+        amount: usize,
+    }
+    // SAFETY: The finite fixture verifies actual Arc, backend, children and Owner System frees before its sole Paid owner credits the exact original debit.
+    unsafe impl AllocationOwner for Paid {
+        fn destroy(self: Box<Self>) {
+            #[inline(never)]
+            #[allow(clippy::boxed_local)]
+            fn unbox(value: Box<Paid>) -> Paid {
+                *value
+            }
+            let paid = unbox(self);
+            probe::actual_all_released();
+            paid.original.live.fetch_sub(paid.amount, Ordering::SeqCst);
+        }
+    }
+    // SAFETY: isolated source physical oracle, not application currency/Source.
+    // Exact private nongeneric actualArc/backend/Owner family and IPC0 only.
+    unsafe impl AllocationScope for Original {
+        fn reserve(&self, _: &[RequestedLayout]) -> Result<Charge, FundingError> {
+            Err(FundingError::ScopeMismatch)
+        }
+        fn reserve_request(
+            self: Arc<Self>,
+            request: AllocationRequest<'_>,
+        ) -> Result<Charge, FundingError> {
+            if self.refuse.load(Ordering::SeqCst) {
+                return Err(FundingError::Refused);
+            }
+            let actual = native_inner_control_requested_layouts()?;
+            if request.total_ipc_bytes()? != 0
+                || request.actual.len() != 3
+                || !request
+                    .actual
+                    .iter()
+                    .zip(actual)
+                    .all(|(a, b)| a.role == b.role && a.layout == b.layout)
+            {
+                return Err(FundingError::InvalidRequest);
+            }
+            let amount = request
+                .actual
+                .iter()
+                .map(|part| part.layout.size())
+                .sum::<usize>()
+                + Layout::new::<Paid>().size();
+            self.live.fetch_add(amount, Ordering::SeqCst);
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            Ok(
+                // SAFETY: The fixture debited the independently checked exact Inner layouts and actual Paid owner before charge construction; the consuming owner checks physical retirement.
+                unsafe {
+                Charge::from_prepaid_owner(Box::new(Paid {
+                    original: self,
+                    amount,
+                }))
+            })
+        }
+    }
+    fn config() -> Config {
+        Config {
+            initial_max_send_streams: 100,
+            local_max_buffer_size: 65535,
+            local_next_stream_id: 1.into(),
+            local_push_enabled: false,
+            extended_connect_protocol_enabled: false,
+            local_reset_duration: std::time::Duration::from_secs(1),
+            local_reset_max: 10,
+            remote_reset_max: 10,
+            remote_max_initiated: Some(100),
+            remote_init_window_sz: 65535,
+            local_max_error_reset_streams: Some(10),
+        }
+    }
+    fn base(original: &Arc<Original>) -> ConnectionControlScopeRef {
+        // SAFETY: The isolated exact-layout/IPC fixture retains this same prepaid original scope and marks it structural; no application source or account is created.
+        unsafe {
+            ConnectionControlScopeRef::from_prepaid_scope(ScopeRef::from_prepaid_scope(
+                original.clone(),
+            ))
+        }
+    }
+    #[test]
+    fn actual_inner_last_arc_mutex_children_owner_system_free_before_original_credit() {
+        probe::begin();
+        let source = Inner::new(peer::Dyn::Client, config());
+        let child = String::from(
+            "ordinary child contents have their own source, not adopted as base payload",
+        );
+        probe::bind(
+            3,
+            child.as_ptr(),
+            Layout::array::<u8>(child.capacity()).unwrap(),
+        );
+        source.lock().unwrap().actions.conn_error =
+            Some(proto::Error::Io(io::ErrorKind::Other, Some(child)));
+        let origin =
+            crate::native_connection_origin::NativeConnectionOrigin::from_existing(source.clone());
+        let original = Arc::new(Original::default());
+        let mut keeper =
+            // SAFETY: This origin was made from the actual retained Inner and the fixture pays only its exact structural layouts; the keeper preserves all aliases until real retirement.
+            unsafe { origin.try_adopt_inner_control(&origin, &base(&original)) }.unwrap();
+        assert!(original.live.load(Ordering::SeqCst) > 0);
+        let late = source.clone();
+        drop(source);
+        drop(origin);
+        assert!(!keeper.try_retire().unwrap());
+        assert_eq!(probe::orders(), [0; 4]);
+        drop(late);
+        assert!(keeper.try_retire().unwrap());
+        assert_eq!(original.live.load(Ordering::SeqCst), 0);
+        let order = probe::orders();
+        assert!(
+            order[0] > 0 && order[0] < order[1] && order[1] < order[3] && order[3] < order[2],
+            "actual Arc / backend / child / Owner free ordering: {order:?}"
+        );
+        probe::stop();
+    }
+    #[test]
+    fn actual_inner_foreign_quota_and_duplicate_refuse_before_owner_box_no_refinance() {
+        let other = Inner::new(peer::Dyn::Client, config());
+        let other = crate::native_connection_origin::NativeConnectionOrigin::from_existing(other);
+        probe::begin();
+        let source = Inner::new(peer::Dyn::Client, config());
+        let origin =
+            crate::native_connection_origin::NativeConnectionOrigin::from_existing(source.clone());
+        let original = Arc::new(Original::default());
+        assert!(matches!(
+            // SAFETY: Both origins wrap actual retained Inner values and the fixture payer has exact admission. The deliberately foreign origin is refused before adopting or retiring either allocation.
+            unsafe { origin.try_adopt_inner_control(&other, &base(&original)) },
+            Err(FundingError::ScopeMismatch)
+        ));
+        assert_eq!(original.calls.load(Ordering::SeqCst), 0);
+        assert!(!probe::bound(2));
+        original.refuse.store(true, Ordering::SeqCst);
+        assert!(matches!(
+            // SAFETY: The actual origin/Inner remain alive; the fixture refusal occurs before fee-owner construction, so the call cannot adopt unpaid storage.
+            unsafe { origin.try_adopt_inner_control(&origin, &base(&original)) },
+            Err(FundingError::Refused)
+        ));
+        assert!(!probe::bound(2));
+        assert_eq!(original.live.load(Ordering::SeqCst), 0);
+        original.refuse.store(false, Ordering::SeqCst);
+        let mut keeper =
+            // SAFETY: This actual origin and exact fixture original are independently retained; successful adoption returns the unique keeper for the real Inner allocation.
+            unsafe { origin.try_adopt_inner_control(&origin, &base(&original)) }.unwrap();
+        let live = original.live.load(Ordering::SeqCst);
+        let foreign = Arc::new(Original::default());
+        assert!(matches!(
+            // SAFETY: The actual origin is retained and the foreign fixture original is only a refusal input; source identity checks precede any adoption or refinancing.
+            unsafe { origin.try_adopt_inner_control(&origin, &base(&foreign)) },
+            Err(FundingError::ScopeMismatch)
+        ));
+        assert_eq!(foreign.calls.load(Ordering::SeqCst), 0);
+        assert!(matches!(
+            // SAFETY: The actual origin and original are retained; duplicate adoption must refuse before creating a second keeper or returning any existing debt.
+            unsafe { origin.try_adopt_inner_control(&origin, &base(&original)) },
+            Err(FundingError::UnknownOwnership)
+        ));
+        assert_eq!(original.live.load(Ordering::SeqCst), live);
+        assert_eq!(original.calls.load(Ordering::SeqCst), 1);
+        drop(origin);
+        drop(source);
+        assert!(keeper.try_retire().unwrap());
+        assert_eq!(original.live.load(Ordering::SeqCst), 0);
+        probe::stop();
+        drop(other);
+    }
+    #[test]
+    fn actual_inner_unknown_drop_keeps_complete_arc_and_stable_owner_original_debt() {
+        probe::begin();
+        let source = Inner::new(peer::Dyn::Client, config());
+        let origin =
+            crate::native_connection_origin::NativeConnectionOrigin::from_existing(source.clone());
+        let original = Arc::new(Original::default());
+        let keeper =
+            // SAFETY: The actual origin and exact-layout fixture remain alive. Unknown keeper Drop intentionally retains the complete Inner and original instead of claiming free.
+            unsafe { origin.try_adopt_inner_control(&origin, &base(&original)) }.unwrap();
+        drop(keeper);
+        drop(origin);
+        drop(source);
+        assert!(original.live.load(Ordering::SeqCst) > 0);
+        assert_eq!(
+            probe::orders(),
+            [0; 4],
+            "unknown preserves BOTH real Arc+stable Owner, not a dangling marker"
+        );
+        probe::stop();
+    }
+    #[test]
+    fn actual_inner_ordinary_without_adoption_keeps_original_public_drop_behavior() {
+        probe::begin();
+        let source = Inner::new(peer::Dyn::Client, config());
+        let alias = source.clone();
+        drop(source);
+        assert_eq!(probe::orders()[0], 0);
+        drop(alias);
+        let orders = probe::orders();
+        assert!(orders[0] > 0 && orders[1] > 0);
+        assert!(!probe::bound(2));
+        probe::stop();
+    }
+    #[test]
+    fn actual_inner_poisoned_mutex_retains_whole_children_owner_debt_after_arc_backend_free() {
+        probe::begin();
+        let source = Inner::new(peer::Dyn::Client, config());
+        let child =
+            String::from("unknown partially operated child retained after real Mutex poison");
+        probe::bind(
+            3,
+            child.as_ptr(),
+            Layout::array::<u8>(child.capacity()).unwrap(),
+        );
+        source.lock().unwrap().actions.conn_error =
+            Some(proto::Error::Io(io::ErrorKind::Other, Some(child)));
+        let origin =
+            crate::native_connection_origin::NativeConnectionOrigin::from_existing(source.clone());
+        let original = Arc::new(Original::default());
+        let mut keeper =
+            // SAFETY: The actual origin/Inner and exact-layout fixture are live; the keeper remains owning through the later deliberate mutex poison and preserves unknown debt.
+            unsafe { origin.try_adopt_inner_control(&origin, &base(&original)) }.unwrap();
+        assert!(
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _guard = source.lock().unwrap();
+                panic!("selected real Inner operation panic");
+            }))
+            .is_err()
+        );
+        assert!(source.is_poisoned());
+        drop(origin);
+        drop(source);
+        assert!(matches!(
+            keeper.try_retire(),
+            Err(FundingError::UnknownOwnership)
+        ));
+        let order = probe::orders();
+        assert!(
+            order[0] > 0 && order[1] > 0,
+            "actual Arc/backend free is observed, not claimed as whole clean"
+        );
+        assert_eq!(order[2], 0, "stable Owner and full original loan remain");
+        assert_eq!(order[3], 0, "poisoned child storage remains owned/held");
+        assert!(original.live.load(Ordering::SeqCst) > 0);
+        assert!(matches!(
+            keeper.try_retire(),
+            Err(FundingError::UnknownOwnership)
+        ));
+        drop(keeper);
+        assert!(original.live.load(Ordering::SeqCst) > 0);
+        probe::stop();
+    }
+}
+
+#[cfg(test)]
+mod rejected_written_bootstrap_tests {
+    use super::*;
+    use crate::native_bootstrap::{
+        PreparedBootstrapWake,
+        current_cell_tests::{Original, selected_wake},
+    };
+    use crate::native_connection_origin::{NativeConnectionOrigin, SourceOrigin};
+    use crate::native_current::stream_box_probe as probe;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    fn source() -> Arc<Mutex<Inner>> {
+        Inner::new(
+            peer::Dyn::Client,
+            Config {
+                initial_max_send_streams: 4,
+                local_max_buffer_size: 1024,
+                local_next_stream_id: StreamId::from(1),
+                local_push_enabled: false,
+                extended_connect_protocol_enabled: false,
+                local_reset_duration: std::time::Duration::from_secs(1),
+                local_reset_max: 4,
+                remote_reset_max: 4,
+                remote_init_window_sz: 65535,
+                remote_max_initiated: Some(4),
+                local_max_error_reset_streams: Some(4),
+            },
+        )
+    }
+    #[test]
+    fn known_rejection_consumes_only_same_actual_origin_selector_scope_and_all17_written() {
+        let _serial = probe::SERIAL.lock().unwrap();
+        let source = source();
+        let foreign = NativeConnectionOrigin::from_existing(self::source());
+        let origin = NativeConnectionOrigin::from_existing(source.clone());
+        let original = Arc::new(Original::default());
+        let retired = Arc::new(AtomicBool::new(false));
+        let selector = [7; 8];
+        let wake = selected_wake(&original, &retired, selector);
+        let scope = wake.physical_scope().unwrap();
+        let other = selected_wake(
+            &Arc::new(Original::default()),
+            &Arc::new(AtomicBool::new(false)),
+            selector,
+        );
+        let other_scope = other.physical_scope().unwrap();
+        drop(other);
+        probe::begin(crate::native_bootstrap::requested_cell_layouts()[0].layout);
+        let prepared = PreparedBootstrapWake::try_new(wake).unwrap();
+        assert!(
+            origin
+                .request_prepared_bootstrap_wake(&origin, prepared)
+                .is_ok()
+        );
+        // No actual rejected-source claim may retire a partial frame or
+        // another source. These source-only tests model the caller's already
+        // validated three-phase refusal, never an application qualifier.
+        // SAFETY: This isolated fixture has no accepted Job and models a known rejection. Foreign identity and incomplete-write cases must refuse before touching the actual held wake.
+        unsafe {
+            assert!(
+                origin
+                    .retire_known_rejected_written_bootstrap(&foreign, &selector, &scope)
+                    .is_err()
+            );
+            assert!(
+                origin
+                    .retire_known_rejected_written_bootstrap(&origin, &selector, &scope)
+                    .is_err()
+            );
+        }
+        source
+            .lock()
+            .unwrap()
+            .actions
+            .native_bootstrap
+            .as_mut()
+            .unwrap()
+            .wake_mut()
+            .advance(16);
+        // SAFETY: The source-only fixture still has no accepted Job; only 16 of the actual 17 wake bytes are advanced, so this known rejection must not retire the held owner.
+        unsafe {
+            assert!(
+                origin
+                    .retire_known_rejected_written_bootstrap(&origin, &selector, &scope)
+                    .is_err()
+            );
+        }
+        source
+            .lock()
+            .unwrap()
+            .actions
+            .native_bootstrap
+            .as_mut()
+            .unwrap()
+            .wake_mut()
+            .advance(1);
+        // SAFETY: The fixture establishes known rejection with all actual wake bytes advanced. Wrong selector or original must refuse before touching the retained matching owner.
+        unsafe {
+            assert!(
+                origin
+                    .retire_known_rejected_written_bootstrap(&origin, &[9; 8], &scope)
+                    .is_err()
+            );
+            assert!(
+                origin
+                    .retire_known_rejected_written_bootstrap(&origin, &selector, &other_scope)
+                    .is_err()
+            );
+        }
+        assert!(!probe::FREED.load(Ordering::SeqCst));
+        assert!(!retired.load(Ordering::SeqCst));
+        assert!(original.live.load(Ordering::SeqCst) > 0);
+        // SAFETY: The isolated no-Job fixture establishes known rejection, complete actual 17-byte write, and exact issuing origin/selector/scope; only that real held wake may retire.
+        unsafe {
+            origin
+                .retire_known_rejected_written_bootstrap(&origin, &selector, &scope)
+                .unwrap();
+        }
+        assert!(probe::FREED.load(Ordering::SeqCst));
+        assert_eq!(original.live.load(Ordering::SeqCst), 0);
+        assert!(retired.load(Ordering::SeqCst));
+        assert!(!source.native_ping_pending().unwrap());
+        // SAFETY: The same isolated known rejection is now already consumed; the private method must refuse its duplicate before finding or retiring any owner.
+        unsafe {
+            assert!(
+                origin
+                    .retire_known_rejected_written_bootstrap(&origin, &selector, &scope)
+                    .is_err()
+            );
+        }
+        probe::end();
     }
 }

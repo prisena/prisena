@@ -1,7 +1,7 @@
 #[cfg(feature = "channel")]
 mod native_encoded;
 #[cfg(feature = "channel")]
-pub use native_encoded::NativeClientError;
+mod native_response;
 use crate::codec::EncodeBody;
 use crate::codec::{CompressionEncoding, EnabledCompressionEncodings};
 use crate::metadata::GRPC_CONTENT_TYPE;
@@ -17,6 +17,10 @@ use http::{
     uri::{PathAndQuery, Uri},
 };
 use http_body::Body as HttpBody;
+#[cfg(feature = "channel")]
+pub use native_encoded::NativeClientError;
+#[cfg(feature = "channel")]
+pub use native_response::{NativeEncodedStreaming, NativeResponseError};
 use std::{fmt, future, pin::pin};
 use tokio_stream::{Stream, StreamExt};
 

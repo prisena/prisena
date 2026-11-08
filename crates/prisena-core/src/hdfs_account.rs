@@ -4,12 +4,31 @@
 //! kernel release, source authority, or cross-process aggregate enforcement.
 #![forbid(unsafe_code)]
 
-mod host_native_base;
+#[cfg(target_os = "macos")]
+mod reader_test_native;
+#[cfg(all(
+    feature = "host-test-support",
+    feature = "hdfs-reader-test-barriers",
+    target_os = "macos"
+))]
+pub use reader_test_native::NativeMetadataFinancialFixture;
+#[cfg(target_os = "macos")]
+pub use reader_test_native::{
+    NativeReaderTestChannelAdoptionPayer, NativeReaderTestChannelOriginal, NativeReaderTestLoan,
+};
+#[cfg(target_os = "macos")]
+mod native_input_minimum;
+mod native_job_event_future;
+#[cfg(target_os = "macos")]
+pub use native_input_minimum::{
+    NATIVE_INPUT_MINIMUM_REQUESTS, NativeInputMinimumPayer, NativeInputMinimumPrepayment,
+    NativeInputMinimumQuote,
+};
 mod retained_future;
-pub use retained_future::CurrentNativeLoan;
+pub(crate) use native_job_event_future::{NativeJobEventFuturePlan, NativeJobEventLoan};
 pub(crate) use retained_future::RetainedFuturePlan;
+pub use retained_future::{CurrentNativeLoan, NativeRetainedResponsePayer};
 pub mod reading;
-pub(crate) use host_native_base::OriginalHostBasePayer;
 
 #[cfg(test)]
 mod persistent_tests;
@@ -373,6 +392,7 @@ struct OperationState {
     reading_transport: Option<reading::ReadingTransportState>,
     preparation_issued: bool,
     retained_future: Option<retained_future::State>,
+    native_job_event_future: Option<native_job_event_future::State>,
     closed: bool,
     fault: bool,
 }
@@ -452,7 +472,18 @@ impl HdfsAggregate {
         &'static self,
         layout: std::alloc::Layout,
     ) -> BudgetResult<PersistentReservation> {
-        self.reserve_persistent(layout, 0, 0)
+        self.reserve_persistent(layout, 0, 0, 0)
+    }
+    /// Identified process-persistent control backing on the SAME aggregate.
+    /// IPC is a marked subset of the actual byte request, not extra bytes or
+    /// a new account. Only independently source-enumerated callers may select
+    /// the simultaneous IPC extent, before any native constructor or send.
+    pub(crate) fn reserve_persistent_control_owned(
+        &'static self,
+        layout: std::alloc::Layout,
+        ipc_bytes: usize,
+    ) -> BudgetResult<PersistentReservation> {
+        self.reserve_persistent(layout, 0, 0, ipc_bytes)
     }
     /// The same original aggregate task slot and byte ceiling, acquired before
     /// an actual long-lived producer is created. This is not a Tokio/native task
@@ -461,7 +492,7 @@ impl HdfsAggregate {
         &'static self,
         layout: std::alloc::Layout,
     ) -> BudgetResult<PersistentReservation> {
-        self.reserve_persistent(layout, 1, 0)
+        self.reserve_persistent(layout, 1, 0, 0)
     }
     /// One pre-operation native Check waiter, competing for the existing
     /// aggregate queue and byte limits. It grants no credential or IO authority
@@ -470,20 +501,22 @@ impl HdfsAggregate {
         &'static self,
         layout: std::alloc::Layout,
     ) -> BudgetResult<PersistentReservation> {
-        self.reserve_persistent(layout, 0, 1)
+        self.reserve_persistent(layout, 0, 1, 0)
     }
     fn reserve_persistent(
         &'static self,
         layout: std::alloc::Layout,
         tasks: usize,
         queued_operations: usize,
+        ipc_bytes: usize,
     ) -> BudgetResult<PersistentReservation> {
         let bytes = layout.size();
-        if bytes == 0 || tasks > 1 || queued_operations > 1 {
+        if bytes == 0 || tasks > 1 || queued_operations > 1 || ipc_bytes > bytes {
             return Err(BudgetFailure::Limit);
         }
         let claim = Live {
             bytes,
+            ipc_bytes,
             tasks,
             queued_operations,
             ..Live::default()
@@ -836,19 +869,72 @@ impl RootAccount {
     pub fn reserve_owned(&self, bytes: usize) -> BudgetResult<RootReservation> {
         self.reserve_owned_in_domain(bytes, false)
     }
+    /// Closed actual SourceRoot receiver. Its live node already contains the
+    /// early array; add only its exact serialized IPC subset to the SAME debt.
+    pub(crate) fn reserve_source_retirement_notification(&self) -> BudgetResult<RootReservation> {
+        let source = crate::hdfs_reader_export::native_initial_retirement_source_requirements()
+            .map_err(|_| BudgetFailure::InvalidClaim)?[0];
+        self.reserve_owned_with_exact_ipc(
+            source
+                .allocation_bytes()
+                .map_err(|_| BudgetFailure::Limit)?,
+            source.early_ipc_bytes,
+        )
+    }
+    pub(crate) fn matches_source_retirement_notification(&self, payment: &RootReservation) -> bool {
+        let Ok(source) = crate::hdfs_reader_export::native_initial_retirement_source_requirements()
+        else {
+            return false;
+        };
+        let Ok(bytes) = source[0].allocation_bytes() else {
+            return false;
+        };
+        let Some(bytes) = bytes.checked_add(std::mem::size_of::<RootReservation>()) else {
+            return false;
+        };
+        payment.belongs_to(self)
+            && payment.claim()
+                == Live {
+                    bytes,
+                    retained_bytes: bytes,
+                    ipc_bytes: source[0].early_ipc_bytes,
+                    ..Live::default()
+                }
+    }
     /// Original retained-source metadata IPC backing. This account is a native
     /// HDFS ledger owner, not a Browser observation lease or a source authority.
     pub fn reserve_ipc_owned(&self, bytes: usize) -> BudgetResult<RootReservation> {
         self.reserve_owned_in_domain(bytes, true)
     }
     fn reserve_owned_in_domain(&self, bytes: usize, ipc: bool) -> BudgetResult<RootReservation> {
+        let ipc_bytes = if ipc {
+            bytes
+                .checked_add(std::mem::size_of::<RootReservation>())
+                .ok_or(BudgetFailure::Limit)?
+        } else {
+            0
+        };
+        self.reserve_owned_with_exact_ipc(bytes, ipc_bytes)
+    }
+    fn reserve_owned_with_exact_ipc(
+        &self,
+        bytes: usize,
+        ipc_bytes: usize,
+    ) -> BudgetResult<RootReservation> {
+        if ipc_bytes
+            > bytes
+                .checked_add(std::mem::size_of::<RootReservation>())
+                .ok_or(BudgetFailure::Limit)?
+        {
+            return Err(BudgetFailure::InvalidClaim);
+        }
         let bytes = bytes
             .checked_add(std::mem::size_of::<RootReservation>())
             .ok_or(BudgetFailure::Limit)?;
         let claim = Live {
             bytes,
             retained_bytes: bytes,
-            ipc_bytes: if ipc { bytes } else { 0 },
+            ipc_bytes,
             ..Live::default()
         };
         let mut aggregate = lock(&self.0.aggregate.state);
@@ -932,6 +1018,13 @@ impl Drop for OperationInner {
 #[derive(Clone)]
 pub struct OperationAccount(AccountArc<OperationInner>);
 impl OperationAccount {
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    pub(crate) fn belongs_to_financial_test_aggregate(
+        &self,
+        aggregate: &'static HdfsAggregate,
+    ) -> bool {
+        std::ptr::eq(self.0.aggregate, aggregate)
+    }
     /// Reporting only. The private hdfs_access debit path is the sole caller;
     /// this neither grants a budget debit nor changes an acquisition window.
     pub(crate) fn record_kdc_acquisition(&self) {
@@ -982,6 +1075,41 @@ impl OperationAccount {
             },
             Reservation::None,
         )
+    }
+    /// Closed actual OpenImport receiver. SourceRoot and Format cannot pay its
+    /// separate early-array IPC; no caller amount, generic S/F or Role selects it.
+    pub(crate) fn reserve_import_retirement_notification(&self) -> BudgetResult<Permit> {
+        let source = crate::hdfs_reader_export::native_initial_retirement_source_requirements()
+            .map_err(|_| BudgetFailure::InvalidClaim)?[1];
+        self.reserve_live(
+            Live {
+                bytes: source
+                    .allocation_bytes()
+                    .map_err(|_| BudgetFailure::Limit)?,
+                ipc_bytes: source.early_ipc_bytes,
+                ..Live::default()
+            },
+            Reservation::None,
+        )
+    }
+    pub(crate) fn matches_import_retirement_notification(&self, payment: &Permit) -> bool {
+        let Ok(source) = crate::hdfs_reader_export::native_initial_retirement_source_requirements()
+        else {
+            return false;
+        };
+        let Ok(bytes) = source[1].allocation_bytes() else {
+            return false;
+        };
+        let Some(bytes) = bytes.checked_add(std::mem::size_of::<Permit>()) else {
+            return false;
+        };
+        payment.belongs_to(self)
+            && payment.claim()
+                == Live {
+                    bytes,
+                    ipc_bytes: source[1].early_ipc_bytes,
+                    ..Live::default()
+                }
     }
     /// Browser copies remain in the same original Root retained-data share.
     pub fn reserve_discovery_projection(&self, bytes: usize) -> BudgetResult<Permit> {
@@ -1957,4 +2085,117 @@ mod tests {
         );
         assert!(!operation.snapshot().accounting_fault);
     }
+}
+
+#[cfg(test)]
+mod initial_retirement_ipc_tests {
+    use super::*;
+    use std::mem::size_of;
+    #[test]
+    fn actual_source_and_import_prior_wallets_pay_exact_early_ipc_and_reject_zero_ipc_claims() {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        let aggregate = HdfsAggregate::global();
+        let source = aggregate.begin_root().unwrap();
+        let open = aggregate
+            .begin_host_operation(Instant::now() + Duration::from_secs(15))
+            .unwrap();
+        let source_base = source.retained();
+        let open_base = open.snapshot().live;
+        let requirements =
+            crate::hdfs_reader_export::native_initial_retirement_source_requirements().unwrap();
+        // Same correct live byte count and owning wallet, but IPC0, cannot pass
+        // the exact pre-Node source check now used by the production caller.
+        let unpaid = source
+            .reserve_owned(requirements[0].allocation_bytes().unwrap())
+            .unwrap();
+        assert!(!source.matches_source_retirement_notification(&unpaid));
+        drop(unpaid);
+        let unpaid = open
+            .reserve_owned(requirements[1].allocation_bytes().unwrap())
+            .unwrap();
+        assert!(!open.matches_import_retirement_notification(&unpaid));
+        drop(unpaid);
+        assert_eq!(source.retained(), source_base);
+        assert_eq!(open.snapshot().live, open_base);
+        let source_payment = source.reserve_source_retirement_notification().unwrap();
+        let import_payment = open.reserve_import_retirement_notification().unwrap();
+        assert!(source.matches_source_retirement_notification(&source_payment));
+        assert!(open.matches_import_retirement_notification(&import_payment));
+        assert_eq!(
+            source.retained().bytes - source_base.bytes,
+            requirements[0].allocation_bytes().unwrap() + size_of::<RootReservation>()
+        );
+        assert_eq!(
+            source.retained().ipc_bytes - source_base.ipc_bytes,
+            requirements[0].early_ipc_bytes
+        );
+        assert_eq!(
+            open.snapshot().live.bytes - open_base.bytes,
+            requirements[1].allocation_bytes().unwrap() + size_of::<Permit>()
+        );
+        assert_eq!(
+            open.snapshot().live.ipc_bytes - open_base.ipc_bytes,
+            requirements[1].early_ipc_bytes
+        );
+        let before_foreign_wallets = aggregate.snapshot().live;
+        let foreign_source = aggregate.begin_root().unwrap();
+        let foreign_open = aggregate
+            .begin_host_operation(Instant::now() + Duration::from_secs(15))
+            .unwrap();
+        assert!(!foreign_source.matches_source_retirement_notification(&source_payment));
+        assert!(!foreign_open.matches_import_retirement_notification(&import_payment));
+        // The unrelated Root control itself consumes the SAME aggregate's
+        // retained-byte ceiling. Its identity checks are complete; physically
+        // retire these real unused foreign wallets before testing saturation
+        // of this original Root rather than exceeding the shared ceiling.
+        drop(foreign_source);
+        drop(foreign_open);
+        assert_eq!(aggregate.snapshot().live, before_foreign_wallets);
+        // Loan lifetime component only: these aliases do not mint a native
+        // receiver/proof or establish its physical free. The actual existing
+        // role finalizer retains this same affine payment through late owners.
+        let source_alias = Arc::new(source_payment);
+        let source_late = source_alias.clone();
+        let import_alias = Arc::new(import_payment);
+        let import_late = import_alias.clone();
+        drop(source_alias);
+        drop(import_alias);
+        assert_eq!(
+            source.retained().ipc_bytes - source_base.ipc_bytes,
+            requirements[0].early_ipc_bytes
+        );
+        assert_eq!(
+            open.snapshot().live.ipc_bytes - open_base.ipc_bytes,
+            requirements[1].early_ipc_bytes
+        );
+        drop(source_late);
+        drop(import_late);
+        assert_eq!(source.retained(), source_base);
+        assert_eq!(open.snapshot().live, open_base);
+        // Independently exhaust each actual ORIGINAL wallet, never constructing
+        // a receiver or falling back to the other/Format/Bootstrap wallet.
+        let source_pressure = source
+            .reserve_owned(ROOT_LIMITS.bytes - source_base.bytes - size_of::<RootReservation>())
+            .unwrap();
+        let import_ok = open.reserve_import_retirement_notification().unwrap();
+        assert!(source.reserve_source_retirement_notification().is_err());
+        assert!(open.matches_import_retirement_notification(&import_ok));
+        drop(import_ok);
+        drop(source_pressure);
+        let import_pressure = open
+            .reserve_owned(OPERATION_LIMITS.bytes - open_base.bytes - size_of::<Permit>())
+            .unwrap();
+        let source_ok = source.reserve_source_retirement_notification().unwrap();
+        assert!(open.reserve_import_retirement_notification().is_err());
+        assert!(source.matches_source_retirement_notification(&source_ok));
+        drop(source_ok);
+        drop(import_pressure);
+        assert_eq!(source.retained(), source_base);
+        assert_eq!(open.snapshot().live, open_base);
+    }
+}
+
+/// Readonly existing original Reading ceilings; creates no account or credit.
+pub(crate) const fn selected_original_reading_limits() -> Live {
+    OPERATION_LIMITS
 }

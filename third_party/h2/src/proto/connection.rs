@@ -103,7 +103,7 @@ where
     P: Peer,
     B: Buf,
 {
-    pub fn new(codec: Codec<T, Prioritized<B>>, config: Config) -> Connection<T, P, B> {
+    pub fn new(mut codec: Codec<T, Prioritized<B>>, config: Config) -> Connection<T, P, B> {
         fn streams_config(config: &Config) -> streams::Config {
             streams::Config {
                 initial_max_send_streams: config.initial_max_send_streams,
@@ -126,6 +126,9 @@ where
             }
         }
         let streams = Streams::new(streams_config(&config));
+        // Actual origin is available before the first frame read, with no old
+        // LengthDelimited read-ahead to lose at a later native phase boundary.
+        codec.set_native_ping_origin(streams.native_connection_origin());
         let span = tracing::debug_span!(parent: None, "Connection", peer = %P::NAME);
         span.follows_from(tracing::Span::current());
         Connection {
@@ -141,6 +144,10 @@ where
                 _phantom: PhantomData,
             },
         }
+    }
+
+    pub(crate) fn native_connection_origin(&self) -> crate::native_connection_origin::NativeConnectionOrigin {
+        self.inner.streams.native_connection_origin()
     }
 
     /// connection flow control
@@ -560,6 +567,7 @@ where
                 self.streams.recv_go_away(&frame)?;
                 *self.error = Some(frame);
             }
+            Some(NativePing(frame))=>{self.ping_pong.recv_native_ping(frame)?;}
             Some(Ping(frame)) => {
                 tracing::trace!(?frame, "recv PING");
                 let status = self.ping_pong.recv_ping(frame);

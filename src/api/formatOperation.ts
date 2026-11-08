@@ -5,6 +5,10 @@ import type {
   FormatAckDisposition,
   FormatDispatchRequest,
   FormatDispatchResponse,
+  HdfsReaderTestPhase,
+  HdfsReaderTestEvidence,
+  HdfsReaderTestWithheldAckCode,
+  HdfsReaderTestWithheldAckRejection,
   FormatGenerationRequest,
   FormatJobEvent,
   FormatJobEvidenceChunkEnvelope,
@@ -25,6 +29,7 @@ import type {
 } from "../generated/wire/types";
 import {
   validateSelectedHostError,
+  validateHdfsReaderTestWithheldAckRejection,
   validateFormatDispatchResponse,
   validateFormatJobEvent,
   validateFormatJobEvidenceChunkEnvelope,
@@ -311,6 +316,8 @@ export async function dispatchFormatOperation(
   privatePayload: FormatPrivatePayload,
   channel: FormatJobChannel,
   transport: FormatOperationTransport = invoke,
+  readerTestPhase?: HdfsReaderTestPhase,
+  withholdDispatchAck = false,
 ): Promise<FormatDispatchResponse> {
   operationKeyValue(operationKey);
   validateTarget(target);
@@ -319,6 +326,8 @@ export async function dispatchFormatOperation(
       operationKey,
       target,
       privatePayload: privateRequest(privatePayload),
+      ...(readerTestPhase === undefined ? {} : { readerTestBarrier: readerTestPhase }),
+      ...(withholdDispatchAck ? { readerTestWithholdDispatchAck: true } : {}),
     } satisfies FormatDispatchRequest,
     onEvent: channel,
   }));
@@ -650,6 +659,13 @@ export interface FormatJobRunPorts {
   onReading?(reading: FormatJobReading): void;
   /** The Job identity, as soon as the Host names it. */
   onJob?(jobId: string): void;
+  /** Explicit acceptance observer on the SAME Channel, never another dispatch. */
+  readerTest?: {
+    readonly phase: HdfsReaderTestEvidence["phase"];
+    readonly withheldAck?: { onRejected(code: HdfsReaderTestWithheldAckCode, observation: HdfsReaderTestWithheldAckRejection): void };
+    onReached(event: Extract<FormatJobEvent, { kind: "readerTestReached" }>): void;
+    onEvidence?(event: Extract<FormatJobEvent, { kind: "readerTestEvidence" }>): void;
+  };
   /** Opt-in local timings; never part of the public Job state. */
   performance?: PluginPerformanceContext;
 }
@@ -699,6 +715,9 @@ interface JobFollow {
   /** When the event being handled arrived. */
   eventStartedAt: number;
   sawReading: boolean;
+  sawReaderReached: boolean;
+  sawReaderEvidence: boolean;
+  readerEvidence: HdfsReaderTestEvidence | null;
 }
 
 async function followFormatJob(
@@ -709,7 +728,7 @@ async function followFormatJob(
   const startedAt = pluginPerformanceNow(context);
   const follow: JobFollow = {
     jobId: null, replyJobId: null, latest: null, settled: false,
-    events: 0, handlingMs: 0, eventStartedAt: startedAt, sawReading: false,
+    events: 0, handlingMs: 0, eventStartedAt: startedAt, sawReading: false, sawReaderReached: false, sawReaderEvidence: false, readerEvidence: null,
   };
   let resolveTerminal!: (outcome: FormatJobOutcome) => void;
   let rejectTerminal!: (error: unknown) => void;
@@ -755,7 +774,46 @@ async function followFormatJob(
     }
   };
   const apply = (event: FormatJobEvent) => {
+    if ((event.kind === "completed" || event.kind === "failed" || event.kind === "canceled")
+      && ports.readerTest?.onEvidence !== undefined && !follow.sawReaderEvidence) {
+      throw new WireValidationError("Reader test event", "terminal preceded its final descriptive evidence");
+    }
     switch (event.kind) {
+      case "readerTestEvidence": {
+        requireJob(event.jobId);
+        const expected = ports.readerTest;
+        const evidence = event.evidence;
+        if (expected?.onEvidence === undefined || follow.sawReaderEvidence || evidence.phase !== expected.phase) {
+          throw new WireValidationError("Reader test evidence", "does not match the single armed Job and phase");
+        }
+        const reported = evidence.availability === "reported";
+        if (reported !== (evidence.attemptPlan !== null) || reported !== (evidence.outcome !== null) || reported !== (evidence.counters !== null)
+          || reported !== evidence.hostReapObserved
+          || (reported && (evidence.correlation === null || evidence.connectionRevision === null || evidence.bootstrapDigest === null))
+          || (!reported && evidence.observation !== null)
+          || ((evidence.outcome === "failed") !== (evidence.failureCode !== null))) {
+          throw new WireValidationError("Reader test evidence", "has inconsistent report availability");
+        }
+        follow.sawReaderEvidence = true;
+        follow.readerEvidence = evidence;
+        expected.onEvidence(event);
+        return;
+      }
+      case "readerTestReached": {
+        requireJob(event.jobId);
+        const expected = ports.readerTest;
+        if (expected === undefined || follow.sawReaderReached || event.reached.phase !== expected.phase) {
+          throw new WireValidationError("Reader test event", "does not match the single armed phase");
+        }
+        const echo = event.reached;
+        if (echo.eventOrdinal.some((byte, index) => byte !== (index === 7 ? 1 : 0))
+          || (echo.phase === "afterInitial") !== echo.rangeOrdinal.every((byte) => byte === 0)) {
+          throw new WireValidationError("Reader test event", "has an invalid reached ordinal");
+        }
+        follow.sawReaderReached = true;
+        expected.onReached(event);
+        return;
+      }
       case "submitted":
         if (follow.jobId !== null || (follow.replyJobId !== null && follow.replyJobId !== event.jobId)) {
           throw new WireValidationError("Job event", "names a second submission");
@@ -820,6 +878,26 @@ async function followFormatJob(
     dispatched = await dispatch(channel);
     observePluginPerformance(context, "dispatch", startedAt, { calls: 1 });
   } catch (error) {
+    const expected: HdfsReaderTestWithheldAckCode = "hdfsReaderTestPostSubmittedWithheldAck";
+    const sourceError = error instanceof Error ? (error.cause ?? error.message) : error;
+    if (ports.readerTest?.withheldAck !== undefined && typeof sourceError === "object" && sourceError !== null
+      && "code" in sourceError && sourceError.code === expected) {
+      const observed = validateWire(sourceError, validateHdfsReaderTestWithheldAckRejection, "Reader cleanup rejection");
+      const cut = follow.readerEvidence?.withheldAckCut;
+      if (follow.jobId === null || observed.jobId !== follow.jobId || !follow.sawReaderEvidence || !follow.settled
+        || follow.latest === null || !["succeeded", "failed", "canceled"].includes(follow.latest.state)
+        || cut === null || cut === undefined || cut.mode !== expected || !cut.nativeSubmittedObserved || !cut.originalCancelRequested
+        || !observed.releasedRequestOrdinal.some((byte) => byte !== 0)
+        || !observed.originalLiveAtReleasedConfirmation.admissionClosed
+        || !observed.originalLiveAtReleasedConfirmation.live[0].some((byte) => byte !== 0)
+        || observed.hostRunnerJoined !== null || observed.lastNativeAliasRetired !== null
+        || observed.sourcePhysicalRetired !== null || observed.wholeOriginalZero !== null) {
+        throw new WireValidationError("Reader cleanup rejection", "does not match the original accepted Job and native cut");
+      }
+      // Same Promise and actual accepted Job: descriptive native Released and
+      // named original sample. No result is claimed or Session attached.
+      ports.readerTest.withheldAck.onRejected(observed.code, observed);
+    }
     follow.settled = true;
     observePluginPerformance(context, "dispatch", startedAt, { calls: 1, outcome: "failed" });
     throw error;

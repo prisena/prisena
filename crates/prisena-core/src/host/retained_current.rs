@@ -1,21 +1,36 @@
 //! The real retained-Session ingress boundary for ADR-0260.
 //! This slice owns only newly allocated Host request backing. Authenticated
 //! Worker import and typed native response custody remain closed.
+mod source_requirements;
+pub use source_requirements::{
+    visit_native_retained_core_source_layouts, visit_native_retained_host_source_layouts,
+};
+mod future_source;
+mod native_projection;
+mod native_receipt_replay;
+pub(in crate::host) mod native_result;
+pub(in crate::host) mod native_settlement;
 mod source_scope;
 use super::*;
 use crate::hdfs_account::{HdfsAggregate, OperationAccount, Permit};
+pub(crate) use future_source::verify_source_parts as verify_native_retained_future_source_parts;
+pub use native_result::NativeBorrowedResultUri;
 use prisena_format_plugin_contract::grpc::CONTROL_ENCODED_MESSAGE_BYTES;
 pub(crate) use source_scope::NativeScopePhysicalRetired;
 use std::{alloc::Layout, io::Write};
 
 const ID_BYTES: usize = 128;
 const IDS: usize = 5;
+/// Complete copied native URI capacity; a separate full IPC subdivision.
+const NATIVE_URI_BYTES: usize = 8192;
 
 struct RequestBacking {
     ids: [[u8; ID_BYTES]; IDS],
     id_lengths: [usize; IDS],
     json: [u8; CONTROL_ENCODED_MESSAGE_BYTES],
     json_length: usize,
+    native_uri: [u8; NATIVE_URI_BYTES],
+    native_uri_length: usize,
 }
 
 /// Move-only actual Host ingress owner. It cannot submit ordinary RPCs, export
@@ -28,13 +43,19 @@ pub struct PreparedRetainedProjectionIngress {
     original: OperationAccount,
     absolute_deadline_ns: u64,
     source_future: Option<crate::hdfs_account::RetainedFuturePlan>,
+    result: Option<native_result::NativeResultInput>,
+    result_profile: Option<prisena_format_plugin_host::NativeRetainedCurrentProfile>,
+    projection: Option<native_projection::NativeProjectionInput>,
     #[cfg(test)]
     before_credit: Option<fn(&Self)>,
 }
 impl Drop for PreparedRetainedProjectionIngress {
     fn drop(&mut self) {
         self.original.close_admission();
+        drop(self.projection.take());
+        drop(self.result.take());
         drop(self.backing.take());
+        self.original.retained_ui_request_box_gone();
         #[cfg(test)]
         if let Some(hook) = self.before_credit {
             hook(self);
@@ -226,9 +247,17 @@ impl<'a, W: Write> ValueEncoder<'a, W> {
 }
 
 impl PreparedRetainedProjectionIngress {
+    #[cfg(test)]
     fn encode(
         ids: [&str; IDS],
         object: &crate::host_api::PrivatePayloadObject,
+    ) -> Result<Self, SelectedHostError> {
+        Self::encode_native(ids, object, None)
+    }
+    fn encode_native(
+        ids: [&str; IDS],
+        object: &crate::host_api::PrivatePayloadObject,
+        native_uri: Option<&http::Uri>,
     ) -> Result<Self, SelectedHostError> {
         if ids.into_iter().any(|id| !valid_wire_id(id, ID_BYTES)) {
             return Err(current_error(SelectedHostErrorCode::InvalidIdentity));
@@ -259,10 +288,14 @@ impl PreparedRetainedProjectionIngress {
         // Price the exact fixed Box layout requested below, including every ID,
         // header and output byte. JSON length is solely an extent check.
         let control_payment = original
-            .reserve_owned(Layout::new::<RequestBacking>().size() - CONTROL_ENCODED_MESSAGE_BYTES)
+            .reserve_owned(
+                Layout::new::<RequestBacking>().size()
+                    - CONTROL_ENCODED_MESSAGE_BYTES
+                    - NATIVE_URI_BYTES,
+            )
             .map_err(|_| current_error(SelectedHostErrorCode::CapacityExceeded))?;
         let ipc_payment = original
-            .reserve_ipc_owned(CONTROL_ENCODED_MESSAGE_BYTES)
+            .reserve_ipc_owned(CONTROL_ENCODED_MESSAGE_BYTES + NATIVE_URI_BYTES)
             .map_err(|_| current_error(SelectedHostErrorCode::CapacityExceeded))?;
         let mut prepared = Self {
             backing: Some(Box::new(RequestBacking {
@@ -270,12 +303,17 @@ impl PreparedRetainedProjectionIngress {
                 id_lengths: [0; IDS],
                 json: [0; CONTROL_ENCODED_MESSAGE_BYTES],
                 json_length: extent.bytes,
+                native_uri: [0; NATIVE_URI_BYTES],
+                native_uri_length: 0,
             })),
             control_payment: Some(control_payment),
             ipc_payment: Some(ipc_payment),
             original,
             absolute_deadline_ns,
-            source_future: None,
+            source_future: selected_native_ui_future_plan(prisena_format_plugin_contract::retained_current::NativeRetainedOperationKind::Projection, ids[1]),
+            result: None,
+            result_profile: None,
+            projection: None,
             #[cfg(test)]
             before_credit: None,
         };
@@ -287,11 +325,92 @@ impl PreparedRetainedProjectionIngress {
             backing.ids[index][..id.len()].copy_from_slice(id.as_bytes());
             backing.id_lengths[index] = id.len();
         }
+        if let Some(uri) = native_uri {
+            struct UriWriter<'a> {
+                destination: &'a mut [u8],
+                used: usize,
+            }
+            impl std::fmt::Write for UriWriter<'_> {
+                fn write_str(&mut self, value: &str) -> std::fmt::Result {
+                    let end = self.used.checked_add(value.len()).ok_or(std::fmt::Error)?;
+                    let target = self
+                        .destination
+                        .get_mut(self.used..end)
+                        .ok_or(std::fmt::Error)?;
+                    target.copy_from_slice(value.as_bytes());
+                    self.used = end;
+                    Ok(())
+                }
+            }
+            let mut writer = UriWriter {
+                destination: &mut backing.native_uri,
+                used: 0,
+            };
+            // Actual qualified caller passes the ORIGINAL borrowed http::Uri.
+            // Uri::Display borrows its components; no rebuilt cmd-based URL,
+            // String, ErrorImpl or second JSON object enters this copy boundary.
+            std::fmt::write(&mut writer, format_args!("{uri}"))
+                .map_err(|_| current_error(SelectedHostErrorCode::PayloadTooLarge))?;
+            backing.native_uri_length = writer.used;
+        }
         let mut output = &mut backing.json[..backing.json_length];
         if ValueEncoder::new(&mut output).object(object, 0).is_err() || !output.is_empty() {
             return Err(current_error(SelectedHostErrorCode::InvalidState));
         }
         Ok(prepared)
+    }
+
+    /// Install only this source's independently selected ONE prior future
+    /// plan, before controller/task construction. Unknown plans stay closed.
+    pub fn prepay_native_ui_future(&mut self) -> Result<(), crate::hdfs_account::BudgetFailure> {
+        let plan = self
+            .source_future
+            .ok_or(crate::hdfs_account::BudgetFailure::InvalidClaim)?;
+        self.original.install_retained_ui_future(plan)
+    }
+    pub fn reserve_native_runner(
+        &self,
+        actual: Layout,
+    ) -> Result<NativeRetainedRunnerPayment, crate::hdfs_account::BudgetFailure> {
+        let backing = self
+            .backing
+            .as_deref()
+            .ok_or(crate::hdfs_account::BudgetFailure::Closed)?;
+        let payment = self.original.reserve_task(actual.size())?;
+        Ok(NativeRetainedRunnerPayment {
+            original: self.original.clone(),
+            payment: Some(payment),
+            window: backing.ids[0],
+            window_len: backing.id_lengths[0],
+        })
+    }
+    pub(crate) fn native_dispatch_ids(&self) -> Option<(&str, &str)> {
+        let b = self.backing.as_deref()?;
+        Some((
+            std::str::from_utf8(&b.ids[1][..b.id_lengths[1]]).ok()?,
+            std::str::from_utf8(&b.ids[2][..b.id_lengths[2]]).ok()?,
+        ))
+    }
+    pub fn reserve_native_controller(
+        &self,
+        actual: Layout,
+    ) -> Result<NativeRetainedControllerLoan, crate::hdfs_account::BudgetFailure> {
+        let payment = self.original.reserve_retained_current(actual, 0)?;
+        self.original.retained_ui_controller_expected()?;
+        Ok(NativeRetainedControllerLoan {
+            original: self.original.clone(),
+            payment: Some(payment),
+            stage: ControllerStage::Unconstructed,
+        })
+    }
+    /// Borrow the exact owned URI copy; this does not export original input
+    /// storage or a raw byte owner. Empty means this was not the native entry.
+    pub fn native_uri(&self) -> Option<&str> {
+        let backing = self.backing.as_deref()?;
+        if backing.native_uri_length == 0 {
+            return None;
+        }
+        std::str::from_utf8(&backing.native_uri[..backing.native_uri_length]).ok()
     }
 
     /// No Prepare/Ready or response source hook is qualified yet. Consume the
@@ -302,11 +421,138 @@ impl PreparedRetainedProjectionIngress {
     }
 }
 
+/// A real same-current task debit. Only the existing sole runner can retire
+/// it after enter/exit, join and actual owned control/Box/Notify destruction.
+pub struct NativeRetainedRunnerPayment {
+    original: OperationAccount,
+    payment: Option<Permit>,
+    window: [u8; 128],
+    window_len: usize,
+}
+impl NativeRetainedRunnerPayment {
+    #[cfg(test)]
+    pub(crate) fn test_reserve(
+        original: &OperationAccount,
+        window: &str,
+        actual: Layout,
+    ) -> crate::hdfs_account::BudgetResult<Self> {
+        let payment = original.reserve_task(actual.size())?;
+        let mut copied = [0; 128];
+        copied[..window.len()].copy_from_slice(window.as_bytes());
+        Ok(Self {
+            original: original.clone(),
+            payment: Some(payment),
+            window: copied,
+            window_len: window.len(),
+        })
+    }
+
+    pub(crate) fn checkpoint(&self) -> Result<(), crate::hdfs_account::BudgetFailure> {
+        self.original.checkpoint()
+    }
+    pub(crate) fn deadline(&self) -> Instant {
+        self.original.deadline()
+    }
+    pub(crate) fn belongs_to(&self, original: &OperationAccount) -> bool {
+        self.payment
+            .as_ref()
+            .is_some_and(|p| p.belongs_to(original))
+    }
+    pub(crate) fn window_matches(&self, window: &str) -> bool {
+        &self.window[..self.window_len] == window.as_bytes()
+    }
+    pub(crate) fn cancel(&self) {
+        self.original.close_admission();
+    }
+    pub(crate) fn physically_retired(mut self) {
+        drop(self.payment.take());
+    }
+}
+impl Drop for NativeRetainedRunnerPayment {
+    fn drop(&mut self) {
+        if self.payment.is_some() {
+            self.original.poison_retained_current();
+            std::mem::forget(self.payment.take());
+        }
+    }
+}
+enum ControllerStage {
+    Unconstructed,
+    Constructed,
+    Freed,
+}
+/// A real original controller debit; no public constructor or amount importer.
+pub struct NativeRetainedControllerLoan {
+    original: OperationAccount,
+    payment: Option<crate::hdfs_account::CurrentNativeLoan>,
+    stage: ControllerStage,
+}
+impl NativeRetainedControllerLoan {
+    /// # Safety
+    /// The exact quoted source controller Box was just constructed, before
+    /// publication. No other Box/layout may be substituted.
+    pub unsafe fn controller_constructed(&mut self) {
+        self.stage = ControllerStage::Constructed;
+    }
+    /// # Safety
+    /// A consuming source helper has physically unboxed that exact controller.
+    /// Captures and their own actual loans remain independently controlled.
+    pub unsafe fn controller_box_freed(&mut self) {
+        self.stage = ControllerStage::Freed;
+        self.original.retained_ui_controller_box_gone();
+    }
+}
+impl Drop for NativeRetainedControllerLoan {
+    fn drop(&mut self) {
+        if std::thread::panicking() || matches!(self.stage, ControllerStage::Constructed) {
+            self.original.poison_retained_current();
+            std::mem::forget(self.payment.take());
+            return;
+        }
+        if matches!(self.stage, ControllerStage::Unconstructed) {
+            self.original.retained_ui_controller_box_gone();
+        }
+        drop(self.payment.take());
+    }
+}
 fn current_error(code: SelectedHostErrorCode) -> SelectedHostError {
-    SelectedHostError::new(code, "retained-current-unqualified")
+    SelectedHostError {
+        code,
+        subject: String::new(),
+        operation_failure: None,
+    }
 }
 
+/// Independent compiled plan selector. Missing complete source/caller cohort
+/// remains closed; declaration/peer/user amounts cannot fill this plan.
+fn selected_native_ui_future_plan(
+    kind: prisena_format_plugin_contract::retained_current::NativeRetainedOperationKind,
+    operation: &str,
+) -> Option<crate::hdfs_account::RetainedFuturePlan> {
+    future_source::select(kind, operation)
+}
 impl Workbench {
+    pub fn native_retained_ui_eligible(&self, operation: &str, handle: &str) -> bool {
+        if self.closed.load(Ordering::Acquire)
+            || selected_native_ui_future_plan(prisena_format_plugin_contract::retained_current::NativeRetainedOperationKind::Projection, operation).is_none()
+        {
+            return false;
+        }
+        let Ok(state) = self.state.lock() else {
+            return false;
+        };
+        state.session(handle).is_some_and(|session| {
+            session.presentation.state == SessionPresentationState::Live
+                && (session.source.retained_reader().is_some() || session.hdfs_funding.is_some())
+                && session.route.connection.is_live()
+                && session
+                    .route
+                    .connection
+                    .native_retained_current_profile(operation)
+                    .is_some()
+        })
+    }
+
     /// Borrow the actual retained record and the already decoded caller Map.
     /// Ordinary sources preserve their existing protocol. No route, Session ID
     /// or original caller allocation is adopted or cloned to classify a call.
@@ -316,6 +562,31 @@ impl Workbench {
         session_handle: &str,
         object: &crate::host_api::PrivatePayloadObject,
     ) -> Result<Option<PreparedRetainedProjectionIngress>, SelectedHostError> {
+        self.prepare_retained_projection_ingress_impl(operation_key, session_handle, object, None)
+    }
+    /// Native pre-callback entry. The selected source caller must borrow the
+    /// actual original http::Uri. No generic formatter or rebuilt URI enters.
+    pub fn prepare_native_retained_projection_ingress(
+        &self,
+        operation_key: &str,
+        session_handle: &str,
+        object: &crate::host_api::PrivatePayloadObject,
+        original_uri: &http::Uri,
+    ) -> Result<Option<PreparedRetainedProjectionIngress>, SelectedHostError> {
+        self.prepare_retained_projection_ingress_impl(
+            operation_key,
+            session_handle,
+            object,
+            Some(original_uri),
+        )
+    }
+    fn prepare_retained_projection_ingress_impl(
+        &self,
+        operation_key: &str,
+        session_handle: &str,
+        object: &crate::host_api::PrivatePayloadObject,
+        original_uri: Option<&http::Uri>,
+    ) -> Result<Option<PreparedRetainedProjectionIngress>, SelectedHostError> {
         self.ensure_open()?;
         let state = lock(&self.state)?;
         if self.closed.load(Ordering::Acquire) {
@@ -324,9 +595,14 @@ impl Workbench {
                 "window-closed",
             ));
         }
-        let session = state.sessions.get(session_handle).ok_or_else(|| {
+        let session = state.session(session_handle).ok_or_else(|| {
             SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-handle")
         })?;
+        if session.requires_native_output_custody() {
+            // Native uses only the before-owned borrowed HTTP source below;
+            // a decoded Map cannot adopt unknown caller backing retroactively.
+            return Err(current_error(SelectedHostErrorCode::InvalidAuthority));
+        }
         if session.source.retained_reader().is_none() && session.hdfs_funding.is_none() {
             return Ok(None);
         }
@@ -335,7 +611,7 @@ impl Workbench {
         {
             return Err(current_error(SelectedHostErrorCode::WorkerEpochFailed));
         }
-        PreparedRetainedProjectionIngress::encode(
+        PreparedRetainedProjectionIngress::encode_native(
             [
                 &self.window_id,
                 operation_key,
@@ -344,6 +620,7 @@ impl Workbench {
                 &session.route.worker.epoch_reference,
             ],
             object,
+            original_uri,
         )
         .map(Some)
     }
@@ -353,6 +630,39 @@ impl prisena_format_plugin_host::NativeRetainedCurrentFunding
     for PreparedRetainedProjectionIngress
 {
     type Loan = crate::hdfs_account::CurrentNativeLoan;
+    fn visit_native_future_source_layouts(
+        kind: prisena_format_plugin_contract::retained_current::NativeRetainedOperationKind,
+        maximum_response_bytes: usize,
+        mut visitor: impl FnMut(prisena_format_plugin_host::NativeRetainedHostSourceRow),
+    ) -> Result<(), prisena_format_plugin_host::WorkerConnectionError> {
+        if maximum_response_bytes == 0
+            || maximum_response_bytes as u64
+                > prisena_format_plugin_contract::grpc::MAX_TRANSFER_OBJECT_BYTES
+        {
+            return Err(prisena_format_plugin_host::WorkerConnectionError::CapacityExceeded);
+        }
+        let success =
+            super::native_retained_response::source_output_layout(kind, maximum_response_bytes)
+                .map_err(|_| prisena_format_plugin_host::WorkerConnectionError::CapacityExceeded)?;
+        let failure = super::native_retained_error::source_output_layout()
+            .map_err(|_| prisena_format_plugin_host::WorkerConnectionError::CapacityExceeded)?;
+        // One actual mutually exclusive outcome byte destination. This bound
+        // is derived by the same real encoders, not the old direct output Vec.
+        let bytes = success.size().max(failure.size());
+        let requested = Layout::array::<u8>(bytes)
+            .map_err(|_| prisena_format_plugin_host::WorkerConnectionError::CapacityExceeded)?;
+        visitor(prisena_format_plugin_host::NativeRetainedHostSourceRow {
+            role: "caller-output-future",
+            requested,
+            ipc_bytes: bytes,
+            max_simultaneous: 1,
+        });
+        Ok(())
+    }
+    fn native_response_uri(&self) -> Option<&str> {
+        self.native_uri()
+    }
+
     fn request(&self) -> prisena_format_plugin_host::NativeRetainedCurrentRequest<'_> {
         let backing = self
             .backing
@@ -373,13 +683,40 @@ impl prisena_format_plugin_host::NativeRetainedCurrentFunding
     fn absolute_deadline_ns(&self) -> u64 {
         self.absolute_deadline_ns
     }
+    fn retained_request(&self) -> prisena_format_plugin_host::NativeRetainedCurrentInput<'_> {
+        match self.result.as_ref() {
+            Some(result) => prisena_format_plugin_host::NativeRetainedCurrentInput::FetchResult {
+                common: self.request(),
+                result: result.reference(),
+                evidence_chunk: result.chunk,
+            },
+            None => {
+                prisena_format_plugin_host::NativeRetainedCurrentInput::Projection(self.request())
+            }
+        }
+    }
+    fn check_result_reference(
+        &self,
+        reference: &ResultReference,
+    ) -> Result<(), prisena_format_plugin_host::WorkerConnectionError> {
+        self.result
+            .as_ref()
+            .ok_or(prisena_format_plugin_host::WorkerConnectionError::FailedPrecondition)?
+            .check_reference(reference)
+    }
     fn expected_profile(&self) -> Option<prisena_format_plugin_host::NativeRetainedCurrentProfile> {
-        None
+        self.result_profile
     }
     fn check_current(&self) -> Result<(), prisena_format_plugin_host::WorkerConnectionError> {
         let now = prisena_format_plugin_host::diagnostic_monotonic_ns();
         if now == 0 || now >= self.absolute_deadline_ns {
             return Err(prisena_format_plugin_host::WorkerConnectionError::ControlTimeout);
+        }
+        if let Some(result) = self.result.as_ref() {
+            result.check_reference(result.reference())?;
+        }
+        if let Some(projection) = self.projection.as_ref() {
+            projection.check(self)?;
         }
         self.original
             .checkpoint()
@@ -418,6 +755,10 @@ impl prisena_format_plugin_host::NativeRetainedCurrentFunding
     }
     fn seal_new_reservations(&mut self) {
         self.original.close_admission();
+        if let Some(input) = self.result.as_mut() {
+            drop(input.funding.take());
+        }
+        drop(self.projection.take());
     }
     fn poison_original(&self) {
         self.original.poison_retained_current();
@@ -454,30 +795,45 @@ impl prisena_format_plugin_host::NativeRetainedCurrentFunding
         source_scope::prepare(&self.original, plan, physical)
     }
 }
-impl prisena_format_plugin_host::NativeHostBasePayer for PreparedRetainedProjectionIngress {
-    type Loan = crate::hdfs_account::CurrentNativeLoan;
-    fn check_current(&self) -> Result<(), prisena_format_plugin_host::WorkerConnectionError> {
-        <Self as prisena_format_plugin_host::NativeRetainedCurrentFunding>::check_current(self)
-    }
-    fn matches(&self, loan: &dyn std::any::Any) -> bool {
-        loan.downcast_ref::<Self::Loan>()
-            .is_some_and(|loan| loan.belongs_to(&self.original))
-    }
-    fn reserve(
-        &self,
-        layout: std::alloc::Layout,
-    ) -> Result<Self::Loan, prisena_format_plugin_host::WorkerConnectionError> {
-        <Self as prisena_format_plugin_host::NativeHostBasePayer>::check_current(self)?;
-        self.original
-            .reserve_retained_current(layout, 0)
-            .map_err(|_| prisena_format_plugin_host::WorkerConnectionError::CapacityExceeded)
-    }
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::connection_registry::hdfs_access::tests::TEST_LOCK;
+    #[test]
+    fn paid_uri_copy_survives_original_input_drop_without_reencoding_map() {
+        let _serial = TEST_LOCK.blocking_lock();
+        let uri: http::Uri = "ipc://localhost/project_retained_format_evidence?original=%2F%C3%A9"
+            .parse()
+            .unwrap();
+        let object = crate::host_api::PrivatePayloadObject::new();
+        let ingress =
+            PreparedRetainedProjectionIngress::encode_native(ids(), &object, Some(&uri)).unwrap();
+        drop(object);
+        drop(uri);
+        assert_eq!(
+            ingress.native_uri(),
+            Some("ipc://localhost/project_retained_format_evidence?original=%2F%C3%A9")
+        );
+        assert_eq!(
+            ingress.original.snapshot().live.ipc_bytes,
+            CONTROL_ENCODED_MESSAGE_BYTES + NATIVE_URI_BYTES
+        );
+        drop(ingress);
+    }
+    #[test]
+    fn oversized_borrowed_uri_refuses_and_retires_unpublished_exact_backing() {
+        let _serial = TEST_LOCK.blocking_lock();
+        let baseline = HdfsAggregate::global().snapshot().live;
+        let uri: http::Uri = format!("ipc://localhost/{}", "x".repeat(NATIVE_URI_BYTES))
+            .parse()
+            .unwrap();
+        let object = crate::host_api::PrivatePayloadObject::new();
+        assert!(
+            PreparedRetainedProjectionIngress::encode_native(ids(), &object, Some(&uri)).is_err()
+        );
+        assert_eq!(HdfsAggregate::global().snapshot().live, baseline);
+    }
     fn ids() -> [&'static str; IDS] {
         [
             "window",
@@ -508,7 +864,7 @@ mod tests {
             assert!(actual.original.snapshot().admission_closed);
             assert_eq!(
                 actual.original.snapshot().live.ipc_bytes,
-                CONTROL_ENCODED_MESSAGE_BYTES
+                CONTROL_ENCODED_MESSAGE_BYTES + NATIVE_URI_BYTES
             );
             assert_eq!(
                 actual.control_payment.as_ref().unwrap().claim().ipc_bytes,
@@ -534,7 +890,7 @@ mod tests {
         assert_eq!(&backing.json[..backing.json_length], expected);
         assert_eq!(
             ingress.ipc_payment.as_ref().unwrap().claim().ipc_bytes,
-            CONTROL_ENCODED_MESSAGE_BYTES
+            CONTROL_ENCODED_MESSAGE_BYTES + NATIVE_URI_BYTES
         );
         assert!(baseline.ipc_bytes <= 64 * 1024 * 1024);
         for (index, expected) in ids().into_iter().enumerate() {
@@ -633,3 +989,16 @@ mod tests {
         );
     }
 }
+
+#[cfg(all(
+    feature = "host-test-support",
+    feature = "hdfs-reader-test-barriers",
+    target_os = "macos"
+))]
+mod financial_test;
+#[cfg(all(
+    feature = "host-test-support",
+    feature = "hdfs-reader-test-barriers",
+    target_os = "macos"
+))]
+pub use financial_test::NativeRetainedUiFinancialOriginal;

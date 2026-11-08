@@ -22,7 +22,7 @@ pub(crate) fn poll_before_copy<T: AsyncRead + Unpin>(
     }
     // First check handles a descriptor already queued before polling IO.
     before_native_copy()?;
-    let mut scratch = [0_u8; 4096];
+    let mut scratch = prisena_format_plugin_contract::reader_preaccount::ControlReadStorage::new();
     let extent = scratch.len().min(destination.remaining());
     let mut raw = ReadBuf::new(&mut scratch[..extent]);
     match Pin::new(stream).poll_read(cx, &mut raw) {

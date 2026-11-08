@@ -11,21 +11,21 @@ use h2::{Reason, RecvStream};
 use http::{Method, Request};
 use pin_project_lite::pin_project;
 
-use super::{ping, PipeToSendStream, SendBuf};
+use super::{PipeToSendStream, SendBuf, ping};
 use crate::body::{Body, Incoming as IncomingBody};
 use crate::common::date;
 use crate::common::io::Compat;
 use crate::common::time::Time;
 use crate::ext::Protocol;
 use crate::headers;
-use crate::proto::h2::ping::Recorder;
 use crate::proto::Dispatched;
+use crate::proto::h2::ping::Recorder;
 use crate::rt::bounds::{Http2ServerConnExec, Http2UpgradedExec};
 use crate::rt::{Read, Write};
 use crate::service::HttpService;
 
-use crate::upgrade::{OnUpgrade, Pending, Upgraded};
 use crate::Response;
+use crate::upgrade::{OnUpgrade, Pending, Upgraded};
 
 // Our defaults are chosen for the "majority" case, which usually are not
 // resource constrained, and so the spec default of 64kb can be too limiting
@@ -43,6 +43,7 @@ const DEFAULT_MAX_LOCAL_ERROR_RESET_STREAMS: usize = 1024;
 #[derive(Clone, Debug)]
 pub(crate) struct Config {
     pub(crate) native_current_read: Option<h2::native_read::NativeCurrentReadHook>,
+    pub(crate) native_epoch_stream_scope: Option<bytes::native_funding::ScopeRef>,
     pub(crate) adaptive_window: bool,
     pub(crate) initial_conn_window_size: u32,
     pub(crate) initial_stream_window_size: u32,
@@ -63,6 +64,7 @@ impl Default for Config {
     fn default() -> Config {
         Config {
             native_current_read: None,
+            native_epoch_stream_scope: None,
             adaptive_window: false,
             initial_conn_window_size: DEFAULT_CONN_WINDOW,
             initial_stream_window_size: DEFAULT_STREAM_WINDOW,
@@ -92,6 +94,7 @@ pin_project! {
         service: S,
         state: State<T, B>,
         date_header: bool,
+        native_epoch_stream_scope:Option<bytes::native_funding::ScopeRef>,
         close_pending: bool
     }
 }
@@ -117,6 +120,7 @@ where
     conn: Connection<Compat<T>, SendBuf<B::Data>>,
     closing: Option<crate::Error>,
     date_header: bool,
+    native_epoch_stream_scope: Option<bytes::native_funding::ScopeRef>,
 }
 
 impl<T, S, B, E> Server<T, S, B, E>
@@ -183,6 +187,7 @@ where
             },
             service,
             date_header: config.date_header,
+            native_epoch_stream_scope: config.native_epoch_stream_scope.clone(),
             close_pending: false,
         }
     }
@@ -232,6 +237,7 @@ where
                         conn,
                         closing: None,
                         date_header: me.date_header,
+                        native_epoch_stream_scope: me.native_epoch_stream_scope.clone(),
                     })
                 }
                 State::Serving(ref mut srv) => {
@@ -283,6 +289,45 @@ where
 
                         let is_connect = req.method() == Method::CONNECT;
                         let (mut parts, stream) = req.into_parts();
+                        let current_scope = stream
+                            .native_current_read_binding()
+                            .map(|binding| binding.physical_scope());
+                        let native_current = current_scope.is_some();
+                        let native_scope =
+                            current_scope.or_else(|| self.native_epoch_stream_scope.clone());
+                        // Native fixed routes cannot enter the ordinary CONNECT
+                        // pending/upgrade/queue constructors before payment.
+                        if is_connect && native_current {
+                            respond.send_reset(h2::Reason::PROTOCOL_ERROR);
+                            continue;
+                        }
+                        let native_constructor = if let Some(scope) = native_scope.as_ref() {
+                            let actual = [bytes::native_funding::RequestedLayout {
+                                role: bytes::native_funding::Role::Backing,
+                                layout: std::alloc::Layout::new::<H2Stream<S::Future, B, E>>(),
+                            }];
+                            let request = bytes::native_funding::AllocationRequest {
+                                actual: &actual,
+                                ipc: bytes::native_funding::IpcCharge::Control,
+                            };
+                            // SAFETY: literal source constructor, actual fixed
+                            // Incoming binding; source-qualified caller selects
+                            // exact Router/F/Body/Executor before native use.
+                            match scope.reserve_source_request(unsafe {
+                                bytes::native_funding::SourceAllocationRequest::from_source(
+                                    bytes::native_funding::SourceOperation::HyperServerStream,
+                                    request,
+                                )
+                            }) {
+                                Ok(charge) => Some(charge),
+                                Err(_) => {
+                                    respond.send_reset(h2::Reason::REFUSED_STREAM);
+                                    continue;
+                                }
+                            }
+                        } else {
+                            None
+                        };
                         let (mut req, connect_parts) = if !is_connect {
                             (
                                 Request::from_parts(
@@ -320,6 +365,8 @@ where
                             respond,
                             self.date_header,
                             exec.clone(),
+                            native_scope,
+                            native_constructor,
                         );
 
                         exec.execute_h2stream(fut);
@@ -369,6 +416,7 @@ where
 
 pin_project! {
     #[allow(missing_debug_implementations)]
+    /// The actual HTTP/2 stream future; native construction retains its original scope.
     pub struct H2Stream<F, B, E>
     where
         B: Body,
@@ -378,6 +426,8 @@ pin_project! {
         state: H2StreamState<F, B>,
         date_header: bool,
         exec: E,
+        native_scope:Option<bytes::native_funding::ScopeRef>,
+        native_constructor:Option<bytes::native_funding::Charge>,
     }
 }
 
@@ -415,13 +465,26 @@ where
         respond: SendResponse<SendBuf<B::Data>>,
         date_header: bool,
         exec: E,
+        native_scope: Option<bytes::native_funding::ScopeRef>,
+        native_constructor: Option<bytes::native_funding::Charge>,
     ) -> H2Stream<F, B, E> {
         H2Stream {
             reply: respond,
             state: H2StreamState::Service { fut, connect_parts },
             date_header,
             exec,
+            native_scope,
+            native_constructor,
         }
+    }
+}
+impl<F, B: Body, E> crate::server::conn::http2::native_task_sealed::Sealed for H2Stream<F, B, E> {}
+impl<F, B: Body, E> crate::server::conn::http2::NativeHttp2ServerTask for H2Stream<F, B, E> {
+    fn native_task_scope(&self) -> Option<bytes::native_funding::ScopeRef> {
+        self.native_scope.clone()
+    }
+    fn take_native_constructor_work(&mut self) -> Option<bytes::native_funding::Charge> {
+        self.native_constructor.take()
     }
 }
 
@@ -495,7 +558,9 @@ where
                             if headers::content_length_parse_all(res.headers())
                                 .map_or(false, |len| len != 0)
                             {
-                                warn!("h2 successful response to CONNECT request with body not supported");
+                                warn!(
+                                    "h2 successful response to CONNECT request with body not supported"
+                                );
                                 me.reply.send_reset(h2::Reason::INTERNAL_ERROR);
                                 return Poll::Ready(Err(crate::Error::new_user_header()));
                             }
@@ -504,7 +569,9 @@ where
                                 .remove(::http::header::CONTENT_LENGTH)
                                 .is_some()
                             {
-                                warn!("successful response to CONNECT request disallows content-length header");
+                                warn!(
+                                    "successful response to CONNECT request disallows content-length header"
+                                );
                             }
                             let send_stream = reply!(me, res, false);
                             let (h2_up, up_task) = super::upgrade::pair(

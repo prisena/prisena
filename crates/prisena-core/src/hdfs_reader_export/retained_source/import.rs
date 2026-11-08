@@ -88,17 +88,25 @@ impl SourceImportControl {
     }
     pub(super) fn reserve_notification(
         &self,
-        bytes: usize,
     ) -> std::result::Result<(), prisena_format_plugin_host::WorkerConnectionError> {
         let mut state = self.0.state();
         if state.fault || state.supervision_lost || state.attempted || state.notification.is_some()
         {
             return Err(prisena_format_plugin_host::WorkerConnectionError::InvalidRequest);
         }
-        state.notification =
-            Some(self.0.original.reserve_owned(bytes).map_err(|_| {
-                prisena_format_plugin_host::WorkerConnectionError::CapacityExceeded
-            })?);
+        let payment = self
+            .0
+            .original
+            .reserve_import_retirement_notification()
+            .map_err(|_| prisena_format_plugin_host::WorkerConnectionError::CapacityExceeded)?;
+        if !self
+            .0
+            .original
+            .matches_import_retirement_notification(&payment)
+        {
+            return Err(prisena_format_plugin_host::WorkerConnectionError::InvalidRequest);
+        }
+        state.notification = Some(payment);
         Ok(())
     }
     pub(super) fn unresolved(&self) {

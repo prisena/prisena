@@ -432,3 +432,7 @@ pub(super) fn reserve<C: ParquetCaptureFunding>(
     journal.retained(Layout::array::<u8>(zone_bytes).map_err(|_| CaptureFundingError::Layout)?)?;
     Ok(())
 }
+
+pub(super) fn fixed_source_bounds() -> [usize; 3] {
+    [MAX_FIELDS, MAX_DEPTH, ERROR_SOURCE_BYTES]
+}

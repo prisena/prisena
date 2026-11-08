@@ -1,3 +1,47 @@
+--- a/src/buf/buf_impl.rs
++++ b/src/buf/buf_impl.rs
+@@ -1,9 +1,9 @@
++use crate::buf::{Chain, Take, take};
+ #[cfg(feature = "std")]
+-use crate::buf::{reader, Reader};
+-use crate::buf::{take, Chain, Take};
++use crate::buf::{Reader, reader};
++use crate::{TryGetError, panic_advance, panic_does_not_fit};
+ #[cfg(feature = "std")]
+ use crate::{min_u64_usize, saturating_sub_usize_u64};
+-use crate::{panic_advance, panic_does_not_fit, TryGetError};
+ 
+ #[cfg(feature = "std")]
+ use std::io::IoSlice;
+@@ -120,6 +120,16 @@
+ /// assert_eq!(&rest[..], &b"lo world"[..]);
+ /// ```
+ pub trait Buf {
++    /// Borrow the SAME original scope carried by a source-owned buffer.
++    /// Ordinary buffers return `None`. This read-only hook creates no payment,
++    /// source qualification or authority from a generic Buf implementation. Only
++    /// an actual private caller holding an independently admitted, unsafe-created
++    /// scope may use it for source constructors, after checking expected identity.
++    /// Adapters must preserve this association across partial reads and EOF.
++    fn native_funding_scope(&self) -> Option<&crate::native_funding::ScopeRef> {
++        None
++    }
++
+     /// Returns the number of bytes between the current position and the end of
+     /// the buffer.
+     ///
+@@ -2461,6 +2471,11 @@
+ macro_rules! deref_forward_buf {
+     () => {
+         #[inline]
++        fn native_funding_scope(&self) -> Option<&crate::native_funding::ScopeRef> {
++            (**self).native_funding_scope()
++        }
++
++        #[inline]
+         fn remaining(&self) -> usize {
+             (**self).remaining()
+         }
 --- a/src/buf/buf_mut.rs
 +++ b/src/buf/buf_mut.rs
 @@ -27,6 +27,13 @@
@@ -14,6 +58,19 @@
  pub unsafe trait BufMut {
      /// Returns the number of bytes that can be written from the current
      /// position until the end of the buffer is reached.
+--- a/src/buf/take.rs
++++ b/src/buf/take.rs
+@@ -133,6 +133,10 @@
+ }
+ 
+ impl<T: Buf> Buf for Take<T> {
++    fn native_funding_scope(&self) -> Option<&crate::native_funding::ScopeRef> {
++        self.inner.native_funding_scope()
++    }
++
+     fn remaining(&self) -> usize {
+         cmp::min(self.inner.remaining(), self.limit)
+     }
 --- a/src/buf/uninit_slice.rs
 +++ b/src/buf/uninit_slice.rs
 @@ -201,6 +201,10 @@
@@ -29,7 +86,7 @@
          self.0.len()
 --- a/src/bytes.rs
 +++ b/src/bytes.rs
-@@ -125,6 +125,55 @@
+@@ -125,6 +125,62 @@
  }
  
  impl Bytes {
@@ -37,6 +94,13 @@
 +    pub fn is_native_funded(&self) -> bool {
 +        core::ptr::eq(self.vtable, BytesMut::native_shared_vtable())
 +            && unsafe { BytesMut::native_bytes_is_funded(self.data.load(Ordering::Acquire)) }
++    }
++    /// Check an already held immutable alias for this SAME existing canonical
++    /// original. This only reads the append-only invoice chain: no adoption,
++    /// payment, allocation, scope creation or native Source eligibility occurs.
++    pub fn has_only_native_scope(&self, scope: &crate::native_funding::ScopeRef) -> bool {
++        core::ptr::eq(self.vtable, BytesMut::native_shared_vtable())
++            && unsafe { BytesMut::native_bytes_has_only_scope(self.data.load(Ordering::Acquire), scope) }
 +    }
 +    /// Independently pay the full actual backing/header before another original
 +    /// operation's first use of this already funded immutable alias.
@@ -85,6 +149,20 @@
      /// Creates a new empty `Bytes`.
      ///
      /// This will not allocate and the returned `Bytes` handle will be empty.
+@@ -679,6 +735,13 @@
+ }
+ 
+ impl Buf for Bytes {
++    fn native_funding_scope(&self) -> Option<&crate::native_funding::ScopeRef> {
++        if !core::ptr::eq(self.vtable, BytesMut::native_shared_vtable()) { return None; }
++        // SAFETY: this held immutable native Bytes alias keeps Shared and its
++        // append-only published invoices alive throughout the returned &self
++        // borrow. No scope/Arc/loan is constructed, cloned or cached here.
++        unsafe { BytesMut::native_bytes_single_scope_ref(&self.data) }
++    }
+     #[inline]
+     fn remaining(&self) -> usize {
+         self.len()
 --- a/src/bytes_mut.rs
 +++ b/src/bytes_mut.rs
 @@ -16,7 +16,11 @@
@@ -95,11 +173,11 @@
 +    Charge, Error as NativeError, IpcCharge, RequestedLayout, Role, ScopeRef,
 +};
  use crate::{Buf, BufMut, Bytes, TryGetError};
-+use alloc::alloc::{alloc, dealloc, Layout};
++use alloc::alloc::{Layout, alloc, dealloc};
  
  /// A unique reference to a contiguous slice of memory.
  ///
-@@ -77,6 +81,431 @@
+@@ -77,6 +81,502 @@
      vec: Vec<u8>,
      original_capacity_repr: usize,
      ref_count: AtomicUsize,
@@ -266,12 +344,39 @@
 +        result.len = source.len();
 +        Ok(result)
 +    }
++    /// Quote this source's exact complete backing/Shared/invoice family before
++    /// any constructor, without allocating or granting an original/scope.
++    /// Capacity and IPC are independently bounded by the actual source caller;
++    /// this quantity is neither currency nor a source qualification.
++    pub fn native_capacity_requested_layouts(
++        capacity: usize,
++    ) -> Result<[RequestedLayout; 3], NativeError> {
++        native_layouts(capacity)
++    }
++
 +    /// Quote full actual funded backing and private controls; creates no credit.
 +    pub fn native_requested_layouts(&self) -> Result<[RequestedLayout; 3], NativeError> {
 +        if !self.is_native_funded() {
 +            return Err(NativeError::UnknownOwnership);
 +        }
 +        unsafe { native_layouts((*self.data).vec.capacity()) }
++    }
++    /// Read exact prospective native-adoption layouts of THIS actual backing,
++    /// including the whole original Vec capacity behind any current view.
++    /// This allocates nothing, grants no payer/origin/uniqueness proof, and
++    /// never makes a newly HDFS-born object eligible ordinary cold storage.
++    /// The unsafe adoption method independently validates custody before use.
++    pub fn native_adoption_requested_layouts(&self) -> Result<[RequestedLayout; 3], NativeError> {
++        let capacity = if self.kind() == KIND_VEC {
++            // SAFETY: the actual source tag above proves this is the Vec
++            // representation; position is read without mutating/aliasing data.
++            self.cap
++                .checked_add(unsafe { self.get_vec_pos() })
++                .ok_or(NativeError::Capacity)?
++        } else {
++            unsafe { (*self.data).vec.capacity() }
++        };
++        native_layouts(capacity)
 +    }
 +    /// Adopt proven preexisting non-HDFS storage before its first HDFS-owned use.
 +    /// Refusal leaves every byte, alias, and original identity untouched.
@@ -519,6 +624,50 @@
 +    ) -> Result<[RequestedLayout; 3], NativeError> {
 +        native_layouts((*(data.cast::<Shared>())).vec.capacity())
 +    }
++    /// Read only an actual immutable alias's currently published invoice chain.
++    /// The returned borrow is tied to the alias's AtomicPtr field, not to an
++    /// iterator temporary or a newly cloned/constructed scope.
++    ///
++    /// SAFETY: caller holds a real Bytes alias using native_shared_vtable().
++    /// That alias keeps Shared and EVERY published invoice physically alive
++    /// for this borrow. Release/Acquire publishes immutable scope/next fields;
++    /// attachment may only prepend a new invoice, never mutate/free old ones.
++    /// A concurrent later foreign attachment can change classification, but
++    /// cannot invalidate this original ScopeRef reference. Constructors must
++    /// still independently validate their actual expected original and source.
++    pub(crate) unsafe fn native_bytes_single_scope_ref(data: &AtomicPtr<()>) -> Option<&ScopeRef> {
++        let shared = unsafe { &*data.load(Ordering::Acquire).cast::<Shared>() };
++        let first = shared.native.load(Ordering::Acquire);
++        if first.is_null() { return None; }
++        // SAFETY: the held immutable alias retains this published invoice;
++        // its ScopeRef is immutable and never moves until the final alias frees.
++        let scope = unsafe { &(*first).scope };
++        let mut invoice = first;
++        while !invoice.is_null() {
++            // SAFETY: each next is immutable after Release publication and all
++            // published invoices live at least as long as the held Bytes alias.
++            let node = unsafe { &*invoice };
++            if !node.scope.is_same_scope(scope) { return None; }
++            invoice = node.next;
++        }
++        Some(scope)
++    }
++    pub(crate) unsafe fn native_bytes_has_only_scope(data: *mut (), scope: &ScopeRef) -> bool {
++        // The caller holds a real immutable Bytes alias, so Shared and every
++        // published invoice remain live. Invoices are append-only until the
++        // final Shared reference physically frees; Acquire pairs with publish.
++        let mut invoice = (*(data.cast::<Shared>())).native.load(Ordering::Acquire);
++        if invoice.is_null() {
++            return false;
++        }
++        while !invoice.is_null() {
++            if !(*invoice).scope.is_same_scope(scope) {
++                return false;
++            }
++            invoice = (*invoice).next;
++        }
++        true
++    }
 +    pub(crate) unsafe fn native_bytes_is_funded(data: *mut ()) -> bool {
 +        !(*(data.cast::<Shared>()))
 +            .native
@@ -531,7 +680,7 @@
  }
  
  impl Shared {
-@@ -521,6 +950,11 @@
+@@ -521,6 +1021,11 @@
      /// modifying the data, so it is up to the caller to ensure that the data
      /// has been initialized.
      ///
@@ -543,7 +692,7 @@
      /// # Examples
      ///
      /// ```
-@@ -626,6 +1060,12 @@
+@@ -626,6 +1131,12 @@
      fn reserve_inner(&mut self, additional: usize, allocate: bool) -> bool {
          let len = self.len();
          let kind = self.kind();
@@ -556,7 +705,7 @@
  
          if kind == KIND_VEC {
              // If there's enough free space before the start of the buffer, then
-@@ -962,12 +1402,20 @@
+@@ -962,12 +1473,20 @@
      /// assert_eq!(b"aaabbbcccddd", &buf[..]);
      /// ```
      pub fn unsplit(&mut self, other: BytesMut) {
@@ -577,7 +726,7 @@
              self.extend_from_slice(other.as_ref());
          }
      }
-@@ -1131,6 +1579,7 @@
+@@ -1131,6 +1650,7 @@
                  vec: rebuild_vec(self.ptr.as_ptr(), self.len, self.cap, off),
                  original_capacity_repr,
                  ref_count: AtomicUsize::new(ref_cnt),
@@ -585,7 +734,7 @@
              },
          );
  
-@@ -1264,6 +1713,9 @@
+@@ -1264,6 +1784,9 @@
  unsafe impl BufMut for BytesMut {
      #[inline]
      fn remaining_mut(&self) -> usize {
@@ -595,7 +744,7 @@
          // Max allocation size is isize::MAX.
          isize::MAX as usize - self.len()
      }
-@@ -1283,7 +1735,7 @@
+@@ -1283,7 +1806,7 @@
  
      #[inline]
      fn chunk_mut(&mut self) -> &mut UninitSlice {
@@ -604,7 +753,7 @@
              self.reserve(64);
          }
          self.spare_capacity_mut().into()
-@@ -1298,8 +1750,7 @@
+@@ -1298,8 +1821,7 @@
      {
          if !src.has_remaining() {
              // prevent calling `copy_to_bytes`->`put`->`copy_to_bytes` infintely when src is empty
@@ -614,7 +763,7 @@
              // When capacity is zero, try reusing allocation of `src`.
              let src_copy = src.copy_to_bytes(src.remaining());
              drop(src);
-@@ -1454,6 +1905,9 @@
+@@ -1454,6 +1976,9 @@
  
  impl Clone for BytesMut {
      fn clone(&self) -> BytesMut {
@@ -624,7 +773,7 @@
          BytesMut::from(&self[..])
      }
  }
-@@ -1568,8 +2022,11 @@
+@@ -1568,8 +2093,11 @@
      // instead.
      (*ptr).ref_count.load(Ordering::Acquire);
  
@@ -638,7 +787,7 @@
  }
  
  impl Shared {
-@@ -1820,6 +2277,10 @@
+@@ -1820,6 +2348,10 @@
  
  impl From<BytesMut> for Vec<u8> {
      fn from(bytes: BytesMut) -> Self {
@@ -649,7 +798,7 @@
          let kind = bytes.kind();
          let bytes = ManuallyDrop::new(bytes);
  
-@@ -1903,6 +2364,12 @@
+@@ -1903,6 +2435,12 @@
  unsafe fn shared_v_to_vec(shared: *mut (), ptr: *const u8, len: usize) -> Vec<u8> {
      let shared: *mut Shared = shared.cast();
  
@@ -662,7 +811,7 @@
      if (*shared).is_unique() {
          let shared = &mut *shared;
  
-@@ -1945,6 +2412,9 @@
+@@ -1945,6 +2483,9 @@
              data: shared,
          }
      } else {
@@ -672,6 +821,310 @@
          let v = slice::from_raw_parts(ptr, len).to_vec();
          release_shared(shared);
          BytesMut::from_vec(v)
+@@ -2027,3 +2568,303 @@
+         });
+     }
+ }
++
++#[cfg(all(test, feature = "std"))]
++mod native_adoption_quote_tests {
++    use super::*;
++    use crate::native_funding::{
++        AllocationOwner, AllocationRequest, AllocationScope, Charge, IpcCharge, IpcSubshare,
++        ScopeRef,
++    };
++    use std::{
++        alloc::{GlobalAlloc, System},
++        sync::{
++            Arc, Mutex,
++            atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
++        },
++    };
++    static SERIAL: Mutex<()> = Mutex::new(());
++    static GENERATION: AtomicU64 = AtomicU64::new(1);
++    static POINTERS: [AtomicUsize; 3] = [
++        AtomicUsize::new(0),
++        AtomicUsize::new(0),
++        AtomicUsize::new(0),
++    ];
++    static SIZES: [AtomicUsize; 3] = [
++        AtomicUsize::new(0),
++        AtomicUsize::new(0),
++        AtomicUsize::new(0),
++    ];
++    static ALIGNS: [AtomicUsize; 3] = [
++        AtomicUsize::new(0),
++        AtomicUsize::new(0),
++        AtomicUsize::new(0),
++    ];
++    static FREED: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
++    struct Observed;
++    // SAFETY: unchanged System allocator, actual pointer/Layout/generation
++    // captured BEFORE dealloc and same exact generation checked AFTER free.
++    unsafe impl GlobalAlloc for Observed {
++        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
++            unsafe { System.alloc(layout) }
++        }
++        unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
++            let generation = GENERATION.load(Ordering::SeqCst);
++            let keys: [(usize, usize, usize); 3] = std::array::from_fn(|i| {
++                (
++                    POINTERS[i].load(Ordering::SeqCst),
++                    SIZES[i].load(Ordering::SeqCst),
++                    ALIGNS[i].load(Ordering::SeqCst),
++                )
++            });
++            let matched: [bool; 3] = std::array::from_fn(|i| {
++                keys[i] == (pointer as usize, layout.size(), layout.align())
++            });
++            unsafe { System.dealloc(pointer, layout) };
++            for i in 0..3 {
++                if matched[i]
++                    && GENERATION.load(Ordering::SeqCst) == generation
++                    && keys[i]
++                        == (
++                            POINTERS[i].load(Ordering::SeqCst),
++                            SIZES[i].load(Ordering::SeqCst),
++                            ALIGNS[i].load(Ordering::SeqCst),
++                        )
++                {
++                    FREED[i].store(generation, Ordering::SeqCst);
++                }
++            }
++        }
++    }
++    #[global_allocator]
++    static ALLOCATOR: Observed = Observed;
++    struct Original {
++        expected: [Layout; 3],
++        ipc: usize,
++        calls: AtomicUsize,
++        live: AtomicUsize,
++        refuse: AtomicBool,
++        generation: u64,
++    }
++    struct Paid(Arc<Original>, usize);
++    unsafe impl AllocationOwner for Paid {
++        fn destroy(self: Box<Self>) {
++            #[inline(never)]
++            #[allow(clippy::boxed_local)]
++            fn unbox(value: Box<Paid>) -> Paid {
++                *value
++            }
++            let paid = unbox(self);
++            assert!(
++                FREED
++                    .iter()
++                    .all(|free| free.load(Ordering::SeqCst) == paid.0.generation),
++                "full actual backing/Shared/Invoice Systemfree before same original credit"
++            );
++            paid.0.live.fetch_sub(paid.1, Ordering::SeqCst);
++        }
++    }
++    // Finite component source bank ONLY, no application currency/profile.
++    unsafe impl AllocationScope for Original {
++        fn reserve(&self, _: &[RequestedLayout]) -> Result<Charge, NativeError> {
++            Err(NativeError::ScopeMismatch)
++        }
++        fn reserve_request(
++            self: Arc<Self>,
++            request: AllocationRequest<'_>,
++        ) -> Result<Charge, NativeError> {
++            self.calls.fetch_add(1, Ordering::SeqCst);
++            if self.refuse.load(Ordering::SeqCst) {
++                return Err(NativeError::Refused);
++            }
++            if request.actual.len() != 3
++                || request
++                    .actual
++                    .iter()
++                    .zip(self.expected)
++                    .any(|(actual, expected)| actual.layout != expected)
++                || request.ipc
++                    != IpcCharge::Subshares(&[IpcSubshare {
++                        layout_index: 0,
++                        bytes: self.ipc,
++                    }])
++            {
++                return Err(NativeError::InvalidRequest);
++            }
++            let total = request
++                .actual
++                .iter()
++                .map(|actual| actual.layout.size())
++                .sum();
++            self.live.fetch_add(total, Ordering::SeqCst);
++            Ok(unsafe { Charge::from_prepaid_owner(Box::new(Paid(self, total))) })
++        }
++    }
++    fn begin(actual: [RequestedLayout; 3]) -> (Arc<Original>, ScopeRef) {
++        let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
++        for i in 0..3 {
++            POINTERS[i].store(0, Ordering::SeqCst);
++            SIZES[i].store(actual[i].layout.size(), Ordering::SeqCst);
++            ALIGNS[i].store(actual[i].layout.align(), Ordering::SeqCst);
++            FREED[i].store(0, Ordering::SeqCst);
++        }
++        let original = Arc::new(Original {
++            expected: actual.map(|value| value.layout),
++            ipc: actual[0].layout.size(),
++            calls: AtomicUsize::new(0),
++            live: AtomicUsize::new(0),
++            refuse: AtomicBool::new(false),
++            generation,
++        });
++        let scope = unsafe { ScopeRef::from_prepaid_scope(original.clone()) };
++        (original, scope)
++    }
++    fn bind_actual(value: &BytesMut) {
++        assert!(value.is_native_funded());
++        // Exact actual private object pointers, never first-size guessing.
++        let shared = unsafe { &*value.data };
++        POINTERS[0].store(shared.vec.as_ptr() as usize, Ordering::SeqCst);
++        POINTERS[1].store(value.data as usize, Ordering::SeqCst);
++        POINTERS[2].store(
++            shared.native.load(Ordering::SeqCst) as usize,
++            Ordering::SeqCst,
++        );
++    }
++    #[test]
++    fn actual_vec_nonzero_position_quote_is_full_allocation_before_coldadopt_and_system_free() {
++        let _serial = SERIAL.lock().unwrap();
++        let mut value = BytesMut::with_capacity(137);
++        value.extend_from_slice(&[7; 61]);
++        value.advance(13);
++        assert_eq!(value.kind(), KIND_VEC);
++        assert_eq!(unsafe { value.get_vec_pos() }, 13);
++        assert_eq!(value.capacity(), 124);
++        assert!(matches!(
++            value.native_requested_layouts(),
++            Err(NativeError::UnknownOwnership)
++        ));
++        let quote = value.native_adoption_requested_layouts().unwrap();
++        assert_eq!(
++            quote[0].layout.size(),
++            137,
++            "view capacity must not underquote original Vec"
++        );
++        let (original, scope) = begin(quote);
++        let shares = [IpcSubshare {
++            layout_index: 0,
++            bytes: 137,
++        }];
++        unsafe { value.try_adopt_native_request(&scope, IpcCharge::Subshares(&shares)) }.unwrap();
++        bind_actual(&value);
++        assert_eq!(
++            value.native_requested_layouts().unwrap()[0].layout.size(),
++            137
++        );
++        assert!(original.live.load(Ordering::SeqCst) > 0);
++        drop(value);
++        assert_eq!(original.live.load(Ordering::SeqCst), 0);
++    }
++    #[test]
++    fn actual_shared_ordinary_quote_no_authority_alias_refusal_and_original_refusal_leave_backing_live()
++     {
++        let _serial = SERIAL.lock().unwrap();
++        let mut value = BytesMut::with_capacity(257);
++        value.extend_from_slice(&[9; 96]);
++        let alias = value.split_off(32);
++        assert_eq!(value.kind(), KIND_ARC);
++        let quote = value.native_adoption_requested_layouts().unwrap();
++        assert_eq!(quote[0].layout.size(), 257);
++        let (original, scope) = begin(quote);
++        let shares = [IpcSubshare {
++            layout_index: 0,
++            bytes: 257,
++        }];
++        assert_eq!(
++            unsafe { value.try_adopt_native_request(&scope, IpcCharge::Subshares(&shares)) },
++            Err(NativeError::UnknownOwnership)
++        );
++        assert_eq!(original.calls.load(Ordering::SeqCst), 0);
++        assert!(!value.is_native_funded());
++        assert_eq!(&value[..], &[9; 32]);
++        drop(alias);
++        original.refuse.store(true, Ordering::SeqCst);
++        assert_eq!(
++            unsafe { value.try_adopt_native_request(&scope, IpcCharge::Subshares(&shares)) },
++            Err(NativeError::Refused)
++        );
++        assert!(!value.is_native_funded());
++        assert_eq!(original.live.load(Ordering::SeqCst), 0);
++        assert_eq!(&value[..], &[9; 32]);
++        original.refuse.store(false, Ordering::SeqCst);
++        unsafe { value.try_adopt_native_request(&scope, IpcCharge::Subshares(&shares)) }.unwrap();
++        bind_actual(&value);
++        drop(value);
++        assert_eq!(original.live.load(Ordering::SeqCst), 0);
++    }
++}
++
++#[cfg(test)]
++mod native_scope_observation_tests {
++    use super::*;
++    use crate::native_funding::{AllocationOwner, AllocationScope};
++    use std::sync::{Arc,atomic::{AtomicUsize,Ordering}};
++    // Finite read-only component oracle, NOT an application original/profile.
++    struct CounterScope(AtomicUsize);
++    struct CounterPayment;
++    unsafe impl AllocationOwner for CounterPayment {
++        fn destroy(self:Box<Self>){drop(self);}
++    }
++    unsafe impl AllocationScope for CounterScope {
++        fn reserve(&self,_:&[RequestedLayout])->Result<Charge,NativeError>{
++            self.0.fetch_add(1,Ordering::SeqCst);
++            Ok(unsafe{Charge::from_prepaid_owner(Box::new(CounterPayment))})
++        }
++    }
++    #[test]
++    fn held_alias_scope_observation_requires_nonempty_and_every_invoice_same_without_new_charge(){
++        let a=Arc::new(CounterScope(AtomicUsize::new(0)));
++        let b=Arc::new(CounterScope(AtomicUsize::new(0)));
++        let scope_a=unsafe{ScopeRef::from_prepaid_scope(a.clone())};
++        let scope_b=unsafe{ScopeRef::from_prepaid_scope(b.clone())};
++        assert!(!Bytes::from_static(b"ordinary").has_only_native_scope(&scope_a));
++        assert!(Bytes::from_static(b"ordinary").native_funding_scope().is_none());
++        let mut buffer=BytesMut::try_with_native_capacity(8,&scope_a).unwrap();
++        buffer.extend_from_slice(b"abc");
++        let bytes=buffer.freeze();
++        let before=(a.0.load(Ordering::SeqCst),b.0.load(Ordering::SeqCst));
++        assert!(bytes.has_only_native_scope(&scope_a));
++        assert!(bytes.native_funding_scope().is_some_and(|scope|scope.is_same_scope(&scope_a)));
++        assert!(bytes.clone().take(2).native_funding_scope().is_some_and(|scope|scope.is_same_scope(&scope_a)));
++        assert!(!bytes.has_only_native_scope(&scope_b));
++        assert_eq!(before,(a.0.load(Ordering::SeqCst),b.0.load(Ordering::SeqCst)),"scope observation never pays/adopts");
++        let alias=bytes.clone();
++        bytes.try_attach_native_scope(&scope_b).unwrap();
++        let before=(a.0.load(Ordering::SeqCst),b.0.load(Ordering::SeqCst));
++        assert!(!bytes.has_only_native_scope(&scope_a),"one matching invoice cannot hide a foreign one");
++        assert!(!alias.has_only_native_scope(&scope_b),"same backing contains both originals");
++        assert!(bytes.native_funding_scope().is_none(),"funded mixed-original backing has no single canonical Buf scope");
++        assert!(alias.native_funding_scope().is_none());
++        assert_eq!(before,(a.0.load(Ordering::SeqCst),b.0.load(Ordering::SeqCst)));
++        drop(bytes);drop(alias);
++    }
++    #[test]
++    fn borrowed_buf_scope_survives_concurrent_append_without_new_charge_and_foreign_chain_returns_none(){
++        let a=Arc::new(CounterScope(AtomicUsize::new(0)));let b=Arc::new(CounterScope(AtomicUsize::new(0)));
++        // SAFETY: finite component scopes above, never application currency.
++        let scope_a=unsafe{ScopeRef::from_prepaid_scope(a.clone())};
++        // SAFETY: independently paid finite component scope.
++        let scope_b=unsafe{ScopeRef::from_prepaid_scope(b.clone())};
++        let mut buffer=BytesMut::try_with_native_capacity(8,&scope_a).unwrap();buffer.extend_from_slice(b"held");let bytes=buffer.freeze();let alias=bytes.clone();
++        let held=bytes.native_funding_scope().expect("one actual published original");
++        let barrier=Arc::new(std::sync::Barrier::new(2));let other=barrier.clone();
++        std::thread::scope(|threads|{
++            let attach=threads.spawn(move||{other.wait();alias.try_attach_native_scope(&scope_b).unwrap();});
++            barrier.wait();attach.join().unwrap();
++            assert!(held.is_same_scope(&scope_a),"append-only publication cannot free/move a previously borrowed invoice");
++            let before=(a.0.load(Ordering::SeqCst),b.0.load(Ordering::SeqCst));
++            assert!(bytes.is_native_funded());assert!(bytes.native_funding_scope().is_none());assert!(!bytes.has_only_native_scope(&scope_a));
++            assert_eq!(before,(a.0.load(Ordering::SeqCst),b.0.load(Ordering::SeqCst)),"all read-only observations create no charge or new owner");
++        });
++    }
++
++}
 --- a/src/lib.rs
 +++ b/src/lib.rs
 @@ -78,6 +78,9 @@
@@ -686,7 +1139,7 @@
  mod bytes_mut;
 --- /dev/null
 +++ b/src/native_funding.rs
-@@ -0,0 +1,266 @@
+@@ -0,0 +1,379 @@
 +//! Checked native backing ownership; no source, account, or profile authority.
 +//!
 +//! The unsafe constructors require real payment from the caller's original
@@ -777,6 +1230,80 @@
 +    /// Explicit classification of the actual covered IPC byte storage.
 +    pub ipc: IpcCharge<'a>,
 +}
++/// Actual pinned-source constructor operation, never a wire/Role/amount tag,
++/// payer, Source authority or permission to choose an original scope.
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++#[non_exhaustive]
++pub enum SourceOperation {
++    /// Actual source-owned WakeCell containing its exact17-byte PING wire control.
++    H2PingWake,
++    /// Actual source-owned native PING opaque payload Cell with IPC8.
++    H2PingPayload,
++    /// Actual source-owned ACK selector staging Cell with IPC8.
++    H2PingAckStage,
++    /// Actual receive-event Cell, whose child payloads retain independent originals.
++    H2RecvEvent,
++    /// Actual fixed send-frame Cell; this does not qualify generic body type B.
++    H2SendFrame,
++    /// Actual codec Prioritized<Data> Cell, distinct from coincident PING layouts.
++    H2EncoderData,
++    /// Actual codec continuation Cell retaining its original headers and fee.
++    H2EncoderContinuation,
++    /// Actual source-owned decoder Partial Box retained across CONTINUATION polls.
++    H2DecoderPartial,
++    /// Exact fixed native mpsc shared channel constructor, independent of T.
++    TokioMpscChannel,
++    /// Actual native mpsc block, including its own complete backing.
++    TokioMpscBlock,
++    /// Actual independently owned native one-shot answer channel.
++    TokioOneshot,
++    /// Exact source-owned native blocking Parker, including escaped Wakers.
++    TokioNativeParker,
++    /// Actual runtime seed generator backend/invoice until its real last free.
++    TokioRuntimeSeed,
++    /// Exact source-owned stable current-thread unit Task constructor.
++    TokioUnitTask,
++    /// SAME source-owned blocking-pool control/FIFO/registry/shutdown backing.
++    TokioBlockingPool,
++    /// SAME fixed blocking-worker source packet/platform/TLV startup.
++    TokioBlockingWorker,
++    /// Actual sealed native H2Stream constructor before its service future.
++    HyperServerStream,
++    /// Actual fixed inherited-IO server connection future from its epoch source.
++    TonicServerConnection,
++    /// SAME fixed Format operation-thread source-owned pthread packet.
++    NativeWorkerProcessThread,
++    /// Exact Host metadata lifecycle test wait/Released-fact working. This
++    /// source operation creates no lifecycle receipt, payer or generic F scope.
++    HostMetadataLifecycleCleanup,
++}
++/// Opaque source context over the same allocation request. Fields are private;
++/// untrusted wire data cannot construct a typed source request through safe API.
++#[derive(Clone, Copy, Debug)]
++pub struct SourceAllocationRequest<'a> {
++    operation: SourceOperation,
++    request: AllocationRequest<'a>,
++}
++impl<'a> SourceAllocationRequest<'a> {
++    /// Bind the real constructor's fixed source operation to its exact request.
++    ///
++    /// # Safety
++    /// The actual audited pinned-source constructor selects this constant from
++    /// its own operation, never T/F, a role, size, amount or received label.
++    /// Its SAME genuine original scope and source eligibility are already
++    /// established independently. This witness cannot create money/authority.
++    pub unsafe fn from_source(operation: SourceOperation, request: AllocationRequest<'a>) -> Self {
++        Self { operation, request }
++    }
++    /// Read the constructor operation; this grants no original or source right.
++    pub fn operation(&self) -> SourceOperation {
++        self.operation
++    }
++    /// Borrow the SAME complete exact request; no copy of payload is created.
++    pub fn request(&self) -> AllocationRequest<'a> {
++        self.request
++    }
++}
 +impl AllocationRequest<'_> {
 +    /// Check every explicit layout index, uniqueness, size and total arithmetic.
 +    /// This validates syntax only; actual source/caller qualification owns the
@@ -813,12 +1340,27 @@
 +/// storage. It must preserve debt on unknown/panic/poison and enforce all original
 +/// limits. It must not mint a local allowance or qualify a source from amounts.
 +pub unsafe trait AllocationScope: Send + Sync {
++    /// Poison only this SAME already-owned actual original on source failure.
++    /// No reserve, allowance, source grant or physical retirement is made.
++    /// Default refuses; callers retain whole debt on either result and cannot
++    /// report Err as evidence that the actual original was poisoned.
++    fn mark_source_fault(&self) -> Result<(), Error> {
++        Err(Error::ScopeMismatch)
++    }
 +    /// Reserve these complete actual layouts before any associated constructor.
 +    fn reserve(&self, actual: &[RequestedLayout]) -> Result<Charge, Error>;
 +    /// Spend the SAME original/future escrow for an explicitly classified source
 +    /// request. Legacy implementations fail closed; current implementations must
 +    /// reject unclassified legacy reserve rather than guess IPC attribution.
 +    fn reserve_request(self: Arc<Self>, _request: AllocationRequest<'_>) -> Result<Charge, Error> {
++        Err(Error::ScopeMismatch)
++    }
++    /// Typed source dispatch. Old implementations fail closed rather than
++    /// treating an unverified operation label or a matching size as authority.
++    fn reserve_source_request(
++        self: Arc<Self>,
++        _request: SourceAllocationRequest<'_>,
++    ) -> Result<Charge, Error> {
 +        Err(Error::ScopeMismatch)
 +    }
 +}
@@ -836,6 +1378,16 @@
 +/// Opaque move-only payment. No original loan or Arc can be extracted.
 +pub struct Charge(Option<Box<dyn AllocationOwner>>);
 +impl Charge {
++    /// Observe the exact currently held owner Box for source/System tests.
++    /// This borrows only its address/Layout and grants no Scope, ownership,
++    /// payment, physical-free fact or permission to select a payer.
++    pub fn allocation_observation(&self) -> Option<(usize, Layout)> {
++        let owner = self.0.as_deref()?;
++        Some((
++            owner as *const dyn AllocationOwner as *const () as usize,
++            Layout::for_value(owner),
++        ))
++    }
 +    /// Wrap a genuinely prepaid concrete allocation owner.
 +    ///
 +    /// # Safety
@@ -866,6 +1418,10 @@
 +    }
 +}
 +impl ScopeRef {
++    /// Record failure of this SAME source owner, without selecting a new payer.
++    pub fn mark_source_fault(&self) -> Result<(), Error> {
++        self.0.mark_source_fault()
++    }
 +    /// Import an already original-prepaid scope; does not create any credit.
 +    ///
 +    /// # Safety
@@ -891,6 +1447,16 @@
 +        // Clone the SAME canonical control only; no new allocation or scope.
 +        self.0.clone().reserve_request(request)
 +    }
++    /// Forward only a constructor-bound typed request to this SAME original.
++    /// The scope independently validates operation, exact source layouts and
++    /// explicit IPC; no kind/shape coincidence can choose another bank.
++    pub fn reserve_source_request(
++        &self,
++        request: SourceAllocationRequest<'_>,
++    ) -> Result<Charge, Error> {
++        request.request().total_ipc_bytes()?;
++        self.0.clone().reserve_source_request(request)
++    }
 +    pub(crate) fn reserve_optional(
 +        &self,
 +        actual: &[RequestedLayout],
@@ -912,7 +1478,6 @@
 +    }
 +}
 +
-+
 +/// Affine-lease structural control capability over the SAME canonical ScopeRef.
 +/// Clones retain that one existing scope; this creates no Arc, issuer, account,
 +/// pool, source authority or extra allowance. Current payload never uses it.
@@ -920,7 +1485,8 @@
 +pub struct ConnectionControlScopeRef(ScopeRef);
 +impl fmt::Debug for ConnectionControlScopeRef {
 +    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-+        f.debug_struct("ConnectionControlScopeRef").finish_non_exhaustive()
++        f.debug_struct("ConnectionControlScopeRef")
++            .finish_non_exhaustive()
 +    }
 +}
 +impl ConnectionControlScopeRef {

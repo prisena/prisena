@@ -29,6 +29,11 @@ mod macos_trust_sheet;
 #[cfg(target_os = "macos")]
 mod macos_vault_sheet;
 mod native_hover;
+#[allow(
+    dead_code,
+    reason = "native trusted caller remains closed until its original-paid blocking dispatch is connected"
+)]
+mod native_retained_response;
 mod native_shell_copy;
 #[cfg(target_os = "macos")]
 mod native_tab_drag_reveal;
@@ -47,3 +52,10 @@ mod workspace_webview;
 
 pub(crate) use host::SelectedHostState;
 pub use host::run;
+
+/// Source-only App/Wry quantities. These helpers initialize no App, owner or Source.
+#[cfg(target_os = "macos")]
+pub use host::{native_reader_ui_source_quantities_match, visit_native_reader_ui_source_layouts};
+
+mod native_reader_ui_source_tool;
+pub use native_reader_ui_source_tool::run_native_reader_ui_source_tool_if_requested;

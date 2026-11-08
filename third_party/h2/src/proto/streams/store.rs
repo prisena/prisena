@@ -1,6 +1,5 @@
 use super::*;
 
-use indexmap::{self, IndexMap};
 
 use std::convert::Infallible;
 use std::fmt;
@@ -10,8 +9,7 @@ use std::ops;
 /// Storage for streams
 #[derive(Debug)]
 pub(super) struct Store {
-    slab: slab::Slab<Stream>,
-    ids: IndexMap<StreamId, SlabIndex>,
+    slab: super::store_slots::StreamSlots,
 }
 
 /// "Pointer" to an entry in the store
@@ -59,18 +57,12 @@ struct Indices {
 }
 
 pub(super) enum Entry<'a> {
-    Occupied(OccupiedEntry<'a>),
+    Occupied(OccupiedEntry),
     Vacant(VacantEntry<'a>),
 }
 
-pub(super) struct OccupiedEntry<'a> {
-    ids: indexmap::map::OccupiedEntry<'a, StreamId, SlabIndex>,
-}
-
-pub(super) struct VacantEntry<'a> {
-    ids: indexmap::map::VacantEntry<'a, StreamId, SlabIndex>,
-    slab: &'a mut slab::Slab<Stream>,
-}
+pub(super) struct OccupiedEntry { key: Key }
+pub(super) struct VacantEntry<'a> { store: &'a mut Store, id: StreamId }
 
 pub(super) trait Resolve {
     fn resolve(&mut self, key: Key) -> Ptr<'_>;
@@ -81,13 +73,12 @@ pub(super) trait Resolve {
 impl Store {
     pub fn new() -> Self {
         Store {
-            slab: slab::Slab::new(),
-            ids: IndexMap::new(),
+            slab: super::store_slots::StreamSlots::new(),
         }
     }
 
     pub fn find_mut(&mut self, id: &StreamId) -> Option<Ptr<'_>> {
-        let index = *self.ids.get(id)?;
+        let index = SlabIndex(self.slab.find(*id)? as u32);
 
         Some(Ptr {
             key: Key {
@@ -98,30 +89,54 @@ impl Store {
         })
     }
 
-    pub fn insert(&mut self, id: StreamId, val: Stream) -> Ptr<'_> {
-        let index = SlabIndex(self.slab.insert(val) as u32);
-        assert!(self.ids.insert(id, index).is_none());
+    pub fn insert(&mut self, id: StreamId, val: Stream) -> Result<Ptr<'_>, bytes::native_funding::Error> {
+        self.insert_owned(id, StreamOwner::ordinary(val))
+    }
 
-        Ptr {
+    pub(super) fn insert_owned(&mut self, id: StreamId, val: StreamOwner) -> Result<Ptr<'_>, bytes::native_funding::Error> {
+        assert!(self.slab.find(id).is_none());
+        let index = SlabIndex(self.slab.insert(val)? as u32);
+
+        Ok(Ptr {
             key: Key {
                 index,
                 stream_id: id,
             },
             store: self,
-        }
+        })
+    }
+
+    // None is an unknown physical stream; Some(None) is an actually known
+    // ordinary StreamCell; Some(Some(scope)) is its already-paid original.
+    // This source identity lookup constructs no Frame/bytes/account/payer.
+    pub(super) fn native_scope_for_frame(&self,id:StreamId)->Option<Option<bytes::native_funding::ScopeRef>>{
+        let index=self.slab.find(id)?;let owner=self.slab.get(index)?;
+        if owner.id!=id{return None;}Some(owner.scope().cloned())
+    }
+    pub(super) fn check_native_stream_scope(&self, key: Key, scope: &bytes::native_funding::ScopeRef) -> bool {
+        self.slab.get(key.index.0 as usize).map_or(false, |owner| {
+            owner.id == key.stream_id && owner.scope().map_or(false, |old| old.is_same_scope(scope))
+        })
     }
 
     pub fn find_entry(&mut self, id: StreamId) -> Entry<'_> {
-        use self::indexmap::map::Entry::*;
-
-        match self.ids.entry(id) {
-            Occupied(e) => Entry::Occupied(OccupiedEntry { ids: e }),
-            Vacant(e) => Entry::Vacant(VacantEntry {
-                ids: e,
-                slab: &mut self.slab,
-            }),
+        match self.slab.find(id) {
+            Some(index) => Entry::Occupied(OccupiedEntry { key: Key { index: SlabIndex(index as u32), stream_id: id } }),
+            None => Entry::Vacant(VacantEntry { store: self, id }),
         }
     }
+    pub(super) fn source_fee_owner_4_8(&self)->Result<usize,bytes::native_funding::Error>{self.slab.source_fee_owner_4_8()}
+    pub(super) fn source_allocations_4_8(&self)->Result<[(usize,std::alloc::Layout);2],bytes::native_funding::Error>{self.slab.source_allocations_4_8()}
+    pub(super) fn source_capacity(&self) -> usize { self.slab.capacity() }
+    pub(super) fn try_adopt_known_4_8(&mut self, base: &bytes::native_funding::ConnectionControlScopeRef)
+        -> Result<usize, bytes::native_funding::Error> {
+        let actual = self.slab.capacity();
+        if actual != 0 && actual != 4 && actual != 8 { return Err(bytes::native_funding::Error::ScopeMismatch); }
+        self.slab.adopt(base)?;
+        Ok(actual)
+    }
+    pub(super) fn try_adopt_connection_base(&mut self, base: &bytes::native_funding::ConnectionControlScopeRef)
+        -> Result<(), bytes::native_funding::Error> { self.slab.adopt(base) }
 
     #[allow(clippy::blocks_in_conditions)]
     pub(crate) fn for_each<F>(&mut self, mut f: F)
@@ -142,14 +157,14 @@ impl Store {
     where
         F: FnMut(Ptr) -> Result<(), E>,
     {
-        let mut len = self.ids.len();
+        let mut len = self.slab.active_len();
         let mut i = 0;
 
         while i < len {
             // Get the key by index, this makes the borrow checker happy
             let (stream_id, index) = {
-                let entry = self.ids.get_index(i).unwrap();
-                (*entry.0, *entry.1)
+                let (stream_id, index) = self.slab.active_at(i).unwrap();
+                (stream_id, SlabIndex(index as u32))
             };
 
             f(Ptr {
@@ -158,7 +173,7 @@ impl Store {
             })?;
 
             // TODO: This logic probably could be better...
-            let new_len = self.ids.len();
+            let new_len = self.slab.active_len();
 
             if new_len < len {
                 debug_assert!(new_len == len - 1);
@@ -205,7 +220,7 @@ impl ops::IndexMut<Key> for Store {
 impl Store {
     #[cfg(feature = "unstable")]
     pub fn num_active_streams(&self) -> usize {
-        self.ids.len()
+        self.slab.active_len()
     }
 
     #[cfg(feature = "unstable")]
@@ -386,6 +401,8 @@ impl<N> fmt::Debug for Queue<N> {
 // ===== impl Ptr =====
 
 impl<'a> Ptr<'a> {
+    pub(super) fn native_scope(&self)->Option<bytes::native_funding::ScopeRef>{self.store.slab.get(self.key.index.0 as usize).filter(|owner|owner.id==self.key.stream_id).and_then(|owner|owner.scope().cloned())}
+
     /// Returns the Key associated with the stream
     pub fn key(&self) -> Key {
         self.key
@@ -398,7 +415,7 @@ impl<'a> Ptr<'a> {
     /// Remove the stream from the store
     pub fn remove(self) -> StreamId {
         // The stream must have been unlinked before this point
-        debug_assert!(!self.store.ids.contains_key(&self.key.stream_id));
+        debug_assert!(self.store.slab.find(self.key.stream_id).is_none());
 
         // Remove the stream state
         let stream = self.store.slab.remove(self.key.index.0 as usize);
@@ -411,8 +428,7 @@ impl<'a> Ptr<'a> {
     /// This will effectively remove the stream as far as the H2 protocol is
     /// concerned.
     pub fn unlink(&mut self) {
-        let id = self.key.stream_id;
-        self.store.ids.swap_remove(&id);
+        self.store.slab.unlink(self.key.index.0 as usize);
     }
 }
 
@@ -447,25 +463,176 @@ impl<'a> fmt::Debug for Ptr<'a> {
 
 // ===== impl OccupiedEntry =====
 
-impl<'a> OccupiedEntry<'a> {
-    pub fn key(&self) -> Key {
-        let stream_id = *self.ids.key();
-        let index = *self.ids.get();
-        Key { index, stream_id }
+impl OccupiedEntry { pub fn key(&self) -> Key { self.key } }
+
+impl<'a> VacantEntry<'a> {
+    pub fn insert(self, value: Stream) -> Result<Key, bytes::native_funding::Error> {
+        self.insert_owned(StreamOwner::ordinary(value))
+    }
+    pub(super) fn insert_owned(self, value: StreamOwner) -> Result<Key, bytes::native_funding::Error> {
+        Ok(self.store.insert_owned(self.id, value)?.key())
     }
 }
 
-// ===== impl VacantEntry =====
+// Every store slot owns a fixed pointer. Ordinary and native streams use the
+// SAME store/queues; native per-call state never moves into base slab payload.
+pub(super) struct StreamOwner(Option<Box<StreamCell>>);
+struct StreamCell {
+    stream: std::mem::ManuallyDrop<Stream>,
+    payment: std::mem::ManuallyDrop<Option<bytes::native_funding::Charge>>,
+    scope: std::mem::ManuallyDrop<Option<bytes::native_funding::ScopeRef>>,
+}
+pub(crate) fn native_stream_state_requested_layouts() -> [bytes::native_funding::RequestedLayout; 1] {
+    [bytes::native_funding::RequestedLayout {
+        role: bytes::native_funding::Role::Backing,
+        layout: std::alloc::Layout::new::<StreamCell>(),
+    }]
+}
+impl StreamOwner {
+    pub(super) fn ordinary(stream: Stream) -> Self {
+        Self(Some(Box::new(StreamCell {
+            stream: std::mem::ManuallyDrop::new(stream),
+            payment: std::mem::ManuallyDrop::new(None),
+            scope: std::mem::ManuallyDrop::new(None),
+        })))
+    }
+    pub(super) fn new_native(
+        scope: &bytes::native_funding::ScopeRef,
+        id: StreamId,
+        send_window: WindowSize,
+        recv_window: WindowSize,
+    ) -> Result<Self, bytes::native_funding::Error> {
+        // Actual per-call state fields are stream/flow counters, source binding,
+        // Wakers and queue links, with NO inline frame/header/body byte buffer.
+        // Their referenced payload backings retain independent original IPC.
+        let actual = native_stream_state_requested_layouts();
+        let payment = scope.reserve_request(bytes::native_funding::AllocationRequest {
+            actual: &actual, ipc: bytes::native_funding::IpcCharge::Control,
+        })?;
+        // Even the actual Stream value is constructed only AFTER its SAME
+        // original complete Cell Box payment. Never post-hoc adopt new state.
+        let stream = Stream::new(id, send_window, recv_window);
+        Ok(Self(Some(Box::new(StreamCell {
+            stream: std::mem::ManuallyDrop::new(stream),
+            payment: std::mem::ManuallyDrop::new(Some(payment)),
+            scope: std::mem::ManuallyDrop::new(Some(scope.clone())),
+        }))))
+    }
+    fn scope(&self) -> Option<&bytes::native_funding::ScopeRef> {
+        self.0.as_ref().expect("owned stream Cell").scope.as_ref()
+    }
+}
+impl ops::Deref for StreamOwner {
+    type Target = Stream;
+    fn deref(&self) -> &Stream { &self.0.as_ref().expect("owned stream Cell").stream }
+}
+impl ops::DerefMut for StreamOwner {
+    fn deref_mut(&mut self) -> &mut Stream { &mut self.0.as_mut().expect("owned stream Cell").stream }
+}
+impl fmt::Debug for StreamOwner {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { fmt::Debug::fmt(&**self, f) }
+}
+impl Drop for StreamOwner {
+    fn drop(&mut self) {
+        #[inline(never)]
+        #[allow(clippy::boxed_local)]
+        fn unbox(cell: Box<StreamCell>) -> StreamCell { *cell }
+        if let Some(cell) = self.0.take() {
+            // Actual complete Cell allocation is physically gone BEFORE Stream
+            // fields/Wakers/bindings, then original payment and scope aliases.
+            let mut cell = unbox(cell);
+            // SAFETY: this unique source owner took its sole actual Cell Box;
+            // field was initialized once and cannot escape through safe Store.
+            drop(unsafe { std::mem::ManuallyDrop::take(&mut cell.stream) });
+            // SAFETY: stream is fully destroyed and complete Box really freed;
+            // a panicking Stream destructor leaves these entire owners retained.
+            drop(unsafe { std::mem::ManuallyDrop::take(&mut cell.payment) });
+            // SAFETY: canonical same-source link follows its original fee.
+            drop(unsafe { std::mem::ManuallyDrop::take(&mut cell.scope) });
+        }
+    }
+}
 
-impl<'a> VacantEntry<'a> {
-    pub fn insert(self, value: Stream) -> Key {
-        // Insert the value in the slab
-        let stream_id = value.id;
-        let index = SlabIndex(self.slab.insert(value) as u32);
 
-        // Insert the handle in the ID map
-        self.ids.insert(index);
-
-        Key { index, stream_id }
+#[cfg(test)]
+mod native_stream_box_tests {
+    use super::*;
+    use crate::native_current::stream_box_probe as probe;
+    use bytes::native_funding::{AllocationOwner, AllocationRequest, AllocationScope, Charge, Error, ScopeRef};
+    use std::sync::{Arc, atomic::{AtomicBool, AtomicUsize, Ordering}};
+    #[derive(Default)]
+    struct Current { refused: AtomicBool, live: AtomicUsize }
+    struct Paid { original: Arc<Current>, bytes: usize }
+    // SAFETY: finite component fixture only; actual private Cell layout and
+    // same original debit, with a real System deallocation oracle before credit.
+    unsafe impl AllocationOwner for Paid {
+        fn destroy(self: Box<Self>) {
+            #[inline(never)]
+            #[allow(clippy::boxed_local)]
+            fn unbox(value: Box<Paid>) -> Paid { *value }
+            let owner = unbox(self);
+            assert!(probe::FREED.load(Ordering::SeqCst), "actual complete StreamCell Box must free before current credit");
+            owner.original.live.fetch_sub(owner.bytes, Ordering::SeqCst);
+        }
+    }
+    // SAFETY: exact isolated source-layout model, never an application issuer,
+    // source profile, base, native allowance or currency constructor.
+    unsafe impl AllocationScope for Current {
+        fn reserve(&self, _: &[bytes::native_funding::RequestedLayout]) -> Result<Charge, Error> { Err(Error::ScopeMismatch) }
+        fn reserve_request(self: Arc<Self>, request: AllocationRequest<'_>) -> Result<Charge, Error> {
+            if self.refused.load(Ordering::SeqCst) { return Err(Error::Refused); }
+            if !crate::native_current::matches_native_stream_state_layouts(request.actual) || request.total_ipc_bytes()? != 0 {
+                return Err(Error::InvalidRequest);
+            }
+            let bytes = request.actual[0].layout.size();
+            self.live.fetch_add(bytes, Ordering::SeqCst);
+            probe::PAYMENTS.fetch_add(1, Ordering::SeqCst);
+            // SAFETY: fixture debit is already committed BEFORE native Cell
+            // constructor; real consumed owner Box is freed before counter credit.
+            Ok(unsafe { Charge::from_prepaid_owner(Box::new(Paid { original: self, bytes })) })
+        }
+    }
+    #[test]
+    fn actual_stream_box_prepaid_and_retained_until_store_physical_remove() {
+        let _serial = probe::SERIAL.lock().unwrap();
+        let current = Arc::new(Current::default());
+        // SAFETY: original finite test scope only, with actual source oracle;
+        // no independent real source/account/profile qualification is claimed.
+        let scope = unsafe { ScopeRef::from_prepaid_scope(current.clone()) };
+        probe::begin(native_stream_state_requested_layouts()[0].layout);
+        let stream = StreamOwner::new_native(&scope, 1.into(), 65535, 65535).unwrap();
+        assert_eq!(probe::BEFORE_PAYMENT.load(Ordering::SeqCst), 0);
+        assert_eq!(probe::ALLOCS.load(Ordering::SeqCst), 1);
+        let mut store = Store::new();
+        let key = store.insert_owned(1.into(), stream).unwrap().key();
+        assert!(store.check_native_stream_scope(key, &scope));
+        assert_eq!(store[key].id, StreamId::from(1));
+        assert!(current.live.load(Ordering::SeqCst) > 0);
+        assert!(!probe::FREED.load(Ordering::SeqCst));
+        let mut owner = store.resolve(key); owner.unlink();
+        assert_eq!(owner.remove(), StreamId::from(1));
+        assert!(probe::FREED.load(Ordering::SeqCst));
+        assert_eq!(current.live.load(Ordering::SeqCst), 0);
+        probe::end();
+    }
+    #[test]
+    fn actual_stream_box_quota_refuses_before_constructor_and_foreign_scope_fails() {
+        let _serial = probe::SERIAL.lock().unwrap();
+        let current = Arc::new(Current::default()); current.refused.store(true, Ordering::SeqCst);
+        // SAFETY: same isolated exact-layout source fixture, not a native payer.
+        let scope = unsafe { ScopeRef::from_prepaid_scope(current.clone()) };
+        probe::begin(native_stream_state_requested_layouts()[0].layout);
+        assert!(matches!(StreamOwner::new_native(&scope, 1.into(), 65535, 65535), Err(Error::Refused)));
+        assert_eq!(probe::ALLOCS.load(Ordering::SeqCst), 0);
+        assert_eq!(current.live.load(Ordering::SeqCst), 0);
+        current.refused.store(false, Ordering::SeqCst);
+        let stream = StreamOwner::new_native(&scope, 1.into(), 65535, 65535).unwrap();
+        let mut store = Store::new(); let key = store.insert_owned(1.into(), stream).unwrap().key();
+        // SAFETY: distinct ordinary component scope; equal layout/budget is not
+        // SAME original current identity and cannot replace the actual owner.
+        let foreign = unsafe { ScopeRef::from_prepaid_scope(Arc::new(Current::default())) };
+        assert!(!store.check_native_stream_scope(key, &foreign));
+        let mut owner = store.resolve(key); owner.unlink(); owner.remove();
+        assert_eq!(current.live.load(Ordering::SeqCst), 0); probe::end();
     }
 }

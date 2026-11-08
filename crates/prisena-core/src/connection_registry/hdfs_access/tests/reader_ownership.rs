@@ -52,9 +52,9 @@ fn require_owned<T: Send + 'static>(value: T) -> T {
 
 #[test]
 fn reader_delivery_moves_paid_services_and_capsule_without_copying_keys_or_double_charging() {
+    let _serial = TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         let mut fixture = Fixture::new();
         let start = Instant::now();
         let reading = ledger::HdfsAggregate::global()

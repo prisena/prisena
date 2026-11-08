@@ -46,15 +46,20 @@ fn state() -> (Arc<SharedState>, UnixDatagram) {
     (
         Arc::new(SharedState {
             expected,
-            binding: tokio::sync::Mutex::new(BindingState {
+            binding: Some(Box::new(std::sync::Mutex::new(BindingState {
                 bootstrap_nonce: Some("4".repeat(64)),
                 control_bound: true,
                 bulk_bound: true,
-            }),
+                server_origins: [None, None],
+                generation_labels: [None, None],
+                partial_base: None,
+            }))),
             shutdown,
             jobs,
             bulk_buffer: Arc::new(Semaphore::new(AGGREGATE_BULK_BUFFER_BYTES)),
             job_channel: JobChannelSlot::default(),
+            source_payment: std::mem::ManuallyDrop::new(None),
+            bulk_payment: std::mem::ManuallyDrop::new(None),
         }),
         host,
     )
@@ -111,6 +116,9 @@ async fn ordinary_authenticated_rejection_closes_its_right_without_closing_the_e
         .unwrap()
         .unwrap()
         .unwrap();
+    let ChannelEvent::Ordinary(event) = event else {
+        panic!("ordinary descriptor rejection event")
+    };
     assert!(matches!(
         event.event,
         Some(job_event::Event::Ack(JobAck {

@@ -785,7 +785,7 @@ fn unknown_started_domains_retain_original_debts_in_an_isolated_process() {
 }
 
 #[test]
-fn local_unused_format_observer_retires_only_unused_values_and_control_before_actual_work_join() {
+fn local_unused_format_observer_keeps_control_until_actual_work_and_process_retire() {
     let _serial = TEST_LOCK.blocking_lock();
     for (dispatched, kind) in [
         (false, LocalUnusedReceiver::Uninstalled),
@@ -838,7 +838,8 @@ fn local_unused_format_observer_retires_only_unused_values_and_control_before_ac
         assert_eq!(after.readers, before.readers);
         assert!(after.bytes < before.bytes);
         assert!(hold.native().state().domains[VALUES].retired);
-        assert!(hold.native().state().domains[SETTLEMENT_CONTROL].retired);
+        assert!(!hold.native().state().domains[SETTLEMENT_CONTROL].retired);
+        assert!(hold.native().state().physical_control_retired);
         assert!(!hold.native().state().domains[WORK].retired);
         assert_eq!(
             values.retire_local_unused_receiver(&correlation(), kind),
@@ -850,5 +851,102 @@ fn local_unused_format_observer_retires_only_unused_values_and_control_before_ac
         retire(&runner.debit, RUNNER, &correlation()).unwrap();
         drop((values, escrow, process, runner, hold, producer));
         assert_baseline(&original, baseline);
+    }
+}
+
+#[cfg(not(feature = "storage-browser-measurements"))]
+#[test]
+fn actual_system_fd_owners_keep_original_settlement_through_process_control_and_work_fact_orders() {
+    use std::{alloc::Layout, os::fd::AsRawFd, os::unix::net::UnixStream};
+    let _serial = TEST_LOCK.blocking_lock();
+    // Original-ledger/physical-resource component only. The private accounting
+    // transitions below stand for separately sealed native proofs; no complete
+    // qualification, Reader caller, authority, profile or Source is fabricated.
+    for unused in [
+        None,
+        Some(LocalUnusedReceiver::Uninstalled),
+        Some(LocalUnusedReceiver::NeverSupplied),
+    ] {
+        for process_first in [false, true] {
+            let reading = reading();
+            let original = reading.preparation_account().clone();
+            let baseline = original.snapshot().live;
+            let hold = hold(&reading);
+            let runner = hold.begin_runner().unwrap();
+            let process = hold.begin_process().unwrap();
+            let escrow = reading
+                .into_escrow_after_startup(correlation(), plan(), hold.debit())
+                .unwrap();
+            let values = hold.prepare_values_settlement().unwrap();
+            values.begin_receiver(512, 128).unwrap();
+            hold.format_dispatch_possible().unwrap();
+            let (host, worker) = UnixStream::pair().unwrap();
+            let mut host = Some(Box::new(host));
+            let mut worker = Some(Box::new(worker));
+            let host_fd = host.as_ref().unwrap().as_raw_fd();
+            let worker_fd = worker.as_ref().unwrap().as_raw_fd();
+            crate::retained_ingress_allocator::watch_all(&[
+                (
+                    (&**host.as_ref().unwrap() as *const UnixStream) as usize,
+                    Layout::new::<UnixStream>(),
+                ),
+                (
+                    (&**worker.as_ref().unwrap() as *const UnixStream) as usize,
+                    Layout::new::<UnixStream>(),
+                ),
+            ]);
+            if unused.is_none() {
+                retire(&values.debit, WORK, &correlation()).unwrap();
+                retire(&values.debit, VALUES, &correlation()).unwrap();
+            }
+            let retained = hold.native().state().domains[SETTLEMENT_CONTROL].payments[0]
+                .as_ref()
+                .unwrap()
+                .claim();
+            let mut process_event = || {
+                drop(host.take());
+                assert!(crate::test_fd_observation::raw_fd_is_closed(host_fd));
+                hold.retire(PROCESS, &correlation()).unwrap();
+            };
+            let mut control_event = || {
+                drop(worker.take());
+                assert!(crate::test_fd_observation::raw_fd_is_closed(worker_fd));
+                match unused {
+                    Some(kind) => values
+                        .retire_local_unused_receiver(&correlation(), kind)
+                        .unwrap(),
+                    None => values.retire_control(&correlation()).unwrap(),
+                }
+            };
+            if process_first {
+                process_event();
+                assert!(!hold.native().state().domains[SETTLEMENT_CONTROL].retired);
+                assert!(!crate::retained_ingress_allocator::watched_allocation_freed());
+                control_event();
+            } else {
+                control_event();
+                assert!(!hold.native().state().domains[SETTLEMENT_CONTROL].retired);
+                assert!(!crate::retained_ingress_allocator::watched_allocation_freed());
+                process_event();
+            }
+            assert!(crate::retained_ingress_allocator::watched_allocation_freed());
+            if unused.is_some() {
+                assert!(
+                    !hold.native().state().domains[SETTLEMENT_CONTROL].retired,
+                    "unused receiver cannot join actual Work"
+                );
+                assert!(original.snapshot().live.bytes >= retained.bytes);
+                values.record_actual_work_join().unwrap();
+            }
+            assert!(
+                hold.native().state().domains[SETTLEMENT_CONTROL].retired,
+                "last actual fact settles in the same call without poll"
+            );
+            assert!(values.retire_control(&correlation()).is_err());
+            crate::retained_ingress_allocator::clear();
+            retire(&runner.debit, RUNNER, &correlation()).unwrap();
+            drop((values, escrow, process, runner, hold));
+            assert_baseline(&original, baseline);
+        }
     }
 }

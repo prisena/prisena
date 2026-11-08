@@ -88,6 +88,80 @@ pub struct AllocationRequest<'a> {
     /// Explicit classification of the actual covered IPC byte storage.
     pub ipc: IpcCharge<'a>,
 }
+/// Actual pinned-source constructor operation, never a wire/Role/amount tag,
+/// payer, Source authority or permission to choose an original scope.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum SourceOperation {
+    /// Actual source-owned WakeCell containing its exact17-byte PING wire control.
+    H2PingWake,
+    /// Actual source-owned native PING opaque payload Cell with IPC8.
+    H2PingPayload,
+    /// Actual source-owned ACK selector staging Cell with IPC8.
+    H2PingAckStage,
+    /// Actual receive-event Cell, whose child payloads retain independent originals.
+    H2RecvEvent,
+    /// Actual fixed send-frame Cell; this does not qualify generic body type B.
+    H2SendFrame,
+    /// Actual codec Prioritized<Data> Cell, distinct from coincident PING layouts.
+    H2EncoderData,
+    /// Actual codec continuation Cell retaining its original headers and fee.
+    H2EncoderContinuation,
+    /// Actual source-owned decoder Partial Box retained across CONTINUATION polls.
+    H2DecoderPartial,
+    /// Exact fixed native mpsc shared channel constructor, independent of T.
+    TokioMpscChannel,
+    /// Actual native mpsc block, including its own complete backing.
+    TokioMpscBlock,
+    /// Actual independently owned native one-shot answer channel.
+    TokioOneshot,
+    /// Exact source-owned native blocking Parker, including escaped Wakers.
+    TokioNativeParker,
+    /// Actual runtime seed generator backend/invoice until its real last free.
+    TokioRuntimeSeed,
+    /// Exact source-owned stable current-thread unit Task constructor.
+    TokioUnitTask,
+    /// SAME source-owned blocking-pool control/FIFO/registry/shutdown backing.
+    TokioBlockingPool,
+    /// SAME fixed blocking-worker source packet/platform/TLV startup.
+    TokioBlockingWorker,
+    /// Actual sealed native H2Stream constructor before its service future.
+    HyperServerStream,
+    /// Actual fixed inherited-IO server connection future from its epoch source.
+    TonicServerConnection,
+    /// SAME fixed Format operation-thread source-owned pthread packet.
+    NativeWorkerProcessThread,
+    /// Exact Host metadata lifecycle test wait/Released-fact working. This
+    /// source operation creates no lifecycle receipt, payer or generic F scope.
+    HostMetadataLifecycleCleanup,
+}
+/// Opaque source context over the same allocation request. Fields are private;
+/// untrusted wire data cannot construct a typed source request through safe API.
+#[derive(Clone, Copy, Debug)]
+pub struct SourceAllocationRequest<'a> {
+    operation: SourceOperation,
+    request: AllocationRequest<'a>,
+}
+impl<'a> SourceAllocationRequest<'a> {
+    /// Bind the real constructor's fixed source operation to its exact request.
+    ///
+    /// # Safety
+    /// The actual audited pinned-source constructor selects this constant from
+    /// its own operation, never T/F, a role, size, amount or received label.
+    /// Its SAME genuine original scope and source eligibility are already
+    /// established independently. This witness cannot create money/authority.
+    pub unsafe fn from_source(operation: SourceOperation, request: AllocationRequest<'a>) -> Self {
+        Self { operation, request }
+    }
+    /// Read the constructor operation; this grants no original or source right.
+    pub fn operation(&self) -> SourceOperation {
+        self.operation
+    }
+    /// Borrow the SAME complete exact request; no copy of payload is created.
+    pub fn request(&self) -> AllocationRequest<'a> {
+        self.request
+    }
+}
 impl AllocationRequest<'_> {
     /// Check every explicit layout index, uniqueness, size and total arithmetic.
     /// This validates syntax only; actual source/caller qualification owns the
@@ -124,12 +198,27 @@ impl AllocationRequest<'_> {
 /// storage. It must preserve debt on unknown/panic/poison and enforce all original
 /// limits. It must not mint a local allowance or qualify a source from amounts.
 pub unsafe trait AllocationScope: Send + Sync {
+    /// Poison only this SAME already-owned actual original on source failure.
+    /// No reserve, allowance, source grant or physical retirement is made.
+    /// Default refuses; callers retain whole debt on either result and cannot
+    /// report Err as evidence that the actual original was poisoned.
+    fn mark_source_fault(&self) -> Result<(), Error> {
+        Err(Error::ScopeMismatch)
+    }
     /// Reserve these complete actual layouts before any associated constructor.
     fn reserve(&self, actual: &[RequestedLayout]) -> Result<Charge, Error>;
     /// Spend the SAME original/future escrow for an explicitly classified source
     /// request. Legacy implementations fail closed; current implementations must
     /// reject unclassified legacy reserve rather than guess IPC attribution.
     fn reserve_request(self: Arc<Self>, _request: AllocationRequest<'_>) -> Result<Charge, Error> {
+        Err(Error::ScopeMismatch)
+    }
+    /// Typed source dispatch. Old implementations fail closed rather than
+    /// treating an unverified operation label or a matching size as authority.
+    fn reserve_source_request(
+        self: Arc<Self>,
+        _request: SourceAllocationRequest<'_>,
+    ) -> Result<Charge, Error> {
         Err(Error::ScopeMismatch)
     }
 }
@@ -147,6 +236,16 @@ pub unsafe trait AllocationOwner: Send + Sync {
 /// Opaque move-only payment. No original loan or Arc can be extracted.
 pub struct Charge(Option<Box<dyn AllocationOwner>>);
 impl Charge {
+    /// Observe the exact currently held owner Box for source/System tests.
+    /// This borrows only its address/Layout and grants no Scope, ownership,
+    /// payment, physical-free fact or permission to select a payer.
+    pub fn allocation_observation(&self) -> Option<(usize, Layout)> {
+        let owner = self.0.as_deref()?;
+        Some((
+            owner as *const dyn AllocationOwner as *const () as usize,
+            Layout::for_value(owner),
+        ))
+    }
     /// Wrap a genuinely prepaid concrete allocation owner.
     ///
     /// # Safety
@@ -177,6 +276,10 @@ impl fmt::Debug for ScopeRef {
     }
 }
 impl ScopeRef {
+    /// Record failure of this SAME source owner, without selecting a new payer.
+    pub fn mark_source_fault(&self) -> Result<(), Error> {
+        self.0.mark_source_fault()
+    }
     /// Import an already original-prepaid scope; does not create any credit.
     ///
     /// # Safety
@@ -202,6 +305,16 @@ impl ScopeRef {
         // Clone the SAME canonical control only; no new allocation or scope.
         self.0.clone().reserve_request(request)
     }
+    /// Forward only a constructor-bound typed request to this SAME original.
+    /// The scope independently validates operation, exact source layouts and
+    /// explicit IPC; no kind/shape coincidence can choose another bank.
+    pub fn reserve_source_request(
+        &self,
+        request: SourceAllocationRequest<'_>,
+    ) -> Result<Charge, Error> {
+        request.request().total_ipc_bytes()?;
+        self.0.clone().reserve_source_request(request)
+    }
     pub(crate) fn reserve_optional(
         &self,
         actual: &[RequestedLayout],
@@ -223,7 +336,6 @@ impl ScopeRef {
     }
 }
 
-
 /// Affine-lease structural control capability over the SAME canonical ScopeRef.
 /// Clones retain that one existing scope; this creates no Arc, issuer, account,
 /// pool, source authority or extra allowance. Current payload never uses it.
@@ -231,7 +343,8 @@ impl ScopeRef {
 pub struct ConnectionControlScopeRef(ScopeRef);
 impl fmt::Debug for ConnectionControlScopeRef {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ConnectionControlScopeRef").finish_non_exhaustive()
+        f.debug_struct("ConnectionControlScopeRef")
+            .finish_non_exhaustive()
     }
 }
 impl ConnectionControlScopeRef {

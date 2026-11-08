@@ -160,6 +160,7 @@ fn state(expected: [u8; FRAME_BYTES]) -> Arc<State> {
         values: AtomicBool::new(false),
         control: AtomicBool::new(false),
         host_physical: AtomicBool::new(false),
+        wake_retired: AtomicBool::new(false),
         fault: AtomicBool::new(false),
     })
 }
@@ -184,6 +185,7 @@ fn pending(
         host: Some(ManuallyDrop::new(CountLoan(returned.clone()))),
         worker: Some(ManuallyDrop::new(CountLoan(returned.clone()))),
         source_keeper: None,
+        wake_scope: None,
     })
 }
 #[test]
@@ -347,6 +349,7 @@ fn unpublished_backing_is_physically_destroyed_before_its_exact_fee_chain_return
     let local = Arc::new(LocalDebt::new());
     let node = pending(&state, &local, &returned);
     let backing = BackingOwner(Some(Box::new(Backing {
+        operation: api::CurrentOperation::Projection,
         request: None,
         encoded: Some(vec![1, 2]),
         output: Some(Vec::with_capacity(32)),
@@ -413,11 +416,11 @@ fn caller_supplied_profile_cannot_enable_host_closed_native_family_before_paymen
     // Test-only descriptor: production fields are private and the selected
     // Host family remains None regardless of a caller's expected descriptor.
     let profile = NativeRetainedCurrentProfile {
+        operation: api::CurrentOperation::Projection,
         digest: [1; 32],
         delegated_live_bytes: 4096,
         delegated_ipc_bytes: 2048,
         maximum_response_bytes: 128,
-        native_bootstrap_layout: Layout::new::<u64>(),
     };
     let failure = match connection.prepare_retained_current(Current(seen.clone(), Some(profile))) {
         Err(failure) => failure,
@@ -510,6 +513,7 @@ fn physical_node(
         host: Some(ManuallyDrop::new(PhysicalLoan(returned.clone()))),
         worker: Some(ManuallyDrop::new(PhysicalLoan(returned.clone()))),
         source_keeper: None,
+        wake_scope: None,
     })
 }
 fn arc_allocation<T>(value: &Arc<T>) -> usize {
@@ -530,6 +534,7 @@ fn actual_system_backing_and_fee_envelopes_are_freed_before_original_current_loa
     });
     let fee_pointer = (&*fee as *const Fee<PhysicalLoan>) as usize;
     let backing = Box::new(Backing {
+        operation: api::CurrentOperation::Projection,
         request: None,
         encoded: Some(vec![1, 2]),
         output: Some(Vec::with_capacity(32)),
@@ -582,6 +587,7 @@ fn actual_system_pending_box_is_freed_before_original_current_loans() {
         host: Some(ManuallyDrop::new(PhysicalLoan(returned.clone()))),
         worker: Some(ManuallyDrop::new(PhysicalLoan(returned.clone()))),
         source_keeper: None,
+        wake_scope: None,
     });
     let node_pointer = (&*concrete as *const Node<PhysicalLoan>) as usize;
     let _watch = super::super::retirement::tests::watch_two(node_pointer, arc_allocation(&local));
@@ -606,6 +612,7 @@ fn unbound_state(sequence: u64) -> Arc<State> {
         values: AtomicBool::new(false),
         control: AtomicBool::new(false),
         host_physical: AtomicBool::new(false),
+        wake_retired: AtomicBool::new(false),
         fault: AtomicBool::new(false),
     })
 }
@@ -637,6 +644,7 @@ fn pre_frame_native_publication_cannot_use_unpublished_host_refund_on_timeout() 
     let node = pending(&state, &local, &returned);
     state.published.store(true, Ordering::Release);
     let backing = BackingOwner(Some(Box::new(Backing {
+        operation: api::CurrentOperation::Projection,
         request: None,
         encoded: None,
         output: None,
@@ -704,6 +712,9 @@ fn never_prepared_source_debt_does_not_block_next_real_descriptor_prepare() {
 #[test]
 fn existing_registry_drain_retains_the_actual_scope_keeper_box_while_physical_is_unknown() {
     struct HeldKeeper {
+        // SAME denied-source identity retained in this actual opaque keeper.
+        // This fixture never reserves or returns source credit.
+        _scope: bytes::native_funding::ScopeRef,
         polled: Arc<AtomicUsize>,
         poisoned: Arc<AtomicUsize>,
         dropped: Arc<AtomicUsize>,
@@ -734,12 +745,14 @@ fn existing_registry_drain_retains_the_actual_scope_keeper_box_while_physical_is
     let dropped = Arc::new(AtomicUsize::new(0));
     let mut registry = Registry::default();
     assert!(registry.install(pending(&state, &local, &returned)).is_ok());
+    let scope = status_scope();
     let keeper = Box::new(HeldKeeper {
+        _scope: scope.clone(),
         polled: polled.clone(),
         poisoned: poisoned.clone(),
         dropped: dropped.clone(),
     });
-    assert!(registry.install_scope_keeper(&state, keeper).is_ok());
+    assert!(registry.install_scope_keeper(&state, keeper, scope).is_ok());
     local.accept(Fees { head: None });
     state.values.store(true, Ordering::Release);
     state.control.store(true, Ordering::Release);
@@ -760,9 +773,10 @@ fn existing_registry_drain_retains_the_actual_scope_keeper_box_while_physical_is
 
 #[test]
 fn panicking_original_poison_cannot_destroy_the_actual_keeper_envelope() {
-    struct PanickingKeeper(Arc<AtomicUsize>);
+    struct PanickingKeeper(Arc<AtomicUsize>, bytes::native_funding::ScopeRef);
     impl Drop for PanickingKeeper {
         fn drop(&mut self) {
+            let _same_source = &self.1;
             self.0.fetch_add(1, Ordering::AcqRel);
         }
     }
@@ -783,12 +797,95 @@ fn panicking_original_poison_cannot_destroy_the_actual_keeper_envelope() {
     let returned = Arc::new(AtomicUsize::new(0));
     let dropped = Arc::new(AtomicUsize::new(0));
     let mut node = pending(&state, &local, &returned);
+    let scope = status_scope();
     assert!(
-        node.install_scope_keeper(Box::new(PanickingKeeper(dropped.clone())))
-            .is_ok()
+        node.install_scope_keeper(
+            Box::new(PanickingKeeper(dropped.clone(), scope.clone())),
+            scope
+        )
+        .is_ok()
     );
     let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(node)));
     assert!(panic.is_err());
     assert_eq!(dropped.load(Ordering::Acquire), 0);
     assert_eq!(returned.load(Ordering::Acquire), 0);
+}
+
+// Physical-order cases only, no native current/profile/account qualification.
+// Same private caller returns only ScalarE while F/Backing holds its fees.
+struct DeniedStatusScope;
+unsafe impl bytes::native_funding::AllocationScope for DeniedStatusScope {
+    fn reserve(
+        &self,
+        _: &[bytes::native_funding::RequestedLayout],
+    ) -> std::result::Result<bytes::native_funding::Charge, bytes::native_funding::Error> {
+        Err(bytes::native_funding::Error::ScopeMismatch)
+    }
+}
+fn status_scope() -> bytes::native_funding::ScopeRef {
+    unsafe { bytes::native_funding::ScopeRef::from_prepaid_scope(Arc::new(DeniedStatusScope)) }
+}
+fn status_fee(returned: &Arc<AtomicUsize>) -> Fees<PhysicalLoan> {
+    Fees {
+        head: Some(Box::new(Fee {
+            next: None,
+            loan: Some(ManuallyDrop::new(PhysicalLoan(returned.clone()))),
+        })),
+    }
+}
+#[test]
+fn unused_native_decode_status_real_system_box_free_before_source_fee_credit() {
+    let returned = Arc::new(AtomicUsize::new(0));
+    // Existing outside fee-node owner is ready before the actual Status ctor.
+    let fees = status_fee(&returned);
+    let failure = tonic::Status::new(tonic::Code::DataLoss, String::new());
+    let status = failure.native_status_backing_address();
+    let fee = (&**fees.head.as_ref().unwrap() as *const Fee<PhysicalLoan>) as usize;
+    let _serial = super::super::retirement::tests::watch_two(status, fee);
+    let decoder = super::super::native_encoded_chunk::DecoderSource::new(status_scope(), failure);
+    assert!(!super::super::retirement::tests::both_freed());
+    drop(decoder);
+    assert_eq!(returned.load(Ordering::Acquire), 0);
+    fees.release();
+    assert_eq!(returned.load(Ordering::Acquire), 1);
+    assert!(super::super::retirement::tests::both_freed());
+    super::super::retirement::tests::clear_two();
+}
+#[test]
+fn decoder_error_status_stays_paid_through_retention_and_real_system_free_at_scalar_map_error() {
+    let returned = Arc::new(AtomicUsize::new(0));
+    let fees = status_fee(&returned);
+    let failure = tonic::Status::new(tonic::Code::DataLoss, String::new());
+    let status = failure.native_status_backing_address();
+    let fee = (&**fees.head.as_ref().unwrap() as *const Fee<PhysicalLoan>) as usize;
+    let _serial = super::super::retirement::tests::watch_two(status, fee);
+    let mut decoder =
+        super::super::native_encoded_chunk::DecoderSource::new(status_scope(), failure);
+    let mut ordinary = bytes::Bytes::from_static(b"unfunded");
+    let error = decoder.decode_source(&mut ordinary).unwrap_err();
+    assert_eq!(error.code(), tonic::Code::DataLoss);
+    assert_eq!(
+        ordinary.as_ref(),
+        b"unfunded",
+        "reject before any owned copy"
+    );
+    drop(decoder);
+    assert_eq!(
+        returned.load(Ordering::Acquire),
+        0,
+        "returned Status still retained outside decoder"
+    );
+    assert!(!super::super::retirement::tests::both_freed());
+    // Exact private Host caller consumes returned Status and emits scalar E.
+    let scalar: Result<()> = Err(error).map_err(|_| E::WorkerLost);
+    assert_eq!(scalar.unwrap_err(), E::WorkerLost);
+    assert_eq!(
+        returned.load(Ordering::Acquire),
+        0,
+        "Backing/current fee still held after scalar mapping"
+    );
+    fees.release();
+    assert_eq!(returned.load(Ordering::Acquire), 1);
+    assert!(super::super::retirement::tests::both_freed());
+    super::super::retirement::tests::clear_two();
 }

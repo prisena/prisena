@@ -91,6 +91,13 @@ mod source;
 mod support;
 pub use declaration::{MANIFEST, create, create_native_owned};
 
+#[cfg(feature = "hdfs-funded-capture")]
+pub use source::hdfs_source_profile::{
+    ParquetActualSourceLayouts, ParquetFormatSourceRequirements,
+    parquet_hdfs_actual_source_layouts, parquet_hdfs_format_source_requirements,
+    parquet_hdfs_open_resource_profile,
+};
+
 const MAX_PRIVATE_PAGE_LIMIT: usize = 500;
 
 pub(crate) struct ParquetAdapter {
@@ -198,6 +205,17 @@ enum SessionSource {
 }
 
 impl ParquetFunctions for ParquetAdapter {
+    #[cfg(feature = "hdfs-funded-capture")]
+    fn hdfs_open_resource_profile(
+        &self,
+        operation_key: &str,
+    ) -> Option<prisena_format_worker_runtime::HdfsOpenResourceProfile> {
+        if operation_key != "parquet.open.v1" {
+            return None;
+        }
+        parquet_hdfs_open_resource_profile().ok()
+    }
+
     #[cfg(feature = "hdfs-funded-capture")]
     fn execute_hdfs_open(
         &self,
@@ -432,28 +450,31 @@ impl ParquetFunctions for ParquetAdapter {
 }
 
 impl PluginSessions for ParquetAdapter {
-    fn release_session(&self, session_id: &str) {
-        self.sessions.release_session(session_id);
+    fn release_hdfs_session(
+        &self,
+        session_id: &str,
+        original: &prisena_format_worker_runtime::HdfsExecutionHandle,
+    ) -> Result<(), prisena_format_worker_runtime::NativeHdfsSessionReleaseError> {
         #[cfg(feature = "hdfs-funded-capture")]
-        self.hdfs_sessions.release_session(session_id);
+        {
+            self.hdfs_sessions
+                .release_native_session(session_id, original)
+        }
+        #[cfg(not(feature = "hdfs-funded-capture"))]
+        {
+            let _ = (session_id, original);
+            Err(prisena_format_worker_runtime::NativeHdfsSessionReleaseError::Unsupported)
+        }
+    }
+
+    fn release_session(&self, session_id: &str) {
+        // Native HDFS nodes are consumed only by release_hdfs_session under
+        // their original Job's actual drain/ownership fence.
+        self.sessions.release_session(session_id);
     }
 
     fn release_owner(&self, owner: &OwnerReference) {
         self.sessions.release_owner(owner);
-        #[cfg(feature = "hdfs-funded-capture")]
-        match prisena_format_plugin_contract::grpc_wire::OwnerKind::try_from(owner.kind).ok() {
-            Some(prisena_format_plugin_contract::grpc_wire::OwnerKind::Process) => {
-                if let Some(window) = owner.window_id.as_deref() {
-                    self.hdfs_sessions.release_window(window);
-                }
-            }
-            Some(prisena_format_plugin_contract::grpc_wire::OwnerKind::Session) => {
-                if let Some(session) = owner.owner_id.as_deref() {
-                    self.hdfs_sessions.release_session(session);
-                }
-            }
-            _ => {}
-        }
     }
 }
 

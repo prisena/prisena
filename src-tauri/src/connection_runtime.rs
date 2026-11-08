@@ -598,6 +598,37 @@ impl ApplicationRegistryState {
         Ok((local.document_revision, local.worker_jobs))
     }
 
+    /// Coherent initialized settings on the native UI source stack: no async
+    /// wait, file read, plugin-default clone or second policy snapshot.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn native_frozen_worker_job_policy(
+        &self,
+    ) -> Result<FrozenHostJobPolicy, prisena_core::SelectedHostError> {
+        let unavailable = || {
+            prisena_core::SelectedHostError::new(
+                prisena_core::SelectedHostErrorCode::InvalidState,
+                "native-worker-policy",
+            )
+        };
+        let runtime = self.runtime.try_lock().map_err(|_| unavailable())?;
+        let ApplicationRegistryRuntime::Ready(authority) = &*runtime else {
+            return Err(unavailable());
+        };
+        let open = authority.open_budget_settings();
+        let evidence = authority.evidence_settings();
+        FrozenHostJobPolicy::new_native(
+            authority.native_worker_job_policy_revision(),
+            authority.worker_job_settings(),
+            WorkerOpenReadPolicyV1 {
+                session_retained_mib: open.session_retained_mib,
+                process_retained_mib: open.process_retained_mib,
+                process_sessions: u64::from(open.process_sessions),
+                open_deadline_seconds: open.open_deadline_seconds,
+                evidence_window_rows: u64::from(evidence.window_rows),
+            },
+        )
+        .map_err(|_| unavailable())
+    }
     pub(crate) async fn frozen_worker_job_policy(&self) -> Result<FrozenHostJobPolicy, String> {
         self.local_execution_settings().await?.frozen_job_policy()
     }

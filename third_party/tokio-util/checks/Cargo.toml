@@ -17,6 +17,7 @@ h2={path="../../h2"}
 hyper={path="../../hyper"}
 tonic={path="../../tonic"}
 tokio={path="../../tokio"}
+tower={path="../../tower"}
 [target.'cfg(target_os="none")'.dependencies]
 app_adler2_2_0_1={package="adler2",version="=2.0.1",default-features=false}
 app_aead_0_5_2={package="aead",version="=0.5.2",default-features=false}

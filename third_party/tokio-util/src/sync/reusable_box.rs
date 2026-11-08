@@ -11,7 +11,9 @@ use std::task::{Context, Poll};
 /// This type lets you replace the future stored in the box without
 /// reallocating when the size and alignment permits this.
 pub struct ReusableBoxFuture<'a, T> {
-    boxed: Pin<Box<dyn Future<Output = T> + Send + 'a>>,
+    boxed: ManuallyDrop<Pin<Box<dyn Future<Output = T> + Send + 'a>>>,
+    #[cfg(feature = "native-current-funding")]
+    native: ManuallyDrop<Option<NativeReusablePayment>>,
 }
 
 impl<'a, T> ReusableBoxFuture<'a, T> {
@@ -21,7 +23,9 @@ impl<'a, T> ReusableBoxFuture<'a, T> {
         F: Future<Output = T> + Send + 'a,
     {
         Self {
-            boxed: Box::pin(future),
+            boxed: ManuallyDrop::new(Box::pin(future)),
+            #[cfg(feature = "native-current-funding")]
+            native: ManuallyDrop::new(None),
         }
     }
 
@@ -47,6 +51,12 @@ impl<'a, T> ReusableBoxFuture<'a, T> {
     where
         F: Future<Output = T> + Send + 'a,
     {
+        #[cfg(feature = "native-current-funding")]
+        if self.native.is_some() && Layout::for_value(&**self.boxed) != Layout::new::<F>() {
+            // A qualified PollSender pointer future is one concrete source type.
+            // Never free/replace it using an unpriced different future layout.
+            return Err(future);
+        }
         // If we try to inline the contents of this function, the type checker complains because
         // the bound `T: 'a` is not satisfied in the call to `pending()`. But by putting it in an
         // inner function that doesn't have `T` as a generic parameter, we implicitly get the bound
@@ -60,8 +70,8 @@ impl<'a, T> ReusableBoxFuture<'a, T> {
             F: Future + Send + 'a,
         {
             // future::Pending<T> is a ZST so this never allocates.
-            let boxed = mem::replace(&mut this.boxed, Box::pin(future::pending()));
-            reuse_pin_box(boxed, future, |boxed| this.boxed = Pin::from(boxed))
+            let boxed = mem::replace(&mut *this.boxed, Box::pin(future::pending()));
+            reuse_pin_box(boxed, future, |boxed| *this.boxed = Pin::from(boxed))
         }
 
         real_try_set(self, future)
@@ -75,6 +85,58 @@ impl<'a, T> ReusableBoxFuture<'a, T> {
     /// Poll the future stored inside this box.
     pub fn poll(&mut self, cx: &mut Context<'_>) -> Poll<T> {
         self.get_pin().poll(cx)
+    }
+}
+
+#[cfg(feature = "native-current-funding")]
+struct NativeReusablePayment {
+    charge: bytes::native_funding::Charge,
+    scope: bytes::native_funding::ScopeRef,
+}
+#[cfg(feature = "native-current-funding")]
+impl<'a, T> ReusableBoxFuture<'a, T> {
+    /// Source-private: only PollSender<NativeMessagePtr>'s exact acquire future.
+    pub(crate) unsafe fn adopt_pointer_acquire(
+        &mut self, base: &bytes::native_funding::ConnectionControlScopeRef,
+    ) -> Result<(), bytes::native_funding::Error> {
+        use bytes::native_funding::{AllocationRequest, Error, IpcCharge, RequestedLayout, Role};
+        let scope = unsafe { base.as_source_scope() };
+        if let Some(native) = self.native.as_ref() {
+            return if native.scope.is_same_scope(scope) { Ok(()) } else { Err(Error::ScopeMismatch) };
+        }
+        let actual = [RequestedLayout { role: Role::Backing, layout: Layout::for_value(&**self.boxed) }];
+        let charge = scope.reserve_request(AllocationRequest { actual: &actual, ipc: IpcCharge::Control })?;
+        *self.native = Some(NativeReusablePayment { charge, scope: scope.clone() });
+        Ok(())
+    }
+    pub(crate) unsafe fn new_pointer_acquire<F>(
+        future: F, base: &bytes::native_funding::ConnectionControlScopeRef,
+    ) -> Result<Self, bytes::native_funding::Error>
+    where F: Future<Output = T> + Send + 'a,
+    {
+        use bytes::native_funding::{AllocationRequest, IpcCharge, RequestedLayout, Role};
+        let scope = unsafe { base.as_source_scope() };
+        let actual = [RequestedLayout { role: Role::Backing, layout: Layout::new::<F>() }];
+        let charge = scope.reserve_request(AllocationRequest { actual: &actual, ipc: IpcCharge::Control })?;
+        Ok(Self { boxed: ManuallyDrop::new(Box::pin(future)), native: ManuallyDrop::new(Some(NativeReusablePayment { charge, scope: scope.clone() })) })
+    }
+    pub(crate) fn has_pointer_payment(&self) -> bool { self.native.is_some() }
+}
+impl<T> Drop for ReusableBoxFuture<'_, T> {
+    fn drop(&mut self) {
+        // Consume the actual existing Box in place. No replacement Future,
+        // heap allocation, Output lifetime restriction or ordinary API change.
+        // ManuallyDrop prevents the field glue from double dropping on unwind;
+        // native debt remains manually retained if the real Future destructor panics.
+        unsafe { ManuallyDrop::drop(&mut self.boxed); }
+        #[cfg(feature = "native-current-funding")]
+        {
+            let native = unsafe { ManuallyDrop::take(&mut self.native) };
+            if let Some(NativeReusablePayment { charge, scope }) = native {
+                drop(charge);
+                drop(scope);
+            }
+        }
     }
 }
 

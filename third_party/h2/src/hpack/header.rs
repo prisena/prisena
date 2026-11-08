@@ -144,18 +144,6 @@ impl Header {
             _ => Err(DecoderError::InvalidPseudoheader),
         }
     }
-    pub(crate) fn has_native_backing(&self) -> bool {
-        match self {
-            Header::Field { name, value } => {
-                matches!(name.native_requested_layouts(), Ok(Some(_)))
-                    || matches!(value.native_requested_layouts(), Ok(Some(_)))
-            }
-            Header::Authority(value) | Header::Scheme(value) | Header::Path(value) => value.0.is_native_funded(),
-            Header::Method(value) => matches!(value.native_requested_layouts(), Ok(Some(_))),
-            Header::Protocol(value) => value.is_native_funded(),
-            Header::Status(_) => false,
-        }
-    }
     pub(crate) fn try_copy_native(
         &self,
         scope: &bytes::native_funding::ScopeRef,
@@ -331,9 +319,7 @@ impl<'a> Name<'a> {
 // ===== impl BytesStr =====
 
 impl BytesStr {
-    pub(crate) fn is_native_funded(&self) -> bool {
-        self.0.is_native_funded()
-    }
+
     pub(crate) const fn from_static(value: &'static str) -> Self {
         BytesStr(Bytes::from_static(value.as_bytes()))
     }

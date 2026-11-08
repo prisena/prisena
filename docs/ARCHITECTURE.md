@@ -31,6 +31,25 @@ below retain their original uncompiled/metadata-only status as history.
 
 ## HDFS settings and staged source/Reader foundations
 
+The finite Stage F native retained path uses only before-owned HTTP input.
+Projection and FetchResult kinds are independently bound to each compiled
+operation. The original current prepays its source-derived future envelope;
+concrete App/native bridge shells and Core/Host transport owners remain covered
+through actual last physical release. The old owned Map/URI route is not adopted
+retroactively. [HDFS Reader](HDFS_READER.md#current-implementation-boundary) and
+[the resource account](HDFS_ACCOUNTING.md) own the precise boundaries; source
+quantity checks alone grant no native qualification.
+
+The explicit withheld-ACK test's existing Promise carries one Rust-defined
+bounded cleanup observation. Its same-writer maximum is 981 UTF16 units;
+actual working spans, Buffer/Owner and recursive invoice shells are prepaid
+before Submit. Exact byte-array u64 fields sample the original only at the
+Released-confirmation cut. Actual generation states distinguish unused, retired
+and unavailable without asserting slot physical free; later join/last-alias,
+Source physical retirement and whole-original zero remain unavailable. This
+adds no event slot or source authority; the linked Reader/account guides own
+the detailed lifetime and funding boundaries.
+
 [ADR-0232](decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md) selects pure Rust client/authentication while retaining the controlled server cohort. The dependency-free `prisena-hdfs-contract` leaf owns bounded non-secret identity/configuration/path values shared by future Host/authentication/Reader callers; it grants no access and does not activate the source. The new `prisena-hdfs-auth` leaf borrows complete native keytab bytes, validates the explicit current key and configured service subset, retains preparation/provider payments, and returns checked service-only output after externally driven acquisition. Its exact root provider selection and independent production harness are implemented; native Host IO/funding/Binding and Reader integration remain separate caller work. Native keytab import uses its borrowed strict admission interface. HD-3 connects explicit opt-in Connection Check to Host acquisition and NN mutual GSS/auth-conf. HD-6 adds opt-in manual browsing and Root Check through the same Host boundary; its native qualification remains pending and no DataNode read is enabled.
 
 The internal Host acquisition composition now retains original
@@ -145,21 +164,21 @@ receives only bounded ranges, safe provenance and Host-correlated completion,
 never HDFS tickets/keys/block tokens. The engine-free Host owns bounded KDC,
 Explorer/check/preparation and supervision, with no DN body-reading role.
 
-The internal startup and source-neutral range foundations are implemented;
-the application composition is unfinished. Startup parses a bounded non-secret
-bootstrap before endpoint-specific confinement, then exchanges Hello/Stop/Stopped
-and exits without consuming private supply or ranges. The separate range client
-requires exact correlation, one request at a time, prepaid quarantine and a
-post-seal authority/deadline fence. A distinct fixed 492-byte native grant now
-reaches an authenticated ordered Job-control claim/refusal path, independently
-binds actual runtime Job/source/Worker IDs and validates its connected Unix
-stream. A one-use per-Job descriptor lease supplies the only Client attachment
-form; it never becomes retained Session/source identity. Runtime admission
-currently refuses all supplies until genuine retained-witness/readiness and
-shared original-payment adapters exist. ReaderDone only awaits Host completion. Actual
-native source-admission gates, credentials, cross-role debits, producer/final receipts, alias
-payments and Parquet/Query adapters remain absent. The complete startup quote,
-real singleton caller and native workflow remain qualification gates. See
+The startup, source-neutral ranges and finite development metadata Open/retained
+composition are implemented. Startup parses a bounded non-secret bootstrap before
+endpoint-specific confinement, exchanges Hello, then imports the private
+Start/Profile/Grant and runs the Reader producer. The range client requires exact
+correlation, one request at a time, prepaid quarantine and a post-seal
+source/deadline fence. The fixed 492-byte native grant binds actual runtime
+Job/source/Worker IDs and a one-use connected Unix descriptor lease; that lease
+never becomes retained Session/source identity. The source-selected adapters
+supply original payments, retained witness/readiness, cross-role debits, final
+receipt and Parquet capture/alias ownership. ReaderDone still only awaits Host
+completion. The actual macOS before-owned metadata and retained-input policies
+are registered, while ordinary owned HDFS dispatch stays refused. The private
+Core positive selector still requires complete source tables and actual factory,
+Layout and platform matches. Final source/caller qualification and the paired
+native lifecycle remain gates; Preview/SQL source adapters are separate. See
 [HDFS Reader](HDFS_READER.md#implemented-internal-foundation). Frozen numeric NN/DN TCP access grants no KDC, DNS,
 UDP, auth-file, extension or scratch authority. The ordinary S3 Format Worker
 keeps its broad network permission; the historical helper proves no actual
@@ -176,7 +195,10 @@ exit/reap and copy cleanup, and a correlated Host receipt before publication.
 Returned values stay paid after reap; source quiescence, last-value release
 and account-zero remain separate. Role/Host acquisition, source/GSS,
 Native keytab/access flows and integration acceptance remain open. These planned
-role contracts add no Format Plugin, second sidecar or working HDFS reader.
+role contracts add no Format Plugin or second sidecar. The implemented finite
+development metadata path has no default product or native acceptance claim;
+[the current Reader boundary](HDFS_READER.md#current-implementation-boundary)
+owns its remaining gates and ADR-0267 framework residual.
 
 ## Composition and ownership
 
@@ -2912,6 +2934,23 @@ allocator overhead and last runtime-waker residence remain the ADR-0245 D-H2
 residual, not an RSS, secret-erasure or native-allocation bound. The process
 Check task and fixed tables remain process-paid; per-Slice actor payments retire
 at confirmed join and actual owned-handle destruction.
+
+The ordinary `HdfsHostRuntime` constructor supports Check/discovery under that
+D-H2 residual and retains no native seed. Its native proof and seed-enable
+entries refuse with `Authority`. The production constructor first prepays the
+actual inline source census and opaque-qualification result from the same
+runtime owner, then selects the strict cold source only through the complete
+compiled qualification. A failed selection keeps ordinary Check available;
+a selected strict construction error propagates without another constructor.
+The two working shapes also appear in the Core source census and stay paid by
+the persistent runtime owner rather than a Job or Runner allowance. Their
+ended working remains held until that runtime owner actually retires.
+
+The strict cold pool and native Parker require the selected macOS 64-bit std
+synchronization backend. A workspace dependency may select Tokio `parking_lot`;
+its source getters and constructors refuse that native backend before strict
+Source/Builder construction. Tests separately verify that real early refusal
+and the supported std artifact's full physical ownership behavior.
 
 HD-5 selects CR-4's `HdfsGrant::reject` policy for every Ready grant. Explicit
 rejection, arithmetic refusal and begin refusal close the native NN locally

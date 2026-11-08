@@ -180,6 +180,15 @@ pub(super) fn configure_capacity(stream: &UnixStream, option: libc::c_int) -> Re
     Ok(())
 }
 
+pub(super) fn selected_working_layouts() -> [std::alloc::Layout; 4] {
+    [
+        std::alloc::Layout::new::<[u8; COHORT_STRING_BYTES]>(),
+        std::alloc::Layout::new::<usize>(),
+        std::alloc::Layout::new::<libc::c_int>(),
+        std::alloc::Layout::new::<libc::size_t>(),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

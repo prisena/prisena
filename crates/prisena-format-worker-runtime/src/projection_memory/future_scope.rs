@@ -81,6 +81,94 @@ impl RetainedProjectionFutureScope {
             ipc: ipc_bytes,
         })
     }
+    /// The actual current may retire only its own final Pending Box and this
+    /// finite escrow. Any SDK payload/extra future/late source alias keeps it
+    /// busy, independently of callback or stream completion.
+    pub(crate) fn can_retire_with_control(
+        &self,
+        control: &RetainedProjectionFutureLoan,
+    ) -> Result<bool, PayloadMemoryError> {
+        let scope = self.0.as_ref().ok_or(PayloadMemoryError::Invariant)?;
+        let control_scope = control
+            .scope
+            .0
+            .as_ref()
+            .ok_or(PayloadMemoryError::Invariant)?;
+        if !Arc::ptr_eq(scope, control_scope) {
+            return Err(PayloadMemoryError::Foreign);
+        }
+        if Arc::strong_count(scope) != 2 {
+            return Ok(false);
+        }
+        let counter = scope
+            .counter
+            .lock()
+            .map_err(|_| PayloadMemoryError::Invariant)?;
+        if counter.fault {
+            return Err(PayloadMemoryError::Invariant);
+        }
+        let expected = scope
+            .construction
+            .checked_add(control.live)
+            .ok_or(PayloadMemoryError::Capacity)?;
+        let empty = counter.live == expected && counter.ipc == control.ipc;
+        drop(counter);
+        if !empty {
+            return Ok(false);
+        }
+        let original = scope
+            .original
+            .as_ref()
+            .ok_or(PayloadMemoryError::Invariant)?;
+        original.inner.ledger.update(|state| {
+            let current = state
+                .operation(original.inner.operation)
+                .ok_or(PayloadMemoryError::Invariant)?;
+            let native = current.native.as_ref().ok_or(PayloadMemoryError::Foreign)?;
+            Ok(!current.open
+                && current.kind == Kind::Projection
+                && current.leases == 1
+                && current.reserved
+                    == native
+                        .control
+                        .checked_add(original.inner.bytes)
+                        .ok_or(PayloadMemoryError::Capacity)?
+                && native.ipc_reserved == original.inner.ipc_bytes)
+        })
+    }
+    /// Only the source's consuming physical leaf calls this AFTER freeing its
+    /// actual Pending Box and dropping that Box's one final control loan.
+    pub(crate) fn finish_current_scope(mut self) -> Result<(), PayloadMemoryError> {
+        let scope = self.0.take().ok_or(PayloadMemoryError::Invariant)?;
+        let mut state = match Arc::try_unwrap(scope) {
+            Ok(state) => state,
+            Err(scope) => {
+                self.0 = Some(scope);
+                self.poison_original();
+                std::mem::forget(self);
+                return Err(PayloadMemoryError::Invariant);
+            }
+        }; // Actual private future Arc shell is physically System-freed.
+        let valid = state.counter.lock().is_ok_and(|counter| {
+            !counter.fault && counter.live == state.construction && counter.ipc == 0
+        });
+        let original = state.original.take().ok_or(PayloadMemoryError::Invariant)?;
+        let ledger = original.inner.ledger.clone();
+        let operation = original.inner.operation;
+        drop(state); // Actual counter/native Mutex backend before original fee.
+        if !valid {
+            original.poison_original();
+            std::mem::forget(original);
+            return Err(PayloadMemoryError::Invariant);
+        }
+        drop(original); // Consumes the final lease; real nativeEntry unbox/free.
+        ledger.update(|state| {
+            if state.fault || state.operation(operation).is_some() {
+                return Err(PayloadMemoryError::Invariant);
+            }
+            Ok(())
+        })
+    }
     pub(crate) fn poison_original(&self) {
         if let Some(scope) = self.0.as_deref() {
             let mut counter = scope
@@ -343,5 +431,62 @@ mod tests {
         assert!(ledger.usage().fault);
         assert_eq!(ledger.usage().reserved, node + capacity as u64);
         assert_eq!(ledger.usage().operations, 1);
+    }
+}
+
+#[cfg(test)]
+mod physical_epilogue_tests {
+    use super::*;
+    fn before_native_control_credit() {
+        assert!(
+            crate::hdfs_execution::tests::sender_deallocation::both_freed(),
+            "actual future Arc and nativeEntry Box must both free before native control credit"
+        );
+    }
+    #[test]
+    fn actual_final_future_and_native_entry_free_before_success_and_extra_sdk_permit_refuses_retirement()
+     {
+        let ledger = PayloadMemoryLedger::new(
+            256 * 1024,
+            4,
+            CancellationToken::new(),
+            Arc::new(Notify::new()),
+        );
+        let owner = ledger
+            .open_native_current(CancellationToken::new(), 128 * 1024, 128 * 1024)
+            .unwrap();
+        let context = owner.context();
+        let future = context
+            .reserve_future_scope(Layout::array::<u8>(64 * 1024).unwrap(), 64 * 1024)
+            .unwrap();
+        let control = future.reserve(Layout::array::<u8>(64).unwrap(), 0).unwrap();
+        let actual_box = Box::new([0u8; 64]);
+        let extra = context.reserve(0).unwrap();
+        let entry = ledger.test_native_current_address(&context);
+        let (_, offset) = Layout::new::<[usize; 2]>()
+            .extend(Layout::new::<ScopeState>())
+            .unwrap();
+        let future_address = (Arc::as_ptr(future.0.as_ref().unwrap()) as usize) - offset;
+        drop(owner);
+        assert!(
+            !future.can_retire_with_control(&control).unwrap(),
+            "even a zero-byte real SDK permit owns this current"
+        );
+        drop(extra);
+        assert!(future.can_retire_with_control(&control).unwrap());
+        let late = future.clone();
+        assert!(!future.can_retire_with_control(&control).unwrap());
+        drop(late);
+        drop(actual_box);
+        drop(control);
+        drop(context);
+        let _watch =
+            crate::hdfs_execution::tests::sender_deallocation::watch_two(future_address, entry);
+        ledger.test_native_retire_observer(before_native_control_credit);
+        future.finish_current_scope().unwrap();
+        assert!(crate::hdfs_execution::tests::sender_deallocation::both_freed());
+        assert_eq!(ledger.usage().operations, 0);
+        assert_eq!(ledger.usage().reserved, 0);
+        assert!(!ledger.usage().fault);
     }
 }

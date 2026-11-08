@@ -8,7 +8,7 @@ use crate::hdfs_account::{HdfsAggregate, PersistentReservation};
 use std::alloc::Layout;
 use std::mem::{align_of, size_of};
 use std::sync::atomic::{AtomicBool, Ordering};
-use tokio::sync::{Notify, Semaphore};
+use tokio::sync::Notify;
 
 /// Current selected Rust-controller constructor. It never grants TaskCell
 /// activation, IO, credential or source authority. All dynamic Job payloads
@@ -92,16 +92,18 @@ fn native_backing() -> Result<usize, HdfsAccessFailure> {
     {
         return Err(HdfsAccessFailure::Funding);
     }
-    // The explicit std mailbox Mutex uses Rust1.98.1 Darwin's 64-byte,
-    // alignment-8 OnceBox native backing. This source term is independently
-    // identified, not a spare margin. The selected Notify backend can differ
-    // under Tokio's exact parking_lot feature unification.
-    let mailbox_mutex = 64usize + 8 - 1;
-    let notify_mutex = match (size_of::<Notify>(), size_of::<Semaphore>()) {
-        (40, 48) => 64 + 8 - 1, // std OnceBox native Mutex
-        (32, 40) => 0,          // parking_lot RawMutex is inline
-        _ => return Err(HdfsAccessFailure::Funding),
-    };
+    // These are two independently owned ordinary native mutex backends:
+    // Mailbox.state and Mailbox.changed's waiter lock. The pinned source
+    // getter names the actual backend in this feature/platform composition;
+    // enclosing Notify/Semaphore size hints cannot qualify either request.
+    let mailbox_mutex = Notify::native_ordinary_backend_requested_layout()
+        .map_err(|_| HdfsAccessFailure::Funding)?
+        .layout
+        .size();
+    let notify_mutex = Notify::native_ordinary_backend_requested_layout()
+        .map_err(|_| HdfsAccessFailure::Funding)?
+        .layout
+        .size();
     mailbox_mutex
         .checked_add(notify_mutex)
         .ok_or(HdfsAccessFailure::Funding)

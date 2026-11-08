@@ -388,6 +388,14 @@ impl FormatWorkerAdapter for AssembledAdapter {
         self.adapter.project_retained(request)
     }
 
+    fn release_hdfs_session(
+        &self,
+        session_id: &str,
+        original: &prisena_format_worker_runtime::HdfsExecutionHandle,
+    ) -> Result<(), prisena_format_worker_runtime::NativeHdfsSessionReleaseError> {
+        self.adapter.release_hdfs_session(session_id, original)
+    }
+
     fn release_session(&self, session_id: &str) {
         self.adapter.release_session(session_id);
     }

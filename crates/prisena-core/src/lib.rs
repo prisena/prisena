@@ -18,12 +18,8 @@ pub mod hdfs_account;
 /// Native-only HDFS keytab envelope; no WebView or credential acquisition.
 pub mod hdfs_credential;
 pub mod hdfs_reader_export;
-// No production Source/Job caller exists yet. Keep the qualification interface
-// internal, rather than exporting constructors merely to silence dead-code lint.
-#[allow(
-    dead_code,
-    reason = "native Reader qualification remains closed pending the concrete authority"
-)]
+// The actual Reader qualification stays beside its original Core payers.
+// Readonly build-tool checks export no selected plan or authority constructor.
 pub(crate) mod hdfs_reader_startup;
 /// Validated, non-secret HDFS settings adapters.
 pub mod hdfs_settings;
@@ -72,3 +68,6 @@ mod wp7_measurement_allocator;
 /// measurement executable retains its own independent global allocator.
 #[cfg(all(test, not(feature = "storage-browser-measurements")))]
 mod retained_ingress_allocator;
+
+#[cfg(test)]
+mod test_fd_observation;

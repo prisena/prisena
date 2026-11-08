@@ -385,8 +385,7 @@ where
                         let core = cx.worker.core.take();
 
                         if core.is_some() {
-                            cx.worker.handle.shared.worker_metrics[cx.worker.index]
-                                .set_thread_id(thread::current().id());
+                            record_thread_id(&cx.worker);
                         }
 
                         let mut cx_core = cx.core.borrow_mut();
@@ -509,11 +508,64 @@ where
 }
 
 impl Launch {
-    pub(crate) fn launch(mut self) {
+    pub(crate) fn launch(mut self) -> std::io::Result<()> {
         for worker in self.0.drain(..) {
+            #[cfg(all(feature = "native-current-funding", not(loom)))]
+            if let Some(scope) = worker.handle.blocking_spawner.scheduler_source_scope() {
+                // EXACT SAME two scheduler-worker tasks and SAME BlockingPool.
+                // This fixed closure family is prepaid by the independent
+                // process/epoch original, never by the first pending Job.
+                let callback = make_source_scheduler_worker(worker);
+                match unsafe {
+                    crate::native_current_funding::spawn_blocking_native(
+                        callback,
+                        &scope,
+                        bytes::native_funding::IpcCharge::Control,
+                    )
+                } {
+                    Ok(join) => drop(join), // Cell payment stays through true lastref
+                    Err((_error, uncalled)) => {
+                        drop(uncalled);
+                        return Err(std::io::ErrorKind::Other.into());
+                    }
+                }
+                continue;
+            }
             runtime::spawn_blocking(move || run(worker));
         }
+        Ok(())
     }
+}
+
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+fn make_source_scheduler_worker(worker: Arc<Worker>) -> impl FnOnce() + Send + 'static {
+    move || run(worker)
+}
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub(crate) fn source_scheduler_task_layouts(
+) -> crate::native_current_funding::NativeBlockingTaskLayouts {
+    fn quoted<F>(
+        _: fn(Arc<Worker>) -> F,
+    ) -> crate::native_current_funding::NativeBlockingTaskLayouts
+    where
+        F: FnOnce() + Send + 'static,
+    {
+        crate::native_current_funding::blocking_task_requested_layouts::<F, ()>()
+    }
+    quoted(make_source_scheduler_worker)
+}
+
+fn record_thread_id(worker: &Worker) {
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    if worker.handle.blocking_spawner.native_source_selected() {
+        // The SAME native worker is a pthread, not std::thread::spawn.
+        // std::thread::current() lazily allocates private System ThreadInner
+        // and libdispatch semaphore families. Native source deliberately does
+        // not construct them just for this optional diagnostic: ThreadId is
+        // honestly unavailable (None), never a fabricated ID or Source grant.
+        return;
+    }
+    worker.handle.shared.worker_metrics[worker.index].set_thread_id(thread::current().id());
 }
 
 fn run(worker: Arc<Worker>) {
@@ -541,7 +593,7 @@ fn run(worker: Arc<Worker>) {
         None => return,
     };
 
-    worker.handle.shared.worker_metrics[worker.index].set_thread_id(thread::current().id());
+    record_thread_id(&worker);
 
     let handle = scheduler::Handle::MultiThread(worker.handle.clone());
 

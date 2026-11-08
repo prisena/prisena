@@ -117,6 +117,10 @@ pub(super) fn decode<C: ParquetCaptureFunding>(
     Ok((metadata, error_loan))
 }
 
+pub(super) fn fixed_source_bounds() -> [usize; 2] {
+    [FIXED_ERROR_SOURCE_CONTEXT, MAX_ERROR_FORMAT_FIELDS]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

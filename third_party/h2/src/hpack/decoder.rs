@@ -29,7 +29,7 @@ pub enum DecoderError {
     InvalidRepresentation,
     /// A native constructor refused original payment or source ownership.
     NativeFunding,
-    /// A native private stream attempted incremental dynamic-table ownership.
+    /// A native private stream attempted dynamic-table access or ownership.
     NativeIndexing,
     /// Persistent compression input/table origin is not demonstrably ordinary.
     NativeOrigin,
@@ -328,22 +328,14 @@ impl Decoder {
             let value = value_marker.consume(src);
             Header::new_native(&name, &value, scope)
         } else {
-            // Borrow the ordinary original only to make separately paid copies;
-            // no ordinary Header/Method clone runs before native payment.
-            if table_idx > 61 {
-                let original = self.table.entries.get(table_idx - 62)
-                    .ok_or(DecoderError::InvalidTableIndex)?;
-                if original.has_native_backing() { return Err(DecoderError::NativeOrigin); }
-            }
-            let value = self.decode_string_native(src, scope)?;
-            if table_idx <= 61 {
-                let entry = get_static(table_idx);
-                Header::new_native(entry.name().as_slice(), &value, scope)
-            } else {
-                let entry = self.table.entries.get(table_idx - 62)
-                    .ok_or(DecoderError::InvalidTableIndex)?;
-                Header::new_native(entry.name().as_slice(), &value, scope)
-            }
+            // This selected private native profile uses static names only.
+            // Reject dynamic references BEFORE reading an ordinary table entry
+            // or constructing/allocating its value. Its real paired encoder
+            // emits literal-never-index/name0, so ordinary table payloads need
+            // not be silently adopted by a native current to decode headers.
+            if table_idx>61{return Err(DecoderError::NativeIndexing);}
+            let value=self.decode_string_native(src,scope)?;let entry=get_static(table_idx);
+            Header::new_native(entry.name().as_slice(),&value,scope)
         }
     }
     fn try_decode_string_native(
@@ -662,9 +654,9 @@ impl Table {
     ) -> Result<Header, DecoderError> {
         if index == 0 { return Err(DecoderError::InvalidTableIndex); }
         if index <= 61 { return get_static(index).try_copy_native(scope); }
-        let original = self.entries.get(index - 62).ok_or(DecoderError::InvalidTableIndex)?;
-        if original.has_native_backing() { return Err(DecoderError::NativeOrigin); }
-        original.try_copy_native(scope)
+        // Source-native profile does not access ordinary dynamic payloads,
+        // including an invalid/malicious pre-existing native table entry.
+        Err(DecoderError::NativeIndexing)
     }
 
     fn insert(&mut self, entry: Header) {
@@ -1143,30 +1135,16 @@ mod native_current_tests {
         assert_eq!(current.calls.load(Ordering::SeqCst), 0);
     }
     #[test]
-    fn native_existing_ordinary_index_makes_paid_copies_without_aliasing_the_table() {
-        let mut ordinary = BytesMut::from(&b"\x40\x05x-old\x03old"[..]);
-        let mut decoder = Decoder::default();
-        decoder.decode(&mut Cursor::new(&mut ordinary), |_| ControlFlow::Continue(())).unwrap();
-        assert_eq!(decoder.table.entries.len(), 1);
-        let mut index = BytesMut::from(&b"\xbe"[..]);
-        let current = Arc::new(Current::default()); let scope = scope(&current);
-        let mut copied = None;
-        decoder.decode_native(&mut Cursor::new(&mut index), &scope, |header| { copied = Some(header); ControlFlow::Continue(()) }).unwrap();
-        match copied.as_ref().unwrap() {
-            Header::Field { name, value } => {
-                assert_eq!(name.as_str(), "x-old"); assert_eq!(value, "old");
-                name.try_attach_native_scope(&scope).unwrap(); value.try_attach_native_scope(&scope).unwrap();
-            },
-            _ => panic!("fixture expected actual field"),
+    fn native_dynamic_index_refuses_before_table_payload_or_any_current_constructor(){
+        let mut ordinary=BytesMut::from(&b"\x40\x05x-old\x03old"[..]);let mut decoder=Decoder::default();decoder.decode(&mut Cursor::new(&mut ordinary),|_|ControlFlow::Continue(())).unwrap();assert_eq!(decoder.table.entries.len(),1);
+        let current=Arc::new(Current::default());let scope=scope(&current);
+        for bytes in [&b"\xbe"[..],&b"\x0f\x2f\x03new"[..]]{
+            let mut input=BytesMut::from(bytes);assert_eq!(decoder.decode_native(&mut Cursor::new(&mut input),&scope,|_|panic!("dynamic native field escaped")),Err(DecoderError::NativeIndexing));assert_eq!(current.calls.load(Ordering::SeqCst),0);assert_eq!(current.live.load(Ordering::SeqCst),0);
+            match decoder.table.entries.front().unwrap(){Header::Field{name,value}=>{assert_eq!(name.as_str(),"x-old");assert_eq!(value,"old");},_=>panic!("actual ordinary table field")};
         }
-        match decoder.table.entries.front().unwrap() {
-            Header::Field { name, value } => { assert!(name.native_requested_layouts().is_err()); assert!(value.native_requested_layouts().is_err()); },
-            _ => panic!("fixture expected ordinary table field"),
-        }
-        assert!(current.live.load(Ordering::SeqCst) > 0);
-        drop(copied);
-        assert_eq!(current.live.load(Ordering::SeqCst), 0);
-        assert_eq!(decoder.table.entries.len(), 1);
+        // The same actual ordinary dictionary is unchanged and still decodes
+        // its indexed original after both native rejections.
+        let mut index=BytesMut::from(&b"\xbe"[..]);let mut seen=None;decoder.decode(&mut Cursor::new(&mut index),|field|{seen=Some(field);ControlFlow::Continue(())}).unwrap();assert!(seen.is_some());assert_eq!(decoder.table.entries.len(),1);
     }
     #[test]
     fn native_uppercase_and_huffman_refusal_precede_field_or_scratch_constructors() {
@@ -1182,7 +1160,7 @@ mod native_current_tests {
         assert_eq!(decoder.table.entries.len(), 0);
     }
     #[test]
-    fn native_table_copy_refuses_a_foreign_native_original_before_new_constructors() {
+    fn native_static_only_refuses_even_foreign_native_dynamic_entry_before_new_constructors() {
         let first = Arc::new(Current::default()); let first_scope = scope(&first);
         let mut decoder = Decoder::default();
         // Deliberately violate the private ordinary-only table invariant to
@@ -1190,11 +1168,15 @@ mod native_current_tests {
         decoder.table.insert(Header::new_native(b"x-foreign", b"old native", &first_scope).unwrap());
         let second = Arc::new(Current::default()); let second_scope = scope(&second);
         let mut index = BytesMut::from(&b"\xbe"[..]);
-        assert_eq!(decoder.decode_native(&mut Cursor::new(&mut index), &second_scope, |_| ControlFlow::Continue(())), Err(DecoderError::NativeOrigin));
+        assert_eq!(decoder.decode_native(&mut Cursor::new(&mut index), &second_scope, |_| ControlFlow::Continue(())), Err(DecoderError::NativeIndexing));
         assert_eq!(second.calls.load(Ordering::SeqCst), 0);
         assert!(first.live.load(Ordering::SeqCst) > 0);
         drop(decoder);
         assert_eq!(first.live.load(Ordering::SeqCst), 0);
+    }
+    #[test]fn native_static_index_copies_original_and_global_size_updates_keep_ordinary_protocol(){
+        let mut decoder=Decoder::default();let mut old=BytesMut::from(&b"\x40\x05x-old\x03old"[..]);decoder.decode(&mut Cursor::new(&mut old),|_|ControlFlow::Continue(())).unwrap();let current=Arc::new(Current::default());let scope=scope(&current);let mut static_status=BytesMut::from(&b"\x88"[..]);let mut field=None;decoder.decode_native(&mut Cursor::new(&mut static_status),&scope,|value|{field=Some(value);ControlFlow::Continue(())}).unwrap();assert!(matches!(field,Some(Header::Status(_))));drop(field);assert_eq!(decoder.table.entries.len(),1);
+        let mut resize=BytesMut::from(&b"\x20"[..]);decoder.decode_native(&mut Cursor::new(&mut resize),&scope,|_|ControlFlow::Continue(())).unwrap();assert_eq!(decoder.table.max_size,0);assert_eq!(decoder.table.entries.len(),0,"global RFC size update evicts ordinary entries without new native payload");assert_eq!(current.live.load(Ordering::SeqCst),0);
     }
     #[test]
     fn ordinary_decoder_refuses_actual_native_input_before_table_or_field_constructors() {
@@ -1257,6 +1239,9 @@ mod native_frame_current_tests {
         unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
             // SAFETY: preserve the exact layout and System allocator contract.
             let result = unsafe { System.alloc(layout) };
+            crate::native_inner::probe::allocated(result,layout);
+            crate::native_current::stream_box_probe::allocated(result, layout);
+            crate::proto::streams_store_allocated(result, layout);
             if !result.is_null() && TRACK_BEFORE_PAYMENT.load(Ordering::SeqCst)
                 && PAYMENTS.load(Ordering::SeqCst) == 0
             {
@@ -1265,8 +1250,14 @@ mod native_frame_current_tests {
             result
         }
         unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+            let inner_snapshot=crate::native_inner::probe::before(pointer,layout);
+            let recv_snapshot=crate::proto::recv_buffer_before_free(pointer,layout);
             // SAFETY: preserve System's exact original pointer/layout pair.
             unsafe { System.dealloc(pointer, layout) };
+            crate::native_inner::probe::after(inner_snapshot);
+            crate::proto::recv_buffer_after_free(recv_snapshot);
+            crate::native_current::stream_box_probe::deallocated(pointer);
+            crate::proto::streams_store_deallocated(pointer);
         }
     }
     #[global_allocator]

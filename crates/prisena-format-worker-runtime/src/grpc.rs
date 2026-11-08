@@ -19,8 +19,8 @@ use prisena_format_plugin_contract::{
     },
     grpc_wire::{
         ApplyAdmissionPolicyReply, ApplyAdmissionPolicyRequest, CallContext, ContractIdentity,
-        ControlAck, DescribeHdfsOpenReply, DescribeHdfsOpenRequest, FetchResultRequest, JobEvent,
-        JobRequest, Lane, LaneBinding, LaneHelloReply, LaneHelloRequest, LaneWatchEvent,
+        ControlAck, DescribeHdfsOpenReply, DescribeHdfsOpenRequest, FetchResultRequest, JobRequest,
+        Lane, LaneBinding, LaneHelloReply, LaneHelloRequest, LaneWatchEvent,
         ProjectRetainedRequest, ProjectionChunk, ReleaseOwnerRequest, ReleaseSessionRequest,
         RevokeConnectionRevisionRequest, ShutdownReply, ShutdownRequest, TransferChunk,
         TransferReceipt, WatchLaneRequest,
@@ -44,7 +44,51 @@ use crate::job::{
     FormatWorkerAdapter, JobRuntime, JobRuntimePolicy, ResultObject, rejecting_adapter,
 };
 
+#[cfg(test)]
+use prisena_format_plugin_contract::grpc_wire::JobEvent;
+
 mod job_channel;
+#[cfg(test)]
+mod known_structural_subset_tests;
+mod native_retained;
+mod native_runtime_retirement;
+pub(crate) mod raw_control;
+pub(crate) mod raw_request;
+mod raw_response;
+mod raw_router;
+
+/// Exact independent fixed controls for the actual raw Job-channel source
+/// plan. The separate queue/Task/backends must be quoted at their own getters.
+pub(crate) fn raw_job_channel_control_requested_layouts() -> [std::alloc::Layout; 3] {
+    [
+        raw_request::RawRequestReader::requested_layout(),
+        raw_response::RawEventsBody::requested_layout(),
+        raw_router::RunJobsRouter::requested_layout(),
+    ]
+}
+
+/// Exact fixed retained caller layouts for independent static source selection.
+/// Quantities alone grant no codec, profile, source, constructor or payment.
+pub struct NativeRetainedSourceLayouts {
+    pub router: std::alloc::Layout,
+    pub call: std::alloc::Layout,
+    pub output: std::alloc::Layout,
+    pub frame: std::alloc::Layout,
+    pub envelope_work: std::alloc::Layout,
+    pub borrowed_validation_work: std::alloc::Layout,
+    pub projection_callback: tokio::native_current_funding::NativeBlockingTaskLayouts,
+}
+pub fn native_retained_source_layouts() -> NativeRetainedSourceLayouts {
+    NativeRetainedSourceLayouts {
+        router: native_retained::NativeBulkRouter::requested_layout(),
+        call: native_retained::NativeCall::requested_layout(),
+        output: native_retained::NativeOutput::requested_layout(),
+        frame: native_retained::frame_layout(),
+        envelope_work: std::alloc::Layout::new::<crate::retained_current::codec::Envelope>(),
+        borrowed_validation_work: crate::retained_current::codec::validation_layout(),
+        projection_callback: native_retained::blocking_layouts(),
+    }
+}
 
 const _: () = assert!(
     CONTROL_CONCURRENT_STREAMS as usize * CONTROL_ENCODED_MESSAGE_BYTES
@@ -79,6 +123,13 @@ pub struct GrpcWorkerRuntime {
     config: GrpcWorkerRuntimeConfig,
     policy: JobRuntimePolicy,
     adapter: Arc<dyn FormatWorkerAdapter>,
+    native_current_profile: Option<crate::NativeCurrentProfileResolver>,
+    native_predecode_profile: Option<crate::source_metadata::NativePredecodeSelection>,
+    known_structural_preparation: bool,
+    native_process_source: Option<(
+        prisena_format_plugin_contract::NativeWorkerProcessSourceGrant,
+        prisena_format_plugin_contract::NativeWorkerProcessSourceRequirements,
+    )>,
 }
 
 struct ObservedUnixStream {
@@ -236,6 +287,10 @@ impl GrpcWorkerRuntime {
             config,
             policy,
             adapter,
+            native_current_profile: None,
+            native_predecode_profile: None,
+            known_structural_preparation: false,
+            native_process_source: None,
         })
     }
 
@@ -249,21 +304,133 @@ impl GrpcWorkerRuntime {
         self
     }
 
+    /// Independently compiled static current profile. Default None is closed;
+    /// descriptors/adapter declarations cannot supply source qualification.
+    pub fn with_native_current_profile(
+        mut self,
+        profile: crate::NativeCurrentProfileResolver,
+    ) -> Self {
+        self.native_current_profile = Some(profile);
+        self
+    }
+
+    /// Static source/caller qualification only. An absent resolver fails closed.
+    pub fn with_native_predecode_profile(mut self, profile: crate::NativePredecodeProfile) -> Self {
+        self.native_predecode_profile = Some(
+            crate::source_metadata::NativePredecodeSelection::Legacy(profile),
+        );
+        self
+    }
+
+    /// Select the actual fully qualified raw Reading constructor family.
+    ///
+    /// # Safety
+    /// The exact source/artifact/platform factory has completed ALL source
+    /// qualification gates, including each original's independent before144
+    /// raw64K body/DTO/scheduler/Task funding and both epoch stage originals.
+    /// The resolver must return only those complete profiles. This method
+    /// creates no profile/payment/Source proof, and no current caller selects
+    /// it while the whole-source qualification factory is closed.
+    pub unsafe fn with_source_qualified_raw_predecode_profile(
+        mut self,
+        profile: crate::NativePredecodeProfile,
+    ) -> Self {
+        self.native_predecode_profile =
+            Some(crate::source_metadata::NativePredecodeSelection::RawReading(profile));
+        self
+    }
+
+    /// Enable ONLY the source-compiled known structural financial preparation.
+    /// No Reader profile/Source/Submit/readiness is selected; normal Reading
+    /// resolver remains independent and absent in this finite acceptance mode.
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    pub fn with_known_structural_preparation(mut self) -> Self {
+        self.known_structural_preparation = true;
+        self
+    }
+
     pub fn with_descriptor_lane(mut self, lane: StdUnixDatagram) -> Self {
         self.descriptors = Some(lane);
         self
     }
 
-    pub fn run(self) -> Result<(), GrpcRuntimeError> {
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .enable_all()
-            .build()
-            .map_err(|_| GrpcRuntimeError::TransportFailure)?;
-        runtime.block_on(self.serve())
+    /// Only native.rs supplies this after actual inherited startup validation.
+    pub(crate) fn with_native_process_source(
+        mut self,
+        source: Option<(
+            prisena_format_plugin_contract::NativeWorkerProcessSourceGrant,
+            prisena_format_plugin_contract::NativeWorkerProcessSourceRequirements,
+        )>,
+    ) -> Self {
+        self.native_process_source = source;
+        self
     }
 
-    async fn serve(self) -> Result<(), GrpcRuntimeError> {
+    pub(crate) fn prepare_process_source(self) -> Result<PreparedGrpcRuntime, GrpcRuntimeError> {
+        // Move SAME already existing memory ledger/Notify/shutdown construction
+        // out of JobRuntime::new; never create a second issuer or budget.
+        let shutdown = CancellationToken::new();
+        let changed = Arc::new(tokio::sync::Notify::new());
+        let ledger = crate::projection_memory::PayloadMemoryLedger::new(
+            self.policy.owned_payload_memory_bytes,
+            self.policy.owned_payload_operations,
+            shutdown.clone(),
+            changed.clone(),
+        );
+        let mut custody = None;
+        let source = match self.native_process_source.as_ref() {
+            Some((grant, expected)) => {
+                let base = unsafe {
+                    ledger.import_original_process_base(
+                        grant,
+                        *expected,
+                        &self.config.process_epoch,
+                        self.config.connection_epoch,
+                        &self.config.launch_nonce,
+                    )
+                }
+                .map_err(|_| GrpcRuntimeError::InvalidConfiguration)?;
+                let mut pending=crate::projection_memory::NativeConnectionBaseCustody::new(crate::projection_memory::connection_base::NativeConnectionBaseLease::from_storage(base.clone_storage()));
+                pending
+                    .prepare_source_scopes()
+                    .map_err(|_| GrpcRuntimeError::InvalidConfiguration)?;
+                pending
+                    .prepay_process_metadata_source()
+                    .map_err(|_| GrpcRuntimeError::InvalidConfiguration)?;
+                pending
+                    .adopt_shared_root()
+                    .map_err(|_| GrpcRuntimeError::InvalidConfiguration)?;
+                custody = Some(pending);
+                Some(
+                    crate::projection_memory::ProcessSourceFunding::new(base)
+                        .map_err(|_| GrpcRuntimeError::InvalidConfiguration)?,
+                )
+            }
+            None => None,
+        };
+        Ok(PreparedGrpcRuntime {
+            inner: self,
+            ledger,
+            changed,
+            shutdown,
+            source,
+            custody,
+        })
+    }
+    pub fn run(self) -> Result<(), GrpcRuntimeError> {
+        self.prepare_process_source()?
+            .run_deferred()?
+            .finish_after_operation_thread()
+    }
+
+    async fn serve(
+        self,
+        ledger: Arc<crate::projection_memory::PayloadMemoryLedger>,
+        changed: Arc<tokio::sync::Notify>,
+        shutdown: CancellationToken,
+        process_source: Option<crate::projection_memory::ProcessSourceFunding>,
+        mut process_custody: Option<crate::projection_memory::NativeConnectionBaseCustody>,
+    ) -> Result<ProcessServeExit, GrpcRuntimeError> {
         self.control
             .set_nonblocking(true)
             .and_then(|_| self.bulk.set_nonblocking(true))
@@ -280,18 +447,35 @@ impl GrpcWorkerRuntime {
             .map_err(|_| GrpcRuntimeError::InvalidConfiguration)?;
         let bulk =
             UnixStream::from_std(self.bulk).map_err(|_| GrpcRuntimeError::InvalidConfiguration)?;
-        let shutdown = CancellationToken::new();
         let lane_shutdown = shutdown.clone();
-        tokio::spawn(async move {
-            lane_shutdown.cancelled().await;
-            let _ = control_abort.shutdown(std::net::Shutdown::Both);
-            let _ = bulk_abort.shutdown(std::net::Shutdown::Both);
-        });
+        let abort_work = match process_source.as_ref() {
+            Some(source) => Some(
+                source
+                    .reserve_abort_lanes_work()
+                    .map_err(|_| GrpcRuntimeError::TransportFailure)?,
+            ),
+            None => None,
+        };
+        let abort = abort_lanes_source(lane_shutdown, control_abort, bulk_abort);
+        if let Some(source) = process_source.as_ref() {
+            match unsafe {
+                tokio::native_current_funding::spawn_unit_native(abort, &source.scope())
+            } {
+                Ok(join) => drop(join),
+                Err((_error, future)) => {
+                    drop(future);
+                    return Err(GrpcRuntimeError::TransportFailure);
+                }
+            }
+        } else {
+            drop(tokio::spawn(abort));
+        }
+        drop(abort_work);
         let call_context = CallContext {
             worker_epoch: Some(self.config.process_epoch.clone()),
             connection_epoch: self.config.connection_epoch,
         };
-        let jobs = JobRuntime::new(
+        let jobs = JobRuntime::new_with_process_memory(
             &self.config.operation_catalog,
             self.policy,
             self.adapter,
@@ -303,19 +487,77 @@ impl GrpcWorkerRuntime {
                     .map_err(|_| GrpcRuntimeError::InvalidConfiguration)?,
                 None => DescriptorInbox::default(),
             },
+            Some((ledger, changed, process_source.clone())),
         )
         .map_err(|_| GrpcRuntimeError::InvalidConfiguration)?;
+        if let Some(profile) = self.native_current_profile {
+            jobs.set_native_current_profile(profile);
+        }
+        if let Some(profile) = self.native_predecode_profile {
+            match profile {
+                crate::source_metadata::NativePredecodeSelection::Legacy(profile) => {
+                    jobs.set_native_predecode_profile(profile)
+                }
+                crate::source_metadata::NativePredecodeSelection::RawReading(profile) => {
+                    jobs.set_native_raw_predecode_profile(profile)
+                }
+            }
+        }
+        if self.known_structural_preparation {
+            jobs.enable_known_structural_preparation()
+                .map_err(|_| GrpcRuntimeError::InvalidConfiguration)?;
+        }
         if let Some(endpoint) = &self.diagnostics {
             jobs.set_diagnostic_sampler(endpoint.sampler());
         }
+        if let Some(custody) = process_custody.as_mut() {
+            custody
+                .bind_prepaid_process_metadata_runtime(
+                    Arc::as_ptr(&jobs) as usize,
+                    jobs.metadata_runtime_context(),
+                )
+                .map_err(|_| GrpcRuntimeError::InvalidConfiguration)?;
+        }
+        let shared_payment = match process_source.as_ref() {
+            Some(source) => Some(
+                source
+                    .reserve_shared_state()
+                    .map_err(|_| GrpcRuntimeError::TransportFailure)?,
+            ),
+            None => None,
+        };
+        let bulk_payment = match process_source.as_ref() {
+            Some(source) => Some(
+                source
+                    .reserve_bulk_semaphore()
+                    .map_err(|_| GrpcRuntimeError::TransportFailure)?,
+            ),
+            None => None,
+        };
         let shared = Arc::new(SharedState {
+            source_payment: std::mem::ManuallyDrop::new(shared_payment),
+            bulk_payment: std::mem::ManuallyDrop::new(bulk_payment),
             expected: self.config,
-            binding: tokio::sync::Mutex::new(BindingState::default()),
+            binding: Some(Box::new(std::sync::Mutex::new(BindingState {
+                partial_base: process_custody.take().map(|c| c.into_storage()),
+                ..BindingState::default()
+            }))),
             shutdown: shutdown.clone(),
             jobs,
             bulk_buffer: Arc::new(Semaphore::new(AGGREGATE_BULK_BUFFER_BYTES)),
             job_channel: job_channel::JobChannelSlot::default(),
         });
+        if self.native_current_profile.is_some()
+            || self.native_predecode_profile.is_some()
+            || self.known_structural_preparation
+            || process_source.is_some()
+        {
+            let sink: Arc<dyn crate::job::NativeServerOriginSink> = shared.clone();
+            shared
+                .jobs
+                .set_native_origin_sink(Arc::downgrade(&sink))
+                .map_err(|_| GrpcRuntimeError::InvalidConfiguration)?;
+        }
         let control_incoming = stream::iter([Ok::<_, io::Error>(ObservedUnixStream {
             stream: control,
             shutdown: shutdown.clone(),
@@ -325,53 +567,503 @@ impl GrpcWorkerRuntime {
         let bulk_incoming = stream::iter([Ok::<_, io::Error>(ObservedUnixStream {
             stream: bulk,
             shutdown: shutdown.clone(),
-            control_read: None,
+            control_read: Some(Arc::clone(&shared.jobs)),
         })])
         .chain(stream::pending());
-        let control_server = Server::builder()
+        let control_builder = if self.native_current_profile.is_some()
+            || self.native_predecode_profile.is_some()
+            || self.known_structural_preparation
+            || process_source.is_some()
+        {
+            let registry: Arc<dyn tonic::transport::server::NativeCurrentReadResolver> =
+                shared.jobs.clone();
+            let hook = unsafe {
+                tonic::transport::server::NativeCurrentReadHook::from_existing_control_registry(
+                    registry,
+                )
+            };
+            Server::builder().native_current_read_hook(hook)
+        } else {
+            Server::builder()
+        };
+        let mut control_builder = control_builder
             .initial_stream_window_size(HTTP2_FLOW_CONTROL_WINDOW_BYTES)
             .initial_connection_window_size(HTTP2_FLOW_CONTROL_WINDOW_BYTES)
             .http2_adaptive_window(Some(false))
             .max_concurrent_streams(CONTROL_CONCURRENT_STREAMS)
-            .concurrency_limit_per_connection(CONTROL_CONCURRENT_STREAMS as usize)
-            .add_service(
-                ControlLaneServer::new(ControlService(Arc::clone(&shared)))
-                    .max_decoding_message_size(CONTROL_ENCODED_MESSAGE_BYTES)
-                    .max_encoding_message_size(CONTROL_ENCODED_MESSAGE_BYTES),
-            )
-            .serve_with_incoming_shutdown(control_incoming, shutdown.clone().cancelled_owned());
-        let bulk_server = Server::builder()
+            .concurrency_limit_per_connection(CONTROL_CONCURRENT_STREAMS as usize);
+        let control_service = ControlLaneServer::new(ControlService(Arc::clone(&shared)))
+            .max_decoding_message_size(CONTROL_ENCODED_MESSAGE_BYTES)
+            .max_encoding_message_size(CONTROL_ENCODED_MESSAGE_BYTES);
+        let raw_source_selected =
+            self.native_predecode_profile.is_some() || process_source.is_some();
+        let control_shared = shared.clone();
+        let control_shutdown = shutdown.clone();
+        let control_funding = process_source
+            .as_ref()
+            .map(|source| source.server_funding());
+        let control_server = async move {
+            if let Some(funding) = control_funding {
+                unsafe {
+                    control_builder.serve_qualified_native_with_incoming_shutdown(
+                        raw_router::RunJobsRouter::new(control_shared, control_service),
+                        control_incoming,
+                        control_shutdown.cancelled_owned(),
+                        funding,
+                        tonic::transport::server::NativeServerLane::Control,
+                    )
+                }
+                .await
+                .map_err(|_| GrpcRuntimeError::TransportFailure)
+            } else if raw_source_selected {
+                // SAFETY: this fixed selected route stays unavailable to native
+                // activity until all independent Source/Task/current gates pass.
+                // It keeps actual Incoming and affine fixed response data; no
+                // trait/configuration alone supplies any original allowance.
+                unsafe {
+                    control_builder.serve_native_with_incoming_shutdown(
+                        raw_router::RunJobsRouter::new(control_shared, control_service),
+                        control_incoming,
+                        control_shutdown.cancelled_owned(),
+                    )
+                }
+                .await
+                .map_err(|_| GrpcRuntimeError::TransportFailure)
+            } else {
+                control_builder
+                    .add_service(control_service)
+                    .serve_with_incoming_shutdown(
+                        control_incoming,
+                        control_shutdown.cancelled_owned(),
+                    )
+                    .await
+                    .map_err(|_| GrpcRuntimeError::TransportFailure)
+            }
+        };
+        let bulk_builder = if self.native_current_profile.is_some()
+            || self.native_predecode_profile.is_some()
+            || self.known_structural_preparation
+            || process_source.is_some()
+        {
+            // Coerce a clone of the SAME existing registry Arc. No new carrier
+            // Arc, connection, lane, task, account or opaque amount is created.
+            let registry: Arc<dyn tonic::transport::server::NativeCurrentReadResolver> =
+                shared.jobs.clone();
+            // SAFETY: this explicit profile path remains unavailable at Ready
+            // and at matching frame lookup until actual source installation.
+            // It cannot emit a native scope from descriptors or peer amounts.
+            let hook = unsafe {
+                tonic::transport::server::NativeCurrentReadHook::from_existing_bulk_registry(
+                    registry,
+                )
+            };
+            Server::builder().native_current_read_hook(hook)
+        } else {
+            Server::builder()
+        };
+        let mut bulk_builder = bulk_builder
             .initial_stream_window_size(HTTP2_FLOW_CONTROL_WINDOW_BYTES)
             .initial_connection_window_size(HTTP2_FLOW_CONTROL_WINDOW_BYTES)
             .http2_adaptive_window(Some(false))
             .max_concurrent_streams(BULK_CONCURRENT_STREAMS)
-            .concurrency_limit_per_connection(BULK_CONCURRENT_STREAMS as usize)
-            .add_service(
-                BulkLaneServer::new(BulkService(Arc::clone(&shared)))
-                    .max_decoding_message_size(BULK_ENCODED_MESSAGE_BYTES)
-                    .max_encoding_message_size(BULK_ENCODED_MESSAGE_BYTES),
-            )
-            .serve_with_incoming_shutdown(bulk_incoming, shutdown.cancelled_owned());
-        tokio::try_join!(control_server, bulk_server)
+            .concurrency_limit_per_connection(BULK_CONCURRENT_STREAMS as usize);
+        let bulk_service = BulkLaneServer::new(BulkService(Arc::clone(&shared)))
+            .max_decoding_message_size(BULK_ENCODED_MESSAGE_BYTES)
+            .max_encoding_message_size(BULK_ENCODED_MESSAGE_BYTES);
+        let retained_selected = self.native_current_profile.is_some();
+        let bulk_shared = shared.clone();
+        let bulk_shutdown = shutdown.clone();
+        let bulk_funding = process_source
+            .as_ref()
+            .map(|source| source.server_funding());
+        let bulk_server = async move {
+            if let Some(funding) = bulk_funding {
+                unsafe {
+                    bulk_builder.serve_qualified_native_with_incoming_shutdown(
+                        native_retained::NativeBulkRouter::new(bulk_shared, bulk_service),
+                        bulk_incoming,
+                        bulk_shutdown.cancelled_owned(),
+                        funding,
+                        tonic::transport::server::NativeServerLane::Bulk,
+                    )
+                }
+                .await
+                .map_err(|_| GrpcRuntimeError::TransportFailure)
+            } else if retained_selected {
+                // SAME existing Bulk connection/task/routes; native input and
+                // affine output keep their actual prepaid source owners.
+                unsafe {
+                    bulk_builder.serve_native_with_incoming_shutdown(
+                        native_retained::NativeBulkRouter::new(bulk_shared, bulk_service),
+                        bulk_incoming,
+                        bulk_shutdown.cancelled_owned(),
+                    )
+                }
+                .await
+                .map_err(|_| GrpcRuntimeError::TransportFailure)
+            } else {
+                bulk_builder
+                    .add_service(bulk_service)
+                    .serve_with_incoming_shutdown(bulk_incoming, bulk_shutdown.cancelled_owned())
+                    .await
+                    .map_err(|_| GrpcRuntimeError::TransportFailure)
+            }
+        };
+        let result = tokio::try_join!(control_server, bulk_server)
             .map(|_| ())
-            .map_err(|_| GrpcRuntimeError::TransportFailure)
+            .map_err(|_| GrpcRuntimeError::TransportFailure);
+        // Explicitly break every strong source origin edge while the existing
+        // outer owner still exists, BEFORE source scope/physical keeper teardown.
+        shared.jobs.detach_native_origin_sink();
+        let origins = {
+            let mut binding = shared.binding().lock().unwrap();
+            std::mem::take(&mut binding.server_origins)
+        };
+        drop(origins);
+        if process_source.is_some() {
+            let custody = native_runtime_retirement::finish_for_process(shared).await?;
+            Ok(ProcessServeExit {
+                result,
+                custody,
+                drain: std::time::Duration::ZERO,
+            })
+        } else {
+            let physical = native_runtime_retirement::finish(shared).await;
+            Ok(ProcessServeExit {
+                result: result.and(physical),
+                custody: native_runtime_retirement::ProcessBaseRetirement::empty(),
+                drain: std::time::Duration::ZERO,
+            })
+        }
     }
 }
 
-#[derive(Default)]
-struct BindingState {
-    bootstrap_nonce: Option<String>,
-    control_bound: bool,
-    bulk_bound: bool,
-}
+use prisena_format_plugin_contract::connection_control_base::RuntimeBindingStorage as BindingState;
 
 struct SharedState {
     expected: GrpcWorkerRuntimeConfig,
-    binding: tokio::sync::Mutex<BindingState>,
+    binding: Option<Box<std::sync::Mutex<BindingState>>>,
     shutdown: CancellationToken,
     jobs: Arc<JobRuntime>,
     bulk_buffer: Arc<Semaphore>,
     job_channel: job_channel::JobChannelSlot,
+    source_payment: std::mem::ManuallyDrop<
+        Option<crate::projection_memory::connection_base::NativeConnectionBaseLoan>,
+    >,
+    bulk_payment: std::mem::ManuallyDrop<
+        Option<crate::projection_memory::connection_base::NativeConnectionBaseLoan>,
+    >,
+}
+
+impl SharedState {
+    fn binding(&self) -> &std::sync::Mutex<BindingState> {
+        self.binding.as_deref().expect("actual binding controller")
+    }
+}
+impl Drop for SharedState {
+    fn drop(&mut self) {
+        let Some(controller) = self.binding.take() else {
+            return;
+        };
+        if std::thread::panicking() || controller.is_poisoned() {
+            std::mem::forget(controller);
+            return; // preserve WHOLE actual owner
+        }
+        #[allow(clippy::boxed_local)]
+        #[inline(never)]
+        fn unbox(value: Box<std::sync::Mutex<BindingState>>) -> std::sync::Mutex<BindingState> {
+            *value
+        }
+        let mut binding = match unbox(controller).into_inner() {
+            Ok(binding) => binding,
+            Err(poison) => {
+                std::mem::forget(poison.into_inner());
+                return;
+            }
+        }; // actual controller Box AND actual selected native backend free
+        let partial = binding.partial_base.take();
+        drop(binding); // actual remaining origin aliases/data outside any lock
+        if let Some(storage) = partial {
+            let mut custody =
+                crate::projection_memory::NativeConnectionBaseCustody::from_storage(storage);
+            unsafe {
+                custody.shared_root_physically_freed();
+            }
+            let _ = custody.try_retire();
+        }
+    }
+}
+
+impl crate::job::NativeServerOriginSink for SharedState {
+    fn metadata_epilogue_permit(
+        &self,
+        runtime_identity: usize,
+        context: &CallContext,
+    ) -> Result<crate::projection_memory::NativeMetadataEpiloguePermit, crate::PayloadMemoryError>
+    {
+        if runtime_identity != Arc::as_ptr(&self.jobs) as usize
+            || context.connection_epoch != self.expected.connection_epoch
+            || context.worker_epoch.as_deref() != Some(self.expected.process_epoch.as_str())
+        {
+            return Err(crate::PayloadMemoryError::Foreign);
+        }
+        let binding = self
+            .binding()
+            .lock()
+            .map_err(|_| crate::PayloadMemoryError::Invariant)?;
+        if !binding.control_bound
+            || !binding.bulk_bound
+            || binding.server_origins.iter().any(Option::is_none)
+        {
+            return Err(crate::PayloadMemoryError::Closed);
+        }
+        let storage = binding
+            .partial_base
+            .as_ref()
+            .ok_or(crate::PayloadMemoryError::Closed)?;
+        let permit=crate::projection_memory::NativeConnectionBaseCustody::storage_metadata_epilogue_permit(storage,context)?;
+        permit.validate(runtime_identity, context)?;
+        Ok(permit)
+    }
+
+    fn capture(
+        &self,
+        lane: tonic::transport::server::NativeServerLane,
+        origin: tonic::transport::server::NativeConnectionOrigin,
+    ) -> Result<(), tonic::transport::server::NativeCurrentReadError> {
+        use tonic::transport::server::{NativeCurrentReadError, NativeServerLane};
+        if self.shutdown.is_cancelled() {
+            return Err(NativeCurrentReadError);
+        }
+        let index = match lane {
+            NativeServerLane::Control => 0,
+            NativeServerLane::Bulk => 1,
+        };
+        let mut binding = self.binding().lock().map_err(|_| NativeCurrentReadError)?;
+        if binding.server_origins[index].is_some() {
+            return Err(NativeCurrentReadError);
+        }
+        if binding.server_origins[1 - index]
+            .as_ref()
+            .is_some_and(|other| other.is_same_connection(&origin))
+        {
+            return Err(NativeCurrentReadError);
+        }
+        binding.server_origins[index] = Some(origin);
+        Ok(())
+    }
+    fn check_raw_job_origin(
+        &self,
+        origin: &tonic::transport::server::NativeConnectionOrigin,
+    ) -> Result<(), tonic::transport::server::NativeCurrentReadError> {
+        use tonic::transport::server::NativeCurrentReadError;
+        if self.shutdown.is_cancelled() {
+            return Err(NativeCurrentReadError);
+        }
+        let binding = self.binding().lock().map_err(|_| NativeCurrentReadError)?;
+        if !binding.server_origins[0]
+            .as_ref()
+            .is_some_and(|actual| actual.is_same_connection(origin))
+        {
+            return Err(NativeCurrentReadError);
+        }
+        Ok(())
+    }
+    fn notify_raw_read_ready(
+        &self,
+    ) -> Result<(), tonic::transport::server::NativeCurrentReadError> {
+        use tonic::transport::server::NativeCurrentReadError;
+        let origin = {
+            let binding = self.binding().lock().map_err(|_| NativeCurrentReadError)?;
+            binding.server_origins[0]
+                .clone()
+                .ok_or(NativeCurrentReadError)?
+        };
+        origin.notify_raw_read_ready()
+    }
+    fn check_raw_stage_proof(
+        &self,
+        lane: tonic::transport::server::NativeServerLane,
+        proof: &tonic::transport::server::NativeRawReadStageProof,
+    ) -> Result<(), tonic::transport::server::NativeCurrentReadError> {
+        use tonic::transport::server::{
+            NativeConnectionOrigin, NativeCurrentReadError, NativeServerLane,
+        };
+        if lane != NativeServerLane::Control
+            || self.shutdown.is_cancelled()
+            || proof.requested_layout() != NativeConnectionOrigin::raw_read_stage_requested_layout()
+            || proof.fixed_ipc_bytes() != NativeConnectionOrigin::raw_read_stage_fixed_ipc_bytes()
+        {
+            return Err(NativeCurrentReadError);
+        }
+        let binding = self.binding().lock().map_err(|_| NativeCurrentReadError)?;
+        let origin = binding.server_origins[0]
+            .as_ref()
+            .ok_or(NativeCurrentReadError)?;
+        if !proof.is_same_connection(origin) {
+            return Err(NativeCurrentReadError);
+        }
+        Ok(())
+    }
+    fn check_ping_stage_proof(
+        &self,
+        lane: tonic::transport::server::NativeServerLane,
+        proof: &tonic::transport::server::NativePingOrdinaryStageProof,
+    ) -> Result<(), tonic::transport::server::NativeCurrentReadError> {
+        use tonic::transport::server::{NativeCurrentReadError, NativeServerLane};
+        if self.shutdown.is_cancelled() {
+            return Err(NativeCurrentReadError);
+        }
+        let index = match lane {
+            NativeServerLane::Control => 0,
+            NativeServerLane::Bulk => 1,
+        };
+        let binding = self.binding().lock().map_err(|_| NativeCurrentReadError)?;
+        let origin = binding.server_origins[index]
+            .as_ref()
+            .ok_or(NativeCurrentReadError)?;
+        if !proof.is_same_connection(origin) {
+            return Err(NativeCurrentReadError);
+        }
+        Ok(())
+    }
+    fn has_origin(
+        &self,
+        lane: tonic::transport::server::NativeServerLane,
+    ) -> Result<bool, tonic::transport::server::NativeCurrentReadError> {
+        use tonic::transport::server::{NativeCurrentReadError, NativeServerLane};
+        if self.shutdown.is_cancelled() {
+            return Err(NativeCurrentReadError);
+        }
+        let index = match lane {
+            NativeServerLane::Control => 0,
+            NativeServerLane::Bulk => 1,
+        };
+        Ok(self
+            .binding()
+            .lock()
+            .map_err(|_| NativeCurrentReadError)?
+            .server_origins[index]
+            .is_some())
+    }
+    fn check_partial_binding(
+        &self,
+        frame: &prisena_format_plugin_contract::connection_control_base::Frame<'_>,
+    ) -> Result<(), tonic::transport::server::NativeCurrentReadError> {
+        use tonic::transport::server::NativeCurrentReadError;
+        if self.shutdown.is_cancelled() {
+            return Err(NativeCurrentReadError);
+        }
+        let binding = self.binding().lock().map_err(|_| NativeCurrentReadError)?;
+        if !binding.control_bound
+            || !binding.bulk_bound
+            || binding.generation_labels
+                != [Some(frame.control_generation), Some(frame.bulk_generation)]
+            || binding
+                .partial_base
+                .as_ref()
+                .is_some_and(|storage| !self.jobs.has_process_source_base_storage(storage))
+        {
+            return Err(NativeCurrentReadError);
+        }
+        let control = binding.server_origins[0]
+            .as_ref()
+            .ok_or(NativeCurrentReadError)?;
+        let bulk = binding.server_origins[1]
+            .as_ref()
+            .ok_or(NativeCurrentReadError)?;
+        if control.is_same_connection(bulk) {
+            return Err(NativeCurrentReadError);
+        }
+        Ok(())
+    }
+    fn install_process_base(&self) -> Result<(), tonic::transport::server::NativeCurrentReadError> {
+        use tonic::transport::server::NativeCurrentReadError;
+        let storage = {
+            let mut binding = self.binding().lock().map_err(|_| NativeCurrentReadError)?;
+            let storage = binding.partial_base.take().ok_or(NativeCurrentReadError)?;
+            if !self.jobs.has_process_source_base_storage(&storage) {
+                binding.partial_base = Some(storage);
+                return Err(NativeCurrentReadError);
+            }
+            storage
+        };
+        self.install_partial(
+            crate::projection_memory::NativeConnectionBaseCustody::from_storage(storage),
+        )
+    }
+    fn install_partial_ended(
+        &self,
+        custody: crate::projection_memory::NativeConnectionBaseCustody,
+    ) -> Result<(), tonic::transport::server::NativeCurrentReadError> {
+        use tonic::transport::server::NativeCurrentReadError;
+        let custody = std::mem::ManuallyDrop::new(custody);
+        let mut binding = self.binding().lock().map_err(|_| NativeCurrentReadError)?;
+        if binding.partial_base.is_some() {
+            return Err(NativeCurrentReadError);
+        }
+        binding.partial_base = Some(std::mem::ManuallyDrop::into_inner(custody).into_storage());
+        Ok(())
+    }
+    fn install_partial(
+        &self,
+        custody: crate::projection_memory::NativeConnectionBaseCustody,
+    ) -> Result<(), tonic::transport::server::NativeCurrentReadError> {
+        use tonic::transport::server::NativeCurrentReadError;
+        // Lock/refusal/panic keeps the whole actual owner, never an inner
+        // partial loan or a replacement financial envelope.
+        let custody = std::mem::ManuallyDrop::new(custody);
+        let mut binding = self.binding().lock().map_err(|_| NativeCurrentReadError)?;
+        if binding.partial_base.is_some() {
+            return Err(NativeCurrentReadError);
+        }
+        binding.partial_base = Some(std::mem::ManuallyDrop::into_inner(custody).into_storage());
+        let scopes = crate::projection_memory::NativeConnectionBaseCustody::storage_source_scopes(
+            binding
+                .partial_base
+                .as_ref()
+                .ok_or(NativeCurrentReadError)?,
+        )
+        .map_err(|_| NativeCurrentReadError)?;
+        let origins = [
+            binding.server_origins[0]
+                .as_ref()
+                .ok_or(NativeCurrentReadError)?
+                .clone(),
+            binding.server_origins[1]
+                .as_ref()
+                .ok_or(NativeCurrentReadError)?
+                .clone(),
+        ];
+        drop(binding); // no binding -> h2Inner edge
+        for origin in &origins {
+            origin
+                .known_stream_and_frame_capacities_4_8()
+                .map_err(|_| NativeCurrentReadError)?;
+        }
+        for (index, (origin, scope)) in origins.iter().zip(&scopes[..2]).enumerate() {
+            // Actual captured source identity and its prepriced fixed outside
+            // slot, never a peer label/Role/generic body choosing the payer.
+            let keeper = unsafe { origin.try_adopt_inner_control(origin, scope) }
+                .map_err(|_| NativeCurrentReadError)?;
+            let keeper = std::mem::ManuallyDrop::new(keeper);
+            {
+                let mut binding = self.binding().lock().map_err(|_| NativeCurrentReadError)?;
+                let partial = binding
+                    .partial_base
+                    .as_mut()
+                    .ok_or(NativeCurrentReadError)?;
+                if partial.inner_retirements[index].is_some() {
+                    return Err(NativeCurrentReadError);
+                }
+                partial.inner_retirements[index] = Some(std::mem::ManuallyDrop::into_inner(keeper));
+            } // no binding->Inner lock edge
+            origin
+                .try_install_known_stream_and_frame_base_4_8(scope)
+                .map_err(|_| NativeCurrentReadError)?;
+        }
+        Ok(()) // financial partial only; caller MUST reply Unavailable
+    }
 }
 
 impl SharedState {
@@ -399,7 +1091,7 @@ impl SharedState {
         if !valid_sha256_hex(bootstrap_nonce) {
             return Err(Status::invalid_argument("bootstrap nonce is invalid"));
         }
-        let mut state = self.binding.lock().await;
+        let mut state = self.binding().lock().unwrap();
         if state
             .bootstrap_nonce
             .as_ref()
@@ -419,6 +1111,14 @@ impl SharedState {
             return Err(Status::already_exists("lane is already bound"));
         }
         *already_bound = true;
+        let index = match expected_lane {
+            Lane::Control => 0,
+            Lane::Bulk => 1,
+            Lane::Unspecified => return Err(Status::invalid_argument("lane is required")),
+        };
+        state.generation_labels[index] = Some(
+            prisena_format_plugin_contract::grpc::lane_binding_sha256(&binding),
+        );
         state.bootstrap_nonce = Some(bootstrap_nonce.to_owned());
         Ok(Response::new(LaneHelloReply {
             binding: Some(binding),
@@ -468,7 +1168,7 @@ impl SharedState {
     }
 
     async fn require_both_lanes(&self) -> Result<(), Status> {
-        let state = self.binding.lock().await;
+        let state = self.binding().lock().unwrap();
         if state.control_bound && state.bulk_bound {
             Ok(())
         } else {
@@ -512,7 +1212,7 @@ impl SharedState {
             Ok(nonce) => nonce,
             Err(error) => return self.fence(error),
         };
-        let state = self.binding.lock().await;
+        let state = self.binding().lock().unwrap();
         if state.bootstrap_nonce.as_deref() != Some(nonce) {
             return self.fence(Status::failed_precondition(
                 "lane bootstrap correlation mismatch",
@@ -709,7 +1409,7 @@ impl ControlLane for ControlService {
         }))
     }
 
-    type RunJobsStream = ReceiverStream<Result<JobEvent, Status>>;
+    type RunJobsStream = job_channel::OrdinaryEventStream;
 
     async fn run_jobs(
         &self,
@@ -724,7 +1424,9 @@ impl ControlLane for ControlService {
             request.into_inner(),
             events,
         ));
-        Ok(Response::new(ReceiverStream::new(receiver)))
+        Ok(Response::new(job_channel::OrdinaryEventStream(
+            ReceiverStream::new(receiver),
+        )))
     }
 }
 
@@ -807,6 +1509,11 @@ impl BulkLane for BulkService {
         request: Request<tonic::Streaming<TransferChunk>>,
     ) -> Result<Response<TransferReceipt>, Status> {
         self.0.require_both_lanes().await?;
+        let registration_mode=match request.metadata().get(prisena_format_plugin_contract::native_job_request_prefix::REGISTRATION_METADATA) {
+            None=>false,
+            Some(value) if value.as_bytes()==prisena_format_plugin_contract::native_job_request_prefix::REGISTRATION_VERSION.as_bytes()=>true,
+            Some(_)=>return Err(Status::invalid_argument("unsupported ordinary request registration version")),
+        };
         let mut stream = request.into_inner();
         let mut next = stream.message().await?;
         let first = next
@@ -856,7 +1563,21 @@ impl BulkLane for BulkService {
             encoded_bytes: transfer.encoded_bytes,
             object_sha256: transfer.object_sha256,
         };
-        self.0.jobs.commit_staged_input(&reference, bytes)?;
+        if registration_mode {
+            // Same existing management stream and payload Vec. A version tag
+            // cannot mint an ordinary role: validate the actual current channel
+            // and complete registered role/receipt before storing the variant.
+            let channel = self
+                .0
+                .job_channel
+                .current_channel()
+                .ok_or_else(|| Status::failed_precondition("Job channel is not open"))?;
+            self.0
+                .jobs
+                .commit_ordinary_request_registration(channel, &reference, bytes)?;
+        } else {
+            self.0.jobs.commit_staged_input(&reference, bytes)?;
+        }
         reservation.committed = true;
         Ok(Response::new(TransferReceipt {
             transfer: Some(reference),
@@ -926,7 +1647,7 @@ impl BulkLane for BulkService {
         self.0.require_call(request.context.as_ref()).await?;
         let transfer_id = required(&request.transfer_id, "transfer id")?.to_owned();
         let jobs = Arc::clone(&self.0.jobs);
-        let cancellation = CancellationToken::new();
+        let cancellation = self.0.jobs.projection_call_cancellation(&request)?;
         let mut call_guard = ProjectionCallGuard {
             cancellation: cancellation.clone(),
             completed: false,
@@ -949,7 +1670,7 @@ impl BulkLane for BulkService {
 
 /// Cancellation belongs to this actual gRPC request, not a Query or old Open.
 struct ProjectionCallGuard {
-    cancellation: CancellationToken,
+    cancellation: crate::retained_current::ProjectionCancellation,
     completed: bool,
 }
 impl Drop for ProjectionCallGuard {
@@ -1072,13 +1793,15 @@ mod tests {
         let abandoned = CancellationToken::new();
         let other = CancellationToken::new();
         drop(ProjectionCallGuard {
-            cancellation: abandoned.clone(),
+            cancellation: crate::retained_current::ProjectionCancellation::Ordinary(
+                abandoned.clone(),
+            ),
             completed: false,
         });
         assert!(abandoned.is_cancelled());
         assert!(!other.is_cancelled());
         drop(ProjectionCallGuard {
-            cancellation: other.clone(),
+            cancellation: crate::retained_current::ProjectionCancellation::Ordinary(other.clone()),
             completed: true,
         });
         assert!(!other.is_cancelled());
@@ -1327,6 +2050,30 @@ mod tests {
         }
     }
 
+    pub(super) fn financial_raw_shared(
+        jobs: Arc<JobRuntime>,
+        context: CallContext,
+    ) -> Arc<SharedState> {
+        let mut expected = config();
+        expected.process_epoch = context.worker_epoch.unwrap();
+        expected.connection_epoch = context.connection_epoch;
+        let state = Arc::new(SharedState {
+            source_payment: std::mem::ManuallyDrop::new(None),
+            bulk_payment: std::mem::ManuallyDrop::new(None),
+            expected,
+            binding: Some(Box::new(std::sync::Mutex::new(BindingState::default()))),
+            shutdown: CancellationToken::new(),
+            jobs,
+            bulk_buffer: Arc::new(Semaphore::new(AGGREGATE_BULK_BUFFER_BYTES)),
+            job_channel: job_channel::JobChannelSlot::default(),
+        });
+        {
+            let mut binding = state.binding().lock().unwrap();
+            binding.control_bound = true;
+            binding.bulk_bound = true;
+        }
+        state
+    }
     fn new_state() -> Arc<SharedState> {
         new_state_with_adapter(rejecting_adapter())
     }
@@ -1348,8 +2095,10 @@ mod tests {
         )
         .unwrap();
         Arc::new(SharedState {
+            source_payment: std::mem::ManuallyDrop::new(None),
+            bulk_payment: std::mem::ManuallyDrop::new(None),
             expected,
-            binding: tokio::sync::Mutex::new(BindingState::default()),
+            binding: Some(Box::new(std::sync::Mutex::new(BindingState::default()))),
             shutdown,
             jobs,
             bulk_buffer: Arc::new(Semaphore::new(AGGREGATE_BULK_BUFFER_BYTES)),
@@ -1479,6 +2228,111 @@ mod tests {
         assert!(state.shutdown.is_cancelled());
     }
 
+    #[cfg(all(target_os = "macos", target_pointer_width = "64"))]
+    #[tokio::test]
+    async fn actual_controller_and_std_backend_system_free_gate_same_original_after_last_alias() {
+        use crate::hdfs_execution::tests::sender_deallocation;
+        use crate::projection_memory::{
+            AuthenticatedBaseImport, ConnectionBaseIdentity, KnownStructuralSubset,
+            NativeConnectionBaseCustody, PayloadMemoryLedger,
+        };
+        let state = new_state();
+        let address =
+            &**state.binding.as_ref().unwrap() as *const std::sync::Mutex<BindingState> as usize;
+        let native = crate::source_range::hdfs_native_mutex_layout().unwrap();
+        let _watch = sender_deallocation::watch_box_and_native(address, native);
+        drop(state.binding().lock().unwrap());
+        assert!(
+            sender_deallocation::finish_native_capture(),
+            "actual selected native backend allocation observed during real first ordinary lock"
+        );
+        let ledger = PayloadMemoryLedger::new(
+            64 * 1024 * 1024,
+            64,
+            CancellationToken::new(),
+            Arc::new(tokio::sync::Notify::new()),
+        );
+        let profile = KnownStructuralSubset::compiled().unwrap();
+        let total = profile.parts.iter().sum::<usize>() as u64;
+        let mut epoch = [0; 128];
+        epoch[..5].copy_from_slice(b"epoch");
+        let identity = ConnectionBaseIdentity {
+            worker_epoch: epoch,
+            worker_epoch_len: 5,
+            connection_epoch: 1,
+            control_generation: [1; 32],
+            bulk_generation: [2; 32],
+            nonce: [3; 32],
+            profile: profile.digest,
+        };
+        // Finite component Host-original fixture; never a claim of paired Host
+        // aggregate/native Source admission. Actual source/free path is real.
+        let base = ledger
+            .import_original_connection_base(unsafe {
+                AuthenticatedBaseImport::from_source_checked_original(identity, profile.parts)
+            })
+            .unwrap();
+        let mut custody = NativeConnectionBaseCustody::new(base);
+        custody.prepare_source_scopes().unwrap();
+        custody.adopt_shared_root().unwrap();
+        state.binding().lock().unwrap().partial_base = Some(custody.into_storage());
+        fn before_credit() {
+            assert!(
+                sender_deallocation::both_freed(),
+                "actual controller Box AND actual native backend System.free before original credit"
+            );
+        }
+        ledger.observe_base_release_for_test(before_credit);
+        let alias = state.clone();
+        drop(state);
+        assert!(
+            !sender_deallocation::both_freed(),
+            "real late mixed-root alias keeps actual pure controller/backing alive"
+        );
+        assert_eq!(ledger.usage().reserved, total);
+        drop(alias);
+        assert!(sender_deallocation::both_freed());
+        assert_eq!(ledger.usage().reserved, 0);
+        assert!(ledger.native_base_usage().unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn ordinary_origin_lookup_waits_for_existing_binding_lock_without_fabricating_origin() {
+        use crate::job::NativeServerOriginSink;
+        use tonic::transport::server::NativeServerLane;
+        let state = new_state();
+        let held = state.binding().lock().unwrap();
+        let (entered, entering) = std::sync::mpsc::sync_channel(0);
+        let (completed, completion) = std::sync::mpsc::sync_channel(1);
+        let reader = state.clone();
+        let task = std::thread::spawn(move || {
+            entered.send(()).unwrap();
+            let result = reader.has_origin(NativeServerLane::Control);
+            completed.send(result).unwrap();
+        });
+        entering.recv().unwrap();
+        // Valid ordinary lock contention must wait, not become an identity or
+        // ownership refusal. Keep the actual same lock held through observation.
+        let premature = completion.recv_timeout(Duration::from_millis(100));
+        drop(held);
+        let result = match premature {
+            Ok(result) => result,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                completion.recv_timeout(Duration::from_secs(2)).unwrap()
+            }
+            Err(error) => panic!("origin reader disconnected: {error}"),
+        };
+        task.join().unwrap();
+        assert!(
+            result.is_ok(),
+            "ordinary lock contention is not foreign ownership"
+        );
+        assert!(
+            !result.unwrap(),
+            "waiting must not fabricate a missing genuine Origin"
+        );
+    }
+
     #[tokio::test]
     async fn both_lanes_require_one_bootstrap_correlation() {
         let state = new_state();
@@ -1561,10 +2415,20 @@ mod tests {
 
     /// A test's end of a Job channel: the requests it sends and the events
     /// it reads.
-    type TestJobChannel = (
-        mpsc::Sender<Result<JobRequest, Status>>,
-        mpsc::Receiver<Result<JobEvent, Status>>,
-    );
+    type TestJobChannel = (mpsc::Sender<Result<JobRequest, Status>>, TestEventReceiver);
+    struct TestEventReceiver(mpsc::Receiver<Result<job_channel::ChannelEvent, Status>>);
+    impl TestEventReceiver {
+        async fn recv(&mut self) -> Option<Result<JobEvent, Status>> {
+            self.0.recv().await.map(|event| {
+                event.map(|event| match event {
+                    job_channel::ChannelEvent::Ordinary(event) => event,
+                    job_channel::ChannelEvent::Native(_) => {
+                        panic!("ordinary generated test received native frame")
+                    }
+                })
+            })
+        }
+    }
 
     /// Serve a claimed Job channel on `state` from the requests a test sends.
     fn open_job_channel(state: &Arc<SharedState>) -> TestJobChannel {
@@ -1577,7 +2441,7 @@ mod tests {
             ReceiverStream::new(request_stream),
             events,
         ));
-        (requests, received)
+        (requests, TestEventReceiver(received))
     }
 
     fn channel_cancel(request: u64, context: CallContext, job_id: &str) -> JobRequest {
@@ -1694,4 +2558,162 @@ mod tests {
         assert_eq!(acknowledgement.disposition, AckDisposition::Released as i32);
         assert!(!state.shutdown.is_cancelled());
     }
+}
+
+pub(crate) mod native_server_requirements;
+
+pub(crate) struct ProcessServeExit {
+    result: Result<(), GrpcRuntimeError>,
+    custody: native_runtime_retirement::ProcessBaseRetirement,
+    drain: std::time::Duration,
+}
+impl ProcessServeExit {
+    pub(crate) fn finish_after_operation_thread(self) -> Result<(), GrpcRuntimeError> {
+        self.result
+            .and(self.custody.finish_after_runtime(self.drain))
+    }
+}
+
+/// SAME existing Grpc runner's prepared fields. No second bank/runtime/role.
+pub(crate) struct PreparedGrpcRuntime {
+    inner: GrpcWorkerRuntime,
+    ledger: Arc<crate::projection_memory::PayloadMemoryLedger>,
+    changed: Arc<tokio::sync::Notify>,
+    shutdown: CancellationToken,
+    source: Option<crate::projection_memory::ProcessSourceFunding>,
+    custody: Option<crate::projection_memory::NativeConnectionBaseCustody>,
+}
+impl PreparedGrpcRuntime {
+    pub(crate) fn source_scope(&self) -> Option<bytes::native_funding::ScopeRef> {
+        self.source.as_ref().map(|s| s.scope())
+    }
+    pub(crate) fn run_deferred(self) -> Result<ProcessServeExit, GrpcRuntimeError> {
+        let Self {
+            inner,
+            ledger,
+            changed,
+            shutdown,
+            source,
+            custody,
+        } = self;
+        let drain = inner.policy.cancel_drain;
+        // Actual constructor-source quantity is separate from the unchanged
+        // Shared12MiB capacity. The SAME original lends it BEFORE Builder's
+        // default-name Arc and working value can be constructed.
+        let builder_work = source
+            .as_ref()
+            .map(|source| source.reserve_runtime_builder_work())
+            .transpose()
+            .map_err(|_| GrpcRuntimeError::TransportFailure)?;
+        let runtime = {
+            let mut builder = tokio::runtime::Builder::new_multi_thread();
+            builder.worker_threads(2).enable_all();
+            if let Some(source) = source.as_ref() {
+                unsafe {
+                    builder.native_blocking_pool_source(&source.scope());
+                }
+            }
+            builder
+                .build()
+                .map_err(|_| GrpcRuntimeError::TransportFailure)?
+        };
+        drop(builder_work); // actual closed Builder/default-name Arc already physically gone
+        let work = match source.as_ref() {
+            Some(source) => Some(
+                source
+                    .reserve_serve_work()
+                    .map_err(|_| GrpcRuntimeError::TransportFailure)?,
+            ),
+            None => None,
+        };
+        let future = inner.serve(ledger, changed, shutdown, source.clone(), custody);
+        let exit = if let Some(source) = source.as_ref() {
+            let scope = source.scope();
+            let proof = unsafe { runtime.handle().adopt_native_runtime_seed(&scope) }
+                .map_err(|_| GrpcRuntimeError::TransportFailure)?;
+            unsafe { runtime.handle().block_on_native(future, &scope, &proof) }
+                .map_err(|_| GrpcRuntimeError::TransportFailure)?
+        } else {
+            runtime.block_on(future)
+        };
+        drop(work); // named Future/optional Box are truly gone after helper
+        drop(runtime); // actual SAME pool/task/thread/TLS joins and owner Drop
+        drop(source); // operation-thread fee still owns its own typed original
+        let mut exit = exit?;
+        exit.drain = drain;
+        Ok(exit)
+    }
+}
+/// Actual one named `serve` Future and its exact native threshold Box. Pure
+/// source quantity only, no Future/runtime/payer/source construction.
+pub fn native_grpc_serve_source_layouts() -> (
+    std::alloc::Layout,
+    Option<bytes::native_funding::RequestedLayout>,
+) {
+    type ServeSource<F> = fn(
+        GrpcWorkerRuntime,
+        Arc<crate::projection_memory::PayloadMemoryLedger>,
+        Arc<tokio::sync::Notify>,
+        CancellationToken,
+        Option<crate::projection_memory::ProcessSourceFunding>,
+        Option<crate::projection_memory::NativeConnectionBaseCustody>,
+    ) -> F;
+    fn quoted<F: std::future::Future>(
+        _: ServeSource<F>,
+    ) -> (
+        std::alloc::Layout,
+        Option<bytes::native_funding::RequestedLayout>,
+    ) {
+        (
+            std::alloc::Layout::new::<F>(),
+            tokio::native_current_funding::native_block_on_future_box_requested_layout::<F>(),
+        )
+    }
+    quoted(GrpcWorkerRuntime::serve)
+}
+
+async fn abort_lanes_source(
+    shutdown: CancellationToken,
+    control: StdUnixStream,
+    bulk: StdUnixStream,
+) {
+    shutdown.cancelled().await;
+    let _ = control.shutdown(std::net::Shutdown::Both);
+    let _ = bulk.shutdown(std::net::Shutdown::Both);
+}
+pub(crate) fn native_abort_lanes_source_layouts() -> (
+    std::alloc::Layout,
+    [tokio::native_current_funding::NativeUnitTaskLayouts; 2],
+) {
+    fn quote<F: std::future::Future<Output = ()> + Send + 'static>(
+        _: fn(CancellationToken, StdUnixStream, StdUnixStream) -> F,
+    ) -> (
+        std::alloc::Layout,
+        [tokio::native_current_funding::NativeUnitTaskLayouts; 2],
+    ) {
+        (
+            std::alloc::Layout::new::<F>(),
+            [
+                tokio::native_current_funding::unit_task_requested_layouts::<F>(),
+                tokio::native_current_funding::unit_task_multi_thread_requested_layouts::<F>(),
+            ],
+        )
+    }
+    quote(abort_lanes_source)
+}
+
+pub fn native_shared_state_source_layouts() -> (std::alloc::Layout, std::alloc::Layout) {
+    use std::alloc::Layout;
+    (
+        Layout::new::<[usize; 2]>()
+            .extend(Layout::new::<SharedState>())
+            .expect("fixed source layout")
+            .0
+            .pad_to_align(),
+        Layout::new::<[usize; 2]>()
+            .extend(Layout::new::<Semaphore>())
+            .expect("fixed source layout")
+            .0
+            .pad_to_align(),
+    )
 }

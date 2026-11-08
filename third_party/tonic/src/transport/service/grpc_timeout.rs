@@ -11,7 +11,9 @@ use tokio::time::Sleep;
 use tower_service::Service;
 
 #[derive(Debug, Clone)]
-pub(crate) struct GrpcTimeout<S> {
+/// Existing typed gRPC timeout middleware. Public only through the private
+/// coherent router's ordinary service alias; no native admission is granted.
+pub struct GrpcTimeout<S> {
     inner: S,
     server_timeout: Option<Duration>,
 }
@@ -62,12 +64,17 @@ where
     }
 }
 
+/// Response future of the existing ordinary gRPC timeout middleware.
 #[pin_project]
-pub(crate) struct ResponseFuture<F> {
+pub struct ResponseFuture<F> {
     #[pin]
     inner: F,
     #[pin]
     sleep: Option<Sleep>,
+}
+
+impl<F> std::fmt::Debug for ResponseFuture<F> {
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result { f.debug_struct("GrpcTimeoutResponseFuture").finish_non_exhaustive() }
 }
 
 impl<F, Res, E> Future for ResponseFuture<F>

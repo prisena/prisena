@@ -19,7 +19,41 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Mutex, TryLockError};
 use std::task::{Context, Poll};
+#[cfg(not(target_os = "macos"))]
 use std::thread::{ThreadId, current};
+#[derive(Clone, Copy)]
+struct ProducerThread {
+    #[cfg(target_os = "macos")]
+    thread: libc::pthread_t,
+    #[cfg(not(target_os = "macos"))]
+    thread: ThreadId,
+}
+// Public pthread_t is an identity only. It is never dereferenced/owned; the
+// borrowed adapter dies before producer join, so ID reuse cannot admit a peer.
+#[cfg(target_os = "macos")]
+unsafe impl Send for ProducerThread {}
+#[cfg(target_os = "macos")]
+unsafe impl Sync for ProducerThread {}
+impl ProducerThread {
+    fn current() -> Self {
+        Self {
+            #[cfg(target_os = "macos")]
+            thread: unsafe { libc::pthread_self() },
+            #[cfg(not(target_os = "macos"))]
+            thread: current().id(),
+        }
+    }
+    fn is_current(self) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            unsafe { libc::pthread_equal(self.thread, libc::pthread_self()) != 0 }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            current().id() == self.thread
+        }
+    }
+}
 
 use bytes::Bytes;
 use prisena_format_plugin_contract::reader_range::{self, HEADER_BYTES, MAX_DATA_BYTES};
@@ -177,7 +211,7 @@ struct State<'a, C> {
 
 struct BlockingParquetRanges<'a, C: RangeChannel, P: Send + Sync> {
     state: Option<Mutex<State<'a, C>>>,
-    thread: ThreadId,
+    thread: ProducerThread,
     len: u64,
     pending: AtomicBool,
     failure: AtomicU8,
@@ -199,7 +233,7 @@ impl<'a, C: RangeChannel, P: Send + Sync> BlockingParquetRanges<'a, C, P> {
         drop(state.lock().unwrap_or_else(|poison| poison.into_inner()));
         Ok(Self {
             state: Some(state),
-            thread: current().id(),
+            thread: ProducerThread::current(),
             len,
             pending: AtomicBool::new(false),
             failure: AtomicU8::new(0),
@@ -247,7 +281,7 @@ impl<'a, C: RangeChannel, P: Send + Sync> BlockingParquetRanges<'a, C, P> {
         }
     }
     fn read(&self, range: Range<u64>) -> std::result::Result<Bytes, Failure> {
-        if current().id() != self.thread {
+        if !self.thread.is_current() {
             self.stop(Failure::WrongThread);
             return Err(self.failure().unwrap_or(Failure::WrongThread));
         }
@@ -287,7 +321,7 @@ impl<'a, C: RangeChannel, P: Send + Sync> BlockingParquetRanges<'a, C, P> {
     /// to its caller for ReaderDone and independent Host completion. No source
     /// or result publication is authorized by this method.
     fn retire(mut self) -> std::result::Result<(), Failure> {
-        if current().id() != self.thread {
+        if !self.thread.is_current() {
             self.stop(Failure::WrongThread);
         }
         if self.pending.load(Ordering::Acquire) {
@@ -305,7 +339,7 @@ impl<C: RangeChannel, P: Send + Sync> ParquetRandomAccess for BlockingParquetRan
         self.len
     }
     fn read_range(&self, range: Range<u64>) -> ParquetRangeFuture<'_> {
-        let refusal = if current().id() != self.thread {
+        let refusal = if !self.thread.is_current() {
             Some(Failure::WrongThread)
         } else if range.end.checked_sub(range.start).is_none_or(|length| {
             length == 0 || length > MAX_DATA_BYTES as u64 || range.end > self.len
@@ -366,7 +400,7 @@ impl<C: RangeChannel, P: Send + Sync> Future for ReadFuture<'_, '_, C, P> {
 }
 impl<C: RangeChannel, P: Send + Sync> Drop for ReadFuture<'_, '_, C, P> {
     fn drop(&mut self) {
-        if current().id() != self.reader.thread {
+        if !self.reader.thread.is_current() {
             // A Send future can also be dropped on another thread after a
             // successful original-thread poll. Close before freeing its slot:
             // the original producer must not allocate another paid Box while
@@ -380,7 +414,7 @@ impl<C: RangeChannel, P: Send + Sync> Drop for ReadFuture<'_, '_, C, P> {
         // actual destruction returns; other threads take the ZST refusal.
         self.reader.pending.store(false, Ordering::Release);
         #[cfg(test)]
-        if current().id() != self.reader.thread {
+        if !self.reader.thread.is_current() {
             tests::after_foreign_pending_release(std::ptr::from_ref(self.reader).addr());
         }
     }
@@ -420,7 +454,7 @@ pub(super) mod hdfs {
         future: Pin<Box<F>>,
         _loan: HdfsControlLoan,
     }
-    pub(super) struct KernelControlLayouts {
+    pub(in crate::source) struct KernelControlLayouts {
         /// Runtime's SAME scope/client/single-header prerequisite, not a second
         /// account. Header468 is already included here exactly once.
         pub runtime_driver_bytes: usize,
@@ -441,8 +475,8 @@ pub(super) mod hdfs {
     }
     /// Compiled actual named types only. This is a component census, not the
     /// full original registered task/queue/caller proof or Source qualification.
-    pub(super) fn control_layouts() -> std::result::Result<KernelControlLayouts, HdfsExecutionError>
-    {
+    pub(in crate::source) fn control_layouts()
+    -> std::result::Result<KernelControlLayouts, HdfsExecutionError> {
         let (adapter, range_future) = Reader::<'static>::layouts();
         let (capture_future, future_wrapper) = future_layouts(
             prisena_parquet::capture_funding::capture_for_session_from_random_access::<
@@ -733,4 +767,17 @@ impl Failure {
         };
         HdfsOpenFailure::new(code, "readerRange")
     }
+}
+
+#[cfg(test)]
+#[test]
+fn producer_identity_uses_the_actual_live_thread_and_rejects_a_foreign_drop_thread() {
+    let original = ProducerThread::current();
+    assert!(original.is_current());
+    assert!(
+        !std::thread::spawn(move || original.is_current())
+            .join()
+            .unwrap()
+    );
+    assert!(original.is_current());
 }

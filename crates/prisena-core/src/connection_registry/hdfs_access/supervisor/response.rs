@@ -2,10 +2,9 @@
 //! endpoint Drop completes before its private payment alias is released.
 use super::{Completion, ControlArc, HdfsAccessFailure, ledger};
 use std::future::Future;
-use std::mem::{align_of, size_of};
+use std::mem::size_of;
 use std::pin::Pin;
-use std::sync::atomic::AtomicUsize;
-use std::task::{Context, Poll, Waker};
+use std::task::{Context, Poll};
 use tokio::sync::oneshot;
 
 type Response = Result<Completion, HdfsAccessFailure>;
@@ -73,33 +72,13 @@ pub(super) fn channel(
         },
     ))
 }
-/// Tokio1.53.1 stable oneshot Inner<Response> has exactly four production fields:
-/// AtomicUsize, UnsafeCell<Option<Response>>, and two Task(Waker) slots. Pad each
-/// source term to8: this bounds every ordinary Rust field order without relying
-/// on a private ABI. ArcInner adds its two atomic headers. Public endpoint shapes
-/// reject additional instrumented/tracing ownership before any allocation.
+/// The real ordinary oneshot source, including its private Inner/Arc shape
+/// and constructor temporary. Endpoint wrappers retain their separate claims.
+/// The existing conservative 4KiB channel selection in `channel` is preserved.
 fn channel_arc_upper() -> Result<usize, HdfsAccessFailure> {
-    if !cfg!(all(
-        target_os = "macos",
-        target_arch = "aarch64",
-        target_pointer_width = "64"
-    )) || size_of::<AtomicUsize>() != 8
-        || align_of::<AtomicUsize>() != 8
-        || size_of::<Waker>() != 16
-        || align_of::<Waker>() != 8
-        || align_of::<Option<Response>>() > 8
-        || size_of::<oneshot::Sender<Response>>() != 8
-        || size_of::<oneshot::Receiver<Response>>() != 8
-    {
-        return Err(HdfsAccessFailure::Funding);
-    }
-    let payload = size_of::<Option<Response>>()
-        .checked_add(7)
-        .map(|bytes| bytes / 8 * 8)
-        .ok_or(HdfsAccessFailure::Funding)?;
-    size_of::<[AtomicUsize; 2]>()
-        .checked_add(size_of::<AtomicUsize>())
-        .and_then(|bytes| bytes.checked_add(payload))
-        .and_then(|bytes| bytes.checked_add(2 * size_of::<Waker>()))
+    tokio::sync::oneshot::ordinary_channel_requested_layouts::<Response>()
+        .map_err(|_| HdfsAccessFailure::Funding)?
+        .into_iter()
+        .try_fold(0usize, |bytes, layout| bytes.checked_add(layout.size()))
         .ok_or(HdfsAccessFailure::Funding)
 }

@@ -74,7 +74,45 @@ struct State {
     domains: [Domain; 5],
     fault: bool,
     format_epoch_reaped: bool,
+    // Only a sealed actual node/token/control physical-retirement path sets
+    // this affine fact. It is neither an FD-close guess nor a budget/owner.
+    physical_control_retired: bool,
     escrow_control: Option<Permit>,
+}
+impl State {
+    /// Native proof arrival and actual Process/Work/Values can race. Retain
+    /// the SAME original six-end capacity/control invoice until their physical
+    /// intersection. Every fact transition calls here, so no polling is needed.
+    fn settle_physical_intersection(&mut self) -> BudgetResult<()> {
+        if self.fault {
+            return Err(BudgetFailure::Accounting);
+        }
+        if self.domains[SETTLEMENT_CONTROL].retired
+            || ![PROCESS, WORK, VALUES]
+                .into_iter()
+                .all(|index| self.domains[index].retired)
+        {
+            return Ok(());
+        }
+        if self.domains[SETTLEMENT_CONTROL].attempted {
+            if self.physical_control_retired {
+                self.domains[SETTLEMENT_CONTROL].retire()?;
+            }
+        } else if self.domains[RUNNER].retired {
+            // This same actual runner joined/unsubmitted after never entering
+            // begin_receiver, which burns before the boxed receiver and any endpoint dispatch.
+            self.domains[SETTLEMENT_CONTROL].retire_unused()?;
+        }
+        Ok(())
+    }
+    fn after_runner_retired(&mut self) -> BudgetResult<()> {
+        for index in [PROCESS, WORK, VALUES] {
+            if !self.domains[index].attempted && !self.domains[index].retired {
+                self.domains[index].retire_unused()?;
+            }
+        }
+        self.settle_physical_intersection()
+    }
 }
 pub(super) struct NativeState(Mutex<State>);
 impl NativeState {
@@ -335,14 +373,7 @@ impl ReadingOperationAccount {
         {
             return Err(BudgetFailure::InvalidClaim);
         }
-        let control = std::mem::size_of::<StartupInner>()
-            .checked_add(ARC_HEADER_BYTES)
-            .and_then(|v| v.checked_add(MUTEX_BACKING_BYTES))
-            .and_then(|v| v.checked_add(std::mem::size_of::<NativeReaderStartupHold>()))
-            .and_then(|v| v.checked_add(std::mem::size_of::<NativeReaderProcessPayment>()))
-            .and_then(|v| v.checked_add(std::mem::size_of::<NativeReaderRunnerPayment>()))
-            .and_then(|v| v.checked_add(std::mem::size_of::<NativeReaderValueSettlement>()))
-            .ok_or(BudgetFailure::Limit)?;
+        let control = NativeReaderStartupHold::requested_control_bytes()?;
         let mut claims = [
             domains[PROCESS],
             if runner.is_some() {
@@ -430,6 +461,7 @@ impl ReadingOperationAccount {
             domains,
             fault: false,
             format_epoch_reaped: false,
+            physical_control_retired: false,
             escrow_control: None,
         }));
         drop(native.state());
@@ -447,6 +479,18 @@ impl ReadingOperationAccount {
 }
 
 impl NativeReaderStartupHold {
+    /// Same actual startup controller quote, no account/Scope constructor.
+    pub(crate) fn requested_control_bytes() -> BudgetResult<usize> {
+        std::mem::size_of::<StartupInner>()
+            .checked_add(ARC_HEADER_BYTES)
+            .and_then(|v| v.checked_add(MUTEX_BACKING_BYTES))
+            .and_then(|v| v.checked_add(std::mem::size_of::<NativeReaderStartupHold>()))
+            .and_then(|v| v.checked_add(std::mem::size_of::<NativeReaderProcessPayment>()))
+            .and_then(|v| v.checked_add(std::mem::size_of::<NativeReaderRunnerPayment>()))
+            .and_then(|v| v.checked_add(std::mem::size_of::<NativeReaderValueSettlement>()))
+            .ok_or(BudgetFailure::Limit)
+    }
+
     pub fn debit(&self) -> &ReaderStartupDebit {
         &self.debit
     }
@@ -672,14 +716,10 @@ fn retire(
     // read, credential, budget assignment or publication follows this proof.
     state.domains[domain].retire()?;
     if domain == RUNNER {
-        for index in [PROCESS, WORK, VALUES, SETTLEMENT_CONTROL] {
-            if !state.domains[index].attempted {
-                state.domains[index].retired = true;
-                state.domains[index].drop_payments();
-            }
-        }
+        state.after_runner_retired()
+    } else {
+        state.settle_physical_intersection()
     }
-    Ok(())
 }
 
 /// Process guard alias to the original state. Drop never claims actual reap.
@@ -728,7 +768,8 @@ impl NativeReaderRunnerPayment {
         }
         // Cleanup authenticates the original RUNNER debtor, independently of
         // PROCESS liveness: its physical reap normally precedes this task join.
-        runner.retire()
+        runner.retire()?;
+        state.after_runner_retired()
     }
     pub(crate) fn belongs_to(&self, original: &OperationAccount) -> bool {
         self.debit.matches(original, self.debit.correlation())
@@ -783,7 +824,8 @@ impl NativeReaderValueSettlement {
         if state.domains[WORK].retired {
             return Ok(());
         }
-        state.domains[WORK].retire()
+        state.domains[WORK].retire()?;
+        state.settle_physical_intersection()
     }
     /// Read-only identity of this actual original debtor. Neither this view
     /// nor a matching tuple constructs another settlement or credit.
@@ -877,7 +919,7 @@ impl NativeReaderValueSettlement {
         // Independent authenticated join/value facts may have retired either
         // domain already. The physical epoch fact itself is still once-only.
         state.format_epoch_reaped = true;
-        Ok(())
+        state.settle_physical_intersection()
     }
     pub(crate) fn local_unused_receiver_retired(
         &self,
@@ -933,7 +975,10 @@ impl NativeReaderValueSettlement {
         // Persistent Host backing is owned by the separate native base keeper.
         state.domains[VALUES].attempted = false;
         state.domains[VALUES].retire_unused()?;
-        state.domains[SETTLEMENT_CONTROL].retire()
+        // Actual unused receiver/token/endpoint free says nothing about the
+        // still-supervised Host/child socket ends. Keep this fact, not credit.
+        state.physical_control_retired = true;
+        state.settle_physical_intersection()
     }
     pub fn local_control_retired(&self, proof: ReaderSettlementControlRetired) -> BudgetResult<()> {
         self.retire_control(proof.correlation())
@@ -952,10 +997,16 @@ impl NativeReaderValueSettlement {
         if state.fault {
             return Err(BudgetFailure::Accounting);
         }
-        if !state.domains[WORK].retired || !state.domains[VALUES].retired {
+        if !state.domains[WORK].retired
+            || !state.domains[VALUES].retired
+            || state.physical_control_retired
+            || state.domains[SETTLEMENT_CONTROL].retired
+            || !state.domains[SETTLEMENT_CONTROL].attempted
+        {
             return Err(BudgetFailure::Closed);
         }
-        state.domains[SETTLEMENT_CONTROL].retire()
+        state.physical_control_retired = true;
+        state.settle_physical_intersection()
     }
 }
 

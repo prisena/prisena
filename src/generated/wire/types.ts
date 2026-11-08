@@ -1126,6 +1126,14 @@ export type FormatAckDisposition = ("unspecified" | "accepted" | "installed" | "
  * via the `definition` "FormatJobEvent".
  */
 export type FormatJobEvent = ({
+    readonly evidence: HdfsReaderTestEvidence;
+    readonly jobId: string;
+    readonly kind: "readerTestEvidence";
+} | {
+    readonly jobId: string;
+    readonly kind: "readerTestReached";
+    readonly reached: HdfsReaderTestEcho;
+} | {
     readonly jobId: string;
     readonly kind: "submitted";
 } | {
@@ -1327,6 +1335,23 @@ export type HdfsMountedRootCheckOutcome = ({
     readonly failure: HdfsCheckFailure;
     readonly kind: "refused";
 });
+export type HdfsReaderTestEvidenceAvailability = ("reported" | "unavailable");
+/**
+ * Descriptive state of one native output generation, not its slot's physical free.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "HdfsReaderTestGenerationObservation".
+ */
+export type HdfsReaderTestGenerationObservation = ("unused" | "retired" | "unavailable");
+export type HdfsReaderTestOutcome = ("done" | "failed" | "closed");
+/**
+ * Finite same-Reader acceptance positions. A selector grants no authority.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "HdfsReaderTestPhase".
+ */
+export type HdfsReaderTestPhase = ("afterInitial" | "afterData" | "beforeFinal");
+export type HdfsReaderTestWithheldAckCode = "hdfsReaderTestPostSubmittedWithheldAck";
 export type HdfsRootCheckBasis = "serverReported";
 /**
  * The native application's latest status of the saved WebView frame policy. This is a runtime observation, never a stored preference or proof of a particular callback or display refresh rate.
@@ -1804,6 +1829,7 @@ export type PreferenceMutationRequest = ({
     readonly domain: SettingsDomain;
     readonly kind: "resetDomain";
 });
+export type ProbeStage = ("notAttempted" | "socket" | "initialCapacity" | "configureCapacity" | "connect" | "connectCompletion" | "canaryOpen" | "capacityRejected");
 export type ProtectionPresetV1 = "aes256Sha2GssapiPrivacyV1";
 export type QueryCaptureIncompleteReasonV1 = ("producersStillRunning" | "producerTrackingUnavailable");
 export type QueryCaptureNotKeptReasonV1 = (("exceedsBudget" | "freezeFailed" | "canceledWhileKeeping") | "deliveryInterrupted");
@@ -2469,6 +2495,8 @@ export interface WireRoots {
     readonly HdfsConnectionCheckResponse: HdfsConnectionCheckResponse;
     readonly HdfsMountedRootCheckRequest: HdfsMountedRootCheckRequest;
     readonly HdfsMountedRootCheckResponse: HdfsMountedRootCheckResponse;
+    readonly HdfsReaderTestReleaseRequest: HdfsReaderTestReleaseRequest;
+    readonly HdfsReaderTestWithheldAckRejection: HdfsReaderTestWithheldAckRejection;
     readonly LocalOpenSourceCancelRequest: LocalOpenSourceCancelRequest;
     readonly LocalOpenSourceCancelResponse: LocalOpenSourceCancelResponse;
     readonly LocalOpenSourceRequest: LocalOpenSourceRequest;
@@ -3894,6 +3922,14 @@ export interface FormatDispatchRequest {
     readonly privatePayload: {
         readonly [k: string]: unknown;
     };
+    /**
+     * Explicit default-off native acceptance selector, never plugin payload.
+     */
+    readonly readerTestBarrier?: HdfsReaderTestPhase;
+    /**
+     * Explicit native test fault; ordinary builds reject before Task issuance.
+     */
+    readonly readerTestWithholdDispatchAck?: boolean;
     readonly target: FormatJobTarget;
 }
 /**
@@ -4272,6 +4308,2012 @@ export interface HdfsMountedRootCheckResponse {
 }
 export interface HdfsMountedRootSettingsV1 {
     readonly absolutePath: string;
+}
+export interface HdfsReaderTestAttemptPlan {
+    readonly grantDatanode: number;
+    readonly grantFinal: number;
+    readonly grantNamenode: number;
+    readonly originalPhysicalCap: number;
+}
+/**
+ * Exact bounded echo of all12 genuine Reader correlation fingerprints and its actual Reached frame. Integers use fixed big-endian bytes, so JavaScript cannot round an epoch/ordinal/deadline before echoing it. No input is money.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "HdfsReaderTestEcho".
+ */
+export interface HdfsReaderTestEcho {
+    /**
+     * @minItems 32
+     * @maxItems 32
+     */
+    readonly barrierNonce: [
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        ...readonly (number)[]
+    ];
+    /**
+     * @minItems 32
+     * @maxItems 32
+     */
+    readonly bootstrapDigest: [
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        ...readonly (number)[]
+    ];
+    /**
+     * @minItems 8
+     * @maxItems 8
+     */
+    readonly connectionRevision: [
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        ...readonly (number)[]
+    ];
+    /**
+     * @minItems 12
+     * @maxItems 12
+     */
+    readonly correlation: [
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        ...readonly ([
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ])[]
+    ];
+    /**
+     * @minItems 8
+     * @maxItems 8
+     */
+    readonly eventOrdinal: [
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        ...readonly (number)[]
+    ];
+    /**
+     * @minItems 8
+     * @maxItems 8
+     */
+    readonly holdDeadlineNs: [
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        ...readonly (number)[]
+    ];
+    readonly phase: HdfsReaderTestPhase;
+    /**
+     * @minItems 8
+     * @maxItems 8
+     */
+    readonly rangeOrdinal: [
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        ...readonly (number)[]
+    ];
+    /**
+     * @minItems 32
+     * @maxItems 32
+     */
+    readonly supplyNonce: [
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        ...readonly (number)[]
+    ];
+}
+/**
+ * No missing report is represented as zero counters or a successful reap. hostReapObserved comes only from the Host's opaque actual-reap view; it does not describe Host task/Format aliases or complete original account-zero.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "HdfsReaderTestEvidence".
+ */
+export interface HdfsReaderTestEvidence {
+    readonly attemptPlan: (HdfsReaderTestAttemptPlan | null);
+    readonly availability: HdfsReaderTestEvidenceAvailability;
+    /**
+     * @minItems 32
+     * @maxItems 32
+     */
+    readonly bootstrapDigest: ([
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        ...readonly (number)[]
+    ] | null);
+    /**
+     * @minItems 8
+     * @maxItems 8
+     */
+    readonly connectionRevision: ([
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        ...readonly (number)[]
+    ] | null);
+    /**
+     * @minItems 12
+     * @maxItems 12
+     */
+    readonly correlation: ([
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        ...readonly ([
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ])[]
+    ] | null);
+    /**
+     * @minItems 25
+     * @maxItems 25
+     */
+    readonly counters: ([
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        ...readonly ([
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ])[]
+    ] | null);
+    readonly failureCode: (number | null);
+    readonly hostReapObserved: boolean;
+    readonly observation: (HdfsReaderTestObservation | null);
+    readonly outcome: (HdfsReaderTestOutcome | null);
+    readonly phase: (HdfsReaderTestPhase | null);
+    readonly withheldAckCut: (HdfsReaderTestWithheldAckCut | null);
+}
+export interface HdfsReaderTestObservation {
+    readonly attemptsAdmitted: number;
+    /**
+     * @minItems 32
+     * @maxItems 32
+     */
+    readonly barrierNonce: [
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        ...readonly (number)[]
+    ];
+    /**
+     * @minItems 32
+     * @maxItems 32
+     */
+    readonly bindingDigest: [
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        ...readonly (number)[]
+    ];
+    /**
+     * @minItems 32
+     * @maxItems 32
+     */
+    readonly bootstrapDigest: [
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        ...readonly (number)[]
+    ];
+    /**
+     * @minItems 32
+     * @maxItems 32
+     */
+    readonly fixtureTag: [
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        ...readonly (number)[]
+    ];
+    readonly flags: number;
+    readonly live: HdfsReaderTestSnapshot;
+    readonly peak: HdfsReaderTestSnapshot;
+    /**
+     * @minItems 32
+     * @maxItems 32
+     */
+    readonly planDigest: [
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        ...readonly (number)[]
+    ];
+    /**
+     * @minItems 7
+     * @maxItems 7
+     */
+    readonly results: [
+        ProbeResult,
+        ProbeResult,
+        ProbeResult,
+        ProbeResult,
+        ProbeResult,
+        ProbeResult,
+        ProbeResult,
+        ...readonly (ProbeResult)[]
+    ];
+    /**
+     * @minItems 32
+     * @maxItems 32
+     */
+    readonly supplyNonce: [
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        ...readonly (number)[]
+    ];
+}
+/**
+ * Complete production original-account sample at the named Released-confirmation cut. All twelve values are exact big-endian u64 words, ordered bytes, kerberosBytes, ipcBytes, retainedBytes, nnChannels, dnAttempts, queuedOperations, tasks, readers, directories, entries, cursors. Includes all then-live observer/control/native debt; never a final-zero fact.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "HdfsReaderTestOriginalAccountSnapshot".
+ */
+export interface HdfsReaderTestOriginalAccountSnapshot {
+    readonly accountingFault: boolean;
+    readonly admissionClosed: boolean;
+    /**
+     * @minItems 12
+     * @maxItems 12
+     */
+    readonly live: [
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        [
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ],
+        ...readonly ([
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            number,
+            ...readonly (number)[]
+        ])[]
+    ];
+}
+/**
+ * Feature-only HD16 command. Actual Window and Job lookup precedes the same fixed-slot controller's complete echo/deadline/one-shot release gate.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "HdfsReaderTestReleaseRequest".
+ */
+export interface HdfsReaderTestReleaseRequest {
+    readonly abort: boolean;
+    readonly jobId: string;
+    readonly reached: HdfsReaderTestEcho;
+}
+/**
+ * Descriptive bounded test evidence; these values grant no source, payment or account-zero authority. Exact u64 values cross as big-endian bytes.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "HdfsReaderTestSnapshot".
+ */
+export interface HdfsReaderTestSnapshot {
+    /**
+     * @minItems 8
+     * @maxItems 8
+     */
+    readonly bytes: [
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        ...readonly (number)[]
+    ];
+    readonly datanodeAttempts: number;
+    /**
+     * @minItems 8
+     * @maxItems 8
+     */
+    readonly ipcBytes: [
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        ...readonly (number)[]
+    ];
+    /**
+     * @minItems 8
+     * @maxItems 8
+     */
+    readonly kerberosBytes: [
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        ...readonly (number)[]
+    ];
+    readonly namenodeChannels: number;
+    readonly queues: number;
+    readonly tasks: number;
+}
+export interface HdfsReaderTestWithheldAckCut {
+    readonly mode: HdfsReaderTestWithheldAckCode;
+    readonly nativeSubmittedObserved: boolean;
+    readonly originalCancelRequested: boolean;
+    readonly originalLiveAtCut: HdfsReaderTestSnapshot;
+}
+/**
+ * Same accepted Job's fixed test-only deferred rejection. No value is a payer, source, credit, join or whole-original retirement receipt.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "HdfsReaderTestWithheldAckRejection".
+ */
+export interface HdfsReaderTestWithheldAckRejection {
+    readonly code: HdfsReaderTestWithheldAckCode;
+    readonly hostRunnerJoined: (boolean | null);
+    readonly jobId: string;
+    readonly lastNativeAliasRetired: (boolean | null);
+    readonly originalLiveAtReleasedConfirmation: HdfsReaderTestOriginalAccountSnapshot;
+    /**
+     * Progress, Evidence and Terminal in that fixed order.
+     *
+     * @minItems 3
+     * @maxItems 3
+     */
+    readonly outputGenerations: [
+        HdfsReaderTestGenerationObservation,
+        HdfsReaderTestGenerationObservation,
+        HdfsReaderTestGenerationObservation,
+        ...readonly (HdfsReaderTestGenerationObservation)[]
+    ];
+    /**
+     * @minItems 8
+     * @maxItems 8
+     */
+    readonly releasedRequestOrdinal: [
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        ...readonly (number)[]
+    ];
+    readonly sourcePhysicalRetired: (boolean | null);
+    readonly succeededObservedBeforeRelease: boolean;
+    readonly wholeOriginalZero: (boolean | null);
 }
 export interface HostSessionAttachment {
     readonly sessionHandle: string;
@@ -5126,6 +7168,24 @@ export interface PluginRecognitionV1 {
 export interface PresentationChoiceChanged {
     readonly choice: (string | null);
     readonly key: string;
+}
+/**
+ * No raw descriptor is exposed. A successful open's numeric FD is normalized to result 0; failures preserve the actual positive OS error number.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "ProbeResult".
+ */
+export interface ProbeResult {
+    readonly closeError: number;
+    readonly configuredReceiveBytes: number;
+    readonly configuredSendBytes: number;
+    readonly fdFlags: number;
+    readonly initialReceiveBytes: number;
+    readonly initialSendBytes: number;
+    readonly operationResult: number;
+    readonly osError: number;
+    readonly pollResult: number;
+    readonly stage: ProbeStage;
 }
 export interface PublishedGeneratedOutput {
     readonly byteCount: number;

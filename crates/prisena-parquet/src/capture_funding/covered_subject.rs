@@ -288,3 +288,11 @@ pub(super) fn finish_capture<C: ParquetCaptureFunding>(
     })?;
     Ok(FundedParquetSubject { capture })
 }
+
+pub(super) fn captured_subject_layout() -> std::alloc::Layout {
+    std::alloc::Layout::new::<CapturedSubject>()
+}
+pub(super) fn captured_subject_arc_layout<L>()
+-> std::result::Result<std::alloc::Layout, std::alloc::LayoutError> {
+    super::arc_layout::<super::CaptureValue<CapturedSubject, L>>()
+}

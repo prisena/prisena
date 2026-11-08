@@ -1,10 +1,10 @@
-use super::{util, StreamDependency, StreamId};
+use super::{StreamDependency, StreamId, util};
 use crate::ext::Protocol;
 use crate::frame::{Error, Frame, Head, Kind};
 use crate::hpack::{self, BytesStr};
 
 use http::header::{self, HeaderName, HeaderValue};
-use http::{uri, HeaderMap, Method, Request, StatusCode, Uri};
+use http::{HeaderMap, Method, Request, StatusCode, Uri, uri};
 
 use bytes::{Buf, BufMut, Bytes, BytesMut};
 
@@ -118,8 +118,10 @@ const ALL: u8 = END_STREAM | END_HEADERS | PADDED | PRIORITY;
 
 impl PartialEq for HeaderBlock {
     fn eq(&self, other: &Self) -> bool {
-        self.fields == other.fields && self.field_size == other.field_size
-            && self.is_over_size == other.is_over_size && self.pseudo == other.pseudo
+        self.fields == other.fields
+            && self.field_size == other.field_size
+            && self.is_over_size == other.is_over_size
+            && self.pseudo == other.pseudo
     }
 }
 impl Eq for HeaderBlock {}
@@ -127,6 +129,10 @@ impl Eq for HeaderBlock {}
 // ===== impl Headers =====
 
 impl Headers {
+    pub(crate) fn native_write_payload_capacity(&self) -> Result<usize, Error> {
+        self.header_block.native_hpack_capacity()
+    }
+
     /// Create a new HEADERS frame
     pub fn new(stream_id: StreamId, pseudo: Pseudo, fields: HeaderMap) -> Self {
         Headers {
@@ -170,12 +176,16 @@ impl Headers {
         Self::load_scoped(head, src, None)
     }
     pub fn load_native(
-        head: Head, src: BytesMut, scope: &bytes::native_funding::ScopeRef,
+        head: Head,
+        src: BytesMut,
+        scope: &bytes::native_funding::ScopeRef,
     ) -> Result<(Self, BytesMut), Error> {
         Self::load_scoped(head, src, Some(scope))
     }
     fn load_scoped(
-        head: Head, mut src: BytesMut, scope: Option<&bytes::native_funding::ScopeRef>,
+        head: Head,
+        mut src: BytesMut,
+        scope: Option<&bytes::native_funding::ScopeRef>,
     ) -> Result<(Self, BytesMut), Error> {
         let flags = HeadersFlag(head.flag());
         let mut pad = 0;
@@ -255,30 +265,43 @@ impl Headers {
         self.header_block.load(src, max_header_list_size, decoder)
     }
 
-    pub(crate) fn set_native_read_binding(&mut self, binding: crate::native_read::NativeCurrentReadBinding) {
+    pub(crate) fn set_native_read_binding(
+        &mut self,
+        binding: crate::native_read::NativeCurrentReadBinding,
+    ) {
         self.header_block.native_read_binding = Some(binding);
     }
-    pub(crate) fn native_read_binding(&self) -> Option<crate::native_read::NativeCurrentReadBinding> {
+    pub(crate) fn native_read_binding(
+        &self,
+    ) -> Option<crate::native_read::NativeCurrentReadBinding> {
         self.header_block.native_read_binding.clone()
     }
     pub fn physical_scope(&self) -> Option<bytes::native_funding::ScopeRef> {
         self.header_block.native_scope.clone()
     }
     pub fn load_hpack_native(
-        &mut self, src: &mut BytesMut, max_header_list_size: usize,
-        decoder: &mut hpack::Decoder, scope: &bytes::native_funding::ScopeRef,
+        &mut self,
+        src: &mut BytesMut,
+        max_header_list_size: usize,
+        decoder: &mut hpack::Decoder,
+        scope: &bytes::native_funding::ScopeRef,
     ) -> Result<(), Error> {
-        if !matches!(self.header_block.native_scope.as_ref(), Some(bound) if bound.is_same_scope(scope)) {
+        if !matches!(self.header_block.native_scope.as_ref(), Some(bound) if bound.is_same_scope(scope))
+        {
             return Err(Error::Hpack(hpack::DecoderError::NativeFunding));
         }
-        self.header_block.load_scoped(src, max_header_list_size, decoder, Some(scope))
+        self.header_block
+            .load_scoped(src, max_header_list_size, decoder, Some(scope))
     }
     /// Bind only already-paid fields and make separate paid pseudo copies.
     /// The actual caller still owes all containing Request/queue/frame shells.
     pub fn try_attach_native_scope(
-        mut self, scope: &bytes::native_funding::ScopeRef,
+        mut self,
+        scope: &bytes::native_funding::ScopeRef,
     ) -> Result<Self, Error> {
-        self.header_block.fields.validate_native_scope(scope)
+        self.header_block
+            .fields
+            .validate_native_scope(scope)
             .map_err(|_| Error::Hpack(hpack::DecoderError::NativeFunding))?;
         self.header_block.pseudo = self.header_block.pseudo.try_copy_native(scope)?;
         self.header_block.native_scope = Some(scope.clone());
@@ -351,10 +374,15 @@ impl Headers {
     }
 
     pub fn try_encode_native(
-        self, encoder: &mut hpack::Encoder, dst: &mut EncodeBuf<'_>,
+        self,
+        encoder: &mut hpack::Encoder,
+        dst: &mut EncodeBuf<'_>,
     ) -> Result<Option<Continuation>, Error> {
         let head = self.head();
-        Ok(self.header_block.try_into_encoding_native(encoder)?.encode(&head, dst, |_| {}))
+        Ok(self
+            .header_block
+            .try_into_encoding_native(encoder)?
+            .encode(&head, dst, |_| {}))
     }
     fn head(&self) -> Head {
         Head::new(Kind::Headers, self.flags.into(), self.stream_id)
@@ -421,6 +449,13 @@ pub enum PushPromiseHeaderError {
 }
 
 impl PushPromise {
+    pub(crate) fn native_write_payload_capacity(&self) -> Result<usize, Error> {
+        self.header_block
+            .native_hpack_capacity()?
+            .checked_add(4)
+            .ok_or(Error::Hpack(hpack::DecoderError::NativeFunding))
+    }
+
     pub fn new(
         stream_id: StreamId,
         promised_id: StreamId,
@@ -486,12 +521,16 @@ impl PushPromise {
         Self::load_scoped(head, src, None)
     }
     pub fn load_native(
-        head: Head, src: BytesMut, scope: &bytes::native_funding::ScopeRef,
+        head: Head,
+        src: BytesMut,
+        scope: &bytes::native_funding::ScopeRef,
     ) -> Result<(Self, BytesMut), Error> {
         Self::load_scoped(head, src, Some(scope))
     }
     fn load_scoped(
-        head: Head, mut src: BytesMut, scope: Option<&bytes::native_funding::ScopeRef>,
+        head: Head,
+        mut src: BytesMut,
+        scope: Option<&bytes::native_funding::ScopeRef>,
     ) -> Result<(Self, BytesMut), Error> {
         let flags = PushPromiseFlag(head.flag());
         let mut pad = 0;
@@ -559,20 +598,28 @@ impl PushPromise {
         self.header_block.load(src, max_header_list_size, decoder)
     }
 
-    pub(crate) fn set_native_read_binding(&mut self, binding: crate::native_read::NativeCurrentReadBinding) {
+    pub(crate) fn set_native_read_binding(
+        &mut self,
+        binding: crate::native_read::NativeCurrentReadBinding,
+    ) {
         self.header_block.native_read_binding = Some(binding);
     }
     pub fn physical_scope(&self) -> Option<bytes::native_funding::ScopeRef> {
         self.header_block.native_scope.clone()
     }
     pub fn load_hpack_native(
-        &mut self, src: &mut BytesMut, max_header_list_size: usize,
-        decoder: &mut hpack::Decoder, scope: &bytes::native_funding::ScopeRef,
+        &mut self,
+        src: &mut BytesMut,
+        max_header_list_size: usize,
+        decoder: &mut hpack::Decoder,
+        scope: &bytes::native_funding::ScopeRef,
     ) -> Result<(), Error> {
-        if !matches!(self.header_block.native_scope.as_ref(), Some(bound) if bound.is_same_scope(scope)) {
+        if !matches!(self.header_block.native_scope.as_ref(), Some(bound) if bound.is_same_scope(scope))
+        {
             return Err(Error::Hpack(hpack::DecoderError::NativeFunding));
         }
-        self.header_block.load_scoped(src, max_header_list_size, decoder, Some(scope))
+        self.header_block
+            .load_scoped(src, max_header_list_size, decoder, Some(scope))
     }
     pub fn stream_id(&self) -> StreamId {
         self.stream_id
@@ -613,13 +660,18 @@ impl PushPromise {
     }
 
     pub fn try_encode_native(
-        self, encoder: &mut hpack::Encoder, dst: &mut EncodeBuf<'_>,
+        self,
+        encoder: &mut hpack::Encoder,
+        dst: &mut EncodeBuf<'_>,
     ) -> Result<Option<Continuation>, Error> {
         let head = self.head();
         let promised_id = self.promised_id;
-        Ok(self.header_block.try_into_encoding_native(encoder)?.encode(&head, dst, |dst| {
-            dst.put_u32(promised_id.into());
-        }))
+        Ok(self
+            .header_block
+            .try_into_encoding_native(encoder)?
+            .encode(&head, dst, |dst| {
+                dst.put_u32(promised_id.into());
+            }))
     }
     fn head(&self) -> Head {
         Head::new(Kind::PushPromise, self.flags.into(), self.stream_id)
@@ -651,16 +703,34 @@ impl fmt::Debug for PushPromise {
 // ===== impl Continuation =====
 
 impl Continuation {
+    pub(crate) fn native_write_payload_remaining(&self) -> usize {
+        self.header_block.hpack.remaining()
+    }
+
     pub fn physical_scope(&self) -> Option<bytes::native_funding::ScopeRef> {
         self.header_block.native_scope.clone()
     }
     pub fn try_encode_native(self, dst: &mut EncodeBuf<'_>) -> Result<Option<Continuation>, Error> {
-        let scope = self.header_block.native_scope.as_ref()
+        let scope = self
+            .header_block
+            .native_scope
+            .as_ref()
             .ok_or(Error::Hpack(hpack::DecoderError::NativeFunding))?;
-        let actual = self.header_block.hpack.native_requested_layouts()
+        let actual = self
+            .header_block
+            .hpack
+            .native_requested_layouts()
             .map_err(|_| Error::Hpack(hpack::DecoderError::NativeFunding))?;
-        let share = [bytes::native_funding::IpcSubshare { layout_index: 0, bytes: actual[0].layout.size() }];
-        self.header_block.hpack.try_attach_native_scope_request(scope, bytes::native_funding::IpcCharge::Subshares(&share))
+        let share = [bytes::native_funding::IpcSubshare {
+            layout_index: 0,
+            bytes: actual[0].layout.size(),
+        }];
+        self.header_block
+            .hpack
+            .try_attach_native_scope_request(
+                scope,
+                bytes::native_funding::IpcCharge::Subshares(&share),
+            )
             .map_err(|_| Error::Hpack(hpack::DecoderError::NativeFunding))?;
         Ok(self.encode(dst))
     }
@@ -690,7 +760,7 @@ impl Pseudo {
                         _ => return Err(Error::Hpack(hpack::DecoderError::InvalidPseudoheader)),
                     }
                 }
-            }
+            };
         }
         copy!(method, Method, b":method");
         copy!(scheme, Scheme, b":scheme");
@@ -704,7 +774,9 @@ impl Pseudo {
     /// allocator runs. The original input URI/Method/base owners remain the
     /// caller's separate pre-adoption obligation; no old backing is laundered.
     pub fn request_native(
-        method: Method, uri: Uri, protocol: Option<Protocol>,
+        method: Method,
+        uri: Uri,
+        protocol: Option<Protocol>,
         scope: &bytes::native_funding::ScopeRef,
     ) -> Result<Self, Error> {
         use crate::hpack::Header;
@@ -717,8 +789,18 @@ impl Pseudo {
             _ => return Err(Error::Hpack(hpack::DecoderError::InvalidPseudoheader)),
         }
         if !ordinary_connect {
-            let path = parts.path_and_query.as_ref().map(|value| value.as_str()).unwrap_or("");
-            let path = if !path.is_empty() { path } else if options { "*" } else { "/" };
+            let path = parts
+                .path_and_query
+                .as_ref()
+                .map(|value| value.as_str())
+                .unwrap_or("");
+            let path = if !path.is_empty() {
+                path
+            } else if options {
+                "*"
+            } else {
+                "/"
+            };
             match Header::new_native(b":path", path.as_bytes(), scope)? {
                 Header::Path(path) => pseudo.path = Some(path),
                 _ => return Err(Error::Hpack(hpack::DecoderError::InvalidPseudoheader)),
@@ -1042,14 +1124,21 @@ impl HeaderBlock {
         self.load_scoped(src, max_header_list_size, decoder, None)
     }
     fn load_scoped(
-        &mut self, src: &mut BytesMut, max_header_list_size: usize,
-        decoder: &mut hpack::Decoder, scope: Option<&bytes::native_funding::ScopeRef>,
+        &mut self,
+        src: &mut BytesMut,
+        max_header_list_size: usize,
+        decoder: &mut hpack::Decoder,
+        scope: Option<&bytes::native_funding::ScopeRef>,
     ) -> Result<(), Error> {
         match scope {
-            Some(scope) => self.fields.validate_native_scope(scope)
+            Some(scope) => self
+                .fields
+                .validate_native_scope(scope)
                 .map_err(|_| Error::Hpack(hpack::DecoderError::NativeFunding))?,
-            None if self.native_scope.is_some() => return Err(Error::Hpack(hpack::DecoderError::NativeFunding)),
-            None => {},
+            None if self.native_scope.is_some() => {
+                return Err(Error::Hpack(hpack::DecoderError::NativeFunding));
+            }
+            None => {}
         }
         let mut native_refused = false;
         let mut reg = !self.fields.is_empty();
@@ -1163,7 +1252,9 @@ impl HeaderBlock {
             Some(scope) => decoder.decode_native(&mut cursor, scope, on_header),
             None => decoder.decode(&mut cursor, on_header),
         };
-        if native_refused { return Err(Error::Hpack(hpack::DecoderError::NativeFunding)); }
+        if native_refused {
+            return Err(Error::Hpack(hpack::DecoderError::NativeFunding));
+        }
 
         match res {
             Ok(()) => {}
@@ -1186,31 +1277,66 @@ impl HeaderBlock {
         Ok(())
     }
 
-    fn try_into_encoding_native(mut self, encoder: &mut hpack::Encoder) -> Result<EncodingHeaderBlock, Error> {
-        use bytes::native_funding::{IpcCharge, IpcSubshare};
-        let scope = self.native_scope.take().ok_or(Error::Hpack(hpack::DecoderError::NativeFunding))?;
-        self.fields.validate_native_scope(&scope).map_err(|_| Error::Hpack(hpack::DecoderError::NativeFunding))?;
+    fn native_hpack_capacity(&self) -> Result<usize, Error> {
         let mut capacity = 32usize;
         for (name, value) in &self.fields {
-            capacity = capacity.checked_add(name.as_str().len()).and_then(|v| v.checked_add(value.len()))
-                .and_then(|v| v.checked_add(32)).ok_or(Error::Hpack(hpack::DecoderError::NativeFunding))?;
+            capacity = capacity
+                .checked_add(name.as_str().len())
+                .and_then(|v| v.checked_add(value.len()))
+                .and_then(|v| v.checked_add(32))
+                .ok_or(Error::Hpack(hpack::DecoderError::NativeFunding))?;
         }
         macro_rules! quote {
             ($field:ident, $name:expr) => {
                 if let Some(value) = &self.pseudo.$field {
-                    capacity = capacity.checked_add($name.len()).and_then(|v| v.checked_add(value.as_str().len()))
-                        .and_then(|v| v.checked_add(32)).ok_or(Error::Hpack(hpack::DecoderError::NativeFunding))?;
+                    capacity = capacity
+                        .checked_add($name.len())
+                        .and_then(|v| v.checked_add(value.as_str().len()))
+                        .and_then(|v| v.checked_add(32))
+                        .ok_or(Error::Hpack(hpack::DecoderError::NativeFunding))?;
                 }
-            }
+            };
         }
-        quote!(method, ":method"); quote!(scheme, ":scheme"); quote!(authority, ":authority");
-        quote!(path, ":path"); quote!(protocol, ":protocol"); quote!(status, ":status");
-        let share = [IpcSubshare { layout_index: 0, bytes: capacity }];
-        let mut hpack = BytesMut::try_with_native_capacity_request(capacity, &scope, IpcCharge::Subshares(&share))
+        quote!(method, ":method");
+        quote!(scheme, ":scheme");
+        quote!(authority, ":authority");
+        quote!(path, ":path");
+        quote!(protocol, ":protocol");
+        quote!(status, ":status");
+        Ok(capacity)
+    }
+    fn try_into_encoding_native(
+        mut self,
+        encoder: &mut hpack::Encoder,
+    ) -> Result<EncodingHeaderBlock, Error> {
+        use bytes::native_funding::{IpcCharge, IpcSubshare};
+        let scope = self
+            .native_scope
+            .take()
+            .ok_or(Error::Hpack(hpack::DecoderError::NativeFunding))?;
+        self.fields
+            .validate_native_scope(&scope)
             .map_err(|_| Error::Hpack(hpack::DecoderError::NativeFunding))?;
-        let headers = Iter { pseudo: Some(self.pseudo), fields: self.fields.into_iter() };
+        let capacity = self.native_hpack_capacity()?;
+        let share = [IpcSubshare {
+            layout_index: 0,
+            bytes: capacity,
+        }];
+        let mut hpack = BytesMut::try_with_native_capacity_request(
+            capacity,
+            &scope,
+            IpcCharge::Subshares(&share),
+        )
+        .map_err(|_| Error::Hpack(hpack::DecoderError::NativeFunding))?;
+        let headers = Iter {
+            pseudo: Some(self.pseudo),
+            fields: self.fields.into_iter(),
+        };
         encoder.encode_native(headers, &mut hpack, &scope)?;
-        Ok(EncodingHeaderBlock { hpack: hpack.freeze(), native_scope: Some(scope) })
+        Ok(EncodingHeaderBlock {
+            hpack: hpack.freeze(),
+            native_scope: Some(scope),
+        })
     }
     fn into_encoding(self, encoder: &mut hpack::Encoder) -> EncodingHeaderBlock {
         let mut hpack = BytesMut::new();
@@ -1268,7 +1394,7 @@ fn decoded_header_size(name: usize, value: usize) -> usize {
 mod test {
     use super::*;
     use crate::frame;
-    use crate::hpack::{huffman, Encoder};
+    use crate::hpack::{Encoder, huffman};
 
     #[test]
     fn test_nameless_header_at_resume() {
@@ -1308,9 +1434,11 @@ mod test {
 
         dst.clear();
 
-        assert!(continuation
-            .encode(&mut (&mut dst).limit(frame::HEADER_LEN + 16))
-            .is_none());
+        assert!(
+            continuation
+                .encode(&mut (&mut dst).limit(frame::HEADER_LEN + 16))
+                .is_none()
+        );
 
         world.extend_from_slice(&dst[9..12]);
         assert_eq!("world", huff_decode(&world));

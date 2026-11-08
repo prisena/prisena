@@ -14,7 +14,7 @@ path = "../../src/lib.rs"
 
 [features]
 "_tls-any" = []
-"channel" = ["dep:hyper", "hyper?/client", "dep:hyper-util", "hyper-util?/client-legacy", "dep:tower", "tower?/balance", "tower?/buffer", "tower?/discover", "tower?/limit", "tower?/load-shed", "tower?/util", "dep:tokio", "tokio?/time", "dep:hyper-timeout"]
+"channel" = ["dep:hyper", "hyper?/client", "hyper?/native-current-funding", "dep:hyper-util", "hyper-util?/client-legacy", "dep:tower", "tower?/balance", "tower?/buffer", "tower?/native-current-funding", "tower?/discover", "tower?/limit", "tower?/load-shed", "tower?/util", "dep:tokio", "tokio?/time", "tokio?/native-current-funding", "dep:hyper-timeout"]
 "codegen" = ["dep:async-trait"]
 "default" = ["router", "transport", "codegen"]
 "deflate" = []
@@ -235,7 +235,15 @@ app_graph_windows_sys_0_61_2 = { package = "windows-sys", version = "=0.61.2", d
 app_graph_zeroize_1_9_0 = { package = "zeroize", version = "=1.9.0", default-features = false }
 
 [patch.crates-io]
-bytes = { path = "../../../bytes" }
-http = { path = "../../../http" }
-h2 = { path = "../../../h2" }
-hyper = { path = "../../../hyper" }
+bytes={path="../../../bytes"}
+http={path="../../../http"}
+h2={path="../../../h2"}
+hyper={path="../../../hyper"}
+tokio = {path="../../../tokio"}
+
+tokio-util = {path="../../../tokio-util"}
+
+tower = {path="../../../tower"}
+
+[patch.crates-io.want]
+path="../../../want"

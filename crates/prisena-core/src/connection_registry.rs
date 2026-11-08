@@ -179,7 +179,7 @@ impl HdfsConnectionCheckRuntime {
             .reserve_persistent_owned(layout)
             .map_err(|_| Failure::Funding)?;
         let prepared = (|| {
-            let runtime = HdfsHostRuntime::new()?;
+            let runtime = HdfsHostRuntime::new_for_compiled_reader()?;
             let qualification = DriverTaskQualification::selected(&runtime)?;
             let (submitter, driver) = HdfsProcessDriver::start(runtime.handle(), &qualification)?;
             let stop = Arc::new(HdfsCheckRuntimeStop {
@@ -1279,6 +1279,14 @@ impl ConnectionAuthority {
 
     pub fn evidence_settings(&self) -> EffectiveEvidence {
         self.settings.snapshot().evidence().effective()
+    }
+
+    /// Native source reads only the committed policy revision under the
+    /// existing registry guard. No connection/mount projection or String/Vec
+    /// owner is built merely to freeze one Job's typed policy.
+    #[cfg(target_os = "macos")]
+    pub fn native_worker_job_policy_revision(&self) -> u64 {
+        self.settings.snapshot().document_revision()
     }
 
     pub fn worker_job_settings(&self) -> WorkerJobSettingsV1 {

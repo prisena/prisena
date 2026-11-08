@@ -254,8 +254,8 @@ impl HostChannelJob {
                     }),
                     timeout,
                 )?
-                .map_err(super::map_rpc_status)?;
-            if super::decode_ack(ack)? != AckDisposition::Installed {
+                .disposition()?;
+            if ack != AckDisposition::Installed {
                 return Err(E::ProtocolFailure);
             }
             let ticket = crate::descriptor_lane::mint_ticket().map_err(|_| E::ProtocolFailure)?;
@@ -307,8 +307,8 @@ impl HostChannelJob {
                     }),
                     timeout,
                 )?
-                .map_err(super::map_rpc_status)?;
-            if super::decode_ack(ack)? != AckDisposition::Installed {
+                .disposition()?;
+            if ack != AckDisposition::Installed {
                 return Err(E::ProtocolFailure);
             }
             Ok(())
@@ -402,14 +402,16 @@ impl HostChannelJob {
             self.connection.control_timeout()?,
         );
         match result {
-            Ok(Ok(ack)) => {
-                if super::decode_ack(ack)? == AckDisposition::Installed {
+            Ok(outcome) => {
+                // SAME owned native ACK is borrowed to a scalar; its whole DTO
+                // physically drops before payment. Rejection stays the inner
+                // admitted outcome and does not masquerade as transport loss.
+                if outcome.disposition()? == AckDisposition::Installed {
                     Ok(())
                 } else {
                     Err(E::ProtocolFailure)
                 }
             }
-            Ok(Err(status)) => Err(super::map_rpc_status(status)),
             Err(error) => {
                 self.connection.fail_protocol();
                 Err(error)

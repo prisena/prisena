@@ -109,7 +109,7 @@ impl Workbench {
                 return Err(funding_error(SelectedHostErrorCode::InvalidState));
             }
             if intent == BrowserSourceIntent::FocusOrOpen
-                && let Some(session) = state.sessions.values().find(|session| {
+                && let Some(session) = state.sessions().find(|session| {
                     session.presentation.state == SessionPresentationState::Live
                         && session.route.connection.is_live()
                         && route.can_bind(&session.route)

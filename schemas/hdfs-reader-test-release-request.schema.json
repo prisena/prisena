@@ -1,0 +1,150 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "HdfsReaderTestEcho": {
+      "additionalProperties": false,
+      "description": "Exact bounded echo of all12 genuine Reader correlation fingerprints and its actual Reached frame. Integers use fixed big-endian bytes, so JavaScript cannot round an epoch/ordinal/deadline before echoing it. No input is money.",
+      "properties": {
+        "barrierNonce": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 32,
+          "minItems": 32,
+          "type": "array"
+        },
+        "bootstrapDigest": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 32,
+          "minItems": 32,
+          "type": "array"
+        },
+        "connectionRevision": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 8,
+          "minItems": 8,
+          "type": "array"
+        },
+        "correlation": {
+          "items": {
+            "items": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 32,
+            "minItems": 32,
+            "type": "array"
+          },
+          "maxItems": 12,
+          "minItems": 12,
+          "type": "array"
+        },
+        "eventOrdinal": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 8,
+          "minItems": 8,
+          "type": "array"
+        },
+        "holdDeadlineNs": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 8,
+          "minItems": 8,
+          "type": "array"
+        },
+        "phase": {
+          "$ref": "#/definitions/HdfsReaderTestPhase"
+        },
+        "rangeOrdinal": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 8,
+          "minItems": 8,
+          "type": "array"
+        },
+        "supplyNonce": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 32,
+          "minItems": 32,
+          "type": "array"
+        }
+      },
+      "required": [
+        "barrierNonce",
+        "bootstrapDigest",
+        "connectionRevision",
+        "correlation",
+        "eventOrdinal",
+        "holdDeadlineNs",
+        "phase",
+        "rangeOrdinal",
+        "supplyNonce"
+      ],
+      "type": "object"
+    },
+    "HdfsReaderTestPhase": {
+      "description": "Finite same-Reader acceptance positions. A selector grants no authority.",
+      "enum": [
+        "afterInitial",
+        "afterData",
+        "beforeFinal"
+      ],
+      "type": "string"
+    }
+  },
+  "description": "Feature-only HD16 command. Actual Window and Job lookup precedes the same fixed-slot controller's complete echo/deadline/one-shot release gate.",
+  "properties": {
+    "abort": {
+      "type": "boolean"
+    },
+    "jobId": {
+      "pattern": "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$",
+      "type": "string"
+    },
+    "reached": {
+      "$ref": "#/definitions/HdfsReaderTestEcho"
+    }
+  },
+  "required": [
+    "abort",
+    "jobId",
+    "reached"
+  ],
+  "title": "HdfsReaderTestReleaseRequest",
+  "type": "object",
+  "x-prisena-direction": "input"
+}

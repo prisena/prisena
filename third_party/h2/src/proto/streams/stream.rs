@@ -18,6 +18,7 @@ use std::time::Instant;
 /// (such as an accept queue), this is **not** tracked by a reference count.
 /// Thus, `ref_count` can be zero and the stream still has to be kept around.
 pub(super) struct Stream {
+    pub native_raw_read_route:Option<crate::native_read::NativeRawReadRoute>,
     pub native_read_binding: Option<crate::native_read::NativeCurrentReadBinding>,
     /// The h2 stream identifier
     pub id: StreamId,
@@ -99,7 +100,7 @@ pub(super) struct Stream {
     pub next_reset_expire: Option<store::Key>,
 
     /// Frames pending for this stream to read
-    pub pending_recv: buffer::Deque,
+    pub pending_recv: recv_buffer::Deque,
 
     /// When the RecvStream drop occurs, no data should be received.
     pub is_recv: bool,
@@ -161,6 +162,7 @@ impl Stream {
 
         Stream {
             native_read_binding: None,
+            native_raw_read_route:None,
             id,
             state: State::default(),
             ref_count: 0,
@@ -190,7 +192,7 @@ impl Stream {
             is_pending_window_update: false,
             reset_at: None,
             next_reset_expire: None,
-            pending_recv: buffer::Deque::new(),
+            pending_recv: recv_buffer::Deque::new(),
             is_recv: true,
             recv_task: None,
             push_task: None,

@@ -7,10 +7,15 @@ edition = "2024"
 rust-version = "1.94"
 publish = false
 
+[features]
+hdfs-reader-test-barriers = ["prisena-format-plugin-contract/hdfs-reader-test-barriers"]
+
 [dependencies]
 bytes.workspace = true
 prisena-worker-diagnostics = { path = "../prisena-worker-diagnostics" }
 futures-util.workspace = true
+hyper.workspace = true
+http-body.workspace = true
 libc = "0.2"
 prisena-format-plugin-contract = { path = "../prisena-format-plugin-contract" }
 prisena-hdfs-auth = { path = "../prisena-hdfs-auth" }
@@ -26,11 +31,16 @@ serde_json = "1"
 sha2 = "0.10.9"
 tokio.workspace = true
 tokio-stream.workspace = true
-tokio-util.workspace = true
+tokio-util = { workspace = true, features = ["native-current-funding"] }
 tonic.workspace = true
 zeroize = "1.9"
 
 [dev-dependencies]
+prisena-core = { path = "../prisena-core", features = ["host-test-support", "hdfs-reader-test-barriers"] }
+prisena-format-plugin-host = { path = "../prisena-format-plugin-host", features = ["hdfs-reader-test-barriers"] }
 tempfile = "3"
 prisena-hdfs-dn = { path = "../prisena-hdfs-dn", features = ["test-support"] }
 prisena-hdfs-file-observation = { path = "../prisena-hdfs-file-observation", features = ["test-support"] }
+
+[dependencies.prost]
+workspace = true

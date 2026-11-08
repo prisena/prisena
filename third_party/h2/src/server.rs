@@ -377,6 +377,12 @@ where
     T: AsyncRead + AsyncWrite + Unpin,
     B: Buf,
 {
+    /// Actual existing server Streams inner Arc identity. No new carrier Arc,
+    /// pointer/Weak access, base debit, generation mint or native authority.
+    pub fn native_connection_origin(&self) -> crate::native_connection_origin::NativeConnectionOrigin {
+        self.connection.native_connection_origin()
+    }
+
     fn handshake2(io: T, builder: Builder) -> Handshake<T, B> {
         let span = tracing::trace_span!("server_handshake");
         let entered = span.enter();
@@ -1518,6 +1524,18 @@ where
                             settings: self.builder.settings.clone(),
                         },
                     );
+
+                    if let Some(hook) = self.builder.native_current_read.as_ref() {
+                        // Actual Source Arc, not a frame label, nonce, epoch or
+                        // PID. Same existing registry/builder IO, before any
+                        // payload/frame/HPACK read. Rejection creates no Ready.
+                        let origin=connection.native_connection_origin();
+                        if origin.enable_raw_request_profile().is_err()||hook.server_connection_origin(origin).is_err() {
+                            return Poll::Ready(Err(crate::Error::from_io(
+                                io::ErrorKind::PermissionDenied.into(),
+                            )));
+                        }
+                    }
 
                     tracing::trace!("connection established!");
                     let mut c = Connection { connection };

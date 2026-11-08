@@ -1,3 +1,5 @@
+> **Native dynamic-reference profile refined by [ADR-0281](0281-confine-native-hpack-to-static-indices-and-never-indexed-fields.md), 2026-11-07:** The selected private decoder now accepts only static indices and literal names, and rejects dynamic field/name references before payload access. The accepted original body remains verbatim below; ordinary compression and full source/native qualification remain separate.
+
 # Keep native HTTP/2 fields out of shared HPACK state
 
 **Status:** Accepted implementation direction, 2026-11-06, by the coordinator

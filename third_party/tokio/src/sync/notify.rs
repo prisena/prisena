@@ -6,18 +6,18 @@
 #![cfg_attr(not(feature = "sync"), allow(unreachable_pub, dead_code))]
 
 use crate::loom::cell::UnsafeCell;
-use crate::loom::sync::atomic::AtomicUsize;
 use crate::loom::sync::Mutex;
-use crate::util::linked_list::{self, GuardedLinkedList, LinkedList};
+use crate::loom::sync::atomic::AtomicUsize;
 use crate::util::WakeList;
+use crate::util::linked_list::{self, GuardedLinkedList, LinkedList};
 
 use std::future::Future;
 use std::marker::PhantomPinned;
 use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::pin::Pin;
 use std::ptr::NonNull;
-use std::sync::atomic::Ordering::{self, Acquire, Relaxed, Release, SeqCst};
 use std::sync::Arc;
+use std::sync::atomic::Ordering::{self, Acquire, Relaxed, Release, SeqCst};
 use std::task::{Context, Poll, Waker};
 
 // The ordinary source path retains its original Mutex. Native cancellation
@@ -26,48 +26,74 @@ use std::task::{Context, Poll, Waker};
 #[cfg(not(all(feature = "native-current-funding", not(loom))))]
 type NotifyWaiters<T> = Mutex<T>;
 #[cfg(not(all(feature = "native-current-funding", not(loom))))]
-type NotifyWaitersGuard<'a,T> = crate::loom::sync::MutexGuard<'a,T>;
+type NotifyWaitersGuard<'a, T> = crate::loom::sync::MutexGuard<'a, T>;
 #[cfg(all(feature = "native-current-funding", not(loom)))]
 #[derive(Debug)]
 enum NotifyWaiters<T> {
     Ordinary(Mutex<T>),
-    Native { gate: crate::native_current_funding::NativeGate, value: std::cell::UnsafeCell<T> },
+    Native {
+        gate: crate::native_current_funding::NativeGate,
+        value: std::cell::UnsafeCell<T>,
+    },
 }
 #[cfg(all(feature = "native-current-funding", not(loom)))]
 // SAFETY: ordinary Mutex or the native exclusive atomic gate protects T.
-unsafe impl<T:Send> Sync for NotifyWaiters<T> {}
+unsafe impl<T: Send> Sync for NotifyWaiters<T> {}
 #[cfg(all(feature = "native-current-funding", not(loom)))]
 impl<T> NotifyWaiters<T> {
-    fn new(value:T)->Self { Self::Ordinary(Mutex::new(value)) }
-    const fn const_new(value:T)->Self { Self::Ordinary(Mutex::const_new(value)) }
-    fn new_native(value:T)->Self {
-        Self::Native { gate:crate::native_current_funding::NativeGate::new(), value:std::cell::UnsafeCell::new(value) }
+    fn new(value: T) -> Self {
+        Self::Ordinary(Mutex::new(value))
     }
-    fn lock(&self)->NotifyWaitersGuard<'_,T> {
+    const fn const_new(value: T) -> Self {
+        Self::Ordinary(Mutex::const_new(value))
+    }
+    fn new_native(value: T) -> Self {
+        Self::Native {
+            gate: crate::native_current_funding::NativeGate::new(),
+            value: std::cell::UnsafeCell::new(value),
+        }
+    }
+    fn lock(&self) -> NotifyWaitersGuard<'_, T> {
         match self {
-            Self::Ordinary(value)=>NotifyWaitersGuard::Ordinary(value.lock()),
-            Self::Native{gate,value}=>{
-                let guard=gate.lock();
+            Self::Ordinary(value) => NotifyWaitersGuard::Ordinary(value.lock()),
+            Self::Native { gate, value } => {
+                let guard = gate.lock();
                 // SAFETY: exclusive source gate protects the private value.
-                let value=unsafe{&mut*value.get()};
-                NotifyWaitersGuard::Native{_guard:guard,value}
+                let value = unsafe { &mut *value.get() };
+                NotifyWaitersGuard::Native {
+                    _guard: guard,
+                    value,
+                }
             }
         }
     }
 }
 #[cfg(all(feature = "native-current-funding", not(loom)))]
-enum NotifyWaitersGuard<'a,T> {
-    Ordinary(crate::loom::sync::MutexGuard<'a,T>),
-    Native { _guard:crate::native_current_funding::NativeGateGuard<'a>, value:&'a mut T },
+enum NotifyWaitersGuard<'a, T> {
+    Ordinary(crate::loom::sync::MutexGuard<'a, T>),
+    Native {
+        _guard: crate::native_current_funding::NativeGateGuard<'a>,
+        value: &'a mut T,
+    },
 }
 #[cfg(all(feature = "native-current-funding", not(loom)))]
-impl<T> std::ops::Deref for NotifyWaitersGuard<'_,T> {
-    type Target=T;
-    fn deref(&self)->&T {match self{Self::Ordinary(v)=>v,Self::Native{value,..}=>value}}
+impl<T> std::ops::Deref for NotifyWaitersGuard<'_, T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        match self {
+            Self::Ordinary(v) => v,
+            Self::Native { value, .. } => value,
+        }
+    }
 }
 #[cfg(all(feature = "native-current-funding", not(loom)))]
-impl<T> std::ops::DerefMut for NotifyWaitersGuard<'_,T> {
-    fn deref_mut(&mut self)->&mut T {match self{Self::Ordinary(v)=>v,Self::Native{value,..}=>value}}
+impl<T> std::ops::DerefMut for NotifyWaitersGuard<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        match self {
+            Self::Ordinary(v) => v,
+            Self::Native { value, .. } => value,
+        }
+    }
 }
 
 /// Notifies a single task to wake up.
@@ -518,6 +544,54 @@ fn atomic_inc_num_notify_waiters_calls(data: &AtomicUsize) {
 }
 
 impl Notify {
+    /// Heap backing used by the actual ordinary wait-list mutex in this
+    /// compiled source configuration. Additional inline native-mode fields do
+    /// not identify the ordinary lock backend. This source-only getter creates
+    /// no Notify, allocation, scope, account or native qualification.
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    pub fn ordinary_backend_requested_layout()
+    -> Result<Option<bytes::native_funding::RequestedLayout>, bytes::native_funding::Error> {
+        if !cfg!(all(target_os = "macos", target_pointer_width = "64"))
+            || cfg!(miri)
+            || cfg!(tokio_unstable)
+        {
+            return Err(bytes::native_funding::Error::ScopeMismatch);
+        }
+        // Exactly the loom/std/mod.rs ordinary Mutex selection: parking_lot
+        // uses inline RawMutex, while the supported std backend is the pinned
+        // Darwin lazy pthread Mutex allocation described by the getter below.
+        #[cfg(all(feature = "parking_lot", not(miri)))]
+        {
+            Ok(None)
+        }
+        #[cfg(not(all(feature = "parking_lot", not(miri))))]
+        {
+            Self::native_ordinary_backend_requested_layout().map(Some)
+        }
+    }
+
+    /// Actual selected ordinary WaitList stdMutex lazy System backing. This
+    /// data-only pinned-Darwin getter creates no Notify/Scope/qualification.
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    pub fn native_ordinary_backend_requested_layout()
+    -> Result<bytes::native_funding::RequestedLayout, bytes::native_funding::Error> {
+        if !cfg!(all(target_os = "macos", target_pointer_width = "64")) {
+            return Err(bytes::native_funding::Error::ScopeMismatch);
+        }
+        // Pinned std1.98.1 sys/sync/mutex/pthread: Box<System palMutex>, whose
+        // complete source is UnsafeCell<pthread_mutex_t>. SDK LP64 has siglong
+        // plus56 opaque bytes. This is its actual source ABI, not sizeofNotify.
+        #[repr(C)]
+        struct DarwinMutex {
+            signature: i64,
+            opaque: [u8; 56],
+        }
+        Ok(bytes::native_funding::RequestedLayout {
+            role: bytes::native_funding::Role::Backing,
+            layout: std::alloc::Layout::new::<DarwinMutex>(),
+        })
+    }
+
     /// Create a new `Notify`, initialized without a permit.
     ///
     /// # Examples
@@ -544,9 +618,11 @@ impl Notify {
     /// allocator/framework baseline exception or guessed Mutex size is granted.
     #[cfg(all(feature = "native-current-funding", not(loom)))]
     pub unsafe fn from_prepaid_native_control() -> Notify {
-        Notify { state:AtomicUsize::new(0), waiters:NotifyWaiters::new_native(LinkedList::new()) }
+        Notify {
+            state: AtomicUsize::new(0),
+            waiters: NotifyWaiters::new_native(LinkedList::new()),
+        }
     }
-
 
     /// Create a new `Notify`, initialized without a permit.
     ///

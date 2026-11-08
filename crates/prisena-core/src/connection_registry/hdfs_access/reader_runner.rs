@@ -28,6 +28,13 @@ use tokio::{
     task::JoinHandle,
 };
 
+#[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+mod test_controller;
+#[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+pub use test_controller::{
+    NativeReaderTestReleasePayer, NativeReaderTestResponsePayer, NativeWithheldAckCleanup,
+    ReaderTestEvidenceData, ReaderTestJobRef, ReaderTestReached,
+};
 pub(crate) const RUNNER_SLOTS: usize = 4;
 
 /// Exact existing infrastructure types, not the missing Reader execution body
@@ -101,12 +108,73 @@ impl ReaderRunnerUnsubmitted {
     }
 }
 
+/// Source-owned task Box was prepaid by its genuine current before construct.
+/// run/cancel must consume/unbox that exact Box before its controller fact and
+/// keep original outcome/URI through all native aliases. No new Source/Job.
+pub trait NativeRetainedBlockingWork: Send + 'static {
+    fn reserve_runner(
+        &self,
+        actual: Layout,
+    ) -> ledger::BudgetResult<crate::host::NativeRetainedRunnerPayment>;
+    fn run(self: Box<Self>, context: NativeRetainedBlockingContext<'_>) -> Result<()>;
+    fn cancel(self: Box<Self>, error: crate::host::NativeRetainedUiError);
+}
+struct RetainedWork {
+    task: Option<Box<dyn NativeRetainedBlockingWork>>,
+}
+impl Drop for RetainedWork {
+    fn drop(&mut self) {
+        if let Some(task) = self.task.take() {
+            if std::thread::panicking() {
+                std::mem::forget(task);
+            } else {
+                task.cancel(crate::host::NativeRetainedUiError::Cancelled);
+            }
+        }
+    }
+}
+/// The real selected blocking thread alone creates this context. No Handle,
+/// nonce, amount or UI thread can construct it; it is thread-affine.
+pub struct NativeRetainedBlockingContext<'a> {
+    control: &'a RunnerControl,
+    runtime: tokio::runtime::Id,
+    thread: ThreadId,
+    _affinity: PhantomData<*mut ()>,
+}
+impl NativeRetainedBlockingContext<'_> {
+    pub fn checkpoint(&self) -> Result<()> {
+        if std::thread::current().id() != self.thread
+            || Handle::try_current().map(|h| h.id()).ok() != Some(self.runtime)
+            || self.control.canceled.load(Ordering::Acquire)
+        {
+            return Err(ReaderRunnerFailure::Canceled);
+        }
+        self.control
+            .payment
+            .as_ref()
+            .ok_or(ReaderRunnerFailure::Funding)?
+            .checkpoint()
+            .map_err(|_| ReaderRunnerFailure::Canceled)
+    }
+    pub fn retain_current_controls(
+        &self,
+        hold: Option<prisena_format_plugin_host::NativeRetainedCurrentControlHold>,
+    ) -> Result<()> {
+        let mut state = self.control.state();
+        if state.retained_scope.is_some() {
+            return Err(ReaderRunnerFailure::Funding);
+        }
+        state.retained_scope = hold;
+        Ok(())
+    }
+}
 #[allow(
     clippy::large_enum_variant,
     reason = "the complete capture stays in the original measured Box, not an unpriced secondary allocation"
 )]
 enum Work {
     Native(NativeReaderJobCapture),
+    Retained(RetainedWork),
     Intention(crate::host::NativeReaderIntentionCapture),
     #[cfg(test)]
     AckProbe(crate::host::NativeAckProbe),
@@ -141,41 +209,94 @@ struct CompletionState {
     started: bool,
     pending: Option<Box<RunnerState>>,
     drain_waker: Option<Waker>,
+    retained_scope: Option<prisena_format_plugin_host::NativeRetainedCurrentControlHold>,
+    #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+    test_controller: Option<test_controller::Controller>,
 }
 struct RunnerControl {
     canceled: AtomicBool,
+    #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+    withheld_signal: prisena_format_plugin_host::NativeMetadataLifecycleSignal,
     local_retired: AtomicBool,
     state: Option<Mutex<CompletionState>>,
     changed: Option<Notify>,
     // Last: all actual control/notification backing must die before this hold.
     payment: Option<RunnerPayment>,
 }
-enum RunnerPayment {
+// Keep the actual large retained owner inline in the already-paid control.
+// Only private constructors select one lane; no unpriced indirection is added.
+mod task_scope;
+use task_scope::RunnerPayment;
+pub(crate) use task_scope::selected_native_runner_task_source_layouts;
+
+enum ReaderPayment {
     Native(NativeReaderRunnerPayment),
     Intention(OriginalReaderHostTask),
 }
-impl RunnerPayment {
+struct RunnerOriginalPayment {
+    reader: Option<ReaderPayment>,
+    retained: Option<crate::host::NativeRetainedRunnerPayment>,
+}
+impl RunnerOriginalPayment {
+    fn native(payment: NativeReaderRunnerPayment) -> Self {
+        Self {
+            reader: Some(ReaderPayment::Native(payment)),
+            retained: None,
+        }
+    }
+    fn intention(payment: OriginalReaderHostTask) -> Self {
+        Self {
+            reader: Some(ReaderPayment::Intention(payment)),
+            retained: None,
+        }
+    }
+    fn retained(payment: crate::host::NativeRetainedRunnerPayment) -> Self {
+        Self {
+            reader: None,
+            retained: Some(payment),
+        }
+    }
+    fn intention_task(&self) -> Option<&OriginalReaderHostTask> {
+        match (&self.reader, &self.retained) {
+            (Some(ReaderPayment::Intention(task)), None) => Some(task),
+            _ => None,
+        }
+    }
+    fn retained_payment(&self) -> Option<&crate::host::NativeRetainedRunnerPayment> {
+        match (&self.reader, &self.retained) {
+            (None, Some(payment)) => Some(payment),
+            _ => None,
+        }
+    }
     fn checkpoint(&self) -> ledger::BudgetResult<()> {
-        match self {
-            Self::Native(payment) => payment.checkpoint(),
-            Self::Intention(payment) => payment.checkpoint(),
+        match (&self.reader, &self.retained) {
+            (Some(ReaderPayment::Native(payment)), None) => payment.checkpoint(),
+            (Some(ReaderPayment::Intention(payment)), None) => payment.checkpoint(),
+            (None, Some(payment)) => payment.checkpoint(),
+            _ => Err(ledger::BudgetFailure::Accounting),
         }
     }
     fn deadline(&self) -> std::time::Instant {
-        match self {
-            Self::Native(payment) => payment.deadline(),
-            Self::Intention(payment) => payment.deadline(),
+        match (&self.reader, &self.retained) {
+            (Some(ReaderPayment::Native(payment)), None) => payment.deadline(),
+            (Some(ReaderPayment::Intention(payment)), None) => payment.deadline(),
+            (None, Some(payment)) => payment.deadline(),
+            // Invalid private lane state is closed immediately, never a new
+            // deadline extension. checkpoint reports the accounting failure.
+            _ => std::time::Instant::now(),
         }
     }
     fn belongs_to(&self, original: &ledger::OperationAccount) -> bool {
-        match self {
-            Self::Native(payment) => payment.belongs_to(original),
-            Self::Intention(payment) => payment.belongs_to(original),
+        match (&self.reader, &self.retained) {
+            (Some(ReaderPayment::Native(payment)), None) => payment.belongs_to(original),
+            (Some(ReaderPayment::Intention(payment)), None) => payment.belongs_to(original),
+            (None, Some(payment)) => payment.belongs_to(original),
+            _ => false,
         }
     }
     fn retired(self, joined: bool) -> ledger::BudgetResult<()> {
-        match self {
-            Self::Native(payment) => {
+        match (self.reader, self.retained) {
+            (Some(ReaderPayment::Native(payment)), None) => {
                 let correlation = *payment.correlation();
                 if joined {
                     payment.joined(ReaderRunnerJoined { correlation })
@@ -183,12 +304,22 @@ impl RunnerPayment {
                     payment.unsubmitted(ReaderRunnerUnsubmitted { correlation })
                 }
             }
-            Self::Intention(payment) => {
+            (Some(ReaderPayment::Intention(payment)), None) => {
                 let proof = ReaderOriginalTaskRetired {
                     original: payment.original().clone(),
                     joined,
                 };
                 payment.physical_retired(proof)
+            }
+            (None, Some(payment)) => {
+                payment.physically_retired();
+                Ok(())
+            }
+            invalid => {
+                // A corrupted lane cannot mint a physical retirement or drop
+                // a different actual original while reporting a small error.
+                std::mem::forget(invalid);
+                Err(ledger::BudgetFailure::Accounting)
             }
         }
     }
@@ -215,8 +346,33 @@ impl RunnerControl {
         }
         self.changed().notify_waiters();
     }
+    /// No capture destruction here: a pending Opening/Window fence may call
+    /// this while holding its state mutex. The actual runner still consumes
+    /// the queued Box and the registry still owns and joins the real task.
+    #[cfg(target_os = "macos")]
+    fn request_native_metadata_cancel(&self) {
+        if self.canceled.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        if let Some(task) = self
+            .payment
+            .as_ref()
+            .and_then(RunnerPayment::intention_task)
+        {
+            task.original().close_admission();
+        }
+        self.changed().notify_waiters();
+    }
     fn cancel(&self) {
         self.canceled.store(true, Ordering::Release);
+        if let Some(payment) = self
+            .payment
+            .as_ref()
+            .and_then(RunnerPayment::retained_payment)
+        {
+            payment.cancel();
+        }
+
         // A queued closure owns only the control handle. Reclaiming its not-yet
         // claimed paid Box makes future execution incapable of doing Reader or
         // prep work, even if spawn panicked before returning a JoinHandle.
@@ -251,8 +407,20 @@ impl Drop for RunnerControl {
         };
         drop(state.pending.take());
         drop(state.drain_waker.take());
-        drop(self.changed.take());
+        {
+            let _changed = self.changed.take();
+        }
+        #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+        if let Some(controller) = state.test_controller.take() {
+            if controller.writer_live() {
+                state.fault = true;
+            }
+            // Every copied identity, wake alias and writer goes before payment.
+            drop(controller);
+        }
+        let retained_scope = state.retained_scope.take();
         let payment = self.payment.take().expect("one original runner payment");
+        drop(retained_scope); // actual last copied control alias precedes Task source fact
         if !state.fault && !state.submitted && state.join.is_none() {
             let _ = payment.retired(false);
         } else if !state.fault
@@ -315,7 +483,9 @@ impl Drop for Registry {
             payment.abandon();
         }
         drop(state);
-        drop(self.changed.take());
+        {
+            let _changed = self.changed.take();
+        }
         drop(self.handle.take());
         payment.retired_after_owned_drop();
         drop(payment);
@@ -326,7 +496,103 @@ impl Drop for Registry {
 /// fixed registry/payment; it creates no queue, task, runtime or new allowance.
 #[derive(Clone)]
 pub struct HdfsReaderRunners(ControlArc<Registry>);
+fn registry_owned_layout() -> super::Result<Layout> {
+    let bytes = control_arc_layout::<Registry>()?
+        .checked_add(ledger::MUTEX_BACKING_BYTES)
+        .and_then(|n| {
+            n.checked_add(std::mem::size_of::<
+                [Option<ControlArc<RunnerControl>>; RUNNER_SLOTS],
+            >())
+        })
+        .and_then(|n| n.checked_add(notification_backing()))
+        .ok_or(HdfsAccessFailure::Funding)?;
+    Layout::from_size_align(bytes, std::mem::align_of::<Registry>())
+        .map_err(|_| HdfsAccessFailure::Funding)
+}
+
 impl HdfsReaderRunners {
+    #[cfg(test)]
+    pub(in crate::connection_registry::hdfs_access) fn test_registry_requested_bytes() -> usize {
+        registry_owned_layout().unwrap().size()
+    }
+    /// Same actual original Task notification, including normal metadata mode
+    /// with no test controller. No new watch, Arc backing, queue or task exists.
+    #[cfg(target_os = "macos")]
+    pub fn wake_native_metadata_source(
+        &self,
+        original: &crate::hdfs_account::NativeReaderTestChannelOriginal,
+    ) -> Result<bool> {
+        let registry = self.0.state();
+        if registry.fault {
+            return Err(ReaderRunnerFailure::Runtime);
+        }
+        for control in registry.slots.iter().flatten() {
+            if control
+                .payment
+                .as_ref()
+                .and_then(RunnerPayment::intention_task)
+                .is_some_and(|task| original.matches_actual_task(task))
+            {
+                control.changed().notify_waiters();
+                return Ok(true);
+            }
+        }
+        Ok(false) // no live slot is not join/reap/native retirement proof
+    }
+    /// Exact same original slot only. Mark/close/wake without synchronously
+    /// destroying a queued native capture under any Window/funding lock.
+    #[cfg(target_os = "macos")]
+    pub fn cancel_native_metadata_source(
+        &self,
+        original: &crate::hdfs_account::NativeReaderTestChannelOriginal,
+    ) -> Result<bool> {
+        let registry = self.0.state();
+        for control in registry.slots.iter().flatten() {
+            if control
+                .payment
+                .as_ref()
+                .and_then(RunnerPayment::intention_task)
+                .is_some_and(|task| original.matches_actual_task(task))
+            {
+                control.request_native_metadata_cancel();
+                return Ok(true);
+            }
+        }
+        Ok(false) // absence is not a task-join or source-free proof
+    }
+    pub fn dispatch_retained(&self, task: Box<dyn NativeRetainedBlockingWork>) -> Result<()> {
+        let mut request = self.submit_work(
+            Work::Retained(RetainedWork { task: Some(task) }),
+            None,
+            #[cfg(test)]
+            tests::SubmitFault::None,
+        )?;
+        // Actual fixed registry now owns the sole real JoinHandle. This is only
+        // requester handoff, never a Reader ACK or producer/join receipt.
+        drop(request.control.take());
+        Ok(())
+    }
+    pub fn cancel_retained_window(&self, window: &str) {
+        let controls: [Option<ControlArc<RunnerControl>>; RUNNER_SLOTS] = {
+            let registry = self.0.state();
+            std::array::from_fn(|at| {
+                registry.slots[at]
+                    .as_ref()
+                    .filter(|control| {
+                        control
+                            .payment
+                            .as_ref()
+                            .and_then(RunnerPayment::retained_payment)
+                            .is_some_and(|payment| payment.window_matches(window))
+                    })
+                    .cloned()
+            })
+        };
+        for control in controls.into_iter().flatten() {
+            control.cancel();
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn dispatch_ack_probe(
         &self,
@@ -349,17 +615,7 @@ impl HdfsReaderRunners {
         if handle.runtime_flavor() != RuntimeFlavor::CurrentThread {
             return Err(HdfsAccessFailure::Funding);
         }
-        let bytes = control_arc_layout::<Registry>()?
-            .checked_add(ledger::MUTEX_BACKING_BYTES)
-            .and_then(|n| {
-                n.checked_add(std::mem::size_of::<
-                    [Option<ControlArc<RunnerControl>>; RUNNER_SLOTS],
-                >())
-            })
-            .and_then(|n| n.checked_add(notification_backing().ok()?))
-            .ok_or(HdfsAccessFailure::Funding)?;
-        let layout = Layout::from_size_align(bytes, std::mem::align_of::<Registry>())
-            .map_err(|_| HdfsAccessFailure::Funding)?;
+        let layout = registry_owned_layout()?;
         let payment = ledger::HdfsAggregate::global()
             .reserve_persistent_owned(layout)
             .map_err(|_| HdfsAccessFailure::Funding)?;
@@ -370,7 +626,10 @@ impl HdfsReaderRunners {
                 closed: false,
                 fault: false,
             })),
-            changed: Some(Notify::new()),
+            // SAFETY: this exact containing Registry/RunnerControl Arc was
+            // original-paid above, including the actual inline Notify. The
+            // selected source NativeGate has no lazy heap mutex allocation.
+            changed: Some(unsafe { Notify::from_prepaid_native_control() }),
             payment: Some(payment),
         });
         drop(inner.state());
@@ -421,10 +680,15 @@ impl HdfsReaderRunners {
         correlation: Option<Correlation>,
         #[cfg(test)] fault: tests::SubmitFault,
     ) -> Result<ReaderRunnerRequest> {
-        let bytes = selected_runner_bytes().map_err(|_| ReaderRunnerFailure::Funding)?;
+        let bytes = if matches!(&work, Work::Retained(_)) {
+            selected_retained_runner_bytes().map_err(|_| ReaderRunnerFailure::Funding)?
+        } else {
+            selected_runner_bytes().map_err(|_| ReaderRunnerFailure::Funding)?
+        };
         let startup = match &work {
             Work::Native(capture) => Some(&capture.startup),
             Work::Intention(_) => None,
+            Work::Retained(_) => None,
             #[cfg(test)]
             Work::AckProbe(_) => None,
             #[cfg(test)]
@@ -447,6 +711,17 @@ impl HdfsReaderRunners {
             .position(Option::is_none)
             .ok_or(ReaderRunnerFailure::Funding)?;
         let payment = match &work {
+            Work::Retained(task) => RunnerPayment::retained(
+                task.task
+                    .as_ref()
+                    .expect("actual retained task")
+                    .reserve_runner(
+                        Layout::from_size_align(bytes, 128)
+                            .map_err(|_| ReaderRunnerFailure::Funding)?,
+                    )
+                    .map_err(|_| ReaderRunnerFailure::Funding)?,
+            ),
+
             #[cfg(test)]
             Work::AckProbe(probe) => {
                 if correlation.is_some() {
@@ -456,7 +731,7 @@ impl HdfsReaderRunners {
                     .task
                     .begin(bytes)
                     .map_err(|_| ReaderRunnerFailure::Funding)?;
-                RunnerPayment::Intention(probe.task.retain())
+                RunnerPayment::intention(probe.task.retain())
             }
             Work::Intention(capture) => {
                 if correlation.is_some() {
@@ -466,14 +741,14 @@ impl HdfsReaderRunners {
                     .task
                     .begin(bytes)
                     .map_err(|_| ReaderRunnerFailure::Funding)?;
-                RunnerPayment::Intention(capture.task.retain())
+                RunnerPayment::intention(capture.task.retain())
             }
             #[cfg(test)]
             Work::IntentionProbe(probe) => {
                 if correlation.is_some() {
                     return Err(ReaderRunnerFailure::Funding);
                 }
-                RunnerPayment::Intention(probe.begin_task(bytes)?)
+                RunnerPayment::intention(probe.begin_task(bytes)?)
             }
             _ => {
                 let payment = startup
@@ -483,11 +758,13 @@ impl HdfsReaderRunners {
                 if Some(payment.correlation()) != correlation.as_ref() {
                     return Err(ReaderRunnerFailure::Funding);
                 }
-                RunnerPayment::Native(payment)
+                RunnerPayment::native(payment)
             }
         };
         let control = ControlArc::new(RunnerControl {
             canceled: AtomicBool::new(false),
+            #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+            withheld_signal: prisena_format_plugin_host::NativeMetadataLifecycleSignal::new(),
             local_retired: AtomicBool::new(false),
             state: Some(Mutex::new(CompletionState {
                 join: None,
@@ -498,8 +775,33 @@ impl HdfsReaderRunners {
                 started: false,
                 pending: None,
                 drain_waker: None,
+                retained_scope: None,
+                #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+                test_controller: match &work {
+                    Work::Intention(capture) => {
+                        if capture.reader_test_withhold_dispatch_ack {
+                            if capture.reader_test_barrier.is_some() {
+                                return Err(ReaderRunnerFailure::Funding);
+                            }
+                            Some(test_controller::Controller::withheld_ack(
+                                capture.reader_test_channel_prepared,
+                            ))
+                        } else {
+                            capture.reader_test_barrier.map(|phase| {
+                                test_controller::Controller::selected_with_channel(
+                                    phase,
+                                    capture.reader_test_channel_prepared,
+                                )
+                            })
+                        }
+                    }
+                    _ => None,
+                },
             })),
-            changed: Some(Notify::new()),
+            // SAFETY: this exact containing Registry/RunnerControl Arc was
+            // original-paid above, including the actual inline Notify. The
+            // selected source NativeGate has no lazy heap mutex allocation.
+            changed: Some(unsafe { Notify::from_prepaid_native_control() }),
             payment: Some(payment),
         });
         drop(control.state());
@@ -537,18 +839,59 @@ impl HdfsReaderRunners {
             if matches!(fault, tests::SubmitFault::BeforeSubmit) {
                 panic!("injected ambiguous before-submit panic");
             }
-            let join = self
-                .0
-                .handle()
-                .spawn_blocking(runner_closure(control.clone()));
+            let scope = control
+                .payment
+                .as_ref()
+                .expect("actual prepaid runner")
+                .scope();
+            let handle = self.0.handle();
+            let entered = handle.enter();
+            // SAFETY: this exact fixed runner_closure source/Task family was
+            // paid by the SAME original Runner before Scope/control/Box. The
+            // runtime's separate structural source owns its fixed cold pool.
+            let result = unsafe {
+                tokio::native_current_funding::spawn_blocking_native(
+                    runner_closure(control.clone()),
+                    &scope,
+                    bytes::native_funding::IpcCharge::Control,
+                )
+            };
+            drop(entered);
+            drop(scope);
+            let join = match result {
+                Ok(join) => join,
+                Err((_error, uncalled)) => {
+                    // The source returned the SAME uncalled F and constructed
+                    // no Task. Physically discard F and pending captures first.
+                    drop(uncalled);
+                    control.state().submitted = false;
+                    control.cancel();
+                    return Err(ReaderRunnerFailure::Funding);
+                }
+            };
             #[cfg(test)]
             if matches!(fault, tests::SubmitFault::AfterSubmit) {
                 drop(join); // actual accepted task; its handle was lost before publication
                 panic!("injected ambiguous after-submit panic");
             }
-            join
+            Ok(join)
         })) {
-            Ok(join) => join,
+            Ok(Ok(join)) => join,
+            Ok(Err(error)) => {
+                let mut registry = self.0.state();
+                if registry.slots[slot]
+                    .as_ref()
+                    .is_some_and(|current| current.same(&control))
+                {
+                    drop(registry.slots[slot].take());
+                } else {
+                    registry.fault = true;
+                    control.state().fault = true;
+                }
+                drop(registry);
+                self.0.changed().notify_waiters();
+                return Err(error);
+            }
             Err(_) => {
                 control.state().fault = true;
                 let mut registry = self.0.state();
@@ -625,6 +968,36 @@ impl HdfsReaderRunners {
             };
             let mut state = control.state();
             state.drain_waker = Some(cx.waker().clone());
+            #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+            if state.joined && state.join.is_none() {
+                if state
+                    .test_controller
+                    .as_ref()
+                    .is_some_and(|c| c.writer_live())
+                {
+                    // A surviving writer is unknown close/reuse ownership. Keep
+                    // this whole real slot/payment; never free it for a new Job.
+                    state.fault = true;
+                    *fault = true;
+                    return Poll::Ready(Err(HdfsAccessFailure::TaskFailed));
+                }
+                if state
+                    .test_controller
+                    .as_ref()
+                    .is_some_and(|c| c.delivery_live() || c.evidence_pending())
+                {
+                    undrained = true;
+                    continue;
+                }
+                if !state.fault && control.local_retired.load(Ordering::Acquire) {
+                    drop(state.drain_waker.take());
+                    drop(state);
+                    let retired = slot.take();
+                    drop(registry);
+                    drop(retired);
+                    return Poll::Ready(Ok(()));
+                }
+            }
             let Some(join) = state.join.as_mut() else {
                 if !state.fault || !control.local_retired.load(Ordering::Acquire) {
                     undrained = true;
@@ -648,6 +1021,18 @@ impl HdfsReaderRunners {
                 state.outcome = Some(Err(ReaderRunnerFailure::Panicked));
             }
             state.joined = true;
+            #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+            if state
+                .test_controller
+                .as_ref()
+                .is_some_and(|c| c.writer_live() || c.delivery_live() || c.evidence_pending())
+            {
+                drop(state);
+                control.changed().notify_waiters();
+                // Physical task join is real, but the SAME slot still owns the
+                // event/control aliases. Existing drive_one resumes on guard Drop.
+                return Poll::Ready(Ok(()));
+            }
             drop(state);
             control.changed().notify_waiters();
             let retired = slot.take();
@@ -668,16 +1053,26 @@ pub struct ReaderRunnerRequest {
     control: Option<ControlArc<RunnerControl>>,
 }
 impl ReaderRunnerRequest {
-    pub(crate) fn handoff(mut self, ack: &crate::host::NativeReaderDispatchAck) -> Result<()> {
+    /// Non-ACK responsibility transfer for the actual fixed metadata source.
+    /// The private source proof exists only after the same early Task was
+    /// consumed and its paid sink was checked. This creates no Job or credit.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn transfer_native_metadata_cancel(
+        mut self,
+        proof: &crate::host::NativeReaderMetadataHandoff<'_>,
+    ) -> Result<NativeReaderMetadataCancellationOwner> {
         let control = self.control.as_ref().ok_or(ReaderRunnerFailure::Runtime)?;
-        if !matches!(control.payment.as_ref(), Some(RunnerPayment::Intention(task)) if ack.belongs_to(task.original()))
-        {
+        let task = control
+            .payment
+            .as_ref()
+            .and_then(RunnerPayment::intention_task)
+            .ok_or(ReaderRunnerFailure::Funding)?;
+        if !proof.matches(task) {
             return Err(ReaderRunnerFailure::Funding);
         }
-        // The SAME registry still owns its real JoinHandle and control. Only a
-        // genuine already-recorded native ACK disarms requester cancellation.
-        drop(self.control.take());
-        Ok(())
+        Ok(NativeReaderMetadataCancellationOwner {
+            control: self.control.take(),
+        })
     }
     pub async fn finish(self) -> Result<()> {
         let control = self.control.as_ref().expect("live runner request");
@@ -705,6 +1100,43 @@ impl Drop for ReaderRunnerRequest {
     fn drop(&mut self) {
         if let Some(control) = self.control.take() {
             control.cancel();
+        }
+    }
+}
+
+/// Move-only pre-ACK cancellation obligation. This aliases the existing paid
+/// control, never owns a JoinHandle or claims retirement/Ready/accepted Job.
+/// Pending Opening/Source owns it; only a genuine recorded ACK may disarm it.
+#[cfg(target_os = "macos")]
+pub(crate) struct NativeReaderMetadataCancellationOwner {
+    control: Option<ControlArc<RunnerControl>>,
+}
+#[cfg(target_os = "macos")]
+impl NativeReaderMetadataCancellationOwner {
+    pub(crate) fn acknowledge(
+        mut self,
+        ack: &crate::host::NativeReaderMetadataAcknowledged<'_>,
+    ) -> Result<()> {
+        let control = self.control.as_ref().ok_or(ReaderRunnerFailure::Runtime)?;
+        let task = control
+            .payment
+            .as_ref()
+            .and_then(RunnerPayment::intention_task)
+            .ok_or(ReaderRunnerFailure::Funding)?;
+        if !ack.matches(task) {
+            return Err(ReaderRunnerFailure::Funding);
+        }
+        drop(self.control.take());
+        Ok(())
+    }
+}
+#[cfg(target_os = "macos")]
+impl Drop for NativeReaderMetadataCancellationOwner {
+    fn drop(&mut self) {
+        if let Some(control) = self.control.take() {
+            // Exact once request/wake. It deliberately leaves queued capture
+            // destruction and genuine join/reap to the existing fixed runner.
+            control.request_native_metadata_cancel();
         }
     }
 }
@@ -743,6 +1175,20 @@ impl ReaderRunnerContext<'_> {
     pub(crate) fn test_wait<F: Future>(&self, future: F) -> F::Output {
         self.handle.block_on(future)
     }
+    #[cfg(test)]
+    pub(crate) fn test_actual_send_task_origin(
+        &self,
+    ) -> Result<tokio::native_current_funding::NativeSendTaskOrigin> {
+        // The private context exists only inside the actual fixed runner.
+        // Verify its unchanged runtime/thread, cancellation and prior original
+        // payment before retaining a real Task reference at this source seam.
+        self.checkpoint()?;
+        // SAFETY: run_owned creates this thread-affine context only in the
+        // concrete Send runner_closure whose output is (). No caller Handle,
+        // layout, ID or fake Scope can construct this context or a Task origin.
+        unsafe { tokio::native_current_funding::capture_current_send_task_origin() }
+            .map_err(|_| ReaderRunnerFailure::Runtime)
+    }
     pub(crate) fn check_original(&self, original: &ledger::OperationAccount) -> Result<()> {
         self.checkpoint()?;
         if !self
@@ -765,6 +1211,8 @@ impl ReaderRunnerContext<'_> {
         if self.control.canceled.load(Ordering::Acquire) {
             return Err(ReaderRunnerFailure::Canceled);
         }
+        #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+        self.test_barrier_checkpoint()?;
         self.control
             .payment
             .as_ref()
@@ -789,6 +1237,15 @@ impl ReaderRunnerContext<'_> {
         self.checkpoint()?;
         match work {
             Work::Intention(capture) => capture.run(self).map_err(|_| ReaderRunnerFailure::Runtime),
+            Work::Retained(mut task) => task.task.take().expect("one actual retained task").run(
+                NativeRetainedBlockingContext {
+                    control: self.control,
+                    runtime: self.runtime,
+                    thread: self.thread,
+                    _affinity: PhantomData,
+                },
+            ),
+
             #[cfg(test)]
             Work::AckProbe(probe) => probe.run(self).map_err(|_| ReaderRunnerFailure::Runtime),
             other => self.bridge(&other),
@@ -830,6 +1287,8 @@ async fn bridge_body(work: &Work, control: &RunnerControl) -> Result<()> {
             Err(ReaderRunnerFailure::Unavailable)
         }
         Work::Intention(_) => Err(ReaderRunnerFailure::Runtime),
+        Work::Retained(_) => Err(ReaderRunnerFailure::Runtime),
+
         #[cfg(test)]
         Work::AckProbe(_) => Err(ReaderRunnerFailure::Runtime),
         #[cfg(test)]
@@ -837,6 +1296,13 @@ async fn bridge_body(work: &Work, control: &RunnerControl) -> Result<()> {
         #[cfg(test)]
         Work::IntentionProbe(probe) => probe.run_async(control).await,
     }
+}
+
+fn selected_retained_runner_bytes() -> super::Result<usize> {
+    selected_runner_bytes()?
+        .checked_add(Layout::new::<NativeRetainedBlockingContext<'static>>().size())
+        .and_then(|v| v.checked_add(Layout::new::<([u8; 128], usize)>().size()))
+        .ok_or(HdfsAccessFailure::Funding)
 }
 
 fn bridge_layout() -> Layout {
@@ -897,9 +1363,9 @@ pub(crate) fn selected_runner_bytes() -> super::Result<usize> {
     {
         return Err(HdfsAccessFailure::Funding);
     }
-    control_arc_layout::<RunnerControl>()?
+    let bytes = control_arc_layout::<RunnerControl>()?
         .checked_add(ledger::MUTEX_BACKING_BYTES)
-        .and_then(|n| n.checked_add(notification_backing().ok()?))
+        .and_then(|n| n.checked_add(notification_backing()))
         .and_then(|n| n.checked_add(std::mem::size_of::<RunnerState>()))
         .and_then(|n| n.checked_add(std::mem::size_of::<RunningState>()))
         .and_then(|n| n.checked_add(std::mem::size_of::<ReaderRunnerContext<'static>>()))
@@ -912,19 +1378,24 @@ pub(crate) fn selected_runner_bytes() -> super::Result<usize> {
         .and_then(|n| n.checked_add(capture.size()))
         .and_then(|n| n.checked_add(std::mem::size_of::<ReaderRunnerRequest>()))
         .and_then(|n| n.checked_add(request.size()))
-        .and_then(|n| n.checked_add(bridge.size()))
+        .and_then(|n| n.checked_add(bridge.size()));
+    #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+    let bytes = bytes.and_then(|n| n.checked_add(test_controller::ephemeral_bytes()));
+    bytes
+        .and_then(|n| {
+            task_scope::requested_bytes()
+                .ok()
+                .and_then(|source| n.checked_add(source))
+        })
         .ok_or(HdfsAccessFailure::Funding)
 }
 
-pub(crate) fn notification_backing() -> super::Result<usize> {
-    match (
-        std::mem::size_of::<Notify>(),
-        std::mem::size_of::<tokio::sync::Semaphore>(),
-    ) {
-        (40, 48) => Ok(ledger::MUTEX_BACKING_BYTES),
-        (32, 40) => Ok(0),
-        _ => Err(HdfsAccessFailure::Funding),
-    }
+/// Both production callers select the inventoried inline NativeGate Notify
+/// after their complete actual containing allocation has been original-paid.
+/// Its linked waiters are embedded in the caller's separately paid futures;
+/// there is no std-Mutex lazy backing to infer from public type-size pairs.
+pub(crate) const fn notification_backing() -> usize {
+    0
 }
 
 #[cfg(test)]

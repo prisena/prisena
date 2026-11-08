@@ -101,6 +101,28 @@ impl<S: 'static> OwnedTasks<S> {
         (join, notified)
     }
 
+    /// SAME task constructor and intrusive owned list, with an actual prior
+    /// source invoice installed by the constructor before the task can poll.
+    #[cfg(all(feature = "native-current-funding", not(loom), not(tokio_unstable)))]
+    pub(crate) fn bind_native_prepaid<T>(
+        &self,
+        task: T,
+        scheduler: S,
+        id: super::Id,
+        spawned_at: SpawnLocation,
+        prepaid: crate::native_current_funding::TaskPrepayment,
+    ) -> (JoinHandle<T::Output>, Option<Notified<S>>)
+    where
+        S: Schedule,
+        T: Future + Send + 'static,
+        T::Output: Send + 'static,
+    {
+        let (task, notified, join) =
+            super::new_task_native_prepaid(task, scheduler, id, spawned_at, prepaid);
+        let notified = unsafe { self.bind_inner(task, notified) };
+        (join, notified)
+    }
+
     /// Bind a task that isn't safe to transfer across thread boundaries.
     ///
     /// # Safety

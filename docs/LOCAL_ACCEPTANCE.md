@@ -3998,3 +3998,49 @@ Run the protocol scripts only during the coordinator's exclusive fixture slot:
 the FTP cohort uses fixed ports and must not replace a live acceptance cohort.
 The command recipe and pending gates are in
 [WP14-4 preparation](research/storage-browser-layout-acceptance-preparation-20261102.md).
+
+## HDFS finite Stage F: current paired-native gates
+
+Status: implemented source, final source/caller and paired-native acceptance
+pending. Bind each run to the committed source, BUILD_ID, actual App and
+same-binary Worker/Reader hashes, SDK/features and unchanged owned read fixture.
+Use the explicit HDFS development selection and matching default-off test
+features. Preserve the saved vault and original keytabs; a needed native Unlock
+sheet is human-only. The declined fresh Vault Lock remains unrun and unwaived
+under #984; real Sleep/Wake remains owner-skipped. Neither is recorded as passing.
+
+- Run ordinary workflows first: actual Local Parquet Open/Preview/SQL, local
+  Generate and reopen, then the existing S3 fixture Open/Preview/SQL. S3
+  Generate or remote writes are outside scope. Then run HDFS metadata Open
+  and retained Projection, Fetch, acknowledgement, discard and presentation
+  through the actual before-owned HTTP path. Verify retained evidence and
+  source-read counters independently.
+- At each of the three actual Reader barriers, perform each of the five owned
+  mutations once, release the same identity once, and observe final refusal,
+  no partial publication, actual reap/drain and explicit restoration facts.
+- Collect the real seven fixed syscall results with outside NN/GSS DN/stock DN,
+  DNS and canary controls. KDC UDP connects only and sends no malformed packet.
+  EPERM/EACCES denote denial; refusal, missing reports and unreachable controls
+  are not fabricated as successful isolation.
+- Exercise postSubmitted withheld-ACK, fast Done, Window close, cancellation,
+  deadline, stale generations and late aliases. Retain the original actual
+  accepted Job and Promise history, true native Released/cleanup, Evidence,
+  Terminal, End and physical release/remaining-account facts. Save the real
+  bounded rejection object and its `originalLiveAtReleasedConfirmation` sample;
+  it includes then-live obligations and does not establish account-zero. Keep
+  unused/retired/unavailable generation states distinct, and retain unavailable
+  Host join, last-alias, Source physical-release and whole-zero fields as such.
+  Use the default-off manual settlement controls for the separate fresh
+  Discard and acknowledged-Session presentation actions; neither an already
+  claimed replay nor several retained pages supplies those action records.
+- Pair actual Reader counters and opaque Host reap evidence with bounded
+  fixture activity and performance observations. The 512-byte observation and
+  704-byte report describe named subsets; neither proves whole-original zero,
+  native heap/RSS, framework cache retirement or broader source qualification.
+
+The [Reader guide](HDFS_READER.md),
+[original funding decision](decisions/0291-keep-reader-acceptance-observations-on-original-funding.md)
+and [owned tooling history](../spikes/hdfs-app-acceptance/STAGE_F.md) define scope.
+Preview/SQL source reads, default product activation and distribution remain
+separate. Record exact actual results after execution; a checklist or schema
+validator supplies no native acceptance.

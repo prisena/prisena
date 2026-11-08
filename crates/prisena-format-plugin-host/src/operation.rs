@@ -23,7 +23,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use hyper_util::rt::TokioIo;
 use prisena_format_plugin_contract::{
     GENERATION_RESULT_ENVELOPE_SCHEMA_V1, GenerationResultEnvelopeV1, InspectionTargetKindV1,
     MAX_GENERATION_RESULT_ENVELOPE_BYTES, MAX_QUERY_RUN_ENVELOPE_BYTES,
@@ -64,18 +63,29 @@ use tonic::{
     Code, Status,
     transport::{Channel, Endpoint},
 };
-use tower::service_fn;
 
 pub(crate) mod host_native_base;
 use host_native_base::HostThreadRole;
+#[cfg(feature = "hdfs-reader-test-barriers")]
+pub use host_native_base::NativeSameProcessFinancialHostRoot;
 pub use host_native_base::{NativeHostBaseLoan, NativeHostBasePayer};
+mod native_connection_control;
+pub use native_connection_control::{
+    NativeConnectionControlFunding, NativeConnectionControlHostScope,
+    NativeConnectionControlIdentity, NativeConnectionControlProfileView,
+    NativeConnectionControlScopeKeeper, NativeConnectionControlSourceScope,
+    NativeConnectionControlWorkerLease,
+};
 mod job_channel;
 pub(crate) mod retained_current;
 pub use retained_current::{
-    NativeRetainedCurrentFailure, NativeRetainedCurrentFunding, NativeRetainedCurrentHostScope,
-    NativeRetainedCurrentLoan, NativeRetainedCurrentProfile, NativeRetainedCurrentRequest,
-    NativeRetainedCurrentResponse, NativeRetainedCurrentScopeKeeper,
-    NativeRetainedCurrentSourceScope, PreparedNativeRetainedCurrent,
+    NativeRetainedCurrentControlHold, NativeRetainedCurrentFailure, NativeRetainedCurrentFunding,
+    NativeRetainedCurrentHostScope, NativeRetainedCurrentLoan, NativeRetainedCurrentProfile,
+    NativeRetainedCurrentRequest, NativeRetainedCurrentResponse, NativeRetainedCurrentScopeKeeper,
+    NativeRetainedCurrentSourceScope, NativeRetainedHostRequirements, NativeRetainedHostSourceRow,
+    NativeRetainedSourceBinding, PreparedNativeRetainedCurrent,
+    compiled_native_retained_source_plan, matches_native_retained_parker_source_request,
+    native_retained_parker_source_requested_layouts, native_retained_runtime_working_layouts,
 };
 mod reader_delivery;
 mod reader_description;
@@ -89,6 +99,57 @@ pub use reader_delivery::{
     NativeReaderSupplyOutcome, NativeReaderSupplyStatus, NativeReaderUnusedSupply,
 };
 use reader_metadata::MetadataCustody;
+mod native_job_event;
+mod native_job_queue;
+mod native_job_reader;
+mod native_job_reply;
+#[cfg(feature = "hdfs-reader-test-barriers")]
+mod native_metadata_cleanup;
+pub use job_channel::native_job_channel_max_outstanding_requests;
+pub use native_job_event::matches_native_job_event_transport_source_request;
+pub use native_job_reply::{
+    native_job_reply_construction_requested_layouts, native_job_reply_requested_layout,
+    native_job_reply_wait_parker_requested_layouts,
+    native_job_reply_wait_working_requested_layouts,
+};
+pub use native_job_view::native_job_view_publication_bound_requested_layouts;
+#[cfg(feature = "hdfs-reader-test-barriers")]
+pub use native_metadata_cleanup::{
+    NativeJobReleasedConfirmation, NativeMetadataLifecyclePhase, NativeMetadataLifecycleSignal,
+    native_metadata_lifecycle_wait_parker_requested_layouts,
+    native_metadata_lifecycle_wait_working_requested_layouts,
+    native_metadata_release_fact_requested_layouts,
+};
+mod native_job_view;
+pub use native_job_view::native_job_view_publication_requested_layouts;
+mod native_job_snapshot_observer;
+pub use native_job_event::{
+    NativeJobEventQuote, NativeJobEventSourceFamily,
+    native_job_event_owned_envelope_requested_layouts, native_job_event_raw_body_requested_layouts,
+    native_job_event_source_working_layout,
+};
+pub use native_job_snapshot_observer::{
+    NativeJobSnapshotObserver, NativeJobSnapshotObserverDetach,
+    NativeJobSnapshotObserverInstallRefused, native_job_snapshot_observer_dispatch_working_layout,
+};
+mod native_job_request;
+mod native_job_response;
+pub use native_job_request::{
+    matches_native_job_request_frame_request, native_job_request_frame_requested_layouts,
+};
+mod reader_preparation;
+pub use native_job_event::{
+    NativeJobEventRecord, NativeJobEventScopeKeeper, NativeJobEventScopePair,
+    matches_native_job_event_record_request, native_job_event_record_requested_layouts,
+};
+#[cfg(feature = "hdfs-reader-test-barriers")]
+mod known_structural_preparation;
+#[cfg(feature = "hdfs-reader-test-barriers")]
+pub use known_structural_preparation::{
+    KnownStructuralPreparationUnavailable, PreparedKnownStructuralMetadata,
+    known_structural_metadata_preparation_layout,
+};
+mod inherited_connector;
 pub use reader_metadata::{
     NativePreparedNeverAttempted, NativeReaderMetadataOwner, native_reader_custody_layouts,
 };
@@ -117,6 +178,9 @@ pub struct WorkerConnectionConfig {
     pub launch_nonce: String,
     pub process_epoch: String,
     pub connection_epoch: u64,
+    /// Trusted supervised spawn PID; fixtures/ordinary callers may use None,
+    /// which never permits minting a native connection identity.
+    pub expected_worker_pid: Option<u32>,
     pub selected_function_ids: BTreeSet<String>,
     pub policy: OperationProtocolPolicyV1,
 }
@@ -155,6 +219,7 @@ pub struct PreparedHostJob {
     // Last: request, physical rights and native descriptor mutex must retire
     // before the final original metadata custody/loan owner.
     native_reader: Option<MetadataCustody>,
+    native_preparation: Option<reader_preparation::Preparation>,
 }
 
 #[derive(Default)]
@@ -174,6 +239,7 @@ enum PreparedFile {
     Reader {
         file: File,
         _custody: MetadataCustody,
+        preparation: Option<reader_preparation::Preparation>,
     },
     Leased(Box<FileReadLease>),
 }
@@ -447,6 +513,26 @@ fn map_projection_status(status: Status) -> RetainedProjectionError {
 }
 
 impl FrozenHostJobPolicy {
+    /// Native settings freeze before any Host preparation quote. All checks
+    /// borrow scalar source values; no catalog, map or diagnostic is allocated.
+    /// This method grants no original, qualification or positive profile.
+    pub fn new_native(
+        document_revision: u64,
+        settings: WorkerJobSettingsV1,
+        open_read: WorkerOpenReadPolicyV1,
+    ) -> Result<Self, WorkerConnectionError> {
+        if !prisena_format_plugin_contract::worker_job_settings_valid_native_v1(&settings)
+            || !prisena_format_plugin_contract::worker_open_read_policy_valid_native_v1(open_read)
+        {
+            return Err(WorkerConnectionError::InvalidRequest);
+        }
+        Ok(Self {
+            document_revision,
+            settings,
+            values: settings.job_policy(open_read),
+        })
+    }
+
     pub fn new(
         document_revision: u64,
         settings: WorkerJobSettingsV1,
@@ -485,6 +571,10 @@ struct ConnectionInner {
     bulk: Mutex<BulkLaneClient<Channel>>,
     // SAME actual transport; needed for the prepaid native BULK writer wake.
     native_bulk_channel: Channel,
+    native_control_channel: Channel,
+    // Source-private actual h2 origins captured only after exact startup binding.
+    // These owning proof aliases drop WITH the transport, never in its keeper.
+    native_generation: Option<native_connection_control::NativeConnectionGenerations>,
     declarations: BTreeMap<String, OperationDeclarationV1>,
     inspection_target_kinds: Vec<InspectionTargetKindV1>,
     live: AtomicBool,
@@ -499,6 +589,9 @@ struct ConnectionInner {
     bulk_abort: Mutex<Option<StdUnixStream>>,
     monitor_stop: CancellationToken,
     next_transfer: AtomicU64,
+    // Allocated only while holding the SAME descriptor send mutex. No wrap,
+    // retry nonce, CALL, FD or separate registry is introduced.
+    next_native_pregrant: AtomicU64,
     policies: Mutex<HostPolicyState>,
     /// The Host end of the descriptor lane (ADR-0165), once attached.
     descriptors: Mutex<Option<StdUnixDatagram>>,
@@ -513,7 +606,7 @@ struct ConnectionInner {
     /// The connection's Job channel (ADR-0168), once opened.
     job_channel: Mutex<Option<Arc<JobChannel>>>,
     /// Counts what the channel delivered: each pushed snapshot and its end.
-    job_changes: Arc<tokio::sync::watch::Sender<u64>>,
+    job_changes: Arc<native_job_changes::Sender>,
 }
 
 /// Stack-only first-dispatch guard. The existing BULK mutex protects ordering
@@ -778,6 +871,7 @@ impl WorkerConnection {
         deadline: Instant,
     ) -> Result<Self, WorkerConnectionError> {
         if config.connection_epoch == 0
+            || config.expected_worker_pid == Some(0)
             || !streams_are_distinct(&control, &bulk).unwrap_or(false)
             || config.policy != managed_operation_protocol_policy_v1()
             || validate_operation_catalog_v1(
@@ -821,7 +915,7 @@ impl WorkerConnection {
             ..ConnectorCounts::default()
         });
         let channel_budget = remaining(deadline)?;
-        let (control_channel, bulk_channel) = runtime
+        let (mut control_channel, mut bulk_channel) = runtime
             .block_on(async {
                 tokio::time::timeout(channel_budget, async {
                     tokio::try_join!(
@@ -832,7 +926,7 @@ impl WorkerConnection {
                 .await
             })
             .map_err(|_| WorkerConnectionError::HandshakeTimeout)??;
-        let mut control_client = ControlLaneClient::new(control_channel)
+        let mut control_client = ControlLaneClient::new(control_channel.clone())
             .max_decoding_message_size(CONTROL_ENCODED_MESSAGE_BYTES)
             .max_encoding_message_size(CONTROL_ENCODED_MESSAGE_BYTES);
         let mut bulk_client = BulkLaneClient::new(bulk_channel.clone())
@@ -843,6 +937,12 @@ impl WorkerConnection {
         let catalog_sha256 = operation_catalog_sha256(&config.operation_catalog);
         let control_binding = binding(&config, &catalog_sha256.0, &bootstrap_nonce, Lane::Control);
         let bulk_binding = binding(&config, &catalog_sha256.0, &bootstrap_nonce, Lane::Bulk);
+        // Exact validated binding labels, not fresh nonces or pointer hashes.
+        // All capture work here is ordinary startup, before HDFS ownership.
+        let control_generation_label: [u8; 32] =
+            prisena_format_plugin_contract::grpc::lane_binding_sha256(&control_binding);
+        let bulk_generation_label: [u8; 32] =
+            prisena_format_plugin_contract::grpc::lane_binding_sha256(&bulk_binding);
         let call_context = CallContext {
             worker_epoch: Some(config.process_epoch.clone()),
             connection_epoch: config.connection_epoch,
@@ -870,6 +970,9 @@ impl WorkerConnection {
             || bulk_reply.binding != Some(bulk_binding)
             || control_reply.worker_pid == 0
             || bulk_reply.worker_pid != control_reply.worker_pid
+            || config
+                .expected_worker_pid
+                .is_some_and(|pid| pid != control_reply.worker_pid)
             || control_connector.supplied.load(Ordering::Acquire) != 1
             || bulk_connector.supplied.load(Ordering::Acquire) != 1
         {
@@ -924,6 +1027,50 @@ impl WorkerConnection {
         }) {
             return Err(WorkerConnectionError::HandshakeMismatch);
         }
+        let capture_budget = remaining(deadline)?;
+        let (control_origin, bulk_origin, control_again, bulk_again) = runtime
+            .block_on(async {
+                tokio::time::timeout(capture_budget, async {
+                    let (control_origin, bulk_origin) = tokio::try_join!(
+                        control_channel.capture_native_connection_origin(),
+                        bulk_channel.capture_native_connection_origin(),
+                    )?;
+                    let (control_again, bulk_again) = tokio::try_join!(
+                        control_channel.capture_native_connection_origin(),
+                        bulk_channel.capture_native_connection_origin(),
+                    )?;
+                    Ok::<_, tonic::transport::Error>((
+                        control_origin,
+                        bulk_origin,
+                        control_again,
+                        bulk_again,
+                    ))
+                })
+                .await
+            })
+            .map_err(|_| WorkerConnectionError::HandshakeTimeout)?
+            .map_err(|_| WorkerConnectionError::HandshakeMismatch)?;
+        if !control_origin.is_same_connection(&control_again)
+            || !bulk_origin.is_same_connection(&bulk_again)
+            || control_origin.is_same_connection(&bulk_origin)
+            || control_connector.supplied.load(Ordering::Acquire) != 1
+            || bulk_connector.supplied.load(Ordering::Acquire) != 1
+        {
+            return Err(WorkerConnectionError::HandshakeMismatch);
+        }
+        // Only the real supervisor's expected process ID enables this seal.
+        // Both source tokens are actual h2-owned origins, never an epoch echo.
+        let native_generation = config.expected_worker_pid.map(|trusted_worker_pid| {
+            native_connection_control::NativeConnectionGenerations {
+                control: control_origin,
+                bulk: bulk_origin,
+                control_label: control_generation_label,
+                bulk_label: bulk_generation_label,
+                worker_pid: control_reply.worker_pid,
+                trusted_worker_pid,
+                connection_epoch: config.connection_epoch,
+            }
+        });
         let monitor_stop = CancellationToken::new();
         let inspection_target_kinds = config.operation_catalog.inspection_target_kinds.clone();
         let inner = Arc::new(ConnectionInner {
@@ -933,6 +1080,8 @@ impl WorkerConnection {
             control: Mutex::new(control_client),
             bulk: Mutex::new(bulk_client),
             native_bulk_channel: bulk_channel,
+            native_control_channel: control_channel,
+            native_generation,
             declarations: config
                 .operation_catalog
                 .operations
@@ -951,6 +1100,7 @@ impl WorkerConnection {
             bulk_abort: Mutex::new(Some(bulk_abort)),
             monitor_stop: monitor_stop.clone(),
             next_transfer: AtomicU64::new(1),
+            next_native_pregrant: AtomicU64::new(1),
             policies: Mutex::new(HostPolicyState {
                 settings: WorkerJobSettingsV1::default(),
                 revision: 0,
@@ -962,7 +1112,7 @@ impl WorkerConnection {
             prepared_rights: Arc::new(AtomicUsize::new(0)),
             diagnostics: std::sync::OnceLock::new(),
             job_channel: Mutex::new(None),
-            job_changes: Arc::new(tokio::sync::watch::Sender::new(0)),
+            job_changes: Arc::new(native_job_changes::Sender::new(0)),
         });
         if let Err(error) = monitor_lane(
             Arc::downgrade(&inner),
@@ -1011,7 +1161,38 @@ impl WorkerConnection {
             .as_ref()
             .ok_or(WorkerConnectionError::FailedPrecondition)?;
         match &descriptor.resource {
-            PreparedFile::Plain(file) | PreparedFile::Reader { file, .. } => {
+            PreparedFile::Reader {
+                file, preparation, ..
+            } => {
+                let preparation = preparation
+                    .as_ref()
+                    .ok_or(WorkerConnectionError::FailedPrecondition)?;
+                // Same existing send lock serializes the first original payer
+                // with the first actual nonzero ordinal and actual144+FD send.
+                self.ensure_native_pregrant_highwater_original(preparation)?;
+                self.ensure_native_ping_staging_original(preparation)?;
+                self.ensure_native_remote_raw_staging_original(preparation)?;
+                preparation.send(
+                    lane,
+                    std::os::fd::AsFd::as_fd(file),
+                    &self.inner.next_native_pregrant,
+                )?;
+                self.commit_native_remote_raw_staging_original(preparation)?;
+                drop(descriptors); // sole reverse Job reader needs this SAME lane
+                preparation.wake(self)?;
+                self.open_raw_job_channel_after_commit(preparation)?;
+                while !preparation.ready()? {
+                    if !self.is_live() {
+                        return Err(WorkerConnectionError::WorkerLost);
+                    }
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                // MetadataReady proves only real predecode. It never invents
+                // the missing compiled structural profile/PRCBAS Ready. Native
+                // Submit stays closed until that SAME original exchange binds.
+                preparation.bind_connection_base(self)
+            }
+            PreparedFile::Plain(file) => {
                 crate::descriptor_lane::send(lane, ticket, std::os::fd::AsFd::as_fd(file))
                     .map_err(|_| WorkerConnectionError::ControlTimeout)
             }
@@ -1111,10 +1292,12 @@ impl WorkerConnection {
             if ticket.is_some() {
                 return Err(WorkerConnectionError::InvalidRequest);
             }
-            *ticket = Some(
+            *ticket = Some(if native_reader.is_some() {
+                native_submit_construction::mint_native_ticket()?
+            } else {
                 crate::descriptor_lane::mint_ticket()
-                    .map_err(|_| WorkerConnectionError::ProtocolFailure)?,
-            );
+                    .map_err(|_| WorkerConnectionError::ProtocolFailure)?
+            });
         }
         if let Some(output) = request.output_authority.as_mut() {
             if output.descriptor_ticket.is_some() {
@@ -1135,8 +1318,18 @@ impl WorkerConnection {
                 return Err(WorkerConnectionError::FailedPrecondition);
             }
         }
-        let settings_revision = worker_policy_revision_v1(frozen.document_revision);
-        let job_policy_values = encode_worker_job_policy_v1(frozen.values);
+        let settings_revision = if native_reader.is_some() {
+            prisena_format_plugin_contract::worker_policy_revision_native_v1(
+                frozen.document_revision,
+            )
+        } else {
+            worker_policy_revision_v1(frozen.document_revision)
+        };
+        let job_policy_values = if native_reader.is_some() {
+            prisena_format_plugin_contract::encode_worker_job_policy_native_v1(frozen.values)
+        } else {
+            encode_worker_job_policy_v1(frozen.values)
+        };
         let declaration = self
             .inner
             .declarations
@@ -1253,7 +1446,11 @@ impl WorkerConnection {
                 }),
             policy: Some(JobPolicySnapshot {
                 settings_revision: Some(settings_revision),
-                policy_schema_sha256: Some(worker_job_policy_schema_sha256_v1().0),
+                policy_schema_sha256: Some(if native_reader.is_some() {
+                    prisena_format_plugin_contract::native_source_layouts::WORKER_JOB_POLICY_SCHEMA_SHA256.to_owned()
+                } else {
+                    worker_job_policy_schema_sha256_v1().0
+                }),
                 values: job_policy_values,
             }),
             source_reference: request.source_reference,
@@ -1298,6 +1495,7 @@ impl WorkerConnection {
             attempted: AtomicBool::new(false),
             request: wire,
             native_reader,
+            native_preparation: None,
             retryable_staged_input,
             descriptors: Mutex::new(Some(PreparedDescriptors::default())),
         })
@@ -1341,7 +1539,7 @@ impl WorkerConnection {
         }
         let timeout = self.control_timeout()?;
         self.refresh_staged_input(prepared)?;
-        let channel = self.job_channel()?;
+        let channel = self.job_channel_for_prepared(prepared)?;
         channel.require_reader_retirement(prepared)?;
         // Final admission is completed for every right before the first send.
         // A local refusal drops both source/output owners and keeps the epoch.
@@ -1360,8 +1558,17 @@ impl WorkerConnection {
                 .map(|descriptor| descriptor.ready(None, prepared.source_admission_deadline))
                 .transpose()?,
         };
-        let mut request = prepared.request.clone();
-        request.context = Some(self.inner.call_context.clone());
+        let native_submit = prepared
+            .native_preparation
+            .as_ref()
+            .is_some_and(|original| original.has_event_scope());
+        let request = if native_submit {
+            None
+        } else {
+            let mut request = prepared.request.clone();
+            request.context = Some(self.inner.call_context.clone());
+            Some(request)
+        };
         let delivery_started = source_ticket.is_some() || output_ticket.is_some();
         let outcome = (|| {
             if let (Some(ticket), Some(descriptor)) = (source_ticket, descriptors.source.as_ref()) {
@@ -1381,21 +1588,50 @@ impl WorkerConnection {
             // The kernel/Worker owns the sent rights from this point. The
             // prepared Host value cannot extend a lock beyond its submission.
             drop(descriptors);
-            channel
-                .call_prepared(
+            let answer = if native_submit {
+                channel.call_prepared_native_submit(
+                    &prepared.request,
+                    &self.inner.call_context,
+                    timeout,
+                    prepared.sequence(),
+                )
+            } else {
+                channel.call_prepared(
                     prisena_format_plugin_contract::grpc_wire::job_request::Body::Submit(Box::new(
-                        request,
+                        request.ok_or(WorkerConnectionError::ProtocolFailure)?,
                     )),
                     timeout,
                     prepared.sequence(),
                 )
-                .map(|answer| (channel, answer))
+            }?;
+            Ok((channel, answer))
         })();
         let (channel, answer) = match outcome {
             Ok(submitted) => submitted,
             // A lease Check is raised only before a send, after zero or more
             // would-block attempts. No right was committed, so keep the epoch.
             Err(error @ WorkerConnectionError::FileReadLease(_)) => return Err(error),
+            Err(error)
+                if self.is_live()
+                    && prepared
+                        .native_preparation
+                        .as_ref()
+                        .is_some_and(|original| {
+                            original.quarantine_before_base(
+                                &error,
+                                self.require_native_connection_control_ready().is_ok(),
+                            )
+                        }) =>
+            {
+                // A known local before-base cancel/deadline/qualification
+                // refusal must not kill the existing Local/S3 Worker epoch.
+                // The attempted Prepared cannot produce NeverAttempted; its
+                // original installed retirement node retains SAME custody and
+                // all original debt until a real matching epoch reap. Neither
+                // MetadataRejected nor this branch invents Bootstrap/Control
+                // facts, a refund, a replacement account or a remote receipt.
+                return Err(error);
+            }
             Err(error @ WorkerConnectionError::ControlTimeout) => {
                 self.fail_protocol();
                 return Err(error);
@@ -1409,7 +1645,7 @@ impl WorkerConnection {
                 return Err(error);
             }
         };
-        answer.outcome.map_err(map_rpc_status)?;
+        answer.outcome.disposition()?;
         let (job_id, mut view) = answer
             .submitted
             .ok_or(WorkerConnectionError::ProtocolFailure)?;
@@ -1441,6 +1677,8 @@ impl WorkerConnection {
             job_id,
             view,
             released: false,
+            #[cfg(feature = "hdfs-reader-test-barriers")]
+            native_release_state: std::sync::atomic::AtomicU8::new(0),
             prepared_sequence: prepared.sequence(),
             reader_supply_state: std::sync::atomic::AtomicU8::new(reader_delivery::SUPPLY_UNUSED),
         })
@@ -1449,7 +1687,7 @@ impl WorkerConnection {
     /// Changes whenever the Worker pushes a snapshot of one of the
     /// connection's channel Jobs, and when the channel ends: a watch waits on
     /// it instead of polling, then reads each handle's latest snapshot.
-    pub fn job_changes(&self) -> tokio::sync::watch::Receiver<u64> {
+    pub fn job_changes(&self) -> NativeJobChangesReceiver {
         self.inner.job_changes.subscribe()
     }
 
@@ -1473,7 +1711,7 @@ impl WorkerConnection {
             if descriptors.is_none() || prepared.attempted.load(Ordering::Acquire) {
                 return Err(WorkerConnectionError::Conflict);
             }
-            let channel = self.job_channel()?;
+            let channel = self.job_channel_for_prepared(prepared)?;
             Ok((channel, descriptors))
         })();
         // Preserve the existing Prepared-descriptor exclusion through actual
@@ -1512,6 +1750,7 @@ impl WorkerConnection {
         if !Arc::ptr_eq(&self.inner, &proof.connection().inner) {
             return Err(WorkerConnectionError::PermissionDenied);
         }
+        self.record_native_worker_base_reap()?;
         let channel = self
             .inner
             .job_channel
@@ -1522,6 +1761,67 @@ impl WorkerConnection {
             channel.actual_reap(self)?;
         }
         Ok(())
+    }
+
+    /// Initialize the SAME existing ordinary RunJobs/sole reverse observer
+    /// before a feature-only financial fixture creates any HDFS original or
+    /// native Host adoption. No fake Submit/Job, new IO, reader, queue or role.
+    /// Production's existing lazy startup remains unchanged.
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    pub fn initialize_ordinary_job_channel_for_financial_test(
+        &self,
+    ) -> Result<(), WorkerConnectionError> {
+        let _ordinary = self
+            .inner
+            .native_host_base
+            .enter_ordinary_job_channel_initialization()?;
+        drop(self.job_channel()?);
+        Ok(())
+    }
+    fn open_raw_job_channel_after_commit(
+        &self,
+        original: &reader_preparation::Preparation,
+    ) -> Result<(), WorkerConnectionError> {
+        let slot = self
+            .inner
+            .job_channel
+            .lock()
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
+        let channel = slot
+            .as_ref()
+            .ok_or(WorkerConnectionError::FailedPrecondition)?;
+        channel.open_after_committed(self, original)
+    }
+
+    fn job_channel_for_prepared(
+        &self,
+        prepared: &PreparedHostJob,
+    ) -> Result<Arc<JobChannel>, WorkerConnectionError> {
+        if !prepared.belongs_to_connection(self) {
+            return Err(WorkerConnectionError::PermissionDenied);
+        }
+        let Some(original) = prepared.native_preparation.as_ref() else {
+            return self.job_channel();
+        };
+        if !self.is_live() {
+            return Err(WorkerConnectionError::WorkerLost);
+        }
+        original.check()?;
+        // Before returning an ordinary-born channel for first native use too.
+        self.ensure_native_raw_staging_original(original)?;
+        let mut slot = self
+            .inner
+            .job_channel
+            .lock()
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
+        if let Some(channel) = slot.as_ref() {
+            channel.require_prepared_source_route(self, original)?;
+            channel.usable()?;
+            return Ok(Arc::clone(channel));
+        }
+        let channel = JobChannel::open_for_prepared(self, original)?;
+        *slot = Some(Arc::clone(&channel));
+        Ok(channel)
     }
 
     fn job_channel(&self) -> Result<Arc<JobChannel>, WorkerConnectionError> {
@@ -2386,37 +2686,13 @@ async fn inherited_channel(
     let stream = Arc::new(Mutex::new(Some(
         UnixStream::from_std(stream).map_err(|_| WorkerConnectionError::InvalidConfiguration)?,
     )));
-    let connector = service_fn(move |_uri| {
-        let result = stream
-            .lock()
-            .map_err(|_| io::Error::other("connector lock poisoned"))
-            .and_then(|mut slot| {
-                slot.take().ok_or_else(|| {
-                    io::Error::new(
-                        io::ErrorKind::NotConnected,
-                        "inherited stream consumed; replacement disabled",
-                    )
-                })
-            });
-        if result.is_ok() {
-            counts.supplied.fetch_add(1, Ordering::Relaxed);
-        }
-        let wire_counts = Arc::clone(&counts);
-        async move {
-            result.map(|stream| {
-                TokioIo::new(CountedIo {
-                    stream,
-                    counts: wire_counts,
-                })
-            })
-        }
-    });
+    let connector = inherited_connector::NativeInheritedConnector::new(stream, counts);
     Endpoint::from_static("http://prisena-format-worker.invalid")
         .initial_stream_window_size(HTTP2_FLOW_CONTROL_WINDOW_BYTES)
         .initial_connection_window_size(HTTP2_FLOW_CONTROL_WINDOW_BYTES)
         .http2_adaptive_window(false)
         .connect_timeout(deadline)
-        .connect_with_connector(connector)
+        .connect_with_source_named_connector(connector)
         .await
         .map_err(|_| WorkerConnectionError::HandshakeTimeout)
 }
@@ -2824,6 +3100,7 @@ mod tests {
                 ..Default::default()
             },
             native_reader: None,
+            native_preparation: None,
             retryable_staged_input: None,
             descriptors: Mutex::new(Some(PreparedDescriptors::default())),
         };
@@ -3160,7 +3437,9 @@ mod tests {
                 runtime,
                 control: Mutex::new(ControlLaneClient::new(channel.clone())),
                 bulk: Mutex::new(BulkLaneClient::new(channel.clone())),
-                native_bulk_channel: channel,
+                native_bulk_channel: channel.clone(),
+                native_control_channel: channel,
+                native_generation: None,
                 declarations: BTreeMap::new(),
                 inspection_target_kinds: Vec::new(),
                 live: AtomicBool::new(true),
@@ -3174,6 +3453,7 @@ mod tests {
                 bulk_abort: Mutex::new(None),
                 monitor_stop: CancellationToken::new(),
                 next_transfer: AtomicU64::new(1),
+                next_native_pregrant: AtomicU64::new(1),
                 policies: Mutex::new(HostPolicyState {
                     settings,
                     revision: 0,
@@ -3185,7 +3465,7 @@ mod tests {
                 prepared_rights: Arc::new(AtomicUsize::new(0)),
                 diagnostics: std::sync::OnceLock::new(),
                 job_channel: Mutex::new(None),
-                job_changes: Arc::new(tokio::sync::watch::Sender::new(0)),
+                job_changes: Arc::new(native_job_changes::Sender::new(0)),
             }),
         };
         (connection, server)
@@ -4823,6 +5103,7 @@ mod tests {
         };
         let catalog = lifecycle_test_operation_catalog_v1(&platform);
         let config = WorkerConnectionConfig {
+            expected_worker_pid: None,
             operation_contract: catalog.operation_contract.clone(),
             operation_catalog: catalog,
             launch_nonce: "1".repeat(64),
@@ -4849,3 +5130,63 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(1));
     }
 }
+
+pub use native_job_event::NativeJobEventFinalizerWork;
+pub use native_job_view::native_job_view_finalizer_requested_layouts;
+
+pub use job_channel::{
+    native_raw_job_channel_container_construction_requested_layouts,
+    native_raw_job_channel_container_requested_layouts,
+};
+pub use native_job_queue::{
+    NativeRawJobChannelSourceFamily, classify_native_raw_job_channel_source_request,
+    native_raw_job_queue_construction_requested_layouts, native_raw_job_queue_max_live_blocks,
+    native_raw_job_queue_requested_layouts,
+};
+pub use native_job_reply::NativeJobEventAliasRoute;
+
+pub use native_job_reader::native_raw_job_reader_working_requested_layouts;
+
+mod native_encoded_chunk;
+mod native_result_request;
+mod native_transfer_chunk;
+pub use retained_current::NativeRetainedCurrentInput;
+
+mod native_result_policy;
+pub use native_job_event::NativeSnapshotStamp;
+pub use native_result_policy::{NativeOwnedCallPolicy, NativeSelectedCallPolicy};
+
+mod source_thread;
+pub use source_thread::native_raw_reader_thread_requested_layouts;
+
+pub use native_job_event::NativeHostRuntimeSeedOwner;
+pub use native_job_reader::native_raw_job_reader_parker_requested_layouts;
+
+mod native_thread_tls;
+pub use native_thread_tls::native_raw_reader_thread_tls_requested_layouts;
+
+#[cfg(feature = "hdfs-reader-test-barriers")]
+pub use source_thread::{
+    NativeRawThreadFinancialObserver, set_native_raw_thread_financial_observer,
+};
+
+mod native_job_changes;
+pub use native_job_changes::NativeJobChangesReceiver;
+
+mod epoch_staging;
+pub use epoch_staging::{
+    NativeEpochStageFamily, NativeEpochStageOriginal, matches_native_epoch_stage_request,
+    native_epoch_stage_ipc_bytes, native_epoch_stage_requested_layouts,
+};
+
+mod native_raw_open;
+pub use native_raw_open::{
+    matches_native_raw_job_open_callee_request, matches_native_raw_job_open_source_request,
+    native_raw_job_open_controller_requested_layouts, native_raw_job_open_parker_requested_layouts,
+    native_raw_job_open_visit_callee_layouts, native_raw_job_open_working_requested_layouts,
+};
+
+mod native_submit_construction;
+pub use native_submit_construction::NativeSubmitConstructionQuote;
+
+pub use native_job_request::native_job_submit_encode_working_requested_layouts;

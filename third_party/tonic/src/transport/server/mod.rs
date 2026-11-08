@@ -1,7 +1,31 @@
 //! Server implementation and builder.
 
-pub use hyper::server::conn::http2::{NativeCurrentReadBinding, NativeCurrentReadError, NativeCurrentReadHook, NativeCurrentReadResolver};
+/// Outside physical keeper of the same actual source Inner Arc and Mutex.
+pub use hyper::server::conn::http2::NativeInnerRetirement;
 
+pub use hyper::server::conn::http2::{
+    NativeConnectionOrigin, NativeCurrentReadBinding, NativeCurrentReadError,
+    NativeCurrentReadHook, NativeCurrentReadResolver, NativePingEpochStage,
+    NativePingOrdinaryStageProof, NativePingReadScope, NativePingSelectorStorage,
+    NativePingStagePriorCustody, NativeServerLane,
+};
+
+mod native_raw_body_data;
+#[cfg(feature = "channel")]
+pub use native_raw_body_data::{
+    native_raw_body_encoder_requested_layouts, native_raw_body_send_frame_requested_layouts,
+};
+pub use native_raw_body_data::{NativeRawBodyData, NativeRawFrameOwner};
+mod native_qualified;
+mod native_source;
+pub use native_qualified::{
+    native_server_connection_task_request, native_server_stream_constructor_layout,
+    native_server_stream_task_layouts, NativeConnectionTaskFunding, NativeConnectionTaskRequest,
+    NativeQualifiedServerError, NativeServerExecutor,
+};
+mod ordinary_source;
+pub use native_source::NativeSourceServerError;
+pub use ordinary_source::{ordinary_grpc_service, OrdinaryGrpcMiddleware};
 mod conn;
 mod display_error_stack;
 mod incoming;
@@ -59,20 +83,20 @@ use std::{
     future::{self, Future},
     marker::PhantomData,
     net::SocketAddr,
-    pin::{Pin, pin},
+    pin::{pin, Pin},
     sync::Arc,
-    task::{Context, Poll, ready},
+    task::{ready, Context, Poll},
     time::Duration,
 };
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_stream::Stream;
 use tower::{
-    Service, ServiceBuilder, ServiceExt,
-    layer::Layer,
     layer::util::{Identity, Stack},
+    layer::Layer,
     limit::concurrency::ConcurrencyLimitLayer,
     load_shed::LoadShedLayer,
     util::BoxCloneService,
+    Service, ServiceBuilder, ServiceExt,
 };
 
 type BoxService = tower::util::BoxCloneService<Request<Body>, Response<Body>, crate::BoxError>;
@@ -460,7 +484,10 @@ impl<L> Server<L> {
     /// Bind the actual registry before reading frame payload or HPACK state.
     /// Explicit native configuration uses direct HTTP/2 on the SAME existing
     /// accept loop, IO, service and connection task. It adds no source family.
-    pub fn native_current_read_hook(mut self, hook: hyper::server::conn::http2::NativeCurrentReadHook) -> Self {
+    pub fn native_current_read_hook(
+        mut self,
+        hook: hyper::server::conn::http2::NativeCurrentReadHook,
+    ) -> Self {
         self.native_current_read = Some(hook);
         self
     }
@@ -842,7 +869,8 @@ impl<L> Server<L> {
 
         let native_server = native_current_read.map(|hook| {
             let mut builder = hyper::server::conn::http2::Builder::new(TokioExecutor::new());
-            builder.native_current_read_hook(hook)
+            builder
+                .native_current_read_hook(hook)
                 .timer(TokioTimer::new())
                 .initial_connection_window_size(init_connection_window_size)
                 .initial_stream_window_size(init_stream_window_size)
@@ -853,7 +881,9 @@ impl<L> Server<L> {
                 .max_pending_accept_reset_streams(http2_max_pending_accept_reset_streams)
                 .max_local_error_reset_streams(http2_max_local_error_reset_streams)
                 .max_frame_size(max_frame_size);
-            if let Some(max) = max_header_list_size { builder.max_header_list_size(max); }
+            if let Some(max) = max_header_list_size {
+                builder.max_header_list_size(max);
+            }
             builder
         });
 
@@ -1373,6 +1403,11 @@ where
         }
     }
 }
+
+pub use hyper::server::conn::http2::{
+    NativeRawJobStreamBinding, NativeRawPrefixKind, NativeRawPrefixScope, NativeRawReadResolver,
+    NativeRawReadStageProof, NativeRawResponseRequired, NativeRawStagePriorCustody,
+};
 
 #[cfg(test)]
 mod tests {

@@ -927,6 +927,21 @@ impl<'a, C: ParquetCaptureFunding> OpenModel<'a, C> {
     }
 }
 
+/// Actual named Open Document/encoder/journal layouts. Dynamic Vec/string/tree
+/// capacities still reserve their original source requests before construction.
+pub(crate) fn native_open_document_source_layouts<C: ParquetCaptureFunding + 'static>()
+-> Result<[Layout; 7]> {
+    Ok([
+        Layout::new::<OpenModel<'static, C>>(),
+        Layout::new::<Journal<'static, C>>(),
+        Layout::new::<EncodedOpen<C::Loan>>(),
+        Layout::new::<OriginalDocumentLoans<C::Loan>>(),
+        Layout::array::<C::Loan>(8).map_err(|_| Failure::Arithmetic)?,
+        Layout::new::<FixedWriter>(),
+        json_map_layout()?,
+    ])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

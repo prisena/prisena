@@ -15,14 +15,56 @@ use std::alloc::Layout;
 mod identity;
 pub use identity::HdfsSourceCorrelation;
 mod browser_intent;
+#[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+mod native_cleanup;
+#[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+pub(crate) use native_cleanup::selected_layouts as selected_native_metadata_cleanup_layouts;
 mod native_dispatch;
+#[cfg(target_os = "macos")]
+mod native_input;
+mod native_output_copy;
+mod native_record_copy;
+pub(in crate::host) use native_output_copy::{
+    NativeOwnedOutputDto, NativeOwnedSessionPresentation,
+};
+mod native_records;
+#[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+pub use native_records::NativeOutputObservation;
+
+mod native_request;
+mod native_route;
+#[cfg(target_os = "macos")]
+mod native_signal;
+#[cfg(target_os = "macos")]
+pub use native_dispatch::NativeHdfsMetadataAcceptedJob;
+#[cfg(target_os = "macos")]
+pub use native_dispatch::NativeHdfsMetadataInputHandoff;
+#[cfg(test)]
+pub(in crate::host) use native_dispatch::NativeReplyQuote;
+pub use native_dispatch::{NativeHdfsMetadataDispatchSink, NativeHdfsMetadataTaskContext};
+#[cfg(target_os = "macos")]
+pub use native_input::NativeHdfsInputFailure;
+#[cfg(target_os = "macos")]
+pub(crate) use native_signal::NativeMetadataRecord;
+#[cfg(target_os = "macos")]
+pub use native_signal::{NativeHdfsMetadataCloseOwner, NativeHdfsMetadataCloseSignal};
 mod native_execution;
+pub(crate) use native_execution::{
+    selected_native_reader_execution_layouts, selected_native_reader_startup_census,
+};
 mod native_metadata;
+pub(crate) use native_metadata::NativeJobEventControlsRetired;
+#[cfg(test)]
+pub(crate) use native_metadata::native_job_event_accounting_test_receipt;
+#[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+mod test_controller_api;
 pub use browser_intent::PreparedBrowserHdfsSource;
 mod source_import;
 #[cfg(test)]
 pub(crate) use native_dispatch::NativeAckProbe;
-pub(crate) use native_dispatch::{NativeReaderDispatchAck, NativeReaderIntentionCapture};
+pub(crate) use native_dispatch::NativeReaderIntentionCapture;
+#[cfg(target_os = "macos")]
+pub(crate) use native_dispatch::{NativeReaderMetadataAcknowledged, NativeReaderMetadataHandoff};
 pub(crate) use native_metadata::NativeMetadataPreparation;
 pub(crate) use native_metadata::selected_metadata_layouts;
 pub(crate) use source_import::OriginalHdfsSourceCustody;
@@ -59,7 +101,23 @@ enum Custody {
     Pending,
     Native,
 }
-struct State {
+#[cfg(target_os = "macos")]
+struct EarlyReaderInput {
+    // SAME task, no second account/current/nonce/deadline. Presence remains
+    // burned after take/failure; it cannot reopen this accepted intention.
+    task:Option<crate::hdfs_account::reading::OriginalReaderHostTask>,
+    phase:Option<crate::host_api::HdfsReaderTestPhase>,
+    withhold_dispatch_ack:bool,
+    prepared:bool,
+    // Non-ACK responsibility only. The registry retains the actual JoinHandle
+    // and original debt until real runner destruction and join/reap.
+    cancellation:Option<crate::connection_registry::hdfs_access::reader_runner::NativeReaderMetadataCancellationOwner>,
+    acknowledged:bool,
+    native_metadata_close:Option<NativeHdfsMetadataCloseOwner>,
+    // Positive SAME Source Channel End fact; absence of its signal is not End.
+    channel_ended: bool,
+}
+pub(super) struct State {
     phase: Phase,
     custody: Custody,
     metadata_encoded: bool,
@@ -72,6 +130,14 @@ struct State {
     // this once, only after its genuine source/readiness/qualification gates.
     reading: Option<ReadingOperationAccount>,
     observation: Option<HdfsFileObservation>,
+    // SAME original control allocation; no native std-map node/index or
+    // Runner completion slot. Stored values never point back to this State.
+    native_job: Option<native_records::NativeStoredJob>,
+    native_session: Option<native_records::NativeStoredSession>,
+    native_record_custody: Option<native_record_copy::NativeRecordCustody>,
+    native_preparation_payment: Option<native_record_copy::CopyPayment>,
+    #[cfg(target_os = "macos")]
+    early_reader_input: Option<EarlyReaderInput>,
 }
 struct Inner {
     identity: Option<Identity>,
@@ -191,6 +257,8 @@ impl HdfsOpenFundingOwner {
         let reading = HdfsAggregate::global()
             .begin_reading_operation(frozen)
             .map_err(|_| funding_error(SelectedHostErrorCode::CapacityExceeded))?;
+        // Inner contains Mutex<State> inline; this exact complete Layout also
+        // pays the typed early Reader Task slot BEFORE constructing any owner.
         let (arc, _) = Layout::new::<[usize; 2]>()
             .extend(Layout::new::<Inner>())
             .map_err(|_| funding_error(SelectedHostErrorCode::CapacityExceeded))?;
@@ -243,6 +311,12 @@ impl HdfsOpenFundingOwner {
                 submission_queue: Some(submission_queue),
                 reading: Some(reading),
                 observation: Some(observation),
+                native_job: None,
+                native_session: None,
+                native_record_custody: None,
+                native_preparation_payment: None,
+                #[cfg(target_os = "macos")]
+                early_reader_input: None,
             })),
             original_job: Some(original_job),
             source_account: Some(source_account),
@@ -264,9 +338,39 @@ impl HdfsOpenFundingOwner {
     }
     pub(super) fn cancel(&self) {
         self.0.original_job().close_admission();
-        if let Ok(mut state) = self.0.state() {
+        #[cfg(target_os = "macos")]
+        let mut cancellation = None;
+        if let Ok(mut state) = self
+            .0
+            .state
+            .as_ref()
+            .expect("actual original funding state")
+            .lock()
+        {
             state.stopped = true;
+            #[cfg(target_os = "macos")]
+            if let Some(signal) = state
+                .native_job
+                .as_ref()
+                .and_then(|job| job.facts.as_ref())
+                .and_then(|facts| facts.close.as_ref())
+            {
+                signal.request_close();
+            }
+
+            #[cfg(target_os = "macos")]
+            {
+                if let Some(early) = state.early_reader_input.as_mut() {
+                    if let Some(signal) = &early.native_metadata_close {
+                        signal.request_close();
+                    }
+                    cancellation = early.cancellation.take();
+                }
+            }
         }
+        // No capture/Source destructor runs under the funding state lock.
+        #[cfg(target_os = "macos")]
+        drop(cancellation);
     }
     pub(super) fn current(&self) -> Result<(), SelectedHostError> {
         self.0
@@ -518,6 +622,52 @@ impl HdfsOpenMetadataFrame {
     }
 }
 
+fn policy_revision_len(mut revision: u64) -> usize {
+    let mut digits = 1;
+    while revision >= 10 {
+        revision /= 10;
+        digits += 1;
+    }
+    "settings-".len() + digits
+}
+fn native_policy_revision(revision: u64, bytes: usize) -> Result<String, SelectedHostError> {
+    use std::fmt::Write as _;
+    let mut value = String::new();
+    value
+        .try_reserve_exact(bytes)
+        .map_err(|_| funding_error(SelectedHostErrorCode::CapacityExceeded))?;
+    if value.capacity() != bytes {
+        return Err(funding_error(SelectedHostErrorCode::CapacityExceeded));
+    }
+    value.push_str("settings-");
+    write!(&mut value, "{revision}")
+        .map_err(|_| funding_error(SelectedHostErrorCode::InvalidState))?;
+    Ok(value)
+}
+fn native_private_identity(prefix: &str) -> Result<String, SelectedHostError> {
+    let mut random = [0u8; 18];
+    getrandom::fill(&mut random)
+        .map_err(|_| funding_error(SelectedHostErrorCode::WorkerFailure))?;
+    let mut value = String::new();
+    let bytes = prefix
+        .len()
+        .checked_add(1 + random.len() * 2)
+        .ok_or_else(|| funding_error(SelectedHostErrorCode::CapacityExceeded))?;
+    value
+        .try_reserve_exact(bytes)
+        .map_err(|_| funding_error(SelectedHostErrorCode::CapacityExceeded))?;
+    if value.capacity() != bytes {
+        return Err(funding_error(SelectedHostErrorCode::CapacityExceeded));
+    }
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    value.push_str(prefix);
+    value.push('-');
+    for byte in random {
+        value.push(char::from(HEX[usize::from(byte >> 4)]));
+        value.push(char::from(HEX[usize::from(byte & 15)]));
+    }
+    Ok(value)
+}
 fn copy_id(value: &str) -> Result<String, SelectedHostError> {
     let mut out = String::new();
     out.try_reserve_exact(value.len())
@@ -528,8 +678,94 @@ fn copy_id(value: &str) -> Result<String, SelectedHostError> {
     out.push_str(value);
     Ok(out)
 }
+// The native boundary communicates a typed code against the already stored
+// Open/Job/source. In particular, quota refusal must not allocate an unpaid
+// subject or OperationFailure after the original rejected its constructor.
+pub(super) fn native_scalar_error(code: SelectedHostErrorCode) -> SelectedHostError {
+    funding_error(code)
+}
 fn funding_error(code: SelectedHostErrorCode) -> SelectedHostError {
-    SelectedHostError::new(code, "hdfs-open-funding")
+    SelectedHostError {
+        code,
+        subject: String::new(),
+        operation_failure: None,
+    }
+}
+
+// Deliberately shadows the ordinary Host helper only inside this native
+// funding subtree. Ordinary Host diagnostics keep their sanitized subjects.
+// Convert the scalar Host enum before the ordinary From implementation can
+// allocate a subject or a nested Query/lease OperationFailure. The already
+// stored native source and phase supply context at this fixed-code boundary.
+pub(super) fn native_worker_error(error: WorkerConnectionError) -> SelectedHostError {
+    use WorkerConnectionError as E;
+    let code = match error {
+        E::FileReadLease(_) => SelectedHostErrorCode::InvalidAuthority,
+        E::InvalidConfiguration | E::InvalidRequest | E::HandshakeMismatch => {
+            SelectedHostErrorCode::InvalidIdentity
+        }
+        E::Conflict => SelectedHostErrorCode::RequestConflict,
+        E::NotFound => SelectedHostErrorCode::ReferenceNotFound,
+        E::FailedPrecondition => SelectedHostErrorCode::InvalidState,
+        E::PermissionDenied => SelectedHostErrorCode::PermissionDenied,
+        E::CapacityExceeded
+        | E::QueryExecutionBudgetExceeded
+        | E::QueryResourcePolicyDraining
+        | E::QueryMemoryOvercommitted => SelectedHostErrorCode::CapacityExceeded,
+        E::RequestTooLarge => SelectedHostErrorCode::PayloadTooLarge,
+        E::ControlTimeout | E::TransferTimeout => SelectedHostErrorCode::OperationInFlight,
+        E::HandshakeTimeout | E::ProtocolFailure | E::WorkerLost => {
+            SelectedHostErrorCode::WorkerEpochFailed
+        }
+    };
+    funding_error(code)
+}
+
+fn lock<T>(value: &Mutex<T>) -> Result<MutexGuard<'_, T>, SelectedHostError> {
+    value
+        .lock()
+        .map_err(|_| funding_error(SelectedHostErrorCode::WorkerFailure))
+}
+
+fn ensure_source_not_revoked(
+    source: Option<&DelegatedSource>,
+    revoked: &BTreeSet<String>,
+) -> Result<(), SelectedHostError> {
+    if source
+        .and_then(DelegatedSource::connection_revision)
+        .is_some_and(|revision| revoked.contains(revision))
+    {
+        Err(funding_error(SelectedHostErrorCode::PermissionDenied))
+    } else {
+        Ok(())
+    }
+}
+
+fn native_ensure_open(owner: &Workbench) -> Result<(), SelectedHostError> {
+    if owner.closed.load(Ordering::Acquire) {
+        Err(funding_error(SelectedHostErrorCode::OwnerMismatch))
+    } else {
+        Ok(())
+    }
+}
+
+fn ensure_worker_policy(
+    state: &WorkerRegistryState,
+    route: &RoutedOperation,
+) -> Result<(), SelectedHostError> {
+    if state
+        .workers
+        .get(&route.worker.worker_group_id)
+        .is_some_and(|worker| {
+            worker.binding == route.worker
+                && Arc::ptr_eq(&worker.connection, &route.connection)
+                && worker.applied_policy_revision == Some(state.policy_revision)
+        })
+    {
+        Ok(())
+    } else {
+        Err(funding_error(SelectedHostErrorCode::InvalidState))
+    }
 }
 
 impl Workbench {
@@ -537,7 +773,7 @@ impl Workbench {
         &self,
         open_request_id: &str,
     ) -> Result<HdfsOpenMetadataFrame, SelectedHostError> {
-        self.ensure_open()?;
+        native_ensure_open(self)?;
         let funding = {
             let state = lock(&self.state)?;
             state
@@ -561,7 +797,7 @@ impl Workbench {
         observation: HdfsFileObservation,
         frozen: FrozenReadingOperation,
     ) -> Result<String, SelectedHostError> {
-        self.ensure_open()?;
+        native_ensure_open(self)?;
         let route = self
             .process
             .workers
@@ -576,7 +812,7 @@ impl Workbench {
         observation: HdfsFileObservation,
         frozen: FrozenReadingOperation,
     ) -> Result<String, SelectedHostError> {
-        self.ensure_open()?;
+        native_ensure_open(self)?;
         let mut state = lock(&self.state)?;
         if self.closed.load(Ordering::Acquire)
             || !valid_id(open_request_id)

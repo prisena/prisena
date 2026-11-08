@@ -42,7 +42,7 @@ pub(crate) fn project<L>(
     if u64::try_from(count.bytes).map_err(|_| Failure::Arithmetic)? > payload_limit {
         return Err(Failure::Capacity);
     }
-    invoice.pay(array::<u8>(count.bytes)?)?;
+    invoice.pay_encoded(array::<u8>(count.bytes)?)?;
     let mut bytes = Vec::new();
     bytes
         .try_reserve_exact(count.bytes)

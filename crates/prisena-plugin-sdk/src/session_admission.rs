@@ -13,9 +13,14 @@ pub struct SessionAdmission {
     native_base: prisena_format_worker_runtime::NativeHdfsBaseTracker,
 }
 
-// One existing policy-wide index, not another Session allowance. HDFS uses
-// this inline source-enumerated index and cached totals without touching old
-// legacy BTree nodes. The actual enclosing Arc/control is separately funded.
+// ONE existing policy-wide index/count, not another Session allowance. Every
+// slot contains only a discriminant and owning pointer. Ordinary records are
+// allocated by the ordinary reservation before publication and keep their own
+// ordinary lifetime; neither that Box nor legacy BTree nodes belong to native
+// base funding. HDFS retains its distinct SAME-original-paid NativeIndexOwner.
+// There is no inline SessionId/retained/generation value to adopt as base when a
+// previously ordinary root is cold-adopted. This representation alone grants no
+// Source/profile, root qualification, original payment or retirement authority.
 const INDEX_CAPACITY: usize = prisena_format_plugin_contract::MAX_PROCESS_SESSIONS as usize;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct SessionId {
@@ -57,9 +62,53 @@ struct IndexRecord {
     ownership: AdmissionOwnership,
     generation: u64,
 }
+struct NativeIndexCell {
+    record: IndexRecord,
+    payment: Option<prisena_format_worker_runtime::HdfsAllocationLoan>,
+    #[cfg(test)]
+    before_credit: Option<fn(usize)>,
+}
+struct NativeIndexOwner(Option<Box<NativeIndexCell>>);
+impl NativeIndexOwner {
+    #[allow(clippy::boxed_local)]
+    #[inline(never)]
+    fn unbox(cell: Box<NativeIndexCell>) -> NativeIndexCell {
+        *cell
+    }
+    fn record(&self) -> &IndexRecord {
+        &self.0.as_ref().expect("admitted native index cell").record
+    }
+}
+impl Drop for NativeIndexOwner {
+    fn drop(&mut self) {
+        let Some(cell) = self.0.take() else {
+            return;
+        };
+        #[cfg(test)]
+        let address = cell.as_ref() as *const NativeIndexCell as usize;
+        let mut cell = Self::unbox(cell); // actual current Box frees first
+        #[cfg(test)]
+        if let Some(before_credit) = cell.before_credit.take() {
+            before_credit(address);
+        }
+        drop(cell.payment.take()); // SAME original retained-value loan, outside Box
+    }
+}
+enum IndexSlot {
+    Ordinary(Box<IndexRecord>),
+    Native(NativeIndexOwner),
+}
+impl IndexSlot {
+    fn record(&self) -> &IndexRecord {
+        match self {
+            Self::Ordinary(record) => record,
+            Self::Native(owner) => owner.record(),
+        }
+    }
+}
 struct AdmissionState {
     legacy: BTreeMap<String, AdmissionRecord>,
-    index: [Option<IndexRecord>; INDEX_CAPACITY],
+    index: [Option<IndexSlot>; INDEX_CAPACITY],
     retained: u64,
     count: usize,
     next_generation: u64,
@@ -68,7 +117,7 @@ impl Default for AdmissionState {
     fn default() -> Self {
         Self {
             legacy: BTreeMap::new(),
-            index: [None; INDEX_CAPACITY],
+            index: std::array::from_fn(|_| None),
             retained: 0,
             count: 0,
             next_generation: 1,
@@ -108,14 +157,18 @@ impl HdfsAdmissionError {
     }
 }
 impl AdmissionState {
-    fn reserve_index(
-        &mut self,
+    fn prepare_index(
+        &self,
         id: SessionId,
         retained: u64,
-        ownership: AdmissionOwnership,
         policy: AdapterReadPolicy,
-    ) -> Result<u64, HdfsAdmissionError> {
-        if self.index.iter().flatten().any(|record| record.id == id) {
+    ) -> Result<(usize, u64, u64, u64), HdfsAdmissionError> {
+        if self
+            .index
+            .iter()
+            .flatten()
+            .any(|slot| slot.record().id == id)
+        {
             return Err(HdfsAdmissionError::Duplicate);
         }
         let session_limit = policy
@@ -143,19 +196,100 @@ impl AdmissionState {
             .ok_or(HdfsAdmissionError::Generation)?;
         let slot = self
             .index
-            .iter_mut()
-            .find(|slot| slot.is_none())
+            .iter()
+            .position(Option::is_none)
             .ok_or(HdfsAdmissionError::ProcessCount)?;
-        *slot = Some(IndexRecord {
-            id,
-            retained,
-            ownership,
-            generation,
-        });
+        Ok((slot, generation, total, next))
+    }
+    fn publish_index(&mut self, slot: usize, record: IndexSlot, total: u64, next: u64) {
+        self.index[slot] = Some(record);
         self.retained = total;
         self.count += 1;
         self.next_generation = next;
+    }
+    fn reserve_index(
+        &mut self,
+        id: SessionId,
+        retained: u64,
+        ownership: AdmissionOwnership,
+        policy: AdapterReadPolicy,
+    ) -> Result<u64, HdfsAdmissionError> {
+        let (slot, generation, total, next) = self.prepare_index(id, retained, policy)?;
+        // All refusal/cap/generation checks precede the ordinary record Box.
+        // This real Box is ordinary-owned; it is never migrated, refinanced or
+        // included in a later native root/base quote. As with the original Rust
+        // collections, allocator exhaustion follows Box::new's abort policy.
+        // Production HDFS uses the distinct original-prepaid path below.
+        self.publish_index(
+            slot,
+            IndexSlot::Ordinary(Box::new(IndexRecord {
+                id,
+                retained,
+                ownership,
+                generation,
+            })),
+            total,
+            next,
+        );
         Ok(generation)
+    }
+    fn reserve_native_index(
+        &mut self,
+        id: SessionId,
+        retained: u64,
+        policy: AdapterReadPolicy,
+        payment: Option<prisena_format_worker_runtime::HdfsAllocationLoan>,
+    ) -> Result<
+        u64,
+        (
+            HdfsAdmissionError,
+            Option<prisena_format_worker_runtime::HdfsAllocationLoan>,
+        ),
+    > {
+        #[cfg(not(test))]
+        if payment.is_none() {
+            return Err((HdfsAdmissionError::Authority, payment));
+        }
+        let (slot, generation, total, next) = match self.prepare_index(id, retained, policy) {
+            Ok(plan) => plan,
+            Err(error) => return Err((error, payment)),
+        };
+        // The caller's SAME original loan was reserved before this real Box.
+        let owner = NativeIndexOwner(Some(Box::new(NativeIndexCell {
+            record: IndexRecord {
+                id,
+                retained,
+                ownership: AdmissionOwnership::Hdfs,
+                generation,
+            },
+            payment,
+            #[cfg(test)]
+            before_credit: None,
+        })));
+        self.publish_index(slot, IndexSlot::Native(owner), total, next);
+        Ok(generation)
+    }
+    fn detach_index(
+        &mut self,
+        id: &SessionId,
+        ownership: AdmissionOwnership,
+        generation: Option<u64>,
+    ) -> Option<IndexSlot> {
+        let slot = self.index.iter().position(|slot| {
+            slot.as_ref().is_some_and(|slot| {
+                let record = slot.record();
+                record.id == *id
+                    && record.ownership == ownership
+                    && generation.is_none_or(|expected| expected == record.generation)
+            })
+        })?;
+        let record = self.index[slot].as_ref()?.record();
+        let retained = self.retained.checked_sub(record.retained)?;
+        let count = self.count.checked_sub(1)?;
+        let detached = self.index[slot].take();
+        self.retained = retained;
+        self.count = count;
+        detached
     }
     fn release_index(
         &mut self,
@@ -163,26 +297,8 @@ impl AdmissionState {
         ownership: AdmissionOwnership,
         generation: Option<u64>,
     ) -> bool {
-        let Some(slot) = self.index.iter().position(|slot| {
-            slot.is_some_and(|record| {
-                record.id == *id
-                    && record.ownership == ownership
-                    && generation.is_none_or(|expected| expected == record.generation)
-            })
-        }) else {
-            return false;
-        };
-        let record = self.index[slot].expect("selected actual admission record");
-        let Some(retained) = self.retained.checked_sub(record.retained) else {
-            return false;
-        };
-        let Some(count) = self.count.checked_sub(1) else {
-            return false;
-        };
-        self.index[slot] = None;
-        self.retained = retained;
-        self.count = count;
-        true
+        // Only ordinary paths/pure logical fixtures use this no-loan wrapper.
+        self.detach_index(id, ownership, generation).is_some()
     }
 }
 
@@ -443,6 +559,28 @@ pub(crate) struct HdfsSessionAdmission {
     generation: u64,
 }
 impl SessionAdmission {
+    #[cfg(all(test, feature = "hdfs-reader-test-barriers"))]
+    pub(crate) fn hdfs_index_source_layout() -> std::alloc::Layout {
+        std::alloc::Layout::new::<NativeIndexCell>()
+    }
+    #[cfg(all(test, feature = "hdfs-reader-test-barriers"))]
+    pub(crate) fn set_native_generation_for_test(&self, id: &str, replacement: Option<u64>) -> u64 {
+        let mut state = self.sessions.lock().unwrap();
+        let slot = state
+            .index
+            .iter_mut()
+            .flatten()
+            .find(|slot| slot.record().id.as_str() == id)
+            .unwrap();
+        let IndexSlot::Native(owner) = slot else {
+            panic!("actual native index");
+        };
+        let record = &mut owner.0.as_mut().unwrap().record;
+        let old = record.generation;
+        record.generation = replacement.unwrap_or_else(|| old.checked_add(1).unwrap());
+        old
+    }
+
     pub(crate) fn reserve_hdfs(
         self: &Arc<Self>,
         execution: &prisena_format_worker_runtime::HdfsExecutionHandle,
@@ -455,16 +593,120 @@ impl SessionAdmission {
             .map_err(|_| HdfsAdmissionError::Authority)?;
         base.validate_mutex(execution, &self.sessions)
             .map_err(|_| HdfsAdmissionError::Authority)?;
-        let generation = self
-            .sessions
-            .lock()
-            .map_err(|_| HdfsAdmissionError::Invariant)?
-            .reserve_index(id, retained, AdmissionOwnership::Hdfs, policy)?;
+        let layout = std::alloc::Layout::new::<NativeIndexCell>();
+        let retained = retained
+            .checked_add(layout.size() as u64)
+            .ok_or(HdfsAdmissionError::Overflow)?;
+        // Original account/limits are checked BEFORE the actual current Box.
+        // Never retain Admission while entering its original financial ledger.
+        let payment = execution
+            .reserve_retained(layout)
+            .map_err(|_| HdfsAdmissionError::ProcessBytes)?;
+        let admitted = {
+            let mut state = self
+                .sessions
+                .lock()
+                .map_err(|_| HdfsAdmissionError::Invariant)?;
+            state.reserve_native_index(id, retained, policy, Some(payment))
+        };
+        let generation = match admitted {
+            Ok(generation) => generation,
+            Err((error, original)) => {
+                drop(original);
+                return Err(error);
+            }
+        };
         Ok(HdfsSessionAdmission {
             admission: self.clone(),
             id,
             generation,
         })
+    }
+}
+impl HdfsSessionAdmission {
+    /// Read-only exact native index identity before a store unlinks its node.
+    /// A poisoned/missing/generation-mismatched index is never a release proof.
+    pub(crate) fn validate_consuming_release(
+        &self,
+        original: &prisena_format_worker_runtime::HdfsExecutionHandle,
+    ) -> Result<(), prisena_format_worker_runtime::NativeHdfsSessionReleaseError> {
+        use prisena_format_worker_runtime::NativeHdfsSessionReleaseError as Error;
+        if original.usage().fault {
+            return Err(Error::Invariant);
+        }
+        let state = self
+            .admission
+            .sessions
+            .lock()
+            .map_err(|_| Error::Invariant)?;
+        let slot = state
+            .index
+            .iter()
+            .flatten()
+            .find(|slot| {
+                slot.record().id == self.id
+                    && slot.record().ownership == AdmissionOwnership::Hdfs
+                    && slot.record().generation == self.generation
+            })
+            .ok_or(Error::Invariant)?;
+        let IndexSlot::Native(owner) = slot else {
+            return Err(Error::Invariant);
+        };
+        let payment = owner
+            .0
+            .as_ref()
+            .and_then(|cell| cell.payment.as_ref())
+            .ok_or(Error::Invariant)?;
+        if !payment.is_for_original(original) {
+            return Err(Error::Identity);
+        }
+        Ok(())
+    }
+    /// Actual consuming native path, distinct from the ordinary idempotent Drop
+    /// below. Unknown state returns this SAME token and whole still-owned debt.
+    #[expect(
+        clippy::result_large_err,
+        reason = "Unknown or foreign native release returns this same affine Session admission and whole original index debt; boxing changes custody and adds an unreserved allocation."
+    )]
+    pub(crate) fn consume_native(
+        self,
+        original: &prisena_format_worker_runtime::HdfsExecutionHandle,
+    ) -> Result<(), Self> {
+        let mut owner = std::mem::ManuallyDrop::new(self);
+        let detached = owner.admission.sessions.lock().ok().and_then(|mut state| {
+            let valid = state.index.iter().flatten().any(|slot| match slot {
+                IndexSlot::Native(index) => {
+                    let record = index.record();
+                    record.id == owner.id
+                        && record.ownership == AdmissionOwnership::Hdfs
+                        && record.generation == owner.generation
+                        && index
+                            .0
+                            .as_ref()
+                            .and_then(|cell| cell.payment.as_ref())
+                            .is_some_and(|payment| payment.is_for_original(original))
+                }
+                _ => false,
+            });
+            if valid {
+                state.detach_index(&owner.id, AdmissionOwnership::Hdfs, Some(owner.generation))
+            } else {
+                None
+            }
+        });
+        let Some(IndexSlot::Native(index)) = detached else {
+            return Err(std::mem::ManuallyDrop::into_inner(owner));
+        };
+        // The actual index's outlined unbox frees its Box before its SAME
+        // original payment, with no Admission/Store/account guard held.
+        drop(index);
+        if original.usage().fault {
+            return Err(std::mem::ManuallyDrop::into_inner(owner));
+        }
+        // All remaining token fields are POD; release this existing Arc only
+        // after successful actual consuming index destruction, without Drop retry.
+        unsafe { std::ptr::drop_in_place(&mut owner.admission) };
+        Ok(())
     }
 }
 impl Drop for HdfsSessionAdmission {
@@ -474,9 +716,15 @@ impl Drop for HdfsSessionAdmission {
         if std::thread::panicking() {
             return;
         }
-        if let Ok(mut state) = self.admission.sessions.lock() {
-            state.release_index(&self.id, AdmissionOwnership::Hdfs, Some(self.generation));
-        }
+        let detached = match self.admission.sessions.lock() {
+            Ok(mut state) => {
+                state.detach_index(&self.id, AdmissionOwnership::Hdfs, Some(self.generation))
+            }
+            Err(_) => return,
+        };
+        // SAME current record data/Box physically frees, then original credit,
+        // after releasing the policy index mutex. Last real Session alias owns it.
+        drop(detached);
     }
 }
 
@@ -492,6 +740,61 @@ mod tests {
             open_deadline_seconds: 30,
             evidence_window_rows: 100,
         }
+    }
+
+    #[test]
+    fn ordinary_record_is_outside_existing_pointer_slots_and_refusal_cannot_publish_or_move_it() {
+        assert!(size_of::<IndexSlot>() <= 2 * size_of::<usize>());
+        assert!(size_of::<Option<IndexSlot>>() <= 2 * size_of::<usize>());
+        let mut state = AdmissionState::default();
+        let id = SessionId::parse("ordinary-before-native").unwrap();
+        let first = state
+            .reserve_index(id, 17, AdmissionOwnership::Owned, policy(1))
+            .unwrap();
+        let (slot_address, child_address) = match state.index[0].as_ref().unwrap() {
+            IndexSlot::Ordinary(record) => (
+                state.index.as_ptr() as usize,
+                record.as_ref() as *const IndexRecord as usize,
+            ),
+            IndexSlot::Native(_) => panic!("ordinary path cannot construct a native payer"),
+        };
+        assert!(
+            child_address < slot_address
+                || child_address >= slot_address + size_of_val(&state.index)
+        );
+        assert_eq!(
+            state.reserve_index(id, 99, AdmissionOwnership::Owned, policy(1)),
+            Err(HdfsAdmissionError::Duplicate)
+        );
+        assert_eq!(
+            state.reserve_index(
+                SessionId::parse("over-cap").unwrap(),
+                99,
+                AdmissionOwnership::Owned,
+                policy(1)
+            ),
+            Err(HdfsAdmissionError::ProcessCount)
+        );
+        let original = match state.index[0].as_ref().unwrap() {
+            IndexSlot::Ordinary(record) => record.as_ref() as *const IndexRecord as usize,
+            IndexSlot::Native(_) => panic!("ordinary child changed ownership"),
+        };
+        assert_eq!(original, child_address);
+        assert_eq!(
+            (state.count, state.retained, state.next_generation),
+            (1, 17, first + 1)
+        );
+        assert!(!state.release_index(&id, AdmissionOwnership::Owned, Some(first + 1)));
+        assert!(state.release_index(&id, AdmissionOwnership::Owned, Some(first)));
+        assert!(state.index.iter().all(Option::is_none));
+        assert_eq!((state.count, state.retained), (0, 0));
+        let second = state
+            .reserve_index(id, 23, AdmissionOwnership::Owned, policy(1))
+            .unwrap();
+        assert!(second > first);
+        assert!(!state.release_index(&id, AdmissionOwnership::Owned, Some(first)));
+        assert_eq!(state.retained, 23);
+        assert!(state.release_index(&id, AdmissionOwnership::Owned, Some(second)));
     }
 
     #[test]
@@ -788,5 +1091,116 @@ mod tests {
             capture.reserve(ResourceDelta::default().retained_bytes(1)),
             Err(CaptureFailure::Canceled)
         ));
+    }
+    #[test]
+    fn native_index_cell_actual_box_free_precedes_credit_observer_and_last_alias_controls_it() {
+        let (_, stats) = crate::funding_test_alloc::measure(|| {
+            let admission = Arc::new(SessionAdmission::default());
+            let id = SessionId::parse("native-cell").unwrap();
+            let generation = {
+                let mut state = admission.sessions.lock().unwrap();
+                let generation = state
+                    .reserve_native_index(id, 128, policy(4), None)
+                    .unwrap_or_else(|_| panic!("finite fixture"));
+                let owner = match state
+                    .index
+                    .iter_mut()
+                    .flatten()
+                    .find(|slot| slot.record().id == id)
+                    .unwrap()
+                {
+                    IndexSlot::Native(owner) => owner,
+                    _ => panic!("native current cell"),
+                };
+                owner.0.as_mut().unwrap().before_credit = Some(|address| {
+                    assert!(
+                        !crate::funding_test_alloc::allocation_is_live(address),
+                        "actual old ID/data Box must free before original loan can credit"
+                    );
+                });
+                generation
+            };
+            let owner = Arc::new(HdfsSessionAdmission {
+                admission: admission.clone(),
+                id,
+                generation,
+            });
+            let alias = owner.clone();
+            drop(owner);
+            assert_eq!(admission.sessions.lock().unwrap().count, 1);
+            drop(alias);
+            assert_eq!(admission.sessions.lock().unwrap().count, 0);
+            assert!(
+                admission
+                    .sessions
+                    .lock()
+                    .unwrap()
+                    .index
+                    .iter()
+                    .all(Option::is_none)
+            );
+        });
+        assert_eq!(stats.live, 0);
+        assert!(stats.calls > 0);
+    }
+    #[test]
+    fn native_index_130_sequential_cells_foreign_generation_and_refusal_keep_one_original_cap() {
+        let (_, stats) = crate::funding_test_alloc::measure(|| {
+            let mut state = AdmissionState::default();
+            let id = SessionId::parse("current-cell").unwrap();
+            for _ in 0..130 {
+                let generation = state
+                    .reserve_native_index(id, 128, policy(1), None)
+                    .unwrap_or_else(|_| panic!("finite fixture"));
+                assert!(matches!(
+                    state.reserve_native_index(id, 128, policy(1), None),
+                    Err((HdfsAdmissionError::Duplicate, _))
+                ));
+                assert!(
+                    state
+                        .detach_index(&id, AdmissionOwnership::Hdfs, Some(generation + 1))
+                        .is_none()
+                );
+                assert_eq!(state.count, 1);
+                drop(
+                    state
+                        .detach_index(&id, AdmissionOwnership::Hdfs, Some(generation))
+                        .unwrap(),
+                );
+                assert_eq!(state.count, 0);
+                assert_eq!(state.retained, 0);
+                assert!(state.index.iter().all(Option::is_none));
+            }
+        });
+        assert_eq!(stats.live, 0);
+        assert_eq!(
+            stats.calls, 130,
+            "refusal must not construct another current cell"
+        );
+    }
+}
+
+/// Exact private SDK admission shapes; this is source DATA only. The existing
+/// policy-wide index/root and original value payments remain independent.
+#[derive(Clone, Copy, Debug)]
+pub struct HdfsAdmissionSourceLayouts {
+    pub root: std::alloc::Layout,
+    pub state_working: std::alloc::Layout,
+    pub native_index_cell: std::alloc::Layout,
+    pub native_index_owner_working: std::alloc::Layout,
+    pub native_admission_working: std::alloc::Layout,
+    pub index_record_working: std::alloc::Layout,
+    pub index_capacity: usize,
+}
+pub fn hdfs_admission_source_layouts() -> HdfsAdmissionSourceLayouts {
+    use std::alloc::Layout;
+    HdfsAdmissionSourceLayouts {
+        root: Layout::new::<SessionAdmission>(),
+        state_working: Layout::new::<AdmissionState>(),
+        native_index_cell: Layout::new::<NativeIndexCell>(),
+        native_index_owner_working: Layout::new::<NativeIndexOwner>(),
+        native_admission_working: Layout::new::<HdfsSessionAdmission>(),
+        index_record_working: Layout::new::<IndexRecord>(),
+        index_capacity: INDEX_CAPACITY,
     }
 }

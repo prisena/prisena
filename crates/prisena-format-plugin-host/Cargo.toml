@@ -8,6 +8,7 @@ rust-version = "1.94"
 publish = false
 
 [features]
+hdfs-reader-test-barriers = ["prisena-format-plugin-contract/hdfs-reader-test-barriers"]
 # Opt-in call counters for the isolated Storage Browser benchmark.
 storage-browser-measurements = []
 

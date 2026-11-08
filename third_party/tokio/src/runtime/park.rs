@@ -360,3 +360,14 @@ unsafe fn wake_by_ref(raw: *const ()) {
 pub(crate) fn current_thread_park_count() -> usize {
     CURRENT_THREAD_PARK_COUNT.with(|count| count.load(SeqCst))
 }
+
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+mod native;
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub(crate) use native::{
+    NativeParkThread, future_box_layout as native_future_box_layout,
+    requested_layouts as native_requested_layouts,
+};
+
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub(crate) use native::observe as observe_native_waker;

@@ -67,7 +67,7 @@ allowed_external_types = [
 ]
 
 [features]
-native-current-funding = ["bytes", "sync"]
+native-current-funding = ["bytes", "sync", "libc"]
 default = []
 fs = []
 full = [

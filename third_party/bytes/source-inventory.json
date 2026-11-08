@@ -38,8 +38,8 @@
     },
     "README.prisena.md": {
       "mode": "0o644",
-      "bytes": 14684,
-      "sha256": "7c65aee3202405519293e03e46e56298fef6af6eff527c378d548bb8abc31f46"
+      "bytes": 16094,
+      "sha256": "b01aaafa74c24e8936afdec449e60c4a9b5362adeaadbe482c6ae473bf9185e3"
     },
     "SECURITY.md": {
       "mode": "0o644",
@@ -88,13 +88,13 @@
     },
     "native-funding.patch": {
       "mode": "0o644",
-      "bytes": 37845,
-      "sha256": "44d69d2f7f409be85bbfebba25da09846d227394bbf87b118397f0c9e293d7d6"
+      "bytes": 63819,
+      "sha256": "7f7a742fe70ef6a1b687c21b52ab7ff950ce65f1669c71de432f36bdb603048a"
     },
     "src/buf/buf_impl.rs": {
       "mode": "0o644",
-      "bytes": 86641,
-      "sha256": "f1095872bba7c9d5170207750f4ebe4fa61c4e35a282569491c2ee8ea2dc6714"
+      "bytes": 87380,
+      "sha256": "48980a52556153f28fec11474e9c050ff5b1c6e722c780f0514ec876897f4aea"
     },
     "src/buf/buf_mut.rs": {
       "mode": "0o644",
@@ -128,8 +128,8 @@
     },
     "src/buf/take.rs": {
       "mode": "0o644",
-      "bytes": 4845,
-      "sha256": "443766677fae38b398271693ed6134c7cc14949cdb9fce299c44dd55ecf84fb3"
+      "bytes": 4975,
+      "sha256": "4ca3e9489483c2800d57372d08b138d595dfbcd0ef0cef9668d070f8132a3d57"
     },
     "src/buf/uninit_slice.rs": {
       "mode": "0o644",
@@ -148,13 +148,13 @@
     },
     "src/bytes.rs": {
       "mode": "0o644",
-      "bytes": 50787,
-      "sha256": "8a77df0868ff2b8a617469509dcf02fcc48a603b9be811b1c8c724a4495193b7"
+      "bytes": 51778,
+      "sha256": "0f7a3074b2b3115bffd67c8625cc74398e34d94b3537bf52fcd44b1843b22c06"
     },
     "src/bytes_mut.rs": {
       "mode": "0o644",
-      "bytes": 80340,
-      "sha256": "1c171e8e067ce7932d47710328cbe53c6ae335b37f24dd6a21344139f9d9a670"
+      "bytes": 97315,
+      "sha256": "aa20dffc7bdc64894a0909e16067380ea6112254fc4991ce73b0b3a22d083bc8"
     },
     "src/fmt/debug.rs": {
       "mode": "0o644",
@@ -183,8 +183,8 @@
     },
     "src/native_funding.rs": {
       "mode": "0o644",
-      "bytes": 11868,
-      "sha256": "d9f0a992af334c8313e54187a7f75699a457fe1a55ef7921a71b718b8b89d018"
+      "bytes": 17253,
+      "sha256": "7feeef0bf12ae451acfc818a40c55003024106ce9065941e64eb63e4b204ee74"
     },
     "src/serde.rs": {
       "mode": "0o644",
@@ -263,8 +263,8 @@
     },
     "verify-source.py": {
       "mode": "0o644",
-      "bytes": 3328,
-      "sha256": "510c2788bf43a4423483d67c814186ab80089946319aac6fe73042bda395382a"
+      "bytes": 3370,
+      "sha256": "b70b6f1352c05b4ab6707965ca88cce468daa67f0915f72ad5a79c0bc3619f53"
     }
   }
 }

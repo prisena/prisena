@@ -1,4 +1,5 @@
 use super::*;
+use super::recv_buffer::Buffer;
 use crate::codec::UserError;
 use crate::frame::{PushPromiseHeaderError, Reason, DEFAULT_INITIAL_WINDOW_SIZE};
 use crate::proto;
@@ -82,6 +83,11 @@ pub(crate) enum Open {
 }
 
 impl Recv {
+    pub(super) fn source_buffer_fee_owner_4_8(&self)->Result<usize,bytes::native_funding::Error>{self.buffer.source_fee_owner_4_8()}
+    pub(super) fn source_buffer_allocations_4_8(&self)->Result<[(usize,std::alloc::Layout);2],bytes::native_funding::Error>{self.buffer.source_allocations_4_8()}
+    pub(super) fn source_buffer_capacity(&self)->usize{self.buffer.capacity()}
+    pub(super) fn adopt_known_buffer_base(&mut self,base:&bytes::native_funding::ConnectionControlScopeRef)->Result<usize,bytes::native_funding::Error>{self.buffer.adopt_known_base(base)}
+
     pub fn new(peer: peer::Dyn, config: &Config) -> Self {
         let next_stream_id = if peer.is_server() { 1 } else { 2 };
 
@@ -262,9 +268,10 @@ impl Recv {
                 .convert_poll_message(pseudo, fields, stream_id)?;
 
             // Push the frame onto the stream's recv buffer
+            let native_scope=stream.native_scope();
             stream
                 .pending_recv
-                .push_back(&mut self.buffer, Event::Headers(message));
+                .push_back_recv(&mut self.buffer, Event::Headers(message),native_scope.as_ref()).map_err(|_|Error::library_go_away(Reason::ENHANCE_YOUR_CALM))?;
             stream.notify_recv();
 
             // Only servers can receive a headers frame that initiates the stream.
@@ -285,9 +292,10 @@ impl Recv {
 
             // Push the informational response onto the stream's recv buffer
             // with a special event type so it can be polled separately
+            let native_scope=stream.native_scope();
             stream
                 .pending_recv
-                .push_back(&mut self.buffer, Event::InformationalHeaders(message));
+                .push_back_recv(&mut self.buffer, Event::InformationalHeaders(message),native_scope.as_ref()).map_err(|_|Error::library_go_away(Reason::ENHANCE_YOUR_CALM))?;
             stream.notify_recv();
         }
 
@@ -382,26 +390,15 @@ impl Recv {
     ) -> Poll<Option<Result<Response<()>, proto::Error>>> {
         use super::peer::PollMessage::*;
 
-        // Try to pop the front event and check if it's an informational response
-        // If it's not, we put it back
-        if let Some(event) = stream.pending_recv.pop_front(&mut self.buffer) {
-            match event {
-                Event::Headers(Client(response)) => {
-                    // Final response
-                    stream
-                        .pending_recv
-                        .push_front(&mut self.buffer, Event::Headers(Client(response)));
-                    return Poll::Ready(None);
-                }
-                Event::InformationalHeaders(Client(response)) => {
-                    // Found an informational response, return it
-                    return Poll::Ready(Some(Ok(response)));
-                }
-                other => {
-                    // Not an informational response, put it back at the front
-                    stream.pending_recv.push_front(&mut self.buffer, other);
-                }
-            }
+        // Inspect the SAME current-owned Cell without removing/refinancing it
+        // merely to peek. Ordinary behavior and wake semantics are unchanged.
+        match stream.pending_recv.front(&self.buffer){
+            Some(Event::Headers(Client(_)))=>return Poll::Ready(None),
+            Some(Event::InformationalHeaders(Client(_)))=>{
+                if let Some(Event::InformationalHeaders(Client(response)))=stream.pending_recv.pop_front(&mut self.buffer){return Poll::Ready(Some(Ok(response)));}
+                unreachable!("same immutable buffered informational event");
+            },
+            _=>(),
         }
 
         // No informational response available at the front
@@ -432,9 +429,10 @@ impl Recv {
         let trailers = frame.into_fields();
 
         // Push the frame onto the stream's recv buffer
+        let native_scope=stream.native_scope();
         stream
             .pending_recv
-            .push_back(&mut self.buffer, Event::Trailers(trailers));
+            .push_back_recv(&mut self.buffer, Event::Trailers(trailers),native_scope.as_ref()).map_err(|_|Error::library_go_away(Reason::ENHANCE_YOUR_CALM))?;
         stream.notify_recv();
 
         Ok(())
@@ -701,7 +699,7 @@ impl Recv {
         }
 
         // use payload len, padding doesn't count for content-length
-        if stream.dec_content_length(frame.payload().len()).is_err() {
+        if stream.dec_content_length(frame.content_len()).is_err() {
             proto_err!(stream:
                 "recv_data: content-length overflow; stream={:?}; len={:?}",
                 stream.id,
@@ -747,7 +745,7 @@ impl Recv {
 
         // Auto-release padding overhead (pad_len field + padding bytes),
         // since the user only sees the data payload via `payload()`.
-        let padding = (frame.flow_controlled_len() - frame.payload().len()) as WindowSize;
+        let padding = frame.auto_release_len() as WindowSize;
         if padding > 0 {
             tracing::trace!(
                 "recv_data; auto-releasing padding of {:?} for {:?}",
@@ -759,10 +757,29 @@ impl Recv {
             debug_assert!(_res.is_ok());
         }
 
+        if frame.native_is_metadata(){
+            // Source-private held prefix/discard accounting is consumed here,
+            // never queued as fake body. EOS still wakes the real reader.
+            if frame.is_end_stream(){stream.notify_recv();}return Ok(());
+        }
+        let message_scope=frame.payload().native_funding_scope().cloned();
+        match message_scope.as_ref(){
+            Some(expected) if frame.payload().has_only_native_scope(expected)=>{},
+            None if !frame.payload().is_native_funded()=>{},
+            // An already funded but foreign/mixed/unknown alias cannot use
+            // ordinary or the stream original as a replacement payer.
+            _=>return Err(Error::library_go_away(Reason::PROTOCOL_ERROR)),
+        }
+        let bound=stream.native_scope();
+        if let (Some(message),Some(bound))=(message_scope.as_ref(),bound.as_ref()){
+            if !message.is_same_scope(bound){return Err(Error::library_go_away(Reason::PROTOCOL_ERROR));}
+        }
+        let native_scope=message_scope.or(bound);
         let event = Event::Data(frame.into_payload());
 
-        // Push the frame onto the recv buffer
-        stream.pending_recv.push_back(&mut self.buffer, event);
+        // A mixed raw RunJobs stream has no stream-wide original. This exact
+        // message's already-paid backing supplies its own RecvEvent payer.
+        stream.pending_recv.push_back_recv(&mut self.buffer, event,native_scope.as_ref()).map_err(|_|Error::library_go_away(Reason::ENHANCE_YOUR_CALM))?;
         stream.notify_recv();
 
         Ok(())
@@ -855,9 +872,10 @@ impl Recv {
         }
 
         use super::peer::PollMessage::*;
+        let native_scope=stream.native_scope();
         stream
             .pending_recv
-            .push_back(&mut self.buffer, Event::Headers(Server(req)));
+            .push_back_recv(&mut self.buffer, Event::Headers(Server(req)),native_scope.as_ref()).map_err(|_|Error::library_go_away(Reason::ENHANCE_YOUR_CALM))?;
         stream.notify_recv();
         stream.notify_push();
         Ok(())
@@ -1200,26 +1218,12 @@ impl Recv {
         cx: &Context,
         stream: &mut Stream,
     ) -> Poll<Option<Result<Bytes, proto::Error>>> {
-        match stream.pending_recv.pop_front(&mut self.buffer) {
-            Some(Event::Data(payload)) => Poll::Ready(Some(Ok(payload))),
-            Some(event) => {
-                // Frame is trailer
-                stream.pending_recv.push_front(&mut self.buffer, event);
-
-                // Notify the recv task. This is done just in case
-                // `poll_trailers` was called.
-                //
-                // It is very likely that `notify_recv` will just be a no-op (as
-                // the task will be None), so this isn't really much of a
-                // performance concern. It also means we don't have to track
-                // state to see if `poll_trailers` was called before `poll_data`
-                // returned `None`.
-                stream.notify_recv();
-
-                // No more data frames
-                Poll::Ready(None)
-            }
-            None => self.schedule_recv(cx, stream),
+        match stream.pending_recv.front(&self.buffer){
+            Some(Event::Data(_))=>{
+                if let Some(Event::Data(payload))=stream.pending_recv.pop_front(&mut self.buffer){Poll::Ready(Some(Ok(payload)))}else{unreachable!("same buffered data event")}
+            },
+            Some(_)=>{stream.notify_recv();Poll::Ready(None)},
+            None=>self.schedule_recv(cx,stream),
         }
     }
 
@@ -1228,15 +1232,12 @@ impl Recv {
         cx: &Context,
         stream: &mut Stream,
     ) -> Poll<Option<Result<HeaderMap, proto::Error>>> {
-        match stream.pending_recv.pop_front(&mut self.buffer) {
-            Some(Event::Trailers(trailers)) => Poll::Ready(Some(Ok(trailers))),
-            Some(event) => {
-                // Frame is not trailers.. not ready to poll trailers yet.
-                stream.pending_recv.push_front(&mut self.buffer, event);
-
-                Poll::Pending
-            }
-            None => self.schedule_recv(cx, stream),
+        match stream.pending_recv.front(&self.buffer){
+            Some(Event::Trailers(_))=>{
+                if let Some(Event::Trailers(trailers))=stream.pending_recv.pop_front(&mut self.buffer){Poll::Ready(Some(Ok(trailers)))}else{unreachable!("same buffered trailers event")}
+            },
+            Some(_)=>Poll::Pending,
+            None=>self.schedule_recv(cx,stream),
         }
     }
 
@@ -1271,3 +1272,5 @@ impl<T> From<Error> for RecvHeaderBlockError<T> {
         RecvHeaderBlockError::State(err)
     }
 }
+
+pub(crate) fn native_recv_event_cell_requested_layouts()->[bytes::native_funding::RequestedLayout;1]{super::recv_buffer::current_cell_layouts::<Event>()}

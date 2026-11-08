@@ -110,6 +110,546 @@
       },
       "type": "object"
     },
+    "HdfsReaderTestAttemptPlan": {
+      "additionalProperties": false,
+      "properties": {
+        "grantDatanode": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "grantFinal": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "grantNamenode": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "originalPhysicalCap": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "grantDatanode",
+        "grantFinal",
+        "grantNamenode",
+        "originalPhysicalCap"
+      ],
+      "type": "object"
+    },
+    "HdfsReaderTestEcho": {
+      "additionalProperties": false,
+      "description": "Exact bounded echo of all12 genuine Reader correlation fingerprints and its actual Reached frame. Integers use fixed big-endian bytes, so JavaScript cannot round an epoch/ordinal/deadline before echoing it. No input is money.",
+      "properties": {
+        "barrierNonce": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 32,
+          "minItems": 32,
+          "type": "array"
+        },
+        "bootstrapDigest": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 32,
+          "minItems": 32,
+          "type": "array"
+        },
+        "connectionRevision": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 8,
+          "minItems": 8,
+          "type": "array"
+        },
+        "correlation": {
+          "items": {
+            "items": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 32,
+            "minItems": 32,
+            "type": "array"
+          },
+          "maxItems": 12,
+          "minItems": 12,
+          "type": "array"
+        },
+        "eventOrdinal": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 8,
+          "minItems": 8,
+          "type": "array"
+        },
+        "holdDeadlineNs": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 8,
+          "minItems": 8,
+          "type": "array"
+        },
+        "phase": {
+          "$ref": "#/definitions/HdfsReaderTestPhase"
+        },
+        "rangeOrdinal": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 8,
+          "minItems": 8,
+          "type": "array"
+        },
+        "supplyNonce": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 32,
+          "minItems": 32,
+          "type": "array"
+        }
+      },
+      "required": [
+        "barrierNonce",
+        "bootstrapDigest",
+        "connectionRevision",
+        "correlation",
+        "eventOrdinal",
+        "holdDeadlineNs",
+        "phase",
+        "rangeOrdinal",
+        "supplyNonce"
+      ],
+      "type": "object"
+    },
+    "HdfsReaderTestEvidence": {
+      "additionalProperties": false,
+      "description": "No missing report is represented as zero counters or a successful reap. hostReapObserved comes only from the Host's opaque actual-reap view; it does not describe Host task/Format aliases or complete original account-zero.",
+      "properties": {
+        "attemptPlan": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/HdfsReaderTestAttemptPlan"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "availability": {
+          "$ref": "#/definitions/HdfsReaderTestEvidenceAvailability"
+        },
+        "bootstrapDigest": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 32,
+          "minItems": 32,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "connectionRevision": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 8,
+          "minItems": 8,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "correlation": {
+          "items": {
+            "items": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 32,
+            "minItems": 32,
+            "type": "array"
+          },
+          "maxItems": 12,
+          "minItems": 12,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "counters": {
+          "items": {
+            "items": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 8,
+            "minItems": 8,
+            "type": "array"
+          },
+          "maxItems": 25,
+          "minItems": 25,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "failureCode": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "hostReapObserved": {
+          "type": "boolean"
+        },
+        "observation": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/HdfsReaderTestObservation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "outcome": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/HdfsReaderTestOutcome"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "phase": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/HdfsReaderTestPhase"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "withheldAckCut": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/HdfsReaderTestWithheldAckCut"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "attemptPlan",
+        "availability",
+        "bootstrapDigest",
+        "connectionRevision",
+        "correlation",
+        "counters",
+        "failureCode",
+        "hostReapObserved",
+        "observation",
+        "outcome",
+        "phase",
+        "withheldAckCut"
+      ],
+      "type": "object"
+    },
+    "HdfsReaderTestEvidenceAvailability": {
+      "enum": [
+        "reported",
+        "unavailable"
+      ],
+      "type": "string"
+    },
+    "HdfsReaderTestObservation": {
+      "additionalProperties": false,
+      "properties": {
+        "attemptsAdmitted": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "barrierNonce": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 32,
+          "minItems": 32,
+          "type": "array"
+        },
+        "bindingDigest": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 32,
+          "minItems": 32,
+          "type": "array"
+        },
+        "bootstrapDigest": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 32,
+          "minItems": 32,
+          "type": "array"
+        },
+        "fixtureTag": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 32,
+          "minItems": 32,
+          "type": "array"
+        },
+        "flags": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "live": {
+          "$ref": "#/definitions/HdfsReaderTestSnapshot"
+        },
+        "peak": {
+          "$ref": "#/definitions/HdfsReaderTestSnapshot"
+        },
+        "planDigest": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 32,
+          "minItems": 32,
+          "type": "array"
+        },
+        "results": {
+          "items": {
+            "$ref": "#/definitions/ProbeResult"
+          },
+          "maxItems": 7,
+          "minItems": 7,
+          "type": "array"
+        },
+        "supplyNonce": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 32,
+          "minItems": 32,
+          "type": "array"
+        }
+      },
+      "required": [
+        "attemptsAdmitted",
+        "barrierNonce",
+        "bindingDigest",
+        "bootstrapDigest",
+        "fixtureTag",
+        "flags",
+        "live",
+        "peak",
+        "planDigest",
+        "results",
+        "supplyNonce"
+      ],
+      "type": "object"
+    },
+    "HdfsReaderTestOutcome": {
+      "enum": [
+        "done",
+        "failed",
+        "closed"
+      ],
+      "type": "string"
+    },
+    "HdfsReaderTestPhase": {
+      "description": "Finite same-Reader acceptance positions. A selector grants no authority.",
+      "enum": [
+        "afterInitial",
+        "afterData",
+        "beforeFinal"
+      ],
+      "type": "string"
+    },
+    "HdfsReaderTestSnapshot": {
+      "additionalProperties": false,
+      "description": "Descriptive bounded test evidence; these values grant no source, payment or account-zero authority. Exact u64 values cross as big-endian bytes.",
+      "properties": {
+        "bytes": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 8,
+          "minItems": 8,
+          "type": "array"
+        },
+        "datanodeAttempts": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ipcBytes": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 8,
+          "minItems": 8,
+          "type": "array"
+        },
+        "kerberosBytes": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 8,
+          "minItems": 8,
+          "type": "array"
+        },
+        "namenodeChannels": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "queues": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tasks": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "bytes",
+        "datanodeAttempts",
+        "ipcBytes",
+        "kerberosBytes",
+        "namenodeChannels",
+        "queues",
+        "tasks"
+      ],
+      "type": "object"
+    },
+    "HdfsReaderTestWithheldAckCode": {
+      "enum": [
+        "hdfsReaderTestPostSubmittedWithheldAck"
+      ],
+      "type": "string"
+    },
+    "HdfsReaderTestWithheldAckCut": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "$ref": "#/definitions/HdfsReaderTestWithheldAckCode"
+        },
+        "nativeSubmittedObserved": {
+          "type": "boolean"
+        },
+        "originalCancelRequested": {
+          "type": "boolean"
+        },
+        "originalLiveAtCut": {
+          "$ref": "#/definitions/HdfsReaderTestSnapshot"
+        }
+      },
+      "required": [
+        "mode",
+        "nativeSubmittedObserved",
+        "originalCancelRequested",
+        "originalLiveAtCut"
+      ],
+      "type": "object"
+    },
     "OperationDiagnosticV1": {
       "additionalProperties": false,
       "properties": {
@@ -140,10 +680,149 @@
         "projection"
       ],
       "type": "string"
+    },
+    "ProbeResult": {
+      "additionalProperties": false,
+      "description": "No raw descriptor is exposed. A successful open's numeric FD is normalized to result 0; failures preserve the actual positive OS error number.",
+      "properties": {
+        "closeError": {
+          "format": "int32",
+          "maximum": 2147483647,
+          "minimum": -2147483648,
+          "type": "integer"
+        },
+        "configuredReceiveBytes": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "configuredSendBytes": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fdFlags": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "initialReceiveBytes": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "initialSendBytes": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "operationResult": {
+          "format": "int32",
+          "maximum": 2147483647,
+          "minimum": -2147483648,
+          "type": "integer"
+        },
+        "osError": {
+          "format": "int32",
+          "maximum": 2147483647,
+          "minimum": -2147483648,
+          "type": "integer"
+        },
+        "pollResult": {
+          "format": "int16",
+          "maximum": 32767,
+          "minimum": -32768,
+          "type": "integer"
+        },
+        "stage": {
+          "$ref": "#/definitions/ProbeStage"
+        }
+      },
+      "required": [
+        "closeError",
+        "configuredReceiveBytes",
+        "configuredSendBytes",
+        "fdFlags",
+        "initialReceiveBytes",
+        "initialSendBytes",
+        "operationResult",
+        "osError",
+        "pollResult",
+        "stage"
+      ],
+      "type": "object"
+    },
+    "ProbeStage": {
+      "enum": [
+        "notAttempted",
+        "socket",
+        "initialCapacity",
+        "configureCapacity",
+        "connect",
+        "connectCompletion",
+        "canaryOpen",
+        "capacityRejected"
+      ],
+      "type": "string"
     }
   },
   "description": "One event of a dispatched Job, pushed by the Host on the dispatch command's Channel (`onEvent`) until the Job is terminal: `submitted` once the Host knows the Job, `progress` whenever a newer nonterminal reading differs from the last one sent, then exactly one terminal event — `completed` (the result is ready to fetch), `failed` or `canceled`; the latter two state `resultAvailable` when a Query left its partial Run Evidence to claim. Every event names the dispatched Job. Progress counters are exact decimals. `completed` and `failed` may carry the Worker's diagnostic timing.",
   "oneOf": [
+    {
+      "additionalProperties": false,
+      "description": "One explicitly armed test's bounded, descriptive actual Reader facts. Native backing is prepaid before Submit and delivered before terminal.",
+      "properties": {
+        "evidence": {
+          "$ref": "#/definitions/HdfsReaderTestEvidence"
+        },
+        "jobId": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "readerTestEvidence"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "evidence",
+        "jobId",
+        "kind"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Named bounded control metadata. Native delivery must use the original- paid HD16 Channel path, retaining its real affine event until outer free.",
+      "properties": {
+        "jobId": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "readerTestReached"
+          ],
+          "type": "string"
+        },
+        "reached": {
+          "$ref": "#/definitions/HdfsReaderTestEcho"
+        }
+      },
+      "required": [
+        "jobId",
+        "kind",
+        "reached"
+      ],
+      "type": "object"
+    },
     {
       "additionalProperties": false,
       "properties": {

@@ -3,9 +3,19 @@
 //! retained-current entries debit their actual Box before construction in this
 //! SAME ledger; every value obtains its own original prior lease. No
 //! Query/Job/source or second current issuer is lent.
+mod process_source;
+pub(crate) use process_source::ProcessSourceFunding;
+pub use process_source::native_process_source_scope_layouts;
 mod future_scope;
 pub use future_scope::{RetainedProjectionFutureLoan, RetainedProjectionFutureScope};
+pub(crate) mod connection_base;
+mod connection_base_scope;
+pub(crate) mod known_structural_subset;
+pub(crate) use connection_base_scope::{NativeConnectionBaseCustody, NativeMetadataEpiloguePermit};
+pub(crate) use known_structural_subset::KnownStructuralSubset;
 mod native_current;
+pub(crate) use connection_base::{AuthenticatedBaseImport, ConnectionBaseIdentity};
+pub(crate) use native_current::NativePreparationIdentity;
 mod owned_projection;
 pub(crate) use owned_projection::ProjectionOwned;
 pub use owned_projection::ProjectionPayloadRefused;
@@ -79,6 +89,9 @@ struct State {
     fault: bool,
     operations: BTreeMap<u64, Operation>,
     native: native_current::Entries,
+    native_base: Option<Box<connection_base::BaseRecord>>,
+    native_base_attempted: bool,
+    native_base_reserved: u64,
 }
 pub(crate) struct PayloadMemoryLedger {
     state: Mutex<State>,
@@ -108,6 +121,9 @@ impl PayloadMemoryLedger {
                 fault: false,
                 operations: BTreeMap::new(),
                 native: native_current::Entries::default(),
+                native_base: None,
+                native_base_attempted: false,
+                native_base_reserved: 0,
             }),
             limit,
             max_operations,
@@ -146,14 +162,20 @@ impl PayloadMemoryLedger {
     }
     fn open_kind(
         self: &Arc<Self>,
-        cancellation: CancellationToken,
+        cancellation: impl Into<crate::retained_current::ProjectionCancellation>,
         kind: Kind,
         native_limits: Option<(u64, u64)>,
     ) -> Result<PayloadMemoryOwner, PayloadMemoryError> {
+        let cancellation = cancellation.into();
         if let Some((live, ipc)) = native_limits {
             if kind != Kind::Projection {
                 return Err(PayloadMemoryError::Foreign);
             }
+            let crate::retained_current::ProjectionCancellation::Ordinary(cancellation) =
+                cancellation
+            else {
+                return Err(PayloadMemoryError::Foreign);
+            };
             return self
                 .open_native_current(cancellation, live, ipc)
                 .map(|owner| owner.inner);
@@ -194,6 +216,7 @@ impl PayloadMemoryLedger {
                 operation,
                 cancellation,
                 kind,
+                native_deadline_ns: None,
             },
         })
     }
@@ -206,19 +229,20 @@ impl PayloadMemoryLedger {
     }
     pub(crate) fn open_result_receiver(
         self: &Arc<Self>,
-        cancellation: CancellationToken,
+        cancellation: impl Into<crate::retained_current::ProjectionCancellation>,
         origin: Arc<crate::timing::WorkerStageTiming>,
     ) -> Result<(OpenResultMemoryOwner, OpenResultReceiver), PayloadMemoryError> {
         let inner = self.open_kind(cancellation, Kind::OpenResult, None)?;
         let receiver = OpenResultReceiver {
             operation: inner.context.clone(),
             origin,
+            _native_control: None,
         };
         Ok((OpenResultMemoryOwner { _inner: inner }, receiver))
     }
     pub(crate) fn live_read_result_receiver(
         self: &Arc<Self>,
-        cancellation: CancellationToken,
+        cancellation: impl Into<crate::retained_current::ProjectionCancellation>,
         origin: Arc<crate::timing::WorkerStageTiming>,
         bounds: crate::AdapterResultPolicy,
     ) -> Result<(LiveReadResultMemoryOwner, LiveReadResultReceiver), PayloadMemoryError> {
@@ -236,6 +260,10 @@ impl PayloadMemoryLedger {
             Ok(())
         });
         self.changed.notify_waiters();
+    }
+    #[cfg(test)]
+    pub(crate) fn observe_base_release_for_test(&self, observer: fn()) {
+        *self.test_release.lock().unwrap() = Some(observer);
     }
     pub(crate) fn usage(&self) -> PayloadMemoryUsage {
         // Read through the same poison/fault path, without a new allocation.
@@ -359,11 +387,24 @@ impl Drop for PayloadMemoryOwner {
 struct PayloadOperation {
     ledger: Arc<PayloadMemoryLedger>,
     operation: u64,
-    cancellation: CancellationToken,
+    cancellation: crate::retained_current::ProjectionCancellation,
     kind: Kind,
+    native_deadline_ns: Option<u64>,
 }
 impl PayloadOperation {
+    fn check_native_deadline(&self) -> Result<(), PayloadMemoryError> {
+        if let Some(deadline) = self.native_deadline_ns {
+            let now =
+                crate::source_range::monotonic_ns().map_err(|_| PayloadMemoryError::Invariant)?;
+            if now >= deadline {
+                return Err(PayloadMemoryError::Canceled);
+            }
+        }
+        Ok(())
+    }
+
     fn checkpoint(&self) -> Result<(), PayloadMemoryError> {
+        self.check_native_deadline()?;
         self.ledger.update(|state| {
             if state.fault {
                 return Err(PayloadMemoryError::Invariant);
@@ -394,6 +435,7 @@ impl PayloadOperation {
         if ipc_bytes > bytes {
             return Err(PayloadMemoryError::Capacity);
         }
+        self.check_native_deadline()?;
         self.ledger.update(|state| {
             if state.fault {
                 return Err(PayloadMemoryError::Invariant);
@@ -520,6 +562,31 @@ pub(crate) struct ProjectionMemoryOwner {
     inner: PayloadMemoryOwner,
 }
 impl ProjectionMemoryOwner {
+    /// Rebind only this claimed original native issuer to the actual existing
+    /// call cancellation and original earlier deadline before callback contexts
+    /// escape. Prior finite escrow contains permits, not this mutable context.
+    pub(crate) fn bind_native_callback(
+        &mut self,
+        cancellation: crate::retained_current::ProjectionCancellation,
+        deadline: u64,
+    ) -> Result<(), PayloadMemoryError> {
+        let operation = &mut self.inner.context;
+        operation.ledger.update(|state| {
+            let current = state
+                .operation(operation.operation)
+                .ok_or(PayloadMemoryError::Closed)?;
+            if !current.open || current.native.is_none() {
+                return Err(PayloadMemoryError::Foreign);
+            }
+            Ok(())
+        })?;
+        if operation.native_deadline_ns.is_some() {
+            return Err(PayloadMemoryError::Foreign);
+        }
+        operation.cancellation = cancellation;
+        operation.native_deadline_ns = Some(deadline);
+        operation.checkpoint()
+    }
     pub(crate) fn context(&self) -> RetainedProjectionContext {
         RetainedProjectionContext {
             operation: self.inner.context.clone(),
@@ -605,8 +672,16 @@ pub(crate) struct OpenResultMemoryOwner {
 pub struct OpenResultReceiver {
     operation: PayloadOperation,
     origin: Arc<crate::timing::WorkerStageTiming>,
+    // Last strong-only constructor invoice; clones preserve original metadata.
+    _native_control: Option<crate::job::native_execution::NativeExecutionControl>,
 }
 impl OpenResultReceiver {
+    pub(crate) fn retain_native_execution(
+        &mut self,
+        control: crate::job::native_execution::NativeExecutionControl,
+    ) {
+        self._native_control = Some(control);
+    }
     pub(crate) fn native_identity(&self) -> (usize, u64) {
         (
             Arc::as_ptr(&self.operation.ledger) as usize,
@@ -654,3 +729,36 @@ pub(crate) type ProjectionMemoryLedger = PayloadMemoryLedger;
 
 #[cfg(test)]
 mod tests;
+
+/// Exact SAME preexisting ledger/Notify/shutdown constructor quantities. This
+/// creates no bank/Notify/cancel/Scope and never adopts or qualifies a source.
+pub fn native_process_memory_source_layouts()
+-> Result<[std::alloc::Layout; 8], crate::HdfsExecutionError> {
+    use std::alloc::Layout;
+    let fail = |_| crate::HdfsExecutionError::Capacity;
+    let ledger = Layout::new::<[usize; 2]>()
+        .extend(Layout::new::<PayloadMemoryLedger>())
+        .map_err(fail)?
+        .0
+        .pad_to_align();
+    let notify = Layout::new::<[usize; 2]>()
+        .extend(Layout::new::<Notify>())
+        .map_err(fail)?
+        .0
+        .pad_to_align();
+    let native = crate::source_range::hdfs_native_mutex_layout()?;
+    let cancel = tokio_util::sync::CancellationToken::ordinary_source_requested_layouts()
+        .map_err(|_| crate::HdfsExecutionError::Authority)?;
+    Ok([
+        ledger,
+        native,
+        Layout::new::<State>(),
+        notify,
+        Notify::native_ordinary_backend_requested_layout()
+            .map_err(|_| crate::HdfsExecutionError::Authority)?
+            .layout,
+        cancel[0],
+        cancel[1],
+        cancel[2],
+    ])
+}

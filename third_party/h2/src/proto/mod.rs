@@ -5,6 +5,8 @@ mod peer;
 mod ping_pong;
 mod settings;
 mod streams;
+pub(crate) use self::streams::{native_store_requested_layouts, matches_native_store_layouts};
+pub(crate) use self::streams::native_stream_state_requested_layouts;
 
 pub(crate) use self::connection::{Config, Connection};
 pub use self::error::{Error, Initiator};
@@ -40,3 +42,20 @@ pub const DEFAULT_RESET_STREAM_MAX: usize = 50;
 // reasonable guess of the average here.
 pub const DEFAULT_RESET_STREAM_SECS: u64 = 1;
 pub const DEFAULT_MAX_SEND_BUFFER_SIZE: usize = 1024 * 400;
+
+#[cfg(test)]
+pub(crate) use self::streams::{streams_store_allocated, streams_store_deallocated};
+
+pub(crate) use self::streams::{native_frame_buffer_requested_layouts,native_recv_event_cell_requested_layouts};
+
+#[cfg(test)]
+pub(crate) use self::streams::{recv_buffer_before_free,recv_buffer_after_free};
+
+pub(crate) use self::streams::native_send_frame_current_requested_layouts;
+
+pub(crate) use self::streams::native_encoder_current_requested_layouts;
+
+#[cfg(test)]
+pub(crate) use self::streams::current_cell_probe;
+
+pub(crate) use self::streams::native_inner_control_requested_layouts;

@@ -8,7 +8,7 @@ mod reconnect;
 use self::reconnect::Reconnect;
 
 mod connection;
-pub(super) use self::connection::Connection;
+pub(super) use self::connection::{Connection,NativeCommandFuture};
 
 mod discover;
 pub use self::discover::Change;

@@ -113,7 +113,10 @@ mod hpack;
 pub mod native_bootstrap;
 pub mod native_current;
 pub mod native_connection_origin;
+mod native_inner;
 pub mod native_read;
+mod native_message_stage;
+pub mod native_ping;
 
 #[cfg(not(feature = "unstable"))]
 mod proto;

@@ -371,6 +371,8 @@ fn control(partition: &Partition) -> Control<'_> {
         partition,
         host_fd: -1,
         last_wall: AtomicU64::new(0),
+        #[cfg(feature = "hdfs-reader-test-barriers")]
+        barrier: test_barrier::ReaderBarrierSlot::new(None),
     }
 }
 fn request(bootstrap: &Bootstrap, grant: Grant) -> Header {
@@ -798,6 +800,8 @@ fn hd12_host_eof_stops_original_authority() {
         partition: &partition,
         host_fd: reader.as_raw_fd(),
         last_wall: AtomicU64::new(0),
+        #[cfg(feature = "hdfs-reader-test-barriers")]
+        barrier: test_barrier::ReaderBarrierSlot::new(None),
     };
     control.check().unwrap();
     drop(host);
@@ -1136,6 +1140,10 @@ fn hd12_private_source_refuses_small_ipc_before_body_read() {
                 range,
                 grant,
                 &partition,
+                #[cfg(feature = "hdfs-reader-test-barriers")]
+                None,
+                #[cfg(feature = "hdfs-reader-test-barriers")]
+                None,
             ))
             .unwrap();
         });
@@ -1530,4 +1538,369 @@ fn hd12_protected_floor_funds_complete_final_quote_with_maximum_persistent_servi
     drop((permits, final_control, services));
     assert!(partition.native_retired());
     assert_eq!(partition.snapshot().0, partition.idle_baseline());
+}
+
+#[cfg(feature = "hdfs-reader-test-barriers")]
+fn barrier_pending(
+    bootstrap: &Bootstrap,
+    grant: Grant,
+    phase: prisena_format_plugin_contract::reader_test_barrier::Phase,
+) -> prisena_format_plugin_contract::hdfs_reader_startup_shape::ReaderPendingBarrier {
+    use prisena_format_plugin_contract::{
+        hdfs_reader_startup_shape::ReaderPendingBarrier, reader_test_barrier as wire,
+    };
+    let now = monotonic_ns().unwrap();
+    ReaderPendingBarrier {
+        arm: wire::Frame::arm(
+            phase,
+            bootstrap.digest(),
+            grant.supply_nonce,
+            [31; 32],
+            grant.local_deadline_ns,
+            now,
+        )
+        .unwrap(),
+        received_at_ns: now,
+    }
+}
+#[cfg(feature = "hdfs-reader-test-barriers")]
+#[test]
+fn hd16_foreign_arm_never_activates_or_spends_wire_quota() {
+    use prisena_format_plugin_contract::reader_test_barrier as wire;
+    let (bootstrap, grant, _) = grant_and_bootstrap();
+    let partition = Partition::from_private_grant(grant, &bootstrap).unwrap();
+    let mut pending = barrier_pending(&bootstrap, grant, wire::Phase::AfterInitial);
+    pending.arm.supply_nonce[0] ^= 1;
+    let before = partition.snapshot();
+    assert!(matches!(
+        test_barrier::activate(Some(pending), &bootstrap, grant, &partition),
+        Err(Failure::Protocol)
+    ));
+    assert_eq!(partition.snapshot().0, before.0);
+    assert_eq!(partition.snapshot().1.ipc_admitted, before.1.ipc_admitted);
+}
+#[cfg(feature = "hdfs-reader-test-barriers")]
+#[test]
+fn hd16_real_control_eof_and_early_release_fail_closed() {
+    use prisena_format_plugin_contract::reader_test_barrier as wire;
+    use std::io::{Read, Write};
+    for early in [false, true] {
+        let (bootstrap, grant, _) = grant_and_bootstrap();
+        let partition = Partition::from_private_grant(grant, &bootstrap).unwrap();
+        let pending = barrier_pending(&bootstrap, grant, wire::Phase::AfterData);
+        let arm = pending.arm;
+        let _payment = partition
+            .reserve(Live {
+                bytes: size_of::<Control<'_>>() + test_barrier::temporary_bytes(true),
+                ipc: wire::FRAME_BYTES,
+                ..Live::default()
+            })
+            .unwrap();
+        let (reader, mut peer) = UnixStream::pair().unwrap();
+        reader.set_nonblocking(true).unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let control = Control {
+            partition: &partition,
+            host_fd: reader.as_raw_fd(),
+            last_wall: AtomicU64::new(0),
+            barrier: test_barrier::ReaderBarrierSlot::new(
+                test_barrier::activate(Some(pending), &bootstrap, grant, &partition).unwrap(),
+            ),
+        };
+        if early {
+            let release = wire::Frame {
+                kind: wire::Kind::Release,
+                range_sequence: 7,
+                ..arm
+            };
+            let mut raw = [0; wire::FRAME_BYTES];
+            release.encode(&mut raw).unwrap();
+            peer.write_all(&raw).unwrap();
+            assert_eq!(
+                control.test_barrier(wire::Phase::AfterData, 7),
+                Err(Failure::Canceled)
+            );
+        } else {
+            let waiter = std::thread::spawn(move || {
+                let mut raw = [0; wire::FRAME_BYTES];
+                peer.read_exact(&mut raw).unwrap();
+                assert_eq!(wire::Frame::decode(&raw).unwrap().kind, wire::Kind::Reached);
+                drop(peer);
+            });
+            assert_eq!(
+                control.test_barrier(wire::Phase::AfterData, 7),
+                Err(Failure::Canceled)
+            );
+            waiter.join().unwrap();
+        }
+    }
+}
+
+#[cfg(feature = "hdfs-reader-test-barriers")]
+#[test]
+fn hd16_after_data_follows_real_crc_before_fresh_observation_or_output() {
+    use prisena_format_plugin_contract::reader_test_barrier as wire;
+    use std::io::{Read, Write};
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let (bootstrap, grant, bytes) = grant_and_bootstrap();
+    let source = Source::decode(&bytes, &bootstrap).unwrap();
+    let partition = Partition::from_private_grant(grant, &bootstrap).unwrap();
+    let pending = barrier_pending(&bootstrap, grant, wire::Phase::AfterData);
+    let _payment = partition
+        .reserve(Live {
+            bytes: size_of::<Control<'_>>() + test_barrier::temporary_bytes(true),
+            ipc: wire::FRAME_BYTES,
+            ..Live::default()
+        })
+        .unwrap();
+    let (reader, mut peer) = UnixStream::pair().unwrap();
+    reader.set_nonblocking(true).unwrap();
+    peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let control = Control {
+        partition: &partition,
+        host_fd: reader.as_raw_fd(),
+        last_wall: AtomicU64::new(0),
+        barrier: test_barrier::ReaderBarrierSlot::new(
+            test_barrier::activate(Some(pending), &bootstrap, grant, &partition).unwrap(),
+        ),
+    };
+    let backend = Mock::new(&partition, &control);
+    let initial = runtime
+        .block_on(backend.observe(false, grant.local_deadline_ns))
+        .unwrap();
+    let requested = request(&bootstrap, grant);
+    std::thread::scope(|scope| {
+        let observations = &backend.observations;
+        let observer = backend.observer.clone();
+        let peer = scope.spawn(move || {
+            let mut raw = [0; wire::FRAME_BYTES];
+            peer.read_exact(&mut raw).unwrap();
+            let reached = wire::Frame::decode(&raw).unwrap();
+            assert_eq!(reached.phase, wire::Phase::AfterData);
+            assert_eq!(reached.range_sequence, requested.request);
+            assert_eq!(
+                observations.load(Ordering::SeqCst),
+                1,
+                "post-range observation must not run while held"
+            );
+            assert_eq!(
+                observer.counts().acknowledgements,
+                1,
+                "real DN/CRC success precedes hold"
+            );
+            assert_eq!(observer.counts().live_streams, 0);
+            wire::Frame {
+                kind: wire::Kind::Release,
+                ..reached
+            }
+            .encode(&mut raw)
+            .unwrap();
+            peer.write_all(&raw).unwrap();
+            peer
+        });
+        let output = runtime
+            .block_on(read_range(
+                &backend, &initial, &source, &partition, &control, requested,
+            ))
+            .unwrap();
+        assert_eq!(output.values(), peer::oracle(257, 1025));
+        assert_eq!(backend.observations.load(Ordering::SeqCst), 2);
+        let mut host = peer.join().unwrap();
+        control
+            .test_barrier(wire::Phase::AfterData, requested.request + 1)
+            .unwrap();
+        host.set_nonblocking(true).unwrap();
+        let mut byte = [0];
+        assert_eq!(
+            host.read(&mut byte).unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    });
+}
+
+#[cfg(feature = "hdfs-reader-test-barriers")]
+#[test]
+fn hd16_initial_and_finish_points_precede_requests_and_final_observation() {
+    use prisena_format_plugin_contract::reader_test_barrier as wire;
+    use std::io::{Read, Write};
+    for phase in [wire::Phase::AfterInitial, wire::Phase::BeforeFinal] {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (bootstrap, grant, bytes) = grant_and_bootstrap();
+        let source = Source::decode(&bytes, &bootstrap).unwrap();
+        let partition = Partition::from_private_grant(grant, &bootstrap).unwrap();
+        let pending = barrier_pending(&bootstrap, grant, phase);
+        let _payment = partition
+            .reserve(Live {
+                bytes: size_of::<Control<'_>>() + test_barrier::temporary_bytes(true),
+                ipc: wire::FRAME_BYTES,
+                ..Live::default()
+            })
+            .unwrap();
+        let (reader, mut peer) = UnixStream::pair().unwrap();
+        reader.set_nonblocking(true).unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let control = Control {
+            partition: &partition,
+            host_fd: reader.as_raw_fd(),
+            last_wall: AtomicU64::new(0),
+            barrier: test_barrier::ReaderBarrierSlot::new(
+                test_barrier::activate(Some(pending), &bootstrap, grant, &partition).unwrap(),
+            ),
+        };
+        let backend = Mock::new(&partition, &control);
+        let (mut sender, mut lane) = tokio::io::duplex(4096);
+        let mut sequence = Sequence::new(
+            grant.frozen_source(source.length, &bootstrap),
+            monotonic_ns().unwrap(),
+        )
+        .unwrap();
+        let finish = sequence.next_finish(monotonic_ns().unwrap()).unwrap();
+        let mut raw = [0; HEADER_BYTES];
+        finish.encode(&mut raw).unwrap();
+        runtime.block_on(sender.write_all(&raw)).unwrap();
+        std::thread::scope(|scope| {
+            let observations = &backend.observations;
+            let observer = backend.observer.clone();
+            let partition = &partition;
+            let peer = scope.spawn(move || {
+                let mut raw = [0; wire::FRAME_BYTES];
+                peer.read_exact(&mut raw).unwrap();
+                let reached = wire::Frame::decode(&raw).unwrap();
+                assert_eq!(reached.phase, phase);
+                assert_eq!(
+                    reached.range_sequence,
+                    if phase == wire::Phase::AfterInitial {
+                        0
+                    } else {
+                        finish.request
+                    }
+                );
+                assert_eq!(
+                    observations.load(Ordering::SeqCst),
+                    1,
+                    "no final/post observation before release"
+                );
+                assert_eq!(
+                    observer.counts().attempts,
+                    0,
+                    "no DN request at initial/final hold"
+                );
+                assert_eq!(
+                    partition.test_barrier_phases(),
+                    (phase == wire::Phase::BeforeFinal, false),
+                    "Finish closes payload but may not begin final while held"
+                );
+                wire::Frame {
+                    kind: wire::Kind::Release,
+                    ..reached
+                }
+                .encode(&mut raw)
+                .unwrap();
+                peer.write_all(&raw).unwrap();
+                peer
+            });
+            let terminal = runtime
+                .block_on(serve(
+                    &backend, &source, grant, &bootstrap, partition, &control, &mut lane,
+                ))
+                .unwrap();
+            assert!(terminal.failure.is_none());
+            assert!(!terminal.canceled);
+            assert_eq!(backend.observations.load(Ordering::SeqCst), 2);
+            let _host = peer.join().unwrap();
+        });
+    }
+}
+
+#[cfg(feature = "hdfs-reader-test-barriers")]
+#[test]
+fn hd16_wrong_full_echo_cancel_and_frozen_expiry_publish_no_range() {
+    use prisena_format_plugin_contract::reader_test_barrier as wire;
+    use std::io::{Read, Write};
+    for mode in 0..3 {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (bootstrap, mut grant, bytes) = grant_and_bootstrap();
+        if mode == 2 {
+            grant.local_deadline_ns = monotonic_ns().unwrap() + 500_000_000;
+        }
+        let source = Source::decode(&bytes, &bootstrap).unwrap();
+        let partition = Partition::from_private_grant(grant, &bootstrap).unwrap();
+        let pending = barrier_pending(&bootstrap, grant, wire::Phase::AfterData);
+        let frozen = pending.arm.hold_deadline_ns;
+        let _payment = partition
+            .reserve(Live {
+                bytes: size_of::<Control<'_>>() + test_barrier::temporary_bytes(true),
+                ipc: wire::FRAME_BYTES,
+                ..Live::default()
+            })
+            .unwrap();
+        let (reader, mut peer) = UnixStream::pair().unwrap();
+        reader.set_nonblocking(true).unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let control = Control {
+            partition: &partition,
+            host_fd: reader.as_raw_fd(),
+            last_wall: AtomicU64::new(0),
+            barrier: test_barrier::ReaderBarrierSlot::new(
+                test_barrier::activate(Some(pending), &bootstrap, grant, &partition).unwrap(),
+            ),
+        };
+        let backend = Mock::new(&partition, &control);
+        let initial = runtime
+            .block_on(backend.observe(false, grant.local_deadline_ns))
+            .unwrap();
+        let requested = request(&bootstrap, grant);
+        std::thread::scope(|scope| {
+            let account = &partition;
+            let peer = scope.spawn(move || {
+                let mut raw = [0; wire::FRAME_BYTES];
+                peer.read_exact(&mut raw).unwrap();
+                let reached = wire::Frame::decode(&raw).unwrap();
+                assert_eq!(reached.hold_deadline_ns, frozen);
+                if mode == 0 {
+                    wire::Frame {
+                        kind: wire::Kind::Release,
+                        range_sequence: reached.range_sequence + 1,
+                        ..reached
+                    }
+                    .encode(&mut raw)
+                    .unwrap();
+                    peer.write_all(&raw).unwrap();
+                } else if mode == 1 {
+                    account.cancel();
+                }
+                peer // actual control owner stays live in thread result through wait
+            });
+            let result = runtime.block_on(read_range(
+                &backend, &initial, &source, &partition, &control, requested,
+            ));
+            assert_eq!(
+                result.err(),
+                Some(match mode {
+                    0 => Failure::Protocol,
+                    1 => Failure::Canceled,
+                    _ => Failure::Expired,
+                })
+            );
+            assert_eq!(
+                backend.observations.load(Ordering::SeqCst),
+                1,
+                "no post-observe/output on rejected release/cancel/expiry"
+            );
+            assert!(
+                monotonic_ns().unwrap() < frozen + 1_000_000_000,
+                "hold cannot refresh its deadline"
+            );
+            let _host = peer.join().unwrap();
+        });
+    }
 }

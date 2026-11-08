@@ -23,6 +23,9 @@ pub(crate) fn run(
         worker_group_id: provider_id.into(),
         operation_catalog: assembly.catalog().operation_catalog().clone(),
         job_policy: JobRuntimePolicy::default(),
+        native_predecode_profile: (plugin_id=="parquet").then_some(parquet_hdfs_predecode as prisena_format_worker_runtime::NativePredecodeProfile),
+        native_current_profile: Some(prisena_format_worker_runtime::native_retained_profile_for_operation),
+        native_process_source: prisena_format_plugin_contract::native_source_layouts::compiled_native_worker_process_source_requirements(plugin_id).ok(),
     };
     // The process is confined before it reads a request (ADR-0167); load
     // what it can no longer reach then.
@@ -35,5 +38,21 @@ pub(crate) fn run(
             assembly.retain_unresolved_roots();
             Err(NativeWorkerError::new(error.code(), error.subject()))
         }
+    }
+}
+
+fn parquet_hdfs_predecode(
+    operation: &str,
+) -> Option<prisena_format_worker_runtime::HdfsOpenResourceProfile> {
+    if operation != "parquet.open.v1" {
+        return None;
+    }
+    #[cfg(feature = "hdfs-funded-capture")]
+    {
+        prisena_plugin_parquet::parquet_hdfs_open_resource_profile().ok()
+    }
+    #[cfg(not(feature = "hdfs-funded-capture"))]
+    {
+        None
     }
 }

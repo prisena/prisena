@@ -3,7 +3,7 @@ from pathlib import Path
 import hashlib,json,tarfile,stat,difflib
 ROOT=Path(__file__).resolve().parent
 ARCHIVE_SHA="202caea871b69668250d242070849eb495be178ed697a3e98aebce5bc81a0bed"
-PATCHED=("Cargo.toml","src/lib.rs","src/sync/oneshot.rs","src/native_current_funding.rs","src/runtime/task/core.rs","src/runtime/task/raw.rs","src/runtime/task/mod.rs","src/runtime/task/harness.rs","src/sync/mpsc/block.rs","src/sync/mpsc/list.rs","src/sync/mpsc/chan.rs","src/sync/mpsc/bounded.rs","src/sync/mpsc/unbounded.rs","src/sync/notify.rs")
+PATCHED = ('Cargo.toml', 'src/lib.rs', 'src/native_current_funding.rs', 'src/runtime/blocking/mod.rs', 'src/runtime/blocking/native.rs', 'src/runtime/blocking/native/thread.rs', 'src/runtime/blocking/native/tls.rs', 'src/runtime/blocking/pool.rs', 'src/runtime/blocking/shutdown.rs', 'src/runtime/builder.rs', 'src/runtime/context.rs', 'src/runtime/handle.rs', 'src/runtime/metrics/runtime.rs', 'src/runtime/mod.rs', 'src/runtime/park.rs', 'src/runtime/park/native.rs', 'src/runtime/scheduler/current_thread/mod.rs', 'src/runtime/scheduler/multi_thread/handle.rs', 'src/runtime/scheduler/multi_thread/mod.rs', 'src/runtime/scheduler/multi_thread/worker.rs', 'src/runtime/task/core.rs', 'src/runtime/task/harness.rs', 'src/runtime/task/list.rs', 'src/runtime/task/mod.rs', 'src/runtime/task/raw.rs', 'src/sync/batch_semaphore.rs', 'src/sync/mpsc/block.rs', 'src/sync/mpsc/bounded.rs', 'src/sync/mpsc/chan.rs', 'src/sync/mpsc/list.rs', 'src/sync/mpsc/mod.rs', 'src/sync/mpsc/native_message.rs', 'src/sync/mpsc/unbounded.rs', 'src/sync/notify.rs', 'src/sync/oneshot.rs', 'src/sync/watch.rs', 'src/util/rand/rt.rs')
 def sha(data):return hashlib.sha256(data).hexdigest()
 def originals():
  result={}

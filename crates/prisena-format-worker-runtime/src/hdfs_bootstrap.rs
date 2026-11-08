@@ -7,6 +7,14 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+#[cfg(test)]
+type SubloanCreditObserver = fn(usize, usize);
+#[cfg(test)]
+std::thread_local! {static SUBLOAN_CREDIT_OBSERVER:std::cell::Cell<Option<SubloanCreditObserver>>=const{std::cell::Cell::new(None)};}
+#[cfg(test)]
+pub(crate) fn set_subloan_credit_observer(observer: Option<fn(usize, usize)>) {
+    SUBLOAN_CREDIT_OBSERVER.with(|value| value.set(observer));
+}
 struct Counter {
     live: usize,
     ipc: usize,
@@ -26,6 +34,23 @@ struct ScopeState {
 /// before the original debt. The account retains no strong/Weak scope link.
 pub struct HdfsBootstrapScope(Option<Arc<ScopeState>>);
 impl HdfsBootstrapScope {
+    #[cfg(test)]
+    pub(crate) fn observed_source_subloans(&self) -> (usize, usize, bool) {
+        let counter = self
+            .0
+            .as_ref()
+            .expect("actual scope")
+            .counter
+            .lock()
+            .unwrap();
+        (counter.live, counter.ipc, counter.fault)
+    }
+    pub(crate) fn belongs_to_original(&self, original: &crate::HdfsExecutionHandle) -> bool {
+        self.0
+            .as_ref()
+            .and_then(|scope| scope.original.as_ref())
+            .is_some_and(|loan| loan.belongs_to_original(original))
+    }
     pub fn requested_layout() -> Result<Layout, HdfsExecutionError> {
         let native = crate::source_range::hdfs_native_mutex_layout()?;
         let native = native
@@ -163,6 +188,12 @@ impl Drop for HdfsBootstrapLoan {
             counter.fault = true;
         }
         if !counter.fault {
+            #[cfg(test)]
+            SUBLOAN_CREDIT_OBSERVER.with(|value| {
+                if let Some(observe) = value.get() {
+                    observe(self.live, self.ipc);
+                }
+            });
             match (
                 counter.live.checked_sub(self.live),
                 counter.ipc.checked_sub(self.ipc),

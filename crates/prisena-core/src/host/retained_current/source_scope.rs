@@ -27,22 +27,127 @@ struct ChargeOwner {
 fn unbox<T>(value: Box<T>) -> T {
     *value
 }
-// SAFETY: exact source layouts + this actual owner Box are subdivided from one
-// already-paid finite original escrow BEFORE constructing that Box. Explicit
-// IPC shares are checked, never inferred from Role/shape or a legacy request.
-unsafe impl AllocationScope for Scope {
-    fn reserve(&self, _actual: &[RequestedLayout]) -> Result<Charge, Error> {
-        Err(Error::ScopeMismatch)
+fn same_layouts(actual: &[RequestedLayout], expected: &[RequestedLayout]) -> bool {
+    actual.len() == expected.len()
+        && actual
+            .iter()
+            .zip(expected)
+            .all(|(a, b)| a.role == b.role && a.layout == b.layout)
+}
+fn selected_current_family(request: AllocationRequest<'_>) -> bool {
+    use prisena_format_plugin_host::WorkerConnection;
+    // Native h2 source families require their actual constructor context.
+    // Bare requests cannot infer Ping/Data/Continuation from coincident shapes.
+    if h2_source_shape(request.actual) {
+        return false;
     }
-    fn reserve_request(self: Arc<Self>, request: AllocationRequest<'_>) -> Result<Charge, Error> {
-        let ipc = request.total_ipc_bytes()?;
-        // Explicitly dispatch only independently source-selected private layout
-        // families. Neither role/count nor equal sizes create a classifier.
-        // HTTP/queue/future families stay refused until their selected exact
-        // source validators and actual caller cohorts are integrated here.
-        if !bytes::native_funding::matches_bytes_layouts(request.actual) {
-            return Err(Error::ScopeMismatch);
+    if bytes::native_funding::matches_bytes_layouts(request.actual) {
+        return true;
+    }
+    if request.ipc != bytes::native_funding::IpcCharge::Control {
+        return false;
+    }
+    // Actual HTTP producer reconstructs its complete private Bucket/Pos/Extra/
+    // Invoice family. A single coincident Layout is insufficient: this
+    // canonical source-bound Scope also requires the complete private family
+    // and explicit Control IPC; matching quantities alone proves no origin.
+    if http::native_funding::matches_header_map_layouts(request.actual) {
+        return true;
+    }
+    same_layouts(
+        request.actual,
+        &WorkerConnection::known_host_current_command_future_requested_layouts(),
+    ) || same_layouts(
+        request.actual,
+        &WorkerConnection::known_host_current_reserve_future_requested_layouts(),
+    ) || same_layouts(
+        request.actual,
+        &WorkerConnection::known_host_current_dispatch_requested_layouts(),
+    ) || WorkerConnection::known_host_current_command_reply_requested_layouts()
+        .is_ok_and(|expected| same_layouts(request.actual, &expected))
+        || same_layouts(
+            request.actual,
+            &WorkerConnection::known_host_current_hyper_dispatch_requested_layouts(),
+        )
+        || WorkerConnection::known_host_current_hyper_reply_requested_layouts().is_ok_and(
+            |expected| {
+                expected
+                    .iter()
+                    .any(|family| same_layouts(request.actual, family))
+            },
+        )
+}
+fn h2_source_shape(actual: &[RequestedLayout]) -> bool {
+    use prisena_format_plugin_host::WorkerConnection;
+    WorkerConnection::known_host_current_ping_ipc_bytes(actual).is_some()
+        || same_layouts(
+            actual,
+            &WorkerConnection::known_current_recv_event_requested_layouts(),
+        )
+        || same_layouts(
+            actual,
+            &WorkerConnection::known_current_send_frame_requested_layouts(),
+        )
+        || same_layouts(
+            actual,
+            &WorkerConnection::known_current_decoder_partial_requested_layouts(),
+        )
+        || WorkerConnection::known_current_encoder_requested_layouts()
+            .iter()
+            .any(|part| same_layouts(actual, std::slice::from_ref(part)))
+}
+fn selected_source_family(source: bytes::native_funding::SourceAllocationRequest<'_>) -> bool {
+    use bytes::native_funding::{IpcCharge, IpcSubshare, SourceOperation as Op};
+    use prisena_format_plugin_host::WorkerConnection;
+    let request = source.request();
+    let ping = match source.operation() {
+        Op::H2PingWake => Some((0, 17)),
+        Op::H2PingPayload => Some((1, 8)),
+        Op::H2PingAckStage => Some((2, 8)),
+        _ => None,
+    };
+    if let Some((index, bytes)) = ping {
+        let expected = WorkerConnection::known_host_current_ping_requested_layouts();
+        return same_layouts(request.actual, &expected[index])
+            && request.ipc
+                == IpcCharge::Subshares(&[IpcSubshare {
+                    layout_index: 0,
+                    bytes,
+                }]);
+    }
+    if request.ipc != IpcCharge::Control {
+        return false;
+    }
+    match source.operation() {
+        Op::TokioNativeParker => {
+            prisena_format_plugin_host::matches_native_retained_parker_source_request(source)
         }
+        Op::H2RecvEvent => same_layouts(
+            request.actual,
+            &WorkerConnection::known_current_recv_event_requested_layouts(),
+        ),
+        Op::H2SendFrame => same_layouts(
+            request.actual,
+            &WorkerConnection::known_current_send_frame_requested_layouts(),
+        ),
+        Op::H2EncoderData => same_layouts(
+            request.actual,
+            &WorkerConnection::known_current_encoder_requested_layouts()[..1],
+        ),
+        Op::H2DecoderPartial => same_layouts(
+            request.actual,
+            &WorkerConnection::known_current_decoder_partial_requested_layouts(),
+        ),
+        Op::H2EncoderContinuation => same_layouts(
+            request.actual,
+            &WorkerConnection::known_current_encoder_requested_layouts()[1..],
+        ),
+        _ => false,
+    }
+}
+impl Scope {
+    fn reserve_validated(self: Arc<Self>, request: AllocationRequest<'_>) -> Result<Charge, Error> {
+        let ipc = request.total_ipc_bytes()?;
         let mut bytes = 0usize;
         for actual in request.actual {
             bytes = bytes
@@ -74,6 +179,34 @@ unsafe impl AllocationScope for Scope {
         Ok(unsafe { Charge::from_prepaid_owner(owner) })
     }
 }
+// SAFETY: both paths validate source context before using the SAME genuine
+// original escrow; operation names/amounts/layouts do not create a payer.
+unsafe impl AllocationScope for Scope {
+    fn mark_source_fault(&self) -> Result<(), Error> {
+        self.original.poison_retained_current();
+        Ok(())
+    }
+
+    fn reserve(&self, _: &[RequestedLayout]) -> Result<Charge, Error> {
+        Err(Error::ScopeMismatch)
+    }
+    fn reserve_request(self: Arc<Self>, request: AllocationRequest<'_>) -> Result<Charge, Error> {
+        if !selected_current_family(request) {
+            return Err(Error::ScopeMismatch);
+        }
+        self.reserve_validated(request)
+    }
+    fn reserve_source_request(
+        self: Arc<Self>,
+        source: bytes::native_funding::SourceAllocationRequest<'_>,
+    ) -> Result<Charge, Error> {
+        if !selected_source_family(source) {
+            return Err(Error::ScopeMismatch);
+        }
+        self.reserve_validated(source.request())
+    }
+}
+
 // SAFETY: this consuming finalizer physically unboxes first; only then drops
 // the canonical Arc reference and actual original subdivision. Unknown/panic
 // retains the complete concrete owner and its original debt.
@@ -186,20 +319,37 @@ unsafe impl<P: PhysicalSink> NativeRetainedCurrentScopeKeeper for Keeper<P> {
     }
 }
 type ScopeConstruction<K, P> = Result<(ScopeRef, Box<K>), (crate::hdfs_account::BudgetFailure, P)>;
+fn construction_layouts<P: PhysicalSink>() -> crate::hdfs_account::BudgetResult<[Layout; 2]> {
+    let arc = Layout::new::<[usize; 2]>()
+        .extend(Layout::new::<Scope>())
+        .map_err(|_| crate::hdfs_account::BudgetFailure::Limit)?
+        .0
+        .pad_to_align();
+    Ok([arc, Layout::new::<Keeper<P>>()])
+}
+/// Concrete constructor/type quantities, not source permission or a price
+/// supplied by a peer. Construction stays separately paid exactly once.
+pub(super) fn visit_source_layouts(
+    mut emit: impl FnMut(&'static str, Layout),
+) -> crate::hdfs_account::BudgetResult<()> {
+    let [arc, keeper] =
+        construction_layouts::<NativeRetainedCurrentHostScope<CurrentNativeLoan>>()?;
+    emit("scope-arc", arc);
+    emit("scope-keeper", keeper);
+    emit("charge-owner-type", Layout::new::<ChargeOwner>());
+    emit("current-loan-type", Layout::new::<CurrentNativeLoan>());
+    Ok(())
+}
 fn construct<P: PhysicalSink>(
     original: &OperationAccount,
     plan: RetainedFuturePlan,
     physical: P,
 ) -> ScopeConstruction<Keeper<P>, P> {
-    let (arc, _) = match Layout::new::<[usize; 2]>().extend(Layout::new::<Scope>()) {
-        Ok(layout) => layout,
-        Err(_) => return Err((crate::hdfs_account::BudgetFailure::Limit, physical)),
+    let [arc, keeper] = match construction_layouts::<P>() {
+        Ok(layouts) => layouts,
+        Err(error) => return Err((error, physical)),
     };
-    let construction = match arc
-        .pad_to_align()
-        .size()
-        .checked_add(Layout::new::<Keeper<P>>().size())
-    {
+    let construction = match arc.size().checked_add(keeper.size()) {
         Some(bytes) => bytes,
         None => return Err((crate::hdfs_account::BudgetFailure::Limit, physical)),
     };
@@ -250,10 +400,9 @@ mod tests {
     use crate::connection_registry::hdfs_access::tests::TEST_LOCK;
     use crate::hdfs_account::{BudgetFailure, HdfsAggregate};
     use bytes::native_funding::{IpcCharge, IpcSubshare, Role};
-    use std::{
-        sync::atomic::Ordering,
-        time::{Duration, Instant},
-    };
+    #[cfg(not(feature = "storage-browser-measurements"))]
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
     struct ObservedPhysical {
         original: OperationAccount,
         parent_bytes: usize,
@@ -314,6 +463,28 @@ mod tests {
         };
         owner.physical.as_mut().unwrap().parent_bytes = original.snapshot().live.bytes;
         (scope, owner)
+    }
+    #[test]
+    fn real_source_scope_appends_only_actual_construction_to_early_same_future() {
+        let _serial = TEST_LOCK.blocking_lock();
+        let original = original();
+        let before = original.snapshot().live;
+        original.install_retained_ui_future(plan()).unwrap();
+        let prepaid = original.snapshot().live;
+        let (scope, owner) = fixture(&original);
+        let with_source = original.snapshot().live;
+        assert!(with_source.bytes > prepaid.bytes);
+        assert_eq!(with_source.ipc_bytes, prepaid.ipc_bytes);
+        original.retained_ui_request_box_gone();
+        // Request gone can never retire an actually constructed Scope.
+        assert_eq!(original.snapshot().live, with_source);
+        drop(scope);
+        #[cfg(not(feature = "storage-browser-measurements"))]
+        crate::retained_ingress_allocator::watch_all(&controls(&owner));
+        assert!(owner.consume().is_ok());
+        #[cfg(not(feature = "storage-browser-measurements"))]
+        crate::retained_ingress_allocator::clear();
+        assert_eq!(original.snapshot().live, before);
     }
     #[test]
     #[cfg(not(feature = "storage-browser-measurements"))]
@@ -446,6 +617,57 @@ mod tests {
         crate::retained_ingress_allocator::clear();
     }
     #[test]
+    fn actual_http_map_family_is_prior_paid_and_wrong_ipc_or_parts_refuse() {
+        let _serial = TEST_LOCK.blocking_lock();
+        let original = original();
+        let (scope, owner) = fixture(&original);
+        let before = original.retained_future_test_state();
+        let actual =
+            http::HeaderMap::<http::HeaderValue>::native_capacity_requested_layouts(3, 0).unwrap();
+        assert!(scope.reserve(&actual).is_err());
+        assert!(
+            scope
+                .reserve_request(AllocationRequest {
+                    actual: &actual,
+                    ipc: IpcCharge::Subshares(&[IpcSubshare {
+                        layout_index: 0,
+                        bytes: 0
+                    }]),
+                })
+                .is_err()
+        );
+        assert!(
+            scope
+                .reserve_request(AllocationRequest {
+                    actual: &actual[..3],
+                    ipc: IpcCharge::Control,
+                })
+                .is_err()
+        );
+        let mut foreign = actual;
+        foreign[3].layout = Layout::new::<u8>();
+        assert!(
+            scope
+                .reserve_request(AllocationRequest {
+                    actual: &foreign,
+                    ipc: IpcCharge::Control,
+                })
+                .is_err()
+        );
+        assert_eq!(original.retained_future_test_state(), before);
+        let map =
+            http::HeaderMap::<http::HeaderValue>::try_with_native_capacity(3, 0, &scope).unwrap();
+        assert!(original.retained_future_test_state().0 > before.0);
+        drop(map);
+        assert_eq!(original.retained_future_test_state(), before);
+        drop(scope);
+        #[cfg(not(feature = "storage-browser-measurements"))]
+        crate::retained_ingress_allocator::watch_all(&controls(&owner));
+        assert!(owner.consume().is_ok());
+        #[cfg(not(feature = "storage-browser-measurements"))]
+        crate::retained_ingress_allocator::clear();
+    }
+    #[test]
     fn unknown_layout_family_refuses_before_owner_allocation_and_original_mutation() {
         let _serial = TEST_LOCK.blocking_lock();
         let original = original();
@@ -553,5 +775,206 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+    #[test]
+    fn exact_host_current_families_use_same_original_and_wrong_ipc_refuses_without_debit() {
+        use prisena_format_plugin_host::WorkerConnection;
+        let _serial = TEST_LOCK.blocking_lock();
+        let original = original();
+        let baseline = original.snapshot().live;
+        original.install_retained_ui_future(plan()).unwrap();
+        let (scope, owner) = fixture(&original);
+        let futures = WorkerConnection::known_host_current_reserve_future_requested_layouts();
+        let before = original.retained_future_test_state();
+        let wrong = [bytes::native_funding::IpcSubshare {
+            layout_index: 0,
+            bytes: 1,
+        }];
+        assert!(
+            scope
+                .reserve_request(AllocationRequest {
+                    actual: &futures,
+                    ipc: IpcCharge::Subshares(&wrong)
+                })
+                .is_err()
+        );
+        assert_eq!(original.retained_future_test_state(), before);
+        let charge = scope
+            .reserve_request(AllocationRequest {
+                actual: &futures,
+                ipc: IpcCharge::Control,
+            })
+            .unwrap();
+        assert!(original.retained_future_test_state().0 > before.0);
+        drop(charge);
+        let reply = WorkerConnection::known_host_current_command_reply_requested_layouts().unwrap();
+        let charge = scope
+            .reserve_request(AllocationRequest {
+                actual: &reply,
+                ipc: IpcCharge::Control,
+            })
+            .unwrap();
+        drop(charge);
+        let hyper_dispatch =
+            WorkerConnection::known_host_current_hyper_dispatch_requested_layouts();
+        let hyper_reply =
+            WorkerConnection::known_host_current_hyper_reply_requested_layouts().unwrap();
+        let receive_event = WorkerConnection::known_current_recv_event_requested_layouts();
+        let send_frame = WorkerConnection::known_current_send_frame_requested_layouts();
+        let encoder = WorkerConnection::known_current_encoder_requested_layouts();
+        let data = [encoder[0]];
+        let continuation = [encoder[1]];
+        let decoder_partial = WorkerConnection::known_current_decoder_partial_requested_layouts();
+        use bytes::native_funding::{SourceAllocationRequest, SourceOperation as Op};
+        let reserve = |operation: Option<Op>, request: AllocationRequest<'_>| match operation {
+            Some(operation) => scope.reserve_source_request(unsafe {
+                SourceAllocationRequest::from_source(operation, request)
+            }),
+            None => scope.reserve_request(request),
+        };
+        for (family, actual, operation) in [
+            ("hyper-dispatch", &hyper_dispatch, None),
+            ("hyper-reply-response", &hyper_reply[0], None),
+            ("hyper-reply-reserve", &hyper_reply[1], None),
+            ("h2-receive-event", &receive_event, Some(Op::H2RecvEvent)),
+            ("h2-send-frame", &send_frame, Some(Op::H2SendFrame)),
+            ("h2-encoder-data", &data, Some(Op::H2EncoderData)),
+            (
+                "h2-decoder-partial",
+                &decoder_partial,
+                Some(Op::H2DecoderPartial),
+            ),
+            (
+                "h2-encoder-continuation",
+                &continuation,
+                Some(Op::H2EncoderContinuation),
+            ),
+        ] {
+            let before = original.retained_future_test_state();
+            if operation.is_some() {
+                assert!(
+                    scope
+                        .reserve_request(AllocationRequest {
+                            actual,
+                            ipc: IpcCharge::Control
+                        })
+                        .is_err(),
+                    "native source operation cannot be inferred from bare shape"
+                );
+                assert_eq!(original.retained_future_test_state(), before);
+                assert!(
+                    reserve(
+                        Some(Op::H2PingWake),
+                        AllocationRequest {
+                            actual,
+                            ipc: IpcCharge::Control
+                        }
+                    )
+                    .is_err(),
+                    "same layout cannot turn actual Data/control context into Ping17"
+                );
+                assert_eq!(original.retained_future_test_state(), before);
+            }
+            let wrong = [bytes::native_funding::IpcSubshare {
+                layout_index: 0,
+                bytes: 1,
+            }];
+            assert!(
+                reserve(
+                    operation,
+                    AllocationRequest {
+                        actual,
+                        ipc: IpcCharge::Subshares(&wrong)
+                    }
+                )
+                .is_err(),
+                "fixed Hyper control-only family cannot relabel IPC"
+            );
+            assert_eq!(original.retained_future_test_state(), before);
+            let charge = reserve(operation,AllocationRequest {
+                    actual,
+                    ipc: IpcCharge::Control,
+                })
+                .unwrap_or_else(|error|panic!("fixed current family {family}: {error:?}; actual={actual:?}; ping_candidate={:?}",WorkerConnection::known_host_current_ping_ipc_bytes(actual)));
+            assert!(original.retained_future_test_state().0 > before.0);
+            drop(charge);
+            assert_eq!(original.retained_future_test_state(), before);
+        }
+        for ((actual, ipc), operation) in
+            WorkerConnection::known_host_current_ping_requested_layouts()
+                .iter()
+                .zip([17, 8, 8])
+                .zip([Op::H2PingWake, Op::H2PingPayload, Op::H2PingAckStage])
+        {
+            let before = original.retained_future_test_state();
+            assert!(
+                reserve(
+                    Some(operation),
+                    AllocationRequest {
+                        actual,
+                        ipc: IpcCharge::Control
+                    }
+                )
+                .is_err()
+            );
+            assert_eq!(original.retained_future_test_state(), before);
+            let bare = [bytes::native_funding::IpcSubshare {
+                layout_index: 0,
+                bytes: ipc,
+            }];
+            assert!(
+                scope
+                    .reserve_request(AllocationRequest {
+                        actual,
+                        ipc: IpcCharge::Subshares(&bare)
+                    })
+                    .is_err()
+            );
+            assert!(
+                reserve(
+                    Some(Op::H2EncoderData),
+                    AllocationRequest {
+                        actual,
+                        ipc: IpcCharge::Subshares(&bare)
+                    }
+                )
+                .is_err(),
+                "same shape + wrong source operation cannot select Control money"
+            );
+            assert_eq!(original.retained_future_test_state(), before);
+            let share = [bytes::native_funding::IpcSubshare {
+                layout_index: 0,
+                bytes: ipc,
+            }];
+            let charge = reserve(
+                Some(operation),
+                AllocationRequest {
+                    actual,
+                    ipc: IpcCharge::Subshares(&share),
+                },
+            )
+            .unwrap();
+            drop(charge);
+        }
+        original.retained_ui_request_box_gone();
+        drop(scope);
+        assert_eq!(
+            original.retained_future_test_state(),
+            (0, 0, 0, false),
+            "canonical control has not physically retired yet"
+        );
+        #[cfg(not(feature = "storage-browser-measurements"))]
+        crate::retained_ingress_allocator::watch_all(&controls(&owner));
+        assert!(owner.consume().is_ok());
+        #[cfg(not(feature = "storage-browser-measurements"))]
+        crate::retained_ingress_allocator::clear();
+        assert_eq!(
+            original.retained_future_test_state(),
+            (0, 0, 0, true),
+            "actual physical scope/keeper proof seals controls gone"
+        );
+        assert_eq!(original.snapshot().live, baseline);
+        assert!(!original.snapshot().accounting_fault);
+        assert!(!HdfsAggregate::global().snapshot().accounting_fault);
     }
 }

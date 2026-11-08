@@ -34,7 +34,7 @@ All other readers keep their full funding requirements. Parquet remains the
 default; no DuckDB writes, Generate, remote sources or arbitrary native SQL.
 Recording/consumer publication is a separate presentation slice.
 
-**HDFS role: internal foundations, application integration pending:** [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](HDFS_READER.md) add a Host-supervised single-Job Reader role in the same selected Worker binary, without another Format Plugin, sidecar package or per-plugin receipt. Existing Format Workers retain one process per plugin, catalog admission, four lanes, Sessions, Query and results. They receive a typed bounded range channel and Host completion receipt, never HDFS tickets/keys/block tokens. The Reader owns the exact credentials, HDFS observations/ranges and native drain under original source/Job/Binding/Generation plus both epochs/readiness. Success requires final NN validation and actual Host-confirmed Reader exit/reap before the receipt/publication; returned aliases remain paid afterwards. The shared HDFS controller includes Host preparation and Format Worker aliases rather than multiplying allowances by Reader count. Role/Host/source/GSS and native application qualification remain pending; current remote transport is S3.
+**HDFS role: finite development metadata composition implemented; source/native qualification pending:** [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](HDFS_READER.md) add a Host-supervised single-Job Reader role in the same selected Worker binary, without another Format Plugin, sidecar package or per-plugin receipt. Existing Format Workers retain one process per plugin, catalog admission, four lanes, Sessions, Query and results. They receive a typed bounded range channel and Host completion receipt, never HDFS tickets/keys/block tokens. The Reader owns the exact credentials, HDFS observations/ranges and native drain under original source/Job/Binding/Generation plus both epochs/readiness. Success requires final NN validation and actual Host-confirmed Reader exit/reap before the receipt/publication; returned aliases remain paid afterwards. The shared HDFS controller includes Host preparation and Format Worker aliases rather than multiplying allowances by Reader count. The actual App before-owned metadata and retained-input policies and the private Core positive selector are implemented. Complete source/caller/GSS and paired native application qualification remain required; default product remote transport is S3. See [the current Reader boundary](HDFS_READER.md#current-implementation-boundary).
 
 [ADR-0259](decisions/0259-import-reader-pregrant-before-control-decoding.md) selects independently source-qualified expected Open profiles and the same-lane typed sealed metadata pregrant before HDFS-owned control decoding. Its pre-Job imported account creates no accepted Job or producer; the real Submit/ACK binds the actual Job once. Original bootstrap/IPC ownership, selected source hooks, complete qualification and native acceptance remain open; no Source or Some profile is enabled.
 
@@ -3048,7 +3048,8 @@ application after rebuilding the Worker.
 
 The following is the implemented Format Worker startup. The separate internal
 [HDFS Reader startup](HDFS_READER.md#implemented-internal-foundation), whose real
-application caller and native qualification remain pending, instead parses a bounded non-secret endpoint bootstrap, confines to numeric
+metadata Open caller is implemented and whose complete source/native qualification
+remains pending, instead parses a bounded non-secret endpoint bootstrap, confines to numeric
 NN/DN TCP tuples, then proves its own role/build/nonce/epoch/bootstrap-digest
 Hello before private secret delivery. Its Host-supervised lifecycle grants no
 KDC/DNS/auth-file/scratch authority and does not change this Format Worker
@@ -3057,8 +3058,8 @@ its actual native library closure.
 
 HD-12 preserves startup Hello/Stop/Stopped and adds a private Start/Profile/Grant
 continuation with actual Reader import, NN/DN production and Host terminal
-reporting. Its original Host debit/exporter/caller and native acceptance remain
-HD-13; [HDFS Reader](HDFS_READER.md) owns the exact boundary. The separate fixed
+reporting. Its original Host debit/exporter/caller is implemented for finite
+metadata Open; complete source qualification and native acceptance remain HD-13; [HDFS Reader](HDFS_READER.md) owns the exact boundary. The separate fixed
 range codec/client/SDK bridge has a distinct 492-byte native Reader descriptor
 grant and authenticated ordered Job-control claim/refusal path. Its one-use
 per-Job lease never enters retained `SourceAuthority`; actual runtime Job IDs
@@ -3066,10 +3067,11 @@ are independently bound and physical sockets are checked/closed on rejection.
 The runtime's compiled-profile mechanism now imports the complete original
 metadata witness before readiness, then consumes one separate partition/FD
 attempt and the independent Host completion receipt. It uses the actual original
-HDFS Open account and registered callback. Product profile/source-declaration
-registration, complete Host/sender/writer payment and native acceptance remain
-absent; ordinary product supplies still refuse installation. Internal producer
-or codec checks alone grant no plugin source authority.
+HDFS Open account and registered callback. The explicit `hdfs-development.json`
+selection provides the Parquet metadata capture profile and App caller; complete
+source/caller/payment qualification and native acceptance remain required.
+Ordinary product supplies still refuse installation. Internal producer or codec
+checks alone grant no plugin source authority; HDFS Preview/SQL stay separate.
 The internal SDK `range_storage` supplies exact backing and private Bytes
 anchors. The HDFS entry consumes only a sealed actual runtime input and that
 same original Job's loans; it creates no Query Task, anonymous pool or runtime.
@@ -3199,6 +3201,26 @@ unlistens once even if installation finishes late; cleanup rejection reaches
 the existing window error surface. No new command or Tauri permission is added.
 
 ### Jobs and events
+
+The explicitly enabled HDFS development test path may additionally deliver one
+`readerTestReached` and one descriptive `readerTestEvidence` before Terminal on
+the same original-paid Channel. Actual Submitted identity and native generation
+retirement govern these slots; no accepted Job means no invented event. Missing
+Reader reports stay unavailable. The separate postSubmitted withheld-ACK mode
+never emits success ACK: after the real Submitted cut, same-original cancel,
+actual cleanup/Released and output retirement, the original Promise rejects
+with its fixed test code and one Rust-defined bounded observation object.
+Normal ACK-before-Submitted ordering is unchanged. The object samples all twelve
+original live dimensions at `originalLiveAtReleasedConfirmation`, with exact
+byte-array u64 values, and reports each actual output generation as unused,
+retired or unavailable. It is not a final-cleanup/zero or physical slot-free
+receipt; later Host join, native last-alias, Source physical retirement and
+whole-original-zero facts remain unavailable. It uses the same Promise, not a
+fourth event slot, and reaches the diagnostic store only through the generated
+validator and the same accepted Job/history checks.
+[HDFS Reader](HDFS_READER.md) and
+[ADR-0291](decisions/0291-keep-reader-acceptance-observations-on-original-funding.md)
+separate those descriptive facts from publication and account retirement.
 
 Open, live reads, Query and Generate are Worker Jobs; retained projections are
 synchronous, zero-source-I/O calls with their own capacity. A Job moves

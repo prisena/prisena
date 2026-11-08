@@ -97,6 +97,7 @@ http2 = [
     "dep:futures-core",
     "dep:h2",
 ]
+native-current-funding = ["tokio/native-current-funding"]
 nightly = []
 server = [
     "dep:httpdate",

@@ -4,9 +4,9 @@ use crate::hdfs_account::NnChannelClass;
 
 #[test]
 fn hdfs_round2_browse_hold_precedes_competing_priority_checks() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         let mut fixture = Fixture::new();
         // These user gestures were accepted before the browse hold existed.
         let [mut a, mut b, mut c, mut d] = std::array::from_fn(|_| fixture.operation("alice"));
@@ -81,9 +81,9 @@ fn hdfs_round2_browse_hold_precedes_competing_priority_checks() {
 
 #[test]
 fn hdfs_round2_check_drain_releases_hold_before_vault_owner_retires() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         let mut fixture = Fixture::new();
         fixture.vault.hold.store(true, Ordering::Release);
         let mut operation = fixture.operation("alice");
@@ -123,9 +123,9 @@ fn hdfs_round2_check_drain_releases_hold_before_vault_owner_retires() {
 
 #[test]
 fn hdfs_round2_full_preparation_slots_wait_and_conversion_notifies() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         let mut fixture = Fixture::new();
         let nn = super::super::super::tests::TestNameNode::default();
         let mut warm = fixture.operation("alice");
@@ -198,13 +198,13 @@ fn hdfs_round2_full_preparation_slots_wait_and_conversion_notifies() {
 
 #[test]
 fn hdfs_round2_child_state_does_not_pin_the_first_slice_owner() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     use crate::workspace_browser::{
         policy::Policy,
         scheduler::{Account, Scheduler},
     };
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         let (runtime, registry, root) =
             setup(&host, Fixture::new(), usize::MAX, peer::Case::Normal);
         let runtime = Arc::new(runtime);
@@ -269,9 +269,9 @@ fn hdfs_round2_child_state_does_not_pin_the_first_slice_owner() {
 
 #[test]
 fn hdfs_round2_short_stream_is_refused_before_any_kdc_request() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         let (runtime, registry, mut request) =
             setup(&host, Fixture::new(), usize::MAX, peer::Case::Normal);
         // Slightly above the old minimum, but below two complete existing KDC quotes.

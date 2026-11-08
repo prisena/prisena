@@ -108,7 +108,16 @@ impl<S> Deref for HdfsSession<S> {
 }
 impl<S> Drop for HdfsSession<S> {
     fn drop(&mut self) {
-        let Some(inner) = self.0.take().and_then(Arc::into_inner) else {
+        let alias = self.0.take();
+        // Obtain only the existing actor notification while this real alias
+        // still lends the original loan. No Scope/Source/credit is extracted.
+        let wake = alias
+            .as_ref()
+            .map(|inner| inner.payment.retained_alias_drop_wake());
+        let Some(inner) = alias.and_then(Arc::into_inner) else {
+            // Arc::into_inner consumed/decremented THIS actual strong alias.
+            // A waiting native Release now observes the real new strong count.
+            drop(wake);
             return;
         };
         // The real private Arc shell is physically gone before value/loans.
@@ -124,6 +133,7 @@ impl<S> Drop for HdfsSession<S> {
         }
         drop(admission);
         drop(payment);
+        drop(wake);
     }
 }
 struct Node<S> {
@@ -187,6 +197,9 @@ impl<S> HdfsSessionStore<S> {
             execution
                 .validate_completion_fence(fence)
                 .map_err(|_| HdfsSessionError::Authority)?;
+            execution
+                .validate_native_session_identity(session_id, window_id)
+                .map_err(|_| HdfsSessionError::Identity)?;
             native_base
                 .validate_mutex(execution, &self.state)
                 .map_err(|_| HdfsSessionError::Foreign)?;
@@ -269,6 +282,9 @@ impl<S> HdfsSessionStore<S> {
         let commit = (|| {
             // All constructors, reservations and logical admission are complete
             // in this PRIVATE unpublished owner. Nothing is yet in a lookup.
+            execution
+                .validate_native_session_identity(session_id, window_id)
+                .map_err(|_| HdfsSessionError::Identity)?;
             let guard = execution
                 .begin_native_session_commit(fence)
                 .map_err(|_| HdfsSessionError::Authority)?;
@@ -332,6 +348,108 @@ impl<S> HdfsSessionStore<S> {
             cursor = node.next.as_deref();
         }
         Err(HdfsSessionError::UnknownSession)
+    }
+    /// The actual original's consuming native release. No new mutex backend,
+    /// account, Task or Session lookup alias is constructed. Busy keeps the SAME
+    /// node linked and paid; a missing/foreign entry never reports retirement.
+    #[expect(
+        clippy::result_large_err,
+        reason = "The unwind boundary returns the complete same-original admission token before independent value and node loans can retire; boxing its owning refusal adds an unreserved allocation."
+    )]
+    pub fn release_native_session(
+        &self,
+        session_id: &str,
+        original: &HdfsExecutionHandle,
+    ) -> Result<(), prisena_format_worker_runtime::NativeHdfsSessionReleaseError> {
+        use prisena_format_worker_runtime::NativeHdfsSessionReleaseError as Error;
+        if !self.initialized.load(Ordering::SeqCst) {
+            return Err(Error::Unknown);
+        }
+        let id = SessionId::parse(session_id).ok_or(Error::Identity)?;
+        let removed = {
+            let mut state = self.state.lock().map_err(|_| Error::Invariant)?;
+            let mut cursor = &mut state.head;
+            loop {
+                match cursor {
+                    Some(node) if node.id == id => {
+                        original
+                            .validate_native_session_identity(session_id, node.window.as_str())
+                            .map_err(|_| Error::Identity)?;
+                        let inner = node.value.0.as_ref().ok_or(Error::Invariant)?;
+                        if !node.payment.is_for_original(original)
+                            || !inner.payment.is_for_original(original)
+                        {
+                            return Err(Error::Identity);
+                        }
+                        // HdfsSession exposes no Arc/Weak and source creates no Weak.
+                        // Check both controls before consuming the actual shell;
+                        // a future alias API must never turn strong-zero into a refund.
+                        if Arc::strong_count(inner) != 1 || Arc::weak_count(inner) != 0 {
+                            return Err(Error::Busy);
+                        }
+                        inner.admission.validate_consuming_release(original)?;
+                        let mut node = cursor.take().ok_or(Error::Invariant)?;
+                        *cursor = node.next.take();
+                        break node;
+                    }
+                    Some(node) => cursor = &mut node.next,
+                    None => return Err(Error::Unknown),
+                }
+            }
+        };
+        // No Store or RuntimeState guard exists while consuming the actual
+        // node, Arc shell, model, logical admission and original value loans.
+        let Node {
+            next,
+            value: mut session,
+            payment: node_payment,
+            ..
+        } = unbox(removed);
+        debug_assert!(next.is_none());
+        drop(next);
+        let arc = session.0.take().ok_or(Error::Invariant)?;
+        let inner = match Arc::try_unwrap(arc) {
+            Ok(inner) => inner,
+            Err(arc) => {
+                // No new lookup can clone an unlinked entry. An unexpected
+                // alias is an owning invariant, not a successful release.
+                std::mem::forget(arc);
+                std::mem::forget(node_payment);
+                return Err(Error::Invariant);
+            }
+        };
+        let Inner {
+            value,
+            admission,
+            payment,
+        } = inner;
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(value))).is_err() {
+            std::mem::forget(admission);
+            std::mem::forget(payment);
+            std::mem::forget(node_payment);
+            return Err(Error::Invariant);
+        }
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            admission.consume_native(original)
+        })) {
+            Ok(Ok(())) => {}
+            Ok(Err(admission)) => {
+                std::mem::forget(admission);
+                std::mem::forget(payment);
+                std::mem::forget(node_payment);
+                return Err(Error::Invariant);
+            }
+            Err(_) => {
+                std::mem::forget(payment);
+                std::mem::forget(node_payment);
+                return Err(Error::Invariant);
+            }
+        }
+        drop(payment);
+        drop(node_payment);
+        // Only this actual consuming path returns success. Lookup removal,
+        // callback return, Drop invocation and alias Busy cannot do so.
+        Ok(())
     }
     /// Authenticated native Session/Window control only; no new source read or
     /// allocation occurs. Original persistent base debt remains independent.
@@ -435,4 +553,38 @@ mod tests {
         assert!(!store.initialized.load(Ordering::SeqCst));
         assert!(store.closed.load(Ordering::SeqCst));
     }
+}
+
+#[cfg(all(test, feature = "hdfs-reader-test-barriers"))]
+#[path = "hdfs_session_store/physical_tests.rs"]
+mod physical_tests;
+
+/// Actual private Session store shapes for concrete S. No Arc/Weak/source,
+/// account, allowance, publication token or arbitrary-S admission is returned.
+#[derive(Clone, Copy, Debug)]
+pub struct HdfsSessionSourceLayouts {
+    pub session_arc: Layout,
+    pub node: Layout,
+    pub store_working: Layout,
+    pub state_working: Layout,
+    pub publication_working: Layout,
+    pub refused_working: Layout,
+    pub unpublished_working: Layout,
+    pub alias_working: Layout,
+}
+pub fn hdfs_session_source_layouts<S>() -> Result<HdfsSessionSourceLayouts, HdfsSessionError> {
+    Ok(HdfsSessionSourceLayouts {
+        session_arc: Layout::new::<[usize; 2]>()
+            .extend(Layout::new::<Inner<S>>())
+            .map_err(|_| HdfsSessionError::Capacity)?
+            .0
+            .pad_to_align(),
+        node: Layout::new::<Node<S>>(),
+        store_working: Layout::new::<HdfsSessionStore<S>>(),
+        state_working: Layout::new::<State<S>>(),
+        publication_working: Layout::new::<HdfsSessionPublication<'static>>(),
+        refused_working: Layout::new::<HdfsSessionPublishRefused<S>>(),
+        unpublished_working: Layout::new::<HdfsUnpublishedSession<S>>(),
+        alias_working: Layout::new::<HdfsSession<S>>(),
+    })
 }

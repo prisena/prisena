@@ -9,7 +9,7 @@ import tarfile
 
 ROOT = Path(__file__).resolve().parent
 ARCHIVE_SHA = 'fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04'
-PATCHED = ('src/buf/buf_mut.rs', 'src/buf/uninit_slice.rs', 'src/bytes.rs', 'src/bytes_mut.rs', 'src/lib.rs', 'src/native_funding.rs')
+PATCHED = ('src/buf/buf_impl.rs', 'src/buf/buf_mut.rs', 'src/buf/take.rs', 'src/buf/uninit_slice.rs', 'src/bytes.rs', 'src/bytes_mut.rs', 'src/lib.rs', 'src/native_funding.rs')
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()

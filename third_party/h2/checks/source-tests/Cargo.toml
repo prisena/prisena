@@ -132,5 +132,5 @@ app_test_graph_zerocopy_0_8_55 = { package = "zerocopy", version = "=0.8.55", de
 app_test_graph_zerocopy_derive_0_8_55 = { package = "zerocopy-derive", version = "=0.8.55", default-features = false }
 
 [patch.crates-io]
-bytes = { path = "../../../bytes" }
-http = { path = "../../../http" }
+bytes={path="../../../bytes"}
+http={path="../../../http"}

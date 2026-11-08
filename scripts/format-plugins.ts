@@ -569,7 +569,7 @@ const RESERVED_METHODS = new Set([
   "else", "enum", "extern", "false", "final", "fn", "for", "gen", "if", "impl", "in", "let", "loop", "macro",
   "match", "mod", "move", "mut", "override", "priv", "pub", "ref", "return", "self", "static", "struct",
   "super", "trait", "true", "try", "type", "typeof", "unsafe", "unsized", "use", "virtual", "where", "while",
-  "yield", "release_session", "release_owner", "revoke_connection_revision", "table_provider",
+  "yield", "release_session", "release_hdfs_session", "release_owner", "revoke_connection_revision", "table_provider",
 ]);
 
 /** The Rust method of a Function name: `page-introspect` is `page_introspect`. */
@@ -1228,6 +1228,7 @@ function renderDeclaration(manifest: PluginManifest): string {
       + projections.map((item) => arm(item, "request")).join("")
       + "_ => Err(AdapterFailure::new(\"unsupported\", \"projection\")),\n}\n}\n";
   }
+  output += "\nfn release_hdfs_session(&self, session_id: &str, original: &prisena_format_worker_runtime::HdfsExecutionHandle) -> Result<(), prisena_format_worker_runtime::NativeHdfsSessionReleaseError> {\nself.0.release_hdfs_session(session_id, original)\n}\n\n";
   output += "\nfn release_session(&self, session_id: &str) {\nself.0.release_session(session_id);\n}\n\n"
     + "fn release_owner(&self, owner: &OwnerReference) {\nself.0.release_owner(owner);\n}\n\n"
     + "fn revoke_connection_revision(&self, connection_revision: &str) -> Result<(), AdapterFailure> {\n"

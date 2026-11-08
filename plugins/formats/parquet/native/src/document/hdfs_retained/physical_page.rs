@@ -454,7 +454,7 @@ pub(super) fn encode_page(
     if u64::try_from(count.bytes).map_err(|_| Failure::Arithmetic)? > payload_limit {
         return Err(Failure::Capacity);
     }
-    projection.invoice.pay(array::<u8>(count.bytes)?)?;
+    projection.invoice.pay_encoded(array::<u8>(count.bytes)?)?;
     let mut bytes = Vec::new();
     bytes
         .try_reserve_exact(count.bytes)

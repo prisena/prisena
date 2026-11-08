@@ -194,6 +194,74 @@ impl<T> Block<T> {
         Ok(block)
     }
 
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    pub(crate) fn adopt_source_native(
+        &self,
+        scope: &bytes::native_funding::ScopeRef,
+        ipc: bytes::native_funding::IpcCharge<'_>,
+    ) -> Result<(), bytes::native_funding::Error> {
+        let _gate = self.native_gate.lock();
+        let head = unsafe { &mut *self.native_invoices.get() };
+        let mut cursor = *head;
+        while !cursor.is_null() {
+            let node = unsafe { &*cursor };
+            if node.matches_source(
+                scope,
+                Layout::new::<Self>(),
+                ipc,
+                bytes::native_funding::SourceOperation::TokioMpscBlock,
+            )? {
+                return Ok(());
+            }
+            cursor = node.next;
+        }
+        let mut node = crate::native_current_funding::AllocationInvoice::new_source(
+            Layout::new::<Self>(),
+            scope,
+            ipc,
+            bytes::native_funding::SourceOperation::TokioMpscBlock,
+        )?;
+        node.next = *head;
+        *head = Box::into_raw(node);
+        Ok(())
+    }
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    pub(crate) fn new_source_native(
+        start_index: usize,
+        scope: &bytes::native_funding::ScopeRef,
+        ipc: bytes::native_funding::IpcCharge<'_>,
+    ) -> Result<Box<Self>, bytes::native_funding::Error> {
+        let node = crate::native_current_funding::AllocationInvoice::new_source(
+            Layout::new::<Self>(),
+            scope,
+            ipc,
+            bytes::native_funding::SourceOperation::TokioMpscBlock,
+        )?;
+        let mut block = Self::new(start_index);
+        *block.native_invoices.get_mut() = Box::into_raw(node);
+        Ok(block)
+    }
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    pub(crate) fn source_is_paid(&self, scope: &bytes::native_funding::ScopeRef) -> bool {
+        let _gate = self.native_gate.lock();
+        let mut cursor = unsafe { *self.native_invoices.get() };
+        while !cursor.is_null() {
+            let node = unsafe { &*cursor };
+            if node
+                .matches_source(
+                    scope,
+                    Layout::new::<Self>(),
+                    bytes::native_funding::IpcCharge::Control,
+                    bytes::native_funding::SourceOperation::TokioMpscBlock,
+                )
+                .unwrap_or(false)
+            {
+                return true;
+            }
+            cursor = node.next;
+        }
+        false
+    }
     // All source block frees (including rejected/recycled grow) use this outer
     // finalizer. Reusing a block never removes its original invoice chain.
     pub(crate) unsafe fn destroy(block: NonNull<Self>) {
@@ -556,4 +624,66 @@ fn assert_no_stack_overflow() {
     );
 
     let _block = Block::<Foo>::new(0);
+}
+
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+impl Block<super::NativeMessagePtr> {
+    pub(super) fn check_connection_base(
+        &self,
+        base: &bytes::native_funding::ConnectionControlScopeRef,
+    ) -> Result<(), bytes::native_funding::Error> {
+        self.connection_invoice(base, false)
+    }
+
+    pub(super) fn adopt_connection_base(
+        &self,
+        base: &bytes::native_funding::ConnectionControlScopeRef,
+    ) -> Result<(), bytes::native_funding::Error> {
+        self.connection_invoice(base, true)
+    }
+
+    fn connection_invoice(
+        &self,
+        base: &bytes::native_funding::ConnectionControlScopeRef,
+        attach: bool,
+    ) -> Result<(), bytes::native_funding::Error> {
+        use bytes::native_funding::{Error, IpcCharge};
+        let _gate = self.native_gate.lock();
+        // SAFETY: this source-only constructor is specialized to owned message
+        // pointers. No request/F/IPC bytes reside in its exact Block allocation.
+        let scope = unsafe { base.as_source_scope() };
+        // SAFETY: the source gate owns the invoice chain. Caller holds the
+        // physical list gate, excluding recycle/free of this actual Block.
+        let head = unsafe { &mut *self.native_invoices.get() };
+        if !head.is_null() {
+            // SAFETY: source gate protects this live, uniquely linked node.
+            let existing = unsafe { &**head };
+            if !existing.next.is_null()
+                || !existing.matches(scope, Layout::new::<Self>(), IpcCharge::Control)?
+            {
+                return Err(Error::ScopeMismatch);
+            }
+            return Ok(());
+        }
+        if attach {
+            // This is adoption of an original ordinary Block before first
+            // native use. Existing native current/foreign invoices are refused.
+            *head = Box::into_raw(crate::native_current_funding::AllocationInvoice::new(
+                Layout::new::<Self>(),
+                scope,
+                IpcCharge::Control,
+            )?);
+        }
+        Ok(())
+    }
+
+    pub(super) fn new_connection_base(
+        start: usize,
+        base: &bytes::native_funding::ConnectionControlScopeRef,
+    ) -> Result<Box<Self>, bytes::native_funding::Error> {
+        // SAFETY: this exact specialized Block stores structural affine links,
+        // not a generic T/F, request bytes, source IDs or inline payload.
+        let scope = unsafe { base.as_source_scope() };
+        Self::new_native(start, scope, bytes::native_funding::IpcCharge::Control)
+    }
 }

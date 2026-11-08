@@ -391,6 +391,20 @@ mod big_notify {
     }
 
     impl BigNotify {
+        // Same eight receiver notification roles. Each actual inline NativeGate
+        // is paid in the enclosing Shared layout; no lazy std Mutex is born.
+        #[cfg(all(feature = "native-current-funding", not(loom)))]
+        pub(super) unsafe fn from_prepaid_native_control() -> Self {
+            Self {
+                #[cfg(not(all(
+                    not(loom),
+                    feature = "sync",
+                    any(feature = "rt", feature = "macros")
+                )))]
+                next: std::sync::atomic::AtomicUsize::new(0),
+                inner: std::array::from_fn(|_| unsafe { Notify::from_prepaid_native_control() }),
+            }
+        }
         pub(super) fn new() -> Self {
             Self {
                 #[cfg(not(all(
@@ -515,6 +529,124 @@ mod state {
     }
 }
 
+/// Exact actual Arc<Shared<T>> backing for the source-private watch constructor.
+/// Quantity only: generic T, this getter and a matched layout grant no Source,
+/// original, native adoption, account or permission to call the constructor.
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub fn native_channel_requested_layout<T>()
+-> Result<std::alloc::Layout, bytes::native_funding::Error> {
+    std::alloc::Layout::new::<[usize; 2]>()
+        .extend(std::alloc::Layout::new::<Shared<T>>())
+        .map(|(layout, _)| layout.pad_to_align())
+        .map_err(|_| bytes::native_funding::Error::Capacity)
+}
+/// Actual constructor-owned source working values, separate from the Arc.
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub fn native_channel_constructor_working_layouts<T>() -> [std::alloc::Layout; 2] {
+    [
+        std::alloc::Layout::new::<T>(),
+        std::alloc::Layout::new::<Shared<T>>(),
+    ]
+}
+/// Actual source allocation observation for independent System verification.
+/// It supplies no owner alias, raw extraction, Scope or financial authority.
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+#[derive(Clone, Copy, Debug)]
+pub struct NativeWatchAllocationEvent {
+    /// The actual Arc allocation base, not its payload pointer.
+    pub pointer: *const u8,
+    /// Its complete actual requested source layout.
+    pub layout: std::alloc::Layout,
+}
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+static NATIVE_WATCH_OBSERVER: std::sync::atomic::AtomicPtr<()> =
+    std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+/// Install a pre-existing source allocation observer; disabled by default.
+/// # Safety
+/// The callback and registration are externally serialized and must not
+/// allocate, panic, block, reenter the watch/runtime/payer or retain a raw alias.
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub unsafe fn set_native_watch_allocation_observer(
+    observer: Option<fn(NativeWatchAllocationEvent)>,
+) {
+    NATIVE_WATCH_OBSERVER.store(
+        observer.map_or(std::ptr::null_mut(), |observer| observer as *mut ()),
+        std::sync::atomic::Ordering::Release,
+    );
+}
+/// SAME watch role and APIs, with nine actual inline native Notify controls.
+/// Ordinary channel remains unchanged and does not call this private profile.
+/// # Safety
+/// A qualified actual source caller prepaid the complete Shared Arc, every
+/// constructor working value and nine enclosing Notify/gate controls from the
+/// SAME admitted original BEFORE entering. It retains all fees and an outside
+/// canonical source alias through each Sender/Receiver's actual last physical
+/// drop (including Shared/Arc), with no bare handle escape. This function and
+/// generic T do not establish these facts or qualify a Source profile.
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub unsafe fn channel_native_prepaid<T>(init: T) -> (Sender<T>, Receiver<T>) {
+    let shared = Arc::new(Shared {
+        value: RwLock::new(init),
+        state: AtomicState::new(),
+        ref_count_rx: AtomicUsize::new(1),
+        ref_count_tx: AtomicUsize::new(1),
+        notify_rx: unsafe { big_notify::BigNotify::from_prepaid_native_control() },
+        notify_tx: unsafe { Notify::from_prepaid_native_control() },
+    });
+    let observer = NATIVE_WATCH_OBSERVER.load(std::sync::atomic::Ordering::Acquire);
+    if !observer.is_null() {
+        // SAFETY: observer registration contract supplies a live exact fn;
+        // the canonical Arc is live and its actual allocation offset is given
+        // by the SAME source Arc header+Shared layout used above.
+        let observer: fn(NativeWatchAllocationEvent) = unsafe { std::mem::transmute(observer) };
+        let (layout, offset) = std::alloc::Layout::new::<[usize; 2]>()
+            .extend(std::alloc::Layout::new::<Shared<T>>())
+            .expect("actual allocated Arc layout");
+        let pointer = unsafe { (Arc::as_ptr(&shared) as *const u8).sub(offset) };
+        observer(NativeWatchAllocationEvent {
+            pointer,
+            layout: layout.pad_to_align(),
+        });
+    }
+    let tx = Sender {
+        shared: shared.clone(),
+    };
+    let rx = Receiver {
+        shared,
+        version: Version::INITIAL,
+    };
+    (tx, rx)
+}
+
+/// Source data for an existing ordinary-born watch Shared Arc and each of
+/// its nine separate ordinary Notify backends. No native-mode substitution,
+/// source permission or generic-T eligibility is created by these layouts.
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub fn native_ordinary_source_requested_layouts<T>()
+-> Result<[bytes::native_funding::RequestedLayout; 10], bytes::native_funding::Error> {
+    use bytes::native_funding::{Error, RequestedLayout, Role};
+    let backend = Notify::native_ordinary_backend_requested_layout()?;
+    let shared = std::alloc::Layout::new::<[usize; 2]>()
+        .extend(std::alloc::Layout::new::<Shared<T>>())
+        .map_err(|_| Error::Capacity)?
+        .0
+        .pad_to_align();
+    Ok([
+        RequestedLayout {
+            role: Role::Shared,
+            layout: shared,
+        },
+        backend,
+        backend,
+        backend,
+        backend,
+        backend,
+        backend,
+        backend,
+        backend,
+        backend,
+    ])
+}
 /// Creates a new watch channel, returning the "send" and "receive" handles.
 ///
 /// All values sent by [`Sender`] will become visible to the [`Receiver`] handles.
@@ -1022,6 +1154,23 @@ impl<T> Drop for Receiver<T> {
 }
 
 impl<T> Sender<T> {
+    /// Read-only actual ordinary Shared allocation identity for the native
+    /// System oracle. It is neither a free receipt nor source qualification.
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    pub fn native_source_allocation_identity(
+        &self,
+    ) -> Result<(usize, std::alloc::Layout), bytes::native_funding::Error> {
+        let (layout, offset) = std::alloc::Layout::new::<[usize; 2]>()
+            .extend(std::alloc::Layout::new::<Shared<T>>())
+            .map_err(|_| bytes::native_funding::Error::Capacity)?;
+        Ok((
+            (Arc::as_ptr(&self.shared) as usize)
+                .checked_sub(offset)
+                .ok_or(bytes::native_funding::Error::Capacity)?,
+            layout.pad_to_align(),
+        ))
+    }
+
     /// Creates the sending-half of the [`watch`] channel.
     ///
     /// See documentation of [`watch::channel`] for errors when calling this function.

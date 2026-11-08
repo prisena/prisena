@@ -266,6 +266,14 @@ impl<T: DeltaFunctions> DefaultFormatAdapter for DeltaPlugin<T> {
         }
     }
 
+    fn release_hdfs_session(
+        &self,
+        session_id: &str,
+        original: &prisena_format_worker_runtime::HdfsExecutionHandle,
+    ) -> Result<(), prisena_format_worker_runtime::NativeHdfsSessionReleaseError> {
+        self.0.release_hdfs_session(session_id, original)
+    }
+
     fn release_session(&self, session_id: &str) {
         self.0.release_session(session_id);
     }

@@ -1,0 +1,33 @@
+{
+  "name": "wry",
+  "version": "0.55.1",
+  "archiveSha256": "186f9871daa55fd9c016578b810d149de58367113db7fb72b462d2323ce19514",
+  "patched": [
+    "Cargo.toml",
+    "src/android/mod.rs",
+    "src/lib.rs",
+    "src/native_cf_allocator.rs",
+    "src/native_http_input.rs",
+    "src/native_public_cf.rs",
+    "src/native_reader_metadata_input.rs",
+    "src/native_reader_test.rs",
+    "src/native_reader_test_cf.rs",
+    "src/native_reader_test_channel.rs",
+    "src/native_reader_test_channel_source.rs",
+    "src/native_reader_test_control.rs",
+    "src/native_reader_test_input.rs",
+    "src/native_reader_test_job.rs",
+    "src/native_reader_test_job_generation.rs",
+    "src/native_reader_test_job_slot.rs",
+    "src/native_reader_test_promise.rs",
+    "src/native_response.rs",
+    "src/native_retained_financial.rs",
+    "src/native_ui_response.rs",
+    "src/webkitgtk/web_context.rs",
+    "src/webview2/mod.rs",
+    "src/wkwebview/class/url_scheme_handler.rs",
+    "src/wkwebview/class/wry_web_view.rs",
+    "src/wkwebview/class/wry_web_view_delegate.rs",
+    "src/wkwebview/mod.rs"
+  ]
+}

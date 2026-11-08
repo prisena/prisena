@@ -2,14 +2,24 @@
 //! Qualified static profiles remain closed. A descriptor, Ready or a plain
 //! response Vec cannot create original funding or prove physical retirement.
 mod api;
+mod source_binding;
+pub use source_binding::{NativeRetainedSourceBinding, compiled_native_retained_source_plan};
+mod native_runtime;
+pub use native_runtime::{
+    matches_native_retained_parker_source_request, native_retained_parker_source_requested_layouts,
+    native_retained_runtime_working_layouts,
+};
+mod source_requirements;
 use super::{WorkerConnection, WorkerConnectionError as E};
+use api::CurrentOperation;
 pub use api::{
-    NativeRetainedCurrentFunding, NativeRetainedCurrentLoan, NativeRetainedCurrentProfile,
-    NativeRetainedCurrentRequest, NativeRetainedCurrentScopeKeeper,
+    NativeRetainedCurrentFunding, NativeRetainedCurrentInput, NativeRetainedCurrentLoan,
+    NativeRetainedCurrentProfile, NativeRetainedCurrentRequest, NativeRetainedCurrentScopeKeeper,
     NativeRetainedCurrentSourceScope,
 };
 use prisena_format_plugin_contract::retained_current::{FRAME_BYTES, Frame, Kind};
 use sha2::Digest;
+pub use source_requirements::{NativeRetainedHostRequirements, NativeRetainedHostSourceRow};
 use std::os::unix::net::UnixDatagram;
 use std::{
     alloc::Layout,
@@ -162,6 +172,7 @@ pub(super) struct State {
     values: AtomicBool,
     control: AtomicBool,
     host_physical: AtomicBool,
+    wake_retired: AtomicBool,
     fault: AtomicBool,
 }
 impl State {
@@ -224,6 +235,7 @@ pub(super) trait Pending: Send {
     fn install_scope_keeper(
         &mut self,
         keeper: Box<dyn NativeRetainedCurrentScopeKeeper>,
+        wake_scope: bytes::native_funding::ScopeRef,
     ) -> std::result::Result<(), (E, Box<dyn NativeRetainedCurrentScopeKeeper>)>;
     fn poison_original(&self);
     fn nonce(&self) -> Result<[u8; 32]>;
@@ -243,6 +255,7 @@ struct Node<L: NativeRetainedCurrentLoan> {
     host: Option<ManuallyDrop<L>>,
     worker: Option<ManuallyDrop<L>>,
     source_keeper: Option<Box<dyn NativeRetainedCurrentScopeKeeper>>,
+    wake_scope: Option<bytes::native_funding::ScopeRef>,
 }
 impl<L: NativeRetainedCurrentLoan> Drop for Node<L> {
     fn drop(&mut self) {
@@ -257,6 +270,34 @@ impl<L: NativeRetainedCurrentLoan> Drop for Node<L> {
 }
 impl<L: NativeRetainedCurrentLoan> Pending for Node<L> {
     fn advance_physical(&mut self) {
+        let state = self.state.as_ref().expect("actualcurrentstate");
+        if state.phase.load(Ordering::Acquire) == REJECTED
+            && state.values.load(Ordering::Acquire)
+            && state.control.load(Ordering::Acquire)
+            && !state.wake_retired.load(Ordering::Acquire)
+            && let (Some(scope), Some(connection)) =
+                (self.wake_scope.as_ref(), state.connection.upgrade())
+            && let (Some(generation), Ok(expected)) =
+                (connection.native_generation.as_ref(), state.expected())
+            && let Ok(selector) =
+                prisena_format_plugin_contract::native_ping_selector::Selector::derive(
+                    prisena_format_plugin_contract::native_ping_selector::Purpose::BulkCurrent,
+                    expected,
+                )
+        {
+            let origin = &generation.bulk;
+            // SAME frozen fulltuple rejection3 verifiedbyState.observe,
+            // noACK/absence/timeout inference. Actualsource primitive
+            // additionallyrequireswritten17/selector/scope/origin.
+            let _ = unsafe {
+                origin.retire_known_rejected_written_bootstrap(origin, selector.as_bytes(), scope)
+            };
+        }
+        if state.wake_retired.load(Ordering::Acquire)
+            || state.phase.load(Ordering::Acquire) == NO_PREPARE
+        {
+            drop(self.wake_scope.take());
+        }
         if let Some(keeper) = self.source_keeper.take()
             && let Err(keeper) = keeper.try_retire()
         {
@@ -266,11 +307,13 @@ impl<L: NativeRetainedCurrentLoan> Pending for Node<L> {
     fn install_scope_keeper(
         &mut self,
         keeper: Box<dyn NativeRetainedCurrentScopeKeeper>,
+        wake_scope: bytes::native_funding::ScopeRef,
     ) -> std::result::Result<(), (E, Box<dyn NativeRetainedCurrentScopeKeeper>)> {
         if self.source_keeper.is_some() || self.state().published.load(Ordering::Acquire) {
             return Err((E::Conflict, keeper));
         }
         self.source_keeper = Some(keeper);
+        self.wake_scope = Some(wake_scope);
         Ok(())
     }
     fn poison_original(&self) {
@@ -430,11 +473,12 @@ impl Registry {
         &mut self,
         wanted: &State,
         keeper: Box<dyn NativeRetainedCurrentScopeKeeper>,
+        wake_scope: bytes::native_funding::ScopeRef,
     ) -> std::result::Result<(), (E, Box<dyn NativeRetainedCurrentScopeKeeper>)> {
         let mut next = self.head.as_mut();
         while let Some(node) = next {
             if std::ptr::eq(node.state(), wanted) {
-                return node.install_scope_keeper(keeper);
+                return node.install_scope_keeper(keeper, wake_scope);
             }
             next = node.next_mut().as_mut();
         }
@@ -525,6 +569,14 @@ impl Registry {
     }
 }
 
+/// Strong-only current control lifetime. It grants no reservation, physical
+/// fact or source authority; an actual runner retains it until its controls die.
+pub struct NativeRetainedCurrentControlHold(Option<bytes::native_funding::ScopeRef>);
+impl Drop for NativeRetainedCurrentControlHold {
+    fn drop(&mut self) {
+        drop(self.0.take());
+    }
+}
 pub struct NativeRetainedCurrentFailure<F: NativeRetainedCurrentFunding> {
     error: E,
     current: F,
@@ -533,6 +585,18 @@ pub struct NativeRetainedCurrentFailure<F: NativeRetainedCurrentFunding> {
     _source_scope: Option<bytes::native_funding::ScopeRef>,
 }
 impl<F: NativeRetainedCurrentFunding> NativeRetainedCurrentFailure<F> {
+    pub fn retain_current_controls(&self) -> Option<NativeRetainedCurrentControlHold> {
+        self._source_scope
+            .as_ref()
+            .map(|scope| NativeRetainedCurrentControlHold(Some(scope.clone())))
+    }
+
+    /// Read-only view through this SAME retained original; no F/Vec/URI owner
+    /// is extracted or copied into an unowned framework value.
+    pub fn native_response_uri(&self) -> Option<&str> {
+        self.current.native_response_uri()
+    }
+
     pub fn error(&self) -> E {
         self.error
     }
@@ -581,6 +645,7 @@ impl<L: NativeRetainedCurrentLoan> Drop for BackingOwner<L> {
     }
 }
 struct Backing<L: NativeRetainedCurrentLoan> {
+    operation: CurrentOperation,
     request: Option<prisena_format_plugin_contract::grpc_wire::ProjectRetainedRequest>,
     encoded: Option<Vec<u8>>,
     output: Option<Vec<u8>>,
@@ -621,6 +686,27 @@ pub struct NativeRetainedCurrentResponse<F: NativeRetainedCurrentFunding> {
     host_scope: Option<NativeRetainedCurrentHostScope<F::Loan>>,
 }
 impl<F: NativeRetainedCurrentFunding> NativeRetainedCurrentResponse<F> {
+    pub fn original_request(&self) -> NativeRetainedCurrentRequest<'_> {
+        self.current.request()
+    }
+    /// The same actual current's immutable typed input. No owner/reference
+    /// clone, readonly-to-payer conversion or free source profile is created.
+    pub fn original_retained_request(&self) -> NativeRetainedCurrentInput<'_> {
+        self.current.retained_request()
+    }
+
+    pub fn retain_current_controls(&self) -> Option<NativeRetainedCurrentControlHold> {
+        self._source_scope
+            .as_ref()
+            .map(|scope| NativeRetainedCurrentControlHold(Some(scope.clone())))
+    }
+
+    /// Read-only view through this SAME retained original; no F/Vec/URI owner
+    /// is extracted or copied into an unowned framework value.
+    pub fn native_response_uri(&self) -> Option<&str> {
+        self.current.native_response_uri()
+    }
+
     pub fn borrow_payload(&self) -> &[u8] {
         self.backing
             .as_ref()
@@ -719,13 +805,20 @@ impl InlineTransfer {
 }
 
 impl WorkerConnection {
-    /// Read-only selected static current profile. Complete source/stream/codec
-    /// qualification is not implemented; no Some descriptor is manufactured.
+    /// Select only the genuine complete source binding already installed for
+    /// this actual epoch, with independently frozen compiled operation bounds.
     pub fn native_retained_current_profile(
         &self,
-        _operation: &str,
+        operation: &str,
     ) -> Option<NativeRetainedCurrentProfile> {
-        None
+        self.selected_native_retained_source_profile(prisena_format_plugin_contract::retained_current::NativeRetainedOperationKind::Projection,operation)
+    }
+    /// Independently matched FetchResult source; raw mode alone never qualifies.
+    pub fn native_retained_result_profile(
+        &self,
+        operation: &str,
+    ) -> Option<NativeRetainedCurrentProfile> {
+        self.selected_native_retained_source_profile(prisena_format_plugin_contract::retained_current::NativeRetainedOperationKind::FetchResult,operation)
     }
     /// Borrow the real Core input until every copied field/controller is paid.
     /// Missing independent static profile refuses before constructors or IO.
@@ -737,7 +830,7 @@ impl WorkerConnection {
         NativeRetainedCurrentFailure<F>,
     >
     where
-        F: NativeRetainedCurrentFunding + super::host_native_base::NativeHostBasePayer,
+        F: NativeRetainedCurrentFunding,
     {
         let mut installed: Option<Arc<State>> = None;
         let mut host_scope = None;
@@ -745,20 +838,32 @@ impl WorkerConnection {
         let build = (|| -> Result<_> {
             <F as NativeRetainedCurrentFunding>::check_current(&current)?;
             let profile = current.expected_profile().ok_or(E::FailedPrecondition)?;
-            let input = current.request();
+            let borrowed = current.retained_request();
+            let input = borrowed.common();
+            let operation = match &borrowed {
+                NativeRetainedCurrentInput::Projection(_) => CurrentOperation::Projection,
+                NativeRetainedCurrentInput::FetchResult { .. } => CurrentOperation::FetchResult,
+            };
+            if profile.operation != operation {
+                return Err(E::PermissionDenied);
+            }
             // The actual Host independently selects its compiled operation
             // profile. A caller-held descriptor from another operation/source
             // cannot enable a closed native family or become its qualifier.
-            let selected = self
-                .native_retained_current_profile(input.operation)
-                .ok_or(E::FailedPrecondition)?;
-            if profile.digest != selected.digest
+            let selected = match operation {
+                CurrentOperation::Projection => {
+                    self.native_retained_current_profile(input.operation)
+                }
+                CurrentOperation::FetchResult => {
+                    self.native_retained_result_profile(input.operation)
+                }
+            }
+            .ok_or(E::FailedPrecondition)?;
+            if profile.operation != selected.operation
+                || profile.digest != selected.digest
                 || profile.delegated_live_bytes != selected.delegated_live_bytes
                 || profile.delegated_ipc_bytes != selected.delegated_ipc_bytes
                 || profile.maximum_response_bytes != selected.maximum_response_bytes
-                || profile.native_bootstrap_layout.size() != selected.native_bootstrap_layout.size()
-                || profile.native_bootstrap_layout.align()
-                    != selected.native_bootstrap_layout.align()
             {
                 return Err(E::PermissionDenied);
             }
@@ -793,8 +898,10 @@ impl WorkerConnection {
                 .declarations
                 .get(input.operation)
                 .ok_or(E::InvalidRequest)?;
-            if declaration.class
-                != prisena_format_plugin_contract::OperationClassV1::RetainedProjection
+            if (operation == CurrentOperation::Projection
+                && declaration.class
+                    != prisena_format_plugin_contract::OperationClassV1::RetainedProjection)
+                || (operation == CurrentOperation::FetchResult && !input.private_json.is_empty())
                 || input.private_json.len() > declaration.max_request_bytes as usize
                 || input.private_json.len()
                     > prisena_format_plugin_contract::grpc::MAX_INLINE_PRIVATE_REQUEST_BYTES
@@ -822,7 +929,7 @@ impl WorkerConnection {
                 .as_ref()
                 .cloned()
                 .ok_or(E::FailedPrecondition)?;
-            self.adopt_host_native_base(&current)?;
+            let connection_base = self.native_connection_control_scope()?;
             let mut fees = Fees { head: None };
             fees.reserve(
                 &current,
@@ -830,6 +937,7 @@ impl WorkerConnection {
                 0,
             )?;
             let mut backing = BackingOwner(Some(Box::new(Backing {
+                operation,
                 request: None,
                 encoded: None,
                 output: None,
@@ -838,6 +946,12 @@ impl WorkerConnection {
                 state: None,
                 local: None,
             })));
+            let mut runtime_work =
+                Layout::from_size_align(0, 1).map_err(|_| E::CapacityExceeded)?;
+            for layout in native_runtime::native_retained_runtime_working_layouts() {
+                runtime_work = sum_layout(runtime_work, layout)?;
+            }
+            backing.fees.reserve(&current, runtime_work, 0)?;
             // Previous ordinary requests already enqueued before releasing this
             // existing gate. Assign current sequence only after acquiring it;
             // an unbound lower sequence cannot wait behind a higher holder.
@@ -846,43 +960,134 @@ impl WorkerConnection {
             // earlier transfer after refused/partial preparation.
             let sequence = super::next_identity(&self.inner.next_transfer)?;
             let transfer = InlineTransfer::new(self.inner.call_context.connection_epoch, sequence)?;
-            let request = prisena_format_plugin_contract::grpc_wire::ProjectRetainedRequest {
-                context: Some(prisena_format_plugin_contract::grpc_wire::CallContext {
-                    worker_epoch: Some(owned_string(&current, &mut backing.fees, epoch)?),
-                    connection_epoch: self.inner.call_context.connection_epoch,
-                }),
-                session: Some(
-                    prisena_format_plugin_contract::grpc_wire::SessionReference {
-                        session_id: Some(owned_string(&current, &mut backing.fees, input.session)?),
-                    },
-                ),
-                operation_key: Some(owned_string(&current, &mut backing.fees, input.operation)?),
-                inline_private_json: owned_bytes(&current, &mut backing.fees, input.private_json)?,
-                staged_input: None,
-                transfer_id: Some(owned_string(&current, &mut backing.fees, transfer.get())?),
-            };
-            use prost::Message;
-            let extent = request.encoded_len();
-            if extent == 0
-                || extent > prisena_format_plugin_contract::grpc::CONTROL_ENCODED_MESSAGE_BYTES
-            {
-                return Err(E::RequestTooLarge);
+            match &borrowed {
+                NativeRetainedCurrentInput::Projection(_) => {
+                    backing.fees.reserve(
+                        &current,
+                        Layout::new::<
+                            prisena_format_plugin_contract::grpc_wire::ProjectRetainedRequest,
+                        >(),
+                        0,
+                    )?;
+                    let request =
+                        prisena_format_plugin_contract::grpc_wire::ProjectRetainedRequest {
+                            context: Some(prisena_format_plugin_contract::grpc_wire::CallContext {
+                                worker_epoch: Some(owned_string(
+                                    &current,
+                                    &mut backing.fees,
+                                    epoch,
+                                )?),
+                                connection_epoch: self.inner.call_context.connection_epoch,
+                            }),
+                            session: Some(
+                                prisena_format_plugin_contract::grpc_wire::SessionReference {
+                                    session_id: Some(owned_string(
+                                        &current,
+                                        &mut backing.fees,
+                                        input.session,
+                                    )?),
+                                },
+                            ),
+                            operation_key: Some(owned_string(
+                                &current,
+                                &mut backing.fees,
+                                input.operation,
+                            )?),
+                            inline_private_json: owned_bytes(
+                                &current,
+                                &mut backing.fees,
+                                input.private_json,
+                            )?,
+                            staged_input: None,
+                            transfer_id: Some(owned_string(
+                                &current,
+                                &mut backing.fees,
+                                transfer.get(),
+                            )?),
+                        };
+                    use prost::Message;
+                    let extent = request.encoded_len();
+                    if extent == 0
+                        || extent
+                            > prisena_format_plugin_contract::grpc::CONTROL_ENCODED_MESSAGE_BYTES
+                    {
+                        return Err(E::RequestTooLarge);
+                    }
+                    backing.fees.reserve(
+                        &current,
+                        Layout::array::<u8>(extent).map_err(|_| E::CapacityExceeded)?,
+                        extent,
+                    )?;
+                    let mut encoded = Vec::with_capacity(extent);
+                    request
+                        .encode(&mut encoded)
+                        .map_err(|_| E::ProtocolFailure)?;
+                    if encoded.len() != extent || encoded.capacity() != extent {
+                        return Err(E::ProtocolFailure);
+                    }
+                    backing.encoded = Some(encoded);
+                    backing.request = Some(request);
+                }
+                NativeRetainedCurrentInput::FetchResult {
+                    result,
+                    evidence_chunk,
+                    ..
+                } => {
+                    current.check_result_reference(result)?;
+                    if result.context.as_ref() != Some(&self.inner.call_context)
+                        || result
+                            .job
+                            .as_ref()
+                            .and_then(|job| job.job_id.as_deref())
+                            .is_none_or(|job| {
+                                !prisena_format_plugin_contract::grpc::valid_wire_id(job, 128)
+                            })
+                        || result
+                            .published_session
+                            .as_ref()
+                            .and_then(|session| session.session_id.as_deref())
+                            != Some(input.session)
+                        || result.result_id.as_deref().is_none_or(|id| {
+                            !prisena_format_plugin_contract::grpc::valid_wire_id(id, 128)
+                        })
+                        || result.object_sha256.len() != 32
+                    {
+                        return Err(E::PermissionDenied);
+                    }
+                    let extent = super::native_result_request::encoded_len(
+                        &self.inner.call_context,
+                        result,
+                        transfer.get(),
+                        *evidence_chunk,
+                    )?;
+                    if extent == 0
+                        || extent
+                            > prisena_format_plugin_contract::grpc::CONTROL_ENCODED_MESSAGE_BYTES
+                    {
+                        return Err(E::RequestTooLarge);
+                    }
+                    backing.fees.reserve(
+                        &current,
+                        Layout::array::<u8>(extent).map_err(|_| E::CapacityExceeded)?,
+                        extent,
+                    )?;
+                    let mut encoded = Vec::with_capacity(extent);
+                    super::native_result_request::encode(
+                        &self.inner.call_context,
+                        result,
+                        transfer.get(),
+                        *evidence_chunk,
+                        &mut encoded,
+                    );
+                    if encoded.len() != extent || encoded.capacity() != extent {
+                        return Err(E::ProtocolFailure);
+                    }
+                    backing.encoded = Some(encoded);
+                }
             }
-            backing.fees.reserve(
-                &current,
-                Layout::array::<u8>(extent).map_err(|_| E::CapacityExceeded)?,
-                extent,
-            )?;
-            let mut encoded = Vec::with_capacity(extent);
-            request
-                .encode(&mut encoded)
-                .map_err(|_| E::ProtocolFailure)?;
-            if encoded.len() != extent || encoded.capacity() != extent {
-                return Err(E::ProtocolFailure);
-            }
-            let digest = sha2::Sha256::digest(&encoded).into();
-            backing.encoded = Some(encoded);
-            backing.request = Some(request);
+            let extent = backing.encoded.as_deref().ok_or(E::ProtocolFailure)?.len();
+            let digest =
+                sha2::Sha256::digest(backing.encoded.as_deref().ok_or(E::ProtocolFailure)?).into();
             backing.fees.reserve(
                 &current,
                 Layout::array::<u8>(profile.maximum_response_bytes)
@@ -917,6 +1122,7 @@ impl WorkerConnection {
                 values: AtomicBool::new(false),
                 control: AtomicBool::new(false),
                 host_physical: AtomicBool::new(false),
+                wake_retired: AtomicBool::new(false),
                 fault: AtomicBool::new(false),
             });
             let local = Arc::new(LocalDebt::new());
@@ -929,6 +1135,7 @@ impl WorkerConnection {
                 host: Some(ManuallyDrop::new(host)),
                 worker: Some(ManuallyDrop::new(worker)),
                 source_keeper: None,
+                wake_scope: None,
             });
             // The actual ChannelState lock may observe a simultaneous end/reap.
             // Refusal returns the unpublished node so its concrete backing and
@@ -957,7 +1164,9 @@ impl WorkerConnection {
                 }
             };
             let NativeRetainedCurrentSourceScope { scope, keeper } = paired;
-            if let Err((error, keeper)) = channel.install_retained_scope_keeper(&state, keeper) {
+            if let Err((error, keeper)) =
+                channel.install_retained_scope_keeper(&state, keeper, scope.clone())
+            {
                 let keeper = ManuallyDrop::new(keeper);
                 current.poison_original();
                 keeper.poison_original();
@@ -974,7 +1183,6 @@ impl WorkerConnection {
             {
                 reservation_layout = sum_layout(reservation_layout, layout)?;
             }
-            reservation_layout = sum_layout(reservation_layout, profile.native_bootstrap_layout)?;
             backing.fees.reserve(&current, reservation_layout, 0)?;
             let reservation_loan = current.reserve_host(
                 Layout::new::<StreamOwner<<F as NativeRetainedCurrentFunding>::Loan>>(),
@@ -994,20 +1202,32 @@ impl WorkerConnection {
                 tonic::transport::channel::NativeCurrentStreamRequest::from_prepaid_owner(owner)
             }
             .attach_physical_scope(source_scope.as_ref().ok_or(E::ProtocolFailure)?.clone());
-            let mut native_channel = self.inner.native_bulk_channel.clone();
-            let remaining = current_remaining(current.absolute_deadline_ns())?;
-            let mut reservation = self
+            let origin = &self
                 .inner
-                .runtime
-                .block_on(async {
-                    tokio::time::timeout(
-                        remaining,
-                        native_channel.reserve_native_current_stream(reservation_request),
-                    )
-                    .await
-                })
-                .map_err(|_| E::ControlTimeout)?
-                .map_err(|_| E::WorkerLost)?;
+                .native_generation
+                .as_ref()
+                .ok_or(E::FailedPrecondition)?
+                .bulk;
+            // SAFETY: this SAME actual origin is retained by the supervised,
+            // once-inherited affine Host connection. The selected source profile
+            // remains closed until its concrete driver/service census qualifies;
+            // this buffer handoff alone never manufactures Ready or Source.
+            let native_channel = unsafe {
+                self.inner
+                    .native_bulk_channel
+                    .try_clone_native_buffer(origin, &connection_base)
+            }
+            .map_err(|_| E::FailedPrecondition)?;
+            let remaining = current_remaining(current.absolute_deadline_ns())?;
+            let mut reservation = native_runtime::block(
+                self,
+                source_scope.as_ref().ok_or(E::ProtocolFailure)?,
+                native_runtime::reserve(Some(native_runtime::ReserveWork {
+                    channel: native_channel,
+                    request: reservation_request,
+                    timeout: remaining,
+                })),
+            )??;
             if reservation.connection_epoch() != self.inner.call_context.connection_epoch {
                 return Err(E::PermissionDenied);
             }
@@ -1105,9 +1325,13 @@ unsafe impl<L: NativeRetainedCurrentLoan> tonic::transport::channel::NativeCurre
 }
 struct WakeOwner<L: NativeRetainedCurrentLoan> {
     loan: Option<ManuallyDrop<L>>,
+    state: Option<Arc<State>>,
 }
 impl<L: NativeRetainedCurrentLoan> Drop for WakeOwner<L> {
-    fn drop(&mut self) { /* unknown ordinary Drop keeps exact debt */
+    fn drop(&mut self) {
+        if self.loan.is_some() {
+            std::mem::forget(self.state.take());
+        }
     }
 }
 // SAFETY: the SAME original separately prepays this concrete Box and actual
@@ -1118,9 +1342,13 @@ unsafe impl<L: NativeRetainedCurrentLoan> tonic::transport::channel::NativeBoots
 {
     fn destroy(self: Box<Self>) {
         let mut value = unbox(self);
+        let state = value.state.take();
         let loan = value.loan.take().map(ManuallyDrop::into_inner);
         drop(value);
         drop(loan);
+        if let Some(state) = state {
+            state.wake_retired.store(true, Ordering::Release);
+        }
     }
 }
 impl<F: NativeRetainedCurrentFunding> PreparedNativeRetainedCurrent<'_, F> {
@@ -1143,12 +1371,6 @@ impl<F: NativeRetainedCurrentFunding> PreparedNativeRetainedCurrent<'_, F> {
             {
                 return Err(E::PermissionDenied);
             }
-            let profile = self
-                .current
-                .as_ref()
-                .ok_or(E::ProtocolFailure)?
-                .expected_profile()
-                .ok_or(E::FailedPrecondition)?;
             self.current
                 .as_ref()
                 .ok_or(E::ProtocolFailure)?
@@ -1161,6 +1383,77 @@ impl<F: NativeRetainedCurrentFunding> PreparedNativeRetainedCurrent<'_, F> {
                 .as_ref()
                 .cloned()
                 .ok_or(E::FailedPrecondition)?;
+            use prisena_format_plugin_contract::native_ping_selector::{Purpose, Selector};
+            let current = self.current.as_ref().ok_or(E::ProtocolFailure)?;
+            let backing = self.backing.as_mut().ok_or(E::ProtocolFailure)?;
+            let work = Selector::work_requested_layouts(Purpose::BulkCurrent);
+            let mut overlap = Layout::new::<bytes::native_funding::ScopeRef>();
+            let mut overlap_ipc = 0usize;
+            for (layout, ipc) in work {
+                overlap = sum_layout(overlap, layout)?;
+                overlap_ipc = overlap_ipc.checked_add(ipc).ok_or(E::CapacityExceeded)?;
+            }
+            backing.fees.reserve(current, overlap, overlap_ipc)?;
+            // SAME encoded1024 held in the actual one current State, never
+            // re-encoded DTO/new nonce or guessed first pending owner.
+            let selector = Selector::derive(Purpose::BulkCurrent, self.state.expected()?)
+                .map_err(|_| E::ProtocolFailure)?;
+            let transient_layout =
+                tonic::transport::channel::NativeBootstrapWake::requested_layout();
+            let transient_layout = sum_layout(
+                transient_layout,
+                tonic::transport::channel::NativePreparedBootstrapWake::requested_working_layout(),
+            )?;
+            backing.fees.reserve(current, transient_layout, 17)?;
+            let loan = current.reserve_host(Layout::new::<WakeOwner<F::Loan>>(), 0)?;
+            let owner = Box::new(WakeOwner {
+                loan: Some(ManuallyDrop::new(loan)),
+                state: Some(self.state.clone()),
+            });
+            if self.source_scope.is_none() || !state_is_published(&self.state, backing.published) {
+                return Err(E::ProtocolFailure);
+            }
+            // SAFETY: same actual current prepayment and frozen original1024;
+            // source remains independently full-profile/constructor-qualified.
+            let wake = match unsafe {
+                tonic::transport::channel::NativeBootstrapWake::from_prepaid_selector_owner(
+                    owner,
+                    *selector.as_bytes(),
+                )
+            } {
+                Ok(wake) => wake,
+                Err(owner) => {
+                    owner.destroy();
+                    return Err(E::ProtocolFailure);
+                }
+            }
+            .attach_physical_scope(
+                self.source_scope
+                    .as_ref()
+                    .ok_or(E::ProtocolFailure)?
+                    .clone(),
+            );
+            let origin = &connection
+                .inner
+                .native_generation
+                .as_ref()
+                .ok_or(E::FailedPrecondition)?
+                .bulk;
+            let wake = tonic::transport::channel::NativePreparedBootstrapWake::try_new(wake)
+                .map_err(|(_error, wake)| {
+                    drop(wake);
+                    E::CapacityExceeded
+                })?;
+            // SAME bulk_gate serializes thissource throughheaders. Refusebusy
+            // while current active BEFORE Prepare; never strandpeerAwaitPing.
+            while origin
+                .bootstrap_wake_is_pending(origin)
+                .map_err(|_| E::WorkerLost)?
+            {
+                current.check_current()?;
+                let remaining = current_remaining(current.absolute_deadline_ns())?;
+                std::thread::sleep(remaining.min(std::time::Duration::from_millis(1)));
+            }
             loop {
                 self.current
                     .as_ref()
@@ -1177,46 +1470,39 @@ impl<F: NativeRetainedCurrentFunding> PreparedNativeRetainedCurrent<'_, F> {
                 )?;
                 std::thread::sleep(remaining.min(std::time::Duration::from_millis(1)));
             }
-            let transient_layout = sum_layout(
-                tonic::transport::channel::NativeBootstrapWake::requested_layout(),
-                profile.native_bootstrap_layout,
-            )?;
-            let current = self.current.as_ref().ok_or(E::ProtocolFailure)?;
-            let backing = self.backing.as_mut().ok_or(E::ProtocolFailure)?;
-            backing.fees.reserve(current, transient_layout, 17)?;
-            let loan = current.reserve_host(Layout::new::<WakeOwner<F::Loan>>(), 0)?;
-            let owner = Box::new(WakeOwner {
-                loan: Some(ManuallyDrop::new(loan)),
-            });
-            if self.source_scope.is_none() || !state_is_published(&self.state, backing.published) {
-                return Err(E::ProtocolFailure);
+            origin
+                .request_prepared_bootstrap_wake(origin, wake)
+                .map_err(|wake| {
+                    drop(wake);
+                    E::FailedPrecondition
+                })?;
+            while origin
+                .bootstrap_wake_is_pending(origin)
+                .map_err(|_| E::WorkerLost)?
+            {
+                if self.state.phase.load(Ordering::Acquire) == REJECTED
+                    && self.state.values.load(Ordering::Acquire)
+                    && self.state.control.load(Ordering::Acquire)
+                {
+                    let scope = self.source_scope.as_ref().ok_or(E::ProtocolFailure)?;
+                    unsafe {
+                        origin.retire_known_rejected_written_bootstrap(
+                            origin,
+                            selector.as_bytes(),
+                            scope,
+                        )
+                    }
+                    .map_err(|_| E::ProtocolFailure)?;
+                    return Err(E::FailedPrecondition);
+                }
+                let remaining = current_remaining(current.absolute_deadline_ns())?;
+                if !connection.is_live() {
+                    return Err(E::WorkerLost);
+                }
+                // Same original blocking actor and the same existing finite
+                // wait policy used by its Ready phase; no busy spin/new task.
+                std::thread::sleep(remaining.min(std::time::Duration::from_millis(1)));
             }
-            // The shared static profile is closed until its full selected source/caller
-            // census can justify the unsafe original-prepayment contract above.
-            let wake = unsafe {
-                tonic::transport::channel::NativeBootstrapWake::from_prepaid_owner(owner)
-            }
-            .attach_physical_scope(
-                self.source_scope
-                    .as_ref()
-                    .ok_or(E::ProtocolFailure)?
-                    .clone(),
-            );
-            let mut channel = connection.inner.native_bulk_channel.clone();
-            let remaining = current_remaining(
-                self.current
-                    .as_ref()
-                    .ok_or(E::ProtocolFailure)?
-                    .absolute_deadline_ns(),
-            )?;
-            connection
-                .inner
-                .runtime
-                .block_on(async {
-                    tokio::time::timeout(remaining, channel.request_native_bootstrap(wake)).await
-                })
-                .map_err(|_| E::ControlTimeout)?
-                .map_err(|_| E::WorkerLost)?;
             loop {
                 self.current
                     .as_ref()
@@ -1246,10 +1532,40 @@ impl<F: NativeRetainedCurrentFunding> PreparedNativeRetainedCurrent<'_, F> {
                 .compare_exchange(READY, PAYLOAD, Ordering::AcqRel, Ordering::Acquire)
                 .map_err(|_| E::ProtocolFailure)?;
             let backing = self.backing.as_mut().ok_or(E::ProtocolFailure)?;
-            let request = backing.request.take().ok_or(E::ProtocolFailure)?;
-            let transfer = Frame::decode(self.state.expected()?, 0)
-                .map_err(|_| E::ProtocolFailure)?
-                .transfer;
+            let request = backing.request.take();
+            if backing.operation == CurrentOperation::Projection && request.is_none() {
+                return Err(E::ProtocolFailure);
+            }
+            let expected =
+                Frame::decode(self.state.expected()?, 0).map_err(|_| E::ProtocolFailure)?;
+            // Both native source-current operations decode raw source-owned
+            // bytes. Each owns its separately prepaid terminal Status Box.
+            backing.fees.reserve(
+                self.current.as_ref().ok_or(E::ProtocolFailure)?,
+                tonic::Status::native_empty_status_requested_layout(),
+                0,
+            )?;
+            let prepaid_decode_error = tonic::Status::new(tonic::Code::DataLoss, String::new());
+            let (stream_layout, stream_ipc) = tonic::client::NativeEncodedStreaming::<
+                super::native_encoded_chunk::CurrentDecoder,
+            >::requested_working_layout();
+            backing.fees.reserve(
+                self.current.as_ref().ok_or(E::ProtocolFailure)?,
+                stream_layout,
+                stream_ipc,
+            )?;
+            let encoded = backing.encoded.as_deref().ok_or(E::ProtocolFailure)?;
+            if encoded.len() as u64 != expected.encoded_request_bytes
+                || <[u8; 32]>::from(sha2::Sha256::digest(encoded))
+                    != expected.encoded_request_sha256
+            {
+                return Err(E::ProtocolFailure);
+            }
+            // Send the SAME original-owned protobuf extent that prepared the
+            // genuine prelude hash. No generated-client protobuf/JSON re-encode.
+            // Its old full backing remains charged in this actual Backing owner.
+            drop(request);
+            let transfer = expected.transfer;
             let remaining = current_remaining(
                 self.current
                     .as_ref()
@@ -1259,56 +1575,85 @@ impl<F: NativeRetainedCurrentFunding> PreparedNativeRetainedCurrent<'_, F> {
             let reservation = self.reservation.take().ok_or(E::ProtocolFailure)?;
             let headers = self.headers.take().ok_or(E::ProtocolFailure)?;
             let bulk_gate = self.bulk_gate.take().ok_or(E::ProtocolFailure)?;
-            let native_channel = connection
+            let base = connection.native_connection_control_scope()?;
+            let origin = &connection
                 .inner
-                .native_bulk_channel
-                .for_native_current(reservation);
-            let mut client =
-                prisena_format_plugin_contract::grpc_wire::bulk_lane_client::BulkLaneClient::new(
-                    native_channel,
+                .native_generation
+                .as_ref()
+                .ok_or(E::FailedPrecondition)?
+                .bulk;
+            // SAFETY: same actual source origin/base as this supervised Host;
+            // original current reservation and the selected profile are checked
+            // independently. No ordinary clone allocates before checked payment.
+            let native_channel = unsafe {
+                connection.inner.native_bulk_channel.try_for_native_current(
+                    reservation,
+                    origin,
+                    &base,
                 )
-                .max_decoding_message_size(
-                    prisena_format_plugin_contract::grpc::BULK_ENCODED_MESSAGE_BYTES,
-                )
-                .max_encoding_message_size(
-                    prisena_format_plugin_contract::grpc::BULK_ENCODED_MESSAGE_BYTES,
-                );
+            }
+            .map_err(|_| E::FailedPrecondition)?;
+            let client = tonic::client::Grpc::new_native(
+                native_channel,
+                self.source_scope
+                    .as_ref()
+                    .ok_or(E::ProtocolFailure)?
+                    .clone(),
+            )
+            .map_err(|_| E::PermissionDenied)?
+            .max_decoding_message_size(
+                prisena_format_plugin_contract::grpc::BULK_ENCODED_MESSAGE_BYTES,
+            )
+            .max_encoding_message_size(
+                prisena_format_plugin_contract::grpc::BULK_ENCODED_MESSAGE_BYTES,
+            );
             if self.source_scope.is_none() || !state_is_published(&self.state, backing.published) {
                 return Err(E::ProtocolFailure);
             }
+            let decoder = super::native_encoded_chunk::CurrentDecoder::encoded(
+                self.source_scope
+                    .as_ref()
+                    .ok_or(E::ProtocolFailure)?
+                    .clone(),
+                prepaid_decode_error,
+            );
+            let path = match backing.operation {
+                CurrentOperation::Projection => {
+                    "/prisena.format_worker.v2.BulkLane/ProjectRetained"
+                }
+                CurrentOperation::FetchResult => "/prisena.format_worker.v2.BulkLane/FetchResult",
+            };
             // This is a distinct owned request/result path, never the ordinary Vec API.
             // Raw selected Host codec/transport scope qualification remains required;
             // until that physical source hook exists, published Host value fees retain
             // debt instead of asserting that stream end freed hidden aliases.
-            let mut stream = connection
-                .inner
-                .runtime
-                .block_on(async {
-                    let mut request = tonic::Request::new(request);
-                    request.set_timeout(remaining);
-                    tokio::time::timeout(remaining, async {
-                        let headers_sent = async {
-                            headers.wait().await.map_err(|_| E::WorkerLost)?;
-                            // Actual FramedWrite HEADERS + CONTINUATION flush,
-                            // independent of response/body/callback completion.
-                            drop(bulk_gate);
-                            Ok::<(), E>(())
-                        };
-                        let response = async {
-                            client
-                                .project_retained(request)
-                                .await
-                                .map_err(|_| E::WorkerLost)
-                        };
-                        let (_, response) = tokio::try_join!(headers_sent, response)?;
-                        Ok::<_, E>(response)
-                    })
-                    .await
-                })
-                .map_err(|_| E::TransferTimeout)?
-                .map_err(|_| E::WorkerLost)?
-                .into_inner();
-            let mut validator = prisena_format_plugin_contract::grpc::TransferValidator::default();
+            let mut stream = native_runtime::block(
+                connection,
+                self.source_scope.as_ref().ok_or(E::ProtocolFailure)?,
+                native_runtime::exchange(Some(native_runtime::ExchangeWork {
+                    client,
+                    encoded,
+                    decoder,
+                    timeout: remaining,
+                    path,
+                    headers,
+                    gate: bulk_gate,
+                })),
+            )??
+            .into_inner();
+            // SAME native producer's fixed value validator creates no ordinary
+            // transfer-id/hash/terminal-result clones. Its full source working
+            // storage is paid before construction, not schema bytes as money.
+            let validator_working = self
+                .current
+                .as_ref()
+                .ok_or(E::ProtocolFailure)?
+                .reserve_future_host(
+                    super::native_transfer_chunk::NativeTransferValidator::requested_working_layout(
+                    ),
+                    0,
+                )?;
+            let mut validator = super::native_transfer_chunk::NativeTransferValidator::new();
             loop {
                 self.current
                     .as_ref()
@@ -1320,17 +1665,42 @@ impl<F: NativeRetainedCurrentFunding> PreparedNativeRetainedCurrent<'_, F> {
                         .ok_or(E::ProtocolFailure)?
                         .absolute_deadline_ns(),
                 )?;
-                let chunk = connection
-                    .inner
-                    .runtime
-                    .block_on(async { tokio::time::timeout(remaining, stream.message()).await })
-                    .map_err(|_| E::TransferTimeout)?
-                    .map_err(|_| E::WorkerLost)?;
-                let Some(projected) = chunk else { break };
-                let chunk = projected.transfer.ok_or(E::ProtocolFailure)?;
+                let chunk = native_runtime::block(
+                    connection,
+                    self.source_scope.as_ref().ok_or(E::ProtocolFailure)?,
+                    native_runtime::read(Some(native_runtime::ReadWork {
+                        stream: &mut stream,
+                        timeout: remaining,
+                    })),
+                )??;
+                let Some(projected) = chunk else {
+                    break;
+                };
+                let current = self.current.as_ref().ok_or(E::ProtocolFailure)?;
+                let validation_layout = match backing.operation {
+                    CurrentOperation::Projection => {
+                        super::native_transfer_chunk::projection_validation_working_layout()?
+                    }
+                    CurrentOperation::FetchResult => {
+                        super::native_transfer_chunk::validation_working_layout()
+                    }
+                };
+                let validation = current.reserve_future_host(validation_layout, 0)?;
+                let quote = match backing.operation {
+                    CurrentOperation::Projection => {
+                        super::native_transfer_chunk::preflight_projection(&projected)?
+                    }
+                    CurrentOperation::FetchResult => {
+                        super::native_transfer_chunk::preflight(&projected)?
+                    }
+                };
+                let loan = current.reserve_future_host(quote.requested_layout::<F::Loan>()?, 0)?;
+                let native_owned = quote.construct(loan);
+                drop(validation);
+                let chunk = native_owned.chunk();
                 if chunk.transfer_id.as_deref() != Some(transfer)
                     || validator
-                        .observe(&chunk, &connection.inner.call_context)
+                        .observe(chunk, &connection.inner.call_context)
                         .is_err()
                 {
                     return Err(E::ProtocolFailure);
@@ -1345,7 +1715,8 @@ impl<F: NativeRetainedCurrentFunding> PreparedNativeRetainedCurrent<'_, F> {
                 }
                 output.extend_from_slice(&chunk.payload);
             }
-            validator.finish().map_err(|_| E::ProtocolFailure)?;
+            validator.finish()?;
+            drop(validator_working);
             Ok(())
         })();
         if let Some(current) = self.current.as_mut() {

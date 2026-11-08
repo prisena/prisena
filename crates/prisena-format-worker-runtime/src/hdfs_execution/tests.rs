@@ -123,6 +123,17 @@ fn partition(info: &SourceInfo, readiness: [u8; 32]) -> FormatPartitionGrant {
         queued_operations: 1,
     }
 }
+pub(crate) fn executing_with_changed(
+    info: &SourceInfo,
+) -> (
+    HdfsExecutionOwner,
+    HdfsExecutionHandle,
+    Arc<tokio::sync::Notify>,
+) {
+    let (owner, handle) = executing(info);
+    let changed = owner.observed_retirement(Role::OpenImport).changed_signal();
+    (owner, handle, changed)
+}
 fn executing(info: &SourceInfo) -> (HdfsExecutionOwner, HdfsExecutionHandle) {
     let original = original(info);
     let handle = original.begin_import().unwrap();
@@ -165,7 +176,7 @@ fn original_handles_share_one_finite_format_share_and_disjoint_quarantine() {
 }
 
 #[test]
-fn actual_join_does_not_retire_late_original_values_or_allow_new_allocations() {
+fn actual_join_is_latched_without_returning_live_work_or_values_and_blocks_new_borrows() {
     let info = info();
     let (original, handle) = executing(&info);
     let retained = handle
@@ -174,18 +185,23 @@ fn actual_join_does_not_retire_late_original_values_or_allow_new_allocations() {
     let work = handle
         .reserve_driver(Layout::from_size_align(512, 8).unwrap())
         .unwrap();
-    // A live driver cannot be called joined merely because its wrapper ended.
-    assert_eq!(
-        original.producer_joined(),
-        Err(HdfsExecutionError::Invariant)
-    );
-    // The invariant intentionally poisons this epoch; the actual loans remain
-    // outstanding; a poisoned book keeps debt through later destruction.
-    assert!(handle.usage().fault);
+    original.producer_joined().unwrap();
+    assert!(handle.usage().producer_joined);
+    assert!(!handle.usage().work_retired);
+    assert!(!handle.usage().fault);
+    assert_eq!(handle.usage().work_bytes, 512);
     assert_eq!(handle.usage().values_bytes, 1024);
+    assert!(matches!(
+        handle.reserve_working(Layout::new::<u8>()),
+        Err(HdfsExecutionError::Authority)
+    ));
     drop(work);
+    assert!(handle.usage().work_retired);
+    assert_eq!(handle.usage().work_bytes, 0);
+    assert_eq!(handle.usage().values_bytes, 1024);
     drop(retained);
-    assert_eq!(handle.usage().values_bytes, 1024); // poisoned debt is retained
+    assert_eq!(handle.usage().values_bytes, 0);
+    assert!(!handle.usage().fault);
 }
 
 #[test]
@@ -528,8 +544,7 @@ fn same_original_work_scope_pays_client_and_kernel_without_a_second_total() {
 fn consumed_host_completion_retains_generation_expiry_until_final_publication() {
     let info = info();
     let (original, handle) = executing(&info);
-    handle.await_host_completion().unwrap();
-    handle.accept_host_completion().unwrap();
+    complete_through_actual_range_gate_and_bound_receipt(&original, &handle, &info, false);
     assert!(handle.check_completed_current().is_ok());
     assert!(handle.check_source_current().is_err());
     let projection = handle.reserve_retained(Layout::new::<u64>()).unwrap();
@@ -699,6 +714,33 @@ pub(crate) mod sender_deallocation {
     use std::alloc::{GlobalAlloc, System};
     use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
     static WATCH: AtomicUsize = AtomicUsize::new(0);
+    static NATIVE_THREAD: AtomicUsize = AtomicUsize::new(0);
+    static NATIVE_SIZE: AtomicUsize = AtomicUsize::new(0);
+    static NATIVE_ALIGN: AtomicUsize = AtomicUsize::new(0);
+    fn capture_native(pointer: *mut u8, layout: Layout) {
+        let target = NATIVE_THREAD.load(Ordering::Acquire);
+        if target == 0 || pointer.is_null() {
+            return;
+        }
+        if target == unsafe { libc::pthread_self() } as usize
+            && layout.size() == NATIVE_SIZE.load(Ordering::Acquire)
+            && layout.align() == NATIVE_ALIGN.load(Ordering::Acquire)
+        {
+            let _ = WATCH_SECOND.compare_exchange(
+                0,
+                pointer as usize,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            );
+        }
+    }
+
+    // Extend the SAME generation-tagged System observer to the actual four
+    // Store/Recv array/invoice allocations. This is test-only fixed storage.
+    static EXTRA_WATCH: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
+    static EXTRA_FREED: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+    static SHAPE_SIZE: [AtomicUsize; 4] = [const { AtomicUsize::new(0) }; 4];
+    static SHAPE_ALIGN: [AtomicUsize; 4] = [const { AtomicUsize::new(0) }; 4];
     static FREED: AtomicU64 = AtomicU64::new(0);
     static SERIAL: Mutex<()> = Mutex::new(());
     static WATCH_SECOND: AtomicUsize = AtomicUsize::new(0);
@@ -742,6 +784,18 @@ pub(crate) mod sender_deallocation {
         assert_eq!(advance_generation() % 2, 1);
         WATCH.store(first, Ordering::Release);
         WATCH_SECOND.store(second, Ordering::Release);
+        for item in &EXTRA_WATCH {
+            item.store(0, Ordering::Release);
+        }
+        for item in &EXTRA_FREED {
+            item.store(0, Ordering::Release);
+        }
+        for item in &SHAPE_SIZE {
+            item.store(0, Ordering::Release);
+        }
+        for item in &SHAPE_ALIGN {
+            item.store(0, Ordering::Release);
+        }
         FREED.store(0, Ordering::Release);
         FREED_SECOND.store(0, Ordering::Release);
         assert_eq!(advance_generation() % 2, 0);
@@ -754,21 +808,32 @@ pub(crate) mod sender_deallocation {
         generation: u64,
         first: bool,
         second: bool,
+        extra: [bool; 2],
     }
-    fn capture_before_system(pointer: usize) -> Option<Observation> {
+    fn capture_before_system(pointer: usize, layout: Layout) -> Option<Observation> {
         let generation = GENERATION.load(Ordering::Acquire);
         if generation == 0 || !generation.is_multiple_of(2) {
             return None;
         }
-        let first = pointer == WATCH.load(Ordering::Acquire);
-        let second = pointer == WATCH_SECOND.load(Ordering::Acquire);
-        if (!first && !second) || GENERATION.load(Ordering::Acquire) != generation {
+        let shape = |index: usize| {
+            SHAPE_SIZE[index].load(Ordering::Acquire) == 0
+                || (SHAPE_SIZE[index].load(Ordering::Acquire) == layout.size()
+                    && SHAPE_ALIGN[index].load(Ordering::Acquire) == layout.align())
+        };
+        let first = pointer == WATCH.load(Ordering::Acquire) && shape(0);
+        let second = pointer == WATCH_SECOND.load(Ordering::Acquire) && shape(1);
+        let extra = [0, 1]
+            .map(|index| pointer == EXTRA_WATCH[index].load(Ordering::Acquire) && shape(index + 2));
+        if (!first && !second && !extra[0] && !extra[1])
+            || GENERATION.load(Ordering::Acquire) != generation
+        {
             return None;
         }
         Some(Observation {
             generation,
             first,
             second,
+            extra,
         })
     }
     fn record_after_system(observation: Option<Observation>) {
@@ -781,6 +846,11 @@ pub(crate) mod sender_deallocation {
             }
             if observation.second {
                 FREED_SECOND.fetch_max(observation.generation, Ordering::AcqRel);
+            }
+            for (index, active) in observation.extra.into_iter().enumerate() {
+                if active {
+                    EXTRA_FREED[index].fetch_max(observation.generation, Ordering::AcqRel);
+                }
             }
         }
     }
@@ -797,6 +867,7 @@ pub(crate) mod sender_deallocation {
     }
     impl Drop for AllocationWatch {
         fn drop(&mut self) {
+            NATIVE_THREAD.store(0, Ordering::Release);
             clear_watch();
         }
     }
@@ -804,6 +875,72 @@ pub(crate) mod sender_deallocation {
         let guard = SERIAL.lock().unwrap();
         arm(first, second);
         AllocationWatch { _guard: guard }
+    }
+    pub(crate) fn watch_exact_four(parts: [(usize, Layout); 4]) -> AllocationWatch {
+        let guard = SERIAL.lock().unwrap();
+        assert_eq!(advance_generation() % 2, 1);
+        WATCH.store(parts[0].0, Ordering::Release);
+        WATCH_SECOND.store(parts[1].0, Ordering::Release);
+        FREED.store(0, Ordering::Release);
+        FREED_SECOND.store(0, Ordering::Release);
+        for (index, (pointer, layout)) in parts.into_iter().enumerate() {
+            assert_ne!(pointer, 0);
+            SHAPE_SIZE[index].store(layout.size(), Ordering::Release);
+            SHAPE_ALIGN[index].store(layout.align(), Ordering::Release);
+            if index >= 2 {
+                EXTRA_WATCH[index - 2].store(pointer, Ordering::Release);
+                EXTRA_FREED[index - 2].store(0, Ordering::Release);
+            }
+        }
+        assert_eq!(advance_generation() % 2, 0);
+        AllocationWatch { _guard: guard }
+    }
+    pub(crate) fn source_index_freed(index: usize) -> bool {
+        let generation = GENERATION.load(Ordering::Acquire);
+        let (pointer, freed) = match index {
+            0 => (WATCH.load(Ordering::Acquire), FREED.load(Ordering::Acquire)),
+            1 => (
+                WATCH_SECOND.load(Ordering::Acquire),
+                FREED_SECOND.load(Ordering::Acquire),
+            ),
+            2 | 3 => (
+                EXTRA_WATCH[index - 2].load(Ordering::Acquire),
+                EXTRA_FREED[index - 2].load(Ordering::Acquire),
+            ),
+            _ => return false,
+        };
+        generation != 0
+            && generation.is_multiple_of(2)
+            && pointer != 0
+            && freed == generation
+            && GENERATION.load(Ordering::Acquire) == generation
+    }
+    pub(crate) fn source_pair_freed(pair: usize) -> bool {
+        if pair == 0 {
+            return both_freed();
+        }
+        assert_eq!(pair, 1);
+        let generation = GENERATION.load(Ordering::Acquire);
+        generation != 0
+            && generation.is_multiple_of(2)
+            && EXTRA_WATCH
+                .iter()
+                .all(|part| part.load(Ordering::Acquire) != 0)
+            && EXTRA_FREED
+                .iter()
+                .all(|part| part.load(Ordering::Acquire) == generation)
+            && GENERATION.load(Ordering::Acquire) == generation
+    }
+    pub(crate) fn watch_box_and_native(boxed: usize, native: Layout) -> AllocationWatch {
+        let watch = watch_two(boxed, 0);
+        NATIVE_SIZE.store(native.size(), Ordering::Release);
+        NATIVE_ALIGN.store(native.align(), Ordering::Release);
+        NATIVE_THREAD.store(unsafe { libc::pthread_self() } as usize, Ordering::Release);
+        watch
+    }
+    pub(crate) fn finish_native_capture() -> bool {
+        NATIVE_THREAD.store(0, Ordering::Release);
+        WATCH_SECOND.load(Ordering::Acquire) != 0
     }
     pub(crate) fn both_freed() -> bool {
         let generation = GENERATION.load(Ordering::Acquire);
@@ -820,13 +957,17 @@ pub(crate) mod sender_deallocation {
         unsafe fn alloc(&self, l: Layout) -> *mut u8 {
             let active = ActualAllocation::enter();
             let allocated = unsafe { System.alloc(l) };
+            capture_native(allocated, l);
+            crate::reader_job::tests::observe_actual_allocation(allocated, l);
             drop(active);
-            crate::native_hdfs_base::tests::observe_allocation(l);
+            crate::native_hdfs_base::tests::observe_allocation(allocated, l);
             allocated
         }
         unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
             let active = ActualAllocation::enter();
             let allocated = unsafe { System.alloc_zeroed(l) };
+            capture_native(allocated, l);
+            crate::reader_job::tests::observe_actual_allocation(allocated, l);
             drop(active);
             allocated
         }
@@ -837,7 +978,11 @@ pub(crate) mod sender_deallocation {
             allocated
         }
         unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
-            let observation = capture_before_system(p as usize);
+            let observation = capture_before_system(p as usize, l);
+            let monitor_observation =
+                crate::job::native_execution::tests::before_system_free(p as usize, l);
+            let gate_observation =
+                crate::reader_job::tests::capture_before_system_free(p as usize, l);
             let pause = PAUSE_AFTER_FREE
                 .compare_exchange(p as usize, 0, Ordering::AcqRel, Ordering::Acquire)
                 .is_ok();
@@ -860,6 +1005,8 @@ pub(crate) mod sender_deallocation {
                 }
             }
             record_after_system(observation);
+            crate::job::native_execution::tests::after_system_free(monitor_observation);
+            crate::reader_job::tests::record_after_system_free(gate_observation);
         }
     }
     #[global_allocator]
@@ -1558,4 +1705,367 @@ fn compiled_bootstrap_expectation_is_independent_of_header_amounts_before_accoun
             Err(HdfsExecutionError::Capacity)
         ));
     }
+}
+
+#[test]
+fn persistent_dispatch_word_does_not_debit_worker_bootstrap_or_fence_unrelated_retirement() {
+    use prisena_format_plugin_contract::reader_retirement::{ImportEnd, Kind};
+    let info = info();
+    let owner = HdfsExecutionOwner::import_prejob_original_open(
+        profile(),
+        &info,
+        CancellationToken::new(),
+        CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        owner.account.state.lock().unwrap().capacity[Domain::BootstrapValues.index()],
+        info.bootstrap_values_predebited_bytes,
+        "the SAME word's sole prior original loan lives on the Host until actual epoch reap"
+    );
+    owner.bind_actual_job("job-dispatch").unwrap();
+    owner
+        .prepare_retirements(91, &info, &Arc::new(tokio::sync::Notify::new()))
+        .unwrap();
+    let import = owner.observed_retirement(Role::OpenImport);
+    import
+        .work_retired(ImportEnd::NeverRegisteredDestroyed)
+        .unwrap();
+    import.bootstrap_values_retired().unwrap();
+    assert_eq!(sent_kind(&import, 91), Some(Kind::ImportWorkRetired));
+    assert_eq!(sent_kind(&import, 91), Some(Kind::BootstrapValuesRetired));
+    assert!(
+        import.ready(),
+        "unrelated genuinely freed Bootstrap/Control is not held by scalar debt"
+    );
+    // This is only a role actor test. It makes no scalar-zero or Host Reap claim;
+    // the independent actual Host Registry scalar loan remains until true reap.
+}
+
+#[test]
+fn native_publication_identity_is_actual_bound_job_and_original_frozen_window_without_new_loans() {
+    let mut source = info();
+    let owner = original(&source);
+    let actual = owner.handle();
+    let before = actual.usage();
+    source.window = "caller-mutated-window".into();
+    actual
+        .validate_native_session_identity("session-job-original", "window-original")
+        .unwrap();
+    assert_eq!(
+        actual.validate_native_session_identity("session-foreign-job", "window-original"),
+        Err(HdfsExecutionError::Authority)
+    );
+    assert_eq!(
+        actual.validate_native_session_identity("session-job-original", &source.window),
+        Err(HdfsExecutionError::Authority)
+    );
+    assert_eq!(
+        actual.validate_native_session_identity("session-job-original", ""),
+        Err(HdfsExecutionError::Authority)
+    );
+    assert_eq!(
+        actual.usage(),
+        before,
+        "ID validation cannot create a Source, completed phase, allocation or loan"
+    );
+    let other = original_on_channel(&source, 2);
+    let foreign = other.handle();
+    assert!(!actual.is_same_original(&foreign));
+    foreign
+        .validate_native_session_identity("session-job-original", "caller-mutated-window")
+        .unwrap();
+    assert_eq!(
+        foreign.validate_native_session_identity("session-job-original", "window-original"),
+        Err(HdfsExecutionError::Authority)
+    );
+}
+#[test]
+fn malformed_original_window_refuses_before_actual_account_constructor() {
+    let mut source = info();
+    source.window = "invalid window".into();
+    let before = prejob_account_constructions_for_test();
+    assert!(matches!(
+        HdfsExecutionOwner::import_prejob_original_open(
+            profile(),
+            &source,
+            CancellationToken::new(),
+            CancellationToken::new()
+        ),
+        Err(HdfsExecutionError::Authority)
+    ));
+    assert_eq!(prejob_account_constructions_for_test(), before);
+}
+
+// Finite private Reading component caller. Existing original fixture shares are
+// NOT Core predebits, a source profile, real Host/Reader process reap, or native
+// qualification. The actual serial Client, FD close, Work/PW loans, Gate decode
+// and private consumed completion transition below are the production code.
+fn complete_through_actual_range_gate_and_bound_receipt(
+    original: &HdfsExecutionOwner,
+    handle: &HdfsExecutionHandle,
+    info: &SourceInfo,
+    failed: bool,
+) {
+    use crate::source_range::{Client, PendingDescriptorLease, RangeAuthority};
+    use prisena_format_plugin_contract::{
+        grpc_wire::SupplyReaderRangeRequest,
+        reader_grant::{DescriptorTicket, GRANT_BYTES, Grant},
+        reader_partition::{COMPLETION_RECEIPT_BYTES, HostCompletionReceipt},
+        reader_range::{HEADER_BYTES, Header, Kind},
+    };
+    use std::{
+        io::{Read, Write},
+        os::{fd::OwnedFd, unix::net::UnixStream},
+    };
+    struct Authority {
+        execution: HdfsExecutionHandle,
+        gate: crate::reader_job::ReaderGateRef,
+        _work: crate::HdfsControlLoan,
+    }
+    impl RangeAuthority for Authority {
+        fn check_current(&self, c: &Correlation, deadline: u64) -> crate::source_range::Result<()> {
+            self.execution
+                .check_source_current()
+                .map_err(|_| crate::source_range::Error::Authority)?;
+            if self.execution.imported_correlation().ok() != Some(c)
+                || deadline > self.execution.account.deadline_ns
+            {
+                return Err(crate::source_range::Error::Authority);
+            }
+            Ok(())
+        }
+        fn admit_request(
+            &mut self,
+            request: &Header,
+            maximum: u64,
+        ) -> crate::source_range::Result<()> {
+            self.execution
+                .admit_range(request, maximum)
+                .map_err(|_| crate::source_range::Error::Limit)
+        }
+        fn record_ipc(&mut self, sent: u64, received: u64) -> crate::source_range::Result<()> {
+            self.execution
+                .record_range_ipc(sent, received)
+                .map_err(|_| crate::source_range::Error::Limit)
+        }
+        fn reader_done(&mut self) -> crate::source_range::Result<()> {
+            self.execution
+                .await_host_completion()
+                .map_err(|_| crate::source_range::Error::Authority)?;
+            self.gate
+                .reader_done()
+                .map_err(|_| crate::source_range::Error::Authority)
+        }
+    }
+    let control = handle
+        .reserve_open_control(crate::reader_job::ReaderGate::control_layout().unwrap())
+        .unwrap();
+    let gate = crate::reader_job::ReaderGateRef::new(handle, control).unwrap();
+    let actual = original
+        .account
+        .update(|state| Ok(state.partition.unwrap()))
+        .unwrap();
+    gate.install_partition(actual).unwrap();
+    let receipt = HostCompletionReceipt {
+        correlation: actual.source.correlation,
+        partition_nonce: actual.partition_nonce,
+        partition_digest: actual.digest().unwrap(),
+        receipt_nonce: [63; 32],
+        failure: if failed {
+            Some(prisena_format_plugin_contract::reader_range::Failure::Unavailable)
+        } else {
+            None
+        },
+    };
+    let mut encoded = [0; COMPLETION_RECEIPT_BYTES];
+    receipt.encode(&mut encoded, &actual).unwrap();
+    let foreign = original_on_channel(info, 99);
+    let foreign_handle = foreign.handle();
+    let unchanged = foreign_handle.usage();
+    assert_eq!(
+        gate.install_completion(&foreign_handle, &encoded),
+        Err(HdfsExecutionError::Authority)
+    );
+    assert_eq!(
+        foreign_handle.usage(),
+        unchanged,
+        "foreign actual account refuses before receipt decode/loan or phase transition"
+    );
+    let mut wrong = actual;
+    wrong.partition_nonce[0] ^= 1;
+    let wrong_receipt = HostCompletionReceipt {
+        correlation: wrong.source.correlation,
+        partition_nonce: wrong.partition_nonce,
+        partition_digest: wrong.digest().unwrap(),
+        receipt_nonce: [62; 32],
+        failure: None,
+    };
+    let mut bad = [0; COMPLETION_RECEIPT_BYTES];
+    wrong_receipt.encode(&mut bad, &wrong).unwrap();
+    assert_eq!(
+        gate.install_completion(handle, &bad),
+        Err(HdfsExecutionError::Authority)
+    );
+    gate.install_completion(handle, &encoded).unwrap();
+    assert_eq!(
+        gate.install_completion(handle, &encoded),
+        Err(HdfsExecutionError::Authority),
+        "receipt can be installed only once"
+    );
+    assert_eq!(
+        gate.require_completion(handle),
+        Err(HdfsExecutionError::Authority),
+        "even a correct Host data receipt cannot replace actual ReaderDone and local FD close"
+    );
+    assert!(handle.check_completed_current().is_err());
+    let (client, mut peer) = UnixStream::pair().unwrap();
+    peer.set_read_timeout(Some(std::time::Duration::from_secs(2)))
+        .unwrap();
+    peer.set_write_timeout(Some(std::time::Duration::from_secs(2)))
+        .unwrap();
+    let ticket = "77777777777777777777777777777777";
+    let grant = Grant {
+        source: actual.source,
+        ticket: DescriptorTicket::parse(ticket).unwrap(),
+    };
+    let mut frame = [0; GRANT_BYTES];
+    grant.encode(&mut frame).unwrap();
+    let request = SupplyReaderRangeRequest {
+        context: None,
+        job: None,
+        readiness_nonce: Vec::new(),
+        descriptor_ticket: Some(ticket.into()),
+        grant_frame: frame.to_vec(),
+    };
+    let pending = PendingDescriptorLease::decode_claimed(OwnedFd::from(client), &request).unwrap();
+    pending
+        .verify_actual_job(
+            handle.account.bound_job().unwrap(),
+            &handle.account.worker_epoch,
+            &handle.account.source,
+        )
+        .unwrap();
+    pending.verify_source(&actual.source).unwrap();
+    gate.install_descriptor(pending).unwrap();
+    let (pending, partition) = gate.take_descriptor(handle).unwrap();
+    assert_eq!(partition, actual);
+    let work = handle
+        .start_driver_control(Layout::new::<Authority>())
+        .unwrap();
+    let caller = Layout::new::<Client<Authority>>()
+        .extend(Layout::new::<[u8; HEADER_BYTES]>())
+        .unwrap()
+        .0
+        .pad_to_align();
+    let pw = handle.reserve_working(caller).unwrap();
+    assert!(handle.usage().values_bytes >= caller.size());
+    assert!(handle.usage().work_bytes > 0);
+    let authority = Authority {
+        execution: handle.clone(),
+        gate: gate.clone(),
+        _work: work,
+    };
+    let descriptor = pending.bind(actual.source, authority).unwrap();
+    let peer_task = std::thread::spawn(move || {
+        let mut bytes = [0; HEADER_BYTES];
+        peer.read_exact(&mut bytes).unwrap();
+        let mut response = Header::decode(&bytes).unwrap();
+        assert_eq!(response.kind, Kind::Finish);
+        response.kind = Kind::ReaderDone;
+        response.encode(&mut bytes).unwrap();
+        peer.write_all(&bytes).unwrap();
+        let mut end = [0; 1];
+        assert_eq!(
+            peer.read(&mut end).unwrap(),
+            0,
+            "real original range FD is closed before Host completion can establish Completed"
+        );
+    });
+    let await_host = {
+        let client = Client::attach(descriptor).unwrap();
+        let mut header = [0; HEADER_BYTES];
+        client.finish(&mut header).unwrap()
+    };
+    peer_task.join().unwrap();
+    drop(pw);
+    assert!(
+        handle.usage().work_bytes > 0,
+        "ReaderDone/FD-close/receipt do not return actual live authority Work"
+    );
+    assert!(!handle.usage().producer_joined);
+    let result = gate.require_completion(handle);
+    if failed {
+        assert_eq!(result, Err(HdfsExecutionError::Authority));
+        assert!(handle.check_completed_current().is_err());
+    } else {
+        result.unwrap();
+        assert!(handle.check_completed_current().is_ok());
+        gate.require_completion(handle).unwrap();
+    }
+    assert_eq!(
+        gate.install_completion(handle, &encoded),
+        Err(HdfsExecutionError::Authority),
+        "consumed receipt cannot be replayed/reissued"
+    );
+    drop(await_host);
+    assert_eq!(
+        handle.usage().work_bytes,
+        0,
+        "actual final authority/scoped Work frees before that original share returns"
+    );
+    drop(gate);
+    assert_eq!(handle.usage().open_control_bytes, 0);
+    assert_eq!(handle.usage().values_bytes, 0);
+}
+#[test]
+fn actual_range_reader_done_receipt_foreign_replay_and_original_pw_are_separate_facts() {
+    let source = info();
+    let (owner, handle) = executing(&source);
+    complete_through_actual_range_gate_and_bound_receipt(&owner, &handle, &source, false);
+    assert!(handle.check_completed_current().is_ok());
+    assert!(!handle.usage().producer_joined);
+}
+#[test]
+fn actual_failed_host_receipt_never_builds_completed_phase_even_after_real_range_close() {
+    let source = info();
+    let (owner, handle) = executing(&source);
+    complete_through_actual_range_gate_and_bound_receipt(&owner, &handle, &source, true);
+    assert!(handle.check_completed_current().is_err());
+    assert!(!handle.usage().producer_joined);
+}
+
+#[test]
+fn true_join_work_bootstrap_and_last_gate_control_are_independent_retirement_facts() {
+    use prisena_format_plugin_contract::reader_retirement::{Kind, Role};
+    let source = info();
+    let (owner, execution) = executing(&source);
+    let import = owner
+        .take_prepared_retirement(Role::OpenImport)
+        .unwrap()
+        .unwrap();
+    let loan = execution
+        .reserve_open_control(crate::reader_job::ReaderGate::control_layout().unwrap())
+        .unwrap();
+    let gate = crate::reader_job::ReaderGateRef::new(&execution, loan).unwrap();
+    let late = gate.clone();
+    drop(gate);
+    owner.close_after_actual_join().unwrap();
+    owner.producer_joined().unwrap();
+    assert!(execution.usage().producer_joined);
+    assert!(execution.usage().work_retired);
+    assert!(execution.usage().bootstrap_sealed);
+    assert!(execution.usage().open_control_bytes > 0);
+    assert!(!execution.usage().fault);
+    assert_eq!(sent_kind(&import, 1), Some(Kind::ImportWorkRetired));
+    assert_eq!(sent_kind(&import, 1), Some(Kind::BootstrapValuesRetired));
+    assert!(import.ready());
+    assert!(
+        Arc::weak_count(&import) > 0,
+        "real initial Control cannot retire while actual Gate control alias/loan survives"
+    );
+    drop(late);
+    assert_eq!(execution.usage().open_control_bytes, 0);
+    assert_eq!(Arc::weak_count(&import), 0);
+    assert!(!execution.usage().fault);
 }

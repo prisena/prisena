@@ -1,5 +1,5 @@
 use crate::runtime;
-use crate::runtime::{context, scheduler, RuntimeFlavor, RuntimeMetrics};
+use crate::runtime::{RuntimeFlavor, RuntimeMetrics, context, scheduler};
 
 /// Handle to the runtime.
 ///
@@ -14,8 +14,8 @@ pub struct Handle {
     pub(crate) inner: scheduler::Handle,
 }
 
-use crate::runtime::task::JoinHandle;
 use crate::runtime::BOX_FUTURE_THRESHOLD;
+use crate::runtime::task::JoinHandle;
 use crate::util::error::{CONTEXT_MISSING_ERROR, THREAD_LOCAL_DESTROYED_ERROR};
 use crate::util::trace::SpawnMeta;
 
@@ -239,6 +239,37 @@ impl Handle {
         self.inner.blocking_spawner().spawn_blocking(self, func)
     }
 
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    pub(crate) fn blocking_pool_can_accept_native(&self) -> bool {
+        self.inner
+            .blocking_spawner()
+            .can_accept_native_without_growth()
+    }
+
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    #[track_caller]
+    pub(crate) fn spawn_blocking_native_prepaid<F, R>(
+        &self,
+        func: F,
+        meta: SpawnMeta<'_>,
+        prepaid: crate::native_current_funding::TaskPrepayment,
+    ) -> Result<
+        JoinHandle<R>,
+        (
+            bytes::native_funding::Error,
+            F,
+            crate::native_current_funding::TaskPrepayment,
+        ),
+    >
+    where
+        F: FnOnce() -> R + Send + 'static,
+        R: Send + 'static,
+    {
+        self.inner
+            .blocking_spawner()
+            .spawn_blocking_native_prepaid(self, func, meta, prepaid)
+    }
+
     /// Runs a future to completion on this `Handle`'s associated `Runtime`.
     ///
     /// This runs the given future on the current thread, blocking until it is
@@ -346,6 +377,88 @@ impl Handle {
         } else {
             self.block_on_inner(future, SpawnMeta::new_unnamed(fut_size))
         }
+    }
+
+    /// Adopt this exact ordinary-born runtime's seed backend under its real
+    /// independently prepaid STRUCTURAL base, retained through runtime lastfree.
+    ///
+    /// # Safety
+    /// The actual fixed source has qualified the complete runtime/scheduler and
+    /// selected std mutex implementation before any native use. The SAME base
+    /// original has funded the backend and invoice independently; a task budget,
+    /// matching Layout, prewarm, generic scope or caller label is not this proof.
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    pub unsafe fn adopt_native_runtime_seed<'a>(
+        &'a self,
+        scope: &bytes::native_funding::ScopeRef,
+    ) -> Result<
+        crate::native_current_funding::NativeRuntimeSeedProof<'a>,
+        bytes::native_funding::Error,
+    > {
+        let seed = self.inner.seed_generator();
+        seed.adopt_native(scope)?;
+        Ok(crate::native_current_funding::NativeRuntimeSeedProof {
+            seed_identity: seed as *const crate::util::rand::RngSeedGenerator as usize,
+            _handle: self,
+        })
+    }
+    /// Read the actual already-paid seed backend without advancing it. Only
+    /// the opaque proof for this exact real runtime can observe its invoice.
+    /// The pairs come from the SAME production advance_seed function applied
+    /// to a scalar copy, not a copied algorithm, new RNG or replay/setter.
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    pub fn native_runtime_seed_observation(
+        &self,
+        proof: &crate::native_current_funding::NativeRuntimeSeedProof<'_>,
+    ) -> Result<
+        crate::native_current_funding::NativeRuntimeSeedObservation,
+        bytes::native_funding::Error,
+    > {
+        let generator = self.inner.seed_generator();
+        if proof.seed_identity != generator as *const crate::util::rand::RngSeedGenerator as usize
+            || !generator.has_native_payment()
+        {
+            return Err(bytes::native_funding::Error::ScopeMismatch);
+        }
+        generator.native_seed_observation()
+    }
+    /// Block on the SAME caller's future with a separately actual-paid Parker.
+    /// Escaped Wakers keep payment until actual last Arc/backend destruction.
+    ///
+    /// # Safety
+    /// Fixed caller/source qualification covers this concrete F/captures, stack,
+    /// exact optional threshold Box, current original and complete runtime/base.
+    /// `seed` must come from the actual above separately owned structural base;
+    /// this entry never pays seed storage from the intention task's Parker fee.
+    /// This is no cold runtime/pool/thread/queue or Source8 qualification.
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    #[track_caller]
+    pub unsafe fn block_on_native<F: Future>(
+        &self,
+        future: F,
+        scope: &bytes::native_funding::ScopeRef,
+        seed: &crate::native_current_funding::NativeRuntimeSeedProof<'_>,
+    ) -> Result<F::Output, bytes::native_funding::Error> {
+        let generator = self.inner.seed_generator();
+        if seed.seed_identity != generator as *const crate::util::rand::RngSeedGenerator as usize
+            || !generator.has_native_payment()
+        {
+            return Err(bytes::native_funding::Error::ScopeMismatch);
+        }
+        let future_box = super::park::native_future_box_layout::<F>();
+        // Exact complete fixed source request, BEFORE Arc, native backends or
+        // source-selected concrete Future Box constructors. No ordinary TLS
+        // cached Parker or alternate RNG algorithm is touched on this path.
+        let mut park = super::park::NativeParkThread::new(scope, future_box)?;
+        let output = context::enter_runtime(&self.inner, true, |_| {
+            if future_box.is_some() {
+                park.block_on(Box::pin(future))
+            } else {
+                park.block_on(future)
+            }
+        });
+        drop(park);
+        Ok(output)
     }
 
     #[track_caller]
@@ -745,3 +858,24 @@ impl fmt::Display for TryCurrentError {
 }
 
 impl error::Error for TryCurrentError {}
+
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+impl Handle {
+    /// Read the actual selected SAME pool backing without allocating or minting
+    /// any payment/profile/grant. Moved-out registry is honestly unavailable.
+    pub fn native_blocking_pool_observation(
+        &self,
+    ) -> Option<crate::native_current_funding::NativeBlockingPoolObservation> {
+        self.inner.blocking_spawner().native_source_observation()
+    }
+    /// Observe one actual registry slot; `thread_cap` observes the existing
+    /// last-exiting-thread slot. Ready/finished is never a join/free receipt.
+    pub fn native_blocking_worker_observation(
+        &self,
+        slot: usize,
+    ) -> Option<crate::native_current_funding::NativeBlockingWorkerObservation> {
+        self.inner
+            .blocking_spawner()
+            .native_worker_observation(slot)
+    }
+}

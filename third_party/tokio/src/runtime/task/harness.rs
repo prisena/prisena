@@ -13,6 +13,43 @@ use std::panic;
 use std::ptr::NonNull;
 use std::task::{Context, Poll, Waker};
 
+// Actual Task ownership fault, including blocking Tasks whose F is caught by
+// this harness rather than NativeUnitTask. An ordinary Task with no attached
+// invoice traverses an empty list and changes no accounting or panic behavior.
+#[cfg(feature = "native-current-funding")]
+struct NativeOwningFaultGuard<'a>(&'a Header);
+#[cfg(feature = "native-current-funding")]
+impl Drop for NativeOwningFaultGuard<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            let head = self
+                .0
+                .native_invoices
+                .load(std::sync::atomic::Ordering::Acquire);
+            // SAFETY: every caller holds a real task Cell reference through
+            // the owning operation. Only exclusive actual dealloc detaches the
+            // immutable invoice list, after this reference has gone away.
+            unsafe { crate::native_current_funding::TaskInvoice::mark_owning_fault(head) };
+        }
+    }
+}
+
+// After real last-ref detachment, the header may be physically freed by a
+// panicking Cell destructor. The separate immutable invoice list is still
+// uniquely owned and alive, so only its detached pointer is retained here.
+#[cfg(feature = "native-current-funding")]
+struct NativeDetachedTaskFaultGuard(*mut crate::native_current_funding::TaskInvoice);
+#[cfg(feature = "native-current-funding")]
+impl Drop for NativeDetachedTaskFaultGuard {
+    fn drop(&mut self) {
+        if std::thread::panicking() && !self.0.is_null() {
+            // SAFETY: successful actual Cell destruction disarms this guard
+            // before invoice finalization; on unwind every invoice still lives.
+            unsafe { crate::native_current_funding::TaskInvoice::mark_owning_fault(self.0) };
+        }
+    }
+}
+
 /// Typed raw task handle.
 pub(super) struct Harness<T: Future, S: 'static> {
     cell: NonNull<Cell<T, S>>,
@@ -207,7 +244,7 @@ where
                 let header_ptr = self.header_ptr();
                 let waker_ref = waker_ref::<S>(&header_ptr);
                 let cx = Context::from_waker(&waker_ref);
-                let res = poll_future(self.core(), cx);
+                let res = poll_future(self.core(), self.header(), cx);
 
                 if res == Poll::Ready(()) {
                     // The future completed. Move on to complete the task.
@@ -218,12 +255,12 @@ where
                 if let TransitionToIdle::Cancelled = transition_res {
                     // The transition to idle failed because the task was
                     // cancelled during the poll.
-                    cancel_task(self.core());
+                    cancel_task(self.core(), self.header());
                 }
                 transition_result_to_poll_future(transition_res)
             }
             TransitionToRunning::Cancelled => {
-                cancel_task(self.core());
+                cancel_task(self.core(), self.header());
                 PollFuture::Complete
             }
             TransitionToRunning::Failed => PollFuture::Done,
@@ -246,7 +283,7 @@ where
 
         // By transitioning the lifecycle to `Running`, we have permission to
         // drop the future.
-        cancel_task(self.core());
+        cancel_task(self.core(), self.header());
         self.complete();
     }
 
@@ -277,14 +314,20 @@ where
                 .native_invoices
                 .swap(std::ptr::null_mut(), std::sync::atomic::Ordering::AcqRel)
         };
+        #[cfg(feature = "native-current-funding")]
+        let mut native_dealloc_fault = NativeDetachedTaskFaultGuard(native_invoices);
         unsafe {
             drop(Box::from_raw(self.cell.as_ptr()));
         }
         #[cfg(feature = "native-current-funding")]
-        // SAFETY: this exact task Cell Box is physically destroyed above, only
-        // after the actual last scheduler/task/waker reference reached zero.
-        unsafe {
-            crate::native_current_funding::TaskInvoice::after_actual_task_free(native_invoices);
+        {
+            // No guard may traverse an invoice after its actual Box free.
+            native_dealloc_fault.0 = std::ptr::null_mut();
+            // SAFETY: this exact task Cell Box is physically destroyed above,
+            // after the actual last scheduler/task/waker reference reached zero.
+            unsafe {
+                crate::native_current_funding::TaskInvoice::after_actual_task_free(native_invoices);
+            }
         }
     }
 
@@ -313,6 +356,8 @@ where
             // they are dropping the `JoinHandle`, we assume they are not
             // interested in the panic and swallow it.
             let _ = panic::catch_unwind(panic::AssertUnwindSafe(|| {
+                #[cfg(feature = "native-current-funding")]
+                let _native_owning_fault = NativeOwningFaultGuard(self.header());
                 self.core().drop_future_or_output();
             }));
         }
@@ -349,6 +394,8 @@ where
         // We catch panics here in case dropping the future or waking the
         // JoinHandle panics.
         let _ = panic::catch_unwind(panic::AssertUnwindSafe(|| {
+            #[cfg(feature = "native-current-funding")]
+            let _native_owning_fault = NativeOwningFaultGuard(self.header());
             if !snapshot.is_join_interested() {
                 // The `JoinHandle` is not interested in the output of
                 // this task. It is our responsibility to drop the
@@ -510,9 +557,13 @@ enum PollFuture {
 }
 
 /// Cancels the task and store the appropriate error in the stage field.
-fn cancel_task<T: Future, S: Schedule>(core: &Core<T, S>) {
+fn cancel_task<T: Future, S: Schedule>(core: &Core<T, S>, _header: &Header) {
+    #[cfg(feature = "native-current-funding")]
+    let _native_final_output_fault = NativeOwningFaultGuard(_header);
     // Drop the future from a panic guard.
     let res = panic::catch_unwind(panic::AssertUnwindSafe(|| {
+        #[cfg(feature = "native-current-funding")]
+        let _native_owning_fault = NativeOwningFaultGuard(_header);
         core.drop_future_or_output();
     }));
 
@@ -531,9 +582,15 @@ fn panic_result_to_join_error(
 
 /// Polls the future. If the future completes, the output is written to the
 /// stage field.
-fn poll_future<T: Future, S: Schedule>(core: &Core<T, S>, cx: Context<'_>) -> Poll<()> {
+fn poll_future<T: Future, S: Schedule>(
+    core: &Core<T, S>,
+    _header: &Header,
+    cx: Context<'_>,
+) -> Poll<()> {
     // Poll the future.
     let output = panic::catch_unwind(panic::AssertUnwindSafe(|| {
+        // Created AFTER the Future-drop guard below so it marks the original
+        // before that guard starts destroying the panicking Future.
         struct Guard<'a, T: Future, S: Schedule> {
             core: &'a Core<T, S>,
         }
@@ -545,6 +602,8 @@ fn poll_future<T: Future, S: Schedule>(core: &Core<T, S>, cx: Context<'_>) -> Po
             }
         }
         let guard = Guard { core };
+        #[cfg(feature = "native-current-funding")]
+        let _native_owning_fault = NativeOwningFaultGuard(_header);
         let res = guard.core.poll(cx);
         mem::forget(guard);
         res
@@ -559,6 +618,8 @@ fn poll_future<T: Future, S: Schedule>(core: &Core<T, S>, cx: Context<'_>) -> Po
 
     // Catch and ignore panics if the future panics on drop.
     let res = panic::catch_unwind(panic::AssertUnwindSafe(|| {
+        #[cfg(feature = "native-current-funding")]
+        let _native_owning_fault = NativeOwningFaultGuard(_header);
         core.store_output(output);
     }));
 

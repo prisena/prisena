@@ -235,6 +235,30 @@ impl RawTask {
         RawTask { ptr }
     }
 
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    pub(super) fn new_native_prepaid<T, S>(
+        task: T,
+        scheduler: S,
+        id: Id,
+        spawned_at: super::SpawnLocation,
+        prepaid: crate::native_current_funding::TaskPrepayment,
+    ) -> RawTask
+    where
+        T: Future,
+        S: Schedule,
+    {
+        // Money and the actual complete invoice Box already exist before this
+        // Cell constructor. No TLS birth-slot or post-native cold adoption is
+        // used. Attach within this unpublished constructor before any scheduler,
+        // Notified, JoinHandle, task hook or poll can observe the actual Cell.
+        let invoice = prepaid.into_raw();
+        let raw = Self::new::<T, S>(task, scheduler, id, spawned_at);
+        raw.header()
+            .native_invoices
+            .store(invoice, std::sync::atomic::Ordering::Release);
+        raw
+    }
+
     /// # Safety
     ///
     /// `ptr` must be a valid pointer to a [`Header`].
@@ -343,7 +367,7 @@ impl RawTask {
 impl Copy for RawTask {}
 
 #[cfg(feature = "native-current-funding")]
-fn native_layout<T: Future, S: Schedule>() -> std::alloc::Layout {
+pub(crate) fn native_layout<T: Future, S: Schedule>() -> std::alloc::Layout {
     std::alloc::Layout::new::<Cell<T, S>>()
 }
 #[cfg(feature = "native-current-funding")]
@@ -465,4 +489,166 @@ unsafe fn drop_abort_handle<T: Future, S: Schedule>(ptr: NonNull<Header>) {
 unsafe fn shutdown<T: Future, S: Schedule>(ptr: NonNull<Header>) {
     let harness = Harness::<T, S>::from_raw(ptr);
     harness.shutdown();
+}
+
+/// Actual existing Send task source identity, not a new task/carrier or payer.
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub struct NativeSendTaskOrigin {
+    actual: Option<RawTask>,
+}
+// SAFETY: the only constructor requires the real current task Future/output to
+// be Send; the source task refcount is atomic and retains the actual Cell.
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+unsafe impl Send for NativeSendTaskOrigin {}
+// SAFETY: same constructor proof; shared methods use only immutable vtable and
+// atomically published immutable invoices under a real retained task reference.
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+unsafe impl Sync for NativeSendTaskOrigin {}
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub(crate) unsafe fn capture_current_send_native_origin()
+-> Result<NativeSendTaskOrigin, bytes::native_funding::Error> {
+    let ptr = CURRENT_NATIVE_TASK
+        .with(std::cell::Cell::get)
+        .ok_or(bytes::native_funding::Error::Refused)?;
+    // SAFETY: the actual source poll guard already owns this live task; caller
+    // independently proves the real Future/output Send before crossing threads.
+    let actual = unsafe { RawTask::from_raw(ptr) };
+    actual.clone().ref_inc();
+    Ok(NativeSendTaskOrigin {
+        actual: Some(actual),
+    })
+}
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+impl NativeSendTaskOrigin {
+    /// Compare actual source refs, never numeric IDs/epochs/layout equality.
+    pub fn is_same_task(&self, other: &Self) -> bool {
+        self.actual.as_ref().expect("source task").ptr
+            == other.actual.as_ref().expect("source task").ptr
+    }
+    /// Actual real vtable Cell and existing source invoice shape; no authority.
+    pub fn requested_layouts(&self) -> [bytes::native_funding::RequestedLayout; 2] {
+        use bytes::native_funding::{RequestedLayout, Role};
+        [
+            RequestedLayout {
+                role: Role::Shared,
+                layout: (self
+                    .actual
+                    .as_ref()
+                    .expect("source task")
+                    .header()
+                    .vtable
+                    .native_layout)(),
+            },
+            RequestedLayout {
+                role: Role::Invoice,
+                layout: std::alloc::Layout::new::<crate::native_current_funding::TaskInvoice>(),
+            },
+        ]
+    }
+    /// Read only this retained actual source Cell and its single real invoice.
+    /// Address/Layout are transient observations, no ownership/Scope/source or
+    /// free proof. Retaining this origin prevents their physical destruction.
+    pub fn allocation_observations(&self) -> Result<[(usize,std::alloc::Layout);2],bytes::native_funding::Error> {
+        let actual=self.actual.as_ref().expect("source task");
+        let pointer=actual.header().native_invoices.load(std::sync::atomic::Ordering::Acquire);
+        if pointer.is_null() { return Err(bytes::native_funding::Error::UnknownOwnership); }
+        // SAFETY: this real task ref excludes deallocation; published immutable
+        // invoice nodes remain owned by its exact header until actual last Drop.
+        if !unsafe { &*pointer }.next.is_null() { return Err(bytes::native_funding::Error::ScopeMismatch); }
+        Ok([(actual.ptr.as_ptr() as usize,(actual.header().vtable.native_layout)()),
+            (pointer as usize,std::alloc::Layout::new::<crate::native_current_funding::TaskInvoice>())])
+    }
+    /// Check only an already attached SAME original; no current/foreign invoice
+    /// is refinanced or exchanged for this source's structural payment.
+    pub fn check_original(
+        &self,
+        scope: &bytes::native_funding::ScopeRef,
+    ) -> Result<bool, bytes::native_funding::Error> {
+        let pointer = self
+            .actual
+            .as_ref()
+            .expect("source task")
+            .header()
+            .native_invoices
+            .load(std::sync::atomic::Ordering::Acquire);
+        if pointer.is_null() {
+            return Ok(false);
+        }
+        // SAFETY: this real retained task ref excludes its actual deallocator;
+        // published invoice nodes and next links are immutable until then.
+        let node = unsafe { &*pointer };
+        if node.next.is_null() && node.same(scope) {
+            Ok(true)
+        } else {
+            Err(bytes::native_funding::Error::ScopeMismatch)
+        }
+    }
+    /// Attach ONLY already paid original ownership; no extraLayouts/F/T/Role,
+    /// amount or base payer is accepted or inferred by this source primitive.
+    ///
+    /// # Safety
+    /// Independently qualified named source prepaid this real Cell/invoice and
+    /// exact driver Box backings from the SAME original. This actual task owns
+    /// and physically frees those Boxes before its Cell deallocator. Default
+    /// executor/type/caller provenance is a separate mandatory source proof;
+    /// a ref, quote or Charge is not itself structural eligibility. Unknown
+    /// custody retains the ENTIRE fee; refusal returns the SAME unsent owner.
+    pub unsafe fn attach_prepaid_owner(
+        &self,
+        scope: &bytes::native_funding::ScopeRef,
+        charge: bytes::native_funding::Charge,
+    ) -> Result<(), (bytes::native_funding::Error, bytes::native_funding::Charge)> {
+        use bytes::native_funding::Error;
+        use std::sync::atomic::Ordering::{AcqRel, Acquire};
+        let header = self.actual.as_ref().expect("source task").header();
+        if !header.native_invoices.load(Acquire).is_null() {
+            return Err((Error::ScopeMismatch, charge));
+        }
+        let pointer = Box::into_raw(crate::native_current_funding::TaskInvoice::from_prepaid(
+            scope, charge,
+        ));
+        match header.native_invoices.compare_exchange(
+            std::ptr::null_mut(),
+            pointer,
+            AcqRel,
+            Acquire,
+        ) {
+            Ok(_) => Ok(()),
+            Err(_) => {
+                // SAFETY: losing source node was never linked; free its actual
+                // complete Box before returning SAME already-paid owner.
+                let node = unsafe { Box::from_raw(pointer) };
+                Err((
+                    Error::ScopeMismatch,
+                    crate::native_current_funding::TaskInvoice::recover_prepaid(node),
+                ))
+            }
+        }
+    }
+}
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+impl Clone for NativeSendTaskOrigin {
+    fn clone(&self) -> Self {
+        let actual = self.actual.as_ref().expect("source task").clone();
+        actual.clone().ref_inc();
+        Self {
+            actual: Some(actual),
+        }
+    }
+}
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+impl Drop for NativeSendTaskOrigin {
+    fn drop(&mut self) {
+        if let Some(actual) = self.actual.take() {
+            if actual.state().ref_dec() {
+                actual.dealloc();
+            }
+        }
+    }
+}
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+impl std::fmt::Debug for NativeSendTaskOrigin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("NativeSendTaskOrigin { .. }")
+    }
 }

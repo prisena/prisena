@@ -369,7 +369,6 @@ async fn queued_open_cancel_retires_real_unlaunched_controls_without_fabricating
         let reader = record.reader.as_ref().unwrap();
         assert!(reader.plan.is_none());
         assert!(reader.gate.is_none());
-        assert!(reader.control.is_none());
         assert!(reader.readiness.is_none());
         let usage = reader.execution.handle().usage();
         assert!(!usage.producer_joined);

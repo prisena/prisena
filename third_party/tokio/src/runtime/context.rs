@@ -209,3 +209,18 @@ cfg_rt! {
         }
     }
 }
+
+/// Read only the real entered runtime's existing thread-local generator. This
+/// neither advances it nor constructs an RNG, mutex, seed, payer or Source.
+#[cfg(all(feature = "native-current-funding", feature = "rt", not(loom)))]
+pub(crate) fn native_current_rng_source_pair() -> Option<(u32, u32)> {
+    CONTEXT
+        .try_with(|context| {
+            if !context.runtime.get().is_entered() {
+                return None;
+            }
+            context.rng.get().map(|rng| rng.native_source_pair())
+        })
+        .ok()
+        .flatten()
+}

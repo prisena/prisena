@@ -313,7 +313,9 @@ impl RuntimeMetrics {
         /// Returns the thread id of the given worker thread.
         ///
         /// The returned value is `None` if the worker thread has not yet finished
-        /// starting up.
+        /// starting up. It is also `None` for a selected source-owned native
+        /// pthread worker, which does not construct a private std Thread handle
+        /// merely to populate this optional diagnostic.
         ///
         /// If additional information about the thread, such as its native id, are
         /// required, those can be collected in [`on_thread_start`] and correlated

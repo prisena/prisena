@@ -1,6 +1,7 @@
 mod error;
 mod framed_read;
 mod framed_write;
+mod native_current_cell;
 
 pub use self::error::{SendError, UserError};
 
@@ -59,11 +60,20 @@ where
 }
 
 impl<T, B> Codec<T, B> {
-    pub(crate) fn set_native_current_read(&mut self, hook: Option<crate::native_read::NativeCurrentReadHook>) {
+    pub(crate) fn set_native_current_read(
+        &mut self,
+        hook: Option<crate::native_read::NativeCurrentReadHook>,
+    ) {
         self.inner.get_mut().set_native_current_read(hook.clone());
         self.inner.set_native_current_read(hook);
     }
 
+    pub(crate) fn set_native_ping_origin(
+        &mut self,
+        origin: crate::native_connection_origin::NativeConnectionOrigin,
+    ) {
+        self.inner.set_native_ping_origin(origin);
+    }
     /// Updates the max received frame size.
     ///
     /// The change takes effect the next time a frame is decoded. In other
@@ -160,6 +170,15 @@ where
     pub fn buffer(&mut self, item: Frame<B>) -> Result<(), UserError> {
         self.framed_write().buffer(item)
     }
+    /// Scope captured from the SAME actual StreamOwner while its Store is
+    /// already locked. The writer must never re-lock that Inner to find it.
+    pub(crate) fn buffer_scoped(
+        &mut self,
+        item: Frame<B>,
+        data_scope: Option<&bytes::native_funding::ScopeRef>,
+    ) -> Result<(), UserError> {
+        self.framed_write().buffer_scoped(item, data_scope)
+    }
 
     /// Flush buffered data to the wire
     pub fn flush(&mut self, cx: &mut Context) -> Poll<io::Result<()>> {
@@ -219,3 +238,19 @@ where
         Self::new(src)
     }
 }
+
+pub(crate) fn native_encoder_current_requested_layouts<B>(
+) -> [bytes::native_funding::RequestedLayout; 2] {
+    [
+        native_current_cell::requested::<crate::frame::Data<B>>(),
+        native_current_cell::requested::<crate::frame::Continuation>(),
+    ]
+}
+
+pub(crate) use self::framed_read::native_decoder_partial_requested_layouts;
+
+pub(crate) use self::framed_read::native_raw_read_stage_requested_layout;
+
+pub(crate) use self::framed_write::native_write_source_capacities;
+
+pub(crate) use self::framed_read::native_read_source_capacities;

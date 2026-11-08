@@ -8,6 +8,35 @@
  __docs_rs = ["futures-util"]
  codec = ["libc"]
  compat = ["futures-io"]
+--- a/src/sync/cancellation_token.rs
++++ b/src/sync/cancellation_token.rs
+@@ -505,3 +505,26 @@
+         }
+     }
+ }
++
++#[cfg(all(feature = "native-current-funding", not(loom)))]
++impl CancellationToken {
++    /// Exact private ordinary root-tree constructor on the selected LP64 std
++    /// source. Pure data; initial children Vec is empty and owns no backing.
++    /// This is not native source qualification, a payer or a token constructor.
++    pub fn ordinary_source_requested_layouts()
++    -> Result<[std::alloc::Layout; 3], bytes::native_funding::Error> {
++        use std::alloc::Layout;
++        if !cfg!(all(target_os = "macos", target_pointer_width = "64")) {
++            return Err(bytes::native_funding::Error::ScopeMismatch);
++        }
++        let arc = Layout::new::<[usize; 2]>()
++            .extend(Layout::new::<tree_node::TreeNode>())
++            .map_err(|_| bytes::native_funding::Error::Capacity)?
++            .0
++            .pad_to_align();
++        let mutex =
++            Layout::from_size_align(64, 8).map_err(|_| bytes::native_funding::Error::Capacity)?;
++        let notify = tokio::sync::Notify::native_ordinary_backend_requested_layout()?.layout;
++        Ok([arc, mutex, notify])
++    }
++}
 --- a/src/sync/mod.rs
 +++ b/src/sync/mod.rs
 @@ -18,3 +18,8 @@
@@ -19,6 +48,320 @@
 +mod native_cancellation;
 +#[cfg(feature = "native-current-funding")]
 +pub use native_cancellation::{NativeCancellationToken, NativeCancellationControlKeeper, NativeCancellationControlOwner, NativeCancellationError, NativeCancellationDropGuard, NativeWaitForCancellation};
+--- a/src/sync/mpsc.rs
++++ b/src/sync/mpsc.rs
+@@ -45,6 +45,8 @@
+     sender: Option<Sender<T>>,
+     state: State<T>,
+     acquire: PollSenderFuture<T>,
++    #[cfg(feature = "native-current-funding")]
++    connection: Option<PointerConnection<T>>,
+ }
+ 
+ // Creates a future for acquiring a permit from the underlying channel.  This is used to ensure
+@@ -68,14 +70,14 @@
+ 
+ #[derive(Debug)]
+ // TODO: This should be replace with a type_alias_impl_trait to eliminate `'static` and all the transmutes
+-struct PollSenderFuture<T>(InnerFuture<'static, T>);
++struct PollSenderFuture<T>(InnerFuture<'static, T>, bool);
+ 
+ impl<T> PollSenderFuture<T> {
+     /// Create with an empty inner future with no `Send` bound.
+     fn empty() -> Self {
+         // We don't use `make_acquire_future` here because our relaxed bounds on `T` are not
+         // compatible with the transitive bounds required by `Sender<T>`.
+-        Self(ReusableBoxFuture::new(async { unreachable!() }))
++        Self(ReusableBoxFuture::new(async { unreachable!() }), false)
+     }
+ }
+ 
+@@ -84,7 +86,10 @@
+     fn new() -> Self {
+         let v = InnerFuture::new(make_acquire_future(None));
+         // This is safe because `make_acquire_future(None)` is actually `'static`
+-        Self(unsafe { mem::transmute::<InnerFuture<'_, T>, InnerFuture<'static, T>>(v) })
++        Self(
++            unsafe { mem::transmute::<InnerFuture<'_, T>, InnerFuture<'static, T>>(v) },
++            true,
++        )
+     }
+ 
+     /// Poll the inner future.
+@@ -93,7 +98,7 @@
+     }
+ 
+     /// Replace the inner future.
+-    fn set(&mut self, sender: Option<Sender<T>>) {
++    fn set(&mut self, sender: Option<Sender<T>>) -> bool {
+         let inner: *mut InnerFuture<'static, T> = &mut self.0;
+         let inner: *mut InnerFuture<'_, T> = inner.cast();
+         // SAFETY: The `make_acquire_future(sender)` future must not exist after the type `T`
+@@ -103,7 +108,13 @@
+         // to not exist after the type `T` becomes invalid, because it is annotated with a `T`, so
+         // this is ok.
+         let inner = unsafe { &mut *inner };
++        #[cfg(feature = "native-current-funding")]
++        if inner.has_pointer_payment() {
++            return inner.try_set(make_acquire_future(sender)).is_ok();
++        }
+         inner.set(make_acquire_future(sender));
++        self.1 = true;
++        true
+     }
+ }
+ 
+@@ -114,6 +125,8 @@
+             sender: Some(sender.clone()),
+             state: State::Idle(sender),
+             acquire: PollSenderFuture::new(),
++            #[cfg(feature = "native-current-funding")]
++            connection: None,
+         }
+     }
+ 
+@@ -140,8 +153,11 @@
+                 State::Idle(sender) => {
+                     // Start trying to acquire a permit to reserve a slot for our send, and
+                     // immediately loop back around to poll it the first time.
+-                    self.acquire.set(Some(sender));
+-                    (None, State::Acquiring)
++                    if self.acquire.set(Some(sender)) {
++                        (None, State::Acquiring)
++                    } else {
++                        (Some(Poll::Ready(Err(PollSendError(None)))), State::Closed)
++                    }
+                 }
+                 State::Acquiring => match self.acquire.poll(cx) {
+                     // Channel has capacity.
+@@ -186,7 +202,23 @@
+                 panic!("`send_item` called without first calling `poll_reserve`")
+             }
+             // We have a permit to send our item, so go ahead, which gets us our sender back.
+-            State::ReadyToSend(permit) => (Ok(()), State::Idle(permit.send(value))),
++            State::ReadyToSend(permit) => {
++                #[cfg(feature = "native-current-funding")]
++                if let Some(connection) = self.connection.as_ref() {
++                    match (connection.send)(permit, value, &connection.base) {
++                        Ok(sender) => (Ok(()), State::Idle(sender)),
++                        Err((_, permit, value)) => {
++                            (Err(PollSendError(Some(value))), State::ReadyToSend(permit))
++                        }
++                    }
++                } else {
++                    (Ok(()), State::Idle(permit.send(value)))
++                }
++                #[cfg(not(feature = "native-current-funding"))]
++                {
++                    (Ok(()), State::Idle(permit.send(value)))
++                }
++            }
+             // We're closed, either by choice or because the underlying sender was closed.
+             State::Closed => (Err(PollSendError(Some(value))), State::Closed),
+         };
+@@ -299,8 +331,200 @@
+             sender,
+             state,
+             acquire: PollSenderFuture::empty(),
+-        }
+-    }
++            #[cfg(feature = "native-current-funding")]
++            connection: None,
++        }
++    }
++}
++
++#[cfg(feature = "native-current-funding")]
++type PointerSend<T> = fn(
++    OwnedPermit<T>,
++    T,
++    &bytes::native_funding::ConnectionControlScopeRef,
++) -> Result<Sender<T>, (bytes::native_funding::Error, OwnedPermit<T>, T)>;
++#[cfg(feature = "native-current-funding")]
++#[derive(Debug)]
++struct PointerConnection<T> {
++    base: bytes::native_funding::ConnectionControlScopeRef,
++    send: PointerSend<T>,
++}
++#[cfg(feature = "native-current-funding")]
++impl PollSender<tokio::sync::mpsc::NativeMessagePtr> {
++    /// The exact private boxed acquire Future of this source-owned pointer
++    /// queue. Descriptive only: no Future/Box, payer, base eligibility or new
++    /// capacity is constructed from this layout.
++    pub fn connection_control_requested_layouts() -> [bytes::native_funding::RequestedLayout; 1] {
++        fn actual_layout<F>(
++            _source: fn(Option<Sender<tokio::sync::mpsc::NativeMessagePtr>>) -> F,
++        ) -> std::alloc::Layout
++        where
++            F: std::future::Future<
++                    Output = Result<
++                        OwnedPermit<tokio::sync::mpsc::NativeMessagePtr>,
++                        PollSendError<tokio::sync::mpsc::NativeMessagePtr>,
++                    >,
++                > + Send,
++        {
++            std::alloc::Layout::new::<F>()
++        }
++        [bytes::native_funding::RequestedLayout {
++            role: bytes::native_funding::Role::Backing,
++            layout: actual_layout(make_acquire_future::<tokio::sync::mpsc::NativeMessagePtr>),
++        }]
++    }
++    /// Reconstruct only that actual acquire family for this fixed pointer
++    /// source. Equality grants no source, original payment or base admission.
++    pub fn matches_connection_control_layouts(
++        actual: &[bytes::native_funding::RequestedLayout],
++    ) -> bool {
++        let expected = Self::connection_control_requested_layouts();
++        actual.len() == expected.len()
++            && actual
++                .iter()
++                .zip(expected)
++                .all(|(a, b)| a.role == b.role && a.layout == b.layout)
++    }
++    /// Adopt this exact source-owned pointer queue's existing acquire future.
++    /// This never selects a base from generic T/F, Role or layout coincidence.
++    ///
++    /// # Safety
++    /// Actual concrete source factory proves ordinary origin before native use;
++    /// the supplied typed base belongs to the SAME actual affine connection.
++    pub unsafe fn try_adopt_connection_base(
++        &mut self,
++        base: &bytes::native_funding::ConnectionControlScopeRef,
++    ) -> Result<(), bytes::native_funding::Error> {
++        use bytes::native_funding::Error;
++        if let Some(connection) = self.connection.as_ref() {
++            return if connection.base.is_same_scope(base) {
++                Ok(())
++            } else {
++                Err(Error::ScopeMismatch)
++            };
++        }
++        self.sender
++            .as_ref()
++            .ok_or(Error::UnknownOwnership)?
++            .try_adopt_connection_base(base)?;
++        if self.acquire.1 {
++            unsafe {
++                self.acquire.0.adopt_pointer_acquire(base)?;
++            }
++        } else {
++            // Ordinary Clone's source-owned empty future is ZST. A real acquire
++            // replacement is prepaid BEFORE its Box; no post-constructor adopt.
++            let value =
++                unsafe { InnerFuture::new_pointer_acquire(make_acquire_future(None), base)? };
++            self.acquire = PollSenderFuture(value, true);
++        }
++        self.connection = Some(PointerConnection {
++            base: base.clone(),
++            send: pointer_send,
++        });
++        Ok(())
++    }
++    /// Construct the exact clone's real reusable future only AFTER prepayment.
++    pub fn try_clone_connection_base(
++        &self,
++        base: &bytes::native_funding::ConnectionControlScopeRef,
++    ) -> Result<Self, bytes::native_funding::Error> {
++        use bytes::native_funding::Error;
++        if self
++            .connection
++            .as_ref()
++            .map_or(true, |c| !c.base.is_same_scope(base))
++        {
++            return Err(Error::ScopeMismatch);
++        }
++        unsafe { self.try_clone_adopting_connection_base(base) }
++    }
++    /// Clone this exact ordinary-origin pointer sender while paying the new
++    /// acquisition Future BEFORE its constructor and adopting the SAME queue.
++    /// This partial helper does not qualify the parent, driver or handle root.
++    ///
++    /// # Safety
++    /// The concrete source factory independently proves actual ordinary origin,
++    /// same affine connection and real typed base before invoking this helper.
++    pub unsafe fn try_clone_adopting_connection_base(
++        &self,
++        base: &bytes::native_funding::ConnectionControlScopeRef,
++    ) -> Result<Self, bytes::native_funding::Error> {
++        use bytes::native_funding::Error;
++        if self
++            .connection
++            .as_ref()
++            .is_some_and(|c| !c.base.is_same_scope(base))
++        {
++            return Err(Error::ScopeMismatch);
++        }
++        let sender = self.sender.as_ref().ok_or(Error::UnknownOwnership)?.clone();
++        // Queue adoption refuses foreign existing current/base invoices.
++        sender.try_adopt_connection_base(base)?;
++        let value = unsafe { InnerFuture::new_pointer_acquire(make_acquire_future(None), base)? };
++        Ok(Self {
++            sender: Some(sender.clone()),
++            state: State::Idle(sender),
++            acquire: PollSenderFuture(value, true),
++            connection: Some(PointerConnection {
++                base: base.clone(),
++                send: pointer_send,
++            }),
++        })
++    }
++    /// Consume the SAME previously reserved permit. Refusal returns the exact
++    /// value and retains the exact permit; it never claims a second queue slot.
++    pub fn send_item_connection_control(
++        &mut self,
++        value: tokio::sync::mpsc::NativeMessagePtr,
++        base: &bytes::native_funding::ConnectionControlScopeRef,
++    ) -> Result<
++        (),
++        (
++            bytes::native_funding::Error,
++            tokio::sync::mpsc::NativeMessagePtr,
++        ),
++    > {
++        use bytes::native_funding::Error;
++        if self
++            .connection
++            .as_ref()
++            .map_or(true, |c| !c.base.is_same_scope(base))
++        {
++            return Err((Error::ScopeMismatch, value));
++        }
++        match self.take_state() {
++            State::ReadyToSend(permit) => match permit.send_native(value, base) {
++                Ok(sender) => {
++                    self.state = State::Idle(sender);
++                    Ok(())
++                }
++                Err((error, permit, value)) => {
++                    self.state = State::ReadyToSend(permit);
++                    Err((error, value))
++                }
++            },
++            state => {
++                self.state = state;
++                Err((Error::UnknownOwnership, value))
++            }
++        }
++    }
++}
++#[cfg(feature = "native-current-funding")]
++fn pointer_send(
++    permit: OwnedPermit<tokio::sync::mpsc::NativeMessagePtr>,
++    value: tokio::sync::mpsc::NativeMessagePtr,
++    base: &bytes::native_funding::ConnectionControlScopeRef,
++) -> Result<
++    Sender<tokio::sync::mpsc::NativeMessagePtr>,
++    (
++        bytes::native_funding::Error,
++        OwnedPermit<tokio::sync::mpsc::NativeMessagePtr>,
++        tokio::sync::mpsc::NativeMessagePtr,
++    ),
++> {
++    permit.send_native(value, base)
+ }
+ 
+ impl<T: Send> Sink<T> for PollSender<T> {
 --- /dev/null
 +++ b/src/sync/native_cancellation.rs
 @@ -0,0 +1,234 @@
@@ -256,3 +599,110 @@
 +        }
 +    }
 +}
+--- a/src/sync/reusable_box.rs
++++ b/src/sync/reusable_box.rs
+@@ -11,7 +11,9 @@
+ /// This type lets you replace the future stored in the box without
+ /// reallocating when the size and alignment permits this.
+ pub struct ReusableBoxFuture<'a, T> {
+-    boxed: Pin<Box<dyn Future<Output = T> + Send + 'a>>,
++    boxed: ManuallyDrop<Pin<Box<dyn Future<Output = T> + Send + 'a>>>,
++    #[cfg(feature = "native-current-funding")]
++    native: ManuallyDrop<Option<NativeReusablePayment>>,
+ }
+ 
+ impl<'a, T> ReusableBoxFuture<'a, T> {
+@@ -21,7 +23,9 @@
+         F: Future<Output = T> + Send + 'a,
+     {
+         Self {
+-            boxed: Box::pin(future),
++            boxed: ManuallyDrop::new(Box::pin(future)),
++            #[cfg(feature = "native-current-funding")]
++            native: ManuallyDrop::new(None),
+         }
+     }
+ 
+@@ -47,6 +51,12 @@
+     where
+         F: Future<Output = T> + Send + 'a,
+     {
++        #[cfg(feature = "native-current-funding")]
++        if self.native.is_some() && Layout::for_value(&**self.boxed) != Layout::new::<F>() {
++            // A qualified PollSender pointer future is one concrete source type.
++            // Never free/replace it using an unpriced different future layout.
++            return Err(future);
++        }
+         // If we try to inline the contents of this function, the type checker complains because
+         // the bound `T: 'a` is not satisfied in the call to `pending()`. But by putting it in an
+         // inner function that doesn't have `T` as a generic parameter, we implicitly get the bound
+@@ -60,8 +70,8 @@
+             F: Future + Send + 'a,
+         {
+             // future::Pending<T> is a ZST so this never allocates.
+-            let boxed = mem::replace(&mut this.boxed, Box::pin(future::pending()));
+-            reuse_pin_box(boxed, future, |boxed| this.boxed = Pin::from(boxed))
++            let boxed = mem::replace(&mut *this.boxed, Box::pin(future::pending()));
++            reuse_pin_box(boxed, future, |boxed| *this.boxed = Pin::from(boxed))
+         }
+ 
+         real_try_set(self, future)
+@@ -75,6 +85,58 @@
+     /// Poll the future stored inside this box.
+     pub fn poll(&mut self, cx: &mut Context<'_>) -> Poll<T> {
+         self.get_pin().poll(cx)
++    }
++}
++
++#[cfg(feature = "native-current-funding")]
++struct NativeReusablePayment {
++    charge: bytes::native_funding::Charge,
++    scope: bytes::native_funding::ScopeRef,
++}
++#[cfg(feature = "native-current-funding")]
++impl<'a, T> ReusableBoxFuture<'a, T> {
++    /// Source-private: only PollSender<NativeMessagePtr>'s exact acquire future.
++    pub(crate) unsafe fn adopt_pointer_acquire(
++        &mut self, base: &bytes::native_funding::ConnectionControlScopeRef,
++    ) -> Result<(), bytes::native_funding::Error> {
++        use bytes::native_funding::{AllocationRequest, Error, IpcCharge, RequestedLayout, Role};
++        let scope = unsafe { base.as_source_scope() };
++        if let Some(native) = self.native.as_ref() {
++            return if native.scope.is_same_scope(scope) { Ok(()) } else { Err(Error::ScopeMismatch) };
++        }
++        let actual = [RequestedLayout { role: Role::Backing, layout: Layout::for_value(&**self.boxed) }];
++        let charge = scope.reserve_request(AllocationRequest { actual: &actual, ipc: IpcCharge::Control })?;
++        *self.native = Some(NativeReusablePayment { charge, scope: scope.clone() });
++        Ok(())
++    }
++    pub(crate) unsafe fn new_pointer_acquire<F>(
++        future: F, base: &bytes::native_funding::ConnectionControlScopeRef,
++    ) -> Result<Self, bytes::native_funding::Error>
++    where F: Future<Output = T> + Send + 'a,
++    {
++        use bytes::native_funding::{AllocationRequest, IpcCharge, RequestedLayout, Role};
++        let scope = unsafe { base.as_source_scope() };
++        let actual = [RequestedLayout { role: Role::Backing, layout: Layout::new::<F>() }];
++        let charge = scope.reserve_request(AllocationRequest { actual: &actual, ipc: IpcCharge::Control })?;
++        Ok(Self { boxed: ManuallyDrop::new(Box::pin(future)), native: ManuallyDrop::new(Some(NativeReusablePayment { charge, scope: scope.clone() })) })
++    }
++    pub(crate) fn has_pointer_payment(&self) -> bool { self.native.is_some() }
++}
++impl<T> Drop for ReusableBoxFuture<'_, T> {
++    fn drop(&mut self) {
++        // Consume the actual existing Box in place. No replacement Future,
++        // heap allocation, Output lifetime restriction or ordinary API change.
++        // ManuallyDrop prevents the field glue from double dropping on unwind;
++        // native debt remains manually retained if the real Future destructor panics.
++        unsafe { ManuallyDrop::drop(&mut self.boxed); }
++        #[cfg(feature = "native-current-funding")]
++        {
++            let native = unsafe { ManuallyDrop::take(&mut self.native) };
++            if let Some(NativeReusablePayment { charge, scope }) = native {
++                drop(charge);
++                drop(scope);
++            }
++        }
+     }
+ }
+ 

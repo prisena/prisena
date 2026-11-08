@@ -456,6 +456,14 @@ impl<T> NativeInnerRef<T> {
         scope: &bytes::native_funding::ScopeRef,
         ipc: bytes::native_funding::IpcCharge<'_>,
     ) -> Result<Self, bytes::native_funding::Error> {
+        Self::new_with_source(inner, scope, ipc, false)
+    }
+    fn new_with_source(
+        inner: Inner<T>,
+        scope: &bytes::native_funding::ScopeRef,
+        ipc: bytes::native_funding::IpcCharge<'_>,
+        source: bool,
+    ) -> Result<Self, bytes::native_funding::Error> {
         use bytes::native_funding::{AllocationRequest, RequestedLayout, Role};
         let layout = Self::layout()?;
         // Exact private complete native Cell/Arc layout, from the SAME actual
@@ -464,10 +472,22 @@ impl<T> NativeInnerRef<T> {
             role: Role::Shared,
             layout,
         }];
-        let charge = scope.reserve_request(AllocationRequest {
+        let request = AllocationRequest {
             actual: &actual,
             ipc,
-        })?;
+        };
+        let charge = if source {
+            // SAFETY: actual source constructor selects this fixed operation;
+            // caller's genuine original/source qualification is independent.
+            scope.reserve_source_request(unsafe {
+                bytes::native_funding::SourceAllocationRequest::from_source(
+                    bytes::native_funding::SourceOperation::TokioOneshot,
+                    request,
+                )
+            })?
+        } else {
+            scope.reserve_request(request)?
+        };
         Ok(Self(Some(std::sync::Arc::new(NativeInner {
             inner: std::mem::ManuallyDrop::new(inner),
             charge: std::mem::ManuallyDrop::new(charge),
@@ -496,8 +516,11 @@ impl<T> Drop for NativeInnerRef<T> {
         // If an actual value/waker destructor unwinds, ManuallyDrop retains the
         // real original charge and scope; no false outer-free credit is issued.
         drop(std::mem::ManuallyDrop::into_inner(inner));
-        drop(std::mem::ManuallyDrop::into_inner(charge));
+        // Erased source alias must precede its paired concrete charge owner.
+        // The typed owner can then be the actual source Arc::into_inner final
+        // free before source-shell credit; an erased last-drop cannot prove it.
         drop(std::mem::ManuallyDrop::into_inner(scope));
+        drop(std::mem::ManuallyDrop::into_inner(charge));
     }
 }
 
@@ -696,9 +719,23 @@ pub fn channel<T>() -> (Sender<T>, Receiver<T>) {
     (tx, rx)
 }
 
+/// Exact ordinary oneshot Arc and its actual temporary Inner constructor.
+/// Readonly source shapes only; no original, source grant or channel is made.
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub fn ordinary_channel_requested_layouts<T>(
+) -> Result<[std::alloc::Layout; 2], bytes::native_funding::Error> {
+    let inner = std::alloc::Layout::new::<Inner<T>>();
+    let arc = std::alloc::Layout::new::<[usize; 2]>()
+        .extend(inner)
+        .map_err(|_| bytes::native_funding::Error::Capacity)?
+        .0
+        .pad_to_align();
+    Ok([arc, inner])
+}
+
 /// Exact complete private native oneshot Cell/Arc requested layout. Descriptive
 /// only: no allocation, original payment or source qualification is created.
-#[cfg(all(feature = "native-current-funding", not(loom), not(tokio_unstable)))]
+#[cfg(all(feature = "native-current-funding", not(loom)))]
 pub fn native_channel_layout<T>() -> Result<std::alloc::Layout, bytes::native_funding::Error> {
     NativeInnerRef::<T>::layout()
 }
@@ -707,29 +744,87 @@ pub fn native_channel_layout<T>() -> Result<std::alloc::Layout, bytes::native_fu
 /// source scope. This grants no Source, current, extra allowance or physical
 /// receipt. Both handles retain payment until the actual Cell Arc allocation,
 /// its value and its wakers are physically destroyed.
-#[cfg(all(feature = "native-current-funding", not(loom), not(tokio_unstable)))]
+#[cfg(all(feature = "native-current-funding", not(loom)))]
 pub fn channel_native<T>(
     scope: &bytes::native_funding::ScopeRef,
     ipc: bytes::native_funding::IpcCharge<'_>,
 ) -> Result<(Sender<T>, Receiver<T>), bytes::native_funding::Error> {
-    let inner = InnerRef::Native(NativeInnerRef::new(
-        Inner {
-            state: AtomicUsize::new(State::new().as_usize()),
-            value: UnsafeCell::new(None),
-            tx_task: Task(UnsafeCell::new(MaybeUninit::uninit())),
-            rx_task: Task(UnsafeCell::new(MaybeUninit::uninit())),
-        },
-        scope,
-        ipc,
-    )?);
-    Ok((
-        Sender {
-            inner: Some(inner.clone()),
-        },
-        Receiver { inner: Some(inner) },
-    ))
+    // Actual native source profile does not construct subscriber-owned spans.
+    // With unstable+tracing the ordinary API remains fully traced; this native
+    // source API is explicitly closed BEFORE any reservation/Cell constructor.
+    #[cfg(all(tokio_unstable, feature = "tracing"))]
+    {
+        let _ = (scope, ipc);
+        Err(bytes::native_funding::Error::ScopeMismatch)
+    }
+    #[cfg(not(all(tokio_unstable, feature = "tracing")))]
+    {
+        let inner = InnerRef::Native(NativeInnerRef::new(
+            Inner {
+                state: AtomicUsize::new(State::new().as_usize()),
+                value: UnsafeCell::new(None),
+                tx_task: Task(UnsafeCell::new(MaybeUninit::uninit())),
+                rx_task: Task(UnsafeCell::new(MaybeUninit::uninit())),
+            },
+            scope,
+            ipc,
+        )?);
+        Ok((
+            Sender {
+                inner: Some(inner.clone()),
+            },
+            Receiver { inner: Some(inner) },
+        ))
+    }
 }
 
+/// Exact source constructor working cells; quantities alone do not qualify T.
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub fn native_channel_constructor_working_layouts<T>() -> [std::alloc::Layout; 2] {
+    [
+        std::alloc::Layout::new::<Inner<T>>(),
+        std::alloc::Layout::new::<NativeInner<T>>(),
+    ]
+}
+/// Source-tagged exact Cell factory, for independently qualified concrete callers.
+/// # Safety
+/// Actual caller/source/artifact and SAME original were independently admitted;
+/// full constructor working layouts were paid BEFORE this call. Generic T or
+/// equal layout cannot authorize a source or select an original account.
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub unsafe fn channel_source_native<T>(
+    scope: &bytes::native_funding::ScopeRef,
+    ipc: bytes::native_funding::IpcCharge<'_>,
+) -> Result<(Sender<T>, Receiver<T>), bytes::native_funding::Error> {
+    // Actual native source profile does not construct subscriber-owned spans.
+    // With unstable+tracing the ordinary API remains fully traced; this native
+    // source API is explicitly closed BEFORE any reservation/Cell constructor.
+    #[cfg(all(tokio_unstable, feature = "tracing"))]
+    {
+        let _ = (scope, ipc);
+        Err(bytes::native_funding::Error::ScopeMismatch)
+    }
+    #[cfg(not(all(tokio_unstable, feature = "tracing")))]
+    {
+        let inner = InnerRef::Native(NativeInnerRef::new_with_source(
+            Inner {
+                state: AtomicUsize::new(State::new().as_usize()),
+                value: UnsafeCell::new(None),
+                tx_task: Task(UnsafeCell::new(MaybeUninit::uninit())),
+                rx_task: Task(UnsafeCell::new(MaybeUninit::uninit())),
+            },
+            scope,
+            ipc,
+            true,
+        )?);
+        Ok((
+            Sender {
+                inner: Some(inner.clone()),
+            },
+            Receiver { inner: Some(inner) },
+        ))
+    }
+}
 impl<T> Sender<T> {
     /// Attempts to send a value on this channel, returning it back if it could
     /// not be sent.

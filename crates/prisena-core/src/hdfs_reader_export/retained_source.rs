@@ -426,3 +426,8 @@ mod notification;
 pub(crate) use notification::{
     FormatRetirementSink, SourceRetirementSink, SourceTransferController,
 };
+
+pub use notification::{
+    NativeInitialRetirementSourceRequirements, native_initial_retirement_source_requirements,
+    visit_native_initial_retirement_source_rows,
+};

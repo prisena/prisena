@@ -61,6 +61,8 @@ struct State {
     fault: bool,
     value_keeper: Option<crate::hdfs_value_retirement::ValueKeeper>,
     keeper_registered: bool,
+    cancellation_control: Option<crate::hdfs_execution::InitialCancellationCustody>,
+    native_events: Option<crate::native_job_events::NativeJobEventKeeper>,
 }
 pub(crate) struct ReaderRetirement {
     channel: u64,
@@ -382,6 +384,8 @@ impl ReaderRetirement {
             !s.fault
                 && s.outbound.is_none()
                 && s.value_keeper.is_none()
+                && s.cancellation_control.is_none()
+                && s.native_events.is_none()
                 && s.sent == if self.role == Role::SourceRoot { 1 } else { 3 }
         })
     }
@@ -423,6 +427,84 @@ impl ReaderRetirement {
         self.changed.notify_waiters();
         Ok(())
     }
+    pub(crate) fn retain_native_events(
+        &self,
+        keeper: crate::native_job_events::NativeJobEventKeeper,
+    ) -> Result<
+        (),
+        (
+            HdfsExecutionError,
+            crate::native_job_events::NativeJobEventKeeper,
+        ),
+    > {
+        let mut state = match self.state.lock() {
+            Ok(state) => state,
+            Err(_) => return Err((HdfsExecutionError::Invariant, keeper)),
+        };
+        if self.role != Role::OpenImport || state.native_events.is_some() || state.sent & 2 != 0 {
+            return Err((HdfsExecutionError::Authority, keeper));
+        }
+        state.native_events = Some(keeper);
+        drop(state);
+        self.changed.notify_waiters();
+        Ok(())
+    }
+    pub(crate) fn reap_native_events(&self) -> Result<bool, HdfsExecutionError> {
+        let keeper = self
+            .state
+            .lock()
+            .map_err(|_| HdfsExecutionError::Invariant)?
+            .native_events
+            .take();
+        let Some(mut keeper) = keeper else {
+            return Ok(false);
+        };
+        if keeper.try_retire() {
+            drop(keeper);
+            Ok(false)
+        } else {
+            self.state
+                .lock()
+                .map_err(|_| HdfsExecutionError::Invariant)?
+                .native_events = Some(keeper);
+            Ok(true)
+        }
+    }
+    pub(crate) fn retain_initial_cancellation(
+        &self,
+        control: crate::hdfs_execution::InitialCancellationCustody,
+    ) -> Result<(), HdfsExecutionError> {
+        if self.role != Role::OpenImport || control.pregrant() != self.identity.pregrant {
+            return Err(HdfsExecutionError::Authority);
+        }
+        self.update(|state| {
+            if state.cancellation_control.is_some() {
+                return Err(HdfsExecutionError::Invariant);
+            }
+            state.cancellation_control = Some(control);
+            Ok(())
+        })
+    }
+    pub(crate) fn reap_initial_cancellation(&self) -> Result<bool, HdfsExecutionError> {
+        let control = self
+            .state
+            .lock()
+            .map_err(|_| HdfsExecutionError::Invariant)?
+            .cancellation_control
+            .take();
+        let Some(mut control) = control else {
+            return Ok(false);
+        };
+        if control.try_retire() {
+            drop(control);
+            return Ok(true);
+        }
+        self.state
+            .lock()
+            .map_err(|_| HdfsExecutionError::Invariant)?
+            .cancellation_control = Some(control);
+        Ok(true)
+    }
     pub(crate) fn reap_value(&self) -> Result<bool, HdfsExecutionError> {
         let keeper = self
             .state
@@ -460,6 +542,9 @@ impl ReaderRetirement {
     }
     pub(crate) fn source_reference(&self) -> &str {
         self.identity.source.get()
+    }
+    pub(crate) fn changed_signal(&self) -> Arc<tokio::sync::Notify> {
+        self.changed.clone()
     }
     pub(crate) fn channel(&self) -> u64 {
         self.channel

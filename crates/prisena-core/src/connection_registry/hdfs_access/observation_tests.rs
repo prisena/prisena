@@ -82,6 +82,7 @@ pub(in crate::connection_registry::hdfs_access) fn retained_source_metadata_bloc
 
 #[test]
 fn hd10_requested_layout_is_admitted_before_allocation_and_retained_through_free() {
+    let _serial = super::super::tests::TEST_LOCK.blocking_lock();
     let account = ledger::HdfsAggregate::global()
         .begin_host_operation(Instant::now() + Duration::from_secs(15))
         .unwrap();

@@ -1,0 +1,328 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -94,11 +94,20 @@
+ 
+ use try_lock::TryLock;
+ 
++/// Actual source-owned ordinary Arc adoption and outside physical retirement.
++/// These interfaces grant neither an account nor source/profile eligibility.
++pub mod native;
++
++struct TaskState {
++    waker:Option<Waker>,
++    native:Option<native::Marker>,
++}
++
+ /// Create a new `want` channel.
+ pub fn new() -> (Giver, Taker) {
+     let inner = Arc::new(Inner {
+         state: AtomicUsize::new(State::Idle.into()),
+-        task: TryLock::new(None),
++        task: TryLock::new(TaskState{waker:None,native:None}),
+     });
+     let inner2 = inner.clone();
+     (
+@@ -168,7 +177,7 @@
+ 
+ struct Inner {
+     state: AtomicUsize,
+-    task: TryLock<Option<Waker>>,
++    task: TryLock<TaskState>,
+ }
+ 
+ // ===== impl Giver ======
+@@ -212,11 +221,11 @@
+                         );
+                         // If it's still the first state (Idle or Give), park current task.
+                         if old == Ok(state.into()) {
+-                            let park = locked.as_ref()
++                            let park = locked.waker.as_ref()
+                                 .map(|w| !w.will_wake(cx.waker()))
+                                 .unwrap_or(true);
+                             if park {
+-                                let old = mem::replace(&mut *locked, Some(cx.waker().clone()));
++                                let old = mem::replace(&mut locked.waker, Some(cx.waker().clone()));
+                                 drop(locked);
+                                 if let Some(prev_task) = old {
+                                     // there was an old task parked here.
+@@ -345,7 +354,7 @@
+             State::Give => {
+                 loop {
+                     if let Some(mut locked) = self.inner.task.try_lock_explicit(SeqCst, SeqCst) {
+-                        if let Some(task) = locked.take() {
++                        if let Some(task) = locked.waker.take() {
+                             drop(locked);
+                             task.wake();
+                         }
+--- /dev/null
++++ b/src/native.rs
+@@ -0,0 +1,160 @@
++//! Source-owned cold adoption of the existing `want::Inner` Arc. This module
++//! creates no account, credit, Source, connection or reader qualification.
++use super::{Inner,SharedGiver};
++use std::{alloc::Layout,any::Any,fmt,mem::ManuallyDrop,ptr::NonNull,sync::Arc};
++
++/// Closed source-adoption errors; none owns an allocated message or cause.
++#[derive(Clone,Copy,Debug,Eq,PartialEq)]
++pub enum Error{
++    /// Existing source task lock is in use; no ordinary fallback is allowed.
++    Busy,
++    /// The actual retained `want` object or original sponsor differs.
++    Foreign,
++    /// This source already has an outside physical keeper.
++    Installed,
++    /// Requested source layout arithmetic is not representable.
++    Layout,
++}
++impl fmt::Display for Error{fn fmt(&self,f:&mut fmt::Formatter<'_>)->fmt::Result{f.write_str("want source adoption refused")}}
++impl std::error::Error for Error{}
++
++/// Actual independently prepaid owner, including its own concrete Box. A
++/// generic want object, `Any`, source label or requested Layout is never money.
++///
++/// # Safety
++/// The named actual Hyper/Host caller proved same inherited IO/source/epoch and
++/// committed the real SAME original loan for the complete Arc allocation and
++/// owner Box BEFORE installing native use. `same_original` only compares that
++/// retained real original; it may not mint credit or trust a peer amount. It is
++/// called under the original source TryLock, serialized with every other native
++/// source identity access. `destroy` physically consumes its real Box before
++/// returning its real original loan, after the actual entire Want Arc is gone.
++/// Panic/unknown custody must preserve the complete original owner/debt.
++pub unsafe trait Owner:Send+'static{
++    /// Compare only the actual retained original supplied by the named caller.
++    fn same_original(&self,original:&dyn Any)->bool;
++    /// Consume the actual Box after complete source physical destruction.
++    fn destroy(self:Box<Self>);
++    /// Consume a returned NEVER-installed Owner Box. The cold-adoption API's
++    /// Err guarantees this owner was never published; only its prospective
++    /// unused claims may retire after its actual Box is physically freed.
++    /// This is NOT permitted after successful native adoption/publication.
++    fn discard_uninstalled(self:Box<Self>);
++}
++/// Non-owning source marker to the outside keeper's actual stable Owner Box.
++/// The existing TryLock serializes every read/install; no new lock is created.
++pub(crate) struct Marker(NonNull<dyn Owner>);
++// SAFETY: private installation requires a Send Owner. All dereferences occur
++// under the SAME existing TryLock; retirement has exclusive final Arc custody.
++unsafe impl Send for Marker{}
++// SAFETY: access is serialized as above, not arbitrary shared Owner access.
++unsafe impl Sync for Marker{}
++impl Marker{
++    fn matches(&self,original:&dyn Any)->bool{
++        // SAFETY: outside keeper retains the complete stable Box until actual
++        // Arc free. Unknown keeper Drop leaks both Arc and owner, preserving it.
++        unsafe{self.0.as_ref()}.same_original(original)
++    }
++}
++/// Source-independent quantity of the exact complete private Arc request.
++/// This assumes the pinned selected std Arc header (two atomic usize fields)
++/// just like the named application Arc helpers; selection/backend provenance
++/// must be separately verified. There is no OS mutex or guessed 71-byte cost.
++pub fn requested_arc_layout()->Result<Layout,Error>{
++    Layout::new::<[usize;2]>().extend(Layout::new::<Inner>()).map(|(layout,_)|layout.pad_to_align()).map_err(|_|Error::Layout)
++}
++/// Exact inline outside-keeper representation. Its containing actual Host
++/// Registry allocation has a separate whole-owner invoice and physical fence.
++pub fn requested_keeper_layout()->Layout{Layout::new::<Retirement>()}
++
++/// Outside keeper of the SAME actual existing Arc and prepaid Owner Box. It
++/// exports no Arc/Weak/raw pointer and holds no payload, account or new queue.
++/// Its consuming path proves actual Arc allocation free before original credit.
++pub struct Retirement{
++    inner:Option<Arc<Inner>>,
++    owner:ManuallyDrop<Option<Box<dyn Owner>>>,
++}
++impl Retirement{
++    /// Consume only after every real Giver/SharedGiver/Taker/borrowed Want is
++    /// gone. A surviving source alias returns this SAME keeper/whole loan.
++    /// Taker's original close/wake runs on its own Drop before this final fence.
++    pub fn try_retire(mut self)->Result<(),Self>{
++        let inner=match self.inner.take(){Some(inner)=>inner,None=>return Err(self)};
++        let inner=match Arc::try_unwrap(inner){Ok(inner)=>inner,Err(inner)=>{self.inner=Some(inner);return Err(self);}};
++        // Arc::try_unwrap physically frees its complete Arc request before
++        // returning Inner. No Weak handle exists anywhere in this source API.
++        // Waker/TryLock state then dies before the actual owner Box/loan.
++        drop(inner);
++        // SAFETY: unique consuming path after actual complete Arc and fields.
++        if let Some(owner)=std::mem::replace(&mut *self.owner,None){owner.destroy();}
++        Ok(())
++    }
++}
++impl Drop for Retirement{
++    fn drop(&mut self){
++        // Unknown Drop cannot credit live source storage or leave its raw
++        // marker dangling. Retain BOTH complete outside owner and actual Arc.
++        if let Some(inner)=self.inner.take(){std::mem::forget(inner);}
++        // SAFETY: owning field taken once; retaining it performs no callbacks.
++        if let Some(owner)=unsafe{ManuallyDrop::take(&mut self.owner)}{std::mem::forget(owner);}
++    }
++}
++impl fmt::Debug for Retirement{fn fmt(&self,f:&mut fmt::Formatter<'_>)->fmt::Result{f.debug_struct("WantRetirement").finish_non_exhaustive()}}
++impl SharedGiver{
++    /// Check only this SAME actual retained source object and its previously
++    /// installed original. This pure observation grants no loan or admission.
++    pub fn native_is_original(&self,expected:&Self,original:&dyn Any)->Result<bool,Error>{
++        if !Arc::ptr_eq(&self.inner,&expected.inner){return Err(Error::Foreign);}
++        let state=self.inner.task.try_lock_explicit(std::sync::atomic::Ordering::SeqCst,std::sync::atomic::Ordering::SeqCst).ok_or(Error::Busy)?;
++        match &state.native{Some(marker) if marker.matches(original)=>Ok(true),Some(_)=>Err(Error::Foreign),None=>Ok(false)}
++    }
++    /// Adopt this actual ordinary-born source only once, retaining its real
++    /// complete prepaid Owner OUTSIDE the Arc. No new allocation is performed.
++    ///
++    /// # Safety
++    /// The actual named caller proved ordinary birth/before first native use,
++    /// source/inherited-IO identity and same original payment independently.
++    /// The supplied concrete Owner Box and complete requested Arc layout were
++    /// genuinely prepaid before construction/native adoption. `expected` is a
++    /// separately captured alias of THIS exact actual source, not a fabricated
++    /// label. The caller retains the returned whole keeper outside all source
++    /// owning Roots until its consuming physical path succeeds. No generic
++    /// want object, `Any`, amount, numeric epoch or layout supplies a payer.
++    pub unsafe fn try_adopt_prepaid_owner(&self,expected:&Self,original:&dyn Any,mut owner:Box<dyn Owner>)->Result<Retirement,(Error,Box<dyn Owner>)>{
++        if !Arc::ptr_eq(&self.inner,&expected.inner)||!owner.same_original(original){return Err((Error::Foreign,owner));}
++        let mut state=match self.inner.task.try_lock_explicit(std::sync::atomic::Ordering::SeqCst,std::sync::atomic::Ordering::SeqCst){Some(state)=>state,None=>return Err((Error::Busy,owner))};
++        if state.native.is_some(){return Err((Error::Installed,owner));}
++        let marker=Marker(NonNull::from(owner.as_mut()));
++        let retirement=Retirement{inner:Some(self.inner.clone()),owner:ManuallyDrop::new(Some(owner))};
++        state.native=Some(marker);Ok(retirement)
++    }
++}
++
++#[cfg(test)]
++mod source_busy_tests{
++    use super::*;
++    use std::sync::atomic::{AtomicBool,Ordering};
++    struct Original;
++    struct Uninstalled(Arc<AtomicBool>);
++    unsafe impl Owner for Uninstalled{
++        fn same_original(&self,original:&dyn Any)->bool{original.is::<Original>()}
++        fn destroy(self:Box<Self>){panic!("unpublished source owner cannot use published destroy")}
++        fn discard_uninstalled(self:Box<Self>){
++            #[inline(never)]#[allow(clippy::boxed_local)]fn unbox(value:Box<Uninstalled>)->Uninstalled{*value}
++            unbox(self).0.store(true,Ordering::SeqCst);
++        }
++    }
++    #[test]
++    fn actual_same_existing_trylock_busy_returns_same_unpublished_owner_no_ordinary_fallback(){
++        let(giver,taker)=crate::new();let shared=giver.shared();let discarded=Arc::new(AtomicBool::new(false));
++        let owner:Box<dyn Owner>=Box::new(Uninstalled(discarded.clone()));let pointer=&*owner as *const dyn Owner as *const () as usize;
++        let lock=shared.inner.task.try_lock_explicit(Ordering::SeqCst,Ordering::SeqCst).unwrap();
++        assert_eq!(shared.native_is_original(&shared,&Original),Err(Error::Busy));
++        let(error,owner)=unsafe{shared.try_adopt_prepaid_owner(&shared,&Original,owner)}.unwrap_err();
++        assert_eq!(error,Error::Busy);assert_eq!(&*owner as *const dyn Owner as *const () as usize,pointer);assert!(!discarded.load(Ordering::SeqCst));drop(lock);
++        assert!(!shared.native_is_original(&shared,&Original).unwrap());owner.discard_uninstalled();assert!(discarded.load(Ordering::SeqCst));drop(shared);drop(taker);
++    }
++}
++
++#[cfg(test)]
++mod lifecycle_system_tests;
+--- /dev/null
++++ b/src/native/lifecycle_system_tests.rs
+@@ -0,0 +1,106 @@
++//! Test-only actual source pointers/layouts/generation observer. No product
++//! layout, feature, API, payment implementation or default behavior changes.
++use crate::{native::{self,Owner},SharedGiver,Taker};
++use std::{alloc::{GlobalAlloc,Layout,System},any::Any,cell::Cell,sync::{Arc,Mutex,atomic::{AtomicU64,AtomicUsize,Ordering}},task::{Context,Poll,Wake,Waker}};
++static SERIAL:Mutex<()>=Mutex::new(());
++static NEXT:AtomicU64=AtomicU64::new(1);static ACTIVE:AtomicU64=AtomicU64::new(0);
++static EVENT_COUNT:AtomicUsize=AtomicUsize::new(0);static OWNER_COUNT:AtomicUsize=AtomicUsize::new(0);
++struct Slot{pointer:AtomicUsize,size:AtomicUsize,align:AtomicUsize,generation:AtomicU64}
++impl Slot{const fn empty()->Self{Self{pointer:AtomicUsize::new(0),size:AtomicUsize::new(0),align:AtomicUsize::new(0),generation:AtomicU64::new(0)}}}
++static EVENTS:[Slot;16]=[const{Slot::empty()};16];static KEYS:[Slot;8]=[const{Slot::empty()};8];static FREED:[AtomicU64;8]=[const{AtomicU64::new(0)};8];
++thread_local!{static ARM:Cell<bool>=const{Cell::new(false)};}
++#[derive(Clone,Copy)]struct Snapshot{pointer:usize,size:usize,align:usize,generation:u64}
++fn snapshot(slot:&Slot)->Snapshot{Snapshot{pointer:slot.pointer.load(Ordering::SeqCst),size:slot.size.load(Ordering::SeqCst),align:slot.align.load(Ordering::SeqCst),generation:slot.generation.load(Ordering::SeqCst)}}
++fn same(a:Snapshot,b:Snapshot)->bool{a.pointer==b.pointer&&a.size==b.size&&a.align==b.align&&a.generation==b.generation}
++fn store(slot:&Slot,key:Snapshot){slot.pointer.store(key.pointer,Ordering::SeqCst);slot.size.store(key.size,Ordering::SeqCst);slot.align.store(key.align,Ordering::SeqCst);slot.generation.store(key.generation,Ordering::SeqCst);}
++struct Observed;
++unsafe impl GlobalAlloc for Observed{
++    unsafe fn alloc(&self,layout:Layout)->*mut u8{
++        let pointer=unsafe{System.alloc(layout)};let generation=ACTIVE.load(Ordering::SeqCst);
++        if generation!=0&&ARM.try_with(Cell::get).unwrap_or(false){let index=EVENT_COUNT.fetch_add(1,Ordering::SeqCst);if index<EVENTS.len(){store(&EVENTS[index],Snapshot{pointer:pointer as usize,size:layout.size(),align:layout.align(),generation});}}
++        pointer
++    }
++    unsafe fn dealloc(&self,pointer:*mut u8,layout:Layout){
++        // Bind the FULL exact key BEFORE actual System free. Never reread a
++        // mutable global pointer after free and assign that event to a reused
++        // allocation or another scoped generation.
++        let generation=ACTIVE.load(Ordering::SeqCst);let before: [Snapshot;8]=std::array::from_fn(|i|snapshot(&KEYS[i]));
++        let matched:[bool;8]=std::array::from_fn(|i|generation!=0&&before[i].generation==generation&&before[i].pointer==pointer as usize&&before[i].size==layout.size()&&before[i].align==layout.align());
++        unsafe{System.dealloc(pointer,layout)};
++        for i in 0..8{if matched[i]&&ACTIVE.load(Ordering::SeqCst)==generation&&same(snapshot(&KEYS[i]),before[i]){FREED[i].store(generation,Ordering::SeqCst);}}
++    }
++}
++#[global_allocator]static ALLOCATOR:Observed=Observed;
++fn begin(){let generation=NEXT.fetch_add(1,Ordering::SeqCst);ACTIVE.store(generation,Ordering::SeqCst);EVENT_COUNT.store(0,Ordering::SeqCst);OWNER_COUNT.store(0,Ordering::SeqCst);for i in 0..8{store(&KEYS[i],Snapshot{pointer:0,size:0,align:0,generation:0});FREED[i].store(0,Ordering::SeqCst);}}
++fn finish(){ARM.with(|arm|arm.set(false));ACTIVE.store(0,Ordering::SeqCst);}
++fn bind(index:usize,pointer:usize,layout:Layout){
++    let key=Snapshot{pointer,size:layout.size(),align:layout.align(),generation:ACTIVE.load(Ordering::SeqCst)};
++    let events=EVENT_COUNT.load(Ordering::SeqCst).min(EVENTS.len());assert_eq!((0..events).filter(|i|same(snapshot(&EVENTS[*i]),key)).count(),1,"actual constructor pointer/Layout must bind exactly one real System allocation event in this generation");store(&KEYS[index],key);
++}
++fn freed(index:usize)->bool{FREED[index].load(Ordering::SeqCst)==ACTIVE.load(Ordering::SeqCst)&&ACTIVE.load(Ordering::SeqCst)!=0}
++fn born()->(SharedGiver,Taker){
++    ARM.with(|arm|arm.set(true));let(giver,taker)=crate::new();ARM.with(|arm|arm.set(false));let shared=giver.shared();
++    // Exact actual Arc data pointer from this REAL constructor, inside its
++    // source-private test module. The selected source's actual Arc header
++    // offset/Layout is verified against the real recorded allocator request.
++    let offset=Layout::new::<[usize;2]>().extend(Layout::new::<super::super::Inner>()).unwrap().1;
++    let pointer=(Arc::as_ptr(&shared.inner) as usize).checked_sub(offset).unwrap();bind(0,pointer,native::requested_arc_layout().unwrap());(shared,taker)
++}
++struct Original{live:AtomicUsize,credits:AtomicUsize,limit:usize}
++struct Paid{original:Arc<Original>,amount:usize,slot:usize,generation:u64,panic:bool}
++unsafe impl Owner for Paid{
++    fn same_original(&self,original:&dyn Any)->bool{original.downcast_ref::<Arc<Original>>().is_some_and(|actual|Arc::ptr_eq(actual,&self.original))}
++    fn destroy(self:Box<Self>){
++        #[inline(never)]#[allow(clippy::boxed_local)]fn unbox(value:Box<Paid>)->Paid{*value}
++        let value=unbox(self);assert_eq!(ACTIVE.load(Ordering::SeqCst),value.generation);assert!(freed(value.slot));assert!(freed(0),"actual complete source Arc System free BEFORE published original credit");assert!(!value.panic,"intentional actual owner panic after physical Box free");value.original.live.fetch_sub(value.amount,Ordering::SeqCst);value.original.credits.fetch_add(1,Ordering::SeqCst);
++    }
++    fn discard_uninstalled(self:Box<Self>){
++        #[inline(never)]#[allow(clippy::boxed_local)]fn unbox(value:Box<Paid>)->Paid{*value}
++        let value=unbox(self);assert_eq!(ACTIVE.load(Ordering::SeqCst),value.generation);assert!(freed(value.slot));assert!(!freed(0),"only a genuine prospective UNUSED claim may retire with ordinary Arc live");value.original.live.fetch_sub(value.amount,Ordering::SeqCst);value.original.credits.fetch_add(1,Ordering::SeqCst);
++    }
++}
++fn make_original(limit:usize)->Arc<Original>{Arc::new(Original{live:AtomicUsize::new(0),credits:AtomicUsize::new(0),limit})}
++fn owner(original:&Arc<Original>,panic:bool)->Result<Box<dyn Owner>,()> {
++    let amount=native::requested_arc_layout().unwrap().size()+Layout::new::<Paid>().size();
++    original.live.fetch_update(Ordering::SeqCst,Ordering::SeqCst,|live|live.checked_add(amount).filter(|total|*total<=original.limit)).map_err(|_|())?;
++    let slot=1+OWNER_COUNT.fetch_add(1,Ordering::SeqCst);assert!(slot<KEYS.len());let generation=ACTIVE.load(Ordering::SeqCst);
++    ARM.with(|arm|arm.set(true));let owner=Box::new(Paid{original:original.clone(),amount,slot,generation,panic});ARM.with(|arm|arm.set(false));
++    bind(slot,&*owner as *const Paid as usize,Layout::new::<Paid>());Ok(owner)
++}
++#[test]
++fn actual_arc_late_alias_close_generation_ptr_layout_system_free_before_published_credit(){
++    let _serial=SERIAL.lock().unwrap();begin();let(shared,taker)=born();let expected=shared.clone();let original=make_original(usize::MAX);
++    let keeper=unsafe{shared.try_adopt_prepaid_owner(&expected,&original,owner(&original,false).unwrap())}.unwrap_or_else(|_|panic!("actual source adoption"));let keeper=keeper.try_retire().unwrap_err();assert!(!freed(0));drop(taker);assert!(shared.is_canceled());drop(shared);let keeper=keeper.try_retire().unwrap_err();assert!(original.live.load(Ordering::SeqCst)>0);drop(expected);keeper.try_retire().unwrap();assert!(freed(0));assert_eq!(original.live.load(Ordering::SeqCst),0);finish();
++}
++#[test]
++fn actual_same_object_foreign_original_rejected_with_same_box_and_no_marker(){
++    let _serial=SERIAL.lock().unwrap();begin();let(shared,taker)=born();let original=make_original(usize::MAX);let foreign=make_original(usize::MAX);
++    let paid=owner(&original,false).unwrap();let pointer=&*paid as *const dyn Owner as *const () as usize;
++    let(error,paid)=unsafe{shared.try_adopt_prepaid_owner(&shared,&foreign,paid)}.unwrap_err();assert_eq!(error,native::Error::Foreign);assert_eq!(&*paid as *const dyn Owner as *const () as usize,pointer);assert!(!shared.native_is_original(&shared,&original).unwrap());assert_eq!(foreign.live.load(Ordering::SeqCst),0);paid.discard_uninstalled();assert_eq!(original.live.load(Ordering::SeqCst),0);drop(shared);drop(taker);finish();
++}
++#[test]
++fn actual_foreign_want_object_refuses_no_install_no_new_original(){
++    let _serial=SERIAL.lock().unwrap();begin();let(shared,taker)=born();let(other,other_taker)=crate::new();let foreign=other.shared();let original=make_original(usize::MAX);let paid=owner(&original,false).unwrap();let(error,paid)=unsafe{shared.try_adopt_prepaid_owner(&foreign,&original,paid)}.unwrap_err();assert_eq!(error,native::Error::Foreign);paid.discard_uninstalled();assert_eq!(original.live.load(Ordering::SeqCst),0);assert!(!shared.native_is_original(&shared,&original).unwrap());drop(foreign);drop(other_taker);drop(shared);drop(taker);finish();
++}
++#[test]
++fn actual_capacity_refusal_before_owner_ctor_zero_box_and_ordinary_source_preserved(){
++    let _serial=SERIAL.lock().unwrap();begin();let(shared,taker)=born();let original=make_original(0);let events=EVENT_COUNT.load(Ordering::SeqCst);assert!(owner(&original,false).is_err());assert_eq!(EVENT_COUNT.load(Ordering::SeqCst),events);assert_eq!(OWNER_COUNT.load(Ordering::SeqCst),0);assert_eq!(original.live.load(Ordering::SeqCst),0);assert!(!shared.native_is_original(&shared,&original).unwrap());drop(shared);drop(taker);finish();
++}
++#[test]
++fn actual_installed_duplicate_only_unused_new_owner_returns_old_published_loan_stays(){
++    let _serial=SERIAL.lock().unwrap();begin();let(shared,taker)=born();let original=make_original(usize::MAX);let keeper=unsafe{shared.try_adopt_prepaid_owner(&shared,&original,owner(&original,false).unwrap())}.unwrap_or_else(|_|panic!("first actual source"));let held=original.live.load(Ordering::SeqCst);let(error,unused)=unsafe{shared.try_adopt_prepaid_owner(&shared,&original,owner(&original,false).unwrap())}.unwrap_err();assert_eq!(error,native::Error::Installed);unused.discard_uninstalled();assert_eq!(original.live.load(Ordering::SeqCst),held);assert!(!freed(1));assert!(freed(2));assert!(!freed(0));drop(shared);drop(taker);keeper.try_retire().unwrap();assert!(freed(1));assert_eq!(original.live.load(Ordering::SeqCst),0);finish();
++}
++#[test]
++fn actual_published_later_failure_unknown_drop_retains_whole_arc_owner_and_debt(){
++    let _serial=SERIAL.lock().unwrap();begin();let(shared,taker)=born();let original=make_original(usize::MAX);let keeper=unsafe{shared.try_adopt_prepaid_owner(&shared,&original,owner(&original,false).unwrap())}.unwrap_or_else(|_|panic!("actual source"));let held=original.live.load(Ordering::SeqCst);drop(keeper);assert!(shared.native_is_original(&shared,&original).unwrap());drop(shared);drop(taker);assert!(!freed(0));assert!(!freed(1));assert_eq!(original.live.load(Ordering::SeqCst),held);assert_eq!(original.credits.load(Ordering::SeqCst),0);finish();
++}
++#[test]
++fn actual_owner_panic_after_source_and_owner_system_free_never_credits_original(){
++    let _serial=SERIAL.lock().unwrap();begin();let(shared,taker)=born();let original=make_original(usize::MAX);let keeper=unsafe{shared.try_adopt_prepaid_owner(&shared,&original,owner(&original,true).unwrap())}.unwrap_or_else(|_|panic!("actual source"));drop(shared);drop(taker);assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(||keeper.try_retire())).is_err());assert!(freed(0));assert!(freed(1));assert!(original.live.load(Ordering::SeqCst)>0);assert_eq!(original.credits.load(Ordering::SeqCst),0);finish();
++}
++struct CountWake(AtomicUsize);impl Wake for CountWake{fn wake(self:Arc<Self>){self.0.fetch_add(1,Ordering::SeqCst);}fn wake_by_ref(self:&Arc<Self>){self.0.fetch_add(1,Ordering::SeqCst);}}
++#[test]fn ordinary_shared_clones_cancel(){let _serial=SERIAL.lock().unwrap();let(giver,mut taker)=crate::new();let shared=giver.shared();let clone=shared.clone();taker.want();assert!(clone.is_wanting());taker.cancel();assert!(shared.is_canceled());assert!(clone.is_canceled());}
++#[test]fn ordinary_moving_waker_notifies_both(){let _serial=SERIAL.lock().unwrap();let(mut giver,mut taker)=crate::new();let a=Arc::new(CountWake(AtomicUsize::new(0)));let b=Arc::new(CountWake(AtomicUsize::new(0)));let wa=Waker::from(a.clone());let wb=Waker::from(b.clone());assert!(giver.poll_want(&mut Context::from_waker(&wa)).is_pending());assert!(giver.poll_want(&mut Context::from_waker(&wb)).is_pending());assert_eq!(a.0.load(Ordering::SeqCst),1);taker.want();assert_eq!(b.0.load(Ordering::SeqCst),1);assert!(matches!(giver.poll_want(&mut Context::from_waker(&wb)),Poll::Ready(Ok(()))));}
++#[test]fn ordinary_cross_thread_close_wakes_actual_task(){let _serial=SERIAL.lock().unwrap();let(mut giver,taker)=crate::new();let wake=Arc::new(CountWake(AtomicUsize::new(0)));let waker=Waker::from(wake.clone());assert!(giver.poll_want(&mut Context::from_waker(&waker)).is_pending());std::thread::spawn(move||drop(taker)).join().unwrap();assert_eq!(wake.0.load(Ordering::SeqCst),1);assert!(matches!(giver.poll_want(&mut Context::from_waker(&waker)),Poll::Ready(Err(_))));}
++#[test]fn ordinary_give_resets_want_not_close(){let _serial=SERIAL.lock().unwrap();let(giver,mut taker)=crate::new();assert!(!giver.give());taker.want();assert!(giver.give());assert!(!giver.give());assert!(!giver.is_canceled());taker.want();assert!(giver.is_wanting());}
++#[test]fn ordinary_repeat_want_all_shared_close(){let _serial=SERIAL.lock().unwrap();let(giver,mut taker)=crate::new();let shared=giver.shared();let one=shared.clone();let two=shared.clone();taker.want();taker.want();assert!(one.is_wanting());assert!(two.is_wanting());taker.cancel();assert!(shared.is_canceled());assert!(one.is_canceled());assert!(two.is_canceled());}

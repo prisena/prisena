@@ -109,9 +109,16 @@ impl SourceRetirementSink {
         let source_payment = retirement
             .debt
             .source_account
-            .reserve_owned(node_bytes::<Self>()?)
+            .reserve_source_retirement_notification()
             .map_err(|_| WorkerConnectionError::CapacityExceeded)?;
-        control.reserve_notification(node_bytes::<ImportRetirementSink>()?)?;
+        if !retirement
+            .debt
+            .source_account
+            .matches_source_retirement_notification(&source_payment)
+        {
+            return Err(WorkerConnectionError::InvalidRequest);
+        }
+        control.reserve_notification()?;
         let controller = SourceTransferController {
             retirement: HdfsSourceRetirement {
                 debt: retirement.debt.clone(),
@@ -320,7 +327,7 @@ impl FormatRetirementSink {
             },
         )?;
         settlement
-            .begin_receiver(bytes, 0)
+            .begin_receiver(bytes, RetirementNode::<Self>::early_ipc_capacity_bytes())
             .map_err(|_| WorkerConnectionError::CapacityExceeded)?;
         Ok(Box::new(node))
     }
@@ -455,3 +462,9 @@ impl SourceImportControl {
         Ok(state.producer.retain())
     }
 }
+
+mod source_requirements;
+pub use source_requirements::{
+    NativeInitialRetirementSourceRequirements, native_initial_retirement_source_requirements,
+    visit_native_initial_retirement_source_rows,
+};

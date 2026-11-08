@@ -168,6 +168,16 @@ impl std::fmt::Display for Code {
 // ===== impl Status =====
 
 impl Status {
+    /// Pure actual empty-message StatusInner Box source layout. This creates
+    /// no status, caller qualification, original account or financial credit.
+    pub fn native_empty_status_requested_layout() -> std::alloc::Layout {
+        std::alloc::Layout::new::<StatusInner>()
+    }
+    /// Read-only identity of this actual Box allocation for the source/System
+    /// oracle. No free/credit/current/source qualification is implied.
+    pub fn native_status_backing_address(&self) -> usize {
+        (&*self.0 as *const StatusInner) as usize
+    }
     /// Create a new `Status` with the associated code and message.
     pub fn new(code: Code, message: impl Into<String>) -> Status {
         StatusInner {

@@ -7,6 +7,8 @@ pub(crate) use hyper::rt::Executor;
 #[derive(Clone)]
 pub(crate) struct SharedExec {
     inner: Arc<dyn Executor<BoxFuture<'static, ()>> + Send + Sync + 'static>,
+    // Set ONLY by this source-owned default constructor, never generic E type/layout.
+    native_default_tokio: bool,
 }
 
 impl SharedExec {
@@ -16,11 +18,14 @@ impl SharedExec {
     {
         Self {
             inner: Arc::new(exec),
+            native_default_tokio: false,
         }
     }
 
+    pub(crate) fn is_native_default_tokio(&self) -> bool { self.native_default_tokio }
+
     pub(crate) fn tokio() -> Self {
-        Self::new(TokioExecutor::new())
+        Self { inner: Arc::new(TokioExecutor::new()), native_default_tokio: true }
     }
 }
 

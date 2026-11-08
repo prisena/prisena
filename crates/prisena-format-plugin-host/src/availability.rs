@@ -26,7 +26,7 @@ use crate::description::{DescribedPlugin, DescriptionOutcome, PluginEntry, Worke
 use crate::diagnostic::diagnostic;
 use crate::operation::host_native_base::{NativeHostBaseOwner, NativeHostPendingRoots};
 use crate::recognition::RecognitionCatalog;
-use crate::supervision::{StartFailure, StartedWorker, start_worker};
+use crate::supervision::{StartFailure, StartedWorker};
 
 const MAX_PENDING_START_REQUESTS: usize = 4_096;
 const PROCESS_LOSS_MONITOR_MILLIS: u64 = 20;
@@ -87,7 +87,94 @@ pub struct ValidatedOperationSelection {
     operation: SelectedOperation,
 }
 
+/// Read-only exact ownership inventory from the actual sealed selection source.
+/// This is not currency, current admission or a Source/profile constructor. The
+/// borrowing lifetime prevents a selection mutation/move while it is inspected.
+pub struct ValidatedSelectionOwnershipQuote<'selection> {
+    inline: std::alloc::Layout,
+    backings: [Option<std::alloc::Layout>;
+        6 + prisena_format_plugin_contract::MAX_LOCAL_FILE_LEASE_SUFFIXES],
+    _source: std::marker::PhantomData<&'selection ValidatedOperationSelection>,
+}
+impl ValidatedSelectionOwnershipQuote<'_> {
+    /// Complete inline selection type; already included if its actual capture
+    /// stores this selection by value. Never double charge it as a backing.
+    pub fn inline_layout(&self) -> std::alloc::Layout {
+        self.inline
+    }
+    /// Only actual separately allocated backings, including every unused byte
+    /// of each String/Vec capacity. No new Vec/iterator Box or buffer is created.
+    pub fn backing_layouts(&self) -> impl Iterator<Item = std::alloc::Layout> + '_ {
+        self.backings.iter().copied().flatten()
+    }
+    /// Checked exact sum of the inventoried backing requests, not an estimate.
+    pub fn backing_bytes(&self) -> Option<usize> {
+        self.backing_layouts()
+            .try_fold(0usize, |sum, layout| sum.checked_add(layout.size()))
+    }
+}
 impl ValidatedOperationSelection {
+    /// The real source type of this getter's temporary quote. A financial caller
+    /// prepays it before invoking the getter if its work-span is controlled.
+    pub fn native_ownership_quote_layout() -> std::alloc::Layout {
+        std::alloc::Layout::new::<ValidatedSelectionOwnershipQuote<'static>>()
+    }
+    /// Actual immutable owner inventory, without cloning configuration/data,
+    /// allocating, making payment, or accepting a caller-selected byte amount.
+    pub fn native_ownership_quote(
+        &self,
+    ) -> Result<ValidatedSelectionOwnershipQuote<'_>, AvailabilityError> {
+        use std::alloc::Layout;
+        let fail = || {
+            AvailabilityError::new(
+                AvailabilityErrorCode::BoundsExceeded,
+                "native-selection-ownership",
+            )
+        };
+        let mut backings =
+            [None; 6 + prisena_format_plugin_contract::MAX_LOCAL_FILE_LEASE_SUFFIXES];
+        for (slot, value) in [
+            &self.stream_id,
+            &self.entry_reference,
+            &self.worker_group_id,
+            &self.operation.operation_key,
+            &self.operation.function_id,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if value.capacity() != 0 {
+                backings[slot] = Some(Layout::array::<u8>(value.capacity()).map_err(|_| fail())?);
+            }
+        }
+        if let Some(policy) = &self.operation.local_file_read_lease {
+            if policy.absent_suffixes.len()
+                > prisena_format_plugin_contract::MAX_LOCAL_FILE_LEASE_SUFFIXES
+            {
+                return Err(fail());
+            }
+            if policy.absent_suffixes.capacity() != 0 {
+                backings[5] = Some(
+                    Layout::array::<String>(policy.absent_suffixes.capacity())
+                        .map_err(|_| fail())?,
+                );
+            }
+            for (index, suffix) in policy.absent_suffixes.iter().enumerate() {
+                if suffix.capacity() != 0 {
+                    backings[6 + index] =
+                        Some(Layout::array::<u8>(suffix.capacity()).map_err(|_| fail())?);
+                }
+            }
+        }
+        let quote = ValidatedSelectionOwnershipQuote {
+            inline: Layout::new::<Self>(),
+            backings,
+            _source: std::marker::PhantomData,
+        };
+        quote.backing_bytes().ok_or_else(fail)?;
+        Ok(quote)
+    }
+
     pub fn entry_reference(&self) -> &str {
         &self.entry_reference
     }
@@ -108,6 +195,15 @@ impl ValidatedOperationSelection {
     ) -> Option<&prisena_format_plugin_contract::LocalFileReadLeasePolicyV1> {
         self.operation.local_file_read_lease.as_ref()
     }
+}
+
+/// Borrowed only from the actual selected directory Entry. Another caller
+/// cannot construct this recipe from ids/amounts or a cloned ReadyWorker.
+pub(crate) struct ReadyRecipe<'entry> {
+    pub(crate) entry_reference: &'entry str,
+    pub(crate) worker_group_id: &'entry str,
+    pub(crate) epoch_reference: &'entry str,
+    pub(crate) connection: &'entry Arc<WorkerConnection>,
 }
 
 #[derive(Clone)]
@@ -146,6 +242,8 @@ struct SupervisorInner {
     state: Mutex<SupervisorState>,
     changed: Condvar,
     listener: Mutex<Option<DirectoryListener>>,
+    process_source_factory:
+        std::sync::OnceLock<&'static dyn crate::NativeWorkerProcessSourceFactory>,
 }
 
 struct SupervisorState {
@@ -291,8 +389,19 @@ impl FormatCapabilitySupervisor {
                 state: Mutex::new(state),
                 changed: Condvar::new(),
                 listener: Mutex::new(None),
+                process_source_factory: std::sync::OnceLock::new(),
             }),
         }
+    }
+
+    /// Install a source-selected static factory before any process launch.
+    /// No factory Arc, account, allowance, worker or native constructor is made.
+    pub fn with_native_process_source_factory(
+        self,
+        factory: &'static dyn crate::NativeWorkerProcessSourceFactory,
+    ) -> Self {
+        let _ = self.inner.process_source_factory.set(factory);
+        self
     }
 
     pub fn set_directory_listener(
@@ -769,6 +878,63 @@ impl FormatCapabilitySupervisor {
         Ok(request)
     }
 
+    /// Finite native callee entry for a real already-ready selected Worker.
+    /// Creates no request String/waiter/launch or fallback. A cold Worker remains
+    /// unavailable until its complete paid startup path is source-qualified.
+    /// The exact source recipe/new String and controller layouts are paid by
+    /// the SAME original Task before the source callee constructs any owner.
+    pub fn acquire_native_ready_operation<P: crate::native_availability::NativeReadyWorkerPayer>(
+        &self,
+        selection: &ValidatedOperationSelection,
+        payer: &P,
+    ) -> Result<crate::native_availability::NativePaidReadyWorker<P::Loan>, AvailabilityError> {
+        let state = lock(&self.inner.state);
+        if state.stopping
+            || state.root_status != CapabilityDirectoryRootStatusV1::Ready
+            || state.stream_id != selection.stream_id
+        {
+            return Err(AvailabilityError::new(
+                AvailabilityErrorCode::SelectionMismatch,
+                "inventory",
+            ));
+        }
+        let entry = state
+            .entries
+            .iter()
+            .find(|entry| {
+                entry.entry_reference == selection.entry_reference
+                    && entry.provider_id.as_deref() == Some(selection.worker_group_id.as_str())
+                    && entry.operations.contains(&selection.operation)
+            })
+            .ok_or_else(|| {
+                AvailabilityError::new(AvailabilityErrorCode::SelectionMismatch, "operation")
+            })?;
+        if entry.status != WorkerAvailabilityStatusV1::Ready {
+            return Err(AvailabilityError::new(
+                AvailabilityErrorCode::Unavailable,
+                "native-worker-cold",
+            ));
+        }
+        let internal = || AvailabilityError::new(AvailabilityErrorCode::Internal, "worker");
+        let recipe = ReadyRecipe {
+            entry_reference: &entry.entry_reference,
+            worker_group_id: entry.provider_id.as_deref().ok_or_else(internal)?,
+            epoch_reference: entry.epoch_reference.as_deref().ok_or_else(internal)?,
+            connection: entry
+                .started
+                .as_ref()
+                .and_then(StartedWorker::connection_ref)
+                .ok_or_else(internal)?,
+        };
+        if !recipe.connection.is_live() {
+            return Err(AvailabilityError::new(
+                AvailabilityErrorCode::Unavailable,
+                "worker",
+            ));
+        }
+        crate::native_availability::NativePaidReadyWorker::new(recipe, payer)
+    }
+
     pub fn wait_for_request(
         &self,
         request: &WorkerAvailabilityRequest,
@@ -1069,7 +1235,11 @@ fn spawn_launch(inner: Arc<SupervisorInner>, index: usize, attempt: u64) {
             })
         };
         let result = inputs.map(|inputs| match inputs {
-            (Some(executable), Some(plugin)) => start_worker(&executable, &plugin),
+            (Some(executable), Some(plugin)) => crate::supervision::start_worker_with_source(
+                &executable,
+                &plugin,
+                inner.process_source_factory.get().copied(),
+            ),
             _ => Err(StartFailure {
                 code: StartupAdmissionDiagnosticCode::WorkerLaunchFailed,
                 subject: "worker".into(),
@@ -2181,5 +2351,105 @@ mod tests {
         fn implementations_are_empty(&self) -> bool {
             self.read_directory().unwrap().implementations.is_empty()
         }
+    }
+}
+
+#[cfg(test)]
+mod native_selection_ownership_tests {
+    use super::*;
+    fn text(capacity: usize, value: &str) -> String {
+        let mut result = String::with_capacity(capacity);
+        result.push_str(value);
+        result
+    }
+    #[test]
+    fn actual_selection_inventory_counts_complete_capacities_and_preserves_authority() {
+        use prisena_format_plugin_contract::{
+            LocalFileReadLeaseModeV1, LocalFileReadLeasePolicyV1,
+        };
+        let mut suffixes = Vec::with_capacity(9);
+        suffixes.push(text(64, ".a"));
+        suffixes.push(text(96, ".b"));
+        let selection = ValidatedOperationSelection {
+            stream_id: text(113, "stream"),
+            entry_reference: text(127, "entry"),
+            worker_group_id: text(131, "worker"),
+            operation: SelectedOperation {
+                operation_key: text(200, "format.open"),
+                function_id: text(151, "open"),
+                class: OperationClassV1::Open,
+                local_file_read_lease: Some(LocalFileReadLeasePolicyV1 {
+                    mode: LocalFileReadLeaseModeV1::SharedOfdWholeFile,
+                    maximum_source_bytes: 1024,
+                    absent_suffixes: suffixes,
+                }),
+            },
+        };
+        let pointers = [
+            selection.stream_id.as_ptr(),
+            selection.entry_reference.as_ptr(),
+            selection.worker_group_id.as_ptr(),
+            selection.operation.operation_key.as_ptr(),
+            selection.operation.function_id.as_ptr(),
+        ];
+        let policy = selection.operation.local_file_read_lease.as_ref().unwrap();
+        let expected = selection.stream_id.capacity()
+            + selection.entry_reference.capacity()
+            + selection.worker_group_id.capacity()
+            + selection.operation.operation_key.capacity()
+            + selection.operation.function_id.capacity()
+            + policy.absent_suffixes.capacity() * std::mem::size_of::<String>()
+            + policy
+                .absent_suffixes
+                .iter()
+                .map(String::capacity)
+                .sum::<usize>();
+        let quote = selection.native_ownership_quote().unwrap();
+        assert_eq!(
+            quote.inline_layout(),
+            std::alloc::Layout::new::<ValidatedOperationSelection>()
+        );
+        assert_eq!(quote.backing_bytes(), Some(expected));
+        assert_eq!(quote.backing_layouts().count(), 8);
+        assert_eq!(selection.class(), OperationClassV1::Open);
+        assert_eq!(selection.operation_key(), "format.open");
+        assert_eq!(selection.function_id(), "open");
+        assert_eq!(
+            selection
+                .local_file_read_lease()
+                .unwrap()
+                .maximum_source_bytes,
+            1024
+        );
+        assert_eq!(
+            pointers,
+            [
+                selection.stream_id.as_ptr(),
+                selection.entry_reference.as_ptr(),
+                selection.worker_group_id.as_ptr(),
+                selection.operation.operation_key.as_ptr(),
+                selection.operation.function_id.as_ptr()
+            ]
+        );
+        assert_eq!(
+            selection.native_ownership_quote().unwrap().backing_bytes(),
+            Some(expected)
+        );
+    }
+    #[test]
+    fn selection_without_lease_has_only_its_five_real_string_backings() {
+        let selection = ValidatedOperationSelection {
+            stream_id: "stream".into(),
+            entry_reference: "entry".into(),
+            worker_group_id: "worker".into(),
+            operation: SelectedOperation {
+                operation_key: "format.open".into(),
+                function_id: "open".into(),
+                class: OperationClassV1::Open,
+                local_file_read_lease: None,
+            },
+        };
+        let quote = selection.native_ownership_quote().unwrap();
+        assert_eq!(quote.backing_layouts().count(), 5);
     }
 }

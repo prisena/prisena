@@ -1,0 +1,689 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -52,6 +52,7 @@
+ features = ["full"]
+ 
+ [features]
++native-current-funding = ["buffer", "dep:bytes", "tokio/native-current-funding", "tokio-util/native-current-funding"]
+ balance = [
+     "discover",
+     "load",
+@@ -318,3 +319,7 @@
+     "ansi",
+ ]
+ default-features = false
++
++[dependencies.bytes]
++version = "=1.12.1"
++optional = true
+--- a/src/buffer/message.rs
++++ b/src/buffer/message.rs
+@@ -14,3 +14,8 @@
+ 
+ /// Response receiver
+ pub(crate) type Rx<Fut> = oneshot::Receiver<Result<Fut, ServiceError>>;
++
++#[cfg(not(feature = "native-current-funding"))]
++impl<Request, Fut> Message<Request, Fut> {
++    pub(crate) fn into_message(self) -> Self { self }
++}
+--- a/src/buffer/mod.rs
++++ b/src/buffer/mod.rs
+@@ -40,8 +40,13 @@
+ pub mod future;
+ mod layer;
+ mod message;
++#[cfg(feature = "native-current-funding")]
++mod native;
+ mod service;
+ mod worker;
+ 
+ pub use self::layer::BufferLayer;
+ pub use self::service::Buffer;
++
++#[cfg(feature = "native-current-funding")]
++pub use self::worker::NativeBufferHandleRetirement;
+--- /dev/null
++++ b/src/buffer/native.rs
+@@ -0,0 +1,157 @@
++//! Same queue, fixed source-owned pointer slot; payload is original-current Box.
++use super::message::Message;
++use bytes::native_funding::{AllocationRequest, Charge, Error, IpcCharge, RequestedLayout, Role, ScopeRef};
++use std::{alloc::Layout, fmt, marker::PhantomData, mem::ManuallyDrop, ops::Deref, ptr::NonNull};
++use tokio::sync::mpsc::NativeMessagePtr;
++struct Cell<Request, Fut> {
++    message: Option<Message<Request, Fut>>,
++    payment: ManuallyDrop<Option<Charge>>,
++    scope: ManuallyDrop<Option<ScopeRef>>,
++}
++impl<Request, Fut> Cell<Request, Fut> {
++    #[allow(clippy::boxed_local)]
++    #[inline(never)]
++    fn unbox(cell: Box<Self>) -> Self { *cell }
++    unsafe fn destroy(pointer: NonNull<()>) {
++        let mut cell = Self::unbox(unsafe { Box::from_raw(pointer.as_ptr().cast::<Self>()) });
++        drop(cell.message.take());
++        drop(unsafe { ManuallyDrop::take(&mut cell.payment) });
++        drop(unsafe { ManuallyDrop::take(&mut cell.scope) });
++    }
++}
++/// There is no inline Request/Future in the queue, retry slot or Worker task.
++pub(super) struct NativeQueued<Request, Fut> {
++    pointer: Option<NativeMessagePtr>,
++    marker: PhantomData<fn(Request) -> Fut>,
++}
++impl<Request, Fut> fmt::Debug for NativeQueued<Request, Fut> {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.debug_struct("NativeQueued").finish() }
++}
++impl<Request, Fut> NativeQueued<Request, Fut> {
++    pub(super) fn ordinary(message: Message<Request, Fut>) -> Self where Request: Send + 'static, Fut: Send + 'static {
++        let cell = Box::new(Cell { message: Some(message), payment: ManuallyDrop::new(None), scope: ManuallyDrop::new(None) });
++        Self::from_cell(cell)
++    }
++    pub(super) fn requested_layouts() -> [RequestedLayout; 1] {
++        [RequestedLayout { role: Role::Backing, layout: Layout::new::<Cell<Request, Fut>>() }]
++    }
++    #[cfg(test)]
++    pub(super) fn try_current(message: Message<Request, Fut>, scope: &ScopeRef) -> Result<Self, (Error, Message<Request, Fut>)> where Request: Send + 'static, Fut: Send + 'static {
++        Self::try_current_with_ipc(message, scope, 0)
++    }
++    pub(super) fn try_current_with_ipc(message: Message<Request, Fut>, scope: &ScopeRef, ipc_bytes: usize) -> Result<Self, (Error, Message<Request, Fut>)> where Request: Send + 'static, Fut: Send + 'static {
++        let actual = Self::requested_layouts();
++        let subshare = [bytes::native_funding::IpcSubshare { layout_index: 0, bytes: ipc_bytes }];
++        let ipc = if ipc_bytes == 0 { IpcCharge::Control } else { IpcCharge::Subshares(&subshare) };
++        let payment = match scope.reserve_request(AllocationRequest { actual: &actual, ipc }) {
++            Ok(payment) => payment, Err(error) => return Err((error, message)),
++        };
++        let cell = Box::new(Cell { message: Some(message), payment: ManuallyDrop::new(Some(payment)), scope: ManuallyDrop::new(Some(scope.clone())) });
++        Ok(Self::from_cell(cell))
++    }
++    fn from_cell(cell: Box<Cell<Request, Fut>>) -> Self where Request: Send + 'static, Fut: Send + 'static {
++        let raw = NonNull::from(Box::leak(cell)).cast();
++        // SAFETY: this exact complete concrete Box is the sole pointer payload;
++        // its destructor unboxes before payment. No T/F body enters base slots.
++        let pointer = unsafe { NativeMessagePtr::from_source_raw(raw, Cell::<Request, Fut>::destroy) };
++        Self { pointer: Some(pointer), marker: PhantomData }
++    }
++    pub(super) fn into_pointer(mut self) -> NativeMessagePtr { self.pointer.take().expect("queued pointer") }
++    /// Only called by the SAME private Buffer's receiver. No foreign queue can
++    /// supply a pointer with another Message<Request, Fut> concrete type.
++    pub(super) unsafe fn from_pointer(pointer: NativeMessagePtr) -> Self {
++        Self { pointer: Some(pointer), marker: PhantomData }
++    }
++    pub(super) fn into_message(mut self) -> Message<Request, Fut> {
++        let raw = unsafe { self.pointer.take().expect("queued pointer").into_source_raw() };
++        let mut cell = Cell::unbox(unsafe { Box::from_raw(raw.as_ptr().cast::<Cell<Request, Fut>>()) });
++        let message = cell.message.take().expect("queued message");
++        // Only the actual Cell Box was covered by this fee; original request,
++        // reply and returned Future backings retain their independent invoices.
++        drop(unsafe { ManuallyDrop::take(&mut cell.payment) });
++        drop(unsafe { ManuallyDrop::take(&mut cell.scope) });
++        message
++    }
++}
++impl<Request, Fut> Deref for NativeQueued<Request, Fut> {
++    type Target = Message<Request, Fut>;
++    fn deref(&self) -> &Self::Target {
++        let raw = unsafe { self.pointer.as_ref().expect("queued pointer").as_source_raw() };
++        unsafe { &*raw.as_ptr().cast::<Cell<Request, Fut>>() }.message.as_ref().expect("queued message")
++    }
++}
++
++#[cfg(test)]
++pub(super) mod tests {
++    use super::*;
++    use bytes::native_funding::{AllocationOwner, AllocationScope};
++    use std::alloc::{GlobalAlloc, System};
++    use std::sync::{Arc, atomic::{AtomicBool, AtomicUsize, Ordering}};
++    pub(in crate::buffer) static WATCH: AtomicUsize = AtomicUsize::new(0);
++    pub(in crate::buffer) static FREED: AtomicBool = AtomicBool::new(false);
++    pub(in crate::buffer) static ALLOC_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
++    struct ObservedAllocator;
++    unsafe impl GlobalAlloc for ObservedAllocator {
++        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
++            unsafe { System.alloc(layout) }
++        }
++        unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
++            unsafe { System.dealloc(pointer, layout); }
++            if WATCH.load(Ordering::SeqCst) == pointer as usize { FREED.store(true, Ordering::SeqCst); }
++        }
++    }
++    #[global_allocator]
++    static ALLOCATOR: ObservedAllocator = ObservedAllocator;
++    struct Receipt;
++    unsafe impl AllocationOwner for Receipt {
++        fn destroy(self: Box<Self>) {
++            #[allow(clippy::boxed_local)]
++            #[inline(never)]
++            fn unbox(value: Box<Receipt>) -> Receipt { *value }
++            let _actual = unbox(self);
++            assert!(FREED.load(Ordering::SeqCst), "actual Message Box must physically free before source credit");
++        }
++    }
++    struct Scope(bool);
++    unsafe impl AllocationScope for Scope {
++        fn reserve(&self, _: &[RequestedLayout]) -> Result<Charge, Error> { Err(Error::ScopeMismatch) }
++        fn reserve_request(self: Arc<Self>, _: AllocationRequest<'_>) -> Result<Charge, Error> {
++            if self.0 { Err(Error::Refused) } else { Ok(unsafe { Charge::from_prepaid_owner(Box::new(Receipt)) }) }
++        }
++    }
++    struct Request(Arc<AtomicUsize>);
++    impl Drop for Request { fn drop(&mut self) { self.0.fetch_add(1, Ordering::SeqCst); } }
++    #[test]
++    fn actual_pointer_queue_drop_frees_message_box_before_its_original_receipt() {
++        let _serial = ALLOC_GATE.lock().unwrap();
++        let drops = Arc::new(AtomicUsize::new(0));
++        let (tx, _rx) = tokio::sync::oneshot::channel::<Result<std::future::Ready<Result<usize, std::io::Error>>, super::super::error::ServiceError>>();
++        let message = Message { request: Request(drops.clone()), tx, span: tracing::Span::none() };
++        let scope = unsafe { ScopeRef::from_prepaid_scope(Arc::new(Scope(false))) };
++        let queued = NativeQueued::try_current(message, &scope).unwrap_or_else(|_| panic!("fixture payment"));
++        let pointer = queued.into_pointer();
++        WATCH.store(unsafe { pointer.as_source_raw() }.as_ptr() as usize, Ordering::SeqCst);
++        FREED.store(false, Ordering::SeqCst);
++        assert_eq!(drops.load(Ordering::SeqCst), 0);
++        drop(pointer); // REAL Tokio source pointer consuming callback
++        assert!(FREED.load(Ordering::SeqCst));
++        assert_eq!(drops.load(Ordering::SeqCst), 1);
++        WATCH.store(0, Ordering::SeqCst);
++    }
++    #[test]
++    fn refused_message_box_returns_same_request_without_constructing_its_box() {
++        let drops = Arc::new(AtomicUsize::new(0));
++        let (tx, _rx) = tokio::sync::oneshot::channel::<Result<std::future::Ready<Result<usize, std::io::Error>>, super::super::error::ServiceError>>();
++        let message = Message { request: Request(drops.clone()), tx, span: tracing::Span::none() };
++        let scope = unsafe { ScopeRef::from_prepaid_scope(Arc::new(Scope(true))) };
++        // Other test threads may allocate; this assertion uses the original
++        // request ownership rather than claiming a global no-allocation window.
++        let refused = NativeQueued::try_current(message, &scope);
++        let (error, message) = match refused { Err(refused) => refused, Ok(_) => panic!("must refuse") };
++        assert_eq!(error, Error::Refused);
++        assert!(Arc::ptr_eq(&message.request.0, &drops));
++        assert_eq!(drops.load(Ordering::SeqCst), 0);
++        drop(message);
++        assert_eq!(drops.load(Ordering::SeqCst), 1);
++    }
++}
+--- a/src/buffer/service.rs
++++ b/src/buffer/service.rs
+@@ -17,7 +17,14 @@
+ /// See the module documentation for more details.
+ #[derive(Debug)]
+ pub struct Buffer<Req, F> {
++    #[cfg(not(feature = "native-current-funding"))]
+     tx: PollSender<Message<Req, F>>,
++    #[cfg(feature = "native-current-funding")]
++    tx: PollSender<tokio::sync::mpsc::NativeMessagePtr>,
++    #[cfg(feature = "native-current-funding")]
++    marker: std::marker::PhantomData<fn(Req) -> F>,
++    #[cfg(feature = "native-current-funding")]
++    native_base: Option<bytes::native_funding::ConnectionControlScopeRef>,
+     handle: Handle,
+ }
+ 
+@@ -74,6 +81,10 @@
+         let (handle, worker) = Worker::new(service, rx);
+         let buffer = Self {
+             tx: PollSender::new(tx),
++            #[cfg(feature = "native-current-funding")]
++            marker: std::marker::PhantomData,
++            #[cfg(feature = "native-current-funding")]
++            native_base: None,
+             handle,
+         };
+         (buffer, worker)
+@@ -101,6 +112,13 @@
+             return Poll::Ready(Err(self.get_worker_error()));
+         }
+ 
++        #[cfg(feature = "native-current-funding")]
++        if let Some(base) = self.handle.connection_base().ok().flatten().or_else(|| self.native_base.clone()) {
++            if unsafe { self.tx.try_adopt_connection_base(&base) }.is_err() {
++                return Poll::Ready(Err(self.get_worker_error()));
++            }
++            self.native_base = Some(base);
++        }
+         // Poll the sender to acquire a permit.
+         self.tx
+             .poll_reserve(cx)
+@@ -119,7 +137,10 @@
+         // acquired, so we can freely allocate a oneshot.
+         let (tx, rx) = oneshot::channel();
+ 
+-        match self.tx.send_item(Message { request, span, tx }) {
++        let message = Message { request, span, tx };
++        #[cfg(feature = "native-current-funding")]
++        let message = super::native::NativeQueued::ordinary(message).into_pointer();
++        match self.tx.send_item(message) {
+             Ok(_) => ResponseFuture::new(rx),
+             // If the channel is closed, propagate the error from the worker.
+             Err(_) => {
+@@ -139,6 +160,123 @@
+         Self {
+             handle: self.handle.clone(),
+             tx: self.tx.clone(),
+-        }
+-    }
+-}
++            #[cfg(feature = "native-current-funding")]
++            marker: std::marker::PhantomData,
++            #[cfg(feature = "native-current-funding")]
++            native_base: self.native_base.clone(),
++        }
++    }
++}
++
++#[cfg(feature = "native-current-funding")]
++impl<Req, F> Buffer<Req, F>
++where Req: Send + 'static, F: Send + 'static,
++{
++    #[cfg(test)]
++    pub(super) fn shared_connection_base_for_test(&self) -> Result<Option<bytes::native_funding::ConnectionControlScopeRef>, bytes::native_funding::Error> {
++        self.handle.connection_base()
++    }
++    /// Nongeneric actual Handle root/control layout from its source owner.
++    pub fn native_handle_requested_layouts() -> Result<[bytes::native_funding::RequestedLayout; 2], bytes::native_funding::Error> {
++        Handle::requested_layouts()
++    }
++    /// Install shared metadata in the SAME Handle Arc. All old ordinary Buffer
++    /// clones observe it and route their pointer sends through checked growth.
++    /// This does not qualify the generic service, driver or error payloads.
++    ///
++    /// # Safety
++    /// Named source proves genuine same origin/affine base and exact pinned
++    /// native Handle platform/artifact cohort before any native-owned access.
++    pub unsafe fn install_shared_connection_base(&self, base: &bytes::native_funding::ConnectionControlScopeRef)
++        -> Result<Option<super::NativeBufferHandleRetirement>, bytes::native_funding::Error> {
++        unsafe { self.handle.install_connection_base(base) }
++    }
++    /// Describe this exact source-owned actual Message Cell allocation only;
++    /// generic parameters, equality and amounts grant no source/base authority.
++    pub fn native_message_requested_layouts() -> [bytes::native_funding::RequestedLayout; 1] {
++        super::native::NativeQueued::<Req, F>::requested_layouts()
++    }
++    /// Exact source family reconstruction for independently selected callers.
++    pub fn matches_native_message_layouts(actual: &[bytes::native_funding::RequestedLayout]) -> bool {
++        let expected = Self::native_message_requested_layouts();
++        actual.len() == 1 && actual[0].role == expected[0].role && actual[0].layout == expected[0].layout
++    }
++    /// Exact concrete source factory only; generic request/future types do not
++    /// choose base eligibility. The Tonic selected factory proves that binding.
++    ///
++    /// # Safety
++    /// Caller proves same actual ordinary-origin Buffer/receiver/driver, typed
++    /// source admission and genuine affine structural base before native use.
++    pub unsafe fn try_adopt_connection_base(&mut self, base: &bytes::native_funding::ConnectionControlScopeRef) -> Result<(), bytes::native_funding::Error> {
++        if self.native_base.as_ref().map_or(false, |old| !old.is_same_scope(base)) {
++            return Err(bytes::native_funding::Error::ScopeMismatch);
++        }
++        unsafe { self.tx.try_adopt_connection_base(base)?; }
++        self.native_base = Some(base.clone());
++        Ok(())
++    }
++    /// Clone without constructing an unpaid real reusable acquisition Future.
++    pub fn try_clone_connection_base(&self, base: &bytes::native_funding::ConnectionControlScopeRef) -> Result<Self, bytes::native_funding::Error> {
++        if self.native_base.as_ref().map_or(true, |old| !old.is_same_scope(base)) {
++            return Err(bytes::native_funding::Error::ScopeMismatch);
++        }
++        Ok(Self { tx: self.tx.try_clone_connection_base(base)?, handle: self.handle.clone(),
++            marker: std::marker::PhantomData, native_base: Some(base.clone()), })
++    }
++    /// Partial actual-factory clone from the same ordinary Buffer. This helper
++    /// pays the new pointer acquire Future before construction; it does not
++    /// qualify the parent/driver/Handle/errors or authorize full installer Ready.
++    ///
++    /// # Safety
++    /// Caller proves genuine captured same source origin, affine typed base,
++    /// ordinary origin and separately enforces the full source-family gates.
++    pub unsafe fn try_clone_adopting_connection_base(&self, base: &bytes::native_funding::ConnectionControlScopeRef) -> Result<Self, bytes::native_funding::Error> {
++        if self.native_base.as_ref().map_or(false, |old| !old.is_same_scope(base)) {
++            return Err(bytes::native_funding::Error::ScopeMismatch);
++        }
++        Ok(Self { tx: unsafe { self.tx.try_clone_adopting_connection_base(base)? }, handle: self.handle.clone(),
++            marker: std::marker::PhantomData, native_base: Some(base.clone()), })
++    }
++    /// Reserve on the SAME channel/permit count, with checked native refusal.
++    pub fn poll_ready_native(&mut self, cx: &mut Context<'_>, _current: &bytes::native_funding::ScopeRef,
++        base: &bytes::native_funding::ConnectionControlScopeRef) -> Poll<Result<(), bytes::native_funding::Error>> {
++        let shared = self.handle.connection_base();
++        let known = match shared { Ok(shared) => shared.or_else(|| self.native_base.clone()), Err(error) => return Poll::Ready(Err(error)) };
++        if known.as_ref().map_or(true, |old| !old.is_same_scope(base)) {
++            return Poll::Ready(Err(bytes::native_funding::Error::ScopeMismatch));
++        }
++        if let Err(error) = unsafe { self.tx.try_adopt_connection_base(base) } { return Poll::Ready(Err(error)); }
++        self.native_base = Some(base.clone());
++        self.tx.poll_reserve(cx).map_err(|_| bytes::native_funding::Error::UnknownOwnership)
++    }
++    /// Message<Box> and real reply oneshot are prepaid by this SAME current.
++    /// Persistent queue growth uses only the separately installed typed base.
++    pub fn call_native(&mut self, request: Req, current: &bytes::native_funding::ScopeRef,
++        base: &bytes::native_funding::ConnectionControlScopeRef,
++    ) -> Result<ResponseFuture<F>, (bytes::native_funding::Error, Req)> {
++        self.call_native_with_ipc(request, current, base, 0)
++    }
++    /// The concrete source caller supplies the actual inline IPC subshare of
++    /// this Message Cell. Heap request/header/body backings retain own invoices.
++    /// A numeric subshare cannot select a structural base or source authority.
++    pub fn call_native_with_ipc(&mut self, request: Req, current: &bytes::native_funding::ScopeRef,
++        base: &bytes::native_funding::ConnectionControlScopeRef, ipc_subshare: usize,
++    ) -> Result<ResponseFuture<F>, (bytes::native_funding::Error, Req)> {
++        use bytes::native_funding::{Error, IpcCharge};
++        if self.native_base.as_ref().map_or(true, |old| !old.is_same_scope(base)) { return Err((Error::ScopeMismatch, request)); }
++        let (tx, rx) = match oneshot::channel_native(current, IpcCharge::Control) {
++            Ok(pair) => pair, Err(error) => return Err((error, request)),
++        };
++        let message = Message { request, span: tracing::Span::current(), tx };
++        let queued = match super::native::NativeQueued::try_current_with_ipc(message, current, ipc_subshare) {
++            Ok(queued) => queued, Err((error, message)) => return Err((error, message.request)),
++        };
++        match self.tx.send_item_connection_control(queued.into_pointer(), base) {
++            Ok(()) => Ok(ResponseFuture::new(rx)),
++            Err((error, pointer)) => {
++                let message = unsafe { super::native::NativeQueued::<Req, F>::from_pointer(pointer) }.into_message();
++                Err((error, message.request))
++            }
++        }
++    }
++}
+--- a/src/buffer/worker.rs
++++ b/src/buffer/worker.rs
+@@ -1,6 +1,11 @@
++#[cfg(not(feature = "native-current-funding"))]
++use super::message::Message;
++#[cfg(feature = "native-current-funding")]
++use super::native::NativeQueued as Queued;
++#[cfg(not(feature = "native-current-funding"))]
++use super::message::Message as Queued;
+ use super::{
+     error::{Closed, ServiceError},
+-    message::Message,
+ };
+ use std::sync::{Arc, Mutex};
+ use std::{
+@@ -24,8 +29,11 @@
+     where
+         T: Service<Request>,
+     {
+-        current_message: Option<Message<Request, T::Future>>,
++        current_message: Option<Queued<Request, T::Future>>,
++        #[cfg(not(feature = "native-current-funding"))]
+         rx: mpsc::Receiver<Message<Request, T::Future>>,
++        #[cfg(feature = "native-current-funding")]
++        rx: mpsc::Receiver<mpsc::NativeMessagePtr>,
+         service: T,
+         finish: bool,
+         failed: Option<ServiceError>,
+@@ -36,7 +44,30 @@
+ /// Get the error out
+ #[derive(Debug)]
+ pub(crate) struct Handle {
+-    inner: Arc<Mutex<Option<ServiceError>>>,
++    inner: Arc<Mutex<HandleState>>,
++}
++
++#[cfg(not(feature = "native-current-funding"))]
++type HandleState = Option<ServiceError>;
++#[cfg(feature = "native-current-funding")]
++#[derive(Debug, Default)]
++struct HandleState {
++    error: Option<ServiceError>,
++    base: Option<bytes::native_funding::ConnectionControlScopeRef>,
++    payment: std::mem::ManuallyDrop<Option<bytes::native_funding::Charge>>,
++    attempted: bool,
++}
++fn error_slot(state: &HandleState) -> &Option<ServiceError> {
++    #[cfg(feature = "native-current-funding")]
++    { &state.error }
++    #[cfg(not(feature = "native-current-funding"))]
++    { state }
++}
++fn error_slot_mut(state: &mut HandleState) -> &mut Option<ServiceError> {
++    #[cfg(feature = "native-current-funding")]
++    { &mut state.error }
++    #[cfg(not(feature = "native-current-funding"))]
++    { state }
+ }
+ 
+ impl<T, Request> Worker<T, Request>
+@@ -46,11 +77,15 @@
+ {
+     pub(crate) fn new(
+         service: T,
++        #[cfg(not(feature = "native-current-funding"))]
+         rx: mpsc::Receiver<Message<Request, T::Future>>,
++        #[cfg(feature = "native-current-funding")]
++        rx: mpsc::Receiver<mpsc::NativeMessagePtr>,
+     ) -> (Handle, Worker<T, Request>) {
+-        let handle = Handle {
+-            inner: Arc::new(Mutex::new(None)),
+-        };
++        let state = Mutex::new(HandleState::default());
++        #[cfg(feature = "native-current-funding")]
++        drop(state.lock().unwrap()); // ordinary factory eagerly owns the real platform backend
++        let handle = Handle { inner: Arc::new(state) };
+ 
+         let worker = Worker {
+             current_message: None,
+@@ -71,7 +106,7 @@
+     fn poll_next_msg(
+         &mut self,
+         cx: &mut Context<'_>,
+-    ) -> Poll<Option<(Message<Request, T::Future>, bool)>> {
++    ) -> Poll<Option<(Queued<Request, T::Future>, bool)>> {
+         if self.finish {
+             // We've already received None and are shutting down
+             return Poll::Ready(None);
+@@ -92,6 +127,8 @@
+ 
+         // Get the next request
+         while let Some(msg) = ready!(Pin::new(&mut self.rx).poll_recv(cx)) {
++            #[cfg(feature = "native-current-funding")]
++            let msg = unsafe { Queued::<Request, T::Future>::from_pointer(msg) };
+             if !msg.tx.is_closed() {
+                 tracing::trace!("processing new request");
+                 return Poll::Ready(Some((msg, true)));
+@@ -120,12 +157,12 @@
+ 
+         let mut inner = self.handle.inner.lock().unwrap();
+ 
+-        if inner.is_some() {
++        if error_slot(&inner).is_some() {
+             // Future::poll was called after we've already errored out!
+             return;
+         }
+ 
+-        *inner = Some(error.clone());
++        *error_slot_mut(&mut inner) = Some(error.clone());
+         drop(inner);
+ 
+         self.rx.close();
+@@ -152,10 +189,11 @@
+         loop {
+             match ready!(self.poll_next_msg(cx)) {
+                 Some((msg, first)) => {
+-                    let _guard = msg.span.enter();
++                    let span = msg.span.clone();
++                    let _guard = span.enter();
+                     if let Some(ref failed) = self.failed {
+                         tracing::trace!("notifying caller about worker failure");
+-                        let _ = msg.tx.send(Err(failed.clone()));
++                        let _ = msg.into_message().tx.send(Err(failed.clone()));
+                         continue;
+                     }
+ 
+@@ -167,6 +205,7 @@
+                     match self.service.poll_ready(cx) {
+                         Poll::Ready(Ok(())) => {
+                             tracing::debug!(service.ready = true, message = "processing request");
++                            let msg = msg.into_message();
+                             let response = self.service.call(msg.request);
+ 
+                             // Send the response future back to the sender.
+@@ -188,7 +227,7 @@
+                             tracing::debug!({ %error }, "service failed");
+                             drop(_guard);
+                             self.failed(error);
+-                            let _ = msg.tx.send(Err(self
++                            let _ = msg.into_message().tx.send(Err(self
+                                 .failed
+                                 .as_ref()
+                                 .expect("Worker::failed did not set self.failed?")
+@@ -208,11 +247,8 @@
+ 
+ impl Handle {
+     pub(crate) fn get_error_on_closed(&self) -> crate::BoxError {
+-        self.inner
+-            .lock()
+-            .unwrap()
+-            .as_ref()
+-            .map(|svc_err| svc_err.clone().into())
++        let state = self.inner.lock().unwrap();
++        error_slot(&state).as_ref().map(|svc_err| svc_err.clone().into())
+             .unwrap_or_else(|| Closed::new().into())
+     }
+ }
+@@ -224,3 +260,145 @@
+         }
+     }
+ }
++
++#[cfg(feature = "native-current-funding")]
++impl<T, Request> Worker<T, Request>
++where T: Service<Request>, T::Error: Into<crate::BoxError>,
++{
++    /// Source-private background receiver half of the SAME queue. This does not
++    /// admit the generic T/F task; selected Tonic must separately fund/adopt its
++    /// exact named concrete driver and actual outer task allocation.
++    ///
++    /// # Safety
++    /// Same qualified concrete ordinary-origin source and affine typed base.
++    pub unsafe fn try_adopt_pointer_receiver(&mut self, base: &bytes::native_funding::ConnectionControlScopeRef) -> Result<(), bytes::native_funding::Error> {
++        self.rx.try_adopt_connection_base(base)
++    }
++}
++
++#[cfg(feature = "native-current-funding")]
++impl Handle {
++    pub(super) fn connection_base(&self) -> Result<Option<bytes::native_funding::ConnectionControlScopeRef>, bytes::native_funding::Error> {
++        self.inner.lock().map(|state| state.base.clone()).map_err(|_| bytes::native_funding::Error::UnknownOwnership)
++    }
++    pub(super) fn requested_layouts() -> Result<[bytes::native_funding::RequestedLayout; 2], bytes::native_funding::Error> {
++        use bytes::native_funding::{Error, RequestedLayout, Role};
++        use std::alloc::Layout;
++        if !cfg!(all(target_os = "macos", target_pointer_width = "64")) { return Err(Error::ScopeMismatch); }
++        let arc = Layout::new::<[usize; 2]>().extend(Layout::new::<Mutex<HandleState>>())
++            .map_err(|_| Error::Capacity)?.0.pad_to_align();
++        // Selected Rust 1.98.1 Darwin std Mutex backing: native requested
++        // 64-byte / align-8 region plus its seven source alignment bytes.
++        // This is a source/platform bound, never generic Mutex/F/T selection.
++        let backend = Layout::from_size_align(71, 1).map_err(|_| Error::Capacity)?;
++        Ok([RequestedLayout { role: Role::Shared, layout: arc }, RequestedLayout { role: Role::Backing, layout: backend }])
++    }
++    /// # Safety
++    /// The named concrete source proves original ordinary origin, exact pinned
++    /// Darwin source/artifact and genuine same-connection base before native use.
++    pub(super) unsafe fn install_connection_base(&self, base: &bytes::native_funding::ConnectionControlScopeRef)
++        -> Result<Option<NativeBufferHandleRetirement>, bytes::native_funding::Error> {
++        use bytes::native_funding::{AllocationRequest, Error, IpcCharge};
++        {
++            let mut state = self.inner.lock().map_err(|_| Error::UnknownOwnership)?;
++            if let Some(old) = state.base.as_ref() {
++                return if old.is_same_scope(base) { Ok(None) } else { Err(Error::ScopeMismatch) };
++            }
++            if state.attempted || state.error.is_some() { return Err(Error::ScopeMismatch); }
++            state.attempted = true;
++        }
++        let actual = Self::requested_layouts()?;
++        let source = unsafe { base.as_source_scope() };
++        let payment = source.reserve_request(AllocationRequest { actual: &actual, ipc: IpcCharge::Control })?;
++        {
++            let mut state = self.inner.lock().map_err(|_| Error::UnknownOwnership)?;
++            state.base = Some(base.clone());
++            *state.payment = Some(payment);
++        }
++        Ok(Some(NativeBufferHandleRetirement { inner: Some(self.inner.clone()), faulted: false }))
++    }
++}
++/// Actual SAME Handle Arc outside keeper, retained by the connection factory.
++/// Arc and native Mutex physical destruction precede the original base credit.
++#[cfg(feature = "native-current-funding")]
++pub struct NativeBufferHandleRetirement { inner: Option<Arc<Mutex<HandleState>>>, faulted: bool }
++#[cfg(feature = "native-current-funding")]
++impl NativeBufferHandleRetirement {
++    /// Reference counts alone never grant retirement; consuming try_unwrap
++    /// physically frees the real Arc shell before dropping its platform Mutex.
++    pub fn try_retire(&mut self) -> Result<bool, bytes::native_funding::Error> {
++        if self.faulted { return Err(bytes::native_funding::Error::UnknownOwnership); }
++        let inner = match self.inner.take() { Some(inner) => inner, None => return Ok(true) };
++        match Arc::try_unwrap(inner) {
++            Err(inner) => { self.inner = Some(inner); Ok(false) }
++            Ok(mut mutex) => {
++                self.faulted = true; // unknown/unwind cannot later become an empty success
++                let state = mutex.get_mut().map_err(|_| bytes::native_funding::Error::UnknownOwnership)?;
++                let mut payment = std::mem::ManuallyDrop::new(unsafe { std::mem::ManuallyDrop::take(&mut state.payment) });
++                drop(mutex); // REAL native mutex/backing and all enclosed fields
++                drop(unsafe { std::mem::ManuallyDrop::take(&mut payment) });
++                self.faulted = false;
++                Ok(true)
++            }
++        }
++    }
++}
++#[cfg(feature = "native-current-funding")]
++impl Drop for NativeBufferHandleRetirement {
++    fn drop(&mut self) {
++        if !matches!(self.try_retire(), Ok(true)) { std::mem::forget(self.inner.take()); }
++    }
++}
++
++#[cfg(all(test, feature = "native-current-funding", target_os = "macos", target_pointer_width = "64"))]
++mod native_handle_tests {
++    use super::*;
++    use bytes::native_funding::{AllocationOwner, AllocationRequest, AllocationScope, Charge, ConnectionControlScopeRef, Error, RequestedLayout, ScopeRef};
++    use std::{alloc::Layout, future::{ready, Ready}, sync::atomic::Ordering};
++    struct Service;
++    impl tower_service::Service<()> for Service {
++        type Response = ();
++        type Error = std::io::Error;
++        type Future = Ready<Result<(), std::io::Error>>;
++        fn poll_ready(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Self::Error>> { Poll::Ready(Ok(())) }
++        fn call(&mut self, _: ()) -> Self::Future { ready(Ok(())) }
++    }
++    struct Scope;
++    struct Receipt;
++    unsafe impl AllocationOwner for Receipt {
++        fn destroy(self: Box<Self>) {
++            #[allow(clippy::boxed_local)]
++            #[inline(never)]
++            fn unbox(value: Box<Receipt>) -> Receipt { *value }
++            let _receipt = unbox(self);
++            assert!(super::super::native::tests::FREED.load(Ordering::SeqCst), "actual shared Handle Arc must free before structural credit");
++        }
++    }
++    unsafe impl AllocationScope for Scope {
++        fn reserve(&self, _: &[RequestedLayout]) -> Result<Charge, Error> { Err(Error::ScopeMismatch) }
++        fn reserve_request(self: Arc<Self>, _: AllocationRequest<'_>) -> Result<Charge, Error> {
++            Ok(unsafe { Charge::from_prepaid_owner(Box::new(Receipt)) })
++        }
++    }
++    #[test]
++    fn old_buffer_clones_observe_same_shared_base_and_actual_handle_free_precedes_credit() {
++        let _serial = super::super::native::tests::ALLOC_GATE.lock().unwrap();
++        let (buffer, worker) = super::super::Buffer::pair(Service, 2);
++        let old = buffer.clone();
++        let base = unsafe { ConnectionControlScopeRef::from_prepaid_scope(ScopeRef::from_prepaid_scope(Arc::new(Scope))) };
++        let mut keeper = unsafe { buffer.install_shared_connection_base(&base) }.unwrap().unwrap();
++        assert!(old.shared_connection_base_for_test().unwrap().unwrap().is_same_scope(&base));
++        assert!(unsafe { buffer.install_shared_connection_base(&base) }.unwrap().is_none(), "no second keeper or issuer");
++        let (_, offset) = Layout::new::<[usize; 2]>().extend(Layout::new::<Mutex<HandleState>>()).unwrap();
++        super::super::native::tests::WATCH.store(Arc::as_ptr(&worker.handle.inner) as usize - offset, Ordering::SeqCst);
++        super::super::native::tests::FREED.store(false, Ordering::SeqCst);
++        assert!(!keeper.try_retire().unwrap());
++        drop(buffer);
++        drop(old);
++        assert!(!keeper.try_retire().unwrap(), "actual Worker still owns same Handle");
++        drop(worker);
++        assert!(keeper.try_retire().unwrap());
++        assert!(super::super::native::tests::FREED.load(Ordering::SeqCst));
++        super::super::native::tests::WATCH.store(0, Ordering::SeqCst);
++    }
++}

@@ -70,6 +70,10 @@ where
         self.inner.poll_ready(cx)
     }
     fn call(&mut self, mut command: crate::transport::channel::ChannelCommand) -> Self::Future {
+        // Native prepared headers are the exact private raw-unary contract;
+        // do not invoke ordinary HeaderMap/Vec mutations or append diagnostics.
+        // User-Agent is optional HTTP metadata, not data/evidence authority.
+        if command.native_dispatch.is_some(){return self.inner.call(command);}
         if let Some(request) = command.request.as_mut()
             && let Ok(Some(user_agent)) = request.headers_mut().try_insert(USER_AGENT, self.user_agent.clone())
         {

@@ -62,8 +62,9 @@ build contracts; consult the ledger when reviewing that migration.
   plugin into one binary. The HDFS crates (ADR-0245) are `prisena-hdfs-contract`
   (non-secret connection/namespace contracts), `prisena-hdfs-auth` (Host keytab
   authentication), `prisena-hdfs-nn` (NameNode transport and the shared `sasl`
-  mechanism), `prisena-hdfs-dn` (DataNode READ_BLOCK transport, not yet used by
-  any role), `prisena-hdfs-file-observation` and `prisena-hdfs-mapped-storage`
+  mechanism), `prisena-hdfs-dn` (READ_BLOCK used only by the explicit
+  development Reader; finite Stage F/native gates: `docs/HDFS_READER.md`),
+  `prisena-hdfs-file-observation` and `prisena-hdfs-mapped-storage`
   (bounded file observations and their storage); the Host never depends on
   `prisena-hdfs-mapped-storage` or `prisena-hdfs-dn`. `spikes/` stays outside
   the workspace.

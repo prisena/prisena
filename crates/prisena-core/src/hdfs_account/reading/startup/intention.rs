@@ -14,6 +14,10 @@ struct State {
     payment: Option<Permit>,
     native: Option<NativeReaderRunnerPayment>,
     retired: Option<ReaderOriginalTaskRetired>,
+    #[cfg(target_os = "macos")]
+    channel_finance_open: bool,
+    #[cfg(target_os = "macos")]
+    channel_finance_spent: bool,
 }
 struct Debt {
     state: Option<Mutex<State>>,
@@ -87,7 +91,10 @@ impl ReadingOperationAccount {
             ..Live::default()
         })
     }
-    #[cfg(test)]
+    #[cfg(any(
+        test,
+        all(feature = "host-test-support", feature = "hdfs-reader-test-barriers")
+    ))]
     pub(crate) fn test_reserve_reader_intention_task(
         &mut self,
         bytes: usize,
@@ -112,6 +119,11 @@ impl ReadingOperationAccount {
     }
 }
 impl OriginalReaderHostTask {
+    /// Same actual task debtor control quote, independent from its Runner hold.
+    pub(crate) const fn requested_control_bytes() -> usize {
+        std::mem::size_of::<Debt>() + ARC_HEADER_BYTES + MUTEX_BACKING_BYTES
+    }
+
     fn reserve(original: &OperationAccount, claim: Live) -> BudgetResult<Self> {
         if claim.tasks != 1
             || claim.queued_operations != 1
@@ -127,8 +139,7 @@ impl OriginalReaderHostTask {
         {
             return Err(BudgetFailure::InvalidClaim);
         }
-        let control = original
-            .reserve_owned(std::mem::size_of::<Debt>() + ARC_HEADER_BYTES + MUTEX_BACKING_BYTES)?;
+        let control = original.reserve_owned(Self::requested_control_bytes())?;
         let payment = original.reserve_live(claim, Reservation::None)?;
         let debt = AccountArc::new(Debt {
             state: Some(Mutex::new(State {
@@ -137,6 +148,10 @@ impl OriginalReaderHostTask {
                 payment: Some(payment),
                 native: None,
                 retired: None,
+                #[cfg(target_os = "macos")]
+                channel_finance_open: false,
+                #[cfg(target_os = "macos")]
+                channel_finance_spent: false,
             })),
             original: original.clone(),
             control: Some(control),
@@ -144,8 +159,63 @@ impl OriginalReaderHostTask {
         drop(debt.state());
         Ok(Self(debt))
     }
+    #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+    pub(crate) fn begin_reader_test_channel_finance(
+        &self,
+    ) -> BudgetResult<ReaderTestChannelFinanceScope> {
+        self.begin_channel_finance(false)
+    }
+    /// Only the actual native dispatch invokes this after same-window/open
+    /// funding validation and reserving this exact task, before any submit.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn begin_reader_test_channel_before_attempt(
+        &self,
+    ) -> BudgetResult<ReaderTestChannelFinanceScope> {
+        self.begin_channel_finance(true)
+    }
+    #[cfg(target_os = "macos")]
+    fn begin_channel_finance(
+        &self,
+        before_attempt: bool,
+    ) -> BudgetResult<ReaderTestChannelFinanceScope> {
+        self.checkpoint()?;
+        let mut state = self.0.state();
+        if state.fault
+            || state.possible == before_attempt
+            || state.payment.is_none()
+            || state.retired.is_some()
+            || state.channel_finance_open
+            || state.channel_finance_spent
+        {
+            return Err(BudgetFailure::Closed);
+        }
+        state.channel_finance_open = true;
+        state.channel_finance_spent = true;
+        Ok(ReaderTestChannelFinanceScope {
+            task: self.retain(),
+        })
+    }
+    #[cfg(target_os = "macos")]
+    pub(crate) fn within_reader_test_channel_finance<T>(
+        &self,
+        f: impl FnOnce() -> BudgetResult<T>,
+    ) -> BudgetResult<T> {
+        let state = self.0.state();
+        if state.fault || !state.channel_finance_open || state.retired.is_some() {
+            return Err(BudgetFailure::Closed);
+        }
+        // Scope close cannot race a reserve. The caller's actual runner/Job
+        // exclusive gate separately excludes cancellation through construction.
+        f()
+    }
     pub(crate) fn retain(&self) -> Self {
         Self(self.0.clone())
+    }
+    /// Exact debt identity, not merely the same operation-account allowance.
+    /// Neither a raw owner nor a Weak handle leaves this private wrapper.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn same_task(&self, other: &Self) -> bool {
+        std::ptr::eq(&*self.0, &*other.0)
     }
     pub(crate) fn original(&self) -> &OperationAccount {
         &self.0.original
@@ -233,5 +303,25 @@ impl ReaderHostTaskTransfer<'_> {
     }
     pub(super) fn bind(mut self, debit: ReaderStartupDebit) {
         self.state.native = Some(NativeReaderRunnerPayment::from_original_task(debit));
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) struct ReaderTestChannelFinanceScope {
+    task: OriginalReaderHostTask,
+}
+#[cfg(target_os = "macos")]
+impl Drop for ReaderTestChannelFinanceScope {
+    fn drop(&mut self) {
+        {
+            let mut state = self.task.0.state();
+            state.channel_finance_open = false;
+            if std::thread::panicking() {
+                state.fault = true;
+            }
+        }
+        if std::thread::panicking() {
+            self.task.poison_reader_test_native();
+        }
     }
 }

@@ -78,6 +78,17 @@ impl Drop for ProducerDebt {
 /// permit, wire amount, constructor callback or replacement account exists.
 pub(crate) struct OriginalFormatProducer(AccountArc<ProducerDebt>);
 impl OriginalFormatProducer {
+    /// Same actual original debtor control quote; no account or owner created.
+    pub(crate) const fn requested_control_bytes() -> usize {
+        std::mem::size_of::<ProducerDebt>()
+            + ARC_HEADER_BYTES
+            + MUTEX_BACKING_BYTES
+            + 2 * std::mem::size_of::<Self>()
+    }
+    pub(crate) const fn task_owner_layout() -> std::alloc::Layout {
+        std::alloc::Layout::new::<Self>()
+    }
+
     pub(crate) fn prepared_never_attempted(
         &self,
         proof: &prisena_format_plugin_host::NativeReceiverRetired,
@@ -123,12 +134,7 @@ impl OriginalFormatProducer {
         {
             return Err(BudgetFailure::InvalidClaim);
         }
-        let control = original.reserve_owned(
-            std::mem::size_of::<ProducerDebt>()
-                + ARC_HEADER_BYTES
-                + MUTEX_BACKING_BYTES
-                + 2 * std::mem::size_of::<OriginalFormatProducer>(),
-        )?;
+        let control = original.reserve_owned(Self::requested_control_bytes())?;
         let task = original.reserve_task(std::mem::size_of::<Self>())?;
         let future_control =
             original.reserve_live(future, crate::hdfs_account::Reservation::None)?;

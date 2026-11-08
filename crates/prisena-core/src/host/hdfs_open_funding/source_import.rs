@@ -266,14 +266,15 @@ impl Workbench {
         context
             .check_original(funding.0.original_job())
             .map_err(|_| funding_error(SelectedHostErrorCode::OwnerMismatch))?;
-        // Each actual original pays the persistent Host body/header/mutex
-        // overlap independently. Native receiver cleanup never retires this fee.
-        route.connection.adopt_host_native_base(
-            &crate::hdfs_account::OriginalHostBasePayer::Source(funding.0.source_account()),
-        )?;
-        route.connection.adopt_host_native_base(
-            &crate::hdfs_account::OriginalHostBasePayer::Operation(funding.0.original_job()),
-        )?;
+        // Persistent Host structural controls belong to the one genuine
+        // connection base, never either per-Source or per-Job original. This
+        // prepays only local gross/Scope readiness; it grants NO Worker Ready
+        // or source IO. First-Open Metadata144 -> PreJob -> Base512/Ready still
+        // precedes authenticated Submit in the Host preparation path.
+        let _connection_controls =
+            super::super::connection_control_base::HostConnectionControlPayer::prepare_connection(
+                &route.connection,
+            )?;
         let metadata = funding.encode_metadata()?;
         let selected = qualified
             .bind_source_import(

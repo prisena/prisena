@@ -1,0 +1,10 @@
+{
+  "name": "tauri-runtime",
+  "version": "2.11.3",
+  "archiveSha256": "b0b4bc95aed361b0019067d189a1174a603d460d0f6c72606512d59fc9c12ec8",
+  "patched": [
+    "src/lib.rs",
+    "src/native_response.rs",
+    "src/webview.rs"
+  ]
+}

@@ -7,15 +7,152 @@ use std::{alloc::Layout, sync::Arc};
 /// Implemented by the actual original Core Source/operation metadata owner.
 /// The view borrows its complete independently retained native expectation.
 pub trait NativeReaderMetadataOwner: Send + Sync + 'static {
+    /// Reserve only this actual source-issued native Submit construction from
+    /// the SAME real initial Open before any additional String/Vec/Box exists.
+    /// Check the complete header/current and actual source recipes; no schema
+    /// size, Role or wire amount can select this original. Default closed.
+    fn reserve_submit_construction(
+        &self,
+        _quote: &super::native_submit_construction::NativeSubmitConstructionQuote<'_>,
+    ) -> Result<bytes::native_funding::Charge, super::WorkerConnectionError> {
+        Err(super::WorkerConnectionError::FailedPrecondition)
+    }
+
+    /// Check the actual already-bound Core Weak connection, not an epoch echo
+    /// or descriptor amount. Ordinary/finite owners cannot supply this proof.
+    fn check_connection_identity(
+        &self,
+        _identity: super::NativeConnectionControlIdentity,
+    ) -> Result<(), super::WorkerConnectionError> {
+        Err(super::WorkerConnectionError::FailedPrecondition)
+    }
+
+    /// SHA of the actual immutable encoded metadata Header, NOT a provisional
+    /// descriptor144 SHA/ordinal or Source/Ready/payment. Legacy owners None.
+    fn immutable_metadata_header_sha256(&self) -> Option<[u8; 32]> {
+        None
+    }
     fn header(&self) -> HeaderSpec<'_>;
+    /// Move the original-prepaid event scope/keeper once, before custody erasure.
+    /// Ordinary/finite structural owners have no event original and return None.
+    fn take_native_job_event_scope(
+        &mut self,
+    ) -> Result<Option<super::NativeJobEventScopePair>, super::WorkerConnectionError> {
+        Ok(None)
+    }
+
+    /// Feature-only financial preparation domain marker/actual opaque Host
+    /// identity. It grants no Source or payment; default reader owners cannot
+    /// enter this separate non-Submit path.
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    fn known_structural_connection_identity(
+        &self,
+    ) -> Option<super::NativeConnectionControlIdentity> {
+        None
+    }
+    /// Check the SAME original metadata/current and actual ticket without
+    /// constructing a Frame, assigning an ordinal or creating wire/authority.
+    fn check_pregrant_current(
+        &self,
+        _ticket: [u8; 32],
+    ) -> Result<(), super::WorkerConnectionError> {
+        Err(super::WorkerConnectionError::FailedPrecondition)
+    }
+    /// Actual same-owner pregrant from the owned encoded authoritative header.
+    /// Missing qualification/ownership remains closed, never a synthesized Ready.
+    fn pregrant_frame(
+        &self,
+        _ticket: [u8; 32],
+        _dispatch_ordinal: u64,
+    ) -> Option<prisena_format_plugin_contract::reader_pregrant::PregrantFrame> {
+        None
+    }
+    /// Reserve the exact named preparation constructors/wire IPC from THIS
+    /// original first Open before their construction. The returned opaque
+    /// charge is retained until actual delivery/reply/owned temporary free.
+    /// No Root, another operation or Worker bootstrap can supply this payment.
+    fn reserve_preparation(
+        &self,
+        _request: bytes::native_funding::AllocationRequest<'_>,
+    ) -> Result<bytes::native_funding::Charge, super::WorkerConnectionError> {
+        Err(super::WorkerConnectionError::FailedPrecondition)
+    }
+    fn connection_worker_lease(
+        &self,
+        _identity: super::NativeConnectionControlIdentity,
+    ) -> Result<Box<dyn super::NativeConnectionControlWorkerLease>, super::WorkerConnectionError>
+    {
+        Err(super::WorkerConnectionError::FailedPrecondition)
+    }
 }
 trait ErasedOwner: Send + Sync {
+    fn check_connection_identity(
+        &self,
+        identity: super::NativeConnectionControlIdentity,
+    ) -> Result<(), super::WorkerConnectionError>;
+    fn immutable_metadata_header_sha256(&self) -> Option<[u8; 32]>;
     fn header(&self) -> HeaderSpec<'_>;
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    fn known_structural_connection_identity(
+        &self,
+    ) -> Option<super::NativeConnectionControlIdentity>;
+    fn check_pregrant_current(&self, ticket: [u8; 32]) -> Result<(), super::WorkerConnectionError>;
+    fn pregrant_frame(
+        &self,
+        ticket: [u8; 32],
+        dispatch_ordinal: u64,
+    ) -> Option<prisena_format_plugin_contract::reader_pregrant::PregrantFrame>;
+    fn reserve_preparation(
+        &self,
+        request: bytes::native_funding::AllocationRequest<'_>,
+    ) -> Result<bytes::native_funding::Charge, super::WorkerConnectionError>;
+    fn connection_worker_lease(
+        &self,
+        identity: super::NativeConnectionControlIdentity,
+    ) -> Result<Box<dyn super::NativeConnectionControlWorkerLease>, super::WorkerConnectionError>;
     fn destroy(self: Box<Self>);
 }
 impl<T: NativeReaderMetadataOwner> ErasedOwner for T {
+    fn check_connection_identity(
+        &self,
+        identity: super::NativeConnectionControlIdentity,
+    ) -> Result<(), super::WorkerConnectionError> {
+        NativeReaderMetadataOwner::check_connection_identity(self, identity)
+    }
+    fn immutable_metadata_header_sha256(&self) -> Option<[u8; 32]> {
+        NativeReaderMetadataOwner::immutable_metadata_header_sha256(self)
+    }
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    fn known_structural_connection_identity(
+        &self,
+    ) -> Option<super::NativeConnectionControlIdentity> {
+        NativeReaderMetadataOwner::known_structural_connection_identity(self)
+    }
+    fn check_pregrant_current(&self, ticket: [u8; 32]) -> Result<(), super::WorkerConnectionError> {
+        NativeReaderMetadataOwner::check_pregrant_current(self, ticket)
+    }
     fn header(&self) -> HeaderSpec<'_> {
         NativeReaderMetadataOwner::header(self)
+    }
+    fn pregrant_frame(
+        &self,
+        ticket: [u8; 32],
+        dispatch_ordinal: u64,
+    ) -> Option<prisena_format_plugin_contract::reader_pregrant::PregrantFrame> {
+        NativeReaderMetadataOwner::pregrant_frame(self, ticket, dispatch_ordinal)
+    }
+    fn reserve_preparation(
+        &self,
+        request: bytes::native_funding::AllocationRequest<'_>,
+    ) -> Result<bytes::native_funding::Charge, super::WorkerConnectionError> {
+        NativeReaderMetadataOwner::reserve_preparation(self, request)
+    }
+    fn connection_worker_lease(
+        &self,
+        identity: super::NativeConnectionControlIdentity,
+    ) -> Result<Box<dyn super::NativeConnectionControlWorkerLease>, super::WorkerConnectionError>
+    {
+        NativeReaderMetadataOwner::connection_worker_lease(self, identity)
     }
     fn destroy(self: Box<Self>) {
         // Consuming Box physically deallocates its shell before moved original
@@ -29,11 +166,21 @@ impl<T: NativeReaderMetadataOwner> ErasedOwner for T {
 }
 struct CustodyInner {
     owner: Option<Box<dyn ErasedOwner>>,
+    // Source-owned request/declaration/policy constructions are deeply gone
+    // before the last custody alias frees this Arc/owner and returns the loan.
+    submit_construction: Option<std::mem::ManuallyDrop<bytes::native_funding::Charge>>,
 }
 impl Drop for CustodyInner {
     fn drop(&mut self) {
         if let Some(owner) = self.owner.take() {
             owner.destroy();
+        }
+        if !std::thread::panicking() {
+            drop(
+                self.submit_construction
+                    .take()
+                    .map(std::mem::ManuallyDrop::into_inner),
+            );
         }
     }
 }
@@ -46,10 +193,91 @@ impl Clone for MetadataCustody {
     }
 }
 impl MetadataCustody {
+    fn new_with_submit_construction<T: NativeReaderMetadataOwner>(
+        owner: T,
+        charge: bytes::native_funding::Charge,
+    ) -> Self {
+        Self(Some(Arc::new(CustodyInner {
+            owner: Some(Box::new(owner)),
+            submit_construction: Some(std::mem::ManuallyDrop::new(charge)),
+        })))
+    }
+
+    pub(super) fn check_connection_identity(
+        &self,
+        identity: super::NativeConnectionControlIdentity,
+    ) -> Result<(), super::WorkerConnectionError> {
+        self.0
+            .as_ref()
+            .and_then(|inner| inner.owner.as_ref())
+            .ok_or(super::WorkerConnectionError::ProtocolFailure)?
+            .check_connection_identity(identity)
+    }
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    pub(super) fn known_structural_connection_identity(
+        &self,
+    ) -> Option<super::NativeConnectionControlIdentity> {
+        self.0
+            .as_ref()?
+            .owner
+            .as_ref()?
+            .known_structural_connection_identity()
+    }
+    pub(super) fn check_pregrant_current(
+        &self,
+        ticket: [u8; 32],
+    ) -> Result<(), super::WorkerConnectionError> {
+        self.0
+            .as_ref()
+            .and_then(|inner| inner.owner.as_ref())
+            .ok_or(super::WorkerConnectionError::ProtocolFailure)?
+            .check_pregrant_current(ticket)
+    }
+    #[cfg(any(test, feature = "hdfs-reader-test-barriers"))]
     pub(super) fn new<T: NativeReaderMetadataOwner>(owner: T) -> Self {
         Self(Some(Arc::new(CustodyInner {
             owner: Some(Box::new(owner)),
+            submit_construction: None,
         })))
+    }
+    pub(super) fn pregrant_frame(
+        &self,
+        ticket: [u8; 32],
+        dispatch_ordinal: u64,
+    ) -> Option<prisena_format_plugin_contract::reader_pregrant::PregrantFrame> {
+        self.0
+            .as_ref()?
+            .owner
+            .as_ref()?
+            .pregrant_frame(ticket, dispatch_ordinal)
+    }
+    pub(super) fn reserve_preparation(
+        &self,
+        request: bytes::native_funding::AllocationRequest<'_>,
+    ) -> Result<bytes::native_funding::Charge, super::WorkerConnectionError> {
+        self.0
+            .as_ref()
+            .and_then(|inner| inner.owner.as_ref())
+            .ok_or(super::WorkerConnectionError::ProtocolFailure)?
+            .reserve_preparation(request)
+    }
+    pub(super) fn connection_worker_lease(
+        &self,
+        identity: super::NativeConnectionControlIdentity,
+    ) -> Result<Box<dyn super::NativeConnectionControlWorkerLease>, super::WorkerConnectionError>
+    {
+        self.0
+            .as_ref()
+            .and_then(|inner| inner.owner.as_ref())
+            .ok_or(super::WorkerConnectionError::ProtocolFailure)?
+            .connection_worker_lease(identity)
+    }
+    pub(super) fn immutable_metadata_header_sha256(&self) -> Option<[u8; 32]> {
+        self.0
+            .as_ref()?
+            .owner
+            .as_ref()?
+            .immutable_metadata_header_sha256()
     }
     pub(super) fn header(&self) -> HeaderSpec<'_> {
         self.0
@@ -94,7 +322,7 @@ impl super::WorkerConnection {
         mut request: super::HostJobRequest,
         frozen: super::FrozenHostJobPolicy,
         descriptor: std::fs::File,
-        owner: T,
+        mut owner: T,
         profile: &super::NativeReaderOpenExpectation<'_>,
     ) -> Result<super::PreparedHostJob, super::WorkerConnectionError> {
         use super::WorkerConnectionError as E;
@@ -172,6 +400,18 @@ impl super::WorkerConnection {
         {
             return Err(E::CapacityExceeded);
         }
+        let source_quote = super::native_submit_construction::NativeSubmitConstructionQuote::new(
+            &request,
+            declaration,
+            frozen,
+            &expected,
+        )?;
+        let submit_construction = owner.reserve_submit_construction(&source_quote)?;
+        {
+            let _ended_source_quote_borrow = source_quote;
+        }
+        let event_scope = owner.take_native_job_event_scope()?;
+        let custody = MetadataCustody::new_with_submit_construction(owner, submit_construction);
         request.source_authority = Some(SourceAuthority {
             source_reference: request.source_reference.clone(),
             scope: Some(source_authority::Scope::ReaderRange(Box::new(
@@ -180,13 +420,36 @@ impl super::WorkerConnection {
                 },
             ))),
         });
-        let custody = MetadataCustody::new(owner);
         let mut prepared = self.prepare_job_with_optional_query_settings(
             request,
             None,
             frozen,
             Some(custody.clone()),
         )?;
+        let ticket = prepared
+            .request
+            .source_authority
+            .as_ref()
+            .and_then(super::source_descriptor_ticket)
+            .ok_or(E::InvalidRequest)?;
+        let ticket: [u8; 32] = ticket
+            .as_bytes()
+            .try_into()
+            .map_err(|_| E::InvalidRequest)?;
+        // Only original liveness/identity here; neither a provisional Frame
+        // nor an ordinal exists. Actual frozen144 is created under send lock.
+        let preparation = match custody.check_pregrant_current(ticket) {
+            Ok(()) => Some(super::reader_preparation::Preparation::new_with_event(
+                custody.clone(),
+                ticket,
+                event_scope,
+            )?),
+            // Low-level fixture/legacy owners without native support remain
+            // preparable but no native descriptor/Submit can be delivered.
+            Err(E::FailedPrecondition) => None,
+            Err(error) => return Err(error),
+        };
+        prepared.native_preparation = preparation.clone();
         let descriptors = prepared
             .descriptors
             .get_mut()
@@ -197,6 +460,7 @@ impl super::WorkerConnection {
             super::PreparedFile::Reader {
                 file: descriptor,
                 _custody: custody,
+                preparation,
             },
             &prepared.rights_budget,
         )?);
@@ -380,6 +644,7 @@ mod tests {
                 super::super::PreparedFile::Reader {
                     file,
                     _custody: custody,
+                    preparation: None,
                 },
                 &prepared.rights_budget,
             )

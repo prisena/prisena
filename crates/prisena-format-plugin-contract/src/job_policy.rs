@@ -1642,3 +1642,637 @@ mod tests {
         );
     }
 }
+
+/// Literal fields produced by the selected native Job policy constructor.
+/// They are semantic source bounds, not generic wire-count authorizations.
+const NATIVE_JOB_POLICY_KEYS: [&str; 15] = [
+    "cancelDrainSeconds",
+    "credentialWaitSeconds",
+    "evidence.windowRows",
+    "generateExecutionSeconds",
+    "openBudget.openDeadlineSeconds",
+    "openBudget.processRetainedMib",
+    "openBudget.processSessions",
+    "openBudget.sessionRetainedMib",
+    "queryExecutionSeconds",
+    "resultBatchSummaries",
+    "resultCellCharacters",
+    "resultPayloadMib",
+    "resultRows",
+    "runMetricsMib",
+    "unclaimedResultSeconds",
+];
+/// Exact selected native policy constructor quantities. Caller independently
+/// prepays the actual Vec, every key, and concrete working values before use;
+/// no quantity, schema or key name grants a scope/current/source qualification.
+pub fn native_worker_job_policy_constructor_layouts_v1() -> [(&'static str, std::alloc::Layout); 19]
+{
+    use std::alloc::Layout;
+    let mut rows = [("value_work", Layout::new::<PolicyValue>()); 19];
+    rows[0] = (
+        "values_backing",
+        Layout::array::<PolicyValue>(NATIVE_JOB_POLICY_KEYS.len()).expect("fixed native policy"),
+    );
+    for (index, key) in NATIVE_JOB_POLICY_KEYS.into_iter().enumerate() {
+        rows[index + 1] = (
+            key,
+            Layout::array::<u8>(key.len()).expect("fixed native policy key"),
+        );
+    }
+    rows[16] = ("scalars_work", Layout::new::<[Option<u64>; 15]>());
+    rows[17] = ("values_work", Layout::new::<Vec<PolicyValue>>());
+    rows
+}
+/// Actual native policy producer: same canonical fifteen values/Unset semantics
+/// as the ordinary producer, with exact prior-quoted constructors and no sort
+/// allocator or schema serialization. This function does not obtain payment.
+pub fn encode_worker_job_policy_native_v1(policy: WorkerJobPolicyV1) -> Vec<PolicyValue> {
+    let scalars = [
+        Some(policy.cancel_drain_seconds),
+        Some(policy.credential_wait_seconds),
+        Some(policy.open_read.evidence_window_rows),
+        policy.generate_execution_seconds,
+        Some(policy.open_read.open_deadline_seconds),
+        Some(policy.open_read.process_retained_mib),
+        Some(policy.open_read.process_sessions),
+        Some(policy.open_read.session_retained_mib),
+        policy.query_execution_seconds,
+        Some(policy.result_batch_summaries),
+        Some(policy.result_cell_characters),
+        Some(policy.result_payload_mib),
+        Some(policy.result_rows),
+        Some(policy.run_metrics_mib),
+        Some(policy.unclaimed_result_seconds),
+    ];
+    let mut values = Vec::with_capacity(NATIVE_JOB_POLICY_KEYS.len());
+    for (key, value) in NATIVE_JOB_POLICY_KEYS.into_iter().zip(scalars) {
+        let mut owned = String::with_capacity(key.len());
+        owned.push_str(key);
+        values.push(PolicyValue {
+            key: Some(owned),
+            value: Some(value.map_or(
+                policy_value::Value::Unset(true),
+                policy_value::Value::UnsignedInteger,
+            )),
+        });
+    }
+    values
+}
+fn native_revision_digits(mut revision: u64, output: &mut [u8; 20]) -> &[u8] {
+    let mut at = output.len();
+    loop {
+        at -= 1;
+        output[at] = b'0' + (revision % 10) as u8;
+        revision /= 10;
+        if revision == 0 {
+            break;
+        }
+    }
+    &output[at..]
+}
+/// Exact native revision backing and actual fixed decimal-constructor work.
+/// No ordinary format growth or size observation is used as original payment.
+pub fn native_worker_policy_revision_constructor_layouts_v1(
+    revision: u64,
+) -> [std::alloc::Layout; 3] {
+    let mut output = [0; 20];
+    let digits = native_revision_digits(revision, &mut output).len();
+    [
+        std::alloc::Layout::array::<u8>("settings-".len() + digits).expect("bounded revision"),
+        std::alloc::Layout::new::<[u8; 20]>(),
+        std::alloc::Layout::new::<String>(),
+    ]
+}
+/// Actual selected native revision producer. Caller paid its exact recipe
+/// before entry; this helper creates no account, loan, source or current.
+pub fn worker_policy_revision_native_v1(revision: u64) -> String {
+    let mut output = [0; 20];
+    let digits = native_revision_digits(revision, &mut output);
+    let mut value = String::with_capacity("settings-".len() + digits.len());
+    value.push_str("settings-");
+    value.push_str(std::str::from_utf8(digits).expect("native decimal digits"));
+    value
+}
+#[cfg(test)]
+mod native_policy_source_constructor_tests {
+    use super::*;
+    #[test]
+    fn actual_native_policy_matches_ordinary_producer_and_exact_literal_source_bounds() {
+        let mut policy = WorkerJobPolicyV1::default();
+        for optional in [None, Some(1), Some(u64::MAX)] {
+            policy.query_execution_seconds = optional;
+            policy.generate_execution_seconds = optional;
+            let native = encode_worker_job_policy_native_v1(policy);
+            let ordinary = encode_worker_job_policy_v1(policy);
+            assert_eq!(native, ordinary);
+            assert_eq!(native.len(), 15);
+            assert_eq!(native.capacity(), 15);
+            let rows = native_worker_job_policy_constructor_layouts_v1();
+            assert_eq!(
+                rows[0].1,
+                std::alloc::Layout::array::<PolicyValue>(native.len()).unwrap()
+            );
+            for (value, (key, layout)) in native.iter().zip(&rows[1..16]) {
+                let actual = value.key.as_ref().unwrap();
+                assert_eq!(actual, key);
+                assert_eq!(actual.len(), layout.size());
+                assert_eq!(actual.capacity(), layout.size());
+            }
+        }
+    }
+    #[test]
+    fn actual_native_revision_matches_canonical_without_growth() {
+        for revision in [0, 1, 9, 10, 99, 100, 999_999_999, u64::MAX] {
+            let value = worker_policy_revision_native_v1(revision);
+            assert_eq!(value, worker_policy_revision_v1(revision));
+            let layout = native_worker_policy_revision_constructor_layouts_v1(revision)[0];
+            assert_eq!(value.len(), layout.size());
+            assert_eq!(value.capacity(), layout.size());
+        }
+    }
+}
+
+// Borrowed scalar checks used only by the actual native policy freeze path.
+// These do not construct the UI/catalog/error String graph and confer no
+// payment, source qualification, profile or caller authority.
+fn native_worker_setting_bounds_v1(
+    settings: &WorkerJobSettingsV1,
+) -> [(&'static str, Option<u64>, u64, u64, bool); WORKER_JOB_SETTING_COUNT] {
+    [
+        (
+            "cancelDrainSeconds",
+            Some(settings.cancel_drain_seconds),
+            MIN_CANCEL_DRAIN_SECONDS,
+            MAX_CANCEL_DRAIN_SECONDS,
+            false,
+        ),
+        (
+            "controlTimeoutSeconds",
+            Some(settings.control_timeout_seconds),
+            MIN_CONTROL_TIMEOUT_SECONDS,
+            MAX_CONTROL_TIMEOUT_SECONDS,
+            false,
+        ),
+        (
+            "credentialWaitSeconds",
+            Some(settings.credential_wait_seconds),
+            1,
+            300,
+            false,
+        ),
+        (
+            "generateConcurrency",
+            Some(settings.generate_concurrency),
+            1,
+            8,
+            false,
+        ),
+        (
+            "generateExecutionSeconds",
+            settings.generate_execution_seconds,
+            1,
+            86_400,
+            true,
+        ),
+        (
+            "liveReadConcurrency",
+            Some(settings.live_read_concurrency),
+            1,
+            32,
+            false,
+        ),
+        (
+            "openConcurrency",
+            Some(settings.open_concurrency),
+            1,
+            16,
+            false,
+        ),
+        (
+            "queryConcurrency",
+            Some(settings.query_concurrency),
+            1,
+            16,
+            false,
+        ),
+        (
+            "queryExecutionSeconds",
+            settings.query_execution_seconds,
+            1,
+            86_400,
+            true,
+        ),
+        (
+            "queryExecutionUnits",
+            settings.query_execution_units,
+            1,
+            256,
+            true,
+        ),
+        (
+            "queryMemoryMib",
+            settings.query_memory_mib,
+            256,
+            65_536,
+            true,
+        ),
+        ("queuedJobs", Some(settings.queued_jobs), 1, 1_024, false),
+        (
+            "queuedJobsPerWindow",
+            Some(settings.queued_jobs_per_window),
+            1,
+            1_024,
+            false,
+        ),
+        (
+            "queuedParametersMib",
+            Some(settings.queued_parameters_mib),
+            1,
+            512,
+            false,
+        ),
+        (
+            "resultBatchSummaries",
+            Some(settings.result_batch_summaries),
+            1,
+            4_096,
+            false,
+        ),
+        (
+            "resultCellCharacters",
+            Some(settings.result_cell_characters),
+            64,
+            65_536,
+            false,
+        ),
+        (
+            "resultPayloadMib",
+            Some(settings.result_payload_mib),
+            1,
+            64,
+            false,
+        ),
+        ("resultRows", Some(settings.result_rows), 1, 100_000, false),
+        (
+            "runMetricsMib",
+            Some(settings.run_metrics_mib),
+            MIN_RUN_METRICS_MIB,
+            MAX_RUN_METRICS_MIB,
+            false,
+        ),
+        (
+            "stagedEvidenceMib",
+            Some(settings.staged_evidence_mib),
+            MIN_STAGED_EVIDENCE_MIB,
+            MAX_STAGED_EVIDENCE_MIB,
+            false,
+        ),
+        (
+            "transferTimeoutSeconds",
+            Some(settings.transfer_timeout_seconds),
+            MIN_TRANSFER_TIMEOUT_SECONDS,
+            MAX_TRANSFER_TIMEOUT_SECONDS,
+            false,
+        ),
+        (
+            "unclaimedResultMib",
+            Some(settings.unclaimed_result_mib),
+            1,
+            1_024,
+            false,
+        ),
+        (
+            "unclaimedResultSeconds",
+            Some(settings.unclaimed_result_seconds),
+            5,
+            86_400,
+            false,
+        ),
+        (
+            "unclaimedResults",
+            Some(settings.unclaimed_results),
+            1,
+            1_024,
+            false,
+        ),
+    ]
+}
+
+/// Check the selected native settings without allocating a catalog, map or
+/// diagnostic. The ordinary validator and its diagnostics remain unchanged.
+pub fn worker_job_settings_valid_native_v1(settings: &WorkerJobSettingsV1) -> bool {
+    native_worker_setting_bounds_v1(settings).into_iter().all(
+        |(_, value, minimum, maximum, optional)| match value {
+            Some(value) => (minimum..=maximum).contains(&value),
+            None => optional,
+        },
+    ) && settings.queued_jobs_per_window <= settings.queued_jobs
+        && settings.result_payload_mib <= settings.unclaimed_result_mib
+        && settings
+            .run_metrics_mib
+            .saturating_add(STAGED_EVIDENCE_HEADROOM_MIB)
+            <= settings.staged_evidence_mib
+}
+
+/// Check the selected native Open values without allocating an error String.
+/// Complete source/caller qualification remains independently required.
+pub fn worker_open_read_policy_valid_native_v1(policy: WorkerOpenReadPolicyV1) -> bool {
+    [
+        (
+            policy.session_retained_mib,
+            MIN_SESSION_RETAINED_MIB,
+            MAX_SESSION_RETAINED_MIB,
+        ),
+        (
+            policy.process_retained_mib,
+            MIN_PROCESS_RETAINED_MIB,
+            MAX_PROCESS_RETAINED_MIB,
+        ),
+        (
+            policy.process_sessions,
+            MIN_PROCESS_SESSIONS,
+            MAX_PROCESS_SESSIONS,
+        ),
+        (
+            policy.open_deadline_seconds,
+            MIN_OPEN_DEADLINE_SECONDS,
+            MAX_OPEN_DEADLINE_SECONDS,
+        ),
+        (
+            policy.evidence_window_rows,
+            MIN_EVIDENCE_WINDOW_ROWS,
+            MAX_EVIDENCE_WINDOW_ROWS,
+        ),
+    ]
+    .into_iter()
+    .all(|(value, minimum, maximum)| (minimum..=maximum).contains(&value))
+        && policy.session_retained_mib <= policy.process_retained_mib
+}
+
+/// Borrow the exact native producer's ordered fifteen keys and typed values.
+/// This accepts canonical optional Unset(true) only; it allocates no decoded
+/// map or error owner and cannot admit unknown native branches.
+pub fn decode_worker_job_policy_native_v1(values: &[PolicyValue]) -> Option<WorkerJobPolicyV1> {
+    if values.len() != NATIVE_JOB_POLICY_KEYS.len() {
+        return None;
+    }
+    let mut scalars = [None; 15];
+    for (index, (value, key)) in values.iter().zip(NATIVE_JOB_POLICY_KEYS).enumerate() {
+        if value.key.as_deref() != Some(key) {
+            return None;
+        }
+        scalars[index] = match value.value.as_ref()? {
+            policy_value::Value::UnsignedInteger(value) => Some(*value),
+            policy_value::Value::Unset(true) if index == 3 || index == 8 => None,
+            _ => return None,
+        };
+    }
+    let policy = WorkerJobPolicyV1 {
+        cancel_drain_seconds: scalars[0]?,
+        credential_wait_seconds: scalars[1]?,
+        open_read: WorkerOpenReadPolicyV1 {
+            evidence_window_rows: scalars[2]?,
+            open_deadline_seconds: scalars[4]?,
+            process_retained_mib: scalars[5]?,
+            process_sessions: scalars[6]?,
+            session_retained_mib: scalars[7]?,
+        },
+        generate_execution_seconds: scalars[3],
+        query_execution_seconds: scalars[8],
+        result_batch_summaries: scalars[9]?,
+        result_cell_characters: scalars[10]?,
+        result_payload_mib: scalars[11]?,
+        result_rows: scalars[12]?,
+        run_metrics_mib: scalars[13]?,
+        unclaimed_result_seconds: scalars[14]?,
+    };
+    let settings = WorkerJobSettingsV1 {
+        credential_wait_seconds: policy.credential_wait_seconds,
+        cancel_drain_seconds: policy.cancel_drain_seconds,
+        query_execution_seconds: policy.query_execution_seconds,
+        generate_execution_seconds: policy.generate_execution_seconds,
+        result_rows: policy.result_rows,
+        result_batch_summaries: policy.result_batch_summaries,
+        result_cell_characters: policy.result_cell_characters,
+        result_payload_mib: policy.result_payload_mib,
+        unclaimed_result_seconds: policy.unclaimed_result_seconds,
+        run_metrics_mib: policy.run_metrics_mib,
+        staged_evidence_mib: MAX_STAGED_EVIDENCE_MIB,
+        ..WorkerJobSettingsV1::default()
+    };
+    (worker_job_settings_valid_native_v1(&settings)
+        && worker_open_read_policy_valid_native_v1(policy.open_read))
+    .then_some(policy)
+}
+
+/// Recognize the exact decimal spelling emitted by the native revision
+/// constructor, including its full u64 range, without allocating a String.
+pub fn worker_policy_revision_valid_native_v1(value: &str) -> bool {
+    let Some(digits) = value.strip_prefix("settings-") else {
+        return false;
+    };
+    if digits.is_empty() || (digits.len() > 1 && digits.as_bytes()[0] == b'0') {
+        return false;
+    }
+    let mut value = 0u64;
+    for digit in digits.bytes() {
+        if !digit.is_ascii_digit() {
+            return false;
+        }
+        let Some(next) = value
+            .checked_mul(10)
+            .and_then(|value| value.checked_add(u64::from(digit - b'0')))
+        else {
+            return false;
+        };
+        value = next;
+    }
+    true
+}
+
+#[cfg(test)]
+mod native_policy_scalar_validation_tests {
+    use super::*;
+    #[test]
+    fn native_scalar_settings_match_entire_managed_schema_and_all_field_boundaries() {
+        let defaults = WorkerJobSettingsV1::default();
+        let rows = native_worker_setting_bounds_v1(&defaults);
+        let catalog = managed_worker_job_settings_catalog_v1();
+        assert_eq!(rows.len(), catalog.settings.len());
+        for ((key, value, minimum, maximum, optional), declaration) in
+            rows.into_iter().zip(&catalog.settings)
+        {
+            assert_eq!(key, declaration.key);
+            assert_eq!(value, settings_values(&defaults)[key]);
+            assert_eq!(
+                (minimum, maximum),
+                (declaration.minimum, declaration.maximum)
+            );
+            assert_eq!(
+                optional,
+                declaration.kind == WorkerJobSettingKindV1::OptionalUnsignedInteger
+            );
+            for value in [0, minimum - 1, minimum, maximum, maximum + 1, u64::MAX] {
+                let mut settings = defaults;
+                set_worker_setting_value(&mut settings, key, Some(value));
+                assert_eq!(
+                    worker_job_settings_valid_native_v1(&settings),
+                    validate_worker_job_settings_v1(&settings).is_ok(),
+                    "{key}={value}"
+                );
+            }
+        }
+        for (key, _, _, _, optional) in native_worker_setting_bounds_v1(&defaults) {
+            if optional {
+                let mut settings = defaults;
+                match key {
+                    "queryExecutionSeconds" => settings.query_execution_seconds = None,
+                    "generateExecutionSeconds" => settings.generate_execution_seconds = None,
+                    "queryExecutionUnits" => settings.query_execution_units = None,
+                    "queryMemoryMib" => settings.query_memory_mib = None,
+                    _ => unreachable!(),
+                }
+                assert_eq!(
+                    worker_job_settings_valid_native_v1(&settings),
+                    validate_worker_job_settings_v1(&settings).is_ok()
+                );
+            }
+        }
+        for settings in [
+            WorkerJobSettingsV1 {
+                queued_jobs: 1,
+                queued_jobs_per_window: 2,
+                ..defaults
+            },
+            WorkerJobSettingsV1 {
+                unclaimed_result_mib: 1,
+                result_payload_mib: 2,
+                ..defaults
+            },
+            WorkerJobSettingsV1 {
+                staged_evidence_mib: 64,
+                run_metrics_mib: 64,
+                ..defaults
+            },
+            WorkerJobSettingsV1 {
+                staged_evidence_mib: 64,
+                run_metrics_mib: 48,
+                ..defaults
+            },
+        ] {
+            assert_eq!(
+                worker_job_settings_valid_native_v1(&settings),
+                validate_worker_job_settings_v1(&settings).is_ok()
+            );
+        }
+    }
+    #[test]
+    fn native_scalar_open_policy_matches_all_managed_boundaries_and_cross_constraint() {
+        let catalog = managed_worker_job_policy_catalog_v1();
+        for declaration in &catalog.open_read {
+            for value in [
+                0,
+                declaration.minimum - 1,
+                declaration.minimum,
+                declaration.maximum,
+                declaration.maximum + 1,
+                u64::MAX,
+            ] {
+                let mut policy = WorkerOpenReadPolicyV1::default();
+                match declaration.key.as_str() {
+                    "openBudget.sessionRetainedMib" => policy.session_retained_mib = value,
+                    "openBudget.processRetainedMib" => policy.process_retained_mib = value,
+                    "openBudget.processSessions" => policy.process_sessions = value,
+                    "openBudget.openDeadlineSeconds" => policy.open_deadline_seconds = value,
+                    "evidence.windowRows" => policy.evidence_window_rows = value,
+                    _ => panic!("new Open declaration requires native schema review"),
+                }
+                assert_eq!(
+                    worker_open_read_policy_valid_native_v1(policy),
+                    validate_worker_open_read_policy_v1(policy).is_ok(),
+                    "{}={value}",
+                    declaration.key
+                );
+            }
+        }
+        let invalid = WorkerOpenReadPolicyV1 {
+            session_retained_mib: 512,
+            process_retained_mib: 192,
+            ..WorkerOpenReadPolicyV1::default()
+        };
+        assert!(!worker_open_read_policy_valid_native_v1(invalid));
+        assert!(validate_worker_open_read_policy_v1(invalid).is_err());
+    }
+    #[test]
+    fn native_typed_fifteen_decoder_matches_canonical_and_rejects_unknown_or_unset_false() {
+        for optional in [
+            None,
+            Some(1),
+            Some(86_400),
+            Some(0),
+            Some(86_401),
+            Some(u64::MAX),
+        ] {
+            let policy = WorkerJobPolicyV1 {
+                query_execution_seconds: optional,
+                generate_execution_seconds: optional,
+                ..WorkerJobPolicyV1::default()
+            };
+            let values = encode_worker_job_policy_native_v1(policy);
+            assert_eq!(
+                decode_worker_job_policy_native_v1(&values),
+                decode_worker_job_policy_v1(&values).ok()
+            );
+        }
+        let canonical = encode_worker_job_policy_native_v1(WorkerJobPolicyV1::default());
+        for index in 0..canonical.len() {
+            let mut values = canonical.clone();
+            values[index].value = None;
+            assert!(decode_worker_job_policy_native_v1(&values).is_none());
+            let mut values = canonical.clone();
+            values[index].key = None;
+            assert!(decode_worker_job_policy_native_v1(&values).is_none());
+            let mut values = canonical.clone();
+            values[index].value = Some(policy_value::Value::Unset(false));
+            assert!(decode_worker_job_policy_native_v1(&values).is_none());
+            let mut values = canonical.clone();
+            values[index].value = Some(policy_value::Value::Unset(true));
+            assert_eq!(
+                decode_worker_job_policy_native_v1(&values).is_some(),
+                index == 3 || index == 8
+            );
+        }
+        let mut reordered = canonical.clone();
+        reordered.swap(0, 1);
+        assert!(decode_worker_job_policy_native_v1(&reordered).is_none());
+        let mut duplicate = canonical.clone();
+        duplicate[0].key = duplicate[1].key.clone();
+        assert!(decode_worker_job_policy_native_v1(&duplicate).is_none());
+        assert!(decode_worker_job_policy_native_v1(&canonical[..14]).is_none());
+    }
+    #[test]
+    fn native_revision_parser_accepts_only_actual_producer_spelling() {
+        for revision in [0, 1, 9, 10, u64::MAX] {
+            assert!(worker_policy_revision_valid_native_v1(
+                &worker_policy_revision_native_v1(revision)
+            ));
+        }
+        for invalid in [
+            "",
+            "settings-",
+            "settings-00",
+            "settings-01",
+            "settings-+1",
+            "settings--1",
+            "settings-18446744073709551616",
+            "settings-1 ",
+            "settings-1.0",
+            "other-1",
+        ] {
+            assert!(
+                !worker_policy_revision_valid_native_v1(invalid),
+                "{invalid}"
+            );
+        }
+    }
+}

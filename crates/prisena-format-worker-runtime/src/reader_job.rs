@@ -21,10 +21,10 @@ pub(crate) struct ReaderJob {
     pub(crate) retirement_group: usize,
     pub(crate) plan: Option<Plan>,
     pub(crate) execution: HdfsExecutionOwner,
-    pub(crate) gate: Option<Arc<ReaderGate>>,
+    pub(crate) gate: Option<ReaderGateRef>,
+    pub(crate) native_events: Option<crate::NativeJobEventOriginal>,
     pub(crate) readiness: Option<ReaderReadiness>,
     pub(crate) readiness_payment: Option<HdfsAllocationLoan>,
-    pub(crate) control: Option<HdfsAllocationLoan>,
 }
 
 /// Shared with the pre-Submit read-only description. Actual readiness payload
@@ -51,10 +51,85 @@ pub(crate) fn readiness_layout(job: &str, info: &SourceInfo) -> Result<Layout, H
 pub(crate) struct ReaderLaunch {
     pub(crate) plan: Plan,
     pub(crate) execution: HdfsExecutionHandle,
-    pub(crate) gate: Arc<ReaderGate>,
+    pub(crate) gate: ReaderGateRef,
 }
 
+/// Strong-only actual Gate owner. No Weak, raw Arc or mutable extraction can
+/// escape. Every late native alias retains the SAME original control invoice.
+pub(crate) struct ReaderGateRef(Option<Arc<GateStorage>>);
+struct GateStorage {
+    gate: ReaderGate,
+    control: std::mem::ManuallyDrop<Option<HdfsAllocationLoan>>,
+}
+impl ReaderGateRef {
+    pub(crate) fn actual_requested_layouts() -> Result<[Layout; 3], HdfsExecutionError> {
+        let arc = Layout::new::<[usize; 2]>()
+            .extend(Layout::new::<GateStorage>())
+            .map_err(|_| HdfsExecutionError::Capacity)?
+            .0
+            .pad_to_align();
+        if !cfg!(all(target_os = "macos", target_pointer_width = "64")) {
+            return Err(HdfsExecutionError::Authority);
+        }
+        Ok([
+            arc,
+            crate::source_range::hdfs_native_mutex_layout()?,
+            Layout::new::<libc::pthread_cond_t>(),
+        ])
+    }
+    pub(crate) fn new(
+        execution: &HdfsExecutionHandle,
+        control: HdfsAllocationLoan,
+    ) -> Result<Self, HdfsExecutionError> {
+        if !control.matches_open_control(execution, ReaderGate::control_layout()?) {
+            return Err(HdfsExecutionError::Authority);
+        }
+        #[cfg(test)]
+        let observe = tests::observe_gate_constructor(
+            execution.original_identity(),
+            Self::actual_requested_layouts()?,
+        );
+        let gate = ReaderGate::new(execution)?;
+        #[cfg(test)]
+        let _keep_capture = &observe;
+        Ok(Self(Some(Arc::new(GateStorage {
+            gate,
+            control: std::mem::ManuallyDrop::new(Some(control)),
+        }))))
+    }
+}
+impl Clone for ReaderGateRef {
+    fn clone(&self) -> Self {
+        Self(Some(self.0.as_ref().expect("live original Gate").clone()))
+    }
+}
+impl std::ops::Deref for ReaderGateRef {
+    type Target = ReaderGate;
+    fn deref(&self) -> &ReaderGate {
+        &self.0.as_ref().expect("live original Gate").gate
+    }
+}
+impl Drop for ReaderGateRef {
+    fn drop(&mut self) {
+        let Some(storage) = self.0.take().and_then(Arc::into_inner) else {
+            return;
+        };
+        // Actual ArcInner is physically free before either native backend and
+        // before the real original control loan. No external Weak exists.
+        let GateStorage { gate, control } = storage;
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(gate))).is_err() {
+            let original = std::mem::ManuallyDrop::into_inner(control);
+            if let Some(original) = &original {
+                original.poison_account();
+            }
+            std::mem::forget(original);
+            return;
+        }
+        drop(std::mem::ManuallyDrop::into_inner(control));
+    }
+}
 pub(crate) struct ReaderGate {
+    original_identity: usize,
     state: Mutex<GateState>,
     changed: Condvar,
 }
@@ -65,11 +140,34 @@ struct GateState {
     descriptor: Option<PendingDescriptorLease>,
     descriptor_taken: bool,
     reader_done: bool,
-    completion: Option<HostCompletionReceipt>,
+    completion: Option<BoundHostCompletion>,
+    completion_consumed: bool,
+}
+/// Private same-original receipt accepted from the existing authenticated Job
+/// endpoint. Only this Gate's once-only decode can construct it. It is DATA,
+/// not money/Source authority, and has no account/Scope strong back-edge.
+pub(crate) struct BoundHostCompletion {
+    original_identity: usize,
+    receipt: HostCompletionReceipt,
+}
+impl BoundHostCompletion {
+    pub(crate) fn is_success_for(&self, execution: &HdfsExecutionHandle) -> bool {
+        self.original_identity == execution.original_identity()
+            && self.receipt.failure.is_none()
+            && execution
+                .imported_correlation()
+                .is_ok_and(|actual| actual == &self.receipt.correlation)
+    }
 }
 impl ReaderGate {
-    pub(crate) fn new() -> Self {
+    fn new(execution: &HdfsExecutionHandle) -> Result<Self, HdfsExecutionError> {
+        execution.profile()?; // funding-only preparation cannot construct a Reading gate
+        execution.check_current()?;
+        if !execution.usage().has_accepted_job {
+            return Err(HdfsExecutionError::Authority);
+        }
         let gate = Self {
+            original_identity: execution.original_identity(),
             state: Mutex::new(GateState::default()),
             changed: Condvar::new(),
         };
@@ -85,17 +183,21 @@ impl ReaderGate {
                 .wait_timeout(state, Duration::ZERO)
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
         );
-        gate
+        Ok(gate)
     }
     pub(crate) fn control_layout() -> Result<Layout, HdfsExecutionError> {
-        // The selected Darwin Mutex and Condvar each own platform backing;
-        // reserve their complete selected requested Layouts before construction.
-        let bytes = Layout::new::<Self>()
-            .size()
-            .checked_add(2 * size_of::<usize>())
-            .and_then(|bytes| bytes.checked_add(2 * 71))
-            .ok_or(HdfsExecutionError::Capacity)?;
-        Layout::from_size_align(bytes, align_of::<Self>()).map_err(|_| HdfsExecutionError::Capacity)
+        // Budget sum of THREE independently source-described actual requests;
+        // not a claim of one synthetic allocation or two identical backends.
+        let bytes = ReaderGateRef::actual_requested_layouts()?.iter().try_fold(
+            0usize,
+            |total, layout| {
+                total
+                    .checked_add(layout.size())
+                    .ok_or(HdfsExecutionError::Capacity)
+            },
+        )?;
+        Layout::from_size_align(bytes, align_of::<GateStorage>())
+            .map_err(|_| HdfsExecutionError::Capacity)
     }
     pub(crate) fn install_partition(
         &self,
@@ -182,16 +284,48 @@ impl ReaderGate {
     }
     pub(crate) fn install_completion(
         &self,
-        receipt: HostCompletionReceipt,
+        execution: &HdfsExecutionHandle,
+        frame: &[u8],
     ) -> Result<(), HdfsExecutionError> {
+        // Before copying/decoding a new receipt, select this actual original,
+        // not an equal amount, Role, received digest or a different account.
+        if self.original_identity != execution.original_identity() {
+            return Err(HdfsExecutionError::Authority);
+        }
+        let partition = {
+            let state = self
+                .state
+                .lock()
+                .map_err(|_| HdfsExecutionError::Invariant)?;
+            if state.burned || state.completion.is_some() || state.completion_consumed {
+                return Err(HdfsExecutionError::Authority);
+            }
+            state.partition.ok_or(HdfsExecutionError::Authority)?
+        };
+        execution.validate_imported_partition(&partition)?;
+        // SAME existing single decode, moved from JobRuntime's outer caller.
+        // No extra encoded frame/cache/hash or receipt constructor is added.
+        let receipt = HostCompletionReceipt::decode(
+            frame,
+            &partition,
+            crate::source_range::monotonic_ns().map_err(|_| HdfsExecutionError::Invariant)?,
+        )
+        .map_err(|_| HdfsExecutionError::Authority)?;
         let mut state = self
             .state
             .lock()
             .map_err(|_| HdfsExecutionError::Invariant)?;
-        if state.burned || state.partition.is_none() || state.completion.is_some() {
+        if state.burned
+            || state.partition != Some(partition)
+            || state.completion.is_some()
+            || state.completion_consumed
+        {
             return Err(HdfsExecutionError::Authority);
         }
-        state.completion = Some(receipt);
+        state.completion = Some(BoundHostCompletion {
+            original_identity: self.original_identity,
+            receipt,
+        });
         drop(state);
         self.changed.notify_all();
         Ok(())
@@ -200,21 +334,28 @@ impl ReaderGate {
         &self,
         execution: &HdfsExecutionHandle,
     ) -> Result<(), HdfsExecutionError> {
+        if self.original_identity != execution.original_identity() {
+            return Err(HdfsExecutionError::Authority);
+        }
         loop {
             execution.check_host_wait()?;
-            let state = self
+            let mut state = self
                 .state
                 .lock()
                 .map_err(|_| HdfsExecutionError::Invariant)?;
             if state.burned || !state.reader_done {
                 return Err(HdfsExecutionError::Authority);
             }
-            if let Some(receipt) = state.completion {
-                return if receipt.failure.is_none() {
-                    execution.accept_host_completion()
-                } else {
-                    Err(HdfsExecutionError::Authority)
-                };
+            if state.completion_consumed {
+                drop(state);
+                // Repeated Runtime final fences validate the established phase;
+                // they never consume/reissue another receipt or success token.
+                return execution.check_completed_current();
+            }
+            if let Some(receipt) = state.completion.take() {
+                state.completion_consumed = true;
+                drop(state); // never Gate->Account while transferring the receipt
+                return execution.accept_host_completion(receipt);
             }
             let (state, _) = self
                 .changed
@@ -291,5 +432,227 @@ impl crate::source_metadata::Control for MetadataControl {
         self.execution
             .record_metadata(bytes)
             .map_err(|_| crate::source_metadata::ControlFailure::Accounting)
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use std::cell::Cell;
+    use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+    static SERIAL: Mutex<()> = Mutex::new(());
+    static GENERATION: AtomicU64 = AtomicU64::new(0);
+    static POINTERS: [AtomicUsize; 3] = [const { AtomicUsize::new(0) }; 3];
+    static FREED: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
+    static WATCH_ACCOUNT: AtomicUsize = AtomicUsize::new(0);
+    static WATCH_BYTES: AtomicUsize = AtomicUsize::new(0);
+    static WATCH_CREDIT: AtomicBool = AtomicBool::new(false);
+    thread_local! {static CONSTRUCT:Cell<Option<[Layout;3]>>=const{Cell::new(None)};}
+    pub(crate) struct ConstructorWatch(Option<[Layout; 3]>);
+    impl Drop for ConstructorWatch {
+        fn drop(&mut self) {
+            CONSTRUCT.with(|target| target.set(self.0));
+        }
+    }
+    pub(crate) fn observe_gate_constructor(
+        original: usize,
+        layouts: [Layout; 3],
+    ) -> ConstructorWatch {
+        let capture = (WATCH_ACCOUNT.load(Ordering::Acquire) == original).then_some(layouts);
+        ConstructorWatch(CONSTRUCT.with(|target| target.replace(capture)))
+    }
+    pub(crate) fn observe_actual_allocation(pointer: *mut u8, layout: Layout) {
+        if pointer.is_null() {
+            return;
+        }
+        let _ = CONSTRUCT.try_with(|target| {
+            if let Some(expected) = target.get() {
+                for (index, expected) in expected.iter().enumerate() {
+                    if *expected == layout {
+                        let _ = POINTERS[index].compare_exchange(
+                            0,
+                            pointer as usize,
+                            Ordering::AcqRel,
+                            Ordering::Acquire,
+                        );
+                    }
+                }
+            }
+        });
+    }
+    pub(crate) struct ActualFree {
+        generation: u64,
+        slots: [bool; 3],
+    }
+    pub(crate) fn capture_before_system_free(pointer: usize, layout: Layout) -> ActualFree {
+        let generation = GENERATION.load(Ordering::Acquire);
+        let active = generation != 0 && generation.is_multiple_of(2) && pointer != 0;
+        let expected = ReaderGateRef::actual_requested_layouts().ok();
+        let slots = std::array::from_fn(|index| {
+            active
+                && POINTERS[index].load(Ordering::Acquire) == pointer
+                && expected.is_some_and(|expected| expected[index] == layout)
+        });
+        if GENERATION.load(Ordering::Acquire) != generation {
+            return ActualFree {
+                generation: 0,
+                slots: [false; 3],
+            };
+        }
+        ActualFree { generation, slots }
+    }
+    pub(crate) fn record_after_system_free(actual: ActualFree) {
+        if actual.generation == 0
+            || !actual.generation.is_multiple_of(2)
+            || GENERATION.load(Ordering::Acquire) != actual.generation
+        {
+            return;
+        }
+        for (index, freed) in actual.slots.iter().enumerate() {
+            if *freed {
+                FREED[index].fetch_max(actual.generation, Ordering::AcqRel);
+            }
+        }
+    }
+    fn all_freed() -> bool {
+        let generation = GENERATION.load(Ordering::Acquire);
+        generation != 0
+            && generation.is_multiple_of(2)
+            && (0..3).all(|index| {
+                POINTERS[index].load(Ordering::Acquire) != 0
+                    && FREED[index].load(Ordering::Acquire) == generation
+            })
+    }
+    fn reset() {
+        WATCH_CREDIT.store(false, Ordering::Release);
+        WATCH_ACCOUNT.store(0, Ordering::Release);
+        WATCH_BYTES.store(0, Ordering::Release);
+        GENERATION.fetch_add(1, Ordering::AcqRel);
+        for index in 0..3 {
+            POINTERS[index].store(0, Ordering::Release);
+            FREED[index].store(0, Ordering::Release);
+        }
+        GENERATION.fetch_add(1, Ordering::Release);
+    }
+    pub(crate) fn before_original_control_credit(account: usize, bytes: usize) {
+        if WATCH_CREDIT.load(Ordering::Acquire)
+            && account == WATCH_ACCOUNT.load(Ordering::Acquire)
+            && bytes == WATCH_BYTES.load(Ordering::Acquire)
+        {
+            assert!(
+                all_freed(),
+                "actual Gate Arc AND Mutex64/8 AND independent Condvar48/8 System.free must precede original control credit"
+            );
+        }
+    }
+    fn owner() -> crate::hdfs_execution::HdfsExecutionOwner {
+        crate::hdfs_execution::HdfsExecutionOwner::import_original_open(
+            crate::hdfs_execution::tests::profile(),
+            &crate::hdfs_execution::tests::info(),
+            "job-original",
+            tokio_util::sync::CancellationToken::new(),
+            tokio_util::sync::CancellationToken::new(),
+        )
+        .unwrap()
+    }
+    #[test]
+    fn actual_gate_three_allocations_and_last_alias_free_before_same_original_control_credit() {
+        let _serial = SERIAL.lock().unwrap();
+        reset();
+        let original = owner();
+        let execution = original.handle();
+        let before = execution.usage();
+        WATCH_ACCOUNT.store(execution.original_identity(), Ordering::Release);
+        let actual = ReaderGateRef::actual_requested_layouts().unwrap();
+        assert_eq!(actual[1], Layout::from_size_align(64, 8).unwrap());
+        assert_eq!(actual[2], Layout::from_size_align(48, 8).unwrap());
+        let control = execution
+            .reserve_open_control(ReaderGate::control_layout().unwrap())
+            .unwrap();
+        let gate = ReaderGateRef::new(&execution, control).unwrap();
+        assert!(
+            (0..3).all(|index| POINTERS[index].load(Ordering::Acquire) != 0),
+            "exact three real System constructor allocations captured"
+        );
+        WATCH_ACCOUNT.store(execution.original_identity(), Ordering::Release);
+        WATCH_BYTES.store(
+            ReaderGate::control_layout().unwrap().size(),
+            Ordering::Release,
+        );
+        WATCH_CREDIT.store(true, Ordering::Release);
+        let late = gate.clone();
+        drop(gate);
+        assert!(!all_freed());
+        assert!(execution.usage().open_control_bytes > before.open_control_bytes);
+        drop(late);
+        assert!(all_freed());
+        assert_eq!(
+            execution.usage().open_control_bytes,
+            before.open_control_bytes
+        );
+        assert!(!execution.usage().fault);
+        reset();
+    }
+    #[test]
+    fn gate_foreign_same_type_or_incomplete_quote_refuses_before_any_actual_constructor() {
+        let _serial = SERIAL.lock().unwrap();
+        reset();
+        let original = owner();
+        let execution = original.handle();
+        let foreign = owner();
+        let foreign_handle = foreign.handle();
+        let before = execution.usage();
+        let foreign_before = foreign_handle.usage();
+        let loan = foreign_handle
+            .reserve_open_control(ReaderGate::control_layout().unwrap())
+            .unwrap();
+        assert!(matches!(
+            ReaderGateRef::new(&execution, loan),
+            Err(HdfsExecutionError::Authority)
+        ));
+        assert_eq!(execution.usage(), before);
+        assert_eq!(
+            foreign_handle.usage().open_control_bytes,
+            foreign_before.open_control_bytes
+        );
+        let quote = ReaderGate::control_layout().unwrap();
+        let smaller = Layout::from_size_align(quote.size() - 1, quote.align()).unwrap();
+        let loan = execution.reserve_open_control(smaller).unwrap();
+        assert!(matches!(
+            ReaderGateRef::new(&execution, loan),
+            Err(HdfsExecutionError::Authority)
+        ));
+        assert_eq!(
+            execution.usage().open_control_bytes,
+            before.open_control_bytes
+        );
+        assert!((0..3).all(|index| POINTERS[index].load(Ordering::Acquire) == 0));
+        reset();
+    }
+    #[test]
+    fn genuine_never_dispatched_fact_is_not_a_join_and_late_gate_control_is_not_refunded() {
+        let _serial = SERIAL.lock().unwrap();
+        reset();
+        let original = owner();
+        let execution = original.handle();
+        let before = execution.usage();
+        WATCH_ACCOUNT.store(execution.original_identity(), Ordering::Release);
+        let loan = execution
+            .reserve_open_control(ReaderGate::control_layout().unwrap())
+            .unwrap();
+        let gate = ReaderGateRef::new(&execution, loan).unwrap();
+        let late = gate.clone();
+        original.begin_unlaunched_retirement().unwrap();
+        drop(gate);
+        original.finish_unlaunched_retirement().unwrap();
+        assert!(execution.usage().never_started_retired);
+        assert!(!execution.usage().producer_joined);
+        assert!(execution.usage().open_control_bytes > before.open_control_bytes);
+        assert!(!all_freed());
+        drop(late);
+        assert!(all_freed());
+        assert_eq!(execution.usage().open_control_bytes, 0);
+        assert!(!execution.usage().fault);
+        reset();
     }
 }

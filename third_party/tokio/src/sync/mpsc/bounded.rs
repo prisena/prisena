@@ -169,6 +169,44 @@ pub fn channel<T>(buffer: usize) -> (Sender<T>, Receiver<T>) {
     (tx, rx)
 }
 
+/// Source-only exact bounded queue constructor, not a generic T grant.
+/// # Safety
+/// Actual fixed producer/source/artifact, exact capacity and SAME structural
+/// original are independently admitted; complete constructor work was prepaid.
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub unsafe fn channel_source_native<T>(
+    buffer: usize,
+    scope: &bytes::native_funding::ScopeRef,
+) -> Result<(Sender<T>, Receiver<T>), bytes::native_funding::Error> {
+    if buffer == 0 || buffer > semaphore::Semaphore::MAX_PERMITS {
+        return Err(bytes::native_funding::Error::InvalidRequest);
+    }
+    let sem = Semaphore {
+        semaphore: semaphore::Semaphore::new_source_native(buffer),
+        bound: buffer,
+    };
+    let (tx, rx) = chan::channel_source_native(sem, scope, buffer)?;
+    Ok((Sender::new(tx), Receiver::new(rx)))
+}
+/// Exact source layouts for this compiled bounded channel and block family.
+/// Pure data only: generic `T`, matching size, capacity or role supplies no
+/// original account, source qualification or construction permission.
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub fn native_bounded_source_requested_layouts<T>()
+-> Result<[[bytes::native_funding::RequestedLayout; 2]; 2], bytes::native_funding::Error> {
+    chan::Tx::<T, Semaphore>::native_requested_layouts()
+}
+/// Concrete enclosing constructor working layouts for this bounded source.
+/// The actual fixed caller must independently qualify its source and prepay
+/// these values before construction, in addition to channel/block backing.
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub fn native_bounded_source_constructor_working_layouts<T>() -> [std::alloc::Layout; 3] {
+    [
+        std::alloc::Layout::new::<chan::Chan<T, Semaphore>>(),
+        std::alloc::Layout::new::<(chan::Tx<T, Semaphore>, chan::Rx<T, Semaphore>)>(),
+        std::alloc::Layout::new::<(Sender<T>, Receiver<T>)>(),
+    ]
+}
 /// Channel semaphore is a tuple of the semaphore implementation and a `usize`
 /// representing the channel bound.
 #[derive(Debug)]
@@ -813,6 +851,10 @@ impl<T> Sender<T> {
     /// # }
     /// ```
     pub async fn send(&self, value: T) -> Result<(), SendError<T>> {
+        #[cfg(all(feature = "native-current-funding", not(loom)))]
+        if self.chan.source_limit() != 0 {
+            return Err(SendError(value));
+        }
         match self.reserve().await {
             Ok(permit) => {
                 permit.send(value);
@@ -921,6 +963,10 @@ impl<T> Sender<T> {
     /// # }
     /// ```
     pub fn try_send(&self, message: T) -> Result<(), TrySendError<T>> {
+        #[cfg(all(feature = "native-current-funding", not(loom)))]
+        if self.chan.source_limit() != 0 {
+            return Err(TrySendError::Closed(message));
+        }
         match self.chan.semaphore().semaphore.try_acquire(1) {
             Ok(()) => {}
             Err(TryAcquireError::Closed) => return Err(TrySendError::Closed(message)),
@@ -936,9 +982,8 @@ impl<T> Sender<T> {
     /// concrete queue element, including the actual invoice node. This exposes
     /// layout only, without raw ownership or a positive caller/profile proof.
     #[cfg(all(feature = "native-current-funding", not(loom)))]
-    pub fn native_requested_layouts(
-    ) -> Result<[[bytes::native_funding::RequestedLayout; 2]; 2], bytes::native_funding::Error>
-    {
+    pub fn native_requested_layouts()
+    -> Result<[[bytes::native_funding::RequestedLayout; 2]; 2], bytes::native_funding::Error> {
         chan::Tx::<T, Semaphore>::native_requested_layouts()
     }
 
@@ -960,6 +1005,35 @@ impl<T> Sender<T> {
         })
     }
 
+    /// Fixed source send through the SAME fair semaphore and list. Typed
+    /// body ownership remains independent from this structural scope.
+    /// # Safety
+    /// Actual source/producer/capacity and SAME structuralscope are admitted;
+    /// generic T/this API cannot establish qualification or currency.
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    pub async unsafe fn send_source_native(
+        &self,
+        value: T,
+        scope: &bytes::native_funding::ScopeRef,
+    ) -> Result<(), crate::native_current_funding::NativeTrySendError<T>> {
+        use crate::native_current_funding::NativeTrySendError as E;
+        if self.chan.source_limit() == 0 {
+            return Err(E::Funding(
+                bytes::native_funding::Error::ScopeMismatch,
+                value,
+            ));
+        }
+        if self.chan.semaphore().semaphore.acquire(1).await.is_err() {
+            return Err(E::Closed(value));
+        }
+        match self.chan.try_send_source_native(value, scope) {
+            Ok(()) => Ok(()),
+            Err((error, value)) => {
+                self.chan.semaphore().semaphore.release(1);
+                Err(E::Funding(error, value))
+            }
+        }
+    }
     /// Checked adoption of this actual existing ordinary channel before first
     /// native-owned use; uses its same permit count, queue and tail counter.
     /// Payment refusal returns the value without claiming a queue slot.
@@ -975,6 +1049,12 @@ impl<T> Sender<T> {
         ipc: bytes::native_funding::IpcCharge<'_>,
     ) -> Result<(), crate::native_current_funding::NativeTrySendError<T>> {
         use crate::native_current_funding::NativeTrySendError;
+        if self.chan.source_limit() != 0 {
+            return Err(NativeTrySendError::Funding(
+                bytes::native_funding::Error::ScopeMismatch,
+                value,
+            ));
+        }
         match self.chan.semaphore().semaphore.try_acquire(1) {
             Ok(()) => {}
             Err(TryAcquireError::Closed) => return Err(NativeTrySendError::Closed(value)),
@@ -1170,6 +1250,10 @@ impl<T> Sender<T> {
     /// # }
     /// ```
     pub async fn reserve(&self) -> Result<Permit<'_, T>, SendError<()>> {
+        #[cfg(all(feature = "native-current-funding", not(loom)))]
+        if self.chan.source_limit() != 0 {
+            return Err(SendError(()));
+        }
         self.reserve_inner(1).await?;
         Ok(Permit { chan: &self.chan })
     }
@@ -1231,6 +1315,10 @@ impl<T> Sender<T> {
     /// # }
     /// ```
     pub async fn reserve_many(&self, n: usize) -> Result<PermitIterator<'_, T>, SendError<()>> {
+        #[cfg(all(feature = "native-current-funding", not(loom)))]
+        if self.chan.source_limit() != 0 {
+            return Err(SendError(()));
+        }
         self.reserve_inner(n).await?;
         Ok(PermitIterator {
             chan: &self.chan,
@@ -1319,6 +1407,10 @@ impl<T> Sender<T> {
     /// [`send`]: OwnedPermit::send
     /// [`Arc::clone`]: std::sync::Arc::clone
     pub async fn reserve_owned(self) -> Result<OwnedPermit<T>, SendError<()>> {
+        #[cfg(all(feature = "native-current-funding", not(loom)))]
+        if self.chan.source_limit() != 0 {
+            return Err(SendError(()));
+        }
         self.reserve_inner(1).await?;
         Ok(OwnedPermit {
             chan: Some(self.chan),
@@ -1410,6 +1502,10 @@ impl<T> Sender<T> {
     /// # }
     /// ```
     pub fn try_reserve(&self) -> Result<Permit<'_, T>, TrySendError<()>> {
+        #[cfg(all(feature = "native-current-funding", not(loom)))]
+        if self.chan.source_limit() != 0 {
+            return Err(TrySendError::Closed(()));
+        }
         match self.chan.semaphore().semaphore.try_acquire(1) {
             Ok(()) => {}
             Err(TryAcquireError::Closed) => return Err(TrySendError::Closed(())),
@@ -1488,6 +1584,10 @@ impl<T> Sender<T> {
     /// # }
     /// ```
     pub fn try_reserve_many(&self, n: usize) -> Result<PermitIterator<'_, T>, TrySendError<()>> {
+        #[cfg(all(feature = "native-current-funding", not(loom)))]
+        if self.chan.source_limit() != 0 {
+            return Err(TrySendError::Closed(()));
+        }
         if n > self.max_capacity() {
             return Err(TrySendError::Full(()));
         }
@@ -1560,6 +1660,10 @@ impl<T> Sender<T> {
     /// # }
     /// ```
     pub fn try_reserve_owned(self) -> Result<OwnedPermit<T>, TrySendError<Self>> {
+        #[cfg(all(feature = "native-current-funding", not(loom)))]
+        if self.chan.source_limit() != 0 {
+            return Err(TrySendError::Closed(self));
+        }
         match self.chan.semaphore().semaphore.try_acquire(1) {
             Ok(()) => {}
             Err(TryAcquireError::Closed) => return Err(TrySendError::Closed(self)),
@@ -1912,9 +2016,10 @@ impl<T> OwnedPermit<T> {
     /// same permit's Drop restores capacity, without a second queue or task.
     ///
     /// # Safety
-    /// Same source/origin/IPC proof as Sender::try_send_native.
+    /// Same source/origin/IPC proof as Sender::try_send_native. This generic
+    /// current hook never accepts an already connection-base adopted queue.
     #[cfg(all(feature = "native-current-funding", not(loom)))]
-    pub unsafe fn send_native(
+    pub unsafe fn send_native_current(
         mut self,
         value: T,
         scope: &bytes::native_funding::ScopeRef,
@@ -2038,5 +2143,55 @@ impl<T> fmt::Debug for OwnedPermit<T> {
         fmt.debug_struct("OwnedPermit")
             .field("chan", &self.chan)
             .finish()
+    }
+}
+
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+impl Sender<super::NativeMessagePtr> {
+    /// Adopt the SAME existing pointer-only channel and ALL live Blocks before
+    /// first native use. Existing current/foreign invoices are refused. The
+    /// actual concrete source factory separately proves connection provenance.
+    pub fn try_adopt_connection_base(
+        &self,
+        base: &bytes::native_funding::ConnectionControlScopeRef,
+    ) -> Result<(), bytes::native_funding::Error> {
+        self.chan.try_adopt_connection_base(base)
+    }
+}
+
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+impl Receiver<super::NativeMessagePtr> {
+    /// Adopt the same actual pointer-only channel as its senders. This traverses
+    /// the source-owned complete live chain under the physical gate and never
+    /// aliases the receiver's private mutable fields through a sender.
+    pub fn try_adopt_connection_base(
+        &mut self,
+        base: &bytes::native_funding::ConnectionControlScopeRef,
+    ) -> Result<(), bytes::native_funding::Error> {
+        self.chan.try_adopt_connection_base(base)
+    }
+}
+
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+impl OwnedPermit<super::NativeMessagePtr> {
+    /// Send this affine message link on the SAME already reserved permit.
+    ///
+    /// Refusal returns this exact permit and unsent link, without releasing or
+    /// acquiring any semaphore capacity. Success consumes it exactly once. All
+    /// concrete pointer-source traffic on an adopted queue uses this path.
+    pub fn send_native(
+        mut self,
+        value: super::NativeMessagePtr,
+        base: &bytes::native_funding::ConnectionControlScopeRef,
+    ) -> Result<
+        Sender<super::NativeMessagePtr>,
+        (bytes::native_funding::Error, Self, super::NativeMessagePtr),
+    > {
+        let channel = self.chan.as_ref().expect("live owned pointer permit");
+        if let Err((error, value)) = channel.try_send_connection_base(value, base) {
+            return Err((error, self, value));
+        }
+        let chan = self.chan.take().expect("live owned pointer permit");
+        Ok(Sender { chan })
     }
 }

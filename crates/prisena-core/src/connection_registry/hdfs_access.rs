@@ -20,6 +20,11 @@ pub(crate) use reader_preparation::{
 mod pins;
 pub mod reader_registry;
 pub(crate) mod reader_runner;
+#[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+pub use reader_runner::{
+    NativeReaderTestReleasePayer, NativeReaderTestResponsePayer, NativeWithheldAckCleanup,
+    ReaderTestEvidenceData, ReaderTestReached,
+};
 pub mod supervisor;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -42,6 +47,7 @@ pub use observation::{
 pub use reader_runner::{
     HdfsReaderRunners, NativeReaderJobCapture, ReaderRunnerFailure, ReaderRunnerRequest,
 };
+pub use reader_runner::{NativeRetainedBlockingContext, NativeRetainedBlockingWork};
 use vault::RetirementWatch;
 pub use vault::{HdfsVaultReadHold, HdfsVaultReadResult};
 

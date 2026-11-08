@@ -1,4 +1,5 @@
 mod buffer;
+mod recv_buffer;
 mod counts;
 mod flow_control;
 mod prioritize;
@@ -6,6 +7,9 @@ mod recv;
 mod send;
 mod state;
 mod store;
+mod store_slots;
+pub(crate) use self::store_slots::{requested as native_store_requested_layouts, matches as matches_native_store_layouts};
+pub(crate) use self::store::native_stream_state_requested_layouts;
 mod stream;
 #[allow(clippy::module_inception)]
 mod streams;
@@ -126,3 +130,21 @@ impl<'a, 'b> DebugStructExt<'a, 'b> for std::fmt::DebugStruct<'a, 'b> {
         }
     }
 }
+
+#[cfg(test)]
+pub(crate) use self::store_slots::probe::{allocated as streams_store_allocated, deallocated as streams_store_deallocated};
+
+pub(crate) use self::recv_buffer::requested_layouts as native_frame_buffer_requested_layouts;
+pub(crate) use self::recv::native_recv_event_cell_requested_layouts;
+
+#[cfg(test)]
+pub(crate) use self::recv_buffer::probe::{before as recv_buffer_before_free,after as recv_buffer_after_free};
+
+pub(crate) fn native_send_frame_current_requested_layouts<B>()->[bytes::native_funding::RequestedLayout;1]{self::recv_buffer::current_cell_layouts::<crate::frame::Frame<B>>()}
+
+pub(crate) fn native_encoder_current_requested_layouts<B>()->[bytes::native_funding::RequestedLayout;2]{crate::codec::native_encoder_current_requested_layouts::<Prioritized<B>>()}
+
+#[cfg(test)]
+pub(crate) use self::recv_buffer::probe as current_cell_probe;
+
+pub(crate) use self::streams::native_inner_control_requested_layouts;

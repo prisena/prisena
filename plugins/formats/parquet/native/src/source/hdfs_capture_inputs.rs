@@ -113,3 +113,12 @@ impl<'a> NativeCaptureInputs<'a> {
         &self.session
     }
 }
+
+pub(in crate::source) fn native_capture_inputs_source_layouts() -> [Layout; 4] {
+    [
+        Layout::new::<NativeCaptureInputs<'static>>(),
+        Layout::new::<[HdfsAllocationLoan; 3]>(),
+        Layout::new::<chrono::DateTime<chrono::Utc>>(),
+        Layout::new::<InputError>(),
+    ]
+}

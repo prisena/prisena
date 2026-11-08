@@ -11,6 +11,18 @@ and its current successor. Archival does not revoke surviving constraints:
 where an old composition was replaced, the successor and current guide own them.
 Numbered navigation notices are not decision bodies.
 
+[ADR-0283](docs/decisions/0283-sponsor-raw-transport-staging-before-descriptor-commit.md) separates actual same-original structural staging sponsorship before HTTP from the later real 144-byte descriptor/ordinal source binding. Header SHA and descriptor SHA remain different domains; source and native gates stay required.
+
+[ADR-0282](docs/decisions/0282-bind-native-job-requests-before-body-decoding.md) binds native RunJobs requests before owned-body decoding and reuses actual ordinary StageInput registration for first ordinary Submit. A known-Job selector uses its real registered record for later controls; implementation and qualification remain separate.
+
+[ADR-0281](docs/decisions/0281-confine-native-hpack-to-static-indices-and-never-indexed-fields.md) narrows native HPACK decoding to static indices and never-indexed literal fields before ordinary table payload access; ordinary compression and complete source/native gates remain independent.
+
+[ADR-0280](docs/decisions/0280-consume-fixed-native-input-through-an-affine-source-receipt.md) binds borrowed native input consumption to a move-only source receipt after actual same-Task submission and cancellation-duty transfer. Actual caller, ownership and native checks remain required.
+
+[ADR-0279](docs/decisions/0279-transfer-fixed-native-metadata-cancellation-without-ack.md) keeps a fixed native task's pre-ACK cancellation duty in an explicit move-only owner while preserving genuine ACK, join and credit as separate facts. The ordinary Workbench weak alias only breaks the fixed-path ownership cycle; actual caller/native gates remain.
+
+[ADR-0278](docs/decisions/0278-bind-native-job-events-before-response-decoding.md) binds native RunJobs events to their actual original on the existing reverse descriptor lane before response allocation/decoding. Two-ended source/wire/native gates remain required; no Source/Some is enabled.
+
 [ADR-0277](docs/decisions/0277-bind-native-ping-wakes-to-their-original-descriptors.md) binds the eight-byte native PING selector to an already validated actual original, with exact fixed staging and independent payment. It creates no authority or readiness.
 
 [ADR-0276](docs/decisions/0276-separate-known-structural-funding-from-reader-readiness.md) permits independently compiled, original-backed known structural funding while full Source/Ready admission stays closed. Partial installation never authorizes reading or refinancing.
@@ -695,7 +707,7 @@ original Source/import/Format payments and actual sender/receiver destruction.
 [ADR-0256](docs/decisions/0256-carry-authoritative-reader-header-in-original-sealed-metadata-fd.md)
 selects authoritative non-secret header delivery in the same sealed metadata FD.
 Their implementation and native qualification remain separate. The next
-provisional unreserved record is **ADR-0271**. Coordinate against current main
+provisional unreserved record is **ADR-0292**. Coordinate against current main
 and active work before allocation. Archived numbers remain reserved.
 [ADR-0235](docs/decisions/0235-freeze-storage-browser-observation-contract.md)
 freezes Storage Browser's native/wire observation contract for downstream work
@@ -732,3 +744,30 @@ recorded in [CHANGELOG.md](CHANGELOG.md).
   canonical ADR-0222 prerequisites do not enable a production table profile.
 
 [ADR-0247](docs/decisions/0247-carry-passive-layout-hints-in-browser-status.md) records coordinator CR-5 for WP14-1: the optional, bounded positive layout-hint status follows the existing committed-view transaction. Current producers omit it; matching, presentation and native acceptance remain pending under ADR-0244. It adds no recognition or Open authority.
+
+[ADR-0284](docs/decisions/0284-select-source-owned-native-controls-and-development-ui.md)
+selects the exact existing Tower/Want/native UI versions through complete
+inventoried relative root patches. Source selection and source-identity checks
+have passed; original caller ownership and paired native acceptance remain open.
+[ADR-0285](docs/decisions/0285-retire-event-and-channel-controls-in-one-original-future.md)
+separates event and epoch-channel physical retirement in the SAME original future
+reservation, without another bank, allowance or resource ceiling.
+
+[ADR-0286](docs/decisions/0286-own-the-existing-raw-jobs-thread-platform-storage.md)
+selects a source-owned pthread replacement for the SAME existing raw Jobs thread
+role, with explicit original-paid stack/control ownership and true release gates.
+It enables no Source profile and grants no UI or platform-storage exception.
+
+[ADR-0287](docs/decisions/0287-price-the-existing-pthread-stack-without-a-custom-stack.md)
+refines the same Jobs pthread implementation to a source-priced non-custom
+stack, avoiding joiner semaphore caching while preserving true VM retirement.
+
+[ADR-0288](docs/decisions/0288-fund-the-existing-metadata-epilogue-independently-of-a-current.md)
+selects the existing epoch Shared source for the existing metadata epilogue slot,
+with independent byte/IPC payment and actual whole-Runtime physical retirement.
+
+[ADR-0289](docs/decisions/0289-prepay-the-existing-worker-base-before-native-runtime-creation.md) moves the SAME three-part Worker base predebit before native Runtime creation; late binding uses real origins, with no second import or new account. Implementation and exact native qualification remain gated.
+
+[ADR-0290](docs/decisions/0290-select-a-finite-unix-startup-capacity-allowance.md) selects the independent initial/configured AF_UNIX capacity share required by ADR-0252, with explicit system residuals and no standalone qualification or payment.
+
+[ADR-0291](docs/decisions/0291-keep-reader-acceptance-observations-on-original-funding.md) keeps the default-off Reader observations, original-paid Evidence slot and postSubmitted withheld-ACK test on their existing original owners. Implementation, complete source qualification and paired native acceptance remain distinct.

@@ -48,6 +48,26 @@ pub enum OwnedHdfsOpenOutcome {
     Failure(OwnedHdfsOpenFailure),
 }
 impl OwnedHdfsOpenOutcome {
+    pub(crate) fn validate_cleanup_identity(
+        &self,
+        actual: &crate::HdfsExecutionHandle,
+    ) -> Result<(), HdfsExecutionError> {
+        match self {
+            Self::Success(success) => actual.validate_completion_identity(&success.completion),
+            Self::Failure(failure) => {
+                if failure
+                    ._original
+                    .as_ref()
+                    .is_some_and(|original| original.is_same_original(actual))
+                {
+                    Ok(())
+                } else {
+                    Err(HdfsExecutionError::Authority)
+                }
+            }
+        }
+    }
+
     /// Identity validation only; this issues no late allocation/codec allowance.
     pub fn validate_for_original(
         &self,
@@ -91,6 +111,11 @@ impl OwnedHdfsOpenSuccess {
     pub fn completion(&self) -> &HdfsCompletionFence {
         &self.completion
     }
+    pub(crate) fn into_native_parts(
+        self,
+    ) -> (AdapterPayload, OwnedHdfsSessionId, HdfsCompletionFence) {
+        (self.payload, self.id, self.completion)
+    }
     pub fn requested_layout() -> Layout {
         Layout::new::<Self>()
     }
@@ -112,6 +137,12 @@ pub struct OwnedHdfsOpenFailure {
     _original: Option<crate::HdfsExecutionHandle>,
 }
 impl OwnedHdfsOpenFailure {
+    pub(crate) fn for_original(original: crate::HdfsExecutionHandle, code: &'static str) -> Self {
+        Self {
+            label: FailureLabel::new(code, "reader"),
+            _original: Some(original),
+        }
+    }
     pub fn code(&self) -> &str {
         self.label.code
     }
@@ -207,6 +238,9 @@ impl std::fmt::Debug for OwnedHdfsProjectionSuccess {
 impl OwnedHdfsProjectionSuccess {
     pub fn payload(&self) -> &AdapterPayload {
         &self.payload
+    }
+    pub(crate) fn into_native_payload(self) -> AdapterPayload {
+        self.payload
     }
 }
 pub struct OwnedHdfsProjectionSuccessRefused {

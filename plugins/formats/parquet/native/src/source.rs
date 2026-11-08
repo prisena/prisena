@@ -23,6 +23,9 @@ pub(crate) mod hdfs_job_open;
 #[allow(dead_code)]
 mod hdfs_open_request;
 
+#[cfg(feature = "hdfs-funded-capture")]
+pub(crate) mod hdfs_source_profile;
+
 use std::fmt;
 use std::ops::Range;
 use std::path::Path;

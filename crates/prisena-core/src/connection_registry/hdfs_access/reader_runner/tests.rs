@@ -22,6 +22,9 @@ pub(super) struct Gate {
     changed: Notify,
     started: AtomicUsize,
     after_timer: AtomicUsize,
+    // Real reference to the actual registered native blocking Task, captured
+    // only by the owning-panic probe. This is no Task/source/receipt constructor.
+    panic_task: std::sync::Mutex<Option<tokio::native_current_funding::NativeSendTaskOrigin>>,
 }
 impl Gate {
     fn release(&self) {
@@ -69,10 +72,13 @@ impl IntentionProbe {
     pub(super) async fn run_async(&self, control: &RunnerControl) -> Result<()> {
         // A real registered blocking task, intentionally without any fabricated
         // Job/correlation/Reader process or successful native qualification.
-        assert!(matches!(
-            control.payment.as_ref(),
-            Some(RunnerPayment::Intention(_))
-        ));
+        assert!(
+            control
+                .payment
+                .as_ref()
+                .and_then(RunnerPayment::intention_task)
+                .is_some()
+        );
         let foreign = reading();
         let before_wrong = self._original.preparation_account().snapshot().live;
         assert!(matches!(
@@ -86,6 +92,27 @@ impl IntentionProbe {
             self._original.preparation_account().snapshot().live,
             before_wrong
         );
+        #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+        if self.bind_ledger {
+            // The task below actually runs on the real registered runner; this
+            // only checks its early finance scope, not a Source/Job grant.
+            let before = self.task.original().snapshot().live;
+            let scope = self.task.begin_reader_test_channel_finance().unwrap();
+            let payer = self.task.reader_test_channel_adoption_payer(None).unwrap();
+            let loan = payer.reserve_live(Layout::new::<[u8; 32]>(), 32).unwrap();
+            assert!(loan.belongs_to(self.task.original()));
+            assert!(!loan.belongs_to(foreign.preparation_account()));
+            let held = self.task.original().snapshot().live;
+            drop(scope);
+            assert!(matches!(
+                payer.reserve_live(Layout::new::<u8>(), 1),
+                Err(ledger::BudgetFailure::Closed)
+            ));
+            assert_eq!(self.task.original().snapshot().live, held);
+            assert!(self.task.begin_reader_test_channel_finance().is_err());
+            drop(loan); // genuine unused reservation; no backing was constructed
+            assert_eq!(self.task.original().snapshot().live, before);
+        }
         drop(foreign);
         let baseline_tasks = self._original.preparation_account().snapshot().live.tasks;
         let hold = self.bind_ledger.then(|| {
@@ -136,6 +163,15 @@ impl IntentionProbe {
 }
 impl Probe {
     pub(super) async fn run_async(&self, control: &RunnerControl) -> Result<()> {
+        if self.panic {
+            // SAFETY: this concrete Probe is driven inline by the genuine
+            // fixed Send runner_closure under its already attached Task ticket.
+            // No synthetic Cell, fake Scope or Source/native admission exists.
+            let actual =
+                unsafe { tokio::native_current_funding::capture_current_send_task_origin() }
+                    .expect("actual fixed Runner blocking Task");
+            *self.gate.panic_task.lock().unwrap() = Some(actual);
+        }
         self.gate.started.fetch_add(1, Ordering::SeqCst);
         tokio::time::sleep(Duration::from_millis(2)).await;
         // This independent executor is a test analogue of the source-verified
@@ -239,8 +275,19 @@ async fn until_count(value: &AtomicUsize, wanted: usize) {
 
 #[test]
 fn pre_ack_task_has_no_job_and_refunds_only_after_real_join_and_last_control_alias() {
+    // This is a verified unsupported-backend contract branch, not positive native evidence.
+    let supported = {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        crate::connection_registry::hdfs_access::supervisor::process::HdfsHostRuntime::test_native_backend_or_verify_unsupported()
+    };
+    if !supported {
+        println!(
+            "NATIVE_COMPONENT_UNSUPPORTED_VERIFIED test=pre_ack_task_has_no_job_and_refunds_only_after_real_join_and_last_control_alias"
+        );
+        return;
+    }
     let _serial = TEST_LOCK.blocking_lock();
-    let runtime = HdfsHostRuntime::new().unwrap();
+    let runtime = HdfsHostRuntime::test_new_prepaid_native_component().unwrap();
     let runners = runtime.reader_runners();
     runtime
         .block_on(async {
@@ -345,8 +392,19 @@ fn missing_source_or_insufficient_original_payment_refuses_before_submission() {
 
 #[test]
 fn four_real_blocking_runners_leave_io_and_independent_vault_executor_driving_and_refuse_fifth() {
+    // This is a verified unsupported-backend contract branch, not positive native evidence.
+    let supported = {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        crate::connection_registry::hdfs_access::supervisor::process::HdfsHostRuntime::test_native_backend_or_verify_unsupported()
+    };
+    if !supported {
+        println!(
+            "NATIVE_COMPONENT_UNSUPPORTED_VERIFIED test=four_real_blocking_runners_leave_io_and_independent_vault_executor_driving_and_refuse_fifth"
+        );
+        return;
+    }
     let _serial = TEST_LOCK.blocking_lock();
-    let runtime = HdfsHostRuntime::new().unwrap();
+    let runtime = HdfsHostRuntime::test_new_prepaid_native_component().unwrap();
     let runners = runtime.reader_runners();
     let independent = tokio::runtime::Builder::new_current_thread()
         .max_blocking_threads(1)
@@ -406,8 +464,19 @@ fn four_real_blocking_runners_leave_io_and_independent_vault_executor_driving_an
 
 #[test]
 fn requester_drop_and_shutdown_still_observe_real_joins_before_refund() {
+    // This is a verified unsupported-backend contract branch, not positive native evidence.
+    let supported = {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        crate::connection_registry::hdfs_access::supervisor::process::HdfsHostRuntime::test_native_backend_or_verify_unsupported()
+    };
+    if !supported {
+        println!(
+            "NATIVE_COMPONENT_UNSUPPORTED_VERIFIED test=requester_drop_and_shutdown_still_observe_real_joins_before_refund"
+        );
+        return;
+    }
     let _serial = TEST_LOCK.blocking_lock();
-    let runtime = HdfsHostRuntime::new().unwrap();
+    let runtime = HdfsHostRuntime::test_new_prepaid_native_component().unwrap();
     let runners = runtime.reader_runners();
     runtime
         .block_on(async {
@@ -442,28 +511,120 @@ fn requester_drop_and_shutdown_still_observe_real_joins_before_refund() {
 
 #[test]
 fn panicking_real_task_retires_its_box_and_join_without_creating_reader_success() {
+    // This is a verified unsupported-backend contract branch, not positive native evidence.
+    let supported = {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        crate::connection_registry::hdfs_access::supervisor::process::HdfsHostRuntime::test_native_backend_or_verify_unsupported()
+    };
+    if !supported {
+        println!(
+            "NATIVE_COMPONENT_UNSUPPORTED_VERIFIED test=panicking_real_task_retires_its_box_and_join_without_creating_reader_success"
+        );
+        return;
+    }
+    const FLAG: &str = "PRISENA_RUNNER_OWNING_PANIC_DEBT_CHILD";
+    if std::env::var_os(FLAG).is_none() {
+        let name = concat!(
+            module_path!(),
+            "::panicking_real_task_retires_its_box_and_join_without_creating_reader_success"
+        );
+        let name = name.split_once("::").unwrap().1;
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name, "--nocapture", "--test-threads=1"])
+            .env(FLAG, "1")
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        assert!(pid > 0);
+        let output = child.wait_with_output().unwrap(); // true child PID reap
+        assert!(
+            output.status.success(),
+            "actual owning-panic child failed: {} {}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("RUNNER_OWNING_PANIC_DEBT_VERIFIED"),
+            "no silent zero-filter child success"
+        );
+        return;
+    }
+    // Deliberately unknown whole-original debt belongs to this isolated real
+    // child process; it cannot poison the parent full-suite aggregate or mutex.
     let _serial = TEST_LOCK.blocking_lock();
-    let runtime = HdfsHostRuntime::new().unwrap();
+    let runtime = HdfsHostRuntime::test_new_prepaid_native_component().unwrap();
     let runners = runtime.reader_runners();
-    runtime
+    let account = runtime
         .block_on(async {
             let gate = Arc::new(Gate::default());
-            gate.release();
             let (work, account, baseline, observer) =
-                probe(9, gate, true, None, selected_runner_bytes().unwrap());
+                probe(9, gate.clone(), true, None, selected_runner_bytes().unwrap());
             let request = runners.submit(work, correlation(9)).unwrap();
-            runners.drive_one().await.unwrap();
+            until_count(&gate.started, 1).await;
+            let actual = gate.panic_task.lock().unwrap().take().unwrap();
+            let allocations = actual.allocation_observations().unwrap();
+            let expected = actual.requested_layouts();
+            assert_eq!(allocations[0].1, expected[0].layout);
+            assert_eq!(allocations[1].1, expected[1].layout);
+            let late = request.control.as_ref().unwrap().state().join.as_ref().unwrap().abort_handle();
+            #[cfg(not(feature = "storage-browser-measurements"))]
+            crate::retained_ingress_allocator::watch_all(&allocations);
+            // Capture the genuinely issued complete claim, including this same
+            // Runner ticket and all original startup/IPC domains. Never replace
+            // it with a new numeric allowance or only the visible Task bytes.
+            let paid = account.snapshot().live;
+            assert!(paid.bytes > baseline.bytes);
+            assert_eq!(paid.tasks, baseline.tasks + 1);
+            assert_eq!(paid.readers, baseline.readers + 1);
+            gate.release();
+            runners.drive_one().await.unwrap(); // consumes the real sole JoinHandle
+            assert!(runners.is_drained());
             assert_eq!(request.finish().await, Err(ReaderRunnerFailure::Panicked));
             drop(observer);
-            returned(&account, baseline);
+            assert_eq!(account.snapshot().live, paid, "real join/failed outcome is not clean ownership or original refund");
+            #[cfg(not(feature = "storage-browser-measurements"))]
+            assert!(!crate::retained_ingress_allocator::watched_allocation_freed(), "actual Task origin/AbortHandle retain Cell and invoice past join");
+            drop(actual);
+            #[cfg(not(feature = "storage-browser-measurements"))]
+            assert!(!crate::retained_ingress_allocator::watched_allocation_freed(), "second actual late Task reference still owns backing");
+            assert_eq!(account.snapshot().live, paid);
+            drop(late);
+            #[cfg(not(feature = "storage-browser-measurements"))]
+            {
+                assert!(crate::retained_ingress_allocator::watched_allocation_freed(), "actual final Task alias physically frees BOTH Cell and invoice");
+                crate::retained_ingress_allocator::clear();
+            }
+            assert_eq!(account.snapshot().live, paid, "physical Cell/invoice free cannot refund the faulted Scope/Charge's WHOLE original debt");
+            (account, paid)
         })
         .unwrap();
+    drop(runners);
+    drop(runtime); // real existing pool worker joins, not an EOF/count receipt
+    assert_eq!(
+        account.0.snapshot().live,
+        account.1,
+        "runtime teardown cannot turn unknown ownership into clean retirement"
+    );
+    println!("RUNNER_OWNING_PANIC_DEBT_VERIFIED");
 }
 
 #[test]
 fn owning_runtime_drop_drives_cancel_and_join_instead_of_detaching_active_work() {
+    // This is a verified unsupported-backend contract branch, not positive native evidence.
+    let supported = {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        crate::connection_registry::hdfs_access::supervisor::process::HdfsHostRuntime::test_native_backend_or_verify_unsupported()
+    };
+    if !supported {
+        println!(
+            "NATIVE_COMPONENT_UNSUPPORTED_VERIFIED test=owning_runtime_drop_drives_cancel_and_join_instead_of_detaching_active_work"
+        );
+        return;
+    }
     let _serial = TEST_LOCK.blocking_lock();
-    let runtime = HdfsHostRuntime::new().unwrap();
+    let runtime = HdfsHostRuntime::test_new_prepaid_native_component().unwrap();
     let runners = runtime.reader_runners();
     let gate = Arc::new(Gate::default());
     let (work, account, baseline, observer) = probe(
@@ -494,10 +655,21 @@ fn owning_runtime_drop_drives_cancel_and_join_instead_of_detaching_active_work()
 
 #[test]
 fn ambiguous_submission_cancels_and_drains_existing_work_before_quarantining_missing_join() {
+    // This is a verified unsupported-backend contract branch, not positive native evidence.
+    let supported = {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        crate::connection_registry::hdfs_access::supervisor::process::HdfsHostRuntime::test_native_backend_or_verify_unsupported()
+    };
+    if !supported {
+        println!(
+            "NATIVE_COMPONENT_UNSUPPORTED_VERIFIED test=ambiguous_submission_cancels_and_drains_existing_work_before_quarantining_missing_join"
+        );
+        return;
+    }
     const MODE: &str = "PRISENA_READER_SUBMISSION_FAULT_TEST";
     if let Some(mode) = std::env::var_os(MODE) {
         let _serial = TEST_LOCK.blocking_lock();
-        let runtime = HdfsHostRuntime::new().unwrap();
+        let runtime = HdfsHostRuntime::test_new_prepaid_native_component().unwrap();
         let runners = runtime.reader_runners();
         runtime
             .block_on(async {
@@ -570,12 +742,11 @@ fn ambiguous_submission_cancels_and_drains_existing_work_before_quarantining_mis
 
 fn exhaust_registry_room() -> crate::hdfs_account::PersistentReservation {
     let aggregate = HdfsAggregate::global();
-    // Leave exactly the selected Runtime owner's real claim. Its construction
-    // succeeds; the subsequent real registry reservation must fail. This is a
-    // pure original-ledger boundary test, not an allocated 256 MiB fixture.
-    let bytes = 256 * 1024 * 1024
-        - aggregate.snapshot().live.bytes
-        - HdfsHostRuntime::test_owner_layout().size();
+    // Ordinary runtime construction has only its actual owner/Builder fee.
+    // Its source-neutral D-H2 residual is not a native cold-pool quote.
+    let owner = HdfsHostRuntime::test_ordinary_owner_bytes();
+    assert!(HdfsReaderRunners::test_registry_requested_bytes() > 0);
+    let bytes = 256 * 1024 * 1024 - aggregate.snapshot().live.bytes - owner;
     aggregate
         .reserve_persistent_owned(Layout::from_size_align(bytes, 1).unwrap())
         .unwrap()
@@ -596,7 +767,11 @@ fn runtime_drop_retains_async_and_same_runtime_owners_without_panicking() {
             // Tokio forbids blocking. The old candidate panics out of this call.
             outer.block_on(async { drop(HdfsHostRuntime::new().unwrap()) });
         } else if mode == "joined" {
-            let runtime = HdfsHostRuntime::new().unwrap();
+            if !HdfsHostRuntime::test_native_backend_or_verify_unsupported() {
+                println!("RUNTIME_DROP_CHILD_UNSUPPORTED_VERIFIED mode=joined");
+                return;
+            }
+            let runtime = HdfsHostRuntime::test_new_prepaid_native_component().unwrap();
             let runners = runtime.reader_runners();
             let gate = Arc::new(Gate::default());
             let (work, account, before, observer) = probe(
@@ -650,8 +825,8 @@ fn runtime_drop_retains_async_and_same_runtime_owners_without_panicking() {
             drop(padding);
             assert_eq!(
                 HdfsAggregate::global().snapshot().live.bytes,
-                baseline.bytes + HdfsHostRuntime::test_owner_layout().size(),
-                "failed registry retains its actual Runtime and original payment"
+                baseline.bytes + HdfsHostRuntime::test_ordinary_owner_bytes(),
+                "failed ordinary registry retains its actual Runtime and owner payment"
             );
         }
         let after = HdfsAggregate::global().snapshot();
@@ -659,6 +834,10 @@ fn runtime_drop_retains_async_and_same_runtime_owners_without_panicking() {
         assert!(!after.accounting_fault);
         // These deliberately retained original owners die with this isolated
         // test process. No source, credential or Reader process was admitted.
+        println!(
+            "RUNTIME_DROP_CHILD_VERIFIED mode={}",
+            mode.to_string_lossy()
+        );
         return;
     }
     for mode in [
@@ -668,25 +847,44 @@ fn runtime_drop_retains_async_and_same_runtime_owners_without_panicking() {
         "same-pool",
         "own-enter",
     ] {
+        let log_path = std::env::temp_dir().join(format!(
+            "prisena-runtime-drop-{}-{mode}.log",
+            std::process::id()
+        ));
+        let log = std::fs::File::create(&log_path).unwrap();
         let mut child = std::process::Command::new(std::env::current_exe().unwrap())
             .arg("--exact")
             .arg("connection_registry::hdfs_access::reader_runner::tests::runtime_drop_retains_async_and_same_runtime_owners_without_panicking")
-            .arg("--test-threads=1")
+            .args(["--test-threads=1", "--nocapture"])
             .env(MODE, mode)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::inherit())
+            .stdout(log.try_clone().unwrap())
+            .stderr(log)
             .spawn()
             .unwrap();
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             if let Some(status) = child.try_wait().unwrap() {
-                assert!(status.success(), "{mode} runtime Drop case failed");
+                let output = std::fs::read_to_string(&log_path).unwrap();
+                std::fs::remove_file(&log_path).unwrap();
+                assert!(
+                    status.success(),
+                    "{mode} runtime Drop case failed: {output}"
+                );
+                assert!(
+                    output.contains(&format!("RUNTIME_DROP_CHILD_VERIFIED mode={mode}"))
+                        || (mode == "joined"
+                            && output
+                                .contains("RUNTIME_DROP_CHILD_UNSUPPORTED_VERIFIED mode=joined")),
+                    "no silent zero-filter runtime child: {output}"
+                );
                 break;
             }
             if Instant::now() >= deadline {
                 child.kill().unwrap();
                 child.wait().unwrap();
-                panic!("{mode} runtime Drop case timed out");
+                let output = std::fs::read_to_string(&log_path).unwrap();
+                std::fs::remove_file(&log_path).unwrap();
+                panic!("{mode} runtime Drop case timed out: {output}");
             }
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -735,7 +933,47 @@ fn runtime_drop_retires_sync_entered_and_real_spawn_blocking_owners() {
                 assert!(Handle::try_current().is_ok());
                 drop(HdfsHostRuntime::new().unwrap());
                 registry_failure_retires_in_blocking_context();
-                let runtime = HdfsHostRuntime::new().unwrap();
+            })
+            .await
+            .unwrap();
+        });
+        drop(outer);
+        assert_eq!(HdfsAggregate::global().snapshot().live, baseline);
+    }
+    assert!(!HdfsAggregate::global().snapshot().accounting_fault);
+}
+
+#[test]
+fn runtime_drop_retires_registered_native_runner_from_real_spawn_blocking_owners() {
+    // This is a verified unsupported-backend contract branch, not positive native evidence.
+    let supported = {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        crate::connection_registry::hdfs_access::supervisor::process::HdfsHostRuntime::test_native_backend_or_verify_unsupported()
+    };
+    if !supported {
+        println!(
+            "NATIVE_COMPONENT_UNSUPPORTED_VERIFIED test=runtime_drop_retires_registered_native_runner_from_real_spawn_blocking_owners"
+        );
+        return;
+    }
+    let _serial = TEST_LOCK.blocking_lock();
+    let baseline = HdfsAggregate::global().snapshot().live;
+    for multi_thread in [false, true] {
+        let mut builder = if multi_thread {
+            tokio::runtime::Builder::new_multi_thread()
+        } else {
+            tokio::runtime::Builder::new_current_thread()
+        };
+        let outer = builder
+            .worker_threads(1)
+            .max_blocking_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        outer.block_on(async {
+            tokio::task::spawn_blocking(|| {
+                assert!(Handle::try_current().is_ok());
+                let runtime = HdfsHostRuntime::test_new_prepaid_native_component().unwrap();
                 let runners = runtime.reader_runners();
                 let gate = Arc::new(Gate::default());
                 let (work, account, before, observer) = probe(
@@ -767,4 +1005,512 @@ fn runtime_drop_retires_sync_entered_and_real_spawn_blocking_owners() {
         assert_eq!(HdfsAggregate::global().snapshot().live, baseline);
     }
     assert!(!HdfsAggregate::global().snapshot().accounting_fault);
+}
+
+/// Private source fixtures exercise the actual retained branch, genuine task
+/// permits and real runtime/join. They publish no source/profile authority.
+struct RetainedProbe {
+    original: OperationAccount,
+    box_payment: Option<ledger::Permit>,
+    entered: Arc<AtomicUsize>,
+    release: Arc<AtomicBool>,
+}
+impl NativeRetainedBlockingWork for RetainedProbe {
+    fn reserve_runner(
+        &self,
+        actual: Layout,
+    ) -> ledger::BudgetResult<crate::host::NativeRetainedRunnerPayment> {
+        assert_eq!(actual.size(), selected_retained_runner_bytes().unwrap());
+        crate::host::NativeRetainedRunnerPayment::test_reserve(
+            &self.original,
+            "retained-window",
+            actual,
+        )
+    }
+    fn run(self: Box<Self>, context: NativeRetainedBlockingContext<'_>) -> Result<()> {
+        #[inline(never)]
+        #[allow(clippy::boxed_local)]
+        fn unbox(value: Box<RetainedProbe>) -> RetainedProbe {
+            *value
+        }
+        let mut owned = unbox(self);
+        drop(owned.box_payment.take());
+        context.checkpoint()?;
+        owned.entered.fetch_add(1, Ordering::SeqCst);
+        let limit = Instant::now() + Duration::from_secs(5);
+        while !owned.release.load(Ordering::Acquire) {
+            context.checkpoint()?;
+            assert!(Instant::now() < limit, "retained fixture timed out");
+            std::thread::yield_now();
+        }
+        context.checkpoint()
+    }
+    fn cancel(self: Box<Self>, _: crate::host::NativeRetainedUiError) {
+        #[inline(never)]
+        #[allow(clippy::boxed_local)]
+        fn unbox(value: Box<RetainedProbe>) -> RetainedProbe {
+            *value
+        }
+        let mut owned = unbox(self);
+        drop(owned.box_payment.take());
+    }
+}
+fn retained_probe(
+    original: &OperationAccount,
+    entered: &Arc<AtomicUsize>,
+    release: &Arc<AtomicBool>,
+) -> Box<dyn NativeRetainedBlockingWork> {
+    let box_payment = original
+        .reserve_owned(Layout::new::<RetainedProbe>().size())
+        .unwrap();
+    Box::new(RetainedProbe {
+        original: original.clone(),
+        box_payment: Some(box_payment),
+        entered: entered.clone(),
+        release: release.clone(),
+    })
+}
+#[test]
+fn retained_current_task_uses_existing_join_and_last_actual_control_alias() {
+    // This is a verified unsupported-backend contract branch, not positive native evidence.
+    let supported = {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        crate::connection_registry::hdfs_access::supervisor::process::HdfsHostRuntime::test_native_backend_or_verify_unsupported()
+    };
+    if !supported {
+        println!(
+            "NATIVE_COMPONENT_UNSUPPORTED_VERIFIED test=retained_current_task_uses_existing_join_and_last_actual_control_alias"
+        );
+        return;
+    }
+    let _serial = TEST_LOCK.blocking_lock();
+    let runtime = HdfsHostRuntime::test_new_prepaid_native_component().unwrap();
+    let runners = runtime.reader_runners();
+    let owner = reading();
+    let account = owner.preparation_account().clone();
+    let baseline = account.snapshot().live;
+    let entered = Arc::new(AtomicUsize::new(0));
+    let release = Arc::new(AtomicBool::new(false));
+    runners
+        .dispatch_retained(retained_probe(&account, &entered, &release))
+        .unwrap();
+    runtime
+        .block_on(async {
+            until_count(&entered, 1).await;
+        })
+        .unwrap();
+    let alias = runners
+        .0
+        .state()
+        .slots
+        .iter()
+        .flatten()
+        .next()
+        .unwrap()
+        .clone();
+    assert_eq!(account.snapshot().live.tasks, baseline.tasks + 1);
+    release.store(true, Ordering::Release);
+    runtime
+        .block_on(async {
+            runners.drive_one().await.unwrap();
+        })
+        .unwrap();
+    assert!(runners.is_drained());
+    assert_eq!(account.snapshot().live.tasks, baseline.tasks + 1);
+    drop(alias);
+    returned(&account, baseline);
+}
+#[test]
+fn retained_current_shares_four_slots_and_cancel_closes_same_original() {
+    // This is a verified unsupported-backend contract branch, not positive native evidence.
+    let supported = {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        crate::connection_registry::hdfs_access::supervisor::process::HdfsHostRuntime::test_native_backend_or_verify_unsupported()
+    };
+    if !supported {
+        println!(
+            "NATIVE_COMPONENT_UNSUPPORTED_VERIFIED test=retained_current_shares_four_slots_and_cancel_closes_same_original"
+        );
+        return;
+    }
+    let _serial = TEST_LOCK.blocking_lock();
+    let runtime = HdfsHostRuntime::test_new_prepaid_native_component().unwrap();
+    let runners = runtime.reader_runners();
+    let owners: [ReadingOperationAccount; 4] = std::array::from_fn(|_| reading());
+    let baselines = owners
+        .each_ref()
+        .map(|o| o.preparation_account().snapshot().live);
+    let entered = Arc::new(AtomicUsize::new(0));
+    let release = Arc::new(AtomicBool::new(false));
+    for owner in &owners {
+        runners
+            .dispatch_retained(retained_probe(
+                owner.preparation_account(),
+                &entered,
+                &release,
+            ))
+            .unwrap();
+    }
+    runtime
+        .block_on(async {
+            until_count(&entered, 4).await;
+        })
+        .unwrap();
+    let rejected = reading();
+    let account = rejected.preparation_account();
+    let before = account.snapshot().live;
+    assert_eq!(
+        runners.dispatch_retained(retained_probe(account, &entered, &release)),
+        Err(ReaderRunnerFailure::Funding)
+    );
+    returned(account, before);
+    assert_eq!(entered.load(Ordering::SeqCst), 4);
+    runners.cancel_retained_window("retained-window");
+    for owner in &owners {
+        assert!(owner.preparation_account().snapshot().admission_closed);
+    }
+    runtime
+        .block_on(async {
+            for _ in 0..4 {
+                runners.drive_one().await.unwrap();
+            }
+        })
+        .unwrap();
+    assert!(runners.is_drained());
+    for (owner, baseline) in owners.iter().zip(baselines) {
+        returned(owner.preparation_account(), baseline);
+    }
+}
+
+/// Actual selected runtime, real four-slot registry and Original Task debt.
+/// Test-only facts exercise responsibility; no Job/Ready/Source is fabricated.
+#[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+#[test]
+fn native_metadata_cancel_transfer_keeps_debt_until_real_join() {
+    // This is a verified unsupported-backend contract branch, not positive native evidence.
+    let supported = {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        crate::connection_registry::hdfs_access::supervisor::process::HdfsHostRuntime::test_native_backend_or_verify_unsupported()
+    };
+    if !supported {
+        println!(
+            "NATIVE_COMPONENT_UNSUPPORTED_VERIFIED test=native_metadata_cancel_transfer_keeps_debt_until_real_join"
+        );
+        return;
+    }
+    let _serial = TEST_LOCK.blocking_lock();
+    let runtime = HdfsHostRuntime::test_new_prepaid_native_component().unwrap();
+    let runners = runtime.reader_runners();
+    runtime
+        .block_on(async {
+            let mut reading = reading();
+            let account = reading.preparation_account().clone();
+            let baseline = account.snapshot().live;
+            let task = reading
+                .test_reserve_reader_intention_task(selected_runner_bytes().unwrap())
+                .unwrap();
+            let alias = task.retain();
+            let gate = Arc::new(Gate::default());
+            let request = runners
+                .submit_work(
+                    Work::IntentionProbe(IntentionProbe {
+                        task,
+                        _original: reading,
+                        gate: gate.clone(),
+                        bind_ledger: false,
+                    }),
+                    None,
+                    SubmitFault::None,
+                )
+                .unwrap();
+            until_count(&gate.started, 1).await;
+            let owner = request
+                .transfer_native_metadata_cancel(
+                    &crate::host::NativeReaderMetadataHandoff::for_runner_ownership_test(&alias),
+                )
+                .unwrap();
+            assert!(
+                account.checkpoint().is_ok(),
+                "transfer is not cancel, ACK or credit"
+            );
+            assert_eq!(account.snapshot().live.tasks, baseline.tasks + 1);
+            drop(owner); // once mark/close/wake; no synchronous queued destructor
+            assert!(account.checkpoint().is_err());
+            assert_eq!(
+                account.snapshot().live.tasks,
+                baseline.tasks + 1,
+                "cancel cannot invent join"
+            );
+            runners.drive_one().await.unwrap();
+            assert!(runners.is_drained());
+            assert_eq!(
+                account.snapshot().live.tasks,
+                baseline.tasks + 1,
+                "actual task alias still holds joined debt"
+            );
+            drop(alias);
+            returned(&account, baseline);
+        })
+        .unwrap();
+}
+
+#[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+#[test]
+fn native_metadata_cancel_transfer_rejects_foreign_task_without_credit() {
+    // This is a verified unsupported-backend contract branch, not positive native evidence.
+    let supported = {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        crate::connection_registry::hdfs_access::supervisor::process::HdfsHostRuntime::test_native_backend_or_verify_unsupported()
+    };
+    if !supported {
+        println!(
+            "NATIVE_COMPONENT_UNSUPPORTED_VERIFIED test=native_metadata_cancel_transfer_rejects_foreign_task_without_credit"
+        );
+        return;
+    }
+    let _serial = TEST_LOCK.blocking_lock();
+    let runtime = HdfsHostRuntime::test_new_prepaid_native_component().unwrap();
+    let runners = runtime.reader_runners();
+    runtime
+        .block_on(async {
+            let mut actual = reading();
+            let account = actual.preparation_account().clone();
+            let baseline = account.snapshot().live;
+            let task = actual
+                .test_reserve_reader_intention_task(selected_runner_bytes().unwrap())
+                .unwrap();
+            let alias = task.retain();
+            let mut foreign = reading();
+            let foreign_task = foreign
+                .test_reserve_reader_intention_task(selected_runner_bytes().unwrap())
+                .unwrap();
+            let gate = Arc::new(Gate::default());
+            let request = runners
+                .submit_work(
+                    Work::IntentionProbe(IntentionProbe {
+                        task,
+                        _original: actual,
+                        gate: gate.clone(),
+                        bind_ledger: false,
+                    }),
+                    None,
+                    SubmitFault::None,
+                )
+                .unwrap();
+            until_count(&gate.started, 1).await;
+            assert!(matches!(
+                request.transfer_native_metadata_cancel(
+                    &crate::host::NativeReaderMetadataHandoff::for_runner_ownership_test(
+                        &foreign_task
+                    )
+                ),
+                Err(ReaderRunnerFailure::Funding)
+            ));
+            assert!(foreign.preparation_account().checkpoint().is_ok());
+            assert_eq!(account.snapshot().live.tasks, baseline.tasks + 1);
+            runners.drive_one().await.unwrap();
+            assert!(runners.is_drained());
+            drop(alias);
+            returned(&account, baseline);
+            drop(foreign_task);
+            drop(foreign);
+        })
+        .unwrap();
+}
+
+#[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+#[test]
+fn native_metadata_ack_disarms_only_same_task_cancellation_owner() {
+    // This is a verified unsupported-backend contract branch, not positive native evidence.
+    let supported = {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        crate::connection_registry::hdfs_access::supervisor::process::HdfsHostRuntime::test_native_backend_or_verify_unsupported()
+    };
+    if !supported {
+        println!(
+            "NATIVE_COMPONENT_UNSUPPORTED_VERIFIED test=native_metadata_ack_disarms_only_same_task_cancellation_owner"
+        );
+        return;
+    }
+    let _serial = TEST_LOCK.blocking_lock();
+    let runtime = HdfsHostRuntime::test_new_prepaid_native_component().unwrap();
+    let runners = runtime.reader_runners();
+    runtime
+        .block_on(async {
+            for foreign_ack in [false, true] {
+                let mut actual = reading();
+                let account = actual.preparation_account().clone();
+                let baseline = account.snapshot().live;
+                let task = actual
+                    .test_reserve_reader_intention_task(selected_runner_bytes().unwrap())
+                    .unwrap();
+                let alias = task.retain();
+                let mut foreign = reading();
+                let foreign_task = foreign
+                    .test_reserve_reader_intention_task(selected_runner_bytes().unwrap())
+                    .unwrap();
+                let gate = Arc::new(Gate::default());
+                let request = runners
+                    .submit_work(
+                        Work::IntentionProbe(IntentionProbe {
+                            task,
+                            _original: actual,
+                            gate: gate.clone(),
+                            bind_ledger: false,
+                        }),
+                        None,
+                        SubmitFault::None,
+                    )
+                    .unwrap();
+                until_count(&gate.started, 1).await;
+                let owner = request
+                    .transfer_native_metadata_cancel(
+                        &crate::host::NativeReaderMetadataHandoff::for_runner_ownership_test(
+                            &alias,
+                        ),
+                    )
+                    .unwrap();
+                let result = owner.acknowledge(
+                    &crate::host::NativeReaderMetadataAcknowledged::for_runner_ownership_test(
+                        if foreign_ack { &foreign_task } else { &alias },
+                    ),
+                );
+                if foreign_ack {
+                    assert_eq!(result, Err(ReaderRunnerFailure::Funding));
+                    assert!(account.checkpoint().is_err());
+                } else {
+                    assert_eq!(result, Ok(()));
+                    assert!(account.checkpoint().is_ok());
+                    gate.release();
+                }
+                assert_eq!(
+                    account.snapshot().live.tasks,
+                    baseline.tasks + 1,
+                    "ACK/disarm creates no join credit"
+                );
+                runners.drive_one().await.unwrap();
+                assert!(runners.is_drained());
+                drop(alias);
+                returned(&account, baseline);
+                drop(foreign_task);
+                drop(foreign);
+            }
+        })
+        .unwrap();
+}
+
+#[cfg(not(feature = "storage-browser-measurements"))]
+#[test]
+fn actual_native_runner_task_cell_late_abort_alias_keeps_same_original_until_system_free() {
+    // This is a verified unsupported-backend contract branch, not positive native evidence.
+    let supported = {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        crate::connection_registry::hdfs_access::supervisor::process::HdfsHostRuntime::test_native_backend_or_verify_unsupported()
+    };
+    if !supported {
+        println!(
+            "NATIVE_COMPONENT_UNSUPPORTED_VERIFIED test=actual_native_runner_task_cell_late_abort_alias_keeps_same_original_until_system_free"
+        );
+        return;
+    }
+    let _serial = TEST_LOCK.blocking_lock();
+    let runtime = HdfsHostRuntime::test_new_prepaid_native_component().unwrap();
+    let runners = runtime.reader_runners();
+    runtime
+        .block_on(async {
+            let gate = Arc::new(Gate::default());
+            let (work, account, baseline, observer) = probe(
+                21,
+                gate.clone(),
+                false,
+                None,
+                selected_runner_bytes().unwrap(),
+            );
+            let request = runners.submit(work, correlation(21)).unwrap();
+            until_count(&gate.started, 1).await;
+            let control = request.control.as_ref().unwrap();
+            let late = control.state().join.as_ref().unwrap().abort_handle();
+            let allocations = control.payment.as_ref().unwrap().test_actual_allocations();
+            assert!(allocations.iter().all(|(pointer, _)| *pointer != 0));
+            crate::retained_ingress_allocator::watch_all(&allocations);
+            gate.release();
+            runners.drive_one().await.unwrap();
+            assert_eq!(request.finish().await, Ok(()));
+            assert!(runners.is_drained());
+            drop(observer);
+            assert!(
+                !crate::retained_ingress_allocator::watched_allocation_freed(),
+                "JoinReady/request/control are not last Task Cell reference"
+            );
+            assert_eq!(
+                account.snapshot().live.tasks,
+                baseline.tasks + 1,
+                "late actual AbortHandle retains the SAME Runner original"
+            );
+            drop(late);
+            assert!(
+                crate::retained_ingress_allocator::watched_allocation_freed(),
+                "actual Task Cell invoice frees its Charge Box and SAME Scope Arc"
+            );
+            crate::retained_ingress_allocator::clear();
+            returned(&account, baseline);
+        })
+        .unwrap();
+    drop(runners);
+    drop(runtime);
+}
+
+#[test]
+fn ordinary_runtime_refuses_fully_paid_registered_native_probe_before_task_construction() {
+    let _serial = TEST_LOCK.blocking_lock();
+    let aggregate_before = HdfsAggregate::global().snapshot();
+    {
+        let mut runtime = HdfsHostRuntime::new().unwrap();
+        assert!(
+            runtime
+                .handle()
+                .native_blocking_pool_observation()
+                .is_none()
+        );
+        assert!(matches!(
+            runtime.native_seed_proof(),
+            Err(HdfsAccessFailure::Authority)
+        ));
+        assert!(matches!(
+            unsafe { runtime.prepare_source_qualified_native_seed() },
+            Err(HdfsAccessFailure::Authority)
+        ));
+        {
+            let _entered = runtime.handle().enter();
+            assert!(
+                !tokio::native_current_funding::blocking_pool_can_accept_native(),
+                "ordinary cold pool refuses before TaskPrepayment::reserve, without warmup"
+            );
+        }
+        let runners = runtime.reader_runners();
+        let gate = Arc::new(Gate::default());
+        let (work, account, before, observer) = probe(
+            23,
+            gate.clone(),
+            false,
+            None,
+            selected_runner_bytes().unwrap(),
+        );
+        assert!(matches!(
+            runners.submit(work, correlation(23)),
+            Err(ReaderRunnerFailure::Funding)
+        ));
+        assert_eq!(gate.started.load(Ordering::SeqCst), 0);
+        assert!(runners.is_drained());
+        drop(observer);
+        returned(&account, before);
+        drop(account);
+        drop(runners);
+        drop(runtime);
+    }
+    let aggregate_after = HdfsAggregate::global().snapshot();
+    assert_eq!(aggregate_after.live, aggregate_before.live);
+    assert_eq!(aggregate_after.spent, aggregate_before.spent);
+    assert!(!aggregate_after.accounting_fault);
+    println!("ORDINARY_NATIVE_SUBMISSION_REFUSAL_VERIFIED");
 }

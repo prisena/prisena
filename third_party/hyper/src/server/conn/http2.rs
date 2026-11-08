@@ -18,7 +18,33 @@ use crate::rt::bounds::Http2ServerConnExec;
 use crate::service::HttpService;
 use crate::{common::time::Time, rt::Timer};
 
-pub use h2::native_read::{NativeCurrentReadBinding, NativeCurrentReadError, NativeCurrentReadHook, NativeCurrentReadResolver};
+pub use h2::native_connection_origin::{NativeConnectionOrigin, NativeInnerRetirement};
+pub use h2::native_read::{
+    NativeCurrentReadBinding, NativeCurrentReadError, NativeCurrentReadHook,
+    NativeCurrentReadResolver, NativePingEpochStage, NativePingOrdinaryStageProof,
+    NativePingReadScope, NativePingSelectorStorage, NativePingStagePriorCustody, NativeServerLane,
+};
+
+/// The actual sealed fixed stream type for readonly source Task quantities.
+/// Its constructor/fields remain private to the selected Hyper implementation.
+pub use crate::proto::h2::server::H2Stream as NativeH2StreamTask;
+pub(crate) mod native_task_sealed {
+    pub trait Sealed {}
+}
+/// Closed actual Hyper source tasks, never an arbitrary Future/Role grant.
+/// Only this source's real H2 stream and ordinary upgrade types implement it.
+pub trait NativeHttp2ServerTask: native_task_sealed::Sealed {
+    /// SAME current from the actual Incoming H2 binding, without a new issuer.
+    fn native_task_scope(&self) -> Option<bytes::native_funding::ScopeRef>;
+    /// Prior actual future-constructor invoice, consumed after the future moves
+    /// into a separately paid Task Cell or after the same uncalled future drops.
+    fn take_native_constructor_work(&mut self) -> Option<bytes::native_funding::Charge>;
+}
+/// Exact fixed source future layout. This readonly generic quantity does not
+/// qualify a caller: production selects its one concrete Router/Body/Executor.
+pub fn native_h2_server_stream_future_layout<F, B: Body, E>() -> std::alloc::Layout {
+    std::alloc::Layout::new::<crate::proto::h2::server::H2Stream<F, B, E>>()
+}
 
 pin_project! {
     /// A [`Future`](core::future::Future) representing an HTTP/2 connection, bound to a
@@ -45,6 +71,20 @@ pub struct Builder<E> {
     exec: E,
     timer: Time,
     h2_builder: proto::h2::server::Config,
+}
+
+/// Exact source SEND queue Cell for the actual private SendBuf<D> wrapper.
+/// Layouts are quantities, never source/original admission or new allowances.
+#[cfg(feature = "native-current-funding")]
+pub fn native_h2_send_frame_current_requested_layouts<D>()
+-> [bytes::native_funding::RequestedLayout; 1] {
+    crate::proto::h2::native_send_frame_current_requested_layouts::<D>()
+}
+/// Exact independent DATA/CONT encoder Cells for the actual SendBuf<D>.
+#[cfg(feature = "native-current-funding")]
+pub fn native_h2_encoder_current_requested_layouts<D>()
+-> [bytes::native_funding::RequestedLayout; 2] {
+    crate::proto::h2::native_encoder_current_requested_layouts::<D>()
 }
 
 // ===== impl Connection =====
@@ -123,6 +163,22 @@ impl<E> Builder<E> {
     }
 
     /// Install the genuine same-connection original registry before serving.
+    /// Bind the SAME independently prepaid epoch/process scope for fixed
+    /// connection service tasks without a per-current Incoming binding.
+    ///
+    /// # Safety
+    /// The actual qualified server factory proves process-original ownership,
+    /// exact fixed service/Task families and complete source before construction.
+    /// This scope may never be another call's retained-current account.
+    pub unsafe fn native_epoch_stream_scope(
+        &mut self,
+        scope: bytes::native_funding::ScopeRef,
+    ) -> &mut Self {
+        self.h2_builder.native_epoch_stream_scope = Some(scope);
+        self
+    }
+
+    /// Attach the existing source-owned native request read resolver.
     pub fn native_current_read_hook(&mut self, hook: NativeCurrentReadHook) -> &mut Self {
         self.h2_builder.native_current_read = Some(hook);
         self
@@ -330,3 +386,8 @@ impl<E> Builder<E> {
         Connection { conn: proto }
     }
 }
+
+pub use h2::native_read::{
+    NativeRawJobStreamBinding, NativeRawPrefixKind, NativeRawPrefixScope, NativeRawReadResolver,
+    NativeRawReadStageProof, NativeRawResponseRequired, NativeRawStagePriorCustody,
+};

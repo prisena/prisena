@@ -70,7 +70,11 @@ where
 
 impl<T> Service<crate::transport::channel::ChannelCommand> for AddOrigin<T>
 where
-    T: Service<crate::transport::channel::ChannelCommand>,
+    T: Service<
+        crate::transport::channel::ChannelCommand,
+        Response = crate::transport::channel::ChannelReply,
+        Error = crate::BoxError,
+    >,
     T::Future: Send + 'static,
     T::Error: Into<crate::BoxError>,
 {
@@ -92,6 +96,43 @@ where
             *request.uri_mut() = Uri::from_parts(parts).expect("valid uri");
         }
         let future = self.inner.call(command);
-        Box::pin(async move { future.await.map_err(Into::into) })
+        let boxed = Box::pin(command_future(future));
+        #[cfg(test)]
+        super::connection::actual_service_box_tests::record_current_future_box(
+            1,
+            boxed.as_ref().get_ref() as *const _ as usize,
+            std::alloc::Layout::for_value(boxed.as_ref().get_ref()),
+        );
+        boxed
+    }
+}
+
+// Actual Command future factory shared by construction and readonly type
+// inference. Its concrete output is private/fixed, not arbitrary generic R/E.
+async fn command_future<F>(
+    future: F,
+) -> Result<crate::transport::channel::ChannelReply, crate::BoxError>
+where
+    F: std::future::Future<
+            Output = Result<crate::transport::channel::ChannelReply, crate::BoxError>,
+        > + Send
+        + 'static,
+{
+    future.await
+}
+impl<T> AddOrigin<T>
+where
+    T: Service<
+        crate::transport::channel::ChannelCommand,
+        Response = crate::transport::channel::ChannelReply,
+        Error = crate::BoxError,
+    >,
+    T::Future: Send + 'static,
+{
+    pub(crate) fn command_future_requested_layout() -> std::alloc::Layout {
+        fn actual<F, M>(_: fn(F) -> M) -> std::alloc::Layout {
+            std::alloc::Layout::new::<M>()
+        }
+        actual(command_future::<T::Future>)
     }
 }

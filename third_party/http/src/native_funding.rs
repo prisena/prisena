@@ -75,9 +75,8 @@ pub fn matches_header_map_layouts(actual: &[RequestedLayout]) -> bool {
 pub(crate) fn matches_map_invoice_layout(actual: Layout) -> bool {
     actual == Layout::new::<Invoice>()
 }
-impl MapFunding {
-    pub(crate) fn reserve(scope: &ScopeRef, backing: [Layout; 3]) -> Result<Self, Error> {
-        let actual = [
+pub(crate) fn map_requested_layouts(backing: [Layout; 3]) -> [RequestedLayout; 4] {
+    [
             RequestedLayout {
                 role: Role::Backing,
                 layout: backing[0],
@@ -94,7 +93,11 @@ impl MapFunding {
                 role: Role::Invoice,
                 layout: Layout::new::<Invoice>(),
             },
-        ];
+        ]
+}
+impl MapFunding {
+    pub(crate) fn reserve(scope: &ScopeRef, backing: [Layout; 3]) -> Result<Self, Error> {
+        let actual = map_requested_layouts(backing);
         let charge = scope.reserve_request(AllocationRequest {
             actual: &actual,
             ipc: IpcCharge::Control,

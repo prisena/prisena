@@ -185,7 +185,13 @@ fn selected_hdfs_capture_document_and_sdk_changes_and_new_callers_change_identit
 #[test]
 fn actual_native_owner_and_factory_sources_are_required_identity_inputs() {
     for relative in [
-        "../prisena-core/src/hdfs_account/host_native_base.rs",
+        "../prisena-core/src/source_authority.rs",
+        "../prisena-core/src/captured_copy/store.rs",
+        "../prisena-core/src/host/connection_control_base.rs",
+        "../prisena-core/src/host/connection_control_worker.rs",
+        "../prisena-core/src/host/native_preparation_bridge.rs",
+        "../prisena-core/src/host/retained_current.rs",
+        "../prisena-core/src/host/retained_current/source_scope.rs",
         "../prisena-format-plugin-host/src/operation/host_native_base.rs",
         "../prisena-format-worker-runtime/src/native_hdfs_base.rs",
         "../prisena-format-worker-runtime/src/native_hdfs_context.rs",
@@ -222,6 +228,7 @@ fn actual_native_owner_and_factory_sources_are_required_identity_inputs() {
 #[test]
 fn new_native_owner_modules_are_watched_and_hashed_once() {
     for directory in [
+        "../prisena-core/src/captured_copy",
         "../../third_party/bytes/src",
         "../../third_party/h2/src",
         "../../third_party/hyper/src",
@@ -264,6 +271,70 @@ fn new_native_owner_modules_are_watched_and_hashed_once() {
                 .relative_files
                 .windows(2)
                 .all(|pair| pair[0] != pair[1])
+        );
+    }
+}
+
+#[test]
+fn removed_core_legacy_payer_is_not_required_but_real_host_keeper_stays_required() {
+    const OLD: &str = "../prisena-core/src/hdfs_account/host_native_base.rs";
+    const HOST: &str = "../prisena-format-plugin-host/src/operation/host_native_base.rs";
+    let mirror = Mirror::populated();
+    assert!(!mirror.contract.join(OLD).exists());
+    let selected = collect_build_identity(&mirror.contract).unwrap();
+    assert!(!selected.relative_files.contains(&PathBuf::from(OLD)));
+    assert!(selected.relative_files.contains(&PathBuf::from(HOST)));
+    for actual in [
+        "../prisena-core/src/host/connection_control_base.rs",
+        "../prisena-core/src/host/connection_control_worker.rs",
+        "../prisena-core/src/host/native_preparation_bridge.rs",
+        "../prisena-core/src/host/retained_current.rs",
+        "../prisena-core/src/host/retained_current/source_scope.rs",
+    ] {
+        assert_eq!(
+            selected
+                .relative_files
+                .iter()
+                .filter(|p| p.as_path() == Path::new(actual))
+                .count(),
+            1,
+            "{actual}"
+        );
+    }
+    fs::remove_file(mirror.contract.join(HOST)).unwrap();
+    assert_eq!(
+        collect_build_identity(&mirror.contract).unwrap_err().kind(),
+        io::ErrorKind::NotFound
+    );
+}
+
+#[test]
+fn actual_runtime_native_transport_and_selected_ipc_script_are_content_bound() {
+    for relative in [
+        "../../third_party/tokio/src/runtime/park/native.rs",
+        "../../third_party/tokio-util/src/sync/cancellation_token.rs",
+        "../../third_party/tower/src/buffer/worker.rs",
+        "../../third_party/want/src/lib.rs",
+        "../../third_party/tauri/scripts/ipc-protocol.js",
+        "../../third_party/tauri/src/ipc/native_ingress.rs",
+        "../../third_party/tauri-runtime/src/native_response.rs",
+        "../../third_party/tauri-runtime-wry/src/native_response.rs",
+        "../../third_party/wry/src/native_reader_test_channel_source.rs",
+    ] {
+        let mirror = Mirror::populated();
+        let before = collect_build_identity(&mirror.contract).unwrap();
+        fs::write(
+            mirror.contract.join(relative),
+            "changed actual selected source, same declared type/name",
+        )
+        .unwrap();
+        let after = collect_build_identity(&mirror.contract).unwrap();
+        assert_eq!(before.relative_files, after.relative_files);
+        assert_ne!(before.sha256, after.sha256, "{relative}");
+        fs::remove_file(mirror.contract.join(relative)).unwrap();
+        assert_eq!(
+            collect_build_identity(&mirror.contract).unwrap_err().kind(),
+            io::ErrorKind::NotFound
         );
     }
 }

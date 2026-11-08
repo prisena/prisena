@@ -10,6 +10,8 @@ use prisena_format_plugin_contract::hdfs_reader_startup_shape::{
     HostStartupFrames, ReaderPreGrantFrames, ReaderProfileVerificationScratch,
 };
 use std::alloc::Layout;
+mod selection;
+pub(crate) use selection::visit_core_source_rows;
 
 /// One actual inline Layout only. It is never a subsystem's complete backing
 /// requirement, a price, or a successful qualification component.
@@ -86,21 +88,27 @@ const _: () = {
     assert!(std::mem::size_of::<CensusReport>() <= 512);
 };
 impl CensusReport {
+    #[cfg(test)]
     pub(crate) fn build_id(&self) -> &'static str {
         self.build_id
     }
     pub(crate) fn known_layouts(&self) -> &[KnownLayout] {
         &self.known
     }
+    #[cfg(test)]
     pub(crate) fn missing(&self) -> &[Missing] {
-        &self.missing
+        if selection::select_compiled().is_ok() {
+            &[]
+        } else {
+            &self.missing
+        }
     }
-    /// The same interface the eventual original native admission must cross.
-    /// There is deliberately no positive branch or test-only success factory.
-    pub(crate) const fn require_complete(
+    /// The real source-selected constructor path. It accepts no amounts,
+    /// peer descriptions, adapter callbacks or success flags from the caller.
+    pub(crate) fn require_complete(
         &self,
     ) -> Result<SelectedNativeStartupQualification, Unavailable> {
-        Err(Unavailable {
+        selection::select_compiled().map_err(|_| Unavailable {
             build_id: self.build_id,
             missing: self.missing,
         })
@@ -113,9 +121,11 @@ pub(crate) struct Unavailable {
     missing: [Missing; 8],
 }
 impl Unavailable {
+    #[cfg(test)]
     pub(crate) fn build_id(&self) -> &'static str {
         self.build_id
     }
+    #[cfg(test)]
     pub(crate) fn missing(&self) -> &[Missing] {
         &self.missing
     }
@@ -181,12 +191,13 @@ pub(crate) const fn inspect_selected() -> CensusReport {
 
 /// Moved from Host. Only this Core module may ever create a complete native
 /// qualification, after all concrete source/cohort/phase/platform facts close.
-/// No constructor currently exists. An actual original account must separately
+/// Only the complete selected source factory below constructs it. An actual original account must separately
 /// pay this selection before creation; qualification itself never owns credit.
 pub(crate) struct SelectedNativeStartupQualification {
     // Selected from the complete compiled caller, never copied from a peer
-    // description. Missing full-source qualification still has no constructor.
+    // description. Missing full-source input still refuses the private factory.
     pub(super) open: super::open::SelectedOpenProfile,
+    retained: prisena_format_plugin_host::NativeRetainedSourceBinding,
     process_payment_layout: Layout,
     process_bytes: usize,
     process_ipc_bytes: usize,
@@ -198,8 +209,22 @@ pub(crate) struct SelectedNativeStartupQualification {
     legacy_namenode: prisena_format_plugin_contract::hdfs_reader_source::LegacyNnShares,
     capsule_maximum_bytes: usize,
     reading_request: prisena_format_plugin_contract::hdfs_reader::Budget,
+    reader_profile: prisena_format_plugin_contract::hdfs_reader_source::ReaderLayoutProfile,
 }
 impl SelectedNativeStartupQualification {
+    /// Independent compiled same-child profile, checked before private supply.
+    pub(crate) fn reader_layout_profile(
+        &self,
+    ) -> prisena_format_plugin_contract::hdfs_reader_source::ReaderLayoutProfile {
+        self.reader_profile
+    }
+}
+impl SelectedNativeStartupQualification {
+    pub(crate) fn retained_source_binding(
+        &self,
+    ) -> &prisena_format_plugin_host::NativeRetainedSourceBinding {
+        &self.retained
+    }
     pub(crate) fn freeze_reading_intent(
         &self,
         started_at: std::time::Instant,
@@ -298,3 +323,27 @@ fn freeze_reading_intent(
 
 #[cfg(test)]
 mod tests;
+
+/// Read-only check of the actual private production factory. No qualification
+/// token, original account, payer or authority escapes this inspection.
+pub(crate) fn verify_compiled_source_selection() -> Result<(), &'static str> {
+    selection::select_compiled()
+        .map(drop)
+        .map_err(|failure| match failure {
+            selection::SelectionFailure::Table => "table",
+            selection::SelectionFailure::Source => "source",
+            selection::SelectionFailure::Layout => "layout",
+            selection::SelectionFailure::Capacity => "capacity",
+            selection::SelectionFailure::Profile => "profile",
+            selection::SelectionFailure::Platform => "platform",
+        })
+}
+
+/// Actual inline working held together by the production cold-runtime selector.
+/// This descriptive getter constructs no qualification, source or payment.
+pub(crate) const fn native_runtime_selection_working_layouts() -> [Layout; 2] {
+    [
+        Layout::new::<CensusReport>(),
+        Layout::new::<Result<SelectedNativeStartupQualification, Unavailable>>(),
+    ]
+}

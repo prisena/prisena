@@ -14,6 +14,7 @@
 
 mod adapter;
 mod catalog;
+mod native_source_export;
 mod plugin;
 mod process;
 // The runtime's Query service: it executes every plugin's engine-backed
@@ -34,6 +35,13 @@ mod test_adapter;
 // is gated on the plugin it drives.
 #[cfg(test)]
 mod host_query_tests;
+#[cfg(all(
+    test,
+    feature = "hdfs-reader-test-barriers",
+    target_os = "macos",
+    target_pointer_width = "64"
+))]
+mod known_structural_financial_tests;
 
 // The actual CSV generated factory compiled inside the private Host contract
 // test names its crate's adapter. This alias adds no production/test export.
@@ -237,7 +245,9 @@ fn run_reader_entry() -> i32 {
     match prisena_format_worker_runtime::run_hdfs_reader_startup_process() {
         Ok(()) => 0,
         Err(error) => {
-            eprintln!("prisena default worker: {error}");
+            let diagnostic = error.startup_diagnostic_bytes();
+            // The Reader branch owns a fixed stderr FD before any thread.
+            let _ = unsafe { libc::write(2, diagnostic.as_ptr().cast(), diagnostic.len()) };
             1
         }
     }
@@ -251,6 +261,28 @@ pub fn run(arguments: Vec<OsString>) -> i32 {
         (Some("--describe"), 1) => match describe_json() {
             Ok(json) => {
                 println!("{json}");
+                0
+            }
+            Err(error) => {
+                eprintln!("prisena default worker: {error}");
+                1
+            }
+        },
+        (Some("--verify-native-source-profiles"), 1) => {
+            match native_source_export::verify_source_profiles_json() {
+                Ok(report) => {
+                    println!("{report}");
+                    0
+                }
+                Err(error) => {
+                    eprintln!("prisena default worker: {error}");
+                    1
+                }
+            }
+        }
+        (Some("--native-source-layouts"), 1) => match native_source_export::report_json() {
+            Ok(report) => {
+                println!("{report}");
                 0
             }
             Err(error) => {

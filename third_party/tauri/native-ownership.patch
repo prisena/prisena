@@ -1,0 +1,4083 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -68,6 +68,8 @@
+ development = ["quickcheck_macros"]
+ 
+ [features]
++# Test-only exact physical observer. Default/product feature sets never enable it.
++native-reader-test-oracle = ["test", "tauri-runtime-wry?/native-reader-test-oracle"]
+ common-controls-v6 = [
+     "tray-icon?/common-controls-v6",
+     "muda/common-controls-v6",
+--- a/scripts/ipc-protocol.js
++++ b/scripts/ipc-protocol.js
+@@ -23,7 +23,12 @@
+     const { cmd, callback, error, payload, options } = message
+ 
+     if (
+-      !customProtocolIpcFailed
++      // These selected Reader commands enter Wry's borrowed before-owned
++      // visitor on their FIRST invocation. HTTP failure/replay is not an
++      // admitted constructor or a fallback for an already-created task.
++      cmd !== 'dispatch_format_operation'
++      && cmd !== 'release_hdfs_reader_test_barrier'
++      && !customProtocolIpcFailed
+       && (canUseCustomProtocol || cmd === fetchChannelDataCommand)
+     ) {
+       const { contentType, data } = processIpcMessage(payload)
+--- a/src/app.rs
++++ b/src/app.rs
+@@ -3,23 +3,23 @@
+ // SPDX-License-Identifier: MIT
+ 
+ use crate::{
++  Context, DeviceEventFilter, Emitter, EventLoopMessage, EventName, Listener, Manager, Monitor,
++  Runtime, Scopes, StateManager, Theme, Webview, WebviewWindowBuilder, Window,
+   image::Image,
+   ipc::{
+-    channel::ChannelDataIpcQueue, CallbackFn, CommandArg, CommandItem, Invoke, InvokeError,
+-    InvokeHandler, InvokeResponseBody,
++    CallbackFn, CommandArg, CommandItem, Invoke, InvokeError, InvokeHandler, InvokeResponseBody,
++    channel::ChannelDataIpcQueue,
+   },
+-  manager::{webview::UriSchemeProtocol, AppManager, Asset},
++  manager::{AppManager, Asset, webview::UriSchemeProtocol},
+   plugin::{Plugin, PluginStore},
+   resources::ResourceTable,
+   runtime::{
++    ExitRequestedEventAction, RunEvent as RuntimeRunEvent,
+     window::{WebviewEvent as RuntimeWebviewEvent, WindowEvent as RuntimeWindowEvent},
+-    ExitRequestedEventAction, RunEvent as RuntimeRunEvent,
+   },
+   sealed::{ManagerBase, RuntimeOrDispatch},
+-  utils::{config::Config, Env},
++  utils::{Env, config::Config},
+   webview::PageLoadPayload,
+-  Context, DeviceEventFilter, Emitter, EventLoopMessage, EventName, Listener, Manager, Monitor,
+-  Runtime, Scopes, StateManager, Theme, Webview, WebviewWindowBuilder, Window,
+ };
+ 
+ #[cfg(desktop)]
+@@ -27,27 +27,27 @@
+ #[cfg(all(desktop, feature = "tray-icon"))]
+ use crate::tray::{TrayIcon, TrayIconBuilder, TrayIconEvent, TrayIconId};
+ use raw_window_handle::HasDisplayHandle;
+-use serialize_to_javascript::{default_template, DefaultTemplate, Template};
++use serialize_to_javascript::{DefaultTemplate, Template, default_template};
+ use tauri_macros::default_runtime;
+ #[cfg(desktop)]
+ use tauri_runtime::EventLoopProxy;
+ use tauri_runtime::{
++  RuntimeInitArgs,
+   dpi::{PhysicalPosition, PhysicalSize},
+   window::DragDropEvent,
+-  RuntimeInitArgs,
+ };
+-use tauri_utils::{assets::AssetsIter, PackageInfo};
++use tauri_utils::{PackageInfo, assets::AssetsIter};
+ 
+ use std::{
+   borrow::Cow,
+   collections::HashMap,
+   fmt,
+-  sync::{atomic, mpsc::Sender, Arc, Mutex, MutexGuard},
++  sync::{Arc, Mutex, MutexGuard, atomic, mpsc::Sender},
+   thread::ThreadId,
+   time::Duration,
+ };
+ 
+-use crate::{event::EventId, runtime::RuntimeHandle, Event, EventTarget};
++use crate::{Event, EventTarget, event::EventId, runtime::RuntimeHandle};
+ 
+ #[cfg(target_os = "macos")]
+ use crate::ActivationPolicy;
+@@ -2297,7 +2297,7 @@
+       msg_hook: {
+         let menus = manager.menu.menus.clone();
+         Some(Box::new(move |msg| {
+-          use windows::Win32::UI::WindowsAndMessaging::{TranslateAcceleratorW, HACCEL, MSG};
++          use windows::Win32::UI::WindowsAndMessaging::{HACCEL, MSG, TranslateAcceleratorW};
+           unsafe {
+             let msg = msg as *const MSG;
+             for menu in menus.lock().unwrap().values() {
+@@ -2452,16 +2452,60 @@
+   }
+ }
+ 
+-pub(crate) type UriSchemeResponderFn = Box<dyn FnOnce(http::Response<Cow<'static, [u8]>>) + Send>;
++pub(crate) type UriSchemeResponderFn =
++  Box<dyn FnOnce(tauri_runtime::webview::UriSchemeProtocolResponse) + Send>;
+ 
+ /// Async uri scheme protocol responder.
+-pub struct UriSchemeResponder(pub(crate) UriSchemeResponderFn);
++pub struct UriSchemeResponder(pub(crate) UriSchemeResponderFn, pub(crate) bool);
+ 
+ impl UriSchemeResponder {
++  /// # Safety
++  /// The actual early HTTP source prepaid this exact callback before its Box
++  /// constructor and retains all invoices until this consuming invocation ends.
++  #[cfg(target_os = "macos")]
++  pub unsafe fn from_native_http_prepaid(
++    responder: Box<dyn FnOnce(tauri_runtime::webview::UriSchemeProtocolResponse) + Send>,
++  ) -> Self {
++    Self(responder, true)
++  }
++
++  /// Moves the typed native custodian without converting it to Cow or Vec.
++  pub fn respond_native(self, body: tauri_runtime::native_response::NativeOwnedResponseBody) {
++    if self.1 {
++      (self.0)(tauri_runtime::webview::UriSchemeProtocolResponse::Native(
++        body,
++      ));
++      return;
++    }
++    let payer = body.clone();
++    // This Box is minted by runtime-wry's ordinary custom-protocol constructor
++    // and forwarded unchanged by manager/webview, before trusted preparation.
++    let origin = unsafe {
++      tauri_runtime::native_response::OrdinaryCallbackOrigin::from_source_callback(&*self.0)
++    };
++    if let Err(refused) = unsafe {
++      tauri_runtime::native_response::invoke_ordinary_callback(
++        self.0,
++        origin,
++        tauri_runtime::webview::UriSchemeProtocolResponse::Native(body),
++        &payer,
++      )
++    } {
++      // No callback/native IO happened. Preserve actual outcome custody and
++      // never turn an unavailable paid boundary into an ordinary raw response.
++      if let tauri_runtime::webview::UriSchemeProtocolResponse::Native(body) = refused.argument {
++        body.retain_unqualified();
++      }
++      drop(refused.callback);
++    }
++  }
++
+   /// Resolves the request with the given response.
+   pub fn respond<T: Into<Cow<'static, [u8]>>>(self, response: http::Response<T>) {
+     let (parts, body) = response.into_parts();
+-    (self.0)(http::Response::from_parts(parts, body.into()))
++    (self.0)(tauri_runtime::webview::UriSchemeProtocolResponse::Ordinary(
++      http::Response::from_parts(parts, body.into()),
++    ))
+   }
+ }
+ 
+--- a/src/error.rs
++++ b/src/error.rs
+@@ -9,9 +9,9 @@
+ pub struct SetupError(Box<dyn std::error::Error>);
+ 
+ impl From<Box<dyn std::error::Error>> for SetupError {
+-  fn from(error: Box<dyn std::error::Error>) -> Self {
+-    Self(error)
+-  }
++    fn from(error: Box<dyn std::error::Error>) -> Self {
++        Self(error)
++    }
+ }
+ 
+ // safety: the setup error is only used on the main thread
+@@ -20,9 +20,9 @@
+ unsafe impl Sync for SetupError {}
+ 
+ impl fmt::Display for SetupError {
+-  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+-    self.0.fmt(f)
+-  }
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        self.0.fmt(f)
++    }
+ }
+ 
+ impl std::error::Error for SetupError {}
+@@ -31,147 +31,151 @@
+ #[derive(Debug, thiserror::Error)]
+ #[non_exhaustive]
+ pub enum Error {
+-  /// Runtime error.
+-  #[error("runtime error: {0}")]
+-  Runtime(#[from] tauri_runtime::Error),
+-  /// Window label must be unique.
+-  #[error("a window with label `{0}` already exists")]
+-  WindowLabelAlreadyExists(String),
+-  /// Webview label must be unique.
+-  #[error("a webview with label `{0}` already exists")]
+-  WebviewLabelAlreadyExists(String),
+-  /// Cannot use the webview reparent function on webview windows.
+-  #[error("cannot reparent when using a WebviewWindow")]
+-  CannotReparentWebviewWindow,
+-  /// Embedded asset not found.
+-  #[error("asset not found: {0}")]
+-  AssetNotFound(String),
+-  /// Failed to serialize/deserialize.
+-  #[error("JSON error: {0}")]
+-  Json(#[from] serde_json::Error),
+-  /// IO error.
+-  #[error("{0}")]
+-  Io(#[from] std::io::Error),
+-  /// Failed to load window icon.
+-  #[error("invalid icon: {0}")]
+-  InvalidIcon(std::io::Error),
+-  /// Invalid args when running a command.
+-  #[error("invalid args `{1}` for command `{0}`: {2}")]
+-  InvalidArgs(&'static str, &'static str, serde_json::Error),
+-  /// Encountered an error in the setup hook,
+-  #[error("error encountered during setup hook: {0}")]
+-  Setup(SetupError),
+-  /// Error initializing plugin.
+-  #[error("failed to initialize plugin `{0}`: {1}")]
+-  PluginInitialization(String, String),
+-  /// A part of the URL is malformed or invalid. This may occur when parsing and combining
+-  /// user-provided URLs and paths.
+-  #[error("invalid url: {0}")]
+-  InvalidUrl(url::ParseError),
+-  /// Task join error.
+-  #[error(transparent)]
+-  JoinError(#[from] tokio::task::JoinError),
+-  /// An error happened inside the isolation pattern.
+-  #[cfg(feature = "isolation")]
+-  #[error("isolation pattern error: {0}")]
+-  IsolationPattern(#[from] tauri_utils::pattern::isolation::Error),
+-  /// An invalid window URL was provided. Includes details about the error.
+-  #[error("invalid window url: {0}")]
+-  InvalidWebviewUrl(&'static str),
+-  /// Invalid glob pattern.
+-  #[error("invalid glob pattern: {0}")]
+-  GlobPattern(#[from] glob::PatternError),
+-  /// Image error.
+-  #[cfg(any(feature = "image-png", feature = "image-ico"))]
+-  #[error("failed to process image: {0}")]
+-  Image(#[from] image::error::ImageError),
+-  /// The Window's raw handle is invalid for the platform.
+-  #[error("Unexpected `raw_window_handle` for the current platform")]
+-  InvalidWindowHandle,
+-  /// JNI error.
+-  #[cfg(target_os = "android")]
+-  #[error("jni error: {0}")]
+-  Jni(#[from] jni::errors::Error),
+-  /// Failed to receive message .
+-  #[error("failed to receive message")]
+-  FailedToReceiveMessage,
+-  /// Menu error.
+-  #[error("menu error: {0}")]
+-  #[cfg(desktop)]
+-  Menu(#[from] muda::Error),
+-  /// Bad menu icon error.
+-  #[error(transparent)]
+-  #[cfg(desktop)]
+-  BadMenuIcon(#[from] muda::BadIcon),
+-  /// Tray icon error.
+-  #[error("tray icon error: {0}")]
+-  #[cfg(all(desktop, feature = "tray-icon"))]
+-  #[cfg_attr(docsrs, doc(cfg(all(desktop, feature = "tray-icon"))))]
+-  Tray(#[from] tray_icon::Error),
+-  /// Bad tray icon error.
+-  #[error(transparent)]
+-  #[cfg(all(desktop, feature = "tray-icon"))]
+-  #[cfg_attr(docsrs, doc(cfg(all(desktop, feature = "tray-icon"))))]
+-  BadTrayIcon(#[from] tray_icon::BadIcon),
+-  /// Path does not have a parent.
+-  #[error("path does not have a parent")]
+-  NoParent,
+-  /// Path does not have an extension.
+-  #[error("path does not have an extension")]
+-  NoExtension,
+-  /// Path does not have a basename.
+-  #[error("path does not have a basename")]
+-  NoBasename,
+-  /// Cannot resolve current directory.
+-  #[error("failed to read current dir: {0}")]
+-  CurrentDir(std::io::Error),
+-  /// Unknown path.
+-  #[cfg(not(target_os = "android"))]
+-  #[error("unknown path")]
+-  UnknownPath,
+-  /// Failed to invoke mobile plugin.
+-  #[cfg(target_os = "android")]
+-  #[error(transparent)]
+-  PluginInvoke(#[from] crate::plugin::mobile::PluginInvokeError),
+-  /// window not found.
+-  #[error("window not found")]
+-  WindowNotFound,
+-  /// The resource id is invalid.
+-  #[error("The resource id {0} is invalid.")]
+-  BadResourceId(crate::resources::ResourceId),
+-  /// The anyhow crate error.
+-  #[error(transparent)]
+-  Anyhow(#[from] anyhow::Error),
+-  /// webview not found.
+-  #[error("webview not found")]
+-  WebviewNotFound,
+-  /// API requires the unstable feature flag.
+-  #[error("this feature requires the `unstable` flag on Cargo.toml")]
+-  UnstableFeatureNotSupported,
+-  /// Failed to deserialize scope object.
+-  #[error("error deserializing scope: {0}")]
+-  CannotDeserializeScope(Box<dyn std::error::Error + Send + Sync>),
+-  /// Failed to get a raw handle.
+-  #[error(transparent)]
+-  RawHandleError(#[from] raw_window_handle::HandleError),
+-  /// Something went wrong with the CSPRNG.
+-  #[error("unable to generate random bytes from the operating system: {0}")]
+-  Csprng(getrandom::Error),
+-  /// Bad `__TAURI_INVOKE_KEY__` value received in ipc message.
+-  #[error("bad __TAURI_INVOKE_KEY__ value received in ipc message")]
+-  InvokeKey,
+-  /// Illegal event name.
+-  #[error("only alphanumeric, '-', '/', ':', '_' permitted for event names: {0:?}")]
+-  IllegalEventName(String),
+-  /// tokio oneshot channel failed to receive message
+-  #[error(transparent)]
+-  TokioOneshotRecv(#[from] tokio::sync::oneshot::error::RecvError),
++    /// Runtime error.
++    #[error("runtime error: {0}")]
++    Runtime(#[from] tauri_runtime::Error),
++    /// Window label must be unique.
++    #[error("a window with label `{0}` already exists")]
++    WindowLabelAlreadyExists(String),
++    /// Webview label must be unique.
++    #[error("a webview with label `{0}` already exists")]
++    WebviewLabelAlreadyExists(String),
++    /// Cannot use the webview reparent function on webview windows.
++    #[error("cannot reparent when using a WebviewWindow")]
++    CannotReparentWebviewWindow,
++    /// Embedded asset not found.
++    #[error("asset not found: {0}")]
++    AssetNotFound(String),
++    /// Failed to serialize/deserialize.
++    #[error("JSON error: {0}")]
++    Json(#[from] serde_json::Error),
++    /// IO error.
++    #[error("{0}")]
++    Io(#[from] std::io::Error),
++    /// Failed to load window icon.
++    #[error("invalid icon: {0}")]
++    InvalidIcon(std::io::Error),
++    /// Invalid args when running a command.
++    #[error("invalid args `{1}` for command `{0}`: {2}")]
++    InvalidArgs(&'static str, &'static str, serde_json::Error),
++    /// Encountered an error in the setup hook,
++    #[error("error encountered during setup hook: {0}")]
++    Setup(SetupError),
++    /// Error initializing plugin.
++    #[error("failed to initialize plugin `{0}`: {1}")]
++    PluginInitialization(String, String),
++    /// A part of the URL is malformed or invalid. This may occur when parsing and combining
++    /// user-provided URLs and paths.
++    #[error("invalid url: {0}")]
++    InvalidUrl(url::ParseError),
++    /// Task join error.
++    #[error(transparent)]
++    JoinError(#[from] tokio::task::JoinError),
++    /// An error happened inside the isolation pattern.
++    #[cfg(feature = "isolation")]
++    #[error("isolation pattern error: {0}")]
++    IsolationPattern(#[from] tauri_utils::pattern::isolation::Error),
++    /// An invalid window URL was provided. Includes details about the error.
++    #[error("invalid window url: {0}")]
++    InvalidWebviewUrl(&'static str),
++    /// Invalid glob pattern.
++    #[error("invalid glob pattern: {0}")]
++    GlobPattern(#[from] glob::PatternError),
++    /// Image error.
++    #[cfg(any(feature = "image-png", feature = "image-ico"))]
++    #[error("failed to process image: {0}")]
++    Image(#[from] image::error::ImageError),
++    /// The Window's raw handle is invalid for the platform.
++    #[error("Unexpected `raw_window_handle` for the current platform")]
++    InvalidWindowHandle,
++    /// JNI error.
++    #[cfg(target_os = "android")]
++    #[error("jni error: {0}")]
++    Jni(#[from] jni::errors::Error),
++    /// Failed to receive message .
++    #[error("failed to receive message")]
++    FailedToReceiveMessage,
++    /// A named native Reader Channel is paused, closed or has exhausted its index.
++    #[cfg(all(target_os = "macos", feature = "wry"))]
++    #[error("native reader test channel unavailable")]
++    NativeReaderTestChannelUnavailable,
++    /// Menu error.
++    #[error("menu error: {0}")]
++    #[cfg(desktop)]
++    Menu(#[from] muda::Error),
++    /// Bad menu icon error.
++    #[error(transparent)]
++    #[cfg(desktop)]
++    BadMenuIcon(#[from] muda::BadIcon),
++    /// Tray icon error.
++    #[error("tray icon error: {0}")]
++    #[cfg(all(desktop, feature = "tray-icon"))]
++    #[cfg_attr(docsrs, doc(cfg(all(desktop, feature = "tray-icon"))))]
++    Tray(#[from] tray_icon::Error),
++    /// Bad tray icon error.
++    #[error(transparent)]
++    #[cfg(all(desktop, feature = "tray-icon"))]
++    #[cfg_attr(docsrs, doc(cfg(all(desktop, feature = "tray-icon"))))]
++    BadTrayIcon(#[from] tray_icon::BadIcon),
++    /// Path does not have a parent.
++    #[error("path does not have a parent")]
++    NoParent,
++    /// Path does not have an extension.
++    #[error("path does not have an extension")]
++    NoExtension,
++    /// Path does not have a basename.
++    #[error("path does not have a basename")]
++    NoBasename,
++    /// Cannot resolve current directory.
++    #[error("failed to read current dir: {0}")]
++    CurrentDir(std::io::Error),
++    /// Unknown path.
++    #[cfg(not(target_os = "android"))]
++    #[error("unknown path")]
++    UnknownPath,
++    /// Failed to invoke mobile plugin.
++    #[cfg(target_os = "android")]
++    #[error(transparent)]
++    PluginInvoke(#[from] crate::plugin::mobile::PluginInvokeError),
++    /// window not found.
++    #[error("window not found")]
++    WindowNotFound,
++    /// The resource id is invalid.
++    #[error("The resource id {0} is invalid.")]
++    BadResourceId(crate::resources::ResourceId),
++    /// The anyhow crate error.
++    #[error(transparent)]
++    Anyhow(#[from] anyhow::Error),
++    /// webview not found.
++    #[error("webview not found")]
++    WebviewNotFound,
++    /// API requires the unstable feature flag.
++    #[error("this feature requires the `unstable` flag on Cargo.toml")]
++    UnstableFeatureNotSupported,
++    /// Failed to deserialize scope object.
++    #[error("error deserializing scope: {0}")]
++    CannotDeserializeScope(Box<dyn std::error::Error + Send + Sync>),
++    /// Failed to get a raw handle.
++    #[error(transparent)]
++    RawHandleError(#[from] raw_window_handle::HandleError),
++    /// Something went wrong with the CSPRNG.
++    #[error("unable to generate random bytes from the operating system: {0}")]
++    Csprng(getrandom::Error),
++    /// Bad `__TAURI_INVOKE_KEY__` value received in ipc message.
++    #[error("bad __TAURI_INVOKE_KEY__ value received in ipc message")]
++    InvokeKey,
++    /// Illegal event name.
++    #[error("only alphanumeric, '-', '/', ':', '_' permitted for event names: {0:?}")]
++    IllegalEventName(String),
++    /// tokio oneshot channel failed to receive message
++    #[error(transparent)]
++    TokioOneshotRecv(#[from] tokio::sync::oneshot::error::RecvError),
+ }
+ 
+ impl From<getrandom::Error> for Error {
+-  fn from(value: getrandom::Error) -> Self {
+-    Self::Csprng(value)
+-  }
++    fn from(value: getrandom::Error) -> Self {
++        Self::Csprng(value)
++    }
+ }
+ 
+ /// `Result<T, ::tauri::Error>`
+@@ -179,9 +183,9 @@
+ 
+ #[cfg(test)]
+ mod tests {
+-  #[test]
+-  fn error_is_send_sync() {
+-    crate::test_utils::assert_send::<super::Error>();
+-    crate::test_utils::assert_sync::<super::Error>();
+-  }
++    #[test]
++    fn error_is_send_sync() {
++        crate::test_utils::assert_send::<super::Error>();
++        crate::test_utils::assert_sync::<super::Error>();
++    }
+ }
+--- a/src/ipc/authority.rs
++++ b/src/ipc/authority.rs
+@@ -433,6 +433,31 @@
+         }
+       }
+     }
++  }
++
++  /// Same local ACL existence predicate as resolve_access, borrowing all
++  /// matches. Native custom commands need no owned scope/result Vec before
++  /// their actual preparer. Preserve the existing deny-entry semantics exactly.
++  pub(crate) fn permits_native_local(&self, command: &str, window: &str, webview: &str) -> bool {
++    if self
++      .denied_commands
++      .get(command)
++      .map(|resolved| {
++        resolved
++          .iter()
++          .any(|cmd| Origin::Local.matches(&cmd.context))
++      })
++      .is_some()
++    {
++      return false;
++    }
++    self.allowed_commands.get(command).is_some_and(|resolved| {
++      resolved.iter().any(|cmd| {
++        Origin::Local.matches(&cmd.context)
++          && (cmd.webviews.iter().any(|w| w.matches(webview))
++            || cmd.windows.iter().any(|w| w.matches(window)))
++      })
++    })
+   }
+ 
+   /// Checks if the given IPC execution is allowed and returns the [`ResolvedCommand`] if it is.
+@@ -827,6 +852,44 @@
+   use super::RuntimeAuthority;
+ 
+   #[test]
++  fn borrowed_native_local_predicate_preserves_existing_acl_existence_semantics() {
++    let command = "native-retained";
++    let allowed_commands = [(
++      command.to_owned(),
++      vec![ResolvedCommand {
++        windows: vec![Pattern::new("main-*").unwrap()],
++        ..Default::default()
++      }],
++    )]
++    .into_iter()
++    .collect();
++    let mut authority = RuntimeAuthority::new(
++      Default::default(),
++      Resolved {
++        allowed_commands,
++        ..Default::default()
++      },
++    );
++    for (window, webview) in [("main-one", "other"), ("other", "other")] {
++      assert_eq!(
++        authority.permits_native_local(command, window, webview),
++        authority
++          .resolve_access(command, window, webview, &Origin::Local)
++          .is_some()
++      );
++    }
++    // Preserve the exact existing resolve_access deny-entry rule even when
++    // that entry is empty: this slice changes no ordinary ACL semantics.
++    authority
++      .denied_commands
++      .insert(command.to_owned(), Vec::new());
++    assert!(!authority.permits_native_local(command, "main-one", "other"));
++    assert!(authority
++      .resolve_access(command, "main-one", "other", &Origin::Local)
++      .is_none());
++  }
++
++  #[test]
+   fn window_glob_pattern_matches() {
+     let command = "my-command";
+     let window = "main-*";
+--- /dev/null
++++ b/src/ipc/borrowed_http_result.rs
+@@ -0,0 +1,546 @@
++#[cfg(all(target_os = "macos", feature = "wry"))]
++pub(crate) struct NativeHttpResultMatch<'a> {
++  pub(super) action: u8,
++  pub(super) job: &'a str,
++  pub(super) chunk: Option<u32>,
++  pub(super) operation: Option<&'a str>,
++  pub(super) payload: Option<&'a [u8]>,
++}
++#[cfg(all(target_os = "macos", feature = "wry"))]
++impl NativeHttpResultMatch<'_> {
++  pub(crate) fn command(&self) -> &'static str {
++    match self.action {
++      0 => "fetch_format_job_result",
++      1 => "acknowledge_format_job_result",
++      3 => "read_session_presentation",
++      4 => "project_retained_format_evidence",
++      _ => "discard_format_job_result",
++    }
++  }
++}
++#[cfg(all(target_os = "macos", feature = "wry"))]
++pub(crate) fn borrowed_http_result<'a>(
++  input: &'a dyn tauri_runtime::webview::NativeHttpBorrowedInput,
++  key: &str,
++) -> Option<NativeHttpResultMatch<'a>> {
++  if !input.method_is_post()
++    || !input.header_matches("Tauri-Invoke-Key", key)
++    || !input.header_matches("Content-Type", "application/json")
++    || input.uri_len() > 8192
++  {
++    return None;
++  }
++  let mut action = None;
++  for (index, command) in [
++    "fetch_format_job_result",
++    "acknowledge_format_job_result",
++    "discard_format_job_result",
++    "read_session_presentation",
++    "project_retained_format_evidence",
++  ]
++  .into_iter()
++  .enumerate()
++  {
++    let prefix = "ipc://localhost/";
++    if input.uri_len() == prefix.len() + command.len()
++      && prefix
++        .bytes()
++        .chain(command.bytes())
++        .enumerate()
++        .all(|(i, b)| input.uri_ascii(i) == Some(b))
++    {
++      action = Some(index as u8);
++    }
++  }
++  let action = action?;
++  let body = input.body()?;
++  if body.is_empty()
++    || body.len() > if action == 4 { 65536 } else { 4096 }
++    || std::str::from_utf8(body).is_err()
++  {
++    return None;
++  }
++  // Exact existing finite DTO grammar; strings are borrowed directly from
++  // immutable NSData. No serde_json::Value/Error, UTF8 String or owned IDs.
++  struct P<'a> {
++    b: &'a [u8],
++    at: usize,
++  }
++  impl<'a> P<'a> {
++    fn ws(&mut self) {
++      while self.b.get(self.at).is_some_and(u8::is_ascii_whitespace) {
++        self.at += 1;
++      }
++    }
++    fn eat(&mut self, v: u8) -> Option<()> {
++      self.ws();
++      if *self.b.get(self.at)? != v {
++        return None;
++      }
++      self.at += 1;
++      Some(())
++    }
++    fn text(&mut self) -> Option<&'a str> {
++      self.eat(b'"')?;
++      let start = self.at;
++      loop {
++        match *self.b.get(self.at)? {
++          b'"' => {
++            let text = std::str::from_utf8(&self.b[start..self.at]).ok()?;
++            self.at += 1;
++            return Some(text);
++          }
++          b'\\' | 0..=31 | 127..=255 => return None,
++          _ => self.at += 1,
++        }
++      }
++    }
++    fn raw_text(&mut self) -> Option<()> {
++      self.eat(b'"')?;
++      loop {
++        match *self.b.get(self.at)? {
++          b'"' => {
++            self.at += 1;
++            return Some(());
++          }
++          b'\\' => {
++            self.at += 1;
++            match *self.b.get(self.at)? {
++              b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't' => self.at += 1,
++              b'u' => {
++                self.at += 1;
++                for _ in 0..4 {
++                  if !self.b.get(self.at)?.is_ascii_hexdigit() {
++                    return None;
++                  }
++                  self.at += 1;
++                }
++              }
++              _ => return None,
++            }
++          }
++          0..=31 => return None,
++          _ => self.at += 1,
++        }
++      }
++    }
++    fn raw_value(&mut self, depth: usize) -> Option<()> {
++      if depth >= 128 {
++        return None;
++      }
++      self.ws();
++      match *self.b.get(self.at)? {
++        b'"' => self.raw_text(),
++        b'{' | b'[' => {
++          let object = self.b[self.at] == b'{';
++          let close = if object { b'}' } else { b']' };
++          self.at += 1;
++          self.ws();
++          if self.b.get(self.at) == Some(&close) {
++            self.at += 1;
++            return Some(());
++          }
++          loop {
++            if object {
++              self.raw_text()?;
++              self.eat(b':')?;
++            }
++            self.raw_value(depth + 1)?;
++            self.ws();
++            if self.b.get(self.at) == Some(&close) {
++              self.at += 1;
++              return Some(());
++            }
++            self.eat(b',')?;
++          }
++        }
++        b't' | b'f' | b'n' => {
++          let literal: &[u8] = match self.b[self.at] {
++            b't' => b"true",
++            b'f' => b"false",
++            _ => b"null",
++          };
++          if self.b.get(self.at..self.at + literal.len())? != literal {
++            return None;
++          }
++          self.at += literal.len();
++          Some(())
++        }
++        b'-' | b'0'..=b'9' => {
++          if self.b[self.at] == b'-' {
++            self.at += 1;
++          }
++          match *self.b.get(self.at)? {
++            b'0' => self.at += 1,
++            b'1'..=b'9' => {
++              self.at += 1;
++              while self.b.get(self.at).is_some_and(u8::is_ascii_digit) {
++                self.at += 1;
++              }
++            }
++            _ => return None,
++          }
++          if self.b.get(self.at) == Some(&b'.') {
++            self.at += 1;
++            let start = self.at;
++            while self.b.get(self.at).is_some_and(u8::is_ascii_digit) {
++              self.at += 1;
++            }
++            if start == self.at {
++              return None;
++            }
++          }
++          if self
++            .b
++            .get(self.at)
++            .is_some_and(|b| matches!(b, b'e' | b'E'))
++          {
++            self.at += 1;
++            if self
++              .b
++              .get(self.at)
++              .is_some_and(|b| matches!(b, b'+' | b'-'))
++            {
++              self.at += 1;
++            }
++            let start = self.at;
++            while self.b.get(self.at).is_some_and(u8::is_ascii_digit) {
++              self.at += 1;
++            }
++            if start == self.at {
++              return None;
++            }
++          }
++          Some(())
++        }
++        _ => None,
++      }
++    }
++    fn raw_object(&mut self) -> Option<&'a [u8]> {
++      self.ws();
++      let start = self.at;
++      if self.b.get(start) != Some(&b'{') {
++        return None;
++      }
++      self.raw_value(0)?;
++      self.b.get(start..self.at)
++    }
++    fn uint(&mut self) -> Option<u32> {
++      self.ws();
++      let start = self.at;
++      let mut n = 0u32;
++      while let Some(b) = self.b.get(self.at).copied().filter(u8::is_ascii_digit) {
++        n = n.checked_mul(10)?.checked_add(u32::from(b - b'0'))?;
++        self.at += 1;
++      }
++      if start == self.at || self.at - start > 1 && self.b[start] == b'0' {
++        None
++      } else {
++        Some(n)
++      }
++    }
++  }
++  if action == 4 {
++    let mut p = P { b: body, at: 0 };
++    p.eat(b'{')?;
++    if p.text()? != "request" {
++      return None;
++    }
++    p.eat(b':')?;
++    p.eat(b'{')?;
++    let (mut operation, mut job, mut payload) = (None, None, None);
++    let mut seen = 0u8;
++    loop {
++      let key = p.text()?;
++      p.eat(b':')?;
++      let bit = match key {
++        "operationKey" => {
++          operation = Some(p.text()?);
++          1
++        }
++        "sessionHandle" => {
++          job = Some(p.text()?);
++          2
++        }
++        "privatePayload" => {
++          payload = Some(p.raw_object()?);
++          4
++        }
++        _ => return None,
++      };
++      if seen & bit != 0 {
++        return None;
++      }
++      seen |= bit;
++      p.ws();
++      if p.b.get(p.at) == Some(&b'}') {
++        break;
++      }
++      p.eat(b',')?;
++    }
++    p.eat(b'}')?;
++    p.eat(b'}')?;
++    p.ws();
++    let (operation, job, payload) = (operation?, job?, payload?);
++    if p.at != body.len()
++      || [operation, job].into_iter().any(|id| {
++        id.is_empty()
++          || id.len() > 128
++          || id
++            .bytes()
++            .any(|b| !b.is_ascii_alphanumeric() && !b"._+-".contains(&b))
++      })
++    {
++      return None;
++    }
++    return Some(NativeHttpResultMatch {
++      action,
++      job,
++      chunk: None,
++      operation: Some(operation),
++      payload: Some(payload),
++    });
++  }
++  if action == 3 {
++    let mut p = P { b: body, at: 0 };
++    p.eat(b'{')?;
++    if p.text()? != "sessionHandle" {
++      return None;
++    }
++    p.eat(b':')?;
++    let job = p.text()?;
++    p.eat(b'}')?;
++    p.ws();
++    if p.at != body.len()
++      || job.is_empty()
++      || job.len() > 128
++      || job
++        .bytes()
++        .any(|b| !b.is_ascii_alphanumeric() && !b"._+-".contains(&b))
++    {
++      return None;
++    }
++    // The SAME borrowed lookup slot names the exact existing Session here;
++    // it is not a Job/source authority and cannot create a new current alone.
++    return Some(NativeHttpResultMatch {
++      action,
++      job,
++      chunk: None,
++      operation: None,
++      payload: None,
++    });
++  }
++  let mut p = P { b: body, at: 0 };
++  p.eat(b'{')?;
++  if p.text()? != "request" {
++    return None;
++  }
++  p.eat(b':')?;
++  p.eat(b'{')?;
++  let (mut job, mut payload, mut chunk) = (None, None, None);
++  let mut seen = 0u8;
++  loop {
++    let name = p.text()?;
++    p.eat(b':')?;
++    let bit = match name {
++      "jobId" => {
++        job = Some(p.text()?);
++        1
++      }
++      "payloadKind" if action == 0 => {
++        payload = Some(p.text()?);
++        2
++      }
++      "evidenceChunk" if action == 0 => {
++        chunk = Some(p.uint()?);
++        4
++      }
++      _ => return None,
++    };
++    if seen & bit != 0 {
++      return None;
++    }
++    seen |= bit;
++    p.ws();
++    if p.b.get(p.at) == Some(&b'}') {
++      break;
++    }
++    p.eat(b',')?;
++  }
++  p.eat(b'}')?;
++  p.eat(b'}')?;
++  p.ws();
++  if p.at != body.len() || action == 0 && payload != Some("json") {
++    return None;
++  }
++  let job = job?;
++  if job.is_empty()
++    || job.len() > 128
++    || job
++      .bytes()
++      .any(|b| !b.is_ascii_alphanumeric() && !b"._+-".contains(&b))
++  {
++    return None;
++  }
++  Some(NativeHttpResultMatch {
++    action,
++    job,
++    chunk,
++    operation: None,
++    payload: None,
++  })
++}
++
++#[cfg(all(test, target_os = "macos", feature = "wry"))]
++mod borrowed_http_tests {
++  use super::*;
++  struct Input<'a> {
++    command: &'a str,
++    body: &'a [u8],
++    key: &'a str,
++  }
++  impl tauri_runtime::webview::NativeHttpBorrowedInput for Input<'_> {
++    fn method_is_post(&self) -> bool {
++      true
++    }
++    fn uri_len(&self) -> usize {
++      "ipc://localhost/".len() + self.command.len()
++    }
++    fn uri_ascii(&self, i: usize) -> Option<u8> {
++      b"ipc://localhost/"
++        .iter()
++        .chain(self.command.as_bytes())
++        .nth(i)
++        .copied()
++    }
++    fn body(&self) -> Option<&[u8]> {
++      Some(self.body)
++    }
++    fn header_matches(&self, name: &str, expected: &str) -> bool {
++      match name {
++        "Tauri-Invoke-Key" => self.key == expected,
++        "Content-Type" => expected == "application/json",
++        _ => false,
++      }
++    }
++    fn origin_is_loaded_root(&self) -> bool {
++      true
++    }
++    fn origin_matches_ascii(&self, _: &str) -> bool {
++      true
++    }
++    fn handler_layout(&self) -> std::alloc::Layout {
++      std::alloc::Layout::new::<Self>()
++    }
++  }
++  #[test]
++  fn actual_http_result_dto_is_borrowed_and_order_independent() {
++    let input = Input {
++      command: "fetch_format_job_result",
++      body: br#"{"request":{"evidenceChunk":3,"payloadKind":"json","jobId":"job-1"}}"#,
++      key: "real-key",
++    };
++    let matched = borrowed_http_result(&input, "real-key").unwrap();
++    assert_eq!(matched.command(), input.command);
++    assert_eq!(matched.job, "job-1");
++    assert_eq!(matched.chunk, Some(3));
++    let start = input.body.as_ptr() as usize;
++    let end = start + input.body.len();
++    assert!((start..end).contains(&(matched.job.as_ptr() as usize)));
++  }
++  #[test]
++  fn actual_http_result_rejects_wrong_key_duplicates_and_unknown_fields() {
++    for body in [
++      &br#"{"request":{"jobId":"j","jobId":"k","payloadKind":"json"}}"#[..],
++      &br#"{"request":{"jobId":"j","payloadKind":"json","funding":4}}"#[..],
++      &br#"{"request":{"jobId":"j","payloadKind":"json","evidenceChunk":01}}"#[..],
++      &br#"{"request":{"jobId":"j","payloadKind":"binary"}}"#[..],
++      &br#"{"request":{"jobId":"j","payloadKind":"json"}},null"#[..],
++    ] {
++      let input = Input {
++        command: "fetch_format_job_result",
++        body,
++        key: "real-key",
++      };
++      assert!(borrowed_http_result(&input, "real-key").is_none());
++    }
++    let input = Input {
++      command: "acknowledge_format_job_result",
++      body: br#"{"request":{"jobId":"j"}}"#,
++      key: "wrong",
++    };
++    assert!(borrowed_http_result(&input, "real-key").is_none());
++  }
++  #[test]
++  fn actual_http_session_presentation_borrows_exact_existing_flat_dto() {
++    let input = Input {
++      command: "read_session_presentation",
++      body: br#"{"sessionHandle":"session-handle-1"}"#,
++      key: "k",
++    };
++    let matched = borrowed_http_result(&input, "k").unwrap();
++    assert_eq!(matched.command(), input.command);
++    assert_eq!(matched.job, "session-handle-1");
++    let start = input.body.as_ptr() as usize;
++    assert!((start..start + input.body.len()).contains(&(matched.job.as_ptr() as usize)));
++    for body in [
++      &br#"{"request":{"sessionHandle":"session-handle-1"}}"#[..],
++      &br#"{"sessionHandle":"session-handle-1","sessionHandle":"session-handle-2"}"#[..],
++      &br#"{"sessionHandle":"session-handle-1","funding":1}"#[..],
++    ] {
++      let input = Input { body, ..input };
++      assert!(borrowed_http_result(&input, "k").is_none());
++    }
++  }
++  #[test]
++  fn actual_http_projection_borrows_raw_payload_without_a_value_decoder() {
++    let body = br#"{"request":{"privatePayload":{"kind":"document","nested":[true,false,null,-1.25e+2,{"escaped":"a\n\u4e00"}]},"sessionHandle":"session-handle-1","operationKey":"parquet.document"}}"#;
++    let input = Input {
++      command: "project_retained_format_evidence",
++      body,
++      key: "k",
++    };
++    let matched = borrowed_http_result(&input, "k").unwrap();
++    assert_eq!(matched.command(), input.command);
++    assert_eq!(matched.operation, Some("parquet.document"));
++    assert_eq!(matched.job, "session-handle-1");
++    let payload = matched.payload.unwrap();
++    assert_eq!(
++      payload,
++      br#"{"kind":"document","nested":[true,false,null,-1.25e+2,{"escaped":"a\n\u4e00"}]}"#
++    );
++    let start = body.as_ptr() as usize;
++    assert!((start..start + body.len()).contains(&(payload.as_ptr() as usize)));
++    for body in [
++      &br#"{"request":{"operationKey":"p","sessionHandle":"s","privatePayload":{"x":01}}}"#[..],
++      &br#"{"request":{"operationKey":"p","sessionHandle":"s","privatePayload":{"x":1e}}}"#[..],
++      &br#"{"request":{"operationKey":"p","sessionHandle":"s","privatePayload":{"x":[1,]}}}"#[..],
++      &br#"{"request":{"operationKey":"p","sessionHandle":"s","privatePayload":[]}}"#[..],
++      &br#"{"request":{"operationKey":"p","sessionHandle":"s","privatePayload":{},"sessionHandle":"t"}}"#[..],
++      &br#"{"request":{"operationKey":"p","sessionHandle":"s","privatePayload":{},"funding":1}}"#[..],
++    ] {
++      let input = Input { body, ..input };
++      assert!(borrowed_http_result(&input, "k").is_none());
++    }
++  }
++  #[test]
++  fn actual_http_ack_discard_accept_only_original_job_request() {
++    for command in ["acknowledge_format_job_result", "discard_format_job_result"] {
++      let input = Input {
++        command,
++        body: br#"{"request":{"jobId":"j"}}"#,
++        key: "k",
++      };
++      assert_eq!(
++        borrowed_http_result(&input, "k").unwrap().command(),
++        command
++      );
++      let input = Input {
++        command,
++        body: br#"{"request":{"jobId":"j","payloadKind":"json"}}"#,
++        key: "k",
++      };
++      assert!(borrowed_http_result(&input, "k").is_none());
++    }
++  }
++}
+--- /dev/null
++++ b/src/ipc/borrowed_reader_channel.rs
+@@ -0,0 +1,301 @@
++//! Finite allocation-free parser of the actual native input. It issues no
++//! Source, account, binding or payment. Selected routing still checks origin,
++//! real invoke key and Window ACL before asking Wry to mint a UI capsule.
++use tauri_runtime::webview::ReaderTestBorrowedInput;
++#[derive(Clone, Copy)]
++struct Span { start: usize, end: usize }
++struct Parser<'a> { input: &'a dyn ReaderTestBorrowedInput, at: usize }
++impl Parser<'_> {
++  fn byte(&self) -> Option<u8> { self.input.ascii_unit(self.at) }
++  fn ws(&mut self) { while self.byte().is_some_and(|b| matches!(b,b' '|b'\n'|b'\r'|b'\t')) { self.at += 1; } }
++  fn eat(&mut self,b:u8) -> Option<()> { self.ws(); if self.byte()? != b { return None; } self.at+=1; Some(()) }
++  fn string(&mut self) -> Option<Span> {
++    self.eat(b'"')?; let start=self.at;
++    loop { match self.byte()? { b'"' => { let end=self.at; self.at+=1; return Some(Span{start,end}); }, b'\\'|0..=31|127..=255 => return None, _ => self.at+=1 } }
++  }
++  fn equals(&self,s:Span,expected:&str) -> bool { s.end-s.start==expected.len() && expected.bytes().enumerate().all(|(i,b)| self.input.ascii_unit(s.start+i)==Some(b)) }
++  fn literal(&mut self,v:&[u8]) -> Option<()> { for b in v { if self.byte()? != *b { return None; } self.at+=1; } Some(()) }
++  fn number(&mut self) -> Option<()> {
++    if self.byte()==Some(b'-') { self.at+=1; }
++    match self.byte()? { b'0' => self.at+=1, b'1'..=b'9' => { self.at+=1; while self.byte().is_some_and(|b|b.is_ascii_digit()) { self.at+=1; } }, _=>return None }
++    if self.byte()==Some(b'.') { self.at+=1; let start=self.at; while self.byte().is_some_and(|b|b.is_ascii_digit()) { self.at+=1; } if self.at==start { return None; } }
++    if self.byte().is_some_and(|b|matches!(b,b'e'|b'E')) { self.at+=1; if self.byte().is_some_and(|b|matches!(b,b'+'|b'-')) { self.at+=1; } let start=self.at; while self.byte().is_some_and(|b|b.is_ascii_digit()) { self.at+=1; } if self.at==start { return None; } }
++    Some(())
++  }
++  fn value(&mut self, depth:u8) -> Option<Span> {
++    if depth>32 { return None; } self.ws(); let start=self.at;
++    match self.byte()? {
++      b'"'=> { self.string()?; },
++      b'{' => { self.at+=1; self.ws(); if self.byte()==Some(b'}') { self.at+=1; } else { loop { self.string()?; self.eat(b':')?; self.value(depth+1)?; self.ws(); match self.byte()? { b'}'=>{self.at+=1;break},b','=>self.at+=1,_=>return None } } } },
++      b'[' => { self.at+=1; self.ws(); if self.byte()==Some(b']') { self.at+=1; } else { loop { self.value(depth+1)?; self.ws(); match self.byte()? { b']'=>{self.at+=1;break},b','=>self.at+=1,_=>return None } } } },
++      b't'=>self.literal(b"true")?,b'f'=>self.literal(b"false")?,b'n'=>self.literal(b"null")?,b'-'|b'0'..=b'9'=>self.number()?,_=>return None,
++    }
++    Some(Span{start,end:self.at})
++  }
++  fn field(&mut self,object:Span,key:&str) -> Option<Span> {
++    self.at=object.start; self.eat(b'{')?; self.ws(); let mut found=None;
++    if self.byte()==Some(b'}') { return None; }
++    loop {
++      let name=self.string()?; self.eat(b':')?; let value=self.value(0)?;
++      if self.equals(name,key) { if found.is_some() { return None; } found=Some(value); }
++      self.ws(); match self.byte()? { b'}'=>{self.at+=1;break}, b','=>self.at+=1,_=>return None }
++    }
++    if self.at!=object.end { return None; } found
++  }
++  fn exact_fields(&mut self,object:Span,required:&[&str],optional:&[&str])->Option<()> {
++    if required.len()+optional.len()>32{return None;}self.at=object.start;self.eat(b'{')?;self.ws();let mut seen=0u32;
++    if self.byte()!=Some(b'}'){loop{
++      let key=self.string()?;let mut selected=None;
++      for (index,name) in required.iter().chain(optional.iter()).enumerate(){if self.equals(key,name){selected=Some(index);break;}}
++      let index=selected?;let bit=1u32.checked_shl(index as u32)?;if seen&bit!=0{return None;}seen|=bit;
++      self.eat(b':')?;self.value(0)?;self.ws();match self.byte()?{b'}'=>break,b','=>self.at+=1,_=>return None}
++    }}self.eat(b'}')?;if self.at!=object.end||seen&((1u32<<required.len())-1)!=((1u32<<required.len())-1){return None;}Some(())
++  }
++  fn uint(&self,value:Span)->Option<u32>{if value.start==value.end||value.end-value.start>10{return None;}if value.end-value.start>1&&self.input.ascii_unit(value.start)==Some(b'0'){return None;}let mut number=0u32;for at in value.start..value.end{let b=self.input.ascii_unit(at)?;if !b.is_ascii_digit(){return None;}number=number.checked_mul(10)?.checked_add(u32::from(b-b'0'))?;}Some(number)}
++  fn string_value(&mut self,value:Span) -> Option<Span> { self.at=value.start;let s=self.string()?; if self.at!=value.end {return None;} Some(s) }
++}
++pub(crate) fn channel_callback(input:&dyn ReaderTestBorrowedInput,key:&str,command:&str)->Option<u32> {
++  if input.units_len()==0 || input.units_len()>4096 { return None; }
++  let mut p=Parser{input,at:0};let root=p.value(0)?;p.ws();if p.at!=input.units_len(){return None;}
++  let cmd=p.field(root,"cmd")?;let cmd=p.string_value(cmd)?;if !p.equals(cmd,command){return None;}
++  let secret=p.field(root,"__TAURI_INVOKE_KEY__")?;let secret=p.string_value(secret)?;if !p.equals(secret,key){return None;}
++  let payload=p.field(root,"payload")?;
++  let request=p.field(payload,"request")?;
++  let barrier=p.field(request,"readerTestBarrier")?;if p.equals(barrier,"null"){return None;}
++  let event=p.field(payload,"onEvent")?;let event=p.string_value(event)?;
++  const PREFIX:&str="__CHANNEL__:";
++  if event.end-event.start<=PREFIX.len() || !p.equals(Span{start:event.start,end:event.start+PREFIX.len()},PREFIX){return None;}
++  let mut number=0u32;
++  for i in event.start+PREFIX.len()..event.end { let b=input.ascii_unit(i)?; if !b.is_ascii_digit(){return None;} number=number.checked_mul(10)?.checked_add(u32::from(b-b'0'))?; }
++  Some(number)
++}
++pub(crate) struct ReaderInputMatch {pub(crate) callback:u32,open:Span,pub(crate) phase:tauri_runtime_wry::wry::native_reader_test::ReaderTestPhase}
++impl ReaderInputMatch {
++    pub(crate) fn matches_open(&self,input:&dyn ReaderTestBorrowedInput,actual:&str)->bool{
++        self.open.end-self.open.start==actual.len()&&actual.bytes().enumerate().all(|(i,b)|input.ascii_unit(self.open.start+i)==Some(b))
++    }
++}
++pub(crate) fn reader_input(input:&dyn ReaderTestBorrowedInput,key:&str,command:&str)->Option<ReaderInputMatch>{
++    let callback=channel_callback(input,key,command)?;let mut p=Parser{input,at:0};let root=p.value(0)?;
++    let payload=p.field(root,"payload")?;let request=p.field(payload,"request")?;
++    let phase=p.field(request,"readerTestBarrier")?;let phase=p.string_value(phase)?;
++    use tauri_runtime_wry::wry::native_reader_test::ReaderTestPhase;
++    let phase=if p.equals(phase,"afterInitial"){ReaderTestPhase::AfterInitial}else if p.equals(phase,"afterData"){ReaderTestPhase::AfterData}else if p.equals(phase,"beforeFinal"){ReaderTestPhase::BeforeFinal}else{return None;};
++    let target=p.field(request,"target")?;let kind=p.field(target,"kind")?;let kind=p.string_value(kind)?;if !p.equals(kind,"opening"){return None;}
++    let open=p.field(target,"openRequestId")?;let open=p.string_value(open)?;if open.start==open.end{return None;}
++    Some(ReaderInputMatch{callback,open,phase})
++}
++/// Native-private borrowed projection of EXISTING FormatDispatchRequest's
++/// finite Open profile. Not a new Webview DTO and not a financial witness.
++pub(crate) struct FixedReaderMetadataMatch {withhold_dispatch_ack:bool,callback:u32,open:Span,phase:Option<tauri_runtime_wry::wry::native_reader_test::ReaderTestPhase>,operation:Span,pub(crate) promise:u32,pub(crate) error:u32}
++impl FixedReaderMetadataMatch {
++    pub(crate) fn matches_open(&self,input:&dyn ReaderTestBorrowedInput,actual:&str)->bool{self.open.end-self.open.start==actual.len()&&actual.bytes().enumerate().all(|(i,b)|input.ascii_unit(self.open.start+i)==Some(b))}
++    pub(crate) fn matches_operation(&self,input:&dyn ReaderTestBorrowedInput,actual:&str)->bool{self.operation.end-self.operation.start==actual.len()&&actual.bytes().enumerate().all(|(i,b)|input.ascii_unit(self.operation.start+i)==Some(b))}
++    pub(crate) fn callback(&self)->u32{self.callback}
++    pub(crate) fn phase(&self)->Option<tauri_runtime_wry::wry::native_reader_test::ReaderTestPhase>{self.phase}
++    pub(crate) fn withhold_dispatch_ack(&self)->bool{self.withhold_dispatch_ack}
++}
++pub(crate) fn fixed_metadata_input(input:&dyn ReaderTestBorrowedInput,key:&str,command:&str)->Option<FixedReaderMetadataMatch>{
++    if input.units_len()==0||input.units_len()>4096{return None;}
++    let mut p=Parser{input,at:0};let root=p.value(0)?;p.ws();if p.at!=input.units_len(){return None;}
++    let cmd=p.field(root,"cmd")?;let cmd=p.string_value(cmd)?;if !p.equals(cmd,command){return None;}
++    let secret=p.field(root,"__TAURI_INVOKE_KEY__")?;let secret=p.string_value(secret)?;if !p.equals(secret,key){return None;}
++    p.exact_fields(root,&["cmd","callback","error","payload","__TAURI_INVOKE_KEY__"],&["options"])?;
++    let callback=p.field(root,"callback")?;let promise=p.uint(callback)?;let error=p.field(root,"error")?;let error=p.uint(error)?;
++    if let Some(options)=p.field(root,"options"){
++        p.exact_fields(options,&[],&["headers","customProtocolIpcBlocked"])?;
++        if let Some(headers)=p.field(options,"headers"){p.exact_fields(headers,&[],&[])?;}
++        if let Some(blocked)=p.field(options,"customProtocolIpcBlocked"){if !p.equals(blocked,"true")&&!p.equals(blocked,"false"){return None;}}
++    }
++    let payload=p.field(root,"payload")?;p.exact_fields(payload,&["request","onEvent"],&[])?;
++    let request=p.field(payload,"request")?;p.exact_fields(request,&["operationKey","target","privatePayload"],&["readerTestBarrier","readerTestWithholdDispatchAck"])?;
++    let target=p.field(request,"target")?;p.exact_fields(target,&["kind","openRequestId"],&[])?;
++    let kind=p.field(target,"kind")?;let kind=p.string_value(kind)?;if !p.equals(kind,"opening"){return None;}
++    let open=p.field(target,"openRequestId")?;let open=p.string_value(open)?;if open.start==open.end{return None;}
++    let event=p.field(payload,"onEvent")?;let event=p.string_value(event)?;
++    const PREFIX:&str="__CHANNEL__:";
++    if event.end-event.start<=PREFIX.len()||!p.equals(Span{start:event.start,end:event.start+PREFIX.len()},PREFIX){return None;}
++    let callback=p.uint(Span{start:event.start+PREFIX.len(),end:event.end})?;
++    use tauri_runtime_wry::wry::native_reader_test::ReaderTestPhase;
++    let phase=match p.field(request,"readerTestBarrier"){
++        None=>None,
++        Some(value) if p.equals(value,"null")=>None,
++        Some(value)=>{let value=p.string_value(value)?;Some(if p.equals(value,"afterInitial"){ReaderTestPhase::AfterInitial}else if p.equals(value,"afterData"){ReaderTestPhase::AfterData}else if p.equals(value,"beforeFinal"){ReaderTestPhase::BeforeFinal}else{return None;})},
++    };
++    let withhold_dispatch_ack=match p.field(request,"readerTestWithholdDispatchAck"){
++        None=>false,Some(value)if p.equals(value,"false")=>false,
++        Some(value)if p.equals(value,"true")=>true,_=>return None,
++    };
++    // Native withheld-ACK is independent from the three Reader barriers.
++    if withhold_dispatch_ack&&phase.is_some(){return None;}
++    let private=p.field(request,"privatePayload")?;p.exact_fields(private,&[],&[])?;
++    let operation=p.field(request,"operationKey")?;let operation=p.string_value(operation)?;
++    if operation.start==operation.end||operation.end-operation.start>128{return None;}
++    Some(FixedReaderMetadataMatch{withhold_dispatch_ack,callback,open,phase,operation,promise,error})
++}
++#[cfg(test)]
++mod tests {
++  use super::*;
++  struct Input(&'static str);
++  impl ReaderTestBorrowedInput for Input {
++    fn units_len(&self)->usize{self.0.len()}
++    fn ascii_unit(&self,i:usize)->Option<u8>{self.0.as_bytes().get(i).copied()}
++    fn origin_is_loaded_root(&self)->bool{false}
++    fn origin_matches_ascii(&self,_:&str)->bool{false}
++  }
++  #[test]
++  fn real_borrowed_grammar_requires_complete_input_and_unique_identity_fields() {
++    let valid=Input(r#"{"cmd":"dispatch_format_operation","__TAURI_INVOKE_KEY__":"actual-key","payload":{"request":{"readerTestBarrier":{"phase":"afterInitial"}},"onEvent":"__CHANNEL__:42"}}"#);
++    assert_eq!(channel_callback(&valid,"actual-key","dispatch_format_operation"),Some(42));
++    assert_eq!(channel_callback(&valid,"foreign-key","dispatch_format_operation"),None);
++    let duplicate=Input(r#"{"cmd":"dispatch_format_operation","cmd":"other","__TAURI_INVOKE_KEY__":"actual-key","payload":{"request":{"readerTestBarrier":{}},"onEvent":"__CHANNEL__:42"}}"#);
++    assert_eq!(channel_callback(&duplicate,"actual-key","dispatch_format_operation"),None);
++    let trailing=Input(r#"{"cmd":"dispatch_format_operation","__TAURI_INVOKE_KEY__":"actual-key","payload":{"request":{"readerTestBarrier":{}},"onEvent":"__CHANNEL__:42"}} null"#);
++    assert_eq!(channel_callback(&trailing,"actual-key","dispatch_format_operation"),None);
++    let ordinary=Input(r#"{"cmd":"dispatch_format_operation","__TAURI_INVOKE_KEY__":"actual-key","payload":{"request":{"readerTestBarrier":null},"onEvent":"__CHANNEL__:42"}}"#);
++    assert_eq!(channel_callback(&ordinary,"actual-key","dispatch_format_operation"),None);
++  }
++  #[test]
++  fn actual_reader_input_requires_canonical_phase_and_exact_borrowed_opening_id(){
++    let valid=Input(r#"{"cmd":"dispatch_format_operation","__TAURI_INVOKE_KEY__":"actual-key","payload":{"request":{"operationKey":"parquet.inspect","target":{"kind":"opening","openRequestId":"open-actual-0001"},"privatePayload":{},"readerTestBarrier":"beforeFinal"},"onEvent":"__CHANNEL__:42"}}"#);
++    let matched=reader_input(&valid,"actual-key","dispatch_format_operation").expect("real Rust wire phase is a string");
++    assert_eq!(matched.callback,42);assert!(matched.matches_open(&valid,"open-actual-0001"));assert!(!matched.matches_open(&valid,"open-foreign-0001"));assert_eq!(matched.phase,tauri_runtime_wry::wry::native_reader_test::ReaderTestPhase::BeforeFinal);
++    let wrong=Input(r#"{"cmd":"dispatch_format_operation","__TAURI_INVOKE_KEY__":"actual-key","payload":{"request":{"target":{"kind":"opening","openRequestId":"open-actual-0001"},"readerTestBarrier":{"phase":"beforeFinal"}},"onEvent":"__CHANNEL__:42"}}"#);
++    assert!(reader_input(&wrong,"actual-key","dispatch_format_operation").is_none());
++    let duplicate=Input(r#"{"cmd":"dispatch_format_operation","__TAURI_INVOKE_KEY__":"actual-key","payload":{"request":{"target":{"kind":"opening","openRequestId":"open-actual-0001","openRequestId":"open-foreign-0001"},"readerTestBarrier":"beforeFinal"},"onEvent":"__CHANNEL__:42"}}"#);
++    assert!(reader_input(&duplicate,"actual-key","dispatch_format_operation").is_none());
++  }
++
++  #[test]
++  fn fixed_metadata_profile_borrows_only_existing_empty_open_wire_shape(){
++    let valid=Input(r#"{"cmd":"dispatch_format_operation","callback":11,"error":12,"__TAURI_INVOKE_KEY__":"actual-key","payload":{"request":{"operationKey":"parquet.open","target":{"kind":"opening","openRequestId":"open-real"},"privatePayload":{},"readerTestBarrier":"afterData"},"onEvent":"__CHANNEL__:42"},"options":{"customProtocolIpcBlocked":true}}"#);
++    let matched=fixed_metadata_input(&valid,"actual-key","dispatch_format_operation").unwrap();assert!(matched.matches_open(&valid,"open-real"));assert!(matched.matches_operation(&valid,"parquet.open"));assert!(!matched.matches_operation(&valid,"other.open"));assert_eq!(matched.callback(),42);assert_eq!(matched.promise,11);assert_eq!(matched.error,12);assert_eq!(matched.phase(),Some(tauri_runtime_wry::wry::native_reader_test::ReaderTestPhase::AfterData));
++    let payload=Input(r#"{"cmd":"dispatch_format_operation","callback":11,"error":12,"__TAURI_INVOKE_KEY__":"actual-key","payload":{"request":{"operationKey":"parquet.open","target":{"kind":"opening","openRequestId":"open-real"},"privatePayload":{"unfunded":[]},"readerTestBarrier":"afterData"},"onEvent":"__CHANNEL__:42"}}"#);assert!(fixed_metadata_input(&payload,"actual-key","dispatch_format_operation").is_none());
++    let headers=Input(r#"{"cmd":"dispatch_format_operation","callback":11,"error":12,"__TAURI_INVOKE_KEY__":"actual-key","payload":{"request":{"operationKey":"parquet.open","target":{"kind":"opening","openRequestId":"open-real"},"privatePayload":{},"readerTestBarrier":"afterData"},"onEvent":"__CHANNEL__:42"},"options":{"headers":{"new":"allocation"}}}"#);assert!(fixed_metadata_input(&headers,"actual-key","dispatch_format_operation").is_none());
++  }
++
++}
++
++#[cfg(test)]
++mod normal_metadata_tests {
++    use super::*;
++    struct Input(&'static str);
++    impl ReaderTestBorrowedInput for Input {
++        fn units_len(&self)->usize{self.0.len()}
++        fn ascii_unit(&self,index:usize)->Option<u8>{self.0.as_bytes().get(index).copied()}
++        fn origin_is_loaded_root(&self)->bool{false}
++        fn origin_matches_ascii(&self,_:&str)->bool{false}
++    }
++    #[test]
++    fn fixed_metadata_normal_open_is_independent_of_test_barrier(){
++        for text in [
++            r#"{"cmd":"dispatch_format_operation","callback":11,"error":12,"__TAURI_INVOKE_KEY__":"actual-key","payload":{"request":{"operationKey":"parquet.open","target":{"kind":"opening","openRequestId":"open-real"},"privatePayload":{}},"onEvent":"__CHANNEL__:42"}}"#,
++            r#"{"cmd":"dispatch_format_operation","callback":11,"error":12,"__TAURI_INVOKE_KEY__":"actual-key","payload":{"request":{"operationKey":"parquet.open","target":{"kind":"opening","openRequestId":"open-real"},"privatePayload":{},"readerTestBarrier":null},"onEvent":"__CHANNEL__:42"}}"#,
++        ] {
++            let input=Input(text);let found=fixed_metadata_input(&input,"actual-key","dispatch_format_operation").unwrap();
++            assert_eq!(found.phase(),None);assert_eq!(found.callback(),42);assert_eq!((found.promise,found.error),(11,12));assert!(found.matches_open(&input,"open-real"));assert!(found.matches_operation(&input,"parquet.open"));
++            assert!(reader_input(&input,"actual-key","dispatch_format_operation").is_none(),"the old barrier branch retains its own strict grammar");
++            assert!(fixed_metadata_input(&input,"foreign-key","dispatch_format_operation").is_none());
++        }
++    }
++}
++
++/// Borrowed view of the real Controller's stored full echo, never an owned DTO
++/// materialized from WebView bytes. Its complete finite grammar compares every
++/// byte/integer/field before Task-only release finance can open.
++pub(crate) struct FixedReaderReleaseMatch { job:Span,reached:Span,pub(crate) promise:u32,pub(crate) error:u32,pub(crate) abort:bool }
++impl FixedReaderReleaseMatch {
++ pub(crate) fn matches_job(&self,input:&dyn ReaderTestBorrowedInput,actual:&str)->bool{Parser{input,at:0}.equals(self.job,actual)}
++ pub(crate) fn matches_echo(&self,input:&dyn ReaderTestBorrowedInput,actual:tauri_runtime_wry::wry::native_reader_test_channel_source::ReaderTestEchoView<'_>)->bool{
++  let mut p=Parser{input,at:0};
++  let matches=(||{
++   let correlations=p.field(self.reached,"correlation")?;p.at=correlations.start;p.eat(b'[')?;
++   for (index,bytes) in actual.correlation.iter().enumerate(){if index!=0{p.eat(b',')?;}p.byte_array(bytes)?;}
++   p.eat(b']')?;if p.at!=correlations.end{return None;}
++   for (key,bytes) in [("connectionRevision",actual.connection_revision.as_slice()),("bootstrapDigest",actual.bootstrap_digest.as_slice()),("supplyNonce",actual.supply_nonce.as_slice()),("barrierNonce",actual.barrier_nonce.as_slice()),("rangeOrdinal",actual.range_ordinal.as_slice()),("eventOrdinal",actual.event_ordinal.as_slice()),("holdDeadlineNs",actual.hold_deadline_ns.as_slice())]{let field=p.field(self.reached,key)?;p.at=field.start;p.byte_array(bytes)?;if p.at!=field.end{return None;}}
++   let phase=p.field(self.reached,"phase")?;let phase=p.string_value(phase)?;
++   use tauri_runtime_wry::wry::native_reader_test::ReaderTestPhase;
++   if !p.equals(phase,match actual.phase{ReaderTestPhase::AfterInitial=>"afterInitial",ReaderTestPhase::AfterData=>"afterData",ReaderTestPhase::BeforeFinal=>"beforeFinal"}){return None;}Some(())
++  })();matches.is_some()
++ }
++}
++impl Parser<'_>{
++ fn byte_array(&mut self,expected:&[u8])->Option<()>{
++  self.eat(b'[')?;for (index,byte) in expected.iter().enumerate(){if index!=0{self.eat(b',')?;}self.ws();let value=self.value(0)?;if self.uint(value)?!=u32::from(*byte){return None;}}self.eat(b']')
++ }
++}
++pub(crate) fn fixed_release_input(input:&dyn ReaderTestBorrowedInput,key:&str,command:&str)->Option<FixedReaderReleaseMatch>{
++ if input.units_len()==0||input.units_len()>4096{return None;}
++ let mut p=Parser{input,at:0};let root=p.value(0)?;p.ws();if p.at!=input.units_len(){return None;}
++ p.exact_fields(root,&["cmd","callback","error","payload","__TAURI_INVOKE_KEY__"],&["options"])?;
++ let cmd=p.field(root,"cmd")?;let cmd=p.string_value(cmd)?;if !p.equals(cmd,command){return None;}
++ let secret=p.field(root,"__TAURI_INVOKE_KEY__")?;let secret=p.string_value(secret)?;if !p.equals(secret,key){return None;}
++ let promise=p.field(root,"callback")?;let promise=p.uint(promise)?;let error=p.field(root,"error")?;let error=p.uint(error)?;
++ if let Some(options)=p.field(root,"options"){
++  p.exact_fields(options,&[],&["headers","customProtocolIpcBlocked"])?;
++  if let Some(headers)=p.field(options,"headers"){p.exact_fields(headers,&[],&[])?;}
++  if let Some(blocked)=p.field(options,"customProtocolIpcBlocked"){if !p.equals(blocked,"true")&&!p.equals(blocked,"false"){return None;}}
++ }
++ let payload=p.field(root,"payload")?;p.exact_fields(payload,&["request"],&[])?;
++ let request=p.field(payload,"request")?;p.exact_fields(request,&["jobId","reached"],&["abort"])?;
++ let job=p.field(request,"jobId")?;let job=p.string_value(job)?;if job.start==job.end||job.end-job.start>96{return None;}
++ let reached=p.field(request,"reached")?;
++ p.exact_fields(reached,&["correlation","connectionRevision","phase","bootstrapDigest","supplyNonce","barrierNonce","rangeOrdinal","eventOrdinal","holdDeadlineNs"],&[])?;
++ let abort=match p.field(request,"abort"){None=>false,Some(value) if p.equals(value,"true")=>true,Some(value) if p.equals(value,"false")=>false,_=>return None};
++ Some(FixedReaderReleaseMatch{job,reached,promise,error,abort})
++}
++
++#[cfg(test)]
++mod release_borrowed_tests{
++ use super::*;
++ use tauri_runtime_wry::wry::native_reader_test_channel_source::{ReaderTestEchoView,ReaderTestPhase};
++ struct Input<'a>(&'a str);
++ impl ReaderTestBorrowedInput for Input<'_>{
++  fn units_len(&self)->usize{self.0.len()}
++  fn ascii_unit(&self,i:usize)->Option<u8>{self.0.as_bytes().get(i).copied()}
++  fn origin_is_loaded_root(&self)->bool{false}
++  fn origin_matches_ascii(&self,_:&str)->bool{false}
++ }
++ const C:[[u8;32];12]=[[1;32];12];const R:[u8;8]=[2;8];const D:[u8;32]=[3;32];
++ fn echo()->ReaderTestEchoView<'static>{ReaderTestEchoView{correlation:&C,connection_revision:&R,phase:ReaderTestPhase::BeforeFinal,bootstrap_digest:&D,supply_nonce:&D,barrier_nonce:&D,range_ordinal:&R,event_ordinal:&R,hold_deadline_ns:&R}}
++ fn input()->serde_json::Value{serde_json::json!({"cmd":"release_hdfs_reader_test_barrier","callback":11,"error":12,"__TAURI_INVOKE_KEY__":"actual-key","payload":{"request":{"jobId":"job-real","reached":{"correlation":C,"connectionRevision":R,"phase":"beforeFinal","bootstrapDigest":D,"supplyNonce":D,"barrierNonce":D,"rangeOrdinal":R,"eventOrdinal":R,"holdDeadlineNs":R}}}})}
++ fn matches(value:&serde_json::Value)->bool{let text=serde_json::to_string(value).unwrap();let input=Input(&text);fixed_release_input(&input,"actual-key","release_hdfs_reader_test_barrier").is_some_and(|m|m.matches_echo(&input,echo()))}
++ #[test]
++ fn fixed_release_matches_complete_stored_echo_and_default_abort_without_owned_decode(){
++  let value=input();let text=serde_json::to_string(&value).unwrap();let input=Input(&text);let m=fixed_release_input(&input,"actual-key","release_hdfs_reader_test_barrier").unwrap();
++  assert_eq!((m.promise,m.error,m.abort),(11,12,false));assert!(m.matches_job(&input,"job-real"));assert!(!m.matches_job(&input,"job-other"));assert!(m.matches_echo(&input,echo()));
++  assert!(fixed_release_input(&input,"foreign-key","release_hdfs_reader_test_barrier").is_none());
++ }
++ #[test]
++ fn fixed_release_full_echo_compares_every_correlation_and_other_byte(){
++  for row in 0..12{for column in 0..32{let mut v=input();v["payload"]["request"]["reached"]["correlation"][row][column]=serde_json::json!(4);assert!(!matches(&v));}}
++  for (key,len) in [("connectionRevision",8),("bootstrapDigest",32),("supplyNonce",32),("barrierNonce",32),("rangeOrdinal",8),("eventOrdinal",8),("holdDeadlineNs",8)]{for index in 0..len{let mut v=input();v["payload"]["request"]["reached"][key][index]=serde_json::json!(4);assert!(!matches(&v));}}
++  let mut v=input();v["payload"]["request"]["reached"]["phase"]=serde_json::json!("afterData");assert!(!matches(&v));
++ }
++ #[test]
++ fn fixed_release_rejects_unknown_duplicate_fractional_and_extra_array_fields(){
++  let mut v=input();v["payload"]["request"]["unpaid"]=serde_json::json!([]);assert!(!matches(&v));
++  let mut v=input();v["payload"]["request"]["reached"]["eventOrdinal"][0]=serde_json::json!(2.0);assert!(!matches(&v));
++  let mut v=input();v["payload"]["request"]["reached"]["eventOrdinal"].as_array_mut().unwrap().push(serde_json::json!(2));assert!(!matches(&v));
++  let text=serde_json::to_string(&input()).unwrap().replace("\"jobId\":\"job-real\"","\"jobId\":\"job-real\",\"jobId\":\"job-other\"");assert!(fixed_release_input(&Input(&text),"actual-key","release_hdfs_reader_test_barrier").is_none());
++ }
++}
++
++#[cfg(test)]
++mod withheld_ack_input_tests{
++ use super::*;
++ struct Input(String);
++ impl ReaderTestBorrowedInput for Input{fn units_len(&self)->usize{self.0.len()}fn ascii_unit(&self,i:usize)->Option<u8>{self.0.as_bytes().get(i).copied()}}
++ fn input(selector:&str)->Input{Input(format!(r#"{{"cmd":"dispatch_format_operation","callback":11,"error":12,"__TAURI_INVOKE_KEY__":"actual-key","payload":{{"request":{{"operationKey":"parquet.open","target":{{"kind":"opening","openRequestId":"open-real"}},"privatePayload":{{}},{selector}}},"onEvent":"__CHANNEL__:42"}}}}"#))}
++ #[test]
++ fn explicit_withheld_ack_is_independent_and_borrowed_before_owned_decode(){
++  let value=input(r#""readerTestWithholdDispatchAck":true"#);let m=fixed_metadata_input(&value,"actual-key","dispatch_format_operation").unwrap();
++  assert!(m.withhold_dispatch_ack());assert!(m.phase().is_none());assert!(m.matches_open(&value,"open-real"));
++  let mixed=input(r#""readerTestWithholdDispatchAck":true,"readerTestBarrier":"afterInitial""#);
++  assert!(fixed_metadata_input(&mixed,"actual-key","dispatch_format_operation").is_none());
++  let wrong=input(r#""readerTestWithholdDispatchAck":"true""#);
++  assert!(fixed_metadata_input(&wrong,"actual-key","dispatch_format_operation").is_none());
++  let ordinary=input(r#""readerTestWithholdDispatchAck":false"#);
++  assert!(!fixed_metadata_input(&ordinary,"actual-key","dispatch_format_operation").unwrap().withhold_dispatch_ack());
++ }
++}
+--- a/src/ipc/channel.rs
++++ b/src/ipc/channel.rs
+@@ -3,26 +3,32 @@
+ // SPDX-License-Identifier: MIT
+ 
+ use std::{
+-  collections::HashMap,
+-  str::FromStr,
+-  sync::{
+-    atomic::{AtomicU32, AtomicUsize, Ordering},
+-    Arc, Mutex,
+-  },
++    collections::HashMap,
++    str::FromStr,
++    sync::{
++        Arc, Mutex,
++        atomic::{AtomicU32, Ordering},
++    },
+ };
+ 
++#[cfg(not(all(target_os = "macos", feature = "wry")))]
++use std::sync::atomic::AtomicUsize;
++#[cfg(all(target_os = "macos", feature = "wry"))]
++use tauri_runtime_wry::wry::native_reader_test_channel::{
++    ReaderTestChannelCounter, ReaderTestIndexLease,
++};
++
+ use serde::{Deserialize, Deserializer, Serialize, Serializer};
+ 
+ use crate::{
+-  command,
+-  ipc::{CommandArg, CommandItem},
+-  plugin::{Builder as PluginBuilder, TauriPlugin},
+-  Manager, Runtime, State, Webview,
++    Manager, Runtime, State, Webview, command,
++    ipc::{CommandArg, CommandItem},
++    plugin::{Builder as PluginBuilder, TauriPlugin},
+ };
+ 
+ use super::{
+-  format_callback::format_raw_js, CallbackFn, InvokeError, InvokeResponseBody, IpcResponse,
+-  Request, Response,
++    CallbackFn, InvokeError, InvokeResponseBody, IpcResponse, Request, Response,
++    format_callback::format_raw_js,
+ };
+ 
+ pub const IPC_PAYLOAD_PREFIX: &str = "__CHANNEL__:";
+@@ -47,51 +53,179 @@
+ 
+ /// An IPC channel.
+ pub struct Channel<TSend = InvokeResponseBody> {
+-  inner: Arc<ChannelInner>,
+-  phantom: std::marker::PhantomData<TSend>,
++    inner: Option<Arc<ChannelInner>>,
++    phantom: std::marker::PhantomData<TSend>,
+ }
+ 
+ #[cfg(feature = "specta")]
+ const _: () = {
+-  #[derive(specta::Type)]
+-  #[specta(remote = super::Channel)]
+-  #[allow(dead_code, non_camel_case_types)]
+-  struct TAURI_CHANNEL<TSend>(std::marker::PhantomData<TSend>);
++    #[derive(specta::Type)]
++    #[specta(remote = super::Channel)]
++    #[allow(dead_code, non_camel_case_types)]
++    struct TAURI_CHANNEL<TSend>(std::marker::PhantomData<TSend>);
+ };
+ 
+ impl<TSend> Clone for Channel<TSend> {
+-  fn clone(&self) -> Self {
+-    Self {
+-      inner: self.inner.clone(),
+-      phantom: self.phantom,
+-    }
+-  }
+-}
+-
+-type OnDropFn = Option<Box<dyn Fn() + Send + Sync + 'static>>;
+-type OnMessageFn = Box<dyn Fn(InvokeResponseBody) -> crate::Result<()> + Send + Sync>;
++    fn clone(&self) -> Self {
++        Self {
++            inner: self.inner.clone(),
++            phantom: self.phantom,
++        }
++    }
++}
++
++trait ChannelOnDrop:Send+Sync+'static {fn on_drop(&self);}
++impl<F:Fn()+Send+Sync+'static> ChannelOnDrop for F {fn on_drop(&self){self();}}
++trait ChannelOnMessage:Send+Sync+'static {fn on_message(&self,body:InvokeResponseBody,index:Option<usize>)->crate::Result<()>;}
++impl<F:Fn(InvokeResponseBody,Option<usize>)->crate::Result<()>+Send+Sync+'static> ChannelOnMessage for F {
++    fn on_message(&self,body:InvokeResponseBody,index:Option<usize>)->crate::Result<()>{self(body,index)}
++}
++type OnDropFn=Option<Box<dyn ChannelOnDrop>>;
++type OnMessageFn=Box<dyn ChannelOnMessage>;
++
++#[cfg(all(target_os="macos",feature="wry"))]
++struct ReaderChannelMessage<R:Runtime>{webview:Webview<R>,callback:CallbackFn}
++#[cfg(all(target_os="macos",feature="wry"))]
++impl<R:Runtime> ChannelOnMessage for ReaderChannelMessage<R>{
++    fn on_message(&self,body:InvokeResponseBody,index:Option<usize>)->crate::Result<()>{
++        let webview=&self.webview;let callback_fn=self.callback;let callback_id=callback_fn.0;
++        let current_index=index.ok_or(crate::Error::NativeReaderTestChannelUnavailable)?;
++        if let Some(interceptor)=&webview.manager.channel_interceptor {
++            if interceptor(webview,callback_fn,current_index,&body){return Ok(());}
++        }
++        match body {
++            InvokeResponseBody::Native(body)=>{body.retain_unqualified();return Ok(());}
++            InvokeResponseBody::Json(json) if json.len()<MAX_JSON_DIRECT_EXECUTE_THRESHOLD=>{
++                webview.eval(format_raw_js(callback_id,format!("{{ message: {json}, index: {current_index} }}")))?;
++            }
++            InvokeResponseBody::Raw(bytes) if bytes.len()<MAX_RAW_DIRECT_EXECUTE_THRESHOLD=>{
++                let json=serde_json::to_string(&bytes)?;
++                webview.eval(format_raw_js(callback_id,format!("{{ message: new Uint8Array({json}).buffer, index: {current_index} }}")))?;
++            }
++            body=>{
++                let data_id=CHANNEL_DATA_COUNTER.fetch_add(1,Ordering::Relaxed);
++                webview.state::<ChannelDataIpcQueue>().0.lock().unwrap().insert(data_id,body);
++                webview.eval(format!("window.__TAURI_INTERNALS__.invoke('{FETCH_CHANNEL_DATA_COMMAND}', null, {{ headers: {{ '{CHANNEL_ID_HEADER_NAME}': '{data_id}' }} }}).then((response) => window.__TAURI_INTERNALS__.runCallback({callback_id}, {{ message: response, index: {current_index} }})).catch(console.error)"))?;
++            }
++        }
++        Ok(())
++    }
++}
++#[cfg(all(target_os="macos",feature="wry"))]
++struct ReaderChannelDrop<R:Runtime>{webview:Webview<R>,counter:Arc<ReaderTestChannelCounter>,callback:u32}
++#[cfg(all(target_os="macos",feature="wry"))]
++impl<R:Runtime> ChannelOnDrop for ReaderChannelDrop<R>{
++    fn on_drop(&self){let current=self.counter.current();let _=self.webview.eval(format_raw_js(self.callback,format!("{{ end: true, index: {current} }}")));}
++}
++// An actual temporary source object, separately paid before its construction.
++// Declaration order keeps every new owner free before pending Plan loans drop.
++#[cfg(all(target_os="macos",feature="wry"))]
++struct ReaderChannelConstruction<R:Runtime>{
++    first:Option<Webview<R>>,second:Option<Webview<R>>,counter:Option<Arc<ReaderTestChannelCounter>>,
++    channel:Option<Channel<InvokeResponseBody>>,
++    binding:Option<tauri_runtime_wry::wry::native_reader_test::ReaderTestBinding>,
++    pending:Option<tauri_runtime_wry::wry::native_reader_test_channel_source::ReaderTestChannelPlan>,
++}
++#[cfg(all(target_os="macos",feature="wry"))]
++struct ReaderMetadataCallbackCutWork {channel:Option<Channel<InvokeResponseBody>>}
++#[cfg(all(target_os="macos",feature="wry"))]
++impl Drop for ReaderMetadataCallbackCutWork {
++    fn drop(&mut self){if std::thread::panicking(){std::mem::forget(self.channel.take());}else{drop(self.channel.take());}}
++}
++#[cfg(all(target_os="macos",feature="wry"))]
++struct ReaderChannelConstructionFee<L:tauri_runtime_wry::wry::native_response::NativeResponseLoan>(std::mem::ManuallyDrop<L>);
++#[cfg(all(target_os="macos",feature="wry"))]
++impl<L:tauri_runtime_wry::wry::native_response::NativeResponseLoan> Drop for ReaderChannelConstructionFee<L>{
++    fn drop(&mut self){if std::thread::panicking(){self.0.poison_original();}else{drop(unsafe{std::mem::ManuallyDrop::take(&mut self.0)});}}
++}
++#[cfg(all(target_os="macos",feature="wry"))]
++fn reader_test_paid_label(original:&str)->String{
++    let mut bytes=Box::<[u8]>::new_uninit_slice(original.len());
++    // The original label is already valid UTF8. Box->Vec->String reuses that
++    // exact one previously paid allocation and preserves capacity==len.
++    unsafe{
++        std::ptr::copy_nonoverlapping(original.as_ptr(),bytes.as_mut_ptr().cast::<u8>(),original.len());
++        String::from_utf8_unchecked(bytes.assume_init().into_vec())
++    }
++}
++
+ 
+ struct ChannelInner {
+-  id: u32,
+-  on_message: OnMessageFn,
+-  on_drop: OnDropFn,
+-}
+-
+-impl Drop for ChannelInner {
+-  fn drop(&mut self) {
+-    if let Some(on_drop) = &self.on_drop {
+-      on_drop();
+-    }
+-  }
++    #[cfg(all(target_os = "macos",feature = "wry"))]
++    reader_test_binding: super::native_ingress::ReaderTestInvokeBinding,
++    #[cfg(all(target_os="macos",feature="wry"))]
++    reader_test_census: Option<[std::alloc::Layout;5]>,
++    #[cfg(all(target_os="macos",feature="wry"))]
++    reader_test_state: std::sync::atomic::AtomicU8,
++    #[cfg(all(target_os="macos",feature="wry"))]
++    reader_test_source: std::cell::UnsafeCell<Option<tauri_runtime_wry::wry::native_reader_test_channel_source::ReaderTestChannelSource>>,
++    id: u32,
++    on_message: Option<OnMessageFn>,
++    on_drop: OnDropFn,
++    #[cfg(all(target_os="macos",feature="wry"))]
++    reader_metadata:bool,
++    #[cfg(all(target_os = "macos", feature = "wry"))]
++    reader_test_counter: Option<Arc<ReaderTestChannelCounter>>,
++}
++
++// The private strong owner is consumed outside its allocation. No Weak/raw Arc
++// escapes; only the last into_inner winner can run the physical finalizer.
++impl<TSend> Drop for Channel<TSend> {
++    fn drop(&mut self) {
++        let Some(inner) = self.inner.take() else {
++            return;
++        };
++        let Some(inner) = Arc::into_inner(inner) else {
++            return;
++        };
++        // Arc::into_inner has already freed the real header/backing. Destroying
++        // callback boxes (and each captured Webview label) happens afterwards.
++        inner.finish_after_arc_free();
++    }
++}
++#[cfg(all(target_os="macos",feature="wry"))]
++// SAFETY: source slot is written once after complete payment under state CAS,
++// published with Release and read after Acquire. The new metadata constructor
++// may consume callback owners only with exclusive Arc::get_mut before queueing;
++// no shared callback mutation occurs. Final consumption has exclusive ownership
++// after actual last Arc free.
++unsafe impl Sync for ChannelInner {}
++impl ChannelInner {
++    fn finish_after_arc_free(self) {
++        let ChannelInner {id:_,on_message,on_drop,
++            #[cfg(all(target_os="macos",feature="wry"))] reader_test_counter,
++            #[cfg(all(target_os="macos",feature="wry"))] reader_test_binding,
++            #[cfg(all(target_os="macos",feature="wry"))] reader_test_census:_,
++            #[cfg(all(target_os="macos",feature="wry"))] reader_metadata:_,
++            #[cfg(all(target_os="macos",feature="wry"))] reader_test_state,
++            #[cfg(all(target_os="macos",feature="wry"))] reader_test_source,
++        }=self;
++        #[cfg(all(target_os="macos",feature="wry"))]
++        let ordinary=reader_test_state.load(Ordering::Acquire)==0;
++        #[cfg(not(all(target_os="macos",feature="wry")))]
++        let ordinary=true;
++        if ordinary { if let Some(callback)=&on_drop {callback.on_drop();} }
++        // Free both actual closure Boxes, including their independent Webview
++        // String capacities, before requesting native End. No placeholder Box.
++        drop(on_message);drop(on_drop);
++        #[cfg(all(target_os="macos",feature="wry"))]
++        {
++            drop(reader_test_counter);
++            drop(reader_test_binding);
++            if let Some(source)=reader_test_source.into_inner() {
++                unsafe { source.finish_after_channel_free(); }
++            }
++        }
++    }
+ }
+ 
+ impl<TSend> Serialize for Channel<TSend> {
+-  fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+-  where
+-    S: Serializer,
+-  {
+-    serializer.serialize_str(&format!("{IPC_PAYLOAD_PREFIX}{}", self.inner.id))
+-  }
++    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
++    where
++        S: Serializer,
++    {
++        serializer.serialize_str(&format!("{IPC_PAYLOAD_PREFIX}{}", self.inner().id))
++    }
+ }
+ 
+ /// The ID of a channel that was defined on the JavaScript layer.
+@@ -116,231 +250,723 @@
+ ///   channel.send("clicked").unwrap();
+ /// }
+ /// ```
+-pub struct JavaScriptChannelId(CallbackFn);
++pub struct JavaScriptChannelId(pub(crate) CallbackFn);
+ 
+ impl FromStr for JavaScriptChannelId {
+-  type Err = &'static str;
+-
+-  fn from_str(s: &str) -> Result<Self, Self::Err> {
+-    s.strip_prefix(IPC_PAYLOAD_PREFIX)
+-      .ok_or("invalid channel string")
+-      .and_then(|id| id.parse().map_err(|_| "invalid channel ID"))
+-      .map(|id| Self(CallbackFn(id)))
+-  }
++    type Err = &'static str;
++
++    fn from_str(s: &str) -> Result<Self, Self::Err> {
++        s.strip_prefix(IPC_PAYLOAD_PREFIX)
++            .ok_or("invalid channel string")
++            .and_then(|id| id.parse().map_err(|_| "invalid channel ID"))
++            .map(|id| Self(CallbackFn(id)))
++    }
+ }
+ 
+ impl JavaScriptChannelId {
+-  /// Gets a [`Channel`] for this channel ID on the given [`Webview`].
+-  pub fn channel_on<R: Runtime, TSend>(&self, webview: Webview<R>) -> Channel<TSend> {
+-    let callback_fn = self.0;
+-    let callback_id = callback_fn.0;
+-
+-    let counter = Arc::new(AtomicUsize::new(0));
+-    let counter_clone = counter.clone();
+-    let webview_clone = webview.clone();
+-
+-    Channel::new_with_id(
+-      callback_id,
+-      Box::new(move |body| {
+-        let current_index = counter.fetch_add(1, Ordering::Relaxed);
+-
+-        if let Some(interceptor) = &webview.manager.channel_interceptor {
+-          if interceptor(&webview, callback_fn, current_index, &body) {
+-            return Ok(());
+-          }
+-        }
+-
+-        match body {
+-          // Don't go through the fetch process if the payload is small
+-          InvokeResponseBody::Json(json_string)
+-            if json_string.len() < MAX_JSON_DIRECT_EXECUTE_THRESHOLD =>
+-          {
+-            webview.eval(format_raw_js(
+-              callback_id,
+-              format!("{{ message: {json_string}, index: {current_index} }}"),
+-            ))?;
+-          }
+-          InvokeResponseBody::Raw(bytes) if bytes.len() < MAX_RAW_DIRECT_EXECUTE_THRESHOLD => {
+-            let bytes_as_json_array = serde_json::to_string(&bytes)?;
+-            webview.eval(format_raw_js(callback_id, format!("{{ message: new Uint8Array({bytes_as_json_array}).buffer, index: {current_index} }}")))?;
+-          }
+-          // use the fetch API to speed up larger response payloads
+-          _ => {
+-            let data_id = CHANNEL_DATA_COUNTER.fetch_add(1, Ordering::Relaxed);
+-
+-            webview
+-              .state::<ChannelDataIpcQueue>()
+-              .0
+-              .lock()
+-              .unwrap()
+-              .insert(data_id, body);
+-
+-            webview.eval(format!(
++    /// Construct the exact named native Channel from genuine original early
++    /// payment. No component gate or identifier supplies financial authority.
++    /// # Safety
++    /// Caller is on the actual authorized borrowed UI-input stack, has the
++    /// same original pending Task scope, and its binder can mint ONLY that real
++    /// source's matching native UI capsule. Unknown runtime remains refused.
++    #[cfg(all(target_os="macos",feature="wry"))]
++    #[doc(hidden)]
++    pub unsafe fn reader_test_channel_on_prepaid<R,P,C,F>(&self,webview:&Webview<R>,payer:P,scope:C,bind:F)->crate::Result<Channel<InvokeResponseBody>>
++    where R:Runtime,P:tauri_runtime_wry::wry::native_response::NativeResponsePayer,
++        C:tauri_runtime_wry::wry::native_reader_test_channel_source::ReaderTestChannelScope,
++        F:FnOnce(&mut Option<tauri_runtime_wry::wry::native_reader_test::ReaderTestBinding>)->Result<(),tauri_runtime_wry::wry::native_response::NativeResponseError> {
++        unsafe{self.reader_test_channel_on_prepaid_inner(webview,payer,scope,bind,None)}
++    }
++    /// Finite fixed metadata Channel: same source, with independent pre-ACK
++    /// Promise storage. No ordinary resolver or macro async Task is constructed.
++    /// # Safety
++    /// Same authorization/payment contract as reader_test_channel_on_prepaid;
++    /// promise/error must come from that exact borrowed native input.
++    #[cfg(all(target_os="macos",feature="wry"))]
++    #[doc(hidden)]
++    pub unsafe fn reader_metadata_channel_on_prepaid<R,P,C,F>(&self,webview:&Webview<R>,promise:u32,error:u32,payer:P,scope:C,bind:F)->crate::Result<Channel<InvokeResponseBody>>
++    where R:Runtime,P:tauri_runtime_wry::wry::native_response::NativeResponsePayer,
++        C:tauri_runtime_wry::wry::native_reader_test_channel_source::ReaderTestChannelScope,
++        F:FnOnce(&mut Option<tauri_runtime_wry::wry::native_reader_test::ReaderTestBinding>)->Result<(),tauri_runtime_wry::wry::native_response::NativeResponseError>{
++        use tauri_runtime_wry::wry::native_response::NativeResponseLoan;
++        let _cut_fee=ReaderChannelConstructionFee(std::mem::ManuallyDrop::new(payer.reserve(std::alloc::Layout::new::<ReaderMetadataCallbackCutWork>(),0).map_err(|_|crate::Error::NativeReaderTestChannelUnavailable)?));
++        #[cfg(feature="native-reader-test-oracle")]
++        _cut_fee.0.observe_constructor(tauri_runtime_wry::wry::native_response::NativeConstructorObservation::NonHeapSpan{layout:std::alloc::Layout::new::<ReaderMetadataCallbackCutWork>()});
++        let mut work=ReaderMetadataCallbackCutWork{channel:None};
++        work.channel=Some(unsafe{self.reader_test_channel_on_prepaid_inner(webview,payer,scope,bind,Some((promise,error)))}?);
++        // The genuine native gate and source are already committed, while the
++        // actual new Inner has no external alias. No WB/funding/finance lock is
++        // held here: these real callback/Window/global-route drops can reenter.
++        work.channel.as_mut().ok_or(crate::Error::NativeReaderTestChannelUnavailable)?.detach_reader_metadata_ordinary_routes()?;
++        work.channel.take().ok_or(crate::Error::NativeReaderTestChannelUnavailable)
++    }
++    #[cfg(all(target_os="macos",feature="wry"))]
++    unsafe fn reader_test_channel_on_prepaid_inner<R,P,C,F>(&self,webview:&Webview<R>,payer:P,scope:C,bind:F,reply:Option<(u32,u32)>)->crate::Result<Channel<InvokeResponseBody>>
++    where R:Runtime,P:tauri_runtime_wry::wry::native_response::NativeResponsePayer,
++        C:tauri_runtime_wry::wry::native_reader_test_channel_source::ReaderTestChannelScope,
++        F:FnOnce(&mut Option<tauri_runtime_wry::wry::native_reader_test::ReaderTestBinding>)->Result<(),tauri_runtime_wry::wry::native_response::NativeResponseError>{
++        use std::alloc::Layout;
++        use tauri_runtime_wry::wry::native_reader_test_channel_source::ReaderTestChannelPlan;
++        if std::any::TypeId::of::<R>()!=std::any::TypeId::of::<crate::Wry>(){return Err(crate::Error::NativeReaderTestChannelUnavailable);}
++        // The real temporary object is independent from every future heap
++        // destination. Its owner is created only after this exact source quote.
++        let _temporary_fee=ReaderChannelConstructionFee(std::mem::ManuallyDrop::new(payer.reserve(Layout::new::<ReaderChannelConstruction<R>>(),0).map_err(|_|crate::Error::NativeReaderTestChannelUnavailable)?));
++        #[cfg(feature="native-reader-test-oracle")]
++        {
++            use tauri_runtime_wry::wry::native_response::NativeResponseLoan;
++            _temporary_fee.0.observe_constructor(tauri_runtime_wry::wry::native_response::NativeConstructorObservation::NonHeapSpan{layout:Layout::new::<ReaderChannelConstruction<R>>()});
++        }
++
++        let arc=Layout::new::<[usize;2]>().extend(Layout::new::<ChannelInner>()).map_err(|_|crate::Error::NativeReaderTestChannelUnavailable)?.0.pad_to_align();
++        let label=Layout::array::<u8>(webview.webview.label.len()).map_err(|_|crate::Error::NativeReaderTestChannelUnavailable)?;
++        let census=[arc,Layout::new::<ReaderChannelMessage<R>>(),Layout::new::<ReaderChannelDrop<R>>(),label,label];
++        let pending=unsafe{match reply{
++            Some((promise,error))=>ReaderTestChannelPlan::prepare_metadata(self.0.0,promise,error,census,payer,scope),
++            None=>ReaderTestChannelPlan::prepare(self.0.0,census,payer,scope),
++        }}.map_err(|_|crate::Error::NativeReaderTestChannelUnavailable)?;
++        let mut work=ReaderChannelConstruction{first:None,second:None,counter:None,channel:None,binding:None,pending:Some(pending)};
++        // Every unique nested destination and native/control/fee/UTF16 body is
++        // now already paid, before any String/Box/Arc/counter/native retain.
++        #[cfg(feature="native-reader-test-oracle")]
++        work.pending.as_ref().expect("paid plan").observe_capture(3,tauri_runtime_wry::wry::native_response::NativeConstructorObservation::Begin{layout:census[3]});
++        work.first=Some(webview.clone_reader_test_with_paid_label(reader_test_paid_label(&webview.webview.label)));
++        #[cfg(feature="native-reader-test-oracle")]
++        {
++            work.pending.as_ref().expect("paid plan").observe_capture(3,tauri_runtime_wry::wry::native_response::NativeConstructorObservation::Bind{pointer:work.first.as_ref().expect("actual first label").webview.label.as_ptr() as usize,layout:census[3]});
++            work.pending.as_ref().expect("paid plan").observe_capture(4,tauri_runtime_wry::wry::native_response::NativeConstructorObservation::Begin{layout:census[4]});
++        }
++        work.second=Some(webview.clone_reader_test_with_paid_label(reader_test_paid_label(&webview.webview.label)));
++        #[cfg(feature="native-reader-test-oracle")]
++        {
++            work.pending.as_ref().expect("paid plan").observe_capture(4,tauri_runtime_wry::wry::native_response::NativeConstructorObservation::Bind{pointer:work.second.as_ref().expect("actual second label").webview.label.as_ptr() as usize,layout:census[4]});
++            let layout=Layout::new::<[usize;2]>().extend(Layout::new::<ReaderTestChannelCounter>()).expect("actual counter").0.pad_to_align();
++            work.pending.as_ref().expect("paid plan").observe_counter(tauri_runtime_wry::wry::native_response::NativeConstructorObservation::Begin{layout});
++        }
++        work.counter=Some(Arc::new(ReaderTestChannelCounter::ordinary()));
++        #[cfg(feature="native-reader-test-oracle")]
++        {
++            let (layout,offset)=Layout::new::<[usize;2]>().extend(Layout::new::<ReaderTestChannelCounter>()).expect("actual counter");
++            work.pending.as_ref().expect("paid plan").observe_counter(tauri_runtime_wry::wry::native_response::NativeConstructorObservation::Bind{pointer:Arc::as_ptr(work.counter.as_ref().expect("actual counter")) as usize-offset,layout:layout.pad_to_align()});
++            work.pending.as_ref().expect("paid plan").observe_capture(1,tauri_runtime_wry::wry::native_response::NativeConstructorObservation::Begin{layout:census[1]});
++        }
++
++        let on_message:OnMessageFn=Box::new(ReaderChannelMessage{webview:work.first.take().ok_or(crate::Error::NativeReaderTestChannelUnavailable)?,callback:self.0});
++        #[cfg(feature="native-reader-test-oracle")]
++        {
++            work.pending.as_ref().expect("paid plan").observe_capture(1,tauri_runtime_wry::wry::native_response::NativeConstructorObservation::Bind{pointer:std::ptr::from_ref(&*on_message).cast::<()>() as usize,layout:census[1]});
++            work.pending.as_ref().expect("paid plan").observe_capture(2,tauri_runtime_wry::wry::native_response::NativeConstructorObservation::Begin{layout:census[2]});
++        }
++        let on_drop:OnDropFn=Some(Box::new(ReaderChannelDrop{webview:work.second.take().ok_or(crate::Error::NativeReaderTestChannelUnavailable)?,counter:Arc::clone(work.counter.as_ref().ok_or(crate::Error::NativeReaderTestChannelUnavailable)?),callback:self.0.0}));
++        #[cfg(feature="native-reader-test-oracle")]
++        {
++            work.pending.as_ref().expect("paid plan").observe_capture(2,tauri_runtime_wry::wry::native_response::NativeConstructorObservation::Bind{pointer:std::ptr::from_ref(&**on_drop.as_ref().expect("actual drop Box")).cast::<()>() as usize,layout:census[2]});
++            work.pending.as_ref().expect("paid plan").observe_capture(0,tauri_runtime_wry::wry::native_response::NativeConstructorObservation::Begin{layout:census[0]});
++        }
++        work.channel=Some(Channel{inner:Some(Arc::new(ChannelInner{
++            id:self.0.0,on_message:Some(on_message),on_drop,reader_metadata:reply.is_some(),reader_test_counter:work.counter.take(),
++            reader_test_binding:super::native_ingress::ReaderTestInvokeBinding::new(None),reader_test_census:Some(census),
++            reader_test_state:std::sync::atomic::AtomicU8::new(1),reader_test_source:std::cell::UnsafeCell::new(None),
++        })),phantom:Default::default()});
++        #[cfg(feature="native-reader-test-oracle")]
++        {
++            let offset=Layout::new::<[usize;2]>().extend(Layout::new::<ChannelInner>()).expect("actual Inner").1;
++            work.pending.as_ref().expect("paid plan").observe_capture(0,tauri_runtime_wry::wry::native_response::NativeConstructorObservation::Bind{pointer:Arc::as_ptr(work.channel.as_ref().expect("actual Channel").inner.as_ref().expect("actual Inner")) as usize-offset,layout:census[0]});
++        }
++        bind(&mut work.binding).map_err(|_|crate::Error::NativeReaderTestChannelUnavailable)?;
++        let inner=work.channel.as_ref().ok_or(crate::Error::NativeReaderTestChannelUnavailable)?.inner();
++        let made=unsafe{ReaderTestChannelPlan::commit_in_place(&mut work.pending,&mut work.binding,inner.reader_test_counter.as_ref().ok_or(crate::Error::NativeReaderTestChannelUnavailable)?)}.map_err(|_|crate::Error::NativeReaderTestChannelUnavailable)?;
++        unsafe{*inner.reader_test_source.get()=Some(made);}
++        inner.reader_test_state.store(2,Ordering::Release);
++        work.channel.take().ok_or(crate::Error::NativeReaderTestChannelUnavailable)
++    }
++
++    /// Gets a [`Channel`] for this channel ID on the given [`Webview`].
++    pub fn channel_on<R: Runtime, TSend>(&self, webview: Webview<R>) -> Channel<TSend> {
++        let callback_fn = self.0;
++        let callback_id = callback_fn.0;
++
++        #[cfg(all(target_os = "macos", feature = "wry"))]
++        let counter = Arc::new(ReaderTestChannelCounter::ordinary());
++        #[cfg(not(all(target_os = "macos", feature = "wry")))]
++        let counter = Arc::new(AtomicUsize::new(0));
++        #[cfg(all(target_os = "macos", feature = "wry"))]
++        let reader_test_counter = Arc::clone(&counter);
++        let counter_clone = counter.clone();
++        let webview_clone = webview.clone();
++        #[cfg(all(target_os="macos",feature="wry"))]
++        let label_census=if std::any::TypeId::of::<R>()==std::any::TypeId::of::<crate::Wry>() {
++            // The selected Wry Webview/Handle/Dispatcher clone paths retain
++            // existing global routing/control Arcs only; their borrowed alias
++            // inventory is documented alongside this source. The only fresh
++            // nested clone allocations are these TWO independent Strings.
++            std::alloc::Layout::array::<u8>(webview.webview.label.capacity()).ok()
++                .zip(std::alloc::Layout::array::<u8>(webview_clone.webview.label.capacity()).ok())
++        }else{None};
++
++        #[allow(unused_mut)]
++        let mut channel=Channel::new_with_id(
++            callback_id,
++            Box::new(move |body: InvokeResponseBody, reserved_index: Option<usize>| {
++                #[cfg(all(target_os = "macos", feature = "wry"))]
++                let current_index =
++                    reserved_index.ok_or(crate::Error::NativeReaderTestChannelUnavailable)?;
++                #[cfg(not(all(target_os = "macos", feature = "wry")))]
++                let current_index = {
++                    let _ = reserved_index;
++                    counter.fetch_add(1, Ordering::Relaxed)
++                };
++
++                if let Some(interceptor) = &webview.manager.channel_interceptor {
++                    if interceptor(&webview, callback_fn, current_index, &body) {
++                        return Ok(());
++                    }
++                }
++
++                match body {
++                    InvokeResponseBody::Native(body) => {
++                        // The generic Channel queue/JS fallback has no native custodian.
++                        body.retain_unqualified();
++                        return Ok(());
++                    }
++                    // Don't go through the fetch process if the payload is small
++                    InvokeResponseBody::Json(json_string)
++                        if json_string.len() < MAX_JSON_DIRECT_EXECUTE_THRESHOLD =>
++                    {
++                        webview.eval(format_raw_js(
++                            callback_id,
++                            format!("{{ message: {json_string}, index: {current_index} }}"),
++                        ))?;
++                    }
++                    InvokeResponseBody::Raw(bytes)
++                        if bytes.len() < MAX_RAW_DIRECT_EXECUTE_THRESHOLD =>
++                    {
++                        let bytes_as_json_array = serde_json::to_string(&bytes)?;
++                        webview.eval(format_raw_js(callback_id, format!("{{ message: new Uint8Array({bytes_as_json_array}).buffer, index: {current_index} }}")))?;
++                    }
++                    // use the fetch API to speed up larger response payloads
++                    _ => {
++                        let data_id = CHANNEL_DATA_COUNTER.fetch_add(1, Ordering::Relaxed);
++
++                        webview
++                            .state::<ChannelDataIpcQueue>()
++                            .0
++                            .lock()
++                            .unwrap()
++                            .insert(data_id, body);
++
++                        webview.eval(format!(
+               "window.__TAURI_INTERNALS__.invoke('{FETCH_CHANNEL_DATA_COMMAND}', null, {{ headers: {{ '{CHANNEL_ID_HEADER_NAME}': '{data_id}' }} }}).then((response) => window.__TAURI_INTERNALS__.runCallback({callback_id}, {{ message: response, index: {current_index} }})).catch(console.error)",
+             ))?;
+-          }
+-        }
+-
+-        Ok(())
+-      }),
+-      Some(Box::new(move || {
+-        let current_index = counter_clone.load(Ordering::Relaxed);
+-        let _ = webview_clone.eval(format_raw_js(
+-          callback_id,
+-          format!("{{ end: true, index: {current_index} }}"),
+-        ));
+-      })),
+-    )
+-  }
++                    }
++                }
++
++                Ok(())
++            }),
++            Some(Box::new(move || {
++                #[cfg(all(target_os = "macos", feature = "wry"))]
++                let current_index = counter_clone.current();
++                #[cfg(not(all(target_os = "macos", feature = "wry")))]
++                let current_index = counter_clone.load(Ordering::Relaxed);
++                let _ = webview_clone.eval(format_raw_js(
++                    callback_id,
++                    format!("{{ end: true, index: {current_index} }}"),
++                ));
++            })),
++            #[cfg(all(target_os = "macos", feature = "wry"))]
++            Some(reader_test_counter),
++        );
++        #[cfg(all(target_os="macos",feature="wry"))]
++        if let Some((first,second))=label_census {
++            let inner=Arc::get_mut(channel.inner.as_mut().expect("private new Channel")).expect("new macOS Channel unique");
++            let arc=std::alloc::Layout::new::<[usize;2]>().extend(std::alloc::Layout::new::<ChannelInner>()).ok().map(|v|v.0.pad_to_align());
++            if let (Some(arc),Some(on_drop))=(arc,inner.on_drop.as_deref()) {
++                inner.reader_test_census=Some([arc,std::alloc::Layout::for_value(&**inner.on_message.as_ref().expect("ordinary new Channel callback")),std::alloc::Layout::for_value(on_drop),first,second]);
++            }
++        }
++        channel
++    }
+ }
+ 
+ impl<'de> Deserialize<'de> for JavaScriptChannelId {
+-  fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+-  where
+-    D: Deserializer<'de>,
+-  {
+-    let value: String = Deserialize::deserialize(deserializer)?;
+-    Self::from_str(&value).map_err(|_| {
++    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
++    where
++        D: Deserializer<'de>,
++    {
++        let value: String = Deserialize::deserialize(deserializer)?;
++        Self::from_str(&value).map_err(|_| {
+       serde::de::Error::custom(format!(
+         "invalid channel value `{value}`, expected a string in the `{IPC_PAYLOAD_PREFIX}ID` format"
+       ))
+     })
+-  }
++    }
+ }
+ 
+ impl<TSend> Channel<TSend> {
+-  /// Creates a new channel with the given message handler.
+-  pub fn new<F: Fn(InvokeResponseBody) -> crate::Result<()> + Send + Sync + 'static>(
+-    on_message: F,
+-  ) -> Self {
+-    Self::new_with_id(
+-      CHANNEL_COUNTER.fetch_add(1, Ordering::Relaxed),
+-      Box::new(on_message),
+-      None,
+-    )
+-  }
+-
+-  fn new_with_id(id: u32, on_message: OnMessageFn, on_drop: OnDropFn) -> Self {
+-    #[allow(clippy::let_and_return)]
+-    let channel = Self {
+-      inner: Arc::new(ChannelInner {
+-        id,
+-        on_message,
+-        on_drop,
+-      }),
+-      phantom: Default::default(),
+-    };
+-
+-    #[cfg(mobile)]
+-    crate::plugin::mobile::register_channel(Channel {
+-      inner: channel.inner.clone(),
+-      phantom: Default::default(),
+-    });
+-
+-    channel
+-  }
+-
+-  // This is used from the IPC handler
+-  pub(crate) fn from_callback_fn<R: Runtime>(webview: Webview<R>, callback: CallbackFn) -> Self {
+-    let callback_id = callback.0;
+-    Channel::new_with_id(
+-      callback_id,
+-      Box::new(move |body| {
+-        match body {
+-          // Don't go through the fetch process if the payload is small
+-          InvokeResponseBody::Json(json_string)
+-            if json_string.len() < MAX_JSON_DIRECT_EXECUTE_THRESHOLD =>
+-          {
+-            webview.eval(format_raw_js(callback_id, json_string))?;
+-          }
+-          InvokeResponseBody::Raw(bytes) if bytes.len() < MAX_RAW_DIRECT_EXECUTE_THRESHOLD => {
+-            let bytes_as_json_array = serde_json::to_string(&bytes)?;
+-            webview.eval(format_raw_js(
+-              callback_id,
+-              format!("new Uint8Array({bytes_as_json_array}).buffer"),
+-            ))?;
+-          }
+-          // use the fetch API to speed up larger response payloads
+-          _ => {
+-            let data_id = CHANNEL_DATA_COUNTER.fetch_add(1, Ordering::Relaxed);
+-
+-            webview
+-              .state::<ChannelDataIpcQueue>()
+-              .0
+-              .lock()
+-              .unwrap()
+-              .insert(data_id, body);
+-
+-            webview.eval(format!(
++    #[cfg(all(target_os="macos",feature="wry"))]
++    pub(crate) fn reader_test_into_send<T>(mut self)->Channel<T>{Channel{inner:self.inner.take(),phantom:Default::default()}}
++
++
++    fn inner(&self) -> &ChannelInner {
++        self.inner.as_deref().expect("private Channel strong owner")
++    }
++
++    /// Creates a new channel with the given message handler.
++    pub fn new<F: Fn(InvokeResponseBody) -> crate::Result<()> + Send + Sync + 'static>(
++        on_message: F,
++    ) -> Self {
++        Self::new_with_id(
++            CHANNEL_COUNTER.fetch_add(1, Ordering::Relaxed),
++            Box::new(move |body: InvokeResponseBody, _: Option<usize>| on_message(body)),
++            None,
++            #[cfg(all(target_os = "macos", feature = "wry"))]
++            None,
++        )
++    }
++
++    fn new_with_id(
++        id: u32,
++        on_message: OnMessageFn,
++        on_drop: OnDropFn,
++        #[cfg(all(target_os = "macos", feature = "wry"))] reader_test_counter: Option<
++            Arc<ReaderTestChannelCounter>,
++        >,
++    ) -> Self {
++        #[allow(clippy::let_and_return)]
++        let channel = Self {
++            inner: Some(Arc::new(ChannelInner {
++                #[cfg(all(target_os = "macos",feature = "wry"))]
++                reader_test_binding: super::native_ingress::ReaderTestInvokeBinding::new(None),
++                #[cfg(all(target_os="macos",feature="wry"))]
++                reader_test_census:None,
++                #[cfg(all(target_os="macos",feature="wry"))]
++                reader_test_state:std::sync::atomic::AtomicU8::new(0),
++                #[cfg(all(target_os="macos",feature="wry"))]
++                reader_test_source:std::cell::UnsafeCell::new(None),
++                id,
++                on_message:Some(on_message),
++                on_drop,
++                #[cfg(all(target_os="macos",feature="wry"))]
++                reader_metadata:false,
++                #[cfg(all(target_os = "macos", feature = "wry"))]
++                reader_test_counter,
++            })),
++            phantom: Default::default(),
++        };
++
++        #[cfg(mobile)]
++        crate::plugin::mobile::register_channel(Channel {
++            inner: channel.inner.clone(),
++            phantom: Default::default(),
++        });
++
++        channel
++    }
++
++    // This is used from the IPC handler
++    pub(crate) fn from_callback_fn<R: Runtime>(webview: Webview<R>, callback: CallbackFn) -> Self {
++        let callback_id = callback.0;
++        Channel::new_with_id(
++            callback_id,
++            Box::new(move |body: InvokeResponseBody, _: Option<usize>| {
++                match body {
++                    InvokeResponseBody::Native(body) => {
++                        // The generic Channel queue/JS fallback has no native custodian.
++                        body.retain_unqualified();
++                        return Ok(());
++                    }
++                    // Don't go through the fetch process if the payload is small
++                    InvokeResponseBody::Json(json_string)
++                        if json_string.len() < MAX_JSON_DIRECT_EXECUTE_THRESHOLD =>
++                    {
++                        webview.eval(format_raw_js(callback_id, json_string))?;
++                    }
++                    InvokeResponseBody::Raw(bytes)
++                        if bytes.len() < MAX_RAW_DIRECT_EXECUTE_THRESHOLD =>
++                    {
++                        let bytes_as_json_array = serde_json::to_string(&bytes)?;
++                        webview.eval(format_raw_js(
++                            callback_id,
++                            format!("new Uint8Array({bytes_as_json_array}).buffer"),
++                        ))?;
++                    }
++                    // use the fetch API to speed up larger response payloads
++                    _ => {
++                        let data_id = CHANNEL_DATA_COUNTER.fetch_add(1, Ordering::Relaxed);
++
++                        webview
++                            .state::<ChannelDataIpcQueue>()
++                            .0
++                            .lock()
++                            .unwrap()
++                            .insert(data_id, body);
++
++                        webview.eval(format!(
+               "window.__TAURI_INTERNALS__.invoke('{FETCH_CHANNEL_DATA_COMMAND}', null, {{ headers: {{ '{CHANNEL_ID_HEADER_NAME}': '{data_id}' }} }}).then((response) => window.__TAURI_INTERNALS__.runCallback({callback_id}, response)).catch(console.error)",
+             ))?;
+-          }
+-        }
+-
+-        Ok(())
+-      }),
+-      None,
+-    )
+-  }
+-
+-  /// The channel identifier.
+-  pub fn id(&self) -> u32 {
+-    self.inner.id
+-  }
+-
+-  /// Sends the given data through the channel.
+-  pub fn send(&self, data: TSend) -> crate::Result<()>
+-  where
+-    TSend: IpcResponse,
+-  {
+-    (self.inner.on_message)(data.body()?)
+-  }
++                    }
++                }
++
++                Ok(())
++            }),
++            None,
++            #[cfg(all(target_os = "macos", feature = "wry"))]
++            None,
++        )
++    }
++
++    /// Borrow the source-owned counter exclusively for exactly one named event.
++    /// No weak/raw counter handle, new counter or financial allowance is exposed.
++    ///
++    /// # Safety
++    /// Selected actual Channel source has already prepaid/adopted the complete
++    /// original Inner/callback/capture/counter census and all native constructors.
++    /// The caller must keep the real counter loan through this lease and last
++    /// actual Arc free, and complete or conservatively retain unknown evaluation.
++    #[cfg(all(target_os = "macos", feature = "wry"))]
++    #[doc(hidden)]
++    pub unsafe fn pause_reader_test_source(&self) -> crate::Result<ReaderTestIndexLease> {
++        let counter = self
++            .inner()
++            .reader_test_counter
++            .as_ref()
++            .ok_or(crate::Error::NativeReaderTestChannelUnavailable)?;
++        unsafe { counter.pause_native() }
++            .map_err(|_| crate::Error::NativeReaderTestChannelUnavailable)
++    }
++
++    /// This source-created Channel has an authorized once-only UI capsule.
++    #[cfg(all(target_os = "macos",feature = "wry"))]
++    #[doc(hidden)]
++    pub fn has_reader_test_binding(&self) -> bool { self.inner().reader_test_binding.is_present() }
++
++    /// Construct/adopt only from the same actual early original-task grant.
++    /// # Safety
++    /// The caller supplies the exact registered Window/Task scope; no DTO,
++    /// route selector, echo or Runtime TypeId is a financial/source witness.
++    #[cfg(all(target_os="macos",feature="wry"))]
++    #[doc(hidden)]
++    pub unsafe fn prepare_reader_test_source<P,C>(&self,payer:P,scope:C)->crate::Result<()>
++    where P:tauri_runtime_wry::wry::native_response::NativeResponsePayer,
++      C:tauri_runtime_wry::wry::native_reader_test_channel_source::ReaderTestChannelScope {
++        use tauri_runtime_wry::wry::native_reader_test_channel_source::ReaderTestChannelPlan;
++        let inner=self.inner();
++        if !inner.reader_test_binding.is_present(){return Err(crate::Error::NativeReaderTestChannelUnavailable);}
++        let census=inner.reader_test_census.ok_or(crate::Error::NativeReaderTestChannelUnavailable)?;
++        let counter=inner.reader_test_counter.as_ref().ok_or(crate::Error::NativeReaderTestChannelUnavailable)?;
++        // All exact old backing, source/control/body/fee/UTF16 reservations
++        // succeed BEFORE any binding claim, counter clone or native field write.
++        let mut pending=Some(unsafe{ReaderTestChannelPlan::prepare(inner.id,census,payer,scope)}.map_err(|_|crate::Error::NativeReaderTestChannelUnavailable)?);
++        inner.reader_test_state.compare_exchange(0,1,Ordering::AcqRel,Ordering::Acquire).map_err(|_|crate::Error::NativeReaderTestChannelUnavailable)?;
++        let made=inner.reader_test_binding.with_paid_slot(|binding|unsafe{ReaderTestChannelPlan::commit_in_place(&mut pending,binding,counter)});
++        match made {
++            Some(Ok(source))=>{
++                unsafe{*inner.reader_test_source.get()=Some(source);}
++                inner.reader_test_state.store(2,Ordering::Release);Ok(())
++            }
++            _=>{
++                // pending Some proves no old custody moved. None means the
++                // native ctor began: its whole Info/loans are poisoned/retained.
++                inner.reader_test_state.store(if pending.is_some(){0}else{3},Ordering::Release);
++                Err(crate::Error::NativeReaderTestChannelUnavailable)
++            }
++        }
++    }
++    #[cfg(all(target_os="macos",feature="wry"))]
++    #[doc(hidden)]
++    pub fn submit_reader_test_actual_job(&self,job:&str)->crate::Result<()> {
++        let inner=self.inner();
++        if inner.reader_test_state.load(Ordering::Acquire)!=2{return Err(crate::Error::NativeReaderTestChannelUnavailable);}
++        unsafe{(&*inner.reader_test_source.get()).as_ref()}.ok_or(crate::Error::NativeReaderTestChannelUnavailable)?
++          .submit_actual_job(job).map_err(|_|crate::Error::NativeReaderTestChannelUnavailable)
++    }
++
++    /// Signal the original-paid no-ACK Promise refusal on its existing source.
++    #[cfg(all(target_os="macos",feature="wry"))]
++    #[doc(hidden)]
++    pub fn refuse_reader_metadata_before_ack(&self)->crate::Result<()> {
++        let inner=self.inner();if inner.reader_test_state.load(Ordering::Acquire)!=2{return Err(crate::Error::NativeReaderTestChannelUnavailable);}
++        unsafe{(&*inner.reader_test_source.get()).as_ref()}.ok_or(crate::Error::NativeReaderTestChannelUnavailable)?.refuse_metadata_before_ack().map_err(|_|crate::Error::NativeReaderTestChannelUnavailable)
++    }
++
++    #[cfg(all(target_os="macos",feature="wry"))]
++    #[doc(hidden)]
++    pub fn is_reader_test_source(&self)->bool {
++        self.inner().reader_test_state.load(Ordering::Acquire)==2
++    }
++    /// Borrow only the actual source's concrete scope; no scope or paid
++    /// allowance is minted from the callback, Job string or Runtime selector.
++    #[cfg(all(target_os="macos",feature="wry"))]
++    #[doc(hidden)]
++    pub fn with_reader_test_source_scope<T>(&self,f:impl FnOnce(&dyn tauri_runtime_wry::wry::native_reader_test_channel_source::ReaderTestChannelScope)->T)->Option<T> {
++        let inner=self.inner();
++        if inner.reader_test_state.load(Ordering::Acquire)!=2 {return None;}
++        unsafe{(&*inner.reader_test_source.get()).as_ref()}.map(|source|f(source.scope()))
++    }
++
++    /// True only when the existing native progress body is exclusively reusable.
++    #[cfg(all(target_os="macos",feature="wry"))]
++    #[doc(hidden)]
++    pub fn reader_test_progress_available(&self)->bool{
++        self.with_reader_test_source_scope(|_|()).is_some()&&unsafe{(&*self.inner().reader_test_source.get()).as_ref()}.is_some_and(|s|s.progress_available())
++    }
++    /// Offer all actual typed progress fields without ordinary DTO serialization.
++    #[cfg(all(target_os="macos",feature="wry"))]
++    #[doc(hidden)]
++    pub fn offer_reader_test_progress(&self,event:tauri_runtime_wry::wry::native_reader_test_job::ReaderJobEvent<'_>)->crate::Result<bool>{
++        let inner=self.inner();if inner.reader_test_state.load(Ordering::Acquire)!=2{return Err(crate::Error::NativeReaderTestChannelUnavailable);}
++        unsafe{(&*inner.reader_test_source.get()).as_ref()}.ok_or(crate::Error::NativeReaderTestChannelUnavailable)?.offer_progress(event).map_err(|_|crate::Error::NativeReaderTestChannelUnavailable)
++    }
++    /// Offer the independent once-only pre-paid terminal body. A busy result
++    /// never permits the caller to discard an observed terminal or detail field.
++    #[cfg(all(target_os="macos",feature="wry"))]
++    #[doc(hidden)]
++    pub fn offer_reader_test_terminal(&self,event:tauri_runtime_wry::wry::native_reader_test_job::ReaderJobEvent<'_>)->crate::Result<bool>{
++        let inner=self.inner();if inner.reader_test_state.load(Ordering::Acquire)!=2{return Err(crate::Error::NativeReaderTestChannelUnavailable);}
++        unsafe{(&*inner.reader_test_source.get()).as_ref()}.ok_or(crate::Error::NativeReaderTestChannelUnavailable)?.offer_terminal(event).map_err(|_|crate::Error::NativeReaderTestChannelUnavailable)
++    }
++    /// Source-only closed canonical metadata staging; generic send remains
++    /// gated before data.body and cannot enter this native family.
++    #[cfg(all(target_os="macos",feature="wry"))]
++    #[doc(hidden)]
++    pub fn offer_reader_canonical_metadata(&self,event:&tauri_runtime_wry::wry::native_reader_test_job::ReaderCanonicalJobMetadata)->crate::Result<bool>{
++        let inner=self.inner();if inner.reader_test_state.load(Ordering::Acquire)!=2{return Err(crate::Error::NativeReaderTestChannelUnavailable);}
++        unsafe{(&*inner.reader_test_source.get()).as_ref()}.ok_or(crate::Error::NativeReaderTestChannelUnavailable)?.offer_canonical(event).map_err(|_|crate::Error::NativeReaderTestChannelUnavailable)
++    }
++
++    /// Same actual source emission handle; caller prepays its complete
++    /// controller graph before retaining this operational alias.
++    #[cfg(all(target_os="macos",feature="wry"))]
++    #[doc(hidden)]
++    pub fn reader_metadata_emission_handle(&self)->crate::Result<tauri_runtime_wry::wry::native_reader_test_channel_source::ReaderMetadataEmissionHandle>{
++        let inner=self.inner();if !inner.reader_metadata||inner.reader_test_state.load(Ordering::Acquire)!=2{return Err(crate::Error::NativeReaderTestChannelUnavailable);}
++        unsafe{(&*inner.reader_test_source.get()).as_ref()}.ok_or(crate::Error::NativeReaderTestChannelUnavailable)?.metadata_emission_handle().map_err(|_|crate::Error::NativeReaderTestChannelUnavailable)
++    }
++
++    /// Actual native terminal eval completed, separately from any real alias,
++    /// Reader producer, source or original Task retirement.
++    #[cfg(all(target_os="macos",feature="wry"))]
++    #[doc(hidden)]
++    pub fn reader_test_terminal_performed(&self)->bool{
++        let inner=self.inner();inner.reader_test_state.load(Ordering::Acquire)==2&&unsafe{(&*inner.reader_test_source.get()).as_ref()}.is_some_and(|s|s.terminal_performed())
++    }
++
++    /// Consume actual ordinary callback owners only after this new metadata
++    /// constructor's real native commit. No placeholder/noop handler is stored.
++    /// A shared/foreign/nonmetadata prefix refuses without touching callbacks.
++    #[cfg(all(target_os="macos",feature="wry"))]
++    #[doc(hidden)]
++    pub fn detach_reader_metadata_ordinary_routes(&mut self)->crate::Result<()> {
++        let inner=Arc::get_mut(self.inner.as_mut().ok_or(crate::Error::NativeReaderTestChannelUnavailable)?)
++            .ok_or(crate::Error::NativeReaderTestChannelUnavailable)?;
++        if !inner.reader_metadata || inner.reader_test_state.load(Ordering::Acquire)!=2 || inner.reader_test_source.get_mut().is_none(){return Err(crate::Error::NativeReaderTestChannelUnavailable);}
++        // Both actual Boxes include independent real paid label allocations.
++        // Their fees conservatively stay in Source Info until its real free;
++        // they cannot be quoted again as surviving captures or another payer.
++        drop(inner.on_message.take());drop(inner.on_drop.take());Ok(())
++    }
++    #[cfg(all(target_os="macos",feature="wry",feature="native-reader-test-oracle"))]
++    #[doc(hidden)]
++    pub fn reader_metadata_routes_detached(&self)->bool {
++        let inner=self.inner();inner.reader_metadata && inner.reader_test_state.load(Ordering::Acquire)==2 && inner.on_message.is_none() && inner.on_drop.is_none()
++    }
++    #[cfg(all(target_os="macos",feature="wry",feature="native-reader-test-oracle"))]
++    #[doc(hidden)]
++    pub fn reader_metadata_clone_cut_is_refused(&self)->bool {
++        let mut clone=self.clone();clone.detach_reader_metadata_ordinary_routes().is_err()
++    }
++    #[cfg(all(target_os="macos",feature="wry",feature="native-reader-test-oracle"))]
++    #[doc(hidden)]
++    pub fn reader_metadata_clone_refuses_before_body(&self)->bool {
++        struct Body<'a>(&'a std::sync::atomic::AtomicBool);
++        impl IpcResponse for Body<'_>{fn body(self)->crate::Result<InvokeResponseBody>{self.0.store(true,Ordering::SeqCst);Ok(InvokeResponseBody::Json("{}".into()))}}
++        let called=std::sync::atomic::AtomicBool::new(false);
++        let channel:Channel<Body<'_>>=self.clone().reader_test_into_send();
++        channel.send(Body(&called)).is_err() && !called.load(Ordering::SeqCst)
++    }
++
++    /// Bind only the already-paid finite input receipt to THIS actual source.
++    /// No original identity is synthesized from a callback or descriptor.
++    #[cfg(all(target_os="macos",feature="wry"))]
++    #[doc(hidden)]
++    pub fn bind_reader_metadata_input<C:tauri_runtime_wry::wry::native_reader_metadata_input::ReaderMetadataInputIdentity>(
++        &self,pending:&mut tauri_runtime_wry::wry::native_reader_metadata_input::PreparedMetadataInput<C>,
++    )->crate::Result<()>{
++        let inner=self.inner();
++        if !inner.reader_metadata || inner.reader_test_state.load(Ordering::Acquire)!=2 || inner.on_message.is_some() || inner.on_drop.is_some(){return Err(crate::Error::NativeReaderTestChannelUnavailable);}
++        unsafe{(&*inner.reader_test_source.get()).as_ref()}.ok_or(crate::Error::NativeReaderTestChannelUnavailable)?.bind_metadata_input(pending).map_err(|_|crate::Error::NativeReaderTestChannelUnavailable)
++    }
++
++    /// The channel identifier.
++    pub fn id(&self) -> u32 {
++        self.inner().id
++    }
++
++    /// Sends the given data through the channel.
++    pub fn send(&self, data: TSend) -> crate::Result<()>
++    where
++        TSend: IpcResponse,
++    {
++        #[cfg(all(target_os="macos",feature="wry"))]
++        if self.inner().reader_test_state.load(Ordering::Acquire)!=0 {
++            // Adopted events must use the named native source. This gate is
++            // shared by every clone and precedes any data.body allocation.
++            return Err(crate::Error::NativeReaderTestChannelUnavailable);
++        }
++        #[cfg(all(target_os = "macos", feature = "wry"))]
++        if let Some(counter) = &self.inner().reader_test_counter {
++            // Every Channel clone shares this actual gate. Refuse before JSON/Vec
++            // encoding; an existing watch flag alone cannot exclude another sender.
++            let mut permit = counter
++                .begin_ordinary()
++                .map_err(|_| crate::Error::NativeReaderTestChannelUnavailable)?;
++            let body = data.body()?;
++            let index = permit
++                .commit_index()
++                .map_err(|_| crate::Error::NativeReaderTestChannelUnavailable)?;
++            return self.inner().on_message.as_ref().ok_or(crate::Error::NativeReaderTestChannelUnavailable)?.on_message(body, Some(index));
++        }
++        self.inner().on_message.as_ref().expect("ordinary Channel has its original callback").on_message(data.body()?, None)
++    }
+ }
+ 
+ impl<'de, R: Runtime, TSend> CommandArg<'de, R> for Channel<TSend> {
+-  /// Grabs the [`Webview`] from the [`CommandItem`] and returns the associated [`Channel`].
+-  fn from_command(command: CommandItem<'de, R>) -> Result<Self, InvokeError> {
+-    let name = command.name;
+-    let arg = command.key;
+-    let webview = command.message.webview();
+-    let value: String =
+-      Deserialize::deserialize(command).map_err(|e| crate::Error::InvalidArgs(name, arg, e))?;
+-    JavaScriptChannelId::from_str(&value)
++    /// Grabs the [`Webview`] from the [`CommandItem`] and returns the associated [`Channel`].
++    fn from_command(command: CommandItem<'de, R>) -> Result<Self, InvokeError> {
++        let name = command.name;
++        let arg = command.key;
++        let message = command.message;
++        #[cfg(all(target_os="macos",feature="wry"))]
++        if command.key=="onEvent" {
++            if let super::InvokeBody::Json(value)=message.payload() {
++                if let Some(value)=value.get(command.key).and_then(serde_json::Value::as_str) {
++                    if let Ok(id)=JavaScriptChannelId::from_str(value) {
++                        if let Some(channel)=message.take_reader_test_channel(id.0.0){return Ok(channel);}
++                    }
++                }
++            }
++        }
++        let webview = message.webview();
++        let value: String = Deserialize::deserialize(command)
++            .map_err(|e| crate::Error::InvalidArgs(name, arg, e))?;
++        JavaScriptChannelId::from_str(&value)
+       .map(|id| id.channel_on(webview))
+       .map_err(|_| {
+         InvokeError::from(format!(
+ 	        "invalid channel value `{value}`, expected a string in the `{IPC_PAYLOAD_PREFIX}ID` format"
+ 	      ))
+       })
+-  }
++    }
+ }
+ 
+ #[command(root = "crate")]
+ fn fetch(
+-  request: Request<'_>,
+-  cache: State<'_, ChannelDataIpcQueue>,
++    request: Request<'_>,
++    cache: State<'_, ChannelDataIpcQueue>,
+ ) -> Result<Response, &'static str> {
+-  if let Some(id) = request
+-    .headers()
+-    .get(CHANNEL_ID_HEADER_NAME)
+-    .and_then(|v| v.to_str().ok())
+-    .and_then(|id| id.parse().ok())
+-  {
+-    if let Some(data) = cache.0.lock().unwrap().remove(&id) {
+-      Ok(Response::new(data))
++    if let Some(id) = request
++        .headers()
++        .get(CHANNEL_ID_HEADER_NAME)
++        .and_then(|v| v.to_str().ok())
++        .and_then(|id| id.parse().ok())
++    {
++        if let Some(data) = cache.0.lock().unwrap().remove(&id) {
++            Ok(Response::new(data))
++        } else {
++            Err("data not found")
++        }
+     } else {
+-      Err("data not found")
+-    }
+-  } else {
+-    Err("missing channel id header")
+-  }
++        Err("missing channel id header")
++    }
+ }
+ 
+ pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
+-  PluginBuilder::new(CHANNEL_PLUGIN_NAME)
+-    .invoke_handler(crate::generate_handler![
+-      #![plugin(__TAURI_CHANNEL__)]
+-      fetch
+-    ])
+-    .build()
+-}
++    PluginBuilder::new(CHANNEL_PLUGIN_NAME)
++        .invoke_handler(crate::generate_handler![
++          #![plugin(__TAURI_CHANNEL__)]
++          fetch
++        ])
++        .build()
++}
++
++#[cfg(all(test, target_os = "macos", feature = "wry"))]
++mod reader_test_counter_tests {
++    use super::*;
++    use std::sync::atomic::AtomicUsize;
++    struct TrackedBody(Arc<AtomicUsize>);
++    impl IpcResponse for TrackedBody {
++        fn body(self) -> crate::Result<InvokeResponseBody> {
++            self.0.fetch_add(1, Ordering::SeqCst);
++            Ok(InvokeResponseBody::Json("{}".into()))
++        }
++    }
++    fn source_channel() -> (Channel<TrackedBody>, Arc<Mutex<Vec<usize>>>) {
++        let observed = Arc::new(Mutex::new(Vec::new()));
++        let receiving = Arc::clone(&observed);
++        let counter = Arc::new(ReaderTestChannelCounter::ordinary());
++        let channel = Channel::new_with_id(
++            77,
++            Box::new(move |_: InvokeResponseBody, index: Option<usize>| {
++                receiving.lock().unwrap().push(index.unwrap());
++                Ok(())
++            }),
++            None,
++            Some(counter),
++        );
++        (channel, observed)
++    }
++    #[test]
++    fn same_channel_clone_pause_refuses_before_body_encoding_then_known_refusal_has_no_gap() {
++        // Real Channel implementation, synthetic ordinary source controls only;
++        // this test grants no native origin/payment/Source qualification.
++        let (channel, observed) = source_channel();
++        let calls = Arc::new(AtomicUsize::new(0));
++        let mut pause = unsafe { channel.pause_reader_test_source() }.unwrap();
++        let clone = channel.clone();
++        let attempted = Arc::clone(&calls);
++        assert!(
++            std::thread::spawn(move || clone.send(TrackedBody(attempted)).is_err())
++                .join()
++                .unwrap()
++        );
++        assert_eq!(
++            calls.load(Ordering::SeqCst),
++            0,
++            "paused data.body must not allocate/encode"
++        );
++        pause.refuse_before_eval().unwrap();
++        channel.send(TrackedBody(calls.clone())).unwrap();
++        assert_eq!(calls.load(Ordering::SeqCst), 1);
++        assert_eq!(*observed.lock().unwrap(), [0]);
++    }
++    #[test]
++    fn ordinary_clone_cannot_cross_native_cas_until_actual_eval_completes() {
++        let (channel, observed) = source_channel();
++        let calls = Arc::new(AtomicUsize::new(0));
++        let mut pause = unsafe { channel.pause_reader_test_source() }.unwrap();
++        let commit = pause.commit_for_eval().unwrap();
++        assert!(channel.clone().send(TrackedBody(calls.clone())).is_err());
++        assert_eq!(calls.load(Ordering::SeqCst), 0);
++        commit.complete();
++        channel.send(TrackedBody(calls.clone())).unwrap();
++        assert_eq!(
++            *observed.lock().unwrap(),
++            [1],
++            "native event used exact prior index zero"
++        );
++    }
++}
++
++#[cfg(all(test,target_os="macos",feature="wry"))]
++mod metadata_callback_cut_tests {
++    use super::*;
++    #[test]
++    fn ordinary_channel_cut_refuses_and_keeps_real_fn_semantics(){
++        let calls=Arc::new(std::sync::atomic::AtomicUsize::new(0));let observing=calls.clone();
++        let mut channel:Channel<InvokeResponseBody>=Channel::new(move |_|{observing.fetch_add(1,Ordering::SeqCst);Ok(())});
++        assert!(channel.inner().on_message.is_some());assert!(channel.detach_reader_metadata_ordinary_routes().is_err());
++        let clone=channel.clone();assert!(channel.detach_reader_metadata_ordinary_routes().is_err());
++        clone.send(InvokeResponseBody::Json("{}".into())).unwrap();drop(clone);
++        channel.send(InvokeResponseBody::Json("{}".into())).unwrap();assert_eq!(calls.load(Ordering::SeqCst),2);assert!(channel.inner().on_message.is_some());
++    }
++}
+--- a/src/ipc/mod.rs
++++ b/src/ipc/mod.rs
+@@ -19,6 +19,17 @@
+ use serde_json::Value as JsonValue;
+ pub use serialize_to_javascript::Options as SerializeOptions;
+ use tauri_macros::default_runtime;
++/// Original-owning native response carrier; creates no source or allowance.
++pub use tauri_runtime::native_response;
++#[cfg(all(target_os="macos",feature="wry"))]
++#[doc(hidden)]
++pub use tauri_runtime_wry::wry::{native_reader_test_channel_source as reader_test_channel_source,native_response as reader_test_native_response};
++#[cfg(all(target_os="macos",feature="wry"))]
++#[doc(hidden)]
++pub use tauri_runtime_wry::wry::native_reader_test::ReaderTestPhase as NativeReaderTestPhase;
++#[cfg(all(target_os="macos",feature="wry"))]
++#[doc(hidden)]
++pub use tauri_runtime_wry::wry::native_reader_test_job as reader_test_job;
+ use tauri_utils::acl::resolved::ResolvedCommand;
+ 
+ use crate::{webview::Webview, Runtime, StateManager};
+@@ -29,6 +40,9 @@
+ pub(crate) mod channel;
+ mod command;
+ pub(crate) mod format_callback;
++pub mod native_ingress;
++#[cfg(all(target_os = "macos", feature = "wry"))]
++mod borrowed_reader_channel;
+ pub(crate) mod protocol;
+ 
+ pub use authority::{
+@@ -93,6 +107,8 @@
+   }
+ }
+ 
++/// Paid native response owners; no account or source constructor.
++
+ /// Possible values of an IPC response.
+ #[derive(Debug, Clone)]
+ #[cfg_attr(test, derive(PartialEq))]
+@@ -101,6 +117,8 @@
+   Json(String),
+   /// Bytes payload.
+   Raw(Vec<u8>),
++  /// Typed same-original native ownership. No automatic serialization/copy.
++  Native(tauri_runtime::native_response::NativeOwnedResponseBody),
+ }
+ 
+ impl From<String> for InvokeResponseBody {
+@@ -136,6 +154,12 @@
+     match self {
+       Self::Json(v) => serde_json::from_str(&v),
+       Self::Raw(v) => T::deserialize(v.into_deserializer()),
++      Self::Native(body) => {
++        body.retain_unqualified();
++        Err(<serde_json::Error as serde::de::Error>::custom(
++          "native response cannot be deserialized",
++        ))
++      }
+     }
+   }
+ }
+@@ -198,6 +222,13 @@
+ }
+ 
+ impl Response {
++  /// Preserves the actual original native owner through protocol/backend handoff.
++  pub fn new_native(body: native_response::NativeOwnedResponseBody) -> Self {
++    Self {
++      body: InvokeResponseBody::Native(body),
++    }
++  }
++
+   /// Defines a response with the given body.
+   pub fn new(body: impl Into<InvokeResponseBody>) -> Self {
+     Self { body: body.into() }
+@@ -496,6 +527,8 @@
+ #[default_runtime(crate::Wry, wry)]
+ #[derive(Debug)]
+ pub struct InvokeMessage<R: Runtime> {
++  #[cfg(all(target_os = "macos", feature = "wry"))]
++  pub(crate) reader_test_channel: native_ingress::ReaderTestInvokeChannel,
+   /// The webview that received the invoke message.
+   pub(crate) webview: Webview<R>,
+   /// Application managed state.
+@@ -511,6 +544,8 @@
+ impl<R: Runtime> Clone for InvokeMessage<R> {
+   fn clone(&self) -> Self {
+     Self {
++      #[cfg(all(target_os = "macos", feature = "wry"))]
++      reader_test_channel: native_ingress::ReaderTestInvokeChannel::new(None),
+       webview: self.webview.clone(),
+       state: self.state.clone(),
+       command: self.command.clone(),
+@@ -530,6 +565,8 @@
+     headers: HeaderMap,
+   ) -> Self {
+     Self {
++      #[cfg(all(target_os = "macos", feature = "wry"))]
++      reader_test_channel: native_ingress::ReaderTestInvokeChannel::new(None),
+       webview,
+       state,
+       command,
+@@ -538,6 +575,11 @@
+     }
+   }
+ 
++  /// Move the actual original-paid prepared Channel at most once. Cloning
++  /// the InvokeMessage never clones its native custody or affine ownership.
++  #[cfg(all(target_os="macos",feature="wry"))]
++  pub(crate) fn take_reader_test_channel<T>(&self,callback:u32)->Option<Channel<T>>{self.reader_test_channel.take(callback)}
++
+   /// The invoke command.
+   #[inline(always)]
+   pub fn command(&self) -> &str {
+@@ -605,3 +647,11 @@
+     assert_eq!(raw.deserialize::<Vec<u8>>().unwrap(), values);
+   }
+ }
++
++#[cfg(all(target_os="macos",feature="wry"))]
++#[doc(hidden)]
++pub use tauri_runtime_wry::wry::native_reader_metadata_input as reader_metadata_input;
++
++#[cfg(all(target_os="macos",feature="wry",feature="native-reader-test-oracle"))]
++#[doc(hidden)]
++pub fn reader_metadata_input_observation()->(usize,usize){tauri_runtime_wry::wry::native_reader_test_input::metadata_input_observation()}
+--- /dev/null
++++ b/src/ipc/native_ingress.rs
+@@ -0,0 +1,454 @@
++//! Trusted pre-callback native invocation seam. No registration or return value
++//! qualifies a Source/profile, original payment, native platform or responder.
++use crate::{Runtime, UriSchemeResponder, Webview, webview::InvokeRequest};
++
++/// Borrowed only after the real source performs local-origin, invoke-key and
++/// Window/Webview ACL checks. There is no public constructor or owned input.
++pub struct NativeInvokeContext<'a, R: Runtime> {
++  pub(crate) webview: &'a Webview<R>,
++  pub(crate) request: &'a InvokeRequest,
++  pub(crate) uri: &'a http::Uri,
++}
++impl<R: Runtime> NativeInvokeContext<'_, R> {
++  /// The actual already-authorized Webview, borrowed without a new owner.
++  pub fn webview(&self) -> &Webview<R> {
++    self.webview
++  }
++  /// The original command name, borrowed without cloning.
++  pub fn command(&self) -> &str {
++    &self.request.cmd
++  }
++  /// The original first-decoded body, never deserialized again here.
++  pub fn body(&self) -> &super::InvokeBody {
++    &self.request.body
++  }
++  /// The full original URI supplied on this custom-protocol request.
++  pub fn original_uri(&self) -> &http::Uri {
++    self.uri
++  }
++}
++/// # Safety
++/// The concrete controller Box and every new capture must be prepaid from the
++/// one actual current before construction. Its consuming method must physically
++/// free its shell before returning its original loan. Handoff may use only a
++/// completely qualified native responder; existing framework controls are NOT
++/// adopted by this API. An unqualified preparer must return Ordinary BEFORE
++/// issuing a current, so the existing actionable refusal remains unchanged.
++/// No original Map/Uri may be captured; the protocol destroys both beforehand.
++pub unsafe trait PreparedNativeInvoke: Send + 'static {
++  /// Consume the paid controller after original input destruction and use
++  /// only the completely qualified native response path.
++  fn handoff(self: Box<Self>, responder: UriSchemeResponder);
++}
++/// Native pre-callback disposition. An unqualified caller must choose the
++/// ordinary path before issuing a current; it cannot consume a request silently.
++pub enum NativeInvokePreparation {
++  /// Leave the original request unchanged on its ordinary route.
++  Ordinary,
++  /// Qualified setup did not reach native dispatch; settle once with a fixed
++  /// ordinary pre-admission refusal, never reenter the command/new current.
++  RejectedBeforeNativeDispatch,
++  /// A genuine original-paid immediate owned rejection, no blocking RPC/task.
++  Response(tauri_runtime::native_response::NativeOwnedResponseBody),
++  /// Genuine prepaid concrete controller; no implicit Box allocation here.
++  Prepared(Box<dyn PreparedNativeInvoke>),
++}
++/// Install once with existing Builder::manage, before requests. Two plain code
++/// pointers allocate no per-call registry, closure, Arc, account or allowance.
++/// Only custom non-plugin commands and the native custom-protocol lane qualify
++/// for these checks; post-message fallback remains outside the native family.
++pub struct NativeInvokePreparer<R: Runtime> {
++  /// Source-checked allocation-free selection on the borrowed command.
++  pub matches: fn(&str) -> bool,
++  /// Authorize and prepay every new owner using this actual borrowed context.
++  pub prepare: for<'a> fn(NativeInvokeContext<'a, R>) -> NativeInvokePreparation,
++  #[cfg(all(target_os = "macos", feature = "wry"))]
++  pub prepare_http:
++    for<'a> fn(NativeHttpInvokeContext<'a, R>) -> tauri_runtime::webview::NativeHttpPreparation,
++}
++
++/// Install this static selector only with the complete original-paid actual
++/// Channel preparer. Absence keeps this borrowed input lane closed.
++#[cfg(all(target_os = "macos", feature = "wry"))]
++pub struct NativeReaderTestChannelInput<R: Runtime> {
++  /// Exact source-selected custom command, never an account or Source token.
++  pub command: &'static str,
++  /// Same UI stack, true original finance and constructor payment before any native owner.
++  pub prepare: for<'a> fn(
++    NativeReaderTestChannelContext<'a, R>,
++  ) -> Result<super::Channel<super::InvokeResponseBody>, &'static str>,
++}
++#[cfg(all(target_os = "macos", feature = "wry"))]
++/// Actual authorized UI input borrowed on the same original handler stack.
++/// Construction is source-private; this context alone grants no money or Source.
++pub struct NativeReaderTestChannelContext<'a, R: Runtime> {
++  pub(crate) webview: &'a Webview<R>,
++  pub(crate) input: &'a dyn tauri_runtime::webview::ReaderTestBorrowedInput,
++  pub(crate) matched: super::borrowed_reader_channel::ReaderInputMatch,
++}
++#[cfg(all(target_os = "macos", feature = "wry"))]
++impl<R: Runtime> NativeReaderTestChannelContext<'_, R> {
++  /// Actual authorized Webview, borrowed from the ordinary input route.
++  pub fn webview(&self) -> &Webview<R> {
++    self.webview
++  }
++  /// Compare only with an actual stored pending Open id; this issues no money.
++  pub fn matches_open(&self, actual: &str) -> bool {
++    self.matched.matches_open(self.input, actual)
++  }
++  /// Fixed native control selector, not source or financial authority.
++  pub fn phase(&self) -> tauri_runtime_wry::wry::native_reader_test::ReaderTestPhase {
++    self.matched.phase
++  }
++  /// Callback of this same borrowed input; only a code route identifier.
++  pub fn channel_id(&self) -> super::JavaScriptChannelId {
++    super::JavaScriptChannelId(super::CallbackFn(self.matched.callback))
++  }
++  /// Actual dispatch Promise callbacks, only when the complete existing finite
++  /// empty-Open grammar also matches. IDs grant no Source, Task or finance.
++  pub fn fixed_metadata_callbacks(&self) -> Option<(u32, u32)> {
++    let key = crate::sealed::ManagerBase::manager(self.webview).invoke_key();
++    let matched = super::borrowed_reader_channel::fixed_metadata_input(
++      self.input,
++      key,
++      "dispatch_format_operation",
++    )?;
++    if matched.callback() != self.matched.callback {
++      return None;
++    }
++    Some((matched.promise, matched.error))
++  }
++  /// Called ONLY inside the actual paid Channel constructor, after all genuine
++  /// original reservations. No native owner existed before this stack visit.
++  pub fn bind_channel(
++    &self,
++    slot: &mut Option<tauri_runtime_wry::wry::native_reader_test::ReaderTestBinding>,
++  ) -> Result<(), tauri_runtime_wry::wry::native_response::NativeResponseError> {
++    if slot.is_some() {
++      return Err(tauri_runtime_wry::wry::native_response::NativeResponseError::Closed);
++    }
++    let taken = self
++      .input
++      .bind_channel(self.matched.callback, 0, &mut |value| {
++        if let Some(binding) = value
++          .downcast_mut::<Option<tauri_runtime_wry::wry::native_reader_test::ReaderTestBinding>>()
++        {
++          *slot = binding.take();
++        }
++      });
++    if taken && slot.is_some() {
++      Ok(())
++    } else {
++      Err(tauri_runtime_wry::wry::native_response::NativeResponseError::Closed)
++    }
++  }
++}
++
++#[cfg(all(target_os = "macos", feature = "wry"))]
++pub(crate) struct ReaderTestInvokeBinding {
++  claimed: std::sync::atomic::AtomicBool,
++  present: bool,
++  binding:
++    std::cell::UnsafeCell<Option<tauri_runtime_wry::wry::native_reader_test::ReaderTestBinding>>,
++}
++#[cfg(all(target_os = "macos", feature = "wry"))]
++impl ReaderTestInvokeBinding {
++  pub(crate) fn new(
++    binding: Option<tauri_runtime_wry::wry::native_reader_test::ReaderTestBinding>,
++  ) -> Self {
++    Self {
++      claimed: std::sync::atomic::AtomicBool::new(false),
++      present: binding.is_some(),
++      binding: std::cell::UnsafeCell::new(binding),
++    }
++  }
++  pub(crate) fn is_present(&self) -> bool {
++    self.present && !self.claimed.load(std::sync::atomic::Ordering::Acquire)
++  }
++  pub(crate) fn with_paid_slot<T>(
++    &self,
++    f: impl FnOnce(&mut Option<tauri_runtime_wry::wry::native_reader_test::ReaderTestBinding>) -> T,
++  ) -> Option<T> {
++    use std::sync::atomic::Ordering;
++    self
++      .claimed
++      .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
++      .ok()?;
++    let slot = unsafe { &mut *self.binding.get() };
++    let result = f(slot);
++    // Known pre-constructor refusal preserves the exact capsule and reopens
++    // its private one-shot; committed/unknown ownership can never be reclaimed.
++    if slot.is_some() {
++      self.claimed.store(false, Ordering::Release);
++    }
++    Some(result)
++  }
++}
++// SAFETY: Atomic claim gives exclusive Option access; Drop has exclusive self.
++// The actual binding is Send and exposes no off-UI WK/NSURL operation.
++#[cfg(all(target_os = "macos", feature = "wry"))]
++unsafe impl Sync for ReaderTestInvokeBinding {}
++
++#[cfg(all(target_os = "macos", feature = "wry"))]
++impl std::fmt::Debug for ReaderTestInvokeBinding {
++  fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++    formatter.write_str("ReaderTestInvokeBinding")
++  }
++}
++
++#[cfg(all(target_os = "macos", feature = "wry"))]
++pub(crate) struct ReaderTestInvokeChannel {
++  claimed: std::sync::atomic::AtomicBool,
++  channel: std::cell::UnsafeCell<Option<super::Channel<super::InvokeResponseBody>>>,
++}
++#[cfg(all(target_os = "macos", feature = "wry"))]
++impl ReaderTestInvokeChannel {
++  pub(crate) fn new(channel: Option<super::Channel<super::InvokeResponseBody>>) -> Self {
++    Self {
++      claimed: std::sync::atomic::AtomicBool::new(false),
++      channel: std::cell::UnsafeCell::new(channel),
++    }
++  }
++  pub(crate) fn take<T>(&self, callback: u32) -> Option<super::Channel<T>> {
++    use std::sync::atomic::Ordering;
++    self
++      .claimed
++      .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
++      .ok()?;
++    let slot = unsafe { &mut *self.channel.get() };
++    if slot.as_ref().is_none_or(|channel| channel.id() != callback) {
++      self.claimed.store(false, Ordering::Release);
++      return None;
++    }
++    slot.take().map(super::Channel::reader_test_into_send)
++  }
++}
++// SAFETY: same atomic once claim serializes Option access, exclusive Drop owns
++// the slot. The actual Channel already owns its original-paid CFSource cleanup.
++#[cfg(all(target_os = "macos", feature = "wry"))]
++unsafe impl Sync for ReaderTestInvokeChannel {}
++#[cfg(all(target_os = "macos", feature = "wry"))]
++impl std::fmt::Debug for ReaderTestInvokeChannel {
++  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++    f.write_str("ReaderTestInvokeChannel")
++  }
++}
++
++/// Fixed metadata input borrowed before the ordinary decoder. Its constructor
++/// stays source-private; only true key/local root/Window ACL may create it.
++#[cfg(all(target_os = "macos", feature = "wry"))]
++pub struct NativeReaderMetadataContext<'a, R: Runtime> {
++  pub(crate) webview: &'a Webview<R>,
++  pub(crate) input: &'a dyn tauri_runtime::webview::ReaderTestBorrowedInput,
++  pub(crate) matched: super::borrowed_reader_channel::FixedReaderMetadataMatch,
++}
++#[cfg(all(target_os = "macos", feature = "wry"))]
++impl<R: Runtime> NativeReaderMetadataContext<'_, R> {
++  pub fn webview(&self) -> &Webview<R> {
++    self.webview
++  }
++  pub fn matches_open(&self, actual: &str) -> bool {
++    self.matched.matches_open(self.input, actual)
++  }
++  pub fn matches_operation(&self, actual: &str) -> bool {
++    self.matched.matches_operation(self.input, actual)
++  }
++  pub fn phase(&self) -> Option<tauri_runtime_wry::wry::native_reader_test::ReaderTestPhase> {
++    self.matched.phase()
++  }
++  /// Borrowed explicit native fault selector; no Task or Source is minted.
++  pub fn withhold_dispatch_ack(&self)->bool {self.matched.withhold_dispatch_ack()}
++
++  pub fn promise_callbacks(&self) -> (u32, u32) {
++    (self.matched.promise, self.matched.error)
++  }
++  pub fn channel_id(&self) -> super::JavaScriptChannelId {
++    super::JavaScriptChannelId(super::CallbackFn(self.matched.callback()))
++  }
++  pub fn bind_channel(
++    &self,
++    slot: &mut Option<tauri_runtime_wry::wry::native_reader_test::ReaderTestBinding>,
++  ) -> Result<(), tauri_runtime_wry::wry::native_response::NativeResponseError> {
++    use tauri_runtime_wry::wry::native_response::NativeResponseError as E;
++    if slot.is_some() {
++      return Err(E::Closed);
++    }
++    let taken = self
++      .input
++      .bind_channel(self.matched.callback(), 0, &mut |value| {
++        if let Some(binding) = value
++          .downcast_mut::<Option<tauri_runtime_wry::wry::native_reader_test::ReaderTestBinding>>()
++        {
++          *slot = binding.take();
++        }
++      });
++    if taken && slot.is_some() {
++      Ok(())
++    } else {
++      Err(E::Closed)
++    }
++  }
++}
++
++/// Fixed before-owned native source selector. It remains unregistered until
++/// its actual input, push/Reached/Release/retirement cohorts are qualified.
++#[cfg(all(target_os = "macos", feature = "wry"))]
++pub struct NativeReaderMetadataInput<R: Runtime> {
++  pub command: &'static str,
++  pub prepare: for<'a> fn(
++    NativeReaderMetadataContext<'a, R>,
++  ) -> Option<
++    tauri_runtime_wry::wry::native_reader_metadata_input::ReaderMetadataInputOutcome,
++  >,
++}
++#[cfg(all(target_os = "macos", feature = "wry"))]
++impl<R: Runtime> NativeReaderMetadataContext<'_, R> {
++  #[cfg(feature = "native-reader-test-oracle")]
++  pub fn observe_before_owned_fixture(&self) {
++    self.input.observe_metadata_fixture();
++  }
++  #[cfg(feature = "native-reader-test-oracle")]
++  pub fn probe_foreign_metadata_visitor(&self) -> bool {
++    !self.input.handoff_metadata(&mut |target| {
++      if let Some(slot) = target.downcast_mut::<Option<u8>>() {
++        *slot = Some(1);
++      }
++    })
++  }
++  pub fn channel_callback(&self) -> u32 {
++    self.matched.callback()
++  }
++  pub fn recipient_current(&self) -> bool {
++    self
++      .webview
++      .permits_borrowed_reader_channel(self.input, "dispatch_format_operation")
++  }
++}
++
++/// Authenticated borrowed release on the FIRST selected WK message. No owned
++/// request/URI/JSON is built, and this context is never a financial witness.
++#[cfg(all(target_os = "macos", feature = "wry"))]
++pub struct NativeReaderReleaseContext<'a, R: Runtime> {
++  pub(crate) webview: &'a Webview<R>,
++  pub(crate) input: &'a dyn tauri_runtime::webview::ReaderTestBorrowedInput,
++  pub(crate) matched: super::borrowed_reader_channel::FixedReaderReleaseMatch,
++}
++#[cfg(all(target_os = "macos", feature = "wry"))]
++impl<R: Runtime> NativeReaderReleaseContext<'_, R> {
++  pub fn webview(&self) -> &Webview<R> {
++    self.webview
++  }
++  pub fn matches_job(&self, job: &str) -> bool {
++    self.matched.matches_job(self.input, job)
++  }
++  pub fn matches_echo(
++    &self,
++    echo: tauri_runtime_wry::wry::native_reader_test_channel_source::ReaderTestEchoView<'_>,
++  ) -> bool {
++    self.matched.matches_echo(self.input, echo)
++  }
++  pub fn callbacks(&self) -> (u32, u32) {
++    (self.matched.promise, self.matched.error)
++  }
++  pub fn abort(&self) -> bool {
++    self.matched.abort
++  }
++}
++/// Remains unregistered until complete source/caller/native qualification.
++#[cfg(all(target_os = "macos", feature = "wry"))]
++pub struct NativeReaderReleaseInput<R: Runtime> {
++  pub command: &'static str,
++  pub prepare: for<'a> fn(
++    NativeReaderReleaseContext<'a, R>,
++  ) -> Option<
++    tauri_runtime_wry::wry::native_reader_metadata_input::ReaderMetadataInputOutcome,
++  >,
++}
++
++/// Borrowed finite result action. Selector bytes never become payment authority.
++#[cfg(all(target_os = "macos", feature = "wry"))]
++pub struct NativeHttpInvokeContext<'a, R: Runtime> {
++  pub(crate) webview: &'a Webview<R>,
++  pub(crate) input: &'a dyn tauri_runtime::webview::NativeHttpBorrowedInput,
++  pub(crate) matched: NativeHttpResultMatch<'a>,
++}
++#[cfg(all(target_os = "macos", feature = "wry"))]
++impl<R: Runtime> NativeHttpInvokeContext<'_, R> {
++  pub fn webview(&self) -> &Webview<R> {
++    self.webview
++  }
++  pub fn command(&self) -> &'static str {
++    self.matched.command()
++  }
++  pub fn projection_operation(&self) -> Option<&str> {
++    self.matched.operation
++  }
++  pub fn projection_payload(&self) -> Option<&[u8]> {
++    self.matched.payload
++  }
++  pub fn job_id(&self) -> &str {
++    self.matched.job
++  }
++  pub fn evidence_chunk(&self) -> Option<u32> {
++    self.matched.chunk
++  }
++  pub fn original_uri_len(&self) -> usize {
++    self.input.uri_len()
++  }
++  pub fn original_uri_ascii(&self, index: usize) -> Option<u8> {
++    self.input.uri_ascii(index)
++  }
++  pub fn actual_protocol_handler_layout(&self) -> std::alloc::Layout {
++    self.input.handler_layout()
++  }
++}
++#[cfg(all(target_os = "macos", feature = "wry"))]
++#[path = "borrowed_http_result.rs"]
++mod borrowed_http_result;
++#[cfg(all(target_os = "macos", feature = "wry"))]
++pub(crate) use borrowed_http_result::{NativeHttpResultMatch, borrowed_http_result};
++
++/// Exact native framework invoices carried by the SAME existing Controller.
++/// This enum is process-only and is never serialized or accepted from IPC.
++#[cfg(all(target_os = "macos", feature = "wry"))]
++pub enum NativeHttpTransportLoan {
++  Framework(tauri_runtime::native_response::NativeResponseReservation),
++  Backend(tauri_runtime_wry::wry::native_response::NativeResponseReservation),
++}
++#[cfg(all(target_os = "macos", feature = "wry"))]
++impl NativeHttpTransportLoan {
++  pub fn take_source(source: &mut dyn std::any::Any) -> Option<Self> {
++    if let Some(slot) =
++      source.downcast_mut::<Option<tauri_runtime::native_response::NativeResponseReservation>>()
++    {
++      return slot.take().map(Self::Framework);
++    }
++    source
++      .downcast_mut::<Option<tauri_runtime_wry::wry::native_response::NativeResponseReservation>>()?
++      .take()
++      .map(Self::Backend)
++  }
++  pub fn poison_original(&self) {
++    match self {
++      Self::Framework(loan) => loan.poison_original(),
++      Self::Backend(loan) => loan.poison_original(),
++    }
++  }
++}
++
++#[cfg(all(target_os = "macos", feature = "wry"))]
++pub use tauri_runtime::webview::{
++  NativeHttpPreparation, NativeHttpPrepared, UriSchemeProtocolResponse as NativeHttpResponse,
++};
++
++/// Pure source quantities of the selected runtime bridge; no native owner.
++#[cfg(all(target_os = "macos", feature = "wry"))]
++pub use tauri_runtime_wry::{
++  native_retained_http_source_layouts,
++  native_retained_response_bridge_source_layouts,
++};
++
++/// Component-only actual bridge, absent from production/default exports.
++#[cfg(all(target_os = "macos", feature = "wry", feature = "native-reader-test-oracle"))]
++#[doc(hidden)]
++pub use tauri_runtime_wry::native_retained_financial_bridge;
+--- a/src/ipc/protocol.rs
++++ b/src/ipc/protocol.rs
+@@ -4,18 +4,13 @@
+ 
+ use std::{borrow::Cow, sync::Arc};
+ 
+-use crate::{
+-  ipc::InvokeResponseBody,
+-  manager::AppManager,
+-  webview::{InvokeRequest, UriSchemeProtocolHandler},
+-  Runtime,
+-};
++use crate::{Runtime, ipc::InvokeResponseBody, manager::AppManager, webview::InvokeRequest};
+ use http::{
++  HeaderValue, Method, Request, StatusCode,
+   header::{
+     ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_ORIGIN, ACCESS_CONTROL_EXPOSE_HEADERS,
+     CONTENT_TYPE,
+   },
+-  HeaderValue, Method, Request, StatusCode,
+ };
+ use url::Url;
+ 
+@@ -32,11 +27,214 @@
+ pub fn message_handler<R: Runtime>(
+   manager: Arc<AppManager<R>>,
+ ) -> crate::runtime::webview::WebviewIpcHandler<crate::EventLoopMessage, R> {
+-  Box::new(move |webview, request| handle_ipc_message(request, &manager, &webview.label))
++  struct Handler<R: Runtime>(Arc<AppManager<R>>);
++  impl<R: Runtime> crate::runtime::webview::WebviewIpcSourceHandler<crate::EventLoopMessage, R>
++    for Handler<R>
++  {
++    fn on_message(
++      &self,
++      webview: crate::runtime::webview::DetachedWebview<crate::EventLoopMessage, R>,
++      request: Request<String>,
++    ) {
++      handle_ipc_message(
++        request,
++        &self.0,
++        &webview.label,
++        #[cfg(all(target_os = "macos", feature = "wry"))]
++        None,
++      );
++    }
++    #[cfg(target_os = "macos")]
++    fn before_owned_reader_test_input(
++      &self,
++      label: &str,
++      input: &dyn crate::runtime::webview::ReaderTestBorrowedInput,
++    ) -> crate::runtime::webview::ReaderTestIpcDecision {
++      #[cfg(feature = "wry")]
++      if std::any::TypeId::of::<R>() == std::any::TypeId::of::<crate::Wry>()
++        && input.supports_metadata_handoff()
++      {
++        if let Some(policy) = self
++          .0
++          .state
++          .try_get::<super::native_ingress::NativeReaderReleaseInput<R>>()
++        {
++          if let Some(matched) = super::borrowed_reader_channel::fixed_release_input(
++            input,
++            self.0.invoke_key(),
++            policy.command,
++          ) {
++            let webview = {
++              let webviews = self.0.webview.webviews_lock();
++              webviews
++                .get(label)
++                .filter(|webview| webview.permits_borrowed_reader_channel(input, policy.command))
++                .cloned()
++            };
++            if let Some(webview) = webview {
++              if let Some(outcome) =
++                (policy.prepare)(super::native_ingress::NativeReaderReleaseContext {
++                  webview: &webview,
++                  input,
++                  matched,
++                })
++              {
++                let mut pending = Some(outcome);
++                let accepted=input.handoff_metadata(&mut |target|{
++                                if let Some(slot)=target.downcast_mut::<Option<tauri_runtime_wry::wry::native_reader_metadata_input::ReaderMetadataInputOutcome>>(){if slot.is_none(){*slot=pending.take();}}
++                            });
++                if !accepted || pending.is_some() {
++                  if let Some(outcome) = pending {
++                    outcome.retain_unknown();
++                  }
++                }
++              }
++            }
++          }
++        }
++      }
++      #[cfg(feature = "wry")]
++      if std::any::TypeId::of::<R>() == std::any::TypeId::of::<crate::Wry>()
++        && input.supports_metadata_handoff()
++      {
++        if let Some(policy) = self
++          .0
++          .state
++          .try_get::<super::native_ingress::NativeReaderMetadataInput<R>>()
++        {
++          if let Some(matched) = super::borrowed_reader_channel::fixed_metadata_input(
++            input,
++            self.0.invoke_key(),
++            policy.command,
++          ) {
++            let webview = {
++              let webviews = self.0.webview.webviews_lock();
++              webviews
++                .get(label)
++                .filter(|webview| webview.permits_borrowed_reader_channel(input, policy.command))
++                .cloned()
++            };
++            if let Some(webview) = webview {
++              if let Some(outcome) =
++                (policy.prepare)(super::native_ingress::NativeReaderMetadataContext {
++                  webview: &webview,
++                  input,
++                  matched,
++                })
++              {
++                let mut pending = Some(outcome);
++                let accepted=input.handoff_metadata(&mut |target|{
++                                if let Some(slot)=target.downcast_mut::<Option<tauri_runtime_wry::wry::native_reader_metadata_input::ReaderMetadataInputOutcome>>(){
++                                    if slot.is_none(){*slot=pending.take();}
++                                }
++                            });
++                if !accepted || pending.is_some() {
++                  // Exact selected same-version visitor cannot
++                  // fail from an empty UI-only slot. Retain any
++                  // still-owned real source debt on corruption;
++                  // an already-filled typed slot remains owner.
++                  if let Some(outcome) = pending {
++                    outcome.retain_unknown();
++                  }
++                }
++              }
++            }
++          }
++        }
++      }
++      // Wry's typed original slot, not this enum, decides whether ownership
++      // actually transferred. No bare Handled/Consumed variant is introduced.
++      crate::runtime::webview::ReaderTestIpcDecision::Ordinary
++    }
++    #[cfg(target_os = "macos")]
++    fn on_message_with_native_input(
++      &self,
++      webview: crate::runtime::webview::DetachedWebview<crate::EventLoopMessage, R>,
++      request: Request<String>,
++      input: &dyn crate::runtime::webview::ReaderTestBorrowedInput,
++    ) {
++      handle_ipc_message(
++        request,
++        &self.0,
++        &webview.label,
++        #[cfg(feature = "wry")]
++        Some(input),
++      );
++      #[cfg(not(feature = "wry"))]
++      let _ = input;
++    }
++  }
++  Box::new(Handler(manager))
+ }
+ 
+-pub fn get<R: Runtime>(manager: Arc<AppManager<R>>) -> UriSchemeProtocolHandler {
+-  Box::new(move |label, request, responder| {
++/// Existing responder moved as a stack value; native output bypasses all
++/// ordinary Cow/header/encoder constructors and preserves its typed custodian.
++struct ProtocolResponder(crate::UriSchemeResponder);
++impl ProtocolResponder {
++  fn respond(self, mut response: http::Response<Cow<'static, [u8]>>) {
++    response
++      .headers_mut()
++      .insert(ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
++    response.headers_mut().insert(
++      ACCESS_CONTROL_EXPOSE_HEADERS,
++      HeaderValue::from_static(TAURI_RESPONSE_HEADER_NAME),
++    );
++    self.0.respond(response);
++  }
++  fn respond_native(self, body: tauri_runtime::native_response::NativeOwnedResponseBody) {
++    self.0.respond_native(body);
++  }
++}
++
++pub struct IpcProtocol<R: Runtime> {
++  manager: Arc<AppManager<R>>,
++}
++pub fn get<R: Runtime>(manager: Arc<AppManager<R>>) -> IpcProtocol<R> {
++  IpcProtocol { manager }
++}
++impl<R: Runtime> crate::runtime::webview::UriSchemeProtocolSource for IpcProtocol<R> {
++  #[cfg(target_os = "macos")]
++  fn before_owned_native_http(
++    &self,
++    label: &str,
++    input: &dyn crate::runtime::webview::NativeHttpBorrowedInput,
++  ) -> crate::runtime::webview::NativeHttpPreparation {
++    #[cfg(feature = "wry")]
++    if std::any::TypeId::of::<R>() == std::any::TypeId::of::<crate::Wry>() {
++      if let Some(matched) =
++        super::native_ingress::borrowed_http_result(input, self.manager.invoke_key())
++      {
++        let webviews = self.manager.webview.webviews_lock();
++        if let Some(webview) = webviews
++          .get(label)
++          .filter(|v| v.permits_borrowed_native_http(input, matched.command()))
++        {
++          if let Some(preparer) = self
++            .manager
++            .state
++            .try_get::<super::native_ingress::NativeInvokePreparer<R>>()
++          {
++            return (preparer.prepare_http)(super::native_ingress::NativeHttpInvokeContext {
++              webview,
++              input,
++              matched,
++            });
++          }
++        }
++      }
++    }
++    #[cfg(not(feature = "wry"))]
++    let _ = (label, input);
++    crate::runtime::webview::NativeHttpPreparation::Ordinary
++  }
++  fn on_request(
++    &self,
++    label: &str,
++    request: Request<Vec<u8>>,
++    responder: Box<dyn FnOnce(crate::runtime::webview::UriSchemeProtocolResponse) + Send>,
++  ) {
++    let manager = &self.manager;
++    let responder = crate::UriSchemeResponder(responder, false);
+     #[cfg(feature = "tracing")]
+     let span = tracing::trace_span!(
+       "ipc::request",
+@@ -45,22 +243,49 @@
+     )
+     .entered();
+ 
+-    let respond = move |mut response: http::Response<Cow<'static, [u8]>>| {
+-      response
+-        .headers_mut()
+-        .insert(ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+-      response.headers_mut().insert(
+-        ACCESS_CONTROL_EXPOSE_HEADERS,
+-        HeaderValue::from_static(TAURI_RESPONSE_HEADER_NAME),
+-      );
+-      responder.respond(response);
+-    };
++    let respond = ProtocolResponder(responder);
+ 
+     match *request.method() {
+       Method::POST => {
+         if let Some(webview) = manager.get_webview(label) {
+-          match parse_invoke_request(&manager, request) {
+-            Ok(request) => {
++          match parse_invoke_request_with_uri(&manager, request) {
++            Ok((request, original_uri)) => {
++              if let Some(preparer) = manager
++                .state
++                .try_get::<super::native_ingress::NativeInvokePreparer<R>>()
++              {
++                if (preparer.matches)(&request.cmd) && webview.permits_native_invoke(&request) {
++                  // This is before tracing JSON encoding and BEFORE the new
++                  // Box<OwnedInvokeResponder>, resolver Arc and command clones.
++                  let prepared = (preparer.prepare)(super::native_ingress::NativeInvokeContext {
++                    webview: &webview,
++                    request: &request,
++                    uri: &original_uri,
++                  });
++                  match prepared {
++                    super::native_ingress::NativeInvokePreparation::Ordinary => {}
++                    super::native_ingress::NativeInvokePreparation::RejectedBeforeNativeDispatch => {
++                      drop(request);drop(original_uri);
++                      let mut error=http::Response::new(Cow::Borrowed(&b"\"retainedNativePreparationUnavailable\""[..]));
++                      error.headers_mut().insert(CONTENT_TYPE,HeaderValue::from_static("application/json"));
++                      error.headers_mut().insert(TAURI_RESPONSE_HEADER_NAME,HeaderValue::from_static(TAURI_RESPONSE_HEADER_ERROR));
++                      respond.respond(error);return;
++                    }
++                    super::native_ingress::NativeInvokePreparation::Response(body) => {
++                      drop(request);drop(original_uri);respond.respond_native(body);return;
++                    }
++                    super::native_ingress::NativeInvokePreparation::Prepared(prepared) => {
++                      // Unknown original Map/Uri backing never enters a new
++                      // owned native controller, closure or blocking handoff.
++                      drop(request);
++                      drop(original_uri);
++                      prepared.handoff(respond.0);
++                      return;
++                    }
++                  }
++                }
++              }
++              drop(original_uri);
+               #[cfg(feature = "tracing")]
+               span.record(
+                 "request",
+@@ -96,6 +321,9 @@
+                       mime_type = tracing::field::Empty
+                     )
+                     .entered(),
++                    InvokeResponse::Ok(InvokeResponseBody::Native(_)) => {
++                      tracing::trace_span!("ipc::request::native_response").entered()
++                    }
+                     InvokeResponse::Err(e) => tracing::trace_span!(
+                       "ipc::request::response",
+                       error = format!("{e:?}"),
+@@ -118,6 +346,10 @@
+                       http::Response::new(v.into()),
+                       mime::APPLICATION_OCTET_STREAM,
+                     ),
++                    InvokeResponse::Ok(InvokeResponseBody::Native(body)) => {
++                      respond.respond_native(body);
++                      return;
++                    }
+                     InvokeResponse::Err(e) => (
+                       http::Response::new(serde_json::to_vec(&e.0).unwrap().into()),
+                       mime::APPLICATION_JSON,
+@@ -136,12 +368,12 @@
+                     HeaderValue::from_str(mime_type.essence_str()).unwrap(),
+                   );
+ 
+-                  respond(response);
++                  respond.respond(response);
+                 }),
+               );
+             }
+             Err(e) => {
+-              respond(
++              respond.respond(
+                 http::Response::builder()
+                   .status(StatusCode::INTERNAL_SERVER_ERROR)
+                   .header(CONTENT_TYPE, mime::TEXT_PLAIN.essence_str())
+@@ -151,7 +383,7 @@
+             }
+           }
+         } else {
+-          respond(
++          respond.respond(
+             http::Response::builder()
+               .status(StatusCode::INTERNAL_SERVER_ERROR)
+               .header(CONTENT_TYPE, mime::TEXT_PLAIN.essence_str())
+@@ -166,7 +398,7 @@
+         r.headers_mut()
+           .insert(ACCESS_CONTROL_ALLOW_HEADERS, HeaderValue::from_static("*"));
+ 
+-        respond(r);
++        respond.respond(r);
+       }
+ 
+       _ => {
+@@ -176,13 +408,20 @@
+           CONTENT_TYPE,
+           HeaderValue::from_str(mime::TEXT_PLAIN.essence_str()).unwrap(),
+         );
+-        respond(r);
++        respond.respond(r);
+       }
+     }
+-  })
++  }
+ }
+ 
+-fn handle_ipc_message<R: Runtime>(request: Request<String>, manager: &AppManager<R>, label: &str) {
++fn handle_ipc_message<R: Runtime>(
++  request: Request<String>,
++  manager: &AppManager<R>,
++  label: &str,
++  #[cfg(all(target_os = "macos", feature = "wry"))] native_input: Option<
++    &dyn crate::runtime::webview::ReaderTestBorrowedInput,
++  >,
++) {
+   let Some(webview) = manager.get_webview(label) else {
+     return;
+   };
+@@ -296,6 +535,45 @@
+ 
+   match message {
+     Ok(message) => {
++      #[cfg(all(target_os = "macos", feature = "wry"))]
++      let prepared_channel = if let (Some(input), Some(policy)) = (
++        native_input,
++        manager
++          .state
++          .try_get::<super::native_ingress::NativeReaderTestChannelInput<R>>(),
++      ) {
++        if std::any::TypeId::of::<R>() == std::any::TypeId::of::<crate::Wry>()
++          && message.cmd == policy.command
++          && webview.permits_borrowed_reader_channel(input, &message.cmd)
++        {
++          if let Some(matched) = super::borrowed_reader_channel::reader_input(
++            input,
++            manager.invoke_key(),
++            policy.command,
++          ) {
++            match (policy.prepare)(super::native_ingress::NativeReaderTestChannelContext {
++              webview: &webview,
++              input,
++              matched,
++            }) {
++              Ok(channel) => Some(channel),
++              Err(error) => {
++                let _ = webview.eval(
++                  super::format_callback::format(message.error, &error)
++                    .expect("fixed native refusal serializes"),
++                );
++                return;
++              }
++            }
++          } else {
++            None
++          }
++        } else {
++          None
++        }
++      } else {
++        None
++      };
+       let options = message.options.unwrap_or_default();
+ 
+       let request = InvokeRequest {
+@@ -311,7 +589,7 @@
+       #[cfg(feature = "tracing")]
+       let request_span = tracing::trace_span!("ipc::request::handle", cmd = request.cmd);
+ 
+-      webview.on_message(
++      webview.on_message_inner(
+         request,
+         Box::new(move |webview, cmd, response, callback, error| {
+           use crate::ipc::Channel;
+@@ -344,6 +622,7 @@
+           let mime_type = match &response {
+             InvokeResponse::Ok(InvokeResponseBody::Json(_)) => mime::APPLICATION_JSON,
+             InvokeResponse::Ok(InvokeResponseBody::Raw(_)) => mime::APPLICATION_OCTET_STREAM,
++            InvokeResponse::Ok(InvokeResponseBody::Native(_)) => mime::APPLICATION_OCTET_STREAM,
+             InvokeResponse::Err(_) => mime::APPLICATION_JSON,
+           };
+ 
+@@ -361,6 +640,9 @@
+               mime_type = mime_type.essence_str()
+             )
+             .entered(),
++            InvokeResponse::Ok(InvokeResponseBody::Native(_)) => {
++              tracing::trace_span!("ipc::request::native_response").entered()
++            }
+             InvokeResponse::Err(e) => tracing::trace_span!(
+               "ipc::request::response",
+               response = format!("{e:?}"),
+@@ -370,6 +652,10 @@
+           };
+ 
+           match response {
++            InvokeResponse::Ok(InvokeResponseBody::Native(body)) => {
++              // No JS String, format_callback, channel queue or native copy.
++              body.retain_unqualified();
++            }
+             InvokeResponse::Ok(InvokeResponseBody::Json(v)) => {
+               if !(cfg!(target_os = "macos") || cfg!(target_os = "ios"))
+                 && (v.starts_with('{') || v.starts_with('['))
+@@ -419,6 +705,8 @@
+             ),
+           }
+         }),
++        #[cfg(all(target_os = "macos", feature = "wry"))]
++        prepared_channel,
+       );
+     }
+     Err(e) => {
+@@ -433,10 +721,17 @@
+   }
+ }
+ 
++#[cfg(test)]
+ fn parse_invoke_request<R: Runtime>(
++  manager: &AppManager<R>,
++  request: http::Request<Vec<u8>>,
++) -> std::result::Result<InvokeRequest, String> {
++  parse_invoke_request_with_uri(manager, request).map(|(request, _)| request)
++}
++fn parse_invoke_request_with_uri<R: Runtime>(
+   #[allow(unused_variables)] manager: &AppManager<R>,
+   request: http::Request<Vec<u8>>,
+-) -> std::result::Result<InvokeRequest, String> {
++) -> std::result::Result<(InvokeRequest, http::Uri), String> {
+   #[allow(unused_mut)]
+   let (parts, mut body) = request.into_parts();
+ 
+@@ -547,7 +842,7 @@
+     invoke_key,
+   };
+ 
+-  Ok(payload)
++  Ok((payload, parts.uri))
+ }
+ 
+ #[cfg(test)]
+@@ -555,7 +850,7 @@
+   use std::str::FromStr;
+ 
+   use super::*;
+-  use crate::{ipc::InvokeBody, manager::AppManager, plugin::PluginStore, StateManager, Wry};
++  use crate::{StateManager, Wry, ipc::InvokeBody, manager::AppManager, plugin::PluginStore};
+   use http::header::*;
+   use serde_json::json;
+   use tauri_macros::generate_context;
+--- a/src/manager/webview.rs
++++ b/src/manager/webview.rs
+@@ -11,7 +11,7 @@
+ };
+ 
+ use serde::Serialize;
+-use serialize_to_javascript::{default_template, DefaultTemplate, Template};
++use serialize_to_javascript::{DefaultTemplate, Template, default_template};
+ use tauri_runtime::{
+   webview::{DetachedWebview, InitializationScript, PendingWebview},
+   window::DragDropEvent,
+@@ -20,19 +20,19 @@
+ use url::Url;
+ 
+ use crate::{
++  EventLoopMessage, EventTarget, Manager, Runtime, Scopes, UriSchemeContext, Webview, Window,
+   app::{GlobalWebviewEventListener, OnPageLoad, UriSchemeResponder, WebviewEvent},
+   ipc::InvokeHandler,
+   pattern::PatternJavascript,
+   sealed::ManagerBase,
+   webview::PageLoadPayload,
+-  EventLoopMessage, EventTarget, Manager, Runtime, Scopes, UriSchemeContext, Webview, Window,
+ };
+ 
+ #[cfg(any(target_os = "macos", target_os = "ios"))]
+ use crate::app::OnWebContentProcessTerminate;
+ 
+ use super::{
+-  window::{DragDropPayload, DRAG_DROP_EVENT, DRAG_ENTER_EVENT, DRAG_LEAVE_EVENT, DRAG_OVER_EVENT},
++  window::{DRAG_DROP_EVENT, DRAG_ENTER_EVENT, DRAG_LEAVE_EVENT, DRAG_OVER_EVENT, DragDropPayload},
+   {AppManager, EmitPayload},
+ };
+ 
+@@ -232,13 +232,20 @@
+       let protocol = protocol.clone();
+       let app_handle = manager.app_handle().clone();
+ 
+-      pending.register_uri_scheme_protocol(uri_scheme, move |webview_id, request, responder| {
+-        let context = UriSchemeContext {
+-          app_handle: &app_handle,
+-          webview_label: webview_id,
+-        };
+-        (protocol.handler)(context, request, UriSchemeResponder(responder))
+-      });
++      pending.register_uri_scheme_protocol(
++        uri_scheme,
++        move |webview_id: &str,
++              request: http::Request<Vec<u8>>,
++              responder: Box<
++          dyn FnOnce(crate::runtime::webview::UriSchemeProtocolResponse) + Send,
++        >| {
++          let context = UriSchemeContext {
++            app_handle: &app_handle,
++            webview_label: webview_id,
++          };
++          (protocol.handler)(context, request, UriSchemeResponder(responder, false))
++        },
++      );
+     }
+ 
+     let window_url = Url::parse(&pending.url).unwrap();
+@@ -271,17 +278,20 @@
+         window_origin.clone(),
+         web_resource_request_handler,
+       );
+-      pending.register_uri_scheme_protocol("tauri", move |webview_id, request, responder| {
+-        protocol(webview_id, request, UriSchemeResponder(responder))
+-      });
++      pending.register_uri_scheme_protocol(
++        "tauri",
++        move |webview_id: &str,
++              request: http::Request<Vec<u8>>,
++              responder: Box<
++          dyn FnOnce(crate::runtime::webview::UriSchemeProtocolResponse) + Send,
++        >| { protocol(webview_id, request, UriSchemeResponder(responder, false)) },
++      );
+       registered_scheme_protocols.push("tauri".into());
+     }
+ 
+     if !registered_scheme_protocols.contains(&"ipc".into()) {
+       let protocol = crate::ipc::protocol::get(manager.manager_owned());
+-      pending.register_uri_scheme_protocol("ipc", move |webview_id, request, responder| {
+-        protocol(webview_id, request, UriSchemeResponder(responder))
+-      });
++      pending.register_uri_scheme_protocol("ipc", protocol);
+       registered_scheme_protocols.push("ipc".into());
+     }
+ 
+@@ -341,9 +351,14 @@
+         .asset_protocol
+         .clone();
+       let protocol = crate::protocol::asset::get(asset_scope, window_origin.clone());
+-      pending.register_uri_scheme_protocol("asset", move |webview_id, request, responder| {
+-        protocol(webview_id, request, UriSchemeResponder(responder))
+-      });
++      pending.register_uri_scheme_protocol(
++        "asset",
++        move |webview_id: &str,
++              request: http::Request<Vec<u8>>,
++              responder: Box<
++          dyn FnOnce(crate::runtime::webview::UriSchemeProtocolResponse) + Send,
++        >| { protocol(webview_id, request, UriSchemeResponder(responder, false)) },
++      );
+     }
+ 
+     #[cfg(feature = "isolation")]
+@@ -362,9 +377,14 @@
+         window_origin,
+         use_https_scheme,
+       );
+-      pending.register_uri_scheme_protocol(schema, move |webview_id, request, responder| {
+-        protocol(webview_id, request, UriSchemeResponder(responder))
+-      });
++      pending.register_uri_scheme_protocol(
++        schema,
++        move |webview_id: &str,
++              request: http::Request<Vec<u8>>,
++              responder: Box<
++          dyn FnOnce(crate::runtime::webview::UriSchemeProtocolResponse) + Send,
++        >| { protocol(webview_id, request, UriSchemeResponder(responder, false)) },
++      );
+     }
+ 
+     Ok(pending)
+--- a/src/webview/mod.rs
++++ b/src/webview/mod.rs
+@@ -21,20 +21,22 @@
+ pub use tauri_runtime::webview::{NewWindowFeatures, PageLoadEvent, ScrollBarStyle};
+ // Remove this re-export in v3
+ pub use tauri_runtime::Cookie;
++use tauri_runtime::{
++  WebviewDispatch,
++  webview::{DetachedWebview, InitializationScript, PendingWebview, WebviewAttributes},
++};
+ #[cfg(desktop)]
+ use tauri_runtime::{
++  WindowDispatch,
+   dpi::{PhysicalPosition, PhysicalSize, Position, Size},
+-  WindowDispatch,
+-};
+-use tauri_runtime::{
+-  webview::{DetachedWebview, InitializationScript, PendingWebview, WebviewAttributes},
+-  WebviewDispatch,
+ };
+ pub use tauri_utils::config::Color;
+ use tauri_utils::config::{BackgroundThrottlingPolicy, WebviewUrl, WindowConfig};
+ pub use url::Url;
+ 
+ use crate::{
++  AppHandle, Emitter, Event, EventId, EventLoopMessage, EventName, Listener, Manager,
++  ResourceTable, Runtime, Window,
+   app::{UriSchemeResponder, WebviewEvent},
+   event::{EmitArgs, EventTarget},
+   ipc::{
+@@ -44,8 +46,6 @@
+   manager::AppManager,
+   path::SafePathBuf,
+   sealed::{ManagerBase, RuntimeOrDispatch},
+-  AppHandle, Emitter, Event, EventId, EventLoopMessage, EventName, Listener, Manager,
+-  ResourceTable, Runtime, Window,
+ };
+ 
+ use std::{
+@@ -1316,6 +1316,26 @@
+   }
+ }
+ 
++#[cfg(all(target_os = "macos", feature = "wry"))]
++impl<R: Runtime> Webview<R> {
++  /// Source-only clone: the caller has already paid the exact independent
++  /// label buffer and temporary wrapper, and selected actual Wry clone paths.
++  /// The remaining clones alias existing ordinary global route controls only.
++  pub(crate) fn clone_reader_test_with_paid_label(&self, label: String) -> Self {
++    Self {
++      window: self.window.clone(),
++      webview: DetachedWebview {
++        label,
++        dispatcher: self.webview.dispatcher.clone(),
++      },
++      manager: self.manager.clone(),
++      app_handle: self.app_handle.clone(),
++      resources_table: self.resources_table.clone(),
++      use_https_scheme: self.use_https_scheme,
++    }
++  }
++}
++
+ impl<R: Runtime> Clone for Webview<R> {
+   fn clone(&self) -> Self {
+     Self {
+@@ -1738,8 +1758,129 @@
+       })
+   }
+ 
++  /// Borrowed native-only preflight before a new protocol callback/controller.
++  /// Ordinary on_message and remote/custom-protocol behavior stay unchanged.
++  pub(crate) fn permits_native_invoke(&self, request: &InvokeRequest) -> bool {
++    let manager = self.manager();
++    if request.invoke_key != manager.invoke_key() || request.cmd.starts_with("plugin:") {
++      return false;
++    }
++    let url = &request.url;
++    let native_app = url.scheme() == "tauri"
++      && url.host_str() == Some("localhost")
++      && url.port().is_none()
++      && url.username().is_empty()
++      && url.password().is_none();
++    #[cfg(dev)]
++    let configured = manager.config.build.dev_url.as_ref();
++    #[cfg(not(dev))]
++    let configured = match manager.config.build.frontend_dist.as_ref() {
++      Some(crate::utils::config::FrontendDist::Url(value)) => Some(value),
++      _ => None,
++    };
++    // All origin components are borrowed. Unlike is_local_url, this does not
++    // construct a Url/Cow or a relative String before the current exists.
++    let configured_app = configured.is_some_and(|base| {
++      !base.cannot_be_a_base()
++        && !url.cannot_be_a_base()
++        && base.scheme() == url.scheme()
++        && base.host_str() == url.host_str()
++        && base.port_or_known_default() == url.port_or_known_default()
++        && base.username() == url.username()
++        && base.password() == url.password()
++    });
++    if !native_app && !configured_app {
++      return false;
++    }
++    let Ok(authority) = manager.runtime_authority.lock() else {
++      return false;
++    };
++    !authority.has_app_manifest()
++      || authority.permits_native_local(&request.cmd, self.window_ref().label(), self.label())
++  }
++
++  /// Actual native frame URL observation, real local origin and Window ACL.
++  /// The caller has already compared the original borrowed invoke key.
++  #[cfg(all(target_os = "macos", feature = "wry"))]
++  pub(crate) fn permits_borrowed_reader_channel(
++    &self,
++    input: &dyn crate::runtime::webview::ReaderTestBorrowedInput,
++    command: &str,
++  ) -> bool {
++    if command.starts_with("plugin:") || !input.origin_is_loaded_root() {
++      return false;
++    }
++    let manager = self.manager();
++    #[cfg(dev)]
++    let configured = manager.config.build.dev_url.as_ref();
++    #[cfg(not(dev))]
++    let configured = match manager.config.build.frontend_dist.as_ref() {
++      Some(crate::utils::config::FrontendDist::Url(value)) => Some(value),
++      _ => None,
++    };
++    let local = input.origin_matches_ascii("tauri://localhost/")
++      || input.origin_matches_ascii("tauri://localhost")
++      || configured.is_some_and(|url| input.origin_matches_ascii(url.as_str()));
++    if !local {
++      return false;
++    }
++    let Ok(authority) = manager.runtime_authority.lock() else {
++      return false;
++    };
++    !authority.has_app_manifest()
++      || authority.permits_native_local(command, self.window_ref().label(), self.label())
++  }
++
++  /// Borrow actual source observations before Rust HTTP/JSON ownership.
++  #[cfg(all(target_os = "macos", feature = "wry"))]
++  pub(crate) fn permits_borrowed_native_http(
++    &self,
++    input: &dyn crate::runtime::webview::NativeHttpBorrowedInput,
++    command: &str,
++  ) -> bool {
++    if command.starts_with("plugin:") || !input.origin_is_loaded_root() {
++      return false;
++    }
++    let manager = self.manager();
++    #[cfg(dev)]
++    let configured = manager.config.build.dev_url.as_ref();
++    #[cfg(not(dev))]
++    let configured = match manager.config.build.frontend_dist.as_ref() {
++      Some(crate::utils::config::FrontendDist::Url(value)) => Some(value),
++      _ => None,
++    };
++    if !input.origin_matches_ascii("tauri://localhost/")
++      && !input.origin_matches_ascii("tauri://localhost")
++      && !configured.is_some_and(|url| input.origin_matches_ascii(url.as_str()))
++    {
++      return false;
++    }
++    let Ok(authority) = manager.runtime_authority.lock() else {
++      return false;
++    };
++    !authority.has_app_manifest()
++      || authority.permits_native_local(command, self.window_ref().label(), self.label())
++  }
++
+   /// Handles this window receiving an [`InvokeRequest`].
+   pub fn on_message(self, request: InvokeRequest, responder: Box<OwnedInvokeResponder<R>>) {
++    self.on_message_inner(
++      request,
++      responder,
++      #[cfg(all(target_os = "macos", feature = "wry"))]
++      None,
++    );
++  }
++  pub(crate) fn on_message_inner(
++    self,
++    request: InvokeRequest,
++    responder: Box<OwnedInvokeResponder<R>>,
++    #[cfg(all(target_os = "macos", feature = "wry"))] reader_test_channel: Option<
++      crate::ipc::Channel<crate::ipc::InvokeResponseBody>,
++    >,
++  ) {
++    #[cfg(all(target_os = "macos", feature = "wry"))]
++    let reader_test_channel = reader_test_channel.filter(|_| self.permits_native_invoke(&request));
+     let manager = self.manager_owned();
+     let is_local = self.is_local_url(&request.url);
+ 
+@@ -1776,13 +1917,19 @@
+     #[cfg(mobile)]
+     let app_handle = self.app_handle.clone();
+ 
+-    let message = InvokeMessage::new(
++    #[allow(unused_mut)]
++    let mut message = InvokeMessage::new(
+       self,
+       manager.state(),
+       request.cmd.to_string(),
+       request.body,
+       request.headers,
+     );
++    #[cfg(all(target_os = "macos", feature = "wry"))]
++    {
++      message.reader_test_channel =
++        crate::ipc::native_ingress::ReaderTestInvokeChannel::new(reader_test_channel);
++    }
+ 
+     let acl_origin = if is_local {
+       Origin::Local
+@@ -2416,13 +2563,40 @@
+     assert!(!webview.is_local_url(&url("https://notregistered.localhost/")));
+   }
+ 
++  #[test]
++  fn native_preparer_refuses_remote_wrong_key_and_plugin_before_callback() {
++    use crate::test::{INVOKE_KEY, mock_builder, mock_context, noop_assets};
++    let app = mock_builder().build(mock_context(noop_assets())).unwrap();
++    let webview = crate::WebviewWindowBuilder::new(&app, "main", Default::default())
++      .build()
++      .unwrap();
++    let mut request = InvokeRequest {
++      cmd: "native-retained".into(),
++      callback: CallbackFn(0),
++      error: CallbackFn(1),
++      url: "tauri://localhost".parse().unwrap(),
++      body: InvokeBody::default(),
++      headers: Default::default(),
++      invoke_key: INVOKE_KEY.to_owned(),
++    };
++    assert!(webview.as_ref().permits_native_invoke(&request));
++    request.url = "https://attacker.invalid".parse().unwrap();
++    assert!(!webview.as_ref().permits_native_invoke(&request));
++    request.url = "tauri://localhost".parse().unwrap();
++    request.invoke_key = "wrong".into();
++    assert!(!webview.as_ref().permits_native_invoke(&request));
++    request.invoke_key = INVOKE_KEY.to_owned();
++    request.cmd = "plugin:any|native-retained".into();
++    assert!(!webview.as_ref().permits_native_invoke(&request));
++  }
++
+   /// Custom (non-plugin) commands must be rejected when the IPC request
+   /// originates from a remote URL, even when no `AppManifest` has been
+   /// configured.  Only local (bundled) origins should be able to reach
+   /// custom commands.
+   #[test]
+   fn remote_origin_blocked_for_custom_commands_without_app_manifest() {
+-    use crate::test::{mock_builder, mock_context, noop_assets, INVOKE_KEY};
++    use crate::test::{INVOKE_KEY, mock_builder, mock_context, noop_assets};
+     use crate::webview::InvokeRequest;
+ 
+     let app = mock_builder().build(mock_context(noop_assets())).unwrap();

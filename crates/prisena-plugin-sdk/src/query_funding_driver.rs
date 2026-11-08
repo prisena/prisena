@@ -9,37 +9,58 @@
 use crate::query_funding::{FundingError, arc_layout};
 use datafusion::arrow::record_batch::RecordBatch;
 use datafusion::error::Result;
+use std::alloc::Layout;
 use std::mem::{align_of, size_of};
 use std::sync::Mutex;
 
 type Message = Result<RecordBatch>;
-// Tokio mpsc/chan.rs7 fields: Tx CachePadded128, AtomicWaker CachePadded128,
-// Notify40, bounded Semaphore56, two usize counters and RxFields32.
-// For all5040 field orders, padded Chan<=640/align128; exact ArcInner header
-// extends16 to128, yielding768. This is a field-layout bound, not a margin or
-// a measured private ABI. Upgrade/revalidate these frozen source terms together.
-const CHANNEL_ARC_UPPER: usize = 768;
-/// The two exact locked Tokio source backends. Delta's original manifest
-/// enables parking_lot, so unification must not reuse the old shape blindly.
-fn notify_native_bytes_for_layouts(
-    notify: usize,
-    semaphore: usize,
-) -> std::result::Result<usize, FundingError> {
-    match (notify, semaphore) {
-        (40, 48) => Ok(64), // std OnceBox native Box per low-level lock
-        (32, 40) => Ok(0),  // parking_lot RawMutex is inline AtomicU8
-        _ => Err(FundingError::Platform),
-    }
-}
+
+/// Same ordinary Mutex backend selected inside the pinned Tokio source.
+/// Notify and batch-semaphore ordinary wait lists use the same loom Mutex
+/// alias; std has one lazy pthread Box and parking_lot is wholly inline.
+/// The getter refuses unsupported source/platform modes, without guessing from
+/// Notify/Semaphore sizes that also contain optional native-control fields.
 pub(crate) fn notify_native_bytes() -> std::result::Result<usize, FundingError> {
     if !cfg!(all(target_os = "macos", target_pointer_width = "64")) || size_of::<usize>() != 8 {
         return Err(FundingError::Platform);
     }
-    notify_native_bytes_for_layouts(
-        size_of::<tokio::sync::Notify>(),
-        size_of::<tokio::sync::Semaphore>(),
-    )
+    tokio::sync::Notify::ordinary_backend_requested_layout()
+        .map(|backing| backing.map_or(0, |part| part.layout.size()))
+        .map_err(|_| FundingError::Platform)
 }
+
+/// Actual complete Chan Arc and Block types, also used by ordinary channel().
+/// The raw families include every compiled inline native-control field. Their
+/// separately returned AllocationInvoice layouts belong to native adoption/
+/// construction only: ordinary constructors keep null/None invoice pointers
+/// and must not be charged for nonexistent invoice Boxes.
+pub(crate) fn ordinary_channel_source_layouts() -> std::result::Result<[Layout; 2], FundingError> {
+    let [[channel, _invoice], [block, _block_invoice]] =
+        tokio::sync::mpsc::native_bounded_source_requested_layouts::<Message>()
+            .map_err(|_| FundingError::ControlStorage)?;
+    Ok([channel.layout, block.layout])
+}
+
+/// One capacity-one serial sending path retains at most two raw blocks,
+/// including crossing32/64 and close/recycle. No sending capability is exposed
+/// through the escaped checkpoint. This is the same existing channel bound.
+pub(crate) fn ordinary_channel_control_bytes() -> std::result::Result<usize, FundingError> {
+    let native_mutexes = notify_native_bytes()?
+        .checked_mul(2)
+        .ok_or(FundingError::ControlStorage)?;
+    let [channel, block] = ordinary_channel_source_layouts()?;
+    channel
+        .size()
+        .checked_add(
+            block
+                .size()
+                .checked_mul(2)
+                .ok_or(FundingError::ControlStorage)?,
+        )
+        .and_then(|bytes| bytes.checked_add(native_mutexes))
+        .ok_or(FundingError::ControlStorage)
+}
+
 pub(crate) fn driver_controls<P, C, S>(
     error_bytes: usize,
 ) -> std::result::Result<usize, FundingError> {
@@ -50,21 +71,8 @@ pub(crate) fn driver_controls<P, C, S>(
     {
         return Err(FundingError::Platform);
     }
-    // block.rs Header is four pointer-width fields. A block holds32 inline
-    // Message slots despite capacity1. Exactly one serial actual sender, no
-    // exposed sending clones, and capacity1 bound live/recycled overlap to2
-    // blocks (including crossing32/64 and close); never assume one-slot storage.
-    let native_channel_mutexes = notify_native_bytes()?
-        .checked_mul(2)
-        .ok_or(FundingError::ControlStorage)?;
-    let block = size_of::<Message>()
-        .checked_mul(32)
-        .and_then(|n| n.checked_add(32))
-        .ok_or(FundingError::ControlStorage)?;
-    CHANNEL_ARC_UPPER
-        .checked_add(block.checked_mul(2).ok_or(FundingError::ControlStorage)?)
-        .and_then(|n| n.checked_add(native_channel_mutexes))
-        .and_then(|n| n.checked_add(arc_layout::<C>().ok()?))
+    ordinary_channel_control_bytes()?
+        .checked_add(arc_layout::<C>()?)
         .and_then(|n| n.checked_add(size_of::<S>()))
         .and_then(|n| n.checked_add(size_of::<P>()))
         .and_then(|n| n.checked_add(error_bytes))
@@ -74,58 +82,14 @@ pub(crate) fn driver_controls<P, C, S>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn align(n: usize, a: usize) -> usize {
-        n.div_ceil(a) * a
-    }
-    fn permutations(fields: &[(usize, usize); 7], used: u8, offset: usize, peak: &mut usize) {
-        if used == 127 {
-            *peak = (*peak).max(align(offset, 128));
-            return;
-        }
-        for (i, (size, alignment)) in fields.iter().enumerate() {
-            if used & (1 << i) == 0 {
-                permutations(
-                    fields,
-                    used | (1 << i),
-                    align(offset, *alignment) + size,
-                    peak,
-                );
-            }
-        }
-    }
+    #[cfg(all(target_os = "macos", target_pointer_width = "64"))]
     #[test]
-    fn channel_bound_covers_every_source_field_order_and_arc_alignment() {
-        for (notify, bounded_semaphore) in [(40, 56), (32, 48)] {
-            let mut peak = 0;
-            permutations(
-                &[
-                    (128, 128),
-                    (128, 128),
-                    (notify, 8),
-                    (bounded_semaphore, 8),
-                    (8, 8),
-                    (8, 8),
-                    (32, 8),
-                ],
-                0,
-                0,
-                &mut peak,
-            );
-            assert_eq!(peak, 640);
-            assert_eq!(align(16, 128) + peak, CHANNEL_ARC_UPPER);
-        }
-    }
-    #[test]
-    fn selected_notify_backends_and_unknown_layout_refusals_allocate_nothing() {
+    fn selected_ordinary_source_control_quotes_allocate_nothing() {
         let (_, measured) = crate::funding_test_alloc::measure(|| {
-            assert_eq!(notify_native_bytes_for_layouts(40, 48), Ok(64));
-            assert_eq!(notify_native_bytes_for_layouts(32, 40), Ok(0));
-            for (notify, semaphore) in [(0, 0), (40, 40), (32, 48), (41, 48), (32, 41)] {
-                assert_eq!(
-                    notify_native_bytes_for_layouts(notify, semaphore),
-                    Err(FundingError::Platform)
-                );
-            }
+            notify_native_bytes().unwrap();
+            ordinary_channel_source_layouts().unwrap();
+            ordinary_channel_control_bytes().unwrap();
+            driver_controls::<(), (), ()>(0).unwrap();
         });
         assert_eq!(measured.calls, 0);
     }

@@ -4,7 +4,7 @@ import difflib,hashlib,json,stat,tarfile
 ROOT=Path(__file__).resolve().parent
 ARCHIVE_NAME='hyper-1.11.0.crate'
 ARCHIVE_SHA='d22053281f852e11534f5198498373cbb59295120a20771d90f7ed1897490a72'
-PATCHED=('src/client/conn/http2.rs', 'src/proto/h2/client.rs', 'src/client/dispatch.rs', 'src/body/incoming.rs', 'src/proto/h2/server.rs', 'src/server/conn/http2.rs')
+PATCHED = ('Cargo.toml', 'src/body/incoming.rs', 'src/client/conn/http2.rs', 'src/client/dispatch.rs', 'src/client/dispatch/native.rs', 'src/error.rs', 'src/proto/h2/client.rs', 'src/proto/h2/mod.rs', 'src/proto/h2/server.rs', 'src/proto/h2/upgrade.rs', 'src/server/conn/http2.rs')
 def sha(x):return hashlib.sha256(x).hexdigest()
 def originals():
  archive=ROOT/'upstream'/ARCHIVE_NAME;assert sha(archive.read_bytes())==ARCHIVE_SHA

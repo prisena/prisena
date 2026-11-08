@@ -7,6 +7,7 @@ edition = "2024"
 rust-version = "1.91"
 
 [features]
+hdfs-reader-test-barriers = ["prisena-format-plugin-host/hdfs-reader-test-barriers","prisena-format-plugin-contract/hdfs-reader-test-barriers"]
 # Native command tests only; no production default or dependency changes.
 host-test-support = []
 # Test/benchmark counters only; no dependency or production default changes.
@@ -55,11 +56,13 @@ tokio-rustls = { version = "=0.26.4", default-features = false, features = ["rin
 schemars = "0.8.22"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["io-util", "macros", "rt-multi-thread", "sync", "time", "net"] }
+tokio = { version = "1", features = ["native-current-funding", "io-util", "macros", "rt-multi-thread", "sync", "time", "net"] }
 url = "2.5.8"
 zeroize = "1.9"
 
 [dev-dependencies]
+# Actual closed raw-FD test observations only; no normal Host graph edge.
+libc = "0.2"
 prisena-hdfs-file-observation = { path = "../prisena-hdfs-file-observation", features = ["test-support"] }
 # HD-6 only: real bounded directory/listing constructors for offline source
 # composition tests. The production NN dependency above has no test feature.

@@ -178,3 +178,14 @@ impl HdfsOpenFailure {
         self.subject
     }
 }
+
+pub(in crate::source) fn capture_owner_source_layouts() -> [Layout; 6] {
+    [
+        Layout::new::<HdfsCaptureFunding>(),
+        Layout::new::<PendingHdfsOpen>(),
+        Layout::new::<CompletedHdfsOpen>(),
+        Layout::new::<HdfsOpenValues>(),
+        Layout::new::<OpenResponseRetirement<EncodedOpen<HdfsAllocationLoan>>>(),
+        Layout::new::<OpenPreparationError>(),
+    ]
+}

@@ -14,7 +14,14 @@ pub struct Data<T = Bytes> {
     data: T,
     flags: DataFlags,
     pad_len: Option<u8>,
+    native_accounting:Option<NativeDataAccounting>,
 }
+
+/// Actual source-only split accounting. Hidden fixed stage bytes consume the
+/// original H2 window immediately; their later visible copy does not consume it
+/// twice. No forged payload or zero-filled body is published for a discard.
+#[derive(Copy,Clone,Debug,Eq,PartialEq)]
+struct NativeDataAccounting{flow:usize,content:usize,release:usize,metadata:bool}
 
 #[derive(Copy, Clone, Default, Eq, PartialEq)]
 struct DataFlags(u8);
@@ -33,6 +40,7 @@ impl<T> Data<T> {
             data: payload,
             flags: DataFlags::default(),
             pad_len: None,
+            native_accounting:None,
         }
     }
 
@@ -112,6 +120,7 @@ impl<T> Data<T> {
             data: f(self.data),
             flags: self.flags,
             pad_len: self.pad_len,
+            native_accounting:self.native_accounting,
         }
     }
 }
@@ -137,10 +146,20 @@ impl Data<Bytes> {
             data: payload,
             flags,
             pad_len,
+            native_accounting:None,
         })
     }
 
+    pub(crate) fn native_fragment(stream_id:StreamId,payload:Bytes,flow:usize,content:usize,release:usize,metadata:bool,end:bool)->Self{
+        let mut value=Self::new(stream_id,payload);
+        value.native_accounting=Some(NativeDataAccounting{flow,content,release,metadata});
+        value.set_end_stream(end);value
+    }
+    pub(crate) fn native_is_metadata(&self)->bool{self.native_accounting.map_or(false, |value|value.metadata)}
+    pub(crate) fn content_len(&self)->usize{self.native_accounting.map_or(self.data.len(),|value|value.content)}
+    pub(crate) fn auto_release_len(&self)->usize{self.native_accounting.map_or_else(||self.flow_controlled_len()-self.data.len(),|value|value.release)}
     pub(crate) fn flow_controlled_len(&self) -> usize {
+        if let Some(accounting)=self.native_accounting{return accounting.flow;}
         if let Some(pad_len) = self.pad_len {
             // if PADDED, pad length field counts too (the + 1)
             self.data.len() + usize::from(pad_len) + 1
@@ -246,6 +265,7 @@ mod tests {
             data: Bytes::copy_from_slice(data),
             flags: DataFlags::default(),
             pad_len,
+            native_accounting:None,
         }
     }
 

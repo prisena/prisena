@@ -156,8 +156,13 @@ async fn capture_impl<R: ParquetRandomAccess + ?Sized, C: ParquetCaptureFunding>
     // those actual values before their original payload/control loans.
     let mut journal = CaptureAllocations::new(funding);
     let (footer_size, input) = footer(&counted, policy, funding).await?;
-    let (metadata, _error_working) =
+    let (metadata, error_working) =
         materializer::decode(&input.bytes, policy, funding, &mut journal)?;
+    // `decode` destroys every real ParquetError before returning either the
+    // owned metadata or its inline static failure. The formatting workspace
+    // owns no metadata alias. Retire it at that actual boundary, before Arrow's
+    // independently paid error/conversion work; retained metadata P stays live.
+    drop(error_working);
     let arrow = super::arrow_capture::construct(metadata.clone(), funding, &mut journal)?;
     // Public metadata is owned; borrowed SchemaElement/Thrift scratch is gone.
     drop(input); // actual footer backing frees before its WORK/VALUES loan

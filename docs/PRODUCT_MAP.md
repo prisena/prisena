@@ -455,8 +455,9 @@ basis silently. HD-3 implements an explicit Connection Check on the opt-in
 Storage Browser path: Host Kerberos acquisition and NN mutual GSS/auth-conf,
 with fixed failure categories and original-Revision protocol facts. HD-6 adds
 typed Mounted Root Check and explicit/manual browsing on that opt-in path;
-their native qualification remains pending. Application Parquet
-Open/Preview/SQL remain unfinished. Scoped HD-3 native records do not qualify
+their native qualification remains pending. The finite development Parquet
+metadata Open/retained composition is implemented with final source/native gates
+still open; HDFS Preview/SQL remain separate. Scoped HD-3 native records do not qualify
 the new browsing composition;
 [HDFS Connections](HDFS_CONNECTIONS.md) owns the distinction.
 
@@ -491,7 +492,7 @@ Open Copy (ADR-0242, WP12), over one TLS data connection per copy; native
 acceptance of browsing and of Open Copy is pending;
 [FTPS Connections](FTPS_CONNECTIONS.md) owns the distinction.
 
-The owner's direct 2026-10-28 instruction selects pure Rust client/authentication and staged application implementation under [ADR-0232](decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md). It replaces the client/MIT direction of ADR-0220 while preserving its first-cohort requirements. Its first acceptance scope remains macOS Apple Silicon, Hadoop 3.5.0, one NameNode and ordinary replicated single Parquet files, with privacy on RPC and data transfer. The pure non-secret contract leaf and opt-in Connection Check are implemented; native Check acceptance and application directory/file access remain pending. [The excluded Docker proof](../spikes/hdfs-pure-rust-client/integration-client/VERIFICATION.md) passes its normal Linux authentication/read cohort, separately from macOS/app acceptance. The later [controlled Host/provider cohort](../spikes/hdfs-pure-rust-client/checked-host/VERIFICATION.md) also passes actual external AS/TGS and native reads with checked imports, explicit source inventories and retained owning payments; that excluded runtime remains separate. The application workspace now selects the same immutable controlled provider for `prisena-hdfs-auth`, with an independent locked interface harness and preserved existing dependency identities. Native keytab admission and the opt-in Host Connection Check call this leaf; Worker/read callers and application HDFS browsing remain disabled.
+The owner's direct 2026-10-28 instruction selects pure Rust client/authentication and staged application implementation under [ADR-0232](decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md). It replaces the client/MIT direction of ADR-0220 while preserving its first-cohort requirements. Its first acceptance scope remains macOS Apple Silicon, Hadoop 3.5.0, one NameNode and ordinary replicated single Parquet files, with privacy on RPC and data transfer. The pure non-secret contract leaf and opt-in Connection Check are implemented; native Check acceptance and application directory/file access remain pending. [The excluded Docker proof](../spikes/hdfs-pure-rust-client/integration-client/VERIFICATION.md) passes its normal Linux authentication/read cohort, separately from macOS/app acceptance. The later [controlled Host/provider cohort](../spikes/hdfs-pure-rust-client/checked-host/VERIFICATION.md) also passes actual external AS/TGS and native reads with checked imports, explicit source inventories and retained owning payments; that excluded runtime remains separate. The application workspace now selects the same immutable controlled provider for `prisena-hdfs-auth`, with an independent locked interface harness and preserved existing dependency identities. Native keytab admission and the opt-in Host Connection Check call this leaf; manual HDFS browsing and the finite development Reader metadata Open/retained callers are implemented, with complete source/native qualification still required; default product file reads remain unavailable.
 
 Through a direct reply on 2026-10-27, the owner accepted [ADR-0224](decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md)'s service-only GSSAPI route and required operator-installed, inventoried controlled DataNode cohort. It preserves native vault-owned keytab input and explicit principal under [ADR-0221](decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md), with Host-owned KDC/keytab/TGT acquisition and a finite exact NN/DN service-credential set for the per-Job Reader role selected by ADR-0228. Original Binding, fixed validity, non-refreshing Generations, lock/revocation and retained-evidence rules survive. The Reader gets no keytab/TGT/KDC/default identity grant, and the Format Worker gets no HDFS service credential/block token; no silent refresh/fallback or per-ticket server-cancellation promise is adopted.
 
@@ -577,7 +578,10 @@ The following are not current product capabilities or accepted guarantees:
   future Catalog needs its own record satisfying C1–C6.
 - HDFS application browsing is an opt-in implementation awaiting its own native
   qualification. HD-6 wires HD-5's Runtime, typed Root Check, original-activation
-  continuation and synchronous Mount edit fences; files still cannot open.
+  continuation and synchronous Mount edit fences. The finite development metadata
+  Open/retained composition now has its actual App/Host/Worker callers and private
+  Core positive selector; final source/native gates still prevent an acceptance
+  claim. See [the current Reader boundary](HDFS_READER.md#current-implementation-boundary).
   HD-3's limited native Connection Check records remain separately scoped
   ([ADR-0245](decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md),
   under the owner's 2026-10-31 delegation): Check and browsing run in the Host

@@ -7,6 +7,9 @@
 //! Returns below only retire a subdivision of that same outstanding Host debit;
 //! no Drop sends a Host refund or manufactures another operation/global pool.
 
+mod initial_cancellation;
+pub(crate) use initial_cancellation::InitialCancellationCustody;
+
 use std::alloc::Layout;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use tokio_util::sync::CancellationToken;
@@ -15,7 +18,7 @@ use prisena_format_plugin_contract::grpc_wire::ReaderFormatRequirements;
 use prisena_format_plugin_contract::reader_grant::{NativeIdentity, native_identity_fingerprint};
 use prisena_format_plugin_contract::reader_partition::FormatPartitionGrant;
 
-use crate::source_metadata::SourceInfo;
+use crate::source_metadata::{SourceInfo, SourceInfoExt};
 use prisena_format_plugin_contract::reader_retirement::{ImportEnd, Role};
 
 fn role_index(role: Role) -> usize {
@@ -165,7 +168,10 @@ pub struct HdfsExecutionUsage {
     pub metadata_received_bytes: u64,
     pub ipc_sent: u64,
     pub ipc_received: u64,
+    /// Latched only by the real registered task's Join caller, independent of
+    /// later control/Work/value physical owners.
     pub producer_joined: bool,
+    pub work_retired: bool,
     pub never_started_retired: bool,
     pub fault: bool,
 }
@@ -200,15 +206,31 @@ struct State {
     range_admissions: u32,
     partition: Option<FormatPartitionGrant>,
     producer: ProducerPhase,
+    actual_task_joined: bool,
     detached_control: [usize; 3],
     retirement_attached: [bool; 3],
     fault: bool,
+    initial_cancel_claimed: bool,
+}
+#[derive(Clone, Copy)]
+enum OriginalPrejobMode {
+    Reading(HdfsOpenResourceProfile),
+    KnownStructural(prisena_format_plugin_contract::reader_open_requirements::KnownStructuralPreparationRequirements),
+}
+impl OriginalPrejobMode {
+    fn reading(self) -> Result<HdfsOpenResourceProfile, HdfsExecutionError> {
+        match self {
+            Self::Reading(profile) => Ok(profile),
+            Self::KnownStructural(_) => Err(HdfsExecutionError::Authority),
+        }
+    }
 }
 struct Account {
     state: Mutex<State>,
     imported_correlation: OnceLock<prisena_format_plugin_contract::hdfs_reader::Correlation>,
-    profile: HdfsOpenResourceProfile,
+    mode: OriginalPrejobMode,
     job: OnceLock<OriginalJob>,
+    window: OriginalWindow,
     worker_epoch: String,
     source: String,
     connection: [u8; 32],
@@ -220,6 +242,8 @@ struct Account {
     initial_pregrant_nonce: [u8; 32],
     deadline_ns: u64,
     cancellation: CancellationToken,
+    native_cancellation: Mutex<Option<tokio_util::sync::NativeCancellationToken>>,
+    native_token_required: std::sync::atomic::AtomicBool,
     shutdown: CancellationToken,
     retirement: Mutex<RetirementLinks>,
     control_scope: Mutex<Weak<crate::hdfs_control::ScopeState>>,
@@ -248,11 +272,53 @@ impl OriginalJob {
         std::str::from_utf8(&self.bytes[..usize::from(self.len)]).expect("admitted Runtime Job")
     }
 }
+/// Frozen actual header owner Window. This is bounded inline data within the
+/// complete original Account Layout paid before its Arc constructor; it has no
+/// heap, account, payer, Scope or publication/fence authority of its own.
+struct OriginalWindow {
+    bytes: [u8; 128],
+    len: u8,
+}
+impl OriginalWindow {
+    fn new(value: &str) -> Result<Self, HdfsExecutionError> {
+        if !prisena_format_plugin_contract::grpc::valid_wire_id(value, 128) {
+            return Err(HdfsExecutionError::Authority);
+        }
+        let mut bytes = [0; 128];
+        bytes[..value.len()].copy_from_slice(value.as_bytes());
+        Ok(Self {
+            bytes,
+            len: value.len() as u8,
+        })
+    }
+    fn get(&self) -> &str {
+        std::str::from_utf8(&self.bytes[..usize::from(self.len)])
+            .expect("validated original Window")
+    }
+}
+pub(crate) struct NativeEventSourceIdentity<'a> {
+    pub job: Option<&'a str>,
+    pub worker_epoch: &'a str,
+    pub source: &'a str,
+    pub source_epoch: u64,
+    pub deadline_ns: u64,
+}
+pub(crate) struct NativeEventIdentity<'a> {
+    pub job: &'a str,
+}
 /// Only private strong wrappers exist. Last-drop first frees ArcInner, then
 /// all actual account/mutex/identity backing, then emits the Source fact.
 struct AccountRef(Option<Arc<Account>>);
+#[cfg(test)]
+thread_local! { static PREJOB_ACCOUNT_CONSTRUCTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+#[cfg(test)]
+pub(crate) fn prejob_account_constructions_for_test() -> usize {
+    PREJOB_ACCOUNT_CONSTRUCTIONS.with(std::cell::Cell::get)
+}
 impl AccountRef {
     fn new(account: Account) -> Self {
+        #[cfg(test)]
+        PREJOB_ACCOUNT_CONSTRUCTIONS.with(|count| count.set(count.get() + 1));
         // All selected native mutex backends are already included in the
         // original SourceRoot invoice. Initialize each before strong aliases
         // can race their lazy platform allocation.
@@ -271,6 +337,12 @@ impl AccountRef {
         drop(
             account
                 .control_scope
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        drop(
+            account
+                .native_cancellation
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
         );
@@ -362,8 +434,25 @@ impl Account {
         }
         result
     }
+    fn is_call_cancelled(&self) -> bool {
+        match self.native_cancellation.lock() {
+            Ok(token) if token.is_some() => {
+                token.as_ref().is_some_and(|token| token.is_cancelled())
+                    || self.cancellation.is_cancelled()
+            }
+            Err(_) => true,
+            Ok(_)
+                if self
+                    .native_token_required
+                    .load(std::sync::atomic::Ordering::Acquire) =>
+            {
+                true
+            }
+            Ok(_) => self.cancellation.is_cancelled(),
+        }
+    }
     fn current(&self) -> Result<(), HdfsExecutionError> {
-        if self.cancellation.is_cancelled() || self.shutdown.is_cancelled() {
+        if self.is_call_cancelled() || self.shutdown.is_cancelled() {
             return Err(HdfsExecutionError::Authority);
         }
         if crate::source_range::monotonic_ns().map_err(|_| HdfsExecutionError::Invariant)?
@@ -380,6 +469,7 @@ impl Account {
                 return Err(HdfsExecutionError::Deadline);
             }
             if state.phase == Phase::Burned
+                || state.actual_task_joined
                 || matches!(
                     state.producer,
                     ProducerPhase::Joined | ProducerPhase::RetiredUnlaunched
@@ -406,8 +496,19 @@ impl HdfsExecutionOwner {
     }
     /// Actual pre-Job caller token; it becomes the SAME scheduler Job token.
     /// Cloning this handle creates no Job/producer/account or capacity.
-    pub(crate) fn prejob_cancellation(&self) -> CancellationToken {
-        self.account.cancellation.clone()
+    pub(crate) fn prejob_cancellation(&self) -> crate::retained_current::ProjectionCancellation {
+        match self
+            .account
+            .native_cancellation
+            .lock()
+            .ok()
+            .and_then(|token| token.clone())
+        {
+            Some(token) => crate::retained_current::ProjectionCancellation::Native(token),
+            None => crate::retained_current::ProjectionCancellation::Ordinary(
+                self.account.cancellation.clone(),
+            ),
+        }
     }
     /// Component-fixture convenience only. Production metadata admission uses
     /// the actual pre-Job import and consumes its one authenticated Submit bind.
@@ -423,15 +524,13 @@ impl HdfsExecutionOwner {
         original.bind_actual_job(actual_job)?;
         Ok(original)
     }
-    /// Same original account before any accepted Job or registered producer.
-    /// Only independently checked borrowed native-header/static-profile input
-    /// may reach this constructor. Descriptors never qualify a source or payer.
-    pub(crate) fn import_prejob_original_open<T: crate::source_metadata::SourceText>(
+    /// Pure complete original/profile/bound identity checks, before even an
+    /// ended original may rely on the Host's committed fixed-raw predebit. No
+    /// account/token/scope allocation or deadline refresh occurs here.
+    pub(crate) fn validate_prejob_original_open<T: crate::source_metadata::SourceText>(
         profile: HdfsOpenResourceProfile,
         info: &SourceInfo<T>,
-        cancellation: CancellationToken,
-        shutdown: CancellationToken,
-    ) -> Result<Self, HdfsExecutionError> {
+    ) -> Result<usize, HdfsExecutionError> {
         profile.validate()?;
         info.validate_capacities()
             .map_err(|_| HdfsExecutionError::Capacity)?;
@@ -482,6 +581,94 @@ impl HdfsExecutionOwner {
             info.source_reference.as_ref(),
         )
         .map_err(|_| HdfsExecutionError::Authority)?;
+        native_identity_fingerprint(NativeIdentity::Connection, info.connection_id.as_ref())
+            .map_err(|_| HdfsExecutionError::Authority)?;
+        native_identity_fingerprint(
+            NativeIdentity::CredentialBinding,
+            info.credential_binding_id.as_ref(),
+        )
+        .map_err(|_| HdfsExecutionError::Authority)?;
+        Ok(account_control)
+    }
+    /// Same original account before any accepted Job or registered producer.
+    /// Only independently checked borrowed native-header/static-profile input
+    /// may reach this constructor. Descriptors never qualify a source or payer.
+    pub(crate) fn import_prejob_original_open<T: crate::source_metadata::SourceText>(
+        profile: HdfsOpenResourceProfile,
+        info: &SourceInfo<T>,
+        cancellation: CancellationToken,
+        shutdown: CancellationToken,
+    ) -> Result<Self, HdfsExecutionError> {
+        let account_control = Self::validate_prejob_original_open(profile, info)?;
+        Self::import_prejob_state(
+            OriginalPrejobMode::Reading(profile),
+            info,
+            account_control,
+            cancellation,
+            shutdown,
+        )
+    }
+    pub(crate) fn validate_prejob_financial_original<T: crate::source_metadata::SourceText>(
+        requirements:prisena_format_plugin_contract::reader_open_requirements::KnownStructuralPreparationRequirements,
+        info: &SourceInfo<T>,
+    ) -> Result<usize, HdfsExecutionError> {
+        info.validate_capacities()
+            .map_err(|_| HdfsExecutionError::Capacity)?;
+        let control = Self::control_quote(info)?;
+        let strings = info.materialized_bytes()?;
+        if info.metadata_profile_digest != requirements.digest()
+            || info.witness_predebited_bytes != requirements.metadata_control_bytes()
+            || info.open_control_predebited_bytes != requirements.initial_control_bytes()
+            || info.bootstrap_values_predebited_bytes != requirements.bootstrap().live_bytes
+            || info.bootstrap_ipc_predebited_bytes != requirements.bootstrap().ipc_bytes
+            || control
+                .checked_add(strings)
+                .is_none_or(|n| n > requirements.metadata_control_bytes())
+            || info.source_correlation_epoch == 0
+        {
+            return Err(HdfsExecutionError::Authority);
+        }
+        for (kind, value) in [
+            (
+                NativeIdentity::FormatWorkerEpoch,
+                info.worker_epoch.as_ref(),
+            ),
+            (
+                NativeIdentity::RetainedSource,
+                info.source_reference.as_ref(),
+            ),
+            (NativeIdentity::Connection, info.connection_id.as_ref()),
+            (
+                NativeIdentity::CredentialBinding,
+                info.credential_binding_id.as_ref(),
+            ),
+        ] {
+            native_identity_fingerprint(kind, value).map_err(|_| HdfsExecutionError::Authority)?;
+        }
+        Ok(control)
+    }
+    pub(crate) fn import_prejob_financial_original<T: crate::source_metadata::SourceText>(
+        requirements:prisena_format_plugin_contract::reader_open_requirements::KnownStructuralPreparationRequirements,
+        info: &SourceInfo<T>,
+        cancellation: CancellationToken,
+        shutdown: CancellationToken,
+    ) -> Result<Self, HdfsExecutionError> {
+        let control = Self::validate_prejob_financial_original(requirements, info)?;
+        Self::import_prejob_state(
+            OriginalPrejobMode::KnownStructural(requirements),
+            info,
+            control,
+            cancellation,
+            shutdown,
+        )
+    }
+    fn import_prejob_state<T: crate::source_metadata::SourceText>(
+        mode: OriginalPrejobMode,
+        info: &SourceInfo<T>,
+        account_control: usize,
+        cancellation: CancellationToken,
+        shutdown: CancellationToken,
+    ) -> Result<Self, HdfsExecutionError> {
         if cancellation.is_cancelled()
             || shutdown.is_cancelled()
             || crate::source_range::monotonic_ns().map_err(|_| HdfsExecutionError::Invariant)?
@@ -489,10 +676,15 @@ impl HdfsExecutionOwner {
         {
             return Err(HdfsExecutionError::Authority);
         }
+        let window = OriginalWindow::new(info.window.as_ref())?;
         Ok(Self {
             account: AccountRef::new(Account {
                 state: Mutex::new(State {
-                    native_publication: NativePublication::NotAttempted,
+                    native_publication: if matches!(mode, OriginalPrejobMode::Reading(_)) {
+                        NativePublication::NotAttempted
+                    } else {
+                        NativePublication::Blocked
+                    },
                     phase: Phase::PreJob,
                     capacity: [
                         info.witness_predebited_bytes,
@@ -525,13 +717,16 @@ impl HdfsExecutionOwner {
                     range_admissions: 0,
                     partition: None,
                     producer: ProducerPhase::Unlaunched,
+                    actual_task_joined: false,
                     detached_control: [0; 3],
                     retirement_attached: [false; 3],
                     fault: false,
+                    initial_cancel_claimed: false,
                 }),
                 imported_correlation: OnceLock::new(),
-                profile,
+                mode,
                 job: OnceLock::new(),
+                window,
                 worker_epoch: info.worker_epoch.as_ref().to_owned(),
                 source: info.source_reference.as_ref().to_owned(),
                 connection: native_identity_fingerprint(
@@ -551,6 +746,8 @@ impl HdfsExecutionOwner {
                 initial_pregrant_nonce: info.initial_pregrant_nonce,
                 deadline_ns: info.operation_deadline_ns,
                 cancellation,
+                native_cancellation: Mutex::new(None),
+                native_token_required: std::sync::atomic::AtomicBool::new(false),
                 shutdown,
                 retirement: Mutex::new(RetirementLinks::default()),
                 control_scope: Mutex::new(Weak::new()),
@@ -560,6 +757,7 @@ impl HdfsExecutionOwner {
     /// The genuine authenticated Submit calls this once with the actual new
     /// Runtime Job, before publication/ACK. Failed/repeated binding is closed.
     pub(crate) fn bind_actual_job(&self, actual_job: &str) -> Result<(), HdfsExecutionError> {
+        self.account.mode.reading()?; // financial preparation can NEVER bind a Job
         let job = OriginalJob::new(actual_job)?;
         self.account.current()?;
         self.account.update(|state| {
@@ -595,7 +793,7 @@ impl HdfsExecutionOwner {
         let bytes = Layout::new::<Account>()
             .size()
             .checked_add(2 * size_of::<usize>())
-            .and_then(|value| value.checked_add(3 * 71))
+            .and_then(|value| value.checked_add(4 * 71))
             .ok_or(HdfsExecutionError::Capacity)?;
         Layout::from_size_align(bytes, align_of::<Account>())
             .map_err(|_| HdfsExecutionError::Capacity)
@@ -774,6 +972,7 @@ impl HdfsExecutionOwner {
         readiness: &[u8; 32],
         witness_length: u64,
     ) -> Result<(), HdfsExecutionError> {
+        let profile = self.account.mode.reading()?; // financial can never import a format partition
         self.account.current()?;
         let c = &grant.source.correlation;
         if c.job
@@ -808,9 +1007,9 @@ impl HdfsExecutionOwner {
             usize::try_from(grant.format_bytes).map_err(|_| HdfsExecutionError::Capacity)?;
         let quarantine =
             usize::try_from(grant.quarantine_bytes).map_err(|_| HdfsExecutionError::Capacity)?;
-        let control = self.account.profile.control_bytes;
-        let work_ipc = self.account.profile.control_ipc_bytes;
-        let output_ipc = self.account.profile.output_ipc_bytes;
+        let control = profile.control_bytes;
+        let work_ipc = profile.control_ipc_bytes;
+        let output_ipc = profile.output_ipc_bytes;
         let available_output_ipc = usize::try_from(grant.ipc_live_bytes)
             .map_err(|_| HdfsExecutionError::Capacity)?
             .checked_sub(work_ipc)
@@ -829,14 +1028,9 @@ impl HdfsExecutionOwner {
                 .and_then(|bytes| bytes.checked_add(original_control))
                 .is_none_or(|bytes| bytes > MAX_OPERATION_BYTES)
             || format.checked_sub(control).is_none_or(|values| {
-                values
-                    < self
-                        .account
-                        .profile
-                        .planning_bytes
-                        .saturating_add(self.account.profile.working_bytes)
+                values < profile.planning_bytes.saturating_add(profile.working_bytes)
             })
-            || quarantine < self.account.profile.quarantine_bytes
+            || quarantine < profile.quarantine_bytes
             || grant.owned_tasks == 0
             || grant.queued_operations == 0
         {
@@ -912,14 +1106,14 @@ impl HdfsExecutionOwner {
             Ok(())
         })
     }
-    /// Only after the original plan FD, queue entry, gate and all their control
-    /// backing are destroyed. No producer was registered, so no join is claimed.
+    /// Only after the actual plan FD and unlaunched queue/body are destroyed.
+    /// No producer was registered, so no Join is claimed. A late Gate control
+    /// alias keeps its real loan/canonical Weak independently until actual free.
     pub(crate) fn finish_unlaunched_retirement(&self) -> Result<(), HdfsExecutionError> {
         self.account.update(|state| {
             if state.phase != Phase::Burned
                 || state.producer != ProducerPhase::RetiringUnlaunched
                 || state.partition.is_some()
-                || state.used[Domain::OpenControl.index()] != 0
                 || state.used[Domain::Work.index()] != 0
                 || state.used[Domain::Values.index()] != 0
                 || state.used[Domain::Quarantine.index()] != 0
@@ -932,50 +1126,48 @@ impl HdfsExecutionOwner {
             state.producer = ProducerPhase::RetiredUnlaunched;
             Ok(())
         })?;
+        drop(
+            self.account
+                .native_cancellation
+                .lock()
+                .map_err(|_| HdfsExecutionError::Invariant)?
+                .take(),
+        );
         self.notify_work_retired(ImportEnd::NeverRegisteredDestroyed)?;
         self.handle().seal_bootstrap_after_producer_end()?;
         Ok(())
     }
 
     fn notify_work_retired(&self, end: ImportEnd) -> Result<(), HdfsExecutionError> {
-        let (import, format) = {
-            let links = self
-                .account
-                .retirement
-                .lock()
-                .map_err(|_| HdfsExecutionError::Invariant)?;
-            (
-                links.weak[role_index(Role::OpenImport)].clone(),
-                links.weak[role_index(Role::Format)].clone(),
-            )
-        };
-        if let Some(actor) = import.upgrade() {
-            actor.work_retired(end)?;
-        }
-        drop(import); // release its actual Weak backing before final Control
-        if let Some(actor) = format.upgrade() {
-            actor.work_retired(end)?;
-        }
-        Ok(())
+        self.handle().notify_work_retired(end)
     }
 
-    /// Actual spawn_blocking JoinHandle completion only; terminal/ACK cannot
-    /// call this. A surviving work loan refuses a false retirement signal.
+    /// Called only by actual registered blocking-task Join completion. Record
+    /// that fact even when independently paid Work/control aliases survive.
+    /// Those aliases cannot borrow again and retain their real loans until free.
     pub(crate) fn producer_joined(&self) -> Result<(), HdfsExecutionError> {
         self.account.update(|state| {
-            if state.producer != ProducerPhase::Registered
-                || state.used[Domain::Work.index()] != 0
-                || state.used[Domain::OpenControl.index()] != 0
-            {
+            if !matches!(
+                state.producer,
+                ProducerPhase::Registered | ProducerPhase::Joined
+            ) {
                 return Err(HdfsExecutionError::Invariant);
             }
-            state.producer = ProducerPhase::Joined;
+            state.actual_task_joined = true;
             Ok(())
         })?;
-        self.notify_work_retired(ImportEnd::Joined)?;
-        self.handle().seal_bootstrap_after_producer_end()?;
-        self.handle().emit_alias_retirement()?;
-        Ok(())
+        drop(
+            self.account
+                .native_cancellation
+                .lock()
+                .map_err(|_| HdfsExecutionError::Invariant)?
+                .take(),
+        );
+        let handle = self.handle();
+        handle.seal_bootstrap_after_producer_end()?;
+        handle.emit_joined_work_retirement()?;
+        handle.emit_alias_retirement()?;
+        handle.emit_import_control_retirement()
     }
 }
 
@@ -995,7 +1187,7 @@ impl NativeHdfsSessionCommit<'_> {
             return Err(HdfsExecutionError::Invariant);
         }
         if state.native_publication != NativePublication::Publishing
-            || self.account.cancellation.is_cancelled()
+            || self.account.is_call_cancelled()
             || self.account.shutdown.is_cancelled()
             || state
                 .partition
@@ -1040,6 +1232,73 @@ pub struct HdfsExecutionHandle {
     account: AccountRef,
 }
 impl HdfsExecutionHandle {
+    fn notify_work_retired(&self, end: ImportEnd) -> Result<(), HdfsExecutionError> {
+        let (import, format) = {
+            let links = self
+                .account
+                .retirement
+                .lock()
+                .map_err(|_| HdfsExecutionError::Invariant)?;
+            (
+                links.weak[role_index(Role::OpenImport)].clone(),
+                links.weak[role_index(Role::Format)].clone(),
+            )
+        };
+        if let Some(actor) = import.upgrade() {
+            actor.work_retired(end)?;
+        }
+        drop(import); // release its actual Weak backing before final Control
+        if let Some(actor) = format.upgrade() {
+            actor.work_retired(end)?;
+        }
+        Ok(())
+    }
+
+    fn emit_joined_work_retirement(&self) -> Result<(), HdfsExecutionError> {
+        let ready = self.account.update(|state| {
+            if state.actual_task_joined
+                && state.producer == ProducerPhase::Registered
+                && state.used[Domain::Work.index()] == 0
+                && state.work_ipc_used == 0
+            {
+                state.producer = ProducerPhase::Joined;
+                Ok(true)
+            } else {
+                Ok(false)
+            }
+        })?;
+        if ready {
+            self.notify_work_retired(ImportEnd::Joined)?;
+        }
+        Ok(())
+    }
+    fn emit_import_control_retirement(&self) -> Result<(), HdfsExecutionError> {
+        let ready = self.account.update(|state| {
+            Ok(matches!(
+                state.producer,
+                ProducerPhase::Joined | ProducerPhase::RetiredUnlaunched
+            ) && state.bootstrap_retired
+                && state.used[Domain::OpenControl.index()] == 0
+                && state.used[Domain::Work.index()] == 0)
+        })?;
+        if ready {
+            let weak = {
+                let mut links = self
+                    .account
+                    .retirement
+                    .lock()
+                    .map_err(|_| HdfsExecutionError::Invariant)?;
+                std::mem::take(&mut links.weak[role_index(Role::OpenImport)])
+            };
+            let signal = weak.upgrade().map(|actor| actor.changed_signal());
+            drop(weak); // real control zero, and no temporary actor strong alias remains
+            if let Some(signal) = signal {
+                signal.notify_waiters();
+            }
+        }
+        Ok(())
+    }
+
     pub fn begin_native_session_commit<'a>(
         &'a self,
         fence: &crate::source_range::HdfsCompletionFence,
@@ -1061,8 +1320,9 @@ impl HdfsExecutionHandle {
         }
         if state.phase != Phase::Completed
             || state.producer != ProducerPhase::Registered
+            || state.actual_task_joined
             || state.native_publication != NativePublication::NotAttempted
-            || self.account.cancellation.is_cancelled()
+            || self.account.is_call_cancelled()
             || self.account.shutdown.is_cancelled()
             || state
                 .partition
@@ -1089,10 +1349,54 @@ impl HdfsExecutionHandle {
     pub(crate) fn original_identity(&self) -> usize {
         Arc::as_ptr(self.account.0.as_ref().expect("live original account")) as usize
     }
+    pub(crate) fn matches_event_pregrant(
+        &self,
+        frame: &prisena_format_plugin_contract::reader_pregrant::PregrantFrame,
+    ) -> bool {
+        frame.kind == prisena_format_plugin_contract::reader_pregrant::Kind::Metadata
+            && frame.operation_pregrant == self.account.pregrant_nonce
+            && self.account.mode.reading().is_ok()
+    }
+    pub(crate) fn event_source_identity(
+        &self,
+    ) -> Result<NativeEventSourceIdentity<'_>, HdfsExecutionError> {
+        self.account.mode.reading()?;
+        Ok(NativeEventSourceIdentity {
+            job: self.account.bound_job().ok(),
+            worker_epoch: &self.account.worker_epoch,
+            source: &self.account.source,
+            source_epoch: self.account.source_correlation_epoch,
+            deadline_ns: self.account.deadline_ns,
+        })
+    }
+    pub(crate) fn event_identity(&self) -> Result<NativeEventIdentity<'_>, HdfsExecutionError> {
+        self.account.mode.reading()?;
+        Ok(NativeEventIdentity {
+            job: self.account.bound_job()?,
+        })
+    }
     pub(crate) fn matches_actual_session_id(&self, id: &str) -> bool {
         self.account
             .bound_job()
             .is_ok_and(|job| id.strip_prefix("session-") == Some(job))
+    }
+    /// Validate only the actual accepted Job's Session ID and the original
+    /// immutable header Window. This readonly check supplies no completion,
+    /// Source/Ready, base qualification, account or allocation authority.
+    /// The SDK separately requires its same-original completion fence.
+    pub fn validate_native_session_identity(
+        &self,
+        session_id: &str,
+        window_id: &str,
+    ) -> Result<(), HdfsExecutionError> {
+        self.account.mode.reading()?;
+        if session_id.len() > 128
+            || !self.matches_actual_session_id(session_id)
+            || window_id != self.account.window.get()
+        {
+            return Err(HdfsExecutionError::Authority);
+        }
+        Ok(())
     }
     pub(crate) fn poison_account(&self) {
         let _ = self
@@ -1148,8 +1452,8 @@ impl HdfsExecutionHandle {
     pub fn is_same_original(&self, other: &Self) -> bool {
         AccountRef::ptr_eq(&self.account, &other.account)
     }
-    pub(crate) fn profile(&self) -> HdfsOpenResourceProfile {
-        self.account.profile
+    pub(crate) fn profile(&self) -> Result<HdfsOpenResourceProfile, HdfsExecutionError> {
+        self.account.mode.reading()
     }
     /// Validate the genuine completed fence against this exact original account
     /// before native Session-store allocation or publication side effects.
@@ -1173,7 +1477,7 @@ impl HdfsExecutionHandle {
     }
 
     pub fn check_completed_current(&self) -> Result<(), HdfsExecutionError> {
-        if self.account.cancellation.is_cancelled() || self.account.shutdown.is_cancelled() {
+        if self.account.is_call_cancelled() || self.account.shutdown.is_cancelled() {
             return Err(HdfsExecutionError::Authority);
         }
         let now = crate::source_range::monotonic_ns().map_err(|_| HdfsExecutionError::Invariant)?;
@@ -1188,6 +1492,70 @@ impl HdfsExecutionHandle {
             }
             let original = state.partition.ok_or(HdfsExecutionError::Invariant)?;
             original
+                .source
+                .validate(now)
+                .map_err(|_| HdfsExecutionError::Deadline)
+        })
+    }
+    /// Native Job control lifetime only. Completed immutable publication may
+    /// outlive the Open I/O deadline/token. This lends the pre-existing event
+    /// escrow no I/O, range, reader, reserve or source-publication authority.
+    pub(crate) fn native_control_current(&self) -> Result<(), HdfsExecutionError> {
+        if self.account.shutdown.is_cancelled() {
+            return Err(HdfsExecutionError::Authority);
+        }
+        let completed = self.account.update(|state| {
+            Ok(state.actual_task_joined
+                && state.phase == Phase::Completed
+                && state.native_publication == NativePublication::Published
+                && matches!(
+                    state.producer,
+                    ProducerPhase::Registered | ProducerPhase::Joined
+                ))
+        })?;
+        if completed {
+            Ok(())
+        } else {
+            self.account.current()
+        }
+    }
+    /// Identity is valid for cleanup even after a genuine canceled/deadline
+    /// outcome. It never validates success or grants new I/O/source activity.
+    pub(crate) fn validate_completion_identity(
+        &self,
+        fence: &crate::source_range::HdfsCompletionFence,
+    ) -> Result<(), HdfsExecutionError> {
+        if !self.is_same_original(fence.original_execution())
+            || self.imported_correlation()? != fence.correlation()
+        {
+            return Err(HdfsExecutionError::Authority);
+        }
+        Ok(())
+    }
+    /// Actual post-Join result publication, independent of the consumed native
+    /// cancellation token. IO current stays closed. The native Runtime still
+    /// holds its SAME Job cancellation/source/owner lock around this check.
+    pub(crate) fn validate_joined_completion_fence(
+        &self,
+        fence: &crate::source_range::HdfsCompletionFence,
+    ) -> Result<(), HdfsExecutionError> {
+        self.validate_completion_identity(fence)?;
+        if self.account.shutdown.is_cancelled() || self.account.cancellation.is_cancelled() {
+            return Err(HdfsExecutionError::Authority);
+        }
+        let now = crate::source_range::monotonic_ns().map_err(|_| HdfsExecutionError::Invariant)?;
+        self.account.update(|state| {
+            if !state.actual_task_joined
+                || state.producer != ProducerPhase::Joined
+                || state.phase != Phase::Completed
+                || state.native_publication != NativePublication::Published
+                || state.used[Domain::Work.index()] != 0
+            {
+                return Err(HdfsExecutionError::Authority);
+            }
+            state
+                .partition
+                .ok_or(HdfsExecutionError::Invariant)?
                 .source
                 .validate(now)
                 .map_err(|_| HdfsExecutionError::Deadline)
@@ -1237,7 +1605,7 @@ impl HdfsExecutionHandle {
         if target.upgrade().is_some() {
             return Err(HdfsExecutionError::Invariant);
         }
-        let capacity = self.account.profile.control_bytes;
+        let capacity = self.account.mode.reading()?.control_bytes;
         let minimum = crate::hdfs_control::ScopeOwner::layout()?
             .size()
             .checked_add(layout.size())
@@ -1266,6 +1634,12 @@ impl HdfsExecutionHandle {
                 return Err(HdfsExecutionError::Authority);
             }
             let bytes = state.capacity[Domain::BootstrapValues.index()];
+            if let OriginalPrejobMode::KnownStructural(requirements) = self.account.mode
+                && (bytes != requirements.bootstrap().live_bytes
+                    || state.bootstrap_ipc_capacity != requirements.bootstrap().ipc_bytes)
+            {
+                return Err(HdfsExecutionError::Invariant);
+            }
             let ipc = state.bootstrap_ipc_capacity;
             if bytes < crate::HdfsBootstrapScope::requested_layout()?.size() {
                 return Err(HdfsExecutionError::Capacity);
@@ -1291,10 +1665,7 @@ impl HdfsExecutionHandle {
     }
     fn seal_bootstrap_after_producer_end(&self) -> Result<(), HdfsExecutionError> {
         self.account.update(|state| {
-            if !matches!(
-                state.producer,
-                ProducerPhase::Joined | ProducerPhase::RetiredUnlaunched
-            ) {
+            if !state.actual_task_joined && state.producer != ProducerPhase::RetiredUnlaunched {
                 return Err(HdfsExecutionError::Invariant);
             }
             state.bootstrap_sealed = true;
@@ -1316,19 +1687,19 @@ impl HdfsExecutionHandle {
         })?;
         if ready {
             let weak = {
-                let mut links = self
+                let links = self
                     .account
                     .retirement
                     .lock()
                     .map_err(|_| HdfsExecutionError::Invariant)?;
-                std::mem::take(&mut links.weak[role_index(Role::OpenImport)])
+                links.weak[role_index(Role::OpenImport)].clone()
             };
             if let Some(actor) = weak.upgrade() {
                 actor.bootstrap_values_retired()?;
             }
             drop(weak);
         }
-        Ok(())
+        self.emit_import_control_retirement()
     }
     pub fn reserve_working(
         &self,
@@ -1463,10 +1834,10 @@ impl HdfsExecutionHandle {
             let index = domain.index();
             let ipc = match domain {
                 Domain::Work => {
-                    if bytes != self.account.profile.control_bytes {
+                    if bytes != self.account.mode.reading()?.control_bytes {
                         return Err(HdfsExecutionError::Capacity);
                     }
-                    self.account.profile.control_ipc_bytes
+                    self.account.mode.reading()?.control_ipc_bytes
                 }
                 Domain::Quarantine => bytes,
                 _ => 0,
@@ -1506,7 +1877,7 @@ impl HdfsExecutionHandle {
             domain,
             bytes,
             ipc_bytes: match domain {
-                Domain::Work => self.account.profile.control_ipc_bytes,
+                Domain::Work => self.account.mode.reading()?.control_ipc_bytes,
                 Domain::Quarantine => bytes,
                 _ => 0,
             },
@@ -1585,12 +1956,25 @@ impl HdfsExecutionHandle {
             self.account.current()
         }
     }
-    pub(crate) fn accept_host_completion(&self) -> Result<(), HdfsExecutionError> {
-        if self
-            .account
-            .update(|state| Ok(state.phase == Phase::Completed))?
-        {
-            return self.check_completed_current();
+    pub(crate) fn validate_imported_partition(
+        &self,
+        actual: &FormatPartitionGrant,
+    ) -> Result<(), HdfsExecutionError> {
+        self.account.mode.reading()?;
+        self.account.bound_job()?;
+        self.account.update(|state| {
+            if state.partition.as_ref() != Some(actual) {
+                return Err(HdfsExecutionError::Authority);
+            }
+            Ok(())
+        })
+    }
+    pub(crate) fn accept_host_completion(
+        &self,
+        receipt: crate::reader_job::BoundHostCompletion,
+    ) -> Result<(), HdfsExecutionError> {
+        if !receipt.is_success_for(self) {
+            return Err(HdfsExecutionError::Authority);
         }
         self.account.current()?;
         self.account.update(|state| {
@@ -1650,7 +2034,8 @@ impl HdfsExecutionHandle {
             metadata_received_bytes: state.metadata_received,
             ipc_sent: state.ipc_sent,
             ipc_received: state.ipc_received,
-            producer_joined: state.producer == ProducerPhase::Joined,
+            producer_joined: state.actual_task_joined,
+            work_retired: state.producer == ProducerPhase::Joined,
             never_started_retired: state.producer == ProducerPhase::RetiredUnlaunched,
             fault: state.fault,
         }
@@ -1675,11 +2060,67 @@ pub struct HdfsAllocationLoan {
     bytes: usize,
     ipc_bytes: usize,
 }
+/// No-allocation notification only for the existing SDK Session strong-alias
+/// boundary. It exposes no Account, Scope, loan, Source or retirement fact.
+/// The SDK drops it only AFTER the actual Arc reference decrement.
+pub struct HdfsRetainedAliasDropWake(Option<Arc<tokio::sync::Notify>>);
+impl Drop for HdfsRetainedAliasDropWake {
+    fn drop(&mut self) {
+        if let Some(changed) = self.0.take() {
+            changed.notify_waiters();
+        }
+    }
+}
+/// Exact temporary controls of that one fixed SDK Drop route. Caller working
+/// quotes include this before native use; it creates no financial allowance.
+pub fn hdfs_session_alias_drop_working_layout() -> Result<Layout, HdfsExecutionError> {
+    Layout::new::<Option<HdfsRetainedAliasDropWake>>()
+        .extend(Layout::new::<
+            Option<Arc<crate::reader_retirement::ReaderRetirement>>,
+        >())
+        .and_then(|(layout, _)| {
+            layout.extend(Layout::new::<std::sync::MutexGuard<'static, RetirementLinks>>())
+        })
+        .map(|(layout, _)| layout.pad_to_align())
+        .map_err(|_| HdfsExecutionError::Capacity)
+}
 impl HdfsAllocationLoan {
+    /// Wake the SAME prior actor only; no current check, allocation, new loan
+    /// or source work is allowed. Account lock leaves before an actor can Drop.
+    pub fn retained_alias_drop_wake(&self) -> HdfsRetainedAliasDropWake {
+        if self.domain != Domain::Values {
+            return HdfsRetainedAliasDropWake(None);
+        }
+        let actor = {
+            let Ok(links) = self.account.retirement.lock() else {
+                return HdfsRetainedAliasDropWake(None);
+            };
+            links.weak[role_index(Role::OpenImport)]
+                .upgrade()
+                .or_else(|| links.weak[role_index(Role::Format)].upgrade())
+                .or_else(|| links.weak[role_index(Role::SourceRoot)].upgrade())
+        };
+        HdfsRetainedAliasDropWake(actor.map(|actor| actor.changed_signal()))
+    }
+
+    /// Read-only identity of the already issued loan; grants no reserve or current.
+    pub fn is_for_original(&self, execution: &HdfsExecutionHandle) -> bool {
+        self.belongs_to_original(execution)
+    }
     pub(crate) fn poison_original(&self) {
         let _ = self
             .account
             .update::<()>(|_| Err(HdfsExecutionError::Invariant));
+    }
+    pub(crate) fn matches_open_control(
+        &self,
+        execution: &HdfsExecutionHandle,
+        layout: Layout,
+    ) -> bool {
+        self.belongs_to_original(execution)
+            && self.domain == Domain::OpenControl
+            && self.bytes == layout.size()
+            && self.ipc_bytes == 0
     }
     pub(crate) fn belongs_to_original(&self, execution: &HdfsExecutionHandle) -> bool {
         AccountRef::ptr_eq(&self.account, &execution.account)
@@ -1718,6 +2159,26 @@ impl Drop for HdfsAllocationLoan {
                 .ok();
             return;
         }
+        #[cfg(feature = "hdfs-reader-test-barriers")]
+        if self.domain == Domain::Values {
+            test_original::before_value_credit(
+                self.account
+                    .0
+                    .as_ref()
+                    .map_or(0, |account| Arc::as_ptr(account) as usize),
+                self.bytes,
+            );
+        }
+        #[cfg(test)]
+        if self.domain == Domain::OpenControl {
+            crate::reader_job::tests::before_original_control_credit(
+                self.account
+                    .0
+                    .as_ref()
+                    .map_or(0, |account| Arc::as_ptr(account) as usize),
+                self.bytes,
+            );
+        }
         let _ = self.account.update(|state| {
             let next = state.used[self.domain.index()]
                 .checked_sub(self.bytes)
@@ -1743,10 +2204,15 @@ impl Drop for HdfsAllocationLoan {
         let handle = HdfsExecutionHandle {
             account: self.account.clone(),
         };
+        let _ = handle.emit_joined_work_retirement();
         let _ = handle.emit_alias_retirement();
         let _ = handle.emit_bootstrap_retirement();
+        let _ = handle.emit_import_control_retirement();
     }
 }
 
 #[cfg(test)]
 pub(crate) mod tests;
+
+#[cfg(feature = "hdfs-reader-test-barriers")]
+pub(crate) mod test_original;

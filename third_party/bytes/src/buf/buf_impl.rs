@@ -1,9 +1,9 @@
+use crate::buf::{Chain, Take, take};
 #[cfg(feature = "std")]
-use crate::buf::{reader, Reader};
-use crate::buf::{take, Chain, Take};
+use crate::buf::{Reader, reader};
+use crate::{TryGetError, panic_advance, panic_does_not_fit};
 #[cfg(feature = "std")]
 use crate::{min_u64_usize, saturating_sub_usize_u64};
-use crate::{panic_advance, panic_does_not_fit, TryGetError};
 
 #[cfg(feature = "std")]
 use std::io::IoSlice;
@@ -120,6 +120,16 @@ fn sign_extend(val: u64, nbytes: usize) -> i64 {
 /// assert_eq!(&rest[..], &b"lo world"[..]);
 /// ```
 pub trait Buf {
+    /// Borrow the SAME original scope carried by a source-owned buffer.
+    /// Ordinary buffers return `None`. This read-only hook creates no payment,
+    /// source qualification or authority from a generic Buf implementation. Only
+    /// an actual private caller holding an independently admitted, unsafe-created
+    /// scope may use it for source constructors, after checking expected identity.
+    /// Adapters must preserve this association across partial reads and EOF.
+    fn native_funding_scope(&self) -> Option<&crate::native_funding::ScopeRef> {
+        None
+    }
+
     /// Returns the number of bytes between the current position and the end of
     /// the buffer.
     ///
@@ -2460,6 +2470,11 @@ pub trait Buf {
 
 macro_rules! deref_forward_buf {
     () => {
+        #[inline]
+        fn native_funding_scope(&self) -> Option<&crate::native_funding::ScopeRef> {
+            (**self).native_funding_scope()
+        }
+
         #[inline]
         fn remaining(&self) -> usize {
             (**self).remaining()

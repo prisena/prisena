@@ -230,10 +230,11 @@ impl Scene {
 
 #[test]
 fn explicit_file_hint_uses_only_the_selected_native_path_and_keeps_background_hdfs_disabled() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     use crate::workspace_browser::wire::{BrowserOpenSelection, BrowserRecognition};
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial=TEST_LOCK.lock().await;
+
         let mut scene=Scene::new(&host,true).await;
         let view=scene.observe(false,true).await.unwrap();
         let original=scene.entries.iter().find(|entry|entry.name.display=="a.parquet").unwrap();
@@ -252,9 +253,9 @@ fn explicit_file_hint_uses_only_the_selected_native_path_and_keeps_background_hd
 
 #[test]
 fn original_native_open_root_continues_across_document_replacement_with_fresh_acquisition() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         let mut scene = Scene::new(&host, true).await;
         let original_document = scene.browser.document();
         let old_view = scene.observe(false, true).await.unwrap();
@@ -286,9 +287,9 @@ fn original_native_open_root_continues_across_document_replacement_with_fresh_ac
 
 #[test]
 fn restored_configuration_never_infers_activation_from_a_prepared_engine() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         let mut scene = Scene::new(&host, false).await;
         scene.observe(false, false).await;
         scene.reload();
@@ -306,9 +307,9 @@ fn restored_configuration_never_infers_activation_from_a_prepared_engine() {
 
 #[test]
 fn original_open_seed_cannot_authorize_an_edit_before_the_first_observation() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         let mut scene = Scene::new(&host, true).await;
         scene.edit("/acceptance/bob").await;
         scene.edit("/acceptance/alice").await;
@@ -325,9 +326,9 @@ fn original_open_seed_cannot_authorize_an_edit_before_the_first_observation() {
 
 #[test]
 fn edit_revoke_or_root_removal_cannot_reuse_a_document_continuation() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         for action in 0..3 {
             let mut scene = Scene::new(&host, true).await;
             scene.observe(false, true).await;

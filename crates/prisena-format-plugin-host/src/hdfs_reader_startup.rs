@@ -9,11 +9,21 @@ use prisena_format_plugin_contract::hdfs_reader::{BootstrapSpec, Correlation};
 #[cfg(target_os = "macos")]
 mod executable;
 mod execution;
+#[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+mod test_barrier;
+#[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+pub use test_barrier::{
+    IPC_BYTES as READER_TEST_BARRIER_IPC_BYTES, ReaderTestControlWriter,
+    requested_layouts as reader_test_barrier_requested_layouts,
+};
+
 #[cfg(target_os = "macos")]
 mod lanes;
 mod qualification;
 mod retirement;
-pub use qualification::SelectedReaderStartupCensus;
+pub use qualification::{
+    ReaderStartupFundingDomain, ReaderStartupSourcePart, SelectedReaderStartupCensus,
+};
 pub use retirement::{
     AuthenticatedReaderFormatEpochReaped, AuthenticatedReaderValuesReleased,
     AuthenticatedReaderWorkRetired, ReaderSettlementControlRetired, ReaderStartupLocalRetired,
@@ -25,6 +35,8 @@ pub use execution::{
     ConfinedReader, ReaderExecutionAuthority, ReaderExecutionReap, ReaderPrivateSupply,
     ReaderRangeEndpoint, execute_hdfs_reader,
 };
+#[cfg(feature = "hdfs-reader-test-barriers")]
+pub use execution::{ReaderTestAttemptPlan, ReaderTestReapEvidence};
 
 #[cfg(target_os = "macos")]
 use {
@@ -120,6 +132,14 @@ pub trait ReaderStartupAuthority {
     /// Only the pre-spawn guard reports this after actual local owner Drop.
     /// It must not be confused with a child that was spawned and later reaped.
     fn record_startup_local_retired(&self, _proof: ReaderStartupLocalRetired) {}
+    /// Invalidate the actual borrowed writer under the SAME exclusive gate used
+    /// for an external write, before the process owner closes/reuses its FD.
+    /// This must be allocation-free and must not wait for external release.
+    /// Failure/panic retains the actual descriptors and original process debt.
+    #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+    fn retire_test_barrier_writer(&self, _correlation: &Correlation) -> Result<()> {
+        Ok(())
+    }
 }
 
 /// Actual native process retirement; no public constructor, decoder or Clone.
@@ -323,6 +343,20 @@ impl<A: ReaderStartupAuthority> ReaderProcess<'_, A> {
         }
     }
     fn close_parent_ends(&mut self) {
+        #[cfg(feature = "hdfs-reader-test-barriers")]
+        {
+            // A failed/unwinding controller cannot let its stale borrow target a
+            // later reused FD. Leak the real ends and retain original debt.
+            let retired = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                self.authority.retire_test_barrier_writer(&self.correlation)
+            }));
+            if !matches!(retired, Ok(Ok(()))) {
+                std::mem::forget(self.parent_ends.take());
+                std::mem::forget(self.transferred_ends.take());
+                self.wait_ownership_lost = true;
+                return;
+            }
+        }
         if let Some(ends) = self.parent_ends.take() {
             for stream in &ends {
                 let _ = stream.shutdown(std::net::Shutdown::Both);
@@ -428,7 +462,7 @@ impl<A: ReaderStartupAuthority> ReaderProcess<'_, A> {
 impl<A: ReaderStartupAuthority> Drop for ReaderProcess<'_, A> {
     fn drop(&mut self) {
         self.close_parent_ends();
-        if self.pid.is_none() && self.group.is_none() {
+        if !self.wait_ownership_lost && self.pid.is_none() && self.group.is_none() {
             self.authority.record_process_reaped(ReaderProcessReaped {
                 correlation: self.correlation,
             });
@@ -809,4 +843,35 @@ fn write_all_until<A: ReaderStartupAuthority>(
     }
     authority.checkpoint(correlation)?;
     checkpoint(deadline)
+}
+
+/// Fixed capacity accounting policy under ADR-0252/0290. This is not an
+/// installed-kernel allocation or RSS bound, source qualification or payment.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ReaderStartupPlatformRequirements {
+    capacity_allowance_bytes: usize,
+}
+impl ReaderStartupPlatformRequirements {
+    pub fn capacity_allowance_bytes(&self) -> usize {
+        self.capacity_allowance_bytes
+    }
+    pub const fn socket_ends(&self) -> usize {
+        6
+    }
+    pub const fn temporary_spawn_duplicates(&self) -> usize {
+        3
+    }
+}
+/// Read supported cohort/default preconditions without creating a socket or
+/// process. Complete Core source selection and original prepayment are separate.
+pub fn selected_reader_startup_platform_requirements() -> Result<ReaderStartupPlatformRequirements>
+{
+    #[cfg(target_os = "macos")]
+    {
+        lanes::selected_platform_requirements()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err(ReaderStartupError::UnsupportedPlatform)
+    }
 }

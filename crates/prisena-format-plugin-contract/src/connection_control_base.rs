@@ -21,6 +21,7 @@ pub enum Kind {
 pub enum PreparationOwnerKind {
     OriginalOpenPreJob = 1,
     OriginalRetainedCurrent = 2,
+    ProcessStartup = 3,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u16)]
@@ -84,7 +85,9 @@ impl Frame<'_> {
         if self.preparation_nonce == [0; 32] {
             return Err(Error::Owner);
         }
-        if self.preparation_deadline_ns == 0 {
+        if (self.preparation_owner == PreparationOwnerKind::ProcessStartup)
+            != (self.preparation_deadline_ns == 0)
+        {
             return Err(Error::Deadline);
         }
         if (self.kind == Kind::Rejected) != self.rejection.is_some() {
@@ -217,6 +220,7 @@ impl<'a> Frame<'a> {
         let preparation_owner = match input[337] {
             1 => PreparationOwnerKind::OriginalOpenPreJob,
             2 => PreparationOwnerKind::OriginalRetainedCurrent,
+            3 => PreparationOwnerKind::ProcessStartup,
             _ => return Err(Error::Owner),
         };
         let reason = u16::from_be_bytes(input[378..380].try_into().map_err(|_| Error::Frame)?);
@@ -252,6 +256,162 @@ impl<'a> Frame<'a> {
         result.validate()?;
         Ok(result)
     }
+}
+
+// These are the ACTUAL selected native kernel storage shapes. They carry data
+// only: no financial method, issuer, decoder grant or serde authority exists.
+// Core quotes the same types; Runtime repr(transparent) wrappers own all debit,
+// checked ledger/epoch identity and physical-free/credit behavior.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct StructuralIdentityStorage {
+    pub worker_epoch: [u8; 128],
+    pub worker_epoch_len: u8,
+    pub connection_epoch: u64,
+    pub control_generation: [u8; 32],
+    pub bulk_generation: [u8; 32],
+    pub nonce: [u8; 32],
+    pub profile: [u8; 32],
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StructuralSubowner {
+    Control,
+    Bulk,
+    Shared,
+}
+/// Ledger-owned DATA ONLY. In particular this record contains no Arc, Weak,
+/// Scope, Lease, Loan, callback or reference to its own financial ledger.
+pub struct StructuralRecordStorage {
+    pub process_startup: bool,
+    pub bound_generations: Option<[[u8; 32]; 2]>,
+    pub metadata_epilogue_ipc_capacity: usize,
+    pub metadata_epilogue_ipc_used: usize,
+    pub identity: StructuralIdentityStorage,
+    pub capacity: [usize; 3],
+    pub used: [usize; 3],
+    pub loans: u64,
+    pub closing: bool,
+}
+/// Coercions of the SAME existing ledger Arc, never another carrier allocation.
+/// The Weak is an independent exact-origin witness; type downcast alone cannot
+/// accept a foreign same-type ledger with matching wire labels/amounts.
+#[derive(Clone)]
+pub struct StructuralLedgerStorage {
+    pub owner: std::sync::Arc<dyn std::any::Any + Send + Sync>,
+    pub issuer: std::sync::Weak<dyn std::any::Any + Send + Sync>,
+}
+#[derive(Clone)]
+pub struct StructuralLeaseStorage {
+    pub ledger: StructuralLedgerStorage,
+    pub identity: StructuralIdentityStorage,
+}
+pub struct StructuralLoanStorage {
+    pub ipc_bytes: usize,
+    pub ledger: StructuralLedgerStorage,
+    pub identity: StructuralIdentityStorage,
+    pub subowner: StructuralSubowner,
+    pub bytes: usize,
+}
+pub struct StructuralScopeStorage {
+    pub base: StructuralLeaseStorage,
+    pub subowner: StructuralSubowner,
+    pub shell_payment: std::mem::ManuallyDrop<Option<StructuralLoanStorage>>,
+}
+pub struct StructuralChargeStorage {
+    pub payment: Option<StructuralLoanStorage>,
+    pub scope: std::sync::Arc<dyn std::any::Any + Send + Sync>,
+}
+
+// Actual selected shared data, never a source/financial issuer. Runtime uses
+// these SAME storage values and Arc erasures, no separately allocated carrier.
+pub struct StructuralCanonicalScopeStorage {
+    pub scope: Option<std::sync::Arc<dyn std::any::Any + Send + Sync>>,
+}
+/// SAME existing RuntimeState single reverse-control slot and its source work.
+/// Type aliases designate the actual field, not a new queue/map/actor or money.
+pub enum MetadataEpilogueSlotStorage {
+    Reader {
+        channel: u64,
+        frame: [u8; crate::reader_retirement::RETIREMENT_FRAME_BYTES],
+    },
+    CurrentBusy {
+        channel: u64,
+        nonce: [u8; 32],
+    },
+    CurrentValues {
+        channel: u64,
+        frame: [u8; crate::reader_retirement::RETIREMENT_FRAME_BYTES],
+    },
+    CurrentControl {
+        channel: u64,
+        frame: [u8; crate::reader_retirement::RETIREMENT_FRAME_BYTES],
+    },
+    // Passive storage only. U private no-import physical proof, never peer
+    // magic/absence/Source/Ready/amount, alone creates these runtime phases.
+    // Actual encodedPrepare retained verbatim until the unique realBulk
+    // selector is consumed. Passive phase storage, never fakePINGACK/Source.
+    NoImportAwaitPing {
+        channel: u64,
+        frame: [u8; crate::reader_retirement::RETIREMENT_FRAME_BYTES],
+    },
+    NoImportRejected {
+        channel: u64,
+        frame: [u8; crate::reader_retirement::RETIREMENT_FRAME_BYTES],
+    },
+    NoImportValues {
+        channel: u64,
+        frame: [u8; crate::reader_retirement::RETIREMENT_FRAME_BYTES],
+    },
+    NoImportControl {
+        channel: u64,
+        frame: [u8; crate::reader_retirement::RETIREMENT_FRAME_BYTES],
+    },
+}
+/// The actual leaf constructs this SAME common working value after its source
+/// invoice exists. Passive fields create no free/Current/Source/Ready proof.
+pub struct MetadataEpilogueWorkingStorage {
+    pub proof_frame: [u8; crate::reader_retirement::RETIREMENT_FRAME_BYTES],
+    pub encoded: [u8; crate::reader_retirement::RETIREMENT_FRAME_BYTES],
+}
+/// Independently compiled fixed source census: SAME existing single optional
+/// slot, independent extracted driver enum, and both actual1024 work arrays.
+pub fn metadata_epilogue_requested_layouts() -> [std::alloc::Layout; 3] {
+    [
+        std::alloc::Layout::new::<Option<MetadataEpilogueSlotStorage>>(),
+        std::alloc::Layout::new::<MetadataEpilogueSlotStorage>(),
+        std::alloc::Layout::new::<MetadataEpilogueWorkingStorage>(),
+    ]
+}
+/// Source maximum simultaneous epoch-owned SERIALIZED tuple copies:
+/// Control proof_frame + encoded + slot.frame =3frames until helperRETURN.
+/// Values only2; sendbranch moves slot to driver with emptyWork. CurrentBusy
+/// nonce is scalar internal matching data and never serialized/offered-to-send.
+/// IPC is a marked SUBSET of actualbacking bytes, never additional bytes.
+pub const fn metadata_epilogue_ipc_overlap_bytes() -> usize {
+    3 * crate::reader_retirement::RETIREMENT_FRAME_BYTES
+}
+pub struct StructuralCustodyStorage {
+    pub base: StructuralLeaseStorage,
+    pub scopes: [Option<StructuralCanonicalScopeStorage>; 3],
+    pub closed: bool,
+    pub retired: bool,
+    pub preparation_attempted: bool,
+    pub shared_root_payment: Option<StructuralLoanStorage>,
+    // DATA-only independent epoch-original invoice. Neither slotclear nor
+    // BindingBoxfree can refund it; actualwholeRuntimeStatephysicalfree only.
+    pub metadata_epilogue_payment: std::mem::ManuallyDrop<Option<StructuralLoanStorage>>,
+    pub metadata_epilogue_runtime: usize,
+    // Source-owned affine keepers live OUTSIDE both actual h2 Inners and the
+    // ledger/record. Their inline bytes belong to this SAME actual shared root.
+    pub inner_retirements: [Option<tonic::transport::server::NativeInnerRetirement>; 2],
+}
+#[derive(Default)]
+pub struct RuntimeBindingStorage {
+    pub bootstrap_nonce: Option<String>,
+    pub control_bound: bool,
+    pub bulk_bound: bool,
+    pub server_origins: [Option<tonic::transport::server::NativeConnectionOrigin>; 2],
+    pub generation_labels: [Option<[u8; 32]>; 2],
+    pub partial_base: Option<StructuralCustodyStorage>,
 }
 
 #[cfg(test)]
@@ -383,7 +543,8 @@ mod tests {
             assert_eq!(b, [0xa5; FRAME_BYTES]);
         }
         let mut b = encoded();
-        b[337] = 3;
+        // 3 is the admitted ProcessStartup owner; 4 remains unassigned.
+        b[337] = 4;
         assert_eq!(Frame::decode(&b, 0, false), Err(Error::Owner));
         let mut b = encoded();
         b[14] = 3;

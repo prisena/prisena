@@ -25,6 +25,8 @@ pub enum ReadingOperation {
     Preview = 2,
     Query = 3,
     Detail = 4,
+    /// ADR0276 funding-only metadata preparation; never a Reader operation.
+    FinancialPrepare = 5,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -159,7 +161,6 @@ impl HeaderSpec<'_> {
             self.source.metadata_profile_digest,
             self.source.witness_fingerprint,
             self.operation.operation_pregrant_nonce,
-            self.operation.execution.profile_digest,
         ];
         if nonces.contains(&[0; 32]) {
             return Err(Error::Nonce);
@@ -168,6 +169,48 @@ impl HeaderSpec<'_> {
             return Err(Error::Identity);
         }
         let e = self.operation.execution;
+        if self.operation.operation == ReadingOperation::FinancialPrepare {
+            if e.profile_digest != [0; 32]
+                || [
+                    e.planning_bytes,
+                    e.working_bytes,
+                    e.quarantine_bytes,
+                    e.control_bytes,
+                    e.control_ipc_bytes,
+                    e.output_ipc_bytes,
+                ]
+                .iter()
+                .any(|n| *n != 0)
+            {
+                return Err(Error::Profile);
+            }
+            if self.operation.witness_predebited_bytes == 0
+                || self.operation.import_control_predebited_bytes == 0
+                || self.operation.bootstrap_values_predebited_bytes == 0
+                || self.operation.bootstrap_ipc_predebited_bytes == 0
+            {
+                return Err(Error::Capacity);
+            }
+            if self.operation.witness_predebited_bytes
+                > crate::reader_open_requirements::WITNESS_BYTE_LIMIT as u64
+                || self.operation.import_control_predebited_bytes
+                    > crate::reader_open_requirements::OPERATION_BYTE_LIMIT as u64
+            {
+                return Err(Error::Capacity);
+            }
+            crate::reader_open_requirements::BootstrapRequirements {
+                live_bytes: usize::try_from(self.operation.bootstrap_values_predebited_bytes)
+                    .map_err(|_| Error::Capacity)?,
+                ipc_bytes: usize::try_from(self.operation.bootstrap_ipc_predebited_bytes)
+                    .map_err(|_| Error::Capacity)?,
+            }
+            .validate()
+            .map_err(|_| Error::Capacity)?;
+            return Ok(()); // data syntax only; independent exact source/caller/payment separate
+        }
+        if e.profile_digest == [0; 32] {
+            return Err(Error::Nonce);
+        }
         let total = e
             .planning_bytes
             .checked_add(e.working_bytes)
@@ -333,6 +376,7 @@ impl<'a> HeaderView<'a> {
             [2, 0, 0, 0] => ReadingOperation::Preview,
             [3, 0, 0, 0] => ReadingOperation::Query,
             [4, 0, 0, 0] => ReadingOperation::Detail,
+            [5, 0, 0, 0] => ReadingOperation::FinancialPrepare,
             _ => return Err(Error::Operation),
         };
         let spec = HeaderSpec {

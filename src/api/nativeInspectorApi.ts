@@ -1,5 +1,8 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { isTauri } from "./realm";
+import { HDFS_READER_ACCEPTANCE_ENABLED } from "../diagnostics/hdfsReaderAcceptanceFlag";
+import type { HdfsReaderAcceptanceRun } from "../diagnostics/hdfsReaderAcceptance";
+import type { HdfsReaderSettlementRun, HdfsReaderSettlementStore } from "../diagnostics/hdfsReaderSettlement";
 import type { StorageBrowserPort } from "../workbench/storageBrowserCommands";
 import { BUILD_GENERATOR, isBuiltFormatId } from "../buildSelection";
 import {
@@ -212,6 +215,17 @@ import { DOCUMENT_BOUNDS, decodeDocumentBytesWindow, decodeOpenDocument } from "
  * before its discovery pages and source activations arrive.
  */
 
+// Keep the dynamic-import edge outside Open's try/catch: ordinary builds
+// eliminate this whole loader before chunk creation, as with lazy views.
+const loadHdfsReaderAcceptance = HDFS_READER_ACCEPTANCE_ENABLED
+  ? () => import("../diagnostics/hdfsReaderAcceptance")
+  : null;
+
+// Keep this conditional outside Open's try/catch so ordinary Rollup output has no diagnostic module/chunk.
+const loadHdfsReaderSettlement = HDFS_READER_ACCEPTANCE_ENABLED
+  ? () => import("../diagnostics/hdfsReaderSettlement")
+  : null;
+
 const MAX_RETAINED_OPENINGS = 64;
 
 export interface NativeInspectorDependencies {
@@ -236,6 +250,7 @@ interface OpeningRecord {
   cancelRequested: boolean;
   sourceAcquisitionPending: boolean;
   acceptedPendingSource: boolean;
+  readerSettlement?: HdfsReaderSettlementRun;
   acceptance?: SourceAcceptance;
   dispatchedAt: number | null;
   failure: string | null;
@@ -402,6 +417,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
   const workspaces = new Map<string, WorkspaceCache>();
   const pickedDirectories = new Map<string, GenerationDirectory>();
   let generation: GenerationRecord | null = null;
+  let readerSettlementStore: HdfsReaderSettlementStore | null = null;
 
   // `alreadyApplied` is ambiguous: the Worker may mean terminal success, not
   // terminal cancellation. Only an installed fence establishes cancel intent.
@@ -557,6 +573,10 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     origin: SourceOrigin = { kind: "local" },
   ): Promise<DocumentOverview> {
     let performanceContext: PluginPerformanceContext | undefined;
+    let readerAcceptance: HdfsReaderAcceptanceRun | null = null;
+    let readerSettlement: HdfsReaderSettlementRun | null = null;
+    let settlementModule: typeof import("../diagnostics/hdfsReaderSettlement") | null = null;
+    let manualClaimedSession: string | null = null;
     try {
       const impl = opening.implementation ?? await selectOpenImplementation(opening, formatId);
       performanceContext = enabledPluginPerformanceContext(
@@ -569,6 +589,32 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       if (opening.cancelRequested) {
         throw new FormatJobFailure("", "canceled", null);
       }
+      if (loadHdfsReaderAcceptance !== null && origin.kind === "remote" && origin.facts.transport === "hdfsGssapiPrivacy") {
+        // Keep the store module behind the compile-time false branch as well
+        // as the panel. An ordinary bundle must have no value-import edge.
+        const { hdfsReaderAcceptance } = await loadHdfsReaderAcceptance();
+        // A cancel may arrive while the explicit test flavor loads its module.
+        // Do not consume the arm or submit a Job after that cancellation.
+        if (opening.cancelRequested) {
+          throw new FormatJobFailure("", "canceled", null);
+        }
+        if (loadHdfsReaderSettlement !== null) {
+          settlementModule = await loadHdfsReaderSettlement();
+          // Loading a test-only module never overrides a cancellation made meanwhile.
+          if (opening.cancelRequested) throw new FormatJobFailure("", "canceled", null);
+          readerSettlementStore = settlementModule.hdfsReaderSettlement;
+          const barrier = hdfsReaderAcceptance.getSnapshot();
+          if (readerSettlementStore.getSnapshot().armed && (barrier.armedPhase !== null || barrier.armedWithheldAck)) {
+            // A conflicting programmatic arm cannot turn into a submitted Job.
+            readerSettlementStore.disarm();
+            hdfsReaderAcceptance.disarm();
+            throw new Error("hdfsReaderSettlementConflictingArm");
+          }
+          readerSettlement = readerSettlementStore.begin(opening.openRequestId, transport);
+          if (readerSettlement !== null) opening.readerSettlement = readerSettlement;
+        }
+        readerAcceptance = hdfsReaderAcceptance.begin(opening.openRequestId, transport);
+      }
       opening.status = "dispatching";
       opening.dispatchedAt = now();
       const outcome = await runFormatJob(
@@ -578,15 +624,20 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
           {},
           events,
           transport,
+          readerAcceptance?.phase ?? undefined,
+          readerAcceptance?.withholdDispatchAck ?? false,
         ),
         {
           channel,
           performance: performanceContext,
+          ...(readerAcceptance === null ? {} : { readerTest: { phase: readerAcceptance.phase, onReached: readerAcceptance.onReached, onEvidence: readerAcceptance.onEvidence, ...(readerAcceptance.withholdDispatchAck ? { withheldAck: { onRejected: readerAcceptance.onWithheldAckRejected } } : {}) } }),
           // A cancel asked for before the Host named the Job is sent now.
           onJob: (jobId) => {
             opening.jobId = jobId;
             opening.acceptedPendingSource = false;
             opening.status = "running";
+            readerAcceptance?.onJob(jobId);
+            readerSettlement?.onJob(jobId);
             if (opening.cancelRequested) {
               void cancelFormatJob(jobId, transport).catch(() => {
                 // A cancel that the host refuses leaves the Job to finish; its
@@ -596,6 +647,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
           },
           onReading: (reading) => {
             opening.latest = reading;
+            readerAcceptance?.onReading(reading);
             if (reading.state === "copyingSource") {
               opening.sourceCopyProgress = { state: reading.state,
                 completed: reading.completed ?? opening.sourceCopyProgress?.completed,
@@ -606,16 +658,17 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
           },
         },
       );
-      const claimed = await claimFormatJobResult(
-        outcome.jobId,
-        (payload) => withPluginPayloadPerformance(
-          performanceContext && { context: performanceContext, jobId: outcome.jobId },
-          (performance) => decodeOpenResult(targetKind, payload, performance),
-        ),
-        transport,
-        performanceContext,
+      const decode = (payload: unknown) => withPluginPayloadPerformance(
+        performanceContext && { context: performanceContext, jobId: outcome.jobId },
+        (performance) => decodeOpenResult(targetKind, payload, performance),
       );
+      // Only the explicitly consumed HDFS test arm pauses this real terminal Job.
+      // Normal Open keeps its original one-fetch/decode/ACK primitive.
+      const claimed = readerSettlement === null
+        ? await claimFormatJobResult(outcome.jobId, decode, transport, performanceContext)
+        : await readerSettlement.wait(outcome.jobId, decode);
       const attachment = claimed.receipt.attachment;
+      if (readerSettlement !== null && attachment !== undefined) manualClaimedSession = attachment.sessionHandle;
       if (attachment === undefined) {
         throw new Error(`The Open did not attach a Session (${claimed.receipt.disposition})`);
       }
@@ -633,13 +686,19 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       if (worker.workerGroupId !== impl.workerGroupId || worker.entryReference !== impl.entryReference) {
         throw new Error("The Open attached a different provider than the accepted selection");
       }
+      if (readerSettlement !== null && opening.cancelRequested) {
+        // ACK won the race: close its actual minted handle; never discard a claimed result.
+        manualClaimedSession = null; // this close is one intention even if its reply is ambiguous
+        await closeFormatSession(attachment.sessionHandle, transport);
+        throw new FormatJobFailure(outcome.jobId, "canceled", null);
+      }
       const overview: DocumentOverview = Object.freeze({
         ...claimed.value,
         sessionId: attachment.sessionHandle,
         sourceAccess: attachedSourceAccess(attachment.sourceAccess, origin, claimed.value),
         worker,
       });
-      sessions.set(attachment.sessionHandle, {
+      const record: SessionRecord = {
         handle: attachment.sessionHandle,
         formatId,
         overview,
@@ -647,15 +706,45 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         sourceReference: attachment.sourceReference,
         hostSourceAccess: attachment.sourceAccess,
         origin,
-      });
+      };
+      sessions.set(attachment.sessionHandle, record);
+      if (readerSettlement !== null && settlementModule !== null) {
+        const readPresentation = settlementModule.readHdfsReaderSessionPresentation;
+        readerSettlement.attached(attachment.sessionHandle, async () => {
+          if (sessions.get(attachment.sessionHandle) !== record) throw new Error("hdfsReaderSettlementSessionClosed");
+          const response = await readPresentation(attachment, sameHostSourceAccess, transport);
+          if (sessions.get(attachment.sessionHandle) !== record) throw new Error("hdfsReaderSettlementSessionClosed");
+          return response;
+        });
+      }
+      manualClaimedSession = null; // the existing Session map/Workbench now owns its normal close path
       opening.status = "succeeded";
       return overview;
     } catch (error) {
+      if (readerSettlement !== null) {
+        if (manualClaimedSession !== null) {
+          sessions.delete(manualClaimedSession);
+          readerSettlementStore?.sessionClosed(manualClaimedSession);
+          // Failed attachment validation/cancellation cannot orphan a real ACKed Session.
+          // Refused close leaves the existing native Window/epoch cleanup authoritative.
+          try { await closeFormatSession(manualClaimedSession, transport); }
+          catch (cleanupError) {
+            const failure = new AggregateError([error, cleanupError], "HDFS manual acknowledged Session cleanup failed");
+            readerSettlement.fail(failure);
+            return settleOpening(opening, failure);
+          }
+        }
+        readerSettlement.fail(error);
+      }
       if (opening.acceptedPendingSource && opening.jobId === null) {
         try { await disposePendingSource(opening); } catch { /* Window closure also retires native authority. */ }
       }
       return settleOpening(opening, error);
     } finally {
+      if (opening.status === "succeeded" || opening.status === "failed" || opening.status === "canceled") {
+        readerAcceptance?.finish(opening.status, opening.failure);
+      }
+      delete opening.readerSettlement;
       if (performanceContext) void flushPerformance();
     }
   }
@@ -1277,6 +1366,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       if (opening.status === "succeeded" || opening.status === "failed" || opening.status === "canceled") return "tooLate";
       if (opening.cancelRequested) return "alreadyRequested";
       opening.cancelRequested = true;
+      if (opening.readerSettlement !== undefined && await opening.readerSettlement.cancel()) return "accepted";
       if (opening.jobId !== null) {
         const disposition = await cancelFormatJob(opening.jobId, transport);
         return disposition === "notFound" || disposition === "unavailable" || disposition === "unspecified"
@@ -1292,6 +1382,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
 
     async closeInspectionSession(sessionId: string): Promise<boolean> {
       sessions.delete(sessionId);
+      readerSettlementStore?.sessionClosed(sessionId);
       return closeFormatSession(sessionId, transport);
     },
 

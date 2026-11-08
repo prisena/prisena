@@ -19,6 +19,10 @@
 //! read for each Window it reads, and again whenever a result is
 //! acknowledged or discarded.
 
+// JSON/native equivalence oracle only; the real native producer borrows Host snapshots.
+#[cfg(all(test, feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+mod native_metadata;
+
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
@@ -674,7 +678,7 @@ impl WatchedJob {
 
 /// Resolves when the connection's Job channel delivers a snapshot or ends;
 /// never without a subscription, or once the connection is gone.
-async fn next_push(pushed: &mut Option<tokio::sync::watch::Receiver<u64>>) {
+async fn next_push(pushed: &mut Option<prisena_format_plugin_host::NativeJobChangesReceiver>) {
     match pushed {
         Some(receiver) => {
             if receiver.changed().await.is_err() {

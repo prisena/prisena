@@ -1,7 +1,7 @@
 use crate::loom::cell::UnsafeCell;
 use crate::loom::future::AtomicWaker;
-use crate::loom::sync::atomic::AtomicUsize;
 use crate::loom::sync::Arc;
+use crate::loom::sync::atomic::AtomicUsize;
 use crate::runtime::park::CachedParkThread;
 use crate::sync::mpsc::error::TryRecvError;
 use crate::sync::mpsc::{bounded, list, unbounded};
@@ -13,7 +13,7 @@ use std::panic;
 use std::process;
 use std::sync::atomic::Ordering::{AcqRel, Acquire, Relaxed, Release};
 use std::task::Poll::{Pending, Ready};
-use std::task::{ready, Context, Poll};
+use std::task::{Context, Poll, ready};
 
 #[cfg(not(all(feature = "native-current-funding", not(loom))))]
 pub(super) type ChanRef<T, S> = Arc<Chan<T, S>>;
@@ -58,6 +58,10 @@ impl<T, S> Drop for ChanRef<T, S> {
             Some(arc) => arc,
             None => return,
         };
+        if arc.native_source_fault.load(Acquire) {
+            std::mem::forget(arc);
+            return;
+        }
         let mut value = match Arc::into_inner(arc) {
             Some(value) => value,
             None => return,
@@ -132,6 +136,16 @@ pub(super) struct Chan<T, S> {
     native_invoices: std::cell::UnsafeCell<*mut crate::native_current_funding::AllocationInvoice>,
     #[cfg(all(feature = "native-current-funding", not(loom)))]
     native_gate: crate::native_current_funding::NativeGate,
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    native_connection_base: std::sync::OnceLock<bytes::native_funding::ConnectionControlScopeRef>,
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    native_connection_ready: std::sync::atomic::AtomicBool,
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    native_source_scope: Option<bytes::native_funding::ScopeRef>,
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    native_source_limit: usize,
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    native_source_fault: std::sync::atomic::AtomicBool,
 }
 
 impl<T, S> fmt::Debug for Chan<T, S>
@@ -181,6 +195,16 @@ pub(crate) fn channel<T, S: Semaphore>(semaphore: S) -> (Tx<T, S>, Rx<T, S>) {
         native_invoices: std::cell::UnsafeCell::new(std::ptr::null_mut()),
         #[cfg(all(feature = "native-current-funding", not(loom)))]
         native_gate: crate::native_current_funding::NativeGate::new(),
+        #[cfg(all(feature = "native-current-funding", not(loom)))]
+        native_connection_base: std::sync::OnceLock::new(),
+        #[cfg(all(feature = "native-current-funding", not(loom)))]
+        native_connection_ready: std::sync::atomic::AtomicBool::new(false),
+        #[cfg(all(feature = "native-current-funding", not(loom)))]
+        native_source_scope: None,
+        #[cfg(all(feature = "native-current-funding", not(loom)))]
+        native_source_limit: 0,
+        #[cfg(all(feature = "native-current-funding", not(loom)))]
+        native_source_fault: std::sync::atomic::AtomicBool::new(false),
         tx: CachePadded::new(tx),
         semaphore,
         rx_waker: CachePadded::new(AtomicWaker::new()),
@@ -195,6 +219,61 @@ pub(crate) fn channel<T, S: Semaphore>(semaphore: S) -> (Tx<T, S>, Rx<T, S>) {
     (Tx::new(chan.clone()), Rx::new(chan))
 }
 
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub(crate) fn channel_source_native<T, S: Semaphore>(
+    semaphore: S,
+    scope: &bytes::native_funding::ScopeRef,
+    limit: usize,
+) -> Result<(Tx<T, S>, Rx<T, S>), bytes::native_funding::Error> {
+    use bytes::native_funding::{Error, IpcCharge, SourceOperation};
+    if limit == 0 {
+        return Err(Error::InvalidRequest);
+    }
+    let layout = std::alloc::Layout::new::<[usize; 2]>()
+        .extend(std::alloc::Layout::new::<Chan<T, S>>())
+        .map_err(|_| Error::Capacity)?
+        .0
+        .pad_to_align();
+    let invoice = crate::native_current_funding::AllocationInvoice::new_source(
+        layout,
+        scope,
+        IpcCharge::Control,
+        SourceOperation::TokioMpscChannel,
+    )?;
+    let (tx, rx) = match list::channel_source_native(scope) {
+        Ok(pair) => pair,
+        Err(error) => {
+            unsafe {
+                crate::native_current_funding::AllocationInvoice::after_actual_free(Box::into_raw(
+                    invoice,
+                ))
+            };
+            return Err(error);
+        }
+    };
+    // SAFETY: complete actual Chan layout and native inline Notify were paid
+    // by independently admitted fixed caller before any source constructor.
+    let chan = ChanRef::new(Chan {
+        tx: CachePadded::new(tx),
+        rx_waker: CachePadded::new(AtomicWaker::new()),
+        notify_rx_closed: unsafe { Notify::from_prepaid_native_control() },
+        semaphore,
+        tx_count: AtomicUsize::new(1),
+        tx_weak_count: AtomicUsize::new(0),
+        rx_fields: UnsafeCell::new(RxFields {
+            list: rx,
+            rx_closed: false,
+        }),
+        native_invoices: std::cell::UnsafeCell::new(Box::into_raw(invoice)),
+        native_gate: crate::native_current_funding::NativeGate::new(),
+        native_connection_base: std::sync::OnceLock::new(),
+        native_connection_ready: std::sync::atomic::AtomicBool::new(false),
+        native_source_scope: Some(scope.clone()),
+        native_source_limit: limit,
+        native_source_fault: std::sync::atomic::AtomicBool::new(false),
+    });
+    Ok((Tx::new(chan.clone()), Rx::new(chan)))
+}
 // ===== impl Tx =====
 
 impl<T, S> Tx<T, S> {
@@ -203,9 +282,8 @@ impl<T, S> Tx<T, S> {
     }
 
     #[cfg(all(feature = "native-current-funding", not(loom)))]
-    pub(crate) fn native_requested_layouts(
-    ) -> Result<[[bytes::native_funding::RequestedLayout; 2]; 2], bytes::native_funding::Error>
-    {
+    pub(crate) fn native_requested_layouts()
+    -> Result<[[bytes::native_funding::RequestedLayout; 2]; 2], bytes::native_funding::Error> {
         use bytes::native_funding::{Error, RequestedLayout, Role};
         use std::alloc::Layout;
         let chan = Layout::new::<[usize; 2]>()
@@ -286,6 +364,9 @@ impl<T, S> Tx<T, S> {
         ipc: bytes::native_funding::IpcCharge<'_>,
     ) -> Result<(), (bytes::native_funding::Error, T)> {
         let gate = self.inner.native_gate.lock();
+        if self.inner.native_connection_base.get().is_some() {
+            return Err((bytes::native_funding::Error::ScopeMismatch, value));
+        }
         // SAFETY: this actual source gate excludes all other invoice writers.
         let head = unsafe { &mut *self.inner.native_invoices.get() };
         let layout = match std::alloc::Layout::new::<[usize; 2]>()
@@ -324,6 +405,29 @@ impl<T, S> Tx<T, S> {
         Ok(())
     }
 
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    pub(crate) fn source_limit(&self) -> usize {
+        self.inner.native_source_limit
+    }
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    pub(crate) fn try_send_source_native(
+        &self,
+        value: T,
+        scope: &bytes::native_funding::ScopeRef,
+    ) -> Result<(), (bytes::native_funding::Error, T)> {
+        if self.inner.native_source_fault.load(Acquire)
+            || !self
+                .inner
+                .native_source_scope
+                .as_ref()
+                .is_some_and(|actual| actual.is_same_scope(scope))
+        {
+            return Err((bytes::native_funding::Error::ScopeMismatch, value));
+        }
+        self.inner.tx.try_push_source_native(value, scope)?;
+        self.inner.rx_waker.wake();
+        Ok(())
+    }
     /// Wake the receive half
     pub(crate) fn wake_rx(&self) {
         self.inner.rx_waker.wake();
@@ -371,6 +475,17 @@ impl<T, S> Drop for Tx<T, S> {
             return;
         }
 
+        // The source-only path prepaid the next closing slot before every
+        // real item. Unknown missing capacity poisons and retains WHOLE Arc.
+        #[cfg(all(feature = "native-current-funding", not(loom)))]
+        if let Some(scope) = self.inner.native_source_scope.as_ref() {
+            if self.inner.tx.close_source_prepaid(scope).is_err() {
+                let _ = scope.mark_source_fault();
+                self.inner.native_source_fault.store(true, Release);
+            }
+            self.wake_rx();
+            return;
+        }
         // Close the list, which sends a `Close` message
         self.inner.tx.close();
 
@@ -770,5 +885,179 @@ impl Semaphore for unbounded::Semaphore {
 
     fn is_closed(&self) -> bool {
         self.0.load(Acquire) & 1 == 1
+    }
+}
+
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+impl Chan<super::NativeMessagePtr, bounded::Semaphore> {
+    fn try_adopt_connection_base(
+        &self,
+        base: &bytes::native_funding::ConnectionControlScopeRef,
+    ) -> Result<(), bytes::native_funding::Error> {
+        use crate::native_current_funding::AllocationInvoice;
+        use bytes::native_funding::{Error, IpcCharge};
+        let _gate = self.native_gate.lock();
+        if let Some(existing) = self.native_connection_base.get() {
+            super::NativeMessagePtr::scope_matches(Some(existing), base)?;
+            if self.native_connection_ready.load(Acquire) {
+                return Ok(());
+            }
+        }
+        let layout = Tx::<super::NativeMessagePtr, bounded::Semaphore>::native_requested_layouts()?
+            [0][0]
+            .layout;
+        // SAFETY: concrete pointer-only queue controls are the exact selected
+        // structural family. Generic T/F and IPC/payload never enter this hook.
+        let scope = unsafe { base.as_source_scope() };
+        // SAFETY: the existing invoice gate exclusively owns this source chain.
+        let head = unsafe { &mut *self.native_invoices.get() };
+        if !head.is_null() {
+            // SAFETY: this live source node is protected by the same gate.
+            let existing = unsafe { &**head };
+            if !existing.next.is_null() || !existing.matches(scope, layout, IpcCharge::Control)? {
+                return Err(Error::ScopeMismatch);
+            }
+        }
+        // Bind even an interrupted partial adoption to the SAME actual base;
+        // generic current send cannot refinance its already installed invoices.
+        if self.native_connection_base.get().is_none() {
+            self.native_connection_base
+                .set(base.clone())
+                .map_err(|_| Error::ScopeMismatch)?;
+        }
+        if head.is_null() {
+            *head = Box::into_raw(AllocationInvoice::new(layout, scope, IpcCharge::Control)?);
+        }
+        self.tx.try_adopt_connection_base(base)?;
+        self.native_connection_ready.store(true, Release);
+        Ok(())
+    }
+}
+
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+impl Tx<super::NativeMessagePtr, bounded::Semaphore> {
+    pub(super) fn try_adopt_connection_base(
+        &self,
+        base: &bytes::native_funding::ConnectionControlScopeRef,
+    ) -> Result<(), bytes::native_funding::Error> {
+        self.inner.try_adopt_connection_base(base)
+    }
+
+    pub(super) fn try_send_connection_base(
+        &self,
+        value: super::NativeMessagePtr,
+        base: &bytes::native_funding::ConnectionControlScopeRef,
+    ) -> Result<(), (bytes::native_funding::Error, super::NativeMessagePtr)> {
+        if let Err(error) =
+            super::NativeMessagePtr::scope_matches(self.inner.native_connection_base.get(), base)
+        {
+            return Err((error, value));
+        }
+        if !self.inner.native_connection_ready.load(Acquire) {
+            return Err((bytes::native_funding::Error::UnknownOwnership, value));
+        }
+        self.inner.tx.try_push_connection_base(value, base)?;
+        self.inner.rx_waker.wake();
+        Ok(())
+    }
+}
+
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+impl Rx<super::NativeMessagePtr, bounded::Semaphore> {
+    pub(super) fn try_adopt_connection_base(
+        &self,
+        base: &bytes::native_funding::ConnectionControlScopeRef,
+    ) -> Result<(), bytes::native_funding::Error> {
+        self.inner.try_adopt_connection_base(base)
+    }
+}
+
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+impl Chan<super::NativeMessagePtr, unbounded::Semaphore> {
+    fn try_adopt_connection_base(
+        &self,
+        base: &bytes::native_funding::ConnectionControlScopeRef,
+    ) -> Result<(), bytes::native_funding::Error> {
+        use crate::native_current_funding::AllocationInvoice;
+        use bytes::native_funding::{Error, IpcCharge};
+        let _gate = self.native_gate.lock();
+        if let Some(existing) = self.native_connection_base.get() {
+            super::NativeMessagePtr::scope_matches(Some(existing), base)?;
+            if self.native_connection_ready.load(Acquire) {
+                return Ok(());
+            }
+        }
+        let layout =
+            Tx::<super::NativeMessagePtr, unbounded::Semaphore>::native_requested_layouts()?[0][0]
+                .layout;
+        // SAFETY: concrete pointer-only queue controls are the exact selected
+        // structural family. Generic T/F and IPC/payload never enter this hook.
+        let scope = unsafe { base.as_source_scope() };
+        // SAFETY: the existing invoice gate exclusively owns this source chain.
+        let head = unsafe { &mut *self.native_invoices.get() };
+        if !head.is_null() {
+            // SAFETY: this live source node is protected by the same gate.
+            let existing = unsafe { &**head };
+            if !existing.next.is_null() || !existing.matches(scope, layout, IpcCharge::Control)? {
+                return Err(Error::ScopeMismatch);
+            }
+        }
+        // Bind even an interrupted partial adoption to the SAME actual base;
+        // generic current send cannot refinance its already installed invoices.
+        if self.native_connection_base.get().is_none() {
+            self.native_connection_base
+                .set(base.clone())
+                .map_err(|_| Error::ScopeMismatch)?;
+        }
+        if head.is_null() {
+            *head = Box::into_raw(AllocationInvoice::new(layout, scope, IpcCharge::Control)?);
+        }
+        self.tx.try_adopt_connection_base(base)?;
+        self.native_connection_ready.store(true, Release);
+        Ok(())
+    }
+}
+
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+impl Tx<super::NativeMessagePtr, unbounded::Semaphore> {
+    pub(super) fn try_adopt_connection_base(
+        &self,
+        base: &bytes::native_funding::ConnectionControlScopeRef,
+    ) -> Result<(), bytes::native_funding::Error> {
+        self.inner.try_adopt_connection_base(base)
+    }
+}
+
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+impl Rx<super::NativeMessagePtr, unbounded::Semaphore> {
+    pub(super) fn try_adopt_connection_base(
+        &self,
+        base: &bytes::native_funding::ConnectionControlScopeRef,
+    ) -> Result<(), bytes::native_funding::Error> {
+        self.inner.try_adopt_connection_base(base)
+    }
+}
+
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+impl Tx<super::NativeMessagePtr, unbounded::Semaphore> {
+    pub(super) fn try_send_source_pointer(
+        &self,
+        value: super::NativeMessagePtr,
+        require_base: bool,
+    ) -> Result<(), (bytes::native_funding::Error, super::NativeMessagePtr)> {
+        use bytes::native_funding::Error;
+        let _gate = self.inner.native_gate.lock();
+        match self.inner.native_connection_base.get() {
+            Some(base) if self.inner.native_connection_ready.load(Acquire) => {
+                self.inner.tx.try_push_connection_base(value, base)?;
+            }
+            // The queue still has ordinary origin, or interrupted cold
+            // adoption never published native readiness. Only actual ordinary
+            // source traffic may proceed; genuine-current sends refuse.
+            _ if !require_base => self.inner.tx.push(value),
+            _ => return Err((Error::UnknownOwnership, value)),
+        }
+        self.inner.rx_waker.wake();
+        Ok(())
     }
 }

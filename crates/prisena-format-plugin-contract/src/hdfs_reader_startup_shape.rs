@@ -45,6 +45,13 @@ pub struct ReaderPreGrantFrames {
     pub exchange: [u8; STARTUP_STOP_FRAME_BYTES],
     pub profile: [u8; LAYOUT_PROFILE_BYTES],
     pub grant: [u8; GRANT_BYTES],
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    pub test_barrier: Option<ReaderPendingBarrier>,
+}
+#[cfg(feature = "hdfs-reader-test-barriers")]
+pub struct ReaderPendingBarrier {
+    pub arm: crate::reader_test_barrier::Frame,
+    pub received_at_ns: u64,
 }
 impl ReaderPreGrantFrames {
     pub const fn new() -> Self {
@@ -54,6 +61,8 @@ impl ReaderPreGrantFrames {
             exchange: [0; STARTUP_STOP_FRAME_BYTES],
             profile: [0; LAYOUT_PROFILE_BYTES],
             grant: [0; GRANT_BYTES],
+            #[cfg(feature = "hdfs-reader-test-barriers")]
+            test_barrier: None,
         }
     }
 }
@@ -88,6 +97,7 @@ const _: () = {
                 + GRANT_BYTES
                 + READER_REPORT_BYTES
     );
+    #[cfg(not(feature = "hdfs-reader-test-barriers"))]
     assert!(
         std::mem::size_of::<ReaderPreGrantFrames>()
             == MAX_BOOTSTRAP_FRAME_BYTES

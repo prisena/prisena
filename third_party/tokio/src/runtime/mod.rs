@@ -544,6 +544,8 @@ cfg_rt! {
     mod blocking;
     #[cfg_attr(target_os = "wasi", allow(unused_imports))]
     pub(crate) use blocking::spawn_blocking;
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    pub(crate) use blocking::{native_task_layout as native_blocking_task_layout, native_closure_box_layout as native_blocking_closure_box_layout};
 
     cfg_trace! {
         pub(crate) use blocking::Mandatory;
@@ -650,3 +652,16 @@ cfg_rt! {
     /// After thread starts / before thread stops
     type Callback = std::sync::Arc<dyn Fn() + Send + Sync>;
 }
+
+#[cfg(all(feature = "native-current-funding", feature = "rt", not(loom)))]
+pub(crate) use blocking::native_source_layouts as native_blocking_source_layouts;
+
+#[cfg(all(
+    feature = "native-current-funding",
+    feature = "rt-multi-thread",
+    not(loom)
+))]
+pub(crate) use scheduler::multi_thread::source_scheduler_task_layouts as native_source_scheduler_task_layouts;
+
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub(crate) use builder::native_builder_working_layouts;

@@ -17,6 +17,13 @@ pub mod hdfs_reader_startup_shape;
 pub mod hdfs_reader_supply;
 pub mod hdfs_source_metadata;
 mod job_policy;
+pub mod native_job_event_decode;
+pub mod native_job_event_prelude;
+pub mod native_job_request_decode;
+pub mod native_job_request_prefix;
+pub mod native_ping_selector;
+pub mod native_protobuf_view;
+pub mod native_source_layouts;
 mod operation;
 pub mod performance_baseline;
 mod query;
@@ -26,9 +33,12 @@ pub mod reader_import_retired;
 pub mod reader_metadata_header;
 pub mod reader_open_requirements;
 pub mod reader_partition;
+pub mod reader_preaccount;
 pub mod reader_pregrant;
 pub mod reader_range;
 pub mod reader_retirement;
+pub mod reader_test_barrier;
+pub mod reader_test_observation;
 pub mod retained_current;
 pub mod worker_diagnostics;
 
@@ -502,6 +512,8 @@ pub struct WorkerStartupRequestV2 {
     pub plugin_id: String,
     pub launch_nonce: String,
     pub process_epoch: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process_source_grant: Option<NativeWorkerProcessSourceGrant>,
 }
 
 /// The Worker's reply. It always reports the Worker's own build identity, so a
@@ -753,6 +765,7 @@ mod tests {
             plugin_id: hello.plugin_id,
             launch_nonce: hello.launch_nonce,
             process_epoch: hello.process_epoch,
+            process_source_grant: None,
         };
         assert_eq!(
             serde_json::to_value(request).unwrap()["processEpoch"],
@@ -827,3 +840,8 @@ mod tests {
         }
     }
 }
+
+pub mod worker_process_source;
+pub use worker_process_source::{
+    NativeWorkerProcessSourceGrant, NativeWorkerProcessSourceRequirements,
+};

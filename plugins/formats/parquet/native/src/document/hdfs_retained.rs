@@ -102,6 +102,14 @@ impl<'a> Invoice<'a> {
         })
     }
     fn pay(&mut self, layout: Layout) -> Result<()> {
+        self.pay_request(layout, 0)
+    }
+    // This actual final native encoded backing is NEW IPC on this CURRENT,
+    // independent from its earlier capture/model/data and from transport copies.
+    fn pay_encoded(&mut self, layout: Layout) -> Result<()> {
+        self.pay_request(layout, layout.size())
+    }
+    fn pay_request(&mut self, layout: Layout, ipc: usize) -> Result<()> {
         if layout.size() == 0 {
             return Ok(());
         }
@@ -119,11 +127,13 @@ impl<'a> Invoice<'a> {
             drop(self.backing.replace(backing));
         }
         self.memory.checkpoint().map_err(Failure::Memory)?;
-        self.leases.push(
-            self.memory
-                .reserve(layout.size() as u64)
-                .map_err(Failure::Memory)?,
-        );
+        let permit = if ipc == 0 {
+            self.memory.reserve(layout.size() as u64)
+        } else {
+            self.memory.reserve_native_layout(layout, ipc as u64)
+        }
+        .map_err(Failure::Memory)?;
+        self.leases.push(permit);
         Ok(())
     }
 }
@@ -743,7 +753,7 @@ fn encode_outline_with_validation(
     if u64::try_from(count.bytes).map_err(|_| Failure::Arithmetic)? > payload_limit {
         return Err(Failure::Capacity);
     }
-    projection.invoice.pay(array::<u8>(count.bytes)?)?;
+    projection.invoice.pay_encoded(array::<u8>(count.bytes)?)?;
     let mut bytes = Vec::new();
     bytes
         .try_reserve_exact(count.bytes)

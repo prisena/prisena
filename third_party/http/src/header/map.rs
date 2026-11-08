@@ -4204,20 +4204,39 @@ fn skip_duplicates_during_key_iteration() {
 // Native source APIs are restricted to the actual HTTP HeaderValue family.
 // Arbitrary generic T constructors and cloned model heaps are not quoted here.
 impl HeaderMap<HeaderValue> {
+    /// Read the exact same native constructor's private backing family without
+    /// creating a map, allocation, scope, payment or source permission.
+    pub fn native_capacity_requested_layouts(
+        keys: usize,
+        extra_values: usize,
+    ) -> Result<[crate::native_funding::RequestedLayout; 4], crate::native_funding::Error> {
+        let raw = Self::native_raw_capacity(keys)?;
+        if raw > MAX_SIZE {
+            return Err(crate::native_funding::Error::Capacity);
+        }
+        Ok(crate::native_funding::map_requested_layouts(Self::native_layouts(
+            raw, usable_capacity(raw), extra_values,
+        )?))
+    }
+
+    fn native_raw_capacity(keys: usize) -> Result<usize, crate::native_funding::Error> {
+        if keys == 0 {
+            Ok(0)
+        } else {
+            to_raw_capacity(keys)
+                .map_err(|_| crate::native_funding::Error::Capacity)?
+                .checked_next_power_of_two()
+                .ok_or(crate::native_funding::Error::Capacity)
+        }
+    }
+
     /// Allocate exact private header backings after same-original payment.
     pub fn try_with_native_capacity(
         keys: usize,
         extra_values: usize,
         scope: &crate::native_funding::ScopeRef,
     ) -> Result<Self, crate::native_funding::Error> {
-        let raw = if keys == 0 {
-            0
-        } else {
-            to_raw_capacity(keys)
-                .map_err(|_| crate::native_funding::Error::Capacity)?
-                .checked_next_power_of_two()
-                .ok_or(crate::native_funding::Error::Capacity)?
-        };
+        let raw = Self::native_raw_capacity(keys)?;
         Self::allocate_native(raw, usable_capacity(raw), extra_values, scope)
     }
 

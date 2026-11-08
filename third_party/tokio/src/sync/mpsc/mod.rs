@@ -116,9 +116,14 @@
 
 pub(super) mod block;
 
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+mod native_message;
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub use native_message::NativeMessagePtr;
+
 mod bounded;
 pub use self::bounded::{
-    channel, OwnedPermit, Permit, PermitIterator, Receiver, Sender, WeakSender,
+    OwnedPermit, Permit, PermitIterator, Receiver, Sender, WeakSender, channel,
 };
 
 mod chan;
@@ -127,7 +132,7 @@ pub(super) mod list;
 
 mod unbounded;
 pub use self::unbounded::{
-    unbounded_channel, UnboundedReceiver, UnboundedSender, WeakUnboundedSender,
+    UnboundedReceiver, UnboundedSender, WeakUnboundedSender, unbounded_channel,
 };
 
 pub mod error;
@@ -144,3 +149,15 @@ pub(crate) const BLOCK_CAP: usize = 16;
 
 #[cfg(loom)]
 pub(crate) const BLOCK_CAP: usize = 2;
+
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub use self::unbounded::{
+    native_serialized_source_max_live_blocks, native_unbounded_source_constructor_working_layouts,
+    native_unbounded_source_requested_layouts, unbounded_channel_source_native,
+};
+
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub use self::bounded::{
+    channel_source_native, native_bounded_source_constructor_working_layouts,
+    native_bounded_source_requested_layouts,
+};

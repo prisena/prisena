@@ -155,6 +155,23 @@ impl fmt::Debug for PreparedLocalGrant {
 }
 
 impl DelegatedSource {
+    // Exhaustive source graph for source-issued native record copies. Only
+    // this retained Reader variant clones existing paid controls, no DTO.
+    pub(crate) fn native_reader_clone_is_shallow(&self) -> bool {
+        let Self {
+            description,
+            remote,
+            local_candidate,
+            captured_copy,
+            browser_owner,
+        } = self;
+        matches!(description, SourceDescription::Reader(_))
+            && remote.is_none()
+            && local_candidate.is_none()
+            && captured_copy.is_none()
+            && browser_owner.is_none()
+    }
+
     pub(crate) fn reader(source: crate::hdfs_reader_export::HdfsRetainedSourceOwner) -> Self {
         Self {
             description: SourceDescription::Reader(source),

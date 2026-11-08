@@ -21,5 +21,5 @@ mod service;
 
 pub use self::grpc::Grpc;
 #[cfg(feature = "channel")]
-pub use self::grpc::NativeClientError;
+pub use self::grpc::{NativeClientError, NativeEncodedStreaming, NativeResponseError};
 pub use self::service::GrpcService;

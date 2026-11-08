@@ -29,9 +29,14 @@ type Cause = Box<dyn StdError + Send + Sync>;
 /// on**. They may come from private internal dependencies, and are subject to
 /// change at any moment.
 pub struct Error {
-    inner: Box<ErrorImpl>,
+    inner: ErrorRepr,
 }
 
+// The ordinary representation remains ONE pointer and preserves its original
+// owned Box. The native constructor-refusal sentinel owns no Box/heap/cause.
+struct ErrorRepr(Option<Box<ErrorImpl>>);
+static NATIVE_REFUSED:ErrorImpl=ErrorImpl{kind:Kind::Canceled,cause:None};
+impl std::ops::Deref for ErrorRepr{type Target=ErrorImpl;fn deref(&self)->&ErrorImpl{match &self.0{Some(inner)=>inner,None=>&NATIVE_REFUSED}}}
 struct ErrorImpl {
     kind: Kind,
     cause: Option<Cause>,
@@ -172,6 +177,12 @@ pub(super) enum User {
 pub(super) struct TimedOut;
 
 impl Error {
+    #[cfg(all(feature="native-current-funding",feature="client",feature="http2"))]
+    pub(crate) fn new_native_refused()->Self{Self{inner:ErrorRepr(None)}}
+    /// Whether this is the allocation-free named native-constructor refusal.
+    /// It conveys no payer, current, source or admission authority.
+    #[cfg(all(feature="native-current-funding",feature="client",feature="http2"))]
+    pub fn is_native_constructor_refused(&self)->bool{self.inner.0.is_none()}
     /// Returns true if this was an HTTP parse error.
     ///
     /// This can be caused by a malformed HTTP message, an invalid header,
@@ -322,12 +333,15 @@ impl Error {
 
     pub(super) fn new(kind: Kind) -> Error {
         Error {
-            inner: Box::new(ErrorImpl { kind, cause: None }),
+            inner: ErrorRepr(Some(Box::new(ErrorImpl { kind, cause: None }))),
         }
     }
 
     pub(super) fn with<C: Into<Cause>>(mut self, cause: C) -> Error {
-        self.inner.cause = Some(cause.into());
+        if let Some(inner)=self.inner.0.as_mut(){inner.cause=Some(cause.into());}
+        // Static native refusal cannot allocate a new diagnostic/cause after
+        // its original constructor budget was refused; ordinary behavior above
+        // is unchanged. The native fixed caller consumes this exact sentinel.
         self
     }
 

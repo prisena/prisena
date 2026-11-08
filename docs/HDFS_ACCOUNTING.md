@@ -1,6 +1,41 @@
 # Native Host HDFS resource account
 
-[ADR-0274](decisions/0274-own-prejob-replay-state-on-one-original-until-epoch-reap.md) assigns the actual persistent dispatch word once to its first original until genuine epoch reap; bootstrap and base exclude duplicate charging. The fixed warm obligation remains visible. [ADR-0275](decisions/0275-confine-native-tower-operations-to-one-source-boundary.md) limits candidate native Tower unsafe operations to one explicit source boundary. Implementation and qualification remain open.
+The finite development retained-current implementation distinguishes direct
+original payments, the same original's future destinations, and actual physical
+retirement. Core Scope/keeper construction is charged once separately; each
+source Scope request pays its actual ChargeOwner. Native UI response reservations
+return directly to the original current payer and pay their recursive erased
+loan shells; they do not create a Core source charge owner. Complete source rows,
+concrete factories and the actual App recipe gate the future plan. Missing or
+unknown source roles refuse. These mechanisms retain the existing capacities and
+create no whole-pipeline account-zero or paired-native acceptance claim.
+
+The [Reader acceptance decision](decisions/0291-keep-reader-acceptance-observations-on-original-funding.md)
+keeps the seven fixed fixture checks, Evidence and withheld-ACK cleanup on their
+original payments. Probe descriptors are different actual objects sequentially
+using the existing one-FD capacity ticket after true close/EBADF. No extra FD
+allowance or lane follows. Cleanup after cancel/deadline uses already issued
+same-Task lifecycle escrow; unknown outcomes retain whole debt.
+
+The withheld-ACK observation uses the same encoder's exact maximum of 981 UTF16
+units (930 JSON bytes plus callback wrapper), fully prepaid before Submit with
+its actual Buffer/Owner and recursive invoice shells. Five fixed working
+reservations cover the actual preparation arrays, native source working,
+borrowed rejection view, writer and App caller working. The cleanup preparation
+census has twenty actual requests; ordinary minimum preparation retains its
+fourteen-request shape with repriced actual Layouts. No cap, extra account,
+Task, slot or late reservation follows. Working lifetime is not a heap-free
+receipt. The original sample is taken only after same-Job Released proof,
+outside the control lock, and retains then-live self obligations rather than
+subtracting them to invent zero.
+
+The current pre-spawn epoch stages use the Process Shared producer under
+[ADR-0289](decisions/0289-prepay-the-existing-worker-base-before-native-runtime-creation.md).
+Keep that baseline separate from the Open Original; the earlier ADR-0274/0277
+fallback history does not assign its warm obligation to the current Open
+implementation.
+
+[ADR-0274](decisions/0274-own-prejob-replay-state-on-one-original-until-epoch-reap.md) records the original first-Original persistent-dispatch and warm-obligation design, retained here as ordinary/unqualified fallback history. The current qualified pre-spawn path follows the ADR-0289 Process Shared producer described above. [ADR-0275](decisions/0275-confine-native-tower-operations-to-one-source-boundary.md) limits candidate native Tower unsafe operations to one explicit source boundary. Implementation and qualification remain open.
 
 [ADR-0264](decisions/0264-select-inventoried-native-transport-sources.md) selects complete inventoried Bytes/h2/Hyper/Tonic sources at the existing exact versions for build integration. Actual caller ownership, full source/profile qualification and native Reader acceptance remain open.
 

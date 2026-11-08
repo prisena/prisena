@@ -20,6 +20,8 @@ use std::{
     },
 };
 
+pub(super) const NN_LOGICAL_BYTES_PER_ATTEMPT: u64 = 8 * 1024 * 1024;
+pub(super) const NN_STREAM_BYTES_PER_ATTEMPT_CEILING: u64 = 64 * 1024 * 1024;
 const ARC_HEADER_BYTES: usize = 2 * size_of::<usize>();
 #[cfg(target_os = "macos")]
 const MUTEX_BACKING_BYTES: usize = 71;
@@ -145,6 +147,12 @@ struct State {
     ipc_remaining: u64,
     final_headroom: Option<Live>,
     final_phase: bool,
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    test_probe_active: bool,
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    test_probe_remaining: u32,
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    test_probe_used: u32,
     legacy_payload: LegacyNnShare,
     legacy_final: LegacyNnShare,
 }
@@ -208,7 +216,7 @@ impl Partition {
     /// Format Worker. No public Budget-based constructor exists.
     pub(super) fn from_private_grant(grant: Grant, bootstrap: &Bootstrap) -> Result<Self> {
         let control = Live {
-            bytes: size_of::<Inner>() + ARC_HEADER_BYTES + MUTEX_BACKING_BYTES,
+            bytes: partition_control_bytes(),
             ..Live::default()
         };
         let mut scratch = ReaderProfileVerificationScratch::new(selected_layout_profile()?);
@@ -247,6 +255,12 @@ impl Partition {
             ipc_remaining: grant.ipc_stream_bytes,
             final_headroom: Some(final_headroom),
             final_phase: false,
+            #[cfg(feature = "hdfs-reader-test-barriers")]
+            test_probe_active: false,
+            #[cfg(feature = "hdfs-reader-test-barriers")]
+            test_probe_remaining: 0,
+            #[cfg(feature = "hdfs-reader-test-barriers")]
+            test_probe_used: 0,
             legacy_payload: grant.legacy_namenode.payload,
             legacy_final: grant.legacy_namenode.final_control,
         };
@@ -273,10 +287,17 @@ impl Partition {
     pub(super) fn cancel(&self) {
         self.0.canceled.store(true, Ordering::Release);
     }
+    #[cfg(all(test, feature = "hdfs-reader-test-barriers"))]
+    pub(super) fn test_barrier_phases(&self) -> (bool, bool) {
+        let state = lock(&self.0.state);
+        (state.payload_closed, state.final_phase)
+    }
     pub(super) fn close_payload(&self) {
         lock(&self.0.state).payload_closed = true;
     }
     pub(super) fn begin_final(&self) -> Result<()> {
+        #[cfg(feature = "hdfs-reader-test-barriers")]
+        self.test_probe_idle()?;
         self.checkpoint()?;
         let mut state = lock(&self.0.state);
         if state.fault
@@ -306,11 +327,119 @@ impl Partition {
     }
     pub(super) fn native_retired(&self) -> bool {
         let state = lock(&self.0.state);
+        #[cfg(feature = "hdfs-reader-test-barriers")]
+        if state.test_probe_active {
+            return false;
+        }
         !state.fault
             && state.live.nn == 0
             && state.live.dn == 0
             && state.nn_temporary_payments == 0
             && state.nn_temporary == Live::default()
+    }
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    pub(super) fn prepare_test_probe_attempts(&self) -> Result<()> {
+        use prisena_format_plugin_contract::reader_test_observation::PROBE_ATTEMPTS;
+        self.checkpoint()?;
+        let mut state = lock(&self.0.state);
+        let initial = self.0.grant.transport;
+        let remaining = state
+            .namenode
+            .attempts
+            .checked_sub(PROBE_ATTEMPTS)
+            .filter(|remaining| *remaining >= state.namenode.calls)
+            .ok_or(Failure::Limit)?;
+        if state.payload_closed
+            || state.final_phase
+            || state.test_probe_active
+            || state.test_probe_remaining != 0
+            || state.test_probe_used != 0
+            || state.live.nn != 0
+            || state.live.dn != 0
+            || state.nn_temporary_payments != 0
+            || state.namenode != initial.namenode
+            || state.datanode != initial.datanode
+            || state.final_control != initial.final_control
+            || state.spent.matching_nn_attempts_assigned != 0
+            || state.spent.matching_dn_attempts_assigned != 0
+            || initial
+                .namenode
+                .attempts
+                .checked_add(initial.datanode.attempts)
+                .and_then(|n| n.checked_add(initial.final_control.attempts))
+                != Some(self.0.grant.predebited.physical_attempts)
+        {
+            return Err(Failure::Protocol);
+        }
+        // SAME original matching physical units are reclassified once before
+        // transport, not minted from a wire amount or masqueraded as NN/KDC
+        // permits. No logical/legacy/DN assignment or total cap is increased.
+        state.namenode.attempts = remaining;
+        state.test_probe_remaining = PROBE_ATTEMPTS;
+        state.test_probe_active = true;
+        Ok(())
+    }
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    pub(super) fn admit_test_probe_attempt(&self) -> Result<()> {
+        use prisena_format_plugin_contract::reader_test_observation::PROBE_ATTEMPTS;
+        self.checkpoint()?;
+        let mut state = lock(&self.0.state);
+        if !state.test_probe_active
+            || state.payload_closed
+            || state.final_phase
+            || state.live.nn != 0
+            || state.live.dn != 0
+            || state.nn_temporary_payments != 0
+            || state
+                .test_probe_remaining
+                .checked_add(state.test_probe_used)
+                != Some(PROBE_ATTEMPTS)
+        {
+            return Err(Failure::Protocol);
+        }
+        let remaining = state
+            .test_probe_remaining
+            .checked_sub(1)
+            .ok_or(Failure::Limit)?;
+        let used = state.test_probe_used.checked_add(1).ok_or(Failure::Limit)?;
+        state.test_probe_remaining = remaining;
+        state.test_probe_used = used;
+        Ok(())
+    }
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    pub(super) fn finish_test_probes(&self) -> Result<()> {
+        use prisena_format_plugin_contract::reader_test_observation::PROBE_ATTEMPTS;
+        let mut state = lock(&self.0.state);
+        if state.fault
+            || !state.test_probe_active
+            || state
+                .test_probe_remaining
+                .checked_add(state.test_probe_used)
+                != Some(PROBE_ATTEMPTS)
+        {
+            state.fault = true;
+            return Err(Failure::Internal);
+        }
+        state.test_probe_active = false;
+        // Unused test units remain burned, never restored to NN/DN shares.
+        Ok(())
+    }
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    pub(super) fn fault_test_probe(&self) {
+        lock(&self.0.state).fault = true;
+    }
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    pub(super) fn test_probe_snapshot(&self) -> (Live, Live, u32) {
+        let state = lock(&self.0.state);
+        (state.live, state.peak, state.test_probe_used)
+    }
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    fn test_probe_idle(&self) -> Result<()> {
+        if lock(&self.0.state).test_probe_active {
+            Err(Failure::Protocol)
+        } else {
+            Ok(())
+        }
     }
     pub(super) fn reserve(&self, claim: Live) -> Result<Payment> {
         self.reserve_payment(claim, PaymentKind::Persistent, None)
@@ -445,6 +574,8 @@ impl Partition {
     }
     pub(super) fn nn(&self, final_control: bool, first_attempt: bool) -> Result<NnFunding> {
         self.checkpoint()?;
+        #[cfg(feature = "hdfs-reader-test-barriers")]
+        self.test_probe_idle()?;
         let payment = self.reserve_nn(
             Live {
                 bytes: size_of::<NnFunding>(),
@@ -476,10 +607,10 @@ impl Partition {
         {
             return Err(Failure::Limit);
         }
-        let logical = legacy.logical_bytes.min(8 * 1024 * 1024);
+        let logical = legacy.logical_bytes.min(NN_LOGICAL_BYTES_PER_ATTEMPT);
         let stream = (share.stream_bytes / u64::from(share.attempts))
             .min(legacy.stream_bytes / u64::from(share.attempts))
-            .min(64 * 1024 * 1024);
+            .min(NN_STREAM_BYTES_PER_ATTEMPT_CEILING);
         if stream == 0 {
             return Err(Failure::Limit);
         }
@@ -545,6 +676,8 @@ impl Partition {
     }
     pub(super) fn dn(&self, first_attempt: bool, decoded: u64) -> Result<DnFunding> {
         self.checkpoint()?;
+        #[cfg(feature = "hdfs-reader-test-barriers")]
+        self.test_probe_idle()?;
         let payment = self.crypto(size_of::<DnFunding>())?;
         let mut state = lock(&self.0.state);
         if state.payload_closed {
@@ -603,7 +736,7 @@ impl Partition {
     #[cfg(test)]
     pub(super) fn idle_baseline(&self) -> Live {
         Live {
-            bytes: size_of::<Inner>() + ARC_HEADER_BYTES + MUTEX_BACKING_BYTES,
+            bytes: partition_control_bytes(),
             ..Live::default()
         }
     }
@@ -899,6 +1032,10 @@ pub(super) fn selected_layout_profile() -> Result<ReaderLayoutProfile> {
     })
 }
 
+pub(super) fn partition_control_bytes() -> usize {
+    size_of::<Inner>() + ARC_HEADER_BYTES + MUTEX_BACKING_BYTES
+}
+
 #[cfg(test)]
 mod phase_tests {
     use super::super::tests::grant_and_bootstrap;
@@ -958,5 +1095,117 @@ mod phase_tests {
         assert!(weak.upgrade().is_some());
         drop(child);
         assert!(weak.upgrade().is_none());
+    }
+}
+
+#[cfg(all(test, feature = "hdfs-reader-test-barriers"))]
+mod test_probe_partition_tests {
+    use super::super::tests::grant_and_bootstrap;
+    use super::*;
+    use prisena_format_plugin_contract::reader_test_observation::PROBE_ATTEMPTS;
+    #[test]
+    fn seven_true_original_physical_units_split_once_burn_without_nn_permits_or_refunds() {
+        let (bootstrap, grant, _) = grant_and_bootstrap();
+        let partition = Partition::from_private_grant(grant, &bootstrap).unwrap();
+        let before = partition.snapshot();
+        partition.prepare_test_probe_attempts().unwrap();
+        {
+            let state = lock(&partition.0.state);
+            assert_eq!(
+                state.namenode.attempts + PROBE_ATTEMPTS,
+                grant.transport.namenode.attempts
+            );
+            assert_eq!(state.datanode, grant.transport.datanode);
+            assert_eq!(state.final_control, grant.transport.final_control);
+            assert_eq!(state.spent.matching_nn_attempts_assigned, 0);
+            assert_eq!(state.spent.matching_dn_attempts_assigned, 0);
+            assert_eq!(state.live, before.0);
+        }
+        assert!(
+            !partition.native_retired(),
+            "the real exclusive probe phase has not ended"
+        );
+        assert!(partition.nn(false, true).is_err());
+        assert!(partition.dn(true, 1).is_err());
+        assert!(partition.begin_final().is_err());
+        assert!(partition.prepare_test_probe_attempts().is_err());
+        for used in 1..=PROBE_ATTEMPTS {
+            partition.admit_test_probe_attempt().unwrap();
+            assert_eq!(partition.test_probe_snapshot().2, used);
+        }
+        assert!(partition.admit_test_probe_attempt().is_err());
+        partition.finish_test_probes().unwrap();
+        assert!(partition.native_retired());
+        assert!(partition.prepare_test_probe_attempts().is_err());
+        let nn = partition.nn(false, true).unwrap();
+        let state = lock(&partition.0.state);
+        assert_eq!(
+            state.namenode.attempts + PROBE_ATTEMPTS + 1,
+            grant.transport.namenode.attempts
+        );
+        assert_eq!(
+            state.spent.matching_nn_attempts_assigned, 1,
+            "probe units are not fake NN calls"
+        );
+        assert_eq!(state.test_probe_used, PROBE_ATTEMPTS);
+        assert_eq!(state.test_probe_remaining, 0);
+        drop(state);
+        drop(nn);
+    }
+    #[test]
+    fn closed_transport_started_and_insufficient_source_reclassification_refuse_without_mutation() {
+        let (bootstrap, grant, _) = grant_and_bootstrap();
+        let partition = Partition::from_private_grant(grant, &bootstrap).unwrap();
+        let nn = partition.nn(false, true).unwrap();
+        let snapshot = partition.snapshot();
+        assert!(partition.prepare_test_probe_attempts().is_err());
+        assert_eq!(partition.snapshot().0, snapshot.0);
+        drop(nn);
+        // The once-started transport assignment remains visible even after all
+        // actual NN owners retire; a new probe cannot silently reset it.
+        assert!(partition.prepare_test_probe_attempts().is_err());
+        let closed = Partition::from_private_grant(grant, &bootstrap).unwrap();
+        closed.close_payload();
+        let before = closed.snapshot().0;
+        assert!(closed.prepare_test_probe_attempts().is_err());
+        assert_eq!(closed.snapshot().0, before);
+        let short = Partition::from_private_grant(grant, &bootstrap).unwrap();
+        {
+            let mut state = lock(&short.0.state);
+            // Deliberately underpaid remaining share is refused as a component
+            // boundary. This is not a production Grant or a source constructor.
+            state.namenode.attempts = state.namenode.calls;
+        }
+        let before = short.snapshot().0;
+        assert!(short.prepare_test_probe_attempts().is_err());
+        assert_eq!(short.snapshot().0, before);
+        assert_eq!(short.test_probe_snapshot().2, 0);
+    }
+    #[test]
+    fn partial_test_units_stay_burned_and_unknown_close_cannot_claim_retired_or_refund() {
+        let (bootstrap, grant, _) = grant_and_bootstrap();
+        let partition = Partition::from_private_grant(grant, &bootstrap).unwrap();
+        partition.prepare_test_probe_attempts().unwrap();
+        partition.admit_test_probe_attempt().unwrap();
+        partition.finish_test_probes().unwrap();
+        {
+            let state = lock(&partition.0.state);
+            assert_eq!(state.test_probe_used, 1);
+            assert_eq!(state.test_probe_remaining, PROBE_ATTEMPTS - 1);
+            assert_eq!(
+                state.namenode.attempts + PROBE_ATTEMPTS,
+                grant.transport.namenode.attempts
+            );
+        }
+        assert!(partition.prepare_test_probe_attempts().is_err());
+        let unknown = Partition::from_private_grant(grant, &bootstrap).unwrap();
+        unknown.prepare_test_probe_attempts().unwrap();
+        let payment = unknown.bytes(nn::CONNECTION_PLATFORM_BYTES).unwrap();
+        let held = unknown.snapshot().0;
+        unknown.fault_test_probe();
+        std::mem::forget(payment); // exact unknown real ownership keeps its original claim
+        assert!(unknown.finish_test_probes().is_err());
+        assert!(!unknown.native_retired());
+        assert_eq!(unknown.snapshot().0, held);
     }
 }

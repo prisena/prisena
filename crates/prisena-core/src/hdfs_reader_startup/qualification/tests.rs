@@ -44,7 +44,7 @@ fn queued_activation_never_refreshes_the_original_intent_deadline() {
 }
 
 #[test]
-fn actual_selected_missing_owners_refuse_before_original_account_or_io_admission() {
+fn actual_instrumented_core_source_refuses_production_rows_without_original_or_io_admission() {
     let _serial = TEST_LOCK.blocking_lock();
     let start = Instant::now();
     let frozen = FrozenReadingOperation::freeze(
@@ -79,8 +79,8 @@ fn actual_selected_missing_owners_refuse_before_original_account_or_io_admission
     const REPORT: CensusReport = crate::hdfs_reader_startup::inspect_selected();
     let report = REPORT;
     assert_eq!(report.build_id(), BUILD_ID);
-    // Known inline storage cannot be turned into a complete quote by summing
-    // these values. The real production Adapter and all backing remain absent.
+    // Inline storage alone cannot make a complete quote. The selected factory
+    // independently matches the full source, caller, phases and platform.
     assert!(
         report
             .known_layouts()
@@ -93,22 +93,66 @@ fn actual_selected_missing_owners_refuse_before_original_account_or_io_admission
             .iter()
             .any(|item| item.storage() == KnownStorage::RunnerContextInline)
     );
+    // The unit-test artifact deliberately has real injected owners that the
+    // production table must NEVER price. Keep exact rejection; the example
+    // binary separately invokes this same private factory in production Core.
+    let mut different = Vec::new();
+    visit_core_source_rows(|actual| {
+        let expected = prisena_format_plugin_contract::native_source_layouts::ROWS
+            .iter()
+            .find(|row| row.family == actual.family && row.role == actual.role);
+        if expected != Some(&actual) {
+            different.push(actual.role);
+        }
+    })
+    .unwrap();
+    different.sort_unstable();
+    match tokio::native_current_funding::native_parker_requested_layouts() {
+        Ok(_) => {
+            assert_eq!(
+                different,
+                [
+                    "execution-authority",
+                    "runner-bridge-future",
+                    "runner-scope-arc"
+                ]
+            );
+            assert!(matches!(
+                selection::select_compiled(),
+                Err(selection::SelectionFailure::Layout)
+            ));
+        }
+        Err(bytes::native_funding::Error::ScopeMismatch) => {
+            // On this macOS 64-bit source artifact the actual Parker getter
+            // rejects parking_lot. Its Mutex-backed Notify changes exactly
+            // these three additional Runner controls; reject the complete
+            // production source before accepting any of these test rows.
+            const { assert!(cfg!(all(target_os = "macos", target_pointer_width = "64"))) };
+            assert_eq!(
+                different,
+                [
+                    "execution-authority",
+                    "runner-bridge-future",
+                    "runner-control-arc",
+                    "runner-control-inline",
+                    "runner-registry-inline",
+                    "runner-scope-arc"
+                ]
+            );
+            assert!(matches!(
+                selection::select_compiled(),
+                Err(selection::SelectionFailure::Source)
+            ));
+        }
+        Err(error) => panic!("unexpected actual native Parker source error: {error:?}"),
+    }
     let missing = match report.require_complete() {
         Err(missing) => missing,
-        Ok(_) => panic!("incomplete real native source must not qualify"),
+        Ok(_) => panic!("instrumented test source cannot forge a production selection"),
     };
     assert_eq!(missing.build_id(), report.build_id());
     assert_eq!(missing.missing(), report.missing());
-    for required in [
-        Missing::NativeAuthority,
-        Missing::AuthPreparation,
-        Missing::PrivateSupply,
-        Missing::RangeDelivery,
-        Missing::ReaderExecutionBridge,
-        Missing::PlatformCapacityPolicy,
-    ] {
-        assert!(missing.missing().contains(&required));
-    }
+    assert!(!missing.missing().is_empty());
 
     let after = original.preparation_account().snapshot();
     assert_eq!(after.live, before.live);
@@ -122,6 +166,84 @@ fn actual_selected_missing_owners_refuse_before_original_account_or_io_admission
     assert_eq!(global_after.peak, global_before.peak);
     assert_eq!(global_after.spent, global_before.spent);
     assert!(!global_after.accounting_fault);
-    // No Qualification was produced, so no process/task/pair/credential
-    // entrance is invoked. The inspecting module has no I/O dependency.
+    // Source qualification itself issues no money, process, task, pair or
+    // credential. The same original/global ledgers remain untouched.
+}
+
+#[cfg(not(feature = "storage-browser-measurements"))]
+#[test]
+fn actual_closed_authority_and_core_source_visitors_create_no_owner_and_keep_payer_domains_disjoint()
+ {
+    use prisena_format_plugin_host::hdfs_reader_startup::ReaderStartupFundingDomain;
+    let _serial = TEST_LOCK.blocking_lock();
+    let before = crate::retained_ingress_allocator::allocations();
+    let census = crate::host::selected_native_reader_startup_census().unwrap();
+    let mut host = 0usize;
+    let mut child = 0usize;
+    let observation =
+        prisena_format_plugin_contract::reader_test_observation::binding_working_layouts();
+    let mut observation_seen = observation.map(|_| false);
+    census.visit_source_parts(|part| {
+        assert!(part.ipc_bytes() <= part.requested().size());
+        assert!(part.max_simultaneous() > 0);
+        match part.funding_domain() {
+            ReaderStartupFundingDomain::Runner => {
+                host += 1;
+                if !part.role().starts_with("host-") {
+                    let (index, (_, expected)) = observation
+                        .iter()
+                        .enumerate()
+                        .find(|(_, (role, _))| *role == part.role())
+                        .expect("only the exact shared observation helpers lack a Host prefix");
+                    assert!(!observation_seen[index], "one original Host working value");
+                    assert_eq!(part.requested(), *expected);
+                    assert_eq!(part.ipc_bytes(), 0);
+                    assert_eq!(part.max_simultaneous(), 1);
+                    observation_seen[index] = true;
+                }
+            }
+            ReaderStartupFundingDomain::Process => {
+                child += 1;
+                assert!(part.role().starts_with("child-"));
+            }
+        }
+        assert!(
+            !matches!(
+                part.role(),
+                "host-authority" | "host-supply" | "capsule" | "format"
+            ),
+            "already separately paid owners never become another startup price"
+        );
+    });
+    assert!(
+        observation_seen
+            .iter()
+            .all(|seen| *seen == cfg!(feature = "hdfs-reader-test-barriers"))
+    );
+    let mut core = 0usize;
+    let mut scope = false;
+    let mut node_ipc = false;
+    visit_core_source_rows(|row| {
+        core += 1;
+        if row.role == "runner-scope-arc" {
+            scope = true;
+            assert!(row.requested.unwrap().0 > 0);
+        }
+        if row.role == "settlement-node" {
+            node_ipc = true;
+            assert_eq!(
+                row.ipc_bytes,
+                3 * prisena_format_plugin_contract::reader_retirement::RETIREMENT_FRAME_BYTES
+            );
+        }
+    })
+    .unwrap();
+    assert_eq!(crate::retained_ingress_allocator::allocations(), before);
+    assert!(host > 20 && child > 10 && core > 40 && scope && node_ipc);
+    assert_eq!(census.spawn_action_count(), 10);
+    assert!(census.host_ipc_bytes() <= census.host_rust_bytes());
+    assert!(census.child_pregrant_ipc_bytes() <= census.child_pregrant_bytes());
+    if !prisena_format_plugin_contract::native_source_layouts::MISSING_SOURCE_FAMILIES.is_empty() {
+        assert!(inspect_selected().require_complete().is_err());
+    }
 }

@@ -26,6 +26,10 @@ pub(crate) struct ReservedReaderPreparation {
 }
 pub(crate) struct ReaderPreparationFence(ControlArc<AuthorityControl>);
 impl ReaderPreparationFence {
+    #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+    pub(crate) fn retain_for_test_controller(&self) -> Self {
+        Self(self.0.clone())
+    }
     pub(crate) fn check(&self) -> Result<()> {
         self.0.publication_current().map(|_| ())
     }

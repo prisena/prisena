@@ -21,6 +21,10 @@ impl<'a> DecodeBuf<'a> {
 }
 
 impl Buf for DecodeBuf<'_> {
+    fn native_funding_scope(&self) -> Option<&bytes::native_funding::ScopeRef> {
+        self.buf.native_funding_scope()
+    }
+
     #[inline]
     fn remaining(&self) -> usize {
         self.len

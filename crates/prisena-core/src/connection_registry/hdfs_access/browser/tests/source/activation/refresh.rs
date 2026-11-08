@@ -107,9 +107,10 @@ async fn gesture(
 
 #[test]
 fn native_hdfs_explicit_refresh_restarts_limited_root_after_advancing_window() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
+
         let names: Vec<String> = (0..5005).map(|i| format!("entry-{i:05}.parquet")).collect();
         let batches = names.chunks(1000).enumerate().map(|(index, chunk)| {
             Ok(listing(&chunk.iter().map(String::as_str).collect::<Vec<_>>(), (5005 - (index * 1000 + chunk.len())) as u32))
@@ -182,9 +183,9 @@ fn native_hdfs_explicit_refresh_restarts_limited_root_after_advancing_window() {
 
 #[test]
 fn native_hdfs_same_view_refresh_recovers_only_after_original_binding_check() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         let mut scene = Scene::new(&host, false).await;
         // The actual acquisition path debits the original Host budget and
         // records this private KDC rejection. No Browser pause is injected.
@@ -374,9 +375,10 @@ fn native_hdfs_same_view_refresh_recovers_only_after_original_binding_check() {
 
 #[test]
 fn native_hdfs_auth_paused_refresh_and_unrelated_check_cannot_acquire() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
+
         let mut scene = Scene::new(&host, false).await;
         Arc::get_mut(&mut scene.registry.backend).unwrap().io.case = peer::Case::Error(24);
         let events: Arc<Mutex<Vec<BrowserEvent>>> = Arc::default();
@@ -430,9 +432,9 @@ fn native_hdfs_auth_paused_refresh_and_unrelated_check_cannot_acquire() {
 
 #[test]
 fn native_hdfs_explicit_refresh_preserves_trust_and_revocation_vetoes() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         for (failure, code) in [
             (NnFailure::Protection, BrowserErrorCode::TrustChanged),
             (NnFailure::Revoked, BrowserErrorCode::Revoked),

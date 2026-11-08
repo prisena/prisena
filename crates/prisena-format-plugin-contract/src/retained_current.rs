@@ -1,5 +1,15 @@
 //! Versioned source-free retained-current predecode protocol (ADR-0260).
 //! Syntax/descriptors only: no account, issuer, Source, Job, payment or fact.
+/// Read-only compiled native RPC source family. It is not serialized in the
+/// fixed1024 protocol and supplies no current, payer or qualification.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u8)]
+pub enum NativeRetainedOperationKind {
+    /// Existing ProjectRetained RPC with canonical TransferChunk field2.
+    Projection = 1,
+    /// Existing FetchResult RPC with canonical TransferChunk.
+    FetchResult = 2,
+}
 use crate::grpc::{CONTROL_ENCODED_MESSAGE_BYTES, valid_wire_id};
 pub const FRAME_BYTES: usize = 1024;
 const MAGIC: &[u8; 8] = b"PRCPRE01";

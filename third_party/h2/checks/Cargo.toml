@@ -9,7 +9,7 @@ publish = false
 
 [dependencies]
 http = "=1.4.2"
-h2 = { path = ".." }
+h2={path=".."}
 bytes = "=1.12.1"
 tokio = { version = "=1.53.1", features = ["rt-multi-thread", "macros", "io-util", "sync", "time", "net"] }
 
@@ -71,5 +71,5 @@ app_graph_windows_link_0_2_1 = { package = "windows-link", version = "=0.2.1", d
 app_graph_windows_sys_0_61_2 = { package = "windows-sys", version = "=0.61.2", default-features = false }
 
 [patch.crates-io]
-bytes = { path = "../../bytes" }
-http = { path = "../../http" }
+bytes={path="../../bytes"}
+http={path="../../http"}

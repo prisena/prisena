@@ -18,22 +18,93 @@
 use crate::loom::cell::UnsafeCell;
 use crate::loom::sync::atomic::AtomicUsize;
 use crate::loom::sync::{Mutex, MutexGuard};
+use crate::util::WakeList;
 use crate::util::linked_list::{self, LinkedList};
 #[cfg(all(tokio_unstable, feature = "tracing"))]
 use crate::util::trace;
-use crate::util::WakeList;
 
 use std::future::Future;
 use std::marker::PhantomPinned;
 use std::pin::Pin;
 use std::ptr::NonNull;
 use std::sync::atomic::Ordering::*;
-use std::task::{ready, Context, Poll, Waker};
+use std::task::{Context, Poll, Waker, ready};
 use std::{cmp, fmt};
 
+#[cfg(not(all(feature = "native-current-funding", not(loom))))]
+type WaitMutex<T> = Mutex<T>;
+#[cfg(not(all(feature = "native-current-funding", not(loom))))]
+type WaitMutexGuard<'a, T> = MutexGuard<'a, T>;
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+#[derive(Debug)]
+enum WaitMutex<T> {
+    Ordinary(Mutex<T>),
+    Native {
+        gate: crate::native_current_funding::NativeGate,
+        value: std::cell::UnsafeCell<T>,
+    },
+}
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+unsafe impl<T: Send> Send for WaitMutex<T> {}
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+unsafe impl<T: Send> Sync for WaitMutex<T> {}
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+enum WaitMutexGuard<'a, T> {
+    Ordinary(MutexGuard<'a, T>),
+    Native {
+        _guard: crate::native_current_funding::NativeGateGuard<'a>,
+        value: &'a mut T,
+    },
+}
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+impl<T> WaitMutex<T> {
+    fn new(value: T) -> Self {
+        Self::Ordinary(Mutex::new(value))
+    }
+    const fn const_new(value: T) -> Self {
+        Self::Ordinary(Mutex::const_new(value))
+    }
+    fn native(value: T) -> Self {
+        Self::Native {
+            gate: crate::native_current_funding::NativeGate::new(),
+            value: std::cell::UnsafeCell::new(value),
+        }
+    }
+    fn lock(&self) -> WaitMutexGuard<'_, T> {
+        match self {
+            Self::Ordinary(value) => WaitMutexGuard::Ordinary(value.lock()),
+            Self::Native { gate, value } => {
+                let guard = gate.lock();
+                WaitMutexGuard::Native {
+                    _guard: guard,
+                    value: unsafe { &mut *value.get() },
+                }
+            }
+        }
+    }
+}
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+impl<T> std::ops::Deref for WaitMutexGuard<'_, T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        match self {
+            Self::Ordinary(value) => value,
+            Self::Native { value, .. } => value,
+        }
+    }
+}
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+impl<T> std::ops::DerefMut for WaitMutexGuard<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        match self {
+            Self::Ordinary(value) => value,
+            Self::Native { value, .. } => value,
+        }
+    }
+}
 /// An asynchronous counting semaphore which permits waiting on multiple permits at once.
 pub(crate) struct Semaphore {
-    waiters: Mutex<Waitlist>,
+    waiters: WaitMutex<Waitlist>,
     /// The current number of available permits in the semaphore.
     permits: AtomicUsize,
     #[cfg(all(tokio_unstable, feature = "tracing"))]
@@ -137,6 +208,22 @@ impl Semaphore {
     /// Creates a new semaphore with the initial number of permits
     ///
     /// Maximum number of permits on 32-bit platforms is `1<<29`.
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    pub(crate) fn new_source_native(permits: usize) -> Self {
+        Self {
+            waiters: WaitMutex::native(Waitlist {
+                queue: LinkedList::new(),
+                closed: false,
+            }),
+            permits: AtomicUsize::new(permits << Self::PERMIT_SHIFT),
+            #[cfg(all(tokio_unstable, feature = "tracing"))]
+            resource_span: tracing::trace_span!(
+                "runtime.resource",
+                concrete_type = "Semaphore",
+                kind = "Sync"
+            ),
+        }
+    }
     pub(crate) fn new(permits: usize) -> Self {
         assert!(
             permits <= Self::MAX_PERMITS,
@@ -166,7 +253,7 @@ impl Semaphore {
 
         Self {
             permits: AtomicUsize::new(permits << Self::PERMIT_SHIFT),
-            waiters: Mutex::new(Waitlist {
+            waiters: WaitMutex::new(Waitlist {
                 queue: LinkedList::new(),
                 closed: false,
             }),
@@ -184,7 +271,7 @@ impl Semaphore {
 
         Self {
             permits: AtomicUsize::new(permits << Self::PERMIT_SHIFT),
-            waiters: Mutex::const_new(Waitlist {
+            waiters: WaitMutex::const_new(Waitlist {
                 queue: LinkedList::new(),
                 closed: false,
             }),
@@ -197,7 +284,7 @@ impl Semaphore {
     pub(crate) fn new_closed() -> Self {
         Self {
             permits: AtomicUsize::new(Self::CLOSED),
-            waiters: Mutex::new(Waitlist {
+            waiters: WaitMutex::new(Waitlist {
                 queue: LinkedList::new(),
                 closed: true,
             }),
@@ -211,7 +298,7 @@ impl Semaphore {
     pub(crate) const fn const_new_closed() -> Self {
         Self {
             permits: AtomicUsize::new(Self::CLOSED),
-            waiters: Mutex::const_new(Waitlist {
+            waiters: WaitMutex::const_new(Waitlist {
                 queue: LinkedList::new(),
                 closed: true,
             }),
@@ -303,7 +390,7 @@ impl Semaphore {
     ///
     /// If `rem` exceeds the number of permits needed by the wait list, the
     /// remainder are assigned back to the semaphore.
-    fn add_permits_locked(&self, mut rem: usize, waiters: MutexGuard<'_, Waitlist>) {
+    fn add_permits_locked(&self, mut rem: usize, waiters: WaitMutexGuard<'_, Waitlist>) {
         let mut wakers = WakeList::new();
         let mut lock = Some(waiters);
         let mut is_empty = false;

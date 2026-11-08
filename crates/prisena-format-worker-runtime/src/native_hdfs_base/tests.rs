@@ -7,6 +7,21 @@ use std::{
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 thread_local! {static OBSERVE_MUTEX:Cell<bool>=const {Cell::new(false)};}
+thread_local! {
+    static OBSERVE_REGISTRATION_MUTEX: Cell<bool> = const { Cell::new(false) };
+    static ROOT_MUTEX_POINTER: Cell<usize> = const { Cell::new(0) };
+    static REGISTRATION_MUTEX_POINTER: Cell<usize> = const { Cell::new(0) };
+}
+pub(crate) struct ObserveRegistrationMutex(bool);
+impl Drop for ObserveRegistrationMutex {
+    fn drop(&mut self) {
+        OBSERVE_REGISTRATION_MUTEX.with(|active| active.set(self.0));
+    }
+}
+pub(crate) fn observe_registration_mutex_allocations() -> ObserveRegistrationMutex {
+    ObserveRegistrationMutex(OBSERVE_REGISTRATION_MUTEX.with(|active| active.replace(true)))
+}
+
 static PAL_CONSTRUCTORS: AtomicUsize = AtomicUsize::new(0);
 static SERIAL: Mutex<()> = Mutex::new(());
 pub(crate) struct ObserveMutex(bool);
@@ -18,11 +33,18 @@ impl Drop for ObserveMutex {
 pub(crate) fn observe_mutex_allocations() -> ObserveMutex {
     ObserveMutex(OBSERVE_MUTEX.with(|active| active.replace(true)))
 }
-pub(crate) fn observe_allocation(layout: Layout) {
-    if layout == Layout::new::<libc::pthread_mutex_t>()
-        && OBSERVE_MUTEX.try_with(Cell::get).unwrap_or(false)
-    {
-        PAL_CONSTRUCTORS.fetch_add(1, Ordering::AcqRel);
+pub(crate) fn observe_allocation(pointer: *mut u8, layout: Layout) {
+    if !pointer.is_null() && layout == Layout::new::<libc::pthread_mutex_t>() {
+        if OBSERVE_MUTEX.try_with(Cell::get).unwrap_or(false) {
+            PAL_CONSTRUCTORS.fetch_add(1, Ordering::AcqRel);
+            let _ = ROOT_MUTEX_POINTER.try_with(|actual| actual.set(pointer as usize));
+        }
+        if OBSERVE_REGISTRATION_MUTEX
+            .try_with(Cell::get)
+            .unwrap_or(false)
+        {
+            let _ = REGISTRATION_MUTEX_POINTER.try_with(|actual| actual.set(pointer as usize));
+        }
     }
 }
 struct Root {
@@ -245,4 +267,84 @@ fn fee_callback_unwind_cannot_abandon_a_root_already_consumed_and_physically_fre
     );
     assert_eq!(memory.usage().reserved, debt);
     assert!(memory.usage().fault);
+}
+
+#[test]
+fn two_actual_native_root_and_registration_mutex_system_frees_gate_original_credit_after_last_alias()
+ {
+    use crate::hdfs_execution::tests::sender_deallocation as observed;
+    let _serial = SERIAL.lock().unwrap();
+    assert_eq!(
+        crate::source_range::hdfs_native_mutex_layout().unwrap(),
+        Layout::new::<libc::pthread_mutex_t>()
+    );
+    ROOT_MUTEX_POINTER.with(|actual| actual.set(0));
+    REGISTRATION_MUTEX_POINTER.with(|actual| actual.set(0));
+    let owner = new_owner(false);
+    let root = owner.alias();
+    let memory = memory(64 * 1024);
+    let operation = memory.open(CancellationToken::new()).unwrap();
+    let current = operation.context();
+    let scope = root.adopt_current_projection_base(&current).unwrap();
+    let root_backend = ROOT_MUTEX_POINTER.with(Cell::get);
+    let registry_backend = REGISTRATION_MUTEX_POINTER.with(Cell::get);
+    assert_ne!(
+        root_backend, 0,
+        "actual source root first-lock System64/8 allocation"
+    );
+    assert_ne!(
+        registry_backend, 0,
+        "actual source Registration first-lock System64/8 allocation"
+    );
+    assert_ne!(root_backend, registry_backend);
+    let _watch = observed::watch_two(root_backend, registry_backend);
+    let debt = memory.usage().reserved;
+    assert!(debt > 0);
+    let late = root.clone();
+    drop(scope);
+    drop(root);
+    let refused = owner.into_retirement().retire_after_join().unwrap_err();
+    assert_eq!(refused.error, Error::Authority);
+    assert_eq!(memory.usage().reserved, debt);
+    assert!(!observed::both_freed());
+    fn actual_mutexes_physically_free_before_credit() {
+        assert!(
+            crate::hdfs_execution::tests::sender_deallocation::both_freed(),
+            "actual root AND registration native Mutex System.free precede original credit"
+        );
+    }
+    current.test_release_observer(Some(actual_mutexes_physically_free_before_credit));
+    drop(late);
+    refused.owner.unwrap().retire_after_join().unwrap();
+    current.test_release_observer(None);
+    assert!(observed::both_freed());
+    assert_eq!(memory.usage().reserved, 0);
+}
+
+#[test]
+fn exact_native_root_quote_pressure_refuses_before_registry_weak_fee_or_either_mutex_constructor() {
+    let _serial = SERIAL.lock().unwrap();
+    ROOT_MUTEX_POINTER.with(|actual| actual.set(0));
+    REGISTRATION_MUTEX_POINTER.with(|actual| actual.set(0));
+    PAL_CONSTRUCTORS.store(0, Ordering::Release);
+    let owner = new_owner(false);
+    let root = owner.alias();
+    let actual = quote(&root) as u64;
+    assert!(actual > 0);
+    let memory = memory(actual - 1);
+    let operation = memory.open(CancellationToken::new()).unwrap();
+    let current = operation.context();
+    assert!(matches!(
+        root.adopt_current_projection_base(&current),
+        Err(Error::Capacity)
+    ));
+    assert_eq!(memory.usage().reserved, 0);
+    assert!(root.tracker.registration.load(Ordering::Acquire).is_null());
+    assert_eq!(Arc::weak_count(&root), 0);
+    assert_eq!(PAL_CONSTRUCTORS.load(Ordering::Acquire), 0);
+    assert_eq!(ROOT_MUTEX_POINTER.with(Cell::get), 0);
+    assert_eq!(REGISTRATION_MUTEX_POINTER.with(Cell::get), 0);
+    drop(root);
+    owner.into_retirement().retire_after_join().unwrap();
+    assert_eq!(memory.usage().reserved, 0);
 }

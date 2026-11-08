@@ -1,3 +1,4 @@
+use super::native_current_cell::{Current, Prepared};
 use crate::codec::UserError;
 use crate::codec::UserError::*;
 use crate::frame::{self, Frame, FrameSize};
@@ -44,7 +45,7 @@ struct Encoder<B> {
     next: Option<Next<B>>,
 
     /// Last data frame
-    last_data_frame: Option<frame::Data<B>>,
+    last_data_frame: Option<Current<frame::Data<B>>>,
 
     /// Max frame size, this is specified by the peer
     max_frame_size: FrameSize,
@@ -59,8 +60,9 @@ struct Encoder<B> {
 
 #[derive(Debug)]
 enum Next<B> {
-    Data(frame::Data<B>),
-    Continuation(frame::Continuation),
+    Data(Current<frame::Data<B>>),
+    Continuation(Current<frame::Continuation>),
+    NativePing(crate::native_ping::NativePing, usize),
 }
 
 /// Initialize the connection with this amount of write buffer.
@@ -79,9 +81,32 @@ const CHAIN_THRESHOLD: usize = 256;
 /// fragmented data being sent, and hereby improve the throughput.
 const CHAIN_THRESHOLD_WITHOUT_VECTORED_IO: usize = 1024;
 
+/// Source-only wire-buffer capacity bounds for the actual native encoder.
+/// This descriptor creates no original, allocation, frame or protocol limit.
+pub(crate) fn native_write_source_capacities(
+    header_list_bytes: usize,
+) -> Result<[usize; 5], bytes::native_funding::Error> {
+    let hpack = header_list_bytes
+        .checked_add(32)
+        .ok_or(bytes::native_funding::Error::Capacity)?;
+    let headers = hpack
+        .checked_add(frame::HEADER_LEN)
+        .ok_or(bytes::native_funding::Error::Capacity)?;
+    Ok([
+        CHAIN_THRESHOLD + frame::HEADER_LEN - 1,
+        CHAIN_THRESHOLD_WITHOUT_VECTORED_IO + frame::HEADER_LEN - 1,
+        headers,
+        headers,
+        17,
+    ])
+}
+
 // TODO: Make generic
 impl<T, B> FramedWrite<T, B> {
-    pub(crate) fn set_native_current_read(&mut self, hook: Option<crate::native_read::NativeCurrentReadHook>) {
+    pub(crate) fn set_native_current_read(
+        &mut self,
+        hook: Option<crate::native_read::NativeCurrentReadHook>,
+    ) {
         self.native_read_hook = hook;
     }
 }
@@ -161,17 +186,30 @@ where
     /// `poll_ready` must be called first to ensure that a frame may be
     /// accepted.
     pub fn buffer(&mut self, item: Frame<B>) -> Result<(), UserError> {
+        self.buffer_scoped(item, None)
+    }
+    pub(crate) fn buffer_scoped(
+        &mut self,
+        item: Frame<B>,
+        source_scope: Option<&bytes::native_funding::ScopeRef>,
+    ) -> Result<(), UserError> {
         let native_headers = match (&item, self.native_current.as_ref()) {
             (Frame::Headers(headers), Some(watch)) => watch.accepts(headers.stream_id().into()),
             _ => false,
         };
         if let Frame::Headers(headers) = &item {
-            let expected = if let Some(watch) = self.native_current.as_ref()
-                .filter(|watch| watch.accepts(headers.stream_id().into())) {
+            let expected = if let Some(watch) = self
+                .native_current
+                .as_ref()
+                .filter(|watch| watch.accepts(headers.stream_id().into()))
+            {
                 watch.physical_scope()
             } else if let Some(hook) = self.native_read_hook.as_ref() {
-                hook.expected_write_scope(headers.stream_id().into()).map_err(|_| Rejected)?
-            } else { None };
+                hook.expected_write_scope(headers.stream_id().into())
+                    .map_err(|_| Rejected)?
+            } else {
+                None
+            };
             match (expected.as_ref(), headers.physical_scope().as_ref()) {
                 (Some(expected), Some(actual)) if expected.is_same_scope(actual) => (),
                 (None, None) => (),
@@ -180,9 +218,31 @@ where
         }
         if let Frame::PushPromise(frame) = &item {
             // The private native-current RPC profile does not admit push.
-            if frame.physical_scope().is_some() { return Err(Rejected); }
+            if frame.physical_scope().is_some() {
+                return Err(Rejected);
+            }
         }
-        self.encoder.buffer(item)?;
+        let data_scope = if let Frame::Data(data) = &item {
+            let id = data.stream_id().into();
+            // The source already holds Streams.Inner here. Borrow its exact
+            // StreamOwner-derived Scope; never query/re-lock NativeOrigin.
+            if let Some(scope) = source_scope {
+                Some(scope.clone())
+            } else if let Some(watch) = self
+                .native_current
+                .as_ref()
+                .filter(|watch| watch.accepts(id))
+            {
+                watch.physical_scope()
+            } else if let Some(hook) = self.native_read_hook.as_ref() {
+                hook.expected_write_scope(id).map_err(|_| Rejected)?
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        self.encoder.buffer(item, data_scope.as_ref())?;
         if native_headers {
             if let Some(watch) = self.native_current.as_mut() {
                 watch.buffered();
@@ -215,6 +275,29 @@ where
                 };
             }
 
+            if let Some(Next::NativePing(ref ping, ref mut position)) = self.encoder.next {
+                // The old ordinary/current buffered frames have drained first.
+                // This nine-byte prefix is structural; all eight opaque bytes
+                // remain borrowed from the SAME current-paid PingCell. Only
+                // the byte position persists across Pending in this controller.
+                let header = [0, 0, 8, 6, u8::from(ping.is_ack()), 0, 0, 0, 0];
+                while *position < 17 {
+                    let remaining = if *position < 9 {
+                        &header[*position..]
+                    } else {
+                        &ping.selector()[*position - 9..]
+                    };
+                    let written = ready!(Pin::new(&mut self.inner).poll_write(cx, remaining))?;
+                    if written == 0 {
+                        return Poll::Ready(Err(io::Error::from(io::ErrorKind::WriteZero)));
+                    }
+                    *position += written;
+                }
+                // Actual current Box remains alive until the complete frame is
+                // accepted/flushed by the same writer. No separate ACK copy.
+                ready!(Pin::new(&mut self.inner).poll_flush(cx))?;
+                drop(self.encoder.next.take());
+            }
             match self.encoder.unset_frame()? {
                 ControlFlow::Continue => (),
                 ControlFlow::Break => break,
@@ -270,6 +353,7 @@ where
                 self.release_completed_native_write_backing();
                 Ok(ControlFlow::Break)
             }
+            Some(Next::NativePing(_, _)) => Err(io::Error::from(io::ErrorKind::InvalidData)),
             Some(Next::Continuation(frame)) => {
                 // Buffer the continuation frame, then try to write again
                 let scope = frame.physical_scope();
@@ -279,23 +363,39 @@ where
                     _ => return Err(io::Error::from(io::ErrorKind::PermissionDenied)),
                 }
                 if let Some(scope) = scope.as_ref() {
-                    self.prepare_native_write(scope)
+                    let additional = frame
+                        .native_write_payload_remaining()
+                        .min(self.max_frame_size())
+                        .checked_add(frame::HEADER_LEN)
+                        .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?;
+                    self.prepare_native_write(scope, additional)
                         .map_err(|_| io::Error::from(io::ErrorKind::PermissionDenied))?;
                 }
+                let successor = Prepared::<frame::Continuation>::new(
+                    scope.as_ref(),
+                    bytes::native_funding::SourceOperation::H2EncoderContinuation,
+                )
+                .map_err(|_| io::Error::from(io::ErrorKind::PermissionDenied))?;
+                let frame = frame.into_inner();
                 let mut buf = limited_write_buf!(self);
                 let continuation = if scope.is_some() {
-                    frame.try_encode_native(&mut buf)
+                    frame
+                        .try_encode_native(&mut buf)
                         .map_err(|_| io::Error::from(io::ErrorKind::PermissionDenied))?
-                } else { frame.encode(&mut buf) };
+                } else {
+                    frame.encode(&mut buf)
+                };
                 if let Some(continuation) = continuation {
-                    self.next = Some(Next::Continuation(continuation));
-                } else { self.native_expected_scope = None; }
+                    self.next = Some(Next::Continuation(successor.construct(continuation)));
+                } else {
+                    self.native_expected_scope = None;
+                }
                 Ok(ControlFlow::Continue)
             }
             None => {
                 self.release_completed_native_write_backing();
                 Ok(ControlFlow::Break)
-            },
+            }
         }
     }
 
@@ -311,24 +411,62 @@ where
         }
     }
 
-    fn prepare_native_write(&mut self, scope: &bytes::native_funding::ScopeRef) -> Result<(), bytes::native_funding::Error> {
+    fn prepare_native_write(
+        &mut self,
+        scope: &bytes::native_funding::ScopeRef,
+        additional: usize,
+    ) -> Result<(), bytes::native_funding::Error> {
         use bytes::native_funding::{IpcCharge, IpcSubshare};
-        let additional = self.max_frame_size().checked_add(frame::HEADER_LEN)
-            .ok_or(bytes::native_funding::Error::Capacity)?;
+        // An actually empty ordinary buffer owns no native value. Retire its
+        // real old backing before the first native constructor; do not adopt
+        // a peer-sized historical capacity just to emit a tiny native frame.
+        if !self.buf.get_ref().is_native_funded() && self.buf.remaining() == 0 {
+            let old = std::mem::replace(&mut self.buf, Cursor::new(BytesMut::new()));
+            drop(old);
+            let share = [IpcSubshare {
+                layout_index: 0,
+                bytes: additional,
+            }];
+            let native = BytesMut::try_with_native_capacity_request(
+                additional,
+                scope,
+                IpcCharge::Subshares(&share),
+            )?;
+            self.buf = Cursor::new(native);
+            return Ok(());
+        }
         let buffer = self.buf.get_mut();
-        let actual = buffer.native_requested_layouts()?;
-        let old_ipc = [IpcSubshare { layout_index: 0, bytes: actual[0].layout.size() }];
+        // The writer was born ordinary at actual gRPC setup. The old funded-
+        // only getter rejects BEFORE cold adoption, so quote the exact SAME
+        // backing's prospective full layouts without pretending it is funded.
+        // Actual uniqueness/original-scope checks stay in unsafe adoption below.
+        let actual = buffer.native_adoption_requested_layouts()?;
+        let old_ipc = [IpcSubshare {
+            layout_index: 0,
+            bytes: actual[0].layout.size(),
+        }];
         // SAFETY: this exact private FramedWrite buffer was created ordinary,
         // before first native use. Once funded, Bytes checks same/independent
         // originals and full actual capacity; unknown alias ownership refuses.
-        unsafe { buffer.try_adopt_native_request(scope, IpcCharge::Subshares(&old_ipc))?; }
-        let desired = buffer.len().checked_add(additional)
+        unsafe {
+            buffer.try_adopt_native_request(scope, IpcCharge::Subshares(&old_ipc))?;
+        }
+        let desired = buffer
+            .len()
+            .checked_add(additional)
             .ok_or(bytes::native_funding::Error::Capacity)?;
-        let new_ipc = [IpcSubshare { layout_index: 0, bytes: desired }];
+        let new_ipc = [IpcSubshare {
+            layout_index: 0,
+            bytes: desired,
+        }];
         buffer.try_reserve_native_request(additional, scope, IpcCharge::Subshares(&new_ipc))
     }
 
-    fn buffer(&mut self, item: Frame<B>) -> Result<(), UserError> {
+    fn buffer(
+        &mut self,
+        item: Frame<B>,
+        data_scope: Option<&bytes::native_funding::ScopeRef>,
+    ) -> Result<(), UserError> {
         // Ensure that we have enough capacity to accept the write.
         assert!(self.has_capacity());
         let span = tracing::trace_span!("FramedWrite::buffer", frame = ?item);
@@ -337,7 +475,45 @@ where
         tracing::debug!(frame = ?item, "send");
 
         match item {
-            Frame::Data(mut v) => {
+            Frame::Data(v) => {
+                // A completed native frame physically freed its actual paid
+                // backing. The next genuinely ordinary DATA re-enters the
+                // existing ordinary writer policy BEFORE any header/payload
+                // write. Otherwise its tiny automatic first growth can leave
+                // capacity below min_buffer_capacity forever, with no wake.
+                // Explicit native Some never reaches this ordinary allocator.
+                if data_scope.is_none() && self.buf.get_ref().capacity() == 0 {
+                    self.buf.get_mut().reserve(DEFAULT_BUFFER_CAPACITY);
+                }
+                let len = v.payload().remaining();
+                if len > self.max_frame_size() {
+                    return Err(PayloadTooBig);
+                }
+                let copied = if len >= self.chain_threshold {
+                    self.chain_threshold
+                        .saturating_sub(
+                            self.buf
+                                .remaining()
+                                .checked_add(frame::HEADER_LEN)
+                                .ok_or(Rejected)?,
+                        )
+                        .min(len)
+                } else {
+                    len
+                };
+                let additional = frame::HEADER_LEN.checked_add(copied).ok_or(Rejected)?;
+                let prepared = Prepared::<frame::Data<B>>::new(
+                    data_scope,
+                    bytes::native_funding::SourceOperation::H2EncoderData,
+                )
+                .map_err(|_| Rejected)?;
+                // Complete old/new byte backing and IPC prior to header or
+                // payload copying. Current mapped DATA has its own real Box.
+                if let Some(scope) = data_scope {
+                    self.prepare_native_write(scope, additional)
+                        .map_err(|_| Rejected)?;
+                }
+                let mut v = prepared.construct(v);
                 // Ensure that the payload is not greater than the max frame.
                 let len = v.payload().remaining();
 
@@ -371,26 +547,60 @@ where
             }
             Frame::Headers(v) => {
                 let scope = v.physical_scope();
-                if let Some(scope) = scope.as_ref() { self.prepare_native_write(scope).map_err(|_| Rejected)?; }
+                if let Some(scope) = scope.as_ref() {
+                    let additional = v
+                        .native_write_payload_capacity()
+                        .map_err(|_| Rejected)?
+                        .min(self.max_frame_size())
+                        .checked_add(frame::HEADER_LEN)
+                        .ok_or(Rejected)?;
+                    self.prepare_native_write(scope, additional)
+                        .map_err(|_| Rejected)?;
+                }
+                let successor = Prepared::<frame::Continuation>::new(
+                    scope.as_ref(),
+                    bytes::native_funding::SourceOperation::H2EncoderContinuation,
+                )
+                .map_err(|_| Rejected)?;
                 let mut buf = limited_write_buf!(self);
                 let continuation = if scope.is_some() {
-                    v.try_encode_native(&mut self.hpack, &mut buf).map_err(|_| Rejected)?
-                } else { v.encode(&mut self.hpack, &mut buf) };
+                    v.try_encode_native(&mut self.hpack, &mut buf)
+                        .map_err(|_| Rejected)?
+                } else {
+                    v.encode(&mut self.hpack, &mut buf)
+                };
                 self.native_expected_scope = if continuation.is_some() { scope } else { None };
                 if let Some(continuation) = continuation {
-                    self.next = Some(Next::Continuation(continuation));
+                    self.next = Some(Next::Continuation(successor.construct(continuation)));
                 }
             }
             Frame::PushPromise(v) => {
                 let scope = v.physical_scope();
-                if let Some(scope) = scope.as_ref() { self.prepare_native_write(scope).map_err(|_| Rejected)?; }
+                if let Some(scope) = scope.as_ref() {
+                    let additional = v
+                        .native_write_payload_capacity()
+                        .map_err(|_| Rejected)?
+                        .min(self.max_frame_size())
+                        .checked_add(frame::HEADER_LEN)
+                        .ok_or(Rejected)?;
+                    self.prepare_native_write(scope, additional)
+                        .map_err(|_| Rejected)?;
+                }
+                let successor = Prepared::<frame::Continuation>::new(
+                    scope.as_ref(),
+                    bytes::native_funding::SourceOperation::H2EncoderContinuation,
+                )
+                .map_err(|_| Rejected)?;
                 let mut buf = limited_write_buf!(self);
                 let continuation = if scope.is_some() {
-                    v.try_encode_native(&mut self.hpack, &mut buf).map_err(|_| Rejected)?
-                } else { v.encode(&mut self.hpack, &mut buf) };
+                    v.try_encode_native(&mut self.hpack, &mut buf)
+                        .map_err(|_| Rejected)?
+                } else {
+                    v.encode(&mut self.hpack, &mut buf)
+                };
                 self.native_expected_scope = if continuation.is_some() { scope } else { None };
                 if let Some(continuation) = continuation {
-                    self.next = Some(Next::Continuation(continuation));
+                    self.next = Some(Next::Continuation(successor.construct(continuation)));
                 }
             }
             Frame::Settings(v) => {
@@ -400,6 +610,9 @@ where
             Frame::GoAway(v) => {
                 v.encode(self.buf.get_mut());
                 tracing::trace!(rem = self.buf.remaining(), "encoded go_away");
+            }
+            Frame::NativePing(v) => {
+                self.next = Some(Next::NativePing(v, 0));
             }
             Frame::Ping(v) => {
                 v.encode(self.buf.get_mut());
@@ -427,9 +640,14 @@ where
     }
 
     fn has_capacity(&self) -> bool {
+        // After a complete native frame, its real funded backing was freed.
+        // Allocation-free empty storage is ready for the NEXT frame's own
+        // scope-aware before-copy constructor; waiting for old capacity here
+        // would remain Pending forever and lose the original driver wake.
         self.next.is_none()
-            && (self.buf.get_ref().capacity() - self.buf.get_ref().len()
-                >= self.min_buffer_capacity)
+            && (self.buf.get_ref().capacity() == 0
+                || self.buf.get_ref().capacity() - self.buf.get_ref().len()
+                    >= self.min_buffer_capacity)
     }
 
     fn is_empty(&self) -> bool {
@@ -465,7 +683,7 @@ impl<T, B> FramedWrite<T, B> {
 
     /// Retrieve the last data frame that has been sent
     pub fn take_last_data_frame(&mut self) -> Option<frame::Data<B>> {
-        self.encoder.last_data_frame.take()
+        self.encoder.last_data_frame.take().map(Current::into_inner)
     }
 
     pub fn get_mut(&mut self) -> &mut T {
@@ -742,5 +960,467 @@ mod native_bootstrap_tests {
         assert!(!retired.load(Ordering::Acquire));
         drop(wake);
         assert!(retired.load(Ordering::Acquire));
+    }
+}
+
+#[cfg(test)]
+mod native_encoder_cell_tests {
+    use super::*;
+    use crate::proto::current_cell_probe as probe;
+    use bytes::{
+        native_funding::{
+            AllocationOwner, AllocationRequest, AllocationScope, Charge, Error, IpcCharge,
+            IpcSubshare, RequestedLayout, ScopeRef,
+        },
+        Bytes,
+    };
+    use std::{
+        alloc::Layout,
+        sync::{
+            atomic::{AtomicBool, AtomicUsize, Ordering},
+            Arc,
+        },
+    };
+    #[derive(Default)]
+    struct Original {
+        live: AtomicUsize,
+        cell_live: AtomicUsize,
+        cell_calls: AtomicUsize,
+        refuse_cell: AtomicBool,
+    }
+    struct Paid {
+        original: Arc<Original>,
+        amount: usize,
+        group: Option<usize>,
+    }
+    // SAFETY: actualsource component only. Exact ctor pointer/Layout/gen proof
+    // and this true fee-owner Box free precede its original modeled credit.
+    unsafe impl AllocationOwner for Paid {
+        fn destroy(self: Box<Self>) {
+            #[inline(never)]
+            #[allow(clippy::boxed_local)]
+            fn unbox(value: Box<Paid>) -> Paid {
+                *value
+            }
+            let paid = unbox(self);
+            if let Some(group) = paid.group {
+                probe::released_optional(group);
+                paid.original
+                    .cell_live
+                    .fetch_sub(paid.amount, Ordering::SeqCst);
+            }
+            paid.original.live.fetch_sub(paid.amount, Ordering::SeqCst);
+        }
+    }
+    // SAFETY: This isolated fixture validates the pinned operation and exact family/IPC before debiting; consuming fee owners preserve bound actual Cell System-free checks.
+    unsafe impl AllocationScope for Original {
+        // Finite source-only fixture: dispatch by the explicit pinned source
+        // operation BEFORE its independently checked layouts/IPC. This grants
+        // no application original, source/profile or generic payer authority.
+        fn reserve_source_request(
+            self: Arc<Self>,
+            source: bytes::native_funding::SourceAllocationRequest<'_>,
+        ) -> Result<bytes::native_funding::Charge, bytes::native_funding::Error> {
+            if !matches!(
+                source.operation(),
+                bytes::native_funding::SourceOperation::H2EncoderData
+                    | bytes::native_funding::SourceOperation::H2EncoderContinuation
+                    | bytes::native_funding::SourceOperation::H2PingPayload
+            ) {
+                return Err(bytes::native_funding::Error::InvalidRequest);
+            }
+            self.reserve_request(source.request())
+        }
+
+        fn reserve(&self, _: &[RequestedLayout]) -> Result<Charge, Error> {
+            Err(Error::ScopeMismatch)
+        }
+        fn reserve_request(
+            self: Arc<Self>,
+            request: AllocationRequest<'_>,
+        ) -> Result<Charge, Error> {
+            request.total_ipc_bytes()?;
+            let same = |layout: RequestedLayout| {
+                request.actual.len() == 1
+                    && request.actual[0].role == layout.role
+                    && request.actual[0].layout == layout.layout
+            };
+            let cell = same(super::super::native_current_cell::requested::<
+                frame::Data<Bytes>,
+            >()) || same(super::super::native_current_cell::requested::<
+                frame::Continuation,
+            >());
+            if cell {
+                self.cell_calls.fetch_add(1, Ordering::SeqCst);
+                if self.refuse_cell.load(Ordering::SeqCst) {
+                    return Err(Error::Refused);
+                }
+                if request.total_ipc_bytes()? != 0 {
+                    return Err(Error::InvalidRequest);
+                }
+            } else if crate::native_ping::matches(request.actual) {
+                if request.total_ipc_bytes()? != 8 {
+                    return Err(Error::InvalidRequest);
+                }
+            } else if !bytes::native_funding::matches_bytes_layouts(request.actual)
+                && !http::native_funding::matches_header_map_layouts(request.actual)
+            {
+                return Err(Error::InvalidRequest);
+            }
+            let amount = request
+                .actual
+                .iter()
+                .map(|part| part.layout.size())
+                .sum::<usize>()
+                + Layout::new::<Paid>().size();
+            self.live.fetch_add(amount, Ordering::SeqCst);
+            let group = if cell {
+                self.cell_live.fetch_add(amount, Ordering::SeqCst);
+                Some(probe::register())
+            } else {
+                None
+            };
+            Ok(
+                // SAFETY: The fixture has already debited all checked layouts and the actual fee-owner Box. Its consuming owner verifies any bound Cell free before exact original credit.
+                unsafe {
+                Charge::from_prepaid_owner(Box::new(Paid {
+                    original: self,
+                    amount,
+                    group,
+                }))
+            })
+        }
+    }
+    #[derive(Debug)]
+    struct Partial {
+        sent: usize,
+        stop: usize,
+        allow: bool,
+        prefix: [u8; 9],
+    }
+    impl Partial {
+        fn new() -> Self {
+            Self {
+                sent: 0,
+                stop: 13,
+                allow: false,
+                prefix: [0; 9],
+            }
+        }
+    }
+    impl AsyncWrite for Partial {
+        fn poll_write(
+            mut self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+            value: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            if !self.allow && self.sent >= self.stop {
+                return Poll::Pending;
+            }
+            let amount = value.len().min(3);
+            for byte in &value[..amount] {
+                let offset = self.sent;
+                if offset < 9 {
+                    self.prefix[offset] = *byte;
+                }
+                self.sent += 1;
+            }
+            Poll::Ready(Ok(amount))
+        }
+        fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+        fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+    }
+    fn scope(original: &Arc<Original>) -> ScopeRef {
+        // SAFETY: The finite exact-operation/layout/IPC fixture preserves this same prepaid original through its Arc; this is no application source or replacement account.
+        unsafe { ScopeRef::from_prepaid_scope(original.clone()) }
+    }
+    fn data(scope: &ScopeRef) -> frame::Data<Bytes> {
+        let mut bytes = BytesMut::try_with_native_capacity_request(
+            2048,
+            scope,
+            IpcCharge::Subshares(&[IpcSubshare {
+                layout_index: 0,
+                bytes: 2048,
+            }]),
+        )
+        .unwrap();
+        bytes.extend_from_slice(&[0x5au8; 2048]);
+        frame::Data::new(1.into(), bytes.freeze())
+    }
+    fn headers(scope: &ScopeRef) -> frame::Headers {
+        let mut map = http::HeaderMap::try_with_native_capacity(1, 0, scope).unwrap();
+        let value = http::HeaderValue::try_from_native_bytes_request(
+            &[b'x'; 32768],
+            scope,
+            IpcCharge::Subshares(&[IpcSubshare {
+                layout_index: 0,
+                bytes: 32768,
+            }]),
+        )
+        .unwrap();
+        map.try_insert_native(http::header::CONTENT_TYPE, value, scope)
+            .unwrap();
+        frame::Headers::trailers(1.into(), map)
+            .try_attach_native_scope(scope)
+            .unwrap()
+    }
+    #[test]
+    fn actual_encoder_partial_data_next_to_last_retains_same_box_until_real_take() {
+        probe::begin();
+        let original = Arc::new(Original::default());
+        let scope = scope(&original);
+        let mut writer = FramedWrite::new(Partial::new());
+        writer
+            .encoder
+            .buffer(Frame::Data(data(&scope)), Some(&scope))
+            .unwrap();
+        let pointer = match writer.encoder.next.as_ref().unwrap() {
+            Next::Data(value) => value.allocation_pointer().unwrap(),
+            _ => panic!("actual chained DATA"),
+        };
+        assert_eq!(probe::constructed(), 1);
+        let live = original.cell_live.load(Ordering::SeqCst);
+        assert!(live > 0);
+        let mut cx = Context::from_waker(std::task::Waker::noop());
+        assert!(writer.flush(&mut cx).is_pending());
+        assert_eq!(original.cell_live.load(Ordering::SeqCst), live);
+        assert_eq!(
+            match writer.encoder.next.as_ref().unwrap() {
+                Next::Data(value) => value.allocation_pointer().unwrap(),
+                _ => 0,
+            },
+            pointer
+        );
+        writer.inner.allow = true;
+        assert!(matches!(writer.flush(&mut cx), Poll::Ready(Ok(()))));
+        assert_eq!(writer.inner.sent, 2057);
+        assert_eq!(&writer.inner.prefix[..4], &[0, 8, 0, 0]);
+        assert_eq!(
+            writer
+                .encoder
+                .last_data_frame
+                .as_ref()
+                .unwrap()
+                .allocation_pointer(),
+            Some(pointer)
+        );
+        assert_eq!(
+            original.cell_live.load(Ordering::SeqCst),
+            live,
+            "write Ready is NOT last DATA owner physical free"
+        );
+        let frame = writer.take_last_data_frame().unwrap();
+        assert_eq!(original.cell_live.load(Ordering::SeqCst), 0);
+        assert!(
+            original.live.load(Ordering::SeqCst) > 0,
+            "returned original Bytes child remains paid after outer Box release"
+        );
+        drop(frame);
+        drop(writer);
+        assert_eq!(original.live.load(Ordering::SeqCst), 0);
+        probe::stop();
+    }
+    #[test]
+    fn actual_encoder_partial_continuation_paid_before_ctor_and_cancel_outer_free() {
+        probe::begin();
+        let original = Arc::new(Original::default());
+        let scope = scope(&original);
+        let mut writer = FramedWrite::<_, Bytes>::new(Partial::new());
+        writer
+            .encoder
+            .buffer(Frame::Headers(headers(&scope)), None)
+            .unwrap();
+        assert!(matches!(writer.encoder.next, Some(Next::Continuation(_))));
+        assert_eq!(probe::constructed(), 1);
+        assert!(original.cell_live.load(Ordering::SeqCst) > 0);
+        let mut cx = Context::from_waker(std::task::Waker::noop());
+        assert!(writer.flush(&mut cx).is_pending());
+        assert!(original.cell_live.load(Ordering::SeqCst) > 0);
+        drop(writer);
+        assert_eq!(original.cell_live.load(Ordering::SeqCst), 0);
+        assert_eq!(original.live.load(Ordering::SeqCst), 0);
+        probe::stop();
+    }
+    #[test]
+    fn actual_encoder_quota_refuses_before_data_and_continuation_cell_constructors() {
+        probe::begin();
+        let original = Arc::new(Original::default());
+        let scope = scope(&original);
+        let data = data(&scope);
+        let mut writer = FramedWrite::new(Partial::new());
+        original.refuse_cell.store(true, Ordering::SeqCst);
+        assert!(matches!(
+            writer.encoder.buffer(Frame::Data(data), Some(&scope)),
+            Err(Rejected)
+        ));
+        assert_eq!(probe::constructed(), 0);
+        assert!(writer.encoder.next.is_none() && writer.encoder.last_data_frame.is_none());
+        assert!(!writer.encoder.buf.get_ref().is_native_funded());
+        assert_eq!(original.live.load(Ordering::SeqCst), 0);
+        let headers = headers(&scope);
+        assert!(matches!(
+            writer.encoder.buffer(Frame::Headers(headers), None),
+            Err(Rejected)
+        ));
+        assert_eq!(probe::constructed(), 0);
+        assert!(writer.encoder.next.is_none());
+        assert!(
+            original.live.load(Ordering::SeqCst) > 0,
+            "already adopted writer byte backing remains really owned after later unused-Ctor refusal"
+        );
+        drop(writer);
+        assert_eq!(original.live.load(Ordering::SeqCst), 0);
+        assert_eq!(original.cell_live.load(Ordering::SeqCst), 0);
+        probe::stop();
+    }
+    #[test]
+    fn actual_native_ping_partial_write_retains_same_paid_cell_without_encoder_byte_copy() {
+        let original = Arc::new(Original::default());
+        let scope = scope(&original);
+        let ping = crate::native_ping::NativePing::try_new(&[1; 8], false, &scope).unwrap();
+        let live = original.live.load(Ordering::SeqCst);
+        let mut writer = FramedWrite::<_, Bytes>::new(Partial::new());
+        writer
+            .encoder
+            .buffer(Frame::NativePing(ping), None)
+            .unwrap();
+        assert!(!writer.encoder.buf.get_ref().is_native_funded());
+        let mut cx = Context::from_waker(std::task::Waker::noop());
+        assert!(writer.flush(&mut cx).is_pending());
+        assert_eq!(original.live.load(Ordering::SeqCst), live);
+        assert!(!writer.encoder.buf.get_ref().is_native_funded());
+        writer.inner.allow = true;
+        assert!(matches!(writer.flush(&mut cx), Poll::Ready(Ok(()))));
+        assert_eq!(writer.inner.sent, 17);
+        assert_eq!(original.live.load(Ordering::SeqCst), 0);
+        assert!(writer.encoder.next.is_none());
+        drop(writer);
+    }
+    #[test]
+    fn actual_peer_max_frame_does_not_price_a_tiny_data_as_sixteen_megabytes() {
+        probe::begin();
+        for length in [0usize, 1, 255, 1023, 1024, 2048] {
+            let original = Arc::new(Original::default());
+            let scope = scope(&original);
+            let mut payload = BytesMut::try_with_native_capacity_request(
+                length,
+                &scope,
+                IpcCharge::Subshares(&[IpcSubshare {
+                    layout_index: 0,
+                    bytes: length,
+                }]),
+            )
+            .unwrap();
+            payload.extend_from_slice(&vec![0x5a; length]);
+            let mut writer = FramedWrite::new(Partial::new());
+            writer.set_max_frame_size(frame::MAX_MAX_FRAME_SIZE as usize);
+            writer
+                .encoder
+                .buffer(
+                    Frame::Data(frame::Data::new(1.into(), payload.freeze())),
+                    Some(&scope),
+                )
+                .unwrap();
+            let copied = if length >= CHAIN_THRESHOLD_WITHOUT_VECTORED_IO {
+                CHAIN_THRESHOLD_WITHOUT_VECTORED_IO - frame::HEADER_LEN
+            } else {
+                length
+            };
+            assert_eq!(
+                writer.encoder.buf.get_ref().capacity(),
+                frame::HEADER_LEN + copied
+            );
+            assert_eq!(writer.max_frame_size(), frame::MAX_MAX_FRAME_SIZE as usize);
+            writer.inner.allow = true;
+            let mut cx = Context::from_waker(std::task::Waker::noop());
+            assert!(matches!(writer.flush(&mut cx), Poll::Ready(Ok(()))));
+            assert_eq!(writer.inner.sent, length + frame::HEADER_LEN);
+            drop(writer.take_last_data_frame());
+            drop(writer);
+            assert_eq!(original.live.load(Ordering::SeqCst), 0);
+        }
+        probe::stop();
+    }
+    #[test]
+    fn actual_headers_and_continuation_use_source_wire_extent_and_foreign_scope_refuses() {
+        probe::begin();
+        let original = Arc::new(Original::default());
+        let scope = scope(&original);
+        let mut writer = FramedWrite::<_, Bytes>::new(Partial::new());
+        let native_headers = headers(&scope);
+        let source_payload = native_headers.native_write_payload_capacity().unwrap();
+        writer.set_max_frame_size(frame::MAX_MAX_FRAME_SIZE as usize);
+        writer
+            .encoder
+            .buffer(Frame::Headers(native_headers), None)
+            .unwrap();
+        assert_eq!(
+            writer.encoder.buf.get_ref().capacity(),
+            source_payload + frame::HEADER_LEN
+        );
+        assert!(writer.encoder.next.is_none());
+        drop(writer);
+        assert_eq!(original.live.load(Ordering::SeqCst), 0);
+        let mut writer = FramedWrite::<_, Bytes>::new(Partial::new());
+        writer
+            .encoder
+            .buffer(Frame::Headers(headers(&scope)), None)
+            .unwrap();
+        assert!(matches!(writer.encoder.next, Some(Next::Continuation(_))));
+        let foreign = Arc::new(Original::default());
+        writer.encoder.native_expected_scope =
+            Some(super::native_encoder_cell_tests::scope(&foreign));
+        writer.inner.allow = true;
+        let mut cx = Context::from_waker(std::task::Waker::noop());
+        assert!(matches!(writer.flush(&mut cx), Poll::Ready(Err(_))));
+        assert_eq!(foreign.live.load(Ordering::SeqCst), 0);
+        drop(writer);
+        assert_eq!(original.live.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            native_write_source_capacities(65536).unwrap(),
+            [264, 1032, 65577, 65577, 17]
+        );
+        assert!(native_write_source_capacities(usize::MAX).is_err());
+        probe::stop();
+    }
+    #[test]
+    fn actual_native_empty_writer_reuse_is_ready_then_next_copy_uses_its_original() {
+        probe::begin();
+        let original = Arc::new(Original::default());
+        let scope = scope(&original);
+        let mut writer = FramedWrite::new(Partial::new());
+        writer.inner.allow = true;
+        writer
+            .encoder
+            .buffer(Frame::Data(data(&scope)), Some(&scope))
+            .unwrap();
+        let mut cx = Context::from_waker(std::task::Waker::noop());
+        assert!(matches!(writer.flush(&mut cx), Poll::Ready(Ok(()))));
+        assert_eq!(writer.encoder.buf.get_ref().capacity(), 0);
+        let cells = probe::constructed();
+        let live = original.live.load(Ordering::SeqCst);
+        assert!(matches!(writer.poll_ready(&mut cx), Poll::Ready(Ok(()))));
+        assert_eq!(
+            probe::constructed(),
+            cells,
+            "readiness must allocate no replacement Cell"
+        );
+        assert_eq!(original.live.load(Ordering::SeqCst), live);
+        drop(writer.take_last_data_frame().unwrap());
+        assert_eq!(original.live.load(Ordering::SeqCst), 0);
+        writer
+            .encoder
+            .buffer(Frame::Data(data(&scope)), Some(&scope))
+            .unwrap();
+        assert_eq!(probe::constructed(), cells + 1);
+        assert!(matches!(writer.flush(&mut cx), Poll::Ready(Ok(()))));
+        drop(writer.take_last_data_frame().unwrap());
+        drop(writer);
+        assert_eq!(original.live.load(Ordering::SeqCst), 0);
+        probe::stop();
     }
 }

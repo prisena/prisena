@@ -34,6 +34,10 @@ pub struct NativeWorkerProcessConfig {
     pub worker_group_id: String,
     pub operation_catalog: OperationCatalogV1,
     pub job_policy: JobRuntimePolicy,
+    pub native_process_source:
+        Option<prisena_format_plugin_contract::NativeWorkerProcessSourceRequirements>,
+    pub native_predecode_profile: Option<crate::NativePredecodeProfile>,
+    pub native_current_profile: Option<crate::NativeCurrentProfileResolver>,
 }
 
 /// A bounded, path-free process-bootstrap failure safe for a closed stderr.
@@ -52,7 +56,7 @@ impl NativeWorkerProcessError {
         self.subject
     }
 
-    fn new(code: &'static str, subject: &'static str) -> Self {
+    pub(crate) fn new(code: &'static str, subject: &'static str) -> Self {
         Self { code, subject }
     }
 }
@@ -152,7 +156,33 @@ pub fn run_native_worker_process(
         write_json_frame(&mut startup, &hello)?;
         return Err(NativeWorkerProcessError::new("startupMismatch", "request"));
     }
-    let runtime = GrpcWorkerRuntime::with_adapter(
+    let process_source = match (
+        request.process_source_grant.as_ref(),
+        config.native_process_source,
+    ) {
+        (Some(grant), Some(expected)) => {
+            grant
+                .validate_for(
+                    expected,
+                    &request.process_epoch,
+                    descriptors.connection_epoch,
+                    &request.launch_nonce,
+                )
+                .map_err(|_| NativeWorkerProcessError::new("processSourceOriginal", "startup"))?;
+            Some((grant.clone(), expected))
+        }
+        (Some(_), None) => {
+            return Err(NativeWorkerProcessError::new(
+                "processSourceProfile",
+                "startup",
+            ));
+        }
+        (None, _) => None,
+    };
+    let process_selected = process_source.is_some();
+    let predecode_profile = config.native_predecode_profile;
+    let current_profile = config.native_current_profile;
+    let mut runtime = GrpcWorkerRuntime::with_adapter(
         operation_control,
         operation_data,
         GrpcWorkerRuntimeConfig {
@@ -168,17 +198,29 @@ pub fn run_native_worker_process(
     )
     .map_err(|_| NativeWorkerProcessError::new("operationRuntime", "configuration"))?
     .with_descriptor_lane(descriptor_lane)
-    .with_diagnostics(diagnostics.clone());
+    .with_diagnostics(diagnostics.clone())
+    .with_native_process_source(process_source);
+
+    if process_selected {
+        if let Some(profile) = predecode_profile {
+            // SAFETY: exact source-selected process and complete profile factory;
+            // actual Body/Source8/Job qualification remains an independent gate.
+            runtime = unsafe { runtime.with_source_qualified_raw_predecode_profile(profile) };
+        }
+        if let Some(profile) = current_profile {
+            runtime = runtime.with_native_current_profile(profile);
+        }
+    }
 
     write_json_frame(&mut startup, &hello)?;
     if let Some(scope) = hello_scope {
         scope.finish(false);
     }
     let _diagnostics = diagnostics;
-    let operation_thread = std::thread::Builder::new()
-        .name("prisena-format-worker-runtime".into())
-        .spawn(move || runtime.run())
-        .map_err(|_| NativeWorkerProcessError::new("operationRuntime", "thread"))?;
+    let prepared = runtime
+        .prepare_process_source()
+        .map_err(|_| NativeWorkerProcessError::new("processSourceOriginal", "prepare"))?;
+    let operation_thread = crate::native_operation_thread::OperationThread::spawn(prepared)?;
     let shutdown: WorkerStartupShutdownV1 = read_json_frame(&mut startup)?;
     if shutdown.launch_nonce != request.launch_nonce
         || shutdown.process_epoch != request.process_epoch
@@ -186,7 +228,7 @@ pub fn run_native_worker_process(
     {
         return Err(NativeWorkerProcessError::new("shutdownMismatch", "startup"));
     }
-    let clean = operation_thread.join().is_ok_and(|outcome| outcome.is_ok());
+    let clean = operation_thread.join().is_ok();
     write_json_frame(
         &mut startup,
         &WorkerStartupStoppedV1 {
@@ -618,6 +660,9 @@ mod tests {
                 }],
             },
             job_policy: JobRuntimePolicy::default(),
+            native_process_source: None,
+            native_predecode_profile: None,
+            native_current_profile: None,
         }
     }
 
@@ -628,6 +673,7 @@ mod tests {
             plugin_id: config.plugin_id.clone(),
             launch_nonce: "e".repeat(64),
             process_epoch: "epoch-1".into(),
+            process_source_grant: None,
         }
     }
 

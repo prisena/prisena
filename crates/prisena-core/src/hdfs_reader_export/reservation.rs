@@ -16,6 +16,19 @@ pub struct HostCapsuleEnvelope {
     payment: Permit,
 }
 impl HostCapsuleEnvelope {
+    /// Actual same-constructor envelope/wrapper quote; descriptive only, never
+    /// an original permit, capsule constructor or a source qualification.
+    pub fn requested_live_bytes(maximum_frame_bytes: usize) -> Result<usize, Failure> {
+        if !(4..=MAX_CAPSULE_BYTES).contains(&maximum_frame_bytes) {
+            return Err(Failure::Funding);
+        }
+        maximum_frame_bytes
+            .checked_add(std::mem::size_of::<HostCapsule>())
+            .and_then(|n| n.checked_add(std::mem::size_of::<Self>()))
+            .and_then(|n| n.checked_add(std::mem::size_of::<HostCapsuleReservation>()))
+            .ok_or(Failure::Funding)
+    }
+
     pub fn reserve(
         original: &ReadingOperationAccount,
         startup: &ReaderStartupDebit,
@@ -28,11 +41,7 @@ impl HostCapsuleEnvelope {
         if !(4..=MAX_CAPSULE_BYTES).contains(&maximum_frame_bytes) {
             return Err(Failure::Funding);
         }
-        let quote = maximum_frame_bytes
-            .checked_add(std::mem::size_of::<HostCapsule>())
-            .and_then(|n| n.checked_add(std::mem::size_of::<Self>()))
-            .and_then(|n| n.checked_add(std::mem::size_of::<HostCapsuleReservation>()))
-            .ok_or(Failure::Funding)?;
+        let quote = Self::requested_live_bytes(maximum_frame_bytes)?;
         let payment = original
             .preparation_account()
             .reserve_kerberos_ipc_owned(quote)

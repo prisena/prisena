@@ -414,6 +414,12 @@ impl RecvStream {
         self.inner.inner.native_current_read_binding()
     }
 
+    /// Borrow actual stream/connection correlation, including an ordinary-born
+    /// mixed RunJobs stream. This is no native selection or original currency.
+    pub fn native_raw_job_stream_binding(&self)->Option<crate::native_read::NativeRawJobStreamBinding> {
+        self.inner.inner.native_raw_job_stream_binding()
+    }
+
     /// Get the next data frame.
     pub async fn data(&mut self) -> Option<Result<Bytes, crate::Error>> {
         crate::poll_fn(move |cx| self.poll_data(cx)).await

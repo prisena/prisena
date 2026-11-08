@@ -56,6 +56,7 @@ pub(super) struct Prioritize {
 
     /// The maximum amount of bytes a stream should buffer.
     max_buffer_size: usize,
+    native_failed: bool,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -76,6 +77,10 @@ pub(crate) struct Prioritized<B> {
 
     // The stream that this is associated with
     stream: store::Key,
+    // The SAME actual StreamOwner Scope is captured while the Store is
+    // locked, then carried with this affine mapped DATA. No origin/Inner
+    // lookup or new account is allowed inside the downstream writer.
+    source_scope: Option<bytes::native_funding::ScopeRef>,
 }
 
 // ===== impl Prioritize =====
@@ -101,6 +106,7 @@ impl Prioritize {
             last_opened_id: StreamId::ZERO,
             in_flight_data_frame: InFlightData::Nothing,
             max_buffer_size: config.local_max_buffer_size,
+            native_failed: false,
         }
     }
 
@@ -115,12 +121,24 @@ impl Prioritize {
         buffer: &mut Buffer<Frame<B>>,
         stream: &mut store::Ptr,
         task: &mut Option<Waker>,
-    ) {
+    ) -> Result<(), UserError> {
         let span = tracing::trace_span!("Prioritize::queue_frame", ?stream.id);
         let _e = span.enter();
         // Queue the frame in the buffer
-        stream.pending_send.push_back(buffer, frame);
+        let scope = stream.native_scope();
+        if stream
+            .pending_send
+            .push_back_send(buffer, frame, scope.as_ref())
+            .is_err()
+        {
+            self.native_failed = true;
+            if let Some(task) = task.take() {
+                task.wake();
+            }
+            return Err(Rejected);
+        }
         self.schedule_send(stream, task);
+        Ok(())
     }
 
     pub fn schedule_send(&mut self, stream: &mut store::Ptr, task: &mut Option<Waker>) {
@@ -210,12 +228,29 @@ impl Prioritize {
         if stream.send_flow.available() > 0 || stream.buffered_send_data == 0 {
             // The stream currently has capacity to send the data frame, so
             // queue it up and notify the connection task.
-            self.queue_frame(frame.into(), buffer, stream, task);
+            let scope = data_scope(frame.payload(), stream)?;
+            if stream
+                .pending_send
+                .push_back_send(buffer, frame.into(), scope.as_ref())
+                .is_err()
+            {
+                self.native_failed = true;
+                return Err(Rejected);
+            }
+            self.schedule_send(stream, task);
         } else {
             // The stream has no capacity to send the frame now, save it but
             // don't notify the connection task. Once additional capacity
             // becomes available, the frame will be flushed.
-            stream.pending_send.push_back(buffer, frame.into());
+            let scope = data_scope(frame.payload(), stream)?;
+            if stream
+                .pending_send
+                .push_back_send(buffer, frame.into(), scope.as_ref())
+                .is_err()
+            {
+                self.native_failed = true;
+                return Err(Rejected);
+            }
         }
 
         Ok(())
@@ -517,6 +552,9 @@ impl Prioritize {
         T: AsyncWrite + Unpin,
         B: Buf,
     {
+        if self.native_failed {
+            return Poll::Ready(Err(io::Error::from(io::ErrorKind::InvalidData)));
+        }
         // Ensure codec is ready
         ready!(dst.poll_ready(cx))?;
 
@@ -529,6 +567,9 @@ impl Prioritize {
         tracing::trace!("poll_complete");
 
         loop {
+            if self.native_failed {
+                return Poll::Ready(Err(io::Error::from(io::ErrorKind::InvalidData)));
+            }
             if let Some(mut stream) = self.pop_pending_open(store, counts) {
                 self.pending_send.push_front(&mut stream);
                 self.try_assign_capacity(&mut stream);
@@ -542,7 +583,21 @@ impl Prioritize {
                     if let Frame::Data(ref frame) = frame {
                         self.in_flight_data_frame = InFlightData::DataFrame(frame.payload().stream);
                     }
-                    dst.buffer(frame).expect("invalid frame");
+                    // Source refusal is a real closed connection error, not
+                    // an allocation panic or a dropped success diagnostic.
+                    let source_native = match &frame {
+                        Frame::Headers(headers) => headers.physical_scope().is_some(),
+                        Frame::Data(data) => data.payload().source_scope.is_some(),
+                        _ => false,
+                    };
+                    let data_scope = match &frame {
+                        Frame::Data(data) => data.payload().source_scope.clone(),
+                        _ => None,
+                    };
+                    finish_source_buffer(
+                        dst.buffer_scoped(frame, data_scope.as_ref()),
+                        source_native,
+                    )?;
 
                     // Ensure the codec is ready to try the loop again.
                     ready!(dst.poll_ready(cx))?;
@@ -551,6 +606,9 @@ impl Prioritize {
                     self.reclaim_frame(buffer, store, dst);
                 }
                 None => {
+                    if self.native_failed {
+                        return Poll::Ready(Err(io::Error::from(io::ErrorKind::InvalidData)));
+                    }
                     // Try to flush the codec.
                     ready!(dst.flush(cx))?;
 
@@ -650,9 +708,28 @@ impl Prioritize {
         frame: Frame<B>,
         buffer: &mut Buffer<Frame<B>>,
         stream: &mut store::Ptr,
-    ) {
-        // Push the frame to the front of the stream's deque
-        stream.pending_send.push_front(buffer, frame);
+    ) where
+        B: Buf,
+    {
+        // A partial DATA frame retains its actual message scope across requeue.
+        let scope = match &frame {
+            Frame::Data(data) => match data_scope(data.payload(), stream) {
+                Ok(scope) => scope,
+                Err(_) => {
+                    self.native_failed = true;
+                    return;
+                }
+            },
+            _ => stream.native_scope(),
+        };
+        if stream
+            .pending_send
+            .push_front_send(buffer, frame, scope.as_ref())
+            .is_err()
+        {
+            self.native_failed = true;
+            return;
+        }
 
         // If needed, schedule the sender
         if stream.send_flow.available() > 0 {
@@ -724,6 +801,31 @@ impl Prioritize {
 
             tracing::trace!(is_pending_reset);
 
+            // A window-blocked frame stays in the SAME actual current Cell.
+            // Merely polling/window changes must neither refund/rebox nor
+            // perform a second original payment. Cancelled DATA is dropped.
+            if let Some(Frame::Data(frame)) = stream.pending_send.front(buffer) {
+                if stream
+                    .state
+                    .get_scheduled_reset()
+                    .map_or(false, |reason| reason != Reason::NO_ERROR)
+                {
+                    self.clear_queue(buffer, &mut stream);
+                    self.reclaim_all_capacity(&mut stream, counts);
+                    self.pending_send.push(&mut stream);
+                    continue;
+                }
+                let sz = frame.payload().remaining();
+                let capacity = stream.send_flow.available();
+                if sz > 0 && capacity == 0 {
+                    continue;
+                }
+                let len =
+                    cmp::min(cmp::min(sz, max_len), capacity.as_size() as usize) as WindowSize;
+                if len > 0 && len > stream.send_flow.window_size() {
+                    continue;
+                }
+            }
             let frame = match stream.pending_send.pop_front(buffer) {
                 Some(Frame::Data(mut frame)) => {
                     if let Some(reason) = stream.state.get_scheduled_reset() {
@@ -735,7 +837,7 @@ impl Prioritize {
                         // stream reset may only be sent after a complete
                         // response, which requires sending all queued DATA.
                         if reason != Reason::NO_ERROR {
-                            stream.pending_send.push_front(buffer, frame.into());
+                            drop(frame);
                             self.clear_queue(buffer, &mut stream);
                             self.reclaim_all_capacity(&mut stream, counts);
                             self.pending_send.push(&mut stream);
@@ -773,9 +875,8 @@ impl Prioritize {
                         // happen if the remote reduced the stream
                         // window. In this case, we need to buffer the
                         // frame and wait for a window update...
-                        stream.pending_send.push_front(buffer, frame.into());
-
-                        continue;
+                        self.native_failed = true;
+                        return None;
                     }
 
                     // Only send up to the max frame length
@@ -792,8 +893,8 @@ impl Prioritize {
                     // scenarios, maybe the window we know is available but the window which
                     // peer knows is not.
                     if len > 0 && len > stream.send_flow.window_size() {
-                        stream.pending_send.push_front(buffer, frame.into());
-                        continue;
+                        self.native_failed = true;
+                        return None;
                     }
 
                     tracing::trace!(len, "sending data frame");
@@ -828,10 +929,18 @@ impl Prioritize {
                             (eos, len)
                         });
 
+                    let source_scope = match data_scope(frame.payload(), &stream) {
+                        Ok(scope) => scope,
+                        Err(_) => {
+                            self.native_failed = true;
+                            return None;
+                        }
+                    };
                     Frame::Data(frame.map(|buf| Prioritized {
                         inner: buf.take(len),
                         end_of_stream: eos,
                         stream: stream.key(),
+                        source_scope,
                     }))
                 }
                 Some(Frame::PushPromise(pp)) => {
@@ -918,12 +1027,46 @@ impl Prioritize {
     }
 }
 
+// Only a funding/binding refusal from an actual native current follows the
+// static hard-error path. Every ordinary invariant/error retains the original
+// upstream expect boundary and its precise Debug diagnostic unchanged.
+fn finish_source_buffer(result: Result<(), UserError>, source_native: bool) -> io::Result<()> {
+    match result {
+        Err(Rejected) if source_native => Err(io::Error::from(io::ErrorKind::PermissionDenied)),
+        ordinary => {
+            ordinary.expect("invalid frame");
+            Ok(())
+        }
+    }
+}
+
+// Actual private Buf scope is message-affine. A persistent ordinary RunJobs
+// stream never chooses the first pending original. The canonical unsafe-created
+// Scope independently checks each constructor's source operation/layout/IPC.
+fn data_scope<B: Buf>(
+    data: &B,
+    stream: &store::Ptr,
+) -> Result<Option<bytes::native_funding::ScopeRef>, UserError> {
+    let message = data.native_funding_scope();
+    let bound = stream.native_scope();
+    if let (Some(message), Some(bound)) = (message, bound.as_ref()) {
+        if !message.is_same_scope(bound) {
+            return Err(Rejected);
+        }
+    }
+    Ok(message.cloned().or(bound))
+}
+
 // ===== impl Prioritized =====
 
 impl<B> Buf for Prioritized<B>
 where
     B: Buf,
 {
+    fn native_funding_scope(&self) -> Option<&bytes::native_funding::ScopeRef> {
+        self.source_scope.as_ref()
+    }
+
     fn remaining(&self) -> usize {
         self.inner.remaining()
     }
@@ -948,5 +1091,669 @@ impl<B: Buf> fmt::Debug for Prioritized<B> {
             .field("end_of_stream", &self.end_of_stream)
             .field("stream", &self.stream)
             .finish()
+    }
+}
+
+#[cfg(test)]
+mod native_send_cell_tests {
+    use super::super::{
+        recv_buffer::{self, probe},
+        store::StreamOwner,
+    };
+    use super::*;
+    use bytes::{
+        Bytes,
+        native_funding::{
+            AllocationOwner, AllocationRequest, AllocationScope, Charge, ConnectionControlScopeRef,
+            Error, RequestedLayout, ScopeRef,
+        },
+    };
+    use std::{
+        alloc::Layout,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, AtomicUsize, Ordering},
+        },
+    };
+    #[derive(Default)]
+    struct Original {
+        live: AtomicUsize,
+        calls: AtomicUsize,
+        refuse_frame: AtomicBool,
+        structural: bool,
+    }
+    struct Paid {
+        original: Arc<Original>,
+        amount: usize,
+        group: Option<usize>,
+        parts: usize,
+    }
+    // SAFETY: The finite fixture verifies all bound actual allocations were System-freed before this sole Paid owner returns its exact original debit.
+    unsafe impl AllocationOwner for Paid {
+        fn destroy(self: Box<Self>) {
+            #[inline(never)]
+            #[allow(clippy::boxed_local)]
+            fn unbox(value: Box<Paid>) -> Paid {
+                *value
+            }
+            let paid = unbox(self);
+            if let Some(group) = paid.group {
+                probe::released(group, paid.parts);
+            }
+            paid.original.live.fetch_sub(paid.amount, Ordering::SeqCst);
+        }
+    }
+    // SAFETY: isolated actualsource component, never application money or
+    // Source profile. Exact private constructors and explicitIPC0 only.
+    unsafe impl AllocationScope for Original {
+        // Finite source-only fixture: dispatch by the explicit pinned source
+        // operation BEFORE its independently checked layouts/IPC. This grants
+        // no application original, source/profile or generic payer authority.
+        fn reserve_source_request(
+            self: Arc<Self>,
+            source: bytes::native_funding::SourceAllocationRequest<'_>,
+        ) -> Result<bytes::native_funding::Charge, bytes::native_funding::Error> {
+            if !matches!(
+                source.operation(),
+                bytes::native_funding::SourceOperation::H2SendFrame
+                    | bytes::native_funding::SourceOperation::H2EncoderData
+                    | bytes::native_funding::SourceOperation::H2EncoderContinuation
+            ) {
+                return Err(bytes::native_funding::Error::InvalidRequest);
+            }
+            self.reserve_request(source.request())
+        }
+
+        fn reserve(&self, _: &[RequestedLayout]) -> Result<Charge, Error> {
+            Err(Error::ScopeMismatch)
+        }
+        fn reserve_request(
+            self: Arc<Self>,
+            request: AllocationRequest<'_>,
+        ) -> Result<Charge, Error> {
+            let byte_family = bytes::native_funding::matches_bytes_layouts(request.actual);
+            if byte_family {
+                let backing = request
+                    .actual
+                    .first()
+                    .ok_or(Error::InvalidRequest)?
+                    .layout
+                    .size();
+                if request.ipc
+                    != bytes::native_funding::IpcCharge::Subshares(&[
+                        bytes::native_funding::IpcSubshare {
+                            layout_index: 0,
+                            bytes: backing,
+                        },
+                    ])
+                {
+                    return Err(Error::InvalidRequest);
+                }
+            } else if request.total_ipc_bytes()? != 0 {
+                return Err(Error::InvalidRequest);
+            }
+            let same = |expected: &[RequestedLayout]| {
+                request.actual.len() == expected.len()
+                    && request
+                        .actual
+                        .iter()
+                        .zip(expected)
+                        .all(|(a, b)| a.role == b.role && a.layout == b.layout)
+            };
+            let frame = same(&recv_buffer::current_cell_layouts::<Frame<Bytes>>())
+                || same(&recv_buffer::current_cell_layouts::<Frame<Message>>());
+            let encoder = crate::proto::native_encoder_current_requested_layouts::<Message>()
+                .iter()
+                .any(|layout| same(std::slice::from_ref(layout)));
+            let stream = same(&store::native_stream_state_requested_layouts());
+            if self.structural {
+                if ![4, 8]
+                    .into_iter()
+                    .any(|n| same(&recv_buffer::requested_layouts(n).unwrap()))
+                {
+                    return Err(Error::Refused);
+                }
+            } else if !frame && !stream && !encoder && !byte_family {
+                return Err(Error::InvalidRequest);
+            }
+            if frame && self.refuse_frame.load(Ordering::SeqCst) {
+                return Err(Error::Refused);
+            }
+            let amount = request
+                .actual
+                .iter()
+                .map(|part| part.layout.size())
+                .sum::<usize>()
+                + Layout::new::<Paid>().size();
+            self.live.fetch_add(amount, Ordering::SeqCst);
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            let group = if stream || byte_family {
+                None
+            } else {
+                Some(probe::register())
+            };
+            let parts = request.actual.len();
+            Ok(
+                // SAFETY: The fixture has debited every checked layout and this actual fee owner before creating the charge; its consuming destructor checks bound physical retirement.
+                unsafe {
+                Charge::from_prepaid_owner(Box::new(Paid {
+                    original: self,
+                    amount,
+                    group,
+                    parts,
+                }))
+            })
+        }
+    }
+    fn config() -> Config {
+        Config {
+            initial_max_send_streams: 100,
+            local_max_buffer_size: 65535,
+            local_next_stream_id: 1.into(),
+            local_push_enabled: false,
+            extended_connect_protocol_enabled: false,
+            local_reset_duration: std::time::Duration::from_secs(1),
+            local_reset_max: 10,
+            remote_reset_max: 10,
+            remote_max_initiated: Some(100),
+            remote_init_window_sz: 65535,
+            local_max_error_reset_streams: Some(10),
+        }
+    }
+    fn scope(original: &Arc<Original>) -> ScopeRef {
+        // SAFETY: This fixture implements exact source-operation/layout/IPC admission and retains that same original through its prepaid scope Arc.
+        unsafe { ScopeRef::from_prepaid_scope(original.clone()) }
+    }
+    fn base(original: &Arc<Original>) -> ConnectionControlScopeRef {
+        // SAFETY: Only independently checked actual structural layouts use this fixture connection base; it creates no application source or replacement payer.
+        unsafe { ConnectionControlScopeRef::from_prepaid_scope(scope(original)) }
+    }
+    fn key(store: &mut Store, current: Option<&ScopeRef>, id: u32, window: u32) -> store::Key {
+        let owner = match current {
+            Some(scope) => StreamOwner::new_native(scope, id.into(), window, 65535).unwrap(),
+            None => StreamOwner::ordinary(Stream::new(id.into(), window, 65535)),
+        };
+        let mut stream = store.insert_owned(id.into(), owner).unwrap();
+        stream.state.send_open(false).unwrap();
+        stream.key()
+    }
+    struct Message {
+        data: Bytes,
+        original: Option<ScopeRef>,
+    }
+    impl Buf for Message {
+        fn native_funding_scope(&self) -> Option<&ScopeRef> {
+            self.original.as_ref()
+        }
+        fn remaining(&self) -> usize {
+            self.data.remaining()
+        }
+        fn chunk(&self) -> &[u8] {
+            self.data.chunk()
+        }
+        fn advance(&mut self, count: usize) {
+            self.data.advance(count);
+        }
+    }
+    struct PendingOnceWriter {
+        inner: tokio::io::DuplexStream,
+        pending: bool,
+    }
+    impl tokio::io::AsyncRead for PendingOnceWriter {
+        fn poll_read(
+            mut self: std::pin::Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            buf: &mut tokio::io::ReadBuf<'_>,
+        ) -> Poll<io::Result<()>> {
+            tokio::io::AsyncRead::poll_read(std::pin::Pin::new(&mut self.inner), cx, buf)
+        }
+    }
+    impl tokio::io::AsyncWrite for PendingOnceWriter {
+        fn poll_write(
+            mut self: std::pin::Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            data: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            if self.pending {
+                self.pending = false;
+                cx.waker().wake_by_ref();
+                return Poll::Pending;
+            }
+            tokio::io::AsyncWrite::poll_write(std::pin::Pin::new(&mut self.inner), cx, data)
+        }
+        fn poll_flush(
+            mut self: std::pin::Pin<&mut Self>,
+            cx: &mut Context<'_>,
+        ) -> Poll<io::Result<()>> {
+            tokio::io::AsyncWrite::poll_flush(std::pin::Pin::new(&mut self.inner), cx)
+        }
+        fn poll_shutdown(
+            mut self: std::pin::Pin<&mut Self>,
+            cx: &mut Context<'_>,
+        ) -> Poll<io::Result<()>> {
+            tokio::io::AsyncWrite::poll_shutdown(std::pin::Pin::new(&mut self.inner), cx)
+        }
+    }
+    #[derive(Default)]
+    struct ActualWake(AtomicUsize);
+    impl std::task::Wake for ActualWake {
+        fn wake(self: Arc<Self>) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+        fn wake_by_ref(self: &Arc<Self>) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    fn message(data: &'static [u8], original: Option<&ScopeRef>) -> Message {
+        Message {
+            data: Bytes::from_static(data),
+            original: original.cloned(),
+        }
+    }
+    #[test]
+    fn actual_same_stream_native_ordinary_native_partial_codec_pending_wake_system_free() {
+        probe::begin();
+        let base_original = Arc::new(Original {
+            structural: true,
+            ..Original::default()
+        });
+        let a = Arc::new(Original::default());
+        let b = Arc::new(Original::default());
+        let sa = scope(&a);
+        let sb = scope(&b);
+        let mut buffer = Buffer::<Frame<Message>>::new();
+        buffer.adopt_known_base(&base(&base_original)).unwrap();
+        let mut store = Store::new();
+        let key = key(&mut store, None, 1, 65535);
+        let config = config();
+        let mut counts = Counts::new(peer::Dyn::Client, &config);
+        let mut prioritize = Prioritize::new(&config);
+        for (data, original) in [
+            (b"aaaaa".as_slice(), Some(&sa)),
+            (b"bbbbb".as_slice(), Some(&sb)),
+            (b"ooooo".as_slice(), None),
+            (b"aaaaa".as_slice(), Some(&sa)),
+        ] {
+            let mut stream = store.resolve(key);
+            prioritize
+                .send_data(
+                    frame::Data::new(1.into(), message(data, original)),
+                    &mut buffer,
+                    &mut stream,
+                    &mut counts,
+                    &mut None,
+                )
+                .unwrap();
+        }
+        assert!(a.live.load(Ordering::SeqCst) > 0 && b.live.load(Ordering::SeqCst) > 0);
+        let (io, _peer) = tokio::io::duplex(4096);
+        let mut codec = Codec::<_, Prioritized<Message>>::new(PendingOnceWriter {
+            inner: io,
+            pending: true,
+        });
+        let wakes = Arc::new(ActualWake::default());
+        let waker = Waker::from(wakes.clone());
+        let mut cx = Context::from_waker(&waker);
+        let mut fragments = 0;
+        for expected in [
+            Some(&sa),
+            Some(&sa),
+            Some(&sa),
+            Some(&sb),
+            Some(&sb),
+            Some(&sb),
+            None,
+            None,
+            None,
+            Some(&sa),
+            Some(&sa),
+            Some(&sa),
+        ] {
+            let frame = prioritize
+                .pop_frame(&mut buffer, &mut store, 2, &mut counts)
+                .expect("same one stream remains scheduled");
+            let Frame::Data(data) = &frame else {
+                panic!("actual queued DATA")
+            };
+            let actual = data.payload().native_funding_scope().cloned();
+            match (expected, actual.as_ref()) {
+                (Some(expected), Some(actual)) => assert!(expected.is_same_scope(actual)),
+                (None, None) => (),
+                _ => panic!("foreign event scope on the same persistent stream"),
+            }
+            prioritize.in_flight_data_frame = InFlightData::DataFrame(key);
+            let mut ready = false;
+            for _ in 0..32 {
+                match codec.poll_ready(&mut cx) {
+                    Poll::Ready(Ok(())) => {
+                        ready = true;
+                        break;
+                    }
+                    Poll::Ready(Err(error)) => panic!(
+                        "actual same-stream readiness source refusal before buffer: {:?}",
+                        error.kind()
+                    ),
+                    Poll::Pending => match codec.flush(&mut cx) {
+                        Poll::Ready(Ok(())) | Poll::Pending => {}
+                        Poll::Ready(Err(error)) => panic!(
+                            "actual same-stream flush source refusal while ready pending: {:?}",
+                            error.kind()
+                        ),
+                    },
+                }
+            }
+            assert!(
+                ready,
+                "actual same-stream writer remained Pending after bounded ready/flush driving"
+            );
+            let calls_before = (
+                a.calls.load(Ordering::SeqCst),
+                b.calls.load(Ordering::SeqCst),
+            );
+            codec.buffer_scoped(frame, actual.as_ref()).unwrap();
+            let mut flushed = false;
+            for _ in 0..32 {
+                match codec.flush(&mut cx) {
+                    Poll::Ready(Ok(())) => {
+                        flushed = true;
+                        break;
+                    }
+                    Poll::Ready(Err(error)) => panic!(
+                        "actual same-stream frame flush source refusal: {:?}",
+                        error.kind()
+                    ),
+                    Poll::Pending => {}
+                }
+            }
+            assert!(
+                flushed,
+                "actual same-stream flush remained Pending after bounded driving"
+            );
+            if expected.is_none() {
+                assert_eq!(
+                    (
+                        a.calls.load(Ordering::SeqCst),
+                        b.calls.load(Ordering::SeqCst)
+                    ),
+                    calls_before,
+                    "ordinary writer allocation is not charged as either native original"
+                );
+            }
+            let actual = codec
+                .take_last_data_frame()
+                .expect("actual last DATA remains owned until reclaim");
+            // Source association stays attached at each fragment's EOF, until
+            // affine reclaim returns its SAME still-owned tail or final Drop.
+            assert_eq!(actual.payload().remaining(), 0);
+            match (expected, actual.payload().native_funding_scope()) {
+                (Some(expected), Some(actual)) => assert!(expected.is_same_scope(actual)),
+                (None, None) => (),
+                _ => panic!("EOF erased original before last owner"),
+            }
+            prioritize.reclaim_frame_inner(&mut buffer, &mut store, actual);
+            fragments += 1;
+        }
+        assert_eq!(fragments, 12);
+        assert!(
+            wakes.0.load(Ordering::SeqCst) > 0,
+            "actual writer Pending notified the real task waker"
+        );
+        assert!(
+            prioritize
+                .pop_frame(&mut buffer, &mut store, 2, &mut counts)
+                .is_none()
+        );
+        drop(codec);
+        drop(buffer);
+        drop(store);
+        assert_eq!(a.live.load(Ordering::SeqCst), 0);
+        assert_eq!(b.live.load(Ordering::SeqCst), 0);
+        assert_eq!(base_original.live.load(Ordering::SeqCst), 0);
+        // The source probe checks actual queue/encoder Box System frees before
+        // their loan callbacks. Byte backing lifetime has its separate oracle.
+        probe::stop();
+    }
+    #[test]
+    fn actual_same_stream_foreign_bound_message_and_quota_refusal_have_no_frame_constructor_or_ordinary_fallback()
+     {
+        probe::begin();
+        let base_original = Arc::new(Original {
+            structural: true,
+            ..Original::default()
+        });
+        let a = Arc::new(Original::default());
+        let b = Arc::new(Original::default());
+        let sa = scope(&a);
+        let sb = scope(&b);
+        let mut buffer = Buffer::<Frame<Message>>::new();
+        buffer.adopt_known_base(&base(&base_original)).unwrap();
+        let mut store = Store::new();
+        let bound = key(&mut store, Some(&sa), 1, 65535);
+        let ordinary = key(&mut store, None, 3, 65535);
+        let config = config();
+        let mut counts = Counts::new(peer::Dyn::Client, &config);
+        let mut prioritize = Prioritize::new(&config);
+        let before = probe::constructed();
+        let mut stream = store.resolve(bound);
+        assert!(matches!(
+            prioritize.send_data(
+                frame::Data::new(1.into(), message(b"foreign", Some(&sb))),
+                &mut buffer,
+                &mut stream,
+                &mut counts,
+                &mut None
+            ),
+            Err(Rejected)
+        ));
+        assert!(stream.pending_send.is_empty());
+        { let _ended_stream_borrow = stream; }
+        assert_eq!(probe::constructed(), before);
+        assert_eq!(b.live.load(Ordering::SeqCst), 0);
+        a.refuse_frame.store(true, Ordering::SeqCst);
+        let mut stream = store.resolve(ordinary);
+        assert!(matches!(
+            prioritize.send_data(
+                frame::Data::new(3.into(), message(b"quota", Some(&sa))),
+                &mut buffer,
+                &mut stream,
+                &mut counts,
+                &mut None
+            ),
+            Err(Rejected)
+        ));
+        assert!(stream.pending_send.is_empty());
+        assert!(prioritize.native_failed);
+        { let _ended_stream_borrow = stream; }
+        assert_eq!(
+            probe::constructed(),
+            before + 2,
+            "only the real independent structural array and invoice were constructed; no refused native Frame Cell"
+        );
+        drop(buffer);
+        drop(store);
+        assert_eq!(a.live.load(Ordering::SeqCst), 0);
+        assert_eq!(b.live.load(Ordering::SeqCst), 0);
+        assert_eq!(base_original.live.load(Ordering::SeqCst), 0);
+        probe::stop();
+    }
+    #[test]
+    fn actual_send_window_blocked_keeps_same_current_cell_original_and_system_free() {
+        probe::begin();
+        let source = Arc::new(Original {
+            structural: true,
+            ..Original::default()
+        });
+        let current = Arc::new(Original::default());
+        let scope = scope(&current);
+        let mut buffer = Buffer::<Frame<Bytes>>::new();
+        buffer.adopt_known_base(&base(&source)).unwrap();
+        let mut store = Store::new();
+        let key = key(&mut store, Some(&scope), 1, 0);
+        let stream_live = current.live.load(Ordering::SeqCst);
+        let config = config();
+        let mut counts = Counts::new(peer::Dyn::Client, &config);
+        let mut prioritize = Prioritize::new(&config);
+        let mut stream = store.resolve(key);
+        stream.buffered_send_data = 3;
+        stream.requested_send_capacity = 3;
+        prioritize
+            .queue_frame(
+                frame::Data::new(1.into(), Bytes::from_static(b"abc")).into(),
+                &mut buffer,
+                &mut stream,
+                &mut None,
+            )
+            .unwrap();
+        let actual_pointer =
+            stream.pending_send.front(&buffer).unwrap() as *const Frame<Bytes> as usize;
+        let calls = current.calls.load(Ordering::SeqCst);
+        let constructors = probe::constructed();
+        { let _ended_stream_borrow = stream; }
+        for _ in 0..3 {
+            assert!(
+                prioritize
+                    .pop_frame(&mut buffer, &mut store, 16384, &mut counts)
+                    .is_none()
+            );
+            let mut stream = store.resolve(key);
+            assert_eq!(
+                stream.pending_send.front(&buffer).unwrap() as *const Frame<Bytes> as usize,
+                actual_pointer
+            );
+            assert_eq!(current.calls.load(Ordering::SeqCst), calls);
+            assert_eq!(probe::constructed(), constructors);
+            prioritize.pending_send.push(&mut stream);
+        }
+        let mut stream = store.resolve(key);
+        stream.send_flow.inc_window(3).unwrap();
+        prioritize.flow.claim_capacity(3).unwrap();
+        stream.send_flow.assign_capacity(3).unwrap();
+        { let _ended_stream_borrow = stream; }
+        let actual = prioritize
+            .pop_frame(&mut buffer, &mut store, 16384, &mut counts)
+            .unwrap();
+        assert!(matches!(actual, Frame::Data(_)));
+        assert_eq!(
+            current.live.load(Ordering::SeqCst),
+            stream_live,
+            "actual queued Frame Cell physically freed before source credit, mapped codec owner is separate"
+        );
+        drop(actual);
+        drop(buffer);
+        drop(store);
+        assert_eq!(current.live.load(Ordering::SeqCst), 0);
+        assert_eq!(source.live.load(Ordering::SeqCst), 0);
+        probe::stop();
+    }
+    #[test]
+    fn actual_send_mixed_ordinary_and_two_current_sources_keep_disjoint_owners() {
+        probe::begin();
+        let source = Arc::new(Original {
+            structural: true,
+            ..Original::default()
+        });
+        let a = Arc::new(Original::default());
+        let b = Arc::new(Original::default());
+        let mut buffer = Buffer::<Frame<Bytes>>::new();
+        buffer.adopt_known_base(&base(&source)).unwrap();
+        let mut store = Store::new();
+        let ordinary = key(&mut store, None, 1, 65535);
+        let ka = key(&mut store, Some(&scope(&a)), 3, 65535);
+        let kb = key(&mut store, Some(&scope(&b)), 5, 65535);
+        let olda = a.live.load(Ordering::SeqCst);
+        let oldb = b.live.load(Ordering::SeqCst);
+        let mut prioritize = Prioritize::new(&config());
+        for (key, id) in [(ordinary, 1), (ka, 3), (kb, 5)] {
+            let mut stream = store.resolve(key);
+            prioritize
+                .queue_frame(
+                    frame::Reset::new(id.into(), Reason::CANCEL).into(),
+                    &mut buffer,
+                    &mut stream,
+                    &mut None,
+                )
+                .unwrap();
+        }
+        assert!(a.live.load(Ordering::SeqCst) > olda && b.live.load(Ordering::SeqCst) > oldb);
+        let mut stream = store.resolve(ka);
+        prioritize.clear_queue(&mut buffer, &mut stream);
+        { let _ended_stream_borrow = stream; }
+        assert_eq!(a.live.load(Ordering::SeqCst), olda);
+        assert!(b.live.load(Ordering::SeqCst) > oldb);
+        let mut stream = store.resolve(ordinary);
+        prioritize.clear_queue(&mut buffer, &mut stream);
+        { let _ended_stream_borrow = stream; }
+        assert_eq!(a.live.load(Ordering::SeqCst), olda);
+        drop(buffer);
+        assert_eq!(b.live.load(Ordering::SeqCst), oldb);
+        drop(store);
+        assert_eq!(a.live.load(Ordering::SeqCst), 0);
+        assert_eq!(b.live.load(Ordering::SeqCst), 0);
+        assert_eq!(source.live.load(Ordering::SeqCst), 0);
+        probe::stop();
+    }
+    #[test]
+    fn actual_send_quota_refusal_is_static_sticky_driver_error_before_frame_ctor() {
+        probe::begin();
+        let source = Arc::new(Original {
+            structural: true,
+            ..Original::default()
+        });
+        let current = Arc::new(Original::default());
+        let mut buffer = Buffer::<Frame<Bytes>>::new();
+        buffer.adopt_known_base(&base(&source)).unwrap();
+        let mut store = Store::new();
+        let key = key(&mut store, Some(&scope(&current)), 1, 65535);
+        let mut prioritize = Prioritize::new(&config());
+        let mut stream = store.resolve(key);
+        current.refuse_frame.store(true, Ordering::SeqCst);
+        let calls = current.calls.load(Ordering::SeqCst);
+        assert!(matches!(
+            prioritize.queue_frame(
+                frame::Reset::new(1.into(), Reason::CANCEL).into(),
+                &mut buffer,
+                &mut stream,
+                &mut None
+            ),
+            Err(Rejected)
+        ));
+        assert!(stream.pending_send.is_empty());
+        assert_eq!(current.calls.load(Ordering::SeqCst), calls);
+        assert_eq!(
+            probe::constructed(),
+            2,
+            "only the real structural array+Invoice, no unpaid Frame Box"
+        );
+        { let _ended_stream_borrow = stream; }
+        let (io, _peer) = tokio::io::duplex(64);
+        let mut codec = Codec::<_, Prioritized<Bytes>>::new(io);
+        let mut counts = Counts::new(peer::Dyn::Client, &config());
+        let mut cx = Context::from_waker(Waker::noop());
+        match prioritize.poll_complete(&mut cx, &mut buffer, &mut store, &mut counts, &mut codec) {
+            Poll::Ready(Err(error)) => assert_eq!(error.kind(), io::ErrorKind::InvalidData),
+            other => panic!("source refusal lost its static actual driver failure: {other:?}"),
+        };
+        drop(buffer);
+        drop(store);
+        assert_eq!(current.live.load(Ordering::SeqCst), 0);
+        assert_eq!(source.live.load(Ordering::SeqCst), 0);
+        probe::stop();
+    }
+    #[test]
+    fn ordinary_codec_invariant_boundary_preserved_and_only_native_rejected_is_static() {
+        assert!(std::panic::catch_unwind(|| finish_source_buffer(Err(Rejected), false)).is_err());
+        assert!(
+            std::panic::catch_unwind(|| finish_source_buffer(Err(PayloadTooBig), false)).is_err()
+        );
+        assert!(
+            std::panic::catch_unwind(|| finish_source_buffer(Err(PayloadTooBig), true)).is_err()
+        );
+        let error = finish_source_buffer(Err(Rejected), true).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        assert!(
+            error.get_ref().is_none(),
+            "native fixed refusal creates no diagnostic Box/String"
+        );
+        assert!(finish_source_buffer(Ok(()), false).is_ok());
     }
 }

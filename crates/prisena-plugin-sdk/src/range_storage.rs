@@ -746,3 +746,56 @@ mod allocation_helper_tests {
         drop(slots);
     }
 }
+
+/// Exact existing two-slot HDFS range storage source, including every private
+/// control/seal owner. Arrays are the SAME selected slots, not added capacity.
+#[derive(Clone, Copy, Debug)]
+pub struct HdfsRangeSourceLayouts {
+    pub state_arc: Layout,
+    pub two_slots: Layout,
+    pub native_mutex: Layout,
+    pub byte_shared: Layout,
+    pub registry_working: Layout,
+    pub channel_working: Layout,
+    pub quarantine_working: Layout,
+    pub pending_publication_working: Layout,
+    pub anchor_working: Layout,
+    pub reservation_working: Layout,
+    pub payments_working: Layout,
+    pub format_lease_working: Layout,
+    pub maximum_data_bytes: usize,
+    pub construction_control_upper: Layout,
+}
+pub fn hdfs_range_source_layouts() -> Result<HdfsRangeSourceLayouts> {
+    use prisena_format_worker_runtime::source_range::HdfsRangeAuthority;
+    Ok(HdfsRangeSourceLayouts {
+        state_arc: Layout::new::<[usize; 2]>()
+            .extend(Layout::new::<State>())
+            .map_err(|_| Error::Funding)?
+            .0
+            .pad_to_align(),
+        two_slots: Layout::array::<Slot>(2).map_err(|_| Error::Funding)?,
+        native_mutex: prisena_format_worker_runtime::source_range::hdfs_native_mutex_layout()
+            .map_err(|_| Error::Funding)?,
+        byte_shared: Layout::from_size_align(shared_bytes()?, std::mem::align_of::<usize>())
+            .map_err(|_| Error::Funding)?,
+        registry_working: Layout::new::<RangeBufferRegistry>(),
+        channel_working: Layout::new::<FundedRangeChannel<HdfsRangeAuthority>>(),
+        quarantine_working: Layout::new::<FundedRangeQuarantine>(),
+        pending_publication_working: Layout::new::<PendingPublication>(),
+        anchor_working: Layout::new::<Anchor>(),
+        reservation_working: Layout::new::<SlotReservation>(),
+        payments_working: Layout::new::<Payments>(),
+        format_lease_working: Layout::new::<HostFormatLease>(),
+        maximum_data_bytes: MAX_DATA_BYTES,
+        construction_control_upper: Layout::from_size_align(
+            arc_layout::<State>()
+                .map_err(|_| Error::Funding)?
+                .checked_add(Layout::array::<Slot>(2).map_err(|_| Error::Funding)?.size())
+                .and_then(|n| n.checked_add(native_mutex_bytes().ok()?))
+                .ok_or(Error::Funding)?,
+            1,
+        )
+        .map_err(|_| Error::Funding)?,
+    })
+}

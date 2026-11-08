@@ -110,6 +110,14 @@ impl Incoming {
         }
     }
 
+    /// Borrow the actual HTTP/2 stream and connection identity before body
+    /// erasure. A mixed ordinary-born Job stream need not have a single native
+    /// scope. This read-only value proves no source, payer or channel binding.
+    #[cfg(all(feature = "http2", any(feature = "client", feature = "server")))]
+    pub fn native_raw_job_stream_binding(&self)->Option<h2::native_read::NativeRawJobStreamBinding> {
+        match &self.kind { Kind::H2 { recv, .. }=>recv.native_raw_job_stream_binding(), _=>None }
+    }
+
     /// Create a `Body` stream with an associated sender half.
     ///
     /// Useful when wanting to stream chunks from another thread.

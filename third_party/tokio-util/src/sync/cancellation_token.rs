@@ -505,3 +505,26 @@ impl<F: Future> RunUntilCancelledFutureOwned<F> {
         }
     }
 }
+
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+impl CancellationToken {
+    /// Exact private ordinary root-tree constructor on the selected LP64 std
+    /// source. Pure data; initial children Vec is empty and owns no backing.
+    /// This is not native source qualification, a payer or a token constructor.
+    pub fn ordinary_source_requested_layouts()
+    -> Result<[std::alloc::Layout; 3], bytes::native_funding::Error> {
+        use std::alloc::Layout;
+        if !cfg!(all(target_os = "macos", target_pointer_width = "64")) {
+            return Err(bytes::native_funding::Error::ScopeMismatch);
+        }
+        let arc = Layout::new::<[usize; 2]>()
+            .extend(Layout::new::<tree_node::TreeNode>())
+            .map_err(|_| bytes::native_funding::Error::Capacity)?
+            .0
+            .pad_to_align();
+        let mutex =
+            Layout::from_size_align(64, 8).map_err(|_| bytes::native_funding::Error::Capacity)?;
+        let notify = tokio::sync::Notify::native_ordinary_backend_requested_layout()?.layout;
+        Ok([arc, mutex, notify])
+    }
+}

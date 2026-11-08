@@ -101,6 +101,48 @@ pub fn unbounded_channel<T>() -> (UnboundedSender<T>, UnboundedReceiver<T>) {
     (tx, rx)
 }
 
+/// Exact source Chan/Block plus actual invoice layouts; data only, not a
+/// producer/current/source qualification for arbitrary generic T.
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub fn native_unbounded_source_requested_layouts<T>()
+-> Result<[[bytes::native_funding::RequestedLayout; 2]; 2], bytes::native_funding::Error> {
+    chan::Tx::<T, Semaphore>::native_requested_layouts()
+}
+/// Exact source constructor-owned values, before Arc/Block publication.
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub fn native_unbounded_source_constructor_working_layouts<T>() -> [std::alloc::Layout; 3] {
+    [
+        std::alloc::Layout::new::<chan::Chan<T, Semaphore>>(),
+        std::alloc::Layout::new::<(chan::Tx<T, Semaphore>, chan::Rx<T, Semaphore>)>(),
+        std::alloc::Layout::new::<(UnboundedSender<T>, UnboundedReceiver<T>)>(),
+    ]
+}
+/// Actual single-serialized-producer finite source bound: aligned live items,
+/// one next Close slot and one prior released block awaiting receiver advance.
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub fn native_serialized_source_max_live_blocks(
+    messages: usize,
+) -> Result<usize, bytes::native_funding::Error> {
+    messages
+        .checked_add(super::BLOCK_CAP - 1)
+        .map(|n| n / super::BLOCK_CAP)
+        .and_then(|n| n.checked_add(2))
+        .ok_or(bytes::native_funding::Error::Capacity)
+}
+/// Construct the SAME existing unbounded queue from its independently paid
+/// genuine structural source. It does not pay any message's body or grant it.
+/// # Safety
+/// Actual closed producer/artifact has a serial source sender, a separately
+/// enforced fixed outstanding bound, exact complete work prepayment and SAME
+/// independently admitted structural original. Generic T/limit grants nothing.
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub unsafe fn unbounded_channel_source_native<T>(
+    scope: &bytes::native_funding::ScopeRef,
+    limit: usize,
+) -> Result<(UnboundedSender<T>, UnboundedReceiver<T>), bytes::native_funding::Error> {
+    let (tx, rx) = chan::channel_source_native(Semaphore(AtomicUsize::new(0)), scope, limit)?;
+    Ok((UnboundedSender::new(tx), UnboundedReceiver::new(rx)))
+}
 /// No capacity
 #[derive(Debug)]
 pub(crate) struct Semaphore(pub(crate) AtomicUsize);
@@ -545,6 +587,10 @@ impl<T> UnboundedSender<T> {
     /// [`close`]: UnboundedReceiver::close
     /// [`UnboundedReceiver`]: UnboundedReceiver
     pub fn send(&self, message: T) -> Result<(), SendError<T>> {
+        #[cfg(all(feature = "native-current-funding", not(loom)))]
+        if self.chan.source_limit() != 0 {
+            return Err(SendError(message));
+        }
         if !self.inc_num_messages() {
             return Err(SendError(message));
         }
@@ -553,6 +599,51 @@ impl<T> UnboundedSender<T> {
         Ok(())
     }
 
+    /// Use only the actual source constructor's SAME structural scope. All
+    /// typed message bodies keep their own independent canonical originals.
+    /// # Safety
+    /// Caller is the admitted serial fixed-source producer; this API/type/limit
+    /// cannot establish eligibility or choose currency from received fields.
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    pub unsafe fn send_source_native(
+        &self,
+        message: T,
+        scope: &bytes::native_funding::ScopeRef,
+    ) -> Result<(), (bytes::native_funding::Error, T)> {
+        use bytes::native_funding::Error;
+        use std::sync::atomic::Ordering::{AcqRel, Acquire, Release};
+        let limit = self.chan.source_limit();
+        if limit == 0 {
+            return Err((Error::ScopeMismatch, message));
+        }
+        let mut current = self.chan.semaphore().0.load(Acquire);
+        loop {
+            if current & 1 == 1 {
+                return Err((Error::UnknownOwnership, message));
+            }
+            if current >> 1 >= limit {
+                return Err((Error::Capacity, message));
+            }
+            match self.chan.semaphore().0.compare_exchange_weak(
+                current,
+                current + 2,
+                AcqRel,
+                Acquire,
+            ) {
+                Ok(_) => break,
+                Err(next) => current = next,
+            }
+        }
+        match self.chan.try_send_source_native(message, scope) {
+            Ok(()) => Ok(()),
+            Err((error, message)) => {
+                let previous = self.chan.semaphore().0.fetch_sub(2, Release);
+                debug_assert!(previous >> 1 > 0);
+                self.chan.wake_rx();
+                Err((error, message))
+            }
+        }
+    }
     fn inc_num_messages(&self) -> bool {
         use std::process;
         use std::sync::atomic::Ordering::{AcqRel, Acquire};
@@ -722,5 +813,67 @@ impl<T> WeakUnboundedSender<T> {
 impl<T> fmt::Debug for WeakUnboundedSender<T> {
     fn fmt(&self, fmt: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt.debug_struct("WeakUnboundedSender").finish()
+    }
+}
+
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+impl UnboundedSender<super::NativeMessagePtr> {
+    /// Cold-adopt this SAME actual pointer-only unbounded channel and every
+    /// live/recycled Block. Source identity is independently proven by the
+    /// concrete Hyper origin; a generic type/amount never supplies authority.
+    pub fn try_adopt_connection_base(
+        &self,
+        base: &bytes::native_funding::ConnectionControlScopeRef,
+    ) -> Result<(), bytes::native_funding::Error> {
+        self.chan.try_adopt_connection_base(base)
+    }
+    /// Every source send, including all old ordinary clones, uses this path.
+    /// Before native readiness ordinary data remains ordinary; afterwards all
+    /// physical next/close Block capacity is paid by the SAME installed base.
+    pub fn send_source_pointer(
+        &self,
+        value: super::NativeMessagePtr,
+    ) -> Result<(), (bytes::native_funding::Error, super::NativeMessagePtr)> {
+        self.send_pointer_inner(value, false)
+    }
+    /// Send a genuine current-owned affine Box only on an ACTUALLY adopted
+    /// same-source queue. Missing/partial base refuses without claiming a tail
+    /// slot or losing the SAME value. This creates no account/base payment.
+    pub fn send_native_pointer(
+        &self,
+        value: super::NativeMessagePtr,
+    ) -> Result<(), (bytes::native_funding::Error, super::NativeMessagePtr)> {
+        self.send_pointer_inner(value, true)
+    }
+    fn send_pointer_inner(
+        &self,
+        value: super::NativeMessagePtr,
+        require_base: bool,
+    ) -> Result<(), (bytes::native_funding::Error, super::NativeMessagePtr)> {
+        use std::sync::atomic::Ordering::Release;
+        if !self.inc_num_messages() {
+            return Err((bytes::native_funding::Error::UnknownOwnership, value));
+        }
+        match self.chan.try_send_source_pointer(value, require_base) {
+            Ok(()) => Ok(()),
+            Err((error, value)) => {
+                // Undo only THIS failed unpublished item. Preserve close bit
+                // and concurrent messages; no queue position was claimed.
+                let previous = self.chan.semaphore().0.fetch_sub(2, Release);
+                assert!(previous >> 1 > 0, "owned native unbounded message count");
+                self.chan.wake_rx();
+                Err((error, value))
+            }
+        }
+    }
+}
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+impl UnboundedReceiver<super::NativeMessagePtr> {
+    /// Same actual pointer-only receiver adoption; no shadow queue/carrier.
+    pub fn try_adopt_connection_base(
+        &mut self,
+        base: &bytes::native_funding::ConnectionControlScopeRef,
+    ) -> Result<(), bytes::native_funding::Error> {
+        self.chan.try_adopt_connection_base(base)
     }
 }

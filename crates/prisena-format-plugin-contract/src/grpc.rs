@@ -3,6 +3,12 @@
 
 use sha2::{Digest, Sha256};
 
+/// Exact ordinary Hello label for the already validated generated binding.
+/// No nonce, original payment, source generation or financial authority is minted.
+pub fn lane_binding_sha256(binding: &crate::grpc_wire::LaneBinding) -> [u8; 32] {
+    Sha256::digest(prost::Message::encode_to_vec(binding)).into()
+}
+
 pub const CONTROL_ENCODED_MESSAGE_BYTES: usize = 64 * 1024;
 /// Everything one result snapshot carries besides its result envelope, at
 /// its widest, with protobuf framing: the Job, its progress and credential

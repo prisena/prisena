@@ -1,6 +1,49 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -97,6 +97,7 @@
+     "dep:futures-core",
+     "dep:h2",
+ ]
++native-current-funding = ["tokio/native-current-funding"]
+ nightly = []
+ server = [
+     "dep:httpdate",
+--- a/src/body/incoming.rs
++++ b/src/body/incoming.rs
+@@ -100,6 +100,24 @@
+ const WANT_READY: usize = 2;
+ 
+ impl Incoming {
++    /// Preserve the actual h2 original binding before a caller erases this
++    /// Incoming body. Ordinary bodies return None; no carrier Arc is created.
++    #[cfg(all(feature = "http2", any(feature = "client", feature = "server")))]
++    pub fn native_current_read_binding(&self) -> Option<h2::native_read::NativeCurrentReadBinding> {
++        match &self.kind {
++            Kind::H2 { recv, .. } => recv.native_current_read_binding(),
++            _ => None,
++        }
++    }
++
++    /// Borrow the actual HTTP/2 stream and connection identity before body
++    /// erasure. A mixed ordinary-born Job stream need not have a single native
++    /// scope. This read-only value proves no source, payer or channel binding.
++    #[cfg(all(feature = "http2", any(feature = "client", feature = "server")))]
++    pub fn native_raw_job_stream_binding(&self)->Option<h2::native_read::NativeRawJobStreamBinding> {
++        match &self.kind { Kind::H2 { recv, .. }=>recv.native_raw_job_stream_binding(), _=>None }
++    }
++
+     /// Create a `Body` stream with an associated sender half.
+     ///
+     /// Useful when wanting to stream chunks from another thread.
 --- a/src/client/conn/http2.rs
 +++ b/src/client/conn/http2.rs
-@@ -22,13 +22,83 @@
+@@ -17,18 +17,145 @@
+ use crate::body::{Body, Incoming as IncomingBody};
+ use crate::common::time::Time;
+ use crate::proto;
++use crate::rt::Timer;
+ use crate::rt::bounds::Http2ClientConnExec;
+-use crate::rt::Timer;
  
  /// The sender side of an established connection.
  pub struct SendRequest<B> {
@@ -18,11 +61,68 @@
 +    }
 +}
 +
-+/// Original-prepaid fixed h2 wake; no HTTP request, stream or native authority.
-+pub use h2::native_connection_origin::NativeConnectionOrigin;
++/// Outside keeper for the actual source dispatch Want allocation. Only its
++/// consuming physical retirement can release its already paid original owner.
++#[cfg(feature = "native-current-funding")]
++pub use want::native::Retirement as NativeDispatchRetirement;
++/// A clone of the SAME source-born pointer dispatch queue and issuing h2
++/// object. This conveys physical affinity only, never payment or Source/Ready.
++#[cfg(feature = "native-current-funding")]
++#[derive(Clone)]
++pub struct NativeDispatchOrigin {
++    queue: dispatch::native::Origin,
++    h2: NativeConnectionOrigin,
++}
++#[cfg(feature = "native-current-funding")]
++impl NativeDispatchOrigin {
++    /// Whether the SAME actual issuing dispatch receiver has closed. No
++    /// generic service call/reconnect, allocation, payer or readiness is made.
++    pub fn is_closed(&self) -> bool {
++        self.queue.is_closed()
++    }
++    /// Compare the actual same queue/h2 objects, not a label/amount/layout.
++    pub fn is_same_source(&self, other: &Self) -> bool {
++        self.h2.is_same_connection(&other.h2) && self.queue.is_same_source(&other.queue)
++    }
++    /// Cold-adopt only this SAME actually source-born pointer queue after the
++    /// independent expected h2 object matches. Constructor choice/layout/tag
++    /// grants no financial authority; caller supplies the genuine typed base.
++    pub fn try_adopt_connection_base_into(
++        &self,
++        expected: &NativeConnectionOrigin,
++        base: &bytes::native_funding::ConnectionControlScopeRef,
++        retirement: &mut Option<want::native::Retirement>,
++    ) -> Result<(), bytes::native_funding::Error> {
++        if !self.h2.is_same_connection(expected) {
++            return Err(bytes::native_funding::Error::ScopeMismatch);
++        }
++        self.queue.try_adopt(base, retirement)
++    }
++    /// Exact source Want Arc + original native Owner Box, including the real
++    /// private existing TryLock state; no guessed OS mutex or payload class.
++    pub fn want_requested_layouts()
++    -> Result<[bytes::native_funding::RequestedLayout; 2], bytes::native_funding::Error> {
++        dispatch::native::want_requested_layouts()
++    }
++    /// Exact fixed pointer-only source controls; no generic B/F selects base.
++    pub fn connection_control_requested_layouts()
++    -> Result<[[bytes::native_funding::RequestedLayout; 2]; 2], bytes::native_funding::Error> {
++        tokio::sync::mpsc::NativeMessagePtr::unbounded_connection_control_requested_layouts()
++    }
++}
++#[cfg(feature = "native-current-funding")]
++impl fmt::Debug for NativeDispatchOrigin {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.debug_struct("NativeDispatchOrigin")
++            .finish_non_exhaustive()
++    }
++}
 +pub use h2::native_bootstrap::{
 +    BootstrapOwner as NativeBootstrapOwner, BootstrapWake as NativeBootstrapWake,
++    PreparedBootstrapWake as NativePreparedBootstrapWake,
 +};
++/// Original-prepaid fixed h2 wake; no HTTP request, stream or native authority.
++pub use h2::native_connection_origin::{NativeConnectionOrigin, NativeInnerRetirement};
 +/// Affine original-paid current reservation and actual local writer witness.
 +pub use h2::native_current::{
 +    NativeCurrentHeadersDispatched, NativeCurrentStreamOwner, NativeCurrentStreamRequest,
@@ -85,18 +185,79 @@
          }
      }
  }
-@@ -91,6 +161,10 @@
+@@ -91,6 +218,71 @@
  // ===== impl SendRequest
  
  impl<B> SendRequest<B> {
 +    /// Actual existing h2 source affinity, without a new carrier allocation.
 +    /// Full native generation additionally requires actual IO/handshake proof.
-+    pub fn native_connection_origin(&self)->NativeConnectionOrigin {self.native_origin.clone()}
++    pub fn native_connection_origin(&self) -> NativeConnectionOrigin {
++        self.native_origin.clone()
++    }
++    /// Borrow actual named source objects through existing clones only. No
++    /// carrier Arc, queue/task/FD or monetary/source admission is constructed.
++    #[cfg(feature = "native-current-funding")]
++    pub fn native_dispatch_origin(&self) -> Option<NativeDispatchOrigin> {
++        self.dispatch
++            .native_pointer_origin()
++            .map(|queue| NativeDispatchOrigin {
++                queue,
++                h2: self.native_origin.clone(),
++            })
++    }
++    /// Actual mapped codec DATA and CONTINUATION Boxes, independently paid
++    /// from the queue Cell; private SendBuf/source B::Data selected here.
++    #[cfg(feature = "native-current-funding")]
++    pub fn native_h2_encoder_current_requested_layouts()
++    -> [bytes::native_funding::RequestedLayout; 2]
++    where
++        B: Body,
++    {
++        crate::proto::h2::native_encoder_current_requested_layouts::<B::Data>()
++    }
++    /// Pure exact actual h2 SEND queue Cell for this source's private
++    /// SendBuf<B::Data>, independently of dispatch and mapped codec frames.
++    #[cfg(feature = "native-current-funding")]
++    pub fn native_h2_send_frame_current_requested_layouts()
++    -> [bytes::native_funding::RequestedLayout; 1]
++    where
++        B: Body,
++    {
++        crate::proto::h2::native_send_frame_current_requested_layouts::<B::Data>()
++    }
++    /// Actual current Cell holding this fixed source's Command/Callback; all
++    /// body/header backings remain separately original-owned. Quantity only.
++    #[cfg(feature = "native-current-funding")]
++    pub fn native_current_dispatch_requested_layouts() -> [bytes::native_funding::RequestedLayout; 1]
++    {
++        dispatch::native::requested::<ClientCommand<B>, Response<IncomingBody>>()
++    }
++    /// Exact actual native response/reserve oneshot Cells, including payload,
++    /// reference header and source invoice, never guessed Layout<Output>.
++    #[cfg(feature = "native-current-funding")]
++    pub fn native_current_reply_requested_layouts()
++    -> Result<[[bytes::native_funding::RequestedLayout; 1]; 2], bytes::native_funding::Error> {
++        use bytes::native_funding::{RequestedLayout, Role};
++        Ok([
++            [RequestedLayout {
++                role: Role::Shared,
++                layout: tokio::sync::oneshot::native_channel_layout::<
++                    crate::Result<Response<IncomingBody>>,
++                >()?,
++            }],
++            [RequestedLayout {
++                role: Role::Shared,
++                layout: tokio::sync::oneshot::native_channel_layout::<
++                    crate::Result<NativeCurrentStreamReservation>,
++                >()?,
++            }],
++        ])
++    }
 +
      /// Polls to determine whether this sender can be used yet for a request.
      ///
      /// If the associated connection is closed, this returns an Error.
-@@ -130,6 +204,71 @@
+@@ -130,6 +322,138 @@
  where
      B: Body + 'static,
  {
@@ -107,13 +268,47 @@
 +        request: NativeCurrentStreamRequest,
 +    ) -> impl Future<Output = crate::Result<NativeCurrentStreamReservation>> {
 +        // Enqueue synchronously at Service::call, not in the returned future.
++        #[cfg(feature = "native-current-funding")]
++        let sent = {
++            let scope = request.physical_scope();
++            match scope {
++                Some(scope) => self
++                    .dispatch
++                    .send_current_reserve(ClientCommand::reserve(request), &scope)
++                    .map_err(|(_error, unused)| {
++                        drop(unused);
++                        ()
++                    }),
++                None => self
++                    .dispatch
++                    .send_native_reserve(ClientCommand::reserve(request))
++                    .map_err(|unused| {
++                        drop(unused);
++                        ()
++                    }),
++            }
++        };
++        #[cfg(not(feature = "native-current-funding"))]
 +        let sent = self
 +            .dispatch
-+            .send_native_reserve(ClientCommand::reserve(request));
++            .send_native_reserve(ClientCommand::reserve(request))
++            .map_err(|unused| {
++                drop(unused);
++                ()
++            });
 +        async move {
 +            match sent {
 +                Ok(reply) => reply.await.map_err(|_| crate::Error::new_closed())?,
-+                Err(_unused) => Err(crate::Error::new_closed()),
++                Err(()) => {
++                    #[cfg(feature = "native-current-funding")]
++                    {
++                        Err(crate::Error::new_native_refused())
++                    }
++                    #[cfg(not(feature = "native-current-funding"))]
++                    {
++                        Err(crate::Error::new_closed())
++                    }
++                }
 +            }
 +        }
 +    }
@@ -124,13 +319,46 @@
 +        request: Request<B>,
 +        reserved: NativeCurrentStreamReservation,
 +    ) -> impl Future<Output = crate::Result<Response<IncomingBody>>> {
++        #[cfg(feature = "native-current-funding")]
++        let sent = {
++            match reserved.physical_scope() {
++                Some(scope) => self
++                    .dispatch
++                    .send_current(ClientCommand::reserved(request, reserved), &scope)
++                    .map_err(|(_error, unused)| {
++                        drop(unused);
++                        ()
++                    }),
++                None => self
++                    .dispatch
++                    .send(ClientCommand::reserved(request, reserved))
++                    .map_err(|unused| {
++                        drop(unused);
++                        ()
++                    }),
++            }
++        };
++        #[cfg(not(feature = "native-current-funding"))]
 +        let sent = self
 +            .dispatch
-+            .send(ClientCommand::reserved(request, reserved));
++            .send(ClientCommand::reserved(request, reserved))
++            .map_err(|unused| {
++                drop(unused);
++                ()
++            });
 +        async move {
 +            match sent {
 +                Ok(reply) => reply.await.map_err(|_| crate::Error::new_closed())?,
-+                Err(_unused) => Err(crate::Error::new_closed()),
++                Err(()) => {
++                    #[cfg(feature = "native-current-funding")]
++                    {
++                        Err(crate::Error::new_native_refused())
++                    }
++                    #[cfg(not(feature = "native-current-funding"))]
++                    {
++                        Err(crate::Error::new_closed())
++                    }
++                }
 +            }
 +        }
 +    }
@@ -168,7 +396,7 @@
      /// Sends a `Request` on the associated connection.
      ///
      /// Returns a future that if successful, yields the `Response`.
-@@ -151,7 +290,7 @@
+@@ -151,7 +475,7 @@
          &mut self,
          req: Request<B>,
      ) -> impl Future<Output = crate::Result<Response<IncomingBody>>> {
@@ -177,7 +405,7 @@
  
          async move {
              match sent {
-@@ -182,12 +321,15 @@
+@@ -182,12 +506,15 @@
          &mut self,
          req: Request<B>,
      ) -> impl Future<Output = Result<Response<IncomingBody>, TrySendError<Request<B>>>> {
@@ -195,7 +423,7 @@
                      // this is definite bug if it happens, but it shouldn't happen!
                      Err(_) => panic!("dispatch dropped without returning error"),
                  },
-@@ -196,7 +338,7 @@
+@@ -196,7 +523,7 @@
                      let error = crate::Error::new_canceled().with("connection was not ready");
                      Err(TrySendError {
                          error,
@@ -204,14 +432,744 @@
                      })
                  }
              }
-@@ -568,6 +710,7 @@
+@@ -568,6 +895,41 @@
                  .await?;
              Ok((
                  SendRequest {
 +                    native_origin: h2.native_connection_origin(),
++                    dispatch: tx.unbound(),
++                },
++                Connection {
++                    inner: (PhantomData, h2),
++                },
++            ))
++        }
++    }
++    /// Exact Send-body source constructor for the named inherited route.
++    /// Selects ONE pointer-only existing dispatch FIFO; this grants no base,
++    /// source/original or profile authority. Ordinary handshake is unchanged.
++    #[cfg(feature = "native-current-funding")]
++    pub fn handshake_source_named<T, B>(
++        &self,
++        io: T,
++    ) -> impl Future<Output = crate::Result<(SendRequest<B>, Connection<T, B, Ex>)>>
++    where
++        T: Read + Write + Unpin,
++        B: Body + Send + 'static,
++        B::Data: Send,
++        B::Error: Into<Box<dyn Error + Send + Sync>>,
++        Ex: Http2ClientConnExec<B, T> + Unpin,
++    {
++        let opts = self.clone();
++
++        async move {
++            trace!("client handshake HTTP/2");
++
++            let (tx, rx) = dispatch::channel_source_named();
++            let h2 = proto::h2::client::handshake(io, rx, &opts.h2_builder, opts.exec, opts.timer)
++                .await?;
++            Ok((
++                SendRequest {
++                    native_origin: h2.native_connection_origin(),
                      dispatch: tx.unbound(),
                  },
                  Connection {
+@@ -755,3 +1117,75 @@
+         }
+     }
+ }
++
++#[cfg(all(test, feature = "native-current-funding"))]
++mod ordinary_non_send_body_signature {
++    use super::*;
++    struct LocalBody {
++        _marker: std::rc::Rc<()>,
++    }
++    impl http_body::Body for LocalBody {
++        type Data = bytes::Bytes;
++        type Error = std::convert::Infallible;
++        fn poll_frame(
++            self: Pin<&mut Self>,
++            _: &mut std::task::Context<'_>,
++        ) -> Poll<Option<Result<http_body::Frame<Self::Data>, Self::Error>>> {
++            Poll::Ready(None)
++        }
++        fn is_end_stream(&self) -> bool {
++            true
++        }
++    }
++    #[derive(Clone)]
++    struct LocalExecutor;
++    impl<F: std::future::Future + 'static> crate::rt::Executor<F> for LocalExecutor {
++        fn execute(&self, future: F) {
++            tokio::task::spawn_local(future);
++        }
++    }
++    struct NeverIo;
++    impl crate::rt::Read for NeverIo {
++        fn poll_read(
++            self: Pin<&mut Self>,
++            _: &mut std::task::Context<'_>,
++            _: crate::rt::ReadBufCursor<'_>,
++        ) -> Poll<std::io::Result<()>> {
++            Poll::Pending
++        }
++    }
++    impl crate::rt::Write for NeverIo {
++        fn poll_write(
++            self: Pin<&mut Self>,
++            _: &mut std::task::Context<'_>,
++            _: &[u8],
++        ) -> Poll<std::io::Result<usize>> {
++            Poll::Pending
++        }
++        fn poll_flush(
++            self: Pin<&mut Self>,
++            _: &mut std::task::Context<'_>,
++        ) -> Poll<std::io::Result<()>> {
++            Poll::Ready(Ok(()))
++        }
++        fn poll_shutdown(
++            self: Pin<&mut Self>,
++            _: &mut std::task::Context<'_>,
++        ) -> Poll<std::io::Result<()>> {
++            Poll::Ready(Ok(()))
++        }
++    }
++    // Compile-only regression, like the two original non-Send executor tests.
++    // Its never-ready fixture intentionally performs no actual transport IO.
++    #[tokio::test]
++    #[ignore = "compile-only ordinary non-Send Body signature"]
++    async fn unchanged_ordinary_api_accepts_actual_non_send_body() {
++        let (_sender, connection) = Builder::new(LocalExecutor)
++            .handshake::<_, LocalBody>(NeverIo)
++            .await
++            .unwrap();
++        tokio::task::spawn_local(async move {
++            let _ = connection.await;
++        });
++    }
++}
+--- a/src/client/dispatch.rs
++++ b/src/client/dispatch.rs
+@@ -1,9 +1,19 @@
+ use std::task::{Context, Poll};
++#[cfg(all(feature="native-current-funding",feature="http2"))]
++pub(crate) mod native;
++#[cfg(all(feature="native-current-funding",feature="http2"))]
++type DispatchTx<T,U>=native::Tx<T,U>;
++#[cfg(not(all(feature="native-current-funding",feature="http2")))]
++type DispatchTx<T,U>=mpsc::UnboundedSender<Envelope<T,U>>;
++#[cfg(all(feature="native-current-funding",feature="http2"))]
++type DispatchRx<T,U>=native::Rx<T,U>;
++#[cfg(not(all(feature="native-current-funding",feature="http2")))]
++type DispatchRx<T,U>=mpsc::UnboundedReceiver<Envelope<T,U>>;
+ #[cfg(feature = "http2")]
+ use std::{future::Future, pin::Pin};
+ 
+ #[cfg(feature = "http2")]
+-use http::{Request, Response};
++use http::Response;
+ #[cfg(feature = "http2")]
+ use http_body::Body;
+ #[cfg(feature = "http2")]
+@@ -30,6 +40,8 @@
+ 
+ pub(crate) fn channel<T, U>() -> (Sender<T, U>, Receiver<T, U>) {
+     let (tx, rx) = mpsc::unbounded_channel();
++    #[cfg(all(feature="native-current-funding",feature="http2"))]
++    let (tx,rx)=(native::Tx::Ordinary(tx),native::Rx::Ordinary(rx));
+     let (giver, taker) = want::new();
+     let tx = Sender {
+         #[cfg(feature = "http1")]
+@@ -41,6 +53,11 @@
+     (tx, rx)
+ }
+ 
++#[cfg(all(feature="native-current-funding",feature="http2"))]
++pub(crate) fn channel_source_named<T:Send+'static,U:Send+'static>()->(Sender<T,U>,Receiver<T,U>){
++    let (tx,rx)=native::channel();let (giver,taker)=want::new();
++    (Sender{#[cfg(feature="http1")]buffered_once:false,giver,inner:tx},Receiver{inner:rx,taker})
++}
+ /// A bounded sender of requests and callbacks for when responses are ready.
+ ///
+ /// While the inner sender is unbounded, the Giver is used to determine
+@@ -57,7 +74,7 @@
+     /// for more.
+     giver: want::Giver,
+     /// Actually bounded by the Giver, plus `buffered_once`.
+-    inner: mpsc::UnboundedSender<Envelope<T, U>>,
++    inner: DispatchTx<T,U>,
+ }
+ 
+ /// An unbounded version.
+@@ -68,10 +85,17 @@
+ pub(crate) struct UnboundedSender<T, U> {
+     /// Only used for `is_closed`, since `mpsc::UnboundedSender` cannot be checked.
+     giver: want::SharedGiver,
+-    inner: mpsc::UnboundedSender<Envelope<T, U>>,
++    inner: DispatchTx<T,U>,
+ }
+ 
+ impl<T, U> Sender<T, U> {
++    fn inner_send(&self,envelope:Envelope<T,U>)->Result<(),Envelope<T,U>>{
++        #[cfg(all(feature="native-current-funding",feature="http2"))]
++        {self.inner.send(envelope)}
++        #[cfg(not(all(feature="native-current-funding",feature="http2")))]
++        {self.inner.send(envelope).map_err(|error|error.0)}
++    }
++
+     #[cfg(feature = "http1")]
+     pub(crate) fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<crate::Result<()>> {
+         self.giver
+@@ -109,10 +133,9 @@
+             return Err(val);
+         }
+         let (tx, rx) = oneshot::channel();
+-        self.inner
+-            .send(Envelope(Some((val, Callback::Retry(Some(tx))))))
++        self.inner_send(Envelope(Some((val, Callback::retry(tx)))))
+             .map(move |_| rx)
+-            .map_err(|mut e| (e.0).0.take().expect("envelope not dropped").0)
++            .map_err(|mut e| e.0.take().expect("envelope not dropped").0)
+     }
+ 
+     #[cfg(feature = "http1")]
+@@ -121,10 +144,9 @@
+             return Err(val);
+         }
+         let (tx, rx) = oneshot::channel();
+-        self.inner
+-            .send(Envelope(Some((val, Callback::NoRetry(Some(tx))))))
++        self.inner_send(Envelope(Some((val, Callback::no_retry(tx)))))
+             .map(move |_| rx)
+-            .map_err(|mut e| (e.0).0.take().expect("envelope not dropped").0)
++            .map_err(|mut e| e.0.take().expect("envelope not dropped").0)
+     }
+ 
+     #[cfg(feature = "http2")]
+@@ -138,6 +160,13 @@
+ 
+ #[cfg(feature = "http2")]
+ impl<T, U> UnboundedSender<T, U> {
++    fn inner_send(&self,envelope:Envelope<T,U>)->Result<(),Envelope<T,U>>{
++        #[cfg(all(feature="native-current-funding",feature="http2"))]
++        {self.inner.send(envelope)}
++        #[cfg(not(all(feature="native-current-funding",feature="http2")))]
++        {self.inner.send(envelope).map_err(|error|error.0)}
++    }
++
+     pub(crate) fn is_ready(&self) -> bool {
+         !self.giver.is_canceled()
+     }
+@@ -148,18 +177,30 @@
+ 
+     pub(crate) fn try_send(&mut self, val: T) -> Result<RetryPromise<T, U>, T> {
+         let (tx, rx) = oneshot::channel();
+-        self.inner
+-            .send(Envelope(Some((val, Callback::Retry(Some(tx))))))
++        self.inner_send(Envelope(Some((val, Callback::retry(tx)))))
+             .map(move |_| rx)
+-            .map_err(|mut e| (e.0).0.take().expect("envelope not dropped").0)
+-    }
+-
++            .map_err(|mut e| e.0.take().expect("envelope not dropped").0)
++    }
++
++    pub(crate) fn send_native_reserve(
++        &mut self,
++        val: T,
++    ) -> Result<
++        oneshot::Receiver<
++            Result<crate::client::conn::http2::NativeCurrentStreamReservation, crate::Error>,
++        >,
++        T,
++    > {
++        let (tx, rx) = oneshot::channel();
++        self.inner_send(Envelope(Some((val, Callback::native_reserve(tx)))))
++            .map(move |_| rx)
++            .map_err(|mut error| error.0.take().expect("envelope not dropped").0)
++    }
+     pub(crate) fn send(&mut self, val: T) -> Result<Promise<U>, T> {
+         let (tx, rx) = oneshot::channel();
+-        self.inner
+-            .send(Envelope(Some((val, Callback::NoRetry(Some(tx))))))
++        self.inner_send(Envelope(Some((val, Callback::no_retry(tx)))))
+             .map(move |_| rx)
+-            .map_err(|mut e| (e.0).0.take().expect("envelope not dropped").0)
++            .map_err(|mut e| e.0.take().expect("envelope not dropped").0)
+     }
+ }
+ 
+@@ -174,16 +215,25 @@
+ }
+ 
+ pub(crate) struct Receiver<T, U> {
+-    inner: mpsc::UnboundedReceiver<Envelope<T, U>>,
++    inner: DispatchRx<T,U>,
+     taker: want::Taker,
+ }
+ 
+ impl<T, U> Receiver<T, U> {
++    #[cfg(feature="http1")]
++    fn inner_poll_recv(&mut self,cx:&mut Context<'_>)->Poll<Option<(T,Callback<T,U>)>>{
++        #[cfg(all(feature="native-current-funding",feature="http2"))]
++        {self.inner.poll_recv(cx)}
++        #[cfg(not(all(feature="native-current-funding",feature="http2")))]
++        {self.inner.poll_recv(cx).map(|item|item.map(|mut envelope|envelope.0.take().expect("ordinary envelope")))}
++    }
+     pub(crate) fn poll_recv(&mut self, cx: &mut Context<'_>) -> Poll<Option<(T, Callback<T, U>)>> {
+-        match self.inner.poll_recv(cx) {
+-            Poll::Ready(item) => {
+-                Poll::Ready(item.map(|mut env| env.0.take().expect("envelope not dropped")))
+-            }
++        #[cfg(all(feature="native-current-funding",feature="http2"))]
++        let received=self.inner.poll_recv(cx);
++        #[cfg(not(all(feature="native-current-funding",feature="http2")))]
++        let received=self.inner.poll_recv(cx).map(|item|item.map(|mut env|env.0.take().expect("envelope not dropped")));
++        match received {
++            Poll::Ready(item) => {Poll::Ready(item)}
+             Poll::Pending => {
+                 self.taker.want();
+                 Poll::Pending
+@@ -199,8 +249,8 @@
+ 
+     #[cfg(feature = "http1")]
+     pub(crate) fn try_recv(&mut self) -> Option<(T, Callback<T, U>)> {
+-        match crate::common::task::now_or_never(self.inner.recv()) {
+-            Some(Some(mut env)) => env.0.take(),
++        match crate::common::task::now_or_never(crate::common::future::poll_fn(|cx| self.inner_poll_recv(cx))) {
++            Some(Some(parts))=>Some(parts),
+             _ => None,
+         }
+     }
+@@ -227,74 +277,67 @@
+     }
+ }
+ 
+-pub(crate) enum Callback<T, U> {
+-    #[allow(unused)]
+-    Retry(Option<oneshot::Sender<Result<U, TrySendError<T>>>>),
+-    NoRetry(Option<oneshot::Sender<Result<U, crate::Error>>>),
+-}
+-
+-impl<T, U> Drop for Callback<T, U> {
+-    fn drop(&mut self) {
+-        match self {
+-            Callback::Retry(tx) => {
+-                if let Some(tx) = tx.take() {
+-                    let _ = tx.send(Err(TrySendError {
+-                        error: dispatch_gone(),
+-                        message: None,
+-                    }));
+-                }
+-            }
+-            Callback::NoRetry(tx) => {
+-                if let Some(tx) = tx.take() {
+-                    let _ = tx.send(Err(dispatch_gone()));
+-                }
+-            }
+-        }
+-    }
+-}
+-
++pub(crate) struct Callback<T,U>{
++    kind:CallbackKind<T,U>,
++    #[cfg(all(feature="native-current-funding",feature="http2"))]
++    native:Option<native::Guard>,
++}
++enum CallbackKind<T,U>{
++    #[cfg(feature="http2")]
++    NativeReserve(Option<oneshot::Sender<Result<crate::client::conn::http2::NativeCurrentStreamReservation,crate::Error>>>),
++    #[allow(unused)]Retry(Option<oneshot::Sender<Result<U,TrySendError<T>>>>),
++    NoRetry(Option<oneshot::Sender<Result<U,crate::Error>>>),
++}
++impl<T,U> Callback<T,U>{
++    fn new(kind:CallbackKind<T,U>)->Self{Self{kind,#[cfg(all(feature="native-current-funding",feature="http2"))]native:None}}
++    fn no_retry(sender:oneshot::Sender<Result<U,crate::Error>>)->Self{Self::new(CallbackKind::NoRetry(Some(sender)))}
++    fn retry(sender:oneshot::Sender<Result<U,TrySendError<T>>>)->Self{Self::new(CallbackKind::Retry(Some(sender)))}
++    #[cfg(feature="http2")]
++    fn native_reserve(sender:oneshot::Sender<Result<crate::client::conn::http2::NativeCurrentStreamReservation,crate::Error>>)->Self{Self::new(CallbackKind::NativeReserve(Some(sender)))}
++    #[cfg(feature="http2")]
++    pub(crate) fn is_canceled(&self)->bool{match &self.kind{
++        CallbackKind::NativeReserve(Some(sender))=>sender.is_closed(),CallbackKind::Retry(Some(sender))=>sender.is_closed(),CallbackKind::NoRetry(Some(sender))=>sender.is_closed(),_=>unreachable!(),
++    }}
++    pub(crate) fn poll_canceled(&mut self,cx:&mut Context<'_>)->Poll<()>{match &mut self.kind{
++        #[cfg(feature="http2")]CallbackKind::NativeReserve(Some(sender))=>sender.poll_closed(cx),
++        CallbackKind::Retry(Some(sender))=>sender.poll_closed(cx),CallbackKind::NoRetry(Some(sender))=>sender.poll_closed(cx),_=>unreachable!(),
++    }}
++    #[cfg(feature="http2")]
++    pub(crate) fn send_native_reserved(mut self,value:Result<crate::client::conn::http2::NativeCurrentStreamReservation,crate::Error>){
++        if let CallbackKind::NativeReserve(sender)=&mut self.kind{let _=sender.take().expect("native reserve sender").send(value);}
++    }
++    pub(crate) fn send(mut self,value:Result<U,TrySendError<T>>){match &mut self.kind{
++        #[cfg(feature="http2")]CallbackKind::NativeReserve(sender)=>{let error=match value{Err(error)=>error.error,Ok(_)=>dispatch_gone()};let _=sender.take().expect("native reserve sender").send(Err(error));}
++        CallbackKind::Retry(sender)=>{let _=sender.take().expect("callback sender").send(value);}
++        CallbackKind::NoRetry(sender)=>{let _=sender.take().expect("callback sender").send(value.map_err(|error|error.error));}
++    }}
++    #[cfg(all(feature="native-current-funding",feature="http2"))]
++    fn discard_unused(mut self){match &mut self.kind{
++        CallbackKind::NativeReserve(sender)=>{drop(sender.take());},CallbackKind::Retry(sender)=>{drop(sender.take());},CallbackKind::NoRetry(sender)=>{drop(sender.take());}
++    }}
++}
++impl<T,U> Drop for Callback<T,U>{fn drop(&mut self){match &mut self.kind{
++    #[cfg(feature="http2")]CallbackKind::NativeReserve(sender)=>{if let Some(sender)=sender.take(){let _=sender.send(Err(dispatch_gone()));}}
++    CallbackKind::Retry(sender)=>{if let Some(sender)=sender.take(){let _=sender.send(Err(TrySendError{error:dispatch_gone(),message:None}));}}
++    CallbackKind::NoRetry(sender)=>{if let Some(sender)=sender.take(){let _=sender.send(Err(dispatch_gone()));}}
++}}}
+ #[cold]
+-fn dispatch_gone() -> crate::Error {
+-    // FIXME(nox): What errors do we want here?
+-    crate::Error::new_user_dispatch_gone().with(if std::thread::panicking() {
+-        "user code panicked"
+-    } else {
+-        "runtime dropped the dispatch task"
+-    })
+-}
+-
+-impl<T, U> Callback<T, U> {
+-    #[cfg(feature = "http2")]
+-    pub(crate) fn is_canceled(&self) -> bool {
+-        match *self {
+-            Callback::Retry(Some(ref tx)) => tx.is_closed(),
+-            Callback::NoRetry(Some(ref tx)) => tx.is_closed(),
+-            _ => unreachable!(),
+-        }
+-    }
+-
+-    pub(crate) fn poll_canceled(&mut self, cx: &mut Context<'_>) -> Poll<()> {
+-        match *self {
+-            Callback::Retry(Some(ref mut tx)) => tx.poll_closed(cx),
+-            Callback::NoRetry(Some(ref mut tx)) => tx.poll_closed(cx),
+-            _ => unreachable!(),
+-        }
+-    }
+-
+-    pub(crate) fn send(mut self, val: Result<U, TrySendError<T>>) {
+-        match self {
+-            Callback::Retry(ref mut tx) => {
+-                let _ = tx
+-                    .take()
+-                    .expect("callback sender not dropped before send")
+-                    .send(val);
+-            }
+-            Callback::NoRetry(ref mut tx) => {
+-                let _ = tx
+-                    .take()
+-                    .expect("callback sender not dropped before send")
+-                    .send(val.map_err(|e| e.error));
+-            }
++fn dispatch_gone()->crate::Error{crate::Error::new_user_dispatch_gone().with(if std::thread::panicking(){"user code panicked"}else{"runtime dropped the dispatch task"})}
++
++#[cfg(all(feature="native-current-funding",feature="http2"))]
++impl<T,U> UnboundedSender<T,U>{
++    pub(crate) fn native_pointer_origin(&self)->Option<native::Origin>{self.inner.origin(&self.giver)}
++    pub(crate) fn send_current(&mut self,value:T,scope:&bytes::native_funding::ScopeRef)->Result<Promise<U>,(bytes::native_funding::Error,T)>{
++        let (sender,receiver)=match oneshot::channel_native(scope,bytes::native_funding::IpcCharge::Control){Ok(pair)=>pair,Err(error)=>return Err((error,value))};
++        match self.inner.send_current(Envelope(Some((value,Callback::no_retry(sender)))),scope){
++            Ok(())=>Ok(receiver),Err((error,mut envelope))=>{let (value,callback)=envelope.0.take().expect("same unused envelope");callback.discard_unused();drop(receiver);Err((error,value))}
++        }
++    }
++    pub(crate) fn send_current_reserve(&mut self,value:T,scope:&bytes::native_funding::ScopeRef)
++        ->Result<oneshot::Receiver<Result<crate::client::conn::http2::NativeCurrentStreamReservation,crate::Error>>,(bytes::native_funding::Error,T)>{
++        let (sender,receiver)=match oneshot::channel_native(scope,bytes::native_funding::IpcCharge::Control){Ok(pair)=>pair,Err(error)=>return Err((error,value))};
++        match self.inner.send_current(Envelope(Some((value,Callback::native_reserve(sender)))),scope){
++            Ok(())=>Ok(receiver),Err((error,mut envelope))=>{let (value,callback)=envelope.0.take().expect("same unused envelope");callback.discard_unused();drop(receiver);Err((error,value))}
+         }
+     }
+ }
+@@ -339,7 +382,7 @@
+         #[pin]
+         pub(crate) when: ResponseFutMap<B, E>,
+         #[pin]
+-        pub(crate) call_back: Option<Callback<Request<B>, Response<Incoming>>>,
++        pub(crate) call_back: Option<Callback<crate::client::conn::http2::ClientCommand<B>, Response<Incoming>>>,
+     }
+ }
+ 
+@@ -378,7 +421,12 @@
+                 Poll::Ready(())
+             }
+             Poll::Ready(Err((error, message))) => {
+-                call_back.send(Err(TrySendError { error, message }));
++                call_back.send(Err(TrySendError {
++                    error,
++                    // Same ordinary unsent request ownership, now in the
++                    // existing factored command. No copy, Box, RPC or retry.
++                    message: message.map(crate::client::conn::http2::ClientCommand::request),
++                }));
+                 Poll::Ready(())
+             }
+         }
+--- /dev/null
++++ b/src/client/dispatch/native.rs
+@@ -0,0 +1,215 @@
++//! One actual pointer-only dispatch FIFO. This is source ownership, never a
++//! payer, current/Source constructor or native/profile admission witness.
++use super::{Callback,Envelope};
++use bytes::native_funding::{AllocationRequest,Charge,ConnectionControlScopeRef,Error,IpcCharge,RequestedLayout,Role,ScopeRef};
++use std::{alloc::Layout,mem::ManuallyDrop,ptr::NonNull,task::{Context,Poll}};
++use tokio::sync::mpsc::{self,NativeMessagePtr};
++
++pub(super) enum Tx<T,U>{
++    Ordinary(mpsc::UnboundedSender<Envelope<T,U>>),
++    Native{sender:mpsc::UnboundedSender<NativeMessagePtr>,codec:Codec<T,U>},
++}
++pub(super) enum Rx<T,U>{
++    Ordinary(mpsc::UnboundedReceiver<Envelope<T,U>>),
++    Native{receiver:mpsc::UnboundedReceiver<NativeMessagePtr>,codec:Codec<T,U>},
++}
++// These concrete function items are installed ONLY by the actual Send source
++// constructor. The generic ordinary API retains support for non-Send values.
++pub(super) struct Codec<T,U>{
++    ordinary:fn(Envelope<T,U>)->NativeMessagePtr,
++    current:fn(Envelope<T,U>,&ScopeRef)->Result<NativeMessagePtr,(Error,Envelope<T,U>)>,
++    unused:fn(NativeMessagePtr)->Envelope<T,U>,
++    receive:fn(NativeMessagePtr)->(T,Callback<T,U>),
++}
++impl<T,U> Copy for Codec<T,U>{}
++impl<T,U> Clone for Codec<T,U>{fn clone(&self)->Self{*self}}
++impl<T,U> Clone for Tx<T,U>{fn clone(&self)->Self{match self{Self::Ordinary(sender)=>Self::Ordinary(sender.clone()),Self::Native{sender,codec}=>Self::Native{sender:sender.clone(),codec:*codec}}}}
++
++pub(super) fn channel<T:Send+'static,U:Send+'static>()->(Tx<T,U>,Rx<T,U>){
++    let (sender,receiver)=mpsc::unbounded_channel();let codec=Codec{ordinary:ordinary::<T,U>,current:current::<T,U>,unused:unused::<T,U>,receive:receive::<T,U>};
++    (Tx::Native{sender,codec},Rx::Native{receiver,codec})
++}
++#[derive(Clone)]
++pub(crate) struct Origin{sender:mpsc::UnboundedSender<NativeMessagePtr>,want:want::SharedGiver}
++impl Origin{
++    pub(crate) fn is_closed(&self)->bool{self.sender.is_closed()||self.want.is_canceled()}
++    pub(crate) fn is_same_source(&self,other:&Self)->bool{self.sender.same_channel(&other.sender)}
++    pub(crate) fn try_adopt(&self,base:&ConnectionControlScopeRef,keeper:&mut Option<want::native::Retirement>)->Result<(),Error>{
++        self.sender.try_adopt_connection_base(base)?;
++        let actual=self.want.native_is_original(&self.want,base as &dyn std::any::Any).map_err(map_want_error)?;
++        if actual{return if keeper.is_some(){Ok(())}else{Err(Error::UnknownOwnership)};}
++        if keeper.is_some(){return Err(Error::UnknownOwnership);}
++        let actual=want_requested_layouts()?;
++        // SAFETY: only this actual named source/origin cold-install path
++        // classifies these exact pure connection controls. No generic payload.
++        let scope=unsafe{base.as_source_scope()};
++        let fee=scope.reserve_request(AllocationRequest{actual:&actual,ipc:IpcCharge::Control})?;
++        let owner=Box::new(WantOwner{base:Some(base.clone()),fee:ManuallyDrop::new(Some(fee))});
++        // SAFETY: actual same Want and h2 objects came from ONE inherited-IO
++        // source factory; caller checked expected h2 before this function. Arc
++        // and actual Owner Box were paid BEFORE Box/adopt; returned keeper is
++        // immediately retained OUTSIDE actual transport Roots in fixed slots.
++        match unsafe{self.want.try_adopt_prepaid_owner(&self.want,base as &dyn std::any::Any,owner)}{
++            Ok(value)=>{*keeper=Some(value);Ok(())},
++            Err((error,owner))=>{owner.discard_uninstalled();Err(map_want_error(error))},
++        }
++    }
++}
++impl<T,U> Tx<T,U>{
++    pub(super) fn origin(&self,want:&want::SharedGiver)->Option<Origin>{match self{Self::Native{sender,..}=>Some(Origin{sender:sender.clone(),want:want.clone()}),_=>None}}
++    pub(super) fn send(&self,envelope:Envelope<T,U>)->Result<(),Envelope<T,U>>{
++        match self{
++            Self::Ordinary(sender)=>sender.send(envelope).map_err(|error|error.0),
++            Self::Native{sender,codec}=>sender.send_source_pointer((codec.ordinary)(envelope)).map_err(|(_,pointer)|(codec.unused)(pointer)),
++        }
++    }
++    pub(super) fn send_current(&self,envelope:Envelope<T,U>,scope:&ScopeRef)->Result<(),(Error,Envelope<T,U>)>{
++        match self{
++            Self::Ordinary(_)=>Err((Error::UnknownOwnership,envelope)),
++            Self::Native{sender,codec}=>{
++                let pointer=(codec.current)(envelope,scope)?;
++                sender.send_native_pointer(pointer).map_err(|(error,pointer)|(error,(codec.unused)(pointer)))
++            }
++        }
++    }
++}
++impl<T,U> Rx<T,U>{
++    pub(super) fn close(&mut self){match self{Self::Ordinary(receiver)=>receiver.close(),Self::Native{receiver,..}=>receiver.close()}}
++    pub(super) fn poll_recv(&mut self,cx:&mut Context<'_>)->Poll<Option<(T,Callback<T,U>)>>{
++        match self{
++            Self::Ordinary(receiver)=>receiver.poll_recv(cx).map(|item|item.map(|mut envelope|envelope.0.take().expect("ordinary source envelope"))),
++            Self::Native{receiver,codec}=>receiver.poll_recv(cx).map(|item|item.map(codec.receive)),
++        }
++    }
++
++}
++struct Cell<T,U>{
++    envelope:Option<Envelope<T,U>>,
++    fee:ManuallyDrop<Option<Charge>>,
++    scope:ManuallyDrop<Option<ScopeRef>>,
++}
++pub(crate) fn requested<T,U>()->[RequestedLayout;1]{[RequestedLayout{role:Role::Backing,layout:Layout::new::<Cell<T,U>>()}]}
++pub(crate) struct Guard{pointer:NonNull<()>,destroy:unsafe fn(NonNull<()>)}
++// SAFETY: only the private Send source constructor creates these affine guards.
++unsafe impl Send for Guard{}
++impl Drop for Guard{fn drop(&mut self){unsafe{(self.destroy)(self.pointer)};}}
++fn ordinary<T:Send+'static,U:Send+'static>(envelope:Envelope<T,U>)->NativeMessagePtr{
++    pointer(Box::new(Cell{envelope:Some(envelope),fee:ManuallyDrop::new(None),scope:ManuallyDrop::new(None)}))
++}
++fn current<T:Send+'static,U:Send+'static>(envelope:Envelope<T,U>,scope:&ScopeRef)->Result<NativeMessagePtr,(Error,Envelope<T,U>)>{
++    let actual=requested::<T,U>();
++    // This private HTTP2 reserve/reserved command contains only owned handles
++    // to separately-funded headers/body bytes. Legacy scoped bootstrap is not
++    // selected by the native caller; it uses direct same-h2 PING instead.
++    let fee=match scope.reserve_request(AllocationRequest{actual:&actual,ipc:IpcCharge::Control}){Ok(fee)=>fee,Err(error)=>return Err((error,envelope))};
++    Ok(pointer(Box::new(Cell{envelope:Some(envelope),fee:ManuallyDrop::new(Some(fee)),scope:ManuallyDrop::new(Some(scope.clone()))})))
++}
++fn pointer<T:Send+'static,U:Send+'static>(cell:Box<Cell<T,U>>)->NativeMessagePtr{
++    let pointer=NonNull::from(Box::leak(cell)).cast();
++    // SAFETY: exact unique Send Cell and consuming destructor remain paired.
++    unsafe{NativeMessagePtr::from_source_raw(pointer,destroy::<T,U>)}
++}
++#[inline(never)]
++#[allow(clippy::boxed_local)]
++fn unbox<T,U>(cell:Box<Cell<T,U>>)->Cell<T,U>{*cell}
++unsafe fn destroy<T,U>(pointer:NonNull<()>){
++    // SAFETY: this exact paired source codec exclusively owns the actual Box.
++    let mut cell=unbox(unsafe{Box::from_raw(pointer.cast::<Cell<T,U>>().as_ptr())});
++    drop(cell.envelope.take());
++    drop(unsafe{ManuallyDrop::take(&mut cell.fee)});drop(unsafe{ManuallyDrop::take(&mut cell.scope)});
++}
++fn unused<T,U>(pointer:NativeMessagePtr)->Envelope<T,U>{
++    let pointer=unsafe{pointer.into_source_raw()};let mut cell=unbox(unsafe{Box::from_raw(pointer.cast::<Cell<T,U>>().as_ptr())});
++    let envelope=cell.envelope.take().expect("same unused source envelope");
++    drop(unsafe{ManuallyDrop::take(&mut cell.fee)});drop(unsafe{ManuallyDrop::take(&mut cell.scope)});envelope
++}
++fn receive<T,U>(pointer:NativeMessagePtr)->(T,Callback<T,U>){
++    let pointer=unsafe{pointer.into_source_raw()};let cell=unsafe{&mut *pointer.cast::<Cell<T,U>>().as_ptr()};
++    let mut envelope=cell.envelope.take().expect("actual source envelope");let (value,mut callback)=envelope.0.take().expect("actual source parts");
++    // The actual Cell Box and all its original charge/scope stay owned by this
++    // affine Callback guard through dispatch/response/cancel, not refunded at
++    // queue pop. The payload's external backings retain independent owners.
++    callback.native=Some(Guard{pointer,destroy:destroy::<T,U>});(value,callback)
++}
++
++
++fn map_want_error(error:want::native::Error)->Error{match error{want::native::Error::Busy=>Error::Refused,want::native::Error::Layout=>Error::Capacity,want::native::Error::Foreign=>Error::ScopeMismatch,want::native::Error::Installed=>Error::UnknownOwnership}}
++struct WantOwner{base:Option<ConnectionControlScopeRef>,fee:ManuallyDrop<Option<Charge>>}
++pub(crate) fn want_requested_layouts()->Result<[RequestedLayout;2],Error>{
++    Ok([RequestedLayout{role:Role::Shared,layout:want::native::requested_arc_layout().map_err(map_want_error)?},
++        RequestedLayout{role:Role::Backing,layout:Layout::new::<WantOwner>()}])
++}
++// SAFETY: only the exact independently compiled source-family/actual-origin
++// gate above issues this actual Box. Same-original lookup only compares the
++// existing canonical Scope Arc; it allocates and locks NOTHING under TryLock.
++unsafe impl want::native::Owner for WantOwner{
++    fn same_original(&self,original:&dyn std::any::Any)->bool{original.downcast_ref::<ConnectionControlScopeRef>().is_some_and(|actual|self.base.as_ref().is_some_and(|base|base.is_same_scope(actual)))}
++    fn destroy(self:Box<Self>){
++        #[inline(never)]#[allow(clippy::boxed_local)]fn unbox(value:Box<WantOwner>)->WantOwner{*value}
++        let mut owner=unbox(self);let fee=unsafe{ManuallyDrop::take(&mut owner.fee)};drop(owner.base.take());drop(owner);drop(fee);
++    }
++    fn discard_uninstalled(self:Box<Self>){
++        // Only actual want API Err returns this NEVER-published prospective
++        // owner. Free its actual Box before returning those genuinely unused
++        // claims; an installed prefix is NEVER routed through this callback.
++        #[inline(never)]#[allow(clippy::boxed_local)]fn unbox(value:Box<WantOwner>)->WantOwner{*value}
++        let mut owner=unbox(self);let fee=unsafe{ManuallyDrop::take(&mut owner.fee)};drop(owner.base.take());drop(owner);drop(fee);
++    }
++}
++
++#[cfg(test)]
++mod tests{
++    use super::*;
++    use bytes::native_funding::{AllocationOwner,AllocationScope};
++    use std::{alloc::{GlobalAlloc,System},sync::{Arc,Mutex,atomic::{AtomicBool,AtomicUsize,Ordering}}};
++    static SERIAL:Mutex<()>=Mutex::new(());
++    static SIZE:AtomicUsize=AtomicUsize::new(0);static ALIGN:AtomicUsize=AtomicUsize::new(0);static POINTER:AtomicUsize=AtomicUsize::new(0);
++    static ALLOCS:AtomicUsize=AtomicUsize::new(0);static PAID:AtomicBool=AtomicBool::new(false);static BEFORE:AtomicUsize=AtomicUsize::new(0);static FREED:AtomicBool=AtomicBool::new(false);
++    struct Observed;
++    // SAFETY: unchanged System calls; only one exact source allocation is
++    // observed, and physical free is recorded AFTER the real deallocator.
++    unsafe impl GlobalAlloc for Observed{
++        unsafe fn alloc(&self,layout:Layout)->*mut u8{let pointer=unsafe{System.alloc(layout)};
++            if !pointer.is_null()&&SIZE.load(Ordering::Acquire)==layout.size()&&ALIGN.load(Ordering::Acquire)==layout.align(){
++                if !PAID.load(Ordering::Acquire){BEFORE.fetch_add(1,Ordering::AcqRel);}ALLOCS.fetch_add(1,Ordering::AcqRel);let _=POINTER.compare_exchange(0,pointer as usize,Ordering::AcqRel,Ordering::Acquire);
++            }pointer}
++        unsafe fn dealloc(&self,pointer:*mut u8,layout:Layout){unsafe{System.dealloc(pointer,layout)};if POINTER.load(Ordering::Acquire)==pointer as usize{FREED.store(true,Ordering::Release);}}
++    }
++    #[global_allocator]static ALLOCATOR:Observed=Observed;
++    struct Original{live:AtomicUsize,refuse:AtomicBool}
++    struct Paid(Arc<Original>,usize);
++    // SAFETY: finite exact component scope; actual complete Envelope Cell Box
++    // must physically free before its concrete fee owner returns any credit.
++    unsafe impl AllocationOwner for Paid{fn destroy(self:Box<Self>){
++        #[inline(never)]#[allow(clippy::boxed_local)]fn unbox(value:Box<Paid>)->Paid{*value}
++        let owner=unbox(self);assert!(FREED.load(Ordering::Acquire));owner.0.live.fetch_sub(owner.1,Ordering::AcqRel);
++    }}
++    // SAFETY: isolated private source Cell/explicit control fixture only, not
++    // native application currency/source/origin/profile or complete transport.
++    unsafe impl AllocationScope for Original{
++        fn reserve(&self,_:&[RequestedLayout])->Result<Charge,Error>{Err(Error::ScopeMismatch)}
++        fn reserve_request(self:Arc<Self>,request:AllocationRequest<'_>)->Result<Charge,Error>{
++            if self.refuse.load(Ordering::Acquire){return Err(Error::Refused);}
++            let expected=requested::<usize,usize>();
++            if request.ipc!=IpcCharge::Control||request.actual.len()!=1||request.actual[0].role!=expected[0].role||request.actual[0].layout!=expected[0].layout{return Err(Error::InvalidRequest);}
++            let size=expected[0].layout.size();self.live.fetch_add(size,Ordering::AcqRel);PAID.store(true,Ordering::Release);
++            Ok(unsafe{Charge::from_prepaid_owner(Box::new(Paid(self,size)))})
++        }
++    }
++    fn begin(){let layout=requested::<usize,usize>()[0].layout;SIZE.store(layout.size(),Ordering::Release);ALIGN.store(layout.align(),Ordering::Release);POINTER.store(0,Ordering::Release);ALLOCS.store(0,Ordering::Release);PAID.store(false,Ordering::Release);BEFORE.store(0,Ordering::Release);FREED.store(false,Ordering::Release);}
++    #[test]
++    fn actual_current_envelope_cell_paid_before_box_same_callback_keeps_outer_until_system_free_then_credit(){
++        let _serial=SERIAL.lock().unwrap();let original=Arc::new(Original{live:AtomicUsize::new(0),refuse:AtomicBool::new(false)});
++        let scope=unsafe{ScopeRef::from_prepaid_scope(original.clone())};let (reply,mut result)=tokio::sync::oneshot::channel();begin();
++        let pointer=current::<usize,usize>(Envelope(Some((17,Callback::no_retry(reply)))),&scope).unwrap_or_else(|_|panic!("actual current Cell original payment"));assert_eq!(BEFORE.load(Ordering::Acquire),0);assert_eq!(ALLOCS.load(Ordering::Acquire),1);
++        let (value,callback)=receive::<usize,usize>(pointer);assert_eq!(value,17);assert!(original.live.load(Ordering::Acquire)>0);assert!(!FREED.load(Ordering::Acquire),"popping/moving data does NOT destroy or refinance actual outer Cell");
++        callback.send(Ok(29));assert!(FREED.load(Ordering::Acquire));assert_eq!(original.live.load(Ordering::Acquire),0);assert_eq!(result.try_recv().unwrap().unwrap(),29);SIZE.store(0,Ordering::Release);
++    }
++    #[test]
++    fn actual_current_envelope_refusal_returns_same_unused_value_and_constructs_no_cell_or_fallback(){
++        let _serial=SERIAL.lock().unwrap();let original=Arc::new(Original{live:AtomicUsize::new(0),refuse:AtomicBool::new(true)});
++        let scope=unsafe{ScopeRef::from_prepaid_scope(original.clone())};let (reply,result)=tokio::sync::oneshot::channel();begin();
++        let (error,mut envelope)=current(Envelope(Some((71usize,Callback::<usize,usize>::no_retry(reply)))),&scope).unwrap_err();assert_eq!(error,Error::Refused);
++        assert_eq!(ALLOCS.load(Ordering::Acquire),0);assert_eq!(original.live.load(Ordering::Acquire),0);let (value,callback)=envelope.0.take().unwrap();assert_eq!(value,71);callback.discard_unused();drop(result);SIZE.store(0,Ordering::Release);
++    }
++}
+--- a/src/error.rs
++++ b/src/error.rs
+@@ -29,9 +29,14 @@
+ /// on**. They may come from private internal dependencies, and are subject to
+ /// change at any moment.
+ pub struct Error {
+-    inner: Box<ErrorImpl>,
+-}
+-
++    inner: ErrorRepr,
++}
++
++// The ordinary representation remains ONE pointer and preserves its original
++// owned Box. The native constructor-refusal sentinel owns no Box/heap/cause.
++struct ErrorRepr(Option<Box<ErrorImpl>>);
++static NATIVE_REFUSED:ErrorImpl=ErrorImpl{kind:Kind::Canceled,cause:None};
++impl std::ops::Deref for ErrorRepr{type Target=ErrorImpl;fn deref(&self)->&ErrorImpl{match &self.0{Some(inner)=>inner,None=>&NATIVE_REFUSED}}}
+ struct ErrorImpl {
+     kind: Kind,
+     cause: Option<Cause>,
+@@ -172,6 +177,12 @@
+ pub(super) struct TimedOut;
+ 
+ impl Error {
++    #[cfg(all(feature="native-current-funding",feature="client",feature="http2"))]
++    pub(crate) fn new_native_refused()->Self{Self{inner:ErrorRepr(None)}}
++    /// Whether this is the allocation-free named native-constructor refusal.
++    /// It conveys no payer, current, source or admission authority.
++    #[cfg(all(feature="native-current-funding",feature="client",feature="http2"))]
++    pub fn is_native_constructor_refused(&self)->bool{self.inner.0.is_none()}
+     /// Returns true if this was an HTTP parse error.
+     ///
+     /// This can be caused by a malformed HTTP message, an invalid header,
+@@ -322,12 +333,15 @@
+ 
+     pub(super) fn new(kind: Kind) -> Error {
+         Error {
+-            inner: Box::new(ErrorImpl { kind, cause: None }),
++            inner: ErrorRepr(Some(Box::new(ErrorImpl { kind, cause: None }))),
+         }
+     }
+ 
+     pub(super) fn with<C: Into<Cause>>(mut self, cause: C) -> Error {
+-        self.inner.cause = Some(cause.into());
++        if let Some(inner)=self.inner.0.as_mut(){inner.cause=Some(cause.into());}
++        // Static native refusal cannot allocate a new diagnostic/cause after
++        // its original constructor budget was refused; ordinary behavior above
++        // is unchanged. The native fixed caller consumes this exact sentinel.
+         self
+     }
+ 
 --- a/src/proto/h2/client.rs
 +++ b/src/proto/h2/client.rs
 @@ -32,7 +32,10 @@
@@ -303,176 +1261,115 @@
                          Ok(ok) => ok,
                          Err(err) => {
                              debug!("client send request error: {}", err);
---- a/src/client/dispatch.rs
-+++ b/src/client/dispatch.rs
-@@ -3,7 +3,7 @@
- use std::{future::Future, pin::Pin};
+--- a/src/proto/h2/mod.rs
++++ b/src/proto/h2/mod.rs
+@@ -7,8 +7,8 @@
+ use bytes::Buf;
+ use futures_core::ready;
+ use h2::SendStream;
+-use http::header::{HeaderName, CONNECTION, TRANSFER_ENCODING, UPGRADE};
+ use http::HeaderMap;
++use http::header::{CONNECTION, HeaderName, TRANSFER_ENCODING, UPGRADE};
+ use pin_project_lite::pin_project;
  
- #[cfg(feature = "http2")]
--use http::{Request, Response};
-+use http::Response;
- #[cfg(feature = "http2")]
- use http_body::Body;
- #[cfg(feature = "http2")]
-@@ -154,6 +154,21 @@
-             .map_err(|mut e| (e.0).0.take().expect("envelope not dropped").0)
-     }
- 
-+    pub(crate) fn send_native_reserve(
-+        &mut self,
-+        val: T,
-+    ) -> Result<
-+        oneshot::Receiver<
-+            Result<crate::client::conn::http2::NativeCurrentStreamReservation, crate::Error>,
-+        >,
-+        T,
-+    > {
-+        let (tx, rx) = oneshot::channel();
-+        self.inner
-+            .send(Envelope(Some((val, Callback::NativeReserve(Some(tx))))))
-+            .map(move |_| rx)
-+            .map_err(|mut error| (error.0).0.take().expect("envelope not dropped").0)
-+    }
-     pub(crate) fn send(&mut self, val: T) -> Result<Promise<U>, T> {
-         let (tx, rx) = oneshot::channel();
-         self.inner
-@@ -228,6 +243,14 @@
+ use crate::body::Body;
+@@ -283,6 +283,14 @@
  }
  
- pub(crate) enum Callback<T, U> {
-+    #[cfg(feature = "http2")]
-+    NativeReserve(
-+        Option<
-+            oneshot::Sender<
-+                Result<crate::client::conn::http2::NativeCurrentStreamReservation, crate::Error>,
-+            >,
-+        >,
-+    ),
-     #[allow(unused)]
-     Retry(Option<oneshot::Sender<Result<U, TrySendError<T>>>>),
-     NoRetry(Option<oneshot::Sender<Result<U, crate::Error>>>),
-@@ -236,6 +259,12 @@
- impl<T, U> Drop for Callback<T, U> {
-     fn drop(&mut self) {
-         match self {
-+            #[cfg(feature = "http2")]
-+            Callback::NativeReserve(tx) => {
-+                if let Some(tx) = tx.take() {
-+                    let _ = tx.send(Err(dispatch_gone()));
-+                }
-+            }
-             Callback::Retry(tx) => {
-                 if let Some(tx) = tx.take() {
-                     let _ = tx.send(Err(TrySendError {
-@@ -267,6 +296,7 @@
-     #[cfg(feature = "http2")]
-     pub(crate) fn is_canceled(&self) -> bool {
-         match *self {
-+            Callback::NativeReserve(Some(ref tx)) => tx.is_closed(),
-             Callback::Retry(Some(ref tx)) => tx.is_closed(),
-             Callback::NoRetry(Some(ref tx)) => tx.is_closed(),
-             _ => unreachable!(),
-@@ -275,14 +305,39 @@
- 
-     pub(crate) fn poll_canceled(&mut self, cx: &mut Context<'_>) -> Poll<()> {
-         match *self {
-+            #[cfg(feature = "http2")]
-+            Callback::NativeReserve(Some(ref mut tx)) => tx.poll_closed(cx),
-             Callback::Retry(Some(ref mut tx)) => tx.poll_closed(cx),
-             Callback::NoRetry(Some(ref mut tx)) => tx.poll_closed(cx),
-             _ => unreachable!(),
-         }
-     }
- 
-+    #[cfg(feature = "http2")]
-+    pub(crate) fn send_native_reserved(
-+        mut self,
-+        val: Result<crate::client::conn::http2::NativeCurrentStreamReservation, crate::Error>,
-+    ) {
-+        if let Callback::NativeReserve(ref mut tx) = self {
-+            let _ = tx
-+                .take()
-+                .expect("native reserve sender not consumed")
-+                .send(val);
-+        }
-+    }
-     pub(crate) fn send(mut self, val: Result<U, TrySendError<T>>) {
-         match self {
-+            #[cfg(feature = "http2")]
-+            Callback::NativeReserve(ref mut tx) => {
-+                let error = match val {
-+                    Err(error) => error.error,
-+                    Ok(_) => dispatch_gone(),
-+                };
-+                let _ = tx
-+                    .take()
-+                    .expect("native reserve sender not consumed")
-+                    .send(Err(error));
-+            }
-             Callback::Retry(ref mut tx) => {
-                 let _ = tx
-                     .take()
-@@ -339,7 +394,7 @@
-         #[pin]
-         pub(crate) when: ResponseFutMap<B, E>,
-         #[pin]
--        pub(crate) call_back: Option<Callback<Request<B>, Response<Incoming>>>,
-+        pub(crate) call_back: Option<Callback<crate::client::conn::http2::ClientCommand<B>, Response<Incoming>>>,
-     }
- }
- 
-@@ -378,7 +433,12 @@
-                 Poll::Ready(())
-             }
-             Poll::Ready(Err((error, message))) => {
--                call_back.send(Err(TrySendError { error, message }));
-+                call_back.send(Err(TrySendError {
-+                    error,
-+                    // Same ordinary unsent request ownership, now in the
-+                    // existing factored command. No copy, Box, RPC or retry.
-+                    message: message.map(crate::client::conn::http2::ClientCommand::request),
-+                }));
-                 Poll::Ready(())
-             }
-         }
---- a/src/body/incoming.rs
-+++ b/src/body/incoming.rs
-@@ -100,6 +100,16 @@
- const WANT_READY: usize = 2;
- 
- impl Incoming {
-+    /// Preserve the actual h2 original binding before a caller erases this
-+    /// Incoming body. Ordinary bodies return None; no carrier Arc is created.
-+    #[cfg(all(feature = "http2", any(feature = "client", feature = "server")))]
-+    pub fn native_current_read_binding(&self) -> Option<h2::native_read::NativeCurrentReadBinding> {
-+        match &self.kind {
-+            Kind::H2 { recv, .. } => recv.native_current_read_binding(),
+ impl<B: Buf> Buf for SendBuf<B> {
++    #[cfg(feature = "native-current-funding")]
++    fn native_funding_scope(&self) -> Option<&bytes::native_funding::ScopeRef> {
++        match self {
++            Self::Buf(value) => value.native_funding_scope(),
 +            _ => None,
 +        }
 +    }
 +
-     /// Create a `Body` stream with an associated sender half.
-     ///
-     /// Useful when wanting to stream chunks from another thread.
+     #[inline]
+     fn remaining(&self) -> usize {
+         match *self {
+@@ -318,3 +326,19 @@
+         }
+     }
+ }
++
++#[cfg(feature = "native-current-funding")]
++pub(crate) fn native_send_frame_current_requested_layouts<D>()
++-> [bytes::native_funding::RequestedLayout; 1] {
++    h2::native_connection_origin::NativeConnectionOrigin::send_frame_current_requested_layouts::<
++        SendBuf<D>,
++    >()
++}
++
++#[cfg(feature = "native-current-funding")]
++pub(crate) fn native_encoder_current_requested_layouts<D>()
++-> [bytes::native_funding::RequestedLayout; 2] {
++    h2::native_connection_origin::NativeConnectionOrigin::encoder_current_requested_layouts::<
++        SendBuf<D>,
++    >()
++}
 --- a/src/proto/h2/server.rs
 +++ b/src/proto/h2/server.rs
-@@ -42,6 +42,7 @@
+@@ -11,21 +11,21 @@
+ use http::{Method, Request};
+ use pin_project_lite::pin_project;
+ 
+-use super::{ping, PipeToSendStream, SendBuf};
++use super::{PipeToSendStream, SendBuf, ping};
+ use crate::body::{Body, Incoming as IncomingBody};
+ use crate::common::date;
+ use crate::common::io::Compat;
+ use crate::common::time::Time;
+ use crate::ext::Protocol;
+ use crate::headers;
++use crate::proto::Dispatched;
+ use crate::proto::h2::ping::Recorder;
+-use crate::proto::Dispatched;
+ use crate::rt::bounds::{Http2ServerConnExec, Http2UpgradedExec};
+ use crate::rt::{Read, Write};
+ use crate::service::HttpService;
+ 
++use crate::Response;
+ use crate::upgrade::{OnUpgrade, Pending, Upgraded};
+-use crate::Response;
+ 
+ // Our defaults are chosen for the "majority" case, which usually are not
+ // resource constrained, and so the spec default of 64kb can be too limiting
+@@ -42,6 +42,8 @@
  
  #[derive(Clone, Debug)]
  pub(crate) struct Config {
 +    pub(crate) native_current_read: Option<h2::native_read::NativeCurrentReadHook>,
++    pub(crate) native_epoch_stream_scope: Option<bytes::native_funding::ScopeRef>,
      pub(crate) adaptive_window: bool,
      pub(crate) initial_conn_window_size: u32,
      pub(crate) initial_stream_window_size: u32,
-@@ -61,6 +62,7 @@
+@@ -61,6 +63,8 @@
  impl Default for Config {
      fn default() -> Config {
          Config {
 +            native_current_read: None,
++            native_epoch_stream_scope: None,
              adaptive_window: false,
              initial_conn_window_size: DEFAULT_CONN_WINDOW,
              initial_stream_window_size: DEFAULT_STREAM_WINDOW,
-@@ -133,6 +135,9 @@
+@@ -90,6 +94,7 @@
+         service: S,
+         state: State<T, B>,
+         date_header: bool,
++        native_epoch_stream_scope:Option<bytes::native_funding::ScopeRef>,
+         close_pending: bool
+     }
+ }
+@@ -115,6 +120,7 @@
+     conn: Connection<Compat<T>, SendBuf<B::Data>>,
+     closing: Option<crate::Error>,
+     date_header: bool,
++    native_epoch_stream_scope: Option<bytes::native_funding::ScopeRef>,
+ }
+ 
+ impl<T, S, B, E> Server<T, S, B, E>
+@@ -133,6 +139,9 @@
          timer: Time,
      ) -> Server<T, S, B, E> {
          let mut builder = h2::server::Builder::default();
@@ -482,27 +1379,314 @@
          builder
              .initial_window_size(config.initial_stream_window_size)
              .initial_connection_window_size(config.initial_conn_window_size)
+@@ -178,6 +187,7 @@
+             },
+             service,
+             date_header: config.date_header,
++            native_epoch_stream_scope: config.native_epoch_stream_scope.clone(),
+             close_pending: false,
+         }
+     }
+@@ -227,6 +237,7 @@
+                         conn,
+                         closing: None,
+                         date_header: me.date_header,
++                        native_epoch_stream_scope: me.native_epoch_stream_scope.clone(),
+                     })
+                 }
+                 State::Serving(ref mut srv) => {
+@@ -278,6 +289,45 @@
+ 
+                         let is_connect = req.method() == Method::CONNECT;
+                         let (mut parts, stream) = req.into_parts();
++                        let current_scope = stream
++                            .native_current_read_binding()
++                            .map(|binding| binding.physical_scope());
++                        let native_current = current_scope.is_some();
++                        let native_scope =
++                            current_scope.or_else(|| self.native_epoch_stream_scope.clone());
++                        // Native fixed routes cannot enter the ordinary CONNECT
++                        // pending/upgrade/queue constructors before payment.
++                        if is_connect && native_current {
++                            respond.send_reset(h2::Reason::PROTOCOL_ERROR);
++                            continue;
++                        }
++                        let native_constructor = if let Some(scope) = native_scope.as_ref() {
++                            let actual = [bytes::native_funding::RequestedLayout {
++                                role: bytes::native_funding::Role::Backing,
++                                layout: std::alloc::Layout::new::<H2Stream<S::Future, B, E>>(),
++                            }];
++                            let request = bytes::native_funding::AllocationRequest {
++                                actual: &actual,
++                                ipc: bytes::native_funding::IpcCharge::Control,
++                            };
++                            // SAFETY: literal source constructor, actual fixed
++                            // Incoming binding; source-qualified caller selects
++                            // exact Router/F/Body/Executor before native use.
++                            match scope.reserve_source_request(unsafe {
++                                bytes::native_funding::SourceAllocationRequest::from_source(
++                                    bytes::native_funding::SourceOperation::HyperServerStream,
++                                    request,
++                                )
++                            }) {
++                                Ok(charge) => Some(charge),
++                                Err(_) => {
++                                    respond.send_reset(h2::Reason::REFUSED_STREAM);
++                                    continue;
++                                }
++                            }
++                        } else {
++                            None
++                        };
+                         let (mut req, connect_parts) = if !is_connect {
+                             (
+                                 Request::from_parts(
+@@ -315,6 +365,8 @@
+                             respond,
+                             self.date_header,
+                             exec.clone(),
++                            native_scope,
++                            native_constructor,
+                         );
+ 
+                         exec.execute_h2stream(fut);
+@@ -364,6 +416,7 @@
+ 
+ pin_project! {
+     #[allow(missing_debug_implementations)]
++    /// The actual HTTP/2 stream future; native construction retains its original scope.
+     pub struct H2Stream<F, B, E>
+     where
+         B: Body,
+@@ -373,6 +426,8 @@
+         state: H2StreamState<F, B>,
+         date_header: bool,
+         exec: E,
++        native_scope:Option<bytes::native_funding::ScopeRef>,
++        native_constructor:Option<bytes::native_funding::Charge>,
+     }
+ }
+ 
+@@ -410,13 +465,26 @@
+         respond: SendResponse<SendBuf<B::Data>>,
+         date_header: bool,
+         exec: E,
++        native_scope: Option<bytes::native_funding::ScopeRef>,
++        native_constructor: Option<bytes::native_funding::Charge>,
+     ) -> H2Stream<F, B, E> {
+         H2Stream {
+             reply: respond,
+             state: H2StreamState::Service { fut, connect_parts },
+             date_header,
+             exec,
+-        }
++            native_scope,
++            native_constructor,
++        }
++    }
++}
++impl<F, B: Body, E> crate::server::conn::http2::native_task_sealed::Sealed for H2Stream<F, B, E> {}
++impl<F, B: Body, E> crate::server::conn::http2::NativeHttp2ServerTask for H2Stream<F, B, E> {
++    fn native_task_scope(&self) -> Option<bytes::native_funding::ScopeRef> {
++        self.native_scope.clone()
++    }
++    fn take_native_constructor_work(&mut self) -> Option<bytes::native_funding::Charge> {
++        self.native_constructor.take()
+     }
+ }
+ 
+@@ -490,7 +558,9 @@
+                             if headers::content_length_parse_all(res.headers())
+                                 .map_or(false, |len| len != 0)
+                             {
+-                                warn!("h2 successful response to CONNECT request with body not supported");
++                                warn!(
++                                    "h2 successful response to CONNECT request with body not supported"
++                                );
+                                 me.reply.send_reset(h2::Reason::INTERNAL_ERROR);
+                                 return Poll::Ready(Err(crate::Error::new_user_header()));
+                             }
+@@ -499,7 +569,9 @@
+                                 .remove(::http::header::CONTENT_LENGTH)
+                                 .is_some()
+                             {
+-                                warn!("successful response to CONNECT request disallows content-length header");
++                                warn!(
++                                    "successful response to CONNECT request disallows content-length header"
++                                );
+                             }
+                             let send_stream = reply!(me, res, false);
+                             let (h2_up, up_task) = super::upgrade::pair(
+--- a/src/proto/h2/upgrade.rs
++++ b/src/proto/h2/upgrade.rs
+@@ -1,19 +1,19 @@
+ use std::future::Future;
+ use std::io::Cursor;
+ use std::pin::Pin;
++use std::sync::Arc;
+ use std::sync::atomic::{AtomicBool, Ordering};
+-use std::sync::Arc;
+ use std::task::{Context, Poll};
+ 
+ use atomic_waker::AtomicWaker;
+ use bytes::{Buf, Bytes};
+ use futures_channel::{mpsc, oneshot};
+-use futures_core::{ready, Stream};
++use futures_core::{Stream, ready};
+ use h2::{Reason, RecvStream, SendStream};
+ use pin_project_lite::pin_project;
+ 
++use super::SendBuf;
+ use super::ping::Recorder;
+-use super::SendBuf;
+ use crate::rt::{Read, ReadBufCursor, Write};
+ 
+ pub(super) fn pair<B>(
+@@ -135,7 +135,7 @@
+                         Poll::Ready(Some(Ok(0))) => {}
+                         Poll::Ready(Some(Ok(_))) => break true,
+                         Poll::Ready(Some(Err(e))) => {
+-                            return Poll::Ready(Err(crate::Error::new_body_write(e)))
++                            return Poll::Ready(Err(crate::Error::new_body_write(e)));
+                         }
+                         Poll::Ready(None) => {
+                             // None means the stream is no longer in a
+@@ -160,7 +160,7 @@
+                     ))));
+                 }
+                 Poll::Ready(Err(err)) => {
+-                    return Poll::Ready(Err(crate::Error::new_body_write(err)))
++                    return Poll::Ready(Err(crate::Error::new_body_write(err)));
+                 }
+                 Poll::Pending => (),
+             }
+@@ -237,7 +237,7 @@
+                 match ready!(self.recv_stream.poll_data(cx)) {
+                     None => return Poll::Ready(Ok(())),
+                     Some(Ok(buf)) if buf.is_empty() && !self.recv_stream.is_end_stream() => {
+-                        continue
++                        continue;
+                     }
+                     Some(Ok(buf)) => {
+                         self.ping.record_data(buf.len());
+@@ -250,7 +250,7 @@
+                                 Err(std::io::Error::new(std::io::ErrorKind::BrokenPipe, e))
+                             }
+                             _ => Err(h2_to_io_error(e)),
+-                        })
++                        });
+                     }
+                 }
+             };
+@@ -351,3 +351,15 @@
+         std::io::Error::new(std::io::ErrorKind::Other, e)
+     }
+ }
++
++// Ordinary upgrades keep their original executor behavior. Qualified native
++// fixed routes reject CONNECT before these pending/queue constructors.
++impl<B> crate::server::conn::http2::native_task_sealed::Sealed for UpgradedSendStreamTask<B> {}
++impl<B> crate::server::conn::http2::NativeHttp2ServerTask for UpgradedSendStreamTask<B> {
++    fn native_task_scope(&self) -> Option<bytes::native_funding::ScopeRef> {
++        None
++    }
++    fn take_native_constructor_work(&mut self) -> Option<bytes::native_funding::Charge> {
++        None
++    }
++}
 --- a/src/server/conn/http2.rs
 +++ b/src/server/conn/http2.rs
-@@ -17,6 +17,8 @@
+@@ -17,6 +17,34 @@
  use crate::rt::bounds::Http2ServerConnExec;
  use crate::service::HttpService;
  use crate::{common::time::Time, rt::Timer};
 +
-+pub use h2::native_read::{NativeCurrentReadBinding, NativeCurrentReadError, NativeCurrentReadHook, NativeCurrentReadResolver};
++pub use h2::native_connection_origin::{NativeConnectionOrigin, NativeInnerRetirement};
++pub use h2::native_read::{
++    NativeCurrentReadBinding, NativeCurrentReadError, NativeCurrentReadHook,
++    NativeCurrentReadResolver, NativePingEpochStage, NativePingOrdinaryStageProof,
++    NativePingReadScope, NativePingSelectorStorage, NativePingStagePriorCustody, NativeServerLane,
++};
++
++/// The actual sealed fixed stream type for readonly source Task quantities.
++/// Its constructor/fields remain private to the selected Hyper implementation.
++pub use crate::proto::h2::server::H2Stream as NativeH2StreamTask;
++pub(crate) mod native_task_sealed {
++    pub trait Sealed {}
++}
++/// Closed actual Hyper source tasks, never an arbitrary Future/Role grant.
++/// Only this source's real H2 stream and ordinary upgrade types implement it.
++pub trait NativeHttp2ServerTask: native_task_sealed::Sealed {
++    /// SAME current from the actual Incoming H2 binding, without a new issuer.
++    fn native_task_scope(&self) -> Option<bytes::native_funding::ScopeRef>;
++    /// Prior actual future-constructor invoice, consumed after the future moves
++    /// into a separately paid Task Cell or after the same uncalled future drops.
++    fn take_native_constructor_work(&mut self) -> Option<bytes::native_funding::Charge>;
++}
++/// Exact fixed source future layout. This readonly generic quantity does not
++/// qualify a caller: production selects its one concrete Router/Body/Executor.
++pub fn native_h2_server_stream_future_layout<F, B: Body, E>() -> std::alloc::Layout {
++    std::alloc::Layout::new::<crate::proto::h2::server::H2Stream<F, B, E>>()
++}
  
  pin_project! {
      /// A [`Future`](core::future::Future) representing an HTTP/2 connection, bound to a
-@@ -118,6 +120,12 @@
+@@ -43,6 +71,20 @@
+     exec: E,
+     timer: Time,
+     h2_builder: proto::h2::server::Config,
++}
++
++/// Exact source SEND queue Cell for the actual private SendBuf<D> wrapper.
++/// Layouts are quantities, never source/original admission or new allowances.
++#[cfg(feature = "native-current-funding")]
++pub fn native_h2_send_frame_current_requested_layouts<D>()
++-> [bytes::native_funding::RequestedLayout; 1] {
++    crate::proto::h2::native_send_frame_current_requested_layouts::<D>()
++}
++/// Exact independent DATA/CONT encoder Cells for the actual SendBuf<D>.
++#[cfg(feature = "native-current-funding")]
++pub fn native_h2_encoder_current_requested_layouts<D>()
++-> [bytes::native_funding::RequestedLayout; 2] {
++    crate::proto::h2::native_encoder_current_requested_layouts::<D>()
+ }
+ 
+ // ===== impl Connection =====
+@@ -118,6 +160,28 @@
              timer: Time::Empty,
              h2_builder: proto::h2::server::Config::default(),
          }
 +    }
 +
 +    /// Install the genuine same-connection original registry before serving.
++    /// Bind the SAME independently prepaid epoch/process scope for fixed
++    /// connection service tasks without a per-current Incoming binding.
++    ///
++    /// # Safety
++    /// The actual qualified server factory proves process-original ownership,
++    /// exact fixed service/Task families and complete source before construction.
++    /// This scope may never be another call's retained-current account.
++    pub unsafe fn native_epoch_stream_scope(
++        &mut self,
++        scope: bytes::native_funding::ScopeRef,
++    ) -> &mut Self {
++        self.h2_builder.native_epoch_stream_scope = Some(scope);
++        self
++    }
++
++    /// Attach the existing source-owned native request read resolver.
 +    pub fn native_current_read_hook(&mut self, hook: NativeCurrentReadHook) -> &mut Self {
 +        self.h2_builder.native_current_read = Some(hook);
 +        self
      }
  
      /// Configures the maximum number of pending reset streams allowed before a GOAWAY will be sent.
+@@ -322,3 +386,8 @@
+         Connection { conn: proto }
+     }
+ }
++
++pub use h2::native_read::{
++    NativeRawJobStreamBinding, NativeRawPrefixKind, NativeRawPrefixScope, NativeRawReadResolver,
++    NativeRawReadStageProof, NativeRawResponseRequired, NativeRawStagePriorCustody,
++};

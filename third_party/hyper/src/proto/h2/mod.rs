@@ -7,8 +7,8 @@ use std::task::{Context, Poll};
 use bytes::Buf;
 use futures_core::ready;
 use h2::SendStream;
-use http::header::{HeaderName, CONNECTION, TRANSFER_ENCODING, UPGRADE};
 use http::HeaderMap;
+use http::header::{CONNECTION, HeaderName, TRANSFER_ENCODING, UPGRADE};
 use pin_project_lite::pin_project;
 
 use crate::body::Body;
@@ -283,6 +283,14 @@ enum SendBuf<B> {
 }
 
 impl<B: Buf> Buf for SendBuf<B> {
+    #[cfg(feature = "native-current-funding")]
+    fn native_funding_scope(&self) -> Option<&bytes::native_funding::ScopeRef> {
+        match self {
+            Self::Buf(value) => value.native_funding_scope(),
+            _ => None,
+        }
+    }
+
     #[inline]
     fn remaining(&self) -> usize {
         match *self {
@@ -317,4 +325,20 @@ impl<B: Buf> Buf for SendBuf<B> {
             Self::None => 0,
         }
     }
+}
+
+#[cfg(feature = "native-current-funding")]
+pub(crate) fn native_send_frame_current_requested_layouts<D>()
+-> [bytes::native_funding::RequestedLayout; 1] {
+    h2::native_connection_origin::NativeConnectionOrigin::send_frame_current_requested_layouts::<
+        SendBuf<D>,
+    >()
+}
+
+#[cfg(feature = "native-current-funding")]
+pub(crate) fn native_encoder_current_requested_layouts<D>()
+-> [bytes::native_funding::RequestedLayout; 2] {
+    h2::native_connection_origin::NativeConnectionOrigin::encoder_current_requested_layouts::<
+        SendBuf<D>,
+    >()
 }

@@ -231,9 +231,9 @@ fn live_accounts_retired(registry: &Registry) {
 
 #[test]
 fn original_root_check_capture_refuses_a_b_and_aba_before_any_keytab_kdc_or_nn_activity() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         let baseline = ledger::HdfsAggregate::global()
             .begin_root()
             .unwrap()
@@ -309,9 +309,9 @@ fn original_root_check_capture_refuses_a_b_and_aba_before_any_keytab_kdc_or_nn_a
 
 #[test]
 fn application_root_check_uses_one_basic_info_and_one_admitted_listing_batch() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         for names in [vec![], vec!["a.parquet", "b.parquet"]] {
             let remaining = if names.is_empty() { 0 } else { 700 };
             let (registry, owner, request) = setup(
@@ -355,9 +355,9 @@ fn application_root_check_uses_one_basic_info_and_one_admitted_listing_batch() {
 
 #[test]
 fn application_root_check_preserves_native_leaf_outcomes_and_never_lists_a_refused_path() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         for (failure, expected) in [
             (NnFailure::NotDirectory, "notDirectory"),
             (NnFailure::NotFound, "notFound"),
@@ -396,9 +396,9 @@ fn application_root_check_preserves_native_leaf_outcomes_and_never_lists_a_refus
 
 #[test]
 fn application_root_check_cancel_and_midflight_edit_do_not_publish_old_proof() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         for action in 0..3 {
             let (registry, owner, request) = setup(
                 &host,
@@ -470,6 +470,7 @@ fn application_root_check_cancel_and_midflight_edit_do_not_publish_old_proof() {
 
 #[test]
 fn application_hdfs_source_browses_only_after_its_native_mount_gesture() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     use crate::workspace_browser::application::BrowserCommandKind;
     use crate::workspace_browser::wire::{
         BrowserCommandReceipt, BrowserEvent, BrowserEventBody, BrowserReceiptOutcome,
@@ -481,7 +482,7 @@ fn application_hdfs_source_browses_only_after_its_native_mount_gesture() {
     };
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
+
         let (registry, owner, request) = setup(&host,
             script(Ok(bytes(1, &status("", true))), vec![Ok(listing(&["a.parquet", "b.parquet"], 0))]), usize::MAX);
         let (mount, connection) = registry.configuration(&request.mount_id).await.unwrap();

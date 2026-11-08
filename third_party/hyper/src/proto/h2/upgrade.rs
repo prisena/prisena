@@ -1,19 +1,19 @@
 use std::future::Future;
 use std::io::Cursor;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll};
 
 use atomic_waker::AtomicWaker;
 use bytes::{Buf, Bytes};
 use futures_channel::{mpsc, oneshot};
-use futures_core::{ready, Stream};
+use futures_core::{Stream, ready};
 use h2::{Reason, RecvStream, SendStream};
 use pin_project_lite::pin_project;
 
-use super::ping::Recorder;
 use super::SendBuf;
+use super::ping::Recorder;
 use crate::rt::{Read, ReadBufCursor, Write};
 
 pub(super) fn pair<B>(
@@ -135,7 +135,7 @@ where
                         Poll::Ready(Some(Ok(0))) => {}
                         Poll::Ready(Some(Ok(_))) => break true,
                         Poll::Ready(Some(Err(e))) => {
-                            return Poll::Ready(Err(crate::Error::new_body_write(e)))
+                            return Poll::Ready(Err(crate::Error::new_body_write(e)));
                         }
                         Poll::Ready(None) => {
                             // None means the stream is no longer in a
@@ -160,7 +160,7 @@ where
                     ))));
                 }
                 Poll::Ready(Err(err)) => {
-                    return Poll::Ready(Err(crate::Error::new_body_write(err)))
+                    return Poll::Ready(Err(crate::Error::new_body_write(err)));
                 }
                 Poll::Pending => (),
             }
@@ -237,7 +237,7 @@ impl Read for H2Upgraded {
                 match ready!(self.recv_stream.poll_data(cx)) {
                     None => return Poll::Ready(Ok(())),
                     Some(Ok(buf)) if buf.is_empty() && !self.recv_stream.is_end_stream() => {
-                        continue
+                        continue;
                     }
                     Some(Ok(buf)) => {
                         self.ping.record_data(buf.len());
@@ -250,7 +250,7 @@ impl Read for H2Upgraded {
                                 Err(std::io::Error::new(std::io::ErrorKind::BrokenPipe, e))
                             }
                             _ => Err(h2_to_io_error(e)),
-                        })
+                        });
                     }
                 }
             };
@@ -349,5 +349,17 @@ fn h2_to_io_error(e: h2::Error) -> std::io::Error {
             .expect("h2 error reported io cause without an underlying io error")
     } else {
         std::io::Error::new(std::io::ErrorKind::Other, e)
+    }
+}
+
+// Ordinary upgrades keep their original executor behavior. Qualified native
+// fixed routes reject CONNECT before these pending/queue constructors.
+impl<B> crate::server::conn::http2::native_task_sealed::Sealed for UpgradedSendStreamTask<B> {}
+impl<B> crate::server::conn::http2::NativeHttp2ServerTask for UpgradedSendStreamTask<B> {
+    fn native_task_scope(&self) -> Option<bytes::native_funding::ScopeRef> {
+        None
+    }
+    fn take_native_constructor_work(&mut self) -> Option<bytes::native_funding::Charge> {
+        None
     }
 }

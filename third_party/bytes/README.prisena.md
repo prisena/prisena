@@ -203,3 +203,26 @@ complete full-capacity u8 backing, private Shared and invoice Layouts. Core may
 call it only as an explicitly selected source-family check; it never infers IPC,
 payment, provenance, ownership or Source authority from the matching layouts.
 Caller-supplied Control/Subshares remain independent and mandatory.
+
+
+## Prospective writer adoption quote, 2026-11-07
+
+`BytesMut::native_requested_layouts` still requires an already funded backing.
+The separate readonly `native_adoption_requested_layouts` quotes the prospective
+full private backing, Shared and Invoice for the actual object before adoption.
+A Vec view includes its original position and capacity. This getter creates no
+loan, origin, uniqueness proof or authority; the unsafe adoption entry retains
+all original custody and same-original checks. The h2 output caller first pays
+that complete old backing with explicit IPC, then adopts and performs any paid
+growth. Calling the funded-only getter before adoption had rejected every first
+actually scoped HEADERS write.
+
+Two actual default-std primary source tests pass for a 137-byte Vec with a
+13-byte consumed prefix, and a shared 257-byte ordinary buffer. Shared aliases
+refuse before debit, original refusal leaves the same ordinary bytes live, and
+actual private pointer/Layout/generation observation proves backing, Shared and
+Invoice free before original credit. The actual h2 public suite passes all 15
+cases, including the four client raw-header tests which first exposed the writer
+bug. These are source/component observations, not complete codec/caller/native
+Reader qualification or a positive Source profile. Full original feature-mode,
+source and application gates remain independently required.

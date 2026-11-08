@@ -5922,6 +5922,7 @@ dependencies = [
  "hmac 0.12.1",
  "http",
  "krb5",
+ "libc",
  "prisena-format-plugin-contract",
  "prisena-format-plugin-host",
  "prisena-format-worker-runtime",
@@ -6082,9 +6083,13 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "futures-util",
+ "http-body",
+ "hyper",
  "krb5",
  "libc",
+ "prisena-core",
  "prisena-format-plugin-contract",
+ "prisena-format-plugin-host",
  "prisena-hdfs-auth",
  "prisena-hdfs-contract",
  "prisena-hdfs-dn",
@@ -6092,6 +6097,7 @@ dependencies = [
  "prisena-hdfs-mapped-storage",
  "prisena-hdfs-nn",
  "prisena-worker-diagnostics",
+ "prost 0.14.4",
  "rustix",
  "serde",
  "serde_json",
@@ -6479,6 +6485,7 @@ dependencies = [
  "bytes",
  "chrono",
  "datafusion",
+ "libc",
  "object_store",
  "prisena-format-plugin-contract",
  "prisena-format-worker-runtime",
@@ -8419,8 +8426,6 @@ checksum = "61c41af27dd6d1e27b1b16b489db798443478cef1f06a660c96db617ba5de3b1"
 [[package]]
 name = "tauri"
 version = "2.11.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "667b20e2726d572dea2de7370da16e188eb06008faf9a92fab7cdc46791190b5"
 dependencies = [
  "anyhow",
  "bytes",
@@ -8590,8 +8595,6 @@ dependencies = [
 [[package]]
 name = "tauri-runtime"
 version = "2.11.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b0b4bc95aed361b0019067d189a1174a603d460d0f6c72606512d59fc9c12ec8"
 dependencies = [
  "cookie",
  "dpi",
@@ -8615,8 +8618,6 @@ dependencies = [
 [[package]]
 name = "tauri-runtime-wry"
 version = "2.11.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4e6fac707727b7a2f48e4ded90976324267371073edbb415ffb73bb0458d203f"
 dependencies = [
  "gtk",
  "http",
@@ -9072,9 +9073,8 @@ dependencies = [
 [[package]]
 name = "tower"
 version = "0.5.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ebe5ef63511595f1344e2d5cfa636d973292adc0eec1f0ad45fae9f0851ab1d4"
 dependencies = [
+ "bytes",
  "futures-core",
  "futures-util",
  "indexmap 2.14.0",
@@ -9488,8 +9488,6 @@ dependencies = [
 [[package]]
 name = "want"
 version = "0.3.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bfa7760aed19e106de2c7c0b581b509f2f25d3dacaf737cb82ac61bc6d760b0e"
 dependencies = [
  "try-lock",
 ]
@@ -10268,8 +10266,6 @@ checksum = "1ffae5123b2d3fc086436f8834ae3ab053a283cfac8fe0a0b8eaae044768a4c4"
 [[package]]
 name = "wry"
 version = "0.55.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "186f9871daa55fd9c016578b810d149de58367113db7fb72b462d2323ce19514"
 dependencies = [
  "base64 0.22.1",
  "block2",

@@ -233,6 +233,100 @@ impl SelectedNativeStartupQualification {
     }
 }
 
+/// Independent compiled Open selection. No Worker reply supplies these values.
+pub(super) fn select_compiled_open() -> Result<SelectedOpenProfile, OpenSelectionFailure> {
+    use prisena_format_plugin_contract::native_source_layouts as table;
+    use sha2::{Digest, Sha256};
+    table::check_target().map_err(|_| OpenSelectionFailure::Profile)?;
+    let format = table::compiled_native_hdfs_format_source_requirements("parquet")
+        .map_err(|_| OpenSelectionFailure::Profile)?;
+    let runtime = table::compiled_native_hdfs_open_source_requirements("parquet")
+        .map_err(|_| OpenSelectionFailure::Profile)?;
+    let role = |role| -> Result<Layout, OpenSelectionFailure> {
+        let mut matching = table::ROWS
+            .iter()
+            .filter(|row| row.family == "open-import" && row.role == role);
+        let row = matching.next().ok_or(OpenSelectionFailure::Layout)?;
+        if matching.next().is_some() || row.max_simultaneous != 1 || row.ipc_bytes != 0 {
+            return Err(OpenSelectionFailure::Layout);
+        }
+        let (size, align) = row.requested.ok_or(OpenSelectionFailure::Layout)?;
+        Layout::from_size_align(size, align).map_err(|_| OpenSelectionFailure::Layout)
+    };
+    let control = format
+        .control_bytes
+        .checked_add(runtime.control_bytes)
+        .ok_or(OpenSelectionFailure::Capacity)?;
+    let live = [
+        format.planning_bytes,
+        format.working_bytes,
+        format.quarantine_bytes,
+        control,
+        runtime.bootstrap.live_bytes,
+    ]
+    .into_iter()
+    .try_fold(0usize, |sum, n| {
+        sum.checked_add(n).ok_or(OpenSelectionFailure::Capacity)
+    })?;
+    let ipc = [
+        runtime.control_ipc_bytes,
+        format.quarantine_bytes,
+        runtime.output_ipc_bytes,
+        runtime.bootstrap.ipc_bytes,
+    ]
+    .into_iter()
+    .try_fold(0usize, |sum, n| {
+        sum.checked_add(n).ok_or(OpenSelectionFailure::Capacity)
+    })?;
+    if live > 64 * 1024 * 1024
+        || ipc > 64 * 1024 * 1024
+        || runtime.control_ipc_bytes > control
+        || format.metadata_digest == [0; 32]
+        || runtime.digest == [0; 32]
+    {
+        return Err(OpenSelectionFailure::Profile);
+    }
+    let mut digest = Sha256::new();
+    digest.update(b"prisena/parquet/hdfs/complete-open-profile/v1");
+    digest.update(format.metadata_digest);
+    digest.update(runtime.digest);
+    for value in [
+        runtime.bootstrap.live_bytes,
+        runtime.bootstrap.ipc_bytes,
+        format.planning_bytes,
+        format.working_bytes,
+        format.quarantine_bytes,
+        control,
+        runtime.control_ipc_bytes,
+        runtime.output_ipc_bytes,
+    ] {
+        digest.update((value as u64).to_be_bytes());
+    }
+    Ok(SelectedOpenProfile {
+        operation: "parquet.open.v1",
+        metadata_digest: format.metadata_digest,
+        execution_digest: digest.finalize().into(),
+        import_layouts: SelectedImportLayouts {
+            account: role("account")?,
+            source: role("source")?,
+            import_gate: role("import_gate")?,
+            readiness: role("readiness")?,
+            source_retirement: role("source_retirement")?,
+            import_retirement: role("import_retirement")?,
+            format_retirement: role("format_retirement")?,
+        },
+        format_bytes: [
+            format.planning_bytes,
+            format.working_bytes,
+            format.quarantine_bytes,
+            control,
+            runtime.control_ipc_bytes,
+            runtime.output_ipc_bytes,
+        ],
+        bootstrap: runtime.bootstrap,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

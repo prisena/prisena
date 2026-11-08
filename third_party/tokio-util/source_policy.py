@@ -3,7 +3,7 @@ from pathlib import Path
 import hashlib,json,tarfile,stat,difflib
 ROOT=Path(__file__).resolve().parent
 ARCHIVE_SHA="494815d09bf52b5548659851081238f0ca39ff638363907596da739561c62c52"
-PATCHED=("Cargo.toml","src/sync/mod.rs","src/sync/native_cancellation.rs")
+PATCHED = ('Cargo.toml', 'src/sync/cancellation_token.rs', 'src/sync/mod.rs', 'src/sync/mpsc.rs', 'src/sync/native_cancellation.rs', 'src/sync/reusable_box.rs')
 def sha(data):return hashlib.sha256(data).hexdigest()
 def originals():
  result={}

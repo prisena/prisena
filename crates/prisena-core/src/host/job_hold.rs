@@ -43,25 +43,26 @@ impl HostJobHold {
         ])
     }
     pub(super) fn prepay(original: &OperationAccount) -> Result<[Permit; 2], SelectedHostError> {
-        let [job, anchor] = Self::native_layouts().map_err(|_| {
-            SelectedHostError::new(
-                SelectedHostErrorCode::CapacityExceeded,
-                "native-job-backing",
-            )
+        let [job, anchor] = Self::native_layouts().map_err(|_| SelectedHostError {
+            code: SelectedHostErrorCode::CapacityExceeded,
+            subject: String::new(),
+            operation_failure: None,
         })?;
         Ok([
-            original.reserve_owned(job.size()).map_err(|_| {
-                SelectedHostError::new(
-                    SelectedHostErrorCode::CapacityExceeded,
-                    "native-job-backing",
-                )
-            })?,
-            original.reserve_owned(anchor.size()).map_err(|_| {
-                SelectedHostError::new(
-                    SelectedHostErrorCode::CapacityExceeded,
-                    "native-job-backing",
-                )
-            })?,
+            original
+                .reserve_owned(job.size())
+                .map_err(|_| SelectedHostError {
+                    code: SelectedHostErrorCode::CapacityExceeded,
+                    subject: String::new(),
+                    operation_failure: None,
+                })?,
+            original
+                .reserve_owned(anchor.size())
+                .map_err(|_| SelectedHostError {
+                    code: SelectedHostErrorCode::CapacityExceeded,
+                    subject: String::new(),
+                    operation_failure: None,
+                })?,
         ])
     }
     pub(super) fn native(job: HostChannelJob, payments: [Permit; 2]) -> Self {

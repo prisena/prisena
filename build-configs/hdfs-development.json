@@ -1,0 +1,9 @@
+{
+  "schemaVersion": "prisena-build-selection-v2",
+  "plugins": ["parquet"],
+  "formats": [],
+  "query": true,
+  "generate": ["parquet"],
+  "testControls": true,
+  "hdfsFundedCapture": true
+}

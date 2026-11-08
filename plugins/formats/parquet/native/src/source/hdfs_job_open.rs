@@ -71,3 +71,10 @@ pub(crate) fn capture_from_job(
         projection_limit: request.projection_limit,
     })
 }
+
+pub(crate) fn job_capture_source_layouts() -> [std::alloc::Layout; 2] {
+    [
+        std::alloc::Layout::new::<CompletedNativeHdfsOpen>(),
+        std::alloc::Layout::new::<DefaultOpen>(),
+    ]
+}

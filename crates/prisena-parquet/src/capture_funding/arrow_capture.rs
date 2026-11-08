@@ -12,6 +12,11 @@ use datafusion::parquet::schema::types::Type;
 use std::alloc::Layout;
 use std::sync::Arc;
 
+const ERROR_SOURCE_BYTES: usize = 179_989;
+pub(super) fn fixed_error_source_bytes() -> usize {
+    ERROR_SOURCE_BYTES
+}
+
 // Public type plus BOTH largest private ParquetField enum payloads and a tag.
 // This is a source upper, not private ABI reflection or an observed heap size.
 type PrivateFieldUpper = (
@@ -156,9 +161,9 @@ pub(super) fn construct<C: ParquetCaptureFunding>(
     let error_bytes = counts
         .names
         .checked_mul(6)
-        .and_then(|n| n.checked_add(179_989 + 20))
+        .and_then(|n| n.checked_add(ERROR_SOURCE_BYTES + 20))
         .and_then(|n| n.checked_mul(3))
-        .and_then(|n| n.checked_add(179_989))
+        .and_then(|n| n.checked_add(ERROR_SOURCE_BYTES))
         .and_then(|n| n.checked_mul(3))
         .ok_or(CaptureFundingError::Layout)?;
     let _errors = funding

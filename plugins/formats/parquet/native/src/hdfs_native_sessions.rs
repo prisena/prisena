@@ -421,16 +421,40 @@ impl Sessions {
             hdfs_retained::mint_current_payload(&current, encoded).map_err(Failure::Model)?;
         Ok(private_result)
     }
+    pub(crate) fn release_native_session(
+        &self,
+        id: &str,
+        original: &prisena_format_worker_runtime::HdfsExecutionHandle,
+    ) -> Result<(), prisena_format_worker_runtime::NativeHdfsSessionReleaseError> {
+        if !self.published.load(Ordering::Acquire) {
+            return Err(prisena_format_worker_runtime::NativeHdfsSessionReleaseError::Unknown);
+        }
+        self.store.release_native_session(id, original)
+    }
+    #[cfg(test)]
     pub(crate) fn release_session(&self, id: &str) {
         if self.published.load(Ordering::Acquire) {
             self.store.release_session(id);
         }
     }
+    #[cfg(test)]
     pub(crate) fn release_window(&self, window: &str) {
         if self.published.load(Ordering::Acquire) {
             self.store.release_window(window);
         }
     }
+}
+
+pub(crate) fn native_session_source_layouts()
+-> Result<prisena_plugin_sdk::hdfs_session_store::HdfsSessionSourceLayouts, HdfsSessionError> {
+    prisena_plugin_sdk::hdfs_session_store::hdfs_session_source_layouts::<Session>()
+}
+pub(crate) fn session_working_source_layouts() -> [std::alloc::Layout; 3] {
+    [
+        std::alloc::Layout::new::<Session>(),
+        std::alloc::Layout::new::<Sessions>(),
+        std::alloc::Layout::new::<Failure>(),
+    ]
 }
 
 #[cfg(test)]

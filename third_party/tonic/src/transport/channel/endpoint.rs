@@ -601,6 +601,27 @@ impl Endpoint {
         }
     }
 
+    /// Select the explicit named inherited-source service constructor with
+    /// the SAME supplied IO and required existing connect timeout. Other public
+    /// connect/lazy methods retain their original ordinary mapper/behavior.
+    /// This chooses only actual constructor layout; it grants no original,
+    /// account, scope, source/connector eligibility or native profile authority.
+    /// The named Host independently verifies exact connector/source origins,
+    /// once-inherited IO, trusted process and real original before adoption.
+    pub async fn connect_with_source_named_connector<C>(&self,connector:C)->Result<Channel,Error>
+    where C:Service<Uri>+Send+'static,
+        C::Response:rt::Read+rt::Write+Send+Unpin+'static,C::Future:Send,
+        crate::BoxError:From<C::Error>+Send,
+    {
+        // The selected named source's typed readiness path is connected-only:
+        // these finite actual options are checked at ordinary source birth,
+        // before any HDFS original/native fee. Generic ordinary APIs unchanged.
+        if self.origin.is_some()||self.timeout.is_some()||self.concurrency_limit.is_some()||self.rate_limit.is_some()||self.user_agent.is_some(){return Err(Error::from_source(std::io::Error::from(std::io::ErrorKind::InvalidInput)));}
+        let connect_timeout=self.connect_timeout.ok_or_else(||Error::from_source(std::io::Error::from(std::io::ErrorKind::InvalidInput)))?;
+        let mut connector=hyper_timeout::TimeoutConnector::new(self.connector(connector));
+        connector.set_connect_timeout(Some(connect_timeout));
+        Channel::connect_source_named(connector,self.clone()).await
+    }
     /// Connect with a custom connector lazily.
     ///
     /// This allows you to build a [Channel](struct.Channel.html) that uses a non-HTTP transport

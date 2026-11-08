@@ -401,3 +401,58 @@ pub use overview::CaptureProvenance;
 mod capture;
 mod read;
 pub use capture::{capture_for_session_from_random_access, capture_from_random_access};
+
+/// Actual funded-capture bookkeeping and canonical value source shapes. This
+/// getter grants no materializer/row/source authority and creates no owner.
+#[derive(Clone, Copy, Debug)]
+pub struct FundedCaptureSourceLayouts {
+    pub captured_subject_working: Layout,
+    pub captured_subject_arc: Layout,
+    pub allocation_entry: Layout,
+    pub initial_journal: Layout,
+    pub capture_loans_working: Layout,
+    pub capture_retirement_working: Layout,
+    pub funded_subject_working: Layout,
+    pub provenance_working: Layout,
+}
+pub fn funded_capture_source_layouts<L>()
+-> std::result::Result<FundedCaptureSourceLayouts, std::alloc::LayoutError> {
+    Ok(FundedCaptureSourceLayouts {
+        captured_subject_working: covered_subject::captured_subject_layout(),
+        captured_subject_arc: covered_subject::captured_subject_arc_layout::<L>()?,
+        allocation_entry: Layout::new::<Allocation<L>>(),
+        initial_journal: Layout::array::<Allocation<L>>(8)?,
+        capture_loans_working: Layout::new::<CaptureLoans<L>>(),
+        capture_retirement_working: Layout::new::<ParquetCaptureRetirement<L>>(),
+        funded_subject_working: Layout::new::<FundedParquetSubject<L>>(),
+        provenance_working: Layout::new::<CaptureProvenance<'static>>(),
+    })
+}
+
+/// Actual fixed source bounds used by the SAME materializer/Arrow/error paths.
+/// These are immutable source terms, not successful allocation observations.
+#[derive(Clone, Copy, Debug)]
+pub struct FundedCaptureSourceBounds {
+    pub materializer_error_context_bytes: usize,
+    pub materializer_error_fields: usize,
+    pub arrow_error_context_bytes: usize,
+    pub hint_fields: usize,
+    pub hint_depth: usize,
+    pub hint_error_context_bytes: usize,
+    pub schema_depth: usize,
+    pub page_scan_block_bytes: usize,
+}
+pub fn funded_capture_source_bounds() -> FundedCaptureSourceBounds {
+    let m = materializer::fixed_source_bounds();
+    let h = arrow_hint::fixed_source_bounds();
+    FundedCaptureSourceBounds {
+        materializer_error_context_bytes: m[0],
+        materializer_error_fields: m[1],
+        arrow_error_context_bytes: arrow_capture::fixed_error_source_bytes(),
+        hint_fields: h[0],
+        hint_depth: h[1],
+        hint_error_context_bytes: h[2],
+        schema_depth: prisena_parquet_admission::MAX_METADATA_SCHEMA_DEPTH,
+        page_scan_block_bytes: crate::inspection::RANDOM_ACCESS_PAGE_SCAN_BLOCK_BYTES as usize,
+    }
+}

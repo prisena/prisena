@@ -43,13 +43,13 @@
     },
     "checks/Cargo.lock": {
       "mode": "0o644",
-      "bytes": 242570,
-      "sha256": "48a30a617df96e244c1290f881396346eaaffa7bb65da1176941601afe222367"
+      "bytes": 242427,
+      "sha256": "5c7e864a7f02b7ef6f250cfe41aa03e284138ced44987271308e34631704c4f5"
     },
     "checks/Cargo.toml": {
       "mode": "0o644",
-      "bytes": 74640,
-      "sha256": "b68706253455a4e058b95a91ddd5c571e1ebe5dd2caafca004d1149ab07e524f"
+      "bytes": 74667,
+      "sha256": "7578c4f88acb27d4d4f7d2189b33205afe9e04dc31de5a2e2f6715b5b0fcf729"
     },
     "checks/source-primary/Cargo.lock": {
       "mode": "0o644",
@@ -58,8 +58,8 @@
     },
     "checks/source-primary/Cargo.toml": {
       "mode": "0o644",
-      "bytes": 76137,
-      "sha256": "0525f124e65858a51e2878310897b7e784b806efa55f6d0b90cb91874639453a"
+      "bytes": 76167,
+      "sha256": "0e0a432a875d7253ea90b22c539a6efc2a7218d22d39f08426e0ea1ddb598d69"
     },
     "checks/src/lib.rs": {
       "mode": "0o644",
@@ -73,13 +73,13 @@
     },
     "native-cancellation.patch": {
       "mode": "0o644",
-      "bytes": 9692,
-      "sha256": "a0703b8baf551b20e5a7d969547d801d9b2fdd002513dcceab54369662148fbc"
+      "bytes": 28457,
+      "sha256": "02214e1190831ba5283667512ebe608b9556ffefc1a0c49858b07604673334ed"
     },
     "source_policy.py": {
       "mode": "0o644",
-      "bytes": 1311,
-      "sha256": "9e40fb9606b12f991057fac7afa46e520a7800ddb54fd15b0775091ed3cee2e8"
+      "bytes": 1397,
+      "sha256": "3a4016a47c0720df2ac6664d3a1577467d84b6f2c73239af2f9b5cc049e84f8e"
     },
     "src/cfg.rs": {
       "mode": "0o644",
@@ -258,8 +258,8 @@
     },
     "src/sync/cancellation_token.rs": {
       "mode": "0o644",
-      "bytes": 17123,
-      "sha256": "e1e8131516deea5fc45131cad9e446e32353433941dd2418ab22b58a6113cb25"
+      "bytes": 18214,
+      "sha256": "0a585d41eb538ade136c693fa18335296acc888ec43a8aa97d1cea15f66d9149"
     },
     "src/sync/mod.rs": {
       "mode": "0o644",
@@ -268,8 +268,8 @@
     },
     "src/sync/mpsc.rs": {
       "mode": "0o644",
-      "bytes": 12603,
-      "sha256": "5e8124295e8a16a818cf89c019ec3b4b2ffba02366465ccd653ef45fc2b43109"
+      "bytes": 21404,
+      "sha256": "95c9b0b50cc1bed2aeee414932f0ec8a19f93c9002b14b3c9625807bb0d6d39d"
     },
     "src/sync/native_cancellation.rs": {
       "mode": "0o644",
@@ -283,8 +283,8 @@
     },
     "src/sync/reusable_box.rs": {
       "mode": "0o644",
-      "bytes": 5061,
-      "sha256": "491fced798b9961b1aba8d1603110584e4657f5e8f6aed0336557e7bb8c240bc"
+      "bytes": 8355,
+      "sha256": "27f8719f99bf47d30c4f4b87aaef65e8aa8ece836e30e210d8406988c07c92f5"
     },
     "src/sync/tests/loom_cancellation_token.rs": {
       "mode": "0o644",

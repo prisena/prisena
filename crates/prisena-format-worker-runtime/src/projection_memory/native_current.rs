@@ -13,6 +13,9 @@ struct Entry {
     id: u64,
     operation: Operation,
     next: Option<Box<Entry>>,
+    // SAME original's exact constructor invoice, returned only after this
+    // actual Entry Box frees. Source-free retained currents keep this None.
+    original: Option<crate::native_job_events::NativeInputPayment>,
 }
 #[derive(Default)]
 pub(super) struct Entries {
@@ -89,7 +92,14 @@ impl Detached {
         {
             return Err(PayloadMemoryError::Invariant);
         }
-        drop(entry);
+        let Entry {
+            id: _,
+            operation: _,
+            next,
+            original,
+        } = entry;
+        drop(next);
+        drop(original); // real Entry Box AND every entry child have gone
         Ok(control)
     }
 }
@@ -132,7 +142,47 @@ impl State {
         }
     }
 }
+/// Data-only audit of this ONE actual constructor attempt. No context, current,
+/// Source, permission or new operation can be extracted from it.
+pub(crate) struct NativePreparationIdentity {
+    ledger: Arc<PayloadMemoryLedger>,
+    operation: u64,
+}
+impl NativePreparationIdentity {
+    pub(crate) fn physically_retired(self) -> bool {
+        self.ledger
+            .update(|state| Ok(!state.fault && state.operation(self.operation).is_none()))
+            .unwrap_or(false)
+    }
+    pub(crate) fn poison(&self) {
+        let _ = self.ledger.update::<()>(|state| {
+            state.fault = true;
+            Err(PayloadMemoryError::Invariant)
+        });
+    }
+}
+impl ProjectionMemoryOwner {
+    pub(crate) fn preparation_identity(&self) -> NativePreparationIdentity {
+        NativePreparationIdentity {
+            ledger: self.inner.context.ledger.clone(),
+            operation: self.inner.context.operation,
+        }
+    }
+}
 impl PayloadMemoryLedger {
+    #[cfg(test)]
+    pub(crate) fn test_native_current_address(&self, context: &RetainedProjectionContext) -> usize {
+        assert!(std::ptr::eq(self, Arc::as_ptr(&context.operation.ledger)));
+        self.state
+            .lock()
+            .unwrap()
+            .native
+            .address(context.operation.operation)
+    }
+    #[cfg(test)]
+    pub(crate) fn test_native_retire_observer(&self, observer: fn()) {
+        *self.test_native_retire.lock().unwrap() = Some(observer);
+    }
     pub(crate) fn native_current_entry_layout() -> Layout {
         Layout::new::<Entry>()
     }
@@ -150,6 +200,60 @@ impl PayloadMemoryLedger {
         let control = Self::native_current_entry_layout().size() as u64;
         if live < control || live > self.limit || ipc == 0 || ipc > live {
             return Err(PayloadMemoryError::Capacity);
+        }
+        self.open_native_kind(cancellation.into(), Kind::Projection, (live, ipc), None)
+            .map(|inner| ProjectionMemoryOwner { inner })
+    }
+    /// Same established Open-result issuer and caps. Replace its ordinary
+    /// BTree bookkeeping with the SAME native intrusive Entry, paid by BOTH
+    /// the actual original's constructor invoice and the existing Worker
+    /// ledger before construction; neither one expands the other currency.
+    pub(crate) fn open_native_hdfs_result_receiver(
+        self: &Arc<Self>,
+        original: &crate::NativeJobEventOriginal,
+        actual: &crate::HdfsExecutionHandle,
+        cancellation: crate::retained_current::ProjectionCancellation,
+        origin: Arc<crate::timing::WorkerStageTiming>,
+    ) -> Result<(OpenResultMemoryOwner, OpenResultReceiver), PayloadMemoryError> {
+        if !original.belongs_to(actual) {
+            return Err(PayloadMemoryError::Foreign);
+        }
+        actual
+            .check_current()
+            .map_err(|_| PayloadMemoryError::Canceled)?;
+        let original = original
+            .reserve_request_input(Self::native_current_entry_layout(), 0)
+            .map_err(|_| PayloadMemoryError::Capacity)?;
+        let inner = self.open_native_kind(
+            cancellation,
+            Kind::OpenResult,
+            (self.limit, 0),
+            Some(original),
+        )?;
+        let receiver = OpenResultReceiver {
+            operation: inner.context.clone(),
+            origin,
+            _native_control: None,
+        };
+        Ok((OpenResultMemoryOwner { _inner: inner }, receiver))
+    }
+    fn open_native_kind(
+        self: &Arc<Self>,
+        cancellation: crate::retained_current::ProjectionCancellation,
+        kind: Kind,
+        limits: (u64, u64),
+        original: Option<crate::native_job_events::NativeInputPayment>,
+    ) -> Result<PayloadMemoryOwner, PayloadMemoryError> {
+        let (live, ipc) = limits;
+        let control = Self::native_current_entry_layout().size() as u64;
+        if live < control
+            || live > self.limit
+            || ipc > live
+            || (kind == Kind::Projection && (ipc == 0 || original.is_some()))
+            || (kind == Kind::OpenResult && (ipc != 0 || original.is_none()))
+            || kind == Kind::LiveReadResult
+        {
+            return Err(PayloadMemoryError::Foreign);
         }
         let operation = self.update(|state| {
             if state.fault {
@@ -186,7 +290,7 @@ impl PayloadMemoryLedger {
             state.native.head = Some(Box::new(Entry {
                 id,
                 operation: Operation {
-                    kind: Kind::Projection,
+                    kind,
                     open: true,
                     reserved: control,
                     leases: 0,
@@ -198,17 +302,17 @@ impl PayloadMemoryLedger {
                     }),
                 },
                 next: state.native.head.take(),
+                original,
             }));
             Ok(id)
         })?;
-        Ok(ProjectionMemoryOwner {
-            inner: PayloadMemoryOwner {
-                context: PayloadOperation {
-                    ledger: self.clone(),
-                    operation,
-                    cancellation,
-                    kind: Kind::Projection,
-                },
+        Ok(PayloadMemoryOwner {
+            context: PayloadOperation {
+                ledger: self.clone(),
+                operation,
+                cancellation,
+                kind,
+                native_deadline_ns: None,
             },
         })
     }
@@ -396,5 +500,118 @@ mod tests {
             ledger.open_native_current(CancellationToken::new(), control + 8, 8),
             Err(PayloadMemoryError::Invariant)
         ));
+    }
+}
+
+#[cfg(test)]
+mod native_open_receiver_tests {
+    use super::*;
+    std::thread_local! {
+        static ORIGINAL_BYTES:std::cell::Cell<usize>=const{std::cell::Cell::new(0)};
+        static ORIGINAL_CREDITS:std::cell::Cell<usize>=const{std::cell::Cell::new(0)};
+    }
+    struct Observe;
+    impl Drop for Observe {
+        fn drop(&mut self) {
+            crate::hdfs_bootstrap::set_subloan_credit_observer(None);
+        }
+    }
+    fn before_original_credit(live: usize, ipc: usize) {
+        if ipc == 0 && ORIGINAL_BYTES.with(|bytes| bytes.get()) == live {
+            assert!(
+                crate::hdfs_execution::tests::sender_deallocation::both_freed(),
+                "actual receiver Entry System-free must precede original constructor credit"
+            );
+            ORIGINAL_CREDITS.with(|credits| credits.set(credits.get() + 1));
+        }
+    }
+    #[test]
+    fn actual_native_open_receiver_uses_same_ledger_slot_and_original_fee_until_last_permit() {
+        let fixture = crate::job::tests::ReaderJoinFixture::new();
+        let (mut keeper, cancellation_control) = fixture.bind_component_record_a();
+        let original = fixture
+            .runtime
+            .native_event_original(1, "job-a")
+            .unwrap()
+            .unwrap();
+        let control = PayloadMemoryLedger::native_current_entry_layout().size();
+        let ledger = PayloadMemoryLedger::new(
+            (control + 8) as u64,
+            1,
+            CancellationToken::new(),
+            Arc::new(Notify::new()),
+        );
+        let before = fixture.bank.observed_source_subloans();
+        let (owner, receiver) = ledger
+            .open_native_hdfs_result_receiver(
+                &original,
+                &fixture.handle_a,
+                CancellationToken::new().into(),
+                Arc::new(crate::timing::WorkerStageTiming::default()),
+            )
+            .unwrap();
+        let address = ledger
+            .state
+            .lock()
+            .unwrap()
+            .native
+            .address(receiver.operation.operation);
+        let _watch = crate::hdfs_execution::tests::sender_deallocation::watch_two(address, address);
+        assert_eq!(
+            fixture.bank.observed_source_subloans().0,
+            before.0 + control
+        );
+        assert_eq!(ledger.usage().operations, 1);
+        assert_eq!(ledger.usage().reserved, control as u64);
+        assert!(
+            ledger.state.lock().unwrap().operations.is_empty(),
+            "native receiver cannot enter ordinary BTree"
+        );
+        let permit = receiver.reserve(8).unwrap();
+        let paid = fixture.bank.observed_source_subloans();
+        assert!(matches!(
+            ledger.open_native_hdfs_result_receiver(
+                &original,
+                &fixture.handle_a,
+                CancellationToken::new().into(),
+                Arc::new(crate::timing::WorkerStageTiming::default()),
+            ),
+            Err(PayloadMemoryError::Capacity)
+        ));
+        assert_eq!(
+            fixture.bank.observed_source_subloans(),
+            paid,
+            "refusal returns unused ctor invoice without a second Entry"
+        );
+        assert!(matches!(
+            ledger.open_native_hdfs_result_receiver(
+                &original,
+                &fixture.handle_b,
+                CancellationToken::new().into(),
+                Arc::new(crate::timing::WorkerStageTiming::default()),
+            ),
+            Err(PayloadMemoryError::Foreign)
+        ));
+        drop(owner);
+        assert_eq!(ledger.usage().operations, 1);
+        assert_eq!(fixture.bank.observed_source_subloans(), paid);
+        assert!(!crate::hdfs_execution::tests::sender_deallocation::both_freed());
+        ORIGINAL_BYTES.with(|bytes| bytes.set(control));
+        ORIGINAL_CREDITS.with(|credits| credits.set(0));
+        crate::hdfs_bootstrap::set_subloan_credit_observer(Some(before_original_credit));
+        let _observe = Observe;
+        drop(permit);
+        assert_eq!(ORIGINAL_CREDITS.with(|credits| credits.get()), 1);
+        assert!(crate::hdfs_execution::tests::sender_deallocation::both_freed());
+        assert_eq!(fixture.bank.observed_source_subloans(), before);
+        assert_eq!(ledger.usage().operations, 0);
+        assert_eq!(ledger.usage().reserved, 0);
+        assert!(!ledger.usage().fault);
+        drop(receiver);
+        fixture.remove_component_record_a();
+        drop(original);
+        drop(cancellation_control);
+        assert!(keeper.try_retire());
+        assert!(!fixture.handle_a.usage().fault);
     }
 }

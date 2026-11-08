@@ -19,6 +19,8 @@ pub(crate) struct Tx<T> {
 
     #[cfg(all(feature = "native-current-funding", not(loom)))]
     physical: crate::native_current_funding::NativePhysical,
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    native_first: AtomicPtr<Block<T>>,
 }
 
 /// List queue receive handle
@@ -52,8 +54,19 @@ pub(crate) enum TryPopResult<T> {
 }
 
 pub(crate) fn channel<T>() -> (Tx<T>, Rx<T>) {
-    // Create the initial block shared between the tx and rx halves.
-    let initial_block = Block::new(0);
+    channel_from_initial(Block::new(0))
+}
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub(crate) fn channel_source_native<T>(
+    scope: &bytes::native_funding::ScopeRef,
+) -> Result<(Tx<T>, Rx<T>), bytes::native_funding::Error> {
+    Ok(channel_from_initial(Block::new_source_native(
+        0,
+        scope,
+        bytes::native_funding::IpcCharge::Control,
+    )?))
+}
+fn channel_from_initial<T>(initial_block: Box<Block<T>>) -> (Tx<T>, Rx<T>) {
     let initial_block_ptr = Box::into_raw(initial_block);
 
     let tx = Tx {
@@ -61,6 +74,8 @@ pub(crate) fn channel<T>() -> (Tx<T>, Rx<T>) {
         tail_position: AtomicUsize::new(0),
         #[cfg(all(feature = "native-current-funding", not(loom)))]
         physical: crate::native_current_funding::NativePhysical::new(),
+        #[cfg(all(feature = "native-current-funding", not(loom)))]
+        native_first: AtomicPtr::new(initial_block_ptr),
     };
 
     let head = NonNull::new(initial_block_ptr).unwrap();
@@ -153,6 +168,103 @@ impl<T> Tx<T> {
         }
     }
 
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    fn source_target(
+        &self,
+        slot: usize,
+        scope: &bytes::native_funding::ScopeRef,
+    ) -> Result<NonNull<Block<T>>, bytes::native_funding::Error> {
+        let mut ptr = self.block_tail.load(Acquire);
+        let target = block::start_index(slot);
+        loop {
+            let current = unsafe { &*ptr };
+            current.adopt_source_native(scope, bytes::native_funding::IpcCharge::Control)?;
+            if current.is_at_index(target) {
+                return Ok(unsafe { NonNull::new_unchecked(ptr) });
+            }
+            ptr = match current.load_next(Acquire) {
+                Some(next) => next.as_ptr(),
+                None => {
+                    let mut paid = unsafe {
+                        NonNull::new_unchecked(Box::into_raw(Block::new_source_native(
+                            target,
+                            scope,
+                            bytes::native_funding::IpcCharge::Control,
+                        )?))
+                    };
+                    match unsafe { current.try_push(&mut paid, AcqRel, Acquire) } {
+                        Ok(()) => paid.as_ptr(),
+                        Err(next) => {
+                            unsafe { Block::destroy(paid) };
+                            next.as_ptr()
+                        }
+                    }
+                }
+            };
+        }
+    }
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    pub(crate) fn try_push_source_native(
+        &self,
+        value: T,
+        scope: &bytes::native_funding::ScopeRef,
+    ) -> Result<(), (bytes::native_funding::Error, T)> {
+        let _physical = self.physical.read();
+        loop {
+            let slot = self.tail_position.load(Acquire);
+            let target = match self.source_target(slot, scope) {
+                Ok(target) => target,
+                Err(error) => return Err((error, value)),
+            };
+            // Reserve/construct closing capacity BEFORE claiming this item.
+            // Last Sender Drop never allocates an unpaid next Block.
+            if let Err(error) = self.source_target(slot.wrapping_add(1), scope) {
+                return Err((error, value));
+            }
+            if self
+                .tail_position
+                .compare_exchange(slot, slot.wrapping_add(1), Acquire, Acquire)
+                .is_err()
+            {
+                continue;
+            }
+            let actual = self.find_block(slot);
+            debug_assert_eq!(actual, target);
+            unsafe { actual.as_ref().write(slot, value) };
+            return Ok(());
+        }
+    }
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    pub(crate) fn close_source_prepaid(
+        &self,
+        scope: &bytes::native_funding::ScopeRef,
+    ) -> Result<(), bytes::native_funding::Error> {
+        let _physical = self.physical.read();
+        let slot = self.tail_position.load(Acquire);
+        let target = block::start_index(slot);
+        let mut ptr = self.block_tail.load(Acquire);
+        loop {
+            let block = unsafe { &*ptr };
+            if block.is_at_index(target) {
+                if !block.source_is_paid(scope) {
+                    return Err(bytes::native_funding::Error::UnknownOwnership);
+                }
+                if self
+                    .tail_position
+                    .compare_exchange(slot, slot.wrapping_add(1), Acquire, Acquire)
+                    .is_err()
+                {
+                    return Err(bytes::native_funding::Error::UnknownOwnership);
+                }
+                unsafe { block.tx_close() };
+                return Ok(());
+            }
+            ptr = block
+                .load_next(Acquire)
+                .ok_or(bytes::native_funding::Error::UnknownOwnership)?
+                .as_ptr();
+        }
+    }
     /// Closes the send half of the list.
     ///
     /// Similar process as pushing a value, but instead of writing the value &
@@ -486,6 +598,8 @@ impl<T> Rx<T> {
 
                 // Update the free list head
                 self.free_head = next_block.unwrap();
+                #[cfg(all(feature = "native-current-funding", not(loom)))]
+                tx.native_first.store(self.free_head.as_ptr(), Release);
 
                 // Push the emptied block onto the back of the queue, making it
                 // available to senders.
@@ -525,5 +639,110 @@ impl<T> fmt::Debug for Rx<T> {
             .field("index", &self.index)
             .field("free_head", &self.free_head)
             .finish()
+    }
+}
+
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+impl Tx<super::NativeMessagePtr> {
+    pub(super) fn try_adopt_connection_base(
+        &self,
+        base: &bytes::native_funding::ConnectionControlScopeRef,
+    ) -> Result<(), bytes::native_funding::Error> {
+        let _physical = self.physical.write();
+        // This snapshot is updated by the receiver in the SAME exclusive
+        // physical gate before recycling/free. Unlike tail, it covers ALL live
+        // earlier/recycled blocks without borrowing the receiver's UnsafeCell.
+        let first = self.native_first.load(Acquire);
+        let mut pointer = NonNull::new(first);
+        while let Some(block) = pointer {
+            // SAFETY: exclusive physical gate excludes every link/free writer.
+            let block = unsafe { block.as_ref() };
+            block.check_connection_base(base)?;
+            pointer = block.load_next(Acquire);
+        }
+        pointer = NonNull::new(first);
+        while let Some(block) = pointer {
+            // SAFETY: same physical gate retains the complete chain above.
+            let block = unsafe { block.as_ref() };
+            block.adopt_connection_base(base)?;
+            pointer = block.load_next(Acquire);
+        }
+        // Ensure the actual next close slot is already paid. Closing after a
+        // successful checked send never allocates a hidden ordinary Block.
+        self.ensure_connection_block(self.tail_position.load(Acquire), base)?;
+        Ok(())
+    }
+
+    // Caller holds the existing physical read/write guard. Payment precedes
+    // each actual new Block constructor, including racing losing candidates.
+    fn ensure_connection_block(
+        &self,
+        slot: usize,
+        base: &bytes::native_funding::ConnectionControlScopeRef,
+    ) -> Result<NonNull<Block<super::NativeMessagePtr>>, bytes::native_funding::Error> {
+        let target = block::start_index(slot);
+        let mut pointer = self.block_tail.load(Acquire);
+        loop {
+            // SAFETY: source physical guard excludes receiver recycle/free.
+            let current = unsafe { &*pointer };
+            current.adopt_connection_base(base)?;
+            if current.is_at_index(target) {
+                // SAFETY: source block_tail and next links are never null.
+                return Ok(unsafe { NonNull::new_unchecked(pointer) });
+            }
+            pointer = match current.load_next(Acquire) {
+                Some(next) => next.as_ptr(),
+                None => {
+                    let new = Block::new_connection_base(target, base)?;
+                    // SAFETY: actual paid Box allocation is non-null, unique
+                    // and not yet linked; its invoice stays with the Block.
+                    let mut new = unsafe { NonNull::new_unchecked(Box::into_raw(new)) };
+                    // SAFETY: source physical guard retains current/new; this
+                    // is the existing source list's sole publication operation.
+                    match unsafe { current.try_push(&mut new, AcqRel, Acquire) } {
+                        Ok(()) => new.as_ptr(),
+                        Err(next) => {
+                            // SAFETY: losing actual paid Box was never linked;
+                            // its complete Block is freed before its invoice.
+                            unsafe { Block::destroy(new) };
+                            next.as_ptr()
+                        }
+                    }
+                }
+            };
+        }
+    }
+
+    pub(super) fn try_push_connection_base(
+        &self,
+        value: super::NativeMessagePtr,
+        base: &bytes::native_funding::ConnectionControlScopeRef,
+    ) -> Result<(), (bytes::native_funding::Error, super::NativeMessagePtr)> {
+        let _physical = self.physical.read();
+        loop {
+            let slot = self.tail_position.load(Acquire);
+            let found = match self.ensure_connection_block(slot, base) {
+                Ok(found) => found,
+                Err(error) => return Err((error, value)),
+            };
+            // Actual next slot includes a possible final sender close marker.
+            // Reserve its complete backing BEFORE claiming this message slot.
+            if let Err(error) = self.ensure_connection_block(slot.wrapping_add(1), base) {
+                return Err((error, value));
+            }
+            if self
+                .tail_position
+                .compare_exchange(slot, slot.wrapping_add(1), Acquire, Acquire)
+                .is_err()
+            {
+                continue;
+            }
+            let actual = self.find_block(slot);
+            debug_assert_eq!(actual, found);
+            // SAFETY: this successful SAME tail claim uniquely owns the slot;
+            // no fallible work or second semaphore reservation follows it.
+            unsafe { actual.as_ref().write(slot, value) };
+            return Ok(());
+        }
     }
 }

@@ -130,6 +130,13 @@ impl Bytes {
         core::ptr::eq(self.vtable, BytesMut::native_shared_vtable())
             && unsafe { BytesMut::native_bytes_is_funded(self.data.load(Ordering::Acquire)) }
     }
+    /// Check an already held immutable alias for this SAME existing canonical
+    /// original. This only reads the append-only invoice chain: no adoption,
+    /// payment, allocation, scope creation or native Source eligibility occurs.
+    pub fn has_only_native_scope(&self, scope: &crate::native_funding::ScopeRef) -> bool {
+        core::ptr::eq(self.vtable, BytesMut::native_shared_vtable())
+            && unsafe { BytesMut::native_bytes_has_only_scope(self.data.load(Ordering::Acquire), scope) }
+    }
     /// Independently pay the full actual backing/header before another original
     /// operation's first use of this already funded immutable alias.
     pub fn try_attach_native_scope(
@@ -728,6 +735,13 @@ impl Clone for Bytes {
 }
 
 impl Buf for Bytes {
+    fn native_funding_scope(&self) -> Option<&crate::native_funding::ScopeRef> {
+        if !core::ptr::eq(self.vtable, BytesMut::native_shared_vtable()) { return None; }
+        // SAFETY: this held immutable native Bytes alias keeps Shared and its
+        // append-only published invoices alive throughout the returned &self
+        // borrow. No scope/Arc/loan is constructed, cloned or cached here.
+        unsafe { BytesMut::native_bytes_single_scope_ref(&self.data) }
+    }
     #[inline]
     fn remaining(&self) -> usize {
         self.len()

@@ -35,6 +35,21 @@ pub enum HdfsReaderStartupError {
     UnsupportedPlatform,
 }
 
+impl HdfsReaderStartupError {
+    /// Fixed path-free diagnostic for the Reader-only native stderr syscall.
+    pub fn startup_diagnostic_bytes(&self) -> &'static [u8] {
+        match self {
+            Self::Environment => b"hdfsReaderStartup:environment\n",
+            Self::Descriptor => b"hdfsReaderStartup:descriptor\n",
+            Self::Deadline => b"hdfsReaderStartup:deadline\n",
+            Self::Transport => b"hdfsReaderStartup:transport\n",
+            Self::Protocol => b"hdfsReaderStartup:protocol\n",
+            Self::Confinement => b"hdfsReaderStartup:confinement\n",
+            Self::UnsupportedPlatform => b"hdfsReaderStartup:unsupportedPlatform\n",
+        }
+    }
+}
+
 impl std::fmt::Display for HdfsReaderStartupError {
     fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         output.write_str(match self {
@@ -89,6 +104,19 @@ unsafe fn fixed_reader_role(argument: *const libc::c_char) -> bool {
     true
 }
 
+/// Affine evidence that the SAME prepaid temporary check-FD slot is empty.
+/// No public constructor, Clone, descriptor or new capacity is provided. The
+/// original Process pregrant keeps one File/FD capacity ticket paid until reap;
+/// the startup File object itself has already physically retired.
+#[cfg(all(target_os = "macos", feature = "hdfs-reader-test-barriers"))]
+pub(super) struct ReleasedStartupCheckFd {
+    _released: (),
+}
+#[cfg(all(target_os = "macos", feature = "hdfs-reader-test-barriers"))]
+type CheckedEnvelope = ReleasedStartupCheckFd;
+#[cfg(all(target_os = "macos", not(feature = "hdfs-reader-test-barriers")))]
+type CheckedEnvelope = ();
+
 /// Called before any plugin is selected or assembled. This entry point has no
 /// source credential input and does not alter ordinary Format Worker startup.
 #[cfg(target_os = "macos")]
@@ -96,6 +124,9 @@ pub fn run_hdfs_reader_startup_process() -> Result<()> {
     let initial_deadline = monotonic_ns()?
         .checked_add(5_000_000_000)
         .ok_or(HdfsReaderStartupError::Deadline)?;
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    let mut released_check_fd = validate_envelope()?;
+    #[cfg(not(feature = "hdfs-reader-test-barriers"))]
     validate_envelope()?;
     let allowed = [READER_BOOTSTRAP_FD, READER_PRIVATE_FD, READER_RANGE_FD];
     for descriptor in allowed {
@@ -149,6 +180,25 @@ pub fn run_hdfs_reader_startup_process() -> Result<()> {
         .map_err(|_| HdfsReaderStartupError::Protocol)?;
     write_all_until(&mut control, hello, original_deadline.min(initial_deadline))?;
     read_exact_until(&mut control, control_bytes, original_deadline)?;
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    if &control_bytes[4..12] == b"PRHDBR01" {
+        use prisena_format_plugin_contract::{
+            hdfs_reader_startup_shape::ReaderPendingBarrier, reader_test_barrier as barrier,
+        };
+        let received_at_ns = monotonic_ns()?;
+        let arm =
+            barrier::Frame::decode(control_bytes).map_err(|_| HdfsReaderStartupError::Protocol)?;
+        if arm.kind != barrier::Kind::Arm || arm.bootstrap_digest != bootstrap.digest() {
+            return Err(HdfsReaderStartupError::Protocol);
+        }
+        // Pending only: activate only after SAME Start nonce and actual Grant.
+        frames.test_barrier = Some(ReaderPendingBarrier {
+            arm,
+            received_at_ns,
+        });
+        read_exact_until(&mut control, control_bytes, original_deadline)?;
+    }
+
     if let Ok(supply_nonce) = bootstrap.verify_start(control_bytes) {
         return super::hdfs_reader_serve::run(
             &bootstrap,
@@ -157,6 +207,8 @@ pub fn run_hdfs_reader_startup_process() -> Result<()> {
             range,
             supply_nonce,
             &mut frames,
+            #[cfg(feature = "hdfs-reader-test-barriers")]
+            &mut released_check_fd,
         );
     }
     let shutdown_nonce = bootstrap
@@ -180,7 +232,7 @@ pub fn run_hdfs_reader_startup_process() -> Result<()> {
 }
 
 #[cfg(target_os = "macos")]
-fn validate_envelope() -> Result<()> {
+fn validate_envelope() -> Result<CheckedEnvelope> {
     if !environment_is_empty()
         || !cwd_is_root()
         || unsafe { libc::getpgrp() } != unsafe { libc::getpid() }
@@ -188,6 +240,8 @@ fn validate_envelope() -> Result<()> {
         return Err(HdfsReaderStartupError::Environment);
     }
     let null = File::open("/dev/null").map_err(|_| HdfsReaderStartupError::Descriptor)?;
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    let check_descriptor = null.as_raw_fd();
     let expected = descriptor_stat(null.as_raw_fd())?;
     for descriptor in 0..3 {
         let actual = descriptor_stat(descriptor)?;
@@ -204,7 +258,25 @@ fn validate_envelope() -> Result<()> {
             return Err(HdfsReaderStartupError::Descriptor);
         }
     }
-    Ok(())
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    {
+        // Real std File destruction closes the sole check descriptor. This is
+        // still the single-threaded startup envelope: no other constructor can
+        // recycle that numeric FD before its independent EBADF readback.
+        drop(null);
+        // SAFETY: F_GETFD observes the just-retired scalar descriptor; it creates
+        // no FD, ownership or permission and reads no caller-controlled memory.
+        if unsafe { libc::fcntl(check_descriptor, libc::F_GETFD) } >= 0
+            || io::Error::last_os_error().raw_os_error() != Some(libc::EBADF)
+        {
+            return Err(HdfsReaderStartupError::Descriptor);
+        }
+        Ok(ReleasedStartupCheckFd { _released: () })
+    }
+    #[cfg(not(feature = "hdfs-reader-test-barriers"))]
+    {
+        Ok(())
+    }
 }
 
 #[cfg(target_os = "macos")]

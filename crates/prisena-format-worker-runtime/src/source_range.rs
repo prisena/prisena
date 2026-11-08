@@ -148,7 +148,7 @@ impl HdfsReaderInput {
         partition: prisena_format_plugin_contract::reader_partition::FormatPartitionGrant,
         execution: crate::HdfsExecutionHandle,
         source: crate::AdapterSourceAuthority,
-        gate: std::sync::Arc<crate::reader_job::ReaderGate>,
+        gate: crate::reader_job::ReaderGateRef,
     ) -> Result<Self> {
         execution.check_current().map_err(|_| Error::Authority)?;
         source.authorize_live().map_err(|_| Error::Authority)?;
@@ -159,7 +159,10 @@ impl HdfsReaderInput {
         // source-qualified fixed quote includes the complete driver/header/IO
         // overlap; the actual inline owner is a minimum, never an alternative
         // payment or a serialized-length estimate. Metadata P/W remain dynamic.
-        let control = execution.profile().control_bytes;
+        let control = execution
+            .profile()
+            .map_err(|_| Error::Authority)?
+            .control_bytes;
         if control < bytes {
             return Err(Error::Funding);
         }
@@ -183,7 +186,10 @@ impl HdfsReaderInput {
             usize::try_from(partition.format_bytes).map_err(|_| Error::Funding)?,
             usize::try_from(partition.quarantine_bytes).map_err(|_| Error::Funding)?,
         );
-        let control = execution.profile().control_bytes;
+        let control = execution
+            .profile()
+            .map_err(|_| Error::Authority)?
+            .control_bytes;
         let partition = ImportedHostFormatPartition {
             source: partition.source,
             format_bytes: format.checked_sub(control).ok_or(Error::Funding)?,
@@ -237,7 +243,7 @@ pub struct HdfsRangeAuthority {
     execution: crate::HdfsExecutionHandle,
     source: crate::AdapterSourceAuthority,
     frozen: FrozenSource,
-    gate: std::sync::Arc<crate::reader_job::ReaderGate>,
+    gate: crate::reader_job::ReaderGateRef,
     _work: crate::HdfsControlLoan,
 }
 impl RangeAuthority for HdfsRangeAuthority {
@@ -328,6 +334,14 @@ pub struct HdfsCompletionFence {
     execution: crate::HdfsExecutionHandle,
 }
 impl HdfsCompletionFence {
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    pub(crate) fn from_actual_component_gate(
+        execution: crate::HdfsExecutionHandle,
+    ) -> std::result::Result<Self, crate::HdfsExecutionError> {
+        execution.check_completed_current()?;
+        Ok(Self { execution })
+    }
+
     pub fn correlation(&self) -> &Correlation {
         self.execution
             .imported_correlation()

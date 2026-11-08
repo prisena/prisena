@@ -177,7 +177,10 @@ fn original_payment_precedes_every_hdfs_registry_fee_weak_and_lazy_native_contro
         + arc_layout::<ConnectionInner>().unwrap().size()
         + Layout::new::<Registry>().size()
         + Layout::new::<OriginalFee<Loan>>().size()
-        + 8 * Layout::new::<libc::pthread_mutex_t>().size();
+        + 8 * Layout::new::<libc::pthread_mutex_t>().size()
+        // The connection-wide changes Sender now has its own outside Arc;
+        // measure that real source shell independently of invoice::<Loan>().
+        + arc_layout::<super::super::native_job_changes::Sender>().unwrap().size();
     assert_eq!(original.requested.load(Ordering::Acquire), exact as u64);
     original.fail.store(false, Ordering::Release);
     let before = PAID_TRACKING_CONSTRUCTORS.load(Ordering::Acquire);
@@ -593,4 +596,37 @@ fn actual_shutdown_helper_role_is_consumed_once_without_a_replacement_task() {
     );
     owner.try_retire().unwrap();
     assert_eq!(original.released.load(Ordering::Acquire), 1);
+}
+
+#[test]
+fn actual_named_inherited_driver_fourth_family_rejects_old_three_and_unknown_same_task_quantity() {
+    use bytes::native_funding::{RequestedLayout, Role};
+    let families = WorkerConnection::known_inherited_host_driver_requested_layouts();
+    for actual in families {
+        assert!(WorkerConnection::matches_known_host_connection_layouts(
+            &actual
+        ));
+        assert!(
+            !WorkerConnection::matches_known_host_connection_layouts(&actual[..3]),
+            "old three pieces do not pay the actual fourth service Box"
+        );
+        let mut unknown = actual;
+        unknown[3] = RequestedLayout {
+            role: Role::Backing,
+            layout: Layout::from_size_align(actual[3].layout.size() + 1, actual[3].layout.align())
+                .unwrap(),
+        };
+        assert!(
+            !WorkerConnection::matches_known_host_connection_layouts(&unknown),
+            "same source task triple cannot mint payment for an unknown nested service quantity"
+        );
+        unknown[3] = RequestedLayout {
+            role: Role::Shared,
+            layout: actual[3].layout,
+        };
+        assert!(
+            !WorkerConnection::matches_known_host_connection_layouts(&unknown),
+            "same amount with a foreign private source Role is not the actual named service family"
+        );
+    }
 }

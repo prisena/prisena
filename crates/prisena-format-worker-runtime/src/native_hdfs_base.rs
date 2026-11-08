@@ -71,7 +71,46 @@ unsafe fn initialize_mutex<T>(identity: usize) -> Result<(), Error> {
 }
 /// Implemented only by the actual source-enumerated native factory root. Other
 /// independently allocated Arcs require their OWN typed owner and retirement.
+/// Readonly quantities of the SAME source constructor. No source/current,
+/// issuer, payment, memory or adoption permission is returned.
+#[derive(Clone, Copy, Debug)]
+pub struct NativeHdfsBaseSourceLayouts {
+    pub retained: Layout,
+    pub constructor_working: Layout,
+}
 pub trait NativeHdfsBaseRoot: Send + Sync + 'static {
+    fn native_hdfs_source_layouts(&self) -> Result<NativeHdfsBaseSourceLayouts, Error> {
+        let tracker = self.native_hdfs_tracker();
+        if tracker
+            .binding
+            .is_none_or(|binding| binding.root != self as *const Self as *const () as usize)
+        {
+            return Err(Error::Authority);
+        }
+        let mut census = NativeHdfsBaseCensus::new();
+        self.native_hdfs_components(&mut census)?;
+        // The retained quote is literally the one adopt_with uses. The named
+        // constructor's complete by-value controls overlap its first heap use.
+        let mut working = Layout::new::<NativeHdfsBaseCensus>();
+        for part in [
+            Layout::new::<Registration>(),
+            Layout::new::<Fee>(),
+            Layout::new::<NativeHdfsBaseUse>(),
+            Layout::new::<Option<NativeHdfsBaseRegistration>>(),
+            Layout::new::<std::sync::MutexGuard<'static, State>>(),
+        ] {
+            working = working
+                .extend(part)
+                .map_err(|_| Error::Capacity)?
+                .0
+                .pad_to_align();
+        }
+        Ok(NativeHdfsBaseSourceLayouts {
+            retained: tracker.quote(&census)?,
+            constructor_working: working,
+        })
+    }
+
     fn native_hdfs_tracker(&self) -> &NativeHdfsBaseTracker;
     fn native_hdfs_tracker_mut(&mut self) -> &mut NativeHdfsBaseTracker;
     fn native_hdfs_components(&self, census: &mut NativeHdfsBaseCensus) -> Result<(), Error>;
@@ -332,7 +371,11 @@ impl NativeHdfsBaseTracker {
                     fees: None,
                 }),
             };
+            #[cfg(test)]
+            let observe_registration_mutex = tests::observe_registration_mutex_allocations();
             drop(registration.state.lock().map_err(|_| Error::Invariant)?);
+            #[cfg(test)]
+            drop(observe_registration_mutex);
             let candidate = Arc::into_raw(Arc::new(registration)) as *mut Registration;
             match self.registration.compare_exchange(
                 std::ptr::null_mut(),

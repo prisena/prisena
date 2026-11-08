@@ -77,6 +77,11 @@ pub struct Builder {
     /// Cap on thread usage.
     max_blocking_threads: usize,
 
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    pub(super) native_blocking_scope: Option<bytes::native_funding::ScopeRef>,
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    pub(super) native_blocking_custom_name: bool,
+
     /// Name fn used for threads spawned by the runtime.
     pub(super) thread_name: ThreadNameFn,
 
@@ -240,6 +245,29 @@ cfg_unstable! {
 
 pub(crate) type ThreadNameFn = std::sync::Arc<dyn Fn() -> String + Send + Sync + 'static>;
 
+// One actual concrete default closure serves both Builder construction and its
+// pure source getter. Calling this factory constructs only the zero-sized
+// closure value, never the Arc or a String.
+fn default_thread_name_source() -> impl Fn() -> String + Send + Sync + 'static {
+    || "tokio-rt-worker".into()
+}
+
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub(crate) fn native_builder_working_layouts(
+) -> Result<[std::alloc::Layout; 2], bytes::native_funding::Error> {
+    use std::alloc::Layout;
+    fn closure_arc<F>(_: F) -> Result<Layout, bytes::native_funding::Error> {
+        Layout::new::<[usize; 2]>()
+            .extend(Layout::new::<F>())
+            .map(|(layout, _)| layout.pad_to_align())
+            .map_err(|_| bytes::native_funding::Error::Capacity)
+    }
+    Ok([
+        Layout::new::<Builder>(),
+        closure_arc(default_thread_name_source())?,
+    ])
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum Kind {
     CurrentThread,
@@ -278,6 +306,24 @@ impl Builder {
         Builder::new(Kind::MultiThread, 61)
     }
 
+    /// Select source-owned storage and platform startup for this SAME blocking
+    /// pool before its first constructor. This supplies no runtime/source grant.
+    /// The fixed FIFO has the existing native submitted-job bound of64; the
+    /// configured thread cap is unchanged. Custom start/stop callbacks refuse.
+    ///
+    /// # Safety
+    /// The actual closed runtime/source factory must bind this original source
+    /// scope independently, including scheduler/driver/Launch-task constructors.
+    /// This API qualifies no arbitrary closure, task, transport or application.
+    #[cfg(all(feature = "native-current-funding", not(loom)))]
+    pub unsafe fn native_blocking_pool_source(
+        &mut self,
+        scope: &bytes::native_funding::ScopeRef,
+    ) -> &mut Self {
+        self.native_blocking_scope = Some(scope.clone());
+        self
+    }
+
     /// Returns a new runtime builder initialized with default configuration
     /// values.
     ///
@@ -305,8 +351,13 @@ impl Builder {
 
             max_blocking_threads: 512,
 
+            #[cfg(all(feature = "native-current-funding", not(loom)))]
+            native_blocking_scope: None,
+            #[cfg(all(feature = "native-current-funding", not(loom)))]
+            native_blocking_custom_name: false,
+
             // Default thread name
-            thread_name: std::sync::Arc::new(|| "tokio-rt-worker".into()),
+            thread_name: std::sync::Arc::new(default_thread_name_source()),
 
             // Do not set a stack size by default
             thread_stack_size: None,
@@ -592,6 +643,10 @@ impl Builder {
     /// # }
     /// ```
     pub fn thread_name(&mut self, val: impl Into<String>) -> &mut Self {
+        #[cfg(all(feature = "native-current-funding", not(loom)))]
+        {
+            self.native_blocking_custom_name = true;
+        }
         let val = val.into();
         self.thread_name = std::sync::Arc::new(move || val.clone());
         self
@@ -651,6 +706,10 @@ impl Builder {
     where
         F: Fn() -> String + Send + Sync + 'static,
     {
+        #[cfg(all(feature = "native-current-funding", not(loom)))]
+        {
+            self.native_blocking_custom_name = true;
+        }
         self.thread_name = std::sync::Arc::new(f);
         self
     }
@@ -1643,6 +1702,27 @@ impl Builder {
         }
     }
 
+    fn build_seed_generators(&self) -> io::Result<(RngSeedGenerator, RngSeedGenerator)> {
+        #[cfg(all(feature = "native-current-funding", not(loom)))]
+        if let Some(scope) = self.native_blocking_scope.as_ref() {
+            self.seed_generator
+                .adopt_native(scope)
+                .map_err(|_| io::Error::from(io::ErrorKind::Other))?;
+        }
+        let first = self.seed_generator.next_generator();
+        let second = self.seed_generator.next_generator();
+        #[cfg(all(feature = "native-current-funding", not(loom)))]
+        if let Some(scope) = self.native_blocking_scope.as_ref() {
+            first
+                .adopt_native(scope)
+                .map_err(|_| io::Error::from(io::ErrorKind::Other))?;
+            second
+                .adopt_native(scope)
+                .map_err(|_| io::Error::from(io::ErrorKind::Other))?;
+        }
+        Ok((first, second))
+    }
+
     fn build_current_thread_runtime(&mut self) -> io::Result<Runtime> {
         use crate::runtime::runtime::Scheduler;
 
@@ -1683,12 +1763,27 @@ impl Builder {
         let (driver, driver_handle) = driver::Driver::new(cfg)?;
 
         // Blocking pool
-        let blocking_pool = blocking::create_blocking_pool(self, self.max_blocking_threads);
+        let blocking_pool = blocking::create_blocking_pool(self, self.max_blocking_threads)?;
         let blocking_spawner = blocking_pool.spawner().clone();
 
-        // Generate a rng seed for this runtime.
-        let seed_generator_1 = self.seed_generator.next_generator();
-        let seed_generator_2 = self.seed_generator.next_generator();
+        // A real seed reservation can refuse after the native pool exists.
+        // Cleanup occurs before any scheduler/Handle/worker constructor; source
+        // cleanup proves actual closed, empty ownership without blocking entry.
+        #[cfg(all(feature = "native-current-funding", not(loom)))]
+        let mut blocking_pool = blocking_pool;
+        let (seed_generator_1, seed_generator_2) = match self.build_seed_generators() {
+            Ok(seeds) => seeds,
+            Err(error) => {
+                #[cfg(all(feature = "native-current-funding", not(loom)))]
+                if self.native_blocking_scope.is_some()
+                    && !blocking_pool.cleanup_unlaunched_native_builder()
+                {
+                    // Unknown custody is retained INTACT, never asserted free.
+                    std::mem::forget(blocking_pool);
+                }
+                return Err(error);
+            }
+        };
 
         // And now put a single-threaded scheduler on top of the timer. When
         // there are no futures ready to do something, it'll let the timer or
@@ -2011,14 +2106,25 @@ cfg_rt_multi_thread! {
 
             // Create the blocking pool
             let blocking_pool =
-                blocking::create_blocking_pool(self, self.max_blocking_threads + worker_threads);
+                blocking::create_blocking_pool(self, self.max_blocking_threads + worker_threads)?;
             let blocking_spawner = blocking_pool.spawner().clone();
 
-            // Generate a rng seed for this runtime.
-            let seed_generator_1 = self.seed_generator.next_generator();
-            let seed_generator_2 = self.seed_generator.next_generator();
+            #[cfg(all(feature = "native-current-funding", not(loom)))]
+            let mut blocking_pool = blocking_pool;
+            let (seed_generator_1, seed_generator_2) = match self.build_seed_generators() {
+                Ok(seeds) => seeds,
+                Err(error) => {
+                    #[cfg(all(feature = "native-current-funding", not(loom)))]
+                    if self.native_blocking_scope.is_some()
+                        && !blocking_pool.cleanup_unlaunched_native_builder()
+                    {
+                        std::mem::forget(blocking_pool);
+                    }
+                    return Err(error);
+                }
+            };
 
-            let (scheduler, handle, launch) = MultiThread::new(
+            let (mut scheduler, handle, launch) = MultiThread::new(
                 worker_threads,
                 driver,
                 driver_handle,
@@ -2051,7 +2157,13 @@ cfg_rt_multi_thread! {
 
             // Spawn the thread pool workers
             let _enter = handle.enter();
-            launch.launch();
+            if let Err(error) = launch.launch() {
+                // A later source reservation can refuse after the first real
+                // worker started. Wake/close the SAME scheduler before pool
+                // shutdown joins already-owned workers; no orphan warmup role.
+                scheduler.shutdown(&handle.inner);
+                return Err(error);
+            }
 
             Ok(Runtime::from_parts(Scheduler::MultiThread(scheduler), handle, blocking_pool))
         }

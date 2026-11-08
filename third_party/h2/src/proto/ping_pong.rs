@@ -14,7 +14,7 @@ use tokio::io::AsyncWrite;
 #[derive(Debug)]
 pub(crate) struct PingPong {
     pending_ping: Option<PendingPing>,
-    pending_pong: Option<PingPayload>,
+    pending_pong: Option<PendingPong>,
     user_pings: Option<UserPingsRx>,
 }
 
@@ -33,6 +33,8 @@ struct UserPingsInner {
     pong_task: AtomicWaker,
 }
 
+#[derive(Debug)]
+enum PendingPong{Ordinary(PingPayload),Native(crate::native_ping::NativePing)}
 #[derive(Debug)]
 struct PendingPing {
     payload: PingPayload,
@@ -129,11 +131,17 @@ impl PingPong {
             ReceivedPing::Unknown
         } else {
             // Save the ping's payload to be sent as an acknowledgement.
-            self.pending_pong = Some(ping.into_payload());
+            self.pending_pong = Some(PendingPong::Ordinary(ping.into_payload()));
             ReceivedPing::MustAck
         }
     }
 
+    pub(crate) fn recv_native_ping(&mut self,ping:crate::native_ping::NativePing)->Result<(),crate::proto::Error>{
+        if self.pending_pong.is_some(){return Err(crate::proto::Error::library_go_away(crate::frame::Reason::PROTOCOL_ERROR));}
+        if ping.is_ack(){return Ok(());}
+        let ack=ping.into_ack().map_err(|_|crate::proto::Error::library_go_away(crate::frame::Reason::PROTOCOL_ERROR))?;
+        self.pending_pong=Some(PendingPong::Native(ack));Ok(())
+    }
     /// Send any pending pongs.
     pub(crate) fn send_pending_pong<T, B>(
         &mut self,
@@ -150,8 +158,10 @@ impl PingPong {
                 return Poll::Pending;
             }
 
-            dst.buffer(Ping::pong(pong).into())
-                .expect("invalid pong frame");
+            match pong{
+                PendingPong::Ordinary(payload)=>dst.buffer(Ping::pong(payload).into()),
+                PendingPong::Native(ping)=>dst.buffer(crate::frame::Frame::NativePing(ping)),
+            }.map_err(|_|io::Error::from(io::ErrorKind::PermissionDenied))?;
         }
 
         Poll::Ready(Ok(()))

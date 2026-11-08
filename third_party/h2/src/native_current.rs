@@ -7,8 +7,8 @@ use std::{
     future::Future,
     pin::Pin,
     sync::{
-        atomic::{AtomicBool, AtomicU8, Ordering},
         Arc,
+        atomic::{AtomicBool, AtomicU8, Ordering},
     },
     task::{Context, Poll, Waker},
 };
@@ -39,6 +39,8 @@ pub struct NativeCurrentStreamRequest {
     owner: Option<Box<dyn NativeCurrentStreamOwner>>,
     physical_scope: Option<bytes::native_funding::ScopeRef>,
     scope_mismatch: bool,
+    raw_response: Option<crate::native_read::NativeRawResponseRequired>,
+    connection_base: Option<bytes::native_funding::ConnectionControlScopeRef>,
 }
 impl NativeCurrentStreamRequest {
     /// # Safety
@@ -49,7 +51,23 @@ impl NativeCurrentStreamRequest {
             owner: Some(owner),
             physical_scope: None,
             scope_mismatch: false,
+            raw_response: None,
+            connection_base: None,
         }
+    }
+    /// Carry the actual existing raw-reader Weak route inline through this
+    /// SAME affine reservation. No Extensions map/Box, source or payer is made.
+    /// A second attachment refuses the issuing request before construction/IO.
+    pub fn attach_raw_response_required(
+        mut self,
+        required: crate::native_read::NativeRawResponseRequired,
+    ) -> Self {
+        if self.raw_response.is_some() {
+            self.scope_mismatch = true;
+        } else {
+            self.raw_response = Some(required);
+        }
+        self
     }
     /// Attach the SAME genuine current allocation scope. This is only a
     /// lifetime link; visibility/identity creates no full-source qualification.
@@ -62,9 +80,41 @@ impl NativeCurrentStreamRequest {
         }
         self
     }
+    /// Attach the independently paid SAME issuing connection's typed base.
+    /// Current payload/bytes never use this structural scope. The named source
+    /// caller proves actual h2/inherited-IO affinity independently of labels.
+    pub fn attach_connection_control_base(
+        mut self,
+        base: bytes::native_funding::ConnectionControlScopeRef,
+    ) -> Self {
+        if self
+            .connection_base
+            .as_ref()
+            .map_or(false, |old| !old.is_same_scope(&base))
+        {
+            self.scope_mismatch = true;
+        } else {
+            self.connection_base = Some(base);
+        }
+        self
+    }
+    pub(crate) fn connection_control_base(
+        &self,
+    ) -> Option<&bytes::native_funding::ConnectionControlScopeRef> {
+        self.connection_base.as_ref()
+    }
     /// Opaque same-original scope link, not a price or retirement receipt.
     pub fn physical_scope(&self) -> Option<bytes::native_funding::ScopeRef> {
         self.physical_scope.clone()
+    }
+    /// Borrow this original request's already-owned same-current scope before
+    /// the concrete transport reserve-command constructors; no clone/issuer.
+    pub fn physical_scope_ref(&self) -> Option<&bytes::native_funding::ScopeRef> {
+        if self.scope_mismatch {
+            None
+        } else {
+            self.physical_scope.as_ref()
+        }
     }
     pub(crate) fn scope_valid(&self) -> bool {
         !self.scope_mismatch
@@ -100,6 +150,7 @@ impl Drop for NativeCurrentStreamRequest {
     }
 }
 struct State {
+    raw_response: Option<crate::native_read::NativeRawResponseRequired>,
     id: u32,
     epoch: u64,
     physical_scope: Option<bytes::native_funding::ScopeRef>,
@@ -143,6 +194,14 @@ pub struct NativeCurrentStreamReservation {
     state: Option<Arc<State>>,
 }
 impl NativeCurrentStreamReservation {
+    pub(crate) fn raw_response_required(
+        &self,
+    ) -> Option<crate::native_read::NativeRawResponseRequired> {
+        self.state
+            .as_ref()
+            .and_then(|state| state.raw_response.clone())
+    }
+
     /// Actual odd client stream id burned by this existing connection's sender.
     pub fn stream_id(&self) -> u32 {
         self.state.as_ref().expect("live reservation").id
@@ -157,6 +216,13 @@ impl NativeCurrentStreamReservation {
         self.state
             .as_ref()
             .and_then(|state| state.physical_scope.clone())
+    }
+    /// Borrow this SAME issuing reservation's original scope without cloning
+    /// a source owner before its concrete callee constructor payment.
+    pub fn physical_scope_ref(&self) -> Option<&bytes::native_funding::ScopeRef> {
+        self.state
+            .as_ref()
+            .and_then(|state| state.physical_scope.as_ref())
     }
     pub(crate) fn queued(&self) {
         if let Some(state) = self.state.as_ref() {
@@ -321,6 +387,7 @@ impl Slot {
         writer: Option<Waker>,
     ) -> (Box<Self>, NativeCurrentStreamReservation) {
         let state = Arc::new(State {
+            raw_response: owner.raw_response.clone(),
             id,
             epoch: owner.epoch(),
             physical_scope: owner.physical_scope(),
@@ -425,6 +492,74 @@ impl Drop for Slot {
             if let Some(owner) = self.owner.take() {
                 std::mem::forget(owner);
             }
+        }
+    }
+}
+
+/// Actual source-private per-call Stream Cell Box, including its fee/scope
+/// links. Only a concrete current can pay it; this is NEVER a structural base
+/// family. Referenced headers/frame/body payload have separate original fees.
+pub fn native_stream_state_requested_layouts() -> [bytes::native_funding::RequestedLayout; 1] {
+    crate::proto::native_stream_state_requested_layouts()
+}
+/// Match only that exact private current-owned Cell, not generic F/T or Role.
+/// Original issuer independently checks genuine current identity and IPC.
+pub fn matches_native_stream_state_layouts(
+    actual: &[bytes::native_funding::RequestedLayout],
+) -> bool {
+    let expected = native_stream_state_requested_layouts();
+    actual.len() == expected.len()
+        && actual
+            .iter()
+            .zip(expected)
+            .all(|(a, b)| a.role == b.role && a.layout == b.layout)
+}
+
+#[cfg(test)]
+pub(crate) mod stream_box_probe {
+    use std::{
+        alloc::Layout,
+        sync::{
+            Mutex,
+            atomic::{AtomicBool, AtomicUsize, Ordering},
+        },
+    };
+    pub(crate) static SERIAL: Mutex<()> = Mutex::new(());
+    pub(crate) static PAYMENTS: AtomicUsize = AtomicUsize::new(0);
+    pub(crate) static ALLOCS: AtomicUsize = AtomicUsize::new(0);
+    pub(crate) static BEFORE_PAYMENT: AtomicUsize = AtomicUsize::new(0);
+    pub(crate) static FREED: AtomicBool = AtomicBool::new(false);
+    static SIZE: AtomicUsize = AtomicUsize::new(0);
+    static ALIGN: AtomicUsize = AtomicUsize::new(0);
+    static POINTER: AtomicUsize = AtomicUsize::new(0);
+    pub(crate) fn begin(layout: Layout) {
+        PAYMENTS.store(0, Ordering::SeqCst);
+        ALLOCS.store(0, Ordering::SeqCst);
+        BEFORE_PAYMENT.store(0, Ordering::SeqCst);
+        FREED.store(false, Ordering::SeqCst);
+        POINTER.store(0, Ordering::SeqCst);
+        ALIGN.store(layout.align(), Ordering::SeqCst);
+        SIZE.store(layout.size(), Ordering::SeqCst);
+    }
+    pub(crate) fn end() {
+        SIZE.store(0, Ordering::SeqCst);
+    }
+    pub(crate) fn allocated(pointer: *mut u8, layout: Layout) {
+        if SIZE.load(Ordering::SeqCst) == layout.size()
+            && ALIGN.load(Ordering::SeqCst) == layout.align()
+            && !pointer.is_null()
+        {
+            ALLOCS.fetch_add(1, Ordering::SeqCst);
+            if PAYMENTS.load(Ordering::SeqCst) == 0 {
+                BEFORE_PAYMENT.fetch_add(1, Ordering::SeqCst);
+            }
+            let _ =
+                POINTER.compare_exchange(0, pointer as usize, Ordering::SeqCst, Ordering::SeqCst);
+        }
+    }
+    pub(crate) fn deallocated(pointer: *mut u8) {
+        if POINTER.load(Ordering::SeqCst) == pointer as usize {
+            FREED.store(true, Ordering::SeqCst);
         }
     }
 }

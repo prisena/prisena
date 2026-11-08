@@ -106,3 +106,6 @@ impl fmt::Debug for MultiThread {
         fmt.debug_struct("MultiThread").finish()
     }
 }
+
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub(crate) use worker::source_scheduler_task_layouts;

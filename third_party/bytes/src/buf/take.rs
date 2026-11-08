@@ -133,6 +133,10 @@ impl<T> Take<T> {
 }
 
 impl<T: Buf> Buf for Take<T> {
+    fn native_funding_scope(&self) -> Option<&crate::native_funding::ScopeRef> {
+        self.inner.native_funding_scope()
+    }
+
     fn remaining(&self) -> usize {
         cmp::min(self.inner.remaining(), self.limit)
     }

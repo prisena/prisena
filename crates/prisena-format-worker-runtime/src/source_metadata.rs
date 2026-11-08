@@ -11,7 +11,54 @@ use prisena_format_plugin_contract::hdfs_source_metadata::{
     self, MAX_METADATA_BYTES, MetadataView,
 };
 
+pub(crate) mod ping_scope;
+mod prejob;
+pub(crate) use prejob::{NativeStoreError, PendingPredecodedOpens, PreparedOpen};
+
 const READ_BYTES: usize = 64 * 1024;
+pub(crate) fn known_structural_preparation_requirements()->Result<
+prisena_format_plugin_contract::reader_open_requirements::KnownStructuralPreparationRequirements,crate::HdfsExecutionError>{
+    use prisena_format_plugin_contract::reader_open_requirements::KnownStructuralPreparationRequirements;
+    use sha2::{Digest, Sha256};
+    let account = crate::hdfs_execution::HdfsExecutionOwner::fixed_control_layout()?;
+    // Actual schema-bounded metadata text captures plus two cloned original
+    // account identity strings. No format P/W/Q/output or semantic file limit.
+    let metadata = account
+        .size()
+        .checked_add(4 * prisena_format_plugin_contract::MAX_ID_BYTES)
+        .and_then(|n| {
+            n.checked_add(prisena_format_plugin_contract::reader_metadata_header::MAX_HEADER_BYTES)
+        })
+        .ok_or(crate::HdfsExecutionError::Capacity)?;
+    let initial = crate::hdfs_execution::InitialCancellationCustody::requested_bytes()?;
+    let bootstrap = prejob::PendingPredecodedOpens::financial_bootstrap_requirements()?;
+    let mut digest = Sha256::new();
+    digest.update(b"prisena/known-structural-financial-preparation/v1");
+    digest.update(prisena_format_plugin_contract::BUILD_ID.as_bytes());
+    digest.update(std::env::consts::OS.as_bytes());
+    digest.update(std::env::consts::ARCH.as_bytes());
+    for n in [
+        account.size(),
+        account.align(),
+        metadata,
+        initial,
+        bootstrap.live_bytes,
+        bootstrap.ipc_bytes,
+    ] {
+        digest.update((n as u64).to_be_bytes());
+    }
+    // SAFETY: fixed named actual source types/limits above, no incoming money,
+    // genericF/T/Role or Source/format capability is selected by these data.
+    unsafe {
+        KnownStructuralPreparationRequirements::from_source_compiled_parts(
+            digest.finalize().into(),
+            metadata,
+            initial,
+            bootstrap,
+        )
+    }
+    .map_err(|_| crate::HdfsExecutionError::Capacity)
+}
 
 /// No String, Vec, tonic Status or serialized error exists before wallet
 /// import. The fixed descriptor driver may reject/close using this typed cause;
@@ -28,60 +75,17 @@ pub(crate) enum NativePredecodeError {
 }
 /// Bounded descriptive fields, not an admitted Source or original payment.
 /// Runtime admission independently checks the actual native caller.
-pub(crate) trait SourceText: AsRef<str> {
-    fn backing_capacity(&self) -> usize;
-}
-impl SourceText for String {
-    fn backing_capacity(&self) -> usize {
-        self.capacity()
-    }
-}
-impl SourceText for &str {
-    fn backing_capacity(&self) -> usize {
-        self.len()
-    }
-}
-pub(crate) struct SourceInfo<T = String> {
-    pub(crate) source_reference: T,
-    pub(crate) connection_revision: T,
-    pub(crate) connection_id: T,
-    pub(crate) credential_binding_id: T,
-    pub(crate) source_correlation_epoch: u64,
-    pub(crate) window: T,
-    pub(crate) worker_epoch: T,
-    pub(crate) metadata_bytes: usize,
-    pub(crate) witness_fingerprint: [u8; 32],
-    pub(crate) source_readiness: [u8; 32],
-    pub(crate) release_nonce: [u8; 32],
-    pub(crate) initial_pregrant_nonce: [u8; 32],
-    pub(crate) pregrant_nonce: [u8; 32],
-    pub(crate) operation_deadline_ns: u64,
-    pub(crate) metadata_profile_digest: [u8; 32],
-    pub(crate) witness_predebited_bytes: usize,
-    pub(crate) open_control_predebited_bytes: usize,
-    pub(crate) bootstrap_values_predebited_bytes: usize,
-    pub(crate) bootstrap_ipc_predebited_bytes: usize,
-    pub(crate) display_name: T,
-    pub(crate) display_path: T,
-}
+pub(crate) use prisena_format_plugin_contract::reader_preaccount::{
+    MetadataText as SourceText, ReaderMetadataInfo as SourceInfo,
+};
 
-impl<T: SourceText> SourceInfo<T> {
-    pub(crate) fn validate_capacities(
-        &self,
-    ) -> Result<(), prisena_format_plugin_contract::reader_open_requirements::DescriptionError>
-    {
-        prisena_format_plugin_contract::reader_open_requirements::validate_source_capacities([
-            self.source_reference.backing_capacity(),
-            self.connection_revision.backing_capacity(),
-            self.connection_id.backing_capacity(),
-            self.credential_binding_id.backing_capacity(),
-            self.window.backing_capacity(),
-            self.worker_epoch.backing_capacity(),
-            self.display_name.backing_capacity(),
-            self.display_path.backing_capacity(),
-        ])
-    }
-    pub(crate) fn string_bytes(&self) -> Result<usize, crate::HdfsExecutionError> {
+pub(crate) trait SourceInfoExt<T: SourceText> {
+    fn string_bytes(&self) -> Result<usize, crate::HdfsExecutionError>;
+    fn materialized_bytes(&self) -> Result<usize, crate::HdfsExecutionError>;
+    fn materialize(&self) -> SourceInfo;
+}
+impl<T: SourceText> SourceInfoExt<T> for SourceInfo<T> {
+    fn string_bytes(&self) -> Result<usize, crate::HdfsExecutionError> {
         [
             self.source_reference.backing_capacity(),
             self.connection_revision.backing_capacity(),
@@ -96,7 +100,7 @@ impl<T: SourceText> SourceInfo<T> {
         .try_fold(0usize, usize::checked_add)
         .ok_or(crate::HdfsExecutionError::Capacity)
     }
-    pub(crate) fn materialized_bytes(&self) -> Result<usize, crate::HdfsExecutionError> {
+    fn materialized_bytes(&self) -> Result<usize, crate::HdfsExecutionError> {
         self.string_bytes()?
             .checked_add(self.source_reference.as_ref().len())
             .and_then(|n| n.checked_add(self.connection_revision.as_ref().len()))
@@ -133,25 +137,56 @@ impl<T: SourceText> SourceInfo<T> {
 /// replaced plan closes the actual right; it cannot create a retry ticket.
 pub(crate) struct Plan {
     pub(crate) info: SourceInfo,
-    descriptor: OwnedFd,
+    descriptor: Option<OwnedFd>,
     witness_offset: usize,
     pub(crate) info_payment: Option<crate::HdfsAllocationLoan>,
 }
 pub(crate) struct AdmittedPlan {
     pub(crate) plan: Plan,
     pub(crate) execution: crate::hdfs_execution::HdfsExecutionOwner,
+    pub(crate) cancellation_control: Option<crate::hdfs_execution::InitialCancellationCustody>,
+    pub(crate) native_events: Option<crate::source_metadata::prejob::NativeEventSeed>,
 }
 /// A compile-time function, independent of adapter calls and declaration maps.
 /// Returning a profile is still closed behind the complete source/caller gates;
 /// this function cannot create original payment or Source authority.
 pub type NativePredecodeProfile = fn(&str) -> Option<crate::HdfsOpenResourceProfile>;
+/// Compiled constructor selection, never received HTTP/wire metadata, quantity
+/// inference or Source authority. Legacy/financial fixtures do not construct
+/// the raw path's independent prior per-original body future.
+#[derive(Clone, Copy)]
+pub(crate) enum NativePredecodeSelection {
+    Legacy(NativePredecodeProfile),
+    RawReading(NativePredecodeProfile),
+}
+impl NativePredecodeSelection {
+    pub(crate) fn resolver(self) -> NativePredecodeProfile {
+        match self {
+            Self::Legacy(resolve) | Self::RawReading(resolve) => resolve,
+        }
+    }
+    pub(crate) fn is_raw_reading(self) -> bool {
+        matches!(self, Self::RawReading(_))
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum PredecodedProfile {
+    Reading(crate::HdfsOpenResourceProfile),
+    KnownStructural(prisena_format_plugin_contract::reader_open_requirements::KnownStructuralPreparationRequirements),
+}
+#[derive(Clone, Copy)]
+pub(crate) struct PredecodeProfiles {
+    pub(crate) reading:Option<NativePredecodeProfile>,
+    pub(crate) financial:Option<prisena_format_plugin_contract::reader_open_requirements::KnownStructuralPreparationRequirements>,
+}
 
 /// One actually claimed FD and SAME original account, created before control
 /// decoding. It is move-only: authenticated Submit consumes this value rather
 /// than importing a second original. No accepted Job or producer exists yet.
 pub(crate) struct PredecodedPlan {
     admitted: AdmittedPlan,
-    profile: crate::HdfsOpenResourceProfile,
+    profile: PredecodedProfile,
     frame: prisena_format_plugin_contract::reader_pregrant::PregrantFrame,
     operation: [u8; 128],
     operation_len: usize,
@@ -160,8 +195,20 @@ impl PredecodedPlan {
     pub(crate) fn original(&self) -> crate::HdfsExecutionHandle {
         self.admitted.execution.handle()
     }
-    pub(crate) fn cancellation(&self) -> tokio_util::sync::CancellationToken {
+    pub(crate) fn cancellation(&self) -> crate::retained_current::ProjectionCancellation {
         self.admitted.execution.prejob_cancellation()
+    }
+    pub(crate) fn native_cancellation(&self) -> Option<tokio_util::sync::NativeCancellationToken> {
+        self.admitted.execution.native_cancellation()
+    }
+    pub(crate) fn quarantine(&mut self) {
+        // Retain the SAME account, external native control custody and plain
+        // dispatch claim. The original FD closes; no further read/bind escapes.
+        self.admitted.plan.descriptor.take();
+        self.admitted.execution.burn();
+    }
+    pub(crate) fn is_financial_only(&self) -> bool {
+        matches!(self.profile, PredecodedProfile::KnownStructural(_))
     }
     pub(crate) fn frame(&self) -> &prisena_format_plugin_contract::reader_pregrant::PregrantFrame {
         &self.frame
@@ -181,7 +228,7 @@ impl PredecodedPlan {
         if info.source_reference != source
             || info.window != window
             || info.worker_epoch != epoch
-            || self.profile != profile
+            || self.profile != PredecodedProfile::Reading(profile)
             || std::str::from_utf8(&self.operation[..self.operation_len])
                 .map_err(|_| NativePredecodeError::Identity)?
                 != operation
@@ -320,7 +367,7 @@ impl Plan {
         Self::admit_header_native(
             descriptor,
             view,
-            profile,
+            PredecodedProfile::Reading(profile),
             Some(actual_job),
             cancellation,
             shutdown,
@@ -332,10 +379,29 @@ impl Plan {
     fn admit_header_native(
         descriptor: OwnedFd,
         view: prisena_format_plugin_contract::reader_metadata_header::HeaderView<'_>,
-        profile: crate::HdfsOpenResourceProfile,
+        profile: PredecodedProfile,
         actual_job: Option<&str>,
         cancellation: tokio_util::sync::CancellationToken,
         shutdown: tokio_util::sync::CancellationToken,
+    ) -> Result<AdmittedPlan, NativePredecodeError> {
+        Self::admit_header_native_observing(
+            descriptor,
+            view,
+            profile,
+            actual_job,
+            cancellation,
+            shutdown,
+            &mut |_| {},
+        )
+    }
+    fn admit_header_native_observing(
+        descriptor: OwnedFd,
+        view: prisena_format_plugin_contract::reader_metadata_header::HeaderView<'_>,
+        profile: PredecodedProfile,
+        actual_job: Option<&str>,
+        cancellation: tokio_util::sync::CancellationToken,
+        shutdown: tokio_util::sync::CancellationToken,
+        observer: &mut dyn FnMut(u64),
     ) -> Result<AdmittedPlan, NativePredecodeError> {
         let invalid = || NativePredecodeError::Accounting;
         let execution_error = |error| match error {
@@ -379,13 +445,67 @@ impl Plan {
             display_name: spec.source.display_name,
             display_path: spec.source.display_path,
         };
-        let execution = crate::hdfs_execution::HdfsExecutionOwner::import_prejob_original_open(
-            profile,
-            &info,
-            cancellation,
-            shutdown,
-        )
-        .map_err(execution_error)?;
+        // Ended input must still pass every independent original/profile/ID
+        // bound first. Unknown identity/amounts cannot borrow the genuine Host
+        // committed raw-processing custody merely by presenting an old deadline.
+        match profile {
+            PredecodedProfile::Reading(profile) => {
+                crate::hdfs_execution::HdfsExecutionOwner::validate_prejob_original_open(
+                    profile, &info,
+                )
+            }
+            PredecodedProfile::KnownStructural(requirements) => {
+                crate::hdfs_execution::HdfsExecutionOwner::validate_prejob_financial_original(
+                    requirements,
+                    &info,
+                )
+            }
+        }
+        .map_err(|error| match error {
+            crate::HdfsExecutionError::Capacity => NativePredecodeError::Capacity,
+            _ => NativePredecodeError::Identity,
+        })?;
+        // Fixed attribution observer only AFTER complete independent original
+        // validation, BEFORE deadline/native account/Scope construction.
+        observer(info.operation_deadline_ns);
+        let (execution, cancellation_control) = if actual_job.is_none() {
+            // Original financial import first, distinct native root from its
+            // exact initial CONTROL before materialized witness/Job/IO escape.
+            let (execution, control) = match profile {
+                PredecodedProfile::Reading(profile) => {
+                    crate::hdfs_execution::HdfsExecutionOwner::import_native_prejob_original(
+                        profile,
+                        &info,
+                        cancellation,
+                        shutdown,
+                    )
+                }
+                PredecodedProfile::KnownStructural(requirements) => {
+                    crate::hdfs_execution::HdfsExecutionOwner::import_native_prejob_financial(
+                        requirements,
+                        &info,
+                        cancellation,
+                        shutdown,
+                    )
+                }
+            }
+            .map_err(execution_error)?;
+            (execution, Some(control))
+        } else {
+            let PredecodedProfile::Reading(profile) = profile else {
+                return Err(NativePredecodeError::Identity);
+            };
+            (
+                crate::hdfs_execution::HdfsExecutionOwner::import_prejob_original_open(
+                    profile,
+                    &info,
+                    cancellation,
+                    shutdown,
+                )
+                .map_err(execution_error)?,
+                None,
+            )
+        };
         if let Some(actual_job) = actual_job {
             execution
                 .bind_actual_job(actual_job)
@@ -412,16 +532,19 @@ impl Plan {
         Ok(AdmittedPlan {
             plan: Self {
                 info: materialized,
-                descriptor,
+                descriptor: Some(descriptor),
                 witness_offset: view.prefix().header_bytes(),
                 info_payment: Some(payment),
             },
             execution,
+            cancellation_control,
+            native_events: None,
         })
     }
     /// Before any HDFS control-buffer copy. The Host must already own the
     /// original header/scratch/controller/IO loan before sending this FD/frame.
     /// Actual transport/source admission remains independently closed.
+    #[cfg(test)]
     pub(crate) fn predecode(
         descriptor: OwnedFd,
         frame: prisena_format_plugin_contract::reader_pregrant::PregrantFrame,
@@ -430,24 +553,46 @@ impl Plan {
         cancellation: tokio_util::sync::CancellationToken,
         shutdown: tokio_util::sync::CancellationToken,
     ) -> Result<PredecodedPlan, NativePredecodeError> {
+        Self::predecode_observing_original(
+            descriptor,
+            frame,
+            actual_epoch,
+            PredecodeProfiles {
+                reading: Some(compiled),
+                financial: None,
+            },
+            cancellation,
+            shutdown,
+            &mut |_| {},
+        )
+    }
+    pub(crate) fn predecode_observing_original(
+        descriptor: OwnedFd,
+        frame: prisena_format_plugin_contract::reader_pregrant::PregrantFrame,
+        actual_epoch: &str,
+        compiled: PredecodeProfiles,
+        cancellation: tokio_util::sync::CancellationToken,
+        shutdown: tokio_util::sync::CancellationToken,
+        observer: &mut dyn FnMut(u64),
+    ) -> Result<PredecodedPlan, NativePredecodeError> {
         use prisena_format_plugin_contract::{
-            reader_metadata_header::{MAX_HEADER_BYTES, ReadingOperation},
-            reader_pregrant::Kind,
+            reader_metadata_header::ReadingOperation, reader_pregrant::Kind,
         };
         use sha2::{Digest, Sha256};
         let invalid = || NativePredecodeError::Identity;
-        let mut syntax = [0; prisena_format_plugin_contract::reader_pregrant::PREGRANT_FRAME_BYTES];
+        let mut syntax =
+            prisena_format_plugin_contract::reader_preaccount::PregrantWireStorage::new();
         frame
             .encode(&mut syntax)
             .map_err(|_| NativePredecodeError::Header)?;
         if frame.kind != Kind::Metadata {
             return Err(invalid());
         }
-        let mut header = [0; MAX_HEADER_BYTES];
+        let mut header = prisena_format_plugin_contract::reader_preaccount::HeaderStorage::new();
         // End the unique read borrow before hashing the SAME initialized header.
         // The first view is temporary; rebuilding the borrowed view performs no
         // FD read, allocation or payload copy and observes identical stack bytes.
-        let prefix = claimed_header_native(&descriptor, &mut header)?.prefix();
+        let prefix = claimed_header_native(&descriptor, &mut header[..])?.prefix();
         let header_digest: [u8; 32] = Sha256::digest(&header[..prefix.header_bytes()]).into();
         let view =
             prisena_format_plugin_contract::reader_metadata_header::HeaderView::decode_header(
@@ -456,29 +601,55 @@ impl Plan {
             )
             .map_err(|_| NativePredecodeError::Header)?;
         let spec = view.spec();
-        let profile =
-            compiled(spec.operation.operation_key).ok_or(NativePredecodeError::Profile)?;
+        let profile = if spec.operation.operation == ReadingOperation::FinancialPrepare {
+            if spec.operation.operation_key!=prisena_format_plugin_contract::reader_open_requirements::KNOWN_STRUCTURAL_PREPARATION_OPERATION {
+                return Err(invalid());
+            }
+            PredecodedProfile::KnownStructural(
+                compiled.financial.ok_or(NativePredecodeError::Profile)?,
+            )
+        } else {
+            if spec.operation.operation != ReadingOperation::Open {
+                return Err(invalid());
+            }
+            PredecodedProfile::Reading(
+                compiled
+                    .reading
+                    .and_then(|resolve| resolve(spec.operation.operation_key))
+                    .ok_or(NativePredecodeError::Profile)?,
+            )
+        };
         if spec.source.worker_epoch != actual_epoch
-            || spec.operation.operation != ReadingOperation::Open
             || spec.operation.operation_pregrant_nonce != frame.operation_pregrant
             || header_digest != frame.header_sha256
             || view.prefix().whole_input_bytes() as u64 != frame.whole_input_bytes
-            || spec.operation.execution.profile_digest != profile.execution_profile_digest
-            || spec.operation.execution.planning_bytes != profile.planning_bytes as u64
-            || spec.operation.execution.working_bytes != profile.working_bytes as u64
-            || spec.operation.execution.quarantine_bytes != profile.quarantine_bytes as u64
-            || spec.operation.execution.control_bytes != profile.control_bytes as u64
-            || spec.operation.execution.control_ipc_bytes != profile.control_ipc_bytes as u64
-            || spec.operation.execution.output_ipc_bytes != profile.output_ipc_bytes as u64
             || spec.operation.operation_key.len() > 128
+        {
+            return Err(invalid());
+        }
+        if let PredecodedProfile::Reading(profile) = profile
+            && (spec.operation.execution.profile_digest != profile.execution_profile_digest
+                || spec.operation.execution.planning_bytes != profile.planning_bytes as u64
+                || spec.operation.execution.working_bytes != profile.working_bytes as u64
+                || spec.operation.execution.quarantine_bytes != profile.quarantine_bytes as u64
+                || spec.operation.execution.control_bytes != profile.control_bytes as u64
+                || spec.operation.execution.control_ipc_bytes != profile.control_ipc_bytes as u64
+                || spec.operation.execution.output_ipc_bytes != profile.output_ipc_bytes as u64)
         {
             return Err(invalid());
         }
         let mut operation = [0; 128];
         let operation_len = spec.operation.operation_key.len();
         operation[..operation_len].copy_from_slice(spec.operation.operation_key.as_bytes());
-        let admitted =
-            Self::admit_header_native(descriptor, view, profile, None, cancellation, shutdown)?;
+        let admitted = Self::admit_header_native_observing(
+            descriptor,
+            view,
+            profile,
+            None,
+            cancellation,
+            shutdown,
+            observer,
+        )?;
         Ok(PredecodedPlan {
             admitted,
             profile,
@@ -488,7 +659,7 @@ impl Plan {
         })
     }
     pub(crate) fn read_into<'a>(
-        self,
+        mut self,
         output: &'a mut [u8],
         control: &mut impl Control,
     ) -> Result<
@@ -499,8 +670,12 @@ impl Plan {
         ),
         Failure,
     > {
+        let descriptor = self.descriptor.take().ok_or(Failure {
+            cause: Cause::End,
+            delivered: 0,
+        })?;
         let witness = read_into_at(
-            self.descriptor,
+            descriptor,
             self.witness_offset,
             self.info.metadata_bytes,
             &self.info.witness_fingerprint,
@@ -637,7 +812,7 @@ fn read_into_at<'a>(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use hdfs_source_metadata::MetadataSpec;
     use prisena_format_plugin_contract::hdfs_reader_source::Block;
@@ -788,7 +963,33 @@ mod tests {
             "legacy witness-only extent cannot masquerade as authoritative header"
         );
     }
-    fn pregrant_fixture() -> (
+    pub(crate) fn pregrant_fixture() -> (
+        OwnedFd,
+        prisena_format_plugin_contract::reader_pregrant::PregrantFrame,
+    ) {
+        pregrant_fixture_with(None, None)
+    }
+    pub(crate) fn pregrant_fixture_with(
+        deadline: Option<u64>,
+        epoch: Option<&str>,
+    ) -> (
+        OwnedFd,
+        prisena_format_plugin_contract::reader_pregrant::PregrantFrame,
+    ) {
+        let mut info = crate::hdfs_execution::tests::info();
+        if let Some(deadline) = deadline {
+            info.operation_deadline_ns = deadline;
+        }
+        if let Some(epoch) = epoch {
+            info.worker_epoch = epoch.to_owned();
+        }
+        pregrant_fixture_from_info(&info, *b"0123456789abcdef0123456789abcdef", 1)
+    }
+    pub(crate) fn pregrant_fixture_from_info(
+        info: &SourceInfo,
+        ticket: [u8; 32],
+        ordinal: u64,
+    ) -> (
         OwnedFd,
         prisena_format_plugin_contract::reader_pregrant::PregrantFrame,
     ) {
@@ -800,7 +1001,6 @@ mod tests {
             reader_pregrant::{Kind, PregrantFrame},
         };
         use sha2::{Digest, Sha256};
-        let info = crate::hdfs_execution::tests::info();
         let profile = crate::hdfs_execution::tests::profile();
         let (witness, fingerprint) = frame();
         let spec = HeaderSpec {
@@ -845,8 +1045,9 @@ mod tests {
         spec.encode_header(&mut bytes[..n], witness.len()).unwrap();
         bytes[n..].copy_from_slice(&witness);
         let frame = PregrantFrame {
+            dispatch_ordinal: ordinal,
             kind: Kind::Metadata,
-            ticket: *b"0123456789abcdef0123456789abcdef",
+            ticket,
             operation_pregrant: info.pregrant_nonce,
             header_sha256: Sha256::digest(&bytes[..n]).into(),
             whole_input_bytes: bytes.len() as u64,
@@ -855,7 +1056,7 @@ mod tests {
         std::fs::remove_file(fixture.path()).unwrap();
         (fd, frame)
     }
-    fn compiled_predecode(operation: &str) -> Option<crate::HdfsOpenResourceProfile> {
+    pub(crate) fn compiled_predecode(operation: &str) -> Option<crate::HdfsOpenResourceProfile> {
         (operation == "fixture.open").then(crate::hdfs_execution::tests::profile)
     }
     #[test]
@@ -873,6 +1074,8 @@ mod tests {
             CancellationToken::new(),
         )
         .unwrap();
+        let actual_native_cancellation =
+            plan.native_cancellation().expect("actual paid native root");
         let original = plan.original();
         let identity = original.original_identity();
         let bootstrap = original.bootstrap_scope().unwrap();
@@ -899,10 +1102,14 @@ mod tests {
         drop(bootstrap);
         assert_eq!(original.usage().bootstrap_values_bytes, 0);
         assert!(original.check_current().is_ok());
-        cancellation.cancel();
+        actual_native_cancellation.cancel();
+        assert!(
+            !cancellation.is_cancelled(),
+            "native Job cancellation does not touch unrelated/Worker token"
+        );
         assert!(
             original.check_current().is_err(),
-            "same actual cancellation reaches bound account"
+            "same paid native root reaches bound account"
         );
     }
     #[test]
@@ -947,5 +1154,143 @@ mod tests {
                 "case {case}"
             );
         }
+    }
+    #[test]
+    fn first_expired_full_header_refuses_without_account_token_scope_or_descriptor_owner() {
+        use std::os::fd::AsRawFd;
+        let info = crate::hdfs_execution::tests::info();
+        let (fd, frame) = pregrant_fixture_with(Some(1), None);
+        let raw = fd.as_raw_fd();
+        let mut before = std::mem::MaybeUninit::<libc::stat>::uninit();
+        assert_eq!(unsafe { libc::fstat(raw, before.as_mut_ptr()) }, 0);
+        let before = unsafe { before.assume_init() };
+        let constructions = crate::hdfs_execution::prejob_account_constructions_for_test();
+        let worker = tokio_util::sync::CancellationToken::new();
+        assert!(matches!(
+            Plan::predecode(
+                fd,
+                frame,
+                &info.worker_epoch,
+                compiled_predecode,
+                worker.clone(),
+                worker.clone()
+            ),
+            Err(NativePredecodeError::Ended)
+        ));
+        assert_eq!(
+            crate::hdfs_execution::prejob_account_constructions_for_test(),
+            constructions
+        );
+        assert!(!worker.is_cancelled());
+        let mut after = std::mem::MaybeUninit::<libc::stat>::uninit();
+        if unsafe { libc::fstat(raw, after.as_mut_ptr()) } == 0 {
+            let after = unsafe { after.assume_init() };
+            assert!(
+                (before.st_dev, before.st_ino) != (after.st_dev, after.st_ino),
+                "the original descriptor must close; another test may reuse its numeric slot"
+            );
+        }
+    }
+    fn financial_fixture(deadline:Option<u64>)->(OwnedFd,prisena_format_plugin_contract::reader_pregrant::PregrantFrame,
+    prisena_format_plugin_contract::reader_open_requirements::KnownStructuralPreparationRequirements){
+        use prisena_format_plugin_contract::{
+            reader_metadata_header::{
+                ExecutionRequirements, HeaderSpec, OperationHeaderSpec, ReadingOperation,
+                SourceHeaderSpec,
+            },
+            reader_pregrant::{Kind, PregrantFrame},
+        };
+        use sha2::{Digest, Sha256};
+        let info = crate::hdfs_execution::tests::info();
+        let requirements = super::known_structural_preparation_requirements().unwrap();
+        let (witness, fingerprint) = frame();
+        let spec=HeaderSpec{source:SourceHeaderSpec{source_reference:&info.source_reference,connection_revision:&info.connection_revision,
+            connection_id:&info.connection_id,credential_binding_id:&info.credential_binding_id,worker_epoch:&info.worker_epoch,
+            source_correlation_epoch:info.source_correlation_epoch,source_readiness:info.source_readiness,release_nonce:info.release_nonce,
+            initial_source_pregrant_nonce:info.initial_pregrant_nonce,metadata_profile_digest:requirements.digest(),witness_fingerprint:fingerprint,
+            display_name:&info.display_name,display_path:&info.display_path},
+            operation:OperationHeaderSpec{window_id:&info.window,operation_key:prisena_format_plugin_contract::reader_open_requirements::KNOWN_STRUCTURAL_PREPARATION_OPERATION,
+                operation:ReadingOperation::FinancialPrepare,operation_pregrant_nonce:info.pregrant_nonce,
+                absolute_deadline_ns:deadline.unwrap_or(info.operation_deadline_ns),witness_predebited_bytes:requirements.metadata_control_bytes() as u64,
+                import_control_predebited_bytes:requirements.initial_control_bytes() as u64,
+                bootstrap_values_predebited_bytes:requirements.bootstrap().live_bytes as u64,bootstrap_ipc_predebited_bytes:requirements.bootstrap().ipc_bytes as u64,
+                execution:ExecutionRequirements{profile_digest:[0;32],planning_bytes:0,working_bytes:0,quarantine_bytes:0,control_bytes:0,control_ipc_bytes:0,output_ipc_bytes:0}}};
+        let header = spec.encoded_header_len().unwrap();
+        let mut bytes = vec![0; spec.whole_input_len(witness.len()).unwrap()];
+        spec.encode_header(&mut bytes[..header], witness.len())
+            .unwrap();
+        bytes[header..].copy_from_slice(&witness);
+        let frame = PregrantFrame {
+            kind: Kind::Metadata,
+            dispatch_ordinal: 1,
+            ticket: *b"0123456789abcdef0123456789abcdef",
+            operation_pregrant: info.pregrant_nonce,
+            header_sha256: Sha256::digest(&bytes[..header]).into(),
+            whole_input_bytes: bytes.len() as u64,
+        };
+        let (fixture, fd) = fixture(&bytes);
+        std::fs::remove_file(fixture.path()).unwrap();
+        (fd, frame, requirements)
+    }
+    #[test]
+    fn source_compiled_financial_mode_has_zero_format_rights_and_cannot_bind_submit() {
+        let info = crate::hdfs_execution::tests::info();
+        let (fd, frame, requirements) = financial_fixture(None);
+        let plan = Plan::predecode_observing_original(
+            fd,
+            frame,
+            &info.worker_epoch,
+            PredecodeProfiles {
+                reading: None,
+                financial: Some(requirements),
+            },
+            tokio_util::sync::CancellationToken::new(),
+            tokio_util::sync::CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert!(plan.is_financial_only());
+        assert!(plan.original().profile().is_err());
+        assert!(
+            plan.admitted
+                .execution
+                .bind_actual_job("must-never-be-a-job")
+                .is_err()
+        );
+        let mut registry = PendingPredecodedOpens::default();
+        registry.insert(plan).unwrap();
+        assert!(
+            registry
+                .claim_for_submit(std::str::from_utf8(&frame.ticket).unwrap())
+                .is_err()
+        );
+        assert!(registry.contains_ticket(&frame.ticket));
+    }
+    #[test]
+    fn source_compiled_financial_expired_still_validates_without_account_or_scope() {
+        let info = crate::hdfs_execution::tests::info();
+        let (fd, frame, requirements) = financial_fixture(Some(1));
+        let before = crate::hdfs_execution::prejob_account_constructions_for_test();
+        let mut observed = None;
+        assert!(matches!(
+            Plan::predecode_observing_original(
+                fd,
+                frame,
+                &info.worker_epoch,
+                PredecodeProfiles {
+                    reading: None,
+                    financial: Some(requirements)
+                },
+                tokio_util::sync::CancellationToken::new(),
+                tokio_util::sync::CancellationToken::new(),
+                &mut |deadline| observed = Some(deadline)
+            ),
+            Err(NativePredecodeError::Ended)
+        ));
+        assert_eq!(observed, Some(1));
+        assert_eq!(
+            crate::hdfs_execution::prejob_account_constructions_for_test(),
+            before
+        );
     }
 }

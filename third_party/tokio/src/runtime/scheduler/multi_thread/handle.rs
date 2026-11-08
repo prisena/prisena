@@ -65,6 +65,31 @@ impl Handle {
         Self::bind_new_task(me, future, id, spawned_at)
     }
 
+    #[cfg(all(feature = "native-current-funding", not(loom), not(tokio_unstable)))]
+    #[track_caller]
+    pub(crate) fn spawn_native_prepaid<F>(
+        me: &Arc<Self>,
+        future: F,
+        id: task::Id,
+        spawned_at: SpawnLocation,
+        prepaid: crate::native_current_funding::TaskPrepayment,
+    ) -> JoinHandle<F::Output>
+    where
+        F: Future + Send + 'static,
+        F::Output: Send + 'static,
+    {
+        let (handle, notified) =
+            me.shared
+                .owned
+                .bind_native_prepaid(future, me.clone(), id, spawned_at, prepaid);
+        me.task_hooks.spawn(&TaskMeta {
+            id,
+            spawned_at,
+            _phantom: Default::default(),
+        });
+        me.schedule_option_task_without_yield(notified);
+        handle
+    }
     #[cfg(all(tokio_unstable, feature = "time"))]
     pub(crate) fn is_shutdown(&self) -> bool {
         self.is_shutdown

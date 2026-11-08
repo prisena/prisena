@@ -1,6 +1,17 @@
 //! The Tauri shell: Window creation, native pickers, the application menu and
 //! the command facade over the format-neutral host in `prisena-core`.
 
+#[cfg(target_os = "macos")]
+mod native_reader_metadata_producer;
+#[cfg(target_os = "macos")]
+pub(crate) mod native_reader_metadata_sink;
+#[cfg(target_os = "macos")]
+mod native_reader_source_census;
+#[cfg(target_os = "macos")]
+pub use native_reader_source_census::{
+    native_reader_ui_source_quantities_match, visit_native_reader_ui_source_layouts,
+};
+mod native_retained_ui;
 use crate::job_events::{JobCredentials, JobEventChannel, JobEventHub};
 use crate::{
     connection_runtime, editor_windows, format_plugin_runtime, native_shell_copy, remote_roots,
@@ -812,6 +823,24 @@ fn submit_prepared_job(
     })
 }
 
+/// Feature-only exact echo release on the existing invocation transport.
+/// No Worker RPC/proto, new FD/task, blocking wait or polling bridge is added.
+#[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+#[tauri::command]
+fn release_hdfs_reader_test_barrier<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    settings: State<'_, connection_runtime::ApplicationRegistryState>,
+    request: prisena_core::host_api::HdfsReaderTestReleaseRequest,
+) -> Result<(), String> {
+    // Only the future source-qualified native pre-callback entrance may use
+    // the real controller gate. Generic command decoding has no original-paid
+    // input/request custodian; stay an ordinary refusal until that exact path
+    // intercepts before deserialization. DTO/feature existence grants nothing.
+    let _ = (window, state, settings, request);
+    Err("hdfsNativeUnavailable".to_owned())
+}
+
 #[tauri::command]
 async fn dispatch_format_operation<R: Runtime>(
     window: WebviewWindow<R>,
@@ -821,6 +850,11 @@ async fn dispatch_format_operation<R: Runtime>(
     request: FormatDispatchRequest,
     on_event: JobEventChannel,
 ) -> Result<FormatDispatchResponse, String> {
+    // Only the source-sealed before-owned native input path owns HDFS/barrier
+    // currency. A macro-decoded selector never creates another original Task.
+    if request.reader_test_barrier.is_some() || request.reader_test_withhold_dispatch_ack {
+        return Err("hdfsNativeUnavailable".into());
+    }
     let diagnostic_started = crate::plugin_performance::started();
     let diagnostic_operation = match &request.target {
         FormatJobTarget::Opening { .. } => PluginPerformanceOperation::Open,
@@ -836,6 +870,12 @@ async fn dispatch_format_operation<R: Runtime>(
     let hdfs = workbench
         .is_pending_hdfs_target(&target)
         .map_err(command_error)?;
+    if hdfs {
+        // Before vault, availability, registration, Worker or financial issue.
+        // Real fixed metadata requests are consumed on the original UI stack;
+        // unsupported transports/profiles retain this ordinary early refusal.
+        return Err("hdfsNativeUnavailable".into());
+    }
     struct CopyAcceptanceGuard(Option<(Arc<Workbench>, String)>);
     impl Drop for CopyAcceptanceGuard {
         fn drop(&mut self) {
@@ -917,13 +957,8 @@ async fn dispatch_format_operation<R: Runtime>(
     if captured_copy {
         format_plugins.validate_captured_copy_source(&selection)?;
     }
-    if hdfs {
-        format_plugins.validate_reader_range_source(&selection)?;
-    }
-    let (ready, native_selection) = tauri::async_runtime::spawn_blocking(move || {
-        availability
-            .acquire_operation(&selection, &owner)
-            .map(|ready| (ready, hdfs.then_some(selection)))
+    let ready = tauri::async_runtime::spawn_blocking(move || {
+        availability.acquire_operation(&selection, &owner)
     })
     .await
     .map_err(|_| "formatPluginAvailabilityFailed".to_owned())??;
@@ -935,28 +970,6 @@ async fn dispatch_format_operation<R: Runtime>(
             ready.connection,
         )])
         .await?;
-    if let Some(selection) = native_selection {
-        let FormatJobTarget::Opening { open_request_id } = target else {
-            return Err("storageBrowserInvalidRequest".into());
-        };
-        let runners = settings
-            .hdfs_reader_runners()
-            .map_err(|_| "hdfsNativeUnavailable".to_owned())?;
-        let id = workbench
-            .dispatch_native_hdfs_open(
-                selection,
-                open_request_id,
-                payload,
-                policy,
-                runners,
-                settings.inner().clone(),
-            )
-            .await
-            .map_err(command_error)?;
-        let response = FormatDispatchResponse { job_id: id };
-        state.watch_job(workbench, &response, on_event, &settings);
-        return Ok(response);
-    }
     if captured_copy {
         let progress_channel = on_event.clone();
         let sink: prisena_core::workspace_browser::application::OpenCopyEventSink =
@@ -2459,6 +2472,8 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
         format_plugin_runtime::read_format_capability_directory,
         format_plugin_runtime::retry_format_capability_entry,
         dispatch_format_operation,
+        #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+        release_hdfs_reader_test_barrier,
         dispatch_format_generation,
         dispatch_format_query,
         cancel_format_job,
@@ -2547,7 +2562,14 @@ pub fn run() {
     let setup_host = host.clone();
     let window_host = host.clone();
     let shutdown_host = host.clone();
-    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    let builder =
+        native_retained_ui::install(tauri::Builder::default().plugin(tauri_plugin_dialog::init()));
+    #[cfg(target_os = "macos")]
+    let builder = builder.manage(native_reader_metadata_sink::input_policy::<tauri::Wry>());
+    #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+    let builder = builder.manage(native_reader_metadata_sink::release_input_policy::<
+        tauri::Wry,
+    >());
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(crate::webview_frame_policy::init());
     builder
@@ -2663,6 +2685,11 @@ pub fn run() {
             editor_windows::observe_window_event(app, &directory, window.label(), event);
             crate::query_menu::observe_window_event(app, window.label(), event);
             if matches!(event, tauri::WindowEvent::Destroyed) {
+                if let Some(registry)=app.try_state::<connection_runtime::ApplicationRegistryState>()
+                    && let Ok(runners)=registry.hdfs_reader_runners() {
+                    runners.cancel_retained_window(window.label());
+                }
+
                 crate::performance_capture::retire_owner(window.label());
                 crate::performance_capture::refresh_gates();
                 if !editor_windows::is_editor_window_label(window.label()) {
@@ -3899,6 +3926,7 @@ mod tests {
                 host_control,
                 host_bulk,
                 WorkerConnectionConfig {
+                    expected_worker_pid: None,
                     operation_contract: catalog.operation_contract.clone(),
                     selected_function_ids: catalog
                         .operations

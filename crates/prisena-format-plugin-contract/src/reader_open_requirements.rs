@@ -323,3 +323,59 @@ mod tests {
         }
     }
 }
+
+/// Funding-only metadata preparation quantities; this is not a format profile,
+/// Reader Source/authority, Job, account, original money or qualification.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct KnownStructuralPreparationRequirements {
+    digest: [u8; 32],
+    metadata_control_bytes: usize,
+    initial_control_bytes: usize,
+    bootstrap: BootstrapRequirements,
+}
+impl KnownStructuralPreparationRequirements {
+    pub fn digest(self) -> [u8; 32] {
+        self.digest
+    }
+    pub fn metadata_control_bytes(self) -> usize {
+        self.metadata_control_bytes
+    }
+    pub fn initial_control_bytes(self) -> usize {
+        self.initial_control_bytes
+    }
+    pub fn bootstrap(self) -> BootstrapRequirements {
+        self.bootstrap
+    }
+    /// # Safety
+    /// Caller is the selected compiled source factory and independently derives
+    /// COMPLETE actual metadata/account/cancel/bootstrap/phase constructors and
+    /// overlap quantities. No generic F/T, received amount/Role/fixture subtotal
+    /// may choose these parts. This constructor creates DATA ONLY, never credit.
+    pub unsafe fn from_source_compiled_parts(
+        digest: [u8; 32],
+        metadata_control_bytes: usize,
+        initial_control_bytes: usize,
+        bootstrap: BootstrapRequirements,
+    ) -> Result<Self, DescriptionError> {
+        bootstrap.validate()?;
+        if digest == [0; 32]
+            || metadata_control_bytes == 0
+            || initial_control_bytes == 0
+            || metadata_control_bytes
+                .checked_add(initial_control_bytes)
+                .and_then(|n| n.checked_add(bootstrap.live_bytes))
+                .is_none_or(|n| n > OPERATION_BYTE_LIMIT)
+        {
+            return Err(DescriptionError::Capacity);
+        }
+        Ok(Self {
+            digest,
+            metadata_control_bytes,
+            initial_control_bytes,
+            bootstrap,
+        })
+    }
+}
+
+/// Private financial metadata key; not a catalogued format operation or Source.
+pub const KNOWN_STRUCTURAL_PREPARATION_OPERATION: &str = "native.financial.prepare";

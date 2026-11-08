@@ -236,3 +236,9 @@ fn encode_inner(
         .map_err(|_| Failure::Funding)?;
     Ok(output)
 }
+
+/// Actual independent Host SourceRoot/OpenImport receiver quantities; data only.
+pub use retained_source::{
+    NativeInitialRetirementSourceRequirements, native_initial_retirement_source_requirements,
+    visit_native_initial_retirement_source_rows,
+};

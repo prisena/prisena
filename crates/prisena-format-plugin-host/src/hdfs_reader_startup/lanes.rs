@@ -237,3 +237,26 @@ impl Platform for Darwin {
 
 #[cfg(test)]
 mod tests;
+
+/// Fixed independent capacity policy. Both phases are prepaid, never inferred
+/// from the later socket probe or borrowed from the NameNode TCP quote.
+pub(super) fn selected_platform_requirements() -> Result<super::ReaderStartupPlatformRequirements> {
+    platform::require_cohort()?;
+    platform::require_defaults()?;
+    let initial =
+        usize::try_from(platform::INITIAL_CAPACITY).map_err(|_| ReaderStartupError::Funding)?;
+    let configured =
+        usize::try_from(platform::CONFIGURED_CAPACITY).map_err(|_| ReaderStartupError::Funding)?;
+    let capacity_allowance_bytes = initial
+        .checked_add(configured)
+        .and_then(|bytes| bytes.checked_mul(2))
+        .and_then(|bytes| bytes.checked_mul(6))
+        .ok_or(ReaderStartupError::Funding)?;
+    Ok(super::ReaderStartupPlatformRequirements {
+        capacity_allowance_bytes,
+    })
+}
+
+pub(super) fn selected_platform_working_layouts() -> [std::alloc::Layout; 4] {
+    platform::selected_working_layouts()
+}

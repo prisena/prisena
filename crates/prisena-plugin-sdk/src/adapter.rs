@@ -496,6 +496,16 @@ pub trait DefaultFormatAdapter: Send + Sync + 'static {
 
     fn release_session(&self, _session_id: &str) {}
 
+    /// Consuming native store unlink and physical value destruction only.
+    /// A void ordinary release or missing entry cannot authorize success.
+    fn release_hdfs_session(
+        &self,
+        _session_id: &str,
+        _original: &prisena_format_worker_runtime::HdfsExecutionHandle,
+    ) -> Result<(), prisena_format_worker_runtime::NativeHdfsSessionReleaseError> {
+        Err(prisena_format_worker_runtime::NativeHdfsSessionReleaseError::Unsupported)
+    }
+
     fn release_owner(&self, _owner: &OwnerReference) {}
 
     fn revoke_connection_revision(&self, _connection_revision: &str) -> Result<(), AdapterFailure> {

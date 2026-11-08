@@ -33,6 +33,33 @@ pub(crate) struct FormatPluginRuntime {
     inner: Arc<RuntimeInner>,
 }
 
+/// Only an old ordinary availability route is weak. Task/Source/Channel and
+/// original money remain strong affine owners. No AppHandle/WB ring is retained.
+#[cfg(target_os = "macos")]
+pub(crate) struct NativeMetadataRuntimeRoute(std::sync::Weak<RuntimeInner>);
+#[cfg(target_os = "macos")]
+impl NativeMetadataRuntimeRoute {
+    pub(crate) fn acquire_registered(
+        &self,
+        owner: &Arc<prisena_core::Workbench>,
+        selection: &ValidatedOperationSelection,
+        context: &prisena_core::NativeHdfsMetadataTaskContext<'_, '_>,
+    ) -> Result<(), prisena_core::SelectedHostError> {
+        context.checkpoint()?;
+        let unavailable = || {
+            prisena_core::SelectedHostError::new(
+                prisena_core::SelectedHostErrorCode::InvalidState,
+                "native-worker-route",
+            )
+        };
+        // Same registered Task stack only. Missing config is a refusal, never
+        // proof that any producer/source/original obligation was retired.
+        let runtime = self.0.upgrade().ok_or_else(unavailable)?;
+        let supervisor = runtime.supervisor.as_ref().ok_or_else(unavailable)?;
+        context.acquire_already_registered_ready(owner, selection, supervisor)
+    }
+}
+
 struct RuntimeInner {
     #[cfg(test)]
     test_worker: Option<ReadyWorker>,
@@ -155,7 +182,12 @@ impl FormatPluginRuntime {
             inner: Arc::new(RuntimeInner {
                 #[cfg(test)]
                 test_worker: None,
-                supervisor: Some(FormatCapabilitySupervisor::new(description)),
+                supervisor: Some(
+                    FormatCapabilitySupervisor::new(description)
+                        .with_native_process_source_factory(
+                            prisena_core::native_worker_process_source_factory(),
+                        ),
+                ),
             }),
         }
     }
@@ -223,6 +255,10 @@ impl FormatPluginRuntime {
         Ok((plugins, identities))
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) fn native_metadata_route(&self) -> NativeMetadataRuntimeRoute {
+        NativeMetadataRuntimeRoute(Arc::downgrade(&self.inner))
+    }
     fn supervisor(&self) -> Option<&FormatCapabilitySupervisor> {
         self.inner.supervisor.as_ref()
     }

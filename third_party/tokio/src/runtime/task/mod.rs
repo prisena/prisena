@@ -189,7 +189,7 @@ mod harness;
 use self::harness::Harness;
 
 mod id;
-pub use id::{id, try_id, Id};
+pub use id::{Id, id, try_id};
 
 #[cfg(feature = "rt")]
 mod abort;
@@ -204,6 +204,8 @@ mod list;
 pub(crate) use self::list::{LocalOwnedTasks, OwnedTasks};
 
 mod raw;
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub(crate) use raw::native_layout as native_cell_layout;
 #[cfg(feature = "native-current-funding")]
 pub(crate) use raw::{adopt_current_native, current_native_layout};
 
@@ -224,8 +226,8 @@ use crate::future::Future;
 use crate::util::linked_list;
 use crate::util::sharded_list;
 
-use crate::runtime::metrics::ScheduleLatencyInstant;
 use crate::runtime::TaskCallback;
+use crate::runtime::metrics::ScheduleLatencyInstant;
 use std::marker::PhantomData;
 use std::panic::Location;
 use std::ptr::NonNull;
@@ -365,6 +367,23 @@ cfg_rt! {
         let join = JoinHandle::new(raw);
 
         (task, notified, join)
+    }
+
+    #[cfg(all(feature="native-current-funding",not(loom)))]
+    fn new_task_native_prepaid<T,S>(task:T,scheduler:S,id:Id,spawned_at:SpawnLocation,prepaid:crate::native_current_funding::TaskPrepayment)->(Task<S>,Notified<S>,JoinHandle<T::Output>)
+    where S:Schedule,T:Future+'static,T::Output:'static,
+    {
+        let raw=RawTask::new_native_prepaid::<T,S>(task,scheduler,id,spawned_at,prepaid);
+        let task=Task{raw,_p:PhantomData};let notified=Notified(Task{raw,_p:PhantomData});let join=JoinHandle::new(raw);
+        (task,notified,join)
+    }
+    #[cfg(all(feature="native-current-funding",not(loom)))]
+    pub(crate) fn unowned_native_prepaid<T,S>(task:T,scheduler:S,id:Id,spawned_at:SpawnLocation,prepaid:crate::native_current_funding::TaskPrepayment)->(UnownedTask<S>,JoinHandle<T::Output>)
+    where S:Schedule,T:Send+Future+'static,T::Output:Send+'static,
+    {
+        let (task,notified,join)=new_task_native_prepaid(task,scheduler,id,spawned_at,prepaid);
+        let unowned=UnownedTask{raw:task.raw,_p:PhantomData};
+        std::mem::forget(task);std::mem::forget(notified);(unowned,join)
     }
 
     /// Creates a new task with an associated join handle. This method is used
@@ -684,3 +703,44 @@ impl SpawnLocation {
         Self::from(Location::caller())
     }
 }
+
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub(crate) fn unit_pointer_task_layouts() -> [[bytes::native_funding::RequestedLayout; 2]; 2] {
+    use bytes::native_funding::{RequestedLayout, Role};
+    type PointerFuture = std::pin::Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
+    #[cfg(all(tokio_unstable, feature = "tracing"))]
+    type Actual = crate::util::trace::Instrumented<PointerFuture>;
+    #[cfg(not(all(tokio_unstable, feature = "tracing")))]
+    type Actual = PointerFuture;
+    let invoice = RequestedLayout {
+        role: Role::Invoice,
+        layout: std::alloc::Layout::new::<crate::native_current_funding::TaskInvoice>(),
+    };
+    let current = [
+        RequestedLayout {
+            role: Role::Shared,
+            layout: std::alloc::Layout::new::<
+                Cell<Actual, std::sync::Arc<crate::runtime::scheduler::current_thread::Handle>>,
+            >(),
+        },
+        invoice,
+    ];
+    #[cfg(feature = "rt-multi-thread")]
+    let multi = [
+        RequestedLayout {
+            role: Role::Shared,
+            layout: std::alloc::Layout::new::<
+                Cell<Actual, std::sync::Arc<crate::runtime::scheduler::multi_thread::Handle>>,
+            >(),
+        },
+        invoice,
+    ];
+    #[cfg(not(feature = "rt-multi-thread"))]
+    let multi = current;
+    [current, multi]
+}
+
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub use raw::NativeSendTaskOrigin;
+#[cfg(all(feature = "native-current-funding", not(loom)))]
+pub(crate) use raw::capture_current_send_native_origin;

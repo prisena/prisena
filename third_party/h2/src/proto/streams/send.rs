@@ -117,7 +117,7 @@ impl Send {
 
         // Queue the frame for sending
         self.prioritize
-            .queue_frame(frame.into(), buffer, stream, task);
+            .queue_frame(frame.into(), buffer, stream, task)?;
 
         Ok(())
     }
@@ -154,7 +154,7 @@ impl Send {
         // This call expects that, since new streams are in the open queue, new
         // streams won't be pushed on pending_send.
         self.prioritize
-            .queue_frame(frame.into(), buffer, stream, task);
+            .queue_frame(frame.into(), buffer, stream, task)?;
 
         // Need to notify the connection when pushing onto pending_open since
         // queue_frame only notifies for pending_send.
@@ -194,7 +194,7 @@ impl Send {
         // Queue the frame for sending WITHOUT changing stream state
         // This is the key difference from send_headers - we don't call stream.state.send_open()
         self.prioritize
-            .queue_frame(frame.into(), buffer, stream, task);
+            .queue_frame(frame.into(), buffer, stream, task)?;
 
         Ok(())
     }
@@ -271,8 +271,9 @@ impl Send {
         let frame = frame::Reset::new(stream.id, reason);
 
         tracing::trace!("send_reset -- queueing; frame={:?}", frame);
-        self.prioritize
-            .queue_frame(frame.into(), buffer, stream, task);
+        let _result=self.prioritize.queue_frame(frame.into(),buffer,stream,task);
+        // queue_frame records refusal as sticky native_failed and wakes the
+        // SAME driver; this void cancellation API cannot claim wire success.
         self.prioritize.reclaim_all_capacity(stream, counts);
     }
 
@@ -326,7 +327,7 @@ impl Send {
 
         tracing::trace!("send_trailers -- queuing; frame={:?}", frame);
         self.prioritize
-            .queue_frame(frame.into(), buffer, stream, task);
+            .queue_frame(frame.into(), buffer, stream, task)?;
 
         // Release any excess capacity
         self.prioritize.reserve_capacity(0, stream, counts);

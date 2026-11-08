@@ -36,8 +36,8 @@ def mutate(dest, kind):
         stop = value.index('    /// Actual transient value layout', start)
         method = value[start:stop]
         method = method.replace('        Self {', '        let mut wake = Self {', 1)
-        old = '            owner: Some(owner),\n        }\n    }\n'
-        new = '            owner: Some(owner),\n        };\n        if let Some(owner) = wake.owner.take() { owner.destroy(); }\n        wake\n    }\n'
+        old = '            owner: Some(owner),\n            physical_scope: None,\n        }\n    }\n'
+        new = '            owner: Some(owner),\n            physical_scope: None,\n        };\n        if let Some(owner) = wake.owner.take() { owner.destroy(); }\n        wake\n    }\n'
         assert old in method
         snippet = method.replace(old, new, 1)
         value = value[:start] + snippet + value[stop:]
@@ -51,6 +51,20 @@ def run_one(work_root, kind, args):
     area = Path(tempfile.mkdtemp(prefix=kind + '-', dir=work_root))
     dest = area / 'h2'
     shutil.copytree(ROOT, dest, ignore=shutil.ignore_patterns('target', '__pycache__'))
+    # The independent harness preserves relative root patches. Its copied
+    # source must carry the SAME complete inventoried dependency siblings.
+    dependencies = []
+    for dependency in ('bytes', 'http'):
+        original = ROOT.parent / dependency
+        copied = area / dependency
+        shutil.copytree(original, copied, ignore=shutil.ignore_patterns('target', '__pycache__'))
+        inventory = copied / 'source-inventory.json'
+        dependencies.append({'name': dependency, 'sourceDirectory': str(original),
+                             'copiedDirectory': str(copied),
+                             'inventorySha256': sha(inventory)})
+        for source in copied.rglob('*'):
+            if source.is_file() and (source.suffix == '.rs' or source.name == 'Cargo.toml'):
+                os.utime(source, None)
     if kind == 'positive':
         file = dest / 'src/codec/framed_write.rs'
         value = file.read_text()
@@ -75,7 +89,17 @@ def run_one(work_root, kind, args):
     name = 'prisena_h2_' + kind.replace('-', '_') + '_' + source_digest[:12] + '_' + run_digest
     value = manifest.read_text()
     assert '[lib]\n' in value
-    manifest.write_text(value.replace('[lib]\n', '[lib]\nname = "' + name + '"\n', 1))
+    prefix, lib = value.split('[lib]\n', 1)
+    section, separator, suffix = lib.partition('\n[')
+    lines = section.splitlines(keepends=True)
+    existing = [i for i, line in enumerate(lines) if line.partition('=')[0].strip() == 'name']
+    assert len(existing) <= 1
+    if existing:
+        lines[existing[0]] = 'name = "' + name + '"\n'
+    else:
+        lines.insert(0, 'name = "' + name + '"\n')
+    manifest.write_text(prefix + '[lib]\n' + ''.join(lines) + separator + suffix)
+    report['copiedDependencySources'] = dependencies
     report['uniqueCopiedLibTarget'] = name
     report['entirePrimarySourceSha256'] = source_digest
     # Same-target cross-tree reuse must not trust old copied source mtimes.

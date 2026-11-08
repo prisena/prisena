@@ -25,9 +25,9 @@ use prisena_format_plugin_contract::{
     reader_range::FrozenSource,
 };
 use prisena_format_plugin_host::{
-    NativeReaderCompletionAuthority, NativeReaderDelivery, NativeReaderReadinessWaiter,
-    NativeReaderSupplyOutcome, NativeReaderSupplyStatus, ReaderRetirementSource,
-    WorkerConnectionError,
+    NativeFormatRegistration, NativeReaderCompletionAuthority, NativeReaderDelivery,
+    NativeReaderReadinessWaiter, NativeReaderSupplyOutcome, NativeReaderSupplyStatus,
+    ReaderRetirementSource, WorkerConnectionError,
     hdfs_reader_startup::{
         self as native, ConfinedReader, ReaderExecutionAuthority, ReaderPrivateSupply,
         ReaderStartupAuthority, ReaderStartupError,
@@ -71,6 +71,7 @@ struct Authority<'a> {
     producer: OriginalFormatProducer,
     readonly: ReaderRetirementSource,
     execution: ExecutionRequirements,
+    reader_profile: prisena_format_plugin_contract::hdfs_reader_source::ReaderLayoutProfile,
     fence: ReaderPreparationFence,
     context: &'a ReaderRunnerContext<'a>,
     registry: &'a ReaderRegistry,
@@ -98,7 +99,7 @@ impl Authority<'_> {
             || state
                 .revoked_connection_revisions
                 .contains(&self.source.observation().identity().connection_revision)
-            || !state.jobs.values().any(|record| {
+            || !state.jobs().any(|record| {
                 record.channel_job.same(&self.job)
                     && record.source.as_ref().is_some_and(|source| {
                         source.source_reference() == self.source.source_reference()
@@ -124,6 +125,10 @@ impl ReaderStartupAuthority for Authority<'_> {
         }
         self.current()
     }
+    #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+    fn retire_test_barrier_writer(&self, correlation: &Correlation) -> NativeResult<()> {
+        self.context.retire_test_writer(correlation).map_err(failed)
+    }
     fn record_unresolved_process(&self, _process_id: i32) {
         self.uncertainty.set(true);
     }
@@ -143,10 +148,91 @@ impl ReaderStartupAuthority for Authority<'_> {
     }
 }
 impl ReaderExecutionAuthority for Authority<'_> {
+    #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+    fn test_barrier_phase(
+        &self,
+    ) -> Option<prisena_format_plugin_contract::reader_test_barrier::Phase> {
+        self.context.test_phase()
+    }
+    #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+    fn register_test_barrier(
+        &self,
+        bootstrap: &prisena_format_plugin_contract::hdfs_reader::Bootstrap,
+        arm: prisena_format_plugin_contract::reader_test_barrier::Frame,
+        writer: native::ReaderTestControlWriter,
+    ) -> NativeResult<()> {
+        self.current()?;
+        if bootstrap.correlation() != self.startup.debit().correlation()
+            || arm.bootstrap_digest != bootstrap.digest()
+        {
+            return Err(ReaderStartupError::Authority);
+        }
+        self.bootstrap_digest.set(bootstrap.digest());
+        self.context
+            .register_test_writer(self.startup.debit().correlation(), arm, writer)
+            .map_err(failed)
+    }
+    #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+    fn test_barrier_reached(
+        &self,
+        reached: prisena_format_plugin_contract::reader_test_barrier::Frame,
+    ) -> NativeResult<()> {
+        self.current()?;
+        self.context
+            .record_test_reached(self.startup.debit().correlation(), reached)
+            .map_err(failed)?;
+        self.owner
+            .signal_native_hdfs_reader_test_reached(&self.original)
+            .map_err(failed)?;
+        Ok(())
+    }
+    #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+    fn reserve_test_barrier(&self) -> NativeResult<bytes::native_funding::Charge> {
+        use bytes::native_funding::{
+            AllocationRequest, IpcCharge, IpcSubshare, RequestedLayout, Role,
+        };
+        self.current()?;
+        let layouts =
+            prisena_format_plugin_host::hdfs_reader_startup::reader_test_barrier_requested_layouts(
+            );
+        let actual = layouts.map(|layout| RequestedLayout {
+            role: Role::Backing,
+            layout,
+        });
+        let ipc = prisena_format_plugin_host::hdfs_reader_startup::READER_TEST_BARRIER_IPC_BYTES;
+        let bytes = layouts
+            .iter()
+            .try_fold(0usize, |n, l| n.checked_add(l.size()))
+            .and_then(|n| n.checked_sub(ipc))
+            .and_then(|n| {
+                n.checked_add(super::super::native_preparation_bridge::controller_layout().size())
+            })
+            .ok_or(ReaderStartupError::Funding)?;
+        let wire = self.original.reserve_ipc_owned(ipc).map_err(failed)?;
+        let control = self.original.reserve_owned(bytes).map_err(failed)?;
+        let shares = [IpcSubshare {
+            layout_index: 0,
+            bytes: ipc,
+        }];
+        super::super::native_preparation_bridge::from_prepaid(
+            &self.original,
+            AllocationRequest {
+                actual: &actual,
+                ipc: IpcCharge::Subshares(&shares),
+            },
+            wire,
+            control,
+        )
+        .map_err(failed)
+    }
+
     type Supply = Supply;
     type Delivery = NativeReaderDelivery;
     fn prepare_after_confined(&self, reader: &ConfinedReader<'_>) -> NativeResult<Supply> {
         self.checkpoint(reader.bootstrap().correlation())?;
+        if reader.layout_profile() != self.reader_profile {
+            return Err(ReaderStartupError::Protocol);
+        }
         let preparation = self
             .preparation
             .borrow_mut()
@@ -234,6 +320,37 @@ impl ReaderExecutionAuthority for Authority<'_> {
             .prepaid_reader_budget()
             .map_err(|_| ReaderStartupError::Funding)?;
         let transport = self.transport.plan();
+        #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+        let transport = if self.context.test_phase().is_some() {
+            let mut transport = transport;
+            // SAME original total assignment: move the fixed test share from
+            // DN to NN, then Runtime reclassifies it before any NN/DN use.
+            // Neither a new limit nor a fake NN/KDC permit is introduced.
+            let tests = prisena_format_plugin_contract::reader_test_observation::PROBE_ATTEMPTS;
+            transport.namenode.attempts = transport
+                .namenode
+                .attempts
+                .checked_add(tests)
+                .ok_or(ReaderStartupError::Funding)?;
+            transport.datanode.attempts = transport
+                .datanode
+                .attempts
+                .checked_sub(tests)
+                .ok_or(ReaderStartupError::Funding)?;
+            if transport.namenode.attempts
+                < transport
+                    .namenode
+                    .calls
+                    .checked_add(tests)
+                    .ok_or(ReaderStartupError::Funding)?
+                || transport.datanode.attempts < transport.datanode.segments
+            {
+                return Err(ReaderStartupError::Funding);
+            }
+            transport
+        } else {
+            transport
+        };
         let legacy = self.transport.legacy().ok_or(ReaderStartupError::Funding)?;
         let (range_requests, ipc_stream_bytes) = self.range_ipc.plan().grant_limits();
         let grant = Grant {
@@ -309,10 +426,11 @@ impl ReaderExecutionAuthority for Authority<'_> {
             .startup
             .prepare_values_settlement()
             .map_err(|_| ReaderStartupError::Funding)?;
-        self.connection
-            .adopt_host_native_base(&crate::hdfs_account::OriginalHostBasePayer::Operation(
-                &self.original,
-            ))
+        // This is after the genuine first-Open144/512Ready and Job readiness;
+        // no per-operation invoice may pay persistent connection controls.
+        let _connection_controls = self
+            .connection
+            .native_ready_connection_control_scope()
             .map_err(failed)?;
         let node = FormatRetirementSink::node(
             &self.source,
@@ -369,6 +487,34 @@ impl NativeReaderCompletionAuthority for Authority<'_> {
     }
 }
 
+/// Closed source quantities for the actual original Reader authority. This
+/// constructs no Authority, Source, account, credentials, process or profile.
+pub(crate) fn selected_native_reader_startup_census()
+-> NativeResult<native::SelectedReaderStartupCensus> {
+    native::SelectedReaderStartupCensus::for_authority::<Authority<'static>>()
+}
+
+/// The actual continuation's separately prepaid transient controls. The
+/// Authority contains its Preparation inline; that member is not counted again.
+pub(crate) fn selected_native_reader_execution_layouts() -> [Layout; 8] {
+    [
+        Layout::new::<Authority<'static>>(),
+        Layout::new::<Correlation>(),
+        Layout::new::<Supply>(),
+        NativeFormatRegistration::requested_layout(),
+        NativeReaderDelivery::requested_layout(),
+        NativeReaderSupplyOutcome::requested_layout(),
+        Layout::new::<native::ReaderRangeEndpoint>(),
+        Layout::new::<prisena_format_plugin_host::NativeReaderUnusedSupply>(),
+    ]
+}
+
+fn execution_control_bytes() -> Option<usize> {
+    selected_native_reader_execution_layouts()
+        .into_iter()
+        .try_fold(0usize, |sum, layout| sum.checked_add(layout.size()))
+}
+
 pub(super) fn run(
     owner: Arc<Workbench>,
     native: NativePreparedReaderJob,
@@ -381,28 +527,23 @@ pub(super) fn run(
     let connection = {
         let state = lock(&owner.state)?;
         state
-            .jobs
-            .values()
+            .jobs()
             .find(|record| record.channel_job.same(&job))
             .map(|record| record.route.connection.clone())
             .ok_or_else(|| funding_error(SelectedHostErrorCode::OwnerMismatch))?
     };
     let control = original
         .reserve_owned(
-            std::mem::size_of::<Authority<'static>>()
-                + std::mem::size_of::<Correlation>()
-                + std::mem::size_of::<Supply>()
-                + prisena_format_plugin_host::NativeFormatRegistration::requested_layout().size()
-                + NativeReaderDelivery::requested_layout().size()
-                + NativeReaderSupplyOutcome::requested_layout().size()
-                + std::mem::size_of::<native::ReaderRangeEndpoint>()
-                + std::mem::size_of::<prisena_format_plugin_host::NativeReaderUnusedSupply>(),
+            execution_control_bytes()
+                .ok_or_else(|| funding_error(SelectedHostErrorCode::CapacityExceeded))?,
         )
         .map_err(|_| funding_error(SelectedHostErrorCode::CapacityExceeded))?;
     let waiter_payment = original
         .reserve_owned(NativeReaderReadinessWaiter::requested_layout().size())
         .map_err(|_| funding_error(SelectedHostErrorCode::CapacityExceeded))?;
-    let mut waiter = job.reader_readiness_waiter(&native.retirement_source)?;
+    let mut waiter = job
+        .reader_readiness_waiter(&native.retirement_source)
+        .map_err(native_worker_error)?;
     let ready = loop {
         context
             .check_original(&original)
@@ -410,15 +551,13 @@ pub(super) fn run(
         match waiter.wait(Duration::from_millis(50)) {
             Ok(ready) => break ready,
             Err(WorkerConnectionError::ControlTimeout) => continue,
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(native_worker_error(error)),
         }
     };
-    let producer = native.control.producer_for_readiness(
-        &native.source,
-        &native.qualification,
-        &ready,
-        &job,
-    )?;
+    let producer = native
+        .control
+        .producer_for_readiness(&native.source, &native.qualification, &ready, &job)
+        .map_err(native_worker_error)?;
     drop(waiter);
     drop(waiter_payment);
     let (reading, reserved) = context
@@ -512,6 +651,10 @@ pub(super) fn run(
         .qualification
         .metadata_execution()
         .map_err(|_| funding_error(SelectedHostErrorCode::InvalidAuthority))?;
+    #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+    context
+        .bind_test_correlation(&original, &correlation, &fence)
+        .map_err(|_| funding_error(SelectedHostErrorCode::InvalidAuthority))?;
     let authority = Authority {
         owner,
         job,
@@ -522,6 +665,7 @@ pub(super) fn run(
         producer,
         readonly: native.retirement_source,
         execution,
+        reader_profile: native.qualification.reader_layout_profile(),
         fence,
         context,
         registry: &registry,
@@ -539,14 +683,39 @@ pub(super) fn run(
         uncertainty: Cell::new(false),
         _control: control,
     };
-    let reaped = native::execute_hdfs_reader(&spec, &authority)
-        .map_err(|_| funding_error(SelectedHostErrorCode::WorkerFailure))?;
+    let reaped = match native::execute_hdfs_reader(&spec, &authority) {
+        Ok(reaped) => {
+            #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+            {
+                context
+                    .record_test_reap_evidence(&reaped.test_evidence())
+                    .map_err(|_| funding_error(SelectedHostErrorCode::InvalidAuthority))?;
+                let _ = authority
+                    .owner
+                    .signal_native_hdfs_reader_test_reached(&authority.original);
+            }
+            reaped
+        }
+        Err(_) => {
+            #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+            {
+                context.finish_test_evidence_if_missing();
+                let _ = authority
+                    .owner
+                    .signal_native_hdfs_reader_test_reached(&authority.original);
+            }
+            return Err(funding_error(SelectedHostErrorCode::WorkerFailure));
+        }
+    };
     if !authority.process_retired.get()
         || authority.uncertainty.get()
         || reaped.report().outcome != ReaderOutcome::Done
     {
         return Err(funding_error(SelectedHostErrorCode::WorkerFailure));
     }
-    authority.job.complete_native_reader(reaped, &authority)?;
+    authority
+        .job
+        .complete_native_reader(reaped, &authority)
+        .map_err(native_worker_error)?;
     Ok(())
 }

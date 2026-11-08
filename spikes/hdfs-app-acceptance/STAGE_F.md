@@ -1,5 +1,22 @@
 # HD16 owned-fixture tools
 
+> Current source entry (2026-11-08): the default-off
+> `hdfs-reader-test-barriers` App/Worker feature and explicit
+> `PRISENA_HDFS_READER_ACCEPTANCE=1` frontend are implemented. The historical
+> tooling execution and pending plan/validator statements below keep their
+> original 2026-11-06 scope; they are not current Runtime or native authority.
+> Use [the current Reader boundary](../../docs/HDFS_READER.md#current-implementation-boundary)
+> and [the paired-native checklist](../../docs/LOCAL_ACCEPTANCE.md#hdfs-finite-stage-f-current-paired-native-gates)
+> for the implementation and outstanding acceptance. Native acceptance is pending.
+>
+> The actual fixed Reader probe has seven syscall results: NN/GSS DN TCP
+> positives, KDC TCP, KDC UDP-connect-only (no datagram), stock DN TCP, DNS TCP
+> and a read-only/no-follow canary open without reading. Require real outside
+> reachability and valid DNS query/reply controls before/after; only EPERM or
+> EACCES is a denial. The old six-target validator cannot independently qualify
+> this seven-result native observation. Actual descriptors sequentially reuse
+> the original paid capacity; no extra allowance, lane or endpoint grant exists.
+
 The coordinator executed the tooling against the existing owned read fixture on
 2026-11-06: Java compilation/install and all five mutation → immediate restore →
 next-case transitions passed. This is **tooling live execution only**;
@@ -222,3 +239,14 @@ Observation windows spanning this rotation must record the archive/truncation
 boundary; old offsets cannot be interpreted as continuous live-log offsets.
 Real sleep/wake was skipped by the owner; vault Lock was declined and is not
 waived or passed. Neither action is repeated by this tooling record.
+
+
+## Explicit T-N5 variant source route — 2026-11-08 checkpoint
+
+The ordinary read fixture’s original five Java files, old inventories, default acceptance.py/stage_controlled source path and normal class-equality gate remain byte-identical. T-N5 is assembled only through the explicit [variant source/reproducer guide](tn5/README.md), with six separate source-overrides and exact mappings to logical compiler inputs; no ordinary source is overwritten to select it. The persistent assembler reads pinned repository source/legal/JDK-metadata inputs and copies the exact literal compiler policy, then checks76 assembled source pins plus336 fixed image pins against all412 actual1401 inputs. The persistent compile/pack/freeze tools, fixed sandbox recipe, class contract and effective-policy-contract file are included, rather than depending on an old TMP packet.
+
+Actual1401 A/B compiler/puremetadata and actual1403 JAR packaging already passed; their source/class/JAR bytes are reused, not rerun or learned into old normal expectations. Receiver03209fd534bcab938de8276fac200a59dddeb16583847c58606b6e261dfbeace, duale6e5cedcb22b60715d7ef63d1978c3bb5c4d47b31835dc15099f304833088c55 and actual1403code-policy identity34dbd9afb2908265afd491a1ebd66332be2b24873f79d7077ad14023e4d49ec5 remain scoped artifact facts. Fresh compiler receipts require external Root-frozen rawSHA plus the same immutable source/class contract; no self-approved bool or automatic expectation update is allowed.
+
+Default-off startup-frozen denial occurs only after actual GSS privacy and original token checkAccess, for one exact reviewed HD16 Alice block/range. Finite input/object policy is2048ASCII,14 valid/malformed at most15 fragments,one slot,original combined16/GSS8 with ref+int per Xceiver,one bounded log,TTL<=60s,no new thread/FD/queue/port; no JVM/native/RSS hard bound or old-payment claim. Reader wire/network/grant/money and NN/KDC/keys/keytabs/TGTs/Bob/seeded namespace are unchanged. Server has no JobId/path wire attestation: exact reviewed witness mapping and exclusive actual Job/connection counters are the stated correlation. Both real Root-approved request-plan/source-review rawSHA values enter final armed identity; external review receipt remains with coordinator.
+
+Complete new Java+both overlays+receiver/dual/lifecycle+effective policy is a distinct exact unit, without old-normal equality or single-JAR hot replacement. FullDeploymentWholeUnitReady and loaded-runtime qualification remain false; actual configured deployment bytes/origins/runId/epoch and native evidence stay UNRUN. Independent disarmed startup requires THREE separately authorized whole-DN actions: old→newDISARMED→newARMED→old. Stock/GSS/auxiliary listeners share that JVM. Exact reviewed source/compiler/JAR/policy is prerequisite, not a circular prior runtime PASS of the experiment itself. Source/doc/tool installation requires an idle boundary after the previous runner has closed and source-before/after closure is verified. The complete required twelve-command matrix is then rerun against the installed source; live DN/App remain post-CODE and specifically authorized. No implicit service action, hidden restart/re-arm or reset/reseed follows.

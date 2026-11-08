@@ -298,7 +298,7 @@ fn readiness_requirements(
 pub struct NativeReaderReadinessWaiter {
     source: ReaderRetirementSource,
     job: NativeId,
-    view: tokio::sync::watch::Receiver<super::job_channel::JobView>,
+    view: super::native_job_view::Receiver,
 }
 impl NativeReaderReadinessWaiter {
     pub fn requested_layout() -> Layout {
@@ -672,7 +672,9 @@ enum Binding {
     Accepted(NativeId),
     Rejected,
 }
-struct Identity {
+pub(super) const EARLY_RETIREMENT_FRAMES: usize = 3;
+type EarlyRetirementFrames = [[u8; RETIREMENT_FRAME_BYTES]; EARLY_RETIREMENT_FRAMES];
+pub(super) struct Identity {
     source: ReaderRetirementSource,
     role: Role,
     role_nonce: [u8; 32],
@@ -684,7 +686,7 @@ struct Identity {
     facts: u8,
     control: bool,
     fault: bool,
-    early: [[u8; RETIREMENT_FRAME_BYTES]; 3],
+    early: EarlyRetirementFrames,
     early_len: u8,
     physically_reaped: bool,
     never_attempted: bool,
@@ -838,6 +840,9 @@ pub struct RetirementNode<S: NativeRetirementSink> {
     next: Option<Box<dyn ErasedNode>>,
     sink: Option<S>,
     pending: [Option<RetirementFact>; 2],
+    preparation: Option<super::reader_preparation::Preparation>,
+    native_observer: super::native_job_snapshot_observer::Slot,
+    native_view: Option<super::native_job_view::Sender>,
 }
 impl<S: NativeRetirementSink> RetirementNode<S> {
     pub fn discard_uninstalled(mut self: Box<Self>) -> Result<()> {
@@ -861,6 +866,10 @@ impl<S: NativeRetirementSink> RetirementNode<S> {
     }
     pub fn keeper_layout() -> Layout {
         Layout::new::<S>()
+    }
+    /// Actual persistent early wire-frame storage, independent from value/control memory.
+    pub const fn early_ipc_capacity_bytes() -> usize {
+        std::mem::size_of::<EarlyRetirementFrames>()
     }
     /// Additional latent native-waiter proof backing, prepaid by the SAME
     /// original role before installation; never allocated from a wire amount.
@@ -889,7 +898,7 @@ impl<S: NativeRetirementSink> RetirementNode<S> {
         } else {
             source.pregrant
         };
-        Ok(Self::new(
+        let mut node = Self::new(
             source,
             role,
             role_nonce,
@@ -897,7 +906,11 @@ impl<S: NativeRetirementSink> RetirementNode<S> {
             prepared.sequence,
             None,
             sink,
-        ))
+        );
+        if role == Role::OpenImport {
+            node.preparation = prepared.native_preparation.clone();
+        }
+        Ok(node)
     }
     pub fn for_format_job(
         source: &ReaderRetirementSource,
@@ -953,7 +966,7 @@ impl<S: NativeRetirementSink> RetirementNode<S> {
                 facts: 0,
                 control: false,
                 fault: false,
-                early: [[0; RETIREMENT_FRAME_BYTES]; 3],
+                early: [[0; RETIREMENT_FRAME_BYTES]; EARLY_RETIREMENT_FRAMES],
                 early_len: 0,
                 physically_reaped: false,
                 never_attempted: false,
@@ -961,6 +974,9 @@ impl<S: NativeRetirementSink> RetirementNode<S> {
                 never_supplied: false,
             },
             next: None,
+            preparation: None,
+            native_observer: super::native_job_snapshot_observer::Slot::default(),
+            native_view: None,
             sink: Some(sink),
             pending: [None, None],
         }
@@ -983,8 +999,63 @@ impl<S: NativeRetirementSink> Drop for RetirementNode<S> {
         }
     }
 }
-trait ErasedNode: Send {
-    fn identity(&self) -> &Identity;
+pub(super) trait ErasedNode: Send {
+    fn reader_identity(&self) -> Option<&Identity>;
+    fn take_event_finalizer_work(
+        &mut self,
+    ) -> Result<Option<Box<dyn super::native_job_event::NativeJobEventFinalizerWork>>> {
+        Ok(None)
+    }
+    fn prepare_native_publication(
+        &self,
+        _: &super::native_job_event::NativeJobEventQuote<'_>,
+    ) -> Result<()> {
+        Err(FAILURE)
+    }
+    fn native_view(&mut self) -> Option<&mut Option<super::native_job_view::Sender>> {
+        None
+    }
+    fn native_observer(&mut self) -> Option<&mut super::native_job_snapshot_observer::Slot> {
+        None
+    }
+    fn native_event_scope(&self) -> Option<&bytes::native_funding::ScopeRef> {
+        None
+    }
+    fn reserve_native_event_source(
+        &self,
+        _: &super::native_job_event::NativeJobEventQuote<'_>,
+    ) -> Result<bytes::native_funding::Charge> {
+        Err(FAILURE)
+    }
+    fn native_event_record(&self) -> Option<&super::native_job_event::Record> {
+        None
+    }
+    fn native_event_metadata_committed(&self) -> bool {
+        false
+    }
+    fn native_event_metadata_matches(
+        &self,
+        _: &[u8; prisena_format_plugin_contract::reader_pregrant::PREGRANT_FRAME_BYTES],
+        _: u64,
+    ) -> bool {
+        false
+    }
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    fn financial_identity(&self) -> Option<super::NativeConnectionControlIdentity> {
+        None
+    }
+    fn complete(&self) -> bool {
+        self.reader_identity()
+            .is_some_and(|id| id.control && !id.fault && !self.pending())
+    }
+    fn metadata_reply(
+        &self,
+        frame: &[u8; prisena_format_plugin_contract::reader_pregrant::PREGRANT_FRAME_BYTES],
+    ) -> Result<bool>;
+    fn base_reply(
+        &self,
+        frame: &[u8; prisena_format_plugin_contract::connection_control_base::FRAME_BYTES],
+    ) -> Result<bool>;
     fn next(&mut self) -> &mut Option<Box<dyn ErasedNode>>;
     fn next_ref(&self) -> Option<&dyn ErasedNode>;
     fn request(&mut self, request: u64) -> Result<()>;
@@ -993,13 +1064,141 @@ trait ErasedNode: Send {
     fn pending(&self) -> bool;
     fn deliver(&mut self) -> Result<()>;
     fn finish(self: Box<Self>) -> Result<()>;
+    fn event_controls_ready(&mut self) -> Result<bool> {
+        Ok(true)
+    }
     fn reaped(&mut self) -> Result<()>;
     fn never_attempted(&mut self) -> Result<()>;
     fn never_supplied(&mut self) -> Result<()>;
 }
 impl<S: NativeRetirementSink> ErasedNode for RetirementNode<S> {
-    fn identity(&self) -> &Identity {
-        &self.identity
+    fn take_event_finalizer_work(
+        &mut self,
+    ) -> Result<Option<Box<dyn super::native_job_event::NativeJobEventFinalizerWork>>> {
+        match self.preparation.as_mut() {
+            Some(preparation) if self.identity.role == Role::OpenImport => {
+                preparation.take_retired_event_work()
+            }
+            _ => Ok(None),
+        }
+    }
+    fn prepare_native_publication(
+        &self,
+        quote: &super::native_job_event::NativeJobEventQuote<'_>,
+    ) -> Result<()> {
+        if self.identity.role != Role::OpenImport || self.native_view.is_some() {
+            return Err(FAILURE);
+        }
+        self.preparation
+            .as_ref()
+            .ok_or(FAILURE)?
+            .prepare_native_event_publication(quote)
+    }
+    fn native_view(&mut self) -> Option<&mut Option<super::native_job_view::Sender>> {
+        if self.identity.role == Role::OpenImport {
+            Some(&mut self.native_view)
+        } else {
+            None
+        }
+    }
+    fn native_observer(&mut self) -> Option<&mut super::native_job_snapshot_observer::Slot> {
+        if self.identity.role == Role::OpenImport
+            && self
+                .preparation
+                .as_ref()
+                .is_some_and(|preparation| preparation.has_event_scope())
+        {
+            Some(&mut self.native_observer)
+        } else {
+            None
+        }
+    }
+    fn reader_identity(&self) -> Option<&Identity> {
+        Some(&self.identity)
+    }
+    fn reserve_native_event_source(
+        &self,
+        quote: &super::native_job_event::NativeJobEventQuote<'_>,
+    ) -> Result<bytes::native_funding::Charge> {
+        if self.identity.role != Role::OpenImport {
+            return Err(FAILURE);
+        }
+        self.preparation
+            .as_ref()
+            .ok_or(FAILURE)?
+            .reserve_native_event_source(quote)
+    }
+    fn native_event_record(&self) -> Option<&super::native_job_event::Record> {
+        if self.identity.role != Role::OpenImport {
+            return None;
+        }
+        self.preparation.as_ref()?.native_event_record()
+    }
+    fn native_event_metadata_committed(&self) -> bool {
+        self.identity.role == Role::OpenImport
+            && self
+                .preparation
+                .as_ref()
+                .is_some_and(|preparation| preparation.native_event_metadata_committed())
+    }
+    fn native_event_metadata_matches(
+        &self,
+        metadata: &[u8; prisena_format_plugin_contract::reader_pregrant::PREGRANT_FRAME_BYTES],
+        deadline: u64,
+    ) -> bool {
+        self.identity.role == Role::OpenImport
+            && self.preparation.as_ref().is_some_and(|preparation| {
+                preparation.native_event_metadata_matches(metadata, deadline)
+            })
+    }
+    fn native_event_scope(&self) -> Option<&bytes::native_funding::ScopeRef> {
+        if self.identity.role != Role::OpenImport {
+            return None;
+        }
+        self.preparation.as_ref()?.native_event_scope()
+    }
+    fn event_controls_ready(&mut self) -> Result<bool> {
+        if self.native_view.is_some() || self.native_observer.busy() {
+            return Ok(false);
+        }
+        let Some(preparation) = self.preparation.as_mut() else {
+            return Ok(true);
+        };
+        if !preparation.has_event_scope() {
+            return Ok(true);
+        }
+        // Wire control cannot retire the persistent original event stage.
+        if !self.identity.physically_reaped
+            && !self.identity.never_attempted
+            && !self.identity.uninstalled
+        {
+            return Ok(false);
+        }
+        match preparation.try_retire_event_scope() {
+            Ok(ready) => Ok(ready),
+            Err(error) => {
+                self.identity.fault = true;
+                Err(error)
+            }
+        }
+    }
+    fn metadata_reply(
+        &self,
+        frame: &[u8; prisena_format_plugin_contract::reader_pregrant::PREGRANT_FRAME_BYTES],
+    ) -> Result<bool> {
+        match &self.preparation {
+            Some(preparation) => preparation.observe(frame),
+            None => Ok(false),
+        }
+    }
+    fn base_reply(
+        &self,
+        frame: &[u8; prisena_format_plugin_contract::connection_control_base::FRAME_BYTES],
+    ) -> Result<bool> {
+        match &self.preparation {
+            Some(preparation) => preparation.observe_base(frame),
+            None => Ok(false),
+        }
     }
     fn next(&mut self) -> &mut Option<Box<dyn ErasedNode>> {
         &mut self.next
@@ -1167,11 +1366,566 @@ impl Delivery {
     pub(super) fn deliver(&mut self) -> Result<()> {
         self.node.deliver()
     }
+    #[inline(never)]
+    pub(super) fn finish_with_work(
+        mut self,
+    ) -> Result<Option<Box<dyn super::native_job_event::NativeJobEventFinalizerWork>>> {
+        let work = self.node.take_event_finalizer_work()?;
+        if let Err(error) = self.node.finish() {
+            if let Some(work) = work {
+                work.poison_original();
+                std::mem::forget(work);
+            }
+            return Err(error);
+        }
+        Ok(work)
+    }
     pub(super) fn finish(self) -> Result<()> {
-        self.node.finish()
+        let work = self.finish_with_work()?; // carrier/helper/actual node have ended
+        if let Some(work) = work {
+            work.destroy();
+        }
+        Ok(())
     }
 }
 impl Registry {
+    pub(super) fn take_complete_for_prepared(&mut self, prepared: u64) -> Result<Option<Delivery>> {
+        let mut cursor = &mut self.head;
+        while cursor.is_some() {
+            let selected = cursor
+                .as_ref()
+                .and_then(|node| node.reader_identity())
+                .is_some_and(|id| id.prepared == prepared);
+            if selected && cursor.as_ref().is_some_and(|node| node.complete()) {
+                let ready = cursor
+                    .as_mut()
+                    .expect("same original node")
+                    .event_controls_ready()?;
+                if ready {
+                    let mut node = cursor.take().expect("same original node");
+                    *cursor = node.next().take();
+                    return Ok(Some(Delivery { node }));
+                }
+            }
+            cursor = cursor.as_mut().expect("same traversed node").next();
+        }
+        Ok(None)
+    }
+    pub(super) fn prepare_native_publication(
+        &self,
+        prepared: u64,
+        job: &str,
+    ) -> Result<bytes::native_funding::ScopeRef> {
+        let mut found = None;
+        let mut cursor = self.head.as_deref();
+        while let Some(node) = cursor {
+            if let Some(id) = node.reader_identity()
+                && id.role == Role::OpenImport
+                && id.prepared == prepared
+                && !id.fault
+                && !id.physically_reaped
+            {
+                if found.is_some() {
+                    return Err(FAILURE);
+                }
+                found = Some(node);
+            }
+            cursor = node.next_ref();
+        }
+        let node = found.ok_or(FAILURE)?;
+        node.prepare_native_publication(
+            &super::native_job_event::NativeJobEventQuote::publication(job),
+        )?;
+        Ok(node.native_event_scope().ok_or(FAILURE)?.clone())
+    }
+    pub(super) fn install_native_view(
+        &mut self,
+        prepared: u64,
+        sender: super::native_job_view::Sender,
+    ) -> std::result::Result<(), (WorkerConnectionError, super::native_job_view::Sender)> {
+        let mut cursor = &mut self.head;
+        while let Some(node) = cursor {
+            if node
+                .reader_identity()
+                .is_some_and(|id| id.role == Role::OpenImport && id.prepared == prepared)
+            {
+                let Some(slot) = node.native_view() else {
+                    return Err((FAILURE, sender));
+                };
+                if slot.is_some() {
+                    return Err((FAILURE, sender));
+                }
+                *slot = Some(sender);
+                return Ok(());
+            }
+            cursor = node.next();
+        }
+        Err((FAILURE, sender))
+    }
+    pub(super) fn publish_native_view(
+        &mut self,
+        prepared: u64,
+        view: super::job_channel::JobView,
+    ) -> Result<super::job_channel::JobView> {
+        let mut cursor = &mut self.head;
+        while let Some(node) = cursor {
+            if node
+                .reader_identity()
+                .is_some_and(|id| id.role == Role::OpenImport && id.prepared == prepared)
+            {
+                return Ok(node
+                    .native_view()
+                    .and_then(|view| view.as_ref())
+                    .ok_or(FAILURE)?
+                    .send_replace(view));
+            }
+            cursor = node.next();
+        }
+        Err(FAILURE)
+    }
+    pub(super) fn take_native_view_for_reap(&mut self) -> Option<super::native_job_view::Sender> {
+        let mut cursor = &mut self.head;
+        while let Some(node) = cursor {
+            if node
+                .reader_identity()
+                .is_some_and(|id| id.role == Role::OpenImport && id.physically_reaped)
+                && let Some(sender) = node.native_view().and_then(Option::take)
+            {
+                return Some(sender);
+            }
+            cursor = node.next();
+        }
+        None
+    }
+    pub(super) fn fail_native_views(&mut self, error: WorkerConnectionError) {
+        let mut cursor = &mut self.head;
+        while let Some(node) = cursor {
+            if let Some(sender) = node.native_view().and_then(|view| view.as_ref()) {
+                sender.send_loss(error);
+            }
+            cursor = node.next();
+        }
+    }
+    pub(super) fn install_native_observer(
+        &mut self,
+        job: &HostChannelJob,
+        owner: Box<dyn super::native_job_snapshot_observer::NativeJobSnapshotObserver>,
+    ) -> std::result::Result<
+        (),
+        super::native_job_snapshot_observer::NativeJobSnapshotObserverInstallRefused,
+    > {
+        let mut cursor = &mut self.head;
+        while let Some(node) = cursor {
+            if node.reader_identity().is_some_and(|id| {
+                id.role == Role::OpenImport
+                    && id.prepared == job.prepared_sequence
+                    && matches!(id.binding,Binding::Accepted(actual) if actual.get()==job.job_id)
+                    && Weak::ptr_eq(
+                        &id.source.connection,
+                        &Arc::downgrade(&job.connection.inner),
+                    )
+                    && !id.fault
+                    && !id.physically_reaped
+            }) {
+                let Some(slot) = node.native_observer() else {
+                    return Err(super::native_job_snapshot_observer::NativeJobSnapshotObserverInstallRefused{error:FAILURE,observer:owner});
+                };
+                return slot.install(owner, &job.view);
+            }
+            cursor = node.next();
+        }
+        Err(
+            super::native_job_snapshot_observer::NativeJobSnapshotObserverInstallRefused {
+                error: WorkerConnectionError::NotFound,
+                observer: owner,
+            },
+        )
+    }
+    pub(super) fn take_native_observer(
+        &mut self,
+        prepared: u64,
+    ) -> Option<super::native_job_snapshot_observer::Delivery> {
+        let mut cursor = &mut self.head;
+        while let Some(node) = cursor {
+            if node.reader_identity().is_some_and(|id| {
+                id.role == Role::OpenImport
+                    && id.prepared == prepared
+                    && !id.fault
+                    && !id.physically_reaped
+            }) {
+                return node.native_observer()?.take(prepared);
+            }
+            cursor = node.next();
+        }
+        None
+    }
+    pub(super) fn restore_native_observer(
+        &mut self,
+        delivery: super::native_job_snapshot_observer::Delivery,
+    ) -> Result<Option<super::native_job_snapshot_observer::Delivery>> {
+        let mut cursor = &mut self.head;
+        while let Some(node) = cursor {
+            if node
+                .reader_identity()
+                .is_some_and(|id| id.role == Role::OpenImport && id.prepared == delivery.prepared)
+            {
+                let Some(slot) = node.native_observer() else {
+                    delivery.poison();
+                    std::mem::forget(delivery);
+                    return Err(FAILURE);
+                };
+                return slot.restore(delivery);
+            }
+            cursor = node.next();
+        }
+        delivery.poison();
+        std::mem::forget(delivery);
+        Err(FAILURE)
+    }
+    pub(super) fn detach_native_observer(
+        &mut self,
+        prepared: u64,
+    ) -> Result<(
+        super::native_job_snapshot_observer::NativeJobSnapshotObserverDetach,
+        Option<super::native_job_snapshot_observer::Delivery>,
+    )> {
+        let mut cursor = &mut self.head;
+        while let Some(node) = cursor {
+            if node
+                .reader_identity()
+                .is_some_and(|id| id.role == Role::OpenImport && id.prepared == prepared)
+            {
+                return Ok(node.native_observer().ok_or(FAILURE)?.detach(prepared));
+            }
+            cursor = node.next();
+        }
+        Err(WorkerConnectionError::NotFound)
+    }
+    pub(super) fn take_native_observer_for_shutdown(
+        &mut self,
+    ) -> Option<super::native_job_snapshot_observer::Delivery> {
+        let mut cursor = &mut self.head;
+        while let Some(node) = cursor {
+            let prepared = node
+                .reader_identity()
+                .filter(|id| id.role == Role::OpenImport)
+                .map(|id| id.prepared);
+            if let Some(prepared) = prepared
+                && let Some(slot) = node.native_observer()
+            {
+                let (_, delivery) = slot.detach(prepared);
+                if delivery.is_some() {
+                    return delivery;
+                }
+            }
+            cursor = node.next();
+        }
+        None
+    }
+    pub(super) fn reserve_event_source(
+        &self,
+        prepared: u64,
+        quote: &super::native_job_event::NativeJobEventQuote<'_>,
+    ) -> Result<bytes::native_funding::Charge> {
+        let mut found = None;
+        let mut cursor = self.head.as_deref();
+        while let Some(node) = cursor {
+            if let Some(id) = node.reader_identity()
+                && id.role == Role::OpenImport
+                && id.prepared == prepared
+            {
+                if found.is_some() || id.fault || id.physically_reaped {
+                    return Err(FAILURE);
+                }
+                found = Some(node);
+            }
+            cursor = node.next_ref();
+        }
+        found.ok_or(FAILURE)?.reserve_native_event_source(quote)
+    }
+    fn raw_event_node(
+        &self,
+        raw: &prisena_format_plugin_contract::native_job_event_prelude::RawPrefix<'_>,
+    ) -> Result<&dyn ErasedNode> {
+        use prisena_format_plugin_contract::native_job_event_prelude::Kind;
+        let mut found = None;
+        let mut cursor = self.head.as_deref();
+        while let Some(node) = cursor {
+            if let Some(id) = node.reader_identity()
+                && id.role == Role::OpenImport
+                && match raw.kind {
+                    Kind::Ack => {
+                        id.request == Some(raw.request)
+                            || matches!(id.binding,Binding::Accepted(job) if Some(job.get())==raw.job)
+                    }
+                    Kind::Snapshot => {
+                        matches!(id.binding,Binding::Accepted(job) if Some(job.get())==raw.job)
+                            || matches!(id.binding, Binding::Pending)
+                                && node.native_event_record().is_some_and(|record| {
+                                    record.canonical_ack_job(raw.job)
+                                        && record.expected_sequence().ok()
+                                            == Some(raw.event_sequence)
+                                })
+                    }
+                }
+            {
+                if found.is_some()
+                    || id.fault
+                    || id.physically_reaped
+                    || !node.native_event_metadata_committed()
+                {
+                    return Err(FAILURE);
+                }
+                if let Binding::Accepted(job) = id.binding
+                    && raw.job != Some(job.get())
+                {
+                    return Err(FAILURE);
+                }
+                found = Some(node);
+            }
+            cursor = node.next_ref();
+        }
+        found.ok_or(FAILURE)
+    }
+    pub(super) fn prepare_event(
+        &self,
+        actual_stream: u32,
+        raw: &prisena_format_plugin_contract::native_job_event_prelude::RawPrefix<'_>,
+        initial_prepared: Option<u64>,
+    ) -> Result<Option<bytes::native_funding::ScopeRef>> {
+        let node = self.raw_event_node(raw)?;
+        if initial_prepared.is_some_and(|prepared| {
+            node.reader_identity()
+                .is_none_or(|id| id.prepared != prepared)
+        }) {
+            return Err(FAILURE);
+        }
+        let record = node.native_event_record().ok_or(FAILURE)?;
+        let scope = node.native_event_scope().ok_or(FAILURE)?;
+        if !record.matches_raw(raw) {
+            // Only this already-canonical original's exactly NEXT datagram
+            // may wait for its actual sole observer. Foreign/replay never waits.
+            return if raw.event_sequence == record.expected_sequence()? {
+                Ok(None)
+            } else {
+                Err(FAILURE)
+            };
+        }
+        record.prepare(actual_stream)?;
+        Ok(Some(scope.clone()))
+    }
+    pub(super) fn check_event_source(
+        &self,
+        actual_stream: u32,
+        raw: &prisena_format_plugin_contract::native_job_event_prelude::RawPrefix<'_>,
+        expected: &bytes::native_funding::ScopeRef,
+    ) -> Result<()> {
+        let node = self.raw_event_node(raw)?;
+        let record = node.native_event_record().ok_or(FAILURE)?;
+        if !record.matches_raw(raw)
+            || !record.source_is_current(actual_stream)
+            || !node
+                .native_event_scope()
+                .is_some_and(|scope| scope.is_same_scope(expected))
+        {
+            return Err(FAILURE);
+        }
+        // Delivery of this already committed/paid event is fenced by SAME
+        // record/job/request/seq and scope, independently of new Source activity.
+        Ok(())
+    }
+    pub(super) fn claim_event(
+        &mut self,
+        actual_stream: u32,
+        raw: &prisena_format_plugin_contract::native_job_event_prelude::RawPrefix<'_>,
+    ) -> Result<(u64, bytes::native_funding::ScopeRef, [u8; 32])> {
+        let mut found = None;
+        let mut cursor = self.head.as_deref();
+        while let Some(node) = cursor {
+            if let Some(record) = node.native_event_record()
+                && record.matches_raw(raw)
+            {
+                let id = node.reader_identity().ok_or(FAILURE)?;
+                if found.is_some() || id.fault || id.physically_reaped {
+                    return Err(FAILURE);
+                }
+                found = Some((id.prepared, node, record));
+            }
+            cursor = node.next_ref();
+        }
+        let (prepared, node, record) = found.ok_or(FAILURE)?;
+        let scope = node.native_event_scope().ok_or(FAILURE)?.clone();
+        let hash = record.claim(actual_stream)?;
+        Ok((prepared, scope, hash))
+    }
+    pub(super) fn complete_event(&mut self, prepared: u64) -> Result<()> {
+        let mut found = None;
+        let mut cursor = self.head.as_deref();
+        while let Some(node) = cursor {
+            if node
+                .reader_identity()
+                .is_some_and(|id| id.role == Role::OpenImport && id.prepared == prepared)
+            {
+                if found.is_some() {
+                    return Err(FAILURE);
+                }
+                found = Some(node.native_event_record().ok_or(FAILURE)?);
+            }
+            cursor = node.next_ref();
+        }
+        found.ok_or(FAILURE)?.completed()
+    }
+    fn canonical_event_node(
+        &self,
+        prelude: &prisena_format_plugin_contract::native_job_event_prelude::Prelude<'_>,
+        context: &prisena_format_plugin_contract::grpc_wire::CallContext,
+    ) -> Result<&dyn ErasedNode> {
+        use prisena_format_plugin_contract::native_job_event_prelude::Kind as EventKind;
+        if prelude.connection_epoch != context.connection_epoch
+            || context.worker_epoch.as_deref() != Some(prelude.worker_epoch)
+        {
+            return Err(FAILURE);
+        }
+        let mut found = None;
+        let mut cursor = self.head.as_deref();
+        while let Some(node) = cursor {
+            if let Some(id) = node.reader_identity()
+                && id.role == Role::OpenImport
+                && id.source.source.get() == prelude.source_reference
+                && id.source.epoch.get() == prelude.worker_epoch
+                && id.source.source_epoch == prelude.source_correlation_epoch
+                && node
+                    .native_event_metadata_matches(prelude.metadata, prelude.absolute_deadline_ns)
+            {
+                if found.is_some() || id.fault || id.physically_reaped {
+                    return Err(FAILURE);
+                }
+                match (id.binding, prelude.kind) {
+                    (Binding::Pending, EventKind::Ack) if id.request == Some(prelude.request) => {}
+                    (Binding::Pending, EventKind::Snapshot)
+                        if node.native_event_record().is_some_and(|record| {
+                            record.canonical_ack_job(prelude.job)
+                                && record.expected_sequence().ok() == Some(prelude.event_sequence)
+                        }) =>
+                    {
+                        // Peek-only known busy correlation. The actual ACK DTO
+                        // has not bound this Job; its occupied record cannot be
+                        // consumed/replaced and no new source Scope is issued.
+                    }
+                    (Binding::Accepted(actual), _) if prelude.job == Some(actual.get()) => {}
+                    _ => return Err(FAILURE),
+                }
+                found = Some(node);
+            }
+            cursor = node.next_ref();
+        }
+        found.ok_or(FAILURE)
+    }
+    /// Peek eligibility is checked before consume using the same receive scratch.
+    /// Only a canonical next event at a known busy record exerts backpressure.
+    pub(super) fn event_can_receive(
+        &self,
+        frame: &[u8; prisena_format_plugin_contract::native_job_event_prelude::FRAME_BYTES],
+        context: &prisena_format_plugin_contract::grpc_wire::CallContext,
+    ) -> Result<bool> {
+        let prelude =
+            prisena_format_plugin_contract::native_job_event_prelude::Prelude::decode(frame)
+                .map_err(|_| FAILURE)?;
+        let node = self.canonical_event_node(&prelude, context)?;
+        let record = node.native_event_record().ok_or(FAILURE)?;
+        if prelude.event_sequence != record.expected_sequence()? {
+            return Err(FAILURE);
+        }
+        Ok(!record.is_busy())
+    }
+    pub(super) fn install_event(
+        &mut self,
+        frame: &[u8; prisena_format_plugin_contract::native_job_event_prelude::FRAME_BYTES],
+        context: &prisena_format_plugin_contract::grpc_wire::CallContext,
+    ) -> Result<()> {
+        let prelude =
+            prisena_format_plugin_contract::native_job_event_prelude::Prelude::decode(frame)
+                .map_err(|_| FAILURE)?;
+        let node = self.canonical_event_node(&prelude, context)?;
+        node.native_event_record()
+            .ok_or(FAILURE)?
+            .install(frame, prelude.event_sequence)
+    }
+    pub(super) fn has_native_request(&self, request: u64) -> bool {
+        let mut cursor = self.head.as_deref();
+        while let Some(node) = cursor {
+            if node
+                .reader_identity()
+                .is_some_and(|id| id.role == Role::OpenImport && id.request == Some(request))
+            {
+                return true;
+            }
+            cursor = node.next_ref();
+        }
+        false
+    }
+    pub(super) fn request_event_binding(
+        &self,
+        prepared: Option<u64>,
+        job: Option<&str>,
+    ) -> Result<Option<(u64, bytes::native_funding::ScopeRef)>> {
+        let mut found = None;
+        let mut cursor = self.head.as_deref();
+        while let Some(node) = cursor {
+            if let Some(id) = node.reader_identity()
+                && id.role == Role::OpenImport
+                && (prepared.is_some_and(|prepared| prepared == id.prepared)
+                    || job.is_some_and(|job| matches!(id.binding, Binding::Accepted(actual) if actual.get() == job))) {
+                if found.is_some() || id.fault || id.physically_reaped { return Err(FAILURE); }
+                found=Some((id.prepared,node.native_event_scope().ok_or(WorkerConnectionError::FailedPrecondition)?.clone()));
+            }
+            cursor = node.next_ref();
+        }
+        Ok(found)
+    }
+    pub(super) fn request_event_scope(
+        &self,
+        prepared: Option<u64>,
+        job: Option<&str>,
+    ) -> Result<Option<bytes::native_funding::ScopeRef>> {
+        Ok(self
+            .request_event_binding(prepared, job)?
+            .map(|(_, scope)| scope))
+    }
+    pub(super) fn base_reply(
+        &self,
+        frame: &[u8; prisena_format_plugin_contract::connection_control_base::FRAME_BYTES],
+    ) -> Result<()> {
+        let mut found = false;
+        let mut next = self.head.as_deref();
+        while let Some(node) = next {
+            if node.base_reply(frame)? {
+                if found {
+                    return Err(FAILURE);
+                }
+                found = true;
+            }
+            next = node.next_ref();
+        }
+        if found { Ok(()) } else { Err(FAILURE) }
+    }
+    pub(super) fn metadata_reply(
+        &self,
+        frame: &[u8; prisena_format_plugin_contract::reader_pregrant::PREGRANT_FRAME_BYTES],
+    ) -> Result<()> {
+        let mut found = false;
+        let mut next = self.head.as_deref();
+        while let Some(node) = next {
+            if node.metadata_reply(frame)? {
+                if found {
+                    return Err(FAILURE);
+                }
+                found = true;
+            }
+            next = node.next_ref();
+        }
+        if found { Ok(()) } else { Err(FAILURE) }
+    }
     pub(super) fn take_never_supplied(
         &mut self,
         job: &HostChannelJob,
@@ -1180,7 +1934,9 @@ impl Registry {
         let mut cursor = &mut self.head;
         loop {
             let matches = cursor.as_ref().is_some_and(|node| {
-                let id = node.identity();
+                let Some(id) = node.reader_identity() else {
+                    return false;
+                };
                 id.role == Role::Format
                     && id.prepared == job.prepared_sequence
                     && matches!(id.binding, Binding::Accepted(actual) if actual.get() == job.job_id)
@@ -1191,7 +1947,11 @@ impl Registry {
                     && id.partition.as_ref() == Some(original)
             });
             if matches {
-                let id = cursor.as_ref().ok_or(FAILURE)?.identity();
+                let id = cursor
+                    .as_ref()
+                    .ok_or(FAILURE)?
+                    .reader_identity()
+                    .ok_or(FAILURE)?;
                 if id.request.is_some()
                     || id.fault
                     || id.control
@@ -1215,7 +1975,10 @@ impl Registry {
     pub(super) fn check_never_attempted(&self, prepared: u64) -> Result<()> {
         let mut cursor = self.head.as_deref();
         while let Some(node) = cursor {
-            let id = node.identity();
+            let Some(id) = node.reader_identity() else {
+                cursor = node.next_ref();
+                continue;
+            };
             if id.prepared == prepared
                 && (id.role == Role::Format
                     || id.request.is_some()
@@ -1234,10 +1997,10 @@ impl Registry {
     pub(super) fn take_never_attempted(&mut self, prepared: u64) -> Result<Option<Delivery>> {
         let mut cursor = &mut self.head;
         loop {
-            if cursor
-                .as_ref()
-                .is_some_and(|node| node.identity().prepared == prepared)
-            {
+            if cursor.as_ref().is_some_and(|node| {
+                node.reader_identity()
+                    .is_some_and(|id| id.prepared == prepared)
+            }) {
                 let mut node = cursor.take().ok_or(FAILURE)?;
                 *cursor = node.next().take();
                 node.never_attempted()?;
@@ -1307,7 +2070,10 @@ impl Registry {
     fn unique(&self, identity: &Identity) -> Result<()> {
         let mut cursor = self.head.as_deref();
         while let Some(node) = cursor {
-            let other = node.identity();
+            let Some(other) = node.reader_identity() else {
+                cursor = node.next_ref();
+                continue;
+            };
             if other.role == identity.role
                 && ((identity.role == Role::Format && other.prepared == identity.prepared)
                     || (other.role_nonce == identity.role_nonce
@@ -1323,7 +2089,10 @@ impl Registry {
         let mut roles = 0;
         let mut cursor = self.head.as_deref();
         while let Some(node) = cursor {
-            let id = node.identity();
+            let Some(id) = node.reader_identity() else {
+                cursor = node.next_ref();
+                continue;
+            };
             if id.prepared == prepared
                 && id.request.is_none()
                 && matches!(id.binding, Binding::Pending)
@@ -1346,7 +2115,10 @@ impl Registry {
     pub(super) fn request(&mut self, prepared: u64, request: u64) -> Result<()> {
         let mut cursor = &mut self.head;
         while let Some(node) = cursor {
-            if node.identity().prepared == prepared && node.identity().role != Role::Format {
+            if node
+                .reader_identity()
+                .is_some_and(|id| id.prepared == prepared && id.role != Role::Format)
+            {
                 node.request(request)?;
             }
             cursor = node.next();
@@ -1356,7 +2128,10 @@ impl Registry {
     pub(super) fn ack(&mut self, request: u64, job: Option<&str>) -> Result<()> {
         let mut cursor = &mut self.head;
         while let Some(node) = cursor {
-            if node.identity().request == Some(request) {
+            if node
+                .reader_identity()
+                .is_some_and(|id| id.request == Some(request))
+            {
                 node.ack(job)?;
             }
             cursor = node.next();
@@ -1367,7 +2142,10 @@ impl Registry {
         let message = Message::decode(frame).map_err(|_| FAILURE)?;
         let mut cursor = &mut self.head;
         while let Some(node) = cursor {
-            if node.identity().matches(&message) {
+            if node
+                .reader_identity()
+                .is_some_and(|id| id.matches(&message))
+            {
                 return node.reverse(frame);
             }
             cursor = node.next();
@@ -1381,7 +2159,22 @@ impl Registry {
         let native = Arc::downgrade(&actual.inner);
         let mut cursor = &mut self.head;
         while let Some(node) = cursor {
-            if !Weak::ptr_eq(&node.identity().source.connection, &native) {
+            if let Some(id) = node.reader_identity() {
+                if !Weak::ptr_eq(&id.source.connection, &native) {
+                    return Err(FAILURE);
+                }
+            } else {
+                #[cfg(feature = "hdfs-reader-test-barriers")]
+                {
+                    if !actual.inner.native_host_base.identity_is_bound() {
+                        return Err(FAILURE);
+                    }
+                    let identity = actual.inner.native_host_base.bind_connection_identity()?;
+                    if node.financial_identity() != Some(identity) {
+                        return Err(FAILURE);
+                    }
+                }
+                #[cfg(not(feature = "hdfs-reader-test-barriers"))]
                 return Err(FAILURE);
             }
             node.reaped()?;
@@ -1395,10 +2188,19 @@ impl Registry {
     pub(super) fn take_delivery(&mut self) -> Option<Delivery> {
         self.take_matching(|node| node.pending())
     }
-    pub(super) fn take_complete(&mut self) -> Option<Delivery> {
-        self.take_matching(|node| {
-            node.identity().control && !node.identity().fault && !node.pending()
-        })
+    pub(super) fn take_complete(&mut self) -> Result<Option<Delivery>> {
+        let mut cursor = &mut self.head;
+        loop {
+            let Some(node) = cursor.as_deref_mut() else {
+                return Ok(None);
+            };
+            if node.complete() && node.event_controls_ready()? {
+                let mut node = cursor.take().ok_or(FAILURE)?;
+                *cursor = node.next().take();
+                return Ok(Some(Delivery { node }));
+            }
+            cursor = cursor.as_mut().ok_or(FAILURE)?.next();
+        }
     }
     fn take_matching(&mut self, selected: impl Fn(&dyn ErasedNode) -> bool) -> Option<Delivery> {
         let mut cursor = &mut self.head;
@@ -1415,6 +2217,35 @@ impl Registry {
     pub(super) fn restore(&mut self, mut delivery: Delivery) {
         *delivery.node.next() = self.head.take();
         self.head = Some(delivery.node);
+    }
+}
+
+#[cfg(feature = "hdfs-reader-test-barriers")]
+impl Registry {
+    pub(super) fn install_financial(
+        &mut self,
+        mut node: Box<super::known_structural_preparation::FinancialPreparationNode>,
+    ) -> std::result::Result<
+        (),
+        (
+            WorkerConnectionError,
+            Box<super::known_structural_preparation::FinancialPreparationNode>,
+        ),
+    > {
+        let mut next = self.head.as_deref();
+        let mut count = 0usize;
+        while let Some(existing) = next {
+            count += 1;
+            if existing.financial_identity().is_some()
+                || count >= prisena_format_plugin_contract::grpc::MAX_PENDING_DESCRIPTORS
+            {
+                return Err((WorkerConnectionError::Conflict, node));
+            }
+            next = existing.next_ref();
+        }
+        node.set_next(self.head.take());
+        self.head = Some(node);
+        Ok(())
     }
 }
 
@@ -1452,13 +2283,16 @@ pub(super) mod tests {
     unsafe impl GlobalAlloc for ObservedAllocator {
         unsafe fn alloc(&self, l: Layout) -> *mut u8 {
             super::super::host_native_base::tests::observe_allocation(l);
+            super::super::native_job_request::observe_native_preconstructor_allocation();
             unsafe { System.alloc(l) }
         }
         unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
             super::super::host_native_base::tests::observe_allocation(l);
+            super::super::native_job_request::observe_native_preconstructor_allocation();
             unsafe { System.alloc_zeroed(l) }
         }
         unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
+            super::super::native_job_request::observe_native_preconstructor_allocation();
             unsafe { System.realloc(p, l, n) }
         }
         unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
@@ -1553,7 +2387,13 @@ pub(super) mod tests {
         add(&mut registry, node(Role::OpenImport, &seen));
         registry.check_never_attempted(77).unwrap();
         while let Some(delivery) = registry.take_never_attempted(77).unwrap() {
-            assert!(delivery.node.identity().never_attempted);
+            assert!(
+                delivery
+                    .node
+                    .reader_identity()
+                    .expect("actual reader delivery")
+                    .never_attempted
+            );
             delivery.finish().unwrap();
         }
         assert!(registry.head.is_none());
@@ -1726,17 +2566,17 @@ pub(super) mod tests {
             .reverse(&frame(Role::SourceRoot, Kind::ControlRetired, 2, false))
             .unwrap();
         assert!(registry.take_delivery().is_none());
-        assert!(registry.take_complete().is_none());
+        assert!(registry.take_complete().unwrap().is_none());
         registry.ack(3, Some("job-actual")).unwrap();
         deliver(&mut registry).unwrap();
-        registry.take_complete().unwrap().finish().unwrap();
+        registry.take_complete().unwrap().unwrap().finish().unwrap();
         assert_eq!(seen.lock().unwrap().local, [Role::SourceRoot]);
         assert!(registry.head.is_some());
         registry
             .reverse(&frame(Role::OpenImport, Kind::ImportWorkRetired, 1, false))
             .unwrap();
         deliver(&mut registry).unwrap();
-        assert!(registry.take_complete().is_none());
+        assert!(registry.take_complete().unwrap().is_none());
         assert!(
             registry
                 .reverse(&frame(Role::OpenImport, Kind::ControlRetired, 3, false))
@@ -1754,7 +2594,7 @@ pub(super) mod tests {
         registry
             .reverse(&frame(Role::OpenImport, Kind::ControlRetired, 3, false))
             .unwrap();
-        registry.take_complete().unwrap().finish().unwrap();
+        registry.take_complete().unwrap().unwrap().finish().unwrap();
         assert!(registry.head.is_none());
     }
     #[test]
@@ -1774,7 +2614,7 @@ pub(super) mod tests {
             }
             r.reverse(&frame(Role::Format, Kind::ControlRetired, 3, false))
                 .unwrap();
-            r.take_complete().unwrap().finish().unwrap();
+            r.take_complete().unwrap().unwrap().finish().unwrap();
             assert_eq!(seen.lock().unwrap().local, [Role::Format]);
             assert!(r.head.is_some());
             assert!(
@@ -1794,7 +2634,7 @@ pub(super) mod tests {
         add(&mut r, node(Role::OpenImport, &seen));
         r.request(77, 3).unwrap();
         r.ack(3, None).unwrap();
-        assert!(r.take_complete().is_none());
+        assert!(r.take_complete().unwrap().is_none());
         r.reverse(&frame(
             Role::OpenImport,
             Kind::NoAcceptedJobRetired,
@@ -1803,7 +2643,7 @@ pub(super) mod tests {
         ))
         .unwrap();
         deliver(&mut r).unwrap();
-        assert!(r.take_complete().is_none());
+        assert!(r.take_complete().unwrap().is_none());
         assert!(
             r.reverse(&frame(Role::OpenImport, Kind::ControlRetired, 3, true))
                 .is_err()
@@ -1818,7 +2658,7 @@ pub(super) mod tests {
         deliver(&mut r).unwrap();
         r.reverse(&frame(Role::OpenImport, Kind::ControlRetired, 3, true))
             .unwrap();
-        r.take_complete().unwrap().finish().unwrap();
+        r.take_complete().unwrap().unwrap().finish().unwrap();
         let mut r = Registry::default();
         add(&mut r, node(Role::SourceRoot, &seen));
         r.request(77, 4).unwrap();
@@ -1851,7 +2691,7 @@ pub(super) mod tests {
             r.reverse(&frame(Role::SourceRoot, Kind::SourceReleased, 1, false))
                 .is_err()
         );
-        assert!(r.take_complete().is_none());
+        assert!(r.take_complete().unwrap().is_none());
     }
     #[test]
     fn callback_panic_retains_the_independent_node_without_local_control_proof() {
@@ -1865,7 +2705,7 @@ pub(super) mod tests {
             .unwrap();
         assert!(deliver(&mut r).is_err());
         assert!(r.head.is_some());
-        assert!(r.take_complete().is_none());
+        assert!(r.take_complete().unwrap().is_none());
         assert!(seen.lock().unwrap().local.is_empty());
     }
     #[test]
@@ -1886,7 +2726,7 @@ pub(super) mod tests {
         let address = r.head.as_deref().unwrap() as *const dyn ErasedNode as *const () as usize;
         FREED.store(false, Ordering::Release);
         WATCH.store(address, Ordering::Release);
-        r.take_complete().unwrap().finish().unwrap();
+        r.take_complete().unwrap().unwrap().finish().unwrap();
         assert!(FREED.load(Ordering::Acquire));
         WATCH.store(0, Ordering::Release);
         assert_eq!(seen.lock().unwrap().lost, 0);
@@ -2001,7 +2841,7 @@ pub(super) mod tests {
         let mut epoch = registry.take_delivery().unwrap();
         epoch.deliver().unwrap();
         registry.restore(epoch);
-        registry.take_complete().unwrap().finish().unwrap();
+        registry.take_complete().unwrap().unwrap().finish().unwrap();
         assert_eq!(*seen.lock().unwrap(), (1, 1, true));
     }
     #[test]

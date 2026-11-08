@@ -1,8 +1,109 @@
 # HDFS Reader role and private handoff
 
+## Current implementation boundary
+
+The retained native Projection, initial Fetch, acknowledgement, discard and
+presentation paths use the before-owned HTTP entry. The old owned Map/URI path
+continues to refuse HDFS native output custody. The Core factory checks the
+operation and Projection/FetchResult kind separately against complete compiled
+source rows. Its future envelope includes the actual admitted transport groups,
+source charge owners, output encoders and recursively reserved native response
+shells; direct construction payments remain independent. Concrete App recipes
+must also match before entry. These source mechanisms supply no native acceptance.
+
+[ADR-0291](decisions/0291-keep-reader-acceptance-observations-on-original-funding.md)
+owns the descriptive observation/Evidence and postSubmitted withheld-ACK test.
+The normal success ACK-before-Submitted order is unchanged. The separate test
+branch performs actual Submitted, cancels the same original, waits for actual
+Released/cleanup and native output-generation retirement, then rejects the same
+prepaid Promise with its fixed code. Queued Release, cancellation and Terminal
+alone are not Released. Unknown cleanup retains the original debt and epoch fence.
+
+That same rejection carries a Rust-defined bounded observation object with the
+fixed code, actual accepted Job and exact Released request ordinal. Its
+`originalLiveAtReleasedConfirmation` contains all twelve real original live
+dimensions at that named cut, including then-live confirmation, Source, End and
+control obligations. It is not a final-cleanup or account-zero sample. Actual
+Progress/Evidence/Terminal generations distinguish `unused`, `retired` and
+`unavailable`; these states do not assert slot physical free. Host runner join,
+last native alias, Source physical retirement and whole-original zero remain
+unavailable without their independent producer facts. The generated validator,
+accepted Job echo and actual Submitted/Terminal history guard the frontend
+observation; the diagnostic store retains the validated object unchanged.
+
+The default-off acceptance frontend also permits one real HDFS metadata Open
+to pause automatic claim after Terminal. Fetch once then acknowledge, or use a
+separate fresh unclaimed result for Discard. Presentation uses only the
+actual acknowledged Session handle and existing source/provider validation.
+Normal automatic claim and the existing bounded settlement reconciliation stay
+unchanged; a single UI settlement intention is not source no-retry evidence.
+
+The Host runtime separates ordinary Check/discovery from the strict cold
+Reader source. Production uses the existing complete opaque compiled
+qualification before cold construction, after the same runtime owner has
+prepaid its actual inline census and qualification-result working. Their two
+Core source rows bind those exact shapes without another Job debit. Ordinary
+runtime native proof and seed enable remain unavailable. Unsupported native
+backends refuse before strict Source/Builder construction; an already selected
+strict constructor failure propagates directly. Supported std physical tests
+and unsupported-backend negative tests retain separate evidence scopes.
+
+The finite local development metadata Open and retained-evidence path is
+implemented in source. The private Core selector in
+`hdfs_reader_startup/qualification/selection.rs` has a positive branch that
+checks the compiled source table, actual factories, requested Layouts and
+platform capacities; incomplete or mismatched inputs still refuse. This is
+implementation, not final Source or native qualification.
+
+The macOS App registers the before-owned metadata input policy in
+`src-tauri/src/host.rs`. Its concrete sink/producer binds the same original
+Task to real Submit/ACK, pushed Job metadata, cancellation, Close and End;
+`native_retained_ui` registers retained projection and result actions. Ordinary
+owned command decoding still refuses HDFS. Normal builds reject a test phase
+before payment or Task issuance; Reached/Release/Controller require the
+default-off `hdfs-reader-test-barriers` feature on the selected App/Worker pair.
+No extra task, FD, lane or budget follows from the barrier.
+
+This path requires explicit protocol opt-in and the selected
+`hdfs-development.json` Worker source. Remaining complete source/caller and
+paired native gates still precede activation/acceptance. Stage F is limited to
+metadata Open and retained evidence; Preview/SQL (Stages G/H), default product
+activation and remote distribution remain separate. ADR-0267 permits only its
+local development opaque system-framework metadata/cache residual; controlled
+bytes, application/transport/Reader ownership and physical retirement stay paid.
+The checkpoints linked below retain their original evidence scope.
+
+The explicitly armed development path additionally retains one descriptive
+`readerTestEvidence` event on the same original-paid Job Channel. The Host
+records the existing Reader report's 25 counters without reinterpretation,
+its authenticated original attempt plan, and the optional fixed probe
+observation only after the real process wait/reap, empty process-group check
+and local process/endpoint destruction. Missing reports remain `unavailable`;
+no dummy Job, zero counters or positive reap is fabricated. Integer counter
+and byte snapshots cross as fixed big-endian byte arrays. The probe flags
+identify only their named NN/DN/temporary subset, never whole-account-zero,
+Host-task retirement, retained Format aliases or native heap/RSS.
+
+The evidence output's independent one-shot native slot, fixed canonical
+staging and concrete working layouts are paid from the same original before
+Submit and before native construction. Actual Submitted Job identity precedes
+any event. Native ACK delivery failure cannot erase actual Worker/Host Job
+acceptance; a closed recipient may discard the descriptive POD while real
+original loans remain with their actual aliases. NoAcceptedJob uses the real
+unused/End path and never waits for or invents an evidence event. The same
+native index/admission counter orders Evidence, Terminal and End; busy or live
+native generations retain their independently paid slots. This adds no lane,
+FD, task, account, callback allowance or source authority. Source quantities,
+caller ownership and the final same-commit paired-native gates still precede
+acceptance; a displayed event itself passes no test.
+
+[ADR-0281](decisions/0281-confine-native-hpack-to-static-indices-and-never-indexed-fields.md) refines ADR-0265: the selected private native decoder rejects dynamic field and name indices before table payload access; static indices and literal never-indexed fields remain. Ordinary shared-connection compression is unchanged. The source and actual caller/native checks remain separate.
+
+[ADR-0280](decisions/0280-consume-fixed-native-input-through-an-affine-source-receipt.md) requires an affine selected-source receipt before stopping borrowed native input decoding, following actual same-Task submission and pre-ACK cancellation handoff. Neither that receipt nor its component tests creates a Reader Source or proves retirement.
+
 [ADR-0274](decisions/0274-own-prejob-replay-state-on-one-original-until-epoch-reap.md) assigns the actual persistent dispatch word once to its first original until genuine epoch reap; bootstrap and base exclude duplicate charging. The fixed warm obligation remains visible. [ADR-0275](decisions/0275-confine-native-tower-operations-to-one-source-boundary.md) limits candidate native Tower unsafe operations to one explicit source boundary. Implementation and qualification remain open.
 
-The owner accepted [ADR-0267](decisions/0267-bound-development-native-ui-through-public-apis.md) on 2026-11-06 for local development native UI qualification. Application, Reader, transport and controlled byte ownership remain accounted; opaque system-framework metadata/runtime caches are an explicit external residual. No native heap/RSS or complete framework account-zero claim follows. Implementation and paired native acceptance remain open.
+The owner accepted [ADR-0267](decisions/0267-bound-development-native-ui-through-public-apis.md) on 2026-11-06 for local development native UI qualification. Application, Reader, transport and controlled byte ownership remain accounted; opaque system-framework metadata/runtime caches are an explicit external residual. No native heap/RSS or complete framework account-zero claim follows. The selected public native UI input/output ownership is implemented; complete source qualification and paired native acceptance remain open.
 
 [ADR-0266](decisions/0266-own-persistent-native-controls-on-the-connection.md) assigns source-enumerated persistent controls to one connection/epoch base in the existing ledgers; per-call data/IPC and temporary owners keep their original current. Defaults remain four active callbacks, 64 outstanding payload operations and 64 MiB shared bytes. Implementation, source/caller and native qualification remain open.
 
@@ -14,13 +115,13 @@ The owner accepted [ADR-0267](decisions/0267-bound-development-native-ui-through
 
 [ADR-0262](decisions/0262-bind-retained-current-before-http2-header-allocation.md) refines the retained-current prelude to explicit version 2 with a genuine reserved HTTP/2 stream ID before header allocation. The 1,024-byte frame now has 817 meaningful bytes and 207 zero bytes. Actual reservation, codec ownership and paired native qualification remain open; no Source or Some profile is enabled.
 
-[ADR-0260](decisions/0260-prepay-source-free-current-before-control-decoding.md) binds the real source-free retained-current call to one existing Host original and one moved/reused Worker current before native copies or decoding. Its fixed zero-rights 1,024-byte same-lane prelude, original disjoint live/IPC subdivisions, prior finite future escrow and independent physical retirement are selected contracts. The syntax codec is implemented; actual callers, selected source hooks, complete qualification and paired native acceptance remain open. No Source or Some profile is enabled.
+[ADR-0260](decisions/0260-prepay-source-free-current-before-control-decoding.md) binds the real source-free retained-current call to one existing Host original and one moved/reused Worker current before native copies or decoding. Its fixed zero-rights 1,024-byte same-lane prelude, original disjoint live/IPC subdivisions, prior finite future escrow and independent physical retirement are selected contracts. The syntax codec, actual retained callers and selected source hooks are implemented; complete source/caller qualification and paired native acceptance remain open. No Source or Some profile is enabled.
 
 [ADR-0273](decisions/0273-select-inventoried-runtime-cancellation-sources.md) selects existing-version inventoried runtime/cancellation sources for build integration after component primary/ownership gates. This does not qualify production Source/Some, persistent mixed slots or native Reader acceptance.
 
-[ADR-0272](decisions/0272-bound-reader-test-barriers-on-the-existing-control-lane.md) defines the default-off HD-16 barrier on the existing startup/control lane. Its implementation and actual mutation/isolation/native checks remain pending; it grants no extra FD/task/budget or production Source.
+[ADR-0272](decisions/0272-bound-reader-test-barriers-on-the-existing-control-lane.md) defines the default-off HD-16 barrier on the existing startup/control lane. Its control-lane and App entry implementations are present; actual mutation/isolation/native qualification remains pending; it grants no extra FD/task/budget or production Source.
 
-[ADR-0271](decisions/0271-order-original-pregrants-with-a-connection-local-ordinal.md) selects explicit 144-byte version-2 pregrants and a connection-local dispatch ordinal for bounded replay refusal. The earlier 136-byte codec remains historical component evidence; the new production protocol and its caller/native gates are pending.
+[ADR-0271](decisions/0271-order-original-pregrants-with-a-connection-local-ordinal.md) selects explicit 144-byte version-2 pregrants and a connection-local dispatch ordinal for bounded replay refusal. The earlier 136-byte codec remains historical component evidence; the 144-byte protocol and original caller are implemented, with complete source/native gates still required.
 
 [ADR-0259](decisions/0259-import-reader-pregrant-before-control-decoding.md) selects independently source-qualified expected Open profiles and the same-lane typed sealed metadata pregrant before HDFS-owned control decoding. Its pre-Job imported account creates no accepted Job or producer; the real Submit/ACK binds the actual Job once. Original bootstrap/IPC ownership, selected source hooks, complete qualification and native acceptance remain open; no Source or Some profile is enabled.
 
@@ -61,12 +162,12 @@ native range authority nor payment for Bytes/Arrow control deallocation. Its
 [verification record](research/parquet-single-range-owner-verification-20261029.md)
 separates leaf behavior from unfinished application source integration.
 
-**Selected contract with internal startup/range foundations; application composition and native acceptance remain unfinished.** [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) selects this recommendation under standing owner delegation, not a separate literal human process-design answer. Current application remote reads remain S3. [HDFS remote reading](HDFS_REMOTE_READING.md), [HDFS Connections](HDFS_CONNECTIONS.md) and [the implementation plan](HDFS_IMPLEMENTATION_PLAN.md) own source/I/O, configuration/activation and execution status. Component profiles, borrowed wire preflight and the historical finite helper are not actual Reader-role or application evidence.
+**Selected contract with a finite development metadata Open/retained composition implemented; complete source qualification and native acceptance remain unfinished.** [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) selects this recommendation under standing owner delegation, not a separate literal human process-design answer. Current application remote reads remain S3. [HDFS remote reading](HDFS_REMOTE_READING.md), [HDFS Connections](HDFS_CONNECTIONS.md) and [the implementation plan](HDFS_IMPLEMENTATION_PLAN.md) own source/I/O, configuration/activation and execution status. Component profiles, borrowed wire preflight and the historical finite helper are not actual Reader-role or application evidence.
 
-The fixed 136-byte pregrant codec and the Host's borrowed/inline native Open
-expectation are internal implementation. They do not yet supply the before-decode
-private imported account, selected transport hooks, bootstrap live/IPC permit
-closure or native qualification; those gates remain open.
+The historical fixed 136-byte pregrant is superseded by the 144-byte version-2
+pregrant. The before-decode imported account, selected transport hooks and
+bootstrap live/IPC ownership are implemented in the current source; their
+complete source/caller and native qualification remain open.
 
 The Host now has an internal original-paid connection **body** keeper under
 [HDFS accounting](HDFS_ACCOUNTING.md#host-connection-body-keeper). It separately
@@ -78,8 +179,9 @@ and join their real handles; late Session/Job/result aliases remain with the sam
 and are retried by the existing availability monitor without another task or
 account. Receiver cleanup or Format process reap supplies no Host body receipt.
 
-That body mechanism is not the complete native caller. Core original-payer
-binding and each actual caller adoption are separate integration gates.
+That body mechanism alone is not the complete native caller. Core original-payer
+binding and actual caller adoption are implemented for the finite metadata path;
+their complete source and native qualification remain separate gates.
 Declaration/collection backing, diagnostic/JobChannel/control roots, native
 thread packets/stacks and runtime/Tonic/h2 scheduled heaps still require their
 own source-qualified original payment and physical retirement. A shutdown-RPC
@@ -123,15 +225,16 @@ original Host burned-assignment remainder; KDC stays Host-only, and DN never
 borrows the legacy KDC/NN connection domain. Unused subassignments remain burned.
 Bootstrap ceilings alone cannot construct
 the opaque runtime partition. Start/Profile/Grant fixed-frame ownership comes from the original Host startup
-control payment, before the imported partition exists. The actual original Host
-debit, sender, complete startup quote and receipt/reap caller remain HD-13; no application entry invokes this
-producer yet. [ADR-0249](decisions/0249-bind-reader-service-only-source-and-predebited-private-supply.md)
+control payment, before the imported partition exists. The original Host debit, sender, startup selector and receipt/reap caller are
+implemented for the selected metadata Open path; complete HD-13 source/native
+qualification remains open. [ADR-0249](decisions/0249-bind-reader-service-only-source-and-predebited-private-supply.md)
 owns the private protocol and distinct service-only configuration boundary.
 
-The closed native qualification belongs to Core, with the actual original
-account and future concrete Authority, rather than accepting Core byte counts
-or callbacks in Host. Its compile-time-capable known/missing report has no
-successful qualification branch and no Source/Job constructor. The
+The native qualification belongs to Core beside the actual original account,
+rather than accepting Core byte counts or callbacks in Host. Its private
+`select_compiled` positive branch checks the actual compiled source/factory
+cohort before constructing qualification; missing source families or mismatches
+still refuse. Final source/native qualification is separate. The
 [CP1 ownership record](research/hdfs-native-startup-qualification-ownership-20261103.md)
 also describes the expanded source-driven build identity; it opens no Reader
 entry and supplies no new native C1/C2 evidence.
@@ -141,7 +244,9 @@ unifies both Host startup paths under the earlier original process payment. Its
 fixed stable-configuration model validates every socket endpoint before spawn;
 it is not complete pricing or platform qualification. Unknown process identity
 has a distinct no-pid uncertainty report, never a fabricated pid 0. The complete
-native Authority/Supply/Delivery/bridge and Source constructor remain Missing.
+native Authority/Supply/Delivery/bridge and Source constructor were still Missing
+at that checkpoint; the current private selector and callers above retain their
+separate complete source/native gates.
 Its scoped A/B/C/D checks passed without a Reader process or production payer;
 they do not complete Reader C2 or application read activation.
 
@@ -199,8 +304,8 @@ blocking task. There is no parallel prefetch or performance qualification.
 
 Source/storage tests and native acceptance remain separate. HD-12's checks are
 recorded in its source verification record when executed; the actual Host
-cross-process ledger, fixed-FD/native confinement workflow and receipt are still
-pending HD-13. ReaderDone itself never permits Session/result publication.
+cross-process ledger and receipt callers are implemented, while their complete
+fixed-FD/native confinement and lifecycle qualification remain pending HD-13. ReaderDone itself never permits Session/result publication.
 
 The source-neutral `reader_range` codec, runtime `source_range` client and SDK
 `range_channel` bridge add exact, single-in-flight range transport. The fixed
@@ -232,11 +337,11 @@ The original Worker Open mechanism now imports a complete paid metadata
 witness on its real registered callback, repeats the current Source/Job fence,
 then emits distinct readiness and consumes one separate partition/FD attempt.
 Its sealed HDFS account supplies actual WORK subloans and late VALUES/Q/IPC
-ownership without a Query Task or anonymous pool. Application profile and
-ReaderRange declaration registration remain absent: ordinary product supplies
-are refused. Complete Host/sender/encoded-writer funding, Parquet capture/raw
-alias qualification and paired native acceptance remain gates; this mechanism
-activates no renderer action. The [Worker checkpoint](research/hdfs-worker-original-open-static-checkpoint-20261104.md)
+ownership without a Query Task or anonymous pool. The explicit development
+selection now registers the Parquet metadata capture profile and real App caller;
+ordinary product supplies remain refused. Complete Host/sender/encoded-writer
+funding, Parquet capture/raw alias qualification and paired native acceptance
+remain gates. The [Worker checkpoint](research/hdfs-worker-original-open-static-checkpoint-20261104.md)
 records its exact scoped automated verification and remaining boundaries.
 
 The private `ControlLane.DescribeHdfsOpen(context, operation_key)` remains a
@@ -263,9 +368,10 @@ Core ownership path enables no Source or Some profile by itself.
 
 These are concrete internal implementations with mandatory caller ownership
 adapters. HD-12 supplies the Reader producer and private import consumption;
-genuine native source preparation/admission, the original Host cross-role
-funding/sender, last-Bytes/Arrow payment and registered async Parquet source
-remain separate. Pending
+the current metadata composition adds native source preparation/admission,
+original Host cross-role funding/sender, last-Bytes/Arrow payment and the
+registered Parquet source. Their complete source/native qualification remains
+separate. Pending
 physical rights require real original payment before delivery; the typed wire
 and transport checks do not create it. Startup still needs
 its complete source-bound resource quote, original singleton adapter and actual
@@ -374,15 +480,15 @@ Required real native evidence includes the same selected executable role and act
 
 Run the coherent GSS/source matrix against the exact controlled server, force source mutations and final-fence failures, and compare authentic Parquet/Preview/SQL oracles. Then qualify real native vault/Connection/check/discovery/Open/live reads/Query, retained Session behavior, and the exact app bundle's native loading. Historical helper/component success is not this role; browser mock is not native. Shared ordinary-client compatibility, operator deployment/rollback and signing/distribution remain separate. No root dependency selection, app activation, new consistency claim, production cluster mutation or deployment authority follows from this document.
 
-### Partition criteria and residual risk — Reader enforcement implemented, Host orchestration pending
+### Partition criteria and residual risk — orchestration implemented, qualification pending
 
-ADR-0245 D-H2 replaces the open-ended qualification wording of gates that have no constructor with finite criteria. On the Reader path these gates are the Host-controlled `ReaderFunding` partition behind the private capsule import, the Format Worker's `ImportedHostFormatPartition` and its Reader-supply admission. HD-12 supplies runtime-private `ReaderFunding` enforcement for an explicit post-Hello Host grant; the real Host exporter/caller is still pending. `ImportedHostFormatPartition` has no constructor and the Job runtime still refuses every Reader supply. Such a gate may open only when all three hold:
+ADR-0245 D-H2 replaces the open-ended qualification wording of gates that have no constructor with finite criteria. On the Reader path these gates are the Host-controlled `ReaderFunding` partition behind the private capsule import, the Format Worker's `ImportedHostFormatPartition` and its Reader-supply admission. HD-12 supplies runtime-private `ReaderFunding` enforcement for an explicit post-Hello Host grant. The real Host exporter/caller and imported Format partition constructor are now implemented for the selected metadata Open path; incomplete source qualification still refuses supply. Such a gate may open only when all three hold:
 
 1. Its inputs come only from build-time pins (Tokio `=1.53.1` in the lock, rustc 1.98.1 in `rust-toolchain.toml`, bound by a build script or a constant) and from Layouts measured at run time.
 2. Unit tests prove that the `HdfsAggregate` ledger, task counts and payments return to baseline after success, failure, cancellation at every await point, injected panics and full queues or capacity.
 3. The residual risk is written down, as below.
 
-A cross-process partition is built only from a Host-authenticated private control message that binds the original Job, Binding, Generation, both process epochs and the readiness nonce and carries the Host's pre-debited amount. It is released on the actual Reader reap and the Format Worker's alias-release receipts, and tests prove that the ledger returns to baseline after the Job. HD-12 implements the Reader-side capsule import and partition enforcement; HD-13 must build the actual Host debit/export/orchestration and Worker-side partition that replaces the refusal. Reader enforcement cannot substitute for those unconnected callers or prove the original Host aggregate returned to baseline. The ceilings stay: 16 MiB Kerberos and 128 MiB per Job, 256 MiB aggregate, 4 NN channels, 8 DN attempts and 64 tasks, as the in-process Host account already encodes them.
+A cross-process partition is built only from a Host-authenticated private control message that binds the original Job, Binding, Generation, both process epochs and the readiness nonce and carries the Host's pre-debited amount. It is released on the actual Reader reap and the Format Worker's alias-release receipts, and tests prove that the ledger returns to baseline after the Job. HD-12 implements the Reader-side capsule import and partition enforcement; HD-13 now implements the Host debit/export/orchestration and Worker-side partition. Their presence does not establish complete source qualification, the actual native workflow or an original Host aggregate returned to baseline. The ceilings stay: 16 MiB Kerberos and 128 MiB per Job, 256 MiB aggregate, 4 NN channels, 8 DN attempts and 64 tasks, as the in-process Host account already encodes them.
 
 Residual risk on the Reader path: Tokio internals (scheduler queues, timers, I/O driver registration) and allocator overhead in the Reader and the Format Worker are not paid item by item; the 256 MiB aggregate is an accounting bound, not the RSS of any process; process task debits last until the process ends. The Host side of the same criteria, `DriverTaskQualification`, belongs to HD-1 and [HDFS accounting](HDFS_ACCOUNTING.md).
 
@@ -426,10 +532,10 @@ final-publication gates. Missing source/platform/child shapes remain unavailable
 
 The imported original account has an explicit pre-Job state with no Job or
 registered producer. Its inline one-time binding accepts only the actual
-Runtime-created Job; it never fabricates a pending ID. The current Submit
-caller still creates this state after ordinary control decoding. The same-task
-pre-read descriptor hook, Ready-before-Submit ordering and selected transport
-source hooks remain open; this increment alone does not implement that timing.
+Runtime-created Job; it never fabricates a pending ID. The current raw Submit caller imports this state through the same-task
+pre-read descriptor hook before owned control decoding, with the selected
+transport source hooks. Actual source qualification, Ready/Submit ordering and
+paired native evidence remain independently required.
 
 The independently compiled Runtime profile and native Host expectation include
 separate bootstrap live/IPC requirements. The authoritative metadata header

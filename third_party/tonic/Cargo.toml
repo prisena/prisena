@@ -79,17 +79,20 @@ _tls-any = [
 channel = [
     "dep:hyper",
     "hyper?/client",
+    "hyper?/native-current-funding",
     "dep:hyper-util",
     "hyper-util?/client-legacy",
     "dep:tower",
     "tower?/balance",
     "tower?/buffer",
+    "tower?/native-current-funding",
     "tower?/discover",
     "tower?/limit",
     "tower?/load-shed",
     "tower?/util",
     "dep:tokio",
     "tokio?/time",
+    "tokio?/native-current-funding",
     "dep:hyper-timeout",
 ]
 codegen = ["dep:async-trait"]
