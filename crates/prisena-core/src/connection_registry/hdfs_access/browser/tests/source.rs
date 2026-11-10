@@ -482,6 +482,7 @@ fn application_hdfs_source_browses_only_after_its_native_mount_gesture() {
     };
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
+        for file_open in [RemoteRootFileOpen::None, RemoteRootFileOpen::Direct] {
 
         let (registry, owner, request) = setup(&host,
             script(Ok(bytes(1, &status("", true))), vec![Ok(listing(&["a.parquet", "b.parquet"], 0))]), usize::MAX);
@@ -492,7 +493,7 @@ fn application_hdfs_source_browses_only_after_its_native_mount_gesture() {
         let root = owner.workspace().bind_prepared(SelectedWorkspaceRegistry::prepare_browser_remote(
             RemoteRootFacts { mount_id: mount.mount_id, connection_id: connection.connection_id,
                 connection_name: connection.display_name, connection_revision: connection.connection_revision,
-                transport: RemoteRootTransport::HdfsGssapiPrivacy, file_open: RemoteRootFileOpen::None },
+                transport: RemoteRootTransport::HdfsGssapiPrivacy, file_open },
             "Alice".into(), "hdfs://127.0.0.1:18020/acceptance/alice".into(), RemoteRecognition::default(),
         ).with_hdfs_activation(activation).unwrap()).unwrap();
         let browser = owner.storage_browser().unwrap();
@@ -540,9 +541,11 @@ fn application_hdfs_source_browses_only_after_its_native_mount_gesture() {
         assert_eq!(registry.fixture.lock().await.vault.reads.load(Ordering::SeqCst), 1);
         assert_eq!(registry.backend.listing.as_ref().unwrap().open_calls.load(Ordering::SeqCst), 1);
         assert_eq!(registry.backend.listing.as_ref().unwrap().list_calls.load(Ordering::SeqCst), 1);
-        assert_eq!(root.remote.unwrap().file_open, RemoteRootFileOpen::None);
+        assert_eq!(root.remote.unwrap().file_open, file_open);
+        assert_eq!(owner.workspace().current().unwrap().unwrap().remote.unwrap().file_open, file_open);
         browser.close();
         for _ in 0..50 { browser.pump(); tokio::task::yield_now().await; }
         live_accounts_retired(&registry);
+        }
     }).unwrap();
 }

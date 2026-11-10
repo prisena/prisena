@@ -274,6 +274,26 @@ impl FormatPluginRuntime {
             })
             .unwrap_or_default()
     }
+    /// Only the explicit native acceptance build offers this gesture. The
+    /// described file operation must support ReaderRange; actual Open still
+    /// revalidates native Source qualification and the funded resource profile.
+    /// A catalog declaration alone never enables an ordinary product build.
+    pub(crate) fn reader_file_open(&self) -> prisena_core::workspace_root::RemoteRootFileOpen {
+        if cfg!(feature = "hdfs-reader-test-barriers")
+            && prisena_core::workspace_browser::application::opt_in_enabled()
+            && self.supervisor().is_some_and(|supervisor| {
+                !supervisor
+                    .recognition_catalog()
+                    .extensions_for_source_mode(SourceMode::ReaderRange)
+                    .is_empty()
+            })
+        {
+            prisena_core::workspace_root::RemoteRootFileOpen::Direct
+        } else {
+            prisena_core::workspace_root::RemoteRootFileOpen::None
+        }
+    }
+
     pub(crate) fn reader_recognition(&self) -> RemoteRecognition {
         self.supervisor()
             .map(|supervisor| {
@@ -691,6 +711,55 @@ mod selected_tests {
         .unwrap();
         fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
         FormatPluginRuntime::from_worker_executable(Some(executable), host_platform())
+    }
+
+    #[test]
+    fn reader_open_gesture_needs_the_explicit_build_and_admitted_file_declaration() {
+        use prisena_core::workspace_root::RemoteRootFileOpen;
+        use prisena_format_plugin_host::contract::{OperationAuthorityKindV1, OperationClassV1};
+        const CASE: &str = "PRISENA_READER_ROOT_ELIGIBILITY_CASE";
+        let Ok(case) = std::env::var(CASE) else {
+            for (case, browser, legacy) in [
+                ("default", None, None),
+                ("zero", Some("0"), None),
+                ("opt-in", Some("1"), None),
+                ("legacy", Some("1"), Some("0")),
+            ] {
+                let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+                child.args(["--exact", "format_plugin_runtime::selected_tests::reader_open_gesture_needs_the_explicit_build_and_admitted_file_declaration"])
+                    .env(CASE, case).env_remove("PRISENA_STORAGE_BROWSER").env_remove("PRISENA_STORAGE_BROWSER_LEGACY");
+                if let Some(value) = browser {
+                    child.env("PRISENA_STORAGE_BROWSER", value);
+                }
+                if let Some(value) = legacy {
+                    child.env("PRISENA_STORAGE_BROWSER_LEGACY", value);
+                }
+                assert!(child.status().unwrap().success(), "{case}");
+            }
+            return;
+        };
+        assert_eq!(empty_runtime().reader_file_open(), RemoteRootFileOpen::None);
+        assert_eq!(
+            described_runtime(vec![plugin("ordinary")]).reader_file_open(),
+            RemoteRootFileOpen::None
+        );
+        let mut reader = plugin("reader");
+        for operation in &mut reader.operation_catalog.operations {
+            if operation.class == OperationClassV1::Open {
+                operation
+                    .required_authority
+                    .push(OperationAuthorityKindV1::ReaderRangeRead);
+            }
+        }
+        let runtime = described_runtime(vec![reader]);
+        assert_eq!(
+            runtime.reader_file_open(),
+            if cfg!(feature = "hdfs-reader-test-barriers") && case == "opt-in" {
+                RemoteRootFileOpen::Direct
+            } else {
+                RemoteRootFileOpen::None
+            }
+        );
     }
 
     #[test]

@@ -11,6 +11,7 @@ import {
   rootSummaryFacts,
   sftpFact,
   storageBrowserOpensFiles,
+  storageBrowserFileAction,
   storageBrowserProtocol,
   type StorageBrowserTreeRow,
 } from "../src/components/explorer/storageBrowserRows";
@@ -449,6 +450,18 @@ describe("protocol and Open are read from the transport (WP10b review)", () => {
     expect(storageBrowserOpensFiles({ remote: remote("httpsSystemTrust") })).toBe(true);
     expect(storageBrowserOpensFiles({ remote: undefined })).toBe(true);
     expect(en["storageBrowser.summary.sftpNoOpen"]).toContain("temporary copy on this Mac (up to {limit})");
+  });
+
+  test("HDFS keeps native None closed and offers the existing explicit file action only for Direct", () => {
+    const facts = remote("hdfsGssapiPrivacy");
+    const closed = { remote: { ...facts, fileOpen: { kind: "none" as const } } };
+    const eligible = { remote: { ...facts, fileOpen: { kind: "direct" as const } } };
+    const file = entry("oracle", "oracle.parquet");
+    expect(storageBrowserOpensFiles(closed)).toBe(false);
+    expect(storageBrowserFileAction(closed, file)).toBeNull();
+    expect(storageBrowserOpensFiles(eligible)).toBe(true);
+    expect(storageBrowserFileAction(eligible, file)).toEqual({ kind: "direct", disabled: false });
+    expect(storageBrowserFileAction(eligible, entry("dir", "dir", { kind: "directory" }))).toBeNull();
   });
 
   test("a refused Open reads as words, never as its native code", () => {

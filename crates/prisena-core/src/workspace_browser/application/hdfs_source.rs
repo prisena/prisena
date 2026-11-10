@@ -406,12 +406,51 @@ impl ApplicationBrowser {
                 activated: open_activation || continued,
             })
             .map_err(refusal)?;
+        // Decide presentation before installing the new engine. A fresh D4
+        // authorization may browse its new Binding with None; it must never
+        // inherit the old generation's Direct gesture or leave a mixed summary.
+        if workbench
+            .workspace()
+            .browser_root_generation(&root_id)
+            .map_err(|_| BrowserCommandRefusal::StaleDirectoryBinding)?
+            != root_generation
         {
+            return Err(BrowserCommandRefusal::StaleDirectoryBinding);
+        }
+        let remote = workbench
+            .workspace()
+            .current()
+            .map_err(|_| BrowserCommandRefusal::StaleDirectoryBinding)?
+            .filter(|root| root.root_id == root_id)
+            .and_then(|root| root.remote)
+            .filter(|remote| {
+                remote.mount_id == mount.mount_id
+                    && remote.transport
+                        == crate::workspace_root::RemoteRootTransport::HdfsGssapiPrivacy
+            })
+            .ok_or(BrowserCommandRefusal::StaleDirectoryBinding)?;
+        let same_binding = remote.connection_id == connection.connection_id
+            && remote.connection_revision == connection.connection_revision;
+        let original_file_open = match remote.file_open {
+            crate::workspace_root::RemoteRootFileOpen::None => {
+                crate::workspace_root::RemoteRootFileOpen::None
+            }
+            crate::workspace_root::RemoteRootFileOpen::Direct => {
+                crate::workspace_root::RemoteRootFileOpen::Direct
+            }
+            _ => return Err(BrowserCommandRefusal::StaleDirectoryBinding),
+        };
+        let file_open = {
             let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
             current(&state, &document)?;
             if state.preparation_version != version || state.root.as_ref() != Some(&root) {
                 return Err(BrowserCommandRefusal::StaleDirectoryBinding);
             }
+            let file_open = if same_binding && !state.rebinding {
+                original_file_open
+            } else {
+                crate::workspace_root::RemoteRootFileOpen::None
+            };
             state.engine = Some(Engine::Hdfs(browser));
             state.engine_version = Some(version);
             state.mount = mount_epoch;
@@ -428,7 +467,8 @@ impl ApplicationBrowser {
             state.subscriptions.clear();
             state.inner_sequence = 0;
             state.remote_root = Some(path.as_bytes().to_vec());
-        }
+            file_open
+        };
         workbench
             .workspace()
             .publish_browser_remote_presentation(
@@ -439,7 +479,7 @@ impl ApplicationBrowser {
                     connection_name: connection.display_name.clone(),
                     connection_revision: connection.connection_revision.clone(),
                     transport: crate::workspace_root::RemoteRootTransport::HdfsGssapiPrivacy,
-                    file_open: crate::workspace_root::RemoteRootFileOpen::None,
+                    file_open,
                 },
                 mount.display_name.clone(),
                 format!("{}{path}", binding.endpoint),

@@ -65,8 +65,17 @@ default-off `hdfs-reader-test-barriers` feature on the selected App/Worker pair.
 No extra task, FD, lane or budget follows from the barrier.
 
 This path requires explicit protocol opt-in and the selected
-`hdfs-development.json` Worker source. Remaining complete source/caller and
-paired native gates still precede activation/acceptance. Stage F is limited to
+`hdfs-development.json` Worker source. Only the default-off
+`hdfs-reader-test-barriers` Host build offers the existing file Open gesture,
+and only when its admitted file catalog declares ReaderRange Open. Feature-off,
+opt-out, legacy-selected and missing/unsupported catalogs retain no file Open.
+HDFS reauthorization preserves this Host presentation only for the same Root
+generation, mount, Connection Revision and transport; it cannot upgrade None.
+An access or Mount edit can still authorize fresh browsing under D4; its new
+generation publishes None rather than inheriting the previous Open gesture.
+This gesture is not Source qualification: the actual Host still checks native
+Source, resource profiles, operation selection and original ownership before a
+Job. Complete source/caller and paired native gates still precede acceptance. Stage F is limited to
 metadata Open and retained evidence; Preview/SQL (Stages G/H), default product
 activation and remote distribution remain separate. ADR-0267 permits only its
 local development opaque system-framework metadata/cache residual; controlled

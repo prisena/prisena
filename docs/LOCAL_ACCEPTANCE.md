@@ -4005,7 +4005,13 @@ Status: implemented source, final source/caller and paired-native acceptance
 pending. Bind each run to the committed source, BUILD_ID, actual App and
 same-binary Worker/Reader hashes, SDK/features and unchanged owned read fixture.
 Use the explicit HDFS development selection and matching default-off test
-features. Preserve the saved vault and original keytabs; a needed native Unlock
+features, launched with process-only `PRISENA_STORAGE_BROWSER=1` and no
+`PRISENA_STORAGE_BROWSER_LEGACY`. The default-off Host acceptance feature and
+admitted ReaderRange file declaration expose the existing file Open gesture;
+feature-off/default, opt-out and unsupported selections retain None. Verify
+that reauthorization preserves the same eligible Root without upgrading None
+or carrying eligibility across another Root/binding. The gesture does not
+replace actual native Source/profile/Job admission. Preserve the saved vault and original keytabs; a needed native Unlock
 sheet is human-only. The declined fresh Vault Lock remains unrun and unwaived
 under #984; real Sleep/Wake remains owner-skipped. Neither is recorded as passing.
 

@@ -349,4 +349,128 @@ fn edit_revoke_or_root_removal_cannot_reuse_a_document_continuation() {
     .unwrap();
 }
 
+#[test]
+fn connection_and_mount_rebinding_publish_fresh_none_without_reusing_direct_or_stopping_browse() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+    use crate::application_settings::{CredentialBinding, CredentialSource, SettingsMutation};
+    let host = supervisor::process::HdfsHostRuntime::new().unwrap();
+    host.block_on(async {
+        for initial in [RemoteRootFileOpen::None, RemoteRootFileOpen::Direct] {
+            for connection_edit in [false, true] {
+                let mut scene = Scene::new(&host, true).await;
+                let summary = scene.owner.workspace().current().unwrap().unwrap();
+                let mut facts = summary.remote.unwrap();
+                facts.file_open = initial;
+                scene
+                    .owner
+                    .workspace()
+                    .publish_browser_remote_presentation(
+                        &scene.root,
+                        facts,
+                        summary.display_name,
+                        summary.display_path,
+                    )
+                    .unwrap();
+                scene.observe(false, true).await;
+                assert_eq!(scene.reads().await, 1);
+                assert_eq!(
+                    scene
+                        .owner
+                        .workspace()
+                        .current()
+                        .unwrap()
+                        .unwrap()
+                        .remote
+                        .unwrap()
+                        .file_open,
+                    initial
+                );
+                if connection_edit {
+                    // Real OCC settings replacement and native scope fencing,
+                    // with the existing fixture's fictitious vault identity.
+                    let mut fixture = scene.registry.fixture.lock().await;
+                    let old = fixture
+                        .authority
+                        .settings
+                        .snapshot()
+                        .connections()
+                        .iter()
+                        .find(|connection| connection.connection_id == "alice")
+                        .unwrap()
+                        .clone();
+                    let revision = fixture.authority.settings.snapshot().document_revision();
+                    fixture
+                        .authority
+                        .settings
+                        .apply(
+                            revision,
+                            SettingsMutation::ReplaceConnectionAccess {
+                                connection_id: old.connection_id,
+                                expected_connection_revision: old.connection_revision,
+                                connection_revision: "revision.alice-edited".into(),
+                                access: old.access,
+                                credential_binding: CredentialBinding {
+                                    binding_id: "binding.edited.alice".into(),
+                                    source: CredentialSource::VaultStatic {},
+                                },
+                            },
+                        )
+                        .unwrap();
+                    fixture.authority.sync_hdfs_mount_scopes(false);
+                } else {
+                    scene.edit("/acceptance/bob").await;
+                    scene.edit("/acceptance/alice").await;
+                }
+                scene.reload();
+                scene.observe(false, false).await;
+                assert_eq!(
+                    scene.reads().await,
+                    1,
+                    "D4 waits for a fresh browse gesture"
+                );
+                scene.observe(true, true).await;
+                assert_eq!(
+                    scene.reads().await,
+                    2,
+                    "new generation acquires independently"
+                );
+                let current = scene.owner.workspace().current().unwrap().unwrap();
+                let (mount, connection) = scene
+                    .registry
+                    .configuration(&scene.request.mount_id)
+                    .await
+                    .unwrap();
+                let facts = current.remote.unwrap();
+                assert_eq!(facts.file_open, RemoteRootFileOpen::None);
+                assert_eq!(facts.mount_id, mount.mount_id);
+                assert_eq!(facts.connection_id, connection.connection_id);
+                assert_eq!(facts.connection_revision, connection.connection_revision);
+                assert_eq!(
+                    current.display_path,
+                    "hdfs://127.0.0.1:18020/acceptance/alice"
+                );
+                // The installed engine and published summary remain usable on
+                // the next ordinary observation, without another reauthorization.
+                scene.reload();
+                scene.observe(false, true).await;
+                assert_eq!(scene.reads().await, 3);
+                assert_eq!(
+                    scene
+                        .owner
+                        .workspace()
+                        .current()
+                        .unwrap()
+                        .unwrap()
+                        .remote
+                        .unwrap()
+                        .file_open,
+                    RemoteRootFileOpen::None
+                );
+                scene.close().await;
+            }
+        }
+    })
+    .unwrap();
+}
+
 mod refresh;
