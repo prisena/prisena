@@ -144,8 +144,9 @@ impl Send {
         stream.state.send_open(end_stream)?;
 
         let mut pending_open = false;
+        let mut queued_open_here = false;
         if counts.peer().is_local_init(frame.stream_id()) && !stream.is_pending_push {
-            self.prioritize.queue_open(stream);
+            queued_open_here = self.prioritize.queue_open(stream);
             pending_open = true;
         }
 
@@ -153,8 +154,15 @@ impl Send {
         //
         // This call expects that, since new streams are in the open queue, new
         // streams won't be pushed on pending_send.
-        self.prioritize
-            .queue_frame(frame.into(), buffer, stream, task)?;
+        if let Err(error) = self.prioritize.queue_frame(frame.into(), buffer, stream, task) {
+            if queued_open_here {
+                // The same Streams lock is held and no frame was scheduled.
+                // Remove only this newly appended membership before the caller
+                // unlinks/removes its not-yet-published Stream from the Store.
+                self.prioritize.rollback_open_tail(stream);
+            }
+            return Err(error);
+        }
 
         // Need to notify the connection when pushing onto pending_open since
         // queue_frame only notifies for pending_send.

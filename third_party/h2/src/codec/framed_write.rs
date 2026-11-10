@@ -205,7 +205,7 @@ where
             {
                 watch.physical_scope()
             } else if let Some(hook) = self.native_read_hook.as_ref() {
-                hook.expected_write_scope(headers.stream_id().into())
+                hook.expected_header_write_scope(headers.stream_id().into())
                     .map_err(|_| Rejected)?
             } else {
                 None

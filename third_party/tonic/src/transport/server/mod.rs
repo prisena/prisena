@@ -871,6 +871,9 @@ impl<L> Server<L> {
             let mut builder = hyper::server::conn::http2::Builder::new(TokioExecutor::new());
             builder
                 .native_current_read_hook(hook)
+                // The fixed native caller prepaid its exact HTTP metadata;
+                // optional Date must not invoke an ordinary HeaderMap mutation.
+                .auto_date_header(false)
                 .timer(TokioTimer::new())
                 .initial_connection_window_size(init_connection_window_size)
                 .initial_stream_window_size(init_stream_window_size)

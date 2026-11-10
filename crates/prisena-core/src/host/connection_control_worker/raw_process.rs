@@ -10,7 +10,7 @@ use prisena_format_plugin_host::{
     NativeJobEventScopePair, NativeRawJobChannelSourceFamily as F,
 };
 use std::sync::{Arc, atomic::AtomicUsize};
-const FAMILIES: usize = 8;
+const FAMILIES: usize = 14;
 pub(super) struct Prepared {
     payment: Option<PersistentReservation>,
     finalizer: Option<PersistentReservation>,
@@ -105,6 +105,11 @@ fn capacity() -> Result<(Layout, Layout), E> {
             failure = Some(error)
         }
     })?;
+    prisena_format_plugin_host::native_raw_job_metadata_visit_layouts(|items| {
+        if let Err(error) = add(items, 1) {
+            failure = Some(error);
+        }
+    })?;
     if let Some(error) = failure {
         return Err(error);
     }
@@ -121,7 +126,12 @@ impl Prepared {
     pub(super) fn before_spawn() -> Result<Self, E> {
         let (future, finalizer) = capacity()?;
         let mut first = HdfsAggregate::global()
-            .reserve_persistent_owned(future)
+            .reserve_persistent_control_owned(
+                future,
+                prisena_format_plugin_host::native_raw_job_open_fixed_pseudo_ipc_bytes()?
+                    .checked_add(prisena_format_plugin_host::native_raw_job_metadata_ipc_bytes()?)
+                    .ok_or(E::CapacityExceeded)?,
+            )
             .map_err(map_error)?;
         let second = match HdfsAggregate::global().reserve_persistent_owned(finalizer) {
             Ok(p) => p,
@@ -465,6 +475,274 @@ mod tests {
             }
             Err(error) => panic!("unexpected actual native Parker source error: {error:?}"),
         }
+    }
+
+    // Financial fixture only: the real beforeSpawn original is exercised here;
+    // unsafe source requests supply no production issuer or metadata role.
+    fn metadata_bytes(
+        scope: &ScopeRef,
+        part: bytes::native_funding::H2RawResponseMetadataPart,
+        capacity: usize,
+    ) -> Result<bytes::BytesMut, Error> {
+        let actual = bytes::BytesMut::native_capacity_requested_layouts(capacity)?;
+        let ipc = [bytes::native_funding::IpcSubshare {
+            layout_index: 0,
+            bytes: capacity,
+        }];
+        let source = unsafe {
+            SourceAllocationRequest::from_source(
+                bytes::native_funding::SourceOperation::H2RawResponseMetadata(part),
+                AllocationRequest {
+                    actual: &actual,
+                    ipc: bytes::native_funding::IpcCharge::Subshares(&ipc),
+                },
+            )
+        };
+        bytes::BytesMut::try_with_native_metadata_capacity_request(capacity, scope, source)
+    }
+    #[test]
+    fn metadata_bytes_part_counts_remain_independent_for_equal_wire_and_field_layouts() {
+        use bytes::native_funding::{H2RawResponseMetadataPart as P, SourceOperation as Op};
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        if !supported_raw_source_or_verify_early_refusal() {
+            return;
+        }
+        let baseline = HdfsAggregate::global().snapshot().live;
+        let prepared = Prepared::before_spawn().unwrap();
+        let (scope, mut keeper) = prepared.activate_parts().unwrap();
+        let content_type = b"application/grpc";
+        let capacity = content_type.len(); // same complete layout for variable wire and actual value
+        let wire = metadata_bytes(&scope, P::Wire, capacity).unwrap();
+        let mut value = metadata_bytes(&scope, P::ContentTypeValue, capacity).unwrap();
+        value.extend_from_slice(content_type);
+        assert!(metadata_bytes(&scope, P::Wire, capacity).is_err());
+        assert!(metadata_bytes(&scope, P::ContentTypeValue, capacity).is_err());
+        assert!(metadata_bytes(&scope, P::ModeName, capacity).is_err());
+        let mut event = None;
+        prisena_format_plugin_host::native_raw_job_metadata_visit_layouts(|actual| {
+            if actual.len() == 1 {
+                event = Some(actual[0]);
+            }
+        })
+        .unwrap();
+        let event = [event.expect("the actual one-Cell metadata receive getter")];
+        let naked = unsafe {
+            SourceAllocationRequest::from_source(
+                Op::H2RecvEvent,
+                AllocationRequest {
+                    actual: &event,
+                    ipc: bytes::native_funding::IpcCharge::Control,
+                },
+            )
+        };
+        assert!(
+            matches!(
+                scope.reserve_source_request(naked),
+                Err(Error::ScopeMismatch)
+            ),
+            "a live metadata wire cannot qualify DATA/ordinary receive events"
+        );
+        let bytes = value.freeze();
+        let alias = bytes.clone();
+        let pointer = bytes.as_ptr();
+        let header = http::HeaderValue::from_maybe_shared(bytes).unwrap();
+        assert_eq!(
+            header.as_bytes().as_ptr(),
+            pointer,
+            "actual Bytes survives HeaderValue without an ordinary copy"
+        );
+        drop(header);
+        assert!(metadata_bytes(&scope, P::ContentTypeValue, capacity).is_err());
+        drop(alias);
+        let value = metadata_bytes(&scope, P::ContentTypeValue, capacity).unwrap();
+        drop(value);
+        drop(wire);
+        drop(scope);
+        assert!(keeper.try_retire().unwrap());
+        keeper.destroy().unwrap().destroy();
+        assert_eq!(HdfsAggregate::global().snapshot().live, baseline);
+    }
+    #[test]
+    fn metadata_owned_name_rejects_foreign_payable_scope_without_refinancing() {
+        use bytes::native_funding::H2RawResponseMetadataPart as P;
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        if !supported_raw_source_or_verify_early_refusal() {
+            return;
+        }
+        let baseline = HdfsAggregate::global().snapshot().live;
+        let (a, mut ka) = Prepared::before_spawn().unwrap().activate_parts().unwrap();
+        let (b, mut kb) = Prepared::before_spawn().unwrap().activate_parts().unwrap();
+        let name = "x-prisena-job-channel-source-mode";
+        let mut backing = metadata_bytes(&b, P::ModeName, name.len()).unwrap();
+        backing.extend_from_slice(name.as_bytes());
+        let backing = backing.freeze();
+        let alias = backing.clone();
+        let pointer = alias.as_ptr();
+        assert!(http::HeaderName::try_from_owned_native_lowercase_bytes(backing, &a).is_err());
+        assert!(alias.has_only_native_scope(&b));
+        assert!(!alias.has_only_native_scope(&a));
+        assert_eq!(alias.as_ptr(), pointer);
+        // A is payable and still has its complete unused independent family.
+        let mut own = metadata_bytes(&a, P::ModeName, name.len()).unwrap();
+        own.extend_from_slice(name.as_bytes());
+        let own =
+            http::HeaderName::try_from_owned_native_lowercase_bytes(own.freeze(), &a).unwrap();
+        assert_eq!(own.as_str(), name);
+        drop(own);
+        drop(alias);
+        drop(a);
+        drop(b);
+        assert!(ka.try_retire().unwrap());
+        ka.destroy().unwrap().destroy();
+        assert!(kb.try_retire().unwrap());
+        kb.destroy().unwrap().destroy();
+        assert_eq!(HdfsAggregate::global().snapshot().live, baseline);
+    }
+    #[test]
+    fn fixed_raw_open_pseudos_keep_original_ipc_until_last_alias() {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        if !supported_raw_source_or_verify_early_refusal() {
+            return;
+        }
+        let aggregate = HdfsAggregate::global();
+        let baseline = aggregate.snapshot().live;
+        let prepared = Prepared::before_spawn().unwrap();
+        assert_eq!(
+            aggregate.snapshot().live.ipc_bytes - baseline.ipc_bytes,
+            prisena_format_plugin_host::native_raw_job_open_fixed_pseudo_ipc_bytes().unwrap()
+                + prisena_format_plugin_host::native_raw_job_metadata_ipc_bytes().unwrap()
+        );
+        let (scope, mut keeper) = prepared.activate_parts().unwrap();
+        let values: [&[u8]; 3] = [
+            b"/prisena.format_worker.v2.ControlLane/RunJobs",
+            b"http",
+            b"prisena-format-worker.invalid",
+        ];
+        let copy = || {
+            values.map(|value| {
+                let shares = [bytes::native_funding::IpcSubshare {
+                    layout_index: 0,
+                    bytes: value.len(),
+                }];
+                bytes::BytesMut::try_copy_native_request(
+                    value,
+                    &scope,
+                    bytes::native_funding::IpcCharge::Subshares(&shares),
+                )
+                .unwrap()
+                .freeze()
+            })
+        };
+        let first = copy();
+        let second = copy();
+        let layouts = bytes::BytesMut::native_capacity_requested_layouts(values[0].len()).unwrap();
+        for share in [
+            bytes::native_funding::IpcSubshare {
+                layout_index: 0,
+                bytes: values[0].len() - 1,
+            },
+            bytes::native_funding::IpcSubshare {
+                layout_index: 1,
+                bytes: values[0].len(),
+            },
+        ] {
+            assert!(
+                matches!(
+                    scope.reserve_request(AllocationRequest {
+                        actual: &layouts,
+                        ipc: bytes::native_funding::IpcCharge::Subshares(&[share]),
+                    }),
+                    Err(Error::ScopeMismatch)
+                ),
+                "wrong IPC attribution stays refused"
+            );
+        }
+        let mut wrong_layouts = layouts;
+        wrong_layouts[0].role = bytes::native_funding::Role::Shared;
+        assert!(
+            matches!(
+                scope.reserve_request(AllocationRequest {
+                    actual: &wrong_layouts,
+                    ipc: bytes::native_funding::IpcCharge::Subshares(&[
+                        bytes::native_funding::IpcSubshare {
+                            layout_index: 0,
+                            bytes: values[0].len()
+                        }
+                    ]),
+                }),
+                Err(Error::ScopeMismatch)
+            ),
+            "equal size is no layout authority"
+        );
+        drop(first);
+        let alias = second[0].clone();
+        drop(second);
+        drop(scope);
+        assert!(!keeper.try_retire().unwrap());
+        assert_eq!(
+            aggregate.snapshot().live.ipc_bytes - baseline.ipc_bytes,
+            prisena_format_plugin_host::native_raw_job_open_fixed_pseudo_ipc_bytes().unwrap()
+                + prisena_format_plugin_host::native_raw_job_metadata_ipc_bytes().unwrap()
+        );
+        drop(alias);
+        assert!(keeper.try_retire().unwrap());
+        keeper.destroy().unwrap().destroy();
+        assert_eq!(aggregate.snapshot().live, baseline);
+    }
+
+    #[test]
+    fn fixed_raw_open_headers_use_native_owned_custom_name() {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        if !supported_raw_source_or_verify_early_refusal() {
+            return;
+        }
+        let aggregate = HdfsAggregate::global();
+        let baseline = aggregate.snapshot().live;
+        let (scope, mut keeper) = Prepared::before_spawn().unwrap().activate_parts().unwrap();
+        let result = (|| {
+            let mut headers = http::HeaderMap::try_with_native_capacity(3, 0, &scope)?;
+            headers.try_insert_native(
+                http::header::CONTENT_TYPE,
+                http::HeaderValue::from_static("application/grpc"),
+                &scope,
+            )?;
+            headers.try_insert_native(
+                http::header::TE,
+                http::HeaderValue::from_static("trailers"),
+                &scope,
+            )?;
+            let unowned = http::HeaderName::from_static("x-prisena-job-channel-source-mode");
+            assert!(
+                matches!(
+                    headers.try_insert_native(
+                        unowned,
+                        http::HeaderValue::from_static("raw-v1"),
+                        &scope
+                    ),
+                    Err(http::native_funding::Error::Funding(
+                        bytes::native_funding::Error::UnknownOwnership
+                    ))
+                ),
+                "the existing unknown custom-name ownership refusal stays closed"
+            );
+            let name = http::HeaderName::try_from_native_bytes_request(
+                b"x-prisena-job-channel-source-mode",
+                &scope,
+                bytes::native_funding::IpcCharge::Control,
+            )?;
+            headers.try_insert_native(name, http::HeaderValue::from_static("raw-v1"), &scope)?;
+            assert_eq!(headers.len(), 3);
+            assert_eq!(
+                headers.get("x-prisena-job-channel-source-mode").unwrap(),
+                "raw-v1"
+            );
+            Ok::<(), http::native_funding::Error>(())
+        })();
+        drop(scope);
+        assert!(keeper.try_retire().unwrap());
+        keeper.destroy().unwrap().destroy();
+        assert_eq!(aggregate.snapshot().live, baseline);
+        result.expect("all three fixed opener headers have admitted same-original ownership");
     }
 
     #[test]

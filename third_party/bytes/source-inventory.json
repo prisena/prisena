@@ -63,8 +63,8 @@
     },
     "checks/run-source-gates.py": {
       "mode": "0o644",
-      "bytes": 3261,
-      "sha256": "26e018b19abc8523b27fcd24da3ae6732d9c47663729db973d94fb93748d32a1"
+      "bytes": 5712,
+      "sha256": "d2547f1123d6471f6918e83671279f1518f0745257f513659032c1ff6f1365c8"
     },
     "checks/tests/ipc_request.rs": {
       "mode": "0o644",
@@ -88,8 +88,8 @@
     },
     "native-funding.patch": {
       "mode": "0o644",
-      "bytes": 63819,
-      "sha256": "7f7a742fe70ef6a1b687c21b52ab7ff950ce65f1669c71de432f36bdb603048a"
+      "bytes": 66815,
+      "sha256": "32b58e107edae96f8a658854a79d8e4acd97eea616028ba85d2019b70762fff0"
     },
     "src/buf/buf_impl.rs": {
       "mode": "0o644",
@@ -153,8 +153,8 @@
     },
     "src/bytes_mut.rs": {
       "mode": "0o644",
-      "bytes": 97315,
-      "sha256": "aa20dffc7bdc64894a0909e16067380ea6112254fc4991ce73b0b3a22d083bc8"
+      "bytes": 99341,
+      "sha256": "1ecbcdda1c6846bb109af650dd927b5373da26fb87ac7512bfb5e86fbb6b5bd0"
     },
     "src/fmt/debug.rs": {
       "mode": "0o644",
@@ -183,8 +183,8 @@
     },
     "src/native_funding.rs": {
       "mode": "0o644",
-      "bytes": 17253,
-      "sha256": "7feeef0bf12ae451acfc818a40c55003024106ce9065941e64eb63e4b204ee74"
+      "bytes": 18154,
+      "sha256": "e9b33a71cf47bca3685a15c2f24089d3c3a76c34cde7f130085e2edade42ade9"
     },
     "src/serde.rs": {
       "mode": "0o644",

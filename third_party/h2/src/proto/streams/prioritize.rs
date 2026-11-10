@@ -124,8 +124,21 @@ impl Prioritize {
     ) -> Result<(), UserError> {
         let span = tracing::trace_span!("Prioritize::queue_frame", ?stream.id);
         let _e = span.enter();
-        // Queue the frame in the buffer
-        let scope = stream.native_scope();
+        // The independently installed process role pays only this matching
+        // response HEADERS Cell. It never becomes the Stream/DATA original.
+        let scope = if let (Frame::Headers(headers), Some(expected)) =
+            (&frame, stream.native_raw_response_header_scope.as_ref())
+        {
+            if !headers.physical_scope().as_ref().map_or(false, |actual| expected.is_same_scope(actual)) {
+                self.native_failed = true;
+                if let Some(task) = task.take() { task.wake(); }
+                return Err(Rejected);
+            }
+            Some(expected.clone())
+        } else {
+            stream.native_scope()
+        };
+        // Queue the frame in the buffer only AFTER its actual original pays.
         if stream
             .pending_send
             .push_back_send(buffer, frame, scope.as_ref())
@@ -155,8 +168,12 @@ impl Prioritize {
         }
     }
 
-    pub fn queue_open(&mut self, stream: &mut store::Ptr) {
-        self.pending_open.push(stream);
+    pub fn queue_open(&mut self, stream: &mut store::Ptr) -> bool {
+        self.pending_open.push(stream)
+    }
+
+    pub fn rollback_open_tail(&mut self, stream: &mut store::Ptr) {
+        self.pending_open.rollback_tail(stream);
     }
 
     /// Send a data frame
@@ -1048,7 +1065,13 @@ fn data_scope<B: Buf>(
     stream: &store::Ptr,
 ) -> Result<Option<bytes::native_funding::ScopeRef>, UserError> {
     let message = data.native_funding_scope();
-    let bound = stream.native_scope();
+    // Mixed raw messages already carry their independently selected source.
+    // The native StreamOwner's paid control/HEADERS scope is not a DATA original.
+    let bound = match stream.native_raw_read_route.as_ref() {
+        Some(route) if route.valid_profile => None,
+        Some(_) => return Err(Rejected),
+        None => stream.native_scope(),
+    };
     if let (Some(message), Some(bound)) = (message, bound.as_ref()) {
         if !message.is_same_scope(bound) {
             return Err(Rejected);
@@ -1120,6 +1143,7 @@ mod native_send_cell_tests {
         live: AtomicUsize,
         calls: AtomicUsize,
         refuse_frame: AtomicBool,
+        refuse_array: AtomicBool,
         structural: bool,
     }
     struct Paid {
@@ -1150,28 +1174,33 @@ mod native_send_cell_tests {
         // operation BEFORE its independently checked layouts/IPC. This grants
         // no application original, source/profile or generic payer authority.
         fn reserve_source_request(
-            self: Arc<Self>,
-            source: bytes::native_funding::SourceAllocationRequest<'_>,
-        ) -> Result<bytes::native_funding::Charge, bytes::native_funding::Error> {
-            if !matches!(
-                source.operation(),
-                bytes::native_funding::SourceOperation::H2SendFrame
-                    | bytes::native_funding::SourceOperation::H2EncoderData
-                    | bytes::native_funding::SourceOperation::H2EncoderContinuation
-            ) {
-                return Err(bytes::native_funding::Error::InvalidRequest);
+            self: Arc<Self>, source: bytes::native_funding::SourceAllocationRequest<'_>,
+        ) -> Result<Charge, Error> {
+            if !matches!(source.operation(), bytes::native_funding::SourceOperation::H2SendFrame
+                | bytes::native_funding::SourceOperation::H2EncoderData
+                | bytes::native_funding::SourceOperation::H2EncoderContinuation
+                | bytes::native_funding::SourceOperation::H2RecvEvent) {
+                return Err(Error::InvalidRequest);
             }
-            self.reserve_request(source.request())
+            self.reserve_checked_request(source.request(), Some(source.operation()))
         }
 
         fn reserve(&self, _: &[RequestedLayout]) -> Result<Charge, Error> {
             Err(Error::ScopeMismatch)
         }
-        fn reserve_request(
+        fn reserve_request(self: Arc<Self>, request: AllocationRequest<'_>) -> Result<Charge, Error> {
+            self.reserve_checked_request(request, None)
+        }
+    }
+    impl Original {
+        // Preserve the actual source operation before quantities: Stream and
+        // Frame Cells may have coincident layouts without sharing ownership.
+        fn reserve_checked_request(
             self: Arc<Self>,
             request: AllocationRequest<'_>,
+            operation: Option<bytes::native_funding::SourceOperation>,
         ) -> Result<Charge, Error> {
-            let byte_family = bytes::native_funding::matches_bytes_layouts(request.actual);
+            let byte_family = operation.is_none() && bytes::native_funding::matches_bytes_layouts(request.actual);
             if byte_family {
                 let backing = request
                     .actual
@@ -1200,12 +1229,20 @@ mod native_send_cell_tests {
                         .zip(expected)
                         .all(|(a, b)| a.role == b.role && a.layout == b.layout)
             };
-            let frame = same(&recv_buffer::current_cell_layouts::<Frame<Bytes>>())
-                || same(&recv_buffer::current_cell_layouts::<Frame<Message>>());
-            let encoder = crate::proto::native_encoder_current_requested_layouts::<Message>()
-                .iter()
-                .any(|layout| same(std::slice::from_ref(layout)));
-            let stream = same(&store::native_stream_state_requested_layouts());
+            let frame = operation == Some(bytes::native_funding::SourceOperation::H2SendFrame)
+                && (same(&recv_buffer::current_cell_layouts::<Frame<Bytes>>())
+                    || same(&recv_buffer::current_cell_layouts::<Frame<Message>>()));
+            let encoders = crate::proto::native_encoder_current_requested_layouts::<Message>();
+            let encoder = match operation {
+                Some(bytes::native_funding::SourceOperation::H2EncoderData) => same(&encoders[..1]),
+                Some(bytes::native_funding::SourceOperation::H2EncoderContinuation) => same(&encoders[1..2]),
+                _ => false,
+            };
+            let recv = operation == Some(bytes::native_funding::SourceOperation::H2RecvEvent)
+                && same(&crate::proto::native_recv_event_cell_requested_layouts());
+            let stream = operation.is_none() && same(&store::native_stream_state_requested_layouts());
+            let empty_headers = http::HeaderMap::<http::HeaderValue>::native_capacity_requested_layouts(0, 0)
+                .map_or(false, |layouts| same(&layouts));
             if self.structural {
                 if ![4, 8]
                     .into_iter()
@@ -1213,7 +1250,10 @@ mod native_send_cell_tests {
                 {
                     return Err(Error::Refused);
                 }
-            } else if !frame && !stream && !encoder && !byte_family {
+                if self.refuse_array.load(Ordering::SeqCst) {
+                    return Err(Error::Refused);
+                }
+            } else if !frame && !stream && !encoder && !recv && !byte_family && !empty_headers {
                 return Err(Error::InvalidRequest);
             }
             if frame && self.refuse_frame.load(Ordering::SeqCst) {
@@ -1227,7 +1267,7 @@ mod native_send_cell_tests {
                 + Layout::new::<Paid>().size();
             self.live.fetch_add(amount, Ordering::SeqCst);
             self.calls.fetch_add(1, Ordering::SeqCst);
-            let group = if stream || byte_family {
+            let group = if stream || byte_family || empty_headers {
                 None
             } else {
                 Some(probe::register())
@@ -1692,6 +1732,168 @@ mod native_send_cell_tests {
         assert_eq!(source.live.load(Ordering::SeqCst), 0);
         probe::stop();
     }
+    fn refused_new_headers_cleanup_case(older_streams: usize, refuse_array: bool) {
+        probe::begin();
+        let source = Arc::new(Original { structural: true, ..Original::default() });
+        let current = Arc::new(Original::default());
+        let mut buffer = Buffer::<Frame<Bytes>>::new();
+        buffer.adopt_known_base(&base(&source)).unwrap();
+        let mut store = Store::new();
+        let mut send = super::super::Send::new(&config());
+        let mut counts = Counts::new(peer::Dyn::Client, &config());
+        let mut older = Vec::new();
+        for index in 0..older_streams {
+            let id = StreamId::from((index as u32) * 2 + 1);
+            let mut stream = store.insert_owned(id, StreamOwner::ordinary(Stream::new(id, 65535, 65535))).unwrap();
+            let headers = frame::Headers::new(id, frame::Pseudo::default(), http::HeaderMap::new());
+            send.send_headers(headers, &mut buffer, &mut stream, &mut counts, &mut None).unwrap();
+            older.push(stream.key());
+        }
+        let id = StreamId::from((older_streams as u32) * 2 + 1);
+        let scope = scope(&current);
+        let owner = StreamOwner::new_native(&scope, id, 65535, 65535).unwrap();
+        let mut stream = store.insert_owned(id, owner).unwrap();
+        let headers = frame::Headers::new(id, frame::Pseudo::default(),
+            http::HeaderMap::try_with_native_capacity(0, 0, &scope).unwrap())
+            .try_attach_native_scope(&scope).unwrap();
+        current.refuse_frame.store(!refuse_array, Ordering::SeqCst);
+        source.refuse_array.store(refuse_array, Ordering::SeqCst);
+        let calls = current.calls.load(Ordering::SeqCst);
+        assert!(matches!(send.send_headers(headers, &mut buffer, &mut stream, &mut counts, &mut None), Err(Rejected)));
+        assert_eq!(current.calls.load(Ordering::SeqCst), calls, "refusal constructs no unpaid Frame Cell");
+        // SAME error cleanup as Streams::send_request_inner, before any public
+        // OpaqueStreamRef exists: queues do not own an artificial user ref.
+        stream.unlink();
+        stream.remove();
+        for key in older {
+            let stream = store.resolve(key);
+            assert!(stream.is_pending_open, "an earlier pending Open must survive rollback");
+            assert!(!stream.pending_send.is_empty(), "its funded/ordinary HEADERS must survive");
+        }
+        let cleared = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            send.clear_queues(&mut store, &mut counts);
+        }));
+        drop(scope);
+        drop(buffer);
+        drop(store);
+        assert_eq!(current.live.load(Ordering::SeqCst), 0);
+        assert_eq!(source.live.load(Ordering::SeqCst), 0);
+        probe::stop();
+        assert!(cleared.is_ok(), "refused new HEADERS must leave no dangling pending_open key during EOF/drop cleanup");
+    }
+    #[test]
+    fn actual_new_headers_source_refusal_removes_single_pending_open_before_store_cleanup() {
+        refused_new_headers_cleanup_case(0, false);
+    }
+    #[test]
+    fn actual_new_headers_source_refusal_preserves_earlier_pending_opens_before_store_cleanup() {
+        refused_new_headers_cleanup_case(2, false);
+    }
+
+    #[test]
+    fn actual_new_headers_source_refusal_before_initial_array_cleans_single_pending_open() {
+        refused_new_headers_cleanup_case(0, true);
+    }
+    #[test]
+    fn actual_new_headers_source_refusal_before_array_growth_preserves_four_pending_opens() {
+        refused_new_headers_cleanup_case(4, true);
+    }
+
+    #[test]
+    fn actual_raw_mixed_data_uses_only_its_message_scope_while_fixed_current_rejects_foreign_scope() {
+        let control=Arc::new(Original::default()); let message=Arc::new(Original::default());
+        let control_scope=scope(&control);let message_scope=scope(&message);
+        let mut store=Store::new();let key=key(&mut store,Some(&control_scope),1,65535);
+        let mut stream=store.resolve(key);
+        let ordinary=Message {data:Bytes::from_static(b"ordinary"),original:None};
+        let native=Message {data:Bytes::from_static(b"source-fixture"),original:Some(message_scope.clone())};
+        assert!(data_scope(&native,&stream).is_err(),"non-raw current retains the original foreign-scope refusal");
+        stream.native_raw_read_route=Some(crate::native_read::NativeRawReadRoute {kind:crate::native_read::NativeRawPrefixKind::Response,valid_profile:true,resolver:None});
+        let before=control.calls.load(Ordering::SeqCst);
+        assert!(data_scope(&ordinary,&stream).unwrap().is_none(),"a paid raw stream controller is not an ordinary message original");
+        assert!(data_scope(&native,&stream).unwrap().unwrap().is_same_scope(&message_scope));
+        assert_eq!(control.calls.load(Ordering::SeqCst),before,"DATA selection cannot charge or grant the header/stream original");
+        stream.native_raw_read_route.as_mut().unwrap().valid_profile=false;
+        assert!(data_scope(&ordinary,&stream).is_err());
+        stream.native_raw_read_route=None;
+        assert!(data_scope(&ordinary,&stream).unwrap().unwrap().is_same_scope(&control_scope));
+        assert!(data_scope(&native,&stream).is_err());
+        {let _done=stream;}drop(store);drop(ordinary);drop(native);drop(control_scope);drop(message_scope);
+        assert_eq!(control.live.load(Ordering::SeqCst),0);assert_eq!(message.live.load(Ordering::SeqCst),0);
+    }
+    #[test]
+    fn actual_raw_mixed_recv_events_keep_message_payer_and_reject_missing_mixed_or_fixed_foreign_scope() {
+        probe::begin();
+        let arrays=Arc::new(Original {structural:true,..Original::default()});
+        let control=Arc::new(Original::default());let message=Arc::new(Original::default());let foreign=Arc::new(Original::default());
+        let control_scope=scope(&control);let message_scope=scope(&message);let foreign_scope=scope(&foreign);
+        let mut store=Store::new();let key=key(&mut store,Some(&control_scope),1,65535);
+        let mut stream=store.resolve(key);
+        let headers=frame::Headers::new(1.into(),frame::Pseudo::response(http::StatusCode::OK),http::HeaderMap::new());
+        stream.state.recv_open(&headers).unwrap();
+        stream.native_raw_read_route=Some(crate::native_read::NativeRawReadRoute {kind:crate::native_read::NativeRawPrefixKind::Response,valid_profile:true,resolver:None});
+        let mut recv=super::super::Recv::new(peer::Dyn::Client,&config());recv.adopt_known_buffer_base(&base(&arrays)).unwrap();
+        let control_calls=control.calls.load(Ordering::SeqCst);
+        recv.recv_data(frame::Data::new(1.into(),Bytes::from_static(b"ordinary")),&mut stream).unwrap();
+        assert_eq!(control.calls.load(Ordering::SeqCst),control_calls,"ordinary DATA Event cannot borrow stream/HEADERS control payer");
+        let waker=Waker::from(Arc::new(ActualWake::default()));let cx=Context::from_waker(&waker);
+        let ordinary=match recv.poll_data(&cx,&mut stream) {Poll::Ready(Some(Ok(bytes)))=>bytes,_=>panic!("ordinary actual Event")};assert_eq!(ordinary,b"ordinary"[..]);drop(ordinary);
+        let bytes=bytes::BytesMut::try_copy_native_request(b"native",&message_scope,bytes::native_funding::IpcCharge::Subshares(&[bytes::native_funding::IpcSubshare {layout_index:0,bytes:6}])).unwrap();
+        let bytes=bytes.freeze();let alias=bytes.clone();
+        let calls=message.calls.load(Ordering::SeqCst);
+        recv.recv_data(frame::Data::new(1.into(),bytes),&mut stream).unwrap();
+        assert_eq!(message.calls.load(Ordering::SeqCst),calls+1,"actual receive Cell uses only the message original");
+        assert_eq!(control.calls.load(Ordering::SeqCst),control_calls);
+        let value=match recv.poll_data(&cx,&mut stream) {Poll::Ready(Some(Ok(bytes)))=>bytes,_=>panic!("native actual Event")};drop(value);
+        assert!(message.live.load(Ordering::SeqCst)>0,"late actual Bytes alias retains original after receive Cell free");drop(alias);
+        let mixed=bytes::BytesMut::try_copy_native_request(b"mixed",&message_scope,bytes::native_funding::IpcCharge::Subshares(&[bytes::native_funding::IpcSubshare {layout_index:0,bytes:5}])).unwrap().freeze();
+        mixed.try_attach_native_scope_request(&foreign_scope,bytes::native_funding::IpcCharge::Subshares(&[bytes::native_funding::IpcSubshare {layout_index:0,bytes:5}])).unwrap();
+        assert!(mixed.is_native_funded());assert!(mixed.native_funding_scope().is_none());
+        let before=(message.calls.load(Ordering::SeqCst),control.calls.load(Ordering::SeqCst),foreign.calls.load(Ordering::SeqCst));
+        assert!(recv.recv_data(frame::Data::new(1.into(),mixed),&mut stream).is_err(),"funded unknown/mixed provenance cannot downgrade to ordinary");
+        assert_eq!(before,(message.calls.load(Ordering::SeqCst),control.calls.load(Ordering::SeqCst),foreign.calls.load(Ordering::SeqCst)));
+        stream.native_raw_read_route=None;
+        let other=bytes::BytesMut::try_copy_native_request(b"other",&message_scope,bytes::native_funding::IpcCharge::Subshares(&[bytes::native_funding::IpcSubshare {layout_index:0,bytes:5}])).unwrap().freeze();
+        assert!(recv.recv_data(frame::Data::new(1.into(),other),&mut stream).is_err(),"fixed current still refuses a foreign original");
+        {let _done=stream;}drop(recv);drop(store);drop(control_scope);drop(message_scope);drop(foreign_scope);
+        assert_eq!(control.live.load(Ordering::SeqCst),0);assert_eq!(message.live.load(Ordering::SeqCst),0);assert_eq!(foreign.live.load(Ordering::SeqCst),0);assert_eq!(arrays.live.load(Ordering::SeqCst),0);probe::stop();
+    }
+    #[test]
+    fn actual_process_header_frame_cell_uses_header_original_while_data_keeps_its_own_source() {
+        probe::begin();
+        let source = Arc::new(Original { structural: true, ..Original::default() });
+        let current = Arc::new(Original::default()); let scope = scope(&current);
+        let mut buffer = Buffer::<Frame<Bytes>>::new(); buffer.adopt_known_base(&base(&source)).unwrap();
+        let mut store = Store::new(); let mut stream = store.insert(1.into(), Stream::new(1.into(), 65535, 65535)).unwrap();
+        // This source-private fixture supplies the independently installed role;
+        // installer/origin/state checks are exercised by their separate tests.
+        stream.native_raw_response_header_scope = Some(scope.clone());
+        let headers = frame::Headers::new(1.into(), frame::Pseudo::response(http::StatusCode::OK),
+            http::HeaderMap::try_with_native_capacity(0, 0, &scope).unwrap())
+            .try_attach_native_scope(&scope).unwrap();
+        let mut prioritize = Prioritize::new(&config());
+        let before = current.calls.load(Ordering::SeqCst);
+        prioritize.queue_frame(headers.into(), &mut buffer, &mut stream, &mut None).unwrap();
+        assert_eq!(current.calls.load(Ordering::SeqCst), before + 1,
+            "the real HEADER queue Cell must charge the independent header original");
+        let header_live = current.live.load(Ordering::SeqCst);
+        assert!(header_live > 0);
+        stream.state.send_open(false).unwrap();
+        let mut counts = Counts::new(peer::Dyn::Client, &config());
+        let calls = current.calls.load(Ordering::SeqCst);
+        prioritize.send_data(frame::Data::new(1.into(), Bytes::from_static(b"ordinary")),
+            &mut buffer, &mut stream, &mut counts, &mut None).unwrap();
+        assert_eq!(current.calls.load(Ordering::SeqCst), calls, "header role cannot sponsor DATA");
+        assert_eq!(current.live.load(Ordering::SeqCst), header_live);
+        drop(scope);
+        assert!(current.live.load(Ordering::SeqCst) > 0, "actual queued header owners retain the original");
+        prioritize.clear_queue(&mut buffer, &mut stream);
+        assert_eq!(current.live.load(Ordering::SeqCst), 0, "actual Frame Cell/System-free precedes credit");
+        { let _ended_stream_borrow = stream; }
+        drop(buffer); drop(store);
+        assert_eq!(source.live.load(Ordering::SeqCst), 0); probe::stop();
+    }
+
     #[test]
     fn actual_send_quota_refusal_is_static_sticky_driver_error_before_frame_ctor() {
         probe::begin();

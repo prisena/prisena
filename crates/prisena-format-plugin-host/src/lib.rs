@@ -159,8 +159,10 @@ pub use operation::{
 
 pub use operation::{
     matches_native_raw_job_open_callee_request, matches_native_raw_job_open_source_request,
-    native_raw_job_open_controller_requested_layouts, native_raw_job_open_parker_requested_layouts,
-    native_raw_job_open_visit_callee_layouts, native_raw_job_open_working_requested_layouts,
+    native_raw_job_metadata_ipc_bytes, native_raw_job_metadata_visit_layouts,
+    native_raw_job_open_controller_requested_layouts, native_raw_job_open_fixed_pseudo_ipc_bytes,
+    native_raw_job_open_parker_requested_layouts, native_raw_job_open_visit_callee_layouts,
+    native_raw_job_open_working_requested_layouts,
 };
 
 pub use operation::NativeSubmitConstructionQuote;

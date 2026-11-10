@@ -243,9 +243,31 @@ impl<I> WorkerLease<I> {
             owner.poison();
             return;
         }
+        // The production regression may not have installed a financial
+        // fixture oracle. Bind this ACTUAL still-live Box before its real free;
+        // never accept an unrelated/already-freed watch as this owner's proof.
+        #[cfg(all(test, not(feature = "storage-browser-measurements")))]
+        let own_watch = {
+            let pointer = &**owner as *const Self as usize;
+            let layout = Layout::new::<Self>();
+            if crate::retained_ingress_allocator::watch_is_active() {
+                assert!(crate::retained_ingress_allocator::watching_exact_live(
+                    pointer, layout
+                ));
+                false
+            } else {
+                crate::retained_ingress_allocator::watch(pointer, layout);
+                true
+            }
+        };
         let mut owner = unbox(ManuallyDrop::into_inner(owner));
         #[cfg(all(test, not(feature = "storage-browser-measurements")))]
-        assert!(crate::retained_ingress_allocator::watched_allocation_freed());
+        {
+            assert!(crate::retained_ingress_allocator::watched_allocation_freed());
+            if own_watch {
+                crate::retained_ingress_allocator::clear();
+            }
+        }
         let partitions = std::mem::take(&mut owner.partitions);
         let shell = owner.shell.take();
         drop(owner);
@@ -380,6 +402,27 @@ mod tests {
         assert_eq!(aggregate.snapshot().live, baseline);
     }
     #[test]
+    fn idle_system_oracle_binds_actual_lease_box_before_retirement_and_restores_baseline() {
+        let _serial = TEST_LOCK.blocking_lock();
+        #[cfg(not(feature = "storage-browser-measurements"))]
+        assert!(!crate::retained_ingress_allocator::watch_is_active());
+        let aggregate = HdfsAggregate::global();
+        let baseline = aggregate.snapshot().live;
+        let mut actual_host = aggregate.reserve_persistent_owned(host()).unwrap();
+        let lease = construct(aggregate, 7u64, host(), parts()).unwrap();
+        assert!(fixture_match(&lease, 7, &actual_host));
+        lease.retire();
+        #[cfg(not(feature = "storage-browser-measurements"))]
+        assert!(!crate::retained_ingress_allocator::watch_is_active());
+        assert_eq!(
+            aggregate.snapshot().live.bytes,
+            baseline.bytes + host().size()
+        );
+        actual_host.retired_after_owned_drop();
+        drop(actual_host);
+        assert_eq!(aggregate.snapshot().live, baseline);
+    }
+    #[test]
     fn worker_partition_prefix_refusal_rolls_back_before_box_constructor() {
         let _serial = TEST_LOCK.blocking_lock();
         let aggregate = HdfsAggregate::global();
@@ -505,6 +548,7 @@ struct StartupIdentity {
     grant: prisena_format_plugin_contract::NativeWorkerProcessSourceGrant,
     bound: Option<NativeConnectionControlIdentity>,
     host: Option<PersistentReservation>,
+    job_changes: Option<PersistentReservation>,
     stages: [OnceTake<bytes::native_funding::Charge>; 4],
     raw: OnceTake<raw_process::Prepared>,
 }
@@ -556,12 +600,13 @@ fn prepare_from_actual_source_inputs(
     let host_layout = prisena_format_plugin_host::WorkerConnection::host_native_base_layout::<
         HostConnectionControlLoan,
     >()?;
+    let watch_layout =
+        prisena_format_plugin_host::WorkerConnection::job_changes_watch_source_layout::<
+            HostConnectionControlLoan,
+        >()?;
     let aggregate = HdfsAggregate::global();
     // This SAME Host invoice is genuinely debited before spawn. It stays
     // unused until the real opaque Host root identity exists after connect.
-    let mut host = aggregate
-        .reserve_persistent_owned(host_layout)
-        .map_err(map_error)?;
     let parts = CompiledParts {
         digest: expected.digest,
         control: Layout::from_size_align(expected.parts[0], 1).map_err(|_| E::CapacityExceeded)?,
@@ -595,6 +640,20 @@ fn prepare_from_actual_source_inputs(
     .map_err(|_| E::CapacityExceeded)?;
     // Every prefix claim precedes the actual lease Box and both grant DTO
     // String constructors. A refusal returns only proven unused originals.
+    // All fallible Layout/checked computations above precede both claims.
+    let mut host = aggregate
+        .reserve_persistent_owned(host_layout)
+        .map_err(map_error)?;
+    // Exact existing u64 watch source, independently paid BEFORE child spawn.
+    // No first-Open/metadata account or new allowance participates.
+    let mut job_changes = match aggregate.reserve_persistent_owned(watch_layout) {
+        Ok(payment) => payment,
+        Err(error) => {
+            host.retired_after_owned_drop();
+            drop(host);
+            return Err(map_error(error));
+        }
+    };
     let identity = StartupIdentity {
         grant: NativeWorkerProcessSourceGrant {
             version: 1,
@@ -607,6 +666,7 @@ fn prepare_from_actual_source_inputs(
         },
         bound: None,
         host: None,
+        job_changes: None,
         stages: std::array::from_fn(|_| OnceTake::empty()),
         raw: OnceTake::empty(),
     };
@@ -616,10 +676,13 @@ fn prepare_from_actual_source_inputs(
             Err(error) => {
                 host.retired_after_owned_drop();
                 drop(host);
+                job_changes.retired_after_owned_drop();
+                drop(job_changes);
                 return Err(map_error(error));
             }
         };
     owner.identity.host = Some(host);
+    owner.identity.job_changes = Some(job_changes);
     let mut nonce = Sha256::new();
     nonce.update(b"prisena/actual-worker-process-original/v1");
     nonce.update(context.launch_nonce.as_bytes());
@@ -696,6 +759,7 @@ impl WorkerLease<StartupIdentity> {
         }
         let mut owner = unbox(ManuallyDrop::into_inner(owner));
         let host = owner.identity.host.take();
+        let job_changes = owner.identity.job_changes.take();
         for token in &mut owner.identity.stages {
             drop(token.take_unique());
         }
@@ -705,7 +769,13 @@ impl WorkerLease<StartupIdentity> {
         let partitions = std::mem::take(&mut owner.partitions);
         let shell = owner.shell.take();
         drop(owner); // actual lease Box, grant String backings and fields gone
-        for mut payment in partitions.into_iter().flatten().chain(shell).chain(host) {
+        for mut payment in partitions
+            .into_iter()
+            .flatten()
+            .chain(shell)
+            .chain(host)
+            .chain(job_changes)
+        {
             payment.retired_after_owned_drop();
             drop(payment);
         }
@@ -772,12 +842,42 @@ unsafe impl prisena_format_plugin_host::NativeWorkerProcessSourceLease
             return Err(E::Conflict);
         }
         let identity = connection.native_connection_control_identity()?;
+        // Inspect BOTH affine slots before moving the first loan. No partial
+        // take can lose its unused original if the second slot is absent.
+        if self.identity.host.is_none() || self.identity.job_changes.is_none() {
+            return Err(E::FailedPrecondition);
+        }
         let payment = self.identity.host.take().ok_or(E::FailedPrecondition)?;
         self.identity.bound = Some(identity); // actual opaque identity, never labels
         let payer = super::connection_control_base::PrepaidHostConnectionControlPayer::new(
             identity, payment,
         );
-        drop(connection.prepare_native_connection_control_base(&payer)?);
+        let prepared = connection.prepare_native_connection_control_base(&payer);
+        drop(payer); // unused slot only; issued/unknown Root debt is untouched
+        match prepared {
+            Ok(scope) => drop(scope),
+            Err(error) => {
+                // This specific watch loan is still provably unissued. Retire
+                // only it through the unused-slot guard; never the Root debt.
+                if let Some(watch) = self.identity.job_changes.take() {
+                    drop(super::connection_control_base::PrepaidHostConnectionControlPayer::job_changes(identity, watch));
+                }
+                return Err(error);
+            }
+        }
+        // Connection is not published yet. The fixed ordinary-born watch is
+        // adopted before its raw reader can run. Root payer is already gone,
+        // so the single quoted working value covers these two separate roles.
+        let watch = self
+            .identity
+            .job_changes
+            .take()
+            .ok_or(E::FailedPrecondition)?;
+        let watch_payer =
+            super::connection_control_base::PrepaidHostConnectionControlPayer::job_changes(
+                identity, watch,
+            );
+        connection.adopt_job_changes_watch(&watch_payer)?;
         Ok(())
     }
     unsafe fn retire_unused_before_spawn(self: Box<Self>) {
@@ -1005,6 +1105,61 @@ mod process_source_tests {
             }
             Err(error) => panic!("unexpected actual native Parker source error: {error:?}"),
         }
+    }
+    #[test]
+    fn before_spawn_watch_quota_refusal_returns_unused_host_before_lease_constructor() {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        if tokio::native_current_funding::native_parker_requested_layouts().is_err() {
+            return;
+        }
+        let aggregate = HdfsAggregate::global();
+        let baseline = aggregate.snapshot().live;
+        let host = prisena_format_plugin_host::WorkerConnection::host_native_base_layout::<
+            HostConnectionControlLoan,
+        >()
+        .unwrap();
+        let watch =
+            prisena_format_plugin_host::WorkerConnection::job_changes_watch_source_layout::<
+                HostConnectionControlLoan,
+            >()
+            .unwrap();
+        let ceiling = usize::try_from(
+            prisena_format_plugin_contract::connection_control_base::HOST_AGGREGATE_CEILING,
+        )
+        .unwrap();
+        let mut fill = aggregate
+            .reserve_persistent_owned(
+                Layout::from_size_align(
+                    ceiling - baseline.bytes - host.size() - watch.size() + 1,
+                    1,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        let filled = aggregate.snapshot().live;
+        #[cfg(not(feature = "storage-browser-measurements"))]
+        let allocations = crate::retained_ingress_allocator::allocations();
+        let result = PROCESS_FACTORY.prepare(
+            prisena_format_plugin_host::NativeWorkerProcessSourceContext {
+                plugin_id: "parquet",
+                provider_id: "prisena.default-worker",
+                process_epoch: "worker-epoch",
+                launch_nonce: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                connection_epoch: 1,
+            },
+        );
+        assert!(matches!(result, Err(E::CapacityExceeded)));
+        #[cfg(not(feature = "storage-browser-measurements"))]
+        assert_eq!(
+            crate::retained_ingress_allocator::allocations(),
+            allocations,
+            "no lease/Grant/Watch native constructor after second prefix refusal"
+        );
+        assert_eq!(aggregate.snapshot().live, filled);
+        assert!(!aggregate.snapshot().accounting_fault);
+        fill.retired_after_owned_drop();
+        drop(fill);
+        assert_eq!(aggregate.snapshot().live, baseline);
     }
     #[test]
     fn unselected_process_source_refuses_before_any_claim_or_owner_constructor() {

@@ -1712,6 +1712,116 @@ mod actual_ready_task_tests {
     use crate::connection_registry::hdfs_access::supervisor::process::HdfsHostRuntime;
     use crate::connection_registry::hdfs_access::tests::TEST_LOCK;
     #[test]
+    #[ignore = "real matching described Worker with the production process source factory"]
+    fn production_process_factory_accepts_first_ordinary_local_open() {
+        let _serial = TEST_LOCK.blocking_lock();
+        let binary = std::path::PathBuf::from(
+            std::env::var_os("PRISENA_SMOKE_WORKER").expect("set matching Worker"),
+        );
+        let platform = prisena_format_plugin_host::contract::PlatformIdentity {
+            operating_system: std::env::consts::OS.into(),
+            architecture: std::env::consts::ARCH.into(),
+        };
+        let description = prisena_format_plugin_host::describe_worker_binary(&binary, &platform);
+        assert!(
+            description.is_usable(),
+            "matching Worker description: {}",
+            description.message()
+        );
+        struct Shutdown(prisena_format_plugin_host::FormatCapabilitySupervisor);
+        impl Drop for Shutdown {
+            fn drop(&mut self) {
+                self.0.shutdown();
+            }
+        }
+        let supervisor = Shutdown(
+            prisena_format_plugin_host::FormatCapabilitySupervisor::new(description)
+                .with_native_process_source_factory(crate::native_worker_process_source_factory()),
+        );
+        let selection = supervisor
+            .0
+            .resolve_function_for_provider("prisena.plugin.parquet.v1", "parquet.open")
+            .unwrap();
+        let operation = selection.operation_key().to_owned();
+        let request = supervisor
+            .0
+            .begin_validated_operation_request(&selection, "ordinary-first-production-factory")
+            .unwrap();
+        let ready = supervisor.0.wait_for_request(&request).unwrap();
+        let process = Arc::new(ProcessWorkbenchRuntime::default());
+        process
+            .worker_registry()
+            .register_connection(
+                ready.worker_group_id,
+                ready.entry_reference,
+                ready.epoch_reference,
+                ready.connection,
+            )
+            .unwrap();
+        let workbench = process
+            .create_workbench("ordinary-first-production-factory")
+            .unwrap();
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../test-data/prisena-demo.parquet");
+        workbench
+            .accept_local_source(
+                &operation,
+                "ordinary-first-open",
+                crate::host::LocalSourceSelection::StandaloneFile(&path),
+            )
+            .unwrap();
+        let policy = prisena_format_plugin_host::FrozenHostJobPolicy::new(
+            0,
+            prisena_format_plugin_contract::WorkerJobSettingsV1::default(),
+            prisena_format_plugin_contract::WorkerOpenReadPolicyV1::default(),
+        )
+        .unwrap();
+        let job = workbench
+            .submit_job(
+                &operation,
+                &crate::FormatJobTarget::Opening {
+                    open_request_id: "ordinary-first-open".into(),
+                },
+                crate::PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
+                policy,
+            )
+            .unwrap();
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let snapshot = loop {
+            let snapshot = workbench.poll_job(&job).unwrap().unwrap();
+            if matches!(
+                prisena_format_plugin_contract::grpc_wire::JobState::try_from(snapshot.state)
+                    .unwrap(),
+                prisena_format_plugin_contract::grpc_wire::JobState::Succeeded
+                    | prisena_format_plugin_contract::grpc_wire::JobState::Failed
+                    | prisena_format_plugin_contract::grpc_wire::JobState::Canceled
+            ) {
+                break snapshot;
+            }
+            assert!(
+                std::time::Instant::now() < until,
+                "first local Open deadline"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        assert_eq!(
+            prisena_format_plugin_contract::grpc_wire::JobState::try_from(snapshot.state).unwrap(),
+            prisena_format_plugin_contract::grpc_wire::JobState::Succeeded,
+            "{snapshot:?}"
+        );
+        let result = workbench.fetch_result(&job).unwrap().unwrap();
+        assert!(!result.private_result.is_empty());
+        let accepted = workbench
+            .accept_decoded_result(&job, snapshot.result.unwrap())
+            .unwrap();
+        assert!(
+            accepted.attachment.is_some(),
+            "first local Open publishes its Session"
+        );
+        workbench.shutdown().unwrap();
+    }
+
+    #[test]
     #[ignore = "real described/supervised Worker; requires PRISENA_SMOKE_WORKER; tests only paid Ready slice, no HDFS Source/profile"]
     fn native_ready_actual_original_task_prior_work_foreign_underpaid_and_closed_refuse() {
         // This is a verified unsupported-backend contract branch, not positive native evidence.

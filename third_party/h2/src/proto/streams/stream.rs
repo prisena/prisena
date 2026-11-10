@@ -19,6 +19,11 @@ use std::time::Instant;
 /// Thus, `ref_count` can be zero and the stream still has to be kept around.
 pub(super) struct Stream {
     pub native_raw_read_route:Option<crate::native_read::NativeRawReadRoute>,
+    // Issued only from genuine RawResponseRequired plus native reservation.
+    pub native_fixed_response_metadata: Option<crate::native_raw_response_metadata::MetadataState>,
+    // Process-owned HTTP response metadata only; never a per-Job DATA payer.
+    pub native_raw_response_header_scope: Option<bytes::native_funding::ScopeRef>,
+    pub native_raw_response_header_base: Option<bytes::native_funding::ConnectionControlScopeRef>,
     pub native_read_binding: Option<crate::native_read::NativeCurrentReadBinding>,
     /// The h2 stream identifier
     pub id: StreamId,
@@ -162,7 +167,10 @@ impl Stream {
 
         Stream {
             native_read_binding: None,
-            native_raw_read_route:None,
+            native_raw_read_route: None,
+            native_fixed_response_metadata:None,
+            native_raw_response_header_scope: None,
+            native_raw_response_header_base: None,
             id,
             state: State::default(),
             ref_count: 0,

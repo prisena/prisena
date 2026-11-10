@@ -2678,6 +2678,8 @@ impl HostResultStream {
     }
 }
 
+const INHERITED_WORKER_ORIGIN: &str = "http://prisena-format-worker.invalid";
+
 async fn inherited_channel(
     stream: StdUnixStream,
     counts: Arc<ConnectorCounts>,
@@ -2687,7 +2689,7 @@ async fn inherited_channel(
         UnixStream::from_std(stream).map_err(|_| WorkerConnectionError::InvalidConfiguration)?,
     )));
     let connector = inherited_connector::NativeInheritedConnector::new(stream, counts);
-    Endpoint::from_static("http://prisena-format-worker.invalid")
+    Endpoint::from_static(INHERITED_WORKER_ORIGIN)
         .initial_stream_window_size(HTTP2_FLOW_CONTROL_WINDOW_BYTES)
         .initial_connection_window_size(HTTP2_FLOW_CONTROL_WINDOW_BYTES)
         .http2_adaptive_window(false)
@@ -5182,8 +5184,10 @@ pub use epoch_staging::{
 mod native_raw_open;
 pub use native_raw_open::{
     matches_native_raw_job_open_callee_request, matches_native_raw_job_open_source_request,
-    native_raw_job_open_controller_requested_layouts, native_raw_job_open_parker_requested_layouts,
-    native_raw_job_open_visit_callee_layouts, native_raw_job_open_working_requested_layouts,
+    native_raw_job_metadata_ipc_bytes, native_raw_job_metadata_visit_layouts,
+    native_raw_job_open_controller_requested_layouts, native_raw_job_open_fixed_pseudo_ipc_bytes,
+    native_raw_job_open_parker_requested_layouts, native_raw_job_open_visit_callee_layouts,
+    native_raw_job_open_working_requested_layouts,
 };
 
 mod native_submit_construction;

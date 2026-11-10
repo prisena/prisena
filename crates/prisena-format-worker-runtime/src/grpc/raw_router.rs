@@ -20,7 +20,7 @@ use tonic::{
 };
 
 const ROUTE: &str = "/prisena.format_worker.v2.ControlLane/RunJobs";
-const MODE: &str = "x-prisena-job-channel-source-mode";
+const MODE: &str = super::raw_control::RESPONSE_MODE_HEADER;
 type Ordinary = OrdinaryGrpcMiddleware<ControlLaneServer<ControlService>>;
 type OrdinaryFuture = <Ordinary as Service<Request<Body>>>::Future;
 type OrdinaryError = <Ordinary as Service<Request<Body>>>::Error;
@@ -51,6 +51,9 @@ impl RunJobsRouter {
 pub(super) enum RouterFuture {
     Ordinary(OrdinaryFuture),
     Raw(Option<Response<WorkerBody>>),
+    // The already-funded abort-lanes source closes both actual sockets after
+    // shared.shutdown is canceled. This emits no ordinary failure response.
+    HardClosed,
 }
 impl Future for RouterFuture {
     type Output = Result<Response<WorkerBody>, OrdinaryError>;
@@ -70,6 +73,7 @@ impl Future for RouterFuture {
             Self::Raw(response) => {
                 Poll::Ready(Ok(response.take().expect("single raw router response")))
             }
+            Self::HardClosed => Poll::Pending,
         }
     }
 }
@@ -109,7 +113,9 @@ impl Service<Request<Incoming>> for RunJobsRouter {
         }
         let channel = match self.shared.job_channel.claim_raw() {
             Ok(channel) => channel,
-            Err(()) => return RouterFuture::Raw(Some(closed_response())),
+            Err(()) => {
+                return RouterFuture::Raw(Some(closed_response()));
+            }
         };
         if self
             .shared
@@ -123,9 +129,19 @@ impl Service<Request<Incoming>> for RunJobsRouter {
         let Some(process) = self.shared.jobs.native_raw_process_source() else {
             self.shared.job_channel.release_raw();
             self.shared.shutdown.cancel();
-            return RouterFuture::Raw(Some(closed_response()));
+            return RouterFuture::HardClosed;
         };
         let control = super::raw_control::RawControl::from_process(process);
+        if self
+            .shared
+            .jobs
+            .bind_process_raw_response_headers(&binding, &control.source())
+            .is_err()
+        {
+            self.shared.job_channel.release_raw();
+            self.shared.shutdown.cancel();
+            return RouterFuture::HardClosed;
+        }
         Self::start_prepaid(
             self.shared.clone(),
             request,
@@ -148,6 +164,7 @@ impl RunJobsRouter {
     ) -> RouterFuture {
         let prepared = (|| {
             let working = control.constructor_work().map_err(|_| ())?;
+            let headers = control.response_headers().map_err(|_| ())?;
             let reader_payment = control.reader_control().map_err(|_| ())?;
             let body_payment = control.body_control().map_err(|_| ())?;
             let scope = control.source();
@@ -163,16 +180,18 @@ impl RunJobsRouter {
                 body_payment,
                 events,
                 receiver,
+                headers,
             ))
         })();
-        let (control, working, reader_payment, body_payment, events, receiver) = match prepared {
-            Ok(prepared) => prepared,
-            Err(()) => {
-                shared.job_channel.release_raw();
-                shared.shutdown.cancel();
-                return RouterFuture::Raw(Some(closed_response()));
-            }
-        };
+        let (control, working, reader_payment, body_payment, events, receiver, headers) =
+            match prepared {
+                Ok(prepared) => prepared,
+                Err(()) => {
+                    shared.job_channel.release_raw();
+                    shared.shutdown.cancel();
+                    return RouterFuture::HardClosed;
+                }
+            };
         let scope = control.source();
         let future = job_channel::serve_raw(
             shared.clone(),
@@ -193,7 +212,7 @@ impl RunJobsRouter {
             drop(working);
             shared.job_channel.release_raw();
             shared.shutdown.cancel();
-            return RouterFuture::Raw(Some(closed_response()));
+            return RouterFuture::HardClosed;
         }
         #[cfg(test)]
         if let Ok(task) = task {
@@ -204,20 +223,14 @@ impl RunJobsRouter {
         // Wake actual same driver only AFTER the paid queue/task are published.
         if origin.notify_raw_read_ready().is_err() {
             shared.shutdown.cancel();
-            return RouterFuture::Raw(Some(closed_response()));
+            return RouterFuture::HardClosed;
         }
         let mut response = Response::new(WorkerBody::Raw(NativeRawEventsBody::new(
             receiver,
             shared.clone(),
             body_payment,
         )));
-        response.headers_mut().insert(
-            http::header::CONTENT_TYPE,
-            http::HeaderValue::from_static("application/grpc"),
-        );
-        response
-            .headers_mut()
-            .insert(MODE, http::HeaderValue::from_static("raw-v1"));
+        *response.headers_mut() = headers;
         drop(working); // ctor stack values moved to separately paid actual owners
         RouterFuture::Raw(Some(response))
     }

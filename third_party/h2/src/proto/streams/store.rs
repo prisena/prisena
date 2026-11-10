@@ -305,6 +305,33 @@ where
         true
     }
 
+    /// Roll back the tail appended by this same locked operation before its
+    /// fallible frame constructor. No other membership may have changed.
+    pub fn rollback_tail(&mut self, stream: &mut store::Ptr) {
+        let key = stream.key();
+        let mut indices = self.indices.expect("newly appended queue tail");
+        assert_eq!(indices.tail, key);
+        assert!(N::is_queued(stream));
+        assert!(N::next(stream).is_none());
+        if indices.head == key {
+            self.indices = None;
+        } else {
+            let mut previous = indices.head;
+            loop {
+                let next = N::next(&stream.resolve(previous))
+                    .expect("connected predecessor of newly appended tail");
+                if next == key {
+                    N::set_next(&mut stream.resolve(previous), None);
+                    indices.tail = previous;
+                    self.indices = Some(indices);
+                    break;
+                }
+                previous = next;
+            }
+        }
+        N::set_queued(stream, false);
+    }
+
     /// Queue the stream
     ///
     /// If the stream is already contained by the list, return `false`.

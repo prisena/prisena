@@ -47,6 +47,13 @@ impl NativeRawBodyData {
             inner: Inner::Ordinary(bytes),
         }
     }
+    /// Raw-message producers may wrap only genuinely ordinary byte storage.
+    /// Funded-native backing is returned unchanged; it needs the actual
+    /// affine source-owner path. The ordinary fixed-current codec API is unchanged.
+    pub fn try_raw_ordinary(bytes: Bytes) -> Result<Self, Bytes> {
+        if bytes.is_native_funded() { return Err(bytes); }
+        Ok(Self::ordinary(bytes))
+    }
     /// Adopt an already paid actual source Box without another allocation.
     /// A mismatching original returns the SAME affine owner for safe finalization.
     ///
@@ -129,4 +136,37 @@ pub fn native_raw_body_send_frame_requested_layouts() -> [bytes::native_funding:
 #[cfg(feature = "channel")]
 pub fn native_raw_body_encoder_requested_layouts() -> [bytes::native_funding::RequestedLayout; 2] {
     hyper::server::conn::http2::native_h2_encoder_current_requested_layouts::<NativeRawBodyData>()
+}
+
+#[cfg(test)]
+mod raw_ordinary_tests {
+    use super::*;
+    use bytes::native_funding::{AllocationOwner,AllocationRequest,AllocationScope,Charge,Error,RequestedLayout};
+    use std::sync::{Arc,atomic::{AtomicUsize,Ordering}};
+    struct Original(Arc<AtomicUsize>);
+    struct Paid(Arc<AtomicUsize>);
+    unsafe impl AllocationOwner for Paid {
+        fn destroy(self:Box<Self>) {
+            #[inline(never)] #[allow(clippy::boxed_local)] fn unbox(value:Box<Paid>)->Paid{*value}
+            let paid=unbox(self);paid.0.fetch_sub(1,Ordering::SeqCst);
+        }
+    }
+    unsafe impl AllocationScope for Original {
+        fn reserve(&self,_:&[RequestedLayout])->Result<Charge,Error>{Err(Error::Refused)}
+        fn reserve_request(self:Arc<Self>,request:AllocationRequest<'_>)->Result<Charge,Error>{
+            request.total_ipc_bytes()?;self.0.fetch_add(1,Ordering::SeqCst);
+            Ok(unsafe{Charge::from_prepaid_owner(Box::new(Paid(self.0.clone())))})
+        }
+    }
+    #[test]
+    fn raw_ordinary_wrapper_refuses_funded_alias_without_scope_laundering_or_new_invoice() {
+        let live=Arc::new(AtomicUsize::new(0));let scope=unsafe{ScopeRef::from_prepaid_scope(Arc::new(Original(live.clone())))};
+        let shares=[bytes::native_funding::IpcSubshare{layout_index:0,bytes:6}];
+        let bytes=bytes::BytesMut::try_copy_native_request(b"native",&scope,bytes::native_funding::IpcCharge::Subshares(&shares)).unwrap().freeze();
+        let alias=bytes.clone();let pointer=bytes.as_ptr();let before=live.load(Ordering::SeqCst);
+        let returned=match NativeRawBodyData::try_raw_ordinary(bytes){Err(value)=>value,Ok(_)=>panic!("native backing cannot become ordinary raw data")};
+        assert_eq!(returned.as_ptr(),pointer);assert!(returned.has_only_native_scope(&scope));assert_eq!(live.load(Ordering::SeqCst),before);
+        drop(returned);assert_eq!(live.load(Ordering::SeqCst),before);drop(alias);assert_eq!(live.load(Ordering::SeqCst),0);
+        let ordinary=NativeRawBodyData::try_raw_ordinary(Bytes::from_static(b"ordinary")).unwrap();assert!(ordinary.native_scope().is_none());
+    }
 }

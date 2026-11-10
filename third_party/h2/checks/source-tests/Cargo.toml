@@ -8,7 +8,7 @@ publish = false
 [workspace]
 
 [lib]
-name="prisena_h2_combined_r3_20261106"
+name="h2"
 path = "../../src/lib.rs"
 
 [features]
@@ -134,3 +134,5 @@ app_test_graph_zerocopy_derive_0_8_55 = { package = "zerocopy-derive", version =
 [patch.crates-io]
 bytes={path="../../../bytes"}
 http={path="../../../http"}
+tokio={path="../../../tokio"}
+tokio-util={path="../../../tokio-util"}

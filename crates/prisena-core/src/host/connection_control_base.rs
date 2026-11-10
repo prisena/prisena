@@ -465,7 +465,15 @@ mod financial_test;
 
 /// SAME already-reserved Host root invoice, moved out of its before-spawn
 /// process lease. No new issuer/debit/Source or physical identity is invented.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PrepaidHostRole {
+    Root,
+    JobChanges,
+}
 pub(super) struct PrepaidHostConnectionControlPayer {
+    // This role comes from the two fixed source constructors below, never a
+    // Layout/amount/peer label. Each instance owns exactly one original loan.
+    role: PrepaidHostRole,
     payer: HostConnectionControlPayer,
     initial: std::cell::RefCell<Option<PersistentReservation>>,
 }
@@ -475,8 +483,34 @@ impl PrepaidHostConnectionControlPayer {
         payment: PersistentReservation,
     ) -> Self {
         Self {
+            role: PrepaidHostRole::Root,
             payer: HostConnectionControlPayer::from_authenticated_identity(identity),
             initial: std::cell::RefCell::new(Some(payment)),
+        }
+    }
+    pub(super) fn job_changes(
+        identity: NativeConnectionControlIdentity,
+        payment: PersistentReservation,
+    ) -> Self {
+        Self {
+            role: PrepaidHostRole::JobChanges,
+            payer: HostConnectionControlPayer::from_authenticated_identity(identity),
+            initial: std::cell::RefCell::new(Some(payment)),
+        }
+    }
+}
+// A loan still in this private slot has NEVER been issued to a source owner.
+// Issued/unknown Root debt is absent from the slot and is never credited here.
+impl Drop for PrepaidHostConnectionControlPayer {
+    fn drop(&mut self) {
+        if let Some(mut payment) = self.initial.get_mut().take() {
+            if std::thread::panicking() || payment.checkpoint().is_err() {
+                payment.abandon();
+                std::mem::forget(payment);
+            } else {
+                payment.retired_after_owned_drop();
+                drop(payment);
+            }
         }
     }
 }
@@ -490,7 +524,15 @@ impl NativeHostBasePayer for PrepaidHostConnectionControlPayer {
     }
     fn reserve(&self, requested: Layout) -> HostResult<Self::Loan> {
         self.check_current()?;
-        if requested != WorkerConnection::host_native_base_layout::<HostConnectionControlLoan>()? {
+        let expected = match self.role {
+            PrepaidHostRole::Root => {
+                WorkerConnection::host_native_base_layout::<HostConnectionControlLoan>()?
+            }
+            PrepaidHostRole::JobChanges => {
+                WorkerConnection::job_changes_watch_source_layout::<HostConnectionControlLoan>()?
+            }
+        };
+        if requested != expected {
             return Err(WorkerConnectionError::InvalidRequest);
         }
         let payment = self
@@ -526,6 +568,9 @@ impl prisena_format_plugin_host::NativeConnectionControlFunding
         NativeConnectionControlSourceScope,
         (WorkerConnectionError, NativeConnectionControlHostScope),
     > {
+        if self.role != PrepaidHostRole::Root {
+            return Err((WorkerConnectionError::PermissionDenied, physical));
+        }
         self.payer.prepare_source_scope(physical)
     }
 }

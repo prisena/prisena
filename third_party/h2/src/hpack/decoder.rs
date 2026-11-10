@@ -1,4 +1,4 @@
-use super::{header::BytesStr, huffman, Header};
+use super::{Header, header::BytesStr, huffman};
 use crate::frame;
 
 use bytes::{Buf, Bytes, BytesMut};
@@ -350,19 +350,22 @@ impl Decoder {
         let offset = (src.position() - old_pos) as usize;
         if !huff {
             src.advance(len);
-            return Ok(StringMarker { offset, len, string: None });
+            return Ok(StringMarker { offset, len, string: None,
+            });
         }
         // The existing Huffman implementation requests exactly twice the
         // encoded extent. This source scratch is new IPC storage, paid before
         // construction, and never uses the ordinary persistent decode buffer.
         let capacity = len.checked_mul(2).ok_or(DecoderError::NativeFunding)?;
-        let share = [bytes::native_funding::IpcSubshare { layout_index: 0, bytes: capacity }];
+        let share = [bytes::native_funding::IpcSubshare { layout_index: 0, bytes: capacity,
+        }];
         let mut scratch = BytesMut::try_with_native_capacity_request(
             capacity, scope, bytes::native_funding::IpcCharge::Subshares(&share),
         ).map_err(|_| DecoderError::NativeFunding)?;
         let decoded = huffman::decode(&src.chunk()[..len], &mut scratch)?;
         src.advance(len);
-        Ok(StringMarker { offset, len, string: Some(decoded.freeze()) })
+        Ok(StringMarker { offset, len, string: Some(decoded.freeze()),
+        })
     }
     fn decode_string_native(
         &mut self,
@@ -375,7 +378,27 @@ impl Decoder {
         Ok(marker.consume(src))
     }
 
-    fn process_size_update(&mut self, buf: &mut Cursor<&mut BytesMut>) -> Result<(), DecoderError> {
+    /// Only the allocation-free semantic metadata scan supplies this leading
+    /// prefix. Reuse the existing pending size/range/eviction machinery; no
+    /// field decoding, Huffman work or metadata constructor can occur here.
+    pub(crate) fn decode_native_metadata_size_updates(
+        &mut self,
+        mut prefix: &[u8],
+    ) -> Result<(), DecoderError> {
+        if let Some(size) = self.max_size_update.take() {
+            self.last_max_update = size;
+        }
+        let mut count = 0;
+        while !prefix.is_empty() {
+            if count == 2 || prefix[0] & 0xe0 != 0x20 {
+                return Err(DecoderError::InvalidMaxDynamicSize);
+            }
+            self.process_size_update(&mut prefix)?;
+            count += 1;
+        }
+        Ok(())
+    }
+    fn process_size_update<B: Buf>(&mut self, buf: &mut B) -> Result<(), DecoderError> {
         let new_size = decode_int(buf, 5)?;
 
         if new_size > self.last_max_update {
@@ -1079,11 +1102,16 @@ mod test {
 #[cfg(test)]
 mod native_current_tests {
     use super::*;
-    use bytes::native_funding::{AllocationOwner, AllocationRequest, AllocationScope, Charge, Error, IpcCharge, IpcSubshare, RequestedLayout, ScopeRef};
-    use std::{alloc::Layout, sync::{Arc, atomic::{AtomicBool, AtomicUsize, Ordering}}};
+    use bytes::native_funding::{AllocationOwner, AllocationRequest, AllocationScope, Charge, Error, IpcCharge, IpcSubshare, RequestedLayout, ScopeRef,
+    };
+    use std::{alloc::Layout, sync::{Arc, atomic::{AtomicBool, AtomicUsize, Ordering},
+        },
+    };
     #[derive(Default)]
-    struct Current { live: AtomicUsize, calls: AtomicUsize, refuse: AtomicBool }
-    struct Owner { current: Arc<Current>, live: usize }
+    struct Current { live: AtomicUsize, calls: AtomicUsize, refuse: AtomicBool,
+    }
+    struct Owner { current: Arc<Current>, live: usize,
+    }
     #[inline(never)]
     #[allow(clippy::boxed_local)]
     fn unbox<T>(owner: Box<T>) -> T { *owner }
@@ -1102,7 +1130,8 @@ mod native_current_tests {
     // It retains the received canonical Arc and creates no production currency.
     unsafe impl AllocationScope for Current {
         fn reserve(&self, _: &[RequestedLayout]) -> Result<Charge, Error> { Err(Error::ScopeMismatch) }
-        fn reserve_request(self: Arc<Self>, request: AllocationRequest<'_>) -> Result<Charge, Error> {
+        fn reserve_request(self: Arc<Self>, request: AllocationRequest<'_>,
+        ) -> Result<Charge, Error> {
             self.calls.fetch_add(1, Ordering::SeqCst);
             request.total_ipc_bytes()?;
             assert!(bytes::native_funding::matches_bytes_layouts(request.actual)
@@ -1114,7 +1143,8 @@ mod native_current_tests {
             self.live.fetch_add(live, Ordering::SeqCst);
             // SAFETY: the exact complete layouts and real Owner Box were
             // accounted above, and Owner unboxes before returning that debit.
-            Ok(unsafe { Charge::from_prepaid_owner(Box::new(Owner { current: self, live })) })
+            Ok(unsafe { Charge::from_prepaid_owner(Box::new(Owner { current: self, live,
+                })) })
         }
     }
     fn scope(current: &Arc<Current>) -> ScopeRef {
@@ -1129,18 +1159,24 @@ mod native_current_tests {
         let current = Arc::new(Current::default());
         let scope = scope(&current);
         let mut decoder = Decoder::default();
-        assert_eq!(decoder.decode_native(&mut Cursor::new(&mut bytes), &scope, |_| ControlFlow::Continue(())), Err(DecoderError::NativeIndexing));
+        assert_eq!(decoder.decode_native(&mut Cursor::new(&mut bytes), &scope, |_| {
+                ControlFlow::Continue(())
+            }), Err(DecoderError::NativeIndexing));
         assert_eq!(decoder.table.size, 0);
         assert_eq!(decoder.table.entries.len(), 0);
         assert_eq!(current.calls.load(Ordering::SeqCst), 0);
     }
     #[test]
     fn native_dynamic_index_refuses_before_table_payload_or_any_current_constructor(){
-        let mut ordinary=BytesMut::from(&b"\x40\x05x-old\x03old"[..]);let mut decoder=Decoder::default();decoder.decode(&mut Cursor::new(&mut ordinary),|_|ControlFlow::Continue(())).unwrap();assert_eq!(decoder.table.entries.len(),1);
+        let mut ordinary=BytesMut::from(&b"\x40\x05x-old\x03old"[..]);let mut decoder=Decoder::default();decoder.decode(&mut Cursor::new(&mut ordinary),|_| {
+                ControlFlow::Continue(())
+            }).unwrap();assert_eq!(decoder.table.entries.len(),1);
         let current=Arc::new(Current::default());let scope=scope(&current);
         for bytes in [&b"\xbe"[..],&b"\x0f\x2f\x03new"[..]]{
             let mut input=BytesMut::from(bytes);assert_eq!(decoder.decode_native(&mut Cursor::new(&mut input),&scope,|_|panic!("dynamic native field escaped")),Err(DecoderError::NativeIndexing));assert_eq!(current.calls.load(Ordering::SeqCst),0);assert_eq!(current.live.load(Ordering::SeqCst),0);
-            match decoder.table.entries.front().unwrap(){Header::Field{name,value}=>{assert_eq!(name.as_str(),"x-old");assert_eq!(value,"old");},_=>panic!("actual ordinary table field")};
+            match decoder.table.entries.front().unwrap(){Header::Field{name,value}=>{assert_eq!(name.as_str(),"x-old");assert_eq!(value,"old");}
+                _=>panic!("actual ordinary table field"),
+            };
         }
         // The same actual ordinary dictionary is unchanged and still decodes
         // its indexed original after both native rejections.
@@ -1154,7 +1190,9 @@ mod native_current_tests {
         current.refuse.store(true, Ordering::SeqCst);
         let mut input = BytesMut::from(&b"\x10\x81\xff\x00"[..]);
         let mut decoder = Decoder::default();
-        assert_eq!(decoder.decode_native(&mut Cursor::new(&mut input), &scope, |_| ControlFlow::Continue(())), Err(DecoderError::NativeFunding));
+        assert_eq!(decoder.decode_native(&mut Cursor::new(&mut input), &scope, |_| {
+                ControlFlow::Continue(())
+            }), Err(DecoderError::NativeFunding));
         assert_eq!(current.calls.load(Ordering::SeqCst), 1);
         assert_eq!(current.live.load(Ordering::SeqCst), 0);
         assert_eq!(decoder.table.entries.len(), 0);
@@ -1168,7 +1206,9 @@ mod native_current_tests {
         decoder.table.insert(Header::new_native(b"x-foreign", b"old native", &first_scope).unwrap());
         let second = Arc::new(Current::default()); let second_scope = scope(&second);
         let mut index = BytesMut::from(&b"\xbe"[..]);
-        assert_eq!(decoder.decode_native(&mut Cursor::new(&mut index), &second_scope, |_| ControlFlow::Continue(())), Err(DecoderError::NativeIndexing));
+        assert_eq!(decoder.decode_native(&mut Cursor::new(&mut index), &second_scope, |_| {
+                ControlFlow::Continue(())
+            }), Err(DecoderError::NativeIndexing));
         assert_eq!(second.calls.load(Ordering::SeqCst), 0);
         assert!(first.live.load(Ordering::SeqCst) > 0);
         drop(decoder);
@@ -1176,13 +1216,16 @@ mod native_current_tests {
     }
     #[test]fn native_static_index_copies_original_and_global_size_updates_keep_ordinary_protocol(){
         let mut decoder=Decoder::default();let mut old=BytesMut::from(&b"\x40\x05x-old\x03old"[..]);decoder.decode(&mut Cursor::new(&mut old),|_|ControlFlow::Continue(())).unwrap();let current=Arc::new(Current::default());let scope=scope(&current);let mut static_status=BytesMut::from(&b"\x88"[..]);let mut field=None;decoder.decode_native(&mut Cursor::new(&mut static_status),&scope,|value|{field=Some(value);ControlFlow::Continue(())}).unwrap();assert!(matches!(field,Some(Header::Status(_))));drop(field);assert_eq!(decoder.table.entries.len(),1);
-        let mut resize=BytesMut::from(&b"\x20"[..]);decoder.decode_native(&mut Cursor::new(&mut resize),&scope,|_|ControlFlow::Continue(())).unwrap();assert_eq!(decoder.table.max_size,0);assert_eq!(decoder.table.entries.len(),0,"global RFC size update evicts ordinary entries without new native payload");assert_eq!(current.live.load(Ordering::SeqCst),0);
+        let mut resize=BytesMut::from(&b"\x20"[..]);decoder.decode_native(&mut Cursor::new(&mut resize),&scope,|_| {
+                ControlFlow::Continue(())
+            }).unwrap();assert_eq!(decoder.table.max_size,0);assert_eq!(decoder.table.entries.len(),0,"global RFC size update evicts ordinary entries without new native payload");assert_eq!(current.live.load(Ordering::SeqCst),0);
     }
     #[test]
     fn ordinary_decoder_refuses_actual_native_input_before_table_or_field_constructors() {
         let current = Arc::new(Current::default()); let scope = scope(&current);
         let raw = b"\x40\x05x-old\x03old";
-        let share = [IpcSubshare { layout_index: 0, bytes: raw.len() }];
+        let share = [IpcSubshare { layout_index: 0, bytes: raw.len(),
+        }];
         let mut input = BytesMut::try_copy_native_request(raw, &scope, IpcCharge::Subshares(&share)).unwrap();
         let calls = current.calls.load(Ordering::SeqCst);
         let mut decoder = Decoder::default();
@@ -1195,7 +1238,8 @@ mod native_current_tests {
     #[test]
     fn native_encoder_never_indexes_and_ordinary_dynamic_table_coexists() {
         fn ordinary() -> Header<Option<header::HeaderName>> {
-            Header::Field { name: Some(header::HeaderName::from_static("x-ordinary")), value: header::HeaderValue::from_static("ordinary") }
+            Header::Field { name: Some(header::HeaderName::from_static("x-ordinary")), value: header::HeaderValue::from_static("ordinary"),
+            }
         }
         let mut expected = super::super::Encoder::default();
         let mut actual = super::super::Encoder::default();
@@ -1205,7 +1249,8 @@ mod native_current_tests {
         let current = Arc::new(Current::default()); let scope = scope(&current);
         let field = Header::new_native(b"x-native", b"actual native value", &scope).unwrap();
         let field: Header<Option<header::HeaderName>> = field.into();
-        let shares = [IpcSubshare { layout_index: 0, bytes: 256 }];
+        let shares = [IpcSubshare { layout_index: 0, bytes: 256,
+        }];
         let mut wire = BytesMut::try_with_native_capacity_request(256, &scope, IpcCharge::Subshares(&shares)).unwrap();
         actual.encode_native([field], &mut wire, &scope).unwrap();
         assert_eq!(wire[0], 0x10, "native encoder inserted/indexed instead of literal never-index");
@@ -1222,13 +1267,21 @@ mod native_current_tests {
 
 #[cfg(test)]
 mod native_frame_current_tests {
-    use crate::{frame::{Headers, Head, Kind, Pseudo, StreamId}, hpack};
+    use crate::{frame::{Head, Headers, Kind, Pseudo, StreamId}, hpack,
+    };
+    use bytes::native_funding::{AllocationOwner, AllocationRequest, AllocationScope, Charge, IpcCharge, IpcSubshare, RequestedLayout, ScopeRef,
+    };
+    use bytes::{BufMut, BytesMut};
     use http::{HeaderMap, HeaderValue, header};
-    use bytes::{BytesMut, BufMut};
-    use bytes::native_funding::{AllocationOwner, AllocationRequest, AllocationScope, Charge, IpcCharge, IpcSubshare, RequestedLayout, ScopeRef};
-    use std::{alloc::Layout, sync::{Arc, atomic::{AtomicUsize, Ordering}}};
     use std::alloc::{GlobalAlloc, System};
     use std::sync::atomic::AtomicBool;
+    use std::{
+        alloc::Layout,
+        sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        },
+    };
     static TRACK_BEFORE_PAYMENT: AtomicBool = AtomicBool::new(false);
     static PAYMENTS: AtomicUsize = AtomicUsize::new(0);
     static BEFORE_PAYMENT_ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
@@ -1284,7 +1337,8 @@ mod native_frame_current_tests {
     // frames/IO and the real original remain separate source/caller gates.
     unsafe impl AllocationScope for Current {
         fn reserve(&self, _: &[RequestedLayout]) -> Result<Charge, bytes::native_funding::Error> { Err(bytes::native_funding::Error::ScopeMismatch) }
-        fn reserve_request(self: Arc<Self>, request: AllocationRequest<'_>) -> Result<Charge, bytes::native_funding::Error> {
+        fn reserve_request(self: Arc<Self>, request: AllocationRequest<'_>,
+        ) -> Result<Charge, bytes::native_funding::Error> {
             if TRACK_BEFORE_PAYMENT.load(Ordering::SeqCst) {
                 assert_eq!(BEFORE_PAYMENT_ALLOCATIONS.load(Ordering::SeqCst), 0,
                     "actual native pseudo constructor ran before its first original payment");
@@ -1292,7 +1346,9 @@ mod native_frame_current_tests {
             }
             request.total_ipc_bytes()?;
             assert!(bytes::native_funding::matches_bytes_layouts(request.actual) || http::native_funding::matches_header_map_layouts(request.actual));
-            let bytes = request.actual.iter().try_fold(Layout::new::<Owner>().size(), |sum, value| sum.checked_add(value.layout.size()).ok_or(bytes::native_funding::Error::Capacity))?;
+            let bytes = request.actual.iter().try_fold(Layout::new::<Owner>().size(), |sum, value| {
+                        sum.checked_add(value.layout.size()).ok_or(bytes::native_funding::Error::Capacity)
+                    })?;
             self.0.fetch_add(bytes, Ordering::SeqCst);
             // SAFETY: the complete source layouts and real Owner Box were
             // accounted above; its consuming finalizer frees the Box first.
@@ -1325,9 +1381,12 @@ mod native_frame_current_tests {
     #[test]
     fn native_pseudo_preserves_connect_options_and_extended_protocol_semantics() {
         for (method, uri, protocol) in [
-            (http::Method::CONNECT, "actual.example:443".parse::<http::Uri>().unwrap(), None),
-            (http::Method::OPTIONS, "*".parse::<http::Uri>().unwrap(), None),
-            (http::Method::CONNECT, "https://actual.example/extended".parse::<http::Uri>().unwrap(), Some(crate::ext::Protocol::from_static("websocket"))),
+            (http::Method::CONNECT, "actual.example:443".parse::<http::Uri>().unwrap(), None,
+            ),
+            (http::Method::OPTIONS, "*".parse::<http::Uri>().unwrap(), None,
+            ),
+            (http::Method::CONNECT, "https://actual.example/extended".parse::<http::Uri>().unwrap(), Some(crate::ext::Protocol::from_static("websocket")),
+            ),
         ] {
             let expected = Pseudo::request(method.clone(), uri.clone(), protocol.clone());
             let current = Arc::new(Current::default()); let source = scope(&current);
@@ -1341,7 +1400,8 @@ mod native_frame_current_tests {
     fn native_load_pays_actual_http_map_and_preserves_the_exact_scope() {
         let input = BytesMut::from(&b"\x10\x08x-native\x05value"[..]);
         let current = Arc::new(Current::default()); let source = scope(&current);
-        let (mut headers, mut hpack) = Headers::load_native(Head::new(Kind::Headers, 4, StreamId::from(1)), input, &source).unwrap();
+        let (mut headers, mut hpack) = Headers::load_native(Head::new(Kind::Headers, 4, StreamId::from(1)), input, &source,
+        ).unwrap();
         assert!(headers.physical_scope().unwrap().is_same_scope(&source));
         let mut decoder = hpack::Decoder::default();
         headers.load_hpack_native(&mut hpack, 4096, &mut decoder, &source).unwrap();
@@ -1358,8 +1418,10 @@ mod native_frame_current_tests {
         let mut wire = BytesMut::with_capacity(64);
         let current = Arc::new(Current::default()); let source = scope(&current);
         let mut fields = HeaderMap::try_with_native_capacity(1, 0, &source).unwrap();
-        let share = [IpcSubshare { layout_index: 0, bytes: 128 }];
-        let value = HeaderValue::try_from_native_bytes_request(&[b'x'; 128], &source, IpcCharge::Subshares(&share)).unwrap();
+        let share = [IpcSubshare { layout_index: 0, bytes: 128,
+        }];
+        let value = HeaderValue::try_from_native_bytes_request(&[b'x'; 128], &source, IpcCharge::Subshares(&share),
+        ).unwrap();
         fields.try_insert_native(header::CONTENT_TYPE, value, &source).unwrap();
         let mut headers = Headers::new(StreamId::from(1), Pseudo::default(), fields).try_attach_native_scope(&source).unwrap();
         headers.set_end_headers();

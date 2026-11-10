@@ -349,8 +349,53 @@ pub(crate) struct Shim {
     stage: Mutex<Option<Charge>>,
     wrong_invoice: bool,
     a_scope: Mutex<Option<ScopeRef>>,
+    // Strong scope first, typed outside owner last: no Weak payer backing or
+    // refcount inference can release the real prior original before last free.
+    response_headers: Mutex<Option<(u32, ScopeRef, crate::grpc::raw_control::RawControl)>>,
     structural: bytes::native_funding::ConnectionControlScopeRef,
     structural_original: crate::HdfsExecutionHandle,
+}
+impl Shim {
+    pub(in crate::grpc) fn bind_financial_response_headers(
+        &self,
+        binding: &tonic::transport::server::NativeRawJobStreamBinding,
+        control: &crate::grpc::raw_control::RawControl,
+    ) -> Result<(), NativeCurrentReadError> {
+        if !control.is_same_fixture_original(&self.structural_original)
+            || !self
+                .runtime
+                .raw_header_fixture_registered_stream(binding.stream_id())
+        {
+            return Err(NativeCurrentReadError);
+        }
+        let outer = self.outer.upgrade().ok_or(NativeCurrentReadError)?;
+        let actual = outer
+            .origin
+            .lock()
+            .map_err(|_| NativeCurrentReadError)?
+            .clone()
+            .ok_or(NativeCurrentReadError)?;
+        if !actual.is_same_connection(binding.origin()) {
+            return Err(NativeCurrentReadError);
+        }
+        let scope = control.source();
+        let mut slot = self
+            .response_headers
+            .lock()
+            .map_err(|_| NativeCurrentReadError)?;
+        if slot.is_some() {
+            return Err(NativeCurrentReadError);
+        }
+        unsafe {
+            binding.install_process_response_header_scope(&actual, &scope, &self.structural)?;
+        }
+        *slot = Some((binding.stream_id(), scope, control.clone()));
+        Ok(())
+    }
+    pub(in crate::grpc) fn release_financial_response_headers(&self) {
+        let outside = self.response_headers.lock().unwrap().take();
+        drop(outside); // erase strong scope, THEN consume typed outside owner
+    }
 }
 unsafe impl NativeCurrentReadResolver for Shim {
     fn before_frame(&self, _: &[u8; 9]) -> Result<Option<ScopeRef>, NativeCurrentReadError> {
@@ -370,10 +415,28 @@ unsafe impl NativeCurrentReadResolver for Shim {
     fn expected_write_scope_on_server(
         &self,
         lane: NativeServerLane,
-        _: u32,
+        _id: u32,
     ) -> Result<Option<ScopeRef>, NativeCurrentReadError> {
         if lane == NativeServerLane::Control {
             Ok(None)
+        } else {
+            Err(NativeCurrentReadError)
+        }
+    }
+    fn expected_header_write_scope_on_server(
+        &self,
+        lane: NativeServerLane,
+        id: u32,
+    ) -> Result<Option<ScopeRef>, NativeCurrentReadError> {
+        if lane == NativeServerLane::Control {
+            let slot = self
+                .response_headers
+                .lock()
+                .map_err(|_| NativeCurrentReadError)?;
+            Ok(slot
+                .as_ref()
+                .filter(|(stream, _, _)| *stream == id)
+                .map(|(_, scope, _)| scope.clone()))
         } else {
             Err(NativeCurrentReadError)
         }
@@ -701,6 +764,7 @@ fn source_fixture(
         stage: Mutex::new(Some(stage)),
         wrong_invoice: wrong,
         a_scope: Mutex::new(None),
+        response_headers: Mutex::new(None),
         structural,
         structural_original: fixture.handle_a.clone(),
     });

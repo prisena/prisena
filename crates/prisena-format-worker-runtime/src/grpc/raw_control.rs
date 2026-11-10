@@ -10,6 +10,82 @@ use bytes::native_funding::{
     ScopeRef, SourceAllocationRequest, SourceOperation,
 };
 use std::{alloc::Layout, future::Future, mem::ManuallyDrop, sync::Arc};
+pub(super) const RESPONSE_MODE_HEADER: &str =
+    tonic::transport::server::NativeConnectionOrigin::raw_response_metadata_mode_name();
+const RESPONSE_HEADERS: [(&str, &str); 2] =
+    tonic::transport::server::NativeConnectionOrigin::raw_response_metadata_fields();
+fn header_error(error: tonic::codegen::http::native_funding::Error) -> Error {
+    match error {
+        tonic::codegen::http::native_funding::Error::Funding(error) => error,
+        tonic::codegen::http::native_funding::Error::Capacity => Error::Capacity,
+        _ => Error::ScopeMismatch,
+    }
+}
+pub(crate) fn response_header_map_layouts() -> Result<[RequestedLayout; 4], Error> {
+    tonic::codegen::http::HeaderMap::<tonic::codegen::http::HeaderValue>::native_capacity_requested_layouts(2, 0)
+        .map_err(header_error)
+}
+pub(crate) fn response_header_name_layouts() -> Result<[RequestedLayout; 3], Error> {
+    bytes::BytesMut::native_capacity_requested_layouts(RESPONSE_MODE_HEADER.len())
+}
+pub(crate) fn response_header_encoded_capacities() -> Result<[usize; 2], Error> {
+    let header_list = RESPONSE_HEADERS
+        .into_iter()
+        .chain([(":status", "200")])
+        .try_fold(0usize, |n, (name, value)| {
+            n.checked_add(name.len())
+                .and_then(|n| n.checked_add(value.len()))
+                .and_then(|n| n.checked_add(32))
+                .ok_or(Error::Capacity)
+        })?;
+    let wire = tonic::transport::server::NativeConnectionOrigin::native_write_source_capacities(
+        header_list,
+    )?[2];
+    Ok([wire, wire.checked_sub(9).ok_or(Error::Capacity)?])
+}
+pub(crate) fn response_header_ipc_bytes() -> Result<usize, Error> {
+    response_header_encoded_capacities()?
+        .into_iter()
+        .try_fold(0usize, |n, bytes| {
+            n.checked_add(bytes).ok_or(Error::Capacity)
+        })
+}
+fn response_header_source_matches(operation: SourceOperation, actual: &[RequestedLayout]) -> bool {
+    match operation {
+        SourceOperation::H2SendFrame => same(
+            actual,
+            &tonic::transport::server::native_raw_body_send_frame_requested_layouts(),
+        ),
+        SourceOperation::H2EncoderContinuation => same(
+            actual,
+            &tonic::transport::server::native_raw_body_encoder_requested_layouts()[1..2],
+        ),
+        _ => false,
+    }
+}
+/// Exact fixed response constructor quantities only. The actual registered
+/// RunJobs/process source independently supplies original and source eligibility.
+pub(crate) fn process_response_header_request_matches(request: AllocationRequest<'_>) -> bool {
+    match request.ipc {
+        IpcCharge::Control => {
+            response_header_map_layouts().is_ok_and(|layouts| same(request.actual, &layouts))
+                || response_header_name_layouts()
+                    .is_ok_and(|layouts| same(request.actual, &layouts))
+        }
+        IpcCharge::Subshares(shares) => {
+            shares.len() == 1
+                && shares[0].layout_index == 0
+                && response_header_encoded_capacities().is_ok_and(|capacities| {
+                    capacities.into_iter().any(|capacity| {
+                        shares[0].bytes == capacity
+                            && bytes::BytesMut::native_capacity_requested_layouts(capacity)
+                                .is_ok_and(|layouts| same(request.actual, &layouts))
+                    })
+                })
+        }
+    }
+}
+
 type Event = Result<ChannelEvent, tonic::Status>;
 type Sender = tokio::sync::mpsc::Sender<Event>;
 struct State {
@@ -80,7 +156,7 @@ pub(crate) mod tests;
 struct Owner {
     scope: RawControl,
     #[cfg(test)]
-    operation: SourceOperation,
+    operation: Option<SourceOperation>,
     payment: ManuallyDrop<Option<HdfsBootstrapLoan>>,
 }
 #[inline(never)]
@@ -108,7 +184,9 @@ unsafe impl AllocationOwner for Owner {
         );
         let mut owner = unbox(self);
         #[cfg(test)]
-        tests::source_credit(owner.operation);
+        if let Some(operation) = owner.operation {
+            tests::source_credit(operation);
+        }
         drop(owner.scope);
         drop(unsafe { ManuallyDrop::take(&mut owner.payment) });
     }
@@ -184,7 +262,7 @@ fn selected(source: SourceAllocationRequest<'_>) -> Result<bool, Error> {
             request.actual,
             &tokio::sync::mpsc::native_bounded_source_requested_layouts::<Event>()?[1],
         ),
-        _ => false,
+        _ => response_header_source_matches(source.operation(), request.actual),
     })
 }
 unsafe impl AllocationScope for State {
@@ -195,8 +273,37 @@ unsafe impl AllocationScope for State {
     fn reserve(&self, _: &[RequestedLayout]) -> Result<Charge, Error> {
         Err(Error::ScopeMismatch)
     }
-    fn reserve_request(self: Arc<Self>, _: AllocationRequest<'_>) -> Result<Charge, Error> {
-        Err(Error::ScopeMismatch)
+    fn reserve_request(self: Arc<Self>, request: AllocationRequest<'_>) -> Result<Charge, Error> {
+        if !process_response_header_request_matches(request) {
+            return Err(Error::ScopeMismatch);
+        }
+        let bytes = request
+            .actual
+            .iter()
+            .try_fold(Layout::new::<Owner>().size(), |n, part| {
+                n.checked_add(part.layout.size()).ok_or(Error::Capacity)
+            })?;
+        let align = request
+            .actual
+            .iter()
+            .fold(Layout::new::<Owner>().align(), |n, part| {
+                n.max(part.layout.align())
+            });
+        let payment = self
+            .bank
+            .reserve(
+                Layout::from_size_align(bytes, align).map_err(|_| Error::Capacity)?,
+                request.total_ipc_bytes()?,
+            )
+            .map_err(|_| Error::Refused)?;
+        Ok(unsafe {
+            Charge::from_prepaid_owner(Box::new(Owner {
+                scope: RawControl(Some(self), None),
+                #[cfg(test)]
+                operation: None,
+                payment: ManuallyDrop::new(Some(payment)),
+            }))
+        })
     }
     fn reserve_source_request(
         self: Arc<Self>,
@@ -237,7 +344,7 @@ unsafe impl AllocationScope for State {
             Charge::from_prepaid_owner(Box::new(Owner {
                 scope: RawControl(Some(self), None),
                 #[cfg(test)]
-                operation: source.operation(),
+                operation: Some(source.operation()),
                 payment: ManuallyDrop::new(Some(payment)),
             }))
         })
@@ -299,10 +406,47 @@ impl RawControl {
         {
             live = live.checked_add(layout.size()).ok_or(Error::Capacity)?;
         }
+        for family in [
+            response_header_map_layouts()?.as_slice(),
+            response_header_name_layouts()?.as_slice(),
+        ] {
+            live = live
+                .checked_add(Layout::new::<Owner>().size())
+                .ok_or(Error::Capacity)?;
+            for part in family {
+                live = live
+                    .checked_add(part.layout.size())
+                    .ok_or(Error::Capacity)?;
+            }
+        }
+        for capacity in response_header_encoded_capacities()? {
+            live = live
+                .checked_add(Layout::new::<Owner>().size())
+                .ok_or(Error::Capacity)?;
+            for part in bytes::BytesMut::native_capacity_requested_layouts(capacity)? {
+                live = live
+                    .checked_add(part.layout.size())
+                    .ok_or(Error::Capacity)?;
+            }
+        }
+        for family in [
+            tonic::transport::server::native_raw_body_send_frame_requested_layouts().as_slice(),
+            &tonic::transport::server::native_raw_body_encoder_requested_layouts()[1..2],
+        ] {
+            live = live
+                .checked_add(Layout::new::<Owner>().size())
+                .ok_or(Error::Capacity)?;
+            for part in family {
+                live = live
+                    .checked_add(part.layout.size())
+                    .ok_or(Error::Capacity)?;
+            }
+        }
         Ok(
             prisena_format_plugin_contract::reader_open_requirements::BootstrapRequirements {
                 live_bytes: live,
-                ipc_bytes: 5
+                ipc_bytes: response_header_ipc_bytes()?
+                    + 5
                     + prisena_format_plugin_contract::native_job_request_prefix::PREFIX_BYTES,
             },
         )
@@ -346,6 +490,32 @@ impl RawControl {
     }
     pub(super) fn from_process(source: crate::projection_memory::ProcessSourceFunding) -> Self {
         Self(None, Some(source))
+    }
+    #[cfg(test)]
+    pub(in crate::grpc) fn is_same_fixture_original(&self, expected: &HdfsExecutionHandle) -> bool {
+        self.0.as_ref().is_some_and(|state| {
+            state.original.is_same_original(expected)
+                && state.bank.belongs_to_original(expected)
+                && state.original.check_current().is_ok()
+        })
+    }
+    pub(super) fn response_headers(&self) -> Result<tonic::codegen::http::HeaderMap, Error> {
+        use tonic::codegen::http;
+        let scope = self.source();
+        let mut headers =
+            http::HeaderMap::try_with_native_capacity(2, 0, &scope).map_err(header_error)?;
+        for (name, value) in RESPONSE_HEADERS {
+            let name = http::HeaderName::try_from_native_bytes_request(
+                name.as_bytes(),
+                &scope,
+                IpcCharge::Control,
+            )
+            .map_err(header_error)?;
+            headers
+                .try_insert_native(name, http::HeaderValue::from_static(value), &scope)
+                .map_err(header_error)?;
+        }
+        Ok(headers)
     }
     pub(super) fn source(&self) -> ScopeRef {
         if let Some(process) = &self.1 {
@@ -497,7 +667,7 @@ pub(crate) fn process_source_matches(
             actual,
             &tokio::sync::mpsc::native_bounded_source_requested_layouts::<Event>()?[1],
         ),
-        _ => false,
+        _ => response_header_source_matches(operation, actual),
     })
 }
 type ProcessFixedSourceLayouts = (
@@ -543,17 +713,42 @@ pub struct NativeRawProcessSourceLayouts {
     pub tasks: [tokio::native_current_funding::NativeUnitTaskLayouts; 2],
     pub reader_ipc_bytes: usize,
     pub event_slots: usize,
+    pub response_header_map: [RequestedLayout; 4],
+    pub response_header_name: [RequestedLayout; 3],
+    pub response_encoded: [[RequestedLayout; 3]; 2],
+    pub response_send_frame: [RequestedLayout; 1],
+    pub response_continuation: [RequestedLayout; 1],
+    pub response_ipc_bytes: usize,
 }
 pub fn native_raw_process_source_layouts()
 -> Result<NativeRawProcessSourceLayouts, crate::HdfsExecutionError> {
     let (fixed, queue, tasks) =
         process_fixed_source_layouts().map_err(|_| crate::HdfsExecutionError::Capacity)?;
+    let [wire, hpack] =
+        response_header_encoded_capacities().map_err(|_| crate::HdfsExecutionError::Capacity)?;
     Ok(NativeRawProcessSourceLayouts {
         fixed,
         queue,
         tasks,
         reader_ipc_bytes: raw_reader_control_ipc_bytes(),
         event_slots: job_channel::JOB_CHANNEL_EVENTS,
+        response_header_map: response_header_map_layouts()
+            .map_err(|_| crate::HdfsExecutionError::Capacity)?,
+        response_header_name: response_header_name_layouts()
+            .map_err(|_| crate::HdfsExecutionError::Capacity)?,
+        response_encoded: [
+            bytes::BytesMut::native_capacity_requested_layouts(wire)
+                .map_err(|_| crate::HdfsExecutionError::Capacity)?,
+            bytes::BytesMut::native_capacity_requested_layouts(hpack)
+                .map_err(|_| crate::HdfsExecutionError::Capacity)?,
+        ],
+        response_send_frame: tonic::transport::server::native_raw_body_send_frame_requested_layouts(
+        ),
+        response_continuation: [
+            tonic::transport::server::native_raw_body_encoder_requested_layouts()[1],
+        ],
+        response_ipc_bytes: response_header_ipc_bytes()
+            .map_err(|_| crate::HdfsExecutionError::Capacity)?,
     })
 }
 pub(crate) fn raw_reader_control_layout() -> Layout {

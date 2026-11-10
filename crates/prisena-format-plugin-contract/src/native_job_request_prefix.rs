@@ -46,9 +46,17 @@ fn body(request: u64, epoch: u64, bytes: u32, sha: &[u8; 32]) -> Result<(), Erro
     Ok(())
 }
 fn id_write(out: &mut [u8], id: Option<&str>) -> Result<(), Error> {
+    if id.is_some_and(|id| !valid_wire_id(id, 128)) {
+        return Err(Error::Identity);
+    }
+    slot_write(out, id)
+}
+// Container syntax only. The selected role validates its own domain before
+// encoding and after decoding; this is never an alternate wire-ID validator.
+fn slot_write(out: &mut [u8], id: Option<&str>) -> Result<(), Error> {
     out.fill(0);
     if let Some(id) = id {
-        if !valid_wire_id(id, 128) {
+        if id.is_empty() || id.len() > 128 {
             return Err(Error::Identity);
         }
         out[0] = id.len() as u8;
@@ -57,6 +65,13 @@ fn id_write(out: &mut [u8], id: Option<&str>) -> Result<(), Error> {
     Ok(())
 }
 fn id_read(raw: &[u8]) -> Result<Option<&str>, Error> {
+    let id = slot_read(raw)?;
+    if id.is_some_and(|id| !valid_wire_id(id, 128)) {
+        return Err(Error::Identity);
+    }
+    Ok(id)
+}
+fn slot_read(raw: &[u8]) -> Result<Option<&str>, Error> {
     let len = raw[0] as usize;
     if len > 128 || raw[1 + len..].iter().any(|b| *b != 0) {
         return Err(Error::Reserved);
@@ -65,9 +80,6 @@ fn id_read(raw: &[u8]) -> Result<Option<&str>, Error> {
         return Ok(None);
     }
     let id = std::str::from_utf8(&raw[1..1 + len]).map_err(|_| Error::Identity)?;
-    if !valid_wire_id(id, 128) {
-        return Err(Error::Identity);
-    }
     Ok(Some(id))
 }
 impl Prefix<'_> {
@@ -186,18 +198,22 @@ impl Registration<'_> {
             self.body_bytes,
             &self.body_sha256,
         )?;
-        for id in [
-            self.source_reference,
-            self.selector,
-            self.operation_key,
-            self.window,
-        ]
-        .into_iter()
-        .flatten()
+        for id in [self.source_reference, self.operation_key, self.window]
+            .into_iter()
+            .flatten()
         {
             if !valid_wire_id(id, 128) {
                 return Err(Error::Identity);
             }
+        }
+        let descriptor = matches!(
+            self.role,
+            OrdinaryRole::LocalDescriptor
+                | OrdinaryRole::CapturedCopyDescriptor
+                | OrdinaryRole::SourceFree
+        );
+        if !descriptor && self.selector.is_some_and(|id| !valid_wire_id(id, 128)) {
+            return Err(Error::Identity);
         }
         let submit = self.operation_key.is_some() && self.window.is_some();
         match self.role {
@@ -251,7 +267,7 @@ impl Registration<'_> {
         out[28..32].copy_from_slice(&self.body_bytes.to_be_bytes());
         out[32..64].copy_from_slice(&self.body_sha256);
         id_write(&mut out[64..193], self.source_reference)?;
-        id_write(&mut out[193..322], self.selector)?;
+        slot_write(&mut out[193..322], self.selector)?;
         id_write(&mut out[322..451], self.operation_key)?;
         id_write(&mut out[451..580], self.window)?;
         Ok(())
@@ -285,7 +301,7 @@ impl Registration<'_> {
             body_bytes: u32::from_be_bytes(raw[28..32].try_into().unwrap()),
             body_sha256: raw[32..64].try_into().unwrap(),
             source_reference: id_read(&raw[64..193])?,
-            selector: id_read(&raw[193..322])?,
+            selector: slot_read(&raw[193..322])?,
             operation_key: id_read(&raw[322..451])?,
             window: id_read(&raw[451..580])?,
         };
@@ -360,5 +376,122 @@ mod tests {
         assert!(!r.matches_prefix(&wrong));
         wire[9] = 7;
         assert!(Registration::decode(&wire).is_err());
+    }
+
+    #[test]
+    fn ordinary_descriptor_registration_roundtrips_every_legal_hex_leading_character() {
+        for leading in "0123456789abcdef".chars() {
+            let ticket = format!("{leading}{}", "a".repeat(31));
+            assert!(valid_descriptor_ticket(&ticket));
+            for role in [
+                OrdinaryRole::LocalDescriptor,
+                OrdinaryRole::CapturedCopyDescriptor,
+                OrdinaryRole::SourceFree,
+            ] {
+                let value = Registration {
+                    role,
+                    request: 1,
+                    connection_epoch: 2,
+                    body_bytes: 1,
+                    body_sha256: [1; 32],
+                    source_reference: if role == OrdinaryRole::SourceFree {
+                        None
+                    } else {
+                        Some("source")
+                    },
+                    selector: Some(&ticket),
+                    operation_key: Some("parquet.open"),
+                    window: Some("window"),
+                };
+                let mut bytes = [0; REGISTRATION_BYTES];
+                value
+                    .encode(&mut bytes)
+                    .expect("the actual descriptor-ticket alphabet is valid for descriptor roles");
+                assert_eq!(Registration::decode(&bytes).unwrap(), value);
+            }
+        }
+    }
+
+    #[test]
+    fn source_free_registration_keeps_existing_absent_descriptor_selector() {
+        let value = Registration {
+            role: OrdinaryRole::SourceFree,
+            request: 1,
+            connection_epoch: 2,
+            body_bytes: 1,
+            body_sha256: [1; 32],
+            source_reference: None,
+            selector: None,
+            operation_key: Some("parquet.generate"),
+            window: Some("window"),
+        };
+        let mut bytes = [0; REGISTRATION_BYTES];
+        value.encode(&mut bytes).unwrap();
+        assert_eq!(Registration::decode(&bytes).unwrap(), value);
+    }
+    #[test]
+    fn ordinary_registration_keeps_other_identifiers_strict_and_refuses_malformed_tickets() {
+        let template = Registration {
+            role: OrdinaryRole::LocalDescriptor,
+            request: 1,
+            connection_epoch: 2,
+            body_bytes: 1,
+            body_sha256: [1; 32],
+            source_reference: Some("source"),
+            selector: Some("0aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+            operation_key: Some("parquet.open"),
+            window: Some("window"),
+        };
+        let mut bytes = [0; REGISTRATION_BYTES];
+        for bad in [
+            "0aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "0aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "0gaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        ] {
+            assert!(!valid_descriptor_ticket(bad));
+            let mut value = template;
+            value.selector = Some(bad);
+            assert!(value.encode(&mut bytes).is_err());
+        }
+        for role in [
+            OrdinaryRole::RemoteGrant,
+            OrdinaryRole::ExistingSession,
+            OrdinaryRole::ExistingJob,
+        ] {
+            let mut value = template;
+            value.role = role;
+            if role == OrdinaryRole::ExistingJob {
+                value.operation_key = None;
+                value.window = None;
+                value.source_reference = None;
+            }
+            assert!(
+                value.encode(&mut bytes).is_err(),
+                "descriptor alphabet does not widen ordinary wire IDs"
+            );
+        }
+        for field in 0..3 {
+            let mut value = template;
+            match field {
+                0 => value.source_reference = Some("0source"),
+                1 => value.operation_key = Some("0operation"),
+                _ => value.window = Some("0window"),
+            };
+            assert!(value.encode(&mut bytes).is_err());
+        }
+        template.encode(&mut bytes).unwrap();
+        let valid = bytes;
+        for (at, value) in [(193, 129), (194, b'g'), (194, b'A'), (226, 1)] {
+            let mut bad = valid;
+            bad[at] = value;
+            assert!(Registration::decode(&bad).is_err());
+        }
+        let mut wrong_role = valid;
+        wrong_role[9] = OrdinaryRole::RemoteGrant as u8;
+        assert!(Registration::decode(&wrong_role).is_err());
+        let mut wrong_id = valid;
+        wrong_id[65] = b'0';
+        assert!(Registration::decode(&wrong_id).is_err());
     }
 }

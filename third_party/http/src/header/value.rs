@@ -117,6 +117,12 @@ impl HeaderValue {
         value.is_sensitive = self.is_sensitive;
         Ok(value)
     }
+    /// Read-only exclusive native byte ownership. Static values return false:
+    /// this strict check requires an actual independently paid native copy.
+    /// Allocation-free static values remain valid in the other existing APIs.
+    pub fn has_only_native_scope(&self, scope: &crate::native_funding::ScopeRef) -> bool {
+        self.inner.is_native_funded() && self.inner.has_only_native_scope(scope)
+    }
     /// Attach this original to full actual already-funded backing, not length.
     pub fn try_attach_native_scope(
         &self,

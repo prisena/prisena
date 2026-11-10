@@ -41,7 +41,7 @@ where
 // Ensures that the methods only get one instantiation, instead of two (client and server)
 #[derive(Debug)]
 pub(crate) struct DynStreams<'a, B> {
-    inner: &'a Mutex<Inner>,
+    inner: &'a Arc<Mutex<Inner>>,
 
     send_buffer: &'a SendBuffer<B>,
 
@@ -106,6 +106,29 @@ impl crate::native_connection_origin::SourceOrigin for Mutex<Inner> {
         }
         Ok(())
     }
+    fn install_raw_response_header_scope(
+        &self, id: u32, scope: &bytes::native_funding::ScopeRef,
+        base: &bytes::native_funding::ConnectionControlScopeRef,
+    ) -> Result<(), crate::native_read::NativeCurrentReadError> {
+        use crate::native_read::{NativeCurrentReadError as E, NativeRawPrefixKind};
+        let mut inner = self.lock().map_err(|_| E)?;
+        if !inner.counts.peer().is_server() || !inner.native_raw_request_profile { return Err(E); }
+        let mut stream = inner.store.find_mut(&id.into()).ok_or(E)?;
+        if stream.state.is_idle() || stream.state.is_closed() || stream.state.is_reset()
+            || stream.state.is_send_closed() || stream.state.is_send_streaming()
+            || stream.state.is_recv_end_stream()
+            || stream.native_read_binding.is_some()
+            || stream.native_raw_response_header_scope.is_some()
+            || stream.native_raw_response_header_base.is_some()
+            || !stream.native_raw_read_route.as_ref().map_or(false, |route| {
+                    route.valid_profile && route.kind == NativeRawPrefixKind::Request
+                })
+        { return Err(E); }
+        stream.native_raw_response_header_scope = Some(scope.clone());
+        stream.native_raw_response_header_base = Some(base.clone());
+        Ok(())
+    }
+
     fn install_raw_read_resolver(
         &self,
         id: u32,
@@ -321,28 +344,75 @@ impl crate::native_connection_origin::SourceOrigin for Mutex<Inner> {
     fn before_client_frame(
         &self,
         header: &[u8; 9],
-    ) -> Result<Option<bytes::native_funding::ScopeRef>, crate::native_read::NativeCurrentReadError>
+    ) -> Result<
+        crate::native_raw_response_metadata::ClientFramePlan, crate::native_read::NativeCurrentReadError,
+    >
     {
-        let inner = self
+        use crate::native_raw_response_metadata::ClientFramePlan as Plan;
+        use crate::native_read::NativeCurrentReadError as E;
+        let mut inner = self
             .lock()
-            .map_err(|_| crate::native_read::NativeCurrentReadError)?;
+            .map_err(|_| E)?;
         if inner.counts.peer().is_server() {
-            return Ok(None);
+            return Ok(Plan::ordinary(None));
         }
         let id = u32::from_be_bytes([header[5], header[6], header[7], header[8]]) & 0x7fff_ffff;
-        // Connection-wide non-PING controls retain their independent source
-        // obligation; never assign them to an arbitrary active stream/current.
         if id == 0 {
-            return Ok(None);
+            return Ok(Plan::ordinary(None));
         }
-        match inner.store.native_scope_for_frame(id.into()) {
-            Some(scope) => Ok(scope),
-            None if !inner.actions.native_stream_started => Ok(None),
-            // Explicit adopted native development profile only: an unknown
-            // late native OR ordinary stream is fatal BEFORE payload copy.
-            // Known ordinary StreamCells continue with their ordinary scope.
-            None => Err(crate::native_read::NativeCurrentReadError),
+        let started = inner.actions.native_stream_started;
+        let scope = match inner.store.native_scope_for_frame(id.into()) {
+            Some(scope) => scope,
+            None if !started => return Ok(Plan::ordinary(None)),
+            None => return Err(E),
+        };
+        let mut stream = match inner.store.find_mut(&id.into()) {
+            Some(stream) => stream,
+            None if !started => return Ok(Plan::ordinary(None)),
+            None => return Err(E),
+        };
+        let metadata = if let Some(role) = stream.native_fixed_response_metadata.as_mut() {
+            match header[3] {
+                1 => {
+                    if scope.is_none() {
+                        return Err(E);
+                    }
+                    Some(role.begin(id, header).map_err(|_| E)?)
+                }
+                9 => return Err(E), // producer metadata is a single END_HEADERS frame
+                _ => None,          // DATA already takes the independent raw-prefix path
+            }
+        } else {
+            None
+        };
+        Ok(match metadata {
+            Some(frame) => Plan::Metadata(frame),
+            None => Plan::ordinary(scope),
+        })
+    }
+    fn finish_client_metadata(
+        &self,
+        frame: &crate::native_raw_response_metadata::PreflightedMetadataFrame,
+    ) -> Result<(), crate::native_read::NativeCurrentReadError> {
+        use crate::native_read::NativeCurrentReadError as E;
+        let mut inner = self.lock().map_err(|_| E)?;
+        if inner.counts.peer().is_server() {
+            return Err(E);
         }
+        let mut stream = inner.store.find_mut(&frame.stream().into()).ok_or(E)?;
+        if !stream
+            .native_scope()
+            .as_ref()
+            .map_or(false, |actual| actual.is_same_scope(frame.scope()))
+        {
+            return Err(E);
+        }
+        stream
+            .native_fixed_response_metadata
+            .as_mut()
+            .ok_or(E)?
+            .complete(frame)
+            .map_err(|_| E)
     }
     fn native_ping_staging_scope(
         &self,
@@ -887,11 +957,19 @@ where
             )),
         };
 
+        if raw_response_required.is_some() && (reservation.is_none() || native_scope.is_none()) {
+            return Err(UserError::Rejected.into());
+        }
         if let Some(required) = raw_response_required {
             if me.native_raw_stream.is_some() {
                 return Err(UserError::Rejected.into());
             }
             me.native_raw_stream = Some(stream_id.into());
+            stream.native_fixed_response_metadata =
+                Some(crate::native_raw_response_metadata::MetadataState::issued(
+                    stream_id.into(),
+                    native_scope.as_ref().ok_or(UserError::Rejected)?,
+                ));
             stream.native_raw_read_route = Some(crate::native_read::NativeRawReadRoute {
                 kind: crate::native_read::NativeRawPrefixKind::Response,
                 valid_profile: true,
@@ -989,6 +1067,14 @@ impl<B> DynStreams<'_, B> {
     }
 
     pub fn recv_headers(&mut self, frame: frame::Headers) -> Result<(), Error> {
+        let origin = crate::native_connection_origin::NativeConnectionOrigin::from_existing(
+            Arc::clone(self.inner),
+        );
+        if frame.native_metadata().map_or(false, |role| {
+            !role.same_issuer(&origin) || !role.matches_headers(&frame)
+        }) {
+            return Err(Error::library_go_away(Reason::PROTOCOL_ERROR));
+        }
         let mut me = self.inner.lock().unwrap();
 
         me.recv_headers(self.peer, self.send_buffer, frame)
@@ -1201,6 +1287,18 @@ impl Inner {
             self.native_raw_stream = Some(id.into());
         }
         let mut stream = self.store.resolve(key);
+        match (
+            stream.native_fixed_response_metadata.as_mut(),
+            frame.native_metadata(),
+        ) {
+            (Some(state), Some(role)) => state
+                .claim(role)
+                .map_err(|_| Error::library_reset(id, Reason::PROTOCOL_ERROR))?,
+            (Some(_), None) | (None, Some(_)) => {
+                return Err(Error::library_reset(id, Reason::PROTOCOL_ERROR));
+            }
+            (None, None) => {}
+        }
         if raw_request_required {
             if stream.native_raw_read_route.is_some() {
                 return Err(Error::library_reset(id, Reason::PROTOCOL_ERROR));
@@ -1978,6 +2076,14 @@ impl<B> StreamRef<B> {
         let mut send_buffer = self.send_buffer.inner.lock().unwrap();
         let send_buffer = &mut *send_buffer;
 
+        if let Some(base) = stream.native_raw_response_header_base.as_ref() {
+            let capacity = send_buffer.capacity();
+            if capacity != 0 && capacity != 4 && capacity != 8 { return Err(UserError::Rejected); }
+            // SAME established Inner -> actual nongeneric pointer-array lock
+            // order. The independent Control base never pays header/DATA bytes.
+            send_buffer.adopt_known_base(base).map_err(|_| UserError::Rejected)?;
+        }
+
         me.counts.transition(stream, |counts, stream| {
             let frame = if let Some(binding) = stream.native_read_binding.clone() {
                 let mut frame = server::Peer::convert_send_message_native(
@@ -1988,6 +2094,11 @@ impl<B> StreamRef<B> {
                 )?;
                 frame.set_native_read_binding(binding);
                 frame
+            } else if let Some(scope) = stream.native_raw_response_header_scope.as_ref() {
+                // Role installed from the genuine fixed incoming raw binding;
+                // never derive it from response headers or a Job/current label.
+                server::Peer::convert_send_message_native(stream.id, response, end_of_stream, scope,
+                )?
             } else {
                 server::Peer::convert_send_message(stream.id, response, end_of_stream)
             };
@@ -2658,7 +2769,8 @@ mod native_inner_control_tests {
                     original: self,
                     amount,
                 }))
-            })
+            },
+            )
         }
     }
     fn config() -> Config {
@@ -2985,5 +3097,303 @@ mod rejected_written_bootstrap_tests {
             );
         }
         probe::end();
+    }
+}
+
+#[cfg(test)]
+mod process_raw_response_header_binding_tests {
+    use super::*;
+    use crate::native_connection_origin::NativeConnectionOrigin;
+    use crate::native_read::{NativeRawJobStreamBinding, NativeRawPrefixKind, NativeRawReadRoute};
+    use bytes::native_funding::{AllocationScope, Charge, Error, RequestedLayout, ScopeRef};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Original(Arc<AtomicUsize>);
+    impl Drop for Original { fn drop(&mut self) { self.0.fetch_add(1, Ordering::SeqCst); } }
+    // Source identity/lifetime fixture only. It issues no allocation charges,
+    // application original, authenticated Runtime or Job/Source authority.
+    // SAFETY: identity/lifetime fixture only: every allocation request refuses, so no charge or application funding can be issued.
+    unsafe impl AllocationScope for Original {
+        fn reserve(&self, _: &[RequestedLayout]) -> Result<Charge, Error> { Err(Error::Refused) }
+    }
+    fn scope(drops: &Arc<AtomicUsize>) -> ScopeRef {
+        // SAFETY: this fixture retains only an existing finite identity and drop observer; its scope refuses all allocation requests and cannot qualify an application source.
+        unsafe { ScopeRef::from_prepaid_scope(Arc::new(Original(drops.clone()))) }
+    }
+    fn source(server: bool) -> Arc<Mutex<Inner>> {
+        Inner::new(if server { peer::Dyn::Server } else { peer::Dyn::Client }, Config {
+            initial_max_send_streams: 4,
+            local_max_buffer_size: 1024,
+            local_next_stream_id: StreamId::from(if server { 2 } else { 1 }),
+            local_push_enabled: false,
+            extended_connect_protocol_enabled: false,
+            local_reset_duration: std::time::Duration::from_secs(1),
+            local_reset_max: 4, remote_reset_max: 4,
+            remote_init_window_sz: 65535, remote_max_initiated: Some(4),
+            local_max_error_reset_streams: Some(4),
+        },
+        )
+    }
+    fn stream(source: &Arc<Mutex<Inner>>, stage: u8) {
+        let mut inner = source.lock().unwrap();
+        let mut stream = inner.store.insert(3.into(), Stream::new(3.into(), 65535, 65535)).unwrap();
+        if stage != 5 {
+            let headers = frame::Headers::new(3.into(), frame::Pseudo::default(), http::HeaderMap::new());
+            stream.state.recv_open(&headers).unwrap();
+        }
+        stream.native_raw_read_route = Some(NativeRawReadRoute {
+            kind: NativeRawPrefixKind::Request, valid_profile: true, resolver: None,
+        });
+        match stage {
+            1 => stream.state.send_open(false).unwrap(),
+            2 => stream.state.recv_reset(frame::Reset::new(3.into(), Reason::CANCEL), false),
+            3 => stream.state.recv_close().unwrap(),
+            4 => { stream.unlink(); stream.remove(); }
+            _ => (),
+        }
+    }
+    #[test]
+    fn process_raw_header_binding_accepts_first_actual_open_but_rejects_rebinding_and_foreign_origin() {
+        let source = source(true);
+        let origin = NativeConnectionOrigin::from_existing(source.clone());
+        origin.enable_raw_request_profile().unwrap(); stream(&source, 0);
+        let binding = NativeRawJobStreamBinding::from_actual_stream(origin.clone(), 3);
+        let foreign = NativeConnectionOrigin::from_existing(self::source(true));
+        let drops = Arc::new(AtomicUsize::new(0)); let a = scope(&drops); let b = scope(&drops);
+        // SAFETY: finite identity-only structural fixture; this alias does not fund allocations or create an application connection base.
+        let base = unsafe { bytes::native_funding::ConnectionControlScopeRef::from_prepaid_scope(a.clone()) };
+        // SAFETY: the fixture owns the actual source/origin and supplies its fixed structural alias; foreign/rebinding calls are deliberate refusal probes, not Source qualification.
+        unsafe {
+            assert!(binding.install_process_response_header_scope(&foreign, &a, &base).is_err());
+            binding.install_process_response_header_scope(&origin, &a, &base).unwrap();
+            assert!(binding.install_process_response_header_scope(&origin, &a, &base).is_err());
+            assert!(binding.install_process_response_header_scope(&origin, &b, &base).is_err());
+        }
+        let mut inner = source.lock().unwrap();
+        assert!(matches!(inner.store.native_scope_for_frame(3.into()), Some(None)), "header role does not become a DATA/current scope");
+        let stream = inner.store.find_mut(&3.into()).unwrap();
+        assert!(stream.native_read_binding.is_none());
+        assert!(stream.native_raw_response_header_scope.as_ref().unwrap().is_same_scope(&a));
+    }
+    #[test]
+    fn process_raw_header_binding_rejects_real_late_reset_eof_removed_idle_and_client_states() {
+        let drops = Arc::new(AtomicUsize::new(0)); let scope = scope(&drops);
+        // SAFETY: finite identity-only structural alias; no allocation funding or application connection-base qualification follows.
+        let base = unsafe { bytes::native_funding::ConnectionControlScopeRef::from_prepaid_scope(scope.clone()) };
+        for stage in 1..=5 {
+            let source = source(true); let origin = NativeConnectionOrigin::from_existing(source.clone());
+            origin.enable_raw_request_profile().unwrap(); stream(&source, stage);
+            let binding = NativeRawJobStreamBinding::from_actual_stream(origin.clone(), 3);
+            // SAFETY: same actual finite origin and structural alias; invalid source states must refuse before installation or constructors.
+            assert!(unsafe { binding.install_process_response_header_scope(&origin, &scope, &base) }.is_err(), "real stream state {stage}");
+        }
+        let source = source(false); let origin = NativeConnectionOrigin::from_existing(source.clone()); stream(&source, 0);
+        let binding = NativeRawJobStreamBinding::from_actual_stream(origin.clone(), 3);
+        // SAFETY: same fixture origin and alias, deliberately tested on a client source where the server-only installation must refuse.
+        assert!(unsafe { binding.install_process_response_header_scope(&origin, &scope, &base) }.is_err());
+    }
+    #[test]
+    fn process_raw_header_binding_keeps_its_scope_until_actual_stream_and_late_alias_drop() {
+        let source = source(true); let origin = NativeConnectionOrigin::from_existing(source.clone());
+        origin.enable_raw_request_profile().unwrap(); stream(&source, 0);
+        let binding = NativeRawJobStreamBinding::from_actual_stream(origin.clone(), 3);
+        let drops = Arc::new(AtomicUsize::new(0)); let scope = scope(&drops);
+        // SAFETY: finite identity-only structural alias; no allocation funding or application connection-base qualification follows.
+        let base = unsafe { bytes::native_funding::ConnectionControlScopeRef::from_prepaid_scope(scope.clone()) };
+        // SAFETY: this finite server fixture owns the actual open stream/origin and independent structural alias; it asserts only alias lifetime, never application qualification.
+        unsafe { binding.install_process_response_header_scope(&origin, &scope, &base).unwrap(); }
+        let alias = {
+            let mut inner = source.lock().unwrap(); let mut stream = inner.store.find_mut(&3.into()).unwrap();
+            let alias = stream.native_raw_response_header_scope.as_ref().unwrap().clone();
+            stream.unlink(); stream.remove(); alias
+        };
+        drop(scope); drop(base); drop(binding); drop(origin); drop(source);
+        assert_eq!(drops.load(Ordering::SeqCst), 0);
+        drop(alias); assert_eq!(drops.load(Ordering::SeqCst), 1);
+    }
+
+    // Source/phase fixture only, not an application original or reserved-stream
+    // admission. The production factory regression owns genuine caller proof.
+    #[derive(Default)]
+    struct MetadataOriginal { live: AtomicUsize, field_constructors: AtomicUsize }
+    struct MetadataOwner(Arc<MetadataOriginal>);
+    #[inline(never)]
+    #[allow(clippy::boxed_local)]
+    fn unbox_metadata_owner(owner: Box<MetadataOwner>) -> MetadataOwner { *owner }
+    // SAFETY: the finite fixture increments its owning charge census before this real Box; consuming unbox frees the Box before returning that count, without application credit.
+    unsafe impl bytes::native_funding::AllocationOwner for MetadataOwner {
+        fn destroy(self: Box<Self>) {
+            let owner = unbox_metadata_owner(self); // actual owner Box free first
+            owner.0.live.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+    impl MetadataOriginal {
+        fn charge(self: Arc<Self>) -> Charge {
+            self.live.fetch_add(1, Ordering::SeqCst);
+            // SAFETY: the owning finite charge census was incremented before this concrete Box; its consuming owner performs physical unbox before decrement.
+            unsafe { Charge::from_prepaid_owner(Box::new(MetadataOwner(self))) }
+        }
+    }
+    // SAFETY: this finite phase/source fixture accepts only its explicit stream layout and closed metadata operation; its counters provide no application money or Source authority.
+    unsafe impl AllocationScope for MetadataOriginal {
+        fn reserve(&self, _: &[RequestedLayout]) -> Result<Charge, Error> { Err(Error::Refused) }
+        fn reserve_request(self: Arc<Self>, request: bytes::native_funding::AllocationRequest<'_>) -> Result<Charge, Error> {
+            let expected = store::native_stream_state_requested_layouts();
+            if request.ipc != bytes::native_funding::IpcCharge::Control || request.actual.len() != 1
+                || request.actual[0].layout != expected[0].layout || request.actual[0].role != expected[0].role { return Err(Error::ScopeMismatch); }
+            Ok(self.charge())
+        }
+        fn reserve_source_request(self: Arc<Self>, request: bytes::native_funding::SourceAllocationRequest<'_>) -> Result<Charge, Error> {
+            use bytes::native_funding::{H2RawResponseMetadataPart as P, SourceOperation as O};
+            let part = match request.operation() { O::H2RawResponseMetadata(part) => part, _ => return Err(Error::ScopeMismatch) };
+            if part != P::Wire { self.field_constructors.fetch_add(1, Ordering::SeqCst); }
+            Ok(self.charge())
+        }
+    }
+    fn metadata_scope() -> (Arc<MetadataOriginal>, ScopeRef) {
+        let original = Arc::new(MetadataOriginal::default());
+        // SAFETY: this same finite source fixture retains its existing owner and explicit request checks; caller/production reservation admission remains separate.
+        let scope = unsafe { ScopeRef::from_prepaid_scope(original.clone()) }; (original, scope)
+    }
+    fn metadata_client(scope: &ScopeRef) -> (Arc<Mutex<Inner>>, NativeConnectionOrigin) {
+        let source = source(false);
+        {
+            let mut inner = source.lock().unwrap();
+            let mut stream = store::StreamOwner::new_native(scope, 3.into(), 65535, 65535).unwrap();
+            // Model the source-issued phase only; this fixture does not mint a
+            // production reservation, RawRequired resolver or Source profile.
+            stream.native_fixed_response_metadata = Some(crate::native_raw_response_metadata::MetadataState::issued(3, scope));
+            inner.store.insert_owned(3.into(), stream).unwrap();
+            inner.actions.native_stream_started = true;
+        }
+        let origin = NativeConnectionOrigin::from_existing(source.clone()); (source, origin)
+    }
+    fn metadata_payload() -> Vec<u8> {
+        let mut bytes=Vec::new();
+        for (name,value) in std::iter::once((":status","200")).chain(NativeConnectionOrigin::raw_response_metadata_fields()) {
+            bytes.extend([0x10,name.len() as u8]); bytes.extend(name.as_bytes());
+            bytes.push(value.len() as u8); bytes.extend(value.as_bytes());
+        } bytes
+    }
+    fn metadata_header(payload: usize) -> [u8;9] {
+        [((payload>>16)&255) as u8,((payload>>8)&255) as u8,(payload&255) as u8,1,4,0,0,0,3]
+    }
+    fn metadata_wire(origin: &NativeConnectionOrigin) -> (crate::native_raw_response_metadata::MetadataFrame, bytes::BytesMut) {
+        let payload=metadata_payload();let header=metadata_header(payload.len());
+        let role=match origin.before_client_frame(&header).unwrap() {
+            crate::native_raw_response_metadata::ClientFramePlan::Metadata(role)=>role,
+            _=>panic!("source fixture must select its actual issued metadata role"),
+        };
+        let mut wire=role.allocate_wire().unwrap();
+        wire.extend_from_slice(&header);wire.extend_from_slice(&payload);(role,wire)
+    }
+    #[test]
+    fn metadata_issued_role_rejects_foreign_origin_equal_stream_scope_and_replay() {
+        let (original,scope)=metadata_scope();let (source,origin)=metadata_client(&scope);
+        let (foreign,foreign_origin)=metadata_client(&scope); // same scope and stream, different issuer
+        let (role,wire)=metadata_wire(&origin);
+        let mut decoder=crate::hpack::Decoder::new(4096);
+        let headers=role.decode(wire,16384,&mut decoder).unwrap();
+        assert!(!headers.native_metadata().unwrap().same_issuer(&foreign_origin));
+        let before=original.field_constructors.load(Ordering::SeqCst);
+        let send=SendBuffer::<Bytes>::new();
+        {
+            let mut stream=DynStreams { inner:&foreign, send_buffer:&send, peer:peer::Dyn::Client };
+            assert!(stream.recv_headers(headers).is_err());
+            assert_eq!(original.field_constructors.load(Ordering::SeqCst),before,"foreign issuer cannot construct a receive Cell");
+            assert!(origin.before_client_frame(&metadata_header(metadata_payload().len())).is_err(),"one received header block cannot be replayed");
+        }
+        drop(send);drop(foreign_origin);drop(foreign);drop(origin);drop(source);drop(scope);
+        assert_eq!(original.live.load(Ordering::SeqCst),0,"all named fixture charges retired; no application account-zero claim");
+    }
+    #[test]
+    fn metadata_missing_tag_plain_headers_and_foreign_wire_refuse_before_field_constructors() {
+        let (original,a)=metadata_scope();let (source,origin)=metadata_client(&a);
+        let (role,wire)=metadata_wire(&origin); // retain a real live, paid metadata wire
+        let mut plain=http::HeaderMap::new();
+        for (name,value) in NativeConnectionOrigin::raw_response_metadata_fields() { plain.insert(name,http::HeaderValue::from_static(value)); }
+        let naked=frame::Headers::new(3.into(),frame::Pseudo::response(http::StatusCode::OK),plain);
+        let send=SendBuffer::<Bytes>::new();
+        {
+            let mut stream=DynStreams { inner:&source, send_buffer:&send, peer:peer::Dyn::Client };
+            assert!(stream.recv_headers(naked).is_err(),"live wire and exact field values cannot replace the missing sealed tag");
+        }
+        assert_eq!(original.field_constructors.load(Ordering::SeqCst),0);
+        let (other,b)=metadata_scope();let (foreign,foreign_origin)=metadata_client(&b);
+        let (foreign_role,unused)=metadata_wire(&foreign_origin);drop(unused);
+        let mut decoder=crate::hpack::Decoder::new(4096);
+        assert!(foreign_role.decode(wire,16384,&mut decoder).is_err(),"foreign canonical scope cannot borrow wire ownership");
+        assert_eq!(other.field_constructors.load(Ordering::SeqCst),0);
+        drop(role);drop(send);drop(origin);drop(source);drop(a);drop(foreign_origin);drop(foreign);drop(b);
+        assert_eq!(original.live.load(Ordering::SeqCst),0);assert_eq!(other.live.load(Ordering::SeqCst),0);
+    }
+    #[test]
+    fn metadata_preflighted_header_retains_field_invoice_through_late_alias_and_consumes_phase_once() {
+        let (original,scope)=metadata_scope();let (source,origin)=metadata_client(&scope);
+        let (role,wire)=metadata_wire(&origin);let mut decoder=crate::hpack::Decoder::new(4096);
+        let headers=role.decode(wire,16384,&mut decoder).unwrap();
+        let alias=headers.fields().get(NativeConnectionOrigin::raw_response_metadata_mode_name()).unwrap().clone();
+        {
+            let mut inner=source.lock().unwrap();let mut stream=inner.store.find_mut(&3.into()).unwrap();
+            let state=stream.native_fixed_response_metadata.as_mut().unwrap();
+            state.claim(headers.native_metadata().unwrap()).unwrap();
+            assert!(state.claim(headers.native_metadata().unwrap()).is_err());
+        }
+        drop(headers);drop(origin);drop(source);drop(scope);
+        assert_eq!(original.live.load(Ordering::SeqCst),1,"actual HeaderValue Bytes alias independently keeps its named charge");
+        drop(alias);assert_eq!(original.live.load(Ordering::SeqCst),0);
+    }
+
+    #[test]
+    fn metadata_correct_role_rejects_swapped_plain_foreign_and_static_fields_without_attachment() {
+        for variant in 0..3 {
+            let (original,scope)=metadata_scope();let (source,origin)=metadata_client(&scope);
+            let (role,wire)=metadata_wire(&origin);let mut decoder=crate::hpack::Decoder::new(4096);
+            let mut headers=role.decode(wire,16384,&mut decoder).unwrap();
+            let late=headers.fields().get(http::header::CONTENT_TYPE).unwrap().clone();
+            let (other,foreign_scope)=metadata_scope();let (foreign,foreign_origin)=metadata_client(&foreign_scope);
+            match variant {
+                0 => {
+                    let mut plain=http::HeaderMap::new();
+                    for (name,value) in NativeConnectionOrigin::raw_response_metadata_fields() { plain.insert(name,http::HeaderValue::from_static(value)); }
+                    *headers.metadata_fields_mut_for_test()=plain;
+                },
+                1 => {
+                    let (role,wire)=metadata_wire(&foreign_origin);
+                    let foreign_headers=role.decode(wire,16384,&mut decoder).unwrap();
+                    let (_,fields)=foreign_headers.into_parts();
+                    *headers.metadata_fields_mut_for_test()=fields;
+                },
+                _ => {
+                    // Explicit adversarial raw-view mutation, with the genuine
+                    // old native value still retained by the independent alias.
+                    *headers.metadata_fields_mut_for_test().get_mut(http::header::CONTENT_TYPE).unwrap()=http::HeaderValue::from_static("application/grpc");
+                },
+            }
+            assert!(headers.native_metadata().is_some(),"retain the genuine preflighted role while attacking only fields");
+            let before=(original.live.load(Ordering::SeqCst),original.field_constructors.load(Ordering::SeqCst),other.live.load(Ordering::SeqCst),other.field_constructors.load(Ordering::SeqCst));
+            assert!(!headers.fields().has_only_native_scope(&scope));
+            assert_eq!(before,(original.live.load(Ordering::SeqCst),original.field_constructors.load(Ordering::SeqCst),other.live.load(Ordering::SeqCst),other.field_constructors.load(Ordering::SeqCst)),"pure predicate must not attach, invoice or refinance a payable scope");
+            let send=SendBuffer::<Bytes>::new();
+            {
+                let mut stream=DynStreams { inner:&source,send_buffer:&send,peer:peer::Dyn::Client };
+                assert!(stream.recv_headers(headers).is_err(),"equal field values cannot hide swapped/native-foreign/static byte ownership");
+                assert_eq!(original.field_constructors.load(Ordering::SeqCst),before.1,"no metadata RecvEvent constructor");
+            }
+            drop(send);drop(origin);drop(source);drop(scope);drop(foreign_origin);drop(foreign);drop(foreign_scope);drop(late);
+            assert_eq!(original.live.load(Ordering::SeqCst),0);assert_eq!(other.live.load(Ordering::SeqCst),0);
+        }
+    }
+
+    #[test]
+    fn metadata_same_role_and_scope_rejects_changed_declared_length_stream_type_and_flags() {
+        for variant in 0..4 {
+            let (original,scope)=metadata_scope();let (source,origin)=metadata_client(&scope);
+            let (role,mut wire)=metadata_wire(&origin);
+            match variant { 0=>wire[2]-=1, 1=>wire[8]=5, 2=>wire[3]=0, _=>wire[4]=5 }
+            let mut decoder=crate::hpack::Decoder::new(4096);
+            assert!(role.decode(wire,16384,&mut decoder).is_err());
+            assert_eq!(original.field_constructors.load(Ordering::SeqCst),0,"unchanged role/scope cannot admit a different physical header");
+            drop(origin);drop(source);drop(scope);assert_eq!(original.live.load(Ordering::SeqCst),0);
+        }
     }
 }

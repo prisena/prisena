@@ -248,6 +248,21 @@ impl NativeConnectionBaseLease {
             )
         }
     }
+    /// Only the closed actual RunJobs response-header source may use this
+    /// before its fixed constructors; IPC is part of that SAME Shared byte loan.
+    pub(crate) unsafe fn reserve_raw_response_header_source(
+        &self,
+        layout: Layout,
+        ipc: usize,
+    ) -> Result<NativeConnectionBaseLoan, PayloadMemoryError> {
+        if ipc
+            > crate::grpc::raw_control::response_header_ipc_bytes()
+                .map_err(|_| PayloadMemoryError::Capacity)?
+        {
+            return Err(PayloadMemoryError::Foreign);
+        }
+        unsafe { self.reserve_structural_inner(BaseSubowner::Shared, layout, ipc) }
+    }
     unsafe fn reserve_structural_inner(
         &self,
         subowner: BaseSubowner,

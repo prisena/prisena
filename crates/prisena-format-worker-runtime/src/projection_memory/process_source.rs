@@ -217,11 +217,20 @@ impl Scope {
         let layout = Layout::from_size_align(bytes, align).map_err(|_| Error::Capacity)?;
         // SAME actual persistent Shared original, before this concrete owner
         // Box AND before the selected constructor. No local currency is minted.
-        let payment = unsafe { self.base.reserve_structural(BaseSubowner::Shared, layout) }
-            .map_err(|e| match e {
-                PayloadMemoryError::Capacity => Error::Refused,
-                _ => Error::ScopeMismatch,
-            })?;
+        let header = crate::grpc::raw_control::process_response_header_request_matches(request);
+        let ipc = request.total_ipc_bytes()?;
+        let payment = if header {
+            unsafe { self.base.reserve_raw_response_header_source(layout, ipc) }
+        } else {
+            if ipc != 0 {
+                return Err(Error::ScopeMismatch);
+            }
+            unsafe { self.base.reserve_structural(BaseSubowner::Shared, layout) }
+        }
+        .map_err(|e| match e {
+            PayloadMemoryError::Capacity => Error::Refused,
+            _ => Error::ScopeMismatch,
+        })?;
         Ok(unsafe {
             Charge::from_prepaid_owner(Box::new(Owner {
                 source: ProcessSourceFunding(Some(self)),
@@ -240,8 +249,9 @@ unsafe impl AllocationScope for Scope {
         Err(Error::ScopeMismatch)
     }
     fn reserve_request(self: Arc<Self>, request: AllocationRequest<'_>) -> Result<Charge, Error> {
-        if request.ipc != IpcCharge::Control
-            || !(scheduler(request.actual) || self.matches_financial_callback(request.actual))
+        if !crate::grpc::raw_control::process_response_header_request_matches(request)
+            && (request.ipc != IpcCharge::Control
+                || !(scheduler(request.actual) || self.matches_financial_callback(request.actual)))
         {
             return Err(Error::ScopeMismatch);
         }

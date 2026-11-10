@@ -87,22 +87,33 @@ impl OrdinaryRequestAuthority {
             .source_authority
             .as_ref()
             .is_some_and(|authority| authority.source_reference.as_deref() != role.source_reference)
+            || submit
+                .source_reference
+                .as_deref()
+                .is_some_and(|source| Some(source) != role.source_reference)
+        {
+            return false;
+        }
+        if matches!(
+            role.role,
+            OrdinaryRole::LocalDescriptor | OrdinaryRole::CapturedCopyDescriptor
+        ) && submit.connection_revision.is_some()
         {
             return false;
         }
         match role.role {
             OrdinaryRole::LocalDescriptor => {
                 matches!(submit.source_authority.as_ref().and_then(|a|a.scope.as_ref()),Some(source_authority::Scope::Local(local)) if local.descriptor_ticket.as_deref()==role.selector)
-                    && submit.source_reference.as_deref() == role.source_reference
             }
             OrdinaryRole::CapturedCopyDescriptor => {
                 matches!(submit.source_authority.as_ref().and_then(|a|a.scope.as_ref()),Some(source_authority::Scope::CapturedCopy(copy)) if copy.descriptor_ticket.as_deref()==role.selector)
-                    && submit.source_reference.as_deref() == role.source_reference
             }
             OrdinaryRole::RemoteGrant => {
                 matches!(submit.source_authority.as_ref().and_then(|a|a.scope.as_ref()),Some(source_authority::Scope::Remote(remote)) if remote.connection_revision.as_deref()==role.selector)
-                    && submit.source_reference.as_deref() == role.source_reference
-                    && submit.connection_revision.as_deref() == role.selector
+                    && submit
+                        .connection_revision
+                        .as_deref()
+                        .is_none_or(|revision| Some(revision) == role.selector)
             }
             OrdinaryRole::ExistingSession => {
                 submit.source_authority.is_none()
@@ -462,6 +473,86 @@ impl JobRuntime {
     }
     /// H2's literal source-owned stream and complete fixed request prefix enter
     /// here before any native payload constructor. Prefix is borrowed data only.
+    #[cfg(test)]
+    pub(crate) fn raw_header_fixture_registered_stream(&self, id: u32) -> bool {
+        self.state.lock().is_ok_and(|state| {
+            !state.shutting_down
+                && state
+                    .raw_job_channel
+                    .as_ref()
+                    .is_some_and(|raw| raw.stream_id == id)
+        })
+    }
+    pub(super) fn process_raw_response_header_write_scope(
+        &self,
+        id: u32,
+    ) -> Result<
+        Option<bytes::native_funding::ScopeRef>,
+        tonic::transport::server::NativeCurrentReadError,
+    > {
+        use tonic::transport::server::NativeCurrentReadError as E;
+        let state = self.state.lock().map_err(|_| E)?;
+        if state.shutting_down {
+            return Err(E);
+        }
+        if state
+            .raw_job_channel
+            .as_ref()
+            .is_some_and(|raw| raw.stream_id == id)
+        {
+            return self
+                .process_source
+                .as_ref()
+                .map(|source| Some(source.scope()))
+                .ok_or(E);
+        }
+        Ok(None)
+    }
+
+    pub(crate) fn bind_process_raw_response_headers(
+        &self,
+        binding: &tonic::transport::server::NativeRawJobStreamBinding,
+        scope: &bytes::native_funding::ScopeRef,
+    ) -> Result<(), RequestAuthorityError> {
+        self.check_native_server_origin(tonic::transport::server::NativeServerLane::Control)
+            .map_err(|_| RequestAuthorityError::Identity)?;
+        let sink = {
+            let state = self
+                .state
+                .lock()
+                .map_err(|_| RequestAuthorityError::Invariant)?;
+            if state.shutting_down
+                || !state
+                    .raw_job_channel
+                    .as_ref()
+                    .is_some_and(|raw| raw.stream_id == binding.stream_id())
+            {
+                return Err(RequestAuthorityError::Identity);
+            }
+            let canonical = self
+                .process_source
+                .as_ref()
+                .ok_or(RequestAuthorityError::Absent)?
+                .scope();
+            if !canonical.is_same_scope(scope) {
+                return Err(RequestAuthorityError::Identity);
+            }
+            state
+                .native_origin_sink
+                .as_ref()
+                .and_then(std::sync::Weak::upgrade)
+                .ok_or(RequestAuthorityError::Identity)?
+        };
+        sink.check_raw_job_origin(binding.origin())
+            .map_err(|_| RequestAuthorityError::Identity)?;
+        let base = sink
+            .process_raw_response_control_base(binding.origin())
+            .map_err(|_| RequestAuthorityError::Identity)?;
+        // Runtime and binding locks have ended BEFORE taking the actual H2 lock.
+        unsafe { binding.install_process_response_header_scope(binding.origin(), scope, &base) }
+            .map_err(|_| RequestAuthorityError::Identity)
+    }
+
     pub(crate) fn prepare_raw_request_on_stream(
         &self,
         actual_stream_id: u32,

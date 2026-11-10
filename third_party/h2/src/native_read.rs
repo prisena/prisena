@@ -376,6 +376,13 @@ pub unsafe trait NativeCurrentReadResolver: Send + Sync + 'static {
     ) -> Result<Option<ScopeRef>, NativeCurrentReadError> {
         Err(NativeCurrentReadError)
     }
+    /// Independent HTTP response-header expectation. A process metadata
+    /// original returned here never becomes a DATA/body write original.
+    fn expected_header_write_scope_on_server(
+        &self, lane: NativeServerLane, stream: u32,
+    ) -> Result<Option<ScopeRef>, NativeCurrentReadError> {
+        self.expected_write_scope_on_server(lane, stream)
+    }
     /// SAME real server lane/stream and literal protobuf before construction.
     fn before_raw_message_on_server(
         &self,
@@ -542,6 +549,14 @@ impl NativeCurrentReadHook {
             None => self.0.before_raw_message(stream, raw),
         }
     }
+    pub(crate) fn expected_header_write_scope(
+        &self, stream_id: u32,
+    ) -> Result<Option<ScopeRef>, NativeCurrentReadError> {
+        match self.1 {
+            Some(lane) => self.0.expected_header_write_scope_on_server(lane, stream_id),
+            None => self.0.expected_write_scope(stream_id),
+        }
+    }
     pub(crate) fn expected_write_scope(
         &self,
         stream_id: u32,
@@ -597,6 +612,22 @@ impl NativeRawJobStreamBinding {
     pub fn notify_raw_read_ready(&self) -> Result<(), NativeCurrentReadError> {
         self.origin.notify_raw_read_ready()
     }
+    /// Bind only the fixed RunJobs response HTTP header owner. DATA and Job
+    /// current/read bindings are unchanged; a HeaderMap cannot issue this role.
+    /// # Safety
+    /// The fixed Runtime Router has independently checked this genuine incoming
+    /// request binding against its registered Control origin/stream/channel and
+    /// its existing process original, before this single installation. The
+    /// independently registered writer hook must return the SAME scope.
+    pub unsafe fn install_process_response_header_scope(
+        &self,
+        expected_origin: &crate::native_connection_origin::NativeConnectionOrigin,
+        scope: &bytes::native_funding::ScopeRef,
+        base: &bytes::native_funding::ConnectionControlScopeRef,
+    ) -> Result<(), NativeCurrentReadError> {
+        self.origin.install_raw_response_header_scope(expected_origin, self.stream_id, scope, base)
+    }
+
     /// Install only the ordinary lookup route on this actual stream. Returned
     /// source scopes remain strong. No Runtime/Origin strong cycle is formed.
     /// # Safety

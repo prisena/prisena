@@ -165,19 +165,20 @@
          self.len()
 --- a/src/bytes_mut.rs
 +++ b/src/bytes_mut.rs
-@@ -16,7 +16,11 @@
+@@ -16,7 +16,12 @@
  #[allow(unused)]
  use crate::loom::sync::atomic::AtomicMut;
  use crate::loom::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 +use crate::native_funding::{
 +    Charge, Error as NativeError, IpcCharge, RequestedLayout, Role, ScopeRef,
++    SourceAllocationRequest, SourceOperation,
 +};
  use crate::{Buf, BufMut, Bytes, TryGetError};
 +use alloc::alloc::{Layout, alloc, dealloc};
  
  /// A unique reference to a contiguous slice of memory.
  ///
-@@ -77,6 +81,502 @@
+@@ -77,6 +82,548 @@
      vec: Vec<u8>,
      original_capacity_repr: usize,
      ref_count: AtomicUsize,
@@ -284,6 +285,52 @@
 +    ) -> Result<Self, NativeError> {
 +        let layouts = native_layouts(capacity)?;
 +        let charge = scope.reserve_optional(&layouts, ipc)?;
++        Self::native_construct_after_charge(capacity, scope, layouts, charge)
++    }
++    /// Exact source-bound constructor for the genuine private metadata role.
++    /// A SourceAllocationRequest is unsafe-created by that audited role, not
++    /// decoded from a peer, capacity, DATA payload or caller label.
++    pub fn try_with_native_metadata_capacity_request(
++        capacity: usize,
++        scope: &ScopeRef,
++        source: SourceAllocationRequest<'_>,
++    ) -> Result<Self, NativeError> {
++        let layouts = native_layouts(capacity)?;
++        let request = source.request();
++        let ipc = [crate::native_funding::IpcSubshare {
++            layout_index: 0,
++            bytes: capacity,
++        }];
++        if capacity == 0
++            || request.ipc != IpcCharge::Subshares(&ipc)
++            || !matches!(
++                source.operation(),
++                SourceOperation::H2RawResponseMetadata(
++                    crate::native_funding::H2RawResponseMetadataPart::Wire
++                        | crate::native_funding::H2RawResponseMetadataPart::ContentTypeValue
++                        | crate::native_funding::H2RawResponseMetadataPart::ModeName
++                        | crate::native_funding::H2RawResponseMetadataPart::ModeValue
++                )
++            )
++            || request.actual.len() != layouts.len()
++            || !request
++                .actual
++                .iter()
++                .zip(&layouts)
++                .all(|(a, b)| a.role == b.role && a.layout == b.layout)
++        {
++            return Err(NativeError::InvalidRequest);
++        }
++        request.total_ipc_bytes()?;
++        let charge = scope.reserve_source_request(source)?;
++        Self::native_construct_after_charge(capacity, scope, layouts, charge)
++    }
++    fn native_construct_after_charge(
++        capacity: usize,
++        scope: &ScopeRef,
++        layouts: [RequestedLayout; 3],
++        charge: Charge,
++    ) -> Result<Self, NativeError> {
 +        unsafe {
 +            let invoice = native_alloc::<NativeInvoice>()?;
 +            let shared = match native_alloc::<Shared>() {
@@ -680,7 +727,7 @@
  }
  
  impl Shared {
-@@ -521,6 +1021,11 @@
+@@ -521,6 +1068,11 @@
      /// modifying the data, so it is up to the caller to ensure that the data
      /// has been initialized.
      ///
@@ -692,7 +739,7 @@
      /// # Examples
      ///
      /// ```
-@@ -626,6 +1131,12 @@
+@@ -626,6 +1178,12 @@
      fn reserve_inner(&mut self, additional: usize, allocate: bool) -> bool {
          let len = self.len();
          let kind = self.kind();
@@ -705,7 +752,7 @@
  
          if kind == KIND_VEC {
              // If there's enough free space before the start of the buffer, then
-@@ -962,12 +1473,20 @@
+@@ -962,12 +1520,20 @@
      /// assert_eq!(b"aaabbbcccddd", &buf[..]);
      /// ```
      pub fn unsplit(&mut self, other: BytesMut) {
@@ -726,7 +773,7 @@
              self.extend_from_slice(other.as_ref());
          }
      }
-@@ -1131,6 +1650,7 @@
+@@ -1131,6 +1697,7 @@
                  vec: rebuild_vec(self.ptr.as_ptr(), self.len, self.cap, off),
                  original_capacity_repr,
                  ref_count: AtomicUsize::new(ref_cnt),
@@ -734,7 +781,7 @@
              },
          );
  
-@@ -1264,6 +1784,9 @@
+@@ -1264,6 +1831,9 @@
  unsafe impl BufMut for BytesMut {
      #[inline]
      fn remaining_mut(&self) -> usize {
@@ -744,7 +791,7 @@
          // Max allocation size is isize::MAX.
          isize::MAX as usize - self.len()
      }
-@@ -1283,7 +1806,7 @@
+@@ -1283,7 +1853,7 @@
  
      #[inline]
      fn chunk_mut(&mut self) -> &mut UninitSlice {
@@ -753,7 +800,7 @@
              self.reserve(64);
          }
          self.spare_capacity_mut().into()
-@@ -1298,8 +1821,7 @@
+@@ -1298,8 +1868,7 @@
      {
          if !src.has_remaining() {
              // prevent calling `copy_to_bytes`->`put`->`copy_to_bytes` infintely when src is empty
@@ -763,7 +810,7 @@
              // When capacity is zero, try reusing allocation of `src`.
              let src_copy = src.copy_to_bytes(src.remaining());
              drop(src);
-@@ -1454,6 +1976,9 @@
+@@ -1454,6 +2023,9 @@
  
  impl Clone for BytesMut {
      fn clone(&self) -> BytesMut {
@@ -773,7 +820,7 @@
          BytesMut::from(&self[..])
      }
  }
-@@ -1568,8 +2093,11 @@
+@@ -1568,8 +2140,11 @@
      // instead.
      (*ptr).ref_count.load(Ordering::Acquire);
  
@@ -787,7 +834,7 @@
  }
  
  impl Shared {
-@@ -1820,6 +2348,10 @@
+@@ -1820,6 +2395,10 @@
  
  impl From<BytesMut> for Vec<u8> {
      fn from(bytes: BytesMut) -> Self {
@@ -798,7 +845,7 @@
          let kind = bytes.kind();
          let bytes = ManuallyDrop::new(bytes);
  
-@@ -1903,6 +2435,12 @@
+@@ -1903,6 +2482,12 @@
  unsafe fn shared_v_to_vec(shared: *mut (), ptr: *const u8, len: usize) -> Vec<u8> {
      let shared: *mut Shared = shared.cast();
  
@@ -811,7 +858,7 @@
      if (*shared).is_unique() {
          let shared = &mut *shared;
  
-@@ -1945,6 +2483,9 @@
+@@ -1945,6 +2530,9 @@
              data: shared,
          }
      } else {
@@ -821,7 +868,7 @@
          let v = slice::from_raw_parts(ptr, len).to_vec();
          release_shared(shared);
          BytesMut::from_vec(v)
-@@ -2027,3 +2568,303 @@
+@@ -2027,3 +2615,305 @@
          });
      }
  }
@@ -1062,9 +1109,11 @@
 +
 +#[cfg(test)]
 +mod native_scope_observation_tests {
++    extern crate std;
 +    use super::*;
 +    use crate::native_funding::{AllocationOwner, AllocationScope};
-+    use std::sync::{Arc,atomic::{AtomicUsize,Ordering}};
++    use std::sync::{Arc,atomic::{AtomicUsize,Ordering},
++    };
 +    // Finite read-only component oracle, NOT an application original/profile.
 +    struct CounterScope(AtomicUsize);
 +    struct CounterPayment;
@@ -1139,7 +1188,7 @@
  mod bytes_mut;
 --- /dev/null
 +++ b/src/native_funding.rs
-@@ -0,0 +1,379 @@
+@@ -0,0 +1,399 @@
 +//! Checked native backing ownership; no source, account, or profile authority.
 +//!
 +//! The unsafe constructors require real payment from the caller's original
@@ -1235,6 +1284,9 @@
 +#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 +#[non_exhaustive]
 +pub enum SourceOperation {
++    /// Actual one-use raw response metadata role: issued Stream/RawRequired,
++    /// semantic preflight and fixed map/field/event constructors, never DATA.
++    H2RawResponseMetadata(H2RawResponseMetadataPart),
 +    /// Actual source-owned WakeCell containing its exact17-byte PING wire control.
 +    H2PingWake,
 +    /// Actual source-owned native PING opaque payload Cell with IPC8.
@@ -1276,6 +1328,23 @@
 +    /// Exact Host metadata lifecycle test wait/Released-fact working. This
 +    /// source operation creates no lifecycle receipt, payer or generic F scope.
 +    HostMetadataLifecycleCleanup,
++}
++/// Closed actual constructor stages of the affine fixed metadata role.
++/// A stage tag alone grants no original, role or Source eligibility.
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub enum H2RawResponseMetadataPart {
++    /// Actual one complete fixed metadata HEADERS wire allocation.
++    Wire,
++    /// Actual native-owned application/grpc value backing.
++    ContentTypeValue,
++    /// Actual native-owned private source-mode header name.
++    ModeName,
++    /// Actual native-owned raw-v1 value backing.
++    ModeValue,
++    /// Actual preflighted two-key metadata map and its invoice.
++    Map,
++    /// Actual fixed Headers receive-event Cell, never DATA or trailers.
++    RecvHeaders,
 +}
 +/// Opaque source context over the same allocation request. Fields are private;
 +/// untrusted wire data cannot construct a typed source request through safe API.

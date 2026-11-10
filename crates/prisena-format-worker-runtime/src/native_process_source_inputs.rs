@@ -132,6 +132,7 @@ impl NativeWorkerProcessSourceRawInputs {
         }
         self.metadata_epilogue_ipc
             .checked_add(self.raw_control.reader_ipc_bytes)
+            .and_then(|n| n.checked_add(self.raw_control.response_ipc_bytes))
             .filter(|n| *n <= self.shared_domain_bytes)
             .ok_or(E::Capacity)
     }
@@ -184,6 +185,27 @@ impl NativeWorkerProcessSourceRawInputs {
         d.update(b"actual-worker-raw-process-control");
         for layout in self.raw_control.fixed {
             item(&mut d, layout);
+        }
+        for part in self
+            .raw_control
+            .response_header_map
+            .into_iter()
+            .chain(self.raw_control.response_header_name)
+        {
+            request(&mut d, part);
+        }
+        for family in self.raw_control.response_encoded {
+            for part in family {
+                request(&mut d, part);
+            }
+        }
+        for part in self
+            .raw_control
+            .response_send_frame
+            .into_iter()
+            .chain(self.raw_control.response_continuation)
+        {
+            request(&mut d, part);
         }
         for family in self.raw_control.queue {
             for part in family {
@@ -253,6 +275,7 @@ impl NativeWorkerProcessSourceRawInputs {
             self.fixed_epoch_stages.ping_stage_ipc,
             self.metadata_epilogue_ipc,
             self.raw_control.reader_ipc_bytes,
+            self.raw_control.response_ipc_bytes,
             self.raw_control.event_slots,
             shared_ipc_bytes,
             self.shared_domain_bytes,

@@ -850,11 +850,11 @@ impl JobChannel {
                 {
                     return Err(WorkerConnectionError::PermissionDenied);
                 }
-                pending.prepared.is_some()
+                pending.reply.has_native_source_route()
                     || state.retirements.has_native_request(raw.request)
                     || state
                         .retirements
-                        .request_event_scope(None, pending.named_job())?
+                        .request_event_scope(pending.prepared, pending.named_job())?
                         .is_some()
             }
             Kind::Snapshot => {
@@ -899,11 +899,15 @@ impl JobChannel {
                 // Exact source-issued ACK of an ACTUALLY registered ordinary
                 // Submit, not a plain Pending or caller-supplied Job name.
                 if found
-                    || pending.prepared.is_some()
+                    || pending.reply.has_native_source_route()
                     || pending.named_job().is_some()
                     || !pending.registered_ready
                     || pending.outbound.is_some()
                     || state.retirements.has_native_request(*request)
+                    || state
+                        .retirements
+                        .request_event_scope(pending.prepared, pending.named_job())?
+                        .is_some()
                     || source.channel_ordinal >= raw.channel_ordinal
                 {
                     return Err(WorkerConnectionError::PermissionDenied);
@@ -2057,9 +2061,9 @@ impl JobChannel {
                 }
                 state
                     .retirements
-                    .request_event_scope(None, pending.named_job())?
+                    .request_event_scope(pending.prepared, pending.named_job())?
                     .is_some()
-                    || pending.prepared.is_some()
+                    || pending.reply.has_native_source_route()
                     || state.retirements.has_native_request(raw.request)
             }
             Kind::Snapshot => {
@@ -3311,6 +3315,106 @@ mod ordinary_source_phase_tests {
             job: Some(job),
             prelude_sha256: [0; 32],
         }
+    }
+    #[test]
+    fn ordinary_prepared_sequence_does_not_turn_real_ordinary_reply_into_native_currency() {
+        let mut state = ChannelState::default();
+        let mut entry = pending();
+        entry.prepared = Some(41);
+        state.pending.try_insert(7, entry).unwrap();
+        let raw = ack();
+        let mut prefix = [0; RAW_PREFIX_BYTES];
+        raw.encode(&mut prefix).unwrap();
+        assert!(
+            JobChannel::source_prepare_ordinary(&mut state, &raw, &prefix).unwrap(),
+            "actual ordinary prepared submissions retain their sequence for lifecycle, not native source"
+        );
+        assert!(JobChannel::source_check_ordinary(&state, &raw, &prefix).is_ok());
+        assert!(
+            JobChannel::known_ordinary_snapshot_wait(&state, &snapshot("ordinary-job")).unwrap()
+        );
+        assert!(
+            JobChannel::source_prepare_ordinary(&mut state, &raw, &prefix).is_err(),
+            "ACK source still one-use"
+        );
+        assert!(
+            JobChannel::known_ordinary_snapshot_wait(&state, &snapshot("foreign-job")).is_err()
+        );
+    }
+    #[test]
+    fn ordinary_source_refuses_same_sequence_native_route_and_retirement_bindings() {
+        let raw = ack();
+        let mut prefix = [0; RAW_PREFIX_BYTES];
+        raw.encode(&mut prefix).unwrap();
+        for binding in 0..4 {
+            let mut state = ChannelState::default();
+            let mut entry = pending();
+            entry.prepared = Some(41);
+            state.pending.try_insert(7, entry).unwrap();
+            // Obtain an actual ordinary source ACK first, then change only the
+            // identity boundary. Preparation and already-issued checks refuse.
+            JobChannel::source_prepare_ordinary(&mut state, &raw, &prefix).unwrap();
+            match binding {
+                0 => {
+                    let (reply, _) = super::super::native_job_reply::refusal_route_channel(41);
+                    state.pending.get_mut(&7).unwrap().reply = reply;
+                }
+                1 => {
+                    state.retirements =
+                        super::super::retirement::tests::refusal_open_import_registry(
+                            41, None, None,
+                        )
+                }
+                2 => {
+                    state.retirements =
+                        super::super::retirement::tests::refusal_open_import_registry(
+                            99,
+                            Some(7),
+                            None,
+                        )
+                }
+                3 => {
+                    state.pending.get_mut(&7).unwrap().job = Some("ordinary-job".into());
+                    state.retirements =
+                        super::super::retirement::tests::refusal_open_import_registry(
+                            99,
+                            None,
+                            Some("ordinary-job"),
+                        );
+                }
+                _ => unreachable!(),
+            }
+            assert!(JobChannel::source_ordinary_response(&state, &raw).is_err());
+            assert!(JobChannel::source_check_ordinary(&state, &raw, &prefix).is_err());
+            assert!(
+                JobChannel::known_ordinary_snapshot_wait(&state, &snapshot("ordinary-job"))
+                    .is_err()
+            );
+        }
+    }
+    #[test]
+    fn ordinary_source_unknown_and_unregistered_requests_remain_closed() {
+        let raw = ack();
+        let mut prefix = [0; RAW_PREFIX_BYTES];
+        raw.encode(&mut prefix).unwrap();
+        let mut state = ChannelState::default();
+        assert!(JobChannel::source_prepare_ordinary(&mut state, &raw, &prefix).is_err());
+        let mut entry = pending();
+        entry.prepared = Some(41);
+        entry.registered_ready = false;
+        state.pending.try_insert(7, entry).unwrap();
+        assert!(JobChannel::source_prepare_ordinary(&mut state, &raw, &prefix).is_err());
+        state.pending.get_mut(&7).unwrap().registered_ready = true;
+        state.retirements = super::super::retirement::tests::refusal_open_import_registry(
+            99,
+            None,
+            Some("foreign-job"),
+        );
+        assert!(
+            JobChannel::source_prepare_ordinary(&mut state, &raw, &prefix).unwrap(),
+            "unrelated native identities do not change an ordinary request's provenance"
+        );
+        assert!(JobChannel::source_check_ordinary(&state, &raw, &prefix).is_ok());
     }
     #[test]
     fn ordinary_prefetch_wait_requires_actual_source_issued_ack_not_plain_pending_or_wire_job() {

@@ -39,14 +39,60 @@ def main():
         if a.mutations:
             path = package / 'src/bytes_mut.rs'
             original = path.read_text()
-            # Move the actual preallocation payer until after all native memory
-            # constructors. Refusal must catch this despite successful compile.
-            before = '        let charge = scope.reserve(&layouts)?;\n'
-            assert original.count(before) == 2
-            first = original.replace(before, '', 1)
+            # Move BOTH actual callers' same payer into a closure, invoked by
+            # their shared helper only after its real Invoice/Shared/backing.
+            before = (
+                '        let charge = scope.reserve_optional(&layouts, ipc)?;\n'
+                '        Self::native_construct_after_charge(capacity, scope, layouts, charge)'
+            )
+            after = (
+                '        Self::native_construct_after_charge(capacity, scope, layouts, || {\n'
+                '            scope.reserve_optional(&layouts, ipc)\n'
+                '        })'
+            )
+            assert original.count(before) == 1
+            first = original.replace(before, after, 1)
+            before = (
+                '        let charge = scope.reserve_source_request(source)?;\n'
+                '        Self::native_construct_after_charge(capacity, scope, layouts, charge)'
+            )
+            after = (
+                '        Self::native_construct_after_charge(capacity, scope, layouts, || {\n'
+                '            scope.reserve_source_request(source)\n'
+                '        })'
+            )
+            assert first.count(before) == 1
+            first = first.replace(before, after, 1)
+            before = (
+                '        charge: Charge,\n'
+                '    ) -> Result<Self, NativeError> {\n'
+                '        unsafe {\n'
+                '            let invoice = native_alloc::<NativeInvoice>()?;'
+            )
+            after = before.replace('charge: Charge', 'charge: impl FnOnce() -> Result<Charge, NativeError>')
+            assert first.count(before) == 1
+            first = first.replace(before, after, 1)
+            start = first.index('    fn native_construct_after_charge(')
+            end = first.index('    /// Make a separately prepaid copy', start)
+            helper = first[start:end]
             anchor = '            invoice.write(NativeInvoice {\n'
-            assert anchor in first
-            first = first.replace(anchor, '            let charge = scope.reserve(&layouts)?;\n' + anchor, 1)
+            assert helper.count(anchor) == 1
+            late = (
+                '            // Deliberate behavioral mutant: the SAME actual payer runs only\n'
+                '            // AFTER the real Invoice, Shared and complete byte backing exist.\n'
+                '            let charge = match charge() {\n'
+                '                Ok(charge) => charge,\n'
+                '                Err(error) => {\n'
+                '                    if capacity != 0 {\n'
+                '                        dealloc(backing, layouts[0].layout);\n'
+                '                    }\n'
+                '                    dealloc(shared.cast(), Layout::new::<Shared>());\n'
+                '                    dealloc(invoice.cast(), Layout::new::<NativeInvoice>());\n'
+                '                    return Err(error);\n'
+                '                }\n'
+                '            };\n'
+            )
+            first = first[:start] + helper.replace(anchor, late + anchor, 1) + first[end:]
             path.write_text(first)
             run(package / 'checks', target, expect_fail=True)
             # Return debt while the real byte backing remains physically live.

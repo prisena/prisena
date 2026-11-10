@@ -67,6 +67,200 @@ fn stage_ordinary_role(
     }
     Ok(reference)
 }
+
+// Actual staged bytes/receipt/body hash; the registration is data only. Source
+// qualification still comes from the existing declaration/native/held-FD gate.
+fn stage_actual_ordinary_request(
+    runtime: &JobRuntime,
+    id: &str,
+    request: &prisena_format_plugin_contract::grpc_wire::JobRequest,
+    role: prisena_format_plugin_contract::native_job_request_prefix::OrdinaryRole,
+    source: Option<&str>,
+    selector: Option<&str>,
+) -> TransferReference {
+    use prisena_format_plugin_contract::native_job_request_prefix::{
+        REGISTRATION_BYTES, Registration,
+    };
+    use prost::Message;
+    let body = request.encode_to_vec();
+    let Some(job_request::Body::Submit(submit)) = request.body.as_ref() else {
+        panic!("actual Submit")
+    };
+    let registration = Registration {
+        role,
+        request: request.request,
+        connection_epoch: runtime.context.connection_epoch,
+        body_bytes: body.len() as u32,
+        body_sha256: Sha256::digest(&body).into(),
+        source_reference: source,
+        selector,
+        operation_key: submit.operation_key.as_deref(),
+        window: submit
+            .owner
+            .as_ref()
+            .and_then(|owner| owner.window_id.as_deref()),
+    };
+    let mut frame = [0; REGISTRATION_BYTES];
+    registration.encode(&mut frame).unwrap();
+    let digest = Sha256::digest(frame).to_vec();
+    let receipt = TransferReference {
+        transfer_id: Some(id.into()),
+        encoded_bytes: REGISTRATION_BYTES as u64,
+        object_sha256: digest.clone(),
+    };
+    runtime
+        .reserve_staged_input(id, REGISTRATION_BYTES as u64, &digest)
+        .unwrap();
+    runtime
+        .commit_ordinary_request_registration(1, &receipt, frame.to_vec())
+        .unwrap();
+    receipt
+}
+#[test]
+fn actual_ordinary_local_open_authority_correlation_requires_the_real_pending_descriptor() {
+    use prisena_format_plugin_contract::native_job_request_prefix::{
+        OrdinaryRole, Prefix, Selector,
+    };
+    use prost::Message;
+    let (runtime, _, selected) = runtime(JobRuntimePolicy::default(), TestAdapter::new());
+    let mut submit = request(
+        &selected,
+        7,
+        "lifecycle.open",
+        owner(OwnerKind::Open, "role-window", "role-open"),
+        None,
+        b"open",
+    );
+    submit.context = Some(runtime.context.clone());
+    assert!(submit.source_reference.is_none());
+    assert!(submit.connection_revision.is_none());
+    let authority = submit.source_authority.as_ref().unwrap();
+    let source = authority.source_reference.clone().unwrap();
+    let Some(source_authority::Scope::Local(local)) = authority.scope.as_ref() else {
+        panic!("actual local grant")
+    };
+    let ticket = local.descriptor_ticket.clone().unwrap();
+    runtime.before_control_copy().unwrap();
+    assert!(runtime.descriptors.has_pending_ordinary_ticket(&ticket));
+    let actual = JobRequest {
+        request: 7,
+        body: Some(job_request::Body::Submit(Box::new(submit))),
+    };
+    let baseline = runtime.lock().unwrap().queued_parameter_bytes;
+    let receipt = stage_actual_ordinary_request(
+        &runtime,
+        "actual-local-open-role",
+        &actual,
+        OrdinaryRole::LocalDescriptor,
+        Some(&source),
+        Some(&ticket),
+    );
+    let body = actual.encode_to_vec();
+    let prefix = Prefix {
+        selector: Selector::OrdinaryRegistered,
+        request: 7,
+        connection_epoch: runtime.context.connection_epoch,
+        body_bytes: body.len() as u32,
+        body_sha256: Sha256::digest(body).into(),
+        metadata_ticket: None,
+        registered_id: receipt.transfer_id.as_deref(),
+    };
+    runtime.prepare_raw_request_prefix(1, 0, &prefix).unwrap();
+    let authority = runtime.claim_raw_request_authority(1, 0, &prefix).unwrap();
+    assert!(runtime.raw_request_matches(1, &prefix, &actual, &authority));
+    for variant in 0..5 {
+        let mut changed = actual.clone();
+        let Some(job_request::Body::Submit(submit)) = changed.body.as_mut() else {
+            panic!("Submit")
+        };
+        match variant {
+            0 => submit.source_reference = Some("foreign-source".into()),
+            1 => submit.connection_revision = Some("foreign-revision".into()),
+            2 => submit.source_authority = None,
+            3 => {
+                submit.source_authority.as_mut().unwrap().scope =
+                    Some(source_authority::Scope::ReaderRange(Box::default()))
+            }
+            _ => {
+                let Some(source_authority::Scope::Local(local)) =
+                    submit.source_authority.as_mut().unwrap().scope.as_mut()
+                else {
+                    panic!("Local")
+                };
+                local.descriptor_ticket = Some("ffffffffffffffffffffffffffffffff".into());
+            }
+        }
+        assert!(!runtime.raw_request_matches(1, &prefix, &changed, &authority));
+    }
+    let fd = runtime.descriptors.claim_pending_only(&ticket).unwrap();
+    assert!(
+        !runtime.raw_request_matches(1, &prefix, &actual, &authority),
+        "once the actual held FD is gone, correct routing fields grant no source"
+    );
+    assert!(runtime.descriptors.claim_pending_only(&ticket).is_err());
+    drop(fd);
+    drop(authority);
+    assert_eq!(runtime.lock().unwrap().queued_parameter_bytes, baseline);
+}
+#[test]
+fn actual_ordinary_remote_open_authority_correlation_keeps_top_level_conflicts_and_native_exclusion()
+ {
+    use prisena_format_plugin_contract::native_job_request_prefix::{
+        OrdinaryRole, Prefix, Selector,
+    };
+    use prost::Message;
+    let runtime = ordinary_role_runtime();
+    let baseline = runtime.lock().unwrap().queued_parameter_bytes;
+    let mut actual = ordinary_role_request(&runtime, "ordinary-role-source");
+    let Some(job_request::Body::Submit(submit)) = actual.body.as_mut() else {
+        panic!("Submit")
+    };
+    submit.source_reference = None;
+    submit.connection_revision = None;
+    let receipt = stage_actual_ordinary_request(
+        &runtime,
+        "actual-remote-open-role",
+        &actual,
+        OrdinaryRole::RemoteGrant,
+        Some("ordinary-role-source"),
+        Some("revision-role"),
+    );
+    let body = actual.encode_to_vec();
+    let prefix = Prefix {
+        selector: Selector::OrdinaryRegistered,
+        request: 7,
+        connection_epoch: runtime.context.connection_epoch,
+        body_bytes: body.len() as u32,
+        body_sha256: Sha256::digest(body).into(),
+        metadata_ticket: None,
+        registered_id: receipt.transfer_id.as_deref(),
+    };
+    runtime.prepare_raw_request_prefix(1, 0, &prefix).unwrap();
+    let authority = runtime.claim_raw_request_authority(1, 0, &prefix).unwrap();
+    assert!(runtime.raw_request_matches(1, &prefix, &actual, &authority));
+    for variant in 0..5 {
+        let mut changed = actual.clone();
+        let Some(job_request::Body::Submit(submit)) = changed.body.as_mut() else {
+            panic!("Submit")
+        };
+        match variant {
+            0 => submit.source_reference = Some("foreign-source".into()),
+            1 => submit.connection_revision = Some("foreign-revision".into()),
+            2 => submit.source_authority = None,
+            3 => {
+                submit.source_authority.as_mut().unwrap().source_reference =
+                    Some("foreign-source".into())
+            }
+            _ => {
+                submit.source_authority.as_mut().unwrap().scope =
+                    Some(source_authority::Scope::ReaderRange(Box::default()))
+            }
+        };
+        assert!(!runtime.raw_request_matches(1, &prefix, &changed, &authority));
+    }
+    drop(authority);
+    assert_eq!(runtime.lock().unwrap().queued_parameter_bytes, baseline);
+}
 #[test]
 fn actual_ordinary_remote_management_receipt_is_single_use_channel_and_body_bound() {
     use prisena_format_plugin_contract::native_job_request_prefix::{

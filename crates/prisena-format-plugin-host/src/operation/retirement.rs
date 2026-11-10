@@ -2482,6 +2482,24 @@ pub(super) mod tests {
         node.next = registry.head.take();
         registry.head = Some(node);
     }
+    // Refusal-only identity fixture. It has no Source/event scope; matching
+    // an identity must refuse, never downgrade missing payment to ordinary.
+    pub(in crate::operation) fn refusal_open_import_registry(
+        prepared: u64,
+        request: Option<u64>,
+        job: Option<&str>,
+    ) -> Registry {
+        let seen = Arc::new(Mutex::new(Seen::default()));
+        let mut original = node(Role::OpenImport, &seen);
+        original.identity.prepared = prepared;
+        original.identity.request = request;
+        original.identity.binding = job.map_or(Binding::Pending, |job| {
+            Binding::Accepted(NativeId::new(job).unwrap())
+        });
+        let mut registry = Registry::default();
+        add(&mut registry, original);
+        registry
+    }
     fn frame(role: Role, kind: Kind, ordinal: u8, no_job: bool) -> [u8; RETIREMENT_FRAME_BYTES] {
         let original = partition();
         let mut payload = [0; 528];

@@ -881,6 +881,25 @@ impl crate::job::NativeServerOriginSink for SharedState {
         };
         origin.notify_raw_read_ready()
     }
+    fn process_raw_response_control_base(
+        &self,
+        origin: &tonic::transport::server::NativeConnectionOrigin,
+    ) -> Result<
+        bytes::native_funding::ConnectionControlScopeRef,
+        tonic::transport::server::NativeCurrentReadError,
+    > {
+        use tonic::transport::server::NativeCurrentReadError as E;
+        self.check_raw_job_origin(origin)?;
+        let binding = self.binding().lock().map_err(|_| E)?;
+        let storage = binding.partial_base.as_ref().ok_or(E)?;
+        if !self.jobs.has_process_source_base_storage(storage) {
+            return Err(E);
+        }
+        let scopes =
+            crate::projection_memory::NativeConnectionBaseCustody::storage_source_scopes(storage)
+                .map_err(|_| E)?;
+        Ok(scopes[0].clone())
+    }
     fn check_raw_stage_proof(
         &self,
         lane: tonic::transport::server::NativeServerLane,

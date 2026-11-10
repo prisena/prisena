@@ -93,6 +93,9 @@ pub struct AllocationRequest<'a> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum SourceOperation {
+    /// Actual one-use raw response metadata role: issued Stream/RawRequired,
+    /// semantic preflight and fixed map/field/event constructors, never DATA.
+    H2RawResponseMetadata(H2RawResponseMetadataPart),
     /// Actual source-owned WakeCell containing its exact17-byte PING wire control.
     H2PingWake,
     /// Actual source-owned native PING opaque payload Cell with IPC8.
@@ -134,6 +137,23 @@ pub enum SourceOperation {
     /// Exact Host metadata lifecycle test wait/Released-fact working. This
     /// source operation creates no lifecycle receipt, payer or generic F scope.
     HostMetadataLifecycleCleanup,
+}
+/// Closed actual constructor stages of the affine fixed metadata role.
+/// A stage tag alone grants no original, role or Source eligibility.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum H2RawResponseMetadataPart {
+    /// Actual one complete fixed metadata HEADERS wire allocation.
+    Wire,
+    /// Actual native-owned application/grpc value backing.
+    ContentTypeValue,
+    /// Actual native-owned private source-mode header name.
+    ModeName,
+    /// Actual native-owned raw-v1 value backing.
+    ModeValue,
+    /// Actual preflighted two-key metadata map and its invoice.
+    Map,
+    /// Actual fixed Headers receive-event Cell, never DATA or trailers.
+    RecvHeaders,
 }
 /// Opaque source context over the same allocation request. Fields are private;
 /// untrusted wire data cannot construct a typed source request through safe API.

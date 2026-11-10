@@ -96,6 +96,38 @@ pub(crate) fn map_requested_layouts(backing: [Layout; 3]) -> [RequestedLayout; 4
         ]
 }
 impl MapFunding {
+    pub(crate) fn reserve_metadata(
+        scope: &ScopeRef,
+        backing: [Layout; 3],
+        source: bytes::native_funding::SourceAllocationRequest<'_>,
+    ) -> Result<Self, Error> {
+        let actual = map_requested_layouts(backing);
+        let request = source.request();
+        if source.operation()
+            != bytes::native_funding::SourceOperation::H2RawResponseMetadata(
+                bytes::native_funding::H2RawResponseMetadataPart::Map,
+            )
+            || request.ipc != IpcCharge::Control
+            || request.actual.len() != actual.len()
+            || !request
+                .actual
+                .iter()
+                .zip(&actual)
+                .all(|(a, b)| a.role == b.role && a.layout == b.layout)
+        {
+            return Err(Error::ScopeMismatch);
+        }
+        let charge = scope.reserve_source_request(source)?;
+        Ok(Self {
+            scope: scope.clone(),
+            ready: false,
+            head: Some(Box::new(Invoice {
+                next: None,
+                scope: Some(scope.clone()),
+                charge: Some(ManuallyDrop::new(charge)),
+            })),
+        })
+    }
     pub(crate) fn reserve(scope: &ScopeRef, backing: [Layout; 3]) -> Result<Self, Error> {
         let actual = map_requested_layouts(backing);
         let charge = scope.reserve_request(AllocationRequest {

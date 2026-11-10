@@ -1,5 +1,5 @@
-use std::collections::hash_map::RandomState;
 use std::collections::HashMap;
+use std::collections::hash_map::RandomState;
 use std::convert::TryFrom;
 use std::hash::{BuildHasher, Hash, Hasher};
 use std::iter::{FromIterator, FusedIterator};
@@ -8,8 +8,8 @@ use std::{fmt, mem, ops, ptr, vec};
 
 use crate::Error;
 
-use super::name::{HdrName, HeaderName, InvalidHeaderName};
 use super::HeaderValue;
+use super::name::{HdrName, HeaderName, InvalidHeaderName};
 
 pub use self::as_header_name::AsHeaderName;
 pub use self::into_header_name::IntoHeaderName;
@@ -584,12 +584,21 @@ impl<T> HeaderMap<T> {
         extra_cap: usize,
         scope: &crate::native_funding::ScopeRef,
     ) -> Result<Self, crate::native_funding::Error> {
-        use crate::native_funding::{exact_vec, MapFunding};
+        use crate::native_funding::MapFunding;
         if raw_cap > MAX_SIZE || (raw_cap != 0 && !raw_cap.is_power_of_two()) {
             return Err(crate::native_funding::Error::Capacity);
         }
-        let mut funding =
+        let funding =
             MapFunding::reserve(scope, Self::native_layouts(raw_cap, entry_cap, extra_cap)?)?;
+        Self::allocate_native_funded(raw_cap, entry_cap, extra_cap, funding)
+    }
+    fn allocate_native_funded(
+        raw_cap: usize,
+        entry_cap: usize,
+        extra_cap: usize,
+        mut funding: crate::native_funding::MapFunding,
+    ) -> Result<Self, crate::native_funding::Error> {
+        use crate::native_funding::exact_vec;
         // Each allocation uses precisely the layouts named before construction.
         // Allocation refusal drops no covered backing early: unpublished partial
         // allocations are destroyed first, then the unused charge is released.
@@ -4215,8 +4224,8 @@ impl HeaderMap<HeaderValue> {
             return Err(crate::native_funding::Error::Capacity);
         }
         Ok(crate::native_funding::map_requested_layouts(Self::native_layouts(
-            raw, usable_capacity(raw), extra_values,
-        )?))
+            raw, usable_capacity(raw), extra_values)?,
+        ))
     }
 
     fn native_raw_capacity(keys: usize) -> Result<usize, crate::native_funding::Error> {
@@ -4240,6 +4249,37 @@ impl HeaderMap<HeaderValue> {
         Self::allocate_native(raw, usable_capacity(raw), extra_values, scope)
     }
 
+    /// Only the audited fixed metadata role supplies this constructor witness.
+    /// Source/role validation precedes the same exact existing allocator.
+    pub fn try_with_native_metadata_capacity_request(
+        keys: usize,
+        extras: usize,
+        scope: &crate::native_funding::ScopeRef,
+        source: bytes::native_funding::SourceAllocationRequest<'_>,
+    ) -> Result<Self, crate::native_funding::Error> {
+        let raw = Self::native_raw_capacity(keys)?;
+        if raw > MAX_SIZE {
+            return Err(crate::native_funding::Error::Capacity);
+        }
+        let entries = usable_capacity(raw);
+        let funding = crate::native_funding::MapFunding::reserve_metadata(
+            scope,
+            Self::native_layouts(raw, entries, extras)?,
+            source,
+        )?;
+        Self::allocate_native_funded(raw, entries, extras, funding)
+    }
+
+    /// Read-only strict map/name/value ownership check with no payment,
+    /// attachment or adoption. Static values do not satisfy native byte copies.
+    pub fn has_only_native_scope(&self, scope: &crate::native_funding::ScopeRef) -> bool {
+        match self.native.as_ref() {
+            Some(native) if native.ready && native.scope.is_same_scope(scope) => {},
+            _ => return false,
+        }
+        self.entries.iter().all(|entry| entry.key.has_only_native_scope(scope) && entry.value.has_only_native_scope(scope))
+            && self.extra_values.iter().all(|entry| entry.value.has_only_native_scope(scope))
+    }
     /// Verify all actual values against this exact original, retaining aliases.
     pub fn validate_native_scope(
         &self,
@@ -4397,7 +4437,7 @@ impl HeaderMap<HeaderValue> {
     {
         match self.native.as_ref() {
             Some(native) if !native.scope.is_same_scope(scope) => {
-                return Err(crate::native_funding::Error::ScopeMismatch)
+                return Err(crate::native_funding::Error::ScopeMismatch);
             }
             Some(native) if native.ready => return self.validate_native_scope(scope),
             Some(_) => {}
@@ -4483,7 +4523,8 @@ impl HeaderMap<HeaderValue> {
         Ok(())
     }
 
-    pub(crate) fn matches_native_layouts(actual: &[crate::native_funding::RequestedLayout]) -> bool {
+    pub(crate) fn matches_native_layouts(actual: &[crate::native_funding::RequestedLayout],
+    ) -> bool {
         use crate::native_funding::Role;
         use std::alloc::Layout;
         fn capacity<T>(layout: Layout) -> Option<usize> {

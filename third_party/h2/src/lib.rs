@@ -111,12 +111,13 @@ mod error;
 mod hpack;
 /// Original-prepaid same-writer bootstrap wake; no native source qualification.
 pub mod native_bootstrap;
-pub mod native_current;
 pub mod native_connection_origin;
+pub mod native_current;
 mod native_inner;
-pub mod native_read;
 mod native_message_stage;
 pub mod native_ping;
+mod native_raw_response_metadata;
+pub mod native_read;
 
 #[cfg(not(feature = "unstable"))]
 mod proto;

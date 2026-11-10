@@ -54,7 +54,7 @@ def run_one(work_root, kind, args):
     # The independent harness preserves relative root patches. Its copied
     # source must carry the SAME complete inventoried dependency siblings.
     dependencies = []
-    for dependency in ('bytes', 'http'):
+    for dependency in ('bytes', 'http', 'tokio', 'tokio-util'):
         original = ROOT.parent / dependency
         copied = area / dependency
         shutil.copytree(original, copied, ignore=shutil.ignore_patterns('target', '__pycache__'))

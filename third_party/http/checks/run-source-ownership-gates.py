@@ -17,12 +17,22 @@ def mutate(root,kind):
  if kind=='before-map-payment':
   start=value.index('    fn allocate_native(');end=value.index('    /// Create an empty',start)
   method=value[start:end]
-  payment='        let mut funding =\n            MapFunding::reserve(scope, Self::native_layouts(raw_cap, entry_cap, extra_cap)?)?;\n'
+  payment='        let funding =\n            MapFunding::reserve(scope, Self::native_layouts(raw_cap, entry_cap, extra_cap)?)?;\n        Self::allocate_native_funded(raw_cap, entry_cap, extra_cap, funding)'
+  deferred='        Self::allocate_native_funded(raw_cap, entry_cap, extra_cap, || {\n            MapFunding::reserve(scope, Self::native_layouts(raw_cap, entry_cap, extra_cap)?)\n        })'
   assert method.count(payment)==1
-  method=method.replace(payment,'',1)
+  method=method.replace(payment,deferred,1)
+  signature='        mut funding: crate::native_funding::MapFunding,'
+  assert method.count(signature)==1
+  method=method.replace(signature,'        funding: impl FnOnce() -> Result<crate::native_funding::MapFunding, crate::native_funding::Error>,',1)
   assert method.count('        match allocation {')==1
-  method=method.replace('        match allocation {',payment+'        match allocation {',1)
+  # Actual exact_vec arrays exist before the SAME original payer is called.
+  method=method.replace('        match allocation {','        let mut funding = match funding() {\n            Ok(funding) => funding,\n            Err(error) => { drop(allocation); return Err(error); }\n        };\n        match allocation {',1)
   value=value[:start]+method+value[end:]
+  # Metadata already has its checked original funding before this common
+  # allocator; adapt only its argument, preserving qualification timing.
+  metadata='        Self::allocate_native_funded(raw, entries, extras, funding)'
+  assert value.count(metadata)==1
+  value=value.replace(metadata,'        Self::allocate_native_funded(raw, entries, extras, || Ok(funding))',1)
  elif kind=='early-map-refund':
   start=value.index('impl<T> Drop for HeaderMap<T> {');end=value.index('impl<T: Clone> Clone',start)
   method=value[start:end]

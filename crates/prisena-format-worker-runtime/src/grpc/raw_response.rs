@@ -91,7 +91,14 @@ impl Body for RawEventsBody {
                         this.failed = true;
                         return Poll::Ready(None);
                     };
-                    return Poll::Ready(Some(Ok(Frame::data(NativeRawBodyData::ordinary(bytes)))));
+                    let data = match NativeRawBodyData::try_raw_ordinary(bytes) {
+                        Ok(data) => data,
+                        Err(_unchanged) => {
+                            this.failed = true;
+                            return Poll::Ready(None);
+                        }
+                    };
+                    return Poll::Ready(Some(Ok(Frame::data(data))));
                 }
                 ChannelEvent::Native(mut frame) => {
                     if frame

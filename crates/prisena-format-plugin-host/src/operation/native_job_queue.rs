@@ -19,6 +19,12 @@ pub enum NativeRawJobChannelSourceFamily {
     ReaderWork,
     ReaderThread,
     ReaderParker,
+    MetadataWire,
+    MetadataContentTypeValue,
+    MetadataModeName,
+    MetadataModeValue,
+    MetadataMap,
+    MetadataRecvHeaders,
 }
 pub(super) struct Sender {
     inner: mpsc::UnboundedSender<NativeRawBodyData>,
@@ -91,6 +97,12 @@ pub fn classify_native_raw_job_channel_source_request(
     source: SourceAllocationRequest<'_>,
 ) -> Option<NativeRawJobChannelSourceFamily> {
     use NativeRawJobChannelSourceFamily as F;
+    if matches!(
+        source.operation(),
+        SourceOperation::H2RawResponseMetadata(_)
+    ) {
+        return super::native_raw_open::classify_native_raw_metadata_source_request(source);
+    }
     if source.request().ipc != IpcCharge::Control {
         return None;
     }

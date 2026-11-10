@@ -37,6 +37,19 @@ pub(crate) fn watch_all(actual: &[(usize, Layout)]) {
     }
     ACTIVE.store(actual.len(), Ordering::SeqCst);
 }
+pub(crate) fn watch_is_active() -> bool {
+    ACTIVE.load(Ordering::SeqCst) != 0
+}
+/// A live exact allocation, not a different or already-freed watch target.
+pub(crate) fn watching_exact_live(pointer: usize, layout: Layout) -> bool {
+    let count = ACTIVE.load(Ordering::SeqCst);
+    (0..count).any(|index| {
+        POINTER[index].load(Ordering::SeqCst) == pointer
+            && SIZE[index].load(Ordering::SeqCst) == layout.size()
+            && ALIGN[index].load(Ordering::SeqCst) == layout.align()
+            && !FREED[index].load(Ordering::SeqCst)
+    })
+}
 pub(crate) fn watched_allocation_freed() -> bool {
     let count = ACTIVE.load(Ordering::SeqCst);
     count > 0

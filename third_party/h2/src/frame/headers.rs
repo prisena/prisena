@@ -88,6 +88,7 @@ pub struct Iter {
 
 #[derive(Debug)]
 struct HeaderBlock {
+    metadata: Option<crate::native_raw_response_metadata::PreflightedMetadataFrame>,
     native_read_binding: Option<crate::native_read::NativeCurrentReadBinding>,
     native_scope: Option<bytes::native_funding::ScopeRef>,
     /// The decoded header fields
@@ -129,6 +130,42 @@ impl Eq for HeaderBlock {}
 // ===== impl Headers =====
 
 impl Headers {
+    /// Only the sealed fixed-metadata decoder constructs this paired map/tag.
+    pub(crate) fn from_fixed_metadata(
+        head: Head,
+        decoded: crate::native_raw_response_metadata::DecodedMetadataHeaders,
+    ) -> Self {
+        let (fields, role) = decoded.into_parts();
+        let scope = role.scope().clone();
+        Self {
+            stream_id: head.stream_id(),
+            stream_dep: None,
+            flags: HeadersFlag(head.flag()),
+            header_block: HeaderBlock {
+                metadata: Some(role),
+                native_read_binding: None,
+                native_scope: Some(scope),
+                field_size: calculate_headermap_size(&fields) + ":status".len() + "200".len() + 32,
+                fields,
+                is_over_size: false,
+                pseudo: Pseudo::response(StatusCode::OK),
+            },
+        }
+    }
+    // Adversarial unit injection only. Production exposes no metadata field
+    // mutator and accepts only DecodedMetadataHeaders from the sealed decoder.
+    #[cfg(test)]
+    pub(crate) fn metadata_fields_mut_for_test(&mut self) -> &mut HeaderMap { &mut self.header_block.fields }
+    pub(crate) fn native_metadata(
+        &self,
+    ) -> Option<&crate::native_raw_response_metadata::PreflightedMetadataFrame> {
+        self.header_block.metadata.as_ref()
+    }
+    pub(crate) fn take_native_metadata(
+        &mut self,
+    ) -> Option<crate::native_raw_response_metadata::PreflightedMetadataFrame> {
+        self.header_block.metadata.take()
+    }
     pub(crate) fn native_write_payload_capacity(&self) -> Result<usize, Error> {
         self.header_block.native_hpack_capacity()
     }
@@ -139,6 +176,7 @@ impl Headers {
             stream_id,
             stream_dep: None,
             header_block: HeaderBlock {
+                metadata: None,
                 native_read_binding: None,
                 native_scope: None,
                 field_size: calculate_headermap_size(&fields),
@@ -158,6 +196,7 @@ impl Headers {
             stream_id,
             stream_dep: None,
             header_block: HeaderBlock {
+                metadata: None,
                 native_read_binding: None,
                 native_scope: None,
                 field_size: calculate_headermap_size(&fields),
@@ -239,6 +278,7 @@ impl Headers {
             stream_id: head.stream_id(),
             stream_dep,
             header_block: HeaderBlock {
+                metadata: None,
                 native_read_binding: None,
                 native_scope: scope.cloned(),
                 fields: match scope {
@@ -299,6 +339,9 @@ impl Headers {
         mut self,
         scope: &bytes::native_funding::ScopeRef,
     ) -> Result<Self, Error> {
+        if self.header_block.metadata.is_some() {
+            return Err(Error::MalformedMessage);
+        }
         self.header_block
             .fields
             .validate_native_scope(scope)
@@ -465,6 +508,7 @@ impl PushPromise {
         PushPromise {
             flags: PushPromiseFlag::default(),
             header_block: HeaderBlock {
+                metadata: None,
                 native_read_binding: None,
                 native_scope: None,
                 field_size: calculate_headermap_size(&fields),
@@ -572,6 +616,7 @@ impl PushPromise {
         let frame = PushPromise {
             flags,
             header_block: HeaderBlock {
+                metadata: None,
                 native_read_binding: None,
                 native_scope: scope.cloned(),
                 fields: match scope {

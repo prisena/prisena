@@ -9,6 +9,10 @@ pub(crate) struct ByteStr {
 }
 
 impl ByteStr {
+    pub(crate) fn has_only_native_scope(&self, scope: &crate::native_funding::ScopeRef) -> bool {
+        self.bytes.is_native_funded() && self.bytes.has_only_native_scope(scope)
+    }
+
     pub(crate) fn try_attach_native_scope_request(
         &self,
         scope: &crate::native_funding::ScopeRef,

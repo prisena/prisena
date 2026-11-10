@@ -18,6 +18,7 @@ use crate::loom::sync::atomic::AtomicMut;
 use crate::loom::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 use crate::native_funding::{
     Charge, Error as NativeError, IpcCharge, RequestedLayout, Role, ScopeRef,
+    SourceAllocationRequest, SourceOperation,
 };
 use crate::{Buf, BufMut, Bytes, TryGetError};
 use alloc::alloc::{Layout, alloc, dealloc};
@@ -184,6 +185,52 @@ impl BytesMut {
     ) -> Result<Self, NativeError> {
         let layouts = native_layouts(capacity)?;
         let charge = scope.reserve_optional(&layouts, ipc)?;
+        Self::native_construct_after_charge(capacity, scope, layouts, charge)
+    }
+    /// Exact source-bound constructor for the genuine private metadata role.
+    /// A SourceAllocationRequest is unsafe-created by that audited role, not
+    /// decoded from a peer, capacity, DATA payload or caller label.
+    pub fn try_with_native_metadata_capacity_request(
+        capacity: usize,
+        scope: &ScopeRef,
+        source: SourceAllocationRequest<'_>,
+    ) -> Result<Self, NativeError> {
+        let layouts = native_layouts(capacity)?;
+        let request = source.request();
+        let ipc = [crate::native_funding::IpcSubshare {
+            layout_index: 0,
+            bytes: capacity,
+        }];
+        if capacity == 0
+            || request.ipc != IpcCharge::Subshares(&ipc)
+            || !matches!(
+                source.operation(),
+                SourceOperation::H2RawResponseMetadata(
+                    crate::native_funding::H2RawResponseMetadataPart::Wire
+                        | crate::native_funding::H2RawResponseMetadataPart::ContentTypeValue
+                        | crate::native_funding::H2RawResponseMetadataPart::ModeName
+                        | crate::native_funding::H2RawResponseMetadataPart::ModeValue
+                )
+            )
+            || request.actual.len() != layouts.len()
+            || !request
+                .actual
+                .iter()
+                .zip(&layouts)
+                .all(|(a, b)| a.role == b.role && a.layout == b.layout)
+        {
+            return Err(NativeError::InvalidRequest);
+        }
+        request.total_ipc_bytes()?;
+        let charge = scope.reserve_source_request(source)?;
+        Self::native_construct_after_charge(capacity, scope, layouts, charge)
+    }
+    fn native_construct_after_charge(
+        capacity: usize,
+        scope: &ScopeRef,
+        layouts: [RequestedLayout; 3],
+        charge: Charge,
+    ) -> Result<Self, NativeError> {
         unsafe {
             let invoice = native_alloc::<NativeInvoice>()?;
             let shared = match native_alloc::<Shared>() {
@@ -2805,9 +2852,11 @@ mod native_adoption_quote_tests {
 
 #[cfg(test)]
 mod native_scope_observation_tests {
+    extern crate std;
     use super::*;
     use crate::native_funding::{AllocationOwner, AllocationScope};
-    use std::sync::{Arc,atomic::{AtomicUsize,Ordering}};
+    use std::sync::{Arc,atomic::{AtomicUsize,Ordering},
+    };
     // Finite read-only component oracle, NOT an application original/profile.
     struct CounterScope(AtomicUsize);
     struct CounterPayment;

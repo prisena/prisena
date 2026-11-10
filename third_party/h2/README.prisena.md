@@ -66,11 +66,17 @@ Root's 2026-11-06 component evidence is separate from those open gates:
 - `reader262-genuine-stream-r4-20261106-2.log`: the paired forwarding source's
   strict checks pass. No application payer or native result is implied.
 
-The public independent lock has 53 exact application registry selections. The
-source-test lock has 70 registry selections with only the two explicitly allowed
-upstream test-only packages, env_logger 0.10.2 and quickcheck 1.1.0. The normal
-application cohort is checked independently; original upstream locks remain
-unchanged. Never resolve a fresh latest lock to replace these seeds.
+The independent public and source-test locks preserve exact application
+version/source selections, including the selected inventoried bytes, http,
+tokio 1.53.1 and tokio-util 0.7.19 sources. Source tests retain only the two
+explicitly allowed upstream test-only packages, env_logger 0.10.2 and quickcheck
+1.1.0. The source-gate copies carry those same complete dependency inventories.
+The 2026-11-09 test-cohort alignment changes only the two existing Tokio package
+source/checksum tuples from registry to the already selected inventoried paths;
+all other name/version/source/checksum tuples and application locks remain
+unchanged. The normal application cohort is checked independently; original
+upstream locks remain unchanged. Never resolve a fresh latest lock to replace
+these seeds.
 
 Coordinator-only commands (serial target, jobs 2, incremental 0, disk floor):
 
@@ -181,3 +187,27 @@ paths are unchanged. Actual native backing provenance prevents either native
 input or a native-backed old table entry laundering through ordinary HPACK.
 These fixes still do not qualify containing Request/Stream/queue/task/control
 owners or a positive Source profile; all original caller/retirement gates remain.
+
+
+## Refused initial HEADERS queue rollback (2026-11-09)
+
+A native initial HEADERS Frame Cell or pointer-array funding refusal can occur
+AFTER the new stream joins `pending_open`, before any public stream reference
+exists. The unchanged caller then unlinks/removes that stream. The send error
+path now rolls back only the tail membership added by that same locked call;
+earlier pending streams, stream counts and all funding refusals are preserved.
+The success-path queue ordering and wake behavior are unchanged.
+
+The source-private `actual_new_headers_source_refusal` regressions exercise real
+`Send::send_headers`, the real caller's unlink/remove, then EOF/drop queue cleanup.
+They cover an empty queue, earlier pending HEADERS, initial pointer-array refusal
+and growth refusal with four earlier Opens. Both Frame Cell cases reproduced a
+dangling Store key before the fix. These isolated source checks do not qualify an
+application original, Source profile, full Reader or native acceptance.
+
+Run these explicitly as well as the independent public checks and existing
+source-gate positive/mutant cases (whose filter targets bootstrap tests):
+
+```sh
+cargo +1.98.1 test --manifest-path third_party/h2/checks/source-tests/Cargo.toml --offline --locked actual_new_headers_source_refusal -- --test-threads=1
+```

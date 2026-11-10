@@ -73,3 +73,5 @@ app_graph_windows_sys_0_61_2 = { package = "windows-sys", version = "=0.61.2", d
 [patch.crates-io]
 bytes={path="../../bytes"}
 http={path="../../http"}
+tokio={path="../../tokio"}
+tokio-util={path="../../tokio-util"}

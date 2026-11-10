@@ -75,6 +75,12 @@ struct Construction {
     receiver: Receiver,
 }
 impl Sender {
+    // Refusal marker from this private reply constructor's actual alias route;
+    // a generic Prepared sequence is not this source-owned native route.
+    pub(super) fn has_native_source_route(&self) -> bool {
+        self.route.prepared != 0
+    }
+
     pub(super) fn send(mut self, answer: Answer) -> Result<(), Answer> {
         self.inner.take().expect("live reply sender").send(answer)
     }
@@ -122,6 +128,14 @@ pub(super) fn ordinary_channel() -> (Sender, Receiver) {
             native_scope: None,
         },
     )
+}
+// Refusal-only fixture: the real private route marker is exercised without
+// claiming native allocation, original payment or Source qualification.
+#[cfg(test)]
+pub(super) fn refusal_route_channel(prepared: u64) -> (Sender, Receiver) {
+    let (mut sender, receiver) = ordinary_channel();
+    sender.route = AliasRoute::new(Weak::new(), prepared);
+    (sender, receiver)
 }
 pub fn native_job_reply_requested_layout() -> Result<RequestedLayout, E> {
     Ok(RequestedLayout {

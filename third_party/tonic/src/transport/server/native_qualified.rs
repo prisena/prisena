@@ -281,6 +281,7 @@ impl Server<Identity> {
         let mut builder = hyper::server::conn::http2::Builder::new(NativeServerExecutor);
         builder
             .native_current_read_hook(hook)
+            .auto_date_header(false)
             .timer(TokioTimer::new())
             .initial_connection_window_size(self.init_connection_window_size)
             .initial_stream_window_size(self.init_stream_window_size)

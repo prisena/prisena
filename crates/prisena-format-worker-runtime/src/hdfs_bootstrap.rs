@@ -45,6 +45,26 @@ impl HdfsBootstrapScope {
             .unwrap();
         (counter.live, counter.ipc, counter.fault)
     }
+    #[cfg(test)]
+    pub(crate) fn reserve_remaining_source_for_test(
+        &self,
+    ) -> Result<HdfsBootstrapLoan, HdfsExecutionError> {
+        let remaining = {
+            let scope = self.0.as_ref().ok_or(HdfsExecutionError::Invariant)?;
+            let counter = scope
+                .counter
+                .lock()
+                .map_err(|_| HdfsExecutionError::Invariant)?;
+            scope
+                .live_capacity
+                .checked_sub(counter.live)
+                .ok_or(HdfsExecutionError::Invariant)?
+        };
+        self.reserve(
+            Layout::from_size_align(remaining, 1).map_err(|_| HdfsExecutionError::Capacity)?,
+            0,
+        )
+    }
     pub(crate) fn belongs_to_original(&self, original: &crate::HdfsExecutionHandle) -> bool {
         self.0
             .as_ref()

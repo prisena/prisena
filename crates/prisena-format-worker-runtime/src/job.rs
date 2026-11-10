@@ -1446,6 +1446,15 @@ pub(crate) trait NativeServerOriginSink: Send + Sync {
     ) -> Result<(), tonic::transport::server::NativeCurrentReadError> {
         Err(tonic::transport::server::NativeCurrentReadError)
     }
+    fn process_raw_response_control_base(
+        &self,
+        _origin: &tonic::transport::server::NativeConnectionOrigin,
+    ) -> Result<
+        bytes::native_funding::ConnectionControlScopeRef,
+        tonic::transport::server::NativeCurrentReadError,
+    > {
+        Err(tonic::transport::server::NativeCurrentReadError)
+    }
     fn check_raw_stage_proof(
         &self,
         _lane: tonic::transport::server::NativeServerLane,
@@ -7619,6 +7628,24 @@ unsafe impl tonic::transport::server::NativeCurrentReadResolver for JobRuntime {
         self.check_native_server_origin(lane)?;
         match lane {
             tonic::transport::server::NativeServerLane::Control => Ok(None),
+            tonic::transport::server::NativeServerLane::Bulk => self.expected_write_scope(id),
+        }
+    }
+    fn expected_header_write_scope_on_server(
+        &self,
+        lane: tonic::transport::server::NativeServerLane,
+        id: u32,
+    ) -> Result<
+        Option<bytes::native_funding::ScopeRef>,
+        tonic::transport::server::NativeCurrentReadError,
+    > {
+        self.check_native_server_origin(lane)?;
+        match lane {
+            tonic::transport::server::NativeServerLane::Control => {
+                // Independent writer expectation: actual registry binding and
+                // canonical process source, not a HeaderMap or received scope.
+                self.process_raw_response_header_write_scope(id)
+            }
             tonic::transport::server::NativeServerLane::Bulk => self.expected_write_scope(id),
         }
     }

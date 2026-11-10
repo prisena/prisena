@@ -1166,6 +1166,30 @@ impl HeaderName {
             }
         }
     }
+    /// Consume only already-native-owned lowercase bytes. This allocates no
+    /// new backing and never adopts an ordinary/foreign alias or normalizes IO.
+    pub fn try_from_owned_native_lowercase_bytes(
+        bytes: Bytes,
+        scope: &crate::native_funding::ScopeRef,
+    ) -> Result<Self, crate::native_funding::Error> {
+        if !bytes.is_native_funded() || !bytes.has_only_native_scope(scope) {
+            return Err(crate::native_funding::Error::ScopeMismatch);
+        }
+        if bytes.iter().any(|byte| byte.is_ascii_uppercase()) {
+            return Err(crate::native_funding::Error::InvalidName);
+        }
+        let mut storage = uninit_u8_array();
+        let parsed = parse_hdr(&bytes, &mut storage, &HEADER_CHARS)
+            .map_err(|_| crate::native_funding::Error::InvalidName)?;
+        match parsed.inner {
+            Repr::Standard(standard) => Ok(standard.into()),
+            Repr::Custom(MaybeLower { lower: true, .. }) => {
+                let text = unsafe { ByteStr::from_utf8_unchecked(bytes) };
+                Ok(Custom(text).into())
+            }
+            _ => Err(crate::native_funding::Error::InvalidName),
+        }
+    }
     /// Parse a lowercase HTTP/2 name with explicit original IPC attribution.
     /// Uppercase and invalid token bytes refuse before any native constructor;
     /// unlike the general native constructor this never normalizes peer input.
@@ -1214,6 +1238,14 @@ impl HeaderName {
         scope: &crate::native_funding::ScopeRef,
     ) -> Result<Self, crate::native_funding::Error> {
         Self::try_from_native_bytes(self.as_str().as_bytes(), scope)
+    }
+    /// Read-only exclusive ownership check. Builtin names are allocation-free;
+    /// custom ordinary, foreign or mixed aliases refuse without attachment.
+    pub fn has_only_native_scope(&self, scope: &crate::native_funding::ScopeRef) -> bool {
+        match &self.inner {
+            Repr::Standard(_) => true,
+            Repr::Custom(custom) => custom.0.has_only_native_scope(scope),
+        }
     }
     /// Attach full actual native dynamic backing, or an allocation-free standard.
     pub fn try_attach_native_scope(
@@ -1973,7 +2005,7 @@ mod tests {
     #[should_panic]
     fn test_from_static_custom_long_symbol() {
         HeaderName::from_static(
-            "longer-than-63--thisheader{}{}{}{}islongerthansixtythreecharactersandthushandleddifferent"
+            "longer-than-63--thisheader{}{}{}{}islongerthansixtythreecharactersandthushandleddifferent",
         );
     }
 

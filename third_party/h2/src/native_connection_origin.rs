@@ -43,10 +43,22 @@ pub(crate) trait SourceOrigin: Send + Sync + 'static {
         wake: crate::native_bootstrap::BootstrapWake,
     ) -> Result<(), crate::native_bootstrap::BootstrapWake>;
 
+    fn install_raw_response_header_scope(
+        &self, stream: u32, scope: &bytes::native_funding::ScopeRef,
+        base: &bytes::native_funding::ConnectionControlScopeRef,
+    ) -> Result<(), crate::native_read::NativeCurrentReadError>;
+
     fn before_client_frame(
         &self,
         header: &[u8; 9],
-    ) -> Result<Option<bytes::native_funding::ScopeRef>, crate::native_read::NativeCurrentReadError>;
+    ) -> Result<
+        crate::native_raw_response_metadata::ClientFramePlan,
+        crate::native_read::NativeCurrentReadError,
+    >;
+    fn finish_client_metadata(
+        &self,
+        frame: &crate::native_raw_response_metadata::PreflightedMetadataFrame,
+    ) -> Result<(), crate::native_read::NativeCurrentReadError>;
     fn native_ping_staging_scope(
         &self,
     ) -> Result<Option<bytes::native_funding::ScopeRef>, crate::native_read::NativeCurrentReadError>;
@@ -123,6 +135,16 @@ impl NativeConnectionOrigin {
     pub fn notify_raw_read_ready(&self) -> Result<(), crate::native_read::NativeCurrentReadError> {
         self.source.notify_raw_read_ready()
     }
+    pub(crate) fn install_raw_response_header_scope(
+        &self, expected: &Self, stream: u32, scope: &bytes::native_funding::ScopeRef,
+        base: &bytes::native_funding::ConnectionControlScopeRef,
+    ) -> Result<(), crate::native_read::NativeCurrentReadError> {
+        if !self.is_same_connection(expected) {
+            return Err(crate::native_read::NativeCurrentReadError);
+        }
+        self.source.install_raw_response_header_scope(stream, scope, base)
+    }
+
     pub(crate) fn install_raw_read_resolver(
         &self,
         stream: u32,
@@ -247,12 +269,29 @@ impl NativeConnectionOrigin {
 
     // Actual same Inner/stream source lookup BEFORE any client payload buffer,
     // HPACK/header/Frame constructors. No first pending or caller-supplied scope.
+    pub(crate) fn finish_client_metadata(
+        &self,
+        frame: &crate::native_raw_response_metadata::PreflightedMetadataFrame,
+    ) -> Result<(), crate::native_read::NativeCurrentReadError> {
+        if !frame.same_issuer(self) {
+            return Err(crate::native_read::NativeCurrentReadError);
+        }
+        self.source.finish_client_metadata(frame)
+    }
     pub(crate) fn before_client_frame(
         &self,
         header: &[u8; 9],
-    ) -> Result<Option<bytes::native_funding::ScopeRef>, crate::native_read::NativeCurrentReadError>
+    ) -> Result<
+        crate::native_raw_response_metadata::ClientFramePlan, crate::native_read::NativeCurrentReadError,
+    >
     {
-        self.source.before_client_frame(header)
+        let mut plan = self.source.before_client_frame(header)?;
+        if let crate::native_raw_response_metadata::ClientFramePlan::Metadata(frame) = &mut plan {
+            frame
+                .bind_issuer(self)
+                .map_err(|_| crate::native_read::NativeCurrentReadError)?;
+        }
+        Ok(plan)
     }
     /// Exact source current families ONLY: wake Cell contains full17B envelope;
     /// NativePing/PONG current Cell contains opaque8B and SAME scope/fee. These
@@ -427,5 +466,36 @@ impl NativeConnectionOrigin {
         header_list_bytes: usize,
     ) -> Result<[usize; 3], bytes::native_funding::Error> {
         crate::codec::native_read_source_capacities(header_list_bytes)
+    }
+}
+
+impl NativeConnectionOrigin {
+    /// Pure fixed producer schema/source quantities, never a metadata role.
+    pub const fn raw_response_metadata_fields() -> [(&'static str, &'static str); 2] {
+        crate::native_raw_response_metadata::NativeRunJobsResponseMetadata::FIELDS
+    }
+    /// Fixed metadata producer field name; a quantity helper grants no role.
+    pub const fn raw_response_metadata_mode_name() -> &'static str {
+        crate::native_raw_response_metadata::NativeRunJobsResponseMetadata::MODE_NAME
+    }
+    /// Source-derived maximum wire and HPACK capacities for the fixed metadata.
+    pub fn raw_response_metadata_encoded_capacities()
+    -> Result<[usize; 2], bytes::native_funding::Error> {
+        crate::native_raw_response_metadata::NativeRunJobsResponseMetadata::encoded_capacities()
+    }
+    /// Complete source getter for each fixed metadata wire or field backing.
+    pub fn raw_response_metadata_receive_bytes_layouts()
+    -> Result<[[bytes::native_funding::RequestedLayout; 3]; 4], bytes::native_funding::Error> {
+        crate::native_raw_response_metadata::NativeRunJobsResponseMetadata::receive_bytes_layouts()
+    }
+    /// Complete source getter for the one preflighted two-key metadata map.
+    pub fn raw_response_metadata_receive_maps()
+    -> Result<[[http::native_funding::RequestedLayout; 4]; 1], http::native_funding::Error> {
+        crate::native_raw_response_metadata::NativeRunJobsResponseMetadata::receive_map_layouts()
+    }
+    /// Maximum overlapping wire and field byte IPC for the same original.
+    pub fn raw_response_metadata_receive_ipc_bytes() -> Result<usize, bytes::native_funding::Error>
+    {
+        crate::native_raw_response_metadata::NativeRunJobsResponseMetadata::receive_ipc_bytes()
     }
 }

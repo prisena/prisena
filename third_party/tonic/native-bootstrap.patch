@@ -4146,7 +4146,7 @@
          let max_frame_size = self.max_frame_size;
          let http2_only = !self.accept_http1;
  
-@@ -823,6 +866,26 @@
+@@ -823,6 +866,29 @@
  
              builder
          };
@@ -4155,6 +4155,9 @@
 +            let mut builder = hyper::server::conn::http2::Builder::new(TokioExecutor::new());
 +            builder
 +                .native_current_read_hook(hook)
++                // The fixed native caller prepaid its exact HTTP metadata;
++                // optional Date must not invoke an ordinary HeaderMap mutation.
++                .auto_date_header(false)
 +                .timer(TokioTimer::new())
 +                .initial_connection_window_size(init_connection_window_size)
 +                .initial_stream_window_size(init_stream_window_size)
@@ -4173,7 +4176,7 @@
  
          let (signal_tx, signal_rx) = tokio::sync::watch::channel(());
          let signal_tx = Arc::new(signal_tx);
-@@ -859,7 +922,11 @@
+@@ -859,7 +925,11 @@
                      let hyper_io = TokioIo::new(io);
                      let hyper_svc = TowerToHyperService::new(req_svc.map_request(|req: Request<Incoming>| req.map(Body::new)));
  
@@ -4186,7 +4189,7 @@
                  }
              }
          }
-@@ -966,6 +1033,67 @@
+@@ -966,6 +1036,67 @@
      });
  }
  
@@ -4254,7 +4257,7 @@
  #[cfg(feature = "router")]
  impl<L> Router<L> {
      pub(crate) fn new(server: Server<L>, routes: Routes) -> Self {
-@@ -1276,6 +1404,11 @@
+@@ -1276,6 +1407,11 @@
      }
  }
  
@@ -4268,7 +4271,7 @@
      use super::*;
 --- /dev/null
 +++ b/src/transport/server/native_qualified.rs
-@@ -0,0 +1,332 @@
+@@ -0,0 +1,333 @@
 +//! Fixed qualified server task sources. Quantities and trait bounds never
 +//! supply an epoch original or qualify an arbitrary service/Future.
 +use super::*;
@@ -4552,6 +4555,7 @@
 +        let mut builder = hyper::server::conn::http2::Builder::new(NativeServerExecutor);
 +        builder
 +            .native_current_read_hook(hook)
++            .auto_date_header(false)
 +            .timer(TokioTimer::new())
 +            .initial_connection_window_size(self.init_connection_window_size)
 +            .initial_stream_window_size(self.init_stream_window_size)
@@ -4603,7 +4607,7 @@
 +}
 --- /dev/null
 +++ b/src/transport/server/native_raw_body_data.rs
-@@ -0,0 +1,132 @@
+@@ -0,0 +1,172 @@
 +//! Fixed, affine data for the private existing RunJobs transport. The actual
 +//! caller prepays the concrete owner Box; this module allocates no carrier.
 +use bytes::{native_funding::ScopeRef, Buf, Bytes};
@@ -4652,6 +4656,13 @@
 +        Self {
 +            inner: Inner::Ordinary(bytes),
 +        }
++    }
++    /// Raw-message producers may wrap only genuinely ordinary byte storage.
++    /// Funded-native backing is returned unchanged; it needs the actual
++    /// affine source-owner path. The ordinary fixed-current codec API is unchanged.
++    pub fn try_raw_ordinary(bytes: Bytes) -> Result<Self, Bytes> {
++        if bytes.is_native_funded() { return Err(bytes); }
++        Ok(Self::ordinary(bytes))
 +    }
 +    /// Adopt an already paid actual source Box without another allocation.
 +    /// A mismatching original returns the SAME affine owner for safe finalization.
@@ -4736,9 +4747,42 @@
 +pub fn native_raw_body_encoder_requested_layouts() -> [bytes::native_funding::RequestedLayout; 2] {
 +    hyper::server::conn::http2::native_h2_encoder_current_requested_layouts::<NativeRawBodyData>()
 +}
++
++#[cfg(test)]
++mod raw_ordinary_tests {
++    use super::*;
++    use bytes::native_funding::{AllocationOwner,AllocationRequest,AllocationScope,Charge,Error,RequestedLayout};
++    use std::sync::{Arc,atomic::{AtomicUsize,Ordering}};
++    struct Original(Arc<AtomicUsize>);
++    struct Paid(Arc<AtomicUsize>);
++    unsafe impl AllocationOwner for Paid {
++        fn destroy(self:Box<Self>) {
++            #[inline(never)] #[allow(clippy::boxed_local)] fn unbox(value:Box<Paid>)->Paid{*value}
++            let paid=unbox(self);paid.0.fetch_sub(1,Ordering::SeqCst);
++        }
++    }
++    unsafe impl AllocationScope for Original {
++        fn reserve(&self,_:&[RequestedLayout])->Result<Charge,Error>{Err(Error::Refused)}
++        fn reserve_request(self:Arc<Self>,request:AllocationRequest<'_>)->Result<Charge,Error>{
++            request.total_ipc_bytes()?;self.0.fetch_add(1,Ordering::SeqCst);
++            Ok(unsafe{Charge::from_prepaid_owner(Box::new(Paid(self.0.clone())))})
++        }
++    }
++    #[test]
++    fn raw_ordinary_wrapper_refuses_funded_alias_without_scope_laundering_or_new_invoice() {
++        let live=Arc::new(AtomicUsize::new(0));let scope=unsafe{ScopeRef::from_prepaid_scope(Arc::new(Original(live.clone())))};
++        let shares=[bytes::native_funding::IpcSubshare{layout_index:0,bytes:6}];
++        let bytes=bytes::BytesMut::try_copy_native_request(b"native",&scope,bytes::native_funding::IpcCharge::Subshares(&shares)).unwrap().freeze();
++        let alias=bytes.clone();let pointer=bytes.as_ptr();let before=live.load(Ordering::SeqCst);
++        let returned=match NativeRawBodyData::try_raw_ordinary(bytes){Err(value)=>value,Ok(_)=>panic!("native backing cannot become ordinary raw data")};
++        assert_eq!(returned.as_ptr(),pointer);assert!(returned.has_only_native_scope(&scope));assert_eq!(live.load(Ordering::SeqCst),before);
++        drop(returned);assert_eq!(live.load(Ordering::SeqCst),before);drop(alias);assert_eq!(live.load(Ordering::SeqCst),0);
++        let ordinary=NativeRawBodyData::try_raw_ordinary(Bytes::from_static(b"ordinary")).unwrap();assert!(ordinary.native_scope().is_none());
++    }
++}
 --- /dev/null
 +++ b/src/transport/server/native_source.rs
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,92 @@
 +//! Fixed source-native transport seam: preserve the actual affine response Buf
 +//! and raw Incoming request through the existing direct-H2 connection task.
 +//! No generic service/body trait bound grants source, payment or reader rights.
@@ -4802,6 +4846,7 @@
 +        let hook=self.native_current_read.ok_or(NativeSourceServerError::Configuration)?;
 +        let mut builder=hyper::server::conn::http2::Builder::new(TokioExecutor::new());
 +        builder.native_current_read_hook(hook)
++            .auto_date_header(false)
 +            .timer(TokioTimer::new())
 +            .initial_connection_window_size(self.init_connection_window_size)
 +            .initial_stream_window_size(self.init_stream_window_size)

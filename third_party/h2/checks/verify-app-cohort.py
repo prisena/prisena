@@ -12,5 +12,5 @@ def main():
   if x['name']=='h2':assert x['version']=='0.4.15' and 'source' not in x;continue
   assert (x['name'],x['version'],x.get('source'),x.get('checksum')) in approved, f'not exact application dependency: {x["name"]} {x["version"]}'
   tested+=1
- print(f'{tested} independent registry packages match actual application version/source/checksum; no feature/artifact/caller/native qualification')
+ print(f'{tested} independent dependency packages match actual application version/source/checksum; no feature/artifact/caller/native qualification')
 if __name__=='__main__':main()

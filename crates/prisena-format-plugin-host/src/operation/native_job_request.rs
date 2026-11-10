@@ -159,7 +159,11 @@ pub(super) fn ordinary_registration(
             copy.descriptor_ticket.as_deref(),
         ),
         Some(source_authority::Scope::Remote(remote)) => {
-            if submit.connection_revision.as_deref() != remote.connection_revision.as_deref() {
+            if submit
+                .connection_revision
+                .as_deref()
+                .is_some_and(|revision| Some(revision) != remote.connection_revision.as_deref())
+            {
                 return Err(E::InvalidRequest);
             }
             (
@@ -184,20 +188,39 @@ pub(super) fn ordinary_registration(
         ),
         None => return Err(E::InvalidRequest),
     };
-    if submit
-        .source_authority
-        .as_ref()
-        .is_some_and(|authority| authority.source_reference != submit.source_reference)
+    if submit.source_authority.as_ref().is_some_and(|authority| {
+        authority.scope.is_none()
+            || authority.source_reference.is_none()
+            || submit
+                .source_reference
+                .as_deref()
+                .is_some_and(|source| Some(source) != authority.source_reference.as_deref())
+    }) {
+        return Err(E::InvalidRequest);
+    }
+    if matches!(
+        role,
+        OrdinaryRole::LocalDescriptor | OrdinaryRole::CapturedCopyDescriptor
+    ) && submit.connection_revision.is_some()
     {
         return Err(E::InvalidRequest);
     }
+    // Existing Open semantics carry source/revision in the actual authority;
+    // session requests retain their existing top-level correlation. This is
+    // routing data only and cannot substitute for held authority validation.
+    let source_reference = submit
+        .source_authority
+        .as_ref()
+        .map_or(submit.source_reference.as_deref(), |authority| {
+            authority.source_reference.as_deref()
+        });
     let registration = Registration {
         role,
         request: request.request,
         connection_epoch: epoch,
         body_bytes,
         body_sha256,
-        source_reference: submit.source_reference.as_deref(),
+        source_reference,
         selector,
         operation_key: submit.operation_key.as_deref(),
         window: submit.owner.as_ref().and_then(|o| o.window_id.as_deref()),
@@ -296,7 +319,8 @@ pub(super) fn freeze(
             unsafe { NativeRawBodyData::try_from_source_owned(owner, scope) }
                 .map_err(|_| E::PermissionDenied)?
         }
-        (None, None) => NativeRawBodyData::ordinary(Bytes::from(bytes)),
+        (None, None) => NativeRawBodyData::try_raw_ordinary(Bytes::from(bytes))
+            .map_err(|_unchanged| E::PermissionDenied)?,
         _ => return Err(E::ProtocolFailure),
     };
     Ok(FrozenRequest { data, registration })
@@ -491,6 +515,135 @@ impl super::WorkerConnection {
 mod tests {
     use super::*;
     use prisena_format_plugin_contract::grpc_wire::{OwnerReference, SubmitJobRequest};
+    #[test]
+    fn ordinary_open_registration_uses_authority_correlation_without_top_level_session_fields() {
+        use prisena_format_plugin_contract::grpc_wire::{
+            LocalSourceAuthority, LocalSourceForm, OwnerKind, SourceAuthority,
+        };
+        let ticket = "0123456789abcdef0123456789abcdef";
+        let request = JobRequest {
+            request: 1,
+            body: Some(job_request::Body::Submit(Box::new(SubmitJobRequest {
+                owner: Some(OwnerReference {
+                    kind: OwnerKind::Open as i32,
+                    window_id: Some("window".into()),
+                    owner_id: Some("opening".into()),
+                }),
+                operation_key: Some("parquet.open".into()),
+                source_reference: None,
+                connection_revision: None,
+                source_authority: Some(SourceAuthority {
+                    source_reference: Some("source".into()),
+                    scope: Some(source_authority::Scope::Local(LocalSourceAuthority {
+                        form: LocalSourceForm::StandaloneFile as i32,
+                        descriptor_ticket: Some(ticket.into()),
+                        ..Default::default()
+                    })),
+                }),
+                ..Default::default()
+            }))),
+        };
+        let frame = ordinary_registration(&request, 2, 1, [1; 32])
+            .expect("ordinary Open correlation belongs to its actual authority");
+        let role = Registration::decode(&frame).unwrap();
+        assert_eq!(role.source_reference, Some("source"));
+        assert_eq!(role.selector, Some(ticket));
+        assert_eq!(role.role, OrdinaryRole::LocalDescriptor);
+    }
+
+    fn open_with_authority(scope: source_authority::Scope) -> JobRequest {
+        use prisena_format_plugin_contract::grpc_wire::{OwnerKind, SourceAuthority};
+        JobRequest {
+            request: 1,
+            body: Some(job_request::Body::Submit(Box::new(SubmitJobRequest {
+                owner: Some(OwnerReference {
+                    kind: OwnerKind::Open as i32,
+                    window_id: Some("window".into()),
+                    owner_id: Some("opening".into()),
+                }),
+                operation_key: Some("format.open".into()),
+                source_reference: None,
+                connection_revision: None,
+                source_authority: Some(SourceAuthority {
+                    source_reference: Some("source".into()),
+                    scope: Some(scope),
+                }),
+                ..Default::default()
+            }))),
+        }
+    }
+    #[test]
+    fn ordinary_open_registration_captured_copy_uses_actual_authority_correlation() {
+        let request = open_with_authority(source_authority::Scope::CapturedCopy(Box::new(
+            prisena_format_plugin_contract::grpc_wire::CapturedCopySourceAuthority {
+                descriptor_ticket: Some("0123456789abcdef0123456789abcdef".into()),
+                ..Default::default()
+            },
+        )));
+        let frame = ordinary_registration(&request, 2, 1, [1; 32]).unwrap();
+        let role = Registration::decode(&frame).unwrap();
+        assert_eq!(role.role, OrdinaryRole::CapturedCopyDescriptor);
+        assert_eq!(role.source_reference, Some("source"));
+    }
+    #[test]
+    fn ordinary_open_registration_remote_uses_authority_revision_without_session_correlation() {
+        let request = open_with_authority(source_authority::Scope::Remote(Box::new(
+            prisena_format_plugin_contract::grpc_wire::RemoteSourceAuthority {
+                connection_revision: Some("revision".into()),
+                ..Default::default()
+            },
+        )));
+        let frame = ordinary_registration(&request, 2, 1, [1; 32]).unwrap();
+        let role = Registration::decode(&frame).unwrap();
+        assert_eq!(role.role, OrdinaryRole::RemoteGrant);
+        assert_eq!(role.source_reference, Some("source"));
+        assert_eq!(role.selector, Some("revision"));
+    }
+    #[test]
+    fn ordinary_open_registration_conflicts_missing_authority_and_reader_range_do_not_downgrade() {
+        let local = source_authority::Scope::Local(
+            prisena_format_plugin_contract::grpc_wire::LocalSourceAuthority {
+                descriptor_ticket: Some("0123456789abcdef0123456789abcdef".into()),
+                ..Default::default()
+            },
+        );
+        let mut request = open_with_authority(local);
+        let Some(job_request::Body::Submit(submit)) = request.body.as_mut() else {
+            panic!("fixture submit")
+        };
+        submit.source_reference = Some("foreign-source".into());
+        assert!(ordinary_registration(&request, 2, 1, [1; 32]).is_err());
+        let mut request = open_with_authority(source_authority::Scope::Remote(Box::new(
+            prisena_format_plugin_contract::grpc_wire::RemoteSourceAuthority {
+                connection_revision: Some("revision".into()),
+                ..Default::default()
+            },
+        )));
+        let Some(job_request::Body::Submit(submit)) = request.body.as_mut() else {
+            panic!("fixture submit")
+        };
+        submit.connection_revision = Some("foreign-revision".into());
+        assert!(ordinary_registration(&request, 2, 1, [1; 32]).is_err());
+        let mut local_open =
+            open_with_authority(source_authority::Scope::Local(Default::default()));
+        let Some(job_request::Body::Submit(submit)) = local_open.body.as_mut() else {
+            panic!("fixture submit")
+        };
+        submit.connection_revision = Some("unexpected-local-revision".into());
+        assert!(ordinary_registration(&local_open, 2, 1, [1; 32]).is_err());
+        let mut missing = open_with_authority(source_authority::Scope::Local(Default::default()));
+        let Some(job_request::Body::Submit(submit)) = missing.body.as_mut() else {
+            panic!("fixture submit")
+        };
+        submit.source_authority = None;
+        submit.source_reference = Some("source".into());
+        assert!(ordinary_registration(&missing, 2, 1, [1; 32]).is_err());
+        let request = open_with_authority(source_authority::Scope::ReaderRange(Box::default()));
+        assert_eq!(
+            ordinary_registration(&request, 2, 1, [1; 32]),
+            Err(E::PermissionDenied)
+        );
+    }
     #[test]
     fn actual_source_free_submit_freezes_full_body_and_matching_management_record() {
         let submit = SubmitJobRequest {
