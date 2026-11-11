@@ -294,5 +294,142 @@ fn partition(info: &SourceInfo, readiness: [u8; 32], job: &str) -> FormatPartiti
     }
 }
 
+#[cfg(test)]
+#[test]
+fn reader_partition_preserves_original_operation_and_shorter_generation_deadlines() {
+    use prisena_format_plugin_contract::{
+        hdfs_reader::{Bootstrap, BootstrapSpec, Budget, Endpoint, EndpointRole, Operation},
+        hdfs_reader_source::{
+            DnShare, Grant, LegacyNnShare, LegacyNnShares, RpcShare, TransportShares,
+        },
+        reader_partition::PARTITION_GRANT_BYTES,
+        reader_range,
+    };
+
+    let now = crate::source_range::monotonic_ns().unwrap();
+    let mut source = info();
+    source.operation_deadline_ns = now + 60_000_000_000;
+    let generation = now + 15_000_000_000;
+    let job = "job-original";
+    let readiness = [12; 32];
+    let (owner, _custody) = HdfsExecutionOwner::import_native_prejob_original(
+        profile(),
+        &source,
+        CancellationToken::new(),
+        CancellationToken::new(),
+    )
+    .unwrap();
+    owner.bind_actual_job(job).unwrap();
+    let changed = Arc::new(tokio::sync::Notify::new());
+    owner.prepare_retirements(1, &source, &changed).unwrap();
+    let _handle = owner.begin_import().unwrap();
+    owner.witness_ready().unwrap();
+
+    let mut partition = partition(&source, readiness, job);
+    let correlation = partition.source.correlation;
+    let budget = Budget {
+        operation: Operation::Open,
+        live_bytes: 4096,
+        kerberos_bytes: 2048,
+        decoded_dn_bytes: 0,
+        socket_stream_bytes: 2048,
+        final_control_stream_bytes: 1024,
+        ipc_live_bytes: 2048,
+        logical_calls_and_segments: 2,
+        physical_attempts: 2,
+        namenode_channels: 1,
+        datanode_attempts: 0,
+        queued_operations: 1,
+        owned_tasks: 1,
+        final_control_calls: 1,
+        final_control_attempts: 1,
+    };
+    let spec = BootstrapSpec {
+        correlation,
+        operation_deadline_ns: source.operation_deadline_ns,
+        generation_deadline_ns: generation,
+        budget,
+        endpoints: &[Endpoint {
+            role: EndpointRole::NameNode,
+            ordinal: 0,
+            address: ([127, 0, 0, 1], 8020).into(),
+            service_binding: [13; 32],
+        }],
+    };
+    let mut bootstrap_bytes =
+        [0; prisena_format_plugin_contract::hdfs_reader::MAX_BOOTSTRAP_FRAME_BYTES];
+    let bootstrap = Bootstrap::decode(spec.encode(&mut bootstrap_bytes).unwrap(), now).unwrap();
+    let rpc = RpcShare {
+        calls: 1,
+        attempts: 1,
+        stream_bytes: 1024,
+    };
+    let legacy = LegacyNnShare {
+        connections: 1,
+        calls: 1,
+        stream_bytes: 1024,
+        logical_bytes: 1024,
+    };
+    let grant = Grant {
+        correlation,
+        bootstrap_digest: bootstrap.digest(),
+        supply_nonce: [14; 32],
+        local_deadline_ns: generation,
+        minimum_issuer_endtime: 200,
+        predebited: budget,
+        transport: TransportShares {
+            namenode: rpc,
+            datanode: DnShare {
+                segments: 0,
+                attempts: 0,
+                decoded_bytes: 0,
+                stream_bytes: 0,
+            },
+            final_control: rpc,
+        },
+        source_bytes: 16,
+        capsule_bytes: 4,
+        range_requests: partition.source.remaining_range_requests,
+        ipc_stream_bytes: partition.source.remaining_ipc_stream_bytes,
+        legacy_namenode: LegacyNnShares {
+            payload: legacy,
+            final_control: legacy,
+        },
+        layout_profile_digest: [15; 32],
+    };
+    grant.validate(&bootstrap, now, 100).unwrap();
+    let length = partition.source.length;
+    partition.source = grant.frozen_source(length, &bootstrap);
+    let mut frame = [0; PARTITION_GRANT_BYTES];
+    partition.encode(&mut frame).unwrap();
+    let supplied = FormatPartitionGrant::decode(&frame, now).unwrap();
+    owner
+        .import_partition(supplied, &readiness, length)
+        .expect("actual Worker partition must accept the Grant-derived original");
+    owner.descriptor_ready().unwrap();
+
+    assert_eq!(
+        supplied.source.operation_deadline_ns,
+        source.operation_deadline_ns
+    );
+    assert_eq!(supplied.source.generation_deadline_ns, generation);
+    assert_eq!(supplied.source.validate(generation - 1), Ok(()));
+    assert_eq!(
+        supplied.source.validate(generation),
+        Err(reader_range::Error::Deadline)
+    );
+
+    let local = generation - 1_000_000_000;
+    let earlier = Grant {
+        local_deadline_ns: local,
+        ..grant
+    };
+    earlier.validate(&bootstrap, now, 100).unwrap();
+    let frozen = earlier.frozen_source(length, &bootstrap);
+    assert_eq!(frozen.operation_deadline_ns, source.operation_deadline_ns);
+    assert_eq!(frozen.deadline_ns(), local);
+    assert_eq!(frozen.validate(local), Err(reader_range::Error::Deadline));
+}
+
 #[path = "test_original/range_component.rs"]
 mod range_component;

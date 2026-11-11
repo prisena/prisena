@@ -210,9 +210,9 @@ impl Grant {
         FrozenSource {
             correlation: self.correlation,
             length,
-            operation_deadline_ns: bootstrap
-                .operation_deadline_ns()
-                .min(self.local_deadline_ns),
+            // The Worker matches this identity to its original Open. The
+            // generation field carries the earlier effective Reader limit.
+            operation_deadline_ns: bootstrap.operation_deadline_ns(),
             generation_deadline_ns: bootstrap
                 .generation_deadline_ns()
                 .min(self.local_deadline_ns),
