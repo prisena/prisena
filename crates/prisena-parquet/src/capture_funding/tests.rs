@@ -407,7 +407,7 @@ fn physical_page_capture_reserves_named_storage_and_matches_existing_evidence() 
     let mut journal = CaptureAllocations::new(&funding);
     let inventories = futures::executor::block_on(super::arena_pages::capture_pages(
         &subject.metadata,
-        subject.stamp.bytes,
+        subject.stamp.bytes - subject.footer_bytes,
         &super::read::CaptureReader::new(&FixtureReader),
         &policy,
         &funding,
@@ -781,6 +781,161 @@ fn native_session_correlation_is_original_paid_before_the_capture_is_sealed() {
 }
 
 #[test]
+fn funded_native_capture_fits_original_reader_range_budget_on_parquet_oracle() {
+    use crate::ParquetRandomAccess;
+    use std::ops::Range;
+
+    struct RecordingReader {
+        cap: usize,
+        calls: AtomicUsize,
+        admitted: Mutex<Vec<Range<u64>>>,
+    }
+    impl ParquetRandomAccess for RecordingReader {
+        fn len(&self) -> u64 {
+            FixtureReader.len()
+        }
+
+        fn read_range(&self, range: Range<u64>) -> crate::ParquetRangeFuture<'_> {
+            Box::pin(async move {
+                if self.calls.fetch_add(1, Ordering::SeqCst) >= self.cap {
+                    return Err("original Reader range allowance exhausted".into());
+                }
+                self.admitted.lock().unwrap().push(range.clone());
+                FixtureReader.read_range(range).await
+            })
+        }
+    }
+    fn union(mut ranges: Vec<Range<u64>>) -> Vec<Range<u64>> {
+        ranges.sort_unstable_by_key(|range| range.start);
+        let mut merged: Vec<Range<u64>> = Vec::new();
+        for range in ranges {
+            if let Some(last) = merged.last_mut()
+                && range.start <= last.end
+            {
+                last.end = last.end.max(range.end);
+            } else {
+                merged.push(range);
+            }
+        }
+        merged
+    }
+    fn bytes(ranges: &[Range<u64>]) -> u64 {
+        ranges.iter().map(|range| range.end - range.start).sum()
+    }
+
+    // The selected Reader has 56 payload NN calls. Initial observation uses
+    // one. Each successful Reader range requires its own post-range call.
+    let funding = Funding::new(128 * 1024 * 1024);
+    let policy = crate::ParquetOpenBudget::default();
+    let provenance = CaptureProvenance {
+        source_name: "fixture.parquet",
+        source_path: "fixture:native-session",
+        source_revision: "fixture-only",
+        modified_at: "2026-11-05T00:00:00Z",
+    };
+    let capture = |reader: &RecordingReader| {
+        futures::executor::block_on(super::capture_for_session_from_random_access(
+            reader,
+            provenance,
+            "session-actual-native-job",
+            &policy,
+            &funding,
+        ))
+    };
+    let uncapped = RecordingReader {
+        cap: usize::MAX,
+        calls: AtomicUsize::new(0),
+        admitted: Mutex::new(Vec::new()),
+    };
+    drop(capture(&uncapped).expect("uncapped funded oracle capture"));
+    assert_eq!(funding.used(), 0);
+    let uncapped_ranges = uncapped.admitted.into_inner().unwrap();
+    let uncapped_bytes = bytes(&uncapped_ranges);
+    let uncapped_count = uncapped_ranges.len();
+    let uncapped_union = union(uncapped_ranges);
+    println!(
+        "funded Parquet oracle uncapped: ranges={uncapped_count} bytes={uncapped_bytes} union={uncapped_union:?}"
+    );
+
+    let capped = RecordingReader {
+        cap: 55,
+        calls: AtomicUsize::new(0),
+        admitted: Mutex::new(Vec::new()),
+    };
+    let captured = capture(&capped).unwrap_or_else(|error| {
+        panic!(
+            "funded capture refused on attempt {} with {} admitted ranges: {error:?}",
+            capped.calls.load(Ordering::SeqCst),
+            capped.admitted.lock().unwrap().len(),
+        )
+    });
+    let ranges = capped.admitted.into_inner().unwrap();
+    assert_eq!(FixtureReader.len(), 346_300);
+    assert_eq!(ranges.len(), 26);
+    assert_eq!(ranges.len(), capped.calls.load(Ordering::SeqCst));
+    assert_eq!(ranges[0], 346_292..346_300);
+    assert_eq!(ranges[1], 320_324..346_292);
+    assert!(
+        ranges[2..]
+            .iter()
+            .all(|range| range.end - range.start <= 16 * 1024)
+    );
+
+    let metadata = trusted_metadata();
+    let mut original = std::iter::once(320_324..346_300).collect::<Vec<_>>();
+    for chunk in metadata
+        .row_groups()
+        .iter()
+        .flat_map(|group| group.columns())
+    {
+        let (start, len) = chunk.byte_range();
+        original.push(start..start + len);
+    }
+    let original_bytes = bytes(&original);
+    let original_union = union(original);
+    assert_eq!(uncapped_union, original_union);
+    assert_eq!(uncapped_bytes, original_bytes);
+    assert_eq!(bytes(&ranges), original_bytes);
+    assert_eq!(union(ranges), original_union);
+
+    // Funded capture only retains the footer and Page-header evidence. Keep
+    // the reference scanner on the same evidence when comparing all Pages.
+    let reference_policy = crate::ParquetOpenBudget {
+        offset_index_bytes_per_subject: 0,
+        offset_index_bytes_per_session: 0,
+        ..policy
+    };
+    let (legacy, overview) =
+        futures::executor::block_on(crate::inspect_parquet_file_from_random_access(
+            &FixtureReader,
+            crate::RemoteParquetOverviewProvenance {
+                source_name: provenance.source_name.into(),
+                source_path: provenance.source_path.into(),
+                source_revision: provenance.source_revision.into(),
+                modified_at: provenance.modified_at.into(),
+            },
+            0,
+            &reference_policy,
+        ))
+        .unwrap();
+    assert_eq!(captured.overview().row_count, overview.row_count);
+    for (row, columns) in legacy.structure.page_inventories.iter().enumerate() {
+        for (column, inventory) in columns.iter().enumerate() {
+            assert_eq!(
+                serde_json::to_value(captured.pages(row, column).unwrap()).unwrap(),
+                serde_json::to_value(inventory.pages()).unwrap()
+            );
+            assert_eq!(
+                captured.page_warnings(row, column).unwrap(),
+                inventory.warnings()
+            );
+        }
+    }
+    drop(captured);
+    assert_eq!(funding.used(), 0);
+}
+
+#[test]
 fn invalid_native_session_id_refuses_before_source_access_or_allocation() {
     struct NoRead;
     impl crate::ParquetRandomAccess for NoRead {
@@ -935,20 +1090,20 @@ fn page_cache_keeps_the_original_range_owner_through_replacement_and_last_drop()
     };
     let counted = super::read::CaptureReader::new(&source);
     let mut cache = PageHeaderBlocks::new(&counted, source.len());
-    futures::executor::block_on(cache.read_header(0, 64 * 1024)).unwrap();
+    futures::executor::block_on(cache.read_header(0, source.len(), 64 * 1024)).unwrap();
     assert_eq!(
         dropped.load(Ordering::SeqCst),
         0,
         "cache must own the original paid Bytes, not an unpriced copy"
     );
-    futures::executor::block_on(cache.read_header(0, 64 * 1024)).unwrap();
+    futures::executor::block_on(cache.read_header(0, source.len(), 64 * 1024)).unwrap();
     assert_eq!(
         source.calls.load(Ordering::SeqCst),
         1,
         "cache hit must not read or count another source range"
     );
     assert_eq!(counted.source_bytes().unwrap(), BLOCK as u64);
-    futures::executor::block_on(cache.read_header(BLOCK as u64, 64 * 1024)).unwrap();
+    futures::executor::block_on(cache.read_header(BLOCK as u64, source.len(), 64 * 1024)).unwrap();
     assert_eq!(
         dropped.load(Ordering::SeqCst),
         1,
@@ -958,6 +1113,42 @@ fn page_cache_keeps_the_original_range_owner_through_replacement_and_last_drop()
     assert_eq!(dropped.load(Ordering::SeqCst), 2);
     assert_eq!(source.calls.load(Ordering::SeqCst), 2);
     assert_eq!(counted.source_bytes().unwrap(), (2 * BLOCK) as u64);
+}
+
+#[test]
+fn coalesced_page_cache_cannot_finish_a_header_in_the_next_column_chunk() {
+    use crate::ParquetRandomAccess;
+
+    struct Source;
+    const VALID: [u8; 7] = [0x15, 0, 0x15, 0, 0x15, 0, 0];
+    // One valid header, followed by the first six bytes of another header.
+    // The final zero byte belongs to the next chunk.
+    static INPUT: [u8; 14] = [0x15, 0, 0x15, 0, 0x15, 0, 0, 0x15, 0, 0x15, 0, 0x15, 0, 0];
+    impl ParquetRandomAccess for Source {
+        fn len(&self) -> u64 {
+            INPUT.len() as u64
+        }
+
+        fn read_range(&self, range: std::ops::Range<u64>) -> crate::ParquetRangeFuture<'_> {
+            assert_eq!(range, 0..14);
+            Box::pin(async { Ok(bytes::Bytes::from_static(&INPUT)) })
+        }
+    }
+
+    assert!(
+        crate::inspection::decode_page_header_prefix(&VALID, 7, 64)
+            .unwrap()
+            .is_some()
+    );
+    let reader = super::read::CaptureReader::new(&Source);
+    let mut headers = super::read::PageHeaderBlocks::new(&reader, Source.len());
+    let (size, _) = futures::executor::block_on(headers.read_header(0, 13, 64)).unwrap();
+    assert_eq!(size, VALID.len() as u64);
+    assert_eq!(
+        futures::executor::block_on(headers.read_header(7, 13, 64)).unwrap_err(),
+        "page-header-limit"
+    );
+    assert_eq!(reader.source_bytes().unwrap(), 14);
 }
 
 #[test]

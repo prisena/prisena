@@ -7,8 +7,8 @@ pub const WORKER_JOB_POLICY_SCHEMA_SHA256: &str =
 pub const SOURCE_TEST_BARRIERS: bool = false;
 pub const SOURCE_QUERY_TEST_CONTROLS: bool = true;
 pub const SOURCE_DATA_SHA256: [u8; 32] = [
-    187, 124, 232, 4, 170, 12, 27, 63, 175, 137, 231, 7, 32, 248, 206, 152, 77, 188, 101, 18, 140,
-    6, 144, 215, 182, 76, 43, 245, 172, 161, 87, 199,
+    187, 238, 135, 42, 187, 50, 110, 175, 254, 255, 218, 152, 174, 241, 242, 68, 98, 165, 1, 74,
+    64, 200, 108, 174, 166, 79, 86, 66, 183, 210, 166, 129,
 ];
 pub const ACTUAL_JOB_BYTES: usize = 24;
 pub const ACTUAL_RESULT_BYTES: usize = 31;
@@ -16416,13 +16416,13 @@ pub const FORMAT_SOURCE_REQUIREMENTS: &[FormatSourceRow] = &[FormatSourceRow {
     plugin_id: "parquet",
     requirements: NativeHdfsFormatSourceRequirements {
         metadata_digest: [
-            33, 151, 121, 104, 66, 68, 10, 157, 197, 88, 186, 36, 254, 61, 205, 135, 183, 98, 92,
-            39, 81, 18, 246, 61, 10, 166, 141, 194, 19, 188, 133, 163,
+            97, 88, 53, 6, 138, 80, 41, 42, 192, 220, 129, 161, 63, 89, 18, 208, 72, 97, 238, 43,
+            205, 208, 215, 56, 232, 139, 40, 103, 79, 221, 82, 236,
         ],
         planning_bytes: 16777216,
         working_bytes: 8388608,
         quarantine_bytes: 4194304,
-        control_bytes: 4003,
+        control_bytes: 4059,
     },
 }];
 pub const READER_SOURCE_REQUIREMENTS: &[ReaderSourceRow] = &[ReaderSourceRow {

@@ -128,6 +128,7 @@ pub fn parquet_hdfs_format_source_requirements()
         source.capture_bounds.hint_error_context_bytes,
         source.capture_bounds.schema_depth,
         source.capture_bounds.page_scan_block_bytes,
+        source.capture_bounds.coalesced_page_scan_bytes,
     ] {
         digest.update((value as u64).to_be_bytes());
     }

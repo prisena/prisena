@@ -525,16 +525,17 @@ Startup/Start/Profile/Grant controls require original Host startup payment;
 Bootstrap Budget is not that payment. Reader protects the complete source-derived
 final capacity before payload without counting that future, mutually exclusive
 peak as an allocation already live. Every admission must fit both actual live
-ownership and persistent ownership plus that complete protected floor. Only the
-private NN controller and its Connection/Context/CryptoControl/DecodedRecord
-payments may use the mutually exclusive phase capacity; ordinary Control,
-LogicalResponse, imported services, source/capsule/storage/output and IPC owners
-remain independently paid and cannot borrow it. Actual payment Layout bytes are
-included in temporary debt. All NN phase checks and debits share one lock.
+ownership and persistent ownership plus that complete protected floor. The
+private NN and DN transport controllers and their Connection, Context,
+CryptoControl and DecodedRecord payments may use the capacity reserved for
+later final work. Live NN and DN temporary owners cannot overlap. Control,
+LogicalResponse, Packet, imported services, source/capsule/storage/output and
+IPC owners stay on persistent accounting. Temporary debt includes the actual
+payment Layout bytes. The transport phase checks and debits share one lock.
 
-Payload closes before final control. Transition requires zero NN temporary
-payments/debt and zero NN/DN channels, then rechecks persistent live plus the
-complete final floor. It removes only the future hold; final allocations debit
+Payload closes before final control. Transition requires zero temporary
+transport payments and debt, zero NN channels and zero DN attempt owners. It
+then rechecks persistent live ownership plus the complete final floor. It removes only the future hold; final allocations debit
 actual live normally. A leaked child payment blocks transition even after its
 socket/controller drops. Completion reports likewise reject temporary debt or
 accounting faults. Drop validates actual/debt/count retirement before committing

@@ -441,6 +441,7 @@ pub struct FundedCaptureSourceBounds {
     pub hint_error_context_bytes: usize,
     pub schema_depth: usize,
     pub page_scan_block_bytes: usize,
+    pub coalesced_page_scan_bytes: usize,
 }
 pub fn funded_capture_source_bounds() -> FundedCaptureSourceBounds {
     let m = materializer::fixed_source_bounds();
@@ -454,5 +455,6 @@ pub fn funded_capture_source_bounds() -> FundedCaptureSourceBounds {
         hint_error_context_bytes: h[2],
         schema_depth: prisena_parquet_admission::MAX_METADATA_SCHEMA_DEPTH,
         page_scan_block_bytes: crate::inspection::RANDOM_ACCESS_PAGE_SCAN_BLOCK_BYTES as usize,
+        coalesced_page_scan_bytes: arena_pages::COALESCED_PAGE_SCAN_BYTES as usize,
     }
 }

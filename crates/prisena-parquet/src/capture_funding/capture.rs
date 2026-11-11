@@ -169,15 +169,12 @@ async fn capture_impl<R: ParquetRandomAccess + ?Sized, C: ParquetCaptureFunding>
     let (row_groups, column_chunks) = capture_summaries(&metadata, &mut journal)?;
     let column_storage =
         super::column_storage::capture(&metadata, &column_chunks, funding, &mut journal)?;
-    let inventories = capture_pages(
-        &metadata,
-        counted.len(),
-        &counted,
-        policy,
-        funding,
-        &mut journal,
-    )
-    .await?;
+    let data_end = counted
+        .len()
+        .checked_sub(footer_size)
+        .ok_or(CaptureFundingError::Invalid("footer-size-limit"))?;
+    let inventories =
+        capture_pages(&metadata, data_end, &counted, policy, funding, &mut journal).await?;
     let structure = ParquetStructureArena {
         row_groups,
         column_chunks,

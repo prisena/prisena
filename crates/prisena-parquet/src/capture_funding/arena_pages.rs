@@ -9,12 +9,37 @@ use crate::inspection::{
     page_kind,
 };
 use crate::{ParquetOpenBudget, ParquetPage, ParquetPageKind, ParquetRandomAccess, RowRangeSource};
+use datafusion::parquet::file::metadata::ColumnChunkMetaData;
 use std::alloc::Layout;
 use std::fmt::{self, Write};
+use std::ops::Range;
+
+pub(super) const COALESCED_PAGE_SCAN_BYTES: u64 = 16 * 1024;
+
+fn chunk_extent(
+    chunk: &ColumnChunkMetaData,
+    data_end: u64,
+) -> std::result::Result<Range<u64>, &'static str> {
+    if chunk.file_path().is_some() {
+        return Err("external-column-file");
+    }
+    let start = u64::try_from(
+        chunk
+            .dictionary_page_offset()
+            .unwrap_or_else(|| chunk.data_page_offset()),
+    )
+    .map_err(|_| "page-offset")?;
+    let bytes = u64::try_from(chunk.compressed_size()).map_err(|_| "chunk-size")?;
+    let end = start
+        .checked_add(bytes)
+        .filter(|end| *end <= data_end && (bytes == 0 || start >= 4))
+        .ok_or("chunk-extent")?;
+    Ok(start..end)
+}
 
 pub(super) async fn capture_pages<R: ParquetRandomAccess + ?Sized, C: ParquetCaptureFunding>(
     metadata: &datafusion::parquet::file::metadata::ParquetMetaData,
-    file_size: u64,
+    data_end: u64,
     reader: &CaptureReader<'_, R>,
     policy: &ParquetOpenBudget,
     funding: &C,
@@ -31,25 +56,54 @@ pub(super) async fn capture_pages<R: ParquetRandomAccess + ?Sized, C: ParquetCap
     let limit = usize::try_from(policy.pages).map_err(|_| CaptureFundingError::Layout)?;
     for (row, group) in metadata.row_groups().iter().enumerate() {
         let mut columns = journal.vec(group.num_columns())?;
-        for column in 0..group.num_columns() {
-            let pages = chunk_pages(
-                metadata,
-                file_size,
-                reader,
-                ChunkCapture {
-                    row,
-                    column,
-                    max_header: policy.page_header_bytes,
-                    max_pages: limit.saturating_sub(total),
-                },
-                funding,
-                journal,
-            )
-            .await?;
-            total = total
-                .checked_add(pages.page_count())
-                .ok_or(CaptureFundingError::Layout)?;
-            columns.push(pages);
+        let mut first_column = 0;
+        while first_column < group.num_columns() {
+            let first = chunk_extent(group.column(first_column), data_end)
+                .map_err(CaptureFundingError::Invalid)?;
+            let mut read_ahead_end = first.end;
+            let mut next_column = first_column + 1;
+            // A larger or empty chunk keeps its single-chunk behavior. Only
+            // contiguous validated extents in this row group can share a read.
+            if !first.is_empty() && first.end - first.start <= COALESCED_PAGE_SCAN_BYTES {
+                for chunk in &group.columns()[next_column..] {
+                    funding.check_live().map_err(CaptureFundingError::Owner)?;
+                    let Ok(extent) = chunk_extent(chunk, data_end) else {
+                        break;
+                    };
+                    if extent.is_empty()
+                        || extent.start != read_ahead_end
+                        || extent.end - first.start > COALESCED_PAGE_SCAN_BYTES
+                    {
+                        break;
+                    }
+                    read_ahead_end = extent.end;
+                    next_column += 1;
+                }
+            }
+            let mut headers = PageHeaderBlocks::new(reader, read_ahead_end);
+            for column in first_column..next_column {
+                let extent = chunk_extent(group.column(column), data_end)
+                    .map_err(CaptureFundingError::Invalid)?;
+                let pages = chunk_pages(
+                    metadata,
+                    &mut headers,
+                    extent,
+                    ChunkCapture {
+                        row,
+                        column,
+                        max_header: policy.page_header_bytes,
+                        max_pages: limit.saturating_sub(total),
+                    },
+                    funding,
+                    journal,
+                )
+                .await?;
+                total = total
+                    .checked_add(pages.page_count())
+                    .ok_or(CaptureFundingError::Layout)?;
+                columns.push(pages);
+            }
+            first_column = next_column;
         }
         inventories.push(columns);
     }
@@ -64,8 +118,8 @@ struct ChunkCapture {
 
 async fn chunk_pages<R: ParquetRandomAccess + ?Sized, C: ParquetCaptureFunding>(
     metadata: &datafusion::parquet::file::metadata::ParquetMetaData,
-    file_size: u64,
-    reader: &CaptureReader<'_, R>,
+    headers: &mut PageHeaderBlocks<'_, '_, R>,
+    extent: Range<u64>,
     scope: ChunkCapture,
     funding: &C,
     journal: &mut CaptureAllocations<'_, C>,
@@ -84,21 +138,7 @@ async fn chunk_pages<R: ParquetRandomAccess + ?Sized, C: ParquetCaptureFunding>(
         .columns()
         .get(column)
         .ok_or(CaptureFundingError::Invalid("column"))?;
-    if chunk.file_path().is_some() {
-        return Err(CaptureFundingError::Invalid("external-column-file"));
-    }
-    let start = u64::try_from(
-        chunk
-            .dictionary_page_offset()
-            .unwrap_or_else(|| chunk.data_page_offset()),
-    )
-    .map_err(|_| CaptureFundingError::Invalid("page-offset"))?;
-    let bytes = u64::try_from(chunk.compressed_size())
-        .map_err(|_| CaptureFundingError::Invalid("chunk-size"))?;
-    let end = start
-        .checked_add(bytes)
-        .filter(|end| *end <= file_size)
-        .ok_or(CaptureFundingError::Invalid("chunk-extent"))?;
+    let Range { start, end } = extent;
     let row_count =
         u64::try_from(group.num_rows()).map_err(|_| CaptureFundingError::Invalid("row-count"))?;
     // The SAME published bounded header parser's source/allocation formula.
@@ -112,7 +152,6 @@ async fn chunk_pages<R: ParquetRandomAccess + ?Sized, C: ParquetCaptureFunding>(
     let _header_working = funding
         .reserve_working(header_layout)
         .map_err(CaptureFundingError::Owner)?;
-    let mut headers = PageHeaderBlocks::new(reader, end);
     let mut warnings = Warnings::default();
     let declared = chunk.offset_index_offset().is_some();
     let locations = if declared {
@@ -139,7 +178,7 @@ async fn chunk_pages<R: ParquetRandomAccess + ?Sized, C: ParquetCaptureFunding>(
             return Err(CaptureFundingError::Invalid("page-count-limit"));
         }
         let (header_size, header) = headers
-            .read_header(position, max_header)
+            .read_header(position, end, max_header)
             .await
             .map_err(|_| CaptureFundingError::SourceRead)?;
         let compressed = u64::try_from(header.compressed_page_size)

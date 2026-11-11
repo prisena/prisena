@@ -62,6 +62,7 @@ impl<'a, 'r, R: ParquetRandomAccess + ?Sized> PageHeaderBlocks<'a, 'r, R> {
     pub(super) async fn read_header(
         &mut self,
         offset: u64,
+        chunk_end: u64,
         max_header: u64,
     ) -> Result<(u64, PageHeader), &'static str> {
         // This candidate has no continuation/copy allocation. The complete
@@ -69,7 +70,10 @@ impl<'a, 'r, R: ParquetRandomAccess + ?Sized> PageHeaderBlocks<'a, 'r, R> {
         if max_header == 0 || max_header > RANDOM_ACCESS_PAGE_SCAN_BLOCK_BYTES {
             return Err("page-header-policy");
         }
-        let available = self.source_end.checked_sub(offset).ok_or("page-offset")?;
+        let available = chunk_end
+            .checked_sub(offset)
+            .filter(|_| chunk_end <= self.source_end)
+            .ok_or("page-offset")?;
         let limit = available.min(max_header);
         if limit == 0 {
             return Err("page-header-empty");
@@ -96,7 +100,7 @@ impl<'a, 'r, R: ParquetRandomAccess + ?Sized> PageHeaderBlocks<'a, 'r, R> {
                 }
             }
         }
-        let count = available.min(RANDOM_ACCESS_PAGE_SCAN_BLOCK_BYTES);
+        let count = (self.source_end - offset).min(RANDOM_ACCESS_PAGE_SCAN_BLOCK_BYTES);
         let end = offset.checked_add(count).ok_or("page-read-range")?;
         let first = self.reader.read_range(offset..end).await?;
         if u64::try_from(first.len()).map_err(|_| "page-read-length")? != count {
