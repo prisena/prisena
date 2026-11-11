@@ -363,7 +363,19 @@ impl HdfsOpenFundingOwner {
         identity.window == window && identity.open == open && identity.source == source
     }
     pub(super) fn cancel(&self) {
+        self.stop_work(true);
+    }
+
+    /// The live recipient still needs the original paid failure event after
+    /// an internal post-ACK failure. Stop admission without closing that source.
+    pub(super) fn stop_after_accepted_failure(&self) {
+        self.stop_work(false);
+    }
+
+    fn stop_work(&self, close_recipient: bool) {
         self.0.original_job().close_admission();
+        #[cfg(not(target_os = "macos"))]
+        let _ = close_recipient;
         #[cfg(target_os = "macos")]
         let mut cancellation = None;
         if let Ok(mut state) = self
@@ -375,19 +387,18 @@ impl HdfsOpenFundingOwner {
         {
             state.stopped = true;
             #[cfg(target_os = "macos")]
-            if let Some(signal) = state
-                .native_job
-                .as_ref()
-                .and_then(|job| job.facts.as_ref())
-                .and_then(|facts| facts.close.as_ref())
             {
-                signal.request_close();
-            }
-
-            #[cfg(target_os = "macos")]
-            {
+                if close_recipient
+                    && let Some(signal) = state
+                        .native_job
+                        .as_ref()
+                        .and_then(|job| job.facts.as_ref())
+                        .and_then(|facts| facts.close.as_ref())
+                {
+                    signal.request_close();
+                }
                 if let Some(early) = state.early_reader_input.as_mut() {
-                    if let Some(signal) = &early.native_metadata_close {
+                    if close_recipient && let Some(signal) = &early.native_metadata_close {
                         signal.request_close();
                     }
                     cancellation = early.cancellation.take();

@@ -15,7 +15,7 @@ use std::{
     mem::ManuallyDrop,
     sync::{
         Mutex, Weak,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU8, Ordering},
     },
 };
 use tauri::ipc::{
@@ -115,6 +115,30 @@ impl State {
         Ok(())
     }
 }
+const EVIDENCE_DIRTY: u8 = 1;
+const TERMINAL_DIRTY: u8 = 2;
+
+#[repr(transparent)]
+#[derive(Default)]
+struct OutputWake(AtomicU8);
+const _: () = {
+    assert!(std::mem::size_of::<OutputWake>() == std::mem::size_of::<AtomicBool>());
+    assert!(std::mem::align_of::<OutputWake>() == std::mem::align_of::<AtomicBool>());
+};
+impl OutputWake {
+    fn record(&self, output: u8) {
+        self.0.fetch_or(output, Ordering::Release);
+    }
+
+    fn delivered(&self, output: u8) {
+        self.0.fetch_and(!output, Ordering::AcqRel);
+    }
+
+    fn take(&self) -> bool {
+        self.0.swap(0, Ordering::AcqRel) != 0
+    }
+}
+
 struct Inner {
     state: Option<Mutex<State>>,
     scratch: Option<UnsafeCell<Canonical>>,
@@ -123,7 +147,7 @@ struct Inner {
     close_requested: AtomicBool,
     reached_requested: AtomicBool,
     evidence_requested: AtomicBool,
-    evidence_dirty: AtomicBool,
+    output_dirty: OutputWake,
     evidence_work: ManuallyDrop<[Option<Loan>; 2]>,
     channel: Option<Mutex<Option<Channel<InvokeResponseBody>>>>,
     emitter: Option<Mutex<Option<ReaderMetadataEmissionHandle>>>,
@@ -268,7 +292,7 @@ impl Projection {
             close_requested: AtomicBool::new(false),
             reached_requested: AtomicBool::new(false),
             evidence_requested: AtomicBool::new(false),
-            evidence_dirty: AtomicBool::new(false),
+            output_dirty: OutputWake::default(),
             evidence_work: ManuallyDrop::new(evidence_work),
             channel: Some(Mutex::new(None)),
             emitter: Some(Mutex::new(None)),
@@ -405,7 +429,11 @@ impl Projection {
             .ok_or(E::FailedPrecondition)?
             .lock()
             .map_err(|_| E::ProtocolFailure)?;
+        let had_terminal = state.terminal_live || state.terminal_queued;
         state.observe(incoming)?;
+        if !had_terminal && state.terminal_live {
+            inner.output_dirty.record(TERMINAL_DIRTY);
+        }
         drop(state);
         self.flush()
     }
@@ -423,10 +451,10 @@ impl Projection {
         impl Drop for Guard<'_> {
             fn drop(&mut self) {
                 self.0.flushing.store(false, Ordering::Release);
-                // Exactly one readiness edge per newly recorded Evidence,
-                // including arrival during another progress flush. A busy
-                // native generation retries only on its real retirement wake.
-                if self.0.evidence_dirty.swap(false, Ordering::AcqRel) {
+                // One wake for newly recorded Evidence or a terminal that
+                // arrived during another flush. A busy native generation then
+                // relies on its actual retirement wake, not a polling retry.
+                if self.0.output_dirty.take() {
                     let emitter = {
                         self.0
                             .emitter
@@ -539,7 +567,9 @@ impl Projection {
                 &*inner.scratch.as_ref().ok_or(E::FailedPrecondition)?.get()
             })?;
             if evidence {
-                inner.evidence_dirty.store(false, Ordering::Release);
+                inner.output_dirty.delivered(EVIDENCE_DIRTY);
+            } else if terminal {
+                inner.output_dirty.delivered(TERMINAL_DIRTY);
             }
             drop(state);
             if terminal {
@@ -628,7 +658,7 @@ impl Projection {
             )
             .map_err(|_| E::ProtocolFailure)?;
         state.evidence_live = true;
-        inner.evidence_dirty.store(true, Ordering::Release);
+        inner.output_dirty.record(EVIDENCE_DIRTY);
         drop(state);
         drop(job);
         self.flush()
@@ -695,6 +725,7 @@ impl Projection {
                 .map_err(|_| E::ProtocolFailure)?;
             state.terminal_live = true;
             state.latest_live = false;
+            inner.output_dirty.record(TERMINAL_DIRTY);
         }
         drop(state);
         drop(job);
@@ -1282,6 +1313,20 @@ mod projection_state_tests {
         state.observe(&one).unwrap();
         assert!(state.latest_live);
     }
+    #[test]
+    fn busy_evidence_flush_leaves_one_wake_for_a_new_terminal() {
+        let dirty = OutputWake::default();
+        dirty.record(EVIDENCE_DIRTY);
+        dirty.record(TERMINAL_DIRTY);
+        dirty.delivered(EVIDENCE_DIRTY);
+        assert!(dirty.take());
+        assert!(!dirty.take());
+
+        dirty.record(TERMINAL_DIRTY);
+        dirty.delivered(TERMINAL_DIRTY);
+        assert!(!dirty.take());
+    }
+
     #[test]
     fn first_observed_terminal_preserves_full_failure_and_blocks_later_progress_or_terminal() {
         let mut first = Canonical::empty();

@@ -84,6 +84,107 @@ fn native_open_owns_original_accounts_in_the_actual_opening_record() {
     assert_eq!(HdfsAggregate::global().snapshot().live, baseline);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn internal_accepted_failure_stops_admission_without_fencing_the_live_recipient() {
+    use crate::hdfs_account::{NativeReaderTestChannelOriginal, NativeReaderTestLoan};
+    use std::{
+        alloc::Layout,
+        any::Any,
+        sync::atomic::{AtomicUsize, Ordering},
+    };
+
+    struct Signal {
+        original: NativeReaderTestChannelOriginal,
+        calls: Arc<AtomicUsize>,
+        fee: NativeReaderTestLoan,
+    }
+    #[inline(never)]
+    #[allow(clippy::boxed_local)]
+    fn unbox(signal: Box<Signal>) -> Signal {
+        *signal
+    }
+    impl NativeHdfsMetadataCloseSignal for Signal {
+        fn as_any(&self) -> &dyn Any {
+            self
+        }
+        fn original(&self) -> &NativeReaderTestChannelOriginal {
+            &self.original
+        }
+        fn request_reached(&self) {}
+        fn request_close(&self) {
+            self.calls.fetch_add(1, Ordering::AcqRel);
+        }
+        fn poison_original(&self) {
+            self.fee.poison_original();
+        }
+        fn destroy(self: Box<Self>) {
+            let Signal {
+                original,
+                calls,
+                fee,
+            } = unbox(self);
+            drop(original);
+            drop(calls);
+            drop(fee);
+        }
+    }
+
+    let _serial = TEST_LOCK.blocking_lock();
+    let workbench = workbench();
+    let (_, observed) = accept(&workbench, "open-failure", Duration::from_secs(60));
+    let funding = original(&workbench, "open-failure");
+    let task = funding
+        .0
+        .state()
+        .unwrap()
+        .reading
+        .as_mut()
+        .unwrap()
+        .test_reserve_reader_intention_task(
+            crate::connection_registry::hdfs_access::reader_runner::selected_runner_bytes()
+                .unwrap(),
+        )
+        .unwrap();
+    let finance = task.begin_reader_test_channel_before_attempt().unwrap();
+    let payer = task.reader_test_channel_adoption_payer(None).unwrap();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let fee = payer.reserve_live(Layout::new::<Signal>(), 0).unwrap();
+    let signal = NativeHdfsMetadataCloseOwner::new(
+        &payer,
+        Box::new(Signal {
+            original: payer.original_reference().unwrap(),
+            calls: calls.clone(),
+            fee,
+        }),
+    )
+    .ok()
+    .unwrap();
+    drop(payer);
+    drop(finance);
+    funding.0.state().unwrap().early_reader_input = Some(EarlyReaderInput {
+        task: None,
+        phase: None,
+        withhold_dispatch_ack: false,
+        prepared: true,
+        cancellation: None,
+        acknowledged: true,
+        native_metadata_close: Some(signal),
+        channel_ended: false,
+    });
+    assert!(funding.current().is_ok());
+    funding.stop_after_accepted_failure();
+    assert!(funding.current().is_err());
+    assert!(funding.0.original_job().snapshot().admission_closed);
+    assert_eq!(calls.load(Ordering::Acquire), 0);
+    funding.cancel();
+    assert_eq!(calls.load(Ordering::Acquire), 1);
+    drop(funding);
+    assert!(workbench.close_pending_opening("open-failure").unwrap());
+    drop(task);
+    drop(observed);
+}
+
 #[test]
 fn duplicate_or_revoked_acceptance_cannot_replace_the_original_open_payer() {
     let _serial = TEST_LOCK.blocking_lock();

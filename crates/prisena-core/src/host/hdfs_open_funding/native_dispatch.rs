@@ -586,13 +586,20 @@ struct NativeReaderIntentionInput {
     _bound_selection_backing: Option<Permit>,
     _capture: Permit,
 }
+#[repr(u8)]
+enum SubmittedState {
+    Pending,
+    FailureOffered,
+    Completed,
+}
+
 struct SubmittedGuard {
     job: HostJobHold,
     funding: HdfsOpenFundingOwner,
     waiter: Option<prisena_format_plugin_host::NativeReaderReadinessWaiter>,
     deadline: Instant,
     _waiter: Permit,
-    completed: bool,
+    state: SubmittedState,
 }
 struct PreparedGuard(Option<PreparedRecord>);
 impl std::ops::Deref for PreparedGuard {
@@ -618,10 +625,11 @@ impl Drop for PreparedGuard {
 }
 impl Drop for SubmittedGuard {
     fn drop(&mut self) {
-        if self.completed {
-            return;
+        match self.state {
+            SubmittedState::Completed => return,
+            SubmittedState::Pending => self.funding.cancel(),
+            SubmittedState::FailureOffered => {}
         }
-        self.funding.cancel();
         let _ = self.job.cancel();
         // Observe the existing pushed terminal/drain event. Deadline/loss is
         // Unknown; independent native role nodes keep every unresolved debit.
@@ -643,13 +651,15 @@ impl NativeReaderIntentionCapture {
             .0
             .as_deref()
             .ok_or_else(|| funding_error(SelectedHostErrorCode::InvalidState))?;
-        let result = self.run_owned(context, sink);
-        // A real accepted Job may fail before Reader startup/report. The fixed
-        // source keeps this descriptive missing result distinct from reap/zero.
-        #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
-        context.finish_test_evidence_if_missing();
-        if let Err(error) = result {
-            sink.refused(&error);
+        let mut failure_offered = false;
+        let result = self.run_owned(context, sink, &mut failure_offered);
+        if !failure_offered {
+            // The descriptive missing result stays separate from reap/zero.
+            #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+            context.finish_test_evidence_if_missing();
+            if let Err(error) = result {
+                sink.refused(&error);
+            }
         }
         // MetadataSink's consuming source destructor frees its actual Box before
         // the same original loan; no extra reply cell/task exists in fixed mode.
@@ -660,6 +670,7 @@ impl NativeReaderIntentionCapture {
         self,
         context: &ReaderRunnerContext<'_>,
         metadata: &dyn NativeHdfsMetadataDispatchSink,
+        failure_offered: &mut bool,
     ) -> Result<(), SelectedHostError> {
         // Upgrade only on the SAME registered Task stack. A missing owner is
         // refusal, never proof that cancellation, join or native debt retired.
@@ -775,7 +786,7 @@ impl NativeReaderIntentionCapture {
             waiter: None,
             deadline: self.task.deadline(),
             _waiter: waiter_payment,
-            completed: false,
+            state: SubmittedState::Pending,
         };
         submitted.waiter = Some(
             job.reader_readiness_waiter(&native.retirement_source)
@@ -813,12 +824,10 @@ impl NativeReaderIntentionCapture {
             .map_err(|_| funding_error(SelectedHostErrorCode::InvalidAuthority))?;
         #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
         let cleanup_owner = cleanup_plan.as_ref().map(|_| owner.clone());
-        #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
-        let ack_prepared = std::cell::Cell::new(false);
+        let mut ack_prepared = false;
         let result = (|| {
             metadata.acknowledged(&id)?;
-            #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
-            ack_prepared.set(true);
+            ack_prepared = true;
             #[cfg(target_os = "macos")]
             metadata.attach_actual_job(
                 &id,
@@ -833,12 +842,12 @@ impl NativeReaderIntentionCapture {
         })();
         #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
         if let (Some(plan), Some(owner)) = (cleanup_plan, cleanup_owner) {
-            match plan.finish(&owner, &submitted.job, context, ack_prepared.get()) {
+            match plan.finish(&owner, &submitted.job, context, ack_prepared) {
                 Ok(()) => {
                     // The actual Released response already discarded even a
                     // fast completed result/Session. Do not enqueue a second
                     // unfunded DTO-cloning Drop release/cancel.
-                    submitted.completed = true;
+                    submitted.state = SubmittedState::Completed;
                     return result;
                 }
                 Err(error) => {
@@ -854,7 +863,20 @@ impl NativeReaderIntentionCapture {
                 }
             }
         }
-        submitted.completed = result.is_ok();
+        match &result {
+            Ok(()) => submitted.state = SubmittedState::Completed,
+            Err(error) if ack_prepared => {
+                submitted.funding.stop_after_accepted_failure();
+                #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+                context.finish_test_evidence_if_missing();
+                // Offer the paid failure before the Worker cancel can publish a
+                // different terminal. Actual recipient loss still fences it.
+                metadata.refused(error);
+                submitted.state = SubmittedState::FailureOffered;
+                *failure_offered = true;
+            }
+            Err(_) => {}
+        }
         result
     }
 }
