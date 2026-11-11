@@ -419,15 +419,11 @@ impl HostChannelJob {
         readiness_from_view(&self.job_id, self.prepared_sequence, source, &view)
     }
 }
-fn readiness_from_view(
+fn validate_reader_readiness(
+    ready: &prisena_format_plugin_contract::grpc_wire::ReaderReadiness,
     job: &str,
-    prepared: u64,
     source: &ReaderRetirementSource,
-    view: &super::job_channel::JobView,
-) -> Result<HostReaderReadiness> {
-    let ready = view
-        .reader_readiness()
-        .ok_or(WorkerConnectionError::FailedPrecondition)?;
+) -> Result<()> {
     if ready.job.as_ref().and_then(|j| j.job_id.as_deref()) != Some(job)
         || ready.source_reference.as_deref() != Some(source.source.get())
         || ready.worker_epoch.as_deref() != Some(source.epoch.get())
@@ -438,6 +434,28 @@ fn readiness_from_view(
     {
         return Err(WorkerConnectionError::ProtocolFailure);
     }
+    let requirements = ready.requirements.as_ref().ok_or(FAILURE)?;
+    for digest in [
+        ready.readiness_nonce.as_slice(),
+        requirements.execution_profile_digest.as_slice(),
+    ] {
+        if digest.len() != 32 || digest == [0; 32] {
+            return Err(FAILURE);
+        }
+    }
+    Ok(())
+}
+
+fn readiness_from_view(
+    job: &str,
+    prepared: u64,
+    source: &ReaderRetirementSource,
+    view: &super::job_channel::JobView,
+) -> Result<HostReaderReadiness> {
+    let ready = view
+        .reader_readiness()
+        .ok_or(WorkerConnectionError::FailedPrecondition)?;
+    validate_reader_readiness(ready, job, source)?;
     let requirements = ready
         .requirements
         .as_ref()
@@ -452,9 +470,6 @@ fn readiness_from_view(
         .as_slice()
         .try_into()
         .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
-    if nonce == [0; 32] || execution_profile == [0; 32] {
-        return Err(WorkerConnectionError::ProtocolFailure);
-    }
     Ok(HostReaderReadiness {
         connection: source.connection.clone(),
         prepared,
@@ -694,6 +709,19 @@ pub(super) struct Identity {
     never_supplied: bool,
 }
 impl Identity {
+    fn check_snapshot_readiness(
+        &self,
+        ready: &prisena_format_plugin_contract::grpc_wire::ReaderReadiness,
+    ) -> Result<()> {
+        let Binding::Accepted(job) = &self.binding else {
+            return Err(FAILURE);
+        };
+        if self.role != Role::OpenImport || self.fault || self.physically_reaped {
+            return Err(FAILURE);
+        }
+        validate_reader_readiness(ready, job.get(), &self.source)
+    }
+
     fn matches(&self, message: &Message<'_>) -> bool {
         self.role == message.role
             && self.role_nonce == message.role_nonce
@@ -1469,10 +1497,13 @@ impl Registry {
     ) -> Result<super::job_channel::JobView> {
         let mut cursor = &mut self.head;
         while let Some(node) = cursor {
-            if node
+            if let Some(identity) = node
                 .reader_identity()
-                .is_some_and(|id| id.role == Role::OpenImport && id.prepared == prepared)
+                .filter(|id| id.role == Role::OpenImport && id.prepared == prepared)
             {
+                if let Some(ready) = view.reader_readiness() {
+                    identity.check_snapshot_readiness(ready)?;
+                }
                 return Ok(node
                     .native_view()
                     .and_then(|view| view.as_ref())
@@ -2478,6 +2509,75 @@ pub(super) mod tests {
             },
         ))
     }
+    #[test]
+    fn snapshot_readiness_requires_the_exact_accepted_native_open_subscription() {
+        use prisena_format_plugin_contract::grpc_wire::{
+            CallContext, JobReference, JobSnapshot, JobState, ReaderFormatRequirements,
+            ReaderReadiness,
+        };
+
+        let seen = Arc::new(Mutex::new(Seen::default()));
+        let mut original = node(Role::OpenImport, &seen);
+        let source = &original.identity.source;
+        let job = JobReference {
+            job_id: Some("job-actual".into()),
+        };
+        let ready = ReaderReadiness {
+            job: Some(job.clone()),
+            readiness_nonce: vec![1; 32],
+            source_reference: Some(source.source.get().into()),
+            connection_revision: Some(source.revision.get().into()),
+            worker_epoch: Some(source.epoch.get().into()),
+            source_readiness: source.readiness.to_vec(),
+            witness_fingerprint: source.witness.to_vec(),
+            metadata_profile_digest: source.metadata_profile.to_vec(),
+            requirements: Some(ReaderFormatRequirements {
+                execution_profile_digest: vec![5; 32],
+                ..Default::default()
+            }),
+        };
+        let snapshot = JobSnapshot {
+            job: Some(job),
+            state: JobState::Running as i32,
+            reader_readiness: Some(ready.clone()),
+            ..Default::default()
+        };
+        let context = CallContext::default();
+        assert!(!super::super::valid_job_snapshot(&snapshot, &context));
+        assert!(super::super::valid_job_snapshot_fields(&snapshot, &context));
+        assert_eq!(
+            original.identity.check_snapshot_readiness(&ready),
+            Err(FAILURE)
+        );
+        original.identity.binding = Binding::Accepted(NativeId::new("job-actual").unwrap());
+        assert_eq!(original.identity.check_snapshot_readiness(&ready), Ok(()));
+        for mutate in [
+            (|r: &mut ReaderReadiness| r.job.as_mut().unwrap().job_id = Some("foreign-job".into()))
+                as fn(&mut ReaderReadiness),
+            |r| r.source_reference = Some("foreign-source".into()),
+            |r| r.worker_epoch = Some("foreign-epoch".into()),
+            |r| r.connection_revision = Some("foreign-revision".into()),
+            |r| r.source_readiness[0] ^= 1,
+            |r| r.witness_fingerprint[0] ^= 1,
+            |r| r.metadata_profile_digest[0] ^= 1,
+            |r| r.readiness_nonce.fill(0),
+            |r| {
+                r.requirements
+                    .as_mut()
+                    .unwrap()
+                    .execution_profile_digest
+                    .pop();
+            },
+        ] {
+            let mut wrong = ready.clone();
+            mutate(&mut wrong);
+            assert_eq!(
+                original.identity.check_snapshot_readiness(&wrong),
+                Err(FAILURE)
+            );
+        }
+    }
+
     fn add(registry: &mut Registry, mut node: Box<RetirementNode<Sink>>) {
         node.next = registry.head.take();
         registry.head = Some(node);

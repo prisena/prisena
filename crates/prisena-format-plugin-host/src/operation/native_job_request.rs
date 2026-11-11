@@ -762,7 +762,7 @@ impl<'a> SubmitBorrow<'a> {
             || s.operation_key.is_none()
             || s.function_id.is_none()
             || s.session.is_some()
-            || !s.inline_private_json.is_empty()
+            || s.inline_private_json.as_slice() != b"{}"
             || s.staged_input.is_some()
             || s.connection_revision.is_some()
             || s.query_settings_json.is_some()
@@ -801,7 +801,7 @@ impl<'a> SubmitBorrow<'a> {
         Ok(ticket)
     }
     fn encoded_len(&self) -> Result<usize, E> {
-        use prost::encoding::{message, string};
+        use prost::encoding::{bytes, message, string};
         let s = self.submit;
         let mut len = message::encoded_len(1, self.context);
         if let Some(v) = s.owner.as_ref() {
@@ -820,6 +820,9 @@ impl<'a> SubmitBorrow<'a> {
                     .ok_or(E::CapacityExceeded)?;
             }
         }
+        len = len
+            .checked_add(bytes::encoded_len(8, &s.inline_private_json))
+            .ok_or(E::CapacityExceeded)?;
         if let Some(v) = s.policy.as_ref() {
             len = len
                 .checked_add(message::encoded_len(10, v))
@@ -833,7 +836,7 @@ impl<'a> SubmitBorrow<'a> {
         Ok(len)
     }
     fn encode(&self, out: &mut Vec<u8>) {
-        use prost::encoding::{message, string};
+        use prost::encoding::{bytes, message, string};
         let s = self.submit;
         message::encode(1, self.context, out);
         if let Some(v) = s.owner.as_ref() {
@@ -844,6 +847,7 @@ impl<'a> SubmitBorrow<'a> {
                 string::encode(tag, v, out);
             }
         }
+        bytes::encode(8, &s.inline_private_json, out);
         if let Some(v) = s.policy.as_ref() {
             message::encode(10, v, out);
         }
@@ -989,7 +993,37 @@ mod borrowed_native_submit_source_tests {
             worker_epoch: Some("actual-worker".into()),
             connection_epoch: 7,
         };
-        let submit=SubmitJobRequest{context:None,owner:Some(OwnerReference{kind:prisena_format_plugin_contract::grpc_wire::OwnerKind::Open as i32,window_id:Some("window".into()),owner_id:Some("open".into())}),operation_key:Some("native-open".into()),function_id:Some("native-function".into()),policy:Some(JobPolicySnapshot{settings_revision:Some(prisena_format_plugin_contract::worker_policy_revision_native_v1(27)),policy_schema_sha256:Some(prisena_format_plugin_contract::native_source_layouts::WORKER_JOB_POLICY_SCHEMA_SHA256.into()),values:prisena_format_plugin_contract::encode_worker_job_policy_native_v1(prisena_format_plugin_contract::WorkerJobPolicyV1::default())}),source_reference:Some("source".into()),source_authority:Some(SourceAuthority{source_reference:Some("source".into()),scope:Some(source_authority::Scope::ReaderRange(Box::new(ReaderRangeSourceAuthority{metadata_descriptor_ticket:Some("0123456789abcdef0123456789abcdef".into())})))}),..Default::default()};
+        let submit = SubmitJobRequest {
+            owner: Some(OwnerReference {
+                kind: prisena_format_plugin_contract::grpc_wire::OwnerKind::Open as i32,
+                window_id: Some("window".into()),
+                owner_id: Some("open".into()),
+            }),
+            operation_key: Some("native-open".into()),
+            function_id: Some("native-function".into()),
+            inline_private_json: b"{}".to_vec(),
+            policy: Some(JobPolicySnapshot {
+                settings_revision: Some(
+                    prisena_format_plugin_contract::worker_policy_revision_native_v1(27),
+                ),
+                policy_schema_sha256: Some(
+                    prisena_format_plugin_contract::native_source_layouts::WORKER_JOB_POLICY_SCHEMA_SHA256.into(),
+                ),
+                values: prisena_format_plugin_contract::encode_worker_job_policy_native_v1(
+                    prisena_format_plugin_contract::WorkerJobPolicyV1::default(),
+                ),
+            }),
+            source_reference: Some("source".into()),
+            source_authority: Some(SourceAuthority {
+                source_reference: Some("source".into()),
+                scope: Some(source_authority::Scope::ReaderRange(Box::new(
+                    ReaderRangeSourceAuthority {
+                        metadata_descriptor_ticket: Some("0123456789abcdef0123456789abcdef".into()),
+                    },
+                ))),
+            }),
+            ..Default::default()
+        };
         let borrowed = SubmitBorrow {
             submit: &submit,
             context: &context,
@@ -1005,6 +1039,18 @@ mod borrowed_native_submit_source_tests {
         generated.context = Some(context.clone());
         assert_eq!(encoded, generated.encode_to_vec());
         assert!(submit.context.is_none());
+        for bytes in [b"".as_slice(), b"{ }", b"null", b"{\"x\":1}"] {
+            let mut invalid = submit.clone();
+            invalid.inline_private_json = bytes.to_vec();
+            assert_eq!(
+                SubmitBorrow {
+                    submit: &invalid,
+                    context: &context
+                }
+                .validate(),
+                Err(E::PermissionDenied)
+            );
+        }
         let wrong = CallContext {
             connection_epoch: 8,
             ..context
@@ -1061,6 +1107,7 @@ mod borrowed_native_submit_preconstructor_tests {
                 }),
                 operation_key: Some("parquet.open.v1".into()),
                 function_id: Some("parquet.open".into()),
+                inline_private_json: b"{}".to_vec(),
                 policy: Some(JobPolicySnapshot {
                     settings_revision: Some(prisena_format_plugin_contract::worker_policy_revision_native_v1(27)),
                     policy_schema_sha256: Some(prisena_format_plugin_contract::native_source_layouts::WORKER_JOB_POLICY_SCHEMA_SHA256.into()),

@@ -33,6 +33,13 @@ const SENT: u8 = 1;
 const READY: u8 = 2;
 const REJECTED: u8 = 3;
 const FAULT: u8 = 4;
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) enum ProcessBaseBinding {
+    Legacy,
+    Sender,
+    Follower,
+}
+
 #[derive(Clone, Copy)]
 enum BasePreparationMode {
     Reader,
@@ -631,23 +638,128 @@ impl Preparation {
     ) -> Result<(), E> {
         self.bind_connection_base_mode(connection, BasePreparationMode::KnownStructuralOnly)
     }
+    pub(super) fn send_process_base_before_wake(
+        &self,
+        connection: &super::WorkerConnection,
+        lane: &std::os::unix::net::UnixDatagram,
+    ) -> Result<ProcessBaseBinding, E> {
+        let Some(process) = connection.process_startup_base()? else {
+            return Ok(ProcessBaseBinding::Legacy);
+        };
+        if !connection.begin_process_base_binding()? {
+            return Ok(ProcessBaseBinding::Follower);
+        }
+        // Caller holds the actual descriptor-send guard. This distinct process
+        // loan pays only Base512; the original Open still pays its Metadata wake.
+        let result = self.with_base_prepare(connection, Some(process), |wire| {
+            crate::descriptor_lane::send_native_base(lane, wire).map_err(|_| E::ControlTimeout)
+        });
+        if let Err(error) = result {
+            // One DONTWAIT Unix datagram either committed completely or was not
+            // sent. Keep the known local quarantine path and never resend Base.
+            connection.refuse_unsent_process_base();
+            return Err(error);
+        }
+        connection.mark_process_base_sent()?;
+        Ok(ProcessBaseBinding::Sender)
+    }
+
+    pub(super) fn wait_for_process_base(
+        &self,
+        connection: &super::WorkerConnection,
+        sender: bool,
+    ) -> Result<(), E> {
+        loop {
+            self.check()?;
+            if !connection.is_live() {
+                return Err(E::WorkerLost);
+            }
+            if connection.process_base_binding_ready(sender)? {
+                let result = if sender {
+                    connection.finish_process_base_binding()
+                } else {
+                    connection.require_native_connection_control_ready()
+                };
+                if result != Err(E::Conflict) {
+                    return result;
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
     fn bind_connection_base_mode(
         &self,
         connection: &super::WorkerConnection,
         mode: BasePreparationMode,
     ) -> Result<(), E> {
-        use prisena_format_plugin_contract::connection_control_base as base;
+        use prisena_format_plugin_contract::native_ping_selector::Purpose;
         if !self.ready()? {
             return Err(E::FailedPrecondition);
         }
         if connection.require_native_connection_control_ready().is_ok() {
             return Ok(());
         }
+        if connection.process_startup_base()?.is_some() {
+            return Err(E::FailedPrecondition);
+        }
+        let identity = connection.native_connection_control_identity()?;
+        self.with_base_prepare(connection, None, |wire| {
+            self.publish_base_expected(wire)?;
+            {
+                let lane = connection
+                    .inner
+                    .descriptors
+                    .lock()
+                    .map_err(|_| E::ProtocolFailure)?;
+                let lane = lane.as_ref().ok_or(E::FailedPrecondition)?;
+                crate::descriptor_lane::send_native_base(lane, wire)
+                    .map_err(|_| E::ControlTimeout)?;
+            }
+            self.wake_frozen(connection, Purpose::ControlBase, wire)
+        })?;
+        loop {
+            self.check()?;
+            match self.state().base_status.load(Ordering::Acquire) {
+                READY => break,
+                REJECTED => return Err(E::FailedPrecondition),
+                FAULT => return Err(E::ProtocolFailure),
+                _ => {}
+            }
+            if !connection.is_live() {
+                return Err(E::WorkerLost);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        // Ready is solely the genuine existing reverse reader's full tuple
+        // result. It grants IO admission only, NEVER physical retirement.
+        // A financially acknowledged profile is never a reading/source Ready
+        // constructor. Even an unexpected peer Ready cannot commit that gate.
+        #[cfg(feature = "hdfs-reader-test-barriers")]
+        if matches!(mode, BasePreparationMode::KnownStructuralOnly) {
+            return Err(E::ProtocolFailure);
+        }
+        #[cfg(not(feature = "hdfs-reader-test-barriers"))]
+        let _ = mode;
+        connection.commit_native_worker_base_ready(identity)?;
+        // The original whole temporary loan remains in this controller until
+        // all actual stack/source aliases and its Arc shell are physically gone.
+        Ok(())
+    }
+
+    fn with_base_prepare(
+        &self,
+        connection: &super::WorkerConnection,
+        process: Option<([u8; 32], super::NativeConnectionControlProfileView)>,
+        send: impl FnOnce(
+            &[u8; prisena_format_plugin_contract::connection_control_base::FRAME_BYTES],
+        ) -> Result<(), E>,
+    ) -> Result<(), E> {
+        use prisena_format_plugin_contract::connection_control_base as base;
         let identity = connection.native_connection_control_identity()?;
         let custody = self.state().custody.as_ref().ok_or(E::ProtocolFailure)?;
         // Burn once BEFORE the concrete Core factory can reserve/Box a new
         // Worker partition. A later failure/nonce/Open cannot refinance it.
-        let process = connection.process_startup_base()?;
         let profile = if let Some((_, profile)) = process {
             profile
         } else {
@@ -704,80 +816,34 @@ impl Preparation {
             let _retained_whole_loan = loan;
             return Err(E::Conflict);
         }
-        let labels = connection.native_connection_generation_labels()?;
-        let frame = base::Frame {
-            kind: base::Kind::Prepare,
-            worker_epoch: connection.process_epoch().ok_or(E::WorkerLost)?,
-            connection_epoch: connection.inner.call_context.connection_epoch,
-            control_generation: labels.0,
-            bulk_generation: labels.1,
-            base_nonce: process.map_or(identity.seal, |(nonce, _)| nonce),
-            profile_digest: profile.digest,
-            host_predebited_bytes: profile.host_bytes,
-            worker_predebited_bytes: worker,
-            worker_control_bytes: profile.worker_control,
-            worker_bulk_bytes: profile.worker_bulk,
-            worker_shared_bytes: profile.worker_shared,
-            preparation_owner: if process.is_some() {
-                base::PreparationOwnerKind::ProcessStartup
-            } else {
-                base::PreparationOwnerKind::OriginalOpenPreJob
-            },
-            preparation_nonce: process
-                .map_or(self.frozen()?.frame.operation_pregrant, |(nonce, _)| nonce),
-            preparation_deadline_ns: if process.is_some() {
-                0
-            } else {
-                self.state().deadline
-            },
-            rejection: None,
+        let frame = if let Some(process) = process {
+            connection.process_base_frame(process)?
+        } else {
+            let labels = connection.native_connection_generation_labels()?;
+            base::Frame {
+                kind: base::Kind::Prepare,
+                worker_epoch: connection.process_epoch().ok_or(E::WorkerLost)?,
+                connection_epoch: connection.inner.call_context.connection_epoch,
+                control_generation: labels.0,
+                bulk_generation: labels.1,
+                base_nonce: identity.seal,
+                profile_digest: profile.digest,
+                host_predebited_bytes: profile.host_bytes,
+                worker_predebited_bytes: worker,
+                worker_control_bytes: profile.worker_control,
+                worker_bulk_bytes: profile.worker_bulk,
+                worker_shared_bytes: profile.worker_shared,
+                preparation_owner: base::PreparationOwnerKind::OriginalOpenPreJob,
+                preparation_nonce: self.frozen()?.frame.operation_pregrant,
+                preparation_deadline_ns: self.state().deadline,
+                rejection: None,
+            }
         };
         let mut wire = [0; base::FRAME_BYTES];
         frame.encode(&mut wire).map_err(|_| E::InvalidRequest)?;
-        self.publish_base_expected(&wire)?;
-        // The original and real Worker lease are already owned BEFORE IO.
-        {
-            let lane = connection
-                .inner
-                .descriptors
-                .lock()
-                .map_err(|_| E::ProtocolFailure)?;
-            let lane = lane.as_ref().ok_or(E::FailedPrecondition)?;
-            crate::descriptor_lane::send_native_base(lane, &wire).map_err(|_| E::ControlTimeout)?;
-        }
-        self.wake_frozen(
-            connection,
-            prisena_format_plugin_contract::native_ping_selector::Purpose::ControlBase,
-            &wire,
-        )?;
-        loop {
-            self.check()?;
-            match self.state().base_status.load(Ordering::Acquire) {
-                READY => break,
-                REJECTED => return Err(E::FailedPrecondition),
-                FAULT => return Err(E::ProtocolFailure),
-                _ => {}
-            }
-            if !connection.is_live() {
-                return Err(E::WorkerLost);
-            }
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
-        // Ready is solely the genuine existing reverse reader's full tuple
-        // result. It grants IO admission only, NEVER physical retirement.
-        // A financially acknowledged profile is never a reading/source Ready
-        // constructor. Even an unexpected peer Ready cannot commit that gate.
-        #[cfg(feature = "hdfs-reader-test-barriers")]
-        if matches!(mode, BasePreparationMode::KnownStructuralOnly) {
-            return Err(E::ProtocolFailure);
-        }
-        #[cfg(not(feature = "hdfs-reader-test-barriers"))]
-        let _ = mode;
-        connection.commit_native_worker_base_ready(identity)?;
-        // The original whole temporary loan remains in this controller until
-        // all actual stack/source aliases and its Arc shell are physically gone.
-        Ok(())
+        send(&wire)
     }
+
     fn publish_base_expected(
         &self,
         wire: &[u8; prisena_format_plugin_contract::connection_control_base::FRAME_BYTES],

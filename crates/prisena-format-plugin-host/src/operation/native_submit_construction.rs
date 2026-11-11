@@ -38,7 +38,7 @@ impl<'a> NativeSubmitConstructionQuote<'a> {
                 .is_none_or(|id| !prisena_format_plugin_contract::grpc::valid_wire_id(id, 96))
             || declaration.query.is_some()
             || request.session_id.is_some()
-            || !request.private_request.is_empty()
+            || request.private_request.as_slice() != b"{}"
             || request.source_authority.is_some()
             || request.output_authority.is_some()
             || request.connection_revision.is_some()
@@ -216,7 +216,7 @@ mod native_owner_preconstructor_tests {
                 owner_id: Some("open".into()),
             },
             session_id: None,
-            private_request: Vec::new(),
+            private_request: b"{}".to_vec(),
             source_reference: Some("source".into()),
             connection_revision: None,
             source_authority: None,
@@ -225,6 +225,14 @@ mod native_owner_preconstructor_tests {
         assert!(
             NativeSubmitConstructionQuote::new(&request, &declaration, frozen, &header).is_ok()
         );
+        for bytes in [b"".as_slice(), b"{ }", b"null", b"{\"x\":1}"] {
+            let mut invalid = request.clone();
+            invalid.private_request = bytes.to_vec();
+            assert!(matches!(
+                NativeSubmitConstructionQuote::new(&invalid, &declaration, frozen, &header),
+                Err(E::FailedPrecondition)
+            ));
+        }
         for kind in [
             OwnerKind::Unspecified,
             OwnerKind::Process,

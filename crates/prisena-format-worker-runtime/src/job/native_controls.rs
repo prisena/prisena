@@ -373,7 +373,7 @@ impl JobRuntime {
             );
         }
         drop(state);
-        self.cancel_native_retained_for_job(id)?;
+        // Cancel keeps the Job owner. Retained Sessions are fenced by Release.
         self.retire_native_unlaunched(id)?;
         self.state_changed.notify_waiters();
         Ok(accepted(AckDisposition::Fenced, "job"))

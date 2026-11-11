@@ -64,11 +64,15 @@ impl OwnedSubmit {
             payment: ManuallyDrop::new(Some(payment)),
         }
     }
+
+    fn take_payment(&mut self) -> Option<crate::native_job_events::NativeRequestPayment> {
+        self.payment.take()
+    }
 }
 impl Drop for OwnedSubmit {
     fn drop(&mut self) {
         drop(self.request.take());
-        drop(unsafe { ManuallyDrop::take(&mut self.payment) });
+        drop(self.take_payment());
     }
 }
 pub(super) fn native_record_constructor_working_layout() -> Layout {
@@ -535,7 +539,7 @@ impl JobRuntime {
             native_execution: None,
             native_failure: None,
             _native_metadata_payment: Some(metadata_payment),
-            _native_dto_payment: unsafe { ManuallyDrop::take(&mut owned.payment) },
+            _native_dto_payment: owned.take_payment(),
         };
         state
             .jobs
@@ -688,6 +692,48 @@ pub(super) fn native_admission_source_layouts() -> Result<[Layout; 5], crate::Hd
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn moved_submit_invoice_survives_the_owned_request_drop() {
+        use super::super::tests::ReaderJoinFixture;
+        use prisena_format_plugin_contract::native_job_request_prefix::PREFIX_BYTES;
+
+        let fixture = ReaderJoinFixture::new();
+        let (mut keeper, cancellation_control) = fixture.bind_component_record_a();
+        let original = fixture
+            .runtime
+            .lock()
+            .unwrap()
+            .jobs
+            .get("job-a")
+            .unwrap()
+            .native_store_event_original()
+            .unwrap()
+            .clone();
+        let first = &fixture.phase_one;
+        let body_end = 5 + u32::from_be_bytes(first[1..5].try_into().unwrap()) as usize;
+        let decoded = original
+            .decode_request(&first[5 + PREFIX_BYTES..body_end])
+            .unwrap();
+        assert!(matches!(
+            decoded.request().body.as_ref(),
+            Some(job_request::Body::Submit(_))
+        ));
+        let mut owned = OwnedSubmit::new(decoded);
+        let payment = owned.take_payment().unwrap();
+        if owned.payment.is_some() {
+            // Keep the failing case from running a second destructor on a moved invoice.
+            std::mem::forget(owned);
+            panic!("moving the actual Submit invoice must clear its original slot");
+        }
+        drop(owned);
+        assert!(payment.belongs_to(&original));
+        drop(payment);
+        drop(original);
+        fixture.remove_component_record_a();
+        drop(cancellation_control);
+        assert!(keeper.try_retire());
+    }
+
     #[test]
     fn native_record_ids_use_complete_stack_decimal_without_heap_or_truncation() {
         let mut work = NativeRecordWork {

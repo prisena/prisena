@@ -24,6 +24,10 @@ use std::{
 
 type Result<T> = std::result::Result<T, Error>;
 const FAILURE: Error = Error::ProtocolFailure;
+const PROCESS_BASE_IN_FLIGHT: u8 = 5;
+const PROCESS_BASE_REPLIED: u8 = 6;
+const PROCESS_BASE_FAILED: u8 = 7;
+const PROCESS_BASE_CLAIMED: u8 = 8;
 
 // A local `let value = *boxed` can retain the Box allocation until the end of
 // its surrounding scope. This consuming function boundary ends the allocation
@@ -2418,6 +2422,148 @@ impl super::WorkerConnection {
         }
         Ok(Some((grant.original_nonce, profile)))
     }
+    pub(super) fn begin_process_base_binding(&self) -> Result<bool> {
+        match self
+            .inner
+            .native_host_base
+            .connection_phase
+            .compare_exchange(2, PROCESS_BASE_CLAIMED, Ordering::AcqRel, Ordering::Acquire)
+        {
+            Ok(_) => Ok(true),
+            Err(3 | PROCESS_BASE_IN_FLIGHT | PROCESS_BASE_REPLIED | PROCESS_BASE_CLAIMED) => {
+                Ok(false)
+            }
+            Err(_) => Err(Error::FailedPrecondition),
+        }
+    }
+
+    pub(super) fn mark_process_base_sent(&self) -> Result<()> {
+        self.inner
+            .native_host_base
+            .connection_phase
+            .compare_exchange(
+                PROCESS_BASE_CLAIMED,
+                PROCESS_BASE_IN_FLIGHT,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .map_err(|_| Error::Conflict)?;
+        Ok(())
+    }
+
+    pub(super) fn refuse_unsent_process_base(&self) {
+        let _ = self
+            .inner
+            .native_host_base
+            .connection_phase
+            .compare_exchange(PROCESS_BASE_CLAIMED, 4, Ordering::AcqRel, Ordering::Acquire);
+    }
+
+    pub(super) fn process_base_binding_ready(&self, sender: bool) -> Result<bool> {
+        match self
+            .inner
+            .native_host_base
+            .connection_phase
+            .load(Ordering::Acquire)
+        {
+            3 => Ok(true),
+            PROCESS_BASE_REPLIED if sender => Ok(true),
+            PROCESS_BASE_IN_FLIGHT | PROCESS_BASE_REPLIED => Ok(false),
+            _ => Err(Error::FailedPrecondition),
+        }
+    }
+
+    pub(super) fn finish_process_base_binding(&self) -> Result<()> {
+        self.native_connection_control_scope()?;
+        self.inner
+            .native_host_base
+            .connection_phase
+            .compare_exchange(PROCESS_BASE_REPLIED, 3, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| Error::Conflict)?;
+        Ok(())
+    }
+
+    pub(super) fn process_base_binding_failed(&self) -> bool {
+        self.inner
+            .native_host_base
+            .connection_phase
+            .load(Ordering::Acquire)
+            == PROCESS_BASE_FAILED
+    }
+
+    pub(super) fn fail_process_base_binding(&self) {
+        let phase = &self.inner.native_host_base.connection_phase;
+        let _ = phase.fetch_update(Ordering::AcqRel, Ordering::Acquire, |actual| {
+            matches!(actual, PROCESS_BASE_IN_FLIGHT | PROCESS_BASE_REPLIED)
+                .then_some(PROCESS_BASE_FAILED)
+        });
+    }
+
+    /// The actual descriptor-send guard serializes this with the sender's
+    /// already-paid ProcessStartup frame. A busy tracker may defer the receive.
+    pub(super) fn process_base_reply_expectation(
+        &self,
+    ) -> Result<Option<prisena_format_plugin_contract::connection_control_base::Frame<'_>>> {
+        if self
+            .inner
+            .native_host_base
+            .connection_phase
+            .load(Ordering::Acquire)
+            != PROCESS_BASE_IN_FLIGHT
+        {
+            return Ok(None);
+        }
+        let process = self
+            .process_startup_base()?
+            .ok_or(Error::PermissionDenied)?;
+        self.process_base_frame(process).map(Some)
+    }
+
+    pub(super) fn process_base_frame(
+        &self,
+        (nonce, profile): ([u8; 32], super::NativeConnectionControlProfileView),
+    ) -> Result<prisena_format_plugin_contract::connection_control_base::Frame<'_>> {
+        use prisena_format_plugin_contract::connection_control_base::{
+            Frame, Kind, PreparationOwnerKind,
+        };
+        let labels = self.native_connection_generation_labels()?;
+        let worker = profile
+            .worker_control
+            .checked_add(profile.worker_bulk)
+            .and_then(|bytes| bytes.checked_add(profile.worker_shared))
+            .ok_or(Error::CapacityExceeded)?;
+        Ok(Frame {
+            kind: Kind::Prepare,
+            worker_epoch: self.process_epoch().ok_or(Error::WorkerLost)?,
+            connection_epoch: self.inner.call_context.connection_epoch,
+            control_generation: labels.0,
+            bulk_generation: labels.1,
+            base_nonce: nonce,
+            profile_digest: profile.digest,
+            host_predebited_bytes: profile.host_bytes,
+            worker_predebited_bytes: worker,
+            worker_control_bytes: profile.worker_control,
+            worker_bulk_bytes: profile.worker_bulk,
+            worker_shared_bytes: profile.worker_shared,
+            preparation_owner: PreparationOwnerKind::ProcessStartup,
+            preparation_nonce: nonce,
+            preparation_deadline_ns: 0,
+            rejection: None,
+        })
+    }
+
+    pub(super) fn observe_process_base_reply(
+        &self,
+        frame: &prisena_format_plugin_contract::connection_control_base::Frame<'_>,
+        expected: &prisena_format_plugin_contract::connection_control_base::Frame<'_>,
+    ) -> Result<()> {
+        observe_process_base_reply(
+            &self.inner.native_host_base.connection_phase,
+            frame,
+            expected,
+        )
+    }
+
     pub(super) fn reserve_process_base_preparation(
         &self,
         request: bytes::native_funding::AllocationRequest<'_>,
@@ -2444,6 +2590,33 @@ impl super::WorkerConnection {
         // request contains no generic F, performs no Root/Registry reentry or IO.
         lease.reserve_process_preparation(request)
     }
+}
+
+fn observe_process_base_reply(
+    phase: &AtomicU8,
+    frame: &prisena_format_plugin_contract::connection_control_base::Frame<'_>,
+    expected: &prisena_format_plugin_contract::connection_control_base::Frame<'_>,
+) -> Result<()> {
+    use prisena_format_plugin_contract::connection_control_base::{Kind, PreparationOwnerKind};
+    if expected.preparation_owner != PreparationOwnerKind::ProcessStartup
+        || !frame.is_reply_for(expected)
+    {
+        return Err(Error::PermissionDenied);
+    }
+    let next = match frame.kind {
+        Kind::Ready => PROCESS_BASE_REPLIED,
+        Kind::Rejected => PROCESS_BASE_FAILED,
+        Kind::Prepare => return Err(Error::ProtocolFailure),
+    };
+    phase
+        .compare_exchange(
+            PROCESS_BASE_IN_FLIGHT,
+            next,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        )
+        .map_err(|_| Error::ProtocolFailure)?;
+    Ok(())
 }
 
 impl super::WorkerConnection {
@@ -2524,5 +2697,104 @@ impl WorkerConnection {
         }
         registry.native_runtime_seed = Some(owner);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod process_base_reply_tests {
+    use super::*;
+    use crate::descriptor_lane::control_retired::{ReverseFrame, receive_any};
+    use prisena_format_plugin_contract::connection_control_base::{
+        FRAME_BYTES, Frame, Kind, PreparationOwnerKind, Rejection,
+    };
+    use std::os::unix::net::UnixDatagram;
+
+    #[test]
+    fn process_base_reverse_lane_validates_the_full_tuple_and_consumes_the_phase_once() {
+        let expected = Frame {
+            kind: Kind::Prepare,
+            worker_epoch: "worker-process",
+            connection_epoch: 17,
+            control_generation: [1; 32],
+            bulk_generation: [2; 32],
+            base_nonce: [3; 32],
+            profile_digest: [4; 32],
+            host_predebited_bytes: 1024,
+            worker_predebited_bytes: 3072,
+            worker_control_bytes: 1024,
+            worker_bulk_bytes: 1024,
+            worker_shared_bytes: 1024,
+            preparation_owner: PreparationOwnerKind::ProcessStartup,
+            preparation_nonce: [3; 32],
+            preparation_deadline_ns: 0,
+            rejection: None,
+        };
+        let (host, worker) = UnixDatagram::pair().unwrap();
+        let reply = |reply: Frame<'_>, phase: &AtomicU8| {
+            let mut wire = [0; FRAME_BYTES];
+            reply.encode(&mut wire).unwrap();
+            worker.send(&wire).unwrap();
+            let Some(ReverseFrame::Base(received)) = receive_any(&host).unwrap() else {
+                panic!("expected actual reverse Base datagram");
+            };
+            let actual = Frame::decode(&received, 0, false).unwrap();
+            observe_process_base_reply(phase, &actual, &expected)
+        };
+        let phase = AtomicU8::new(PROCESS_BASE_IN_FLIGHT);
+        let ready = Frame {
+            kind: Kind::Ready,
+            ..expected
+        };
+        for wrong in [
+            Frame {
+                connection_epoch: 18,
+                ..ready
+            },
+            Frame {
+                control_generation: [8; 32],
+                ..ready
+            },
+            Frame {
+                bulk_generation: [8; 32],
+                ..ready
+            },
+            Frame {
+                preparation_nonce: [8; 32],
+                ..ready
+            },
+            Frame {
+                base_nonce: [8; 32],
+                ..ready
+            },
+            Frame {
+                profile_digest: [8; 32],
+                ..ready
+            },
+            Frame {
+                host_predebited_bytes: 2048,
+                ..ready
+            },
+            Frame {
+                preparation_owner: PreparationOwnerKind::OriginalOpenPreJob,
+                preparation_deadline_ns: 1,
+                ..ready
+            },
+        ] {
+            assert_eq!(reply(wrong, &phase), Err(Error::PermissionDenied));
+            assert_eq!(phase.load(Ordering::Acquire), PROCESS_BASE_IN_FLIGHT);
+        }
+        assert_eq!(reply(ready, &phase), Ok(()));
+        assert_eq!(phase.load(Ordering::Acquire), PROCESS_BASE_REPLIED);
+        assert_eq!(reply(ready, &phase), Err(Error::ProtocolFailure));
+
+        let rejected = Frame {
+            kind: Kind::Rejected,
+            rejection: Some(Rejection::Capacity),
+            ..expected
+        };
+        let phase = AtomicU8::new(PROCESS_BASE_IN_FLIGHT);
+        assert_eq!(reply(rejected, &phase), Ok(()));
+        assert_eq!(phase.load(Ordering::Acquire), PROCESS_BASE_FAILED);
+        assert_eq!(reply(ready, &phase), Err(Error::ProtocolFailure));
     }
 }

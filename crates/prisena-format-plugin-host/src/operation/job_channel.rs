@@ -429,10 +429,15 @@ impl JobChannel {
         connection: &WorkerConnection,
         original: &super::reader_preparation::Preparation,
     ) -> Result<(), WorkerConnectionError> {
-        if original.qualified_raw_reading(connection)? && !self.raw_mode() {
+        let raw = original.qualified_raw_reading(connection)?;
+        if raw && !self.raw_mode() {
             return Err(WorkerConnectionError::FailedPrecondition);
         }
-        self.usable()
+        self.usable()?;
+        if raw {
+            connection.install_native_retained_source_binding(original)?;
+        }
+        Ok(())
     }
     pub(super) fn open_for_prepared(
         connection: &WorkerConnection,
@@ -1279,9 +1284,12 @@ impl JobChannel {
         let mut raw_ready = false;
         // DONTWAIT only, bounded per turn; never hold the native descriptor
         // mutex across an await, and never duplicate the lane or a right.
-        let connection = connection
-            .upgrade()
-            .ok_or(WorkerConnectionError::WorkerLost)?;
+        let worker = super::WorkerConnection {
+            inner: connection
+                .upgrade()
+                .ok_or(WorkerConnectionError::WorkerLost)?,
+        };
+        let connection = &worker.inner;
         let ended = || {
             connection
                 .closing
@@ -1298,8 +1306,29 @@ impl JobChannel {
                 if let Some(before_receive) = before_receive {
                     before_receive();
                 }
+                let process_base;
                 let frame = {
                     let lane = connection.descriptors.lock().map_err(|_| failure)?;
+                    // A process send's Frame stack has ended under this same
+                    // lock. Its process-paid Frame working span can now hold
+                    // the immutable expected tuple. The actual reply retains
+                    // the existing reverse source and no second 512-byte copy.
+                    const {
+                        use prisena_format_plugin_contract::connection_control_base::Frame;
+                        use std::alloc::Layout;
+                        assert!(
+                            Layout::new::<Option<Frame<'static>>>().size()
+                                == Layout::new::<Frame<'static>>().size()
+                        );
+                        assert!(
+                            Layout::new::<Option<Frame<'static>>>().align()
+                                == Layout::new::<Frame<'static>>().align()
+                        );
+                    }
+                    process_base = match worker.process_base_reply_expectation() {
+                        Err(WorkerConnectionError::Conflict) => break,
+                        result => result?,
+                    };
                     match lane.as_ref() {
                         Some(lane) => {
                             crate::descriptor_lane::control_retired::receive_any_filtered(
@@ -1349,6 +1378,17 @@ impl JobChannel {
                         state.retirements.metadata_reply(&frame)?
                     }
                     crate::descriptor_lane::control_retired::ReverseFrame::Base(frame) => {
+                        use prisena_format_plugin_contract::connection_control_base as base;
+                        {
+                            let reply =
+                                base::Frame::decode(&frame, 0, false).map_err(|_| failure)?;
+                            if reply.preparation_owner == base::PreparationOwnerKind::ProcessStartup
+                            {
+                                let expected = process_base.as_ref().ok_or(failure)?;
+                                worker.observe_process_base_reply(&reply, expected)?;
+                                continue;
+                            }
+                        }
                         state.retirements.base_reply(&frame)?;
                     }
                 }
@@ -2271,7 +2311,7 @@ impl JobChannel {
             .ok_or(WorkerConnectionError::ProtocolFailure)?
         {
             job_event::Event::Snapshot(snapshot) => {
-                if !valid_job_snapshot(snapshot, context) {
+                if !super::valid_job_snapshot_fields(snapshot, context) {
                     return Err(WorkerConnectionError::ProtocolFailure);
                 }
                 let old = state.retirements.publish_native_view(

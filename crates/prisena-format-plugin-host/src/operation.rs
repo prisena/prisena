@@ -1178,19 +1178,34 @@ impl WorkerConnection {
                     &self.inner.next_native_pregrant,
                 )?;
                 self.commit_native_remote_raw_staging_original(preparation)?;
+                // A process-owned Base can share this wake, but not its Open
+                // payer or selector. Worker drains the two actual datagrams in
+                // order before it reads the Metadata PING.
+                use reader_preparation::ProcessBaseBinding;
+                let process_base = preparation.send_process_base_before_wake(self, lane)?;
                 drop(descriptors); // sole reverse Job reader needs this SAME lane
-                preparation.wake(self)?;
-                self.open_raw_job_channel_after_commit(preparation)?;
-                while !preparation.ready()? {
-                    if !self.is_live() {
-                        return Err(WorkerConnectionError::WorkerLost);
+                let result = (|| {
+                    if process_base == ProcessBaseBinding::Follower {
+                        preparation.wait_for_process_base(self, false)?;
                     }
-                    std::thread::sleep(Duration::from_millis(1));
+                    preparation.wake(self)?;
+                    self.open_raw_job_channel_after_commit(preparation)?;
+                    while !preparation.ready()? {
+                        if !self.is_live() {
+                            return Err(WorkerConnectionError::WorkerLost);
+                        }
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                    match process_base {
+                        ProcessBaseBinding::Sender => preparation.wait_for_process_base(self, true),
+                        ProcessBaseBinding::Follower => Ok(()),
+                        ProcessBaseBinding::Legacy => preparation.bind_connection_base(self),
+                    }
+                })();
+                if process_base == ProcessBaseBinding::Sender && result.is_err() {
+                    self.fail_process_base_binding();
                 }
-                // MetadataReady proves only real predecode. It never invents
-                // the missing compiled structural profile/PRCBAS Ready. Native
-                // Submit stays closed until that SAME original exchange binds.
-                preparation.bind_connection_base(self)
+                result
             }
             PreparedFile::Plain(file) => {
                 crate::descriptor_lane::send(lane, ticket, std::os::fd::AsFd::as_fd(file))
@@ -1613,6 +1628,7 @@ impl WorkerConnection {
             Err(error @ WorkerConnectionError::FileReadLease(_)) => return Err(error),
             Err(error)
                 if self.is_live()
+                    && !self.process_base_binding_failed()
                     && prepared
                         .native_preparation
                         .as_ref()
@@ -2838,6 +2854,11 @@ fn map_bulk_status(status: Status) -> WorkerConnectionError {
 
 /// The checks every snapshot the Job channel pushes for a known Job passes.
 fn valid_job_snapshot(snapshot: &JobSnapshot, context: &CallContext) -> bool {
+    // An ordinary reply cannot create a native source or readiness subscription.
+    snapshot.reader_readiness.is_none() && valid_job_snapshot_fields(snapshot, context)
+}
+
+fn valid_job_snapshot_fields(snapshot: &JobSnapshot, context: &CallContext) -> bool {
     if snapshot.failure.as_ref().is_some_and(|failure| {
         prisena_format_plugin_contract::OperationFailureV1::from_wire(failure).is_err()
     }) {
@@ -2855,9 +2876,6 @@ fn valid_job_snapshot(snapshot: &JobSnapshot, context: &CallContext) -> bool {
     };
     if state.is_none_or(|state| state == JobState::Unspecified)
         || disposition.is_none()
-        // Ordinary preparation still refuses Reader sources. A readiness
-        // cannot create the missing native source/payment subscription.
-        || snapshot.reader_readiness.is_some()
         || GenerationOutputDisposition::try_from(snapshot.generation_output_disposition).is_err()
         || snapshot
             .result
