@@ -273,6 +273,88 @@ fn actual_observer_copy_has_no_allocation_and_box_free_precedes_both_original_lo
     drop(projection);
 }
 
+#[test]
+fn actual_paid_observer_stages_known_loss_without_overwriting_a_worker_terminal() {
+    use prisena_format_plugin_host::contract::grpc_wire::JobReference;
+
+    const JOB: &str = "actual-observer-loss-job";
+    let _serial = SERIAL.lock().unwrap();
+    for prior_terminal in [false, true] {
+        begin();
+        let fixture = Fixture::new().unwrap();
+        let owner = workbench();
+        let baseline = fixture.snapshot().live;
+        let (projection, mut observer) = fixture
+            .with_constructor_finance(|payer| {
+                let projection = Projection::new_for_evidence(payer, &owner, 17, true).unwrap();
+                let observer = Projection::observer_plan(payer)
+                    .unwrap()
+                    .finish(&projection);
+                (projection, observer)
+            })
+            .unwrap();
+        projection.bind_job(JOB).unwrap();
+        observer.bind_job(JOB).unwrap();
+        assert!(!projection.recipient_fenced());
+
+        let expected = if prior_terminal {
+            observer
+                .copy_snapshot(&JobSnapshot {
+                    job: Some(JobReference {
+                        job_id: Some(JOB.into()),
+                    }),
+                    state: JobState::Succeeded as i32,
+                    result_disposition: ResultDisposition::Available as i32,
+                    ..JobSnapshot::default()
+                })
+                .unwrap();
+            observer.publish().unwrap();
+            ReaderJobEvent::Completed {
+                job: JOB,
+                timing: None,
+            }
+        } else {
+            ReaderJobEvent::Failed {
+                job: JOB,
+                failure: ReaderJobFailure {
+                    code: "workerEpochFailed",
+                    subject: None,
+                    diagnostic: None,
+                    detail_omitted: false,
+                    timing: None,
+                    result_available: false,
+                },
+            }
+        };
+        observer.publish_channel_loss(E::WorkerLost).unwrap();
+        let mut canonical = Canonical::empty();
+        canonical.fill(17, expected).unwrap();
+        {
+            // The financial fixture has no Wry emitter. Check the actual
+            // original-paid terminal retained for its eventual evidence/flush.
+            let state = projection.actual().state.as_ref().unwrap().lock().unwrap();
+            assert!(state.terminal_live);
+            assert!(!state.terminal_queued);
+            assert!(state.terminal.same_metadata(&canonical));
+        }
+
+        watch(
+            (&*observer as *const Observer) as usize,
+            Layout::new::<Observer>(),
+        );
+        fixture.close_admission();
+        Fixture::set_credit_observer(Some(before_credit));
+        REQUIRE_ALL.store(true, Ordering::SeqCst);
+        observer.destroy();
+        assert_eq!(CREDIT_CHECKS.load(Ordering::SeqCst), 2);
+        assert!(!fixture.snapshot().accounting_fault);
+        end();
+        drop(projection);
+        assert_eq!(fixture.snapshot().live, baseline);
+        assert!(!fixture.snapshot().accounting_fault);
+    }
+}
+
 // Actual App Owner(Reply::Failure)/Payer -> Runtime constructor regressions.
 // These tests do not exercise RuntimeWry/Inputs/CF or native UI acceptance.
 fn retained_error(capacity: usize) -> (RetainedFixture, prisena_core::NativeRetainedOwnedError) {

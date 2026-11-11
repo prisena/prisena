@@ -255,7 +255,7 @@ pub(super) struct JobView {
 
 impl JobView {
     pub(super) fn set_loss(&mut self, error: WorkerConnectionError) {
-        self.lost = Some(error);
+        self.lost.get_or_insert(error);
     }
     pub(super) fn ordinary_snapshot(snapshot: JobSnapshot) -> Self {
         Self {
@@ -309,11 +309,14 @@ impl JobChannel {
     ) -> Result<(), WorkerConnectionError> {
         // Owner was taken under the SAME snapshot handoff lock, so physical
         // reap/detach cannot discard an already observed terminal in between.
-        if let Err(error) = delivery.dispatch() {
-            delivery.poison();
-            std::mem::forget(delivery);
-            return Err(error);
-        }
+        let terminal_published = match delivery.dispatch() {
+            Ok(terminal) => terminal,
+            Err(error) => {
+                delivery.poison();
+                std::mem::forget(delivery);
+                return Err(error);
+            }
+        };
         let detached = {
             let mut state = self
                 .state
@@ -322,8 +325,7 @@ impl JobChannel {
             state.retirements.restore_native_observer(delivery)?
         };
         if let Some(detached) = detached {
-            let owner = detached.into_detached_owner();
-            owner.destroy();
+            detached.finish_detached(terminal_published)?;
         }
         self.retirement_changed.notify_one();
         Ok(())
@@ -383,8 +385,7 @@ impl JobChannel {
             state.retirements.detach_native_observer(prepared)?
         };
         if let Some(delivery) = delivery {
-            let owner = delivery.into_detached_owner();
-            owner.destroy();
+            delivery.finish_detached(false)?;
         }
         self.retirement_changed.notify_one();
         Ok(result)
@@ -1227,19 +1228,20 @@ impl JobChannel {
             .store(true, std::sync::atomic::Ordering::Release);
         state.retained_currents.reaped();
         state.retirements.reaped(actual)?;
+        let error = state.ended.unwrap_or(WorkerConnectionError::WorkerLost);
+        state.retirements.fail_native_views(error);
         while let Some(sender) = state.retirements.take_native_view_for_reap() {
             drop(state);
             drop(sender);
             state = self.state.lock().map_err(|_| failure)?;
         }
 
+        let mut failed = false;
         while let Some(delivery) = state.retirements.take_native_observer_for_shutdown() {
             drop(state);
-            let owner = delivery.into_detached_owner();
-            owner.destroy();
+            failed |= delivery.finish_detached(false).is_err();
             state = self.state.lock().map_err(|_| failure)?;
         }
-        let mut failed = false;
         while let Some(mut delivery) = state.retirements.take_delivery() {
             drop(state);
             failed |= delivery.deliver().is_err();
@@ -2301,8 +2303,13 @@ impl JobChannel {
             .state
             .lock()
             .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
-        if state.physically_reaped {
-            return Err(WorkerConnectionError::WorkerLost);
+        // A paid body may have been decoded before end() took the state
+        // lock. It cannot replace the accepted view's first known loss.
+        if let Some(error) = state.ended.or(state
+            .physically_reaped
+            .then_some(WorkerConnectionError::WorkerLost))
+        {
+            return Err(error);
         }
         match event
             .event()
@@ -2599,11 +2606,12 @@ impl JobChannel {
     /// The channel ended: fail every waiting request and every unsettled
     /// Job's view.
     pub(super) fn end(&self, error: WorkerConnectionError) {
-        let (pending, jobs, unopened_raw) = match self.state.lock() {
+        let (error, pending, jobs, unopened_raw) = match self.state.lock() {
             Ok(mut state) => {
-                state.ended.get_or_insert(error);
+                let error = *state.ended.get_or_insert(error);
                 state.retirements.fail_native_views(error);
                 (
+                    error,
                     std::mem::take(&mut state.pending),
                     std::mem::take(&mut state.jobs),
                     state.unopened_raw.take(),
@@ -2624,8 +2632,7 @@ impl JobChannel {
             let Some(delivery) = delivery else {
                 break;
             };
-            let owner = delivery.into_detached_owner();
-            owner.destroy();
+            let _ = delivery.finish_detached(false);
         }
     }
 }

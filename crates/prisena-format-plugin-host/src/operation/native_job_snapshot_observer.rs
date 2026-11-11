@@ -4,7 +4,7 @@
 use super::WorkerConnectionError as E;
 #[cfg(test)]
 use super::job_channel::JobView;
-use prisena_format_plugin_contract::grpc_wire::JobSnapshot;
+use prisena_format_plugin_contract::grpc_wire::{JobSnapshot, JobState};
 use std::mem::ManuallyDrop;
 #[cfg(test)]
 use tokio::sync::watch;
@@ -14,12 +14,17 @@ use tokio::sync::watch;
 /// were prepaid by the correct original before construction. copy_snapshot
 /// only fills those buffers: no allocation, original/payer lock, IO, signal,
 /// reentry or owned DTO construction. publish runs after the watch borrow and
-/// all Host locks end. destroy must consume/unbox first, then free every field
-/// before its original payment/physical completion callback. Unknown unwind or
-/// callback failure poisons and retains the complete same original obligation.
+/// all Host locks end. publish_channel_loss runs at the same unlocked boundary
+/// for the installed Job and may only offer the existing paid failure.
+/// destroy must consume/unbox first, then free every field before its original
+/// payment/physical completion callback. Unknown unwind or callback failure
+/// poisons and retains the complete same original obligation.
 pub unsafe trait NativeJobSnapshotObserver: Send + 'static {
     fn copy_snapshot(&mut self, snapshot: &JobSnapshot) -> Result<(), E>;
     fn publish(&mut self) -> Result<(), E>;
+    fn publish_channel_loss(&mut self, error: E) -> Result<(), E> {
+        Err(error)
+    }
     fn poison_original(&self);
     fn destroy(self: Box<Self>);
 }
@@ -137,24 +142,71 @@ impl Delivery {
             owner.poison_original();
         }
     }
-    pub(super) fn dispatch(&mut self) -> Result<(), E> {
+    pub(super) fn dispatch(&mut self) -> Result<bool, E> {
         let owner = self.owner.as_mut().ok_or(E::ProtocolFailure)?;
-        {
+        let terminal = {
             let view = self.view.as_ref().ok_or(E::ProtocolFailure)?.borrow();
-            if let Some(error) = view.loss() {
-                return Err(error);
+            if view.loss().is_some() {
+                // Shutdown owns the loss delivery, including when this owner
+                // was already in flight as the actual Job view became lost.
+                return Ok(false);
             }
-            let snapshot = view.snapshot_ref().ok_or(E::FailedPrecondition)?;
+            let Some(snapshot) = view.snapshot_ref() else {
+                // The accepted ACK can precede the first Worker snapshot.
+                return Ok(false);
+            };
             owner.copy_snapshot(snapshot)?;
-        }
-        owner.publish()
+            terminal_snapshot(snapshot)
+        };
+        owner.publish()?;
+        Ok(terminal)
     }
-    #[inline(never)]
-    pub(super) fn into_detached_owner(mut self) -> Box<dyn NativeJobSnapshotObserver> {
+
+    fn publish_detached_loss(&mut self) -> Result<(), E> {
+        let owner = self.owner.as_mut().ok_or(E::ProtocolFailure)?;
+        let loss = {
+            let view = self.view.as_ref().ok_or(E::ProtocolFailure)?.borrow();
+            let Some(error) = view.loss() else {
+                return Ok(()); // explicit detach without a channel loss
+            };
+            if let Some(snapshot) = view
+                .snapshot_ref()
+                .filter(|snapshot| terminal_snapshot(snapshot))
+            {
+                // A real terminal wins even if the sole callback had not yet
+                // copied it when the channel ended. Available success counts.
+                owner.copy_snapshot(snapshot)?;
+                None
+            } else {
+                Some(error)
+            }
+        };
+        match loss {
+            Some(error) => owner.publish_channel_loss(error),
+            None => owner.publish(),
+        }
+    }
+
+    pub(super) fn finish_detached(mut self, terminal_published: bool) -> Result<(), E> {
+        if !terminal_published && let Err(error) = self.publish_detached_loss() {
+            self.poison();
+            std::mem::forget(self);
+            return Err(error);
+        }
         drop(self.view.take());
-        self.take_owner().expect("same affine detached observer")
+        self.take_owner()
+            .expect("same affine detached observer")
+            .destroy();
+        Ok(())
     }
 }
+fn terminal_snapshot(snapshot: &JobSnapshot) -> bool {
+    matches!(
+        JobState::try_from(snapshot.state),
+        Ok(JobState::Succeeded | JobState::Failed | JobState::Canceled)
+    )
+}
+
 impl Drop for Delivery {
     fn drop(&mut self) {
         if self.owner.is_some() {
@@ -186,13 +238,19 @@ mod tests {
     unsafe impl NativeJobSnapshotObserver for Observer {
         fn copy_snapshot(&mut self, snapshot: &JobSnapshot) -> Result<(), E> {
             assert!(snapshot.job.is_some());
-            self.calls.fetch_or(1, Ordering::SeqCst);
+            assert_eq!(self.calls.fetch_or(1, Ordering::SeqCst) & 1, 0);
             Ok(())
         }
         fn publish(&mut self) -> Result<(), E> {
             // This same-watch write would deadlock if dispatch retained its Ref.
             self.sender.send_modify(|_| ());
             self.calls.fetch_or(2, Ordering::SeqCst);
+            Ok(())
+        }
+        fn publish_channel_loss(&mut self, error: E) -> Result<(), E> {
+            assert_eq!(error, E::WorkerLost);
+            self.sender.send_modify(|_| ());
+            assert_eq!(self.calls.fetch_or(16, Ordering::SeqCst) & 16, 0);
             Ok(())
         }
         fn poison_original(&self) {
@@ -243,17 +301,113 @@ mod tests {
             slot.take(7).is_none(),
             "one sole callback owns the affine same owner"
         );
-        delivery.dispatch().unwrap();
+        assert!(!delivery.dispatch().unwrap());
         assert_eq!(calls.load(Ordering::SeqCst), 3);
         let delivery = slot
             .restore(delivery)
             .unwrap()
             .expect("close waits for real callback return");
         assert!(!slot.busy());
-        let owner = delivery.into_detached_owner();
-        owner.destroy();
+        delivery.finish_detached(false).unwrap();
         assert_eq!(calls.load(Ordering::SeqCst), 7);
         crate::operation::retirement::tests::clear_two();
         drop(serial);
+    }
+
+    #[test]
+    fn accepted_observer_can_restore_before_the_first_snapshot() {
+        let (sender, receiver) = watch::channel(JobView::default());
+        let calls = Arc::new(AtomicUsize::new(0));
+        let owner = Box::new(Observer {
+            calls: calls.clone(),
+            sender,
+        });
+        let pointer = &*owner as *const Observer as usize;
+        let serial = crate::operation::retirement::tests::watch_two(pointer, pointer);
+        let mut slot = Slot::default();
+        slot.install(
+            owner,
+            &super::super::native_job_view::Receiver::ordinary(receiver),
+        )
+        .unwrap();
+        let mut delivery = slot.take(7).unwrap();
+        assert!(!delivery.dispatch().unwrap());
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert!(slot.restore(delivery).unwrap().is_none());
+        let (_, detached) = slot.detach(7);
+        detached.unwrap().finish_detached(false).unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 4);
+        crate::operation::retirement::tests::clear_two();
+        drop(serial);
+    }
+
+    #[test]
+    fn known_loss_finishes_the_idle_or_inflight_same_owner_and_prefers_real_terminal() {
+        for (inflight, terminal, dispatched_before_loss) in [
+            (false, false, false),
+            (true, false, false),
+            (true, false, true),
+            (false, true, false),
+            (true, true, false),
+            (true, true, true),
+        ] {
+            let view = JobView::ordinary_snapshot(JobSnapshot {
+                job: Some(prisena_format_plugin_contract::grpc_wire::JobReference {
+                    job_id: Some("job-actual".into()),
+                }),
+                state: if terminal {
+                    JobState::Succeeded as i32
+                } else {
+                    JobState::Running as i32
+                },
+                result_disposition:
+                    prisena_format_plugin_contract::grpc_wire::ResultDisposition::Available as i32,
+                ..Default::default()
+            });
+            let (sender, receiver) = watch::channel(view);
+            let calls = Arc::new(AtomicUsize::new(0));
+            let owner = Box::new(Observer {
+                calls: calls.clone(),
+                sender: sender.clone(),
+            });
+            let pointer = &*owner as *const Observer as usize;
+            let serial = crate::operation::retirement::tests::watch_two(pointer, pointer);
+            let mut slot = Slot::default();
+            slot.install(
+                owner,
+                &super::super::native_job_view::Receiver::ordinary(receiver),
+            )
+            .unwrap();
+            let mut active = inflight.then(|| slot.take(7).unwrap());
+            let mut terminal_published = false;
+            if dispatched_before_loss {
+                terminal_published = active.as_mut().unwrap().dispatch().unwrap();
+                assert_eq!(terminal_published, terminal);
+            }
+            sender.send_modify(|view| {
+                view.set_loss(E::WorkerLost);
+                view.set_loss(E::ProtocolFailure);
+            });
+            let (_, detached) = slot.detach(7);
+            let delivery = match active {
+                Some(mut active) => {
+                    assert!(detached.is_none());
+                    if !dispatched_before_loss {
+                        assert!(!active.dispatch().unwrap());
+                    }
+                    slot.restore(active).unwrap().unwrap()
+                }
+                None => detached.unwrap(),
+            };
+            delivery.finish_detached(terminal_published).unwrap();
+            let progress_published = !terminal && dispatched_before_loss;
+            let expected = 4
+                | if terminal || progress_published { 3 } else { 0 }
+                | if terminal { 0 } else { 16 };
+            assert_eq!(calls.load(Ordering::SeqCst), expected);
+            assert!(!slot.busy());
+            crate::operation::retirement::tests::clear_two();
+            drop(serial);
+        }
     }
 }

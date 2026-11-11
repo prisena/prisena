@@ -685,6 +685,12 @@ impl Projection {
             C::WorkerFailure => "workerFailure",
             C::WorkerEpochFailed => "workerEpochFailed",
         };
+        self.offer_failure(
+            code,
+            (!error.subject.is_empty()).then_some(error.subject.as_str()),
+        )
+    }
+    fn offer_failure(&self, code: &str, subject: Option<&str>) -> Result<(), E> {
         let inner = self.actual();
         if inner.closed.load(Ordering::Acquire) {
             return Ok(());
@@ -714,7 +720,7 @@ impl Projection {
                         job: name,
                         failure: ReaderJobFailure {
                             code,
-                            subject: (!error.subject.is_empty()).then_some(error.subject.as_str()),
+                            subject,
                             diagnostic: None,
                             detail_omitted: false,
                             timing: None,
@@ -850,6 +856,13 @@ unsafe impl NativeJobSnapshotObserver for Observer {
     }
     fn publish(&mut self) -> Result<(), E> {
         self.projection.feed(&self.incoming)
+    }
+    fn publish_channel_loss(&mut self, _error: E) -> Result<(), E> {
+        if self.projection.recipient_fenced() {
+            self.projection.close();
+            return Ok(());
+        }
+        self.projection.offer_failure("workerEpochFailed", None)
     }
     fn poison_original(&self) {
         self.fee.poison_original();
