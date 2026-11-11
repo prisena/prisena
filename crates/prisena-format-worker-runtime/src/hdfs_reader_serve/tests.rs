@@ -1,4 +1,4 @@
-//! Fictitious in-memory protocol peers only; no endpoint is contacted.
+//! Fictitious protocol peers use in-memory IO or test-owned loopback sockets.
 use super::*;
 use prisena_format_plugin_contract::hdfs_reader_source::{LegacyNnShare, LegacyNnShares};
 
@@ -170,6 +170,9 @@ fn grant_and_bootstrap_with_ipc(ipc_live_bytes: u64) -> (Bootstrap, Grant, Vec<u
     (bootstrap, grant, source_bytes)
 }
 fn config() -> HdfsReaderConfig {
+    config_with_dn_port(19868)
+}
+fn config_with_dn_port(port: u16) -> HdfsReaderConfig {
     HdfsReaderConfig::new(
         "PRISENA.TEST",
         "reader@PRISENA.TEST",
@@ -187,7 +190,7 @@ fn config() -> HdfsReaderConfig {
             },
             connect: EndpointInput {
                 host: "127.0.0.1",
-                port: 19868,
+                port,
             },
             principal: "dn/fixture.test@PRISENA.TEST",
         }],
@@ -383,6 +386,218 @@ fn request(bootstrap: &Bootstrap, grant: Grant) -> Header {
     .unwrap()
     .next_read(257, 1025, monotonic_ns().unwrap())
     .unwrap()
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+fn selected_dn_grant(address: std::net::SocketAddr) -> (Bootstrap, Grant) {
+    use prisena_format_plugin_contract::{
+        hdfs_reader::MAX_BOOTSTRAP_FRAME_BYTES,
+        hdfs_reader_source::{LAYOUT_PROFILE_BYTES, ReaderLayoutProfile},
+        native_source_layouts::compiled_native_reader_source_requirements,
+    };
+    let selected = compiled_native_reader_source_requirements("parquet").unwrap();
+    let (original, mut grant, _) = grant_and_bootstrap();
+    let mut endpoints = original.endpoints();
+    let namenode = *endpoints.next().unwrap();
+    let datanode = Endpoint {
+        address,
+        service_binding: service_binding_fingerprint(
+            EndpointRole::DataNode,
+            address,
+            "dn/fixture.test@PRISENA.TEST",
+        )
+        .unwrap(),
+        ..*endpoints.next().unwrap()
+    };
+    let spec = BootstrapSpec {
+        correlation: *original.correlation(),
+        operation_deadline_ns: original.operation_deadline_ns(),
+        generation_deadline_ns: original.generation_deadline_ns(),
+        budget: selected.reading,
+        endpoints: &[namenode, datanode],
+    };
+    let now = monotonic_ns().unwrap();
+    let mut bytes = [0; MAX_BOOTSTRAP_FRAME_BYTES];
+    let bootstrap = Bootstrap::decode(spec.encode(&mut bytes).unwrap(), now).unwrap();
+    grant.bootstrap_digest = bootstrap.digest();
+    grant.predebited = selected.reading;
+    grant.transport = selected.transport;
+    grant.legacy_namenode = selected.legacy_namenode;
+    let mut profile = [0; LAYOUT_PROFILE_BYTES];
+    selected
+        .layout_profile
+        .encode(&mut profile, &bootstrap, grant.supply_nonce)
+        .unwrap();
+    grant.layout_profile_digest = ReaderLayoutProfile::digest(&profile);
+    grant.validate(&bootstrap, now, peer::NOW).unwrap();
+    (bootstrap, grant)
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[tokio::test]
+async fn hd12_selected_dn_sends_magic_on_owned_connected_socket() {
+    use tokio::net::{TcpListener, TcpStream};
+
+    let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let address = listener.local_addr().unwrap();
+    let (bootstrap, grant) = selected_dn_grant(address);
+    let partition = Partition::from_private_grant(grant, &bootstrap).unwrap();
+    let control = control(&partition);
+    let peer_control = PeerControl(&control);
+    let config = config_with_dn_port(address.port());
+    let credential = peer::credential();
+    let funding = partition.dn(true, 1537).unwrap();
+    let client = dn::read_segment_via(
+        dn::DataNodeBinding {
+            config: &config,
+            mapping_ordinal: 0,
+            numeric: address,
+        },
+        peer::segment(1537, 257, 1025),
+        &credential,
+        &peer_control,
+        &funding,
+        dn::Limits {
+            deadline: Instant::now() + Duration::from_secs(5),
+            allowance: funding.allowance,
+        },
+        |peer, _| async move {
+            TcpStream::connect(peer)
+                .await
+                .map_err(|_| dn::Failure::Connect)
+        },
+    );
+    let server = async {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut magic = [0; 4];
+        let mut received = 0;
+        while received < magic.len() {
+            let n = stream.read(&mut magic[received..]).await.unwrap();
+            if n == 0 {
+                return (magic, received);
+            }
+            received += n;
+        }
+        // Accept the beginning of the control frame, then provide a known
+        // EOF before AP-REP. Never collect or report any protocol payload.
+        let mut first = [0; 1];
+        stream.read_exact(&mut first).await.unwrap();
+        stream.shutdown().await.unwrap();
+        tokio::io::copy(&mut stream, &mut tokio::io::sink())
+            .await
+            .unwrap();
+        (magic, received)
+    };
+    let (result, (magic, received)) = tokio::time::timeout(Duration::from_secs(6), async {
+        tokio::join!(client, server)
+    })
+    .await
+    .unwrap();
+    let failure = result.err();
+    assert_eq!(
+        (failure, received),
+        (Some(dn::Failure::Eof), 4),
+        "actual connected peer should receive magic before our intentional reply EOF"
+    );
+    assert_eq!(magic, 0xdead_beefu32.to_be_bytes());
+    drop(funding);
+    assert!(partition.native_retired());
+    assert_eq!(partition.snapshot().0, partition.idle_baseline());
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[tokio::test]
+async fn hd12_selected_dn_finishes_handshake_and_read_before_final() {
+    let address = ([127, 0, 0, 1], 19868).into();
+    let (bootstrap, grant) = selected_dn_grant(address);
+    let partition = Partition::from_private_grant(grant, &bootstrap).unwrap();
+    let control = control(&partition);
+    let mock = Mock::new(&partition, &control);
+    let funding = partition.dn(true, 1537).unwrap();
+    let output = mock
+        .segment(
+            0,
+            peer::segment(1537, 257, 1025),
+            &funding,
+            Instant::now() + Duration::from_secs(5),
+        )
+        .await
+        .unwrap();
+    assert_eq!(output.as_bytes(), peer::oracle(257, 1025));
+    let proof = output.proof();
+    assert!(proof.auth_conf && proof.acknowledged && proof.eof);
+    assert!(proof.progress.validated_checksums > 0);
+    drop((output, funding));
+    assert_eq!(mock.observer.counts().live_streams, 0);
+    assert_eq!(partition.snapshot().1.dn_attempts, 1);
+    assert!(partition.native_retired());
+    partition.close_payload();
+    partition.begin_final().unwrap();
+    drop(partition.nn(true, true).unwrap());
+    assert_eq!(partition.snapshot().0, partition.idle_baseline());
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[test]
+fn hd12_selected_dn_late_payment_keeps_final_and_other_transport_closed() {
+    use dn::Funding;
+
+    for canceled in [false, true] {
+        let (bootstrap, grant) = selected_dn_grant(([127, 0, 0, 1], 19868).into());
+        let partition = Partition::from_private_grant(grant, &bootstrap).unwrap();
+        let nn = partition.nn(false, true).unwrap();
+        assert!(partition.dn(true, 1537).is_err());
+        drop(nn);
+
+        let dn = partition.dn(true, 1537).unwrap();
+        let context_claim = dn::Claim {
+            kind: dn::ResourceKind::Context,
+            bytes: 2 * 1024 * 1024,
+        };
+        let child = dn.reserve(context_claim).unwrap();
+        let before = partition.snapshot();
+        let floor = funding::selected_layout_profile()
+            .unwrap()
+            .final_reservation;
+        for kind in [
+            dn::ResourceKind::Control,
+            dn::ResourceKind::Packet,
+            dn::ResourceKind::Output,
+        ] {
+            assert!(
+                dn.reserve(dn::Claim {
+                    kind,
+                    bytes: (grant.predebited.live_bytes - floor.bytes) as usize,
+                })
+                .is_err()
+            );
+        }
+        assert!(
+            dn.reserve(dn::Claim {
+                bytes: grant.predebited.kerberos_bytes as usize,
+                ..context_claim
+            })
+            .is_err()
+        );
+        assert_eq!(partition.snapshot(), before);
+        drop(dn);
+        assert!(partition.nn(false, true).is_err());
+        if canceled {
+            partition.cancel();
+        }
+        partition.close_payload();
+        assert!(partition.dn(true, 1537).is_err());
+        assert!(partition.begin_final().is_err());
+        assert!(!partition.native_retired());
+        drop(child);
+        assert!(partition.native_retired());
+        assert_eq!(partition.snapshot().0, partition.idle_baseline());
+        assert_eq!(partition.snapshot().1, before.1);
+        assert_eq!(partition.begin_final().is_ok(), !canceled);
+        assert!(partition.dn(true, 1537).is_err());
+    }
 }
 
 #[tokio::test]

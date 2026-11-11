@@ -136,8 +136,8 @@ struct State {
     // Actual allocated owners, never the mutually exclusive future floor.
     live: Live,
     peak: Live,
-    nn_temporary: Live,
-    nn_temporary_payments: usize,
+    transport_temporary: Live,
+    transport_payments: [u32; 2],
     fault: bool,
     payload_closed: bool,
     namenode: RpcShare,
@@ -170,8 +170,17 @@ pub(super) struct Partition(Arc<Inner>);
 #[derive(Clone, Copy)]
 enum PaymentKind {
     Persistent,
-    // Only original NN controller/transport owners can borrow the final floor.
-    NnTemporary,
+    TransportTemporary(TransportPhase),
+}
+#[derive(Clone, Copy)]
+enum TransportPhase {
+    NameNode { final_control: bool },
+    DataNode,
+}
+impl TransportPhase {
+    fn slot(self) -> usize {
+        usize::from(matches!(self, Self::DataNode))
+    }
 }
 pub(super) struct Payment {
     inner: Arc<Inner>,
@@ -185,24 +194,27 @@ impl Drop for Payment {
             state.fault = true;
             return;
         };
-        let (temporary, count) = match self.kind {
-            PaymentKind::Persistent => (state.nn_temporary, state.nn_temporary_payments),
-            PaymentKind::NnTemporary => {
-                let Some(temporary) = state.nn_temporary.sub(self.claim) else {
+        let mut counts = state.transport_payments;
+        let temporary = match self.kind {
+            PaymentKind::Persistent => state.transport_temporary,
+            PaymentKind::TransportTemporary(phase) => {
+                let Some(temporary) = state.transport_temporary.sub(self.claim) else {
                     state.fault = true;
                     return;
                 };
-                let Some(count) = state.nn_temporary_payments.checked_sub(1) else {
+                let slot = &mut counts[phase.slot()];
+                let Some(count) = slot.checked_sub(1) else {
                     state.fault = true;
                     return;
                 };
-                (temporary, count)
+                *slot = count;
+                temporary
             }
         };
         // Validate the whole retirement before releasing any original debt.
         state.live = live;
-        state.nn_temporary = temporary;
-        state.nn_temporary_payments = count;
+        state.transport_temporary = temporary;
+        state.transport_payments = counts;
     }
 }
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -244,8 +256,8 @@ impl Partition {
         let state = State {
             live: control,
             peak: control,
-            nn_temporary: Live::default(),
-            nn_temporary_payments: 0,
+            transport_temporary: Live::default(),
+            transport_payments: [0; 2],
             fault: false,
             payload_closed: false,
             namenode: grant.transport.namenode,
@@ -305,8 +317,8 @@ impl Partition {
             || state.final_phase
             || state.live.nn != 0
             || state.live.dn != 0
-            || state.nn_temporary_payments != 0
-            || state.nn_temporary != Live::default()
+            || state.transport_payments != [0; 2]
+            || state.transport_temporary != Live::default()
         {
             return Err(Failure::Internal);
         }
@@ -334,8 +346,8 @@ impl Partition {
         !state.fault
             && state.live.nn == 0
             && state.live.dn == 0
-            && state.nn_temporary_payments == 0
-            && state.nn_temporary == Live::default()
+            && state.transport_payments == [0; 2]
+            && state.transport_temporary == Live::default()
     }
     #[cfg(feature = "hdfs-reader-test-barriers")]
     pub(super) fn prepare_test_probe_attempts(&self) -> Result<()> {
@@ -356,7 +368,7 @@ impl Partition {
             || state.test_probe_used != 0
             || state.live.nn != 0
             || state.live.dn != 0
-            || state.nn_temporary_payments != 0
+            || state.transport_payments != [0; 2]
             || state.namenode != initial.namenode
             || state.datanode != initial.datanode
             || state.final_control != initial.final_control
@@ -389,7 +401,7 @@ impl Partition {
             || state.final_phase
             || state.live.nn != 0
             || state.live.dn != 0
-            || state.nn_temporary_payments != 0
+            || state.transport_payments != [0; 2]
             || state
                 .test_probe_remaining
                 .checked_add(state.test_probe_used)
@@ -444,24 +456,30 @@ impl Partition {
     pub(super) fn reserve(&self, claim: Live) -> Result<Payment> {
         self.reserve_payment(claim, PaymentKind::Persistent, None)
     }
-    // This is not a general caller-supplied borrowing API. Only nn() and the
-    // private NnFunding adapter below can classify original NN lifetime claims.
-    fn reserve_nn(&self, claim: Live, temporary: bool, final_control: bool) -> Result<Payment> {
+    // Only the private transport adapters can classify a temporary owner.
+    // All actual live claims still fit the original Grant before this class
+    // lets serial transport work use capacity held for the later final NN.
+    fn reserve_transport(
+        &self,
+        claim: Live,
+        temporary: bool,
+        phase: TransportPhase,
+    ) -> Result<Payment> {
         self.reserve_payment(
             claim,
             if temporary {
-                PaymentKind::NnTemporary
+                PaymentKind::TransportTemporary(phase)
             } else {
                 PaymentKind::Persistent
             },
-            Some(final_control),
+            Some(phase),
         )
     }
     fn reserve_payment(
         &self,
         mut claim: Live,
         kind: PaymentKind,
-        nn_phase: Option<bool>,
+        transport: Option<TransportPhase>,
     ) -> Result<Payment> {
         self.checkpoint()?;
         claim.bytes = claim
@@ -472,29 +490,33 @@ impl Partition {
         if state.fault {
             return Err(Failure::Internal);
         }
-        if nn_phase.is_some_and(|final_control| {
-            if final_control {
-                !state.final_phase
-            } else {
-                state.payload_closed || state.final_phase
+        if let Some(phase) = transport {
+            let closed = match phase {
+                TransportPhase::NameNode {
+                    final_control: true,
+                } => !state.final_phase,
+                _ => state.payload_closed || state.final_phase,
+            };
+            if closed {
+                return Err(Failure::Canceled);
             }
-        }) {
-            return Err(Failure::Canceled);
+            if state.transport_payments[1 - phase.slot()] != 0 {
+                return Err(Failure::Protocol);
+            }
         }
         let next = state
             .live
             .add(claim)
             .filter(|value| value.fits(self.0.grant))
             .ok_or(Failure::Limit)?;
-        let (temporary, count) = match kind {
-            PaymentKind::Persistent => (state.nn_temporary, state.nn_temporary_payments),
-            PaymentKind::NnTemporary => (
-                state.nn_temporary.add(claim).ok_or(Failure::Limit)?,
-                state
-                    .nn_temporary_payments
-                    .checked_add(1)
-                    .ok_or(Failure::Limit)?,
-            ),
+        let mut counts = state.transport_payments;
+        let temporary = match kind {
+            PaymentKind::Persistent => state.transport_temporary,
+            PaymentKind::TransportTemporary(phase) => {
+                let slot = &mut counts[phase.slot()];
+                *slot = slot.checked_add(1).ok_or(Failure::Limit)?;
+                state.transport_temporary.add(claim).ok_or(Failure::Limit)?
+            }
         };
         let persistent = next.sub(temporary).ok_or(Failure::Internal)?;
         if let Some(floor) = state.final_headroom
@@ -505,8 +527,8 @@ impl Partition {
             return Err(Failure::Limit);
         }
         state.live = next;
-        state.nn_temporary = temporary;
-        state.nn_temporary_payments = count;
+        state.transport_temporary = temporary;
+        state.transport_payments = counts;
         state.peak.bytes = state.peak.bytes.max(next.bytes);
         state.peak.kerberos = state.peak.kerberos.max(next.kerberos);
         state.peak.ipc = state.peak.ipc.max(next.ipc);
@@ -596,14 +618,14 @@ impl Partition {
         self.checkpoint()?;
         #[cfg(feature = "hdfs-reader-test-barriers")]
         self.test_probe_idle()?;
-        let payment = self.reserve_nn(
+        let payment = self.reserve_transport(
             Live {
                 bytes: size_of::<NnFunding>(),
                 kerberos: size_of::<NnFunding>(),
                 ..Live::default()
             },
             true,
-            final_control,
+            TransportPhase::NameNode { final_control },
         )?;
         let mut state = lock(&self.0.state);
         if (!final_control && state.payload_closed) || (final_control && !state.final_phase) {
@@ -698,7 +720,15 @@ impl Partition {
         self.checkpoint()?;
         #[cfg(feature = "hdfs-reader-test-barriers")]
         self.test_probe_idle()?;
-        let payment = self.crypto(size_of::<DnFunding>())?;
+        let payment = self.reserve_transport(
+            Live {
+                bytes: size_of::<DnFunding>(),
+                kerberos: size_of::<DnFunding>(),
+                ..Live::default()
+            },
+            true,
+            TransportPhase::DataNode,
+        )?;
         let mut state = lock(&self.0.state);
         if state.payload_closed {
             return Err(Failure::Canceled);
@@ -908,7 +938,7 @@ impl nn::Funding for NnFunding {
         }
         let payment = self
             .partition
-            .reserve_nn(
+            .reserve_transport(
                 Live {
                     bytes: claim.bytes,
                     kerberos,
@@ -922,7 +952,9 @@ impl nn::Funding for NnFunding {
                         | nn::ResourceKind::CryptoControl
                         | nn::ResourceKind::DecodedRecord
                 ),
-                self.final_control,
+                TransportPhase::NameNode {
+                    final_control: self.final_control,
+                },
             )
             .map_err(|_| nn::Failure::Funding)?;
         if claim.kind == nn::ResourceKind::LogicalResponse {
@@ -979,27 +1011,35 @@ impl dn::Funding for DnFunding {
             return Err(dn::Failure::Funding);
         }
         self.partition
-            .reserve(Live {
-                bytes: claim.bytes,
-                kerberos: nn::CONNECTION_RUST_OWNER_BYTES,
-                dn: 1,
-                ..Live::default()
-            })
+            .reserve_transport(
+                Live {
+                    bytes: claim.bytes,
+                    kerberos: nn::CONNECTION_RUST_OWNER_BYTES,
+                    dn: 1,
+                    ..Live::default()
+                },
+                true,
+                TransportPhase::DataNode,
+            )
             .map_err(|_| dn::Failure::Funding)
     }
     fn reserve(&self, claim: dn::Claim) -> dn::Result<Payment> {
-        let kerberos = match claim.kind {
+        let temporary = matches!(
+            claim.kind,
             dn::ResourceKind::Context
-            | dn::ResourceKind::CryptoControl
-            | dn::ResourceKind::DecodedRecord => claim.bytes,
-            _ => 0,
-        };
+                | dn::ResourceKind::CryptoControl
+                | dn::ResourceKind::DecodedRecord
+        );
         self.partition
-            .reserve(Live {
-                bytes: claim.bytes,
-                kerberos,
-                ..Live::default()
-            })
+            .reserve_transport(
+                Live {
+                    bytes: claim.bytes,
+                    kerberos: if temporary { claim.bytes } else { 0 },
+                    ..Live::default()
+                },
+                temporary,
+                TransportPhase::DataNode,
+            )
             .map_err(|_| dn::Failure::Funding)
     }
     fn record(&self, event: dn::Spending) {
@@ -1080,14 +1120,14 @@ mod phase_tests {
         drop(owner);
         let (before, temporary) = {
             let mut state = lock(&partition.0.state);
-            state.nn_temporary_payments = 0; // inject an inconsistent retirement receipt
-            (state.live, state.nn_temporary)
+            state.transport_payments[0] = 0; // inject an inconsistent retirement receipt
+            (state.live, state.transport_temporary)
         };
         drop(child);
         let state = lock(&partition.0.state);
         assert!(state.fault);
         assert_eq!(state.live, before);
-        assert_eq!(state.nn_temporary, temporary);
+        assert_eq!(state.transport_temporary, temporary);
         drop(state);
         partition.close_payload();
         assert!(partition.begin_final().is_err());
