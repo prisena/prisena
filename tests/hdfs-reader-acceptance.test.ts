@@ -4,14 +4,14 @@ import { createHdfsReaderAcceptanceStore } from "../src/diagnostics/hdfsReaderAc
 import type { FormatJobEvent, HdfsReaderTestEcho, HdfsReaderTestPhase } from "../src/generated/wire/types";
 
 type Reached = Extract<FormatJobEvent, { kind: "readerTestReached" }>;
-function reached(phase: HdfsReaderTestPhase = "afterInitial", jobId = "job-1"): Reached {
+function reached(phase: HdfsReaderTestPhase = "afterInitial", jobId = "job-1", range = phase === "afterInitial" || phase === "c2Isolation" ? 0 : 1): Reached {
   const bytes = (length: number, value = 0) => Array.from({ length }, () => value);
   const ordinal = (value: number) => [...bytes(7), value];
   // Synthetic wire fixture only; the real generated validator runs on receipt.
   const echo = {
     correlation: Array.from({ length: 12 }, () => bytes(32, 1)), connectionRevision: ordinal(1), phase,
     bootstrapDigest: bytes(32, 2), supplyNonce: bytes(32, 3), barrierNonce: bytes(32, 4),
-    rangeOrdinal: ordinal(phase === "afterInitial" ? 0 : 1), eventOrdinal: ordinal(1), holdDeadlineNs: ordinal(5),
+    rangeOrdinal: ordinal(range), eventOrdinal: ordinal(1), holdDeadlineNs: ordinal(5),
   } as unknown as HdfsReaderTestEcho;
   return { kind: "readerTestReached", jobId, reached: echo };
 }
@@ -75,6 +75,21 @@ test("an unarmed follower refuses Reached while ordinary dispatch keeps its orig
   const channel: FormatJobChannel = { onmessage() {} };
   await dispatchFormatOperation("parquet.open.v1", { kind: "opening", openRequestId: "open-1" }, {}, channel, transport);
   expect(requests).toEqual([{ operationKey: "parquet.open.v1", target: { kind: "opening", openRequestId: "open-1" }, privatePayload: {} }]);
+});
+
+test("C2 requires the exact armed phase and zero range before payload", async () => {
+  const accepted = reached("c2Isolation");
+  const observed: Reached[] = [];
+  const followed = (event: Reached) => runFormatJob(async (channel) => {
+    channel.onmessage({ kind: "submitted", jobId: "job-1" });
+    channel.onmessage(event);
+    channel.onmessage({ kind: "failed", jobId: "job-1", code: "sourceChanged" });
+    return { jobId: "job-1" };
+  }, { channel: () => ({ onmessage() {} }), readerTest: { phase: "c2Isolation", onReached: (value) => observed.push(value) } });
+  await expect(followed(reached("c2Isolation", "job-1", 1))).rejects.toThrow("invalid reached ordinal");
+  await expect(followed(reached())).rejects.toThrow("armed phase");
+  await expect(followed(accepted)).rejects.toThrow("sourceChanged");
+  expect(observed).toEqual([accepted]);
 });
 
 test("a rejected barrier command is sent once and never turns into release or terminal success", async () => {

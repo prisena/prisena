@@ -1,7 +1,7 @@
 //! Actual same-binary Reader startup and private HD-12 producer continuation.
 //!
 //! This role has no adapter, Session, Query runtime, executor or worker thread.
-//! It accepts one non-secret bounded bootstrap, enters its profile with exact numeric TCP rules,
+//! It accepts one non-secret bounded bootstrap, enters a deny-default profile,
 //! emits a correlated Hello, then accepts either StartupStop or the exact private
 //! Host Start command. Start continues to the paid Reader producer; HD-13's real
 //! Host caller and native qualification remain separate.
@@ -18,8 +18,7 @@ use std::{
 
 #[cfg(target_os = "macos")]
 use prisena_format_plugin_contract::hdfs_reader::{
-    Bootstrap, MAX_BOOTSTRAP_FRAME_BYTES, MAX_PROFILE_BYTES, READER_BOOTSTRAP_FD,
-    READER_PRIVATE_FD, READER_RANGE_FD,
+    Bootstrap, MAX_BOOTSTRAP_FRAME_BYTES, READER_BOOTSTRAP_FD, READER_PRIVATE_FD, READER_RANGE_FD,
 };
 #[cfg(target_os = "macos")]
 use prisena_format_plugin_contract::hdfs_reader_startup_shape::ReaderPreGrantFrames;
@@ -164,15 +163,9 @@ pub fn run_hdfs_reader_startup_process() -> Result<()> {
         .operation_deadline_ns()
         .min(bootstrap.generation_deadline_ns());
     checkpoint(original_deadline)?;
-    // Fixed initialized storage includes the C NUL. Profile text is generated
-    // exclusively by the strict contract renderer, never supplied by a caller.
-    let profile_bytes = &mut frames.seatbelt;
-    let profile_length = bootstrap
-        .write_seatbelt_profile(&mut profile_bytes[..MAX_PROFILE_BYTES])
-        .map_err(|_| HdfsReaderStartupError::Confinement)?
-        .len();
-    profile_bytes[profile_length] = 0;
-    enter_profile(&profile_bytes[..=profile_length])?;
+    // Only the Host establishes the original numeric TCP connections.
+    // The Reader enters confinement before receiving any connected right.
+    enter_profile(c"(version 1)\n(deny default)\n".to_bytes_with_nul())?;
     checkpoint(original_deadline)?;
     let control_bytes = &mut frames.exchange;
     let hello = bootstrap

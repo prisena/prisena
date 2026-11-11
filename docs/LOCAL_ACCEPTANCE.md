@@ -4024,10 +4024,21 @@ under #984; real Sleep/Wake remains owner-skipped. Neither is recorded as passin
 - At each of the three actual Reader barriers, perform each of the five owned
   mutations once, release the same identity once, and observe final refusal,
   no partial publication, actual reap/drain and explicit restoration facts.
-- Collect the real seven fixed syscall results with outside NN/GSS DN/stock DN,
-  DNS and canary controls. KDC UDP connects only and sends no malformed packet.
-  EPERM/EACCES denote denial; refusal, missing reports and unreachable controls
-  are not fabricated as successful isolation.
+- Collect the seven fixed observations from the actual signed Reader. NN and
+  GSS DN successes use a single Host-granted TCP descriptor and show actual
+  peer, capacity and close checks. The other five observations exercise fresh
+  KDC TCP, KDC UDP connect-only, stock DN, DNS and canary operations. Run the
+  independently reachable outside controls. EPERM/EACCES show actual denial.
+  Keep missing observations, unreachable controls and other refusals explicit.
+- In the same signed App session, select the C2 isolation arm for a separate
+  Open on the unchanged owned target. The bound plan uses seven original
+  attempts. For each of the two Host-granted sockets, it tries the other owned
+  tuple and verifies that the actual peer remains unchanged before closing
+  and retiring the right. It then tests fresh TCP to each granted tuple and
+  the canary. EISCONN plus an unchanged peer establishes TCP non-retargeting;
+  fresh connections require EPERM/EACCES and reachable outside controls.
+  Release that exact C2 arm once at range ordinal zero with no mutation.
+  Retain the actual outcome, report and reap evidence with both plan digests.
 - Exercise postSubmitted withheld-ACK, fast Done, Window close, cancellation,
   deadline, stale generations and late aliases. Retain the original actual
   accepted Job and Promise history, true native Released/cleanup, Evidence,

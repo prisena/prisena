@@ -11,8 +11,10 @@ use crate::hdfs_account::{
 };
 use prisena_format_plugin_contract::hdfs_reader::{Budget, Operation};
 use prisena_format_plugin_contract::hdfs_reader_source::LegacyNnShares;
+use prisena_format_plugin_contract::reader_dial::Phase;
+use prisena_format_plugin_contract::reader_test_observation::PROBE_ATTEMPTS;
 use prisena_hdfs_nn::ConnectionAllowance;
-use std::sync::Arc;
+use std::{cell::Cell, sync::Arc};
 mod range_ipc;
 pub(crate) use range_ipc::ReaderRangeIpcAllocation;
 
@@ -306,6 +308,7 @@ impl ReadingOperationAccount {
             original: self.original.clone(),
             plan,
             legacy,
+            dials: Cell::new(DialAssignments::default()),
             _payment: Permit {
                 operation: self.original.clone(),
                 claim,
@@ -313,6 +316,13 @@ impl ReadingOperationAccount {
             },
         })
     }
+}
+
+#[derive(Clone, Copy, Default)]
+struct DialAssignments {
+    // NN payload, DN payload and the independent final NN share.
+    attempts: [u32; 3],
+    probes: u8,
 }
 
 /// Actual burned matching-domain claims with real original controller payment.
@@ -323,9 +333,41 @@ pub struct ReaderTransportAllocation {
     original: OperationAccount,
     plan: ReaderTransportPlan,
     legacy: Option<LegacyNnShares>,
+    dials: Cell<DialAssignments>,
     _payment: Permit,
 }
+/// Affine custody of the Reader escrow behind one actual connected socket.
+/// Only the Host dial driver can retain it until close or process retirement.
+#[must_use]
+pub(crate) struct ReaderDialPermit {
+    _startup: super::ReaderStartupDebit,
+}
+
 impl ReaderTransportAllocation {
+    pub(crate) fn authorize_dial(
+        &self,
+        escrow: &HostReadEscrow,
+        phase: Phase,
+        armed: bool,
+    ) -> BudgetResult<ReaderDialPermit> {
+        let startup = escrow
+            .startup
+            .as_ref()
+            .filter(|startup| {
+                startup.is_native() && startup.matches(&self.original, escrow.correlation())
+            })
+            .ok_or(BudgetFailure::InvalidClaim)?;
+        if !self.belongs_to_escrow(escrow) {
+            return Err(BudgetFailure::InvalidClaim);
+        }
+        self.admit_dial(phase, armed)?;
+        // The original escrow already covers this socket's selected capacity
+        // and active slot. The Host driver separately prepays its own work.
+        Ok(ReaderDialPermit {
+            _startup: startup.retain(),
+        })
+    }
+
     pub fn plan(&self) -> ReaderTransportPlan {
         self.plan
     }
@@ -334,6 +376,59 @@ impl ReaderTransportAllocation {
     pub fn legacy(&self) -> Option<LegacyNnShares> {
         self.legacy
     }
+    /// Consume one physical connection from the original's already assigned
+    /// Reader shares. The Reader's protocol counters mirror this issuance.
+    /// Dropping a socket, refusing a connection or ending the Job never resets it.
+    fn admit_dial(&self, phase: Phase, armed: bool) -> BudgetResult<()> {
+        self.original.checkpoint()?;
+        let legacy = self.legacy.ok_or(BudgetFailure::InvalidClaim)?;
+        let mut dials = self.dials.get();
+        let (index, limit) = match phase {
+            Phase::NameNode => (
+                0,
+                self.plan.namenode.attempts.min(legacy.payload.connections),
+            ),
+            Phase::DataNode => (
+                1,
+                self.plan
+                    .datanode
+                    .attempts
+                    .checked_sub(if armed { PROBE_ATTEMPTS } else { 0 })
+                    .ok_or(BudgetFailure::InvalidClaim)?,
+            ),
+            Phase::FinalNameNode => (
+                2,
+                self.plan
+                    .final_control
+                    .attempts
+                    .min(legacy.final_control.connections),
+            ),
+            Phase::ProbeNameNode | Phase::ProbeDataNode => {
+                let probe = if phase == Phase::ProbeNameNode { 1 } else { 2 };
+                if !armed || dials.attempts != [0; 3] || dials.probes & probe != 0 {
+                    return Err(BudgetFailure::InvalidClaim);
+                }
+                // Both positive probes use the explicit finite test allocation.
+                // The Reader independently counts the five remaining syscalls.
+                if self.plan.datanode.attempts < PROBE_ATTEMPTS {
+                    return Err(BudgetFailure::InvalidClaim);
+                }
+                dials.probes |= probe;
+                self.dials.set(dials);
+                return Ok(());
+            }
+        };
+        if index != 2 && dials.attempts[2] != 0 {
+            return Err(BudgetFailure::Closed);
+        }
+        dials.attempts[index] = dials.attempts[index]
+            .checked_add(1)
+            .filter(|issued| *issued <= limit)
+            .ok_or(BudgetFailure::Limit)?;
+        self.dials.set(dials);
+        Ok(())
+    }
+
     pub fn current_snapshot(&self) -> BudgetResult<ReadingTransportSnapshot> {
         self.original
             .reading_transport_snapshot()?
@@ -520,6 +615,77 @@ mod normal_tests {
             reading.assign_reader_transport_and_legacy(plan(), legacy()),
             Err(BudgetFailure::Closed)
         ));
+    }
+
+    #[test]
+    fn reader_dials_consume_disjoint_shares_without_assigning_a_second_balance() {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        let reading = reading();
+        let original = reading.preparation_account().clone();
+        let allocation = reading
+            .assign_reader_transport_and_legacy(plan(), legacy())
+            .unwrap();
+        let before = original.snapshot();
+
+        assert_eq!(
+            allocation.admit_dial(Phase::ProbeNameNode, false),
+            Err(BudgetFailure::InvalidClaim)
+        );
+        assert_eq!(allocation.admit_dial(Phase::NameNode, false), Ok(()));
+        assert_eq!(
+            allocation.admit_dial(Phase::NameNode, false),
+            Err(BudgetFailure::Limit)
+        );
+        assert_eq!(allocation.admit_dial(Phase::DataNode, false), Ok(()));
+        assert_eq!(allocation.admit_dial(Phase::DataNode, false), Ok(()));
+        assert_eq!(
+            allocation.admit_dial(Phase::DataNode, false),
+            Err(BudgetFailure::Limit)
+        );
+        assert_eq!(allocation.admit_dial(Phase::FinalNameNode, false), Ok(()));
+        assert_eq!(
+            allocation.admit_dial(Phase::DataNode, false),
+            Err(BudgetFailure::Closed)
+        );
+        assert_eq!(
+            allocation.admit_dial(Phase::FinalNameNode, false),
+            Err(BudgetFailure::Limit)
+        );
+        assert_eq!(original.snapshot().assigned, before.assigned);
+        assert_eq!(original.snapshot().live, before.live);
+    }
+
+    #[test]
+    fn armed_dials_use_only_the_two_positive_probe_attempts() {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        let mut requested = request();
+        requested.physical_attempts += PROBE_ATTEMPTS;
+        let mut selected = plan();
+        selected.datanode.attempts += PROBE_ATTEMPTS;
+        let start = Instant::now();
+        let frozen =
+            FrozenReadingOperation::freeze(start, start + Duration::from_secs(60), requested)
+                .unwrap();
+        let reading = HdfsAggregate::global()
+            .begin_reading_operation(frozen)
+            .unwrap();
+        let allocation = reading
+            .assign_reader_transport_and_legacy(selected, legacy())
+            .unwrap();
+
+        assert_eq!(allocation.admit_dial(Phase::ProbeNameNode, true), Ok(()));
+        assert_eq!(
+            allocation.admit_dial(Phase::ProbeNameNode, true),
+            Err(BudgetFailure::InvalidClaim)
+        );
+        assert_eq!(allocation.admit_dial(Phase::ProbeDataNode, true), Ok(()));
+        assert_eq!(allocation.admit_dial(Phase::DataNode, true), Ok(()));
+        assert_eq!(allocation.admit_dial(Phase::DataNode, true), Ok(()));
+        assert_eq!(
+            allocation.admit_dial(Phase::DataNode, true),
+            Err(BudgetFailure::Limit)
+        );
+        assert_eq!(allocation.admit_dial(Phase::FinalNameNode, true), Ok(()));
     }
 
     #[test]

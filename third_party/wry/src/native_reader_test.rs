@@ -52,6 +52,18 @@ pub enum ReaderTestPhase {
     AfterInitial,
     AfterData,
     BeforeFinal,
+    C2Isolation,
+}
+impl ReaderTestPhase {
+    /// Fixed WebView spelling of the existing diagnostic Arm phase.
+    pub const fn wire_name(self) -> &'static str {
+        match self {
+            Self::AfterInitial => "afterInitial",
+            Self::AfterData => "afterData",
+            Self::BeforeFinal => "beforeFinal",
+            Self::C2Isolation => "c2Isolation",
+        }
+    }
 }
 /// Fixed non-secret control grammar. The12 fingerprints retain the exact Core
 /// Correlation order; all integers are exact big-endian bytes, never JS numbers.
@@ -248,11 +260,7 @@ impl<T: ReaderTestMetadataOwner> Script<T> {
         self.push("]")?;
         self.named("connectionRevision", &m.connection_revision)?;
         self.push(",\"phase\":\"")?;
-        self.push(match m.phase {
-            ReaderTestPhase::AfterInitial => "afterInitial",
-            ReaderTestPhase::AfterData => "afterData",
-            ReaderTestPhase::BeforeFinal => "beforeFinal",
-        })?;
+        self.push(m.phase.wire_name())?;
         self.push("\"")?;
         self.named("bootstrapDigest", &m.bootstrap_digest)?;
         self.named("supplyNonce", &m.supply_nonce)?;

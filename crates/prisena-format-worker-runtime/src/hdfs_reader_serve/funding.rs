@@ -541,16 +541,36 @@ impl Partition {
         })
     }
     pub(super) fn admit_ipc(&self, bytes: usize, payload: bool) -> Result<()> {
+        self.admit_ipc_with_tail(bytes, payload, false)
+    }
+    pub(super) fn admit_dial_ipc(&self, bytes: usize, payload: bool) -> Result<()> {
+        self.admit_ipc_with_tail(bytes, payload, true)
+    }
+    fn admit_ipc_with_tail(&self, bytes: usize, payload: bool, dial: bool) -> Result<()> {
         let mut state = lock(&self.0.state);
+        if dial && (state.final_phase == payload || (payload && state.payload_closed)) {
+            return Err(Failure::Protocol);
+        }
         let remaining = state
             .ipc_remaining
             .checked_sub(bytes as u64)
             .ok_or(Failure::Limit)?;
-        // Every payload delivery preserves a complete Finish/terminal exchange.
-        if payload
-            && remaining
-                < prisena_format_plugin_contract::hdfs_reader_source::FINAL_IPC_BYTES as u64
-        {
+        let finish = prisena_format_plugin_contract::hdfs_reader_source::FINAL_IPC_BYTES;
+        let tail = if payload {
+            // Use the immutable final assignment while payload is open, not a
+            // remaining attempt count observed after a final attempt was issued.
+            let final_attempts = usize::try_from(self.0.grant.transport.final_control.attempts)
+                .map_err(|_| Failure::Limit)?
+                .min(super::NN_ATTEMPTS_PER_OBSERVATION);
+            finish + final_attempts * 4 * prisena_format_plugin_contract::reader_dial::FRAME_BYTES
+        } else if dial {
+            // Final phase already consumed its single Finish header. Neither
+            // Dial nor Retire can consume the terminal header or Reader report.
+            finish - super::HEADER_BYTES
+        } else {
+            0
+        };
+        if remaining < tail as u64 {
             return Err(Failure::Limit);
         }
         state.ipc_remaining = remaining;

@@ -1127,7 +1127,7 @@
 +}
 --- /dev/null
 +++ b/src/ipc/borrowed_reader_channel.rs
-@@ -0,0 +1,301 @@
+@@ -0,0 +1,320 @@
 +//! Finite allocation-free parser of the actual native input. It issues no
 +//! Source, account, binding or payment. Selected routing still checks origin,
 +//! real invoke key and Window ACL before asking Wry to mint a UI capsule.
@@ -1200,6 +1200,15 @@
 +  Some(number)
 +}
 +pub(crate) struct ReaderInputMatch {pub(crate) callback:u32,open:Span,pub(crate) phase:tauri_runtime_wry::wry::native_reader_test::ReaderTestPhase}
++fn reader_phase(p:&mut Parser<'_>, value:Span)->Option<tauri_runtime_wry::wry::native_reader_test::ReaderTestPhase>{
++    use tauri_runtime_wry::wry::native_reader_test::ReaderTestPhase;
++    let value=p.string_value(value)?;
++    if p.equals(value,ReaderTestPhase::AfterInitial.wire_name()){Some(ReaderTestPhase::AfterInitial)}
++    else if p.equals(value,ReaderTestPhase::AfterData.wire_name()){Some(ReaderTestPhase::AfterData)}
++    else if p.equals(value,ReaderTestPhase::BeforeFinal.wire_name()){Some(ReaderTestPhase::BeforeFinal)}
++    else if p.equals(value,ReaderTestPhase::C2Isolation.wire_name()){Some(ReaderTestPhase::C2Isolation)}
++    else{None}
++}
 +impl ReaderInputMatch {
 +    pub(crate) fn matches_open(&self,input:&dyn ReaderTestBorrowedInput,actual:&str)->bool{
 +        self.open.end-self.open.start==actual.len()&&actual.bytes().enumerate().all(|(i,b)|input.ascii_unit(self.open.start+i)==Some(b))
@@ -1208,9 +1217,8 @@
 +pub(crate) fn reader_input(input:&dyn ReaderTestBorrowedInput,key:&str,command:&str)->Option<ReaderInputMatch>{
 +    let callback=channel_callback(input,key,command)?;let mut p=Parser{input,at:0};let root=p.value(0)?;
 +    let payload=p.field(root,"payload")?;let request=p.field(payload,"request")?;
-+    let phase=p.field(request,"readerTestBarrier")?;let phase=p.string_value(phase)?;
-+    use tauri_runtime_wry::wry::native_reader_test::ReaderTestPhase;
-+    let phase=if p.equals(phase,"afterInitial"){ReaderTestPhase::AfterInitial}else if p.equals(phase,"afterData"){ReaderTestPhase::AfterData}else if p.equals(phase,"beforeFinal"){ReaderTestPhase::BeforeFinal}else{return None;};
++    let phase=p.field(request,"readerTestBarrier")?;
++    let phase=reader_phase(&mut p,phase)?;
 +    let target=p.field(request,"target")?;let kind=p.field(target,"kind")?;let kind=p.string_value(kind)?;if !p.equals(kind,"opening"){return None;}
 +    let open=p.field(target,"openRequestId")?;let open=p.string_value(open)?;if open.start==open.end{return None;}
 +    Some(ReaderInputMatch{callback,open,phase})
@@ -1246,11 +1254,10 @@
 +    const PREFIX:&str="__CHANNEL__:";
 +    if event.end-event.start<=PREFIX.len()||!p.equals(Span{start:event.start,end:event.start+PREFIX.len()},PREFIX){return None;}
 +    let callback=p.uint(Span{start:event.start+PREFIX.len(),end:event.end})?;
-+    use tauri_runtime_wry::wry::native_reader_test::ReaderTestPhase;
 +    let phase=match p.field(request,"readerTestBarrier"){
 +        None=>None,
 +        Some(value) if p.equals(value,"null")=>None,
-+        Some(value)=>{let value=p.string_value(value)?;Some(if p.equals(value,"afterInitial"){ReaderTestPhase::AfterInitial}else if p.equals(value,"afterData"){ReaderTestPhase::AfterData}else if p.equals(value,"beforeFinal"){ReaderTestPhase::BeforeFinal}else{return None;})},
++        Some(value)=>Some(reader_phase(&mut p,value)?),
 +    };
 +    let withhold_dispatch_ack=match p.field(request,"readerTestWithholdDispatchAck"){
 +        None=>false,Some(value)if p.equals(value,"false")=>false,
@@ -1344,8 +1351,7 @@
 +   p.eat(b']')?;if p.at!=correlations.end{return None;}
 +   for (key,bytes) in [("connectionRevision",actual.connection_revision.as_slice()),("bootstrapDigest",actual.bootstrap_digest.as_slice()),("supplyNonce",actual.supply_nonce.as_slice()),("barrierNonce",actual.barrier_nonce.as_slice()),("rangeOrdinal",actual.range_ordinal.as_slice()),("eventOrdinal",actual.event_ordinal.as_slice()),("holdDeadlineNs",actual.hold_deadline_ns.as_slice())]{let field=p.field(self.reached,key)?;p.at=field.start;p.byte_array(bytes)?;if p.at!=field.end{return None;}}
 +   let phase=p.field(self.reached,"phase")?;let phase=p.string_value(phase)?;
-+   use tauri_runtime_wry::wry::native_reader_test::ReaderTestPhase;
-+   if !p.equals(phase,match actual.phase{ReaderTestPhase::AfterInitial=>"afterInitial",ReaderTestPhase::AfterData=>"afterData",ReaderTestPhase::BeforeFinal=>"beforeFinal"}){return None;}Some(())
++   if !p.equals(phase,actual.phase.wire_name()){return None;}Some(())
 +  })();matches.is_some()
 + }
 +}
@@ -1417,6 +1423,19 @@
 + struct Input(String);
 + impl ReaderTestBorrowedInput for Input{fn units_len(&self)->usize{self.0.len()}fn ascii_unit(&self,i:usize)->Option<u8>{self.0.as_bytes().get(i).copied()}}
 + fn input(selector:&str)->Input{Input(format!(r#"{{"cmd":"dispatch_format_operation","callback":11,"error":12,"__TAURI_INVOKE_KEY__":"actual-key","payload":{{"request":{{"operationKey":"parquet.open","target":{{"kind":"opening","openRequestId":"open-real"}},"privatePayload":{{}},{selector}}},"onEvent":"__CHANNEL__:42"}}}}"#))}
++ #[test]
++ fn c2_isolation_is_one_exact_phase_and_excludes_withheld_ack(){
++  let value=input(r#""readerTestBarrier":"c2Isolation""#);
++  let matched=fixed_metadata_input(&value,"actual-key","dispatch_format_operation").unwrap();
++  assert_eq!(matched.phase(),Some(tauri_runtime_wry::wry::native_reader_test::ReaderTestPhase::C2Isolation));
++  assert!(matched.matches_open(&value,"open-real"));
++  for selector in [
++   r#""readerTestBarrier":"c2isolation""#,
++   r#""readerTestBarrier":"c2Isolation","readerTestWithholdDispatchAck":true"#,
++  ]{
++   assert!(fixed_metadata_input(&input(selector),"actual-key","dispatch_format_operation").is_none());
++  }
++ }
 + #[test]
 + fn explicit_withheld_ack_is_independent_and_borrowed_before_owned_decode(){
 +  let value=input(r#""readerTestWithholdDispatchAck":true"#);let m=fixed_metadata_input(&value,"actual-key","dispatch_format_operation").unwrap();

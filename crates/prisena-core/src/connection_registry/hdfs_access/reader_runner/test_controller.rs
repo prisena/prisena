@@ -275,6 +275,7 @@ impl ReaderTestReached {
                 wire::Phase::AfterInitial => HdfsReaderTestPhase::AfterInitial,
                 wire::Phase::AfterData => HdfsReaderTestPhase::AfterData,
                 wire::Phase::BeforeFinal => HdfsReaderTestPhase::BeforeFinal,
+                wire::Phase::C2Isolation => HdfsReaderTestPhase::C2Isolation,
             },
             bootstrap_digest: f.bootstrap_digest,
             supply_nonce: f.supply_nonce,

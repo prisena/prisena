@@ -159,6 +159,15 @@ pub trait ReaderExecutionAuthority: ReaderStartupAuthority {
     /// Original per-Job pending-right/remote-escrow owner, independent of the
     /// Reader process. Drop must retain unresolved debt, never assume release.
     type Delivery;
+    /// Affine custody of one debit from this Reader's original transport
+    /// assignment, held across sender close until authenticated retirement or
+    /// actual process reap.
+    type DialPermit;
+
+    fn reserve_dial(
+        &self,
+        phase: prisena_format_plugin_contract::reader_dial::Phase,
+    ) -> Result<Self::DialPermit>;
 
     #[cfg(feature = "hdfs-reader-test-barriers")]
     fn test_barrier_phase(
@@ -320,10 +329,22 @@ pub fn execute_hdfs_reader<A: ReaderExecutionAuthority>(
     grant
         .encode(grant_frame, &bootstrap, monotonic_ns()?, now_seconds)
         .map_err(|_| ReaderStartupError::Protocol)?;
-    let length = Source::decode(supply.source(), &bootstrap)
-        .map_err(|_| ReaderStartupError::Protocol)?
-        .length;
-    let source = grant.frozen_source(length, &bootstrap);
+    let (source, owned_probe_datanode) = {
+        let decoded = Source::decode(supply.source(), &bootstrap)
+            .map_err(|_| ReaderStartupError::Protocol)?;
+        #[cfg(feature = "hdfs-reader-test-barriers")]
+        let owned_probe_datanode = test_barrier.as_ref().and_then(|_| {
+            prisena_format_plugin_contract::reader_test_observation::owned_probe_datanode(
+                &decoded, &bootstrap,
+            )
+        });
+        #[cfg(not(feature = "hdfs-reader-test-barriers"))]
+        let owned_probe_datanode = None;
+        (
+            grant.frozen_source(decoded.length, &bootstrap),
+            owned_probe_datanode,
+        )
+    };
     let private = &mut process
         .parent_ends
         .as_mut()
@@ -347,6 +368,8 @@ pub fn execute_hdfs_reader<A: ReaderExecutionAuthority>(
         descriptor: range.into(),
         source,
     })?;
+    let mut run =
+        super::dial::DialRun::new(process, &bootstrap, supply_nonce, owned_probe_datanode)?;
     let report_frame = &mut frames.report;
     #[cfg(feature = "hdfs-reader-test-barriers")]
     let mut test_observation = None;
@@ -358,13 +381,7 @@ pub fn execute_hdfs_reader<A: ReaderExecutionAuthority>(
         )
     )]
     loop {
-        read_exact_until(
-            process.control_mut()?,
-            &mut report_frame[..4],
-            until,
-            authority,
-            &correlation,
-        )?;
+        run.read_control(&mut report_frame[..4], &bootstrap, until)?;
         let total = usize::try_from(u32::from_be_bytes(
             report_frame[..4]
                 .try_into()
@@ -375,13 +392,7 @@ pub fn execute_hdfs_reader<A: ReaderExecutionAuthority>(
         .ok_or(ReaderStartupError::Protocol)?;
         #[cfg(feature = "hdfs-reader-test-barriers")]
         if total == prisena_format_plugin_contract::reader_test_barrier::FRAME_BYTES {
-            read_exact_until(
-                process.control_mut()?,
-                &mut report_frame[4..total],
-                until,
-                authority,
-                &correlation,
-            )?;
+            run.read_control(&mut report_frame[4..total], &bootstrap, until)?;
             test_barrier
                 .as_mut()
                 .ok_or(ReaderStartupError::Protocol)?
@@ -397,13 +408,7 @@ pub fn execute_hdfs_reader<A: ReaderExecutionAuthority>(
                 .as_ref()
                 .ok_or(ReaderStartupError::Protocol)?
                 .arm()?;
-            read_exact_until(
-                process.control_mut()?,
-                &mut report_frame[4..total],
-                until,
-                authority,
-                &correlation,
-            )?;
+            run.read_control(&mut report_frame[4..total], &bootstrap, until)?;
             test_observation = Some(
                 prisena_format_plugin_contract::reader_test_observation::Observation::decode(
                     &report_frame[..total],
@@ -419,42 +424,42 @@ pub fn execute_hdfs_reader<A: ReaderExecutionAuthority>(
         if total != report_frame.len() {
             return Err(ReaderStartupError::Protocol);
         }
-        read_exact_until(
-            process.control_mut()?,
-            &mut report_frame[4..],
-            until,
-            authority,
-            &correlation,
-        )?;
+        run.begin_final_report()?;
+        run.read_control(&mut report_frame[4..], &bootstrap, until)?;
         break;
     }
     let report = ReaderReport::decode(report_frame, grant, monotonic_ns()?)
         .map_err(|_| ReaderStartupError::Protocol)?;
     #[cfg(feature = "hdfs-reader-test-barriers")]
-    if let Some(observation) = test_observation {
-        let arm = test_barrier
-            .as_ref()
-            .ok_or(ReaderStartupError::Protocol)?
-            .arm()?;
-        observation
-            .validate_report(report, grant, arm, &bootstrap, monotonic_ns()?)
-            .map_err(|_| ReaderStartupError::Protocol)?;
+    if let Some(barrier) = &test_barrier {
+        let arm = barrier.arm()?;
+        if let Some(observation) = test_observation {
+            observation
+                .validate_report(report, grant, arm, &bootstrap, monotonic_ns()?)
+                .map_err(|_| ReaderStartupError::Protocol)?;
+        } else if arm.phase
+            == prisena_format_plugin_contract::reader_test_barrier::Phase::C2Isolation
+            && report.outcome == ReaderOutcome::Done
+        {
+            return Err(ReaderStartupError::Protocol);
+        }
     }
-    let status = process.wait_until(until, &correlation)?;
+    let status = run.process.wait_until(until, &correlation)?;
     // Reader's final Host-open check follows its report write. Keep this lane
     // alive through actual exit rather than racing that check with our EOF.
-    process.close_parent_ends();
     if !libc::WIFEXITED(status)
-        || !process.group_is_empty()
+        || !run.process.group_is_empty()
         || (libc::WEXITSTATUS(status) == 0) != (report.outcome == ReaderOutcome::Done)
     {
         return Err(ReaderStartupError::Reap);
     }
+    run.require_eof_after_exit()?;
+    run.process.close_parent_ends();
     authority.checkpoint(&correlation)?;
     let bootstrap_digest = bootstrap.digest();
     // The actual process/endpoint owner dies BEFORE the physical result/view
     // can be constructed. This does not retire unrelated Host/Worker aliases.
-    drop(process);
+    drop(run);
     Ok(ReaderExecutionReap {
         correlation,
         bootstrap_digest,

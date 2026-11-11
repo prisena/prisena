@@ -92,7 +92,7 @@ open and no application source is enabled.
 | Area | Current contract | Governing decisions |
 | --- | --- | --- |
 | HDFS keytab ownership and exact service credentials (policy only) | [Credential Vault](docs/CREDENTIAL_VAULT.md), [Security](SECURITY.md#hdfs-keytab-input-and-planned-service-credential-boundary), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0224](docs/decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md) partially supersedes [ADR-0221](docs/decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md); keytab/vault, original Binding, fixed Generation and lock constraints survive; implementation and native acceptance remain gated |
-| HDFS Reader and private completion (selected; implementation pending) | [HDFS Reader](docs/HDFS_READER.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0228](docs/decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md); same-binary single-Job credential role, post-confinement supply, shared funding and actual exit/reap receipt; ordinary Format Worker contracts survive |
+| HDFS Reader and private completion (selected; qualification pending) | [HDFS Reader](docs/HDFS_READER.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0228](docs/decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) defines the same-binary single-Job credential role and actual exit/reap receipt. [ADR-0292](docs/decisions/0292-delegate-connected-hdfs-reader-sockets.md) selects Host-issued connected TCP rights for exact Stage F endpoints. |
 | HDFS Connection, mount and activation (selected; implementation pending) | [HDFS Connections](docs/HDFS_CONNECTIONS.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0227](docs/decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md); protocol-qualified native configuration, keytab input, scoped checks, explicit Open As and fresh witness before focus reuse |
 | HDFS source authority and revision validation (selected; qualification pending) | [HDFS remote reading](docs/HDFS_REMOTE_READING.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0226](docs/decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md); ordinary closed-file observed witness, private range validation, finite funding and actual drain/final publication fences; no atomic-read claim |
 | HDFS cipher admission (selected; qualification pending) | [Security](SECURITY.md#hdfs-keytab-input-and-planned-service-credential-boundary), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0225](docs/decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md); 20-only standard Kerberos GSSAPI/auth-conf, phase-specific control/data checks and HmacSHA256 block-token policy; coherent native qualification remains required |
@@ -707,7 +707,7 @@ original Source/import/Format payments and actual sender/receiver destruction.
 [ADR-0256](docs/decisions/0256-carry-authoritative-reader-header-in-original-sealed-metadata-fd.md)
 selects authoritative non-secret header delivery in the same sealed metadata FD.
 Their implementation and native qualification remain separate. The next
-provisional unreserved record is **ADR-0292**. Coordinate against current main
+provisional unreserved record is **ADR-0293**. Coordinate against current main
 and active work before allocation. Archived numbers remain reserved.
 [ADR-0235](docs/decisions/0235-freeze-storage-browser-observation-contract.md)
 freezes Storage Browser's native/wire observation contract for downstream work
@@ -771,3 +771,9 @@ with independent byte/IPC payment and actual whole-Runtime physical retirement.
 [ADR-0290](docs/decisions/0290-select-a-finite-unix-startup-capacity-allowance.md) selects the independent initial/configured AF_UNIX capacity share required by ADR-0252, with explicit system residuals and no standalone qualification or payment.
 
 [ADR-0291](docs/decisions/0291-keep-reader-acceptance-observations-on-original-funding.md) keeps the default-off Reader observations, original-paid Evidence slot and postSubmitted withheld-ACK test on their existing original owners. Implementation, complete source qualification and paired native acceptance remain distinct.
+
+[ADR-0292](docs/decisions/0292-delegate-connected-hdfs-reader-sockets.md),
+accepted by the owner on 2026-11-11, selects connected TCP rights issued by the
+Host for the Reader's frozen exact Stage F endpoints. It refines ADR-0228's
+endpoint grant and ADR-0291's positive endpoint probes. Transport
+implementation, C2 and paired Stage F qualification remain pending.

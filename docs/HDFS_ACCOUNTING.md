@@ -49,7 +49,17 @@ implementation.
 
 [ADR-0259](decisions/0259-import-reader-pregrant-before-control-decoding.md) selects independently source-qualified expected Open profiles and the same-lane typed sealed metadata pregrant before HDFS-owned control decoding. Its pre-Job imported account creates no accepted Job or producer; the real Submit/ACK binds the actual Job once. Original bootstrap/IPC ownership, selected source hooks, complete qualification and native acceptance remain open; no Source or Some profile is enabled.
 
-[ADR-0258](decisions/0258-assign-reader-range-and-ipc-stream-admission-from-original-operation.md) selects a versioned original-operation range/IPC stream admission policy: the existing 20,000-request ceiling and chosen 64 MiB cumulative range-plus-terminal IPC ceiling, including the existing 1,640-byte terminal reserve. These cumulative admissions grant no IPC-live memory, HDFS traffic, new account or Source qualification; implementation and native gates remain separate.
+[ADR-0258](decisions/0258-assign-reader-range-and-ipc-stream-admission-from-original-operation.md)
+selects the existing 20,000 range-request and 64 MiB cumulative Reader IPC
+ceilings. [ADR-0292](decisions/0292-delegate-connected-hdfs-reader-sockets.md)
+uses the same original 64 MiB stream admission for FD 205 Dial and Retire.
+The Reader admits both fixed frames before sending a request. The Host
+independently bounds the exchange by the next sequence, the original
+physical attempt shares and the live attempt owner. The final NN exchanges
+use the protected final share alongside the existing 1,640-byte reserve for
+Finish, the range terminal frame and the Host report. Simultaneous IPC
+backing and HDFS socket traffic keep their own original payments. Complete
+source and native qualification remain pending.
 
 [ADR-0257](decisions/0257-adopt-selected-existing-backing-before-hdfs-ownership.md) selects source-checked adoption of the closed transport and native adapter/base families before their first HDFS-owned use. The SAME original reading account pays full actual backing/control and disjoint output IPC; new allocations remain payment-before-construction. Independent physical retirement and complete pinned-source/caller/native qualification remain closed gates.
 
@@ -486,14 +496,22 @@ mapping and the actual secret-frame backing. The auth leaf's mandatory
 allocation; the same SecretFrame payment survives actual wipe/free. Native
 credential import retains its separate original crypto payment. No frame live
 bytes are paid twice, and source/capsule/source-range overlaps cannot bypass the
-IPC cap. The cumulative Grant stream field remains range+terminal only; Host
-startup/delivery remains separately owned under the original operation, not a
-second copy of that range allowance.
+IPC cap. The cumulative Grant stream field covers range and terminal frames
+and the post-Grant FD 205 Dial and Retire exchanges. Admission counts each
+complete request and reply once, including framing. The Host's startup and
+private Grant, source and credential delivery keep separate original payment.
+The final NN exchanges and the existing Finish, range terminal and report
+frames have a protected tail within the same cumulative ceiling. Payload and
+the armed endpoint probes cannot spend that tail.
 
 The native Host does not read the range lane. Its original operation burns the
 whole `reader-range-ipc-v1` assignment once into the actual Grant before private
-dispatch. Reader and Format enforce the forwarded request/frame counters at
-their real I/O boundaries; the Host keeps no parallel simulated I/O counter.
+dispatch. Reader and Format enforce the forwarded range request/frame counters
+at their real I/O boundaries. The transferred TCP socket's original 2 MiB
+share covers both directions of its initial and configured capacities, each
+capped at 512 KiB. The Host accepts ordered post-Grant requests against the
+original physical attempt shares. The Reader counts those same exchanges
+against its shared cumulative IPC admission.
 Dropping the original assignment owner returns only its live controller loan,
 and never resets the original operation's consumed assignment.
 

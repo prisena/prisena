@@ -339,6 +339,9 @@ impl tauri::ipc::reader_test_channel_source::ReaderTestMetadataOwner for Reached
                 prisena_core::host_api::HdfsReaderTestPhase::BeforeFinal => {
                     ReaderTestPhase::BeforeFinal
                 }
+                prisena_core::host_api::HdfsReaderTestPhase::C2Isolation => {
+                    ReaderTestPhase::C2Isolation
+                }
             },
             bootstrap_digest: e.bootstrap_digest,
             supply_nonce: e.supply_nonce,
@@ -635,6 +638,9 @@ fn prepare_input<R: Runtime>(
         tauri::ipc::NativeReaderTestPhase::BeforeFinal => {
             prisena_core::host_api::HdfsReaderTestPhase::BeforeFinal
         }
+        tauri::ipc::NativeReaderTestPhase::C2Isolation => {
+            prisena_core::host_api::HdfsReaderTestPhase::C2Isolation
+        }
     });
     let mut pending: Option<PreparedMetadataInput<InputIdentity>> = None;
     let mut unknown = None;
@@ -861,6 +867,9 @@ fn prepare_release_input<R: Runtime>(
                     }
                     prisena_core::host_api::HdfsReaderTestPhase::BeforeFinal => {
                         ReaderTestPhase::BeforeFinal
+                    }
+                    prisena_core::host_api::HdfsReaderTestPhase::C2Isolation => {
+                        ReaderTestPhase::C2Isolation
                     }
                 },
                 bootstrap_digest: &echo.bootstrap_digest,

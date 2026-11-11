@@ -249,8 +249,10 @@ impl SelectedReaderStartupCensus {
         );
         part(
             "host-process-guard",
-            Layout::new::<super::ReaderProcess<'_, A>>(),
-            0,
+            // The post-Grant guard includes the actual pre-dial process guard
+            // and the inline fixed-frame driver, including their alignment.
+            Layout::new::<super::dial::DialRun<'_, A>>(),
+            prisena_format_plugin_contract::reader_dial::FRAME_BYTES,
             1,
             RUN,
             Runner,
@@ -280,6 +282,17 @@ impl SelectedReaderStartupCensus {
             Runner,
         );
         part("host-grant-view", Layout::new::<Grant>(), 0, 1, RUN, Runner);
+        part(
+            "host-decoded-source-view",
+            Layout::new::<prisena_format_plugin_contract::hdfs_reader_source::Source<'static>>(),
+            0,
+            1,
+            RUN,
+            Runner,
+        );
+        for (role, layout, ipc_bytes) in super::dial::working_layouts() {
+            part(role, layout, ipc_bytes, 1, RUN, Runner);
+        }
         part(
             "host-frozen-range-source",
             Layout::new::<prisena_format_plugin_contract::reader_range::FrozenSource>(),

@@ -2,6 +2,17 @@
 
 ## Current implementation boundary
 
+[ADR-0292](decisions/0292-delegate-connected-hdfs-reader-sockets.md) selects
+Host-issued connected TCP rights for the frozen Stage F endpoints. The Reader
+retains its own service credentials and NN/DN protocol work under deny-default
+confinement. The FD transport requires its own C2 and Stage F qualification.
+The default-off C2 isolation arm binds a separate seven-attempt plan to the
+same original Job and Reader lanes. It observes fresh refusal at the two
+frozen fixture tuples and whether the two granted sockets retain their exact
+peers after retarget attempts. The three mutation arms use the Stage F plan.
+The earlier exact numeric Seatbelt rule failed before Hello on the measured
+macOS cohort.
+
 The retained native Projection, initial Fetch, acknowledgement, discard and
 presentation paths use the before-owned HTTP entry. The old owned Map/URI path
 continues to refuse HDFS native output custody. The Core factory checks the
@@ -432,7 +443,16 @@ The Host alone selects the known Worker executable and trusted native loading co
 
 The Reader may read one strictly parsed, bounded **non-secret bootstrap** before confinement because its numeric endpoint set is per Job. It contains the expected role/protocol/build correlation, fresh launch nonce, Reader epoch, original Format Job/Worker epoch/readiness, Connection Revision/Binding/source/Generation correlation, fixed deadline/budget descriptors and canonical numeric NN/DN TCP tuples. It contains no keytab, TGT, service ticket/key or block token. Parse it without GSS/default identity acquisition, ambient profile/cache lookup, hostname resolution or a caller file path. This narrow ordering applies only to the new Reader; the ordinary Format Worker still confines before its existing startup request.
 
-Render a deny-by-default Seatbelt profile from validated numeric endpoint/port values, with no free-form profile text. Allow at most the exact frozen NN/DN TCP tuples plus the separately qualified base runtime/library needs. Grant no `system-network`/broad IP, mDNSResponder, hosts-file resolution, DNS, UDP, KDC endpoint, authentication-file, sandbox-extension or scratch access. The Reader opens no auth file and spawns no child. Confinement-entry or endpoint-rule failure exits before secret supply. Host-only bounded resolution freezes numeric addresses and exact independent service principals; no `_HOST`, reverse lookup, redirect or NameNode-returned endpoint may expand the profile. A changed endpoint set needs another explicit operation/Generation, never mutation of this Reader's authority.
+Enter deny-by-default Seatbelt confinement before Hello. Use the original
+private lane for one ordered Dial or Retire exchange at a time after the
+Grant, source and credential capsule have been consumed. The Host dials the
+exact frozen address and port for the requested role and original endpoint
+ordinal, then transfers one connected TCP descriptor. The Reader verifies
+the actual peer, socket type, flags and capacity before adopting that right.
+The Reader performs the NN/DN protocol and GSS work over the granted socket.
+New connections, DNS, UDP, KDC, authentication files, sandbox extensions and
+scratch are outside its Seatbelt grant. An endpoint change needs a fresh
+explicit operation and Generation with its own admission.
 
 After actual confinement emit a role-specific Hello containing the same contract `BUILD_ID`, protocol/version, explicit Reader role, fresh launch nonce, Reader epoch and digest of the frozen bootstrap. Host verifies that exact Hello and the still-live original Format Job epoch/readiness/source/Binding/Generation, then rechecks cancellation/revocation/validity before supplying secrets over a separate private native exchange. Reader import repeats those checks and validates every client/service/endpoint/validity member. Missing services, lower protection, stale supply or malformed fields fail closed. No pre-confinement credentials or automatic retry using fresh material is permitted.
 

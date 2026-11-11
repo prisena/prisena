@@ -33,7 +33,9 @@ mod recognition;
 mod sandbox_extension;
 mod scratch_directory;
 mod shared_worker_layout;
+mod spawn_fd_gate;
 mod streaming_diagnostics;
+pub use spawn_fd_gate::spawn_host_command;
 mod supervision;
 pub use prisena_worker_diagnostics::monotonic_ns as diagnostic_monotonic_ns;
 pub use streaming_diagnostics::{

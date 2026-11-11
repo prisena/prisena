@@ -29453,18 +29453,190 @@ return errors === 0;
 }
 
 const schema233 = {"additionalProperties":false,"properties":{"closeError":{"maximum":2147483647,"minimum":-2147483648,"type":"integer"},"configuredReceiveBytes":{"maximum":4294967295,"minimum":0,"type":"integer"},"configuredSendBytes":{"maximum":4294967295,"minimum":0,"type":"integer"},"fdFlags":{"maximum":255,"minimum":0,"type":"integer"},"initialReceiveBytes":{"maximum":4294967295,"minimum":0,"type":"integer"},"initialSendBytes":{"maximum":4294967295,"minimum":0,"type":"integer"},"operationResult":{"maximum":2147483647,"minimum":-2147483648,"type":"integer"},"osError":{"maximum":2147483647,"minimum":-2147483648,"type":"integer"},"pollResult":{"maximum":32767,"minimum":-32768,"type":"integer"},"stage":{"$ref":"#/definitions/ProbeStage"}},"required":["closeError","configuredReceiveBytes","configuredSendBytes","fdFlags","initialReceiveBytes","initialSendBytes","operationResult","osError","pollResult","stage"],"type":"object"};
-const schema234 = {"enum":["notAttempted","socket","initialCapacity","configureCapacity","connect","connectCompletion","canaryOpen","capacityRejected"],"type":"string"};
+const schema234 = {"oneOf":[{"enum":["notAttempted","socket","initialCapacity","configureCapacity","connect","connectCompletion","canaryOpen","capacityRejected"],"type":"string"},{"enum":["granted"],"type":"string"},{"enum":["grantFailed"],"type":"string"},{"enum":["retarget"],"type":"string"},{"enum":["retargetPeerUnverified"],"type":"string"}]};
 
 function validate591(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
 let errors = 0;
+const _errs0 = errors;
+let valid0 = false;
+let passing0 = null;
+const _errs1 = errors;
 if(typeof data !== "string"){
-validate591.errors = [wireIssue(instancePath,"type",{type: "string"})];
-return false;
+const err0 = wireIssue(instancePath,"type",{type: "string"});
+if(vErrors === null){
+vErrors = [err0];
+}
+else {
+vErrors.push(err0);
+}
+errors++;
 }
 if(!((((((((data === "notAttempted") || (data === "socket")) || (data === "initialCapacity")) || (data === "configureCapacity")) || (data === "connect")) || (data === "connectCompletion")) || (data === "canaryOpen")) || (data === "capacityRejected"))){
-validate591.errors = [wireIssue(instancePath,"enum",{allowedValues: schema234.enum})];
+const err1 = wireIssue(instancePath,"enum",{allowedValues: schema234.oneOf[0].enum});
+if(vErrors === null){
+vErrors = [err1];
+}
+else {
+vErrors.push(err1);
+}
+errors++;
+}
+var _valid0 = _errs1 === errors;
+if(_valid0){
+valid0 = true;
+passing0 = 0;
+}
+const _errs3 = errors;
+if(typeof data !== "string"){
+const err2 = wireIssue(instancePath,"type",{type: "string"});
+if(vErrors === null){
+vErrors = [err2];
+}
+else {
+vErrors.push(err2);
+}
+errors++;
+}
+if(!(data === "granted")){
+const err3 = wireIssue(instancePath,"enum",{allowedValues: schema234.oneOf[1].enum});
+if(vErrors === null){
+vErrors = [err3];
+}
+else {
+vErrors.push(err3);
+}
+errors++;
+}
+var _valid0 = _errs3 === errors;
+if(_valid0 && valid0){
+valid0 = false;
+passing0 = [passing0, 1];
+}
+else {
+if(_valid0){
+valid0 = true;
+passing0 = 1;
+}
+const _errs5 = errors;
+if(typeof data !== "string"){
+const err4 = wireIssue(instancePath,"type",{type: "string"});
+if(vErrors === null){
+vErrors = [err4];
+}
+else {
+vErrors.push(err4);
+}
+errors++;
+}
+if(!(data === "grantFailed")){
+const err5 = wireIssue(instancePath,"enum",{allowedValues: schema234.oneOf[2].enum});
+if(vErrors === null){
+vErrors = [err5];
+}
+else {
+vErrors.push(err5);
+}
+errors++;
+}
+var _valid0 = _errs5 === errors;
+if(_valid0 && valid0){
+valid0 = false;
+passing0 = [passing0, 2];
+}
+else {
+if(_valid0){
+valid0 = true;
+passing0 = 2;
+}
+const _errs7 = errors;
+if(typeof data !== "string"){
+const err6 = wireIssue(instancePath,"type",{type: "string"});
+if(vErrors === null){
+vErrors = [err6];
+}
+else {
+vErrors.push(err6);
+}
+errors++;
+}
+if(!(data === "retarget")){
+const err7 = wireIssue(instancePath,"enum",{allowedValues: schema234.oneOf[3].enum});
+if(vErrors === null){
+vErrors = [err7];
+}
+else {
+vErrors.push(err7);
+}
+errors++;
+}
+var _valid0 = _errs7 === errors;
+if(_valid0 && valid0){
+valid0 = false;
+passing0 = [passing0, 3];
+}
+else {
+if(_valid0){
+valid0 = true;
+passing0 = 3;
+}
+const _errs9 = errors;
+if(typeof data !== "string"){
+const err8 = wireIssue(instancePath,"type",{type: "string"});
+if(vErrors === null){
+vErrors = [err8];
+}
+else {
+vErrors.push(err8);
+}
+errors++;
+}
+if(!(data === "retargetPeerUnverified")){
+const err9 = wireIssue(instancePath,"enum",{allowedValues: schema234.oneOf[4].enum});
+if(vErrors === null){
+vErrors = [err9];
+}
+else {
+vErrors.push(err9);
+}
+errors++;
+}
+var _valid0 = _errs9 === errors;
+if(_valid0 && valid0){
+valid0 = false;
+passing0 = [passing0, 4];
+}
+else {
+if(_valid0){
+valid0 = true;
+passing0 = 4;
+}
+}
+}
+}
+}
+if(!valid0){
+const err10 = wireIssue(instancePath,"oneOf",{passingSchemas: passing0});
+if(vErrors === null){
+vErrors = [err10];
+}
+else {
+vErrors.push(err10);
+}
+errors++;
+validate591.errors = vErrors;
 return false;
+}
+else {
+errors = _errs0;
+if(vErrors !== null){
+if(_errs0){
+vErrors.length = _errs0;
+}
+else {
+vErrors = null;
+}
+}
 }
 validate591.errors = vErrors;
 return errors === 0;
@@ -30287,7 +30459,7 @@ validate595.errors = vErrors;
 return errors === 0;
 }
 
-const schema236 = {"enum":["afterInitial","afterData","beforeFinal"],"type":"string"};
+const schema236 = {"enum":["afterInitial","afterData","beforeFinal","c2Isolation"],"type":"string"};
 
 function validate597(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -30296,7 +30468,7 @@ if(typeof data !== "string"){
 validate597.errors = [wireIssue(instancePath,"type",{type: "string"})];
 return false;
 }
-if(!(((data === "afterInitial") || (data === "afterData")) || (data === "beforeFinal"))){
+if(!((((data === "afterInitial") || (data === "afterData")) || (data === "beforeFinal")) || (data === "c2Isolation"))){
 validate597.errors = [wireIssue(instancePath,"enum",{allowedValues: schema236.enum})];
 return false;
 }

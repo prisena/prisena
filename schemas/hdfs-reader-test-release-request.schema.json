@@ -121,7 +121,8 @@
       "enum": [
         "afterInitial",
         "afterData",
-        "beforeFinal"
+        "beforeFinal",
+        "c2Isolation"
       ],
       "type": "string"
     }

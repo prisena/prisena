@@ -543,7 +543,8 @@
       "enum": [
         "afterInitial",
         "afterData",
-        "beforeFinal"
+        "beforeFinal",
+        "c2Isolation"
       ],
       "type": "string"
     },
@@ -683,7 +684,7 @@
     },
     "ProbeResult": {
       "additionalProperties": false,
-      "description": "No raw descriptor is exposed. A successful open's numeric FD is normalized to result 0; failures preserve the actual positive OS error number.",
+      "description": "No raw descriptor is exposed. A successful open or adoption is normalized to result 0. Syscall failures preserve the actual positive OS error number. A failed grant carries no inferred errno or FD state. For a successful grant, FD_CREATED describes the actual owned receiving descriptor.",
       "properties": {
         "closeError": {
           "format": "int32",
@@ -758,17 +759,49 @@
       "type": "object"
     },
     "ProbeStage": {
-      "enum": [
-        "notAttempted",
-        "socket",
-        "initialCapacity",
-        "configureCapacity",
-        "connect",
-        "connectCompletion",
-        "canaryOpen",
-        "capacityRejected"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "notAttempted",
+            "socket",
+            "initialCapacity",
+            "configureCapacity",
+            "connect",
+            "connectCompletion",
+            "canaryOpen",
+            "capacityRejected"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The actual received connected right was checked and closed.",
+          "enum": [
+            "granted"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The probe debit was admitted but the grant did not complete. No syscall result or descriptor retirement was observed by this probe.",
+          "enum": [
+            "grantFailed"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The borrowed grant's original peer was verified after the syscall.",
+          "enum": [
+            "retarget"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The syscall ran but did not establish that the original peer survived.",
+          "enum": [
+            "retargetPeerUnverified"
+          ],
+          "type": "string"
+        }
+      ]
     }
   },
   "description": "One event of a dispatched Job, pushed by the Host on the dispatch command's Channel (`onEvent`) until the Job is terminal: `submitted` once the Host knows the Job, `progress` whenever a newer nonterminal reading differs from the last one sent, then exactly one terminal event — `completed` (the result is ready to fetch), `failed` or `canceled`; the latter two state `resultAvailable` when a Query left its partial Run Evidence to claim. Every event names the dispatched Job. Progress counters are exact decimals. `completed` and `failed` may carry the Worker's diagnostic timing.",

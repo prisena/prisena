@@ -183,8 +183,8 @@
     },
     "native-ownership.patch": {
       "mode": "0o644",
-      "bytes": 369634,
-      "sha256": "424d420b50df91bc00c8b083b29a17a6ca8c7aa2451b4c90b2d1e07837ae8b41"
+      "bytes": 371414,
+      "sha256": "e7f04004e039edfdc640cfaf07850e52dcc6095c98d7289aee9ae322f9bbe348"
     },
     "renovate.json": {
       "mode": "0o644",
@@ -303,8 +303,8 @@
     },
     "src/native_reader_test.rs": {
       "mode": "0o644",
-      "bytes": 35462,
-      "sha256": "695b02e71987c105a02d9eb8b9bdf0775c3ac74fa5d2a937d95de84175031046"
+      "bytes": 35670,
+      "sha256": "c4a8aac77199ebd19f8a66b64c476b80e111278e421a2d93023fc383e5cec85a"
     },
     "src/native_reader_test_cf.rs": {
       "mode": "0o644",
@@ -333,8 +333,8 @@
     },
     "src/native_reader_test_job.rs": {
       "mode": "0o644",
-      "bytes": 31164,
-      "sha256": "53216132e9877a9542cfdee9619d59761611fb3a56d2707525a7ad6591424743"
+      "bytes": 32678,
+      "sha256": "194da4fdd98596d8f3e5630d51ce4e7bc6eaed154bfe044064c501b06fd6820a"
     },
     "src/native_reader_test_job_generation.rs": {
       "mode": "0o644",

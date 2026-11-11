@@ -17,6 +17,7 @@ pub enum Phase {
     AfterInitial = 1,
     AfterData = 2,
     BeforeFinal = 3,
+    C2Isolation = 4,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
@@ -81,7 +82,8 @@ impl Frame {
         match self.kind {
             Kind::Arm if self.range_sequence != 0 => return Err(Error::Sequence),
             Kind::Reached | Kind::Release | Kind::Abort
-                if (self.phase == Phase::AfterInitial) != (self.range_sequence == 0) =>
+                if matches!(self.phase, Phase::AfterInitial | Phase::C2Isolation)
+                    != (self.range_sequence == 0) =>
             {
                 return Err(Error::Sequence);
             }
@@ -174,6 +176,7 @@ impl Frame {
             1 => Phase::AfterInitial,
             2 => Phase::AfterData,
             3 => Phase::BeforeFinal,
+            4 => Phase::C2Isolation,
             _ => return Err(Error::Phase),
         };
         let value = Self {
@@ -250,8 +253,8 @@ impl Sequence {
             ended: false,
         })
     }
-    /// Actual Reader hook provides zero only after initial capture, the first
-    /// successful range's real sequence after data, or the real Finish sequence.
+    /// Actual Reader hooks use zero after initial capture or C2 isolation,
+    /// the real first range sequence after data, or the real Finish sequence.
     pub fn reached(&mut self, actual_range_sequence: u64, now: u64) -> Result<Frame, Error> {
         if self.ended || self.held.is_some() {
             return Err(Error::State);
@@ -312,11 +315,12 @@ mod tests {
         Frame::arm(phase, [1; 32], [2; 32], [3; 32], 100_000_000_000, 1).unwrap()
     }
     #[test]
-    fn explicit_roundtrip_three_real_sequence_rules() {
+    fn explicit_roundtrip_phase_sequence_rules() {
         for (phase, range) in [
             (Phase::AfterInitial, 0),
             (Phase::AfterData, 7),
             (Phase::BeforeFinal, 9),
+            (Phase::C2Isolation, 0),
         ] {
             let arm = arm(phase);
             let mut reader = Sequence::new(arm, 100_000_000_000, 1).unwrap();
@@ -337,6 +341,30 @@ mod tests {
             assert!(!reader.observe_release(reply, 5).unwrap());
             assert!(reader.observe_release(reply, 6).is_err());
         }
+    }
+    #[test]
+    fn c2_reached_requires_zero_range_and_release_requires_the_c2_phase() {
+        let arm = arm(Phase::C2Isolation);
+        let mut reader = Sequence::new(arm, 100_000_000_000, 1).unwrap();
+        assert_eq!(reader.reached(1, 2), Err(Error::Sequence));
+        let reached = reader.reached(0, 2).unwrap();
+        let wrong_phase = Frame {
+            kind: Kind::Release,
+            phase: Phase::AfterInitial,
+            ..reached
+        };
+        assert!(reader.observe_release(wrong_phase, 3).is_err());
+        assert!(
+            !reader
+                .observe_release(
+                    Frame {
+                        kind: Kind::Release,
+                        ..reached
+                    },
+                    3
+                )
+                .unwrap()
+        );
     }
     #[test]
     fn wrong_tuple_refreshed_deadline_early_release_and_replay_refuse() {

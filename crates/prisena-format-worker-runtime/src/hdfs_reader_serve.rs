@@ -6,6 +6,7 @@
 //! public qualification token or replacement budget exists. HD-13 still owns
 //! the real Host escrow, caller, watchdog and actual process reap.
 
+mod dial;
 mod funding;
 mod source_requirements;
 pub use source_requirements::{
@@ -26,6 +27,7 @@ use prisena_format_plugin_contract::{
         Grant, READER_REPORT_BYTES, ReaderCounters, ReaderOutcome, ReaderReport, Source,
     },
     hdfs_reader_supply::Expected,
+    reader_dial::{self, Phase as DialPhase},
     reader_range::{self, HEADER_BYTES, Header, Kind, Sequence},
 };
 use prisena_hdfs_auth::reader_supply::{
@@ -297,6 +299,7 @@ struct Native<'a> {
     services: &'a ImportedServices<'a, Partition>,
     partition: &'a Partition,
     control: &'a Control<'a>,
+    dialer: &'a dial::Dialer<'a>,
 }
 struct OriginalPrincipals {
     client: krb5::Principal,
@@ -381,7 +384,12 @@ impl Backend for Native<'_> {
                 },
                 mounted_root: self.root,
             };
-            let connecting = nn::NnClient::connect(
+            let phase = if final_control {
+                DialPhase::FinalNameNode
+            } else {
+                DialPhase::NameNode
+            };
+            let connecting = nn::NnClient::connect_via(
                 nn::NameNodeBinding {
                     config: self.config,
                     numeric: endpoint.address,
@@ -391,6 +399,11 @@ impl Backend for Native<'_> {
                 self.control,
                 &funding,
                 limits,
+                |peer, connect_until| async move {
+                    self.dialer
+                        .connect(phase, endpoint.ordinal, peer, connect_until)
+                        .map_err(nn_dial_error)
+                },
             )
             .await;
             let raw = match connecting {
@@ -404,6 +417,9 @@ impl Backend for Native<'_> {
                 }
                 Err(error) => Err(error),
             };
+            // The connect future, protocol client, GSS context and actual TCP
+            // owner have all returned. A failed physical close cannot retire.
+            self.dialer.retire(until)?;
             match raw {
                 Ok(raw) => {
                     self.control.check()?;
@@ -468,7 +484,7 @@ impl Backend for Native<'_> {
                 self.control.check().map_err(|_| dn::Failure::Canceled)?,
             )
             .map_err(|_| dn::Failure::WrongCredential)?;
-        dn::read_segment(
+        let result = dn::read_segment_via(
             dn::DataNodeBinding {
                 config: self.config,
                 mapping_ordinal: mapping,
@@ -482,8 +498,35 @@ impl Backend for Native<'_> {
                 deadline: until,
                 allowance: funding.allowance,
             },
+            |peer, connect_until| async move {
+                self.dialer
+                    .connect(DialPhase::DataNode, endpoint.ordinal, peer, connect_until)
+                    .map_err(dn_dial_error)
+            },
         )
-        .await
+        .await;
+        self.dialer.retire(until).map_err(dn_dial_error)?;
+        result
+    }
+}
+
+fn nn_dial_error(error: Failure) -> nn::Failure {
+    match error {
+        Failure::Unavailable => nn::Failure::Connect,
+        Failure::Expired => nn::Failure::Deadline,
+        Failure::Canceled => nn::Failure::Canceled,
+        Failure::Limit => nn::Failure::Funding,
+        _ => nn::Failure::InvalidBinding,
+    }
+}
+
+fn dn_dial_error(error: Failure) -> dn::Failure {
+    match error {
+        Failure::Unavailable => dn::Failure::Connect,
+        Failure::Expired => dn::Failure::Deadline,
+        Failure::Canceled => dn::Failure::Canceled,
+        Failure::Limit => dn::Failure::Funding,
+        _ => dn::Failure::InvalidBinding,
     }
 }
 impl Native<'_> {
@@ -974,11 +1017,6 @@ fn run_imported(
         )?;
         let source =
             Source::decode(source_bytes.values(), bootstrap).map_err(|_| Failure::Protocol)?;
-        #[cfg(feature = "hdfs-reader-test-barriers")]
-        if let Some(observation) = &mut test_observation {
-            let slot = released_check_fd.as_deref_mut().ok_or(Failure::Internal)?;
-            test_probe::run(slot, &source, bootstrap, grant, &control, observation)?;
-        }
         // This source-derived conservative quote covers all simultaneously live
         // bounded config/Principal/inline arrays before any owned parsing. The
         // selected Vec/String growth has at most 2x spare requested capacity; each
@@ -1113,6 +1151,29 @@ fn run_imported(
             .import(&frame, partition, monotonic_ns()?, control.check()?)
             .map_err(|_| Failure::Authentication)?;
         drop(frame); // no credential-frame alias survives import
+        let dialer = dial::Dialer::new(
+            &private,
+            &control,
+            reader_dial::binding(bootstrap.digest(), grant.supply_nonce),
+        )?;
+        #[cfg(feature = "hdfs-reader-test-barriers")]
+        if let (Some(arm), Some(observation)) = (probe_arm, &mut test_observation) {
+            let slot = released_check_fd.as_deref_mut().ok_or(Failure::Internal)?;
+            test_probe::run(
+                slot,
+                &source,
+                bootstrap,
+                grant,
+                &control,
+                &dialer,
+                arm.phase,
+                observation,
+            )?;
+            use prisena_format_plugin_contract::reader_test_barrier::Phase;
+            if arm.phase == Phase::C2Isolation {
+                control.test_barrier(Phase::C2Isolation, 0)?;
+            }
+        }
         let native = Native {
             bootstrap,
             config: &config,
@@ -1121,6 +1182,7 @@ fn run_imported(
             services: &imported,
             partition,
             control: &control,
+            dialer: &dialer,
         };
         let _future_payment = partition.reserve(Live {
             bytes: source_requirements::serve_future_layout().size(),

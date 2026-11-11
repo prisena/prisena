@@ -79,6 +79,9 @@ fn visit_runtime_parts(
     // IPC share is disjoint from the decoded temporary Frame values below.
     emit("control", Layout::new::<Control<'static>>(), control_ipc, 1);
     emit("native-backend", Layout::new::<Native<'static>>(), 0, 1);
+    for (role, layout, ipc) in dial::working_layouts() {
+        emit(role, layout, ipc, 1);
+    }
     emit("source", Layout::new::<Source<'static>>(), 0, 1);
     emit(
         "range-control-frame",

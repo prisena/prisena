@@ -627,7 +627,7 @@ The original reading operation's cumulative eligibility to issue range requests,
 _Avoid_: source authority, Reader count, bytes already delivered, live memory
 
 **Reader IPC Stream Admission**:
-The original reading operation's cumulative eligibility for range-lane and terminal IPC traffic, distinct from simultaneous IPC backing ownership and HDFS socket traffic.
+The original reading operation's cumulative eligibility for range, connected-socket dial and retirement, and terminal IPC traffic. Final observation and completion keep a reserved share that payload cannot spend. This admission is distinct from simultaneous IPC backing ownership and HDFS socket traffic.
 _Avoid_: IPC-live bytes, HDFS stream bytes, metadata retention, native acceptance
 
 **File-or-Query Route**:

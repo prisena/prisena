@@ -7,6 +7,8 @@
 use prisena_format_plugin_contract::hdfs_reader::{BootstrapSpec, Correlation};
 
 #[cfg(target_os = "macos")]
+mod dial;
+#[cfg(target_os = "macos")]
 mod executable;
 mod execution;
 #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
@@ -332,6 +334,13 @@ struct ReaderProcess<'a, A: ReaderStartupAuthority> {
 }
 #[cfg(target_os = "macos")]
 impl<A: ReaderStartupAuthority> ReaderProcess<'_, A> {
+    fn dial_lanes(&self) -> Result<(&UnixStream, &UnixStream)> {
+        self.transferred_ends
+            .as_ref()
+            .map(|[control, private]| (control, private))
+            .ok_or(ReaderStartupError::Transport)
+    }
+
     fn control_mut(&mut self) -> Result<&mut UnixStream> {
         if let Some(ends) = self.parent_ends.as_mut() {
             Ok(&mut ends[0])
@@ -343,6 +352,9 @@ impl<A: ReaderStartupAuthority> ReaderProcess<'_, A> {
         }
     }
     fn close_parent_ends(&mut self) {
+        if self.parent_ends.is_none() && self.transferred_ends.is_none() {
+            return;
+        }
         #[cfg(feature = "hdfs-reader-test-barriers")]
         {
             // A failed/unwinding controller cannot let its stale borrow target a

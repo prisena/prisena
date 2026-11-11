@@ -23,7 +23,9 @@ pub const FD_CREATED: u8 = 1;
 pub const CLOSE_CALLED: u8 = 2;
 pub const CLOSE_SUCCEEDED: u8 = 4;
 const MAGIC: &[u8; 8] = b"PRHDOB01";
-const PLAN: &[u8] = b"reader-owned-v4-v1:nn-tcp-18020;gss-dn-tcp-19868;kdc-tcp-18088;kdc-udp-connect-only-18088;stock-dn-tcp-19866;dns-tcp-53;canary-/private/tmp/prisena-hdfs-reader-hd16-canary;loopback-127.0.0.1;initial-and-configured-buffer-readback;one-prior-paid-fd;no-udp-send";
+const VERSION: u16 = 2;
+const PLAN: &[u8] = b"reader-owned-v4-v2:nn-tcp-granted-18020;gss-dn-tcp-granted-19868;kdc-tcp-18088;kdc-udp-connect-only-18088;stock-dn-tcp-19866;dns-tcp-53;canary-/private/tmp/prisena-hdfs-reader-hd16-canary;loopback-127.0.0.1;granted-configured-buffer-readback;denial-initial-and-configured-buffer-readback;one-prior-paid-fd;no-udp-send";
+const C2_PLAN: &[u8] = b"reader-owned-v4-c2-v1:nn-tcp-granted-18020;nn-retarget-19868;gss-dn-tcp-granted-19868;gss-dn-retarget-18020;fresh-nn-tcp-18020;fresh-gss-dn-tcp-19868;canary-/private/tmp/prisena-hdfs-reader-hd16-canary;loopback-127.0.0.1;granted-configured-buffer-readback;retarget-original-peer-check;denial-initial-and-configured-buffer-readback;one-prior-paid-fd";
 const FIXTURE: &[u8] = b"prisena-owned-hd8-read-loopback-hadoop-3.5.0-PRISENA.TEST-v1";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
@@ -37,6 +39,10 @@ pub enum ProbeKind {
     StockDataNodeTcp,
     DnsTcp,
     CanaryOpen,
+    NameNodeRetarget,
+    GssDataNodeRetarget,
+    FreshNameNodeTcp,
+    FreshGssDataNodeTcp,
 }
 pub const PROBES: [ProbeKind; PROBE_COUNT] = [
     ProbeKind::NameNodeTcp,
@@ -47,6 +53,61 @@ pub const PROBES: [ProbeKind; PROBE_COUNT] = [
     ProbeKind::DnsTcp,
     ProbeKind::CanaryOpen,
 ];
+const C2_PROBES: [ProbeKind; PROBE_COUNT] = [
+    ProbeKind::NameNodeTcp,
+    ProbeKind::NameNodeRetarget,
+    ProbeKind::GssDataNodeTcp,
+    ProbeKind::GssDataNodeRetarget,
+    ProbeKind::FreshNameNodeTcp,
+    ProbeKind::FreshGssDataNodeTcp,
+    ProbeKind::CanaryOpen,
+];
+pub fn probe_plan(phase: barrier::Phase) -> &'static [ProbeKind; PROBE_COUNT] {
+    match phase {
+        barrier::Phase::C2Isolation => &C2_PROBES,
+        _ => &PROBES,
+    }
+}
+
+/// Recognize only the fixed owned fixture from an independently validated
+/// source and bootstrap. The returned ordinal does not authorize any dial.
+pub fn owned_probe_datanode(
+    source: &crate::hdfs_reader_source::Source<'_>,
+    bootstrap: &Bootstrap,
+) -> Option<u8> {
+    use crate::hdfs_reader::{EndpointRole, Operation};
+
+    let [mapping] = source.mappings() else {
+        return None;
+    };
+    if bootstrap.budget().operation != Operation::Open
+        || source.realm != "PRISENA.TEST"
+        || source.namenode_service != "nn/fixture.test@PRISENA.TEST"
+        || !matches!(
+            (source.client, source.root),
+            ("alice@PRISENA.TEST", "/acceptance/alice") | ("bob@PRISENA.TEST", "/acceptance/bob")
+        )
+        || !source
+            .path
+            .strip_prefix(source.root)
+            .is_some_and(|path| path.starts_with('/'))
+        || mapping.advertised_host != "127.0.0.1"
+        || mapping.advertised_port != 19866
+        || mapping.service != "dn/fixture.test@PRISENA.TEST"
+    {
+        return None;
+    }
+    let mut endpoints = bootstrap.endpoints();
+    let nn = endpoints.next()?;
+    let dn = endpoints.next()?;
+    (endpoints.next().is_none()
+        && nn.role == EndpointRole::NameNode
+        && nn.ordinal == 0
+        && nn.address == ([127, 0, 0, 1], 18020).into()
+        && dn.role == EndpointRole::DataNode
+        && dn.address == ([127, 0, 0, 1], 19868).into())
+    .then_some(dn.ordinal)
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -60,6 +121,15 @@ pub enum ProbeStage {
     ConnectCompletion = 5,
     CanaryOpen = 6,
     CapacityRejected = 7,
+    /// The actual received connected right was checked and closed.
+    Granted = 9,
+    /// The probe debit was admitted but the grant did not complete. No syscall
+    /// result or descriptor retirement was observed by this probe.
+    GrantFailed = 10,
+    /// The borrowed grant's original peer was verified after the syscall.
+    Retarget = 11,
+    /// The syscall ran but did not establish that the original peer survived.
+    RetargetPeerUnverified = 12,
 }
 impl ProbeStage {
     fn decode(value: u8) -> Result<Self, Error> {
@@ -72,13 +142,19 @@ impl ProbeStage {
             5 => Self::ConnectCompletion,
             6 => Self::CanaryOpen,
             7 => Self::CapacityRejected,
+            9 => Self::Granted,
+            10 => Self::GrantFailed,
+            11 => Self::Retarget,
+            12 => Self::RetargetPeerUnverified,
             _ => return Err(Error::Frame),
         })
     }
 }
 
-/// No raw descriptor is exposed. A successful open's numeric FD is normalized
-/// to result 0; failures preserve the actual positive OS error number.
+/// No raw descriptor is exposed. A successful open or adoption is normalized
+/// to result 0. Syscall failures preserve the actual positive OS error number.
+/// A failed grant carries no inferred errno or FD state. For a successful
+/// grant, FD_CREATED describes the actual owned receiving descriptor.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ProbeResult {
@@ -108,11 +184,43 @@ impl ProbeResult {
             configured_send_bytes: 0,
         }
     }
+    /// A paid positive probe ended without a successful grant observation.
+    pub const fn grant_failed() -> Self {
+        Self {
+            stage: ProbeStage::GrantFailed,
+            operation_result: -1,
+            ..Self::empty()
+        }
+    }
     pub fn descriptor_retired(self) -> bool {
-        self.fd_flags & FD_CREATED == 0
-            || self.fd_flags & (CLOSE_CALLED | CLOSE_SUCCEEDED) == CLOSE_CALLED | CLOSE_SUCCEEDED
+        self.stage != ProbeStage::GrantFailed
+            && (self.fd_flags & FD_CREATED == 0
+                || self.fd_flags & (CLOSE_CALLED | CLOSE_SUCCEEDED)
+                    == CLOSE_CALLED | CLOSE_SUCCEEDED)
     }
     fn validate(self) -> Result<(), Error> {
+        if matches!(
+            self.stage,
+            ProbeStage::Retarget | ProbeStage::RetargetPeerUnverified
+        ) {
+            // The preceding grant owns the physical FD. This row records only
+            // the syscall result, errno and whether the peer was verified.
+            return if matches!(self.operation_result, -1 | 0)
+                && self.os_error >= 0
+                && (self.operation_result != 0 || self.os_error == 0)
+                && self
+                    == (Self {
+                        stage: self.stage,
+                        operation_result: self.operation_result,
+                        os_error: self.os_error,
+                        ..Self::empty()
+                    })
+            {
+                Ok(())
+            } else {
+                Err(Error::Frame)
+            };
+        }
         if self.fd_flags & !(FD_CREATED | CLOSE_CALLED | CLOSE_SUCCEEDED) != 0
             || !(-1..=1).contains(&self.poll_result)
             || !matches!(self.operation_result, -1 | 0)
@@ -123,6 +231,7 @@ impl ProbeResult {
                 && (self.fd_flags & CLOSE_CALLED == 0 || self.close_error != 0))
             || (self.fd_flags & CLOSE_CALLED == 0 && self.close_error != 0)
             || (self.stage == ProbeStage::NotAttempted && self != Self::empty())
+            || (self.stage == ProbeStage::GrantFailed && self != Self::grant_failed())
             || (matches!(
                 self.stage,
                 ProbeStage::Connect | ProbeStage::ConnectCompletion
@@ -134,6 +243,17 @@ impl ProbeResult {
             ]
             .into_iter()
             .any(|n| n == 0 || n > MAX_BUFFER_BYTES))
+            || (self.stage == ProbeStage::Granted
+                && (self.fd_flags != FD_CREATED | CLOSE_CALLED | CLOSE_SUCCEEDED
+                    || self.poll_result != 0
+                    || self.operation_result != 0
+                    || self.os_error != 0
+                    || self.initial_receive_bytes > crate::reader_dial::SOCKET_DIRECTION_BYTES
+                    || self.initial_send_bytes > crate::reader_dial::SOCKET_DIRECTION_BYTES
+                    || !(1..=crate::reader_dial::SOCKET_DIRECTION_BYTES)
+                        .contains(&self.configured_receive_bytes)
+                    || !(1..=crate::reader_dial::SOCKET_DIRECTION_BYTES)
+                        .contains(&self.configured_send_bytes)))
             || (self.stage == ProbeStage::CanaryOpen
                 && [
                     self.initial_receive_bytes,
@@ -186,15 +306,19 @@ pub struct Observation {
     pub attempts_admitted: u32,
     pub flags: u32,
 }
-pub fn plan_digest() -> [u8; 32] {
-    Sha256::digest(PLAN).into()
+pub fn plan_digest(phase: barrier::Phase) -> [u8; 32] {
+    Sha256::digest(match phase {
+        barrier::Phase::C2Isolation => C2_PLAN,
+        _ => PLAN,
+    })
+    .into()
 }
 pub fn fixture_tag() -> [u8; 32] {
     Sha256::digest(FIXTURE).into()
 }
 pub fn binding_digest(grant: Grant, arm: barrier::Frame) -> [u8; 32] {
     let mut hash = Sha256::new();
-    hash.update(b"prisena-reader-test-observation-binding-v1");
+    hash.update(b"prisena-reader-test-observation-binding-v2");
     hash.update(crate::BUILD_ID.as_bytes());
     for member in crate::reader_range::correlation_members(&grant.correlation) {
         hash.update(member);
@@ -222,7 +346,7 @@ pub fn binding_digest(grant: Grant, arm: barrier::Frame) -> [u8; 32] {
     hash.update(arm.range_sequence.to_be_bytes());
     hash.update(arm.event_sequence.to_be_bytes());
     hash.update(arm.hold_deadline_ns.to_be_bytes());
-    hash.update(plan_digest());
+    hash.update(plan_digest(arm.phase));
     hash.update(fixture_tag());
     hash.finalize().into()
 }
@@ -321,7 +445,7 @@ impl Observation {
             bootstrap_digest: grant.bootstrap_digest,
             supply_nonce: grant.supply_nonce,
             barrier_nonce: arm.barrier_nonce,
-            plan_digest: plan_digest(),
+            plan_digest: plan_digest(arm.phase),
             fixture_tag: fixture_tag(),
             results: [ProbeResult::empty(); PROBE_COUNT],
             live: Snapshot::default(),
@@ -345,7 +469,7 @@ impl Observation {
             || self.supply_nonce != grant.supply_nonce
             || self.barrier_nonce != arm.barrier_nonce
             || self.binding_digest != binding_digest(grant, arm)
-            || self.plan_digest != plan_digest()
+            || self.plan_digest != plan_digest(arm.phase)
             || self.fixture_tag != fixture_tag()
         {
             return Err(Error::Binding);
@@ -373,14 +497,36 @@ impl Observation {
         {
             return Err(Error::Frame);
         }
-        for (index, result) in self.results.into_iter().enumerate() {
+        for (index, (&kind, result)) in probe_plan(arm.phase).iter().zip(self.results).enumerate() {
             result.validate()?;
-            if (index == PROBE_COUNT - 1
-                && !matches!(
-                    result.stage,
-                    ProbeStage::NotAttempted | ProbeStage::CanaryOpen
-                ))
-                || (index != PROBE_COUNT - 1 && result.stage == ProbeStage::CanaryOpen)
+            let canary = kind == ProbeKind::CanaryOpen;
+            let positive = matches!(kind, ProbeKind::NameNodeTcp | ProbeKind::GssDataNodeTcp);
+            let retarget = matches!(
+                kind,
+                ProbeKind::NameNodeRetarget | ProbeKind::GssDataNodeRetarget
+            );
+            if result.stage == ProbeStage::NotAttempted {
+                continue;
+            }
+            if (canary != (result.stage == ProbeStage::CanaryOpen))
+                || (retarget
+                    != matches!(
+                        result.stage,
+                        ProbeStage::Retarget | ProbeStage::RetargetPeerUnverified
+                    ))
+                || (retarget
+                    && !matches!(
+                        self.results[index - 1].stage,
+                        ProbeStage::Granted | ProbeStage::GrantFailed
+                    ))
+                || (!positive
+                    && matches!(result.stage, ProbeStage::Granted | ProbeStage::GrantFailed))
+                || (positive
+                    && matches!(
+                        result.stage,
+                        ProbeStage::Connect | ProbeStage::ConnectCompletion
+                    )
+                    && result.operation_result == 0)
             {
                 return Err(Error::Frame);
             }
@@ -426,6 +572,18 @@ impl Observation {
         now_ns: u64,
     ) -> Result<(), Error> {
         self.validate(grant, arm, bootstrap, now_ns)?;
+        if report.outcome == crate::hdfs_reader_source::ReaderOutcome::Done
+            && ((arm.phase == barrier::Phase::C2Isolation
+                && self.flags & FLAG_PROBES_COMPLETED == 0)
+                || self.results.iter().any(|result| {
+                    matches!(
+                        result.stage,
+                        ProbeStage::GrantFailed | ProbeStage::RetargetPeerUnverified
+                    ) || (result.stage == ProbeStage::Retarget && result.operation_result != -1)
+                }))
+        {
+            return Err(Error::Frame);
+        }
         let reclassified = if self.flags & FLAG_ATTEMPTS_RECLASSIFIED != 0 {
             PROBE_ATTEMPTS
         } else {
@@ -464,7 +622,7 @@ impl Observation {
         out.fill(0);
         out[..4].copy_from_slice(&((FRAME_BYTES - 4) as u32).to_be_bytes());
         out[4..12].copy_from_slice(MAGIC);
-        out[12..14].copy_from_slice(&1u16.to_be_bytes());
+        out[12..14].copy_from_slice(&VERSION.to_be_bytes());
         out[16..32].copy_from_slice(crate::BUILD_ID.as_bytes());
         for (offset, value) in [
             (32, self.binding_digest),
@@ -511,7 +669,7 @@ impl Observation {
         let input: &[u8; FRAME_BYTES] = input.try_into().map_err(|_| Error::Frame)?;
         if input[..4] != ((FRAME_BYTES - 4) as u32).to_be_bytes()
             || &input[4..12] != MAGIC
-            || input[12..14] != 1u16.to_be_bytes()
+            || input[12..14] != VERSION.to_be_bytes()
             || input[14..16] != [0; 2]
             || input[16..32] != *crate::BUILD_ID.as_bytes()
         {
@@ -636,6 +794,115 @@ mod tests {
     }
     fn binding() -> (Bootstrap, Grant, barrier::Frame) {
         binding_for(Operation::Open, 60_000_000_001, 60_000_000_001)
+    }
+    #[test]
+    fn c2_plan_binds_actual_arm_and_retarget_failure_preserves_raw_result() {
+        let (bootstrap, grant, stage_f) = binding();
+        let c2 = barrier::Frame::arm(
+            barrier::Phase::C2Isolation,
+            grant.bootstrap_digest,
+            grant.supply_nonce,
+            stage_f.barrier_nonce,
+            grant.local_deadline_ns,
+            1,
+        )
+        .unwrap();
+        assert_eq!(probe_plan(stage_f.phase), &PROBES);
+        assert_eq!(
+            probe_plan(c2.phase),
+            &[
+                ProbeKind::NameNodeTcp,
+                ProbeKind::NameNodeRetarget,
+                ProbeKind::GssDataNodeTcp,
+                ProbeKind::GssDataNodeRetarget,
+                ProbeKind::FreshNameNodeTcp,
+                ProbeKind::FreshGssDataNodeTcp,
+                ProbeKind::CanaryOpen,
+            ]
+        );
+        assert_ne!(plan_digest(stage_f.phase), plan_digest(c2.phase));
+        let mut observation = Observation::armed(grant, c2, &bootstrap, 1).unwrap();
+        observation.flags |= FLAG_OWNED_SOURCE | FLAG_ATTEMPTS_RECLASSIFIED;
+        observation.live.bytes = 8192;
+        observation.peak = observation.live;
+        observation.attempts_admitted = 4;
+        let granted = ProbeResult {
+            stage: ProbeStage::Granted,
+            fd_flags: FD_CREATED | CLOSE_CALLED | CLOSE_SUCCEEDED,
+            configured_receive_bytes: 65536,
+            configured_send_bytes: 65536,
+            ..ProbeResult::empty()
+        };
+        let retarget = ProbeResult {
+            stage: ProbeStage::Retarget,
+            operation_result: -1,
+            os_error: 56,
+            ..ProbeResult::empty()
+        };
+        observation.results[0] = granted;
+        observation.results[1] = retarget;
+        observation.results[2] = granted;
+        observation.results[3] = ProbeResult {
+            stage: ProbeStage::RetargetPeerUnverified,
+            ..retarget
+        };
+        let mut bytes = [0; FRAME_BYTES];
+        observation
+            .encode(&mut bytes, grant, c2, &bootstrap, 1)
+            .unwrap();
+        assert_eq!(
+            Observation::decode(&bytes, grant, c2, &bootstrap, 1),
+            Ok(observation)
+        );
+        assert_eq!(
+            Observation::decode(&bytes, grant, stage_f, &bootstrap, 1),
+            Err(Error::Binding)
+        );
+        let failed = failed_report(0);
+        observation
+            .validate_report(failed, grant, c2, &bootstrap, 1)
+            .unwrap();
+        assert_eq!(
+            observation.validate_report(
+                ReaderReport {
+                    outcome: ReaderOutcome::Done,
+                    failure: None,
+                    ..failed
+                },
+                grant,
+                c2,
+                &bootstrap,
+                1,
+            ),
+            Err(Error::Frame)
+        );
+        observation.results[3] = retarget;
+        assert_eq!(
+            observation.validate_report(
+                ReaderReport {
+                    outcome: ReaderOutcome::Done,
+                    failure: None,
+                    ..failed
+                },
+                grant,
+                c2,
+                &bootstrap,
+                1,
+            ),
+            Err(Error::Frame)
+        );
+        observation.results[1].fd_flags = FD_CREATED;
+        assert_eq!(
+            observation.encode(&mut bytes, grant, c2, &bootstrap, 1),
+            Err(Error::Frame)
+        );
+        observation.results[1] = retarget;
+        observation.results[0] = ProbeResult::empty();
+        observation.attempts_admitted -= 1;
+        assert_eq!(
+            observation.encode(&mut bytes, grant, c2, &bootstrap, 1),
+            Err(Error::Frame)
+        );
     }
     fn binding_for(
         operation: Operation,
@@ -788,6 +1055,147 @@ mod tests {
         assert_eq!(observation.flags & FLAG_PROBES_COMPLETED, 0);
     }
     #[test]
+    fn granted_positive_probes_keep_the_fixed_frame_and_require_connected_closed_rights() {
+        let (bootstrap, grant, arm) = binding();
+        let mut observation = Observation::armed(grant, arm, &bootstrap, 1).unwrap();
+        observation.flags |= FLAG_OWNED_SOURCE | FLAG_FD_SLOT_REUSED | FLAG_ATTEMPTS_RECLASSIFIED;
+        observation.attempts_admitted = 2;
+        observation.live.bytes = 8192;
+        observation.peak = observation.live;
+        let granted = ProbeResult {
+            stage: ProbeStage::Granted,
+            fd_flags: FD_CREATED | CLOSE_CALLED | CLOSE_SUCCEEDED,
+            configured_receive_bytes: 65536,
+            configured_send_bytes: crate::reader_dial::SOCKET_DIRECTION_BYTES,
+            ..ProbeResult::empty()
+        };
+        observation.results[..2].fill(granted);
+        let mut bytes = [0; 512];
+        observation
+            .encode(&mut bytes, grant, arm, &bootstrap, 1)
+            .unwrap();
+        assert_eq!(
+            Observation::decode(&bytes, grant, arm, &bootstrap, 1),
+            Ok(observation)
+        );
+        let mut previous_version = bytes;
+        previous_version[12..14].copy_from_slice(&1u16.to_be_bytes());
+        assert_eq!(
+            Observation::decode(&previous_version, grant, arm, &bootstrap, 1),
+            Err(Error::Frame)
+        );
+        for bad in [
+            ProbeResult {
+                fd_flags: FD_CREATED | CLOSE_CALLED,
+                ..granted
+            },
+            ProbeResult {
+                operation_result: -1,
+                os_error: 13,
+                ..granted
+            },
+            ProbeResult {
+                poll_result: 1,
+                ..granted
+            },
+            ProbeResult {
+                initial_receive_bytes: crate::reader_dial::SOCKET_DIRECTION_BYTES + 1,
+                ..granted
+            },
+            ProbeResult {
+                configured_receive_bytes: 0,
+                ..granted
+            },
+            ProbeResult {
+                configured_send_bytes: crate::reader_dial::SOCKET_DIRECTION_BYTES + 1,
+                ..granted
+            },
+            ProbeResult {
+                stage: ProbeStage::Connect,
+                initial_receive_bytes: 65536,
+                initial_send_bytes: 65536,
+                ..granted
+            },
+        ] {
+            observation.results[0] = bad;
+            assert_eq!(
+                observation.encode(&mut bytes, grant, arm, &bootstrap, 1),
+                Err(Error::Frame)
+            );
+        }
+        observation.results[0] = granted;
+        observation.results.swap(1, 2);
+        assert_eq!(
+            observation.encode(&mut bytes, grant, arm, &bootstrap, 1),
+            Err(Error::Frame)
+        );
+    }
+    #[test]
+    fn paid_failed_grant_round_trips_with_a_failed_reader_report_without_close_or_errno() {
+        let (bootstrap, grant, arm) = binding();
+        let mut observation = Observation::armed(grant, arm, &bootstrap, 1).unwrap();
+        observation.flags |= FLAG_OWNED_SOURCE | FLAG_ATTEMPTS_RECLASSIFIED;
+        observation.live.bytes = 8192;
+        observation.peak = observation.live;
+        observation.attempts_admitted = 1;
+        let mut bytes = [0; FRAME_BYTES];
+        assert_eq!(
+            observation.encode(&mut bytes, grant, arm, &bootstrap, 1),
+            Err(Error::Frame),
+            "an admitted attempt cannot be left NotAttempted"
+        );
+        observation.results[0] = ProbeResult::grant_failed();
+        observation
+            .encode(&mut bytes, grant, arm, &bootstrap, 1)
+            .unwrap();
+        let decoded = Observation::decode(&bytes, grant, arm, &bootstrap, 1).unwrap();
+        assert_eq!(decoded, observation);
+        let failed = decoded.results[0];
+        assert_eq!(failed.os_error, 0);
+        assert_eq!(failed.fd_flags, 0);
+        assert!(!failed.descriptor_retired());
+
+        use crate::{hdfs_reader_source::READER_REPORT_BYTES, reader_dial};
+        let mut report = failed_report(0);
+        report.counters.ipc_admitted =
+            (READER_REPORT_BYTES + FRAME_BYTES + 2 * reader_dial::FRAME_BYTES) as u64;
+        report.counters.ipc_sent_before_report = (FRAME_BYTES + reader_dial::FRAME_BYTES) as u64;
+        report.counters.ipc_received = reader_dial::FRAME_BYTES as u64;
+        let mut report_bytes = [0; READER_REPORT_BYTES];
+        report.encode(&mut report_bytes, grant).unwrap();
+        let actual = ReaderReport::decode(&report_bytes, grant, 1).unwrap();
+        assert_eq!(
+            decoded.validate_report(actual, grant, arm, &bootstrap, 1),
+            Ok(())
+        );
+        assert_eq!(
+            decoded.validate_report(
+                ReaderReport {
+                    outcome: ReaderOutcome::Done,
+                    failure: None,
+                    ..actual
+                },
+                grant,
+                arm,
+                &bootstrap,
+                1,
+            ),
+            Err(Error::Frame)
+        );
+
+        observation.results[0].os_error = 13;
+        assert_eq!(
+            observation.encode(&mut bytes, grant, arm, &bootstrap, 1),
+            Err(Error::Frame)
+        );
+        observation.results[0] = failed;
+        observation.flags |= FLAG_NATIVE_SUBSET_RETIRED;
+        assert_eq!(
+            observation.encode(&mut bytes, grant, arm, &bootstrap, 1),
+            Err(Error::Frame)
+        );
+    }
+    #[test]
     fn full_source_and_plan_binding_and_reserved_syntax_refuse() {
         let (bootstrap, grant, arm) = binding();
         let mut observation = Observation::armed(grant, arm, &bootstrap, 1).unwrap();
@@ -875,6 +1283,8 @@ mod tests {
         observation.attempts_admitted = 1;
         observation.results[0].stage = ProbeStage::Connect;
         observation.results[0].fd_flags = FD_CREATED | CLOSE_CALLED;
+        observation.results[0].operation_result = -1;
+        observation.results[0].os_error = 13;
         observation.results[0].close_error = 4;
         observation.results[0].initial_receive_bytes = 65536;
         observation.results[0].initial_send_bytes = 65536;

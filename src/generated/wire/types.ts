@@ -1350,7 +1350,7 @@ export type HdfsReaderTestOutcome = ("done" | "failed" | "closed");
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "HdfsReaderTestPhase".
  */
-export type HdfsReaderTestPhase = ("afterInitial" | "afterData" | "beforeFinal");
+export type HdfsReaderTestPhase = ("afterInitial" | "afterData" | "beforeFinal" | "c2Isolation");
 export type HdfsReaderTestWithheldAckCode = "hdfsReaderTestPostSubmittedWithheldAck";
 export type HdfsRootCheckBasis = "serverReported";
 /**
@@ -1829,7 +1829,7 @@ export type PreferenceMutationRequest = ({
     readonly domain: SettingsDomain;
     readonly kind: "resetDomain";
 });
-export type ProbeStage = ("notAttempted" | "socket" | "initialCapacity" | "configureCapacity" | "connect" | "connectCompletion" | "canaryOpen" | "capacityRejected");
+export type ProbeStage = (("notAttempted" | "socket" | "initialCapacity" | "configureCapacity" | "connect" | "connectCompletion" | "canaryOpen" | "capacityRejected") | "granted" | "grantFailed" | "retarget" | "retargetPeerUnverified");
 export type ProtectionPresetV1 = "aes256Sha2GssapiPrivacyV1";
 export type QueryCaptureIncompleteReasonV1 = ("producersStillRunning" | "producerTrackingUnavailable");
 export type QueryCaptureNotKeptReasonV1 = (("exceedsBudget" | "freezeFailed" | "canceledWhileKeeping") | "deliveryInterrupted");
@@ -7170,7 +7170,7 @@ export interface PresentationChoiceChanged {
     readonly key: string;
 }
 /**
- * No raw descriptor is exposed. A successful open's numeric FD is normalized to result 0; failures preserve the actual positive OS error number.
+ * No raw descriptor is exposed. A successful open or adoption is normalized to result 0. Syscall failures preserve the actual positive OS error number. A failed grant carries no inferred errno or FD state. For a successful grant, FD_CREATED describes the actual owned receiving descriptor.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "ProbeResult".

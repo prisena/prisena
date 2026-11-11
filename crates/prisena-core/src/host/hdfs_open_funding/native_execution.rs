@@ -10,7 +10,7 @@ use crate::connection_registry::hdfs_access::{
 use crate::hdfs_account::reading::{
     HostReadEscrow, NativeReaderProcessPayment, NativeReaderStartupHold, OriginalFormatProducer,
     OriginalReaderHostTask, ReadEscrowPlan,
-    transport::{ReaderRangeIpcAllocation, ReaderTransportAllocation},
+    transport::{ReaderDialPermit, ReaderRangeIpcAllocation, ReaderTransportAllocation},
 };
 use crate::hdfs_reader_export::{
     FormatRetirementSink, HdfsRetainedSourceOwner, HostCapsule, HostCapsuleEnvelope,
@@ -19,6 +19,7 @@ use crate::hdfs_reader_export::{
 use prisena_format_plugin_contract::{
     hdfs_reader::{BootstrapSpec, Correlation},
     hdfs_reader_source::{DnShare, Grant, ReaderOutcome, RpcShare, TransportShares},
+    reader_dial::Phase as DialPhase,
     reader_grant::{NativeIdentity, native_identity_fingerprint},
     reader_metadata_header::ExecutionRequirements,
     reader_partition::FormatPartitionGrant,
@@ -74,6 +75,8 @@ struct Authority<'a> {
     reader_profile: prisena_format_plugin_contract::hdfs_reader_source::ReaderLayoutProfile,
     fence: ReaderPreparationFence,
     context: &'a ReaderRunnerContext<'a>,
+    #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+    test_phase: Option<prisena_format_plugin_contract::reader_test_barrier::Phase>,
     registry: &'a ReaderRegistry,
     preparation: RefCell<Option<Preparation>>,
     escrow: RefCell<Option<HostReadEscrow>>,
@@ -152,7 +155,7 @@ impl ReaderExecutionAuthority for Authority<'_> {
     fn test_barrier_phase(
         &self,
     ) -> Option<prisena_format_plugin_contract::reader_test_barrier::Phase> {
-        self.context.test_phase()
+        self.test_phase
     }
     #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
     fn register_test_barrier(
@@ -228,6 +231,29 @@ impl ReaderExecutionAuthority for Authority<'_> {
 
     type Supply = Supply;
     type Delivery = NativeReaderDelivery;
+    type DialPermit = ReaderDialPermit;
+
+    fn reserve_dial(&self, phase: DialPhase) -> NativeResult<Self::DialPermit> {
+        self.current()?;
+        // Host only enters the dial driver after the original private supply
+        // and range handoff. A reservation cannot establish that authority.
+        let source = self.frozen.get().ok_or(ReaderStartupError::Authority)?;
+        if &source.correlation != self.startup.debit().correlation() {
+            return Err(ReaderStartupError::Authority);
+        }
+        let escrow = self.escrow.borrow();
+        let escrow = escrow.as_ref().ok_or(ReaderStartupError::Authority)?;
+        #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+        let armed = self.test_phase.is_some();
+        #[cfg(not(all(feature = "hdfs-reader-test-barriers", target_os = "macos")))]
+        let armed = false;
+        self.transport
+            .authorize_dial(escrow, phase, armed)
+            .map_err(|error| match error {
+                crate::hdfs_account::BudgetFailure::Limit => ReaderStartupError::Funding,
+                _ => ReaderStartupError::Authority,
+            })
+    }
     fn prepare_after_confined(&self, reader: &ConfinedReader<'_>) -> NativeResult<Supply> {
         self.checkpoint(reader.bootstrap().correlation())?;
         if reader.layout_profile() != self.reader_profile {
@@ -321,7 +347,7 @@ impl ReaderExecutionAuthority for Authority<'_> {
             .map_err(|_| ReaderStartupError::Funding)?;
         let transport = self.transport.plan();
         #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
-        let transport = if self.context.test_phase().is_some() {
+        let transport = if self.test_phase.is_some() {
             let mut transport = transport;
             // SAME original total assignment: move the fixed test share from
             // DN to NN, then Runtime reclassifies it before any NN/DN use.
@@ -656,6 +682,8 @@ pub(super) fn run(
         .bind_test_correlation(&original, &correlation, &fence)
         .map_err(|_| funding_error(SelectedHostErrorCode::InvalidAuthority))?;
     let authority = Authority {
+        #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+        test_phase: context.test_phase(),
         owner,
         job,
         connection,

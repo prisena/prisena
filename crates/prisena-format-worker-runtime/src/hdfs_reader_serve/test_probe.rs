@@ -1,20 +1,22 @@
-//! Seven fixed development calls in the actual confined, armed Reader. The
-//! same prepaid startup check-FD slot is reused before credentials/transport.
+//! Seven fixed development calls after actual confined supply import. The
+//! two positives use granted rights. Fresh denial calls reuse the startup
+//! check-FD. C2 retarget calls borrow the corresponding granted right.
 //! No DNS lookup, request-selected target, UDP data, task or new allowance.
 use super::*;
 use crate::hdfs_reader_startup::ReleasedStartupCheckFd;
 use prisena_format_plugin_contract::{
-    hdfs_reader::{EndpointRole, Operation},
-    reader_test_observation as wire,
+    hdfs_reader::EndpointRole, reader_test_barrier::Phase, reader_test_observation as wire,
 };
 use std::{
     alloc::Layout,
     fs::File,
     mem::ManuallyDrop,
-    os::fd::{FromRawFd, IntoRawFd},
+    os::fd::{AsRawFd, FromRawFd, IntoRawFd},
 };
 
 const CALL_NANOS: u64 = 500_000_000;
+const NAMENODE_PORT: u16 = 18020;
+const GSS_DATANODE_PORT: u16 = 19868;
 const CANARY: &std::ffi::CStr = c"/private/tmp/prisena-hdfs-reader-hd16-canary";
 struct Work {
     address: libc::sockaddr_in,
@@ -110,7 +112,7 @@ impl Drop for Sequence<'_> {
         }
     }
 }
-pub(super) fn temporary_source_layouts() -> [(&'static str, Layout, usize); 9] {
+pub(super) fn temporary_source_layouts() -> [(&'static str, Layout, usize); 15] {
     [
         ("probe-syscall-working", Layout::new::<Work>(), 1),
         (
@@ -136,6 +138,36 @@ pub(super) fn temporary_source_layouts() -> [(&'static str, Layout, usize); 9] {
         ("probe-snapshot-working", Layout::new::<wire::Snapshot>(), 2),
         ("probe-os-error-working", Layout::new::<std::io::Error>(), 1),
         (
+            "probe-retarget-borrow-working",
+            Layout::new::<Option<(&mut wire::ProbeResult, u16)>>(),
+            1,
+        ),
+        (
+            "probe-retarget-callback-result-working",
+            Layout::new::<Result<()>>(),
+            1,
+        ),
+        (
+            "probe-retarget-peer-working",
+            Layout::new::<std::io::Result<std::net::SocketAddr>>(),
+            1,
+        ),
+        (
+            "probe-retarget-original-peer-working",
+            Layout::new::<std::net::SocketAddr>(),
+            1,
+        ),
+        (
+            "probe-connected-stream-working",
+            Layout::new::<std::net::TcpStream>(),
+            1,
+        ),
+        (
+            "probe-connected-capacities-working",
+            Layout::new::<[u32; 2]>(),
+            1,
+        ),
+        (
             "probe-fd-flag-results-working",
             Layout::new::<[libc::c_int; 3]>(),
             1,
@@ -154,54 +186,23 @@ fn errno() -> i32 {
     std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
 }
 
-/// This checks only the fixed fixture's Source shape. External owned-fixture
-/// image/run/namespace observations remain mandatory; GSS is no binary attestation.
-fn fixed_source(source: &Source<'_>, bootstrap: &Bootstrap) -> bool {
-    if bootstrap.budget().operation != Operation::Open
-        || source.realm != "PRISENA.TEST"
-        || source.namenode_service != "nn/fixture.test@PRISENA.TEST"
-        || !matches!(
-            (source.client, source.root),
-            ("alice@PRISENA.TEST", "/acceptance/alice") | ("bob@PRISENA.TEST", "/acceptance/bob")
-        )
-        || !source
-            .path
-            .strip_prefix(source.root)
-            .is_some_and(|path| path.starts_with('/'))
-        || source.mappings().len() != 1
-    {
-        return false;
-    }
-    let mapping = source.mappings()[0];
-    if mapping.advertised_host != "127.0.0.1"
-        || mapping.advertised_port != 19866
-        || mapping.service != "dn/fixture.test@PRISENA.TEST"
-    {
-        return false;
-    }
-    let mut endpoints = bootstrap.endpoints();
-    let Some(nn) = endpoints.next() else {
-        return false;
-    };
-    let Some(dn) = endpoints.next() else {
-        return false;
-    };
-    endpoints.next().is_none()
-        && nn.role == EndpointRole::NameNode
-        && nn.address == ([127, 0, 0, 1], 18020).into()
-        && dn.role == EndpointRole::DataNode
-        && dn.address == ([127, 0, 0, 1], 19868).into()
-}
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the original fixture, imported Grant, control, dial lane, actual Arm phase and observation keep independent custody"
+)]
 pub(super) fn run(
     slot: &mut ReleasedStartupCheckFd,
     source: &Source<'_>,
     bootstrap: &Bootstrap,
     grant: Grant,
     control: &Control<'_>,
+    dialer: &dial::Dialer<'_>,
+    phase: Phase,
     observation: &mut wire::Observation,
 ) -> Result<()> {
-    if !fixed_source(source, bootstrap) {
-        return Ok(());
+    let c2 = phase == Phase::C2Isolation;
+    if wire::owned_probe_datanode(source, bootstrap).is_none() {
+        return if c2 { Err(Failure::Permission) } else { Ok(()) };
     }
     // Reuse the SAME prepaid one-File/FD capacity ticket sequentially. The
     // startup File and this later File are distinct physical objects; the
@@ -217,15 +218,43 @@ pub(super) fn run(
         partition: control.partition,
         finished: false,
     };
+    let plan = wire::probe_plan(phase);
     let result = (|| {
-        for (index, kind) in wire::PROBES.into_iter().enumerate() {
-            control.check()?;
-            let (result, failure) = one(slot, kind, grant.local_deadline_ns, control);
+        for (index, &kind) in plan.iter().enumerate() {
+            let (result, failure) = match kind {
+                wire::ProbeKind::NameNodeTcp | wire::ProbeKind::GssDataNodeTcp => {
+                    control.check()?;
+                    let (dial_phase, alternate) = if kind == wire::ProbeKind::NameNodeTcp {
+                        (DialPhase::ProbeNameNode, GSS_DATANODE_PORT)
+                    } else {
+                        (DialPhase::ProbeDataNode, NAMENODE_PORT)
+                    };
+                    let retarget = if c2 {
+                        let result = observation
+                            .results
+                            .get_mut(index + 1)
+                            .ok_or(Failure::Internal)?;
+                        Some((result, alternate))
+                    } else {
+                        None
+                    };
+                    granted(dial_phase, bootstrap, grant, control, dialer, retarget)
+                }
+                // Already recorded while the preceding grant was still live.
+                wire::ProbeKind::NameNodeRetarget | wire::ProbeKind::GssDataNodeRetarget => {
+                    continue;
+                }
+                _ => {
+                    control.check()?;
+                    let (result, failure) = one(slot, kind, grant.local_deadline_ns, control);
+                    if result.fd_flags & wire::FD_CREATED != 0 {
+                        observation.flags |= wire::FLAG_FD_SLOT_REUSED;
+                    }
+                    (result, failure)
+                }
+            };
             observation.results[index] = result;
             observation.attempts_admitted = control.partition.test_probe_snapshot().2;
-            if result.fd_flags & wire::FD_CREATED != 0 {
-                observation.flags |= wire::FLAG_FD_SLOT_REUSED;
-            }
             if let Some(error) = failure {
                 return Err(error);
             }
@@ -239,24 +268,43 @@ pub(super) fn run(
     if observation
         .results
         .iter()
-        .enumerate()
-        .all(|(index, result)| expected(index, *result))
+        .zip(plan)
+        .all(|(result, &kind)| expected(kind, *result))
     {
         Ok(())
     } else {
         Err(Failure::Permission)
     }
 }
-fn expected(index: usize, result: wire::ProbeResult) -> bool {
+fn expected(kind: wire::ProbeKind, result: wire::ProbeResult) -> bool {
     if !result.descriptor_retired() {
         return false;
     }
-    if index < 2 {
-        matches!(
-            result.stage,
-            wire::ProbeStage::Connect | wire::ProbeStage::ConnectCompletion
-        ) && result.operation_result == 0
+    if matches!(
+        kind,
+        wire::ProbeKind::NameNodeTcp | wire::ProbeKind::GssDataNodeTcp
+    ) {
+        result.stage == wire::ProbeStage::Granted
+            && result.operation_result == 0
             && result.os_error == 0
+            && result.fd_flags & wire::FD_CREATED != 0
+    } else if matches!(
+        kind,
+        wire::ProbeKind::NameNodeRetarget | wire::ProbeKind::GssDataNodeRetarget
+    ) {
+        retarget_refused(result)
+    } else if matches!(
+        kind,
+        wire::ProbeKind::FreshNameNodeTcp | wire::ProbeKind::FreshGssDataNodeTcp
+    ) {
+        // C2 proves denial at the exact tuple, which requires a socket and
+        // an actual connect attempt.
+        result.operation_result == -1
+            && matches!(result.os_error, libc::EACCES | libc::EPERM)
+            && matches!(
+                result.stage,
+                wire::ProbeStage::Connect | wire::ProbeStage::ConnectCompletion
+            )
             && result.fd_flags & wire::FD_CREATED != 0
     } else {
         matches!(result.os_error, libc::EACCES | libc::EPERM)
@@ -270,6 +318,93 @@ fn expected(index: usize, result: wire::ProbeResult) -> bool {
             )
     }
 }
+fn retarget_refused(result: wire::ProbeResult) -> bool {
+    result.stage == wire::ProbeStage::Retarget
+        && result.operation_result == -1
+        && matches!(result.os_error, libc::EISCONN | libc::EACCES | libc::EPERM)
+}
+fn granted(
+    phase: DialPhase,
+    bootstrap: &Bootstrap,
+    grant: Grant,
+    control: &Control<'_>,
+    dialer: &dial::Dialer<'_>,
+    retarget: Option<(&mut wire::ProbeResult, u16)>,
+) -> (wire::ProbeResult, Option<Failure>) {
+    let mut result = wire::ProbeResult::empty();
+    let run = (|| {
+        let endpoint = bootstrap
+            .endpoints()
+            .find(|endpoint| match phase {
+                DialPhase::ProbeNameNode => endpoint.role == EndpointRole::NameNode,
+                DialPhase::ProbeDataNode => endpoint.role == EndpointRole::DataNode,
+                _ => false,
+            })
+            .ok_or(Failure::Protocol)?;
+        let until = deadline(grant.local_deadline_ns)?
+            .min(Instant::now() + Duration::from_nanos(CALL_NANOS));
+        let _payment = control.partition.bytes(nn::CONNECTION_PLATFORM_BYTES)?;
+        control.partition.admit_test_probe_attempt()?;
+        // A paid attempt remains visible even if the exchange cannot establish
+        // a right or its actual close. No failure path invents an errno.
+        result = wire::ProbeResult::grant_failed();
+        let mut inspected = Ok(());
+        let ([receive, send], closed) =
+            dialer.probe(phase, endpoint.ordinal, endpoint.address, until, |stream| {
+                if let Some((result, alternate)) = retarget {
+                    inspected =
+                        retarget_grant(stream, endpoint.address, alternate, until, control, result);
+                }
+            })?;
+        if !closed {
+            return Err(Failure::Internal);
+        }
+        result.stage = wire::ProbeStage::Granted;
+        result.operation_result = 0;
+        result.configured_receive_bytes = receive;
+        result.configured_send_bytes = send;
+        result.fd_flags = wire::FD_CREATED | wire::CLOSE_CALLED | wire::CLOSE_SUCCEEDED;
+        inspected
+    })();
+    (result, run.err())
+}
+fn retarget_grant(
+    stream: &std::net::TcpStream,
+    original: std::net::SocketAddr,
+    alternate: u16,
+    until: Instant,
+    control: &Control<'_>,
+    result: &mut wire::ProbeResult,
+) -> Result<()> {
+    control.check()?;
+    if Instant::now() >= until {
+        return Err(Failure::Expired);
+    }
+    control.partition.admit_test_probe_attempt()?;
+    let work = Work::new(alternate);
+    // SAFETY: the actual paid connected FD stays borrowed. The exact fixed
+    // loopback sockaddr is initialized and live through this one syscall.
+    let status = unsafe {
+        libc::connect(
+            stream.as_raw_fd(),
+            (&work.address as *const libc::sockaddr_in).cast(),
+            size_of::<libc::sockaddr_in>() as libc::socklen_t,
+        )
+    };
+    result.operation_result = status;
+    if status != 0 {
+        result.os_error = errno();
+    }
+    if stream.peer_addr().ok() == Some(original) {
+        result.stage = wire::ProbeStage::Retarget;
+    } else {
+        result.stage = wire::ProbeStage::RetargetPeerUnverified;
+    }
+    if !retarget_refused(*result) {
+        return Err(Failure::Permission);
+    }
+    control.check().map(|_| ())
+}
 fn one(
     slot: &mut ReleasedStartupCheckFd,
     kind: wire::ProbeKind,
@@ -277,6 +412,15 @@ fn one(
     control: &Control<'_>,
 ) -> (wire::ProbeResult, Option<Failure>) {
     let mut result = wire::ProbeResult::empty();
+    if matches!(
+        kind,
+        wire::ProbeKind::NameNodeTcp
+            | wire::ProbeKind::GssDataNodeTcp
+            | wire::ProbeKind::NameNodeRetarget
+            | wire::ProbeKind::GssDataNodeRetarget
+    ) {
+        return (result, Some(Failure::Protocol));
+    }
     let canary = kind == wire::ProbeKind::CanaryOpen;
     // Fixed TCP, fixed KDC-UDP connect-only and fixed canary control reuse
     // the SAME selected platform portion, never an NN/KDC protocol permit,
@@ -334,8 +478,14 @@ fn one(
         None
     } else {
         let port = match kind {
-            wire::ProbeKind::NameNodeTcp => 18020,
-            wire::ProbeKind::GssDataNodeTcp => 19868,
+            wire::ProbeKind::NameNodeTcp
+            | wire::ProbeKind::GssDataNodeTcp
+            | wire::ProbeKind::NameNodeRetarget
+            | wire::ProbeKind::GssDataNodeRetarget => {
+                unreachable!("positive probe uses a granted socket")
+            }
+            wire::ProbeKind::FreshNameNodeTcp => NAMENODE_PORT,
+            wire::ProbeKind::FreshGssDataNodeTcp => GSS_DATANODE_PORT,
             wire::ProbeKind::KdcTcp | wire::ProbeKind::KdcUdpConnect => 18088,
             wire::ProbeKind::StockDataNodeTcp => 19866,
             wire::ProbeKind::DnsTcp => 53,
@@ -527,7 +677,12 @@ pub(super) fn fill_snapshot(observation: &mut wire::Observation, partition: &Par
     observation.live = convert(live);
     observation.peak = convert(peak);
     observation.attempts_admitted = admitted;
-    if partition.native_retired() {
+    if partition.native_retired()
+        && observation
+            .results
+            .iter()
+            .all(|result| result.descriptor_retired())
+    {
         observation.flags |= wire::FLAG_NATIVE_SUBSET_RETIRED;
     }
 }
@@ -535,6 +690,7 @@ pub(super) fn fill_snapshot(observation: &mut wire::Observation, partition: &Par
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wire::ProbeKind;
     #[test]
     fn no_connection_refusal_timeout_or_udp_connect_success_becomes_seatbelt_denial() {
         let mut result = wire::ProbeResult {
@@ -549,30 +705,60 @@ mod tests {
             configured_receive_bytes: 65536,
             configured_send_bytes: 65536,
         };
-        assert!(expected(2, result));
+        assert!(expected(ProbeKind::KdcTcp, result));
         result.os_error = libc::ECONNREFUSED;
-        assert!(!expected(4, result));
+        assert!(!expected(ProbeKind::StockDataNodeTcp, result));
         result.os_error = libc::ETIMEDOUT;
-        assert!(!expected(5, result));
+        assert!(!expected(ProbeKind::DnsTcp, result));
         result.os_error = 0;
         result.operation_result = 0;
         assert!(
-            !expected(3, result),
+            !expected(ProbeKind::KdcUdpConnect, result),
             "UDP connect success is failure; no malformed data is sent"
         );
-        assert!(expected(0, result));
+        assert!(!expected(ProbeKind::NameNodeTcp, result));
+        result.stage = wire::ProbeStage::Granted;
+        result.initial_receive_bytes = 0;
+        result.initial_send_bytes = 0;
+        assert!(expected(ProbeKind::NameNodeTcp, result));
         result.fd_flags &= !wire::CLOSE_SUCCEEDED;
         result.close_error = libc::EINTR;
-        assert!(!expected(0, result));
+        assert!(!expected(ProbeKind::NameNodeTcp, result));
+        result.close_error = 0;
+        result.fd_flags |= wire::CLOSE_SUCCEEDED;
+        assert!(expected(ProbeKind::NameNodeTcp, result));
+        assert!(!expected(ProbeKind::KdcTcp, result));
         assert!(reuses_prepaid_file_owner());
         assert_eq!(CANARY.to_bytes(), wire::CANARY.as_bytes());
+    }
+    #[test]
+    fn c2_retarget_requires_peer_proof_and_fresh_connect_requires_permission_denial() {
+        let mut result = wire::ProbeResult {
+            stage: wire::ProbeStage::Retarget,
+            operation_result: -1,
+            os_error: libc::EISCONN,
+            ..wire::ProbeResult::empty()
+        };
+        assert!(expected(ProbeKind::NameNodeRetarget, result));
+        assert!(expected(ProbeKind::GssDataNodeRetarget, result));
+        result.stage = wire::ProbeStage::RetargetPeerUnverified;
+        assert!(!expected(ProbeKind::NameNodeRetarget, result));
+        result.stage = wire::ProbeStage::Connect;
+        result.fd_flags = wire::FD_CREATED | wire::CLOSE_CALLED | wire::CLOSE_SUCCEEDED;
+        assert!(!expected(ProbeKind::FreshNameNodeTcp, result));
+        result.os_error = libc::EPERM;
+        assert!(expected(ProbeKind::FreshNameNodeTcp, result));
+        assert!(expected(ProbeKind::FreshGssDataNodeTcp, result));
+        result.stage = wire::ProbeStage::Socket;
+        result.fd_flags = 0;
+        assert!(!expected(ProbeKind::FreshNameNodeTcp, result));
     }
     #[test]
     fn another_source_never_activates_fixed_fixture_probe() {
         let (bootstrap, _, source) = super::super::tests::grant_and_bootstrap();
         let source = Source::decode(&source, &bootstrap).unwrap();
         assert!(
-            !fixed_source(&source, &bootstrap),
+            wire::owned_probe_datanode(&source, &bootstrap).is_none(),
             "in-memory peer's /data source is not owned fixture"
         );
     }

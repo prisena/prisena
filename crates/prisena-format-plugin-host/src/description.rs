@@ -552,15 +552,16 @@ fn known_functions(functions: &[String]) -> Vec<String> {
 }
 
 fn run_describe(executable: &Path) -> Result<Vec<u8>, String> {
-    let mut child = Command::new(executable)
-        .arg("--describe")
-        .env_clear()
-        .current_dir("/")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| format!("could not start: {error}"))?;
+    let mut child = crate::spawn_host_command(
+        Command::new(executable)
+            .arg("--describe")
+            .env_clear()
+            .current_dir("/")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    )
+    .map_err(|error| format!("could not start: {error}"))?;
     let stdout = child.stdout.take().ok_or("stdout unavailable")?;
     let stderr = child.stderr.take().ok_or("stderr unavailable")?;
     let stdout = std::thread::spawn(move || read_bounded(stdout, MAX_WORKER_DESCRIPTION_BYTES));

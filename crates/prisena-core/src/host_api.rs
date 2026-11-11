@@ -114,6 +114,7 @@ pub enum HdfsReaderTestPhase {
     AfterInitial,
     AfterData,
     BeforeFinal,
+    C2Isolation,
 }
 #[cfg(feature = "hdfs-reader-test-barriers")]
 impl HdfsReaderTestPhase {
@@ -123,6 +124,7 @@ impl HdfsReaderTestPhase {
             Self::AfterInitial => Phase::AfterInitial,
             Self::AfterData => Phase::AfterData,
             Self::BeforeFinal => Phase::BeforeFinal,
+            Self::C2Isolation => Phase::C2Isolation,
         }
     }
 }

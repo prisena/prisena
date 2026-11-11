@@ -15,7 +15,7 @@ use prisena_hdfs_contract::HdfsServiceConfig;
 use std::future::Future;
 use std::net::SocketAddr;
 use std::time::Instant;
-pub use transport::read_segment;
+pub use transport::{read_segment, read_segment_via};
 
 // D8: 已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正。
 // Range/packet/stride values are the existing HDFS_REMOTE_READING policy.

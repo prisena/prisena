@@ -806,8 +806,9 @@ async function followFormatJob(
           throw new WireValidationError("Reader test event", "does not match the single armed phase");
         }
         const echo = event.reached;
+        const expectsZeroRange = echo.phase === "afterInitial" || echo.phase === "c2Isolation";
         if (echo.eventOrdinal.some((byte, index) => byte !== (index === 7 ? 1 : 0))
-          || (echo.phase === "afterInitial") !== echo.rangeOrdinal.every((byte) => byte === 0)) {
+          || expectsZeroRange !== echo.rangeOrdinal.every((byte) => byte === 0)) {
           throw new WireValidationError("Reader test event", "has an invalid reached ordinal");
         }
         follow.sawReaderReached = true;

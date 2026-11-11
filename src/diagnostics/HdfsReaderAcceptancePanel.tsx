@@ -24,11 +24,12 @@ export default function HdfsReaderAcceptancePanel() {
         {t("hdfsReaderAcceptance.phase")}
         <select value={phase} disabled={active || manualActive || state.armedPhase !== null || state.armedWithheldAck} onChange={(event) => {
           const value = event.target.value;
-          if (value === "afterInitial" || value === "afterData" || value === "beforeFinal") setPhase(value);
+          if (value === "afterInitial" || value === "afterData" || value === "beforeFinal" || value === "c2Isolation") setPhase(value);
         }}>
           <option value="afterInitial">{t("hdfsReaderAcceptance.afterInitial")}</option>
           <option value="afterData">{t("hdfsReaderAcceptance.afterData")}</option>
           <option value="beforeFinal">{t("hdfsReaderAcceptance.beforeFinal")}</option>
+          <option value="c2Isolation">{t("hdfsReaderAcceptance.c2Isolation")}</option>
         </select>
       </label>
       <div className="control-row">

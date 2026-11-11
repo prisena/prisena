@@ -66,6 +66,27 @@ pub fn located_file_info_reservation_quote_for_owner(
         payment_count: 12,
     })
 }
+async fn dial_direct(address: std::net::SocketAddr) -> Result<TcpStream> {
+    let socket = if address.is_ipv4() {
+        TcpSocket::new_v4()
+    } else {
+        TcpSocket::new_v6()
+    }
+    .map_err(|_| Failure::Connect)?;
+    socket
+        .set_recv_buffer_size(64 * 1024)
+        .map_err(|_| Failure::Io)?;
+    socket
+        .set_send_buffer_size(64 * 1024)
+        .map_err(|_| Failure::Io)?;
+    if socket.recv_buffer_size().map_err(|_| Failure::Io)? > 1024 * 1024
+        || socket.send_buffer_size().map_err(|_| Failure::Io)? > 1024 * 1024
+    {
+        return Err(Failure::Limit(LimitReason::ConnectionResources));
+    }
+    socket.connect(address).await.map_err(|_| Failure::Connect)
+}
+
 struct PaidFrame<P> {
     bytes: Vec<u8>,
     start: usize,
@@ -108,10 +129,36 @@ impl<P> LocatedFileInfo<P> {
         self.need_block_token
     }
 }
+/// Unique stream ownership supplied by an authorized transport caller.
+pub trait ConnectedTcp: Send + Sync {
+    fn stream(&self) -> &TcpStream;
+    fn stream_mut(&mut self) -> &mut TcpStream;
+    /// Consume the stream and report the shutdown request.
+    fn close(self) -> bool;
+}
+impl ConnectedTcp for TcpStream {
+    fn stream(&self) -> &TcpStream {
+        self
+    }
+    fn stream_mut(&mut self) -> &mut TcpStream {
+        self
+    }
+    fn close(self) -> bool {
+        match self.into_std() {
+            Ok(stream) => {
+                let outcome = stream.shutdown(Shutdown::Both).is_ok();
+                drop(stream);
+                outcome
+            }
+            Err(_) => false,
+        }
+    }
+}
+
 /// One original Host operation/NN channel. Drop retires its actual stream and
 /// GSS owners. No app account-zero, file witness or process receipt is implied.
-pub struct NnClient<'a, C: Control, F: Funding> {
-    stream: Option<TcpStream>,
+pub struct NnClient<'a, C: Control, F: Funding, S: ConnectedTcp = TcpStream> {
+    stream: Option<S>,
     mechanism: Mechanism,
     pending: Option<Pending<F::Permit>>,
     binding: NameNodeBinding<'a>,
@@ -131,7 +178,7 @@ pub struct NnClient<'a, C: Control, F: Funding> {
     _context_payment: F::Permit,
     _connection_payment: F::Permit,
 }
-impl<C: Control, F: Funding> Drop for NnClient<'_, C, F> {
+impl<C: Control, F: Funding, S: ConnectedTcp> Drop for NnClient<'_, C, F, S> {
     fn drop(&mut self) {
         self.release();
     }
@@ -147,6 +194,34 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
         funding: &'a F,
         limits: Limits,
     ) -> Result<Self> {
+        Self::connect_via(
+            binding,
+            scope,
+            credential,
+            control,
+            funding,
+            limits,
+            |address, _| async move { dial_direct(address).await },
+        )
+        .await
+    }
+}
+impl<'a, C: Control, F: Funding, S: ConnectedTcp> NnClient<'a, C, F, S> {
+    /// Use only the provided connected stream. The same original admission,
+    /// deadline, peer, credentials and protocol checks precede its use.
+    pub async fn connect_via<Dial, Connected>(
+        binding: NameNodeBinding<'a>,
+        scope: Option<DiscoveryScope<'a>>,
+        credential: &CheckedServiceCredential,
+        control: &'a C,
+        funding: &'a F,
+        limits: Limits,
+        dial: Dial,
+    ) -> Result<Self>
+    where
+        Dial: FnOnce(std::net::SocketAddr, Instant) -> Connected,
+        Connected: Future<Output = Result<S>>,
+    {
         validate_binding(binding, credential)?;
         limits.validate()?;
         if scope.is_some_and(|s| s.id.root_generation == 0 || s.id.authorization_nonce == [0; 16]) {
@@ -164,26 +239,9 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
         let mut claim = Claim::bytes(ResourceKind::Connection, CONNECTION_BYTES);
         claim.channels = 1;
         let connection_payment = funding.reserve_connection(claim, limits.connection)?;
-        let socket = if binding.numeric.is_ipv4() {
-            TcpSocket::new_v4()
-        } else {
-            TcpSocket::new_v6()
-        }
-        .map_err(|_| Failure::Connect)?;
-        socket
-            .set_recv_buffer_size(64 * 1024)
-            .map_err(|_| Failure::Io)?;
-        socket
-            .set_send_buffer_size(64 * 1024)
-            .map_err(|_| Failure::Io)?;
-        if socket.recv_buffer_size().map_err(|_| Failure::Io)? > 1024 * 1024
-            || socket.send_buffer_size().map_err(|_| Failure::Io)? > 1024 * 1024
-        {
-            return Err(Failure::Limit(LimitReason::ConnectionResources));
-        }
-        let connecting = socket.connect(binding.numeric);
-        tokio::pin!(connecting);
         let connect_deadline = deadline.min(Instant::now() + Duration::from_secs(5));
+        let connecting = dial(binding.numeric, connect_deadline);
+        tokio::pin!(connecting);
         let stream = loop {
             let now = control.checkpoint()?;
             let tick = wall_tick(now)?;
@@ -195,13 +253,13 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
                 biased;
                 _=control.changed()=>{control.checkpoint()?;},
                 _=tokio::time::sleep_until(connect_deadline.into())=>return Err(Failure::Deadline),
-                result=&mut connecting=>break result.map_err(|_|Failure::Connect)?,
+                result=&mut connecting=>break result?,
             }
         };
-        if stream.peer_addr().map_err(|_| Failure::Io)? != binding.numeric {
+        if stream.stream().peer_addr().map_err(|_| Failure::Io)? != binding.numeric {
             return Err(Failure::InvalidBinding);
         }
-        stream.set_nodelay(true).map_err(|_| Failure::Io)?;
+        stream.stream().set_nodelay(true).map_err(|_| Failure::Io)?;
         let context_payment =
             funding.reserve(Claim::bytes(ResourceKind::Context, CONTEXT_BYTES))?;
         let initial_payment =
@@ -293,17 +351,7 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
         }
     }
     fn release(&mut self) -> bool {
-        let shutdown = self
-            .stream
-            .take()
-            .is_some_and(|stream| match stream.into_std() {
-                Ok(stream) => {
-                    let outcome = stream.shutdown(Shutdown::Both).is_ok();
-                    drop(stream);
-                    outcome
-                }
-                Err(_) => false,
-            });
+        let shutdown = self.stream.take().is_some_and(ConnectedTcp::close);
         self.mechanism.close();
         self.pending = None;
         self.failed = true;
@@ -346,7 +394,7 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
     async fn wait(&mut self, write: bool) -> Result<()> {
         loop {
             self.check()?;
-            let stream = self.stream.as_ref().ok_or(Failure::Terminal)?;
+            let stream = self.stream.as_ref().ok_or(Failure::Terminal)?.stream();
             let ready = async {
                 if write {
                     stream.writable().await
@@ -388,6 +436,7 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
                 .stream
                 .as_ref()
                 .ok_or(Failure::Terminal)?
+                .stream()
                 .try_write(&bytes[offset..offset + count])
             {
                 Ok(0) => return Err(Failure::Eof),
@@ -416,6 +465,7 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
                 .stream
                 .as_ref()
                 .ok_or(Failure::Terminal)?
+                .stream()
                 .try_read(&mut bytes[offset..offset + count])
             {
                 Ok(0) => return Err(Failure::Eof),

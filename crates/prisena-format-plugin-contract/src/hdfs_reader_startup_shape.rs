@@ -6,7 +6,7 @@
 //! the owner before its containing frame/Box/process is created. These types do
 //! not admit dispatch, and carry no new serialized field or private protocol.
 
-use crate::hdfs_reader::{MAX_BOOTSTRAP_FRAME_BYTES, MAX_PROFILE_BYTES, STARTUP_STOP_FRAME_BYTES};
+use crate::hdfs_reader::{MAX_BOOTSTRAP_FRAME_BYTES, STARTUP_STOP_FRAME_BYTES};
 use crate::hdfs_reader_source::{
     GRANT_BYTES, LAYOUT_PROFILE_BYTES, READER_REPORT_BYTES, ReaderLayoutProfile,
 };
@@ -41,7 +41,6 @@ impl Default for HostStartupFrames {
 #[repr(C)]
 pub struct ReaderPreGrantFrames {
     pub bootstrap: [u8; MAX_BOOTSTRAP_FRAME_BYTES],
-    pub seatbelt: [u8; MAX_PROFILE_BYTES + 1],
     pub exchange: [u8; STARTUP_STOP_FRAME_BYTES],
     pub profile: [u8; LAYOUT_PROFILE_BYTES],
     pub grant: [u8; GRANT_BYTES],
@@ -57,7 +56,6 @@ impl ReaderPreGrantFrames {
     pub const fn new() -> Self {
         Self {
             bootstrap: [0; MAX_BOOTSTRAP_FRAME_BYTES],
-            seatbelt: [0; MAX_PROFILE_BYTES + 1],
             exchange: [0; STARTUP_STOP_FRAME_BYTES],
             profile: [0; LAYOUT_PROFILE_BYTES],
             grant: [0; GRANT_BYTES],
@@ -101,8 +99,6 @@ const _: () = {
     assert!(
         std::mem::size_of::<ReaderPreGrantFrames>()
             == MAX_BOOTSTRAP_FRAME_BYTES
-                + MAX_PROFILE_BYTES
-                + 1
                 + STARTUP_STOP_FRAME_BYTES
                 + LAYOUT_PROFILE_BYTES
                 + GRANT_BYTES

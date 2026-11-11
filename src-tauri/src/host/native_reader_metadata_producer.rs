@@ -1139,6 +1139,7 @@ impl EvidenceWorking {
                 P::AfterInitial => W::AfterInitial,
                 P::AfterData => W::AfterData,
                 P::BeforeFinal => W::BeforeFinal,
+                P::C2Isolation => W::C2Isolation,
             }),
             reported: v.availability == A::Reported,
             correlation: v.correlation.as_ref(),

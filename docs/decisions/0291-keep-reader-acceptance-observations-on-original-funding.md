@@ -1,3 +1,5 @@
+> **Stage F endpoint probe refinement, 2026-11-11:** [ADR-0292](0292-delegate-connected-hdfs-reader-sockets.md) changes the selected positive NN/GSS DN checks to use actual connected rights with distinct probe phases from the same existing test reclassification. Reader direct-connect denial is separate evidence. The remaining funding, evidence and withheld-ACK requirements survive. The accepted body below remains verbatim. Implementation and qualification remain pending.
+
 # ADR-0291: Keep Reader acceptance observations on their original funding
 
 - **Date:** 2026-11-08

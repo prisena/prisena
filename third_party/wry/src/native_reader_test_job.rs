@@ -166,7 +166,7 @@ impl ReaderJobScript {
   self.name("tasks")?;self.number(value.tasks.into())?;self.name("queues")?;self.number(value.queues.into())?;self.text("}")
  }
  fn probe(&mut self,value:&ReaderJobProbe)->Result<(),E>{
-  let stage=match value.stage{0=>"notAttempted",1=>"socket",2=>"initialCapacity",3=>"configureCapacity",4=>"connect",5=>"connectCompletion",6=>"canaryOpen",7=>"capacityRejected",8=>"deadline",_=>return Err(E::Invariant)};
+  let stage=match value.stage{0=>"notAttempted",1=>"socket",2=>"initialCapacity",3=>"configureCapacity",4=>"connect",5=>"connectCompletion",6=>"canaryOpen",7=>"capacityRejected",8=>"deadline",9=>"granted",10=>"grantFailed",11=>"retarget",12=>"retargetPeerUnverified",_=>return Err(E::Invariant)};
   if value.fd_flags&!7!=0||!(-1..=1).contains(&value.poll_result)||!matches!(value.operation_result,-1|0)||value.os_error<0||value.close_error<0{return Err(E::Invariant);}
   self.text("{\"stage\":")?;self.quoted(stage)?;self.name("fdFlags")?;self.number(value.fd_flags.into())?;
   self.name("pollResult")?;self.signed(value.poll_result.into())?;self.name("operationResult")?;self.signed(value.operation_result)?;
@@ -186,7 +186,7 @@ impl ReaderJobScript {
     ||value.reported&&(value.correlation.is_none()||value.connection_revision.is_none()||value.bootstrap_digest.is_none())
     ||!value.reported&&value.observation.is_some()||(value.outcome==Some(2))!=value.failure_code.is_some(){return Err(E::Invariant);}
   self.name("evidence")?;self.text("{\"phase\":")?;
-  if let Some(phase)=value.phase{self.quoted(match phase{crate::native_reader_test::ReaderTestPhase::AfterInitial=>"afterInitial",crate::native_reader_test::ReaderTestPhase::AfterData=>"afterData",crate::native_reader_test::ReaderTestPhase::BeforeFinal=>"beforeFinal"})?;}else{self.text("null")?;}
+  if let Some(phase)=value.phase{self.quoted(phase.wire_name())?;}else{self.text("null")?;}
   self.name("availability")?;self.quoted(if value.reported{"reported"}else{"unavailable"})?;
   self.name("correlation")?;if let Some(rows)=value.correlation{self.rows(rows)?;}else{self.text("null")?;}
   self.byte_option("connectionRevision",value.connection_revision.map(|v|v.as_slice()))?;
@@ -308,6 +308,56 @@ mod canonical_tests{
 #[cfg(test)]
 mod evidence_tests {
  use super::*;
+ #[test]
+ fn granted_probe_stage_is_serialized_by_the_native_encoder() {
+  let probe = ReaderJobProbe {
+   stage: 9,
+   fd_flags: 7,
+   poll_result: 0,
+   operation_result: 0,
+   os_error: 0,
+   close_error: 0,
+   initial_receive_bytes: 0,
+   initial_send_bytes: 0,
+   configured_receive_bytes: 65536,
+   configured_send_bytes: 65536,
+  };
+  let mut script = ReaderJobScript::empty();
+  script.probe(&probe).unwrap();
+  let text = String::from_utf16(script.units()).unwrap();
+  assert!(text.starts_with("{\"stage\":\"granted\",\"fdFlags\":7,"));
+  assert!(text.contains("\"configuredReceiveBytes\":65536"));
+  let mut failed = ReaderJobScript::empty();
+  failed.probe(&ReaderJobProbe {
+   stage: 10,
+   fd_flags: 0,
+   operation_result: -1,
+   configured_receive_bytes: 0,
+   configured_send_bytes: 0,
+   ..probe
+  }).unwrap();
+  let text = String::from_utf16(failed.units()).unwrap();
+  assert!(text.starts_with("{\"stage\":\"grantFailed\",\"fdFlags\":0,"));
+  assert!(text.contains("\"operationResult\":-1,\"osError\":0,\"closeError\":0"));
+  for (stage, expected) in [(11, "retarget"), (12, "retargetPeerUnverified")] {
+   let mut retarget = ReaderJobScript::empty();
+   retarget.probe(&ReaderJobProbe {
+    stage,
+    fd_flags: 0,
+    operation_result: -1,
+    os_error: 56,
+    configured_receive_bytes: 0,
+    configured_send_bytes: 0,
+    ..probe
+   }).unwrap();
+   let text = String::from_utf16(retarget.units()).unwrap();
+   assert!(text.starts_with(&format!("{{\"stage\":\"{expected}\",\"fdFlags\":0,")));
+  }
+  assert!(matches!(
+   ReaderJobScript::empty().probe(&ReaderJobProbe { stage: 13, ..probe }),
+   Err(E::Invariant)
+  ));
+ }
  #[test]
  fn reported_fixed_evidence_preserves_full_u64_words_and_fits_prepaid_whole_capacity(){
   let hash=[255;32];let correlation=[[255;32];12];let word=[255;8];let counters=[[255;8];25];

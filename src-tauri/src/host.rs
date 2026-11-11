@@ -1596,11 +1596,13 @@ async fn reveal_published_generation<R: Runtime>(
     .map_err(|_| "generationRevealFailed".to_owned())?
     .map_err(command_error)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let status = std::process::Command::new("/usr/bin/open")
-            .arg("-R")
-            .arg(path)
-            .status()
-            .map_err(|_| "generationRevealFailed".to_owned())?;
+        let status = prisena_format_plugin_host::spawn_host_command(
+            std::process::Command::new("/usr/bin/open")
+                .arg("-R")
+                .arg(path),
+        )
+        .and_then(|mut child| child.wait())
+        .map_err(|_| "generationRevealFailed".to_owned())?;
         status
             .success()
             .then_some(())

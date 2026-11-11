@@ -28,6 +28,7 @@ mod operation;
 pub mod performance_baseline;
 mod query;
 pub mod reader_control_retired;
+pub mod reader_dial;
 pub mod reader_grant;
 pub mod reader_import_retired;
 pub mod reader_metadata_header;
