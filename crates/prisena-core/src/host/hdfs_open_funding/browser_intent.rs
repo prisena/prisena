@@ -10,13 +10,14 @@ pub struct PreparedBrowserHdfsSource {
     observation: HdfsFileObservation,
     intention: crate::hdfs_reader_startup::NativeReadingIntent,
     route: OpeningRoute,
+    bound_selection: Option<ValidatedOperationSelection>,
     open: String,
     intent: BrowserSourceIntent,
 }
 impl Workbench {
     pub async fn prepare_browser_hdfs_source_qualified(
         self: &Arc<Self>,
-        selection: &ValidatedOperationSelection,
+        selection: ValidatedOperationSelection,
         open: &str,
         source: BrowserOpenSource,
         intent: Option<BrowserSourceIntent>,
@@ -55,7 +56,8 @@ impl Workbench {
         let route = self
             .process
             .workers
-            .opening_route_provider(ProviderOperation::verified(selection))?;
+            .opening_route_provider(ProviderOperation::verified(&selection))?;
+        let bound_selection = route.bound().is_some().then_some(selection);
         let observed = registry
             .activate_hdfs_file(
                 HdfsFileActivationRequest::new(self.clone(), &facts.mount_id, seed)
@@ -76,6 +78,7 @@ impl Workbench {
             observation: observed,
             intention,
             route,
+            bound_selection,
             open: open.into(),
             intent: intent.unwrap_or_default(),
         })
@@ -89,6 +92,7 @@ impl Workbench {
             observation,
             intention,
             route,
+            bound_selection,
             open,
             intent,
         } = prepared;
@@ -133,6 +137,7 @@ impl Workbench {
                 &reference,
                 observation,
                 frozen,
+                bound_selection,
             )?;
             state.openings.insert(
                 open.clone(),

@@ -2032,7 +2032,7 @@ async fn accept_browser_entry_source<R: Runtime>(
         format_plugins.validate_reader_range_source(&selected)?;
         let prepared = workbench
             .prepare_browser_hdfs_source_qualified(
-                &selected,
+                selected,
                 &request.open_request_id,
                 source,
                 request.intent,

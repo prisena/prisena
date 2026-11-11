@@ -7,8 +7,8 @@ pub const WORKER_JOB_POLICY_SCHEMA_SHA256: &str =
 pub const SOURCE_TEST_BARRIERS: bool = true;
 pub const SOURCE_QUERY_TEST_CONTROLS: bool = true;
 pub const SOURCE_DATA_SHA256: [u8; 32] = [
-    69, 124, 71, 201, 20, 89, 198, 241, 145, 41, 199, 94, 247, 68, 147, 58, 140, 32, 111, 162, 114,
-    111, 90, 248, 110, 243, 154, 221, 88, 203, 194, 88,
+    118, 196, 145, 89, 23, 127, 225, 35, 161, 36, 59, 188, 27, 211, 14, 56, 83, 14, 245, 83, 51,
+    97, 170, 219, 234, 249, 176, 0, 115, 97, 74, 90,
 ];
 pub const ACTUAL_JOB_BYTES: usize = 24;
 pub const ACTUAL_RESULT_BYTES: usize = 31;
@@ -1601,7 +1601,7 @@ pub const ROWS: &[SourceLayoutRow] = &[
     SourceLayoutRow {
         family: "reader.startup.core",
         role: "runner-state-box",
-        requested: Some((1480, 8)),
+        requested: Some((1600, 8)),
         ipc_bytes: 0,
         max_simultaneous: 1,
     },
@@ -16821,7 +16821,7 @@ pub const READER_SOURCE_REQUIREMENTS: &[ReaderSourceRow] = &[ReaderSourceRow {
     runtime_control_bytes: 9260,
     runtime_control_ipc_bytes: 1332,
     source_digest: [
-        228, 14, 40, 117, 119, 198, 233, 30, 95, 111, 83, 42, 138, 51, 153, 229, 76, 57, 45, 166,
-        202, 253, 59, 212, 46, 95, 43, 74, 173, 150, 109, 126,
+        190, 189, 21, 173, 111, 87, 48, 75, 225, 162, 10, 212, 120, 110, 162, 33, 12, 170, 29, 49,
+        53, 20, 44, 244, 154, 218, 137, 3, 36, 98, 184, 234,
     ],
 }];

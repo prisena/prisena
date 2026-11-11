@@ -570,13 +570,20 @@ pub(crate) struct NativeReaderIntentionCapture {
     #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
     pub(crate) reader_test_channel_prepared: bool,
     owner: std::sync::Weak<Workbench>,
-    selection: ValidatedOperationSelection,
-    open: String,
-    payload: PrivateFormatPayload,
     policy: FrozenHostJobPolicy,
     qualification: SelectedNativeStartupQualification,
     registry: ReaderRegistry,
     metadata: MetadataSink,
+    input: NativeReaderIntentionInput,
+}
+
+/// Carries the actual values and their original debits through all fallible
+/// handoff steps. Declaration order releases values before crediting permits.
+struct NativeReaderIntentionInput {
+    selection: ValidatedOperationSelection,
+    open: String,
+    payload: PrivateFormatPayload,
+    _bound_selection_backing: Option<Permit>,
     _capture: Permit,
 }
 struct SubmittedGuard {
@@ -675,16 +682,17 @@ impl NativeReaderIntentionCapture {
                 #[cfg(target_os = "macos")]
                 task: &self.task,
             };
-            metadata.acquire_and_register(&owner, &self.selection, &view)?;
+            metadata.acquire_and_register(&owner, &self.input.selection, &view)?;
         }
         let route = owner
             .process
             .workers
-            .native_route_provider_open(&self.selection, &self.task)?;
+            .native_route_provider_open(&self.input.selection, &self.task)?;
         let input = owner
             .prepare_native_hdfs_source_qualified(
-                &self.selection,
-                &self.open,
+                &self.input.selection,
+                &route,
+                &self.input.open,
                 self.qualification,
                 context,
             )?
@@ -700,9 +708,9 @@ impl NativeReaderIntentionCapture {
             &self.task,
             &owner,
             &route,
-            &self.open,
+            &self.input.open,
             sealed.request_correlation(),
-            self.payload,
+            self.input.payload,
         )?;
         let mut native = sealed.prepare(request, self.policy, &route.connection, context)?;
         let source = DelegatedSource::reader(native.source.clone());
@@ -711,7 +719,7 @@ impl NativeReaderIntentionCapture {
             .take()
             .ok_or_else(|| funding_error(SelectedHostErrorCode::RequestConflict))?;
         let mut record = PreparedGuard(Some(owner.native_prepared_record(
-            &self.open,
+            &self.input.open,
             &route,
             (prepared, source),
             &native.funding,
@@ -1129,7 +1137,7 @@ impl Workbench {
                 .map_err(|_| NativeHdfsInputFailure::Unavailable)?;
             // The sink is already paid. Take only this real pending record and
             // the same burned early Task; do not clone its validated selection.
-            let (funding, task, selection, open, payload, capture) = {
+            let (funding, task, input) = {
                 let mut state = self
                     .state
                     .lock()
@@ -1170,8 +1178,12 @@ impl Workbench {
                 {
                     return Err(NativeHdfsInputFailure::Unavailable);
                 }
-                let early = pending
-                    .early_reader_input
+                let State {
+                    early_reader_input,
+                    bound_selection,
+                    ..
+                } = &mut *pending;
+                let early = early_reader_input
                     .as_mut()
                     .filter(|early| {
                         early.phase == phase
@@ -1202,39 +1214,32 @@ impl Workbench {
                 {
                     return Err(NativeHdfsInputFailure::OwnerMismatch);
                 }
-                let OpeningRoute::AwaitingProvider(provider) = &mut opening.route else {
-                    return Err(NativeHdfsInputFailure::OwnerMismatch);
+                let selection = super::native_input::native_metadata_selection(
+                    &opening.route,
+                    bound_selection.as_ref(),
+                    &matches_operation,
+                )
+                .ok_or(NativeHdfsInputFailure::OwnerMismatch)?;
+                let backing_bytes = if let Some(retained) = bound_selection.as_ref() {
+                    if !retained.backing.belongs_to(task.original()) {
+                        return Err(NativeHdfsInputFailure::OwnerMismatch);
+                    }
+                    0
+                } else {
+                    let _quote_work = task
+                        .original()
+                        .reserve_owned(
+                            ValidatedOperationSelection::native_ownership_quote_layout().size(),
+                        )
+                        .map_err(|_| NativeHdfsInputFailure::Capacity)?;
+                    selection
+                        .native_ownership_quote()
+                        .ok()
+                        .and_then(|quote| quote.backing_bytes())
+                        .ok_or(NativeHdfsInputFailure::Capacity)?
                 };
-                let selection = provider
-                    .validated_selection
-                    .as_ref()
-                    .filter(|selection| {
-                        provider.class == OperationClassV1::Open
-                            && matches_operation(&provider.operation_key)
-                            && selection.class() == provider.class
-                            && selection.operation_key() == provider.operation_key
-                            && selection.worker_group_id() == provider.worker_group_id
-                            && selection.entry_reference() == provider.entry_reference
-                            && selection.function_id() == provider.function_id
-                            && selection.local_file_read_lease()
-                                == provider.local_file_read_lease.as_ref()
-                    })
-                    .ok_or(NativeHdfsInputFailure::OwnerMismatch)?;
-                let _quote_work = task
-                    .original()
-                    .reserve_owned(
-                        ValidatedOperationSelection::native_ownership_quote_layout().size(),
-                    )
-                    .map_err(|_| NativeHdfsInputFailure::Capacity)?;
-                let quote = selection
-                    .native_ownership_quote()
-                    .map_err(|_| NativeHdfsInputFailure::Capacity)?;
                 let bytes = std::mem::size_of::<NativeReaderIntentionCapture>()
-                    .checked_add(
-                        quote
-                            .backing_bytes()
-                            .ok_or(NativeHdfsInputFailure::Capacity)?,
-                    )
+                    .checked_add(backing_bytes)
                     .and_then(|bytes| bytes.checked_add(open.len()))
                     .and_then(|bytes| bytes.checked_add(2))
                     .ok_or(NativeHdfsInputFailure::Capacity)?;
@@ -1242,21 +1247,36 @@ impl Workbench {
                     .original()
                     .reserve_owned(bytes)
                     .map_err(|_| NativeHdfsInputFailure::Capacity)?;
-                {
-                    let _ended_selection_quote_borrow = quote;
-                }
-                let selection = provider
-                    .validated_selection
-                    .take()
-                    .expect("same quoted authoritative selection");
                 let mut open_bytes = vec![0; open.len()];
                 open_bytes.copy_from_slice(open.as_bytes());
                 let open = String::from_utf8(open_bytes)
                     .map_err(|_| NativeHdfsInputFailure::Unavailable)?;
                 let payload = PrivateFormatPayload(vec![b'{', b'}']);
+                let (selection, selection_backing) = if let Some(retained) = bound_selection.take()
+                {
+                    (retained.selection, Some(retained.backing))
+                } else {
+                    let OpeningRoute::AwaitingProvider(provider) = &mut opening.route else {
+                        return Err(NativeHdfsInputFailure::OwnerMismatch);
+                    };
+                    (
+                        provider
+                            .validated_selection
+                            .take()
+                            .ok_or(NativeHdfsInputFailure::OwnerMismatch)?,
+                        None,
+                    )
+                };
+                let input = NativeReaderIntentionInput {
+                    selection,
+                    open,
+                    payload,
+                    _bound_selection_backing: selection_backing,
+                    _capture: capture,
+                };
                 let task = early.task.take().expect("same actual early Task");
                 drop(pending);
-                (funding, task, selection, open, payload, capture)
+                (funding, task, input)
             };
             let _handoff_work = task
                 .original()
@@ -1286,14 +1306,11 @@ impl Workbench {
                     #[cfg(feature = "hdfs-reader-test-barriers")]
                     reader_test_channel_prepared: true,
                     owner: Arc::downgrade(self),
-                    selection,
-                    open,
-                    payload,
+                    input,
                     policy,
                     qualification,
                     registry,
                     metadata: MetadataSink(metadata.0.take()),
-                    _capture: capture,
                 })
                 .map_err(|_| NativeHdfsInputFailure::Unavailable)?;
             let cancellation = request
@@ -1711,6 +1728,120 @@ mod actual_ready_task_tests {
     use crate::connection_registry::hdfs_access::reader_runner::selected_runner_bytes;
     use crate::connection_registry::hdfs_access::supervisor::process::HdfsHostRuntime;
     use crate::connection_registry::hdfs_access::tests::TEST_LOCK;
+    #[test]
+    #[ignore = "real matching described Worker; Core warm HDFS source admission only"]
+    fn warm_hdfs_acceptance_keeps_native_selection_for_prepare() {
+        let _serial = TEST_LOCK.blocking_lock();
+        let binary = std::path::PathBuf::from(
+            std::env::var_os("PRISENA_SMOKE_WORKER").expect("set exact matching Worker"),
+        );
+        let platform = prisena_format_plugin_host::contract::PlatformIdentity {
+            operating_system: std::env::consts::OS.into(),
+            architecture: std::env::consts::ARCH.into(),
+        };
+        let description = prisena_format_plugin_host::describe_worker_binary(&binary, &platform);
+        assert!(description.is_usable(), "{}", description.message());
+        struct Shutdown(prisena_format_plugin_host::FormatCapabilitySupervisor);
+        impl Drop for Shutdown {
+            fn drop(&mut self) {
+                self.0.shutdown();
+            }
+        }
+        let supervisor = Shutdown(
+            prisena_format_plugin_host::FormatCapabilitySupervisor::new(description)
+                .with_native_process_source_factory(crate::native_worker_process_source_factory()),
+        );
+        let selection = supervisor
+            .0
+            .resolve_function_for_provider("prisena.plugin.parquet.v1", "parquet.open")
+            .unwrap();
+        let request = supervisor
+            .0
+            .begin_validated_operation_request(&selection, "warm-hdfs-admission")
+            .unwrap();
+        let ready = supervisor.0.wait_for_request(&request).unwrap();
+        let process = Arc::new(ProcessWorkbenchRuntime::default());
+        process
+            .worker_registry()
+            .register_connection(
+                ready.worker_group_id.clone(),
+                ready.entry_reference.clone(),
+                ready.epoch_reference.clone(),
+                Arc::clone(&ready.connection),
+            )
+            .unwrap();
+        let workbench = process.create_workbench("warm-hdfs-admission").unwrap();
+        let (observation, observation_account) =
+            crate::connection_registry::hdfs_access::retained_source_metadata_fixture();
+        let operation = selection.operation_key().to_owned();
+        let frozen = super::super::tests::frozen(std::time::Duration::from_secs(60));
+        let aggregate = HdfsAggregate::global();
+        let control = aggregate
+            .begin_reading_operation(frozen)
+            .unwrap()
+            .preparation_account()
+            .snapshot()
+            .live;
+        assert!(control.bytes > 0);
+        workbench
+            .accept_hdfs_open_funding(selection, "warm-hdfs-open", observation, frozen)
+            .unwrap();
+        let (preserved, original) = {
+            let state = lock(&workbench.state).unwrap();
+            let opening = &state.openings["warm-hdfs-open"];
+            let route = &opening.route;
+            let funding = opening.hdfs_funding.as_ref().unwrap();
+            let pending = funding.0.state().unwrap();
+            let bound = route.bound().expect("accept-time Ready binding");
+            assert_eq!(bound.worker.epoch_reference, ready.epoch_reference);
+            assert!(Arc::ptr_eq(&bound.connection, &ready.connection));
+            assert!(route.can_bind(bound));
+            let mut replacement = bound.clone();
+            replacement.worker.epoch_reference.push_str("-replacement");
+            assert!(!route.can_bind(&replacement));
+            assert!(
+                pending
+                    .bound_selection
+                    .as_ref()
+                    .unwrap()
+                    .backing
+                    .belongs_to(funding.0.original_job())
+            );
+            let preserved = super::super::native_input::native_metadata_selection(
+                route,
+                pending.bound_selection.as_ref(),
+                &|candidate| candidate == operation,
+            )
+            .is_some();
+            (preserved, funding.0.original_job().clone())
+        };
+        assert!(workbench.close_pending_opening("warm-hdfs-open").unwrap());
+        drop(observation_account);
+        let closed = original.snapshot();
+        assert_eq!(
+            closed.live, control,
+            "closing the unsubmitted opening releases every debit except the observed account's own control"
+        );
+        assert!(closed.admission_closed && !closed.accounting_fault);
+        let before_last_drop = aggregate.snapshot();
+        drop(original);
+        let after_last_drop = aggregate.snapshot();
+        assert_eq!(
+            before_last_drop.live,
+            crate::hdfs_account::Live {
+                bytes: after_last_drop.live.bytes + control.bytes,
+                ..after_last_drop.live
+            },
+            "dropping the last original account handle also retires its control"
+        );
+        assert!(!after_last_drop.accounting_fault);
+        assert!(
+            preserved,
+            "warm acceptance discarded its validated selection before native preparation"
+        );
+        workbench.shutdown().unwrap();
+    }
+
     #[test]
     #[ignore = "real matching described Worker with the production process source factory"]
     fn production_process_factory_accepts_first_ordinary_local_open() {

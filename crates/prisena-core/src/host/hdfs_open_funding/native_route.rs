@@ -158,6 +158,50 @@ impl Drop for NativeOwnedRoute {
     }
 }
 impl FormatWorkerRegistry {
+    fn borrow_native_open_route<'a>(
+        state: &'a WorkerRegistryState,
+        selection: &ValidatedOperationSelection,
+    ) -> Result<&'a RoutedOperation, SelectedHostError> {
+        // Borrow the actual existing keys; no owned lookup tuple is created.
+        let route = state
+            .operations
+            .iter()
+            .find(|((group, operation), _)| {
+                group == selection.worker_group_id() && operation == selection.operation_key()
+            })
+            .map(|(_, route)| route)
+            .ok_or_else(|| funding_error(SelectedHostErrorCode::UnknownOperation))?;
+        if route.worker.worker_group_id != selection.worker_group_id()
+            || route.worker.entry_reference != selection.entry_reference()
+            || route.declaration.operation_key != selection.operation_key()
+            || route.declaration.function_id != selection.function_id()
+            || route.declaration.class != selection.class()
+            || route.declaration.local_file_read_lease.as_ref() != selection.local_file_read_lease()
+        {
+            return Err(funding_error(SelectedHostErrorCode::OwnerMismatch));
+        }
+        if !route.connection.is_live() {
+            return Err(funding_error(SelectedHostErrorCode::WorkerEpochFailed));
+        }
+        ensure_worker_policy(state, route)?;
+        Ok(route)
+    }
+
+    /// Revalidate the same already-paid route against the live registration
+    /// before Source import, without building another owned key or route.
+    pub(super) fn validate_current_native_open_route(
+        &self,
+        selection: &ValidatedOperationSelection,
+        paid: &NativeOwnedRoute,
+    ) -> Result<(), SelectedHostError> {
+        let state = lock(&self.state)?;
+        let current = Self::borrow_native_open_route(&state, selection)?;
+        if !same_worker_epoch(current, paid) || current.declaration != paid.declaration {
+            return Err(funding_error(SelectedHostErrorCode::OwnerMismatch));
+        }
+        Ok(())
+    }
+
     pub(super) fn native_route_provider_open(
         &self,
         selection: &ValidatedOperationSelection,
@@ -170,26 +214,7 @@ impl FormatWorkerRegistry {
             .reserve_owned(Layout::new::<ClonePlan<'_>>().size())
             .map_err(|_| funding_error(SelectedHostErrorCode::CapacityExceeded))?;
         let state = lock(&self.state)?;
-        // Borrow the actual existing keys; no owned lookup tuple is created.
-        let route = state
-            .operations
-            .iter()
-            .find(|((group, operation), _)| {
-                group == selection.worker_group_id() && operation == selection.operation_key()
-            })
-            .map(|(_, route)| route)
-            .ok_or_else(|| funding_error(SelectedHostErrorCode::UnknownOperation))?;
-        if route.worker.entry_reference != selection.entry_reference()
-            || route.declaration.function_id != selection.function_id()
-            || route.declaration.class != selection.class()
-            || route.declaration.local_file_read_lease.as_ref() != selection.local_file_read_lease()
-        {
-            return Err(funding_error(SelectedHostErrorCode::OwnerMismatch));
-        }
-        if !route.connection.is_live() {
-            return Err(funding_error(SelectedHostErrorCode::WorkerEpochFailed));
-        }
-        ensure_worker_policy(&state, route)?;
+        let route = Self::borrow_native_open_route(&state, selection)?;
         let owner = {
             let quote = ClonePlan::for_open(route)?;
             let payment = task

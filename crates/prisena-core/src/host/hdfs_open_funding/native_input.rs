@@ -3,6 +3,43 @@
 //! registry or Worker request is constructed by this module.
 use super::*;
 use crate::hdfs_account::{NativeReaderTestChannelAdoptionPayer, NativeReaderTestChannelOriginal};
+pub(super) fn native_metadata_selection<'a>(
+    route: &'a OpeningRoute,
+    retained: Option<&'a NativeBoundSelection>,
+    matches_operation: &dyn Fn(&str) -> bool,
+) -> Option<&'a ValidatedOperationSelection> {
+    let actual = match route {
+        OpeningRoute::AwaitingProvider(provider) if retained.is_none() => {
+            provider.validated_selection.as_ref().filter(|actual| {
+                actual.class() == provider.class
+                    && actual.operation_key() == provider.operation_key
+                    && actual.worker_group_id() == provider.worker_group_id
+                    && actual.entry_reference() == provider.entry_reference
+                    && actual.function_id() == provider.function_id
+                    && actual.local_file_read_lease() == provider.local_file_read_lease.as_ref()
+            })?
+        }
+        OpeningRoute::Bound(bound) => {
+            let actual = &retained?.selection;
+            if !bound.connection.is_live()
+                || actual.class() != bound.declaration.class
+                || actual.operation_key() != bound.declaration.operation_key
+                || actual.worker_group_id() != bound.worker.worker_group_id
+                || actual.entry_reference() != bound.worker.entry_reference
+                || actual.function_id() != bound.declaration.function_id
+                || actual.local_file_read_lease()
+                    != bound.declaration.local_file_read_lease.as_ref()
+            {
+                return None;
+            }
+            actual
+        }
+        _ => return None,
+    };
+    (actual.class() == OperationClassV1::Open && matches_operation(actual.operation_key()))
+        .then_some(actual)
+}
+
 impl Workbench {
     /// Actual normal-metadata Channel gate, independent of test barriers. The
     /// true recorded ACK and original pending Open/source/connection are all
@@ -119,31 +156,20 @@ impl Workbench {
                 if candidate.is_some() || record.source.is_some() {
                     return Err(funding_error(SelectedHostErrorCode::OwnerMismatch));
                 }
-                if let Some(matches_operation) = matches_operation {
-                    let OpeningRoute::AwaitingProvider(provider) = &record.route else {
-                        return Err(funding_error(SelectedHostErrorCode::OwnerMismatch));
-                    };
-                    if provider.class
-                        != prisena_format_plugin_host::contract::OperationClassV1::Open
-                        || !matches_operation(&provider.operation_key)
-                        || provider.validated_selection.as_ref().is_none_or(|actual| {
-                            actual.class() != provider.class
-                                || actual.operation_key() != provider.operation_key
-                                || actual.worker_group_id() != provider.worker_group_id
-                                || actual.entry_reference() != provider.entry_reference
-                                || actual.function_id() != provider.function_id
-                                || actual.local_file_read_lease()
-                                    != provider.local_file_read_lease.as_ref()
-                        })
-                    {
-                        return Err(funding_error(SelectedHostErrorCode::OwnerMismatch));
-                    }
-                }
                 let funding = record
                     .hdfs_funding
                     .as_ref()
                     .filter(|f| f.identity().window == self.window_id && f.identity().open == *open)
                     .ok_or_else(|| funding_error(SelectedHostErrorCode::OwnerMismatch))?;
+                if let Some(matches_operation) = matches_operation {
+                    let pending = funding.0.state()?;
+                    native_metadata_selection(
+                        &record.route,
+                        pending.bound_selection.as_ref(),
+                        matches_operation,
+                    )
+                    .ok_or_else(|| funding_error(SelectedHostErrorCode::OwnerMismatch))?;
+                }
                 candidate = Some(funding.clone());
             }
             candidate.ok_or_else(|| funding_error(SelectedHostErrorCode::OwnerMismatch))?
@@ -332,23 +358,6 @@ impl Workbench {
                 if found.is_some() || record.source.is_some() {
                     return Err(E::OwnerMismatch);
                 }
-                let OpeningRoute::AwaitingProvider(provider) = &record.route else {
-                    return Err(E::OwnerMismatch);
-                };
-                if provider.class != OperationClassV1::Open
-                    || !matches_operation(&provider.operation_key)
-                    || provider.validated_selection.as_ref().is_none_or(|actual| {
-                        actual.class() != provider.class
-                            || actual.operation_key() != provider.operation_key
-                            || actual.worker_group_id() != provider.worker_group_id
-                            || actual.entry_reference() != provider.entry_reference
-                            || actual.function_id() != provider.function_id
-                            || actual.local_file_read_lease()
-                                != provider.local_file_read_lease.as_ref()
-                    })
-                {
-                    return Err(E::OwnerMismatch);
-                }
                 let actual = record
                     .hdfs_funding
                     .as_ref()
@@ -357,6 +366,15 @@ impl Workbench {
                             && funding.identity().open == *open
                     })
                     .ok_or(E::OwnerMismatch)?;
+                {
+                    let pending = actual.0.state().map_err(|_| E::Unavailable)?;
+                    native_metadata_selection(
+                        &record.route,
+                        pending.bound_selection.as_ref(),
+                        matches_operation,
+                    )
+                    .ok_or(E::OwnerMismatch)?;
+                }
                 found = Some(actual.clone());
             }
             found.ok_or(E::OwnerMismatch)?

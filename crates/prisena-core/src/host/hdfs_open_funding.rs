@@ -117,6 +117,13 @@ struct EarlyReaderInput {
     // Positive SAME Source Channel End fact; absence of its signal is not End.
     channel_ended: bool,
 }
+/// Opaque selection and its exact backing debit on the same original Job.
+/// Field order frees the selection before crediting its backing permit.
+pub(super) struct NativeBoundSelection {
+    selection: ValidatedOperationSelection,
+    backing: Permit,
+}
+
 pub(super) struct State {
     phase: Phase,
     custody: Custody,
@@ -130,6 +137,7 @@ pub(super) struct State {
     // this once, only after its genuine source/readiness/qualification gates.
     reading: Option<ReadingOperationAccount>,
     observation: Option<HdfsFileObservation>,
+    bound_selection: Option<NativeBoundSelection>,
     // SAME original control allocation; no native std-map node/index or
     // Runner completion slot. Stored values never point back to this State.
     native_job: Option<native_records::NativeStoredJob>,
@@ -232,6 +240,7 @@ impl HdfsOpenFundingOwner {
         source: &str,
         observation: HdfsFileObservation,
         frozen: FrozenReadingOperation,
+        bound_selection: Option<ValidatedOperationSelection>,
     ) -> Result<Self, SelectedHostError> {
         if ![window, open, source]
             .into_iter()
@@ -300,6 +309,22 @@ impl HdfsOpenFundingOwner {
             binding: copy_id(&observation.identity().credential_binding_id)?,
         };
         let original_job = reading.preparation_account().clone();
+        let bound_selection = if let Some(selection) = bound_selection {
+            let _quote_work = original_job
+                .reserve_owned(ValidatedOperationSelection::native_ownership_quote_layout().size())
+                .map_err(|_| funding_error(SelectedHostErrorCode::CapacityExceeded))?;
+            let bytes = selection
+                .native_ownership_quote()
+                .ok()
+                .and_then(|quote| quote.backing_bytes())
+                .ok_or_else(|| funding_error(SelectedHostErrorCode::CapacityExceeded))?;
+            let backing = original_job
+                .reserve_owned(bytes)
+                .map_err(|_| funding_error(SelectedHostErrorCode::CapacityExceeded))?;
+            Some(NativeBoundSelection { selection, backing })
+        } else {
+            None
+        };
         let inner = ControlArc::new(Inner {
             identity: Some(identity),
             state: Some(Mutex::new(State {
@@ -311,6 +336,7 @@ impl HdfsOpenFundingOwner {
                 submission_queue: Some(submission_queue),
                 reading: Some(reading),
                 observation: Some(observation),
+                bound_selection,
                 native_job: None,
                 native_session: None,
                 native_record_custody: None,
@@ -792,7 +818,7 @@ impl Workbench {
     /// its activation observation under the current registry/selection fences.
     pub fn accept_hdfs_open_funding(
         &self,
-        selection: &ValidatedOperationSelection,
+        selection: ValidatedOperationSelection,
         open_request_id: &str,
         observation: HdfsFileObservation,
         frozen: FrozenReadingOperation,
@@ -801,8 +827,15 @@ impl Workbench {
         let route = self
             .process
             .workers
-            .opening_route_provider(ProviderOperation::verified(selection))?;
-        self.accept_hdfs_open_funding_routed(route, open_request_id, observation, frozen)
+            .opening_route_provider(ProviderOperation::verified(&selection))?;
+        let bound_selection = route.bound().is_some().then_some(selection);
+        self.accept_hdfs_open_funding_routed(
+            route,
+            open_request_id,
+            observation,
+            frozen,
+            bound_selection,
+        )
     }
 
     fn accept_hdfs_open_funding_routed(
@@ -811,6 +844,7 @@ impl Workbench {
         open_request_id: &str,
         observation: HdfsFileObservation,
         frozen: FrozenReadingOperation,
+        bound_selection: Option<ValidatedOperationSelection>,
     ) -> Result<String, SelectedHostError> {
         native_ensure_open(self)?;
         let mut state = lock(&self.state)?;
@@ -830,6 +864,7 @@ impl Workbench {
             &reference,
             observation,
             frozen,
+            bound_selection,
         )?;
         state.openings.insert(
             open_request_id.into(),

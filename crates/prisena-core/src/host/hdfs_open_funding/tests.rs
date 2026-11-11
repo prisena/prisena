@@ -5,7 +5,7 @@ use crate::connection_registry::hdfs_access::{retained_source_metadata_fixture, 
 use prisena_format_plugin_contract::hdfs_reader::Budget;
 use prisena_format_plugin_contract::hdfs_source_metadata::MetadataView;
 
-fn frozen(duration: Duration) -> FrozenReadingOperation {
+pub(super) fn frozen(duration: Duration) -> FrozenReadingOperation {
     let now = Instant::now();
     FrozenReadingOperation::freeze(
         now,
@@ -43,6 +43,7 @@ fn accept(workbench: &Workbench, open: &str, deadline: Duration) -> (String, Ope
             open,
             observation,
             frozen(deadline),
+            None,
         )
         .unwrap();
     (reference, account)
@@ -99,6 +100,7 @@ fn duplicate_or_revoked_acceptance_cannot_replace_the_original_open_payer() {
                 "open-1",
                 second,
                 frozen(Duration::from_secs(60)),
+                None,
             )
             .unwrap_err()
             .code,
@@ -119,6 +121,7 @@ fn duplicate_or_revoked_acceptance_cannot_replace_the_original_open_payer() {
                 "open-2",
                 third,
                 frozen(Duration::from_secs(60)),
+                None,
             )
             .is_err()
     );

@@ -233,21 +233,21 @@ impl Workbench {
     pub(super) fn prepare_native_hdfs_source_qualified(
         &self,
         selection: &ValidatedOperationSelection,
+        route: &super::native_route::NativeOwnedRoute,
         open_request_id: &str,
         qualified: crate::hdfs_reader_startup::SelectedNativeStartupQualification,
         context: &crate::connection_registry::hdfs_access::reader_runner::ReaderRunnerContext<'_>,
     ) -> Result<PreparedNativeHdfsSource, SelectedHostError> {
         self.ensure_open()?;
-        let route = self
-            .process
+        self.process
             .workers
-            .route_provider(&ProviderOperation::verified(selection))?;
+            .validate_current_native_open_route(selection, route)?;
         let funding = {
             let state = lock(&self.state)?;
             let opening = state
                 .openings
                 .get(open_request_id)
-                .filter(|opening| opening.route.can_bind(&route) && opening.source.is_none())
+                .filter(|opening| opening.route.can_bind(route) && opening.source.is_none())
                 .ok_or_else(|| funding_error(SelectedHostErrorCode::OwnerMismatch))?;
             let funding = opening
                 .hdfs_funding
@@ -302,7 +302,7 @@ impl Workbench {
                 .revoked_connection_revisions
                 .contains(funding.revision())
             || !state.openings.get(open_request_id).is_some_and(|opening| {
-                opening.route.can_bind(&route)
+                opening.route.can_bind(route)
                     && opening.source.is_none()
                     && opening
                         .hdfs_funding
