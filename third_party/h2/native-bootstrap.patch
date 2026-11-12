@@ -1988,24 +1988,23 @@
              }
              Frame::Ping(v) => {
                  v.encode(self.buf.get_mut());
-@@ -296,9 +640,14 @@
+@@ -296,9 +640,13 @@
      }
  
      fn has_capacity(&self) -> bool {
-+        // After a complete native frame, its real funded backing was freed.
-+        // Allocation-free empty storage is ready for the NEXT frame's own
-+        // scope-aware before-copy constructor; waiting for old capacity here
-+        // would remain Pending forever and lose the original driver wake.
++        // An empty writer is ready for the next frame's own allocation.
++        // A control frame after native backing retires can leave a small
++        // ordinary buffer even after its bytes have been flushed.
          self.next.is_none()
 -            && (self.buf.get_ref().capacity() - self.buf.get_ref().len()
 -                >= self.min_buffer_capacity)
-+            && (self.buf.get_ref().capacity() == 0
++            && (self.buf.get_ref().is_empty()
 +                || self.buf.get_ref().capacity() - self.buf.get_ref().len()
 +                    >= self.min_buffer_capacity)
      }
  
      fn is_empty(&self) -> bool {
-@@ -334,7 +683,7 @@
+@@ -334,7 +682,7 @@
  
      /// Retrieve the last data frame that has been sent
      pub fn take_last_data_frame(&mut self) -> Option<frame::Data<B>> {
@@ -2014,7 +2013,7 @@
      }
  
      pub fn get_mut(&mut self) -> &mut T {
-@@ -365,3 +714,713 @@
+@@ -365,3 +713,737 @@
          }
      }
  }
@@ -2716,6 +2715,30 @@
 +        assert_eq!(original.live.load(Ordering::SeqCst), live);
 +        drop(writer.take_last_data_frame().unwrap());
 +        assert_eq!(original.live.load(Ordering::SeqCst), 0);
++
++        // The receiver must send both connection and stream updates before
++        // a response larger than its initial window can finish.
++        let before_updates = writer.inner.sent;
++        writer
++            .buffer(Frame::WindowUpdate(frame::WindowUpdate::new(
++                0.into(),
++                32_768,
++            )))
++            .unwrap();
++        assert!(matches!(writer.poll_ready(&mut cx), Poll::Ready(Ok(()))));
++        writer
++            .buffer(Frame::WindowUpdate(frame::WindowUpdate::new(
++                1.into(),
++                32_768,
++            )))
++            .unwrap();
++        assert!(matches!(writer.flush(&mut cx), Poll::Ready(Ok(()))));
++        assert_eq!(
++            writer.inner.sent - before_updates,
++            2 * (frame::HEADER_LEN + 4)
++        );
++        assert_eq!(original.live.load(Ordering::SeqCst), 0);
++
 +        writer
 +            .encoder
 +            .buffer(Frame::Data(data(&scope)), Some(&scope))

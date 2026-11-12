@@ -640,12 +640,11 @@ where
     }
 
     fn has_capacity(&self) -> bool {
-        // After a complete native frame, its real funded backing was freed.
-        // Allocation-free empty storage is ready for the NEXT frame's own
-        // scope-aware before-copy constructor; waiting for old capacity here
-        // would remain Pending forever and lose the original driver wake.
+        // An empty writer is ready for the next frame's own allocation.
+        // A control frame after native backing retires can leave a small
+        // ordinary buffer even after its bytes have been flushed.
         self.next.is_none()
-            && (self.buf.get_ref().capacity() == 0
+            && (self.buf.get_ref().is_empty()
                 || self.buf.get_ref().capacity() - self.buf.get_ref().len()
                     >= self.min_buffer_capacity)
     }
@@ -1412,6 +1411,30 @@ mod native_encoder_cell_tests {
         assert_eq!(original.live.load(Ordering::SeqCst), live);
         drop(writer.take_last_data_frame().unwrap());
         assert_eq!(original.live.load(Ordering::SeqCst), 0);
+
+        // The receiver must send both connection and stream updates before
+        // a response larger than its initial window can finish.
+        let before_updates = writer.inner.sent;
+        writer
+            .buffer(Frame::WindowUpdate(frame::WindowUpdate::new(
+                0.into(),
+                32_768,
+            )))
+            .unwrap();
+        assert!(matches!(writer.poll_ready(&mut cx), Poll::Ready(Ok(()))));
+        writer
+            .buffer(Frame::WindowUpdate(frame::WindowUpdate::new(
+                1.into(),
+                32_768,
+            )))
+            .unwrap();
+        assert!(matches!(writer.flush(&mut cx), Poll::Ready(Ok(()))));
+        assert_eq!(
+            writer.inner.sent - before_updates,
+            2 * (frame::HEADER_LEN + 4)
+        );
+        assert_eq!(original.live.load(Ordering::SeqCst), 0);
+
         writer
             .encoder
             .buffer(Frame::Data(data(&scope)), Some(&scope))

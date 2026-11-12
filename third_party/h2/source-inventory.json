@@ -2218,8 +2218,8 @@
     },
     "native-bootstrap.patch": {
       "mode": "0o644",
-      "bytes": 647080,
-      "sha256": "6871a0056e6c7adb352ad40c61add7ce24d23134c615f8ffbec19c46cd46a2eb"
+      "bytes": 647865,
+      "sha256": "3424c50c16002da3ce85f775b57d83d02be10090980d703b6af7b6eb4b81ea44"
     },
     "src/client.rs": {
       "mode": "0o644",
@@ -2238,8 +2238,8 @@
     },
     "src/codec/framed_write.rs": {
       "mode": "0o644",
-      "bytes": 55642,
-      "sha256": "a74e348a799face5ccac6be0ceffb780337aae8a5a27966eb29a36e02547b281"
+      "bytes": 56404,
+      "sha256": "4c066aefe470d03ce59aab0c2ec38865708c0fd83c7178624cd61d4331fcb855"
     },
     "src/codec/mod.rs": {
       "mode": "0o644",
