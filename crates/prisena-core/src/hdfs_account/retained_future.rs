@@ -315,6 +315,27 @@ impl OperationAccount {
             known_unpublished(&mut aggregate, &mut operation);
         }
     }
+    /// Check delivery of an already produced response backed by this sealed
+    /// current. Its future remains owned through the response's source scope.
+    pub(crate) fn check_retained_response_delivery(&self) -> BudgetResult<()> {
+        let aggregate = lock(&self.0.aggregate.state);
+        let operation = lock(&self.0.state);
+        if aggregate.fault || operation.fault {
+            return Err(BudgetFailure::Accounting);
+        }
+        if !operation.closed
+            || !operation.retained_future.as_ref().is_some_and(|future| {
+                future.source_constructed && future.parent.is_some() && !future.control_gone
+            })
+        {
+            return Err(BudgetFailure::InvalidClaim);
+        }
+        if Instant::now() >= self.0.deadline {
+            return Err(BudgetFailure::Deadline);
+        }
+        Ok(())
+    }
+
     /// Previously reserved finite storage can finish after seal/deadline. This
     /// never invokes reserve_live, checkpoint, or starts a new operation.
     pub(crate) fn reserve_retained_future(

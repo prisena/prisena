@@ -5440,7 +5440,7 @@ impl Workbench {
                 || request.window != self.window_id
                 || request.operation != operation
                 || request.session != session.worker_session_id
-                || request.worker_epoch != session.route.worker.epoch_reference
+                || session.route.connection.process_epoch() != Some(request.worker_epoch)
                 || session
                     .source
                     .connection_revision()
@@ -5486,10 +5486,13 @@ impl Workbench {
                     && session.route.connection.is_live()
                     && request.window == self.window_id
                     && request.session == session.worker_session_id
-                    && request.worker_epoch == session.route.worker.epoch_reference
+                    && session.route.connection.process_epoch() == Some(request.worker_epoch)
             })
         });
-        if self.closed.load(Ordering::Acquire) || !live_session || context.checkpoint().is_err() {
+        if self.closed.load(Ordering::Acquire)
+            || !live_session
+            || context.check_response_delivery().is_err()
+        {
             return NativeRetainedDispatchOutcome::from_error(NativeErrorRefused::after_response(
                 response,
                 NativeRetainedUiError::Cancelled,

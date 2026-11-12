@@ -142,7 +142,7 @@ pub struct NativeRetainedBlockingContext<'a> {
     _affinity: PhantomData<*mut ()>,
 }
 impl NativeRetainedBlockingContext<'_> {
-    pub fn checkpoint(&self) -> Result<()> {
+    fn retained_payment(&self) -> Result<&crate::host::NativeRetainedRunnerPayment> {
         if std::thread::current().id() != self.thread
             || Handle::try_current().map(|h| h.id()).ok() != Some(self.runtime)
             || self.control.canceled.load(Ordering::Acquire)
@@ -152,9 +152,24 @@ impl NativeRetainedBlockingContext<'_> {
         self.control
             .payment
             .as_ref()
-            .ok_or(ReaderRunnerFailure::Funding)?
+            .and_then(RunnerPayment::retained_payment)
+            .ok_or(ReaderRunnerFailure::Funding)
+    }
+
+    pub fn checkpoint(&self) -> Result<()> {
+        self.retained_payment()?
             .checkpoint()
             .map_err(|_| ReaderRunnerFailure::Canceled)
+    }
+
+    pub(crate) fn check_response_delivery(&self) -> Result<()> {
+        self.retained_payment()?
+            .check_response_delivery()
+            .map_err(|_| ReaderRunnerFailure::Canceled)?;
+        if self.control.canceled.load(Ordering::Acquire) {
+            return Err(ReaderRunnerFailure::Canceled);
+        }
+        Ok(())
     }
     pub fn retain_current_controls(
         &self,

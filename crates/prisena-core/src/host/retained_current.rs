@@ -450,6 +450,9 @@ impl NativeRetainedRunnerPayment {
     pub(crate) fn checkpoint(&self) -> Result<(), crate::hdfs_account::BudgetFailure> {
         self.original.checkpoint()
     }
+    pub(crate) fn check_response_delivery(&self) -> Result<(), crate::hdfs_account::BudgetFailure> {
+        self.original.check_retained_response_delivery()
+    }
     pub(crate) fn deadline(&self) -> Instant {
         self.original.deadline()
     }

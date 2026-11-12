@@ -450,9 +450,19 @@ impl Workbench {
                 job.route.connection.is_live()
                     && Arc::ptr_eq(&job.route.connection, &connection)
                     && !job.result_settled
+                    && job
+                        .source
+                        .as_ref()
+                        .and_then(DelegatedSource::connection_revision)
+                        .is_none_or(|revision| {
+                            !state.revoked_connection_revisions.contains(revision)
+                        })
             })
         });
-        if self.closed.load(Ordering::Acquire) || !live || context.checkpoint().is_err() {
+        if self.closed.load(Ordering::Acquire)
+            || !live
+            || context.check_response_delivery().is_err()
+        {
             return NativeRetainedDispatchOutcome::from_error(NativeErrorRefused::after_response(
                 response,
                 NativeRetainedUiError::Cancelled,

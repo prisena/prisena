@@ -752,6 +752,38 @@ mod tests {
         crate::retained_ingress_allocator::clear();
     }
     #[test]
+    fn completed_retained_response_delivers_after_sealing_new_reservations() {
+        let _serial = TEST_LOCK.blocking_lock();
+        let original = original();
+        let (scope, owner) = fixture(&original);
+        let payment = super::super::NativeRetainedRunnerPayment::test_reserve(
+            &original,
+            "window",
+            Layout::new::<usize>(),
+        )
+        .unwrap();
+
+        let before_seal = payment.check_response_delivery();
+        original.close_admission();
+        let delivery = payment.check_response_delivery();
+        let admission = payment.checkpoint();
+        let new_reservation = original.reserve_owned(1).err();
+
+        payment.physically_retired();
+        drop(scope);
+        #[cfg(not(feature = "storage-browser-measurements"))]
+        crate::retained_ingress_allocator::watch_all(&controls(&owner));
+        assert!(owner.consume().is_ok());
+        #[cfg(not(feature = "storage-browser-measurements"))]
+        crate::retained_ingress_allocator::clear();
+
+        assert_eq!(delivery, Ok(()));
+        assert_eq!(before_seal, Err(BudgetFailure::InvalidClaim));
+        assert_eq!(admission, Err(BudgetFailure::Closed));
+        assert_eq!(new_reservation, Some(BudgetFailure::Closed));
+    }
+
+    #[test]
     fn closed_entry_refuses_before_scope_construction_and_keeps_original_sink() {
         let _serial = TEST_LOCK.blocking_lock();
         let original = original();
