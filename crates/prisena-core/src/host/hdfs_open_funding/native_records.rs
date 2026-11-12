@@ -1219,7 +1219,7 @@ impl HdfsOpenFundingOwner {
         operation: &str,
         handle: &str,
         worker_session: &str,
-        epoch: &str,
+        worker_epoch: &str,
         connection: &std::sync::Weak<WorkerConnection>,
     ) -> Result<(), SelectedHostError> {
         let state = self.0.state()?;
@@ -1233,7 +1233,7 @@ impl HdfsOpenFundingOwner {
             || self.identity().window != window
             || state.native_record_custody.is_none()
             || session.worker_session_id != worker_session
-            || session.route.worker.epoch_reference != epoch
+            || session.route.connection.process_epoch() != Some(worker_epoch)
             || !std::sync::Weak::ptr_eq(connection, &Arc::downgrade(&session.route.connection))
             || session.source.source_reference() != self.identity().source
             || session.source.retained_reader().is_none()

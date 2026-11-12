@@ -136,16 +136,15 @@ impl Workbench {
             {
                 return Err(current_error(SelectedHostErrorCode::OwnerMismatch));
             }
-            let ids = [
-                self.window_id.as_str(),
-                operation,
-                handle,
-                session.worker_session_id.as_str(),
-                session.route.worker.epoch_reference.as_str(),
-            ];
-            if ids.iter().any(|id| !valid_wire_id(id, ID_BYTES)) {
-                return Err(current_error(SelectedHostErrorCode::InvalidIdentity));
-            }
+            let ids = retained_request_ids(
+                [
+                    self.window_id.as_str(),
+                    operation,
+                    handle,
+                    session.worker_session_id.as_str(),
+                ],
+                &session.route,
+            )?;
             let backing = ingress.backing.as_mut().expect("one paid request");
             for (at, id) in ids.into_iter().enumerate() {
                 backing.ids[at][..id.len()].copy_from_slice(id.as_bytes());

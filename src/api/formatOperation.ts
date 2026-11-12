@@ -238,9 +238,8 @@ function failureMessage(summary: string, diagnostic?: OperationDiagnosticV1, omi
 }
 
 /**
- * Turn a host rejection into a sentence. Host errors arrive as JSON
- * `{"code","subject"}` strings or bare fixed codes; anything else is kept as
- * it came, so a transport failure still names itself.
+ * Format a validated Host rejection. The ordinary command path sends strings,
+ * and the native retained path sends the parsed JSON object.
  */
 export function formatHostErrorMessage(error: unknown): string {
   const text = typeof error === "string"
@@ -248,23 +247,22 @@ export function formatHostErrorMessage(error: unknown): string {
     : error instanceof Error
       ? error.message
       : null;
-  if (text === null) return "The native command failed";
-  if (text.trimStart().startsWith("{")) {
-    try {
-      const parsed = validateWire(JSON.parse(text), validateSelectedHostError, "Host error", {
-        check: (value) => { if (value.operationFailure) checkDiagnostic(value.operationFailure.diagnostic, value.operationFailure.detailOmitted); },
-      });
-      const failure = parsed.operationFailure;
-      return failure
-        ? failureMessage(RESOURCE_FAILURE_MESSAGES.get(failure.code) ?? `${failure.code} (${failure.subject})`, failure.diagnostic, failure.detailOmitted)
-        : `${parsed.code} (${parsed.subject})`;
-    } catch {
-      // An invalid structured failure is not evidence; do not echo arbitrary
-      // rejected JSON or bypass the generated diagnostic bounds here.
-      return en["operationFailure.invalidNativeError"];
-    }
+  if (text !== null && !text.trimStart().startsWith("{")) return text;
+  if (text === null && (error === null || typeof error !== "object" || !("code" in error))) {
+    return "The native command failed";
   }
-  return text;
+  try {
+    const parsed = validateWire(text === null ? error : JSON.parse(text), validateSelectedHostError, "Host error", {
+      check: (value) => { if (value.operationFailure) checkDiagnostic(value.operationFailure.diagnostic, value.operationFailure.detailOmitted); },
+    });
+    const failure = parsed.operationFailure;
+    return failure
+      ? failureMessage(RESOURCE_FAILURE_MESSAGES.get(failure.code) ?? `${failure.code} (${failure.subject})`, failure.diagnostic, failure.detailOmitted)
+      : `${parsed.code} (${parsed.subject})`;
+  } catch {
+    // Invalid structured failures must not expose their unvalidated payload.
+    return en["operationFailure.invalidNativeError"];
+  }
 }
 
 async function hostCommand<T>(

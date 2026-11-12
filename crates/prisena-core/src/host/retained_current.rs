@@ -523,6 +523,23 @@ fn current_error(code: SelectedHostErrorCode) -> SelectedHostError {
     }
 }
 
+fn retained_request_ids<'a>(
+    [window, operation, owner, session]: [&'a str; IDS - 1],
+    route: &'a RoutedOperation,
+) -> Result<[&'a str; IDS], SelectedHostError> {
+    // The presentation reference names the directory entry and the epoch.
+    // The retained wire request is bound to the epoch on this connection.
+    let epoch = route
+        .connection
+        .process_epoch()
+        .ok_or_else(|| current_error(SelectedHostErrorCode::WorkerEpochFailed))?;
+    let ids = [window, operation, owner, session, epoch];
+    if ids.iter().any(|id| !valid_wire_id(id, ID_BYTES)) {
+        return Err(current_error(SelectedHostErrorCode::InvalidIdentity));
+    }
+    Ok(ids)
+}
+
 /// Independent compiled plan selector. Missing complete source/caller cohort
 /// remains closed; declaration/peer/user amounts cannot fill this plan.
 fn selected_native_ui_future_plan(
@@ -800,6 +817,28 @@ impl prisena_format_plugin_host::NativeRetainedCurrentFunding
 mod tests {
     use super::*;
     use crate::connection_registry::hdfs_access::tests::TEST_LOCK;
+    #[test]
+    fn retained_request_uses_the_bound_process_epoch() {
+        let (connection, runtime) = crate::host::tests::connected_copy_worker();
+        let route = RoutedOperation {
+            worker: WorkerPresentationBinding {
+                worker_group_id: "test.parquet.worker".into(),
+                entry_reference: "copy-entry".into(),
+                epoch_reference: "copy-entry:copy-epoch".into(),
+            },
+            declaration: connection.operation_declarations().next().unwrap().clone(),
+            connection: Arc::clone(&connection),
+        };
+        let epoch = retained_request_ids(
+            ["window", "lifecycle.open", "host-job", "worker-session"],
+            &route,
+        )
+        .map(|ids| ids[4].to_owned());
+        connection.shutdown().unwrap();
+        runtime.join().unwrap().unwrap();
+        assert_eq!(epoch.unwrap(), "copy-epoch");
+    }
+
     #[test]
     fn paid_uri_copy_survives_original_input_drop_without_reencoding_map() {
         let _serial = TEST_LOCK.blocking_lock();

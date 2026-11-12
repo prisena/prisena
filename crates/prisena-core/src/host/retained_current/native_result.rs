@@ -340,16 +340,15 @@ impl Workbench {
                         .as_ref()
                         .and_then(|session| session.session_id.as_deref())
                         .ok_or_else(|| current_error(SelectedHostErrorCode::InvalidIdentity))?;
-                    let ids = [
-                        self.window_id.as_str(),
-                        job.route.declaration.operation_key.as_str(),
-                        job_id,
-                        session,
-                        job.route.worker.epoch_reference.as_str(),
-                    ];
-                    if ids.into_iter().any(|id| !valid_wire_id(id, ID_BYTES)) {
-                        return Err(current_error(SelectedHostErrorCode::InvalidIdentity));
-                    }
+                    let ids = retained_request_ids(
+                        [
+                            self.window_id.as_str(),
+                            job.route.declaration.operation_key.as_str(),
+                            job_id,
+                            session,
+                        ],
+                        &job.route,
+                    )?;
                     let backing = ingress.backing.as_deref_mut().expect("one paid request");
                     for (index, id) in ids.into_iter().enumerate() {
                         backing.ids[index][..id.len()].copy_from_slice(id.as_bytes());
