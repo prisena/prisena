@@ -88,8 +88,8 @@
     },
     "native-funding.patch": {
       "mode": "0o644",
-      "bytes": 66815,
-      "sha256": "32b58e107edae96f8a658854a79d8e4acd97eea616028ba85d2019b70762fff0"
+      "bytes": 68937,
+      "sha256": "c099eadec7e9f0677f81556de84ba9ed5820278dfa27b44003cbec4e8cd4c721"
     },
     "src/buf/buf_impl.rs": {
       "mode": "0o644",
@@ -153,8 +153,8 @@
     },
     "src/bytes_mut.rs": {
       "mode": "0o644",
-      "bytes": 99341,
-      "sha256": "1ecbcdda1c6846bb109af650dd927b5373da26fb87ac7512bfb5e86fbb6b5bd0"
+      "bytes": 101295,
+      "sha256": "0fd5f0747997769a83eeeb1fe46b35016e4e9ac3a2f7a0dff7edb89ccda1c317"
     },
     "src/fmt/debug.rs": {
       "mode": "0o644",

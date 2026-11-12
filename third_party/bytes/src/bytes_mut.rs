@@ -584,15 +584,19 @@ impl BytesMut {
     /// still independently validate their actual expected original and source.
     pub(crate) unsafe fn native_bytes_single_scope_ref(data: &AtomicPtr<()>) -> Option<&ScopeRef> {
         let shared = unsafe { &*data.load(Ordering::Acquire).cast::<Shared>() };
+        Self::native_shared_scope_ref(shared)
+    }
+
+    fn native_shared_scope_ref(shared: &Shared) -> Option<&ScopeRef> {
         let first = shared.native.load(Ordering::Acquire);
         if first.is_null() { return None; }
-        // SAFETY: the held immutable alias retains this published invoice;
-        // its ScopeRef is immutable and never moves until the final alias frees.
+        // SAFETY: the held Shared borrow keeps this append-only invoice alive.
+        // Its ScopeRef is immutable and never moves until Shared is freed.
         let scope = unsafe { &(*first).scope };
         let mut invoice = first;
         while !invoice.is_null() {
             // SAFETY: each next is immutable after Release publication and all
-            // published invoices live at least as long as the held Bytes alias.
+            // published invoices live for the lifetime of the Shared borrow.
             let node = unsafe { &*invoice };
             if !node.scope.is_same_scope(scope) { return None; }
             invoice = node.next;
@@ -1798,6 +1802,15 @@ impl Drop for BytesMut {
 }
 
 impl Buf for BytesMut {
+    fn native_funding_scope(&self) -> Option<&ScopeRef> {
+        if self.kind() != KIND_ARC {
+            return None;
+        }
+        // SAFETY: this BytesMut owns a Shared reference for the entire borrow,
+        // just as an immutable Bytes alias retains every published invoice.
+        Self::native_shared_scope_ref(unsafe { &*self.data })
+    }
+
     #[inline]
     fn remaining(&self) -> usize {
         self.len()
@@ -2896,6 +2909,37 @@ mod native_scope_observation_tests {
         assert_eq!(before,(a.0.load(Ordering::SeqCst),b.0.load(Ordering::SeqCst)));
         drop(bytes);drop(alias);
     }
+    #[test]
+    fn mutable_buf_reports_one_paid_scope_and_refuses_mixed_backing() {
+        let a = Arc::new(CounterScope(AtomicUsize::new(0)));
+        let b = Arc::new(CounterScope(AtomicUsize::new(0)));
+        // SAFETY: the same finite observation-only fixture banks as above.
+        let scope_a = unsafe { ScopeRef::from_prepaid_scope(a.clone()) };
+        let scope_b = unsafe { ScopeRef::from_prepaid_scope(b.clone()) };
+        assert!(BytesMut::from(&b"ordinary"[..]).native_funding_scope().is_none());
+
+        let mut buffer = BytesMut::try_with_native_capacity(8, &scope_a).unwrap();
+        buffer.extend_from_slice(b"abcdef");
+        let original = a.0.load(Ordering::SeqCst);
+        assert!(
+            buffer
+                .native_funding_scope()
+                .is_some_and(|scope| scope.is_same_scope(&scope_a))
+        );
+        let first = buffer.copy_to_bytes(3);
+        assert_eq!(&first[..], b"abc");
+        assert!(first.has_only_native_scope(&scope_a));
+        assert_eq!(&buffer[..], b"def");
+        assert_eq!(a.0.load(Ordering::SeqCst), original);
+
+        first.try_attach_native_scope(&scope_b).unwrap();
+        let before = (a.0.load(Ordering::SeqCst), b.0.load(Ordering::SeqCst));
+        assert!(buffer.is_native_funded());
+        assert!(buffer.native_funding_scope().is_none());
+        assert!(first.native_funding_scope().is_none());
+        assert_eq!(before, (a.0.load(Ordering::SeqCst), b.0.load(Ordering::SeqCst)));
+    }
+
     #[test]
     fn borrowed_buf_scope_survives_concurrent_append_without_new_charge_and_foreign_chain_returns_none(){
         let a=Arc::new(CounterScope(AtomicUsize::new(0)));let b=Arc::new(CounterScope(AtomicUsize::new(0)));
