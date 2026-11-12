@@ -434,6 +434,13 @@ impl WorkerConnection {
         tonic::transport::channel::NativeConnectionOrigin::frame_buffer_requested_layouts(capacity)
             .map_err(|_| Error::FailedPrecondition)
     }
+    /// Actual HTTP/2 stream state for one reserved current. Its complete
+    /// controller is paid by the current, with no serialized IPC bytes.
+    pub fn known_current_stream_state_requested_layouts()
+    -> [bytes::native_funding::RequestedLayout; 1] {
+        tonic::transport::channel::NativeConnectionOrigin::native_stream_state_requested_layouts()
+    }
+
     /// Exact actual current receive-event Cell. This is payload/controller
     /// ownership of one stream original, NEVER a structural-base family.
     pub fn known_current_recv_event_requested_layouts()

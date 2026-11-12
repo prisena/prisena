@@ -7,8 +7,8 @@ pub const WORKER_JOB_POLICY_SCHEMA_SHA256: &str =
 pub const SOURCE_TEST_BARRIERS: bool = true;
 pub const SOURCE_QUERY_TEST_CONTROLS: bool = true;
 pub const SOURCE_DATA_SHA256: [u8; 32] = [
-    117, 102, 213, 40, 35, 144, 165, 120, 159, 155, 164, 49, 181, 158, 247, 130, 16, 241, 152, 73,
-    70, 4, 22, 141, 82, 255, 35, 207, 249, 222, 226, 169,
+    28, 85, 28, 121, 254, 255, 242, 206, 248, 229, 187, 5, 30, 62, 192, 91, 239, 191, 200, 210,
+    143, 124, 52, 32, 249, 178, 86, 215, 10, 206, 103, 56,
 ];
 pub const ACTUAL_JOB_BYTES: usize = 24;
 pub const ACTUAL_RESULT_BYTES: usize = 31;
@@ -2678,6 +2678,13 @@ pub const ROWS: &[SourceLayoutRow] = &[
     },
     SourceLayoutRow {
         family: "retained.host.fetch_result/parquet.column-chunks.v1",
+        role: "h2-stream-state",
+        requested: Some((488, 8)),
+        ipc_bytes: 0,
+        max_simultaneous: 1,
+    },
+    SourceLayoutRow {
+        family: "retained.host.fetch_result/parquet.column-chunks.v1",
         role: "host-channel-dispatch",
         requested: Some((648, 8)),
         ipc_bytes: 0,
@@ -3196,6 +3203,13 @@ pub const ROWS: &[SourceLayoutRow] = &[
     },
     SourceLayoutRow {
         family: "retained.host.fetch_result/parquet.open.v1",
+        role: "h2-stream-state",
+        requested: Some((488, 8)),
+        ipc_bytes: 0,
+        max_simultaneous: 1,
+    },
+    SourceLayoutRow {
+        family: "retained.host.fetch_result/parquet.open.v1",
         role: "host-channel-dispatch",
         requested: Some((648, 8)),
         ipc_bytes: 0,
@@ -3714,6 +3728,13 @@ pub const ROWS: &[SourceLayoutRow] = &[
     },
     SourceLayoutRow {
         family: "retained.host.fetch_result/parquet.page-bytes.v1",
+        role: "h2-stream-state",
+        requested: Some((488, 8)),
+        ipc_bytes: 0,
+        max_simultaneous: 1,
+    },
+    SourceLayoutRow {
+        family: "retained.host.fetch_result/parquet.page-bytes.v1",
         role: "host-channel-dispatch",
         requested: Some((648, 8)),
         ipc_bytes: 0,
@@ -4232,6 +4253,13 @@ pub const ROWS: &[SourceLayoutRow] = &[
     },
     SourceLayoutRow {
         family: "retained.host.fetch_result/parquet.page-introspect.v1",
+        role: "h2-stream-state",
+        requested: Some((488, 8)),
+        ipc_bytes: 0,
+        max_simultaneous: 1,
+    },
+    SourceLayoutRow {
+        family: "retained.host.fetch_result/parquet.page-introspect.v1",
         role: "host-channel-dispatch",
         requested: Some((648, 8)),
         ipc_bytes: 0,
@@ -4750,6 +4778,13 @@ pub const ROWS: &[SourceLayoutRow] = &[
     },
     SourceLayoutRow {
         family: "retained.host.fetch_result/parquet.pages.v1",
+        role: "h2-stream-state",
+        requested: Some((488, 8)),
+        ipc_bytes: 0,
+        max_simultaneous: 1,
+    },
+    SourceLayoutRow {
+        family: "retained.host.fetch_result/parquet.pages.v1",
         role: "host-channel-dispatch",
         requested: Some((648, 8)),
         ipc_bytes: 0,
@@ -5268,6 +5303,13 @@ pub const ROWS: &[SourceLayoutRow] = &[
     },
     SourceLayoutRow {
         family: "retained.host.fetch_result/parquet.preview.v1",
+        role: "h2-stream-state",
+        requested: Some((488, 8)),
+        ipc_bytes: 0,
+        max_simultaneous: 1,
+    },
+    SourceLayoutRow {
+        family: "retained.host.fetch_result/parquet.preview.v1",
         role: "host-channel-dispatch",
         requested: Some((648, 8)),
         ipc_bytes: 0,
@@ -5786,6 +5828,13 @@ pub const ROWS: &[SourceLayoutRow] = &[
     },
     SourceLayoutRow {
         family: "retained.host.fetch_result/parquet.quick-look.v1",
+        role: "h2-stream-state",
+        requested: Some((488, 8)),
+        ipc_bytes: 0,
+        max_simultaneous: 1,
+    },
+    SourceLayoutRow {
+        family: "retained.host.fetch_result/parquet.quick-look.v1",
         role: "host-channel-dispatch",
         requested: Some((648, 8)),
         ipc_bytes: 0,
@@ -6304,6 +6353,13 @@ pub const ROWS: &[SourceLayoutRow] = &[
     },
     SourceLayoutRow {
         family: "retained.host.fetch_result/parquet.row-groups.v1",
+        role: "h2-stream-state",
+        requested: Some((488, 8)),
+        ipc_bytes: 0,
+        max_simultaneous: 1,
+    },
+    SourceLayoutRow {
+        family: "retained.host.fetch_result/parquet.row-groups.v1",
         role: "host-channel-dispatch",
         requested: Some((648, 8)),
         ipc_bytes: 0,
@@ -6819,6 +6875,13 @@ pub const ROWS: &[SourceLayoutRow] = &[
         requested: Some((496, 8)),
         ipc_bytes: 0,
         max_simultaneous: 8,
+    },
+    SourceLayoutRow {
+        family: "retained.host.fetch_result/parquet.schema.v1",
+        role: "h2-stream-state",
+        requested: Some((488, 8)),
+        ipc_bytes: 0,
+        max_simultaneous: 1,
     },
     SourceLayoutRow {
         family: "retained.host.fetch_result/parquet.schema.v1",
@@ -7337,6 +7400,13 @@ pub const ROWS: &[SourceLayoutRow] = &[
         requested: Some((496, 8)),
         ipc_bytes: 0,
         max_simultaneous: 8,
+    },
+    SourceLayoutRow {
+        family: "retained.host.projection/parquet.column-chunks.v1",
+        role: "h2-stream-state",
+        requested: Some((488, 8)),
+        ipc_bytes: 0,
+        max_simultaneous: 1,
     },
     SourceLayoutRow {
         family: "retained.host.projection/parquet.column-chunks.v1",
@@ -7900,6 +7970,13 @@ pub const ROWS: &[SourceLayoutRow] = &[
     },
     SourceLayoutRow {
         family: "retained.host.projection/parquet.pages.v1",
+        role: "h2-stream-state",
+        requested: Some((488, 8)),
+        ipc_bytes: 0,
+        max_simultaneous: 1,
+    },
+    SourceLayoutRow {
+        family: "retained.host.projection/parquet.pages.v1",
         role: "host-channel-dispatch",
         requested: Some((648, 8)),
         ipc_bytes: 0,
@@ -8460,6 +8537,13 @@ pub const ROWS: &[SourceLayoutRow] = &[
     },
     SourceLayoutRow {
         family: "retained.host.projection/parquet.quick-look.v1",
+        role: "h2-stream-state",
+        requested: Some((488, 8)),
+        ipc_bytes: 0,
+        max_simultaneous: 1,
+    },
+    SourceLayoutRow {
+        family: "retained.host.projection/parquet.quick-look.v1",
         role: "host-channel-dispatch",
         requested: Some((648, 8)),
         ipc_bytes: 0,
@@ -9020,6 +9104,13 @@ pub const ROWS: &[SourceLayoutRow] = &[
     },
     SourceLayoutRow {
         family: "retained.host.projection/parquet.row-groups.v1",
+        role: "h2-stream-state",
+        requested: Some((488, 8)),
+        ipc_bytes: 0,
+        max_simultaneous: 1,
+    },
+    SourceLayoutRow {
+        family: "retained.host.projection/parquet.row-groups.v1",
         role: "host-channel-dispatch",
         requested: Some((648, 8)),
         ipc_bytes: 0,
@@ -9577,6 +9668,13 @@ pub const ROWS: &[SourceLayoutRow] = &[
         requested: Some((496, 8)),
         ipc_bytes: 0,
         max_simultaneous: 8,
+    },
+    SourceLayoutRow {
+        family: "retained.host.projection/parquet.schema.v1",
+        role: "h2-stream-state",
+        requested: Some((488, 8)),
+        ipc_bytes: 0,
+        max_simultaneous: 1,
     },
     SourceLayoutRow {
         family: "retained.host.projection/parquet.schema.v1",
@@ -16743,8 +16841,8 @@ pub const OPERATIONS: &[SourceOperationRow] = &[
         worker_family: "retained.worker.projection/parquet.column-chunks.v1",
         producer_capacity_bytes: 8388608,
         source_digest: [
-            50, 99, 78, 153, 150, 220, 179, 65, 202, 222, 199, 5, 189, 214, 122, 167, 177, 179,
-            173, 227, 151, 255, 1, 40, 106, 92, 119, 20, 108, 166, 223, 10,
+            42, 78, 28, 175, 27, 91, 32, 97, 53, 207, 91, 211, 81, 231, 163, 220, 164, 24, 30, 238,
+            192, 141, 243, 160, 56, 244, 189, 133, 129, 102, 224, 10,
         ],
     },
     SourceOperationRow {
@@ -16756,8 +16854,8 @@ pub const OPERATIONS: &[SourceOperationRow] = &[
         worker_family: "retained.worker.fetch_result/parquet.column-chunks.v1",
         producer_capacity_bytes: 0,
         source_digest: [
-            132, 0, 98, 184, 199, 208, 207, 79, 42, 21, 101, 209, 219, 143, 201, 255, 56, 23, 95,
-            186, 110, 15, 235, 223, 255, 151, 135, 1, 21, 10, 228, 4,
+            8, 244, 228, 185, 5, 158, 230, 2, 159, 4, 179, 109, 162, 154, 225, 104, 102, 22, 21,
+            106, 55, 98, 1, 211, 237, 80, 54, 58, 32, 255, 135, 27,
         ],
     },
     SourceOperationRow {
@@ -16769,8 +16867,8 @@ pub const OPERATIONS: &[SourceOperationRow] = &[
         worker_family: "retained.worker.fetch_result/parquet.open.v1",
         producer_capacity_bytes: 0,
         source_digest: [
-            224, 121, 171, 38, 87, 169, 11, 7, 94, 11, 172, 220, 30, 19, 173, 140, 71, 94, 50, 0,
-            8, 79, 69, 2, 171, 83, 168, 186, 223, 197, 182, 198,
+            204, 184, 184, 136, 174, 94, 86, 64, 73, 216, 103, 14, 22, 248, 173, 179, 253, 208, 99,
+            130, 110, 65, 179, 41, 15, 230, 131, 251, 52, 22, 7, 68,
         ],
     },
     SourceOperationRow {
@@ -16782,8 +16880,8 @@ pub const OPERATIONS: &[SourceOperationRow] = &[
         worker_family: "retained.worker.fetch_result/parquet.page-bytes.v1",
         producer_capacity_bytes: 0,
         source_digest: [
-            129, 213, 212, 70, 68, 109, 191, 78, 212, 10, 57, 91, 10, 52, 19, 203, 173, 214, 75,
-            99, 64, 147, 23, 240, 100, 66, 160, 242, 194, 143, 70, 39,
+            110, 252, 92, 9, 110, 9, 36, 132, 81, 250, 238, 38, 152, 144, 72, 236, 226, 97, 231, 1,
+            78, 191, 105, 45, 66, 200, 23, 47, 243, 206, 169, 120,
         ],
     },
     SourceOperationRow {
@@ -16795,8 +16893,8 @@ pub const OPERATIONS: &[SourceOperationRow] = &[
         worker_family: "retained.worker.fetch_result/parquet.page-introspect.v1",
         producer_capacity_bytes: 0,
         source_digest: [
-            147, 40, 242, 142, 246, 64, 220, 207, 64, 46, 102, 175, 224, 253, 59, 168, 89, 137,
-            208, 233, 187, 130, 176, 19, 35, 210, 96, 28, 236, 216, 151, 186,
+            214, 121, 3, 83, 204, 14, 117, 223, 34, 58, 2, 101, 246, 255, 72, 49, 115, 228, 189,
+            23, 166, 115, 187, 108, 144, 19, 93, 82, 41, 233, 207, 113,
         ],
     },
     SourceOperationRow {
@@ -16808,8 +16906,8 @@ pub const OPERATIONS: &[SourceOperationRow] = &[
         worker_family: "retained.worker.projection/parquet.pages.v1",
         producer_capacity_bytes: 8388608,
         source_digest: [
-            56, 237, 151, 192, 162, 123, 221, 196, 66, 129, 80, 208, 252, 176, 91, 48, 106, 220,
-            206, 106, 16, 83, 121, 86, 211, 208, 217, 24, 60, 43, 192, 43,
+            202, 244, 164, 168, 240, 136, 185, 25, 63, 248, 63, 52, 210, 9, 70, 207, 111, 231, 195,
+            205, 165, 204, 136, 236, 72, 206, 226, 64, 144, 77, 121, 217,
         ],
     },
     SourceOperationRow {
@@ -16821,8 +16919,8 @@ pub const OPERATIONS: &[SourceOperationRow] = &[
         worker_family: "retained.worker.fetch_result/parquet.pages.v1",
         producer_capacity_bytes: 0,
         source_digest: [
-            167, 6, 10, 224, 188, 182, 77, 125, 76, 84, 40, 187, 238, 54, 25, 117, 18, 78, 29, 44,
-            45, 48, 98, 115, 171, 89, 85, 90, 142, 218, 163, 240,
+            28, 169, 26, 221, 170, 148, 224, 181, 207, 128, 77, 249, 180, 203, 249, 213, 66, 222,
+            13, 235, 22, 56, 21, 20, 140, 214, 220, 122, 92, 98, 212, 93,
         ],
     },
     SourceOperationRow {
@@ -16834,8 +16932,8 @@ pub const OPERATIONS: &[SourceOperationRow] = &[
         worker_family: "retained.worker.fetch_result/parquet.preview.v1",
         producer_capacity_bytes: 0,
         source_digest: [
-            209, 63, 232, 159, 3, 30, 82, 96, 142, 10, 20, 105, 219, 247, 105, 55, 60, 192, 59,
-            112, 219, 34, 234, 212, 23, 251, 185, 171, 187, 217, 58, 239,
+            118, 24, 161, 113, 156, 113, 143, 131, 47, 250, 93, 6, 24, 168, 201, 51, 165, 247, 200,
+            194, 173, 132, 68, 251, 201, 207, 52, 157, 30, 10, 239, 193,
         ],
     },
     SourceOperationRow {
@@ -16847,8 +16945,8 @@ pub const OPERATIONS: &[SourceOperationRow] = &[
         worker_family: "retained.worker.projection/parquet.quick-look.v1",
         producer_capacity_bytes: 8388608,
         source_digest: [
-            17, 150, 236, 224, 215, 124, 39, 156, 223, 90, 199, 128, 183, 156, 150, 62, 210, 242,
-            86, 7, 11, 58, 179, 254, 137, 187, 236, 210, 182, 200, 33, 27,
+            231, 52, 45, 165, 111, 215, 138, 203, 74, 42, 239, 168, 112, 163, 2, 252, 248, 243,
+            205, 119, 11, 126, 94, 204, 52, 213, 70, 5, 170, 254, 244, 28,
         ],
     },
     SourceOperationRow {
@@ -16860,8 +16958,8 @@ pub const OPERATIONS: &[SourceOperationRow] = &[
         worker_family: "retained.worker.fetch_result/parquet.quick-look.v1",
         producer_capacity_bytes: 0,
         source_digest: [
-            15, 170, 34, 179, 58, 84, 217, 193, 129, 20, 245, 90, 122, 198, 210, 84, 56, 206, 211,
-            124, 40, 136, 133, 241, 120, 243, 248, 16, 121, 124, 78, 179,
+            39, 233, 211, 227, 94, 56, 44, 43, 158, 5, 253, 157, 182, 55, 202, 219, 253, 193, 55,
+            229, 194, 194, 175, 40, 73, 228, 58, 84, 68, 122, 196, 178,
         ],
     },
     SourceOperationRow {
@@ -16873,8 +16971,8 @@ pub const OPERATIONS: &[SourceOperationRow] = &[
         worker_family: "retained.worker.projection/parquet.row-groups.v1",
         producer_capacity_bytes: 8388608,
         source_digest: [
-            150, 133, 55, 212, 23, 63, 243, 78, 100, 61, 88, 113, 241, 249, 95, 102, 109, 100, 164,
-            240, 73, 121, 177, 236, 206, 98, 254, 158, 106, 68, 11, 218,
+            99, 63, 231, 249, 49, 49, 231, 142, 33, 238, 18, 230, 162, 150, 205, 16, 11, 253, 187,
+            138, 157, 189, 255, 116, 201, 248, 252, 12, 7, 95, 51, 250,
         ],
     },
     SourceOperationRow {
@@ -16886,8 +16984,8 @@ pub const OPERATIONS: &[SourceOperationRow] = &[
         worker_family: "retained.worker.fetch_result/parquet.row-groups.v1",
         producer_capacity_bytes: 0,
         source_digest: [
-            98, 117, 6, 107, 113, 93, 201, 173, 182, 69, 192, 232, 16, 144, 188, 237, 229, 172,
-            117, 221, 36, 247, 153, 47, 92, 93, 111, 34, 223, 84, 133, 132,
+            161, 19, 201, 138, 64, 18, 56, 26, 139, 114, 95, 99, 97, 8, 244, 18, 81, 233, 40, 156,
+            186, 248, 218, 227, 117, 105, 117, 67, 214, 223, 32, 70,
         ],
     },
     SourceOperationRow {
@@ -16899,8 +16997,8 @@ pub const OPERATIONS: &[SourceOperationRow] = &[
         worker_family: "retained.worker.projection/parquet.schema.v1",
         producer_capacity_bytes: 8388608,
         source_digest: [
-            241, 35, 211, 189, 90, 214, 118, 70, 19, 51, 150, 161, 56, 75, 217, 199, 165, 168, 170,
-            80, 42, 52, 156, 111, 0, 143, 229, 108, 6, 10, 147, 98,
+            49, 11, 89, 114, 10, 255, 182, 55, 102, 212, 213, 243, 243, 163, 144, 254, 14, 187,
+            134, 113, 175, 136, 86, 26, 124, 0, 46, 212, 113, 249, 234, 163,
         ],
     },
     SourceOperationRow {
@@ -16912,8 +17010,8 @@ pub const OPERATIONS: &[SourceOperationRow] = &[
         worker_family: "retained.worker.fetch_result/parquet.schema.v1",
         producer_capacity_bytes: 0,
         source_digest: [
-            111, 182, 245, 16, 241, 28, 9, 52, 33, 63, 33, 189, 146, 239, 148, 83, 33, 18, 176, 97,
-            228, 134, 18, 126, 180, 151, 119, 226, 197, 119, 197, 8,
+            185, 48, 176, 157, 238, 124, 142, 34, 18, 204, 127, 127, 86, 211, 117, 47, 163, 99,
+            186, 213, 199, 72, 217, 25, 108, 139, 212, 116, 69, 151, 249, 128,
         ],
     },
 ];

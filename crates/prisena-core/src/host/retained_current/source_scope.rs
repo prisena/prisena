@@ -47,6 +47,12 @@ fn selected_current_family(request: AllocationRequest<'_>) -> bool {
     if request.ipc != bytes::native_funding::IpcCharge::Control {
         return false;
     }
+    if same_layouts(
+        request.actual,
+        &WorkerConnection::known_current_stream_state_requested_layouts(),
+    ) {
+        return true;
+    }
     // Actual HTTP producer reconstructs its complete private Bucket/Pos/Extra/
     // Invoice family. A single coincident Layout is insufficient: this
     // canonical source-bound Scope also requires the complete private family
@@ -667,6 +673,52 @@ mod tests {
         #[cfg(not(feature = "storage-browser-measurements"))]
         crate::retained_ingress_allocator::clear();
     }
+    #[test]
+    fn reserved_http2_stream_state_is_paid_by_the_actual_retained_current() {
+        let _serial = TEST_LOCK.blocking_lock();
+        let original = original();
+        let (scope, owner) = fixture(&original);
+        let actual =
+            prisena_format_plugin_host::WorkerConnection::known_current_stream_state_requested_layouts();
+        let before = original.retained_future_test_state();
+        assert!(scope.reserve(&actual).is_err());
+        assert!(
+            scope
+                .reserve_request(AllocationRequest {
+                    actual: &actual,
+                    ipc: IpcCharge::Subshares(&[IpcSubshare {
+                        layout_index: 0,
+                        bytes: 1,
+                    }]),
+                })
+                .is_err()
+        );
+        assert_eq!(original.retained_future_test_state(), before);
+
+        // This exact request precedes StreamOwner::new_native on the actual
+        // reserved send. Refusal here prevents HTTP/2 HEADERS from leaving.
+        let charge = scope
+            .reserve_request(AllocationRequest {
+                actual: &actual,
+                ipc: IpcCharge::Control,
+            })
+            .expect("the reserved stream must be funded before HEADERS");
+        let paid = original.retained_future_test_state();
+        assert_eq!(
+            paid.0,
+            before.0 + actual[0].layout.size() + size_of::<ChargeOwner>()
+        );
+        assert_eq!(paid.1, before.1);
+        drop(charge);
+        assert_eq!(original.retained_future_test_state(), before);
+        drop(scope);
+        #[cfg(not(feature = "storage-browser-measurements"))]
+        crate::retained_ingress_allocator::watch_all(&controls(&owner));
+        assert!(owner.consume().is_ok());
+        #[cfg(not(feature = "storage-browser-measurements"))]
+        crate::retained_ingress_allocator::clear();
+    }
+
     #[test]
     fn unknown_layout_family_refuses_before_owner_allocation_and_original_mutation() {
         let _serial = TEST_LOCK.blocking_lock();

@@ -405,6 +405,12 @@ impl<F: NativeRetainedCurrentFunding> NativeRetainedHostRequirements<F> {
         source_parts(&mut row, &["host-hyper-reply-1"], &reply[1], 1);
         source_parts(
             &mut row,
+            &["h2-stream-state"],
+            &WorkerConnection::known_current_stream_state_requested_layouts(),
+            1,
+        );
+        source_parts(
+            &mut row,
             &["h2-receive-event-cell"],
             &WorkerConnection::known_current_recv_event_requested_layouts(),
             8,

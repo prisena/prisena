@@ -191,6 +191,7 @@ fn future_role(role: &str) -> Option<(bool, bool)> {
             | "host-hyper-dispatch"
             | "host-hyper-reply-0"
             | "host-hyper-reply-1"
+            | "h2-stream-state"
             | "h2-receive-event-cell"
             | "h2-send-frame-cell"
             | "h2-encoder-data"
