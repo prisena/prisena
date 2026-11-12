@@ -94,6 +94,27 @@ test("malformed frame is never refetched; existing discard remains the cleanup p
   expect(f.calls.map(x => x.command)).toEqual(["fetch_format_job_result", "discard_format_job_result"]);
 });
 
+test("the first Fetch error remains visible when the cleanup Discard also fails", async () => {
+  const fetchError = { code: "capacityExceeded", subject: "retained-current" };
+  const discardError = { code: "workerEpochFailed", subject: "worker-epoch" };
+  const f = fixture({
+    fetch_format_job_result: () => { throw fetchError; },
+    discard_format_job_result: () => { throw discardError; },
+  });
+  const failure: unknown = await f.store.fetch().catch((error: unknown) => error);
+  expect(failure).toBeInstanceOf(AggregateError);
+  const [first, cleanup] = (failure as AggregateError).errors as Error[];
+  expect(first?.cause).toBe(fetchError);
+  expect(cleanup?.cause).toBe(discardError);
+  await expect(f.result).rejects.toBe(failure);
+  f.run.fail(failure);
+  expect(f.store.getSnapshot().run).toMatchObject({
+    phase: "failed", error: "capacityExceeded (retained-current)",
+    discardAttempted: true, acknowledgeAttempted: false,
+  });
+  expect(f.calls.map(x => x.command)).toEqual(["fetch_format_job_result", "discard_format_job_result"]);
+});
+
 test("a bare ACK refusal is one UI intention and never falls through to Discard", async () => {
   const f = fixture({ acknowledge_format_job_result: () => { throw "nativeFixedRefusal"; } });
   await f.store.fetch();

@@ -123,7 +123,7 @@ export function createHdfsReaderSettlementStore(canArm: () => boolean = () => tr
             if (!settled) { settled = true; decoded = null; reject(error); }
             update(current.token, { phase: "failed", error: errorMessage(error) });
           };
-          const discard = async (reason: unknown = new FormatJobFailure(jobId, "canceled", null)) => {
+          const discard = async (failedFetch?: { error: unknown }) => {
             if (settled || ackStarted || discardStarted) throw new Error("hdfsReaderSettlementAlreadySettling");
             discardStarted = true;
             decoded = null;
@@ -135,10 +135,12 @@ export function createHdfsReaderSettlementStore(canArm: () => boolean = () => tr
               if (disposition !== "discarded") throw new Error(`hdfsReaderSettlementDiscardRefused:${disposition}`);
               settled = true;
               update(current.token, { phase: "discarded" });
-              reject(reason);
+              reject(failedFetch === undefined ? new FormatJobFailure(jobId, "canceled", null) : failedFetch.error);
             } catch (error) {
-              fail(error);
-              throw error;
+              const failure = failedFetch === undefined ? error
+                : new AggregateError([failedFetch.error, error], errorMessage(failedFetch.error));
+              fail(failure);
+              throw failure;
             }
           };
           const actions: Actions = {
@@ -156,8 +158,7 @@ export function createHdfsReaderSettlementStore(canArm: () => boolean = () => tr
                   update(current.token, { phase: "fetched", workerJobId: value.workerJobId, encodedPayloadBytes: value.encodedPayloadBytes });
                 } catch (error) {
                   // Uses the existing issued result cleanup; never refetch a malformed/lost frame.
-                  try { await discard(error); }
-                  catch (cleanupError) { throw new AggregateError([error, cleanupError], "HDFS manual result cleanup failed"); }
+                  await discard({ error });
                   throw error;
                 }
               })();
