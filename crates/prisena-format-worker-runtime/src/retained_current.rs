@@ -586,7 +586,15 @@ impl PendingCurrents {
         let mut found = None;
         let mut pending = self.head.as_deref();
         while let Some(value) = pending {
-            let source = value.source_keeper.as_ref().ok_or(Error::Accounting)?;
+            pending = value.next.as_deref();
+            let Some(source) = value.source_keeper.as_ref() else {
+                // An earlier call may have retired its source while its
+                // original debt still keeps the record in the registry.
+                if value.work_quiescent {
+                    continue;
+                }
+                return Err(Error::Accounting);
+            };
             if let Ok(scope) = source.source_ref()
                 && scope.is_same_scope(expected)
             {
@@ -607,7 +615,6 @@ impl PendingCurrents {
                     codec,
                 });
             }
-            pending = value.next.as_deref();
         }
         found.ok_or(Error::Identity)
     }

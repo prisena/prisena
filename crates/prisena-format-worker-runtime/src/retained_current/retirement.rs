@@ -204,6 +204,123 @@ mod tests {
     use super::*;
     use prost::Message;
     use sha2::{Digest, Sha256};
+
+    #[test]
+    fn a_retiring_current_with_late_debt_does_not_block_the_next_projection() {
+        let ledger = PayloadMemoryLedger::new(
+            256 * 1024,
+            4,
+            CancellationToken::new(),
+            Arc::new(tokio::sync::Notify::new()),
+        );
+        let raw = b"{}";
+        let quick_look = Frame {
+            kind: Kind::Prepare,
+            ordinal: 0,
+            worker_epoch: "financial-worker",
+            window: "financial-window",
+            operation: "parquet.quick-look.v1",
+            session: "financial-session",
+            transfer: "projection-7-1",
+            current_nonce: [1; 32],
+            current_profile_digest: [2; 32],
+            absolute_deadline_ns: crate::source_range::monotonic_ns().unwrap() + 10_000_000_000,
+            encoded_request_bytes: raw.len() as u64,
+            encoded_request_sha256: Sha256::digest(raw).into(),
+            live_predebited_bytes: 128 * 1024,
+            ipc_predebited_bytes: 128 * 1024,
+            connection_epoch: 7,
+            reserved_stream_id: 3,
+        };
+        let projection = Frame {
+            operation: "parquet.row-groups.v1",
+            transfer: "projection-7-2",
+            current_nonce: [3; 32],
+            reserved_stream_id: 5,
+            ..quick_look
+        };
+        fn actual(frame: Frame<'_>) -> ActualCurrent<'_> {
+            ActualCurrent {
+                worker_epoch: frame.worker_epoch,
+                connection_epoch: frame.connection_epoch,
+                window: frame.window,
+                session: frame.session,
+                operation: frame.operation,
+            }
+        }
+        let shutdown = CancellationToken::new();
+        let prepare = |pending: &mut PendingCurrents, frame: Frame<'static>, codec| {
+            pending
+                .prepare(
+                    frame,
+                    actual(frame),
+                    NativeCurrentResourceProfile {
+                        codec: Some(codec),
+                        operation_key: frame.operation,
+                        profile_digest: frame.current_profile_digest,
+                        codec_future_live_bytes: 64 * 1024,
+                        codec_future_ipc_bytes: 64 * 1024,
+                        source_layouts: Some(|_, _| false),
+                        compiled_operation: None,
+                    },
+                    &ledger,
+                    &shutdown,
+                )
+                .unwrap();
+        };
+
+        let mut pending = PendingCurrents::default();
+        let (_host, worker) = std::os::unix::net::UnixDatagram::pair().unwrap();
+        let inbox = crate::descriptor_lane::DescriptorInbox::new(worker).unwrap();
+        prepare(&mut pending, quick_look, NativeRetainedCodec::Projection);
+        pending.flush_ready(&inbox).unwrap();
+        pending
+            .bind_actual_headers(7, &[0, 0, 0, 1, 4, 0, 0, 0, 3])
+            .unwrap();
+        pending.validate_actual_raw_message(7, 3, raw).unwrap();
+        let cancel = pending
+            .cancellation_for_callback(actual(quick_look), quick_look.transfer)
+            .unwrap();
+        let owner = pending
+            .claim_for_callback(actual(quick_look), quick_look.transfer, cancel)
+            .unwrap();
+        let late = owner
+            .context()
+            .reserve_native_layout(Layout::new::<u64>(), 0)
+            .unwrap();
+        drop(owner);
+        pending
+            .mark_work_quiescent(&quick_look.current_nonce)
+            .unwrap();
+        let mut retiring = pending.take_closed_candidate().unwrap();
+        assert!(!retiring.quiesce().unwrap());
+        assert!(retiring.0.source_keeper.is_none());
+        pending.restore_closed(retiring);
+
+        prepare(&mut pending, projection, NativeRetainedCodec::Projection);
+        pending.flush_ready(&inbox).unwrap();
+        let scope = pending.canonical_scope_for_stream(7, 5).unwrap().unwrap();
+        let routed = pending
+            .route_for_scope(&scope, NativeRetainedCodec::Projection)
+            .and_then(|route| Ok(route.frame()?.same_current(&projection)));
+        assert!(
+            pending
+                .route_for_scope(&scope, NativeRetainedCodec::FetchResult)
+                .is_err()
+        );
+        drop(scope);
+
+        drop(late);
+        assert_eq!(pending.take_unsubmitted().destroy().count(), 1);
+        assert_eq!(ledger.usage().operations, 0);
+        assert_eq!(ledger.usage().reserved, 0);
+        assert_eq!(
+            routed,
+            Ok(true),
+            "only the live projection's scope chooses its route"
+        );
+    }
+
     fn before_native_control_credit() {
         assert!(
             crate::hdfs_execution::tests::sender_deallocation::both_freed(),
