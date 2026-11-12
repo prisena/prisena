@@ -2026,6 +2026,77 @@ fn actual_range_reader_done_receipt_foreign_replay_and_original_pw_are_separate_
     assert!(handle.check_completed_current().is_ok());
     assert!(!handle.usage().producer_joined);
 }
+#[cfg(feature = "hdfs-reader-test-barriers")]
+#[test]
+fn completed_job_retains_h2_receive_control_for_result_ack() {
+    use bytes::native_funding::{
+        AllocationRequest, IpcCharge, SourceAllocationRequest, SourceOperation,
+    };
+    use prisena_format_plugin_contract::reader_pregrant::{Kind, PregrantFrame};
+    use sha2::{Digest, Sha256};
+
+    let source = info();
+    let (owner, handle) = executing(&source);
+    let pregrant = PregrantFrame {
+        kind: Kind::Metadata,
+        ticket: *b"0123456789abcdef0123456789abcdef",
+        operation_pregrant: source.pregrant_nonce,
+        header_sha256: [7; 32],
+        whole_input_bytes: 4096,
+        dispatch_ordinal: 1,
+    };
+    let mut frozen = [0; 144];
+    pregrant.encode(&mut frozen).unwrap();
+    let (events, mut keeper) = crate::NativeJobEventOriginal::new(
+        handle.bootstrap_scope().unwrap(),
+        pregrant,
+        Sha256::digest(frozen).into(),
+        handle.clone(),
+    )
+    .unwrap();
+    let scope = events.native_scope();
+
+    complete_through_actual_range_gate_and_bound_receipt(&owner, &handle, &source, false);
+    let fence =
+        crate::source_range::HdfsCompletionFence::from_actual_component_gate(handle.clone())
+            .unwrap();
+    handle
+        .begin_native_session_commit(&fence)
+        .unwrap()
+        .mark_published();
+    owner.close_after_actual_join().unwrap();
+    owner.producer_joined().unwrap();
+    assert!(handle.check_current().is_err());
+    assert!(events.check_request_current().is_ok());
+
+    let actual =
+        tonic::transport::server::NativeConnectionOrigin::recv_event_current_requested_layouts();
+    // Same source operation and layout as H2 queuing the bound request DATA.
+    let request = || unsafe {
+        SourceAllocationRequest::from_source(
+            SourceOperation::H2RecvEvent,
+            AllocationRequest {
+                actual: &actual,
+                ipc: IpcCharge::Control,
+            },
+        )
+    };
+    let charge = scope.reserve_source_request(request());
+    let admitted = charge.is_ok();
+    drop(charge);
+
+    events.seal_producer();
+    assert!(scope.reserve_source_request(request()).is_err());
+    drop(scope);
+    drop(events);
+    assert!(keeper.try_retire());
+    assert!(!handle.usage().fault);
+    assert!(
+        admitted,
+        "completed Job's bound control DATA must reach the raw reader"
+    );
+}
+
 #[test]
 fn actual_failed_host_receipt_never_builds_completed_phase_even_after_real_range_close() {
     let source = info();

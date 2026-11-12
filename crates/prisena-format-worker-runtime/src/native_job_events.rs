@@ -126,11 +126,12 @@ impl State {
         if !selected_event_source_request(operation, request) {
             return Err(Error::ScopeMismatch);
         }
-        // Incoming Cells are new input activity. Select the current SAME
-        // message original, never the persistent structural payer. Existing
-        // owed output operations retain their separate late-settlement rule.
+        // The raw reader binds each incoming Cell to the Job's control
+        // original. A completed result still admits its ACK through that
+        // control lifetime and the already reserved event escrow.
         if operation == Some(bytes::native_funding::SourceOperation::H2RecvEvent)
-            && (self.closed.load(Ordering::Acquire) || self.original.check_current().is_err())
+            && (self.closed.load(Ordering::Acquire)
+                || self.original.native_control_current().is_err())
         {
             return Err(Error::Refused);
         }
