@@ -68,6 +68,9 @@ impl<T> Buffer<T>{
     pub fn new()->Self{Self{pointer:NonNull::dangling(),capacity:0,used:0,free:NONE,len:0,base:None,invoice:None,marker:PhantomData,
         }}
     pub(super) fn capacity(&self)->usize{self.capacity}
+    pub(super) fn connection_control_base(&self) -> Option<&ConnectionControlScopeRef> {
+        self.base.as_ref()
+    }
     pub(super) fn adopt_known_base(&mut self,base:&ConnectionControlScopeRef,
     )->Result<usize,Error>{
         if self.capacity!=0&&self.capacity!=4&&self.capacity!=8{return Err(Error::ScopeMismatch);}

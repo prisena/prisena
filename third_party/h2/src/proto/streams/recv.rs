@@ -88,6 +88,9 @@ impl Recv {
     pub(super) fn source_buffer_allocations_4_8(&self,
     )->Result<[(usize,std::alloc::Layout);2],bytes::native_funding::Error>{self.buffer.source_allocations_4_8()}
     pub(super) fn source_buffer_capacity(&self)->usize{self.buffer.capacity()}
+    pub(super) fn source_buffer_base(&self) -> Option<&bytes::native_funding::ConnectionControlScopeRef> {
+        self.buffer.connection_control_base()
+    }
     pub(super) fn adopt_known_buffer_base(&mut self,base:&bytes::native_funding::ConnectionControlScopeRef,
     )->Result<usize,bytes::native_funding::Error>{self.buffer.adopt_known_base(base)}
 

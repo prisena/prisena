@@ -978,3 +978,212 @@ async fn actual_ordinary_hello_bidirectional_data_runs_under_streams_inner_witho
     let(response,mut stream)=sender.send_request(http::Request::builder().uri("http://ordinary.fixture/hello").body(()).unwrap(),false).unwrap();stream.send_data(bytes::Bytes::from_static(b"ordinary-hello"),true).unwrap();
     let response=tokio::time::timeout(std::time::Duration::from_secs(3),response).await.unwrap().unwrap();assert_eq!(response.status(),http::StatusCode::OK);let mut body=response.into_body();let value=tokio::time::timeout(std::time::Duration::from_secs(3),body.data()).await.unwrap().unwrap().unwrap();assert_eq!(&value[..],b"ordinary-reply");body.flow_control().release_capacity(value.len()).unwrap();assert!(body.data().await.is_none());drop(body);drop(stream);drop(sender);driver.abort();let _=driver.await;server.abort();let _=server.await;
 }
+#[tokio::test]
+async fn native_bulk_response_adopts_same_connection_send_buffer_before_headers() {
+    use bytes::native_funding::{ConnectionControlScopeRef, IpcCharge, IpcSubshare, ScopeRef};
+    use h2::native_connection_origin::NativeConnectionOrigin;
+    use h2::native_read::{
+        NativeCurrentReadError, NativeCurrentReadHook, NativeCurrentReadResolver, NativeServerLane,
+    };
+    use std::sync::atomic::AtomicU32;
+    use std::time::Duration;
+
+    struct BoundBulk {
+        origin: Mutex<Option<NativeConnectionOrigin>>,
+        stream: AtomicU32,
+        current: ScopeRef,
+    }
+
+    // SAFETY: one isolated component connection with a fixed test bank. No
+    // application profile, original currency or Worker authority is claimed.
+    unsafe impl NativeCurrentReadResolver for BoundBulk {
+        fn server_connection_origin(
+            &self,
+            lane: NativeServerLane,
+            origin: NativeConnectionOrigin,
+        ) -> Result<(), NativeCurrentReadError> {
+            if lane != NativeServerLane::Bulk
+                || self.origin.lock().unwrap().replace(origin).is_some()
+            {
+                return Err(NativeCurrentReadError);
+            }
+            Ok(())
+        }
+
+        fn before_frame(
+            &self,
+            header: &[u8; 9],
+        ) -> Result<Option<ScopeRef>, NativeCurrentReadError> {
+            let stream = u32::from_be_bytes(header[5..].try_into().unwrap()) & 0x7fff_ffff;
+            self.expected_write_scope_on_server(NativeServerLane::Bulk, stream)
+        }
+
+        fn before_frame_on_server(
+            &self,
+            lane: NativeServerLane,
+            header: &[u8; 9],
+        ) -> Result<Option<ScopeRef>, NativeCurrentReadError> {
+            if lane != NativeServerLane::Bulk {
+                return Err(NativeCurrentReadError);
+            }
+            self.before_frame(header)
+        }
+
+        fn expected_write_scope_on_server(
+            &self,
+            lane: NativeServerLane,
+            stream: u32,
+        ) -> Result<Option<ScopeRef>, NativeCurrentReadError> {
+            if lane != NativeServerLane::Bulk {
+                return Err(NativeCurrentReadError);
+            }
+            Ok(
+                (stream != 0 && stream == self.stream.load(Ordering::Acquire))
+                    .then(|| self.current.clone()),
+            )
+        }
+    }
+
+    let scope = || {
+        // SAFETY: existing finite source test bank on this isolated pair.
+        unsafe {
+            ScopeRef::from_prepaid_scope(Arc::new(ClientBeforeScope {
+                delivered: Arc::new(AtomicUsize::new(0)),
+                deny_bytes: AtomicBool::new(false),
+                denied_at: AtomicUsize::new(0),
+                byte_calls: AtomicUsize::new(0),
+            }))
+        }
+    };
+    let (client, peer) = tokio::io::duplex(16 * 1024);
+    let bulk = Arc::new(BoundBulk {
+        origin: Mutex::new(None),
+        stream: AtomicU32::new(0),
+        current: scope(),
+    });
+    // SAFETY: isolated structural fixture banks for these exact two origins.
+    let server_base = unsafe { ConnectionControlScopeRef::from_prepaid_scope(scope()) };
+    let client_base = unsafe { ConnectionControlScopeRef::from_prepaid_scope(scope()) };
+    let server_bulk = bulk.clone();
+    let server = tokio::spawn(async move {
+        let mut builder = h2::server::Builder::new();
+        builder.native_current_read_hook(unsafe {
+            NativeCurrentReadHook::from_existing_bulk_registry(server_bulk.clone())
+        });
+        let mut connection = builder.handshake::<_, bytes::Bytes>(peer).await.unwrap();
+        let (ordinary, mut reply) = connection.accept().await.unwrap().unwrap();
+        assert_eq!(ordinary.uri().path(), "/warm");
+        reply.send_response(http::Response::new(()), true).unwrap();
+        let origin = server_bulk.origin.lock().unwrap().take().unwrap();
+        // The actual Worker adopts Store and receive backing on the bound
+        // connection. The response must reach that same base for send backing.
+        origin
+            .try_install_known_stream_and_frame_base_4_8(&server_base)
+            .unwrap();
+
+        let (native, mut reply) = connection.accept().await.unwrap().unwrap();
+        assert_eq!(native.uri().path(), "/retained");
+        let mut response = http::Response::new(());
+        let mut headers =
+            http::HeaderMap::try_with_native_capacity(1, 0, &server_bulk.current).unwrap();
+        headers
+            .try_insert_native(
+                http::header::CONTENT_TYPE,
+                http::HeaderValue::from_static("application/grpc"),
+                &server_bulk.current,
+            )
+            .unwrap();
+        *response.headers_mut() = headers;
+        let mut output = reply
+            .send_response(response, false)
+            .expect("the real native Bulk response can queue its paid headers");
+        let payload = b"retained";
+        let mut bytes = bytes::BytesMut::try_with_native_capacity_request(
+            payload.len(),
+            &server_bulk.current,
+            IpcCharge::Subshares(&[IpcSubshare {
+                layout_index: 0,
+                bytes: payload.len(),
+            }]),
+        )
+        .unwrap();
+        bytes.extend_from_slice(payload);
+        output.send_data(bytes.freeze(), false).unwrap();
+        let name = b"grpc-status";
+        let name = http::HeaderName::try_from_native_lowercase_bytes_request(
+            name,
+            &server_bulk.current,
+            IpcCharge::Subshares(&[IpcSubshare {
+                layout_index: 0,
+                bytes: name.len(),
+            }]),
+        )
+        .unwrap();
+        let mut trailers =
+            http::HeaderMap::try_with_native_capacity(1, 0, &server_bulk.current).unwrap();
+        trailers
+            .try_insert_native(name, http::HeaderValue::from_static("0"), &server_bulk.current)
+            .unwrap();
+        output.send_trailers(trailers).unwrap();
+        let _ = connection.accept().await;
+    });
+
+    let (mut sender, connection) = h2::client::handshake(client).await.unwrap();
+    let client = tokio::spawn(connection);
+    let ordinary = http::Request::builder()
+        .uri("http://source.fixture/warm")
+        .body(())
+        .unwrap();
+    let (response, _) = sender.send_request(ordinary, true).unwrap();
+    assert_eq!(response.await.unwrap().status(), http::StatusCode::OK);
+
+    let current = scope();
+    let reservation = unsafe {
+        h2::native_current::NativeCurrentStreamRequest::from_prepaid_owner(Box::new(CurrentOwner {
+            epoch: 7,
+            freed: Arc::new(AtomicBool::new(false)),
+        }))
+    }
+    .attach_physical_scope(current.clone())
+    .attach_connection_control_base(client_base);
+    let reservation = sender.reserve_native_current_stream(reservation).unwrap();
+    bulk.stream
+        .store(reservation.stream_id(), Ordering::Release);
+    let mut request = http::Request::builder()
+        .uri("http://source.fixture/retained")
+        .body(())
+        .unwrap();
+    *request.headers_mut() = http::HeaderMap::try_with_native_capacity(0, 0, &current).unwrap();
+    let (response, _) = sender
+        .send_request_reserved(request, true, reservation)
+        .unwrap();
+    let response = tokio::time::timeout(Duration::from_secs(3), response)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(response.status(), http::StatusCode::OK);
+    assert_eq!(
+        response.headers()[http::header::CONTENT_TYPE],
+        "application/grpc"
+    );
+    response.headers().validate_native_scope(&current).unwrap();
+    let mut body = response.into_body();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        let data = body.data().await.unwrap().unwrap();
+        assert_eq!(&data[..], b"retained");
+        assert!(data.has_only_native_scope(&current));
+        body.flow_control().release_capacity(data.len()).unwrap();
+        assert!(body.data().await.is_none());
+        let trailers = body.trailers().await.unwrap().unwrap();
+        assert_eq!(trailers["grpc-status"], "0");
+        trailers.validate_native_scope(&current).unwrap();
+    })
+    .await
+    .unwrap();
+    drop(body);
+    drop(sender);
+    client.abort();
+    server.abort();
+    let _ = client.await;
+    let _ = server.await;
+}

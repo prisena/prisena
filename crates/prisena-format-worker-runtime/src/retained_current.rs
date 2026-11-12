@@ -23,6 +23,8 @@ use prisena_format_plugin_contract::retained_current::{FRAME_BYTES, Frame, Kind}
 use std::{alloc::Layout, sync::Arc};
 use tokio_util::sync::CancellationToken;
 
+pub(crate) const GRPC_STATUS_NAME: &[u8] = b"grpc-status";
+
 #[derive(Clone, Copy, Debug)]
 pub struct NativeCurrentResourceProfile {
     /// Independently compiled fixed actual RPC codec; absent remains closed.
@@ -880,15 +882,26 @@ pub(crate) struct FinancialCurrentFixture {
 #[cfg(test)]
 impl FinancialCurrentFixture {
     pub(crate) fn new() -> Self {
-        let ledger = PayloadMemoryLedger::new(
+        Self::new_on_ledger(Self::ledger())
+    }
+    pub(crate) fn new_with_compiled_header_layouts() -> Self {
+        Self::new_on_ledger_with_layouts(Self::ledger(), compiled_profile::projection_source)
+    }
+    fn ledger() -> Arc<PayloadMemoryLedger> {
+        PayloadMemoryLedger::new(
             512 * 1024,
             4,
             CancellationToken::new(),
             Arc::new(tokio::sync::Notify::new()),
-        );
-        Self::new_on_ledger(ledger)
+        )
     }
     pub(crate) fn new_on_ledger(ledger: Arc<PayloadMemoryLedger>) -> Self {
+        Self::new_on_ledger_with_layouts(ledger, |_, _| false)
+    }
+    fn new_on_ledger_with_layouts(
+        ledger: Arc<PayloadMemoryLedger>,
+        source_layouts: SourceLayoutValidator,
+    ) -> Self {
         let current = ledger
             .open_native_current(CancellationToken::new(), 256 * 1024, 256 * 1024)
             .unwrap();
@@ -937,7 +950,7 @@ impl FinancialCurrentFixture {
         };
         let mut frozen = [0; FRAME_BYTES];
         frame.encode(&mut frozen).unwrap();
-        let keeper = CanonicalCurrentScope::new(&future, Some(|_, _| false), &frozen).unwrap();
+        let keeper = CanonicalCurrentScope::new(&future, Some(source_layouts), &frozen).unwrap();
         let (cancellation, cancel_keeper) = cancellation::from_current(&future).unwrap();
         let source = NativeCallSource {
             frame: keeper.frame_ref().unwrap(),

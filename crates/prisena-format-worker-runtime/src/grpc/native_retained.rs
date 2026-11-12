@@ -408,15 +408,30 @@ fn headers(
         )
         .map_err(|_| Error::Capacity)?;
     if failed {
-        headers
-            .try_insert_native(
-                http::header::HeaderName::from_static("grpc-status"),
-                http::HeaderValue::from_static("9"),
-                scope,
-            )
-            .map_err(|_| Error::Capacity)?;
+        insert_status_header(&mut headers, scope, "9")?;
     }
     Ok(headers)
+}
+
+fn insert_status_header(
+    headers: &mut http::HeaderMap,
+    scope: &bytes::native_funding::ScopeRef,
+    status: &'static str,
+) -> Result<(), Error> {
+    let name = crate::retained_current::GRPC_STATUS_NAME;
+    let name = http::header::HeaderName::try_from_native_lowercase_bytes_request(
+        name,
+        scope,
+        IpcCharge::Subshares(&[IpcSubshare {
+            layout_index: 0,
+            bytes: name.len(),
+        }]),
+    )
+    .map_err(|_| Error::Capacity)?;
+    headers
+        .try_insert_native(name, http::HeaderValue::from_static(status), scope)
+        .map_err(|_| Error::Capacity)?;
+    Ok(())
 }
 fn refusal(scope: &bytes::native_funding::ScopeRef) -> Response<NativeBody> {
     let mut response = Response::new(NativeBody::Empty);
@@ -528,14 +543,7 @@ impl HttpBody for NativeOutput {
                         return Poll::Ready(None);
                     }
                 };
-            if headers
-                .try_insert_native(
-                    http::header::HeaderName::from_static("grpc-status"),
-                    http::HeaderValue::from_static("0"),
-                    &state.source.scope,
-                )
-                .is_err()
-            {
+            if insert_status_header(&mut headers, &state.source.scope, "0").is_err() {
                 state.failed = true;
                 return Poll::Ready(None);
             }
@@ -714,6 +722,41 @@ mod tests {
     pub(super) fn frame_created(address: usize) {
         FRAME_ADDRESS.with(|slot| slot.set(address));
     }
+    #[test]
+    fn actual_retained_status_name_is_owned_by_the_same_current() {
+        let mut fixture =
+            crate::retained_current::FinancialCurrentFixture::new_with_compiled_header_layouts();
+        let source = fixture.source();
+        let refused = headers(&source.scope, true).expect("funded refusal metadata");
+        assert_eq!(refused["grpc-status"], "9");
+        refused.validate_native_scope(&source.scope).unwrap();
+        drop(refused);
+
+        let bytes = SharedResultBytes::Bytes(Arc::new(b"retained metadata".to_vec()));
+        let mut body = NativeOutput::new(&source, bytes, None).unwrap();
+        let mut cx = Context::from_waker(futures_util::task::noop_waker_ref());
+        let Poll::Ready(Some(Ok(frame))) = Pin::new(&mut body).poll_frame(&mut cx) else {
+            panic!("funded payload frame")
+        };
+        assert!(frame.is_data());
+        drop(frame);
+        let Poll::Ready(Some(Ok(frame))) = Pin::new(&mut body).poll_frame(&mut cx) else {
+            panic!("funded terminal trailers")
+        };
+        let trailers = frame.into_trailers().unwrap();
+        assert_eq!(trailers["grpc-status"], "0");
+        trailers.validate_native_scope(&source.scope).unwrap();
+        drop(trailers);
+        assert!(matches!(
+            Pin::new(&mut body).poll_frame(&mut cx),
+            Poll::Ready(None)
+        ));
+        drop(body);
+        drop(source);
+        fixture.close();
+        assert!(fixture.try_finish());
+    }
+
     fn before_credit() {
         assert!(
             crate::hdfs_execution::tests::sender_deallocation::both_freed(),

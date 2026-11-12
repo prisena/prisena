@@ -9823,7 +9823,7 @@
  use crate::proto;
  
  use http::{HeaderMap, Request, Response};
-@@ -82,6 +83,14 @@
+@@ -82,6 +83,17 @@
  }
  
  impl Recv {
@@ -9832,13 +9832,16 @@
 +    pub(super) fn source_buffer_allocations_4_8(&self,
 +    )->Result<[(usize,std::alloc::Layout);2],bytes::native_funding::Error>{self.buffer.source_allocations_4_8()}
 +    pub(super) fn source_buffer_capacity(&self)->usize{self.buffer.capacity()}
++    pub(super) fn source_buffer_base(&self) -> Option<&bytes::native_funding::ConnectionControlScopeRef> {
++        self.buffer.connection_control_base()
++    }
 +    pub(super) fn adopt_known_buffer_base(&mut self,base:&bytes::native_funding::ConnectionControlScopeRef,
 +    )->Result<usize,bytes::native_funding::Error>{self.buffer.adopt_known_base(base)}
 +
      pub fn new(peer: peer::Dyn, config: &Config) -> Self {
          let next_stream_id = if peer.is_server() { 1 } else { 2 };
  
-@@ -153,9 +162,12 @@
+@@ -153,9 +165,12 @@
      /// Transition the stream state based on receiving headers
      ///
      /// The caller ensures that the frame represents headers and not trailers.
@@ -9852,7 +9855,7 @@
          stream: &mut store::Ptr,
          counts: &mut Counts,
      ) -> Result<(), RecvHeaderBlockError<Option<frame::Headers>>> {
-@@ -232,6 +244,13 @@
+@@ -232,6 +247,13 @@
          }
  
          let stream_id = frame.stream_id();
@@ -9866,7 +9869,7 @@
          let (pseudo, fields) = frame.into_parts();
  
          if pseudo.protocol.is_some()
-@@ -253,9 +272,26 @@
+@@ -253,9 +275,26 @@
                  .convert_poll_message(pseudo, fields, stream_id)?;
  
              // Push the frame onto the stream's recv buffer
@@ -9896,7 +9899,7 @@
              stream.notify_recv();
  
              // Only servers can receive a headers frame that initiates the stream.
-@@ -276,9 +312,15 @@
+@@ -276,9 +315,15 @@
  
              // Push the informational response onto the stream's recv buffer
              // with a special event type so it can be polled separately
@@ -9913,7 +9916,7 @@
              stream.notify_recv();
          }
  
-@@ -345,7 +387,10 @@
+@@ -345,7 +390,10 @@
              match stream.pending_recv.pop_front(&mut self.buffer) {
                  Some(Event::Headers(Client(response))) => return Poll::Ready(Ok(response)),
                  Some(Event::InformationalHeaders(_)) => {
@@ -9925,7 +9928,7 @@
                      continue;
                  }
                  Some(_) => panic!("poll_response called after response returned"),
-@@ -373,26 +418,19 @@
+@@ -373,26 +421,19 @@
      ) -> Poll<Option<Result<Response<()>, proto::Error>>> {
          use super::peer::PollMessage::*;
  
@@ -9963,7 +9966,7 @@
          }
  
          // No informational response available at the front
-@@ -423,9 +461,15 @@
+@@ -423,9 +464,15 @@
          let trailers = frame.into_fields();
  
          // Push the frame onto the stream's recv buffer
@@ -9980,7 +9983,7 @@
          stream.notify_recv();
  
          Ok(())
-@@ -692,7 +736,7 @@
+@@ -692,7 +739,7 @@
          }
  
          // use payload len, padding doesn't count for content-length
@@ -9989,7 +9992,7 @@
              proto_err!(stream:
                  "recv_data: content-length overflow; stream={:?}; len={:?}",
                  stream.id,
-@@ -738,7 +782,7 @@
+@@ -738,7 +785,7 @@
  
          // Auto-release padding overhead (pad_len field + padding bytes),
          // since the user only sees the data payload via `payload()`.
@@ -9998,7 +10001,7 @@
          if padding > 0 {
              tracing::trace!(
                  "recv_data; auto-releasing padding of {:?} for {:?}",
-@@ -750,10 +794,44 @@
+@@ -750,10 +797,44 @@
              debug_assert!(_res.is_ok());
          }
  
@@ -10045,7 +10048,7 @@
          stream.notify_recv();
  
          Ok(())
-@@ -846,9 +924,15 @@
+@@ -846,9 +927,15 @@
          }
  
          use super::peer::PollMessage::*;
@@ -10062,7 +10065,7 @@
          stream.notify_recv();
          stream.notify_push();
          Ok(())
-@@ -1191,23 +1275,17 @@
+@@ -1191,23 +1278,17 @@
          cx: &Context,
          stream: &mut Stream,
      ) -> Poll<Option<Result<Bytes, proto::Error>>> {
@@ -10096,7 +10099,7 @@
                  Poll::Ready(None)
              }
              None => self.schedule_recv(cx, stream),
-@@ -1219,15 +1297,17 @@
+@@ -1219,15 +1300,17 @@
          cx: &Context,
          stream: &mut Stream,
      ) -> Poll<Option<Result<HeaderMap, proto::Error>>> {
@@ -10123,7 +10126,7 @@
          }
      }
  
-@@ -1262,3 +1342,5 @@
+@@ -1262,3 +1345,5 @@
          RecvHeaderBlockError::State(err)
      }
  }
@@ -10131,7 +10134,7 @@
 +pub(crate) fn native_recv_event_cell_requested_layouts()->[bytes::native_funding::RequestedLayout;1]{super::recv_buffer::current_cell_layouts::<Event>()}
 --- /dev/null
 +++ b/src/proto/streams/recv_buffer.rs
-@@ -0,0 +1,336 @@
+@@ -0,0 +1,339 @@
 +//! One real source-owned RECEIVE pointer buffer. Slot arrays contain affine links and
 +//! next/free indices only; actual Frames/Events live in separate current Cells.
 +use bytes::native_funding::{AllocationRequest,Charge,ConnectionControlScopeRef,Error,IpcCharge,RequestedLayout,Role,ScopeRef,
@@ -10202,6 +10205,9 @@
 +    pub fn new()->Self{Self{pointer:NonNull::dangling(),capacity:0,used:0,free:NONE,len:0,base:None,invoice:None,marker:PhantomData,
 +        }}
 +    pub(super) fn capacity(&self)->usize{self.capacity}
++    pub(super) fn connection_control_base(&self) -> Option<&ConnectionControlScopeRef> {
++        self.base.as_ref()
++    }
 +    pub(super) fn adopt_known_base(&mut self,base:&ConnectionControlScopeRef,
 +    )->Result<usize,Error>{
 +        if self.capacity!=0&&self.capacity!=4&&self.capacity!=8{return Err(Error::ScopeMismatch);}
@@ -12431,11 +12437,34 @@
  
          if let Some(pending) = pending {
              let mut stream = me.store.resolve(pending.key);
-@@ -1225,8 +2076,32 @@
+@@ -1139,8 +1990,13 @@
+         let send_buffer = &mut *send_buffer;
+ 
+         me.counts.transition(stream, |counts, stream| {
+-            // Create the trailers frame
++            // The stream's original also owns the trailer HPACK and frame
++            // backing. Attach it before the encoder selects a write path.
+             let frame = frame::Headers::trailers(stream.id, trailers);
++            let frame = match stream.native_scope() {
++                Some(scope) => frame.try_attach_native_scope(&scope).map_err(|_| UserError::Rejected)?,
++                None => frame,
++            };
+ 
+             // Send the trailers frame
+             actions
+@@ -1225,8 +2081,40 @@
          let mut send_buffer = self.send_buffer.inner.lock().unwrap();
          let send_buffer = &mut *send_buffer;
  
-+        if let Some(base) = stream.native_raw_response_header_base.as_ref() {
++        let response_base = if stream.native_read_binding.is_some() {
++            // The actual server origin installed the receive buffer's structural
++            // base before binding this stream. The same connection pays send
++            // links while the current pays the response headers and data.
++            Some(actions.recv.source_buffer_base().ok_or(UserError::Rejected)?)
++        } else {
++            stream.native_raw_response_header_base.as_ref()
++        };
++        if let Some(base) = response_base {
 +            let capacity = send_buffer.capacity();
 +            if capacity != 0 && capacity != 4 && capacity != 8 { return Err(UserError::Rejected); }
 +            // SAME established Inner -> actual nongeneric pointer-array lock
@@ -12465,7 +12494,7 @@
  
              actions
                  .send
-@@ -1250,14 +2125,17 @@
+@@ -1250,14 +2138,17 @@
          let promised_id = actions.send.reserve_local()?;
  
          let child_key = {
@@ -12490,7 +12519,7 @@
              child_stream.state.reserve_local()?;
              child_stream.is_pending_push = true;
              child_stream.key()
-@@ -1425,6 +2303,33 @@
+@@ -1425,6 +2316,33 @@
                      OpaqueStreamRef::new(self.inner.clone(), &mut me.store.resolve(key));
                  (h, opaque_ref)
              })
@@ -12524,7 +12553,7 @@
      }
  
      pub fn is_end_stream(&self) -> bool {
-@@ -1636,6 +2541,18 @@
+@@ -1636,6 +2554,18 @@
  // ===== impl Actions =====
  
  impl Actions {
@@ -12543,7 +12572,7 @@
      fn send_reset<B>(
          &mut self,
          stream: store::Ptr,
-@@ -1752,3 +2669,731 @@
+@@ -1752,3 +2682,731 @@
          self.send.clear_queues(store, counts);
      }
  }

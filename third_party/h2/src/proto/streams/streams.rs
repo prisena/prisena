@@ -1990,8 +1990,13 @@ impl<B> StreamRef<B> {
         let send_buffer = &mut *send_buffer;
 
         me.counts.transition(stream, |counts, stream| {
-            // Create the trailers frame
+            // The stream's original also owns the trailer HPACK and frame
+            // backing. Attach it before the encoder selects a write path.
             let frame = frame::Headers::trailers(stream.id, trailers);
+            let frame = match stream.native_scope() {
+                Some(scope) => frame.try_attach_native_scope(&scope).map_err(|_| UserError::Rejected)?,
+                None => frame,
+            };
 
             // Send the trailers frame
             actions
@@ -2076,7 +2081,15 @@ impl<B> StreamRef<B> {
         let mut send_buffer = self.send_buffer.inner.lock().unwrap();
         let send_buffer = &mut *send_buffer;
 
-        if let Some(base) = stream.native_raw_response_header_base.as_ref() {
+        let response_base = if stream.native_read_binding.is_some() {
+            // The actual server origin installed the receive buffer's structural
+            // base before binding this stream. The same connection pays send
+            // links while the current pays the response headers and data.
+            Some(actions.recv.source_buffer_base().ok_or(UserError::Rejected)?)
+        } else {
+            stream.native_raw_response_header_base.as_ref()
+        };
+        if let Some(base) = response_base {
             let capacity = send_buffer.capacity();
             if capacity != 0 && capacity != 4 && capacity != 8 { return Err(UserError::Rejected); }
             // SAME established Inner -> actual nongeneric pointer-array lock

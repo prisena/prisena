@@ -165,7 +165,7 @@ fn source_request(kind: Kind, operation: Option<Op>, request: AllocationRequest<
         _ => false,
     }
 }
-fn projection_source(operation: Option<Op>, request: AllocationRequest<'_>) -> bool {
+pub(super) fn projection_source(operation: Option<Op>, request: AllocationRequest<'_>) -> bool {
     source_request(Kind::Projection, operation, request)
 }
 fn fetch_source(operation: Option<Op>, request: AllocationRequest<'_>) -> bool {
@@ -514,6 +514,25 @@ fn visit_parts(
             .checked_mul(2)
             .ok_or(NativeRetainedRequirementError::Capacity)?,
     )?;
+    // Refusal metadata and successful trailers are disjoint response paths.
+    let status_name_bytes = GRPC_STATUS_NAME.len();
+    let status_name = bytes::BytesMut::native_capacity_requested_layouts(status_name_bytes)
+        .map_err(|_| NativeRetainedRequirementError::Capacity)?;
+    for (role, part) in [
+        "status-name-bytes",
+        "status-name-shared",
+        "status-name-invoice",
+    ]
+    .into_iter()
+    .zip(status_name)
+    {
+        let ipc = if part.role == Role::Backing {
+            status_name_bytes
+        } else {
+            0
+        };
+        emit(role, Some(part.layout), ipc, 1)?;
+    }
     let huffman = bytes::BytesMut::native_capacity_requested_layouts(
         HEADER_BYTES
             .checked_mul(2)
@@ -600,6 +619,7 @@ fn visit_parts(
     let blocking_task_requests = usize::from(kind == Kind::Projection);
     let owners = [
         header_value_requests,
+        1, // status field name in either refusal metadata or successful trailers
         wire_cell_requests,
         wire_byte_requests,
         input_bytes_requests,
