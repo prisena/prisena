@@ -177,12 +177,12 @@
 +struct NativeFrameRead {
 +    header: [u8; 9],
 +    header_read: usize,
++    window_update: [u8; frame::WindowUpdate::PAYLOAD_LEN],
 +    frame: Option<BytesMut>,
 +    used: usize,
 +    physical_scope: Option<bytes::native_funding::ScopeRef>,
 +    metadata: Option<crate::native_raw_response_metadata::MetadataFrame>,
-+    // Ordinary-born complete controller. This exact Box/header9/storage270 is
-+    // separately adopted against the genuine first prior original before use.
++    // The original covers the complete reader and its fixed frame storage.
 +    raw_prior:Option<crate::native_read::NativeRawStagePriorCustody>,
 +    raw:Option<NativeRawStreamRead>,
 +    raw_remaining:Option<usize>,
@@ -361,7 +361,7 @@
                  return Ok(None);
              }
          }
-@@ -381,6 +502,375 @@
+@@ -381,6 +502,419 @@
      };
  
      Ok(Some(frame))
@@ -375,6 +375,7 @@
 +enum ReadFrame{
 +    Metadata(BytesMut, crate::native_raw_response_metadata::MetadataFrame),
 +    Bytes(BytesMut,Option<bytes::native_funding::ScopeRef>),Ping(crate::native_ping::NativePing),Data(frame::Data),Discard,
++    WindowUpdate(Result<frame::WindowUpdate, Error>),
 +}
 +
 +/// Source getter for the complete actual ordinary-born controller. Its Box
@@ -413,6 +414,9 @@
 +                });
 +            }
 +            state.header_read += n;
++        }
++        if self.native_frame.header[3] == Kind::WindowUpdate as u8 {
++            return self.poll_window_update(cx);
 +        }
 +        if self.native_frame.header[3]==0{
 +            let id=u32::from_be_bytes(self.native_frame.header[5..9].try_into().expect("complete frame header"),
@@ -587,6 +591,46 @@
 +        Poll::Ready(Some(Ok(ReadFrame::Bytes(bytes, scope))))
 +    }
 +
++    // WINDOW_UPDATE carries a fixed increment, independent of message owners.
++    // The connection reader owns these four bytes across Pending. The ordinary
++    // frame handler still checks the stream state and applies the increment.
++    fn poll_window_update(
++        &mut self,
++        cx: &mut Context<'_>,
++    ) -> Poll<Option<Result<ReadFrame, io::Error>>> {
++        let header = &self.native_frame.header;
++        let length = (usize::from(header[0]) << 16)
++            | (usize::from(header[1]) << 8)
++            | usize::from(header[2]);
++        if length > self.max_frame_size() {
++            return Poll::Ready(Some(Err(io::Error::new(
++                io::ErrorKind::InvalidData,
++                ReadShapeError::Oversized,
++            ))));
++        }
++        let state = &mut *self.native_frame;
++        if self.partial.is_some() || length != frame::WindowUpdate::PAYLOAD_LEN {
++            return Poll::Ready(Some(Ok(ReadFrame::WindowUpdate(Err(
++                Error::library_go_away(Reason::PROTOCOL_ERROR),
++            )))));
++        }
++        while state.used < state.window_update.len() {
++            let mut buffer = ReadBuf::new(&mut state.window_update[state.used..]);
++            ready!(Pin::new(self.inner.get_mut()).poll_read(cx, &mut buffer))?;
++            let read = buffer.filled().len();
++            if read == 0 {
++                return Poll::Ready(Some(Err(io::ErrorKind::UnexpectedEof.into())));
++            }
++            state.used += read;
++        }
++        let head = frame::Head::parse(&state.header);
++        let update = frame::WindowUpdate::load(head, &state.window_update)
++            .map_err(|_| Error::library_go_away(Reason::PROTOCOL_ERROR));
++        state.header_read = 0;
++        state.used = 0;
++        Poll::Ready(Some(Ok(ReadFrame::WindowUpdate(update))))
++    }
++
 +    fn raw_piece(&mut self,payload:bytes::Bytes,flow:usize,content:usize,release:usize,metadata:bool,
 +    )->Result<ReadFrame,io::Error>{
 +        let deny=||io::Error::from(io::ErrorKind::PermissionDenied);
@@ -737,7 +781,7 @@
  }
  
  impl<T> Stream for FramedRead<T>
-@@ -394,12 +884,43 @@
+@@ -394,12 +928,46 @@
          let _e = span.enter();
          loop {
              tracing::trace!("poll");
@@ -760,6 +804,9 @@
 +                    }
 +                    Some(Ok(ReadFrame::Data(data)))=> {
 +                        return Poll::Ready(Some(Ok(Frame::Data(data))));
++                    }
++                    Some(Ok(ReadFrame::WindowUpdate(update))) => {
++                        return Poll::Ready(Some(update.map(Into::into)));
 +                    }
 +                    Some(Ok(ReadFrame::Discard))=>continue,
 +                    Some(Err(e)) => return Poll::Ready(Some(Err(map_err(e)))),
@@ -785,7 +832,7 @@
              tracing::trace!(read.bytes = bytes.len());
              let Self {
                  ref mut hpack,
-@@ -414,6 +935,8 @@
+@@ -414,6 +982,8 @@
                  max_continuation_frames,
                  partial,
                  bytes,
@@ -794,7 +841,7 @@
              )? {
                  tracing::debug!(?frame, "received");
                  return Poll::Ready(Some(Ok(frame)));
-@@ -425,6 +948,10 @@
+@@ -425,6 +995,10 @@
  fn map_err(err: io::Error) -> Error {
      if let io::ErrorKind::InvalidData = err.kind() {
          if let Some(custom) = err.get_ref() {
@@ -805,7 +852,7 @@
              if custom.is::<LengthDelimitedCodecError>() {
                  return Error::library_go_away(Reason::FRAME_SIZE_ERROR);
              }
-@@ -447,6 +974,21 @@
+@@ -447,6 +1021,21 @@
          match *self {
              Continuable::Headers(ref h) => h.is_over_size(),
              Continuable::PushPromise(ref p) => p.is_over_size(),
@@ -827,7 +874,7 @@
          }
      }
  
-@@ -477,3 +1019,649 @@
+@@ -477,3 +1066,724 @@
          }
      }
  }
@@ -960,14 +1007,14 @@
 +        fn adopt_raw_staging(&self,proof:&NativeRawReadStageProof,
 +        )->Result<Option<NativeRawStagePriorCustody>,NativeCurrentReadError>{
 +            let origin=self.origin.lock().map_err(|_|NativeCurrentReadError)?;
-+            if !origin.as_ref().map_or(false, |origin|proof.is_same_connection(origin))||proof.requested_layout()!=native_raw_read_stage_requested_layout()||proof.fixed_ipc_bytes()!=270{return Err(NativeCurrentReadError);}
++            if !origin.as_ref().map_or(false, |origin|proof.is_same_connection(origin))||proof.requested_layout()!=native_raw_read_stage_requested_layout()||proof.fixed_ipc_bytes()!=NativeConnectionOrigin::raw_read_stage_fixed_ipc_bytes(){return Err(NativeCurrentReadError);}
 +            self.adopted.store(true,Ordering::SeqCst);
 +            // SAFETY: finite component-only first-stage sponsor was committed
 +            // before the marker/Box/first read; System free is checked below.
 +            if self.use_local{
 +                let charge=self.local_charge.lock().map_err(|_|NativeCurrentReadError)?.take().ok_or(NativeCurrentReadError)?;
 +                // SAFETY: this is the same finite pre-reserved original charge,
-+                // with exact complete stage/owner layouts and fixed270, already
++                // with exact complete stage/owner layouts and fixed IPC, already
 +                // created BEFORE HTTP marker/stage constructor. No backedge.
 +                unsafe{NativeRawStagePriorCustody::from_local_source_checked_metadata_header_original(proof,[37;32],1,charge,
 +                    ).map(Some)}
@@ -1284,7 +1331,7 @@
 +    fn local_route(a:&Arc<Original>,b:&Arc<Original>,principal:&Arc<AtomicUsize>,
 +    )->(Arc<Route>, *const u8){
 +        let mut value=route(a,b,false);Arc::get_mut(&mut value).unwrap().use_local=true;
-+        let amount=native_raw_read_stage_requested_layout().size()+270+Layout::new::<StagePayment>().size();principal.fetch_add(amount,Ordering::SeqCst);let owner=Box::new(StagePayment{principal:principal.clone(),amount,fee_group:1,stage_group:2,
++        let amount=native_raw_read_stage_requested_layout().size()+NativeConnectionOrigin::raw_read_stage_fixed_ipc_bytes()+Layout::new::<StagePayment>().size();principal.fetch_add(amount,Ordering::SeqCst);let owner=Box::new(StagePayment{principal:principal.clone(),amount,fee_group:1,stage_group:2,
 +        });let pointer=(&*owner as *const StagePayment).cast();
 +        // SAFETY: exact finite source original was committed before the owner
 +        // constructor and before marker/stage/IO, not quantity-derived currency.
@@ -1419,6 +1466,81 @@
 +        let late=payloads[0].clone();drop(payloads);assert!(a.live.load(Ordering::SeqCst)>0);assert_eq!(b.live.load(Ordering::SeqCst),0);drop(late);assert_eq!(a.live.load(Ordering::SeqCst),0);
 +        assert_eq!(system_probe::constructed(),1,"one actual selected source epoch Box");drop(reader);system_probe::released(0,1);system_probe::stop();
 +    }
++    #[tokio::test]
++    async fn raw_run_jobs_window_update_preserves_partial_native_message() {
++        let original = Arc::new(Original::default());
++        let other = Arc::new(Original::default());
++        let route = route(&original, &other, false);
++        let (_sender, _connection, _send, origin) = actual_source(&route).await;
++        let native = message(1, b"retained native event");
++        let ordinary = message(3, b"ordinary event after native work");
++        let split = 31; // HTTP/2 control can interleave a fragmented gRPC message.
++        let mut wire = data_frame(&native[..split], false, false);
++        let update = frame::WindowUpdate::new(1.into(), 32_768);
++        update.encode(&mut wire);
++        wire.extend(data_frame(&native[split..], false, false));
++        wire.extend(data_frame(&ordinary, false, false));
++        let extent = wire.len();
++        let (mut reader, reads) = framed(wire, 2, &route, origin);
++
++        let mut saw_update = false;
++        let mut visible = Vec::new();
++        while let Some(frame) = std::future::poll_fn(|cx| Pin::new(&mut reader).poll_next(cx)).await {
++            match frame.expect("flow control on live raw RunJobs must preserve the connection") {
++                Frame::WindowUpdate(actual) => {
++                    assert_eq!(actual, update);
++                    assert!(!saw_update);
++                    assert!(visible.is_empty());
++                    assert_eq!(original.calls.load(Ordering::SeqCst), 0);
++                    saw_update = true;
++                }
++                Frame::Data(data) if !data.native_is_metadata() => {
++                    assert!(saw_update);
++                    let payload = data.into_payload();
++                    if visible.is_empty() {
++                        assert!(payload.has_only_native_scope(&route.a));
++                    } else {
++                        assert!(!payload.is_native_funded());
++                    }
++                    visible.extend_from_slice(&payload);
++                }
++                Frame::Data(_) => {}
++                _ => panic!("unexpected frame"),
++            }
++        }
++        assert!(saw_update);
++        assert_eq!(visible, [native, ordinary].concat());
++        assert_eq!(reads.load(Ordering::SeqCst), extent);
++        assert_eq!(*route.prepared.lock().unwrap(), [1, 3]);
++        assert_eq!(original.live.load(Ordering::SeqCst), 0);
++    }
++
++    #[tokio::test]
++    async fn raw_run_jobs_window_update_keeps_frame_validation() {
++        for (length, increment, reason, body_read) in [
++            (4, 0, Reason::PROTOCOL_ERROR, 4),
++            (3, 1, Reason::PROTOCOL_ERROR, 0),
++            (16_385, 1, Reason::FRAME_SIZE_ERROR, 0),
++        ] {
++            let original = Arc::new(Original::default());
++            let other = Arc::new(Original::default());
++            let route = route(&original, &other, false);
++            let (_sender, _connection, _send, origin) = actual_source(&route).await;
++            let mut wire = Vec::new();
++            frame::WindowUpdate::new(1.into(), increment).encode(&mut wire);
++            wire[..3].copy_from_slice(&u32::to_be_bytes(length)[1..]);
++            let (mut reader, reads) = framed(wire, 1, &route, origin);
++            reader.set_max_frame_size(DEFAULT_MAX_FRAME_SIZE as usize);
++            let received = std::future::poll_fn(|cx| Pin::new(&mut reader).poll_next(cx)).await;
++            assert_eq!(
++                crate::Error::from(received.unwrap().unwrap_err()).reason(),
++                Some(reason)
++            );
++            assert_eq!(reads.load(Ordering::SeqCst), frame::HEADER_LEN + body_read);
++            assert_eq!(original.calls.load(Ordering::SeqCst), 0);
++        }
++    }
++
 +    #[tokio::test]
 +    async fn actual_framed_read_prefix_crosses_frames_and_full_64k_body_remains_message_scoped(){
 +        let a=Arc::new(Original::default());let b=Arc::new(Original::default());let route=route(&a,&b,false);
@@ -3832,6 +3954,35 @@
              GoAway(ref frame) => fmt::Debug::fmt(frame, fmt),
              WindowUpdate(ref frame) => fmt::Debug::fmt(frame, fmt),
              Reset(ref frame) => fmt::Debug::fmt(frame, fmt),
+--- a/src/frame/window_update.rs
++++ b/src/frame/window_update.rs
+@@ -11,6 +11,8 @@
+ }
+ 
+ impl WindowUpdate {
++    pub(crate) const PAYLOAD_LEN: usize = 4;
++
+     pub fn new(stream_id: StreamId, size_increment: u32) -> WindowUpdate {
+         WindowUpdate {
+             stream_id,
+@@ -29,7 +31,7 @@
+     /// Builds a `WindowUpdate` frame from a raw frame.
+     pub fn load(head: Head, payload: &[u8]) -> Result<WindowUpdate, Error> {
+         debug_assert_eq!(head.kind(), crate::frame::Kind::WindowUpdate);
+-        if payload.len() != 4 {
++        if payload.len() != Self::PAYLOAD_LEN {
+             return Err(Error::BadFrameSize);
+         }
+ 
+@@ -50,7 +52,7 @@
+     pub fn encode<B: BufMut>(&self, dst: &mut B) {
+         tracing::trace!("encoding WINDOW_UPDATE; id={:?}", self.stream_id);
+         let head = Head::new(Kind::WindowUpdate, 0, self.stream_id);
+-        head.encode(4, dst);
++        head.encode(Self::PAYLOAD_LEN, dst);
+         dst.put_u32(self.size_increment);
+     }
+ }
 --- a/src/hpack/decoder.rs
 +++ b/src/hpack/decoder.rs
 @@ -1,4 +1,4 @@
@@ -5021,7 +5172,7 @@
 +}
 --- /dev/null
 +++ b/src/native_connection_origin.rs
-@@ -0,0 +1,501 @@
+@@ -0,0 +1,505 @@
 +//! Source-private actual existing transport affinity, not a generation minter.
 +//! This proves only local object identity. Actual inherited IO, validated lane
 +//! binding, full epoch and trusted peer PID must be joined by the real caller.
@@ -5192,9 +5343,13 @@
 +    pub fn raw_read_stage_requested_layout() -> std::alloc::Layout {
 +        crate::codec::native_raw_read_stage_requested_layout()
 +    }
-+    /// Fixed frame9+grpc5+max prefix256 storage, independent of body IPC.
++    /// Fixed frame header, WINDOW_UPDATE increment and maximum raw prefix storage.
 +    pub const fn raw_read_stage_fixed_ipc_bytes() -> usize {
-+        270
++        crate::frame::HEADER_LEN
++            + crate::frame::WindowUpdate::PAYLOAD_LEN
++            + crate::native_message_stage::NativeRawMessageStage::fixed_ipc_bytes(
++                crate::native_message_stage::NativeRawPrefixKind::Request,
++            )
 +    }
 +
 +    /// Exact nongeneric current header-block Partial controller, independent
@@ -7345,7 +7500,7 @@
 +    }
 +    /// Exact fixed stage storage, separately from native body fragment IPC.
 +    pub const fn fixed_ipc_bytes(&self) -> usize {
-+        270
++        crate::native_connection_origin::NativeConnectionOrigin::raw_read_stage_fixed_ipc_bytes()
 +    }
 +}
 +/// Source-checked distinct local-charge and remote-metadata custody. Neither

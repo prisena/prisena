@@ -66,7 +66,8 @@ pub fn native_worker_fixed_epoch_stage_requirements() -> NativeWorkerFixedEpochS
     NativeWorkerFixedEpochStageRequirements {
         raw_stage:
             tonic::transport::server::NativeConnectionOrigin::raw_read_stage_requested_layout(),
-        raw_stage_ipc: 270,
+        raw_stage_ipc:
+            tonic::transport::server::NativeConnectionOrigin::raw_read_stage_fixed_ipc_bytes(),
         ping_stage: tonic::transport::server::NativePingEpochStage::requested_layout(),
         ping_stage_ipc: 8,
         highwater: Layout::new::<prisena_format_plugin_contract::reader_pregrant::DispatchHighWater>(

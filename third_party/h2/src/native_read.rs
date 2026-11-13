@@ -821,7 +821,7 @@ impl NativeRawReadStageProof {
     }
     /// Exact fixed stage storage, separately from native body fragment IPC.
     pub const fn fixed_ipc_bytes(&self) -> usize {
-        270
+        crate::native_connection_origin::NativeConnectionOrigin::raw_read_stage_fixed_ipc_bytes()
     }
 }
 /// Source-checked distinct local-charge and remote-metadata custody. Neither

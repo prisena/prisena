@@ -11,6 +11,8 @@ pub struct WindowUpdate {
 }
 
 impl WindowUpdate {
+    pub(crate) const PAYLOAD_LEN: usize = 4;
+
     pub fn new(stream_id: StreamId, size_increment: u32) -> WindowUpdate {
         WindowUpdate {
             stream_id,
@@ -29,7 +31,7 @@ impl WindowUpdate {
     /// Builds a `WindowUpdate` frame from a raw frame.
     pub fn load(head: Head, payload: &[u8]) -> Result<WindowUpdate, Error> {
         debug_assert_eq!(head.kind(), crate::frame::Kind::WindowUpdate);
-        if payload.len() != 4 {
+        if payload.len() != Self::PAYLOAD_LEN {
             return Err(Error::BadFrameSize);
         }
 
@@ -50,7 +52,7 @@ impl WindowUpdate {
     pub fn encode<B: BufMut>(&self, dst: &mut B) {
         tracing::trace!("encoding WINDOW_UPDATE; id={:?}", self.stream_id);
         let head = Head::new(Kind::WindowUpdate, 0, self.stream_id);
-        head.encode(4, dst);
+        head.encode(Self::PAYLOAD_LEN, dst);
         dst.put_u32(self.size_increment);
     }
 }

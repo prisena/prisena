@@ -7,8 +7,8 @@ pub const WORKER_JOB_POLICY_SCHEMA_SHA256: &str =
 pub const SOURCE_TEST_BARRIERS: bool = true;
 pub const SOURCE_QUERY_TEST_CONTROLS: bool = true;
 pub const SOURCE_DATA_SHA256: [u8; 32] = [
-    15, 162, 3, 125, 72, 61, 119, 234, 85, 102, 79, 9, 177, 5, 219, 163, 138, 101, 32, 131, 31,
-    243, 176, 85, 35, 74, 41, 221, 75, 208, 233, 137,
+    5, 220, 142, 105, 107, 177, 242, 135, 142, 146, 229, 3, 5, 154, 181, 154, 153, 35, 150, 79,
+    168, 69, 143, 18, 160, 235, 199, 240, 227, 82, 127, 160,
 ];
 pub const ACTUAL_JOB_BYTES: usize = 24;
 pub const ACTUAL_RESULT_BYTES: usize = 31;
@@ -17163,7 +17163,7 @@ pub const ROWS: &[SourceLayoutRow] = &[
         family: "worker-fixed-epoch",
         role: "raw",
         requested: Some((544, 8)),
-        ipc_bytes: 270,
+        ipc_bytes: 274,
         max_simultaneous: 1,
     },
 ];
@@ -17355,8 +17355,8 @@ pub const PROCESS_SOURCE_REQUIREMENTS: &[ProcessSourceRow] = &[ProcessSourceRow 
     plugin_id: "parquet",
     requirements: crate::NativeWorkerProcessSourceRequirements {
         digest: [
-            126, 156, 136, 12, 68, 7, 229, 239, 127, 68, 153, 148, 192, 41, 248, 236, 251, 104, 16,
-            89, 225, 165, 27, 195, 136, 46, 63, 184, 99, 76, 61, 39,
+            67, 58, 83, 57, 35, 225, 185, 203, 174, 159, 206, 199, 80, 236, 69, 88, 76, 238, 126,
+            5, 254, 80, 90, 39, 195, 135, 68, 115, 155, 37, 98, 90,
         ],
         parts: [5424, 5424, 12582912],
         shared_ipc_bytes: 3752,

@@ -486,7 +486,7 @@ unsafe impl NativeCurrentReadResolver for Shim {
             .ok_or(NativeCurrentReadError)?;
         if !proof.is_same_connection(&origin)
             || proof.requested_layout() != NativeConnectionOrigin::raw_read_stage_requested_layout()
-            || proof.fixed_ipc_bytes() != 270
+            || proof.fixed_ipc_bytes() != NativeConnectionOrigin::raw_read_stage_fixed_ipc_bytes()
         {
             return Err(NativeCurrentReadError);
         }
@@ -746,7 +746,7 @@ fn source_fixture(
                 layout.align().max(Layout::new::<StageOwner>().align()),
             )
             .unwrap(),
-            270,
+            NativeConnectionOrigin::raw_read_stage_fixed_ipc_bytes(),
         )
         .unwrap();
     let stage = unsafe {

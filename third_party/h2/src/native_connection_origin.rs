@@ -168,9 +168,13 @@ impl NativeConnectionOrigin {
     pub fn raw_read_stage_requested_layout() -> std::alloc::Layout {
         crate::codec::native_raw_read_stage_requested_layout()
     }
-    /// Fixed frame9+grpc5+max prefix256 storage, independent of body IPC.
+    /// Fixed frame header, WINDOW_UPDATE increment and maximum raw prefix storage.
     pub const fn raw_read_stage_fixed_ipc_bytes() -> usize {
-        270
+        crate::frame::HEADER_LEN
+            + crate::frame::WindowUpdate::PAYLOAD_LEN
+            + crate::native_message_stage::NativeRawMessageStage::fixed_ipc_bytes(
+                crate::native_message_stage::NativeRawPrefixKind::Request,
+            )
     }
 
     /// Exact nongeneric current header-block Partial controller, independent

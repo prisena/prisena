@@ -10,7 +10,7 @@ lock and license are preserved. Archive SHA-256 is
 `6cb093c84e8bd9b188d4c4a8cb6579fc016968d14c99882163cd3ff402a4f155`;
 upstream commit is `21211d065f8acd96827414020b5f53b63653f406`.
 `upstream/` contains the immutable archive and full original inventory.
-`native-bootstrap.patch` records the exact maintained 15-source delta, including
+`native-bootstrap.patch` records the exact maintained source delta, including
 MSRV-preserving mechanical strict fixes. `verify-source.py` checks original
 bytes/modes, exact patch, all maintained hashes and unexpected files offline.
 The original published Rust 1.63 floor is retained; the independent source-test
@@ -91,6 +91,15 @@ Only Root owns application dependency selection, build identity and acceptance.
 The independent checks establish their named component behavior, not full ordinary
 upstream compatibility, original payment, complete native memory/RSS bounds,
 source authority, application feature/artifact admission or release promotion.
+
+
+## Flow control on native connections
+
+The native frame reader holds the fixed four-byte HTTP/2 WINDOW_UPDATE increment
+in its connection storage across partial reads. The fixed IPC quote includes
+these bytes. h2's frame validation and stream flow control still process the
+decoded increment. Message bodies, header blocks and native PINGs continue to
+use their selected sources.
 
 
 ## Native private header policy candidate (ADR-0265)

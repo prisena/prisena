@@ -278,7 +278,7 @@ impl Preparation {
         &self,
         connection: &super::WorkerConnection,
     ) -> Result<(Charge, RemoteRawStageSponsor), E> {
-        // Independent second actual Box/270 source obligation. Both binaries
+        // Independent second actual Box and fixed IPC source obligation. Both binaries
         // compile this exact pinned controller source; qualifying the actual
         // paired artifact/features stays separate from this monetary census.
         let (fee, financial) = self.reserve_epoch_raw_stage_original(connection)?;
