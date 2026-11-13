@@ -49,6 +49,11 @@ actual acknowledged Session handle and existing source/provider validation.
 Normal automatic claim and the existing bounded settlement reconciliation stay
 unchanged; a single UI settlement intention is not source no-retry evidence.
 
+Discard and Release wait for the original Job's active work, file witness,
+result transfers and Session values to retire. The prepaid account and identity
+remain live through the reply and retire independently when their last owner
+drops. An expired result keeps its expiry disposition once cleanup completes.
+
 The Host runtime separates ordinary Check/discovery from the strict cold
 Reader source. Production uses the existing complete opaque compiled
 qualification before cold construction, after the same runtime owner has

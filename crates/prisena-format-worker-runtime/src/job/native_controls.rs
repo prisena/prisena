@@ -954,14 +954,9 @@ impl JobRuntime {
         execution
             .reap_values_for_release()
             .map_err(|_| NativeJobEventError::Invariant)?;
-        let usage = execution.usage();
-        if usage.fault {
-            return Err(NativeJobEventError::Invariant);
-        }
-        if usage.work_bytes != 0
-            || usage.quarantine_bytes != 0
-            || usage.witness_bytes != 0
-            || usage.values_bytes != 0
+        if !execution
+            .release_payload_retired()
+            .map_err(|_| NativeJobEventError::Invariant)?
         {
             return Ok(false);
         }
@@ -1092,8 +1087,7 @@ impl JobRuntime {
                 let next = state.jobs.values().find(|job| {
                     job.channel == channel
                         && job.native_store_event_original().is_some()
-                        && (!job.owner_released
-                            || job.result_disposition != ResultDisposition::Discarded)
+                        && !native_release_settled(job)
                 });
                 next.map(|job| {
                     let mut id = [0u8; 24];
@@ -1215,6 +1209,108 @@ mod release_wait_tests {
             drop(self.0.take());
             true
         }
+    }
+
+    #[test]
+    fn native_release_waits_for_file_witness_but_keeps_the_original_for_its_receipt() {
+        let fixture = crate::job::tests::ReaderJoinFixture::new();
+        let (mut keeper, cancellation_control) = fixture.bind_component_record_a();
+        let runtime = &fixture.runtime;
+        let (original, witness) = {
+            let mut state = runtime.state.lock().unwrap();
+            let job = state.jobs.get_mut("job-a").unwrap();
+            job.terminal_reserved = false;
+            let reader = job.reader.as_ref().unwrap();
+            let plan = reader.plan.as_ref().unwrap();
+            reader
+                .execution
+                .prepare_retirements(1, &plan.info, &runtime.state_changed)
+                .unwrap();
+            let witness =
+                crate::reader_job::WitnessBuffer::allocate(256, &fixture.handle_a).unwrap();
+            (reader.native_events.as_ref().unwrap().clone(), witness)
+        };
+        runtime.begin_native_release(1, "job-a", &original).unwrap();
+        {
+            let wakes = Arc::new(Wakes(AtomicUsize::new(0)));
+            let waker = Waker::from(wakes.clone());
+            let mut cx = Context::from_waker(&waker);
+            let mut release = std::pin::pin!(wait_native_release(
+                tokio::time::Instant::now(),
+                &runtime.state_changed,
+                |_| runtime.try_native_release(1, "job-a", &original),
+                || runtime.native_release_work_quiescent("job-a"),
+            ));
+            assert!(release.as_mut().poll(&mut cx).is_pending());
+            drop(witness);
+            assert!(
+                matches!(release.as_mut().poll(&mut cx), Poll::Ready(Ok(()))),
+                "file witness has retired and the original still owes the receipt"
+            );
+            assert!(
+                wakes.0.load(Ordering::Acquire) > 0,
+                "last witness drop wakes Release"
+            );
+        }
+
+        assert!(fixture.handle_a.usage().witness_bytes > 0);
+        assert!(native_release_settled(
+            runtime.state.lock().unwrap().jobs.get("job-a").unwrap()
+        ));
+        let frame = NativeControlReceipt::new(
+            &original,
+            "job-a",
+            8,
+            accepted(AckDisposition::Released, "job"),
+        )
+        .unwrap()
+        .into_ack()
+        .unwrap()
+        .into_encoded()
+        .unwrap();
+        drop(frame);
+        original.seal_producer();
+        fixture.remove_component_record_a();
+        drop(original);
+        drop(cancellation_control);
+        assert!(keeper.try_retire());
+        assert!(!fixture.handle_a.usage().fault);
+    }
+
+    #[test]
+    fn channel_drain_skips_a_settled_expired_job() {
+        let fixture = crate::job::tests::ReaderJoinFixture::new();
+        let (mut keeper, cancellation_control) = fixture.bind_component_record_a();
+        let runtime = &fixture.runtime;
+        let original = {
+            let mut state = runtime.state.lock().unwrap();
+            let job = state.jobs.get_mut("job-a").unwrap();
+            job.terminal_reserved = false;
+            job.result_disposition = ResultDisposition::Expired;
+            job.native_store_event_original().unwrap().clone()
+        };
+        runtime.begin_native_release(1, "job-a", &original).unwrap();
+        assert!(runtime.try_native_release(1, "job-a", &original).unwrap());
+        // A settled Job may stop reporting. If the close scan selects it again,
+        // the genuine control path rejects that closed route instead of draining.
+        {
+            let mut state = runtime.state.lock().unwrap();
+            let job = state.jobs.get_mut("job-a").unwrap();
+            assert!(native_release_settled(job));
+            assert_eq!(job.result_disposition, ResultDisposition::Expired);
+            job.channel_open = false;
+        }
+        let executor = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        executor.block_on(runtime.drain_native_channel(1)).unwrap();
+
+        fixture.remove_component_record_a();
+        drop(original);
+        drop(cancellation_control);
+        assert!(keeper.try_retire());
+        assert!(!fixture.handle_a.usage().fault);
     }
 
     #[test]

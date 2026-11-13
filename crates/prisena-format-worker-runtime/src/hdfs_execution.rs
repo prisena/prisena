@@ -775,14 +775,14 @@ impl HdfsExecutionOwner {
     pub(crate) fn control_quote<T: crate::source_metadata::SourceText>(
         info: &SourceInfo<T>,
     ) -> Result<usize, HdfsExecutionError> {
-        // Account Arc + selected Darwin Mutex backend + exact original identity
-        // string capacities. Remaining complete caller/frame/task quotes are
-        // independently included by the actual native source profile.
-        let strings = info
-            .source_reference
-            .as_ref()
+        Self::witness_account_bytes(info.source_reference.as_ref(), info.worker_epoch.as_ref())
+    }
+    fn witness_account_bytes(source: &str, epoch: &str) -> Result<usize, HdfsExecutionError> {
+        // The Account and its identity remain paid until the last SourceRoot
+        // reference leaves, including the reference needed for a release reply.
+        let strings = source
             .len()
-            .checked_add(info.worker_epoch.as_ref().len())
+            .checked_add(epoch.len())
             .ok_or(HdfsExecutionError::Capacity)?;
         Self::fixed_control_layout()?
             .size()
@@ -1463,6 +1463,26 @@ impl HdfsExecutionHandle {
             actor.reap_value()?;
         }
         Ok(())
+    }
+
+    pub(crate) fn release_payload_retired(&self) -> Result<bool, HdfsExecutionError> {
+        let account_bytes = HdfsExecutionOwner::witness_account_bytes(
+            &self.account.source,
+            &self.account.worker_epoch,
+        )?;
+        self.account.update(|state| {
+            let witness = state.used[Domain::Witness.index()];
+            if witness < account_bytes {
+                return Err(HdfsExecutionError::Invariant);
+            }
+            Ok(witness == account_bytes
+                && state.used[Domain::Work.index()] == 0
+                && state.used[Domain::Quarantine.index()] == 0
+                && state.used[Domain::Values.index()] == 0
+                && state.work_ipc_used == 0
+                && state.quarantine_ipc_used == 0
+                && state.output_ipc_used == 0)
+        })
     }
 
     pub fn is_same_original(&self, other: &Self) -> bool {
@@ -2224,6 +2244,21 @@ impl Drop for HdfsAllocationLoan {
         let _ = handle.emit_alias_retirement();
         let _ = handle.emit_bootstrap_retirement();
         let _ = handle.emit_import_control_retirement();
+        if self.domain == Domain::Witness {
+            // A final file-witness loan can outlive the callback. The source
+            // actor shares the existing Job driver's wake. End the strong
+            // actor alias before notifying so it cannot delay that driver.
+            let signal = self
+                .account
+                .retirement
+                .lock()
+                .ok()
+                .and_then(|links| links.weak[role_index(Role::SourceRoot)].upgrade())
+                .map(|actor| actor.changed_signal());
+            if let Some(signal) = signal {
+                signal.notify_waiters();
+            }
+        }
     }
 }
 
