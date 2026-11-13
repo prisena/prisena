@@ -69,6 +69,32 @@ pub fn probe_plan(phase: barrier::Phase) -> &'static [ProbeKind; PROBE_COUNT] {
     }
 }
 
+fn owned_probe_path(client: &str, root: &str, path: &str) -> bool {
+    let Some(relative) = path
+        .strip_prefix(root)
+        .and_then(|rest| rest.strip_prefix('/'))
+    else {
+        return false;
+    };
+    match (client, root) {
+        ("alice@PRISENA.TEST", "/acceptance/alice") | ("bob@PRISENA.TEST", "/acceptance/bob") => {
+            true
+        }
+        // The Stage F executor derives this disposable root from the run ID
+        // and admits only these two fixture targets.
+        ("alice@PRISENA.TEST", _) => root
+            .strip_prefix("/acceptance/alice/hd16-owned-")
+            .is_some_and(|digest| {
+                digest.len() == 24
+                    && digest
+                        .bytes()
+                        .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+                    && matches!(relative, "oracle.parquet" | "oracle-copy")
+            }),
+        _ => false,
+    }
+}
+
 /// Recognize only the fixed owned fixture from an independently validated
 /// source and bootstrap. The returned ordinal does not authorize any dial.
 pub fn owned_probe_datanode(
@@ -83,14 +109,7 @@ pub fn owned_probe_datanode(
     if bootstrap.budget().operation != Operation::Open
         || source.realm != "PRISENA.TEST"
         || source.namenode_service != "nn/fixture.test@PRISENA.TEST"
-        || !matches!(
-            (source.client, source.root),
-            ("alice@PRISENA.TEST", "/acceptance/alice") | ("bob@PRISENA.TEST", "/acceptance/bob")
-        )
-        || !source
-            .path
-            .strip_prefix(source.root)
-            .is_some_and(|path| path.starts_with('/'))
+        || !owned_probe_path(source.client, source.root, source.path)
         || mapping.advertised_host != "127.0.0.1"
         || mapping.advertised_port != 19866
         || mapping.service != "dn/fixture.test@PRISENA.TEST"
@@ -794,6 +813,35 @@ mod tests {
     }
     fn binding() -> (Bootstrap, Grant, barrier::Frame) {
         binding_for(Operation::Open, 60_000_000_001, 60_000_000_001)
+    }
+    #[test]
+    fn owned_probe_path_accepts_the_stage_f_mount_and_only_its_oracles() {
+        let mount = "/acceptance/alice/hd16-owned-0123456789abcdef01234567";
+        let oracle = "/acceptance/alice/hd16-owned-0123456789abcdef01234567/oracle.parquet";
+        let alice = "alice@PRISENA.TEST";
+        assert!(owned_probe_path(alice, "/acceptance/alice", oracle));
+        assert!(owned_probe_path(alice, mount, oracle));
+        assert!(owned_probe_path(
+            alice,
+            mount,
+            "/acceptance/alice/hd16-owned-0123456789abcdef01234567/oracle-copy",
+        ));
+        assert!(!owned_probe_path(
+            alice,
+            mount,
+            "/acceptance/alice/hd16-owned-0123456789abcdef01234567/.hd16-owner",
+        ));
+        assert!(!owned_probe_path("bob@PRISENA.TEST", mount, oracle));
+        assert!(!owned_probe_path(
+            alice,
+            "/acceptance/alice/hd16-owned-unknown",
+            "/acceptance/alice/hd16-owned-unknown/oracle.parquet",
+        ));
+        assert!(owned_probe_path(
+            "bob@PRISENA.TEST",
+            "/acceptance/bob",
+            "/acceptance/bob/oracle.parquet",
+        ));
     }
     #[test]
     fn c2_plan_binds_actual_arm_and_retarget_failure_preserves_raw_result() {
