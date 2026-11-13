@@ -514,6 +514,18 @@ mod tests {
 }
 
 mod raw_process;
+
+#[cfg(all(
+    feature = "host-test-support",
+    feature = "hdfs-reader-test-barriers",
+    target_os = "macos"
+))]
+pub(super) fn prepare_financial_raw_channel()
+-> Result<prisena_format_plugin_host::NativeJobEventScopePair, E> {
+    // The fixture opens the actual reserved HTTP stream, with the same
+    // persistent structural owner and price as the production opener.
+    raw_process::Prepared::before_spawn()?.activate()
+}
 struct OnceTake<T> {
     taken: AtomicBool,
     value: std::cell::UnsafeCell<Option<T>>,

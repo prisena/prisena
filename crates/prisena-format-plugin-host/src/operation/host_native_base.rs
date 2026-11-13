@@ -2155,6 +2155,12 @@ impl NativeSameProcessFinancialHostRoot {
         }
         Ok(())
     }
+    /// Start the real current-reserved Job stream on this same-process root.
+    /// The fixture must already have prepared the immutable-header sponsor.
+    pub fn start_raw_jobs(&self) -> Result<()> {
+        self.owner.alias().start_native_raw_jobs_financial_fixture()
+    }
+
     /// A real alias of that same native outer owner; no reconstructed object.
     pub fn alias(&self) -> Arc<WorkerConnection> {
         self.owner.alias()

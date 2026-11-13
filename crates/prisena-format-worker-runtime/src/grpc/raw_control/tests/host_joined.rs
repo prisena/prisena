@@ -185,9 +185,11 @@ fn same_actual_host_control_origin_worker_raw_queue_task_and_native_pthread_join
         let worker_bulk = tokio::net::UnixStream::from_std(worker_bulk).unwrap();
         let service_shared = shared.clone();
         let service_fixture = fixture.clone();
+        let service_shim = shim.clone();
         let service = hyper::service::service_fn(move |request: hyper::Request<Incoming>| {
             let shared = service_shared.clone();
             let fixture = service_fixture.clone();
+            let shim = service_shim.clone();
             async move {
                 if request.uri().path() != "/prisena.format_worker.v2.ControlLane/RunJobs" {
                     let mut ordinary = ControlLaneServer::new(crate::grpc::ControlService(shared));
@@ -208,6 +210,8 @@ fn same_actual_host_control_origin_worker_raw_queue_task_and_native_pthread_join
                     .unwrap();
                 let control =
                     RawControl::new(fixture.bank.clone(), fixture.handle_a.clone()).unwrap();
+                shim.bind_financial_response_headers(&binding, &control)
+                    .expect("fund response metadata on the same actual Worker stream");
                 // SAME source paid starter used in production after its source
                 // gate. This financial call never flips Legacy/RawReading.
                 RunJobsRouter::start_prepaid(
@@ -221,7 +225,9 @@ fn same_actual_host_control_origin_worker_raw_queue_task_and_native_pthread_join
             }
         });
         let mut builder = hyper::server::conn::http2::Builder::new(transport::Exec);
-        builder.native_current_read_hook(hook);
+        builder
+            .native_current_read_hook(hook)
+            .auto_date_header(false);
         let server = builder.serve_connection(transport::io(worker_control, 11), service);
         drop(builder); // no Hook -> Shim -> scope alias survives transport
         let server = tokio::spawn(server);
@@ -249,18 +255,10 @@ fn same_actual_host_control_origin_worker_raw_queue_task_and_native_pthread_join
         .expect("same original validated immutableHeaderA/exactpriorStage must precedeHTTP");
     original.seal_constructor_window().unwrap();
 
-    let connection = original.connection();
-    // This method must send via the SAME actual native_control_channel. An
-    // unrelated fixture client can never satisfy the unchanged origin check.
-    let incoming = unsafe {
-        connection.open_native_raw_jobs_financial_http(Instant::now() + Duration::from_secs(3))
-    }
-    .expect(
+    original.start().expect(
         "genuine prepared immutable-header stage and SAME actual control-origin HTTP must open",
     );
-    connection
-        .start_native_raw_jobs_financial_response(incoming)
-        .unwrap();
+    let connection = original.connection();
     let until = Instant::now() + Duration::from_secs(3);
     loop {
         if OBS
@@ -358,6 +356,7 @@ fn same_actual_host_control_origin_worker_raw_queue_task_and_native_pthread_join
     // actual serve_raw join and true transport close above.
     drop(task);
     drop(waker);
+    shim.release_financial_response_headers();
     transport::finish_financial_hook(outer, shim, structural_keeper);
     *OBS.lock().unwrap() = None;
     assert!(!fixture.handle_a.usage().fault);

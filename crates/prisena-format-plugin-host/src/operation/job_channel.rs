@@ -3538,161 +3538,21 @@ impl WorkerConnection {
         *slot = Some(channel);
         Ok(())
     }
-    /// MOVE the SAME raw queue receiver once; the network fixture must use it
-    /// as the body of its real RunJobs HTTP request. This creates no queue.
-    pub fn take_native_raw_jobs_financial_body(
+    /// Open and start the SAME current-reserved Job stream as production,
+    /// with the finite same-process fixture's separately funded originals.
+    /// Neither this HTTP exchange nor the fixture grants Reader authority.
+    pub(super) fn start_native_raw_jobs_financial_fixture(
         &self,
-    ) -> Result<tonic::transport::channel::NativeRunJobsBody, WorkerConnectionError> {
-        let channel = self
-            .inner
-            .job_channel
-            .lock()
-            .map_err(|_| WorkerConnectionError::ProtocolFailure)?
-            .as_ref()
-            .cloned()
-            .ok_or(WorkerConnectionError::FailedPrecondition)?;
-        if !channel.raw_mode() {
-            return Err(WorkerConnectionError::PermissionDenied);
-        }
-        let receiver = channel
-            .state
-            .lock()
-            .map_err(|_| WorkerConnectionError::ProtocolFailure)?
-            .unopened_raw
-            .take()
-            .ok_or(WorkerConnectionError::Conflict)?;
-        Ok(unsafe {
-            tonic::transport::channel::NativeRunJobsBody::from_existing_receiver(receiver)
-        })
-    }
-    /// Open on the SAME actual inherited control generation, never an external
-    /// client/foreign Incoming. Required source hooks and their genuine prior
-    /// stage sponsor remain active; this method supplies no missing ticket.
-    /// # Safety
-    /// The financial fixture separately owns the actual scope, complete stage
-    /// original, source fees and real borrowed-runtime entry obligations.
-    pub unsafe fn open_native_raw_jobs_financial_http(
-        &self,
-        deadline: std::time::Instant,
-    ) -> Result<tonic::transport::channel::NativeRunJobsResponseBody, WorkerConnectionError> {
-        let remaining = deadline
-            .checked_duration_since(std::time::Instant::now())
-            .filter(|n| !n.is_zero())
-            .ok_or(WorkerConnectionError::ControlTimeout)?;
-        let body = self.take_native_raw_jobs_financial_body()?;
-        let channel = self
-            .inner
-            .job_channel
-            .lock()
-            .map_err(|_| WorkerConnectionError::ProtocolFailure)?
-            .as_ref()
-            .cloned()
-            .ok_or(WorkerConnectionError::FailedPrecondition)?;
-        let mut request = tonic::codegen::http::Request::new(body);
-        *request.uri_mut() =
-            tonic::codegen::http::Uri::from_static("/prisena.format_worker.v2.ControlLane/RunJobs");
-        request.headers_mut().insert(
-            "content-type",
-            tonic::codegen::http::HeaderValue::from_static("application/grpc"),
-        );
-        request.headers_mut().insert(
-            "te",
-            tonic::codegen::http::HeaderValue::from_static("trailers"),
-        );
-        request.headers_mut().insert(
-            "x-prisena-job-channel-source-mode",
-            tonic::codegen::http::HeaderValue::from_static("raw-v1"),
-        );
-        let resolver: Arc<dyn tonic::transport::server::NativeRawReadResolver> = channel.clone();
-        let weak = Arc::downgrade(&resolver);
-        drop(resolver);
-        request.extensions_mut().insert(unsafe {
-            tonic::transport::server::NativeRawResponseRequired::from_actual_raw_job_request(weak)
-        });
-        let mut client = self.inner.native_control_channel.clone();
-        let response = self
-            .inner
-            .runtime
-            .block_on(async {
-                tokio::time::timeout(remaining, unsafe { client.run_jobs_raw(request) }).await
-            })
-            .map_err(|_| WorkerConnectionError::ControlTimeout)?
-            .map_err(|_| WorkerConnectionError::WorkerLost)?;
-        if response.status() != tonic::codegen::http::StatusCode::OK
-            || response
-                .headers()
-                .get("x-prisena-job-channel-source-mode")
-                .is_none_or(|v| v != "raw-v1")
-        {
-            return Err(WorkerConnectionError::ProtocolFailure);
-        }
-        let incoming = response.into_body();
-        let binding = incoming
-            .native_raw_job_stream_binding()
-            .ok_or(WorkerConnectionError::PermissionDenied)?;
-        let origin = &self
-            .inner
-            .native_generation
-            .as_ref()
-            .ok_or(WorkerConnectionError::FailedPrecondition)?
-            .control;
-        if !binding.origin().is_same_connection(origin) {
-            return Err(WorkerConnectionError::PermissionDenied);
-        }
-        Ok(incoming)
-    }
-    /// Actual response binding and origin, then the SAME concrete named work,
-    /// existing Jobs slot, source pthread and native seed/Parker entry.
-    pub fn start_native_raw_jobs_financial_response(
-        &self,
-        incoming: tonic::transport::channel::NativeRunJobsResponseBody,
     ) -> Result<(), WorkerConnectionError> {
-        let binding = incoming
-            .native_raw_job_stream_binding()
-            .ok_or(WorkerConnectionError::PermissionDenied)?;
-        let origin = &self
-            .inner
-            .native_generation
-            .as_ref()
-            .ok_or(WorkerConnectionError::FailedPrecondition)?
-            .control;
-        if !binding.origin().is_same_connection(origin) {
-            return Err(WorkerConnectionError::PermissionDenied);
-        }
         let channel = self
             .inner
             .job_channel
             .lock()
-            .map_err(|_| WorkerConnectionError::ProtocolFailure)?
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
+        channel
             .as_ref()
-            .cloned()
-            .ok_or(WorkerConnectionError::FailedPrecondition)?;
-        channel.bind_raw_stream(binding.stream_id())?;
-        let resolver: Arc<dyn tonic::transport::server::NativeRawReadResolver> = channel.clone();
-        let weak = Arc::downgrade(&resolver);
-        drop(resolver);
-        unsafe {
-            binding.install_raw_read_resolver(
-                tonic::transport::server::NativeRawPrefixKind::Response,
-                weak,
-            )
-        }
-        .map_err(|_| WorkerConnectionError::PermissionDenied)?;
-        binding
-            .notify_raw_read_ready()
-            .map_err(|_| WorkerConnectionError::WorkerLost)?;
-        let Requests::Raw(sender) = &channel.requests else {
-            return Err(WorkerConnectionError::PermissionDenied);
-        };
-        let scope = sender
-            .structural_scope()
-            .ok_or(WorkerConnectionError::FailedPrecondition)?;
-        super::native_job_reader::start(
-            &channel,
-            self,
-            super::native_job_response::RawResponse::new(incoming, binding.stream_id()),
-            scope,
-        )
+            .ok_or(WorkerConnectionError::FailedPrecondition)?
+            .open_raw_unopened(self)
     }
     /// Stop and really join the existing four roles. This is only a local
     /// Reader join, never Worker/VM/source/End/Released/account-zero evidence.

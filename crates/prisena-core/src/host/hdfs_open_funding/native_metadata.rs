@@ -27,15 +27,6 @@ pub(crate) struct NativeJobEventControlsRetired {
     _private: (),
 }
 impl NativeJobEventControlsRetired {
-    #[cfg(all(
-        feature = "host-test-support",
-        feature = "hdfs-reader-test-barriers",
-        target_os = "macos"
-    ))]
-    pub(crate) fn ledger_only_raw_financial_fixture() -> Self {
-        Self { _private: () }
-    }
-
     pub(crate) fn from_physical_bridge(
         _physical: crate::host::native_job_event_bridge::NativeJobEventPhysicalReceipt,
     ) -> Self {

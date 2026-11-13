@@ -16,9 +16,8 @@ pub struct NativeRawJobsFinancialOriginal {
     retired: bool,
 }
 impl NativeRawJobsFinancialOriginal {
-    /// Existing aggregate/root/Original only. Exact raw structural wholeplan
-    /// is reserved before its real constructors. Event domain is ledger-only:
-    /// no Event scope/Source was constructed and this is not its physical proof.
+    /// Reserve the exact epoch structure independently of the fixture's
+    /// immutable-header original, before constructing the actual raw channel.
     pub fn prepare(connection: WorkerConnection) -> Result<Self, E> {
         let aggregate = HdfsAggregate::global();
         let root = aggregate.begin_root().map_err(|_| E::CapacityExceeded)?;
@@ -51,20 +50,7 @@ impl NativeRawJobsFinancialOriginal {
             &actual,
         )?);
         let seed=actual.with_native_runtime_for_financial_fixture(|handle|unsafe{crate::connection_registry::hdfs_access::supervisor::process::HdfsHostRuntime::prepare_connection_seed(handle)})?;
-        let original = fixture.original.as_ref().ok_or(E::FailedPrecondition)?;
-        let capacity = raw_channel::future_capacity_bytes()?;
-        original
-            .install_native_job_event_future(NativeJobEventFuturePlan {
-                capacity: Layout::from_size_align(capacity, 1).map_err(|_| E::CapacityExceeded)?,
-                ipc_bytes: 0,
-            })
-            .map_err(|_| E::CapacityExceeded)?;
-        let pair = raw_channel::prepare(original)?;
-        // This SAME production rawscope/keeper never gets Source authority.
-        // Its separate event domain was not constructed by this component.
-        original.native_job_event_controls_gone(
-            crate::host::NativeJobEventControlsRetired::ledger_only_raw_financial_fixture(),
-        );
+        let pair = crate::host::connection_control_worker::prepare_financial_raw_channel()?;
         unsafe { actual.prepare_native_raw_jobs_financial_fixture(pair, seed) }?;
         drop(actual);
         Ok(fixture)
@@ -100,9 +86,9 @@ impl NativeRawJobsFinancialOriginal {
         self.prepared_header = Some(prepared);
         Ok(())
     }
-    /// End only this fixture's genuine first-constructor admission window.
-    /// Already registered structural future and already issued Stage loan live
-    /// to their realphysicalexit; no subsequent source/Task/body is authorized.
+    /// End this fixture's original admission window. The issued Stage loan
+    /// stays live through physical retirement. The channel opener and reader
+    /// use the independently prepaid epoch structure.
     pub fn seal_constructor_window(&mut self) -> Result<(), E> {
         if self.prepared_header.is_none() {
             return Err(E::FailedPrecondition);
@@ -114,6 +100,16 @@ impl NativeRawJobsFinancialOriginal {
         self.sealed = true;
         Ok(())
     }
+    pub fn start(&self) -> Result<(), E> {
+        if !self.sealed {
+            return Err(E::FailedPrecondition);
+        }
+        self.host
+            .as_ref()
+            .ok_or(E::FailedPrecondition)?
+            .start_raw_jobs()
+    }
+
     pub fn connection(&self) -> Arc<WorkerConnection> {
         self.host.as_ref().expect("financial Host root").alias()
     }
