@@ -840,6 +840,21 @@ impl NativeReaderIntentionCapture {
             // and current source can permit the ordinary metadata completion.
             super::native_execution::run(owner, native, job, self.task, self.registry, context)
         })();
+        match &result {
+            Ok(()) => submitted.state = SubmittedState::Completed,
+            Err(error) if ack_prepared => {
+                submitted.funding.stop_after_accepted_failure();
+                #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+                context.finish_test_evidence_if_missing();
+                // The live recipient must receive the paid failure before
+                // withheld-ACK cleanup can wait for its terminal generation to
+                // retire. On the ordinary path this also precedes Worker cancel.
+                metadata.refused(error);
+                submitted.state = SubmittedState::FailureOffered;
+                *failure_offered = true;
+            }
+            Err(_) => {}
+        }
         #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
         if let (Some(plan), Some(owner)) = (cleanup_plan, cleanup_owner) {
             match plan.finish(&owner, &submitted.job, context, ack_prepared) {
@@ -862,20 +877,6 @@ impl NativeReaderIntentionCapture {
                     return Err(error);
                 }
             }
-        }
-        match &result {
-            Ok(()) => submitted.state = SubmittedState::Completed,
-            Err(error) if ack_prepared => {
-                submitted.funding.stop_after_accepted_failure();
-                #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
-                context.finish_test_evidence_if_missing();
-                // Offer the paid failure before the Worker cancel can publish a
-                // different terminal. Actual recipient loss still fences it.
-                metadata.refused(error);
-                submitted.state = SubmittedState::FailureOffered;
-                *failure_offered = true;
-            }
-            Err(_) => {}
         }
         result
     }
