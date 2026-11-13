@@ -263,6 +263,29 @@ fn returned(account: &OperationAccount, baseline: Live) {
     assert!(!account.snapshot().accounting_fault);
     assert!(!HdfsAggregate::global().snapshot().accounting_fault);
 }
+
+// Tokio can report JoinHandle readiness before its scheduler releases the
+// actual Task Cell. Keep the immediate checks for unused payments and wait
+// for the real physical fact in tests that have joined a running task.
+fn await_physical_fact(mut observed: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !observed() {
+        assert!(
+            Instant::now() < deadline,
+            "runner physical retirement did not arrive"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+fn returned_after_task_free(account: &OperationAccount, baseline: Live) {
+    await_physical_fact(|| {
+        let snapshot = account.snapshot();
+        assert!(!snapshot.accounting_fault);
+        snapshot.live == baseline
+    });
+    returned(account, baseline);
+}
 async fn until_count(value: &AtomicUsize, wanted: usize) {
     tokio::time::timeout(Duration::from_secs(5), async {
         while value.load(Ordering::SeqCst) != wanted {
@@ -319,6 +342,7 @@ fn pre_ack_task_has_no_job_and_refunds_only_after_real_join_and_last_control_ali
                 runners.drive_one().await.unwrap();
                 assert_eq!(request.finish().await, Ok(()));
                 assert!(runners.is_drained());
+                await_physical_fact(|| alias.test_has_physical_retirement());
                 let before_replay = account.snapshot().live;
                 assert!(matches!(
                     alias.physical_retired(ReaderOriginalTaskRetired {
@@ -334,7 +358,7 @@ fn pre_ack_task_has_no_job_and_refunds_only_after_real_join_and_last_control_ali
                     "the joined task's actual shared control alias still owns its debit"
                 );
                 drop(alias);
-                returned(&account, baseline);
+                returned_after_task_free(&account, baseline);
             }
         })
         .unwrap();
@@ -454,7 +478,7 @@ fn four_real_blocking_runners_leave_io_and_independent_vault_executor_driving_an
             }
             for (account, baseline, observer) in fixtures {
                 drop(observer);
-                returned(&account, baseline);
+                returned_after_task_free(&account, baseline);
             }
             assert!(runners.is_drained());
         })
@@ -503,7 +527,7 @@ fn requester_drop_and_shutdown_still_observe_real_joins_before_refund() {
                     runners.drive_one().await.unwrap();
                 }
                 drop(observer);
-                returned(&account, baseline);
+                returned_after_task_free(&account, baseline);
             }
         })
         .unwrap();
@@ -704,7 +728,7 @@ fn ambiguous_submission_cancels_and_drains_existing_work_before_quarantining_mis
                 );
                 assert_eq!(request.finish().await, Err(ReaderRunnerFailure::Canceled));
                 drop(observer);
-                returned(&known, baseline);
+                returned_after_task_free(&known, baseline);
                 drop(unknown_observer);
                 assert!(
                     unknown.snapshot().live.tasks > unknown_baseline.tasks,
@@ -791,7 +815,7 @@ fn runtime_drop_retains_async_and_same_runtime_owners_without_panicking() {
                 .unwrap();
             assert!(runners.is_drained());
             drop(observer);
-            returned(&account, before);
+            returned_after_task_free(&account, before);
             drop(runners);
             outer.block_on(async { drop(runtime) });
         } else if mode == "same-pool" {
@@ -1118,7 +1142,7 @@ fn retained_current_task_uses_existing_join_and_last_actual_control_alias() {
     assert!(runners.is_drained());
     assert_eq!(account.snapshot().live.tasks, baseline.tasks + 1);
     drop(alias);
-    returned(&account, baseline);
+    returned_after_task_free(&account, baseline);
 }
 #[test]
 fn retained_current_shares_four_slots_and_cancel_closes_same_original() {
@@ -1178,7 +1202,7 @@ fn retained_current_shares_four_slots_and_cancel_closes_same_original() {
         .unwrap();
     assert!(runners.is_drained());
     for (owner, baseline) in owners.iter().zip(baselines) {
-        returned(owner.preparation_account(), baseline);
+        returned_after_task_free(owner.preparation_account(), baseline);
     }
 }
 
@@ -1249,7 +1273,7 @@ fn native_metadata_cancel_transfer_keeps_debt_until_real_join() {
                 "actual task alias still holds joined debt"
             );
             drop(alias);
-            returned(&account, baseline);
+            returned_after_task_free(&account, baseline);
         })
         .unwrap();
 }
@@ -1311,7 +1335,7 @@ fn native_metadata_cancel_transfer_rejects_foreign_task_without_credit() {
             runners.drive_one().await.unwrap();
             assert!(runners.is_drained());
             drop(alias);
-            returned(&account, baseline);
+            returned_after_task_free(&account, baseline);
             drop(foreign_task);
             drop(foreign);
         })
@@ -1391,7 +1415,7 @@ fn native_metadata_ack_disarms_only_same_task_cancellation_owner() {
                 runners.drive_one().await.unwrap();
                 assert!(runners.is_drained());
                 drop(alias);
-                returned(&account, baseline);
+                returned_after_task_free(&account, baseline);
                 drop(foreign_task);
                 drop(foreign);
             }

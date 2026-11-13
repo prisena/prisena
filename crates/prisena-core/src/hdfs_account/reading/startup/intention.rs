@@ -251,6 +251,11 @@ impl OriginalReaderHostTask {
         state.possible = true;
         Ok(())
     }
+    #[cfg(test)]
+    pub(crate) fn test_has_physical_retirement(&self) -> bool {
+        self.0.state().retired.is_some()
+    }
+
     pub(crate) fn physical_retired(&self, proof: ReaderOriginalTaskRetired) -> BudgetResult<()> {
         let mut state = self.0.state();
         if state.fault {
