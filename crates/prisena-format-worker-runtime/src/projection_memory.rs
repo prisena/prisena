@@ -612,6 +612,12 @@ impl RetainedProjectionContext {
         Arc::ptr_eq(&self.operation.ledger, &other.operation.ledger)
             && self.operation.operation == other.operation.operation
     }
+    pub(crate) fn uses_factory_ledger(
+        &self,
+        payment: &connection_base::NativeConnectionBaseLoan,
+    ) -> bool {
+        payment.uses_ledger(&self.operation.ledger)
+    }
     pub(crate) fn issued_permit(&self, permit: &RetainedProjectionPermit) -> bool {
         Arc::ptr_eq(&self.operation.ledger, &permit.inner.ledger)
             && self.operation.operation == permit.inner.operation

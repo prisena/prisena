@@ -32,7 +32,7 @@ pub use native_hdfs_context::{
 };
 mod native_hdfs_base;
 pub use native_hdfs_base::{
-    NativeHdfsBaseCensus, NativeHdfsBaseOwner, NativeHdfsBaseRetireRefused,
+    NativeFactoryBase, NativeHdfsBaseCensus, NativeHdfsBaseOwner, NativeHdfsBaseRetireRefused,
     NativeHdfsBaseRetirement, NativeHdfsBaseRoot, NativeHdfsBaseSourceLayouts,
     NativeHdfsBaseTracker, NativeHdfsBaseUse, NativeProjectionBaseUse,
 };

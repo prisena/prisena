@@ -403,6 +403,23 @@ pub trait DefaultFormatAdapter: Send + Sync + 'static {
         )
     }
 
+    /// Selected native factory hooks, implemented only by the typed Parquet root.
+    fn install_native_factory_root(
+        &self,
+        _base: &prisena_format_worker_runtime::NativeFactoryBase<'_>,
+    ) -> Result<(), prisena_format_worker_runtime::HdfsExecutionError> {
+        Err(prisena_format_worker_runtime::HdfsExecutionError::Authority)
+    }
+
+    fn native_factory_root_layouts(
+        &self,
+    ) -> Result<
+        prisena_format_worker_runtime::NativeHdfsBaseSourceLayouts,
+        prisena_format_worker_runtime::HdfsExecutionError,
+    > {
+        Err(prisena_format_worker_runtime::HdfsExecutionError::Authority)
+    }
+
     /// Adopt only the actual generated typed native root under this exact Job.
     fn adopt_hdfs_native_base(
         &self,

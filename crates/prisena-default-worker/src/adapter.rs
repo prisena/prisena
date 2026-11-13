@@ -61,6 +61,21 @@ impl WorkerAssembly {
         self.adapter.clone()
     }
 
+    pub(crate) fn native_factory_layouts(
+        &self,
+    ) -> Result<[prisena_format_worker_runtime::NativeHdfsBaseSourceLayouts; 3], HdfsExecutionError>
+    {
+        Ok([
+            self.adapter.native_hdfs_source_layouts()?,
+            self.adapter.adapter.native_factory_root_layouts()?,
+            self.adapter
+                .hdfs_admission
+                .as_ref()
+                .ok_or(HdfsExecutionError::Authority)?
+                .native_hdfs_source_layouts()?,
+        ])
+    }
+
     /// Called only after the actual native runtime's successful joined return.
     pub(crate) fn retire_joined(self) -> Result<(), HdfsExecutionError> {
         let Self {
@@ -223,6 +238,19 @@ impl AssembledAdapter {
 }
 
 impl FormatWorkerAdapter for AssembledAdapter {
+    fn install_native_factory_roots(
+        &self,
+        base: &prisena_format_worker_runtime::NativeFactoryBase<'_>,
+    ) -> Result<(), HdfsExecutionError> {
+        let admission = self
+            .hdfs_admission
+            .as_ref()
+            .ok_or(HdfsExecutionError::Authority)?;
+        self.install_native_factory_base(base, "outer")?;
+        self.adapter.install_native_factory_root(base)?;
+        admission.install_native_factory_base(base, "admission")
+    }
+
     fn execute_hdfs_open(
         &self,
         mut job: AdapterJob,

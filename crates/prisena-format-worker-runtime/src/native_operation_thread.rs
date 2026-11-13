@@ -40,7 +40,7 @@ impl OperationThread {
             .map(Self::Ordinary)
             .map_err(|_| crate::NativeWorkerProcessError::new("operationRuntime", "thread"))
     }
-    pub(crate) fn join(self) -> Result<(), crate::GrpcRuntimeError> {
+    pub(crate) fn join(self) -> Result<ProcessServeExit, crate::GrpcRuntimeError> {
         let exit = match self {
             Self::Ordinary(handle) => handle
                 .join()
@@ -56,7 +56,7 @@ impl OperationThread {
                 result?
             }
         };
-        exit.finish_after_operation_thread()
+        Ok(exit)
     }
 }
 /// Exact fixed operation role; quantities only, no source/permission/price.

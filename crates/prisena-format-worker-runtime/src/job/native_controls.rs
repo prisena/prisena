@@ -949,6 +949,11 @@ impl JobRuntime {
                 }
             }
         }
+        // Explicit Discard/Release is awaited on the raw channel's own
+        // driver. Advance this Job's keeper here while that driver is waiting.
+        execution
+            .reap_values_for_release()
+            .map_err(|_| NativeJobEventError::Invariant)?;
         let usage = execution.usage();
         if usage.fault {
             return Err(NativeJobEventError::Invariant);
@@ -1198,6 +1203,88 @@ mod release_wait_tests {
             drop(value.payment);
         }
     }
+
+    struct KeeperAlias(Option<LateOwner>);
+
+    impl crate::OriginalValueRetirement for KeeperAlias {
+        fn try_retire(&mut self) -> bool {
+            let value = self.0.as_ref().and_then(|owner| owner.0.as_ref());
+            if value.is_some_and(|value| Arc::strong_count(value) != 1) {
+                return false;
+            }
+            drop(self.0.take());
+            true
+        }
+    }
+
+    #[test]
+    fn an_explicit_release_advances_the_same_original_value_keeper() {
+        use prisena_format_plugin_contract::reader_retirement::Role;
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let ((owner, handle, changed), actor, alias) = tokio::task::spawn_blocking(|| {
+                let original = crate::hdfs_execution::tests::executing_with_changed(
+                    &crate::hdfs_execution::tests::info(),
+                );
+                let payment = original
+                    .1
+                    .reserve_retained(Layout::new::<LateValue>())
+                    .unwrap();
+                let value = Arc::new(LateValue {
+                    bytes: Box::new([7; 32]),
+                    payment,
+                });
+                let alias = LateOwner(Some(value.clone()));
+                let actor = original
+                    .0
+                    .take_prepared_retirement(Role::Format)
+                    .unwrap()
+                    .unwrap();
+                original
+                    .1
+                    .retain_original_value(KeeperAlias(Some(LateOwner(Some(value)))))
+                    .unwrap();
+                (original, actor, alias)
+            })
+            .await
+            .unwrap();
+            owner.close_after_actual_join().unwrap();
+            owner.producer_joined().unwrap();
+
+            let deadline = tokio::time::Instant::now() - Duration::from_millis(1);
+            let mut alias = Some(alias);
+            let result = tokio::time::timeout(
+                Duration::from_millis(100),
+                wait_native_release(
+                    deadline,
+                    &changed,
+                    |_| {
+                        drop(alias.take());
+                        handle
+                            .reap_values_for_release()
+                            .map_err(|_| NativeJobEventError::Invariant)?;
+                        Ok(handle.usage().values_bytes == 0)
+                    },
+                    || Ok(handle.usage().producer_joined),
+                ),
+            )
+            .await;
+            let settled = matches!(result, Ok(Ok(())));
+            // Always consume the real keeper, including on the red path.
+            assert!(!actor.reap_value().unwrap());
+            assert_eq!(handle.usage().values_bytes, 0);
+            assert!(!handle.usage().fault);
+            assert!(
+                settled,
+                "the explicit Release loop must advance its own value keeper"
+            );
+        });
+    }
+
     struct CallbackResult {
         owner: crate::hdfs_execution::HdfsExecutionOwner,
         handle: crate::HdfsExecutionHandle,

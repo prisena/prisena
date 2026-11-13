@@ -118,6 +118,88 @@ fn lazy_controls_are_absent_at_factory_and_exact_cap_same_original_reuse_needs_n
     owner.into_retirement().retire_after_join().unwrap();
     assert_eq!(memory.usage().reserved, 0);
 }
+
+#[test]
+fn one_worker_factory_base_serves_sequential_calls_and_retires_after_the_roots() {
+    use prisena_format_plugin_contract::{
+        NativeWorkerProcessSourceGrant, NativeWorkerProcessSourceRequirements,
+    };
+
+    let _serial = SERIAL.lock().unwrap();
+    let owner = new_owner(false);
+    let root = owner.alias();
+    let ledger = memory(256 * 1024);
+    let mut info = crate::hdfs_execution::tests::info();
+    info.worker_epoch = "epoch-factory".into();
+    let parts = [1024, 1024, 64 * 1024];
+    let expected = NativeWorkerProcessSourceRequirements {
+        digest: [3; 32],
+        parts,
+        shared_ipc_bytes: 512,
+    };
+    let grant = NativeWorkerProcessSourceGrant {
+        version: prisena_format_plugin_contract::worker_process_source::PROCESS_SOURCE_VERSION,
+        process_epoch: "epoch-factory".into(),
+        connection_epoch: 7,
+        launch_nonce: "a".repeat(64),
+        original_nonce: [4; 32],
+        source_profile_digest: expected.digest,
+        partition_bytes: parts.map(|n| n as u64),
+    };
+    // Component fixture supplies only the authenticated startup tuple.
+    let mut base = unsafe {
+        ledger.import_original_process_base(
+            &grant,
+            expected,
+            &grant.process_epoch,
+            7,
+            &grant.launch_nonce,
+        )
+    }
+    .unwrap();
+    let capability = NativeFactoryBase(&base);
+    let mut census = NativeHdfsBaseCensus::new();
+    root.native_hdfs_components(&mut census).unwrap();
+    drop(
+        root.tracker
+            .adopt_with(Original::Process(&capability), census)
+            .unwrap(),
+    );
+    let initial = ledger.native_base_usage().unwrap().unwrap();
+    assert_eq!(initial.loans, 1);
+
+    let (_open, execution, _) = crate::hdfs_execution::tests::executing_with_changed(&info);
+    let borrowed = root.adopt_current_native_base(&execution).unwrap();
+    borrowed.validate_mutex(&execution, &root.mutex).unwrap();
+    assert_eq!(execution.usage().values_bytes, 0);
+    drop(borrowed);
+
+    for _ in 0..70 {
+        let operation = ledger.open(CancellationToken::new()).unwrap();
+        let current = operation.context();
+        let use_ = root.adopt_current_projection_base(&current).unwrap();
+        use_.validate_mutex(&current, &root.mutex).unwrap();
+        drop(use_);
+        drop(current);
+        drop(operation);
+        assert_eq!(ledger.usage().operations, 0);
+        assert_eq!(ledger.native_base_usage().unwrap().unwrap(), initial);
+    }
+    let foreign = memory(256 * 1024).open(CancellationToken::new()).unwrap();
+    assert!(matches!(
+        root.adopt_current_projection_base(&foreign.context()),
+        Err(Error::Authority)
+    ));
+    assert_eq!(ledger.native_base_usage().unwrap().unwrap(), initial);
+
+    base.close().unwrap();
+    assert!(!base.try_retire().unwrap(), "the paid root still exists");
+    drop(root);
+    owner.into_retirement().retire_after_join().unwrap();
+    assert!(base.try_retire().unwrap());
+    assert_eq!(ledger.usage().reserved, 0);
+}
+
 #[test]
 fn actual_root_registry_and_fee_boxes_free_before_original_fee_return() {
     use crate::hdfs_execution::tests::sender_deallocation as observed;

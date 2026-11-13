@@ -315,6 +315,24 @@ impl<T: ParquetFunctions> DefaultFormatAdapter for ParquetPlugin<T> {
         self.0.project_hdfs_retained(request)
     }
 
+    fn install_native_factory_root(
+        &self,
+        base: &prisena_format_worker_runtime::NativeFactoryBase<'_>,
+    ) -> Result<(), prisena_format_worker_runtime::HdfsExecutionError> {
+        prisena_format_worker_runtime::NativeHdfsBaseRoot::install_native_factory_base(
+            self, base, "adapter",
+        )
+    }
+
+    fn native_factory_root_layouts(
+        &self,
+    ) -> Result<
+        prisena_format_worker_runtime::NativeHdfsBaseSourceLayouts,
+        prisena_format_worker_runtime::HdfsExecutionError,
+    > {
+        prisena_format_worker_runtime::NativeHdfsBaseRoot::native_hdfs_source_layouts(self)
+    }
+
     fn adopt_hdfs_native_base(
         &self,
         context: &JobExecutionContext,

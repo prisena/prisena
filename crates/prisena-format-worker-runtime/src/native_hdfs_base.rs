@@ -1,6 +1,7 @@
-//! Typed native factory roots and original-paid lazy tracking (ADR-0257).
-//! Only the existing ordinary root Arc is adopted. Every new tracking/control
-//! allocation is reserved before its constructor from the SAME original Job.
+//! Typed native factory roots, adopted by the Worker connection at startup.
+//! Existing ordinary backing is checked before native use. New tracker and
+//! control backing is prepaid by the same process base (ADR-0257/0266).
+use crate::projection_memory::connection_base::NativeConnectionBaseLoan;
 use crate::{HdfsAllocationLoan, HdfsExecutionError as Error, HdfsExecutionHandle};
 use std::{
     alloc::Layout,
@@ -114,6 +115,28 @@ pub trait NativeHdfsBaseRoot: Send + Sync + 'static {
     fn native_hdfs_tracker(&self) -> &NativeHdfsBaseTracker;
     fn native_hdfs_tracker_mut(&mut self) -> &mut NativeHdfsBaseTracker;
     fn native_hdfs_components(&self, census: &mut NativeHdfsBaseCensus) -> Result<(), Error>;
+    /// Initializes one exact typed root on the preexisting connection base.
+    /// The capability is issued only during authenticated Worker startup.
+    fn install_native_factory_base(
+        &self,
+        base: &NativeFactoryBase<'_>,
+        role: &'static str,
+    ) -> Result<(), Error> {
+        let tracker = self.native_hdfs_tracker();
+        if tracker
+            .binding
+            .is_none_or(|binding| binding.root != self as *const Self as *const () as usize)
+        {
+            return Err(Error::Authority);
+        }
+        let mut census = NativeHdfsBaseCensus::new();
+        self.native_hdfs_components(&mut census)?;
+        let layouts = self.native_hdfs_source_layouts()?;
+        base.check_layouts(role, layouts)?;
+        let _working = base.reserve(layouts.constructor_working)?;
+        drop(tracker.adopt_with(Original::Process(base), census)?);
+        Ok(())
+    }
     fn adopt_current_projection_base(
         &self,
         current: &crate::RetainedProjectionContext,
@@ -158,19 +181,66 @@ impl<T: NativeHdfsBaseRoot> RootWatch for Watch<T> {
         drop(value);
     }
 }
+/// Borrowed only while the authenticated startup debit is installed. A
+/// caller-supplied layout or operation cannot construct this capability.
+pub struct NativeFactoryBase<'a>(
+    pub(crate) &'a crate::projection_memory::connection_base::NativeConnectionBaseLease,
+);
+
+impl NativeFactoryBase<'_> {
+    fn check_layouts(&self, role: &str, layouts: NativeHdfsBaseSourceLayouts) -> Result<(), Error> {
+        use prisena_format_plugin_contract::native_source_layouts as table;
+        let family = match role {
+            "outer" => "process.factory-outer",
+            "adapter" => "process.factory-adapter",
+            "admission" => "process.factory-admission",
+            _ => return Err(Error::Authority),
+        };
+        for (kind, actual) in [
+            ("retained", layouts.retained),
+            ("working", layouts.constructor_working),
+        ] {
+            if !table::requested_layout(family, kind).is_ok_and(|row| row == Some(actual)) {
+                return Err(Error::Authority);
+            }
+        }
+        Ok(())
+    }
+    fn reserve(&self, layout: Layout) -> Result<NativeConnectionBaseLoan, Error> {
+        use prisena_format_plugin_contract::connection_control_base::StructuralSubowner::Shared;
+        // SAFETY: only the three source-checked roots call this closed family.
+        unsafe { self.0.reserve_structural(Shared, layout) }.map_err(|_| Error::Capacity)
+    }
+}
+
+#[expect(
+    clippy::large_enum_variant,
+    reason = "The independently quoted keeper holds the connection loan inline; boxing it adds another physical owner."
+)]
 enum FeePayment {
+    Process(NativeConnectionBaseLoan),
     Hdfs(HdfsAllocationLoan),
     Projection(crate::RetainedProjectionPermit),
 }
 impl FeePayment {
     fn poison_original(&self) {
         match self {
+            Self::Process(payment) => payment.poison_original(),
             Self::Hdfs(payment) => payment.poison_original(),
             Self::Projection(payment) => payment.poison_original(),
         }
     }
     fn matches(&self, original: &Original<'_>) -> bool {
         match (self, original) {
+            (Self::Process(payment), Original::Process(base)) => {
+                base.0.owns_factory_payment(payment)
+            }
+            (Self::Process(payment), Original::Hdfs(execution)) => {
+                payment.matches_factory_epoch(execution)
+            }
+            (Self::Process(payment), Original::Projection(current)) => {
+                current.uses_factory_ledger(payment)
+            }
             (Self::Hdfs(payment), Original::Hdfs(execution)) => {
                 payment.belongs_to_original(execution)
             }
@@ -182,24 +252,28 @@ impl FeePayment {
     }
 }
 enum Original<'a> {
+    Process(&'a NativeFactoryBase<'a>),
     Hdfs(&'a HdfsExecutionHandle),
     Projection(&'a crate::RetainedProjectionContext),
 }
 impl Original<'_> {
     fn check(&self) -> Result<(), Error> {
         match self {
+            Self::Process(_) => Ok(()),
             Self::Hdfs(execution) => execution.check_current(),
             Self::Projection(current) => current.checkpoint().map_err(|_| Error::Authority),
         }
     }
     fn poison(&self) {
         match self {
+            Self::Process(base) => base.0.poison_original(),
             Self::Hdfs(execution) => execution.poison_account(),
             Self::Projection(current) => current.poison_original(),
         }
     }
     fn reserve(&self, layout: Layout) -> Result<FeePayment, Error> {
         match self {
+            Self::Process(base) => base.reserve(layout).map(FeePayment::Process),
             Self::Hdfs(execution) => execution
                 .reserve_output_backing(layout)
                 .map(FeePayment::Hdfs),
@@ -353,7 +427,16 @@ impl NativeHdfsBaseTracker {
                         Arc::from_raw(existing)
                     })));
                 }
+                if matches!(&fee.payment, FeePayment::Process(_)) {
+                    // An installed process original can only serve its own
+                    // epoch. Never fall back to a foreign call's budget.
+                    return Err(Error::Authority);
+                }
                 cursor = fee.next.as_deref();
+            }
+            if matches!(original, Original::Process(_)) {
+                // Startup must precede all call adoption; no refinancing.
+                return Err(Error::Authority);
             }
         }
         // Full actual root/control and each possible racing constructor are

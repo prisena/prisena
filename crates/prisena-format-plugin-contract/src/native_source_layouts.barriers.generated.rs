@@ -7,8 +7,8 @@ pub const WORKER_JOB_POLICY_SCHEMA_SHA256: &str =
 pub const SOURCE_TEST_BARRIERS: bool = true;
 pub const SOURCE_QUERY_TEST_CONTROLS: bool = true;
 pub const SOURCE_DATA_SHA256: [u8; 32] = [
-    170, 40, 135, 255, 160, 187, 247, 221, 4, 192, 204, 211, 55, 28, 86, 2, 59, 85, 140, 48, 205,
-    182, 59, 109, 198, 198, 72, 149, 246, 148, 132, 42,
+    15, 162, 3, 125, 72, 61, 119, 234, 85, 102, 79, 9, 177, 5, 219, 163, 138, 101, 32, 131, 31,
+    243, 176, 85, 35, 74, 41, 221, 75, 208, 233, 137,
 ];
 pub const ACTUAL_JOB_BYTES: usize = 24;
 pub const ACTUAL_RESULT_BYTES: usize = 31;
@@ -818,6 +818,48 @@ pub const ROWS: &[SourceLayoutRow] = &[
         family: "open.source-root",
         role: "source-retirement",
         requested: Some((6031, 8)),
+        ipc_bytes: 0,
+        max_simultaneous: 1,
+    },
+    SourceLayoutRow {
+        family: "process.factory-adapter",
+        role: "retained",
+        requested: Some((984, 8)),
+        ipc_bytes: 0,
+        max_simultaneous: 1,
+    },
+    SourceLayoutRow {
+        family: "process.factory-adapter",
+        role: "working",
+        requested: Some((960, 8)),
+        ipc_bytes: 0,
+        max_simultaneous: 1,
+    },
+    SourceLayoutRow {
+        family: "process.factory-admission",
+        role: "retained",
+        requested: Some((1968, 8)),
+        ipc_bytes: 0,
+        max_simultaneous: 1,
+    },
+    SourceLayoutRow {
+        family: "process.factory-admission",
+        role: "working",
+        requested: Some((960, 8)),
+        ipc_bytes: 0,
+        max_simultaneous: 1,
+    },
+    SourceLayoutRow {
+        family: "process.factory-outer",
+        role: "retained",
+        requested: Some((888, 8)),
+        ipc_bytes: 0,
+        max_simultaneous: 1,
+    },
+    SourceLayoutRow {
+        family: "process.factory-outer",
+        role: "working",
+        requested: Some((960, 8)),
         ipc_bytes: 0,
         max_simultaneous: 1,
     },

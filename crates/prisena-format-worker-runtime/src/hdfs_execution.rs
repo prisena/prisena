@@ -1449,6 +1449,22 @@ impl HdfsExecutionHandle {
         actor.retain_value(value, backing)
     }
 
+    /// Run the Format role's existing value keeper after releasing this
+    /// Job's result and Session. The raw release waits on that same role.
+    pub(crate) fn reap_values_for_release(&self) -> Result<(), HdfsExecutionError> {
+        let actor = self
+            .account
+            .retirement
+            .lock()
+            .map_err(|_| HdfsExecutionError::Invariant)?
+            .weak[role_index(Role::Format)]
+        .upgrade();
+        if let Some(actor) = actor {
+            actor.reap_value()?;
+        }
+        Ok(())
+    }
+
     pub fn is_same_original(&self, other: &Self) -> bool {
         AccountRef::ptr_eq(&self.account, &other.account)
     }

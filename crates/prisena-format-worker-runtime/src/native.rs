@@ -56,6 +56,10 @@ impl NativeWorkerProcessError {
         self.subject
     }
 
+    pub fn factory_retirement_failed() -> Self {
+        Self::new("nativeBaseRetirement", "joined")
+    }
+
     pub(crate) fn new(code: &'static str, subject: &'static str) -> Self {
         Self { code, subject }
     }
@@ -77,6 +81,7 @@ pub fn run_native_worker_process(
     config: NativeWorkerProcessConfig,
     adapter: Arc<dyn FormatWorkerAdapter>,
     descriptor_arguments: Vec<OsString>,
+    retire_factory_roots: impl FnOnce() -> Result<(), NativeWorkerProcessError>,
 ) -> Result<(), NativeWorkerProcessError> {
     validate_config(&config)?;
     validate_process_envelope()?;
@@ -228,7 +233,14 @@ pub fn run_native_worker_process(
     {
         return Err(NativeWorkerProcessError::new("shutdownMismatch", "startup"));
     }
-    let clean = operation_thread.join().is_ok();
+    let clean = operation_thread
+        .join()
+        .and_then(|exit| {
+            exit.finish_after_factory_retirement(|| {
+                retire_factory_roots().map_err(|_| crate::GrpcRuntimeError::TransportFailure)
+            })
+        })
+        .is_ok();
     write_json_frame(
         &mut startup,
         &WorkerStartupStoppedV1 {

@@ -442,6 +442,14 @@ pub struct RetainedProjectionRequest {
 }
 
 pub trait FormatWorkerAdapter: Send + Sync + 'static {
+    /// Only the selected native factory has typed roots to install.
+    fn install_native_factory_roots(
+        &self,
+        _base: &crate::NativeFactoryBase<'_>,
+    ) -> Result<(), crate::HdfsExecutionError> {
+        Ok(())
+    }
+
     fn execute_hdfs_open(
         &self,
         _job: AdapterJob,

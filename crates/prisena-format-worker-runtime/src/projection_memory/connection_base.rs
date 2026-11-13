@@ -195,6 +195,12 @@ impl NativeConnectionBaseLease {
     pub(super) fn into_storage(self) -> StructuralLeaseStorage {
         self.storage
     }
+    pub(crate) fn owns_factory_payment(&self, payment: &NativeConnectionBaseLoan) -> bool {
+        payment.storage.as_ref().is_some_and(|loan| {
+            loan.identity == self.storage.identity
+                && Arc::ptr_eq(&loan.ledger.owner, &self.storage.ledger.owner)
+        })
+    }
     pub(crate) fn clone_storage(&self) -> StructuralLeaseStorage {
         self.storage.clone()
     }
@@ -393,6 +399,28 @@ impl NativeConnectionBaseLease {
     }
 }
 impl NativeConnectionBaseLoan {
+    pub(crate) fn matches_factory_epoch(&self, execution: &crate::HdfsExecutionHandle) -> bool {
+        self.storage.as_ref().is_some_and(|loan| {
+            let length = usize::from(loan.identity.worker_epoch_len);
+            execution.event_source_identity().is_ok_and(|source| {
+                loan.identity.worker_epoch.get(..length) == Some(source.worker_epoch.as_bytes())
+            })
+        })
+    }
+    pub(crate) fn uses_ledger(&self, ledger: &PayloadMemoryLedger) -> bool {
+        self.storage.as_ref().is_some_and(|loan| {
+            loan.ledger
+                .checked()
+                .is_ok_and(|owner| std::ptr::eq(owner, ledger))
+        })
+    }
+    pub(crate) fn poison_original(&self) {
+        if let Some(storage) = self.storage.as_ref()
+            && let Ok(ledger) = storage.ledger.checked()
+        {
+            let _ = ledger.update::<()>(|_| Err(PayloadMemoryError::Invariant));
+        }
+    }
     pub(super) fn into_storage(mut self) -> StructuralLoanStorage {
         self.storage.take().expect("live structural loan")
     }

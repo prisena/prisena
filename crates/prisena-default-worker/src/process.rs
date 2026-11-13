@@ -30,15 +30,21 @@ pub(crate) fn run(
     // The process is confined before it reads a request (ADR-0167); load
     // what it can no longer reach then.
     prisena_plugin_sdk::prepare_confined_process();
-    match run_native_worker_process(config, assembly.runtime_adapter(), descriptor_arguments) {
-        Ok(()) => assembly
+    let adapter = assembly.runtime_adapter();
+    let mut owner = Some(assembly);
+    let result = run_native_worker_process(config, adapter, descriptor_arguments, || {
+        owner
+            .take()
+            .expect("one actual factory owner")
             .retire_joined()
-            .map_err(|_| NativeWorkerError::new("nativeBaseRetirement", "joined")),
-        Err(error) => {
-            assembly.retain_unresolved_roots();
-            Err(NativeWorkerError::new(error.code(), error.subject()))
-        }
+            .map_err(|_| {
+                prisena_format_worker_runtime::NativeWorkerProcessError::factory_retirement_failed()
+            })
+    });
+    if let Some(owner) = owner {
+        owner.retain_unresolved_roots();
     }
+    result.map_err(|error| NativeWorkerError::new(error.code(), error.subject()))
 }
 
 fn parquet_hdfs_predecode(

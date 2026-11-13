@@ -1199,6 +1199,10 @@ function renderDeclaration(manifest: PluginManifest): string {
       + "fn project_hdfs_retained(&self, request: RetainedProjectionRequest) -> prisena_format_worker_runtime::OwnedHdfsProjectionOutcome { self.0.project_hdfs_retained(request) }\n\n";
   }
   if (reader) {
+    output += "fn install_native_factory_root(&self, base: &prisena_format_worker_runtime::NativeFactoryBase<'_>) -> Result<(), prisena_format_worker_runtime::HdfsExecutionError> {\n"
+      + "prisena_format_worker_runtime::NativeHdfsBaseRoot::install_native_factory_base(self, base, \"adapter\")\n}\n\n"
+      + "fn native_factory_root_layouts(&self) -> Result<prisena_format_worker_runtime::NativeHdfsBaseSourceLayouts, prisena_format_worker_runtime::HdfsExecutionError> {\n"
+      + "prisena_format_worker_runtime::NativeHdfsBaseRoot::native_hdfs_source_layouts(self)\n}\n\n";
     output += "fn adopt_hdfs_native_base(&self, context: &JobExecutionContext, execution: &prisena_format_worker_runtime::HdfsExecutionHandle) -> Result<prisena_format_worker_runtime::NativeHdfsBaseUse, prisena_format_worker_runtime::HdfsExecutionError> {\n"
       + "context.validate_original_hdfs_execution(execution)?;\n"
       + "prisena_format_worker_runtime::NativeHdfsBaseRoot::adopt_current_native_base(self, execution)\n}\n\n"

@@ -390,6 +390,9 @@ impl GrpcWorkerRuntime {
                     )
                 }
                 .map_err(|_| GrpcRuntimeError::InvalidConfiguration)?;
+                self.adapter
+                    .install_native_factory_roots(&crate::NativeFactoryBase(&base))
+                    .map_err(|_| GrpcRuntimeError::InvalidConfiguration)?;
                 let mut pending=crate::projection_memory::NativeConnectionBaseCustody::new(crate::projection_memory::connection_base::NativeConnectionBaseLease::from_storage(base.clone_storage()));
                 pending
                     .prepare_source_scopes()
@@ -2588,8 +2591,15 @@ pub(crate) struct ProcessServeExit {
 }
 impl ProcessServeExit {
     pub(crate) fn finish_after_operation_thread(self) -> Result<(), GrpcRuntimeError> {
-        self.result
-            .and(self.custody.finish_after_runtime(self.drain))
+        self.finish_after_factory_retirement(|| Ok(()))
+    }
+    pub(crate) fn finish_after_factory_retirement(
+        self,
+        retire_roots: impl FnOnce() -> Result<(), GrpcRuntimeError>,
+    ) -> Result<(), GrpcRuntimeError> {
+        self.result?;
+        retire_roots()?;
+        self.custody.finish_after_runtime(self.drain)
     }
 }
 

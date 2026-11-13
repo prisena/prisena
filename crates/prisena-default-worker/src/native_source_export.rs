@@ -202,6 +202,29 @@ pub(super) fn report_json() -> Result<String, super::NativeWorkerError> {
     let host_layouts: [Layout; 10] = layouts
         .try_into()
         .map_err(|_| super::NativeWorkerError::new("sourceQuantities", "host-count"))?;
+    #[cfg(all(feature = "plugin-parquet", feature = "hdfs-funded-capture"))]
+    {
+        let platform = super::native_platform();
+        let plugin = super::compiled_plugins()
+            .into_iter()
+            .find(|plugin| plugin.id() == "parquet")
+            .ok_or_else(|| super::NativeWorkerError::new("sourceQuantities", "factory"))?;
+        let assembly = plugin.assemble(&platform)?;
+        let factories = assembly
+            .native_factory_layouts()
+            .map_err(|_| super::NativeWorkerError::new("sourceQuantities", "factory"))?;
+        for (family, layout) in [
+            "process.factory-outer",
+            "process.factory-adapter",
+            "process.factory-admission",
+        ]
+        .into_iter()
+        .zip(factories)
+        {
+            rows.push(row(family, "retained", layout.retained));
+            rows.push(row(family, "working", layout.constructor_working));
+        }
+    }
     let process_raw = prisena_format_worker_runtime::native_worker_process_source_raw_inputs()
         .map_err(|_| super::NativeWorkerError::new("sourceQuantities", "process-raw"))?;
     for (role, layout) in ["builder-value", "default-name-closure-arc"]
