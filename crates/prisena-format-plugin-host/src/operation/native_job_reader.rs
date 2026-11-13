@@ -1,9 +1,8 @@
 //! The same existing Jobs thread and raw reader, with concrete named captures.
 //! Working Layouts are source facts, not complete platform/native qualification.
 use super::{
-    ConnectionInner, WorkerConnection, WorkerConnectionError as E,
-    job_channel::JobChannel,
-    native_job_response::{RawResponse, ResponseReader},
+    ConnectionInner, WorkerConnection, WorkerConnectionError as E, job_channel::JobChannel,
+    native_job_response::RawResponse,
 };
 use bytes::native_funding::{RequestedLayout, Role, ScopeRef};
 use prisena_format_plugin_contract::grpc_wire::CallContext;
@@ -12,7 +11,7 @@ use std::{
     sync::{Arc, Weak},
     time::Duration,
 };
-use tokio::runtime::Runtime;
+use tokio::{runtime::Runtime, sync::Notify};
 use tokio_util::sync::CancellationToken;
 pub(super) struct RawJobReaderWork {
     stream: RawResponse,
@@ -94,30 +93,18 @@ async fn run(work: Option<RawJobReaderWork>) {
         return;
     };
     let ended = loop {
-        let changed = work.reader.retirement_changed.notified();
-        tokio::pin!(changed);
-        let notify_identity =
-            (&work.reader.retirement_changed as *const tokio::sync::Notify) as usize;
-        super::source_thread::financial_observe(10, notify_identity, 0, 0, 0);
-        changed.as_mut().enable();
-        super::source_thread::financial_observe(11, notify_identity, 0, 0, 0);
-        let control_wait = match work.reader.drain_retirements(&work.connection) {
-            Ok(wait) => wait,
-            Err(error) => break Some(error),
-        };
-        let recheck = async {
-            if control_wait {
-                tokio::time::sleep(Duration::from_millis(25)).await;
-            } else {
-                std::future::pending::<()>().await;
-            }
-        };
-        let event = tokio::select! {
-            ()=work.stop.cancelled()=>break None,
-            ()=changed=>continue,
-            ()=recheck=>continue,
-            event=work.stream.next_event(&work.reader)=>event,
-        };
+        let event = read_with_retirements(
+            async {
+                work.stream
+                    .message(&work.reader)
+                    .await
+                    .map_err(|_| E::WorkerLost)
+            },
+            &work.reader.retirement_changed,
+            &work.stop,
+            || work.reader.drain_retirements(&work.connection),
+        )
+        .await;
         match event {
             Ok(Some(event)) => match work.reader.deliver_incoming(event, &work.context) {
                 Ok(true) => {
@@ -129,7 +116,8 @@ async fn run(work: Option<RawJobReaderWork>) {
                 Ok(false) => {}
                 Err(error) => break Some(error),
             },
-            Ok(None) | Err(_) => break Some(E::WorkerLost),
+            Ok(None) => break None,
+            Err(error) => break Some(error),
         }
     };
     if ended.is_some()
@@ -146,6 +134,39 @@ async fn run(work: Option<RawJobReaderWork>) {
     work.changes.send_modify(|count| *count += 1);
     super::source_thread::financial_observe(13, identity, 0, 0, 0);
 }
+/// A raw read may already have consumed part of a frame when retirement
+/// wakes this thread. Preserve that read while servicing the descriptor lane.
+async fn read_with_retirements<T>(
+    read: impl std::future::Future<Output = Result<T, E>>,
+    retirements: &Notify,
+    stop: &CancellationToken,
+    mut drain: impl FnMut() -> Result<bool, E>,
+) -> Result<Option<T>, E> {
+    tokio::pin!(read);
+    loop {
+        let changed = retirements.notified();
+        tokio::pin!(changed);
+        let identity = (retirements as *const Notify) as usize;
+        super::source_thread::financial_observe(10, identity, 0, 0, 0);
+        changed.as_mut().enable();
+        super::source_thread::financial_observe(11, identity, 0, 0, 0);
+        let control_wait = drain()?;
+        let recheck = async {
+            if control_wait {
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            } else {
+                std::future::pending::<()>().await;
+            }
+        };
+        tokio::select! {
+            () = stop.cancelled() => return Ok(None),
+            () = changed => {},
+            () = recheck => {},
+            value = &mut read => return value.map(Some),
+        }
+    }
+}
+
 pub(super) fn start(
     channel: &Arc<JobChannel>,
     actual: &WorkerConnection,
@@ -185,4 +206,46 @@ pub(super) fn start(
         .inner
         .native_host_threads
         .start_source_jobs(work, scope, fee)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{cell::Cell, future::poll_fn, task::Poll};
+
+    #[tokio::test]
+    async fn retirement_wake_preserves_a_partially_read_event() {
+        let retirements = Notify::new();
+        let stop = CancellationToken::new();
+        let bytes_consumed = Cell::new(0);
+        let descriptor_drained = Cell::new(false);
+        let read = async {
+            // The parser has consumed a prefix. The reverse descriptor has
+            // to be serviced before the next fragment can arrive.
+            bytes_consumed.set(bytes_consumed.get() + 1);
+            retirements.notify_one();
+            poll_fn(|_| {
+                if descriptor_drained.get() {
+                    Poll::Ready(())
+                } else {
+                    Poll::Pending
+                }
+            })
+            .await;
+            bytes_consumed.set(bytes_consumed.get() + 1);
+            Ok(())
+        };
+
+        let result = read_with_retirements(read, &retirements, &stop, || {
+            if bytes_consumed.get() != 0 {
+                descriptor_drained.set(true);
+            }
+            Ok(false)
+        })
+        .await;
+
+        assert_eq!(result, Ok(Some(())));
+        assert!(descriptor_drained.get());
+        assert_eq!(bytes_consumed.get(), 2);
+    }
 }
