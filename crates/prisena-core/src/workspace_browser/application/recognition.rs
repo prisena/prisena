@@ -39,6 +39,8 @@ pub(super) enum Recognizer {
     Sftp(RemoteRecognition),
     /// Declared extensions of the absolute server path only; no FTPS read.
     Ftps(RemoteRecognition),
+    /// Offline declared Reader file extensions, never magic/NN/DN IO.
+    Hdfs(RemoteRecognition),
 }
 impl Recognizer {
     fn layout_catalog(&self) -> Option<&prisena_format_plugin_host::RecognitionCatalog> {
@@ -47,6 +49,7 @@ impl Recognizer {
             Self::S3(recognizer) | Self::Sftp(recognizer) | Self::Ftps(recognizer) => {
                 recognizer.directory_layout_catalog()
             }
+            Self::Hdfs(_) => None,
         }
     }
     fn marker_fds(&self) -> u32 {
@@ -58,9 +61,10 @@ impl Recognizer {
     fn version(&self) -> [u8; 32] {
         match self {
             Self::Local(recognizer) => recognizer.rule_version(),
-            Self::S3(recognizer) | Self::Sftp(recognizer) | Self::Ftps(recognizer) => {
-                recognizer.rule_version()
-            }
+            Self::S3(recognizer)
+            | Self::Sftp(recognizer)
+            | Self::Ftps(recognizer)
+            | Self::Hdfs(recognizer) => recognizer.rule_version(),
         }
     }
 }
@@ -346,6 +350,17 @@ impl ApplicationBrowser {
     }
 }
 
+/// Only the selected native file path is considered. The HDFS background
+/// scheduler still refuses recognition; this performs no body/namespace IO.
+pub(super) fn explicit_hdfs_file_hint(
+    recognizer: Option<&Recognizer>,
+    entry: &EntryWitness,
+) -> Option<BrowserRecognition> {
+    let recognizer = recognizer.filter(|r| matches!(r, Recognizer::Hdfs(_)))?;
+    (entry.native.kind == BrowserEntryKind::File)
+        .then(|| recognize_one(recognizer, None, None, entry))
+}
+
 fn recognize_one(
     recognizer: &Recognizer,
     root: Option<&Arc<RootHandle>>,
@@ -372,7 +387,8 @@ fn recognize_one(
         }
         Recognizer::S3(recognizer)
         | Recognizer::Sftp(recognizer)
-        | Recognizer::Ftps(recognizer) => recognizer.recognize(
+        | Recognizer::Ftps(recognizer)
+        | Recognizer::Hdfs(recognizer) => recognizer.recognize(
             std::str::from_utf8(entry.locator.bytes()).unwrap_or_default(),
             if entry.native.kind == BrowserEntryKind::File {
                 WorkspaceStructuralKind::File

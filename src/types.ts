@@ -474,9 +474,11 @@ export interface OpeningTarget {
   replay: OpeningReplay | null;
 }
 
-/** Explorer display hints and placement; only `copy` crosses to native. */
+/** Explorer placement and format choice; source intention uses the generated Rust type. */
 export interface StorageBrowserOpenOptions {
   copy?: BrowserSourceCopy;
+  intent?: import("./generated/wire/types").BrowserSourceIntent;
+  formatId?: FormatId;
   sourceName?: string;
   copyServer?: string;
   targetKind?: TargetKind;

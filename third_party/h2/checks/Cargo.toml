@@ -1,0 +1,77 @@
+[package]
+name = "prisena-h2-bootstrap-checks"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.98.1"
+publish = false
+
+[workspace]
+
+[dependencies]
+http = "=1.4.2"
+h2={path=".."}
+bytes = "=1.12.1"
+tokio = { version = "=1.53.1", features = ["rt-multi-thread", "macros", "io-util", "sync", "time", "net"] }
+
+# Version constraints only. This deliberately inactive target adds no active
+# dependency/features to the supported macOS/Linux harness. Cargo resolves all
+# target dependency versions into one lock, so transitive choices stay at the
+# actual application's immutable graph rather than the newest registry cache.
+[target.'cfg(target_os = "none")'.dependencies]
+app_graph_allocator_api2_0_2_21 = { package = "allocator-api2", version = "=0.2.21", default-features = false }
+app_graph_atomic_waker_1_1_2 = { package = "atomic-waker", version = "=1.1.2", default-features = false }
+app_graph_bitflags_2_13_1 = { package = "bitflags", version = "=2.13.1", default-features = false }
+app_graph_cfg_if_1_0_4 = { package = "cfg-if", version = "=1.0.4", default-features = false }
+app_graph_equivalent_1_0_2 = { package = "equivalent", version = "=1.0.2", default-features = false }
+app_graph_errno_0_3_14 = { package = "errno", version = "=0.3.14", default-features = false }
+app_graph_fnv_1_0_7 = { package = "fnv", version = "=1.0.7", default-features = false }
+app_graph_foldhash_0_2_0 = { package = "foldhash", version = "=0.2.0", default-features = false }
+app_graph_futures_channel_0_3_33 = { package = "futures-channel", version = "=0.3.33", default-features = false }
+app_graph_futures_core_0_3_33 = { package = "futures-core", version = "=0.3.33", default-features = false }
+app_graph_futures_io_0_3_33 = { package = "futures-io", version = "=0.3.33", default-features = false }
+app_graph_futures_macro_0_3_33 = { package = "futures-macro", version = "=0.3.33", default-features = false }
+app_graph_futures_sink_0_3_33 = { package = "futures-sink", version = "=0.3.33", default-features = false }
+app_graph_futures_task_0_3_33 = { package = "futures-task", version = "=0.3.33", default-features = false }
+app_graph_futures_util_0_3_33 = { package = "futures-util", version = "=0.3.33", default-features = false }
+app_graph_hashbrown_0_17_1 = { package = "hashbrown", version = "=0.17.1", default-features = false }
+http = { package = "http", version = "=1.4.2", default-features = false }
+app_graph_indexmap_2_14_0 = { package = "indexmap", version = "=2.14.0", default-features = false }
+app_graph_itoa_1_0_18 = { package = "itoa", version = "=1.0.18", default-features = false }
+app_graph_libc_0_2_189 = { package = "libc", version = "=0.2.189", default-features = false }
+app_graph_lock_api_0_4_14 = { package = "lock_api", version = "=0.4.14", default-features = false }
+app_graph_log_0_4_33 = { package = "log", version = "=0.4.33", default-features = false }
+app_graph_memchr_2_8_3 = { package = "memchr", version = "=2.8.3", default-features = false }
+app_graph_mio_1_2_2 = { package = "mio", version = "=1.2.2", default-features = false }
+app_graph_once_cell_1_21_4 = { package = "once_cell", version = "=1.21.4", default-features = false }
+app_graph_parking_lot_0_12_5 = { package = "parking_lot", version = "=0.12.5", default-features = false }
+app_graph_parking_lot_core_0_9_12 = { package = "parking_lot_core", version = "=0.9.12", default-features = false }
+app_graph_pin_project_lite_0_2_17 = { package = "pin-project-lite", version = "=0.2.17", default-features = false }
+app_graph_proc_macro2_1_0_107 = { package = "proc-macro2", version = "=1.0.107", default-features = false }
+app_graph_quote_1_0_47 = { package = "quote", version = "=1.0.47", default-features = false }
+app_graph_redox_syscall_0_5_18 = { package = "redox_syscall", version = "=0.5.18", default-features = false }
+app_graph_scopeguard_1_2_0 = { package = "scopeguard", version = "=1.2.0", default-features = false }
+app_graph_serde_1_0_229 = { package = "serde", version = "=1.0.229", default-features = false }
+app_graph_serde_core_1_0_229 = { package = "serde_core", version = "=1.0.229", default-features = false }
+app_graph_serde_derive_1_0_229 = { package = "serde_derive", version = "=1.0.229", default-features = false }
+app_graph_signal_hook_registry_1_4_8 = { package = "signal-hook-registry", version = "=1.4.8", default-features = false }
+app_graph_slab_0_4_12 = { package = "slab", version = "=0.4.12", default-features = false }
+app_graph_smallvec_1_15_2 = { package = "smallvec", version = "=1.15.2", default-features = false }
+app_graph_socket2_0_6_5 = { package = "socket2", version = "=0.6.5", default-features = false }
+app_graph_syn_2_0_119 = { package = "syn", version = "=2.0.119", default-features = false }
+app_graph_syn_3_0_3 = { package = "syn", version = "=3.0.3", default-features = false }
+app_graph_tokio_macros_2_7_1 = { package = "tokio-macros", version = "=2.7.1", default-features = false }
+app_graph_tokio_util_0_7_19 = { package = "tokio-util", version = "=0.7.19", default-features = false }
+app_graph_tracing_0_1_44 = { package = "tracing", version = "=0.1.44", default-features = false }
+app_graph_tracing_attributes_0_1_31 = { package = "tracing-attributes", version = "=0.1.31", default-features = false }
+app_graph_tracing_core_0_1_36 = { package = "tracing-core", version = "=0.1.36", default-features = false }
+app_graph_unicode_ident_1_0_24 = { package = "unicode-ident", version = "=1.0.24", default-features = false }
+app_graph_valuable_0_1_1 = { package = "valuable", version = "=0.1.1", default-features = false }
+app_graph_wasi_0_11_1_wasi_snapshot_preview1 = { package = "wasi", version = "=0.11.1", default-features = false }
+app_graph_windows_link_0_2_1 = { package = "windows-link", version = "=0.2.1", default-features = false }
+app_graph_windows_sys_0_61_2 = { package = "windows-sys", version = "=0.61.2", default-features = false }
+
+[patch.crates-io]
+bytes={path="../../bytes"}
+http={path="../../http"}
+tokio={path="../../tokio"}
+tokio-util={path="../../tokio-util"}

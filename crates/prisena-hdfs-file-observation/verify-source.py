@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""HD-10/HD-12/ADR-0250 source closure. Only temporary historical patch-check files are written."""
+"""HD-10/HD-12/HD-13/ADR-0250 source closure. Only temporary historical patch-check files are written."""
 import hashlib
 import json
 from pathlib import Path
@@ -77,7 +77,25 @@ def main():
         data = json.loads(record_path.read_text())
         record = data.get('hd12', data)
         correction = data.get('applicationReceiveProfile')
-        if correction is not None:
+        hd13_path = root / 'HD13.source.json'
+        if name == 'prisena-hdfs-auth' and hd13_path.exists():
+            adaptation = json.loads(hd13_path.read_text())
+            assert adaptation['schema'] == 'prisena-hdfs-hd13-source-v1', 'HD-13 auth schema'
+            # HD-12 stays immutable at the exact successor base. The new
+            # ownership API has its own source/compile-caller closure and patch.
+            verify_prior(root, record['installedSource'], adaptation['baseCommit'])
+            verify_patch(root, record['patch'], adaptation['baseCommit'])
+            verify_prior(root, adaptation['sourceBeforeHd13'], adaptation['baseCommit'])
+            verify_prior(root, adaptation['callerChecksBeforeHd13'], adaptation['baseCommit'])
+            verify_files(root, adaptation['installedSource'])
+            verify_files(root, adaptation['callerChecks'])
+            assert set(adaptation['callerChecks']) == {
+                str(path.relative_to(root)) for path in (root / 'checks').rglob('*.rs')}, 'HD-13 caller closure'
+            verify_files(root, adaptation['preservedEarlierRecords'])
+            verify_files(REPO / 'third_party' / 'krb5', adaptation['unchangedControlledProvider'])
+            verify_patch(root, adaptation['patch'])
+            installed = adaptation['installedSource']
+        elif correction is not None:
             # Preserve HD-12's exact source and patch at the successor base.
             verify_prior(root, record['installedSource'], correction['baseCommit'])
             verify_patch(root, record['patch'], correction['baseCommit'])
@@ -98,7 +116,7 @@ def main():
             str(path.relative_to(root)) for path in (root / 'src').rglob('*.rs')}, 'current source closure'
         assert digest(root / 'Cargo.toml') == record['manifest'], 'HD-12 manifest'
         verify_prior(root, record['sourceBeforeHd12'], record['baseCommit'])
-    print('HD-10/HD-12/ADR-0250 source inventories and exact patches: passed')
+    print('HD-10/HD-12/HD-13/ADR-0250 source inventories and exact patches: passed')
 
 
 if __name__ == '__main__':

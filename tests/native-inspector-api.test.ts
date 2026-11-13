@@ -948,3 +948,31 @@ describe("native inspector data layer on an object-store Root", () => {
     expect(again.kind).toBe("focusSession");
   });
 });
+
+test("explicit Browser Open As selects one file producer for an extensionless entry and forwards Fresh", async () => {
+  let accepted: Record<string, unknown> | undefined;
+  const { host, native } = api({
+    command: (command, args) => command === "describe_browser_selection"
+      ? { root: root.rootId, entry: browserEntry("entry-1", "opaque", { recognition: { kind: "notTarget" } }) }
+      : workspaceCommands(command, args),
+    sourceAcceptance: (_command, request) => { accepted = request; return undefined; },
+    job: () => ({ privatePayload: parquetOpenResult() }),
+  });
+  await expect(native.activateBrowserSelection(selection(), "unrecognized-default")).rejects.toThrow("storageBrowserOpenUnavailable");
+  expect(host.commands()).not.toContain("accept_browser_entry_source");
+  const opened = await native.activateBrowserSelection(selection(), "explicit-open", undefined, { formatId: "parquet", intent: "fresh" });
+  expect(opened.kind).toBe("opened");
+  expect(accepted).toMatchObject({ operationKey: "parquet.open.v1", intent: "fresh", selection: selection() });
+  expect(host.commands().filter((command) => command === "dispatch_format_operation")).toHaveLength(1);
+});
+
+test("Browser Open As refuses directory shapes before source acceptance", async () => {
+  const { host, native } = api({
+    job: () => { throw new Error("A directory must not submit a file Open"); },
+    command: (command, args) => command === "describe_browser_selection"
+      ? { root: root.rootId, entry: browserEntry("entry-1", "folder", { kind: "directory", recognition: { kind: "notTarget" } }) }
+      : workspaceCommands(command, args),
+  });
+  await expect(native.activateBrowserSelection(selection(), "explicit-directory", undefined, { formatId: "parquet" })).rejects.toThrow("storageBrowserOpenUnavailable");
+  expect(host.commands()).not.toContain("accept_browser_entry_source");
+});

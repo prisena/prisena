@@ -85,6 +85,17 @@ caller object/IO/reply ownership, allocator bounds or actual socket counters.
 Issued credentials retain their provider payments. Safe acquisition progress is
 logical provider progress, not socket bytes or process RSS.
 
+HD-13's `AuthServiceSet::into_owned` moves that same provider collection,
+ordinal map and payments into `OwnedAuthServices`, without copying any ticket
+or key or acquiring again. This lets the Host keep the actual service outputs
+beside its separately paid encoded capsule until private delivery ends. Native
+configuration/source correlation remains independently owned by the caller;
+the owned set grants no source access, refresh, or weaker validity check.
+Its separate [HD-13 adaptation record](HD13.source.json) and
+[patch](hd13-owned-service-output.patch) preserve the earlier inventories and
+patches. New caller checks and evidence are recorded separately in the
+[handoff record](../../docs/research/hdfs-host-service-delivery-ownership-20261103.md).
+
 `begin(&mut self, ...)` is single-use, even if it fails. Its supplied monotonic
 deadline, remaining exchanges/logical bytes and finite nonrenewable lifetime come
 from the original authorized operation. The caller keeps the acquisition owner

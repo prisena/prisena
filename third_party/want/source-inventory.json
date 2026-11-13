@@ -1,0 +1,85 @@
+{
+  "upstreamArchiveSha256": "bfa7760aed19e106de2c7c0b581b509f2f25d3dacaf737cb82ac61bc6d760b0e",
+  "maintained": {
+    ".cargo_vcs_info.json": {
+      "mode": "0o644",
+      "bytes": 94,
+      "sha256": "429ab0ce9b8ba8cc7e1ea741ff0d86e364a5e1ab7189a5258cbf011d34b8ba13"
+    },
+    ".gitignore": {
+      "mode": "0o644",
+      "bytes": 31,
+      "sha256": "d6b00dd423fb9326e9995b0f0cdf67909e5efd3947d09ce863425bd7edc40ebf"
+    },
+    "Cargo.toml": {
+      "mode": "0o644",
+      "bytes": 982,
+      "sha256": "41b6f47b839dfb51337ca7b84a7bd7d0723619ddb5230b64f9f31b76b9ac0a57"
+    },
+    "Cargo.toml.orig": {
+      "mode": "0o644",
+      "bytes": 470,
+      "sha256": "cba3bd08e35bdc00457ab3cdd036140ff52becab251cd35605adaac92f8c5ad5"
+    },
+    "LICENSE": {
+      "mode": "0o644",
+      "bytes": 1063,
+      "sha256": "a65f5d0a945d267751344c95665945b90c030ea107faf5c85d518929886187da"
+    },
+    "README.md": {
+      "mode": "0o644",
+      "bytes": 929,
+      "sha256": "316ed49131b031a3b323a3d4eab8327e4207ff2728c661c3c72556b63457038b"
+    },
+    "README.prisena.md": {
+      "mode": "0o644",
+      "bytes": 1226,
+      "sha256": "b5de6ddc03b15e1deb30338be0eb47f6c02e08227f05a1dfbba5500c55e853e2"
+    },
+    "benches/throughput.rs": {
+      "mode": "0o644",
+      "bytes": 250,
+      "sha256": "d183d648db263d8b82fa9496132820d8ab56bacc637a06c7c8746e4fadaefb49"
+    },
+    "native-ownership.patch": {
+      "mode": "0o644",
+      "bytes": 25753,
+      "sha256": "dc96c3eacd4d7d12151b6a7d2c6cff258c80efdaa07b9fe727fcf9040de25aa1"
+    },
+    "source-policy.json": {
+      "mode": "0o644",
+      "bytes": 232,
+      "sha256": "598998ebc8c16800066544565ebf7f05b9e6e5aad1850b70a545b6d5b78d703b"
+    },
+    "src/lib.rs": {
+      "mode": "0o644",
+      "bytes": 16934,
+      "sha256": "8af3907ea047746407ef814737b91b60cf94adab27282746855eb7f7678fa653"
+    },
+    "src/native/lifecycle_system_tests.rs": {
+      "mode": "0o644",
+      "bytes": 13724,
+      "sha256": "6669d07e51a85f0a0ce318e113fe6e546ac3a9a666d430fa4e956d9757e53e3b"
+    },
+    "src/native.rs": {
+      "mode": "0o644",
+      "bytes": 9552,
+      "sha256": "4383813ba6419ae8c42459f156bcc9bf17afe39b25a7ff9889dcd5ac49810257"
+    },
+    "upstream/inventory.json": {
+      "mode": "0o644",
+      "bytes": 1470,
+      "sha256": "3704844d6b6e207ed0a96bb6e887316619950f26a0de7bdd057cacde3855435c"
+    },
+    "upstream/want-0.3.1.crate": {
+      "mode": "0o644",
+      "bytes": 6398,
+      "sha256": "bfa7760aed19e106de2c7c0b581b509f2f25d3dacaf737cb82ac61bc6d760b0e"
+    },
+    "verify-source.py": {
+      "mode": "0o644",
+      "bytes": 3266,
+      "sha256": "b2c357eaeda42765bc4e35e315e3bbae7c197f7be4c3e4dcc5faf0ced228473d"
+    }
+  }
+}

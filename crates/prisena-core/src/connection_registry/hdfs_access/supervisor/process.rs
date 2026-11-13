@@ -11,11 +11,11 @@ use std::future::{Future, poll_fn};
 use std::mem::{align_of, size_of};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
-use std::task::{Poll, Waker};
+use std::sync::{Mutex, OnceLock};
+use std::task::Poll;
 use tokio::runtime::{Handle, RuntimeFlavor};
-use tokio::sync::{Notify, Semaphore};
-use tokio::task::{Id, JoinError, JoinHandle};
+use tokio::sync::Notify;
+use tokio::task::JoinHandle;
 
 type Output = Result<(), HdfsAccessFailure>;
 type Driver = HdfsCheckDriver<AggregateDriverPayment>;
@@ -23,8 +23,6 @@ type Submitter = HdfsCheckSubmitter<AggregateDriverPayment>;
 #[path = "runtime.rs"]
 mod host_runtime;
 pub use host_runtime::HdfsHostRuntime;
-
-type HookPointerShape = Option<Arc<dyn Fn(&()) + Send + Sync>>;
 
 /// ADR-0245 D-H2: build pins plus the selected runtime Layout probes. No caller
 /// supplies a byte quote, version, configuration flag or evidence boolean.
@@ -181,6 +179,9 @@ impl HdfsProcessDriver {
         let sender = stopper.try_clone()?;
         // The original control payment follows its own backing. Actual task
         // backing gets a distinct aggregate-only task claim below.
+        if runtime.runtime_flavor() != RuntimeFlavor::CurrentThread {
+            return Err(HdfsAccessFailure::Funding);
+        }
         let make = move || owned_driver_future((driver, controller_hold));
         let future = future_layout(&make);
         let cell = boxed_cell_layout()?;
@@ -396,53 +397,25 @@ fn require_qualification(
     }
     Ok(())
 }
-/// Source-derived stable Tokio1.53.1 Cell<Pin<Box<F>>,Arc<Scheduler>> upper.
-/// The selected Host qualification binds its build pins separately; calling this
-/// arithmetic helper alone grants neither spawn nor a cleanup receipt.
+/// Actual selected source Cell for the SAME caller-explicit boxed owned driver
+/// future and actual current-thread scheduler. No copied Header/Trailer hints,
+/// size lookup table, new driver/task, runtime hook or source qualification.
 pub fn boxed_cell_layout() -> Result<Layout, HdfsAccessFailure> {
     if !cfg!(all(
         target_os = "macos",
         target_arch = "aarch64",
         target_pointer_width = "64"
-    )) || size_of::<usize>() != 8
-        || size_of::<std::ffi::c_int>() != 4
-        || size_of::<Id>() != 8
-        || align_of::<Id>() != 8
-        || size_of::<Option<Waker>>() != 16
-        || align_of::<Option<Waker>>() != 8
-        || size_of::<HookPointerShape>() != 16
-        || align_of::<HookPointerShape>() != 8
+    )) {
+        return Err(HdfsAccessFailure::Funding);
+    }
+    fn of<A, F>(_: fn(A) -> F) -> Layout
+    where
+        F: Future + Send + 'static,
+        F::Output: Send + 'static,
     {
-        return Err(HdfsAccessFailure::Funding);
+        tokio::native_current_funding::ordinary_boxed_current_thread_task_cell_layout::<F>()
     }
-    let output = Layout::new::<Result<Output, JoinError>>();
-    if output.align() > 8 {
-        return Err(HdfsAccessFailure::Funding);
-    }
-    // repr(C) Stage tag followed by an aligned union: Running(Box pointer),
-    // Finished(public Tokio Result layout), Consumed(unit).
-    let union = Layout::from_size_align(output.size().max(8), 8)
-        .map_err(|_| HdfsAccessFailure::Funding)?
-        .pad_to_align();
-    let stage = Layout::new::<std::ffi::c_int>()
-        .extend(union)
-        .map_err(|_| HdfsAccessFailure::Funding)?
-        .0
-        .pad_to_align();
-    let core = Layout::new::<usize>()
-        .extend(Layout::new::<Id>())
-        .and_then(|(layout, _)| layout.extend(stage))
-        .map_err(|_| HdfsAccessFailure::Funding)?
-        .0
-        .pad_to_align();
-    let header = Layout::from_size_align(40, 8).map_err(|_| HdfsAccessFailure::Funding)?;
-    let trailer = Layout::from_size_align(48, 8).map_err(|_| HdfsAccessFailure::Funding)?;
-    header
-        .extend(core)
-        .and_then(|(layout, _)| layout.extend(trailer))
-        .and_then(|(layout, _)| layout.align_to(128))
-        .map(|layout| layout.pad_to_align())
-        .map_err(|_| HdfsAccessFailure::Funding)
+    Ok(of(owned_driver_future))
 }
 fn process_task_request(future: Layout, cell: Layout) -> Result<Layout, HdfsAccessFailure> {
     if future.align() > 16 || align_of::<ProcessInner>() > 8 {
@@ -452,7 +425,7 @@ fn process_task_request(future: Layout, cell: Layout) -> Result<Layout, HdfsAcce
         .size()
         .checked_add(cell.size())
         .and_then(|bytes| bytes.checked_add(size_of::<ProcessInner>()))
-        .and_then(|bytes| bytes.checked_add(64 + 8 - 1)) // exact selected Darwin mutex backing
+        .and_then(|bytes| bytes.checked_add(ordinary_mutex_backing().ok()?)) // actual selected stdMutex source
         .and_then(|bytes| bytes.checked_add(size_of::<OnceLock<PersistentReservation>>()))
         .and_then(|bytes| bytes.checked_add(size_of::<AtomicBool>()))
         .and_then(|bytes| bytes.checked_add(join_notify_backing().ok()?))
@@ -460,12 +433,17 @@ fn process_task_request(future: Layout, cell: Layout) -> Result<Layout, HdfsAcce
     Layout::from_size_align(bytes, 128).map_err(|_| HdfsAccessFailure::Funding)
 }
 
+fn ordinary_mutex_backing() -> Result<usize, HdfsAccessFailure> {
+    // ProcessInner.state is the SAME selected ordinary stdMutex family as the
+    // actual source backend getter, not inferred from enclosing value size.
+    tokio::sync::Notify::native_ordinary_backend_requested_layout()
+        .map(|part| part.layout.size())
+        .map_err(|_| HdfsAccessFailure::Funding)
+}
 fn join_notify_backing() -> Result<usize, HdfsAccessFailure> {
-    match (size_of::<Notify>(), size_of::<Semaphore>()) {
-        (40, 48) => Ok(64 + 8 - 1),
-        (32, 40) => Ok(0),
-        _ => Err(HdfsAccessFailure::Funding),
-    }
+    tokio::sync::Notify::native_ordinary_backend_requested_layout()
+        .map(|part| part.layout.size())
+        .map_err(|_| HdfsAccessFailure::Funding)
 }
 
 #[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
@@ -481,6 +459,7 @@ mod tests {
     use super::*;
     #[test]
     fn refuses_an_external_runtime_that_can_install_callbacks() {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
         let host = HdfsHostRuntime::new().unwrap();
         let foreign = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -509,6 +488,7 @@ mod tests {
     }
     #[test]
     fn hdfs_host_runtime_constructor_has_no_callback_installation_or_builder_escape() {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
         let source = include_str!("runtime.rs");
         assert!(
             !source.contains(".on_"),

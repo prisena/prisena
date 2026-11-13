@@ -37,6 +37,8 @@ pub enum NativeIdentity {
     Job,
     FormatWorkerEpoch,
     RetainedSource,
+    Connection,
+    CredentialBinding,
 }
 
 pub fn native_identity_fingerprint(kind: NativeIdentity, actual: &str) -> Result<[u8; 32], Error> {
@@ -49,6 +51,8 @@ pub fn native_identity_fingerprint(kind: NativeIdentity, actual: &str) -> Result
         NativeIdentity::Job => 1,
         NativeIdentity::FormatWorkerEpoch => 2,
         NativeIdentity::RetainedSource => 3,
+        NativeIdentity::Connection => 4,
+        NativeIdentity::CredentialBinding => 5,
     }]);
     digest.update((actual.len() as u16).to_be_bytes());
     digest.update(actual.as_bytes());
@@ -277,6 +281,7 @@ mod tests {
                 }),
                 descriptor_ticket: Some("a".repeat(DESCRIPTOR_TICKET_BYTES)),
                 grant_frame: vec![0; GRANT_BYTES],
+                readiness_nonce: vec![1; 32],
             })),
         };
         assert!(crate::grpc::encoded_message_bytes(&request) <= MAX_PENDING_DESCRIPTOR_BYTES);

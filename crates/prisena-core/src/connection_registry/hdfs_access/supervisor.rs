@@ -3,6 +3,9 @@
 //! qualification to actual spawn and sole join; application entry is separate.
 //! No per-Check producer is detached.
 use super::observation::{HdfsFileObservation, HdfsFileObservationOperation, ObservationRequest};
+use super::reader_preparation::{
+    BoundReaderPreparation, PreparedReaderServices, ReaderPreparationRequest,
+};
 use super::{
     AuthorityControl, ControlArc, HdfsAccessFailure, HdfsCancelHandle, HdfsCheckOperation,
     HdfsCheckResult, HdfsDrainReport, ledger,
@@ -64,7 +67,14 @@ struct Command {
     owner: Arc<Workbench>,
     operation: HdfsCheckOperation,
     response: ResponseSender,
-    observation: Option<ObservationRequest>,
+    work: CommandWork,
+}
+// Finite commands share the existing mailbox/producer; no per-reading task.
+#[allow(clippy::large_enum_variant)]
+enum CommandWork {
+    Check,
+    Observation(ObservationRequest),
+    ReaderPreparation(ReaderPreparationRequest),
 }
 struct CancelOnDrop(Option<HdfsCancelHandle>);
 impl Drop for CancelOnDrop {
@@ -212,9 +222,11 @@ impl<P: PersistentDriverLease> HdfsCheckSubmitter<P> {
         owner: Arc<Workbench>,
         operation: HdfsCheckOperation,
     ) -> Result<HdfsCheckCompletion, HdfsAccessFailure> {
-        match self.submit(owner, operation, None).await? {
+        match self.submit(owner, operation, CommandWork::Check).await? {
             Completion::Check(result) => Ok(result),
-            Completion::Observation(_) => Err(HdfsAccessFailure::Protocol),
+            Completion::Observation(_) | Completion::ReaderPreparation(_) => {
+                Err(HdfsAccessFailure::Protocol)
+            }
         }
     }
     /// The same bounded mailbox and actual process-owned producer/drain as
@@ -225,16 +237,35 @@ impl<P: PersistentDriverLease> HdfsCheckSubmitter<P> {
         operation: HdfsFileObservationOperation,
     ) -> Result<HdfsFileObservationCompletion, HdfsAccessFailure> {
         let HdfsFileObservationOperation { operation, request } = operation;
-        match self.submit(owner, operation, Some(request)).await? {
+        match self
+            .submit(owner, operation, CommandWork::Observation(request))
+            .await?
+        {
             Completion::Observation(result) => Ok(result),
-            Completion::Check(_) => Err(HdfsAccessFailure::Protocol),
+            Completion::Check(_) | Completion::ReaderPreparation(_) => {
+                Err(HdfsAccessFailure::Protocol)
+            }
+        }
+    }
+    pub(crate) async fn prepare_reader(
+        &self,
+        owner: Arc<Workbench>,
+        bound: BoundReaderPreparation,
+    ) -> Result<HdfsReaderPreparationCompletion, HdfsAccessFailure> {
+        let BoundReaderPreparation { operation, request } = bound;
+        match self
+            .submit(owner, operation, CommandWork::ReaderPreparation(request))
+            .await?
+        {
+            Completion::ReaderPreparation(result) => Ok(result),
+            Completion::Check(_) | Completion::Observation(_) => Err(HdfsAccessFailure::Protocol),
         }
     }
     async fn submit(
         &self,
         owner: Arc<Workbench>,
         operation: HdfsCheckOperation,
-        observation: Option<ObservationRequest>,
+        work: CommandWork,
     ) -> Result<Completion, HdfsAccessFailure> {
         self.owner.persistent.checkpoint()?;
         if !owner.hdfs_owner_current() {
@@ -262,7 +293,7 @@ impl<P: PersistentDriverLease> HdfsCheckSubmitter<P> {
                 owner,
                 operation,
                 response,
-                observation,
+                work,
             });
             state.len += 1;
         }
@@ -320,11 +351,13 @@ struct Produced {
 enum OperationResult {
     Check(HdfsCheckResult),
     Observation(HdfsFileObservation),
+    ReaderPreparation(PreparedReaderServices),
 }
 #[allow(clippy::large_enum_variant)]
 enum Completion {
     Check(HdfsCheckCompletion),
     Observation(HdfsFileObservationCompletion),
+    ReaderPreparation(HdfsReaderPreparationCompletion),
 }
 impl Pending {
     fn new(command: Command) -> Result<Self, HdfsAccessFailure> {
@@ -332,7 +365,7 @@ impl Pending {
             owner,
             mut operation,
             response,
-            observation,
+            work,
         } = command;
         let account = operation.account();
         let cancellation = operation.cancel_handle();
@@ -347,9 +380,10 @@ impl Pending {
                         Err(HdfsAccessFailure::Canceled)
                     },
                     result = async {
-                        match observation {
-                            Some(request) => operation.run_file_observation(request).await.map(OperationResult::Observation),
-                            None => operation.run().await.map(OperationResult::Check),
+                        match work {
+                            CommandWork::Observation(request) => operation.run_file_observation(request).await.map(OperationResult::Observation),
+                            CommandWork::ReaderPreparation(request) => operation.run_reader_preparation(request).await.map(OperationResult::ReaderPreparation),
+                            CommandWork::Check => operation.run().await.map(OperationResult::Check),
                         }
                     } => result,
                 }
@@ -437,6 +471,14 @@ impl Pending {
                     drain: produced.drain,
                     control: produced.control,
                 }),
+                OperationResult::ReaderPreparation(result) => {
+                    Completion::ReaderPreparation(HdfsReaderPreparationCompletion {
+                        owner: produced.owner,
+                        result,
+                        drain: produced.drain,
+                        control: produced.control,
+                    })
+                }
                 OperationResult::Observation(result) => {
                     Completion::Observation(HdfsFileObservationCompletion {
                         owner: produced.owner,
@@ -670,7 +712,7 @@ impl<P: PersistentDriverLease> Drop for HdfsCheckDriver<P> {
                 owner,
                 operation,
                 response,
-                observation: _,
+                work: _,
             }) = command
             {
                 operation.cancel_handle().cancel();
@@ -712,6 +754,37 @@ pub struct HdfsFileObservationCompletion {
     result: HdfsFileObservation,
     drain: HdfsDrainReport,
     control: ControlArc<AuthorityControl>,
+}
+/// Service-only output is delivered only after actual preparation/vault drain.
+/// The original ReadingOperationAccount stays live for its Reader/Format phase.
+pub(crate) struct HdfsReaderPreparationCompletion {
+    owner: Arc<Workbench>,
+    result: PreparedReaderServices,
+    drain: HdfsDrainReport,
+    control: ControlArc<AuthorityControl>,
+}
+impl HdfsReaderPreparationCompletion {
+    pub(crate) fn publish<R>(
+        self,
+        authority: &ConnectionAuthority,
+        publish: impl FnOnce(PreparedReaderServices) -> Result<R, HdfsAccessFailure>,
+    ) -> Result<R, HdfsAccessFailure> {
+        if !self.drain.vault_owner_retired
+            || (self.drain.vault_read_requested && !self.drain.vault_future_completed)
+        {
+            return Err(HdfsAccessFailure::Authority);
+        }
+        self.owner.with_hdfs_owner_current(|| {
+            authority.require_current_hdfs_check(&self.result.identity)?;
+            let now = self.control.publication_current()?;
+            if now.seconds() >= self.result.expires_at {
+                return Err(HdfsAccessFailure::Credential(
+                    crate::connection_registry::ConnectionAvailability::Expired,
+                ));
+            }
+            publish(self.result)
+        })?
+    }
 }
 impl HdfsFileObservationCompletion {
     pub fn drain(&self) -> HdfsDrainReport {

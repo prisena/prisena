@@ -1,0 +1,857 @@
+{
+  "archiveSha256": "667b20e2726d572dea2de7370da16e188eb06008faf9a92fab7cdc46791190b5",
+  "inventory": [
+    {
+      "path": ".cargo_vcs_info.json",
+      "mode": "0o644",
+      "bytes": 106,
+      "sha256": "8ea0b0c91caf3bd1e630f3ff2af7c309e7f12b67ed4754223f5dc84f0cce5581"
+    },
+    {
+      "path": "Cargo.lock",
+      "mode": "0o644",
+      "bytes": 129872,
+      "sha256": "13e06e79f4be17fee9cccde18f41a22f5f4e044657aff7516098bc528a8f4b95"
+    },
+    {
+      "path": "Cargo.toml",
+      "mode": "0o644",
+      "bytes": 8931,
+      "sha256": "899b9a26104a4088eb7439c4c9c1ac80b279006a69b07bbbd3a0c607f897f11e"
+    },
+    {
+      "path": "Cargo.toml.orig",
+      "mode": "0o644",
+      "bytes": 7722,
+      "sha256": "4462ab255c9c9f8f1c8edaf737cba916e89227f321df3623e2c53a487a22e0d0"
+    },
+    {
+      "path": "LICENSE_APACHE-2.0",
+      "mode": "0o644",
+      "bytes": 10174,
+      "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
+    },
+    {
+      "path": "LICENSE_MIT",
+      "mode": "0o644",
+      "bytes": 1090,
+      "sha256": "9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d"
+    },
+    {
+      "path": "README.md",
+      "mode": "0o644",
+      "bytes": 3517,
+      "sha256": "d53737b76e569ea9d7af01d69be6fb729959b97bc08d0564a421c3917b584070"
+    },
+    {
+      "path": "build.rs",
+      "mode": "0o644",
+      "bytes": 15735,
+      "sha256": "62d1a1e16affe3c9b59d6766159a568255e385cab969ce4149ad6081276715bd"
+    },
+    {
+      "path": "mobile/android-codegen/TauriActivity.kt",
+      "mode": "0o644",
+      "bytes": 1672,
+      "sha256": "7c14c42554e4bb4e9bab576307c85c2998e6b3f82397979c547294b26a9e7423"
+    },
+    {
+      "path": "mobile/android/.gitignore",
+      "mode": "0o644",
+      "bytes": 6,
+      "sha256": "5c3174b74edc6f2b9e0743594b8bd3c7f31e4f4405758cc9872b3fe1de1d28b4"
+    },
+    {
+      "path": "mobile/android/build.gradle.kts",
+      "mode": "0o644",
+      "bytes": 1248,
+      "sha256": "aab1b0ecb929ea70b33ad42d7df55c185a3485f9609ec998047232b45df76a4d"
+    },
+    {
+      "path": "mobile/android/proguard-rules.pro",
+      "mode": "0o644",
+      "bytes": 984,
+      "sha256": "07ae2ffe37f0f484c46401f510ef003e1bbe9f708d1d2597546c729eb9956cca"
+    },
+    {
+      "path": "mobile/android/src/androidTest/java/app/tauri/ExampleInstrumentedTest.kt",
+      "mode": "0o644",
+      "bytes": 793,
+      "sha256": "1e7c0c6f613431962750a2f80dcf8a0c231c4b5fb2f569bfd55b5fa0e80f2e7d"
+    },
+    {
+      "path": "mobile/android/src/main/AndroidManifest.xml",
+      "mode": "0o644",
+      "bytes": 121,
+      "sha256": "8ef94a6aec2218c5fd02408d018f6d52602c0ef4473dd1c115c5c6964f1e63e1"
+    },
+    {
+      "path": "mobile/android/src/main/java/app/tauri/AppPlugin.kt",
+      "mode": "0o644",
+      "bytes": 1541,
+      "sha256": "931d4a7636b75c81e7daed48e1822fa8bf02d2993d620592ed7febca94702555"
+    },
+    {
+      "path": "mobile/android/src/main/java/app/tauri/FsUtils.kt",
+      "mode": "0o644",
+      "bytes": 7219,
+      "sha256": "217851c9539c6171c46354fb24c8af9501babd045a122e239f01009794d122c9"
+    },
+    {
+      "path": "mobile/android/src/main/java/app/tauri/JniMethod.kt",
+      "mode": "0o644",
+      "bytes": 237,
+      "sha256": "ece2f2b7179edeb9cf0a62acb116390f53c23a32e51520b6e4c2d7601a581a88"
+    },
+    {
+      "path": "mobile/android/src/main/java/app/tauri/Logger.kt",
+      "mode": "0o644",
+      "bytes": 1855,
+      "sha256": "771fa4822dec7cc95aab726ee1c176c17970c4ffee737ad53959fea1fa26ef7d"
+    },
+    {
+      "path": "mobile/android/src/main/java/app/tauri/PathPlugin.kt",
+      "mode": "0o644",
+      "bytes": 3857,
+      "sha256": "2c256a75511aa4509629e55400b7969cbcb3b42079dd8955afe7e78ed7f3f256"
+    },
+    {
+      "path": "mobile/android/src/main/java/app/tauri/PermissionHelper.kt",
+      "mode": "0o644",
+      "bytes": 4048,
+      "sha256": "5c53545d51386be33505084f56145dd364d57fb6623815d50cca83139f8687c1"
+    },
+    {
+      "path": "mobile/android/src/main/java/app/tauri/PermissionState.kt",
+      "mode": "0o644",
+      "bytes": 554,
+      "sha256": "c38e1f200db71faf05f8d7acf643b2f1d6dd8970b8ae51a6a7c842743a596be2"
+    },
+    {
+      "path": "mobile/android/src/main/java/app/tauri/annotation/ActivityCallback.kt",
+      "mode": "0o644",
+      "bytes": 281,
+      "sha256": "aec0ebccfe66d7b857606a9244e717d5aa3b02324f50fbdfe4b4ee1a67ad8637"
+    },
+    {
+      "path": "mobile/android/src/main/java/app/tauri/annotation/InvokeArg.kt",
+      "mode": "0o644",
+      "bytes": 271,
+      "sha256": "6b747509a75a7c8f1c31c03a23a80b4f83cd226f87033a318db1782505b2aeab"
+    },
+    {
+      "path": "mobile/android/src/main/java/app/tauri/annotation/Permission.kt",
+      "mode": "0o644",
+      "bytes": 551,
+      "sha256": "bca04adb46a3de1c36da755fb62a5efb40481a7a529dd0f727eadd95466ecbd7"
+    },
+    {
+      "path": "mobile/android/src/main/java/app/tauri/annotation/PermissionCallback.kt",
+      "mode": "0o644",
+      "bytes": 283,
+      "sha256": "d0a63179ca048629d37e9efe696d2c6554095b7de64bbbc1450a8f07d3888d8e"
+    },
+    {
+      "path": "mobile/android/src/main/java/app/tauri/annotation/PluginMethod.kt",
+      "mode": "0o644",
+      "bytes": 237,
+      "sha256": "aee7aef7a3f59ad67ca3a2cfbcb2a2c2cacfa28bddf4b2f565ed6e930f92c8c1"
+    },
+    {
+      "path": "mobile/android/src/main/java/app/tauri/annotation/TauriPlugin.kt",
+      "mode": "0o644",
+      "bytes": 516,
+      "sha256": "361783a7baf30a33192c22f922f50fb2c97d8a7d9ae9dc774d8b637f9eeea04a"
+    },
+    {
+      "path": "mobile/android/src/main/java/app/tauri/plugin/Channel.kt",
+      "mode": "0o644",
+      "bytes": 1306,
+      "sha256": "f6f5c2dcc442b9e81165f55f80d363129bc91b130586abb8489cd3006af00011"
+    },
+    {
+      "path": "mobile/android/src/main/java/app/tauri/plugin/InvalidPluginMethodException.kt",
+      "mode": "0o644",
+      "bytes": 364,
+      "sha256": "90d2dddfb918447ed8fd35c44be7f00e41b89fcd586eeca995e0ead56c38b6c4"
+    },
+    {
+      "path": "mobile/android/src/main/java/app/tauri/plugin/Invoke.kt",
+      "mode": "0o644",
+      "bytes": 2131,
+      "sha256": "05cadb94907dbd3979d8c7eaad7bd8f540c38cc9d988a5513777eadd18330028"
+    },
+    {
+      "path": "mobile/android/src/main/java/app/tauri/plugin/JSArray.kt",
+      "mode": "0o644",
+      "bytes": 1155,
+      "sha256": "fca8b72a6bf357b6cc57aa21ac787dbe3d69fca27f927b0c3f598567dc17f52f"
+    },
+    {
+      "path": "mobile/android/src/main/java/app/tauri/plugin/JSObject.kt",
+      "mode": "0o644",
+      "bytes": 3569,
+      "sha256": "234a9afa4da858b3dbd8d5a688209a640984166482e040ab908b34ed577726b5"
+    },
+    {
+      "path": "mobile/android/src/main/java/app/tauri/plugin/Plugin.kt",
+      "mode": "0o644",
+      "bytes": 16880,
+      "sha256": "f7a9a1d170177d8c32e729f867ba2adcfb9923cb4e2a38efa312dccfcd506127"
+    },
+    {
+      "path": "mobile/android/src/main/java/app/tauri/plugin/PluginHandle.kt",
+      "mode": "0o644",
+      "bytes": 5607,
+      "sha256": "284b3209e2c415b8af9db372f92081b7b4c874a8d921136363cd6d7426b7579f"
+    },
+    {
+      "path": "mobile/android/src/main/java/app/tauri/plugin/PluginManager.kt",
+      "mode": "0o644",
+      "bytes": 7249,
+      "sha256": "2b0ef3b8cc92182858456f4b504330d61d23a3fe62a2e4e08c8f5c09cbdb4312"
+    },
+    {
+      "path": "mobile/android/src/main/java/app/tauri/plugin/PluginMethodData.kt",
+      "mode": "0o644",
+      "bytes": 371,
+      "sha256": "c3024eb23b038fdd1566e69db725c8c5d39fb66909baf45d258ccfe8449daedf"
+    },
+    {
+      "path": "mobile/android/src/main/java/app/tauri/plugin/PluginResult.kt",
+      "mode": "0o644",
+      "bytes": 1629,
+      "sha256": "437f44a6ccf5354a5ec1a3a3c894609f6df90999f397e52dfaafb6e74d30c006"
+    },
+    {
+      "path": "mobile/android/src/test/java/app/tauri/ExampleUnitTest.kt",
+      "mode": "0o644",
+      "bytes": 476,
+      "sha256": "c0b0b313769a0e3f519c203bf0862f35bd6128a6eeef67ca4965c12b4ef0ac4b"
+    },
+    {
+      "path": "mobile/ios-api/.gitignore",
+      "mode": "0o644",
+      "bytes": 182,
+      "sha256": "bc9466a4cd82cf38d2a4471c15c5c6b8153182f361a72c9926a9f422d966e3b0"
+    },
+    {
+      "path": "mobile/ios-api/Package.swift",
+      "mode": "0o644",
+      "bytes": 1142,
+      "sha256": "bd322622d84f3538b512646267fcf063734ad3dcede35480950cfd95c2ed392a"
+    },
+    {
+      "path": "mobile/ios-api/README.md",
+      "mode": "0o644",
+      "bytes": 24,
+      "sha256": "a06a181db430708640f970ac98611e3feea64430d5b4ab82c15d778604937591"
+    },
+    {
+      "path": "mobile/ios-api/Sources/Tauri/Channel.swift",
+      "mode": "0o644",
+      "bytes": 1821,
+      "sha256": "850e8239ccb561ea7177f0f66b33d5b63e97faeefcb79b60640007934c3894a4"
+    },
+    {
+      "path": "mobile/ios-api/Sources/Tauri/Invoke.swift",
+      "mode": "0o644",
+      "bytes": 2928,
+      "sha256": "afc9ee63daafe1754969b6dfd104d49d2ca09fd41e7c6343063c13d9e56f7d3e"
+    },
+    {
+      "path": "mobile/ios-api/Sources/Tauri/JSTypes.swift",
+      "mode": "0o644",
+      "bytes": 3614,
+      "sha256": "bce9da78d74d495a2d05176cb0b68bd9a40ebfcac8c8e9cb1678d4ca142bd653"
+    },
+    {
+      "path": "mobile/ios-api/Sources/Tauri/JsonValue.swift",
+      "mode": "0o644",
+      "bytes": 1692,
+      "sha256": "a22a4bad5788132955a63160bda00eeb62a6e138993d46504f6f96e2fb94246d"
+    },
+    {
+      "path": "mobile/ios-api/Sources/Tauri/Logger.swift",
+      "mode": "0o644",
+      "bytes": 3739,
+      "sha256": "9624719792f6ce0baf6df0aaf2928efc8c0aef77972a3fb638ce67e3a6dfb918"
+    },
+    {
+      "path": "mobile/ios-api/Sources/Tauri/Plugin/Plugin.swift",
+      "mode": "0o644",
+      "bytes": 2036,
+      "sha256": "e5d2e0e6f6c178b0ea2745dcd88f68b6a142154c3b245845bb6b9026b3a76d69"
+    },
+    {
+      "path": "mobile/ios-api/Sources/Tauri/Tauri.swift",
+      "mode": "0o644",
+      "bytes": 4879,
+      "sha256": "4c7aa0b830e17851784fd14ca6941d2d53bd3b902e0477e7416f90da4488333c"
+    },
+    {
+      "path": "mobile/ios-api/Sources/Tauri/UiUtils.swift",
+      "mode": "0o644",
+      "bytes": 742,
+      "sha256": "c12b2a5a3bde289c45dd6c348cc41d7072c81a1559eac76339ea061c4fa5d89c"
+    },
+    {
+      "path": "mobile/ios-api/Tests/TauriTests/TauriTests.swift",
+      "mode": "0o644",
+      "bytes": 476,
+      "sha256": "ef1e10dafc147b1d6b145f19ab0a81cb44eb80d7b989abfae4e2447209a88a34"
+    },
+    {
+      "path": "mobile/proguard-tauri.pro",
+      "mode": "0o644",
+      "bytes": 165,
+      "sha256": "9f6f2555912c6b984ab9be8e4766da646b175dd33c3a193a4d72c4a56a1b6a2c"
+    },
+    {
+      "path": "permissions/app/autogenerated/reference.md",
+      "mode": "0o644",
+      "bytes": 4556,
+      "sha256": "904d5a966cb1b4000f401a29ab734e4dcb2842e9659b8adcf7831167e16ea634"
+    },
+    {
+      "path": "permissions/event/autogenerated/reference.md",
+      "mode": "0o644",
+      "bytes": 1303,
+      "sha256": "018766e1817884ed384b525480e58e63d1860994441c114d1a2517967a267d49"
+    },
+    {
+      "path": "permissions/image/autogenerated/reference.md",
+      "mode": "0o644",
+      "bytes": 1563,
+      "sha256": "e3fe93fbb7e62c0139592f4b030d50254c1fbbcc518785bb98ab1f037e251e5c"
+    },
+    {
+      "path": "permissions/menu/autogenerated/reference.md",
+      "mode": "0o644",
+      "bytes": 6509,
+      "sha256": "4bed65930223d505c3fc3295d299f07165d5b355b7a5ba910501fc089b2f0044"
+    },
+    {
+      "path": "permissions/path/autogenerated/reference.md",
+      "mode": "0o644",
+      "bytes": 2452,
+      "sha256": "8be6a806aaaf1a081fe25aadabf253b74337c5f31b5f356c078ce43ddd47a098"
+    },
+    {
+      "path": "permissions/resources/autogenerated/reference.md",
+      "mode": "0o644",
+      "bytes": 506,
+      "sha256": "593941263d28df065d95a9db260220fad053d4c5aca3b74a9d58977199127210"
+    },
+    {
+      "path": "permissions/tray/autogenerated/reference.md",
+      "mode": "0o644",
+      "bytes": 3834,
+      "sha256": "f17969a556be8c3788821cc5eaffa3a2604ab78f647aaae294305a93b67c0178"
+    },
+    {
+      "path": "permissions/webview/autogenerated/reference.md",
+      "mode": "0o644",
+      "bytes": 5610,
+      "sha256": "5ee143504a878ca35dcd1277310c152fc93668da50573c1acfab051fa9cfe8ec"
+    },
+    {
+      "path": "permissions/window/autogenerated/reference.md",
+      "mode": "0o644",
+      "bytes": 22707,
+      "sha256": "11e9af4caef9cec04c891022d3fd9996d7a6f5ece1d55455fe2cf7ff89ee172c"
+    },
+    {
+      "path": "scripts/bundle.global.js",
+      "mode": "0o644",
+      "bytes": 40695,
+      "sha256": "fe12a35f0590762311f4ddc1af023efb6ddc9116095e49828ccc929da69b5518"
+    },
+    {
+      "path": "scripts/core.js",
+      "mode": "0o644",
+      "bytes": 2981,
+      "sha256": "71056442a732cca1f03572ccae96d68e16104c3a591c64de9618cd304e063070"
+    },
+    {
+      "path": "scripts/freeze_prototype.js",
+      "mode": "0o644",
+      "bytes": 174,
+      "sha256": "599745f0da51f0ba6c7dcbb7c770d6f538f337f6df7f1bf420e4043b9e4b6bf9"
+    },
+    {
+      "path": "scripts/init.js",
+      "mode": "0o644",
+      "bytes": 300,
+      "sha256": "2a062abc65bc99ac458dd9a78701a8a9e3f473aa1f25afa64dc810036932f973"
+    },
+    {
+      "path": "scripts/ipc-protocol.js",
+      "mode": "0o644",
+      "bytes": 3390,
+      "sha256": "68ae690606006f733bde75dd8bb6748464954a22c7e83914a93b1abc221d7072"
+    },
+    {
+      "path": "scripts/ipc.js",
+      "mode": "0o644",
+      "bytes": 5832,
+      "sha256": "3e3766fc90efa68003096cbf0a07c6a00cb31c5756d55b5a68ebbfd2930c4865"
+    },
+    {
+      "path": "scripts/isolation.js",
+      "mode": "0o644",
+      "bytes": 584,
+      "sha256": "58e79828ba6d68c79eceb276d62f766710f77df70c5fec1f79176bd6aa6d0ae1"
+    },
+    {
+      "path": "scripts/pattern.js",
+      "mode": "0o644",
+      "bytes": 558,
+      "sha256": "149570459687f1636c02e41ede8b40efe52378965eeddb6dbfebc0c525a3551b"
+    },
+    {
+      "path": "scripts/process-ipc-message-fn.js",
+      "mode": "0o644",
+      "bytes": 1187,
+      "sha256": "d51917f89e4d3d318d63f1f4f5a7ac7ea1399a5b85c81a840c4d606597f29132"
+    },
+    {
+      "path": "src/app.rs",
+      "mode": "0o644",
+      "bytes": 87039,
+      "sha256": "50606eba378383efe0bec17c6cc192d8b68769e77fa55258129c0a783b508d08"
+    },
+    {
+      "path": "src/app/plugin.rs",
+      "mode": "0o644",
+      "bytes": 3820,
+      "sha256": "cc0d3d578800388a64f1ec1dec8602923214d19c7e6115a54b2fbac06009480c"
+    },
+    {
+      "path": "src/async_runtime.rs",
+      "mode": "0o644",
+      "bytes": 8786,
+      "sha256": "ccee9dc653f37366a4060d64c6b447ccb98c08300316298be3afc7a98b1301af"
+    },
+    {
+      "path": "src/error.rs",
+      "mode": "0o644",
+      "bytes": 6410,
+      "sha256": "c46648d6df9a3e5f1bd9b27edfcf5a68a689d33d4d0cd2c794a5c6ea24e03332"
+    },
+    {
+      "path": "src/event/event-system-spec.md",
+      "mode": "0o644",
+      "bytes": 1003,
+      "sha256": "ca15ed691a62d531b790f1fab1d3b07f6e5dad3711c14e6c821d64b802038e02"
+    },
+    {
+      "path": "src/event/event_name.rs",
+      "mode": "0o644",
+      "bytes": 1920,
+      "sha256": "982908c70b4d51378d2298f8446fbbf1dbb253856b46c591c680303affd4765e"
+    },
+    {
+      "path": "src/event/init.js",
+      "mode": "0o644",
+      "bytes": 317,
+      "sha256": "8946488895cc9879f2bf8fee98be454d0f21949b946c264b47d2a2fc84eb1df0"
+    },
+    {
+      "path": "src/event/listener.rs",
+      "mode": "0o644",
+      "bytes": 11210,
+      "sha256": "85ed903eb331f2021ee75453a21f46f3a59e22acd5ef73a4173162446bbfdeae"
+    },
+    {
+      "path": "src/event/mod.rs",
+      "mode": "0o644",
+      "bytes": 5953,
+      "sha256": "dfcb7cf11d7674903f71196e64ae0fa95286757ac816bfbc3139ebdedcb25dea"
+    },
+    {
+      "path": "src/event/plugin.rs",
+      "mode": "0o644",
+      "bytes": 2096,
+      "sha256": "90f6bb584d14d572ded405942165e38ef4b9be9de68e75ecf19ee83fe2a9091f"
+    },
+    {
+      "path": "src/image/mod.rs",
+      "mode": "0o644",
+      "bytes": 6871,
+      "sha256": "85f4f11c242f5ee0def9ef143b728dfdb6469dab84b8fe75f80717aa72c02bc6"
+    },
+    {
+      "path": "src/image/plugin.rs",
+      "mode": "0o644",
+      "bytes": 2638,
+      "sha256": "391e9b92ab344a18a0e61fbf63979fa500ad12484b81fb25e9d4fa72f581c968"
+    },
+    {
+      "path": "src/ios.rs",
+      "mode": "0o644",
+      "bytes": 1313,
+      "sha256": "a9c1512a4ff26f6a443c04ab2740cac7583b13e2c4288f04a6b631fceece4344"
+    },
+    {
+      "path": "src/ipc/authority.rs",
+      "mode": "0o644",
+      "bytes": 34320,
+      "sha256": "6da0f6200de5d8a417d0a13b5f6b08f69dafe6f78517691cc072a1dbc7e3859b"
+    },
+    {
+      "path": "src/ipc/capability_builder.rs",
+      "mode": "0o644",
+      "bytes": 4374,
+      "sha256": "9b4ccd15b7aa406950347cce5d5dd234ce44a96c3697316d98e6ae017598cd61"
+    },
+    {
+      "path": "src/ipc/channel.rs",
+      "mode": "0o644",
+      "bytes": 10708,
+      "sha256": "8533436b36afb959401052ab0bd7990c63817e9d984fe0daa49a80bc6ed35e5f"
+    },
+    {
+      "path": "src/ipc/command.rs",
+      "mode": "0o644",
+      "bytes": 9268,
+      "sha256": "d611effb696608cf698d25c203fae99b05f862ef2321fef1d71ee75aa54e470b"
+    },
+    {
+      "path": "src/ipc/format_callback.rs",
+      "mode": "0o644",
+      "bytes": 12517,
+      "sha256": "e9de68956b9437f440291d37292bb9544b6c0b180029e6d2772685aa768a494d"
+    },
+    {
+      "path": "src/ipc/mod.rs",
+      "mode": "0o644",
+      "bytes": 15761,
+      "sha256": "8c18c612897de97dc4e1b3c1aa62869b66d610e85093e2015b1b6abc3418364d"
+    },
+    {
+      "path": "src/ipc/protocol.rs",
+      "mode": "0o644",
+      "bytes": 24645,
+      "sha256": "f9748a000d2946863ed4bad304de9145fb3dc1e87abbe8c0143011e7b9a1e8de"
+    },
+    {
+      "path": "src/lib.rs",
+      "mode": "0o644",
+      "bytes": 42734,
+      "sha256": "dd9d3eeec873339b8fcdd0aa1719e3a875c440462f449a0dc8833685d95996d2"
+    },
+    {
+      "path": "src/manager/menu.rs",
+      "mode": "0o644",
+      "bytes": 3108,
+      "sha256": "c943562c06dfd799e85a8287615d988bb532b47751e1fac0b896ef6274ac0b30"
+    },
+    {
+      "path": "src/manager/mod.rs",
+      "mode": "0o644",
+      "bytes": 29271,
+      "sha256": "3b35d04bded3a068d3d9e1737d52a66a69ccfbc4b2300ec00ed6a5deaa85c79a"
+    },
+    {
+      "path": "src/manager/tray.rs",
+      "mode": "0o644",
+      "bytes": 2410,
+      "sha256": "615b3f28ee23859eb712600c1fae7f3ca22d40def21eb4e859a5f227d5b9e169"
+    },
+    {
+      "path": "src/manager/webview.rs",
+      "mode": "0o644",
+      "bytes": 24161,
+      "sha256": "24d3d51920ccd56db5c44db73c0deca09cba4a0811921a2f66b78e6213789f51"
+    },
+    {
+      "path": "src/manager/window.rs",
+      "mode": "0o644",
+      "bytes": 9540,
+      "sha256": "882caf1fdd15f3cd93c6b419ae19748d91387ba5e8283ee2b7b89bc7187a1535"
+    },
+    {
+      "path": "src/menu/builders/check.rs",
+      "mode": "0o644",
+      "bytes": 2433,
+      "sha256": "42161bbfaf3ddeebff6559cb8857aa9a1b03abb1351bcb6fec3e4cff060f5ee0"
+    },
+    {
+      "path": "src/menu/builders/icon.rs",
+      "mode": "0o644",
+      "bytes": 3435,
+      "sha256": "ef2d073d0effc15e3868ff3bc853785cfe55dcca59ae915197cf83873c8f1e0b"
+    },
+    {
+      "path": "src/menu/builders/menu.rs",
+      "mode": "0o644",
+      "bytes": 19997,
+      "sha256": "76c9e24f9447b5b3476feb2c5959441a4fdd647f1dc973e86aee79145c83e266"
+    },
+    {
+      "path": "src/menu/builders/mod.rs",
+      "mode": "0o644",
+      "bytes": 409,
+      "sha256": "8e47f079550864a58a0a9b3e0dcce452ccc210ac303861bb91b92b7553b497ea"
+    },
+    {
+      "path": "src/menu/builders/normal.rs",
+      "mode": "0o644",
+      "bytes": 2063,
+      "sha256": "56e0293e84241b8464eb7c9f1090bff8c0ede32255f30ccddabb36c76cb2dccc"
+    },
+    {
+      "path": "src/menu/check.rs",
+      "mode": "0o644",
+      "bytes": 4163,
+      "sha256": "8759713b5e3d15dc48bc9f2e8641b646a9ace5f2b06a76102d865b5c70546323"
+    },
+    {
+      "path": "src/menu/icon.rs",
+      "mode": "0o644",
+      "bytes": 6635,
+      "sha256": "660a87ecc8efe7552aa34c0bffa5100b58cdd1abda05ba2a4959310f176bcb10"
+    },
+    {
+      "path": "src/menu/menu.rs",
+      "mode": "0o644",
+      "bytes": 11763,
+      "sha256": "72fc8bf0c415cb579631da773ede64f9b92077e0afe09dc41253f42178ca139b"
+    },
+    {
+      "path": "src/menu/mod.rs",
+      "mode": "0o644",
+      "bytes": 23637,
+      "sha256": "6ac6300fd9709c14e0ee61997f9234cc294383ab107eadbff149e8929659070c"
+    },
+    {
+      "path": "src/menu/normal.rs",
+      "mode": "0o644",
+      "bytes": 3673,
+      "sha256": "087aec7dbb524767ff5d61ece9f555fe0745b6ee65454c316133354b38e726f6"
+    },
+    {
+      "path": "src/menu/plugin.rs",
+      "mode": "0o644",
+      "bytes": 25338,
+      "sha256": "98f9b904858c579f01cf8d706521ceac64fded612fa38d7576e7f30146a9d116"
+    },
+    {
+      "path": "src/menu/predefined.rs",
+      "mode": "0o644",
+      "bytes": 10376,
+      "sha256": "b0d12497d743a9f484c2ff848b5d86eb3251b89e7520b701354c86ef4aebd383"
+    },
+    {
+      "path": "src/menu/submenu.rs",
+      "mode": "0o644",
+      "bytes": 13093,
+      "sha256": "d3c1b060911c9f4294e127a5db7a1161baa25231b8665006c14b0ed115fae41b"
+    },
+    {
+      "path": "src/path/android.rs",
+      "mode": "0o644",
+      "bytes": 5342,
+      "sha256": "4f9293d2066246707c47a58512d5f2a0bc742b7057ef09f1b91ce0ec77f594a4"
+    },
+    {
+      "path": "src/path/desktop.rs",
+      "mode": "0o644",
+      "bytes": 11499,
+      "sha256": "11bb4f74c6053cc0eca33a54da00a4a31aff85c5164e7260cd573b5efec18ebc"
+    },
+    {
+      "path": "src/path/init.js",
+      "mode": "0o644",
+      "bytes": 293,
+      "sha256": "6ecfef8c9078a591f04c5eb7ed355721efcba1eb820a0b5067be1dcca7748ef3"
+    },
+    {
+      "path": "src/path/mod.rs",
+      "mode": "0o644",
+      "bytes": 12372,
+      "sha256": "1876463ce16aa8a0284d437f5efdba579fbb097be195642e222514550174c42b"
+    },
+    {
+      "path": "src/path/plugin.rs",
+      "mode": "0o644",
+      "bytes": 9346,
+      "sha256": "d298631d5494cdf95644d840f9713b52da38fe839a73c7df5d343662864c90bc"
+    },
+    {
+      "path": "src/pattern.rs",
+      "mode": "0o644",
+      "bytes": 2616,
+      "sha256": "2d5bd790939732f66b88966564da8925e4d92c4829122f8f6d246dfad6a8e701"
+    },
+    {
+      "path": "src/plugin.rs",
+      "mode": "0o644",
+      "bytes": 34550,
+      "sha256": "0a91231b87ba13ed239fa0dbc81155a2bef35f84d0513de85af69354a3890ca0"
+    },
+    {
+      "path": "src/plugin/mobile.rs",
+      "mode": "0o644",
+      "bytes": 14415,
+      "sha256": "b49a4dc644e8e8a2ea2c90305be54b2ec168f7e4daffcf4fa404d03993f69a7c"
+    },
+    {
+      "path": "src/process.rs",
+      "mode": "0o644",
+      "bytes": 3794,
+      "sha256": "9c413b0b6b74df553028f826ee0bc60164db533dceb96d79bf6c47b6358aa8ba"
+    },
+    {
+      "path": "src/protocol/asset.rs",
+      "mode": "0o644",
+      "bytes": 8073,
+      "sha256": "a9dd1849f372444086ccf1e9ac3157106ac88fbb9ed5b654ddcf9a86b8529c10"
+    },
+    {
+      "path": "src/protocol/isolation.rs",
+      "mode": "0o644",
+      "bytes": 3462,
+      "sha256": "22a2bf36732a2659bd927d29ed8094e7a8fbeeab65848764474913d4ce5628de"
+    },
+    {
+      "path": "src/protocol/mod.rs",
+      "mode": "0o644",
+      "bytes": 286,
+      "sha256": "269be0cb57035748bde9903c64eac2dd8659923497f4e2bdf7a115e93aeaad6f"
+    },
+    {
+      "path": "src/protocol/tauri.rs",
+      "mode": "0o644",
+      "bytes": 8039,
+      "sha256": "54f375940676fe774a1bc0f2303781472f24de9bc69dcafc32f80025201bc1ea"
+    },
+    {
+      "path": "src/resources/mod.rs",
+      "mode": "0o644",
+      "bytes": 8332,
+      "sha256": "5291a552d5392ba88d821e1f206c2e1e444f848e3766c3b89963de2b6ca96bb7"
+    },
+    {
+      "path": "src/resources/plugin.rs",
+      "mode": "0o644",
+      "bytes": 808,
+      "sha256": "712c19110baa20e9ee59af79322bfc14818b7d622b5140307368e555381ffc49"
+    },
+    {
+      "path": "src/scope/fs.rs",
+      "mode": "0o644",
+      "bytes": 23085,
+      "sha256": "52246bc0ac38cd14225838316f8f7a6116647abb67c41aef8e0bc79af18b1039"
+    },
+    {
+      "path": "src/scope/mod.rs",
+      "mode": "0o644",
+      "bytes": 1121,
+      "sha256": "63118615042cc4f3e053ac8406e8216cf6522396f3a9acda860b074a7dc7e9bb"
+    },
+    {
+      "path": "src/state.rs",
+      "mode": "0o644",
+      "bytes": 9174,
+      "sha256": "f4539fb268deffc3a6f2f8d26bb56be1cd5e5650308251e84ad1b56c5c2d19f1"
+    },
+    {
+      "path": "src/test/mock_runtime.rs",
+      "mode": "0o644",
+      "bytes": 32136,
+      "sha256": "ebbb0113cb21cad98780481f671bfe26625c62ab1a9eecba27f6bd6910d782dc"
+    },
+    {
+      "path": "src/test/mod.rs",
+      "mode": "0o644",
+      "bytes": 10262,
+      "sha256": "96ccda85b638ebbdb6a7ea30d5cfdf435cc69e62d0bbf7f9bdc03454c7e177fb"
+    },
+    {
+      "path": "src/tray/mod.rs",
+      "mode": "0o644",
+      "bytes": 20604,
+      "sha256": "b17a2039dcc49226cf96d9ace88bef7bc4e019e188c085187568589e6b89e273"
+    },
+    {
+      "path": "src/tray/plugin.rs",
+      "mode": "0o644",
+      "bytes": 7061,
+      "sha256": "ffa5b69f61376cf366b5c696c3fc620bade8f3b86b1322804c2d375ae41f7e84"
+    },
+    {
+      "path": "src/vibrancy/macos.rs",
+      "mode": "0o644",
+      "bytes": 2823,
+      "sha256": "787fc8ba6950944434590fc66e3e0ee366da1d78af953ab332501a87c95bc352"
+    },
+    {
+      "path": "src/vibrancy/mod.rs",
+      "mode": "0o644",
+      "bytes": 694,
+      "sha256": "60ae894de47a232a33e2e095f1f851716d63e00c4d8bc0ca9114cff26141a745"
+    },
+    {
+      "path": "src/vibrancy/windows.rs",
+      "mode": "0o644",
+      "bytes": 1742,
+      "sha256": "7cc46026788b31a9d08f7820d73fe69957ed5289b7ef6e3692cea885a1245522"
+    },
+    {
+      "path": "src/webview/mod.rs",
+      "mode": "0o644",
+      "bytes": 81201,
+      "sha256": "954cf212cb79d6b566c10b76d2ff2da05bc637cfc9f666c2f03d4e3dddf35f1c"
+    },
+    {
+      "path": "src/webview/plugin.rs",
+      "mode": "0o644",
+      "bytes": 7059,
+      "sha256": "defea87e3f7e8488a77048432e287f9ed7a45151fe307d5495a3671d83a93bd7"
+    },
+    {
+      "path": "src/webview/scripts/print.js",
+      "mode": "0o644",
+      "bytes": 240,
+      "sha256": "2a7c344c3c7285cc30ae14b741484db1acf24f03a22bda6ffe6c6d16d8acbf0b"
+    },
+    {
+      "path": "src/webview/scripts/toggle-devtools.js",
+      "mode": "0o644",
+      "bytes": 864,
+      "sha256": "433c08901992823a37396ce72a695636bd034c1b960364b7d9c75f261f771770"
+    },
+    {
+      "path": "src/webview/scripts/zoom-hotkey.js",
+      "mode": "0o644",
+      "bytes": 1157,
+      "sha256": "3a29990c1551bbb7bbca34e318dd6a044963c6d8b7cc14c1600db6e6f45fdc97"
+    },
+    {
+      "path": "src/webview/webview_window.rs",
+      "mode": "0o644",
+      "bytes": 92835,
+      "sha256": "00b40c71c0462ea3a714be638d5b76ab47ceddf5f6043e1188ab1e9ea2dcea69"
+    },
+    {
+      "path": "src/window/mod.rs",
+      "mode": "0o644",
+      "bytes": 74817,
+      "sha256": "2617d73490fbad9c2f9c52b280569b87f1096b7ae6465e89b2fd53ab83ca1cbe"
+    },
+    {
+      "path": "src/window/plugin.rs",
+      "mode": "0o644",
+      "bytes": 11068,
+      "sha256": "4eaed8f66c0d33cccde4b883e277352cca4d9cacb1b0ce7cf940645cfe1c2491"
+    },
+    {
+      "path": "src/window/scripts/drag.js",
+      "mode": "0o644",
+      "bytes": 4367,
+      "sha256": "2d47d2e302512024af4ded95b89f8b1f5c8d83530d287c252052112901a59888"
+    }
+  ]
+}

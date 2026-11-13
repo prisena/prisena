@@ -85,6 +85,16 @@ use prisena_plugin_sdk::document_support::{
 };
 use serde_json::json;
 
+// The named original-funded HDFS consumer stays separate from the ordinary
+// Local/S3/captured-copy builders and exports no raw Arrow schema or Subject.
+#[cfg(feature = "hdfs-funded-capture")]
+#[allow(dead_code)]
+pub(crate) mod hdfs_funded;
+
+#[cfg(feature = "hdfs-funded-capture")]
+#[allow(dead_code)]
+pub(crate) mod hdfs_retained;
+
 /// The window every listing asks for, as the UI asked for it before.
 pub(crate) const WINDOW_ROWS: usize = 100;
 
@@ -1860,6 +1870,20 @@ pub(crate) fn schema_page(overview: &ParquetOverview, storage: &[LeafColumnStora
     let nodes = schema_nodes(schema);
     let (storage, mismatch) = matched_storage(schema, storage);
     let rows = schema_rows(&nodes, 0, storage);
+    schema_page_view(overview, &nodes, storage, mismatch, rows)
+}
+
+/// The ordinary Schema body over its already constructed nodes/rows. The
+/// original Local/S3 wrapper and the named current-paid HDFS constructor share
+/// this exact assembler; the latter prepays every constructor before entry.
+fn schema_page_view(
+    overview: &ParquetOverview,
+    nodes: &[SchemaNode<'_>],
+    storage: &[LeafColumnStorage],
+    mismatch: Option<String>,
+    rows: Vec<TreeTableRow>,
+) -> Page {
+    let schema = &overview.schema;
     let listed = rows.len();
     let mut blocks = vec![metrics(
         "Declared schema",
@@ -1882,7 +1906,7 @@ pub(crate) fn schema_page(overview: &ParquetOverview, storage: &[LeafColumnStora
     )];
     blocks.extend(leaf_storage(
         "Compressed per leaf column",
-        &nodes,
+        nodes,
         0,
         storage,
     ));
@@ -2275,6 +2299,48 @@ pub(crate) fn schema_field_page(
     let (storage, mismatch) = matched_storage(&overview.schema, storage);
     let rolled = stored(storage, &node.leaves);
     let joined = segments.join(".");
+    schema_field_page_body(
+        SchemaFieldBody {
+            descriptor,
+            node,
+            nodes: &nodes,
+            storage,
+            mismatch,
+            rolled,
+            joined,
+        },
+        None,
+        chunks,
+        every,
+    )
+}
+
+/// Prepared ordinary field-page inputs. The funded HDFS path keeps every
+/// value behind its current invoice, supplying already paid bounded members.
+struct SchemaFieldBody<'a, 's> {
+    descriptor: PageDescriptor,
+    node: &'a SchemaNode<'s>,
+    nodes: &'a [SchemaNode<'s>],
+    storage: &'a [LeafColumnStorage],
+    mismatch: Option<String>,
+    rolled: Option<Stored>,
+    joined: String,
+}
+fn schema_field_page_body(
+    input: SchemaFieldBody<'_, '_>,
+    prepared_members: Option<Vec<TreeTableRow>>,
+    chunks: impl FnOnce(usize) -> Option<LeafChunkWindow>,
+    every: impl FnOnce(usize) -> Option<Vec<ColumnChunk>>,
+) -> Option<Page> {
+    let SchemaFieldBody {
+        descriptor,
+        node,
+        nodes,
+        storage,
+        mismatch,
+        rolled,
+        joined,
+    } = input;
     let mut blocks = vec![
         field_metrics(node, rolled.as_ref()),
         properties(
@@ -2291,7 +2357,7 @@ pub(crate) fn schema_field_page(
     let mut notes = Vec::new();
     if node.is_group() {
         let members = &nodes[node.index + 1..=node.index + node.descendants];
-        let rows = schema_rows(members, node.depth, storage);
+        let rows = prepared_members.unwrap_or_else(|| schema_rows(members, node.depth, storage));
         if rows.len() < members.len() {
             notes.push(format!(
                 "The Members table lists the first {} of {} fields below this group; the Outline lists every field.",
@@ -2599,8 +2665,16 @@ fn row_group_sizes(groups: &[RowGroup]) -> Option<Block> {
 /// the file's Row Groups (`groups`, every one in file order) are sized, a
 /// picture of them, and one window of them.
 pub(crate) fn row_groups_page(page: &RowGroupPage, groups: &[RowGroup]) -> Page {
-    let rows = page
-        .items
+    row_groups_page_view(page.offset, page.limit, page.total, &page.items, groups)
+}
+pub(crate) fn row_groups_page_view(
+    offset: usize,
+    limit: usize,
+    total: usize,
+    window: &[RowGroup],
+    groups: &[RowGroup],
+) -> Page {
+    let rows = window
         .iter()
         .map(|group| {
             vec![
@@ -2622,10 +2696,10 @@ pub(crate) fn row_groups_page(page: &RowGroupPage, groups: &[RowGroup]) -> Page 
     let (more, previous) = paging(
         "parquet.row-groups",
         json!({}),
-        page.offset,
+        offset,
         rows.len(),
-        page.limit.max(1),
-        page.total,
+        limit.max(1),
+        total,
     );
     Page {
         id: ROW_GROUPS.into(),
@@ -2649,8 +2723,8 @@ pub(crate) fn row_groups_page(page: &RowGroupPage, groups: &[RowGroup]) -> Page 
                     column("bloom", "Bloom filters", ValueKind::Coverage),
                     column("sorting", "Sorting", ValueKind::SortOrder),
                 ],
-                offset: Some(page.offset as u64),
-                total: Some(page.total as u64),
+                offset: Some(offset as u64),
+                total: Some(total as u64),
                 rows,
                 more,
                 previous,
@@ -2669,8 +2743,17 @@ pub(crate) fn row_groups_page(page: &RowGroupPage, groups: &[RowGroup]) -> Page 
 
 /// Lazily listed Row Groups: one window, each listing its Column Chunks.
 pub(crate) fn row_group_outline(page: &RowGroupPage) -> (Vec<OutlineNode>, Option<OperationRef>) {
-    let nodes = page
-        .items
+    row_group_outline_view(page.offset, page.limit, page.total, &page.items)
+}
+/// Borrow only retained plain evidence; the HDFS caller prepays the complete
+/// named constructor census before invoking this same presentation grammar.
+pub(super) fn row_group_outline_view(
+    offset: usize,
+    limit: usize,
+    total: usize,
+    groups: &[RowGroup],
+) -> (Vec<OutlineNode>, Option<OperationRef>) {
+    let nodes = groups
         .iter()
         .map(|group| OutlineNode {
             id: row_group_page_id(group.ordinal),
@@ -2687,11 +2770,11 @@ pub(crate) fn row_group_outline(page: &RowGroupPage) -> (Vec<OutlineNode>, Optio
             ..OutlineNode::default()
         })
         .collect::<Vec<_>>();
-    let end = page.offset + nodes.len();
-    let more = (end < page.total).then(|| {
+    let end = offset + nodes.len();
+    let more = (end < total).then(|| {
         operation(
             "parquet.row-groups",
-            json!({ "offset": end, "limit": page.limit.max(1), "outline": true }),
+            json!({ "offset": end, "limit": limit.max(1), "outline": true }),
         )
     });
     (nodes, more)
@@ -2791,9 +2874,25 @@ pub(crate) fn row_group_page(
     chunks: &ColumnChunkPage,
     pages: Option<PageCount>,
 ) -> Page {
+    row_group_page_view(
+        group,
+        chunks.offset,
+        chunks.limit,
+        chunks.total,
+        &chunks.items,
+        pages,
+    )
+}
+pub(crate) fn row_group_page_view(
+    group: &RowGroup,
+    offset: usize,
+    limit: usize,
+    total: usize,
+    chunks: &[ColumnChunk],
+    pages: Option<PageCount>,
+) -> Page {
     let ordinal = group.ordinal;
     let rows = chunks
-        .items
         .iter()
         .map(|chunk| {
             vec![
@@ -2825,10 +2924,10 @@ pub(crate) fn row_group_page(
     let (more, previous) = paging(
         "parquet.column-chunks",
         json!({ "rowGroup": ordinal }),
-        chunks.offset,
+        offset,
         rows.len(),
-        chunks.limit.max(1),
-        chunks.total,
+        limit.max(1),
+        total,
     );
     let mut blocks = vec![
         row_group_metrics(group, pages),
@@ -2851,8 +2950,8 @@ pub(crate) fn row_group_page(
             column("index", "Column index", ValueKind::Status),
             column("dataOffset", "Data offset", ValueKind::Bytes),
         ],
-        offset: Some(chunks.offset as u64),
-        total: Some(chunks.total as u64),
+        offset: Some(offset as u64),
+        total: Some(total as u64),
         rows,
         more,
         previous,
@@ -2877,9 +2976,22 @@ pub(crate) fn row_group_page(
 pub(crate) fn column_chunk_outline(
     chunks: &ColumnChunkPage,
 ) -> (Vec<OutlineNode>, Option<OperationRef>) {
-    let row_group = chunks.row_group;
+    column_chunk_outline_view(
+        chunks.row_group,
+        chunks.offset,
+        chunks.limit,
+        chunks.total,
+        &chunks.items,
+    )
+}
+pub(crate) fn column_chunk_outline_view(
+    row_group: usize,
+    offset: usize,
+    limit: usize,
+    total: usize,
+    chunks: &[ColumnChunk],
+) -> (Vec<OutlineNode>, Option<OperationRef>) {
     let nodes = chunks
-        .items
         .iter()
         .map(|chunk| OutlineNode {
             id: column_chunk_page_id(row_group, chunk.ordinal),
@@ -2893,11 +3005,11 @@ pub(crate) fn column_chunk_outline(
             ..OutlineNode::default()
         })
         .collect::<Vec<_>>();
-    let end = chunks.offset + nodes.len();
-    let more = (end < chunks.total).then(|| {
+    let end = offset + nodes.len();
+    let more = (end < total).then(|| {
         operation(
             "parquet.column-chunks",
-            json!({ "rowGroup": row_group, "offset": end, "limit": chunks.limit.max(1), "outline": true }),
+            json!({ "rowGroup": row_group, "offset": end, "limit": limit.max(1), "outline": true }),
         )
     });
     (nodes, more)
@@ -2995,10 +3107,28 @@ pub(crate) fn column_chunk_page(
     pages: &ParquetPagePage,
     dictionary: bool,
 ) -> Page {
+    column_chunk_page_view(
+        chunk,
+        pages.offset,
+        pages.limit,
+        pages.total,
+        &pages.items,
+        &pages.warnings,
+        dictionary,
+    )
+}
+pub(crate) fn column_chunk_page_view(
+    chunk: &ColumnChunk,
+    offset: usize,
+    limit: usize,
+    total: usize,
+    pages: &[ParquetPage],
+    warnings: &[String],
+    dictionary: bool,
+) -> Page {
     let (row_group, column_ordinal) = (chunk.row_group, chunk.ordinal);
     let path = chunk.path.as_str();
     let rows = pages
-        .items
         .iter()
         .map(|page| {
             vec![
@@ -3043,13 +3173,13 @@ pub(crate) fn column_chunk_page(
     let (more, previous) = paging(
         "parquet.pages",
         json!({ "rowGroup": row_group, "column": column_ordinal }),
-        pages.offset,
+        offset,
         rows.len(),
-        pages.limit.max(1),
-        pages.total,
+        limit.max(1),
+        total,
     );
     let mut blocks = vec![
-        column_chunk_metrics(chunk, pages.total, dictionary),
+        column_chunk_metrics(chunk, total, dictionary),
         quick_look(QuickLookSubject::ParquetColumnChunk {
             row_group,
             column: column_ordinal,
@@ -3057,7 +3187,7 @@ pub(crate) fn column_chunk_page(
     ];
     blocks.extend(column_chunk_facts(chunk));
     // What reading this chunk's Page headers could not settle.
-    blocks.extend(scoped_warnings(&pages.warnings, Some("Page metadata read")));
+    blocks.extend(scoped_warnings(warnings, Some("Page metadata read")));
     blocks.push(Block::Table {
         title: Some("Physical Pages".into()),
         columns: vec![
@@ -3073,8 +3203,8 @@ pub(crate) fn column_chunk_page(
             column("offset", "File offset", ValueKind::Bytes),
             column("preview", "Preview", ValueKind::Link),
         ],
-        offset: Some(pages.offset as u64),
-        total: Some(pages.total as u64),
+        offset: Some(offset as u64),
+        total: Some(total as u64),
         rows,
         more,
         previous,
@@ -3103,9 +3233,17 @@ pub(crate) fn page_outline(
     chunk: &ColumnChunk,
     pages: &ParquetPagePage,
 ) -> (Vec<OutlineNode>, Option<OperationRef>) {
+    page_outline_view(chunk, pages.offset, pages.limit, pages.total, &pages.items)
+}
+pub(crate) fn page_outline_view(
+    chunk: &ColumnChunk,
+    offset: usize,
+    limit: usize,
+    total: usize,
+    pages: &[ParquetPage],
+) -> (Vec<OutlineNode>, Option<OperationRef>) {
     let (row_group, column_ordinal) = (chunk.row_group, chunk.ordinal);
     let nodes = pages
-        .items
         .iter()
         .map(|page| OutlineNode {
             id: physical_page_id(row_group, column_ordinal, page.ordinal),
@@ -3121,11 +3259,11 @@ pub(crate) fn page_outline(
             ..OutlineNode::default()
         })
         .collect::<Vec<_>>();
-    let end = pages.offset + nodes.len();
-    let more = (end < pages.total).then(|| {
+    let end = offset + nodes.len();
+    let more = (end < total).then(|| {
         operation(
             "parquet.pages",
-            json!({ "rowGroup": row_group, "column": column_ordinal, "offset": end, "limit": pages.limit.max(1), "outline": true }),
+            json!({ "rowGroup": row_group, "column": column_ordinal, "offset": end, "limit": limit.max(1), "outline": true }),
         )
     });
     (nodes, more)

@@ -19,7 +19,41 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Mutex, TryLockError};
 use std::task::{Context, Poll};
+#[cfg(not(target_os = "macos"))]
 use std::thread::{ThreadId, current};
+#[derive(Clone, Copy)]
+struct ProducerThread {
+    #[cfg(target_os = "macos")]
+    thread: libc::pthread_t,
+    #[cfg(not(target_os = "macos"))]
+    thread: ThreadId,
+}
+// Public pthread_t is an identity only. It is never dereferenced/owned; the
+// borrowed adapter dies before producer join, so ID reuse cannot admit a peer.
+#[cfg(target_os = "macos")]
+unsafe impl Send for ProducerThread {}
+#[cfg(target_os = "macos")]
+unsafe impl Sync for ProducerThread {}
+impl ProducerThread {
+    fn current() -> Self {
+        Self {
+            #[cfg(target_os = "macos")]
+            thread: unsafe { libc::pthread_self() },
+            #[cfg(not(target_os = "macos"))]
+            thread: current().id(),
+        }
+    }
+    fn is_current(self) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            unsafe { libc::pthread_equal(self.thread, libc::pthread_self()) != 0 }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            current().id() == self.thread
+        }
+    }
+}
 
 use bytes::Bytes;
 use prisena_format_plugin_contract::reader_range::{self, HEADER_BYTES, MAX_DATA_BYTES};
@@ -177,7 +211,7 @@ struct State<'a, C> {
 
 struct BlockingParquetRanges<'a, C: RangeChannel, P: Send + Sync> {
     state: Option<Mutex<State<'a, C>>>,
-    thread: ThreadId,
+    thread: ProducerThread,
     len: u64,
     pending: AtomicBool,
     failure: AtomicU8,
@@ -199,7 +233,7 @@ impl<'a, C: RangeChannel, P: Send + Sync> BlockingParquetRanges<'a, C, P> {
         drop(state.lock().unwrap_or_else(|poison| poison.into_inner()));
         Ok(Self {
             state: Some(state),
-            thread: current().id(),
+            thread: ProducerThread::current(),
             len,
             pending: AtomicBool::new(false),
             failure: AtomicU8::new(0),
@@ -247,7 +281,7 @@ impl<'a, C: RangeChannel, P: Send + Sync> BlockingParquetRanges<'a, C, P> {
         }
     }
     fn read(&self, range: Range<u64>) -> std::result::Result<Bytes, Failure> {
-        if current().id() != self.thread {
+        if !self.thread.is_current() {
             self.stop(Failure::WrongThread);
             return Err(self.failure().unwrap_or(Failure::WrongThread));
         }
@@ -287,7 +321,7 @@ impl<'a, C: RangeChannel, P: Send + Sync> BlockingParquetRanges<'a, C, P> {
     /// to its caller for ReaderDone and independent Host completion. No source
     /// or result publication is authorized by this method.
     fn retire(mut self) -> std::result::Result<(), Failure> {
-        if current().id() != self.thread {
+        if !self.thread.is_current() {
             self.stop(Failure::WrongThread);
         }
         if self.pending.load(Ordering::Acquire) {
@@ -305,7 +339,7 @@ impl<C: RangeChannel, P: Send + Sync> ParquetRandomAccess for BlockingParquetRan
         self.len
     }
     fn read_range(&self, range: Range<u64>) -> ParquetRangeFuture<'_> {
-        let refusal = if current().id() != self.thread {
+        let refusal = if !self.thread.is_current() {
             Some(Failure::WrongThread)
         } else if range.end.checked_sub(range.start).is_none_or(|length| {
             length == 0 || length > MAX_DATA_BYTES as u64 || range.end > self.len
@@ -366,7 +400,7 @@ impl<C: RangeChannel, P: Send + Sync> Future for ReadFuture<'_, '_, C, P> {
 }
 impl<C: RangeChannel, P: Send + Sync> Drop for ReadFuture<'_, '_, C, P> {
     fn drop(&mut self) {
-        if current().id() != self.reader.thread {
+        if !self.reader.thread.is_current() {
             // A Send future can also be dropped on another thread after a
             // successful original-thread poll. Close before freeing its slot:
             // the original producer must not allocate another paid Box while
@@ -380,7 +414,7 @@ impl<C: RangeChannel, P: Send + Sync> Drop for ReadFuture<'_, '_, C, P> {
         // actual destruction returns; other threads take the ZST refusal.
         self.reader.pending.store(false, Ordering::Release);
         #[cfg(test)]
-        if current().id() != self.reader.thread {
+        if !self.reader.thread.is_current() {
             tests::after_foreign_pending_release(std::ptr::from_ref(self.reader).addr());
         }
     }
@@ -395,3 +429,355 @@ impl Future for Refused {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(feature = "hdfs-funded-capture")]
+pub(super) mod hdfs {
+    use super::super::hdfs_capture::{
+        CompletedHdfsOpen, HdfsCaptureFunding, HdfsOpenFailure, OpenPreparationError, prepare_open,
+    };
+    use super::*;
+    use prisena_format_worker_runtime::source_range::{
+        HdfsRangeAuthority, HdfsReaderInput, hdfs_driver_control_bytes, hdfs_native_mutex_layout,
+    };
+    use prisena_format_worker_runtime::{
+        HdfsControlLoan, HdfsExecutionError, HdfsExecutionHandle, JobExecutionContext,
+    };
+    use prisena_parquet::capture_funding::CaptureProvenance;
+    use prisena_plugin_sdk::range_storage::RangeBufferRegistry;
+    use std::num::NonZeroUsize;
+    use std::task::Waker;
+
+    type Channel = FundedRangeChannel<HdfsRangeAuthority>;
+    type Reader<'a> = BlockingParquetRanges<'a, Channel, HdfsControlLoan>;
+    struct PaidCaptureFuture<F> {
+        // Actual Box storage dies before its original external WORK subloan.
+        future: Pin<Box<F>>,
+        _loan: HdfsControlLoan,
+    }
+    pub(in crate::source) struct KernelControlLayouts {
+        /// Runtime's SAME scope/client/single-header prerequisite, not a second
+        /// account. Header468 is already included here exactly once.
+        pub runtime_driver_bytes: usize,
+        pub kernel: [Layout; 4],
+        pub capture_future: Layout,
+        pub future_wrapper: Layout,
+    }
+    fn future_layouts<F>(
+        _: fn(
+            &'static Reader<'static>,
+            CaptureProvenance<'static>,
+            &'static str,
+            &'static prisena_parquet::ParquetOpenBudget,
+            &'static HdfsCaptureFunding,
+        ) -> F,
+    ) -> (Layout, Layout) {
+        (Layout::new::<F>(), Layout::new::<PaidCaptureFuture<F>>())
+    }
+    /// Compiled actual named types only. This is a component census, not the
+    /// full original registered task/queue/caller proof or Source qualification.
+    pub(in crate::source) fn control_layouts()
+    -> std::result::Result<KernelControlLayouts, HdfsExecutionError> {
+        let (adapter, range_future) = Reader::<'static>::layouts();
+        let (capture_future, future_wrapper) = future_layouts(
+            prisena_parquet::capture_funding::capture_for_session_from_random_access::<
+                Reader<'static>,
+                HdfsCaptureFunding,
+            >,
+        );
+        Ok(KernelControlLayouts {
+            runtime_driver_bytes: hdfs_driver_control_bytes()?,
+            kernel: [
+                adapter,
+                range_future,
+                Layout::new::<OriginalBlockingAdapterHold<HdfsControlLoan>>(),
+                hdfs_native_mutex_layout()?,
+            ],
+            capture_future,
+            future_wrapper,
+        })
+    }
+    fn sum(
+        layouts: impl IntoIterator<Item = Layout>,
+    ) -> std::result::Result<Layout, HdfsOpenFailure> {
+        let mut bytes = 0usize;
+        let mut align = 1usize;
+        for layout in layouts {
+            bytes = bytes
+                .checked_add(layout.size())
+                .ok_or_else(|| failure("hdfsControlLayout"))?;
+            align = align.max(layout.align());
+        }
+        Layout::from_size_align(bytes, align).map_err(|_| failure("hdfsControlLayout"))
+    }
+    fn failure(code: &'static str) -> HdfsOpenFailure {
+        HdfsOpenFailure::new(code, "readerRange")
+    }
+    fn open_preparation_failure(error: OpenPreparationError) -> HdfsOpenFailure {
+        use crate::document::hdfs_funded::Failure as Model;
+        let code = match error {
+            OpenPreparationError::Current(HdfsExecutionError::Authority) => "hdfsSourceEnded",
+            OpenPreparationError::Current(HdfsExecutionError::Deadline) => "hdfsCaptureDeadline",
+            OpenPreparationError::Current(HdfsExecutionError::Capacity) => {
+                "hdfsCaptureResourceLimit"
+            }
+            OpenPreparationError::Current(HdfsExecutionError::Invariant) => "hdfsFundingInvariant",
+            OpenPreparationError::Model(Model::Original) => "hdfsDocumentFundingRefused",
+            OpenPreparationError::Model(Model::Arithmetic) => "hdfsDocumentLayoutRefused",
+            OpenPreparationError::Model(Model::Allocation) => "hdfsDocumentAllocationFailed",
+            OpenPreparationError::Model(Model::Capacity) => "hdfsDocumentOutputLimit",
+            OpenPreparationError::Model(Model::Model) => "hdfsDocumentInvalid",
+            OpenPreparationError::Model(Model::Encoding) => "hdfsDocumentEncodingFailed",
+            OpenPreparationError::MissingReceiver => "hdfsOriginalReceiverMissing",
+            OpenPreparationError::Response => "hdfsOriginalResponseRefused",
+            OpenPreparationError::Registration(_) => "hdfsOriginalValuesRefused",
+            OpenPreparationError::UnresolvedPrivateValues => "hdfsPrivateValuesUnresolved",
+        };
+        failure(code)
+    }
+
+    /// Real original-job bridge, called only by the actual registered native
+    /// blocking callback. No new Task/runtime, source, payment pool or credential
+    /// fallback occurs. SessionStore publication must follow this return.
+    pub(in crate::source) fn capture_open(
+        input: HdfsReaderInput,
+        execution: HdfsExecutionHandle,
+        job_context: &JobExecutionContext,
+        payload_limit: u64,
+        source: CaptureProvenance<'_>,
+        session_id: &str,
+        policy: &prisena_parquet::ParquetOpenBudget,
+    ) -> std::result::Result<CompletedHdfsOpen, HdfsOpenFailure> {
+        if !execution.is_same_original(input.execution()) {
+            return Err(failure("hdfsOriginalJobMismatch"));
+        }
+        job_context
+            .validate_original_hdfs_execution(&execution)
+            .map_err(|_| failure("hdfsOriginalContextMismatch"))?;
+        execution
+            .check_current()
+            .map_err(|_| failure("hdfsSourceEnded"))?;
+        // One old Page cache and one new scan block overlap during replacement;
+        // footer/tail ranges are copied/dropped before the next allocation. No
+        // speculative range/prefetch or third outstanding payload is created.
+        let (registry, mut channel) = RangeBufferRegistry::admit_hdfs(
+            input,
+            NonZeroUsize::new(2).expect("two original range slots"),
+        )
+        .map_err(|_| failure("hdfsRangeFundingRefused"))?;
+        let layouts = control_layouts().map_err(|_| failure("hdfsControlLayout"))?;
+        let kernel_loan = execution
+            .reserve_control(sum(layouts.kernel)?)
+            .map_err(|_| failure("hdfsControlFundingRefused"))?;
+        let future_loan = execution
+            .reserve_control(sum([layouts.capture_future, layouts.future_wrapper])?)
+            .map_err(|_| failure("hdfsControlFundingRefused"))?;
+        let hold = OriginalBlockingAdapterHold {
+            payment: Some(kernel_loan),
+            bound: AtomicBool::new(false),
+            adapter_retired: AtomicBool::new(false),
+        };
+        let mut control = [0u8; HEADER_BYTES]; // same single workspace in runtime minimum
+        let reader = Reader::new(&mut channel, &mut control, &hold)
+            .map_err(|_| failure("hdfsRangeFundingRefused"))?;
+        let funding = HdfsCaptureFunding::original(execution.clone());
+        let future = prisena_parquet::capture_funding::capture_for_session_from_random_access(
+            &reader, source, session_id, policy, &funding,
+        );
+        let mut future = PaidCaptureFuture {
+            future: Box::pin(future),
+            _loan: future_loan,
+        };
+        // This closed R's every range Future is synchronous Ready on this same
+        // blocking thread; all other capture work is synchronous. A noop Waker
+        // creates no parker/runtime/task or unpaid scheduler allocation.
+        let mut poll_context = Context::from_waker(Waker::noop());
+        let captured = match future.future.as_mut().poll(&mut poll_context) {
+            Poll::Ready(result) => Some(result),
+            Poll::Pending => None,
+        };
+        // This exact producer never schedules an external task: its only
+        // awaited RangeFuture polls synchronously on this thread. Unexpected
+        // Pending is a refused producer profile. Drop the pinned future so
+        // all in-frame values and its RangeFuture slot physically retire;
+        // continue through adapter retirement and the same Finish attempt.
+        drop(future);
+        let result = captured
+            .ok_or_else(|| failure("hdfsSynchronousRangeInvariant"))
+            .and_then(|captured| {
+                captured.map_err(|error| {
+                    if let Some(failure) = reader.failure() {
+                        return failure.into_hdfs_open_failure();
+                    }
+                    use prisena_parquet::capture_funding::CaptureFundingError as Capture;
+                    match error {
+                        Capture::Owner(HdfsExecutionError::Capacity) => {
+                            failure("hdfsCaptureResourceLimit")
+                        }
+                        Capture::Owner(HdfsExecutionError::Authority) => failure("hdfsSourceEnded"),
+                        Capture::Owner(HdfsExecutionError::Deadline) => {
+                            failure("hdfsCaptureDeadline")
+                        }
+                        Capture::Owner(HdfsExecutionError::Invariant) => {
+                            failure("hdfsFundingInvariant")
+                        }
+                        Capture::Invalid(reason) => {
+                            HdfsOpenFailure::new("hdfsMetadataProfileRefused", reason)
+                        }
+                        Capture::Layout => failure("hdfsCaptureLayoutRefused"),
+                        Capture::Allocation => failure("hdfsCaptureAllocationFailed"),
+                        Capture::Capacity => failure("hdfsCaptureCapacity"),
+                        Capture::Format => failure("hdfsCaptureFormatFailed"),
+                        Capture::SourceRead => failure("hdfsSourceReadFailed"),
+                    }
+                })
+            });
+        let retired = reader.retire().map_err(Failure::into_hdfs_open_failure);
+        drop(hold); // actual adapter/Mutex/RangeFuture retirement already returned
+        // Prepare the named typed Document and original-owned response privately.
+        // Registration retains one combined capture/response observer. This is
+        // BEFORE final Finish; no capture/result getter exists until a genuine
+        // SAME-operation completion fence is consumed below.
+        let prepared = result.and_then(|capture| {
+            prepare_open(capture, &funding, job_context, payload_limit)
+                .map_err(open_preparation_failure)
+        });
+        // Even a metadata/parser failure attempts the same finite Reader
+        // finish and real Host final completion. A closed/faulted range lane
+        // truthfully refuses; Runtime/Host still own final stop/drain/reap.
+        let final_result = channel
+            .finish(&mut control)
+            .map_err(|_| failure("hdfsReaderFinishFailed"))
+            .and_then(|reader| {
+                reader
+                    .complete()
+                    .map_err(|_| failure("hdfsHostCompletionFailed"))
+            });
+        let aliases = registry
+            .retire()
+            .map_err(|_| failure("hdfsRangeAliasesRemain"));
+        let current = execution
+            .check_current()
+            .map_err(|_| failure("hdfsSourceEnded"));
+        let prepared = prepared?;
+        retired?;
+        let completed = final_result?;
+        aliases?;
+        current?;
+        prepared
+            .complete(&execution, completed)
+            .map_err(open_preparation_failure)
+    }
+    #[cfg(test)]
+    #[test]
+    fn hdfs_internal_failure_paths_keep_inline_owners_without_adapter_strings() {
+        use crate::document::hdfs_funded::Failure as Model;
+        let failures = [
+            OpenPreparationError::Current(HdfsExecutionError::Authority),
+            OpenPreparationError::Current(HdfsExecutionError::Deadline),
+            OpenPreparationError::Current(HdfsExecutionError::Capacity),
+            OpenPreparationError::Current(HdfsExecutionError::Invariant),
+            OpenPreparationError::Model(Model::Original),
+            OpenPreparationError::Model(Model::Arithmetic),
+            OpenPreparationError::Model(Model::Allocation),
+            OpenPreparationError::Model(Model::Capacity),
+            OpenPreparationError::Model(Model::Model),
+            OpenPreparationError::Model(Model::Encoding),
+            OpenPreparationError::MissingReceiver,
+            OpenPreparationError::Response,
+            OpenPreparationError::Registration(HdfsExecutionError::Authority),
+            OpenPreparationError::UnresolvedPrivateValues,
+        ];
+        for error in failures {
+            let (failure, calls) =
+                crate::retained_allocation_probe::measure(|| open_preparation_failure(error));
+            assert_eq!(
+                calls, 0,
+                "native refusal must not construct unowned AdapterFailure Strings"
+            );
+            assert!(!failure.code().is_empty());
+            assert_eq!(failure.subject(), "readerRange");
+        }
+        for byte in 1..=16 {
+            let (failure, calls) = crate::retained_allocation_probe::measure(|| {
+                Failure::decode(byte).unwrap().into_hdfs_open_failure()
+            });
+            assert_eq!(calls, 0, "range cancellation/closure/refusal stays inline");
+            assert_eq!(failure.subject(), "readerRange");
+        }
+    }
+    #[cfg(test)]
+    #[test]
+    fn compiled_hdfs_control_component_uses_actual_registered_types_without_a_source_ctor() {
+        let value = control_layouts().unwrap();
+        assert_eq!(
+            value.runtime_driver_bytes,
+            hdfs_driver_control_bytes().unwrap()
+        );
+        assert_eq!(value.kernel[0], Reader::<'static>::layouts().0);
+        assert_eq!(value.kernel[1], Reader::<'static>::layouts().1);
+        assert_eq!(
+            value.kernel[2],
+            Layout::new::<OriginalBlockingAdapterHold<HdfsControlLoan>>()
+        );
+        assert_eq!(value.kernel[3], hdfs_native_mutex_layout().unwrap());
+        assert!(value.capture_future.size() > 0);
+        assert!(value.future_wrapper.size() >= std::mem::size_of::<HdfsControlLoan>());
+        let caller = sum(value
+            .kernel
+            .into_iter()
+            .chain([value.capture_future, value.future_wrapper]))
+        .unwrap();
+        eprintln!(
+            "HDFS_PARQUET_CONTROL_COMPONENT runtime_driver={} adapter={} range_future={} hold={} native_mutex={} capture_future={} future_wrapper={} caller_component={}",
+            value.runtime_driver_bytes,
+            value.kernel[0].size(),
+            value.kernel[1].size(),
+            value.kernel[2].size(),
+            value.kernel[3].size(),
+            value.capture_future.size(),
+            value.future_wrapper.size(),
+            caller.size()
+        );
+        // This component has no account, imported Source, task registration,
+        // accepted profile or native qualification. It is not the full caller.
+    }
+}
+
+#[cfg(feature = "hdfs-funded-capture")]
+impl Failure {
+    fn into_hdfs_open_failure(self) -> super::hdfs_capture::HdfsOpenFailure {
+        use super::hdfs_capture::HdfsOpenFailure;
+        let code = match self {
+            Self::WrongThread => "hdfsRangeWrongThread",
+            Self::Concurrent => "hdfsRangeConcurrent",
+            Self::InvalidRange => "hdfsRangeInvalidRange",
+            Self::InvalidLength => "hdfsRangeInvalidLength",
+            Self::Canceled => "hdfsRangeCanceled",
+            Self::Authority => "hdfsRangeAuthority",
+            Self::Funding => "hdfsRangeFunding",
+            Self::Expired => "hdfsRangeExpired",
+            Self::SourceChanged => "hdfsRangeSourceChanged",
+            Self::Permission => "hdfsRangePermission",
+            Self::Authentication => "hdfsRangeAuthentication",
+            Self::Unavailable => "hdfsRangeUnavailable",
+            Self::Protocol => "hdfsRangeProtocol",
+            Self::Closed => "hdfsRangeClosed",
+            Self::Limit => "hdfsRangeLimit",
+            Self::Clock => "hdfsRangeClock",
+        };
+        HdfsOpenFailure::new(code, "readerRange")
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn producer_identity_uses_the_actual_live_thread_and_rejects_a_foreign_drop_thread() {
+    let original = ProducerThread::current();
+    assert!(original.is_current());
+    assert!(
+        !std::thread::spawn(move || original.is_current())
+            .join()
+            .unwrap()
+    );
+    assert!(original.is_current());
+}

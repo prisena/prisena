@@ -24,8 +24,9 @@ use prisena_format_plugin_contract::{
 use crate::WorkerConnection;
 use crate::description::{DescribedPlugin, DescriptionOutcome, PluginEntry, WorkerDescription};
 use crate::diagnostic::diagnostic;
+use crate::operation::host_native_base::{NativeHostBaseOwner, NativeHostPendingRoots};
 use crate::recognition::RecognitionCatalog;
-use crate::supervision::{StartFailure, StartedWorker, start_worker};
+use crate::supervision::{StartFailure, StartedWorker};
 
 const MAX_PENDING_START_REQUESTS: usize = 4_096;
 const PROCESS_LOSS_MONITOR_MILLIS: u64 = 20;
@@ -86,7 +87,94 @@ pub struct ValidatedOperationSelection {
     operation: SelectedOperation,
 }
 
+/// Read-only exact ownership inventory from the actual sealed selection source.
+/// This is not currency, current admission or a Source/profile constructor. The
+/// borrowing lifetime prevents a selection mutation/move while it is inspected.
+pub struct ValidatedSelectionOwnershipQuote<'selection> {
+    inline: std::alloc::Layout,
+    backings: [Option<std::alloc::Layout>;
+        6 + prisena_format_plugin_contract::MAX_LOCAL_FILE_LEASE_SUFFIXES],
+    _source: std::marker::PhantomData<&'selection ValidatedOperationSelection>,
+}
+impl ValidatedSelectionOwnershipQuote<'_> {
+    /// Complete inline selection type; already included if its actual capture
+    /// stores this selection by value. Never double charge it as a backing.
+    pub fn inline_layout(&self) -> std::alloc::Layout {
+        self.inline
+    }
+    /// Only actual separately allocated backings, including every unused byte
+    /// of each String/Vec capacity. No new Vec/iterator Box or buffer is created.
+    pub fn backing_layouts(&self) -> impl Iterator<Item = std::alloc::Layout> + '_ {
+        self.backings.iter().copied().flatten()
+    }
+    /// Checked exact sum of the inventoried backing requests, not an estimate.
+    pub fn backing_bytes(&self) -> Option<usize> {
+        self.backing_layouts()
+            .try_fold(0usize, |sum, layout| sum.checked_add(layout.size()))
+    }
+}
 impl ValidatedOperationSelection {
+    /// The real source type of this getter's temporary quote. A financial caller
+    /// prepays it before invoking the getter if its work-span is controlled.
+    pub fn native_ownership_quote_layout() -> std::alloc::Layout {
+        std::alloc::Layout::new::<ValidatedSelectionOwnershipQuote<'static>>()
+    }
+    /// Actual immutable owner inventory, without cloning configuration/data,
+    /// allocating, making payment, or accepting a caller-selected byte amount.
+    pub fn native_ownership_quote(
+        &self,
+    ) -> Result<ValidatedSelectionOwnershipQuote<'_>, AvailabilityError> {
+        use std::alloc::Layout;
+        let fail = || {
+            AvailabilityError::new(
+                AvailabilityErrorCode::BoundsExceeded,
+                "native-selection-ownership",
+            )
+        };
+        let mut backings =
+            [None; 6 + prisena_format_plugin_contract::MAX_LOCAL_FILE_LEASE_SUFFIXES];
+        for (slot, value) in [
+            &self.stream_id,
+            &self.entry_reference,
+            &self.worker_group_id,
+            &self.operation.operation_key,
+            &self.operation.function_id,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if value.capacity() != 0 {
+                backings[slot] = Some(Layout::array::<u8>(value.capacity()).map_err(|_| fail())?);
+            }
+        }
+        if let Some(policy) = &self.operation.local_file_read_lease {
+            if policy.absent_suffixes.len()
+                > prisena_format_plugin_contract::MAX_LOCAL_FILE_LEASE_SUFFIXES
+            {
+                return Err(fail());
+            }
+            if policy.absent_suffixes.capacity() != 0 {
+                backings[5] = Some(
+                    Layout::array::<String>(policy.absent_suffixes.capacity())
+                        .map_err(|_| fail())?,
+                );
+            }
+            for (index, suffix) in policy.absent_suffixes.iter().enumerate() {
+                if suffix.capacity() != 0 {
+                    backings[6 + index] =
+                        Some(Layout::array::<u8>(suffix.capacity()).map_err(|_| fail())?);
+                }
+            }
+        }
+        let quote = ValidatedSelectionOwnershipQuote {
+            inline: Layout::new::<Self>(),
+            backings,
+            _source: std::marker::PhantomData,
+        };
+        quote.backing_bytes().ok_or_else(fail)?;
+        Ok(quote)
+    }
+
     pub fn entry_reference(&self) -> &str {
         &self.entry_reference
     }
@@ -107,6 +195,15 @@ impl ValidatedOperationSelection {
     ) -> Option<&prisena_format_plugin_contract::LocalFileReadLeasePolicyV1> {
         self.operation.local_file_read_lease.as_ref()
     }
+}
+
+/// Borrowed only from the actual selected directory Entry. Another caller
+/// cannot construct this recipe from ids/amounts or a cloned ReadyWorker.
+pub(crate) struct ReadyRecipe<'entry> {
+    pub(crate) entry_reference: &'entry str,
+    pub(crate) worker_group_id: &'entry str,
+    pub(crate) epoch_reference: &'entry str,
+    pub(crate) connection: &'entry Arc<WorkerConnection>,
 }
 
 #[derive(Clone)]
@@ -145,6 +242,8 @@ struct SupervisorInner {
     state: Mutex<SupervisorState>,
     changed: Condvar,
     listener: Mutex<Option<DirectoryListener>>,
+    process_source_factory:
+        std::sync::OnceLock<&'static dyn crate::NativeWorkerProcessSourceFactory>,
 }
 
 struct SupervisorState {
@@ -180,6 +279,11 @@ struct EntryState {
     plugin: Option<Arc<DescribedPlugin>>,
     operations: Vec<SelectedOperation>,
     started: Option<StartedWorker>,
+    // Inline empty ordinary metadata. Links are the SAME original-paid native
+    // registries, outside accounts and the actual connections they retain.
+    retired_host_bodies: NativeHostPendingRoots,
+    monitor: Option<std::thread::JoinHandle<()>>,
+    monitor_running: bool,
     attempt: u64,
 }
 
@@ -199,6 +303,9 @@ impl EntryState {
             plugin: None,
             operations: Vec::new(),
             started: None,
+            retired_host_bodies: NativeHostPendingRoots::default(),
+            monitor: None,
+            monitor_running: false,
             attempt: 0,
         };
         match entry {
@@ -282,8 +389,19 @@ impl FormatCapabilitySupervisor {
                 state: Mutex::new(state),
                 changed: Condvar::new(),
                 listener: Mutex::new(None),
+                process_source_factory: std::sync::OnceLock::new(),
             }),
         }
+    }
+
+    /// Install a source-selected static factory before any process launch.
+    /// No factory Arc, account, allowance, worker or native constructor is made.
+    pub fn with_native_process_source_factory(
+        self,
+        factory: &'static dyn crate::NativeWorkerProcessSourceFactory,
+    ) -> Self {
+        let _ = self.inner.process_source_factory.set(factory);
+        self
     }
 
     pub fn set_directory_listener(
@@ -510,7 +628,33 @@ impl FormatCapabilitySupervisor {
         &self,
         selection: &ValidatedOperationSelection,
     ) -> Result<(), AvailabilityError> {
-        use prisena_format_plugin_contract::OperationAuthorityKindV1;
+        self.validate_file_open_authority(
+            selection,
+            prisena_format_plugin_contract::OperationAuthorityKindV1::CapturedCopyRead,
+            "captured-copy-source",
+        )
+    }
+
+    /// Check the exact file Open's Reader declaration without starting a Worker.
+    /// Actual compiled backend, original funding and native qualification remain
+    /// independent requirements at Prepared/dispatch.
+    pub fn validate_reader_range_source(
+        &self,
+        selection: &ValidatedOperationSelection,
+    ) -> Result<(), AvailabilityError> {
+        self.validate_file_open_authority(
+            selection,
+            prisena_format_plugin_contract::OperationAuthorityKindV1::ReaderRangeRead,
+            "reader-range-source",
+        )
+    }
+
+    fn validate_file_open_authority(
+        &self,
+        selection: &ValidatedOperationSelection,
+        authority: prisena_format_plugin_contract::OperationAuthorityKindV1,
+        subject: &'static str,
+    ) -> Result<(), AvailabilityError> {
         let state = lock(&self.inner.state);
         if state.stream_id != selection.stream_id
             || state.stopping
@@ -541,14 +685,12 @@ impl FormatCapabilitySupervisor {
             || !plugin.operation_catalog.operations.iter().any(|operation| {
                 operation.operation_key == selection.operation_key()
                     && operation.class == OperationClassV1::Open
-                    && operation
-                        .required_authority
-                        .contains(&OperationAuthorityKindV1::CapturedCopyRead)
+                    && operation.required_authority.contains(&authority)
             })
         {
             return Err(AvailabilityError::new(
                 AvailabilityErrorCode::SelectionMismatch,
-                "captured-copy-source",
+                subject,
             ));
         }
         Ok(())
@@ -736,6 +878,63 @@ impl FormatCapabilitySupervisor {
         Ok(request)
     }
 
+    /// Finite native callee entry for a real already-ready selected Worker.
+    /// Creates no request String/waiter/launch or fallback. A cold Worker remains
+    /// unavailable until its complete paid startup path is source-qualified.
+    /// The exact source recipe/new String and controller layouts are paid by
+    /// the SAME original Task before the source callee constructs any owner.
+    pub fn acquire_native_ready_operation<P: crate::native_availability::NativeReadyWorkerPayer>(
+        &self,
+        selection: &ValidatedOperationSelection,
+        payer: &P,
+    ) -> Result<crate::native_availability::NativePaidReadyWorker<P::Loan>, AvailabilityError> {
+        let state = lock(&self.inner.state);
+        if state.stopping
+            || state.root_status != CapabilityDirectoryRootStatusV1::Ready
+            || state.stream_id != selection.stream_id
+        {
+            return Err(AvailabilityError::new(
+                AvailabilityErrorCode::SelectionMismatch,
+                "inventory",
+            ));
+        }
+        let entry = state
+            .entries
+            .iter()
+            .find(|entry| {
+                entry.entry_reference == selection.entry_reference
+                    && entry.provider_id.as_deref() == Some(selection.worker_group_id.as_str())
+                    && entry.operations.contains(&selection.operation)
+            })
+            .ok_or_else(|| {
+                AvailabilityError::new(AvailabilityErrorCode::SelectionMismatch, "operation")
+            })?;
+        if entry.status != WorkerAvailabilityStatusV1::Ready {
+            return Err(AvailabilityError::new(
+                AvailabilityErrorCode::Unavailable,
+                "native-worker-cold",
+            ));
+        }
+        let internal = || AvailabilityError::new(AvailabilityErrorCode::Internal, "worker");
+        let recipe = ReadyRecipe {
+            entry_reference: &entry.entry_reference,
+            worker_group_id: entry.provider_id.as_deref().ok_or_else(internal)?,
+            epoch_reference: entry.epoch_reference.as_deref().ok_or_else(internal)?,
+            connection: entry
+                .started
+                .as_ref()
+                .and_then(StartedWorker::connection_ref)
+                .ok_or_else(internal)?,
+        };
+        if !recipe.connection.is_live() {
+            return Err(AvailabilityError::new(
+                AvailabilityErrorCode::Unavailable,
+                "worker",
+            ));
+        }
+        crate::native_availability::NativePaidReadyWorker::new(recipe, payer)
+    }
+
     pub fn wait_for_request(
         &self,
         request: &WorkerAvailabilityRequest,
@@ -910,14 +1109,14 @@ impl FormatCapabilitySupervisor {
             state.root_status = CapabilityDirectoryRootStatusV1::Stopping;
             state.waiters.clear();
             let mut started = Vec::new();
-            for entry in &mut state.entries {
+            for (index, entry) in state.entries.iter_mut().enumerate() {
                 entry.attempt = entry.attempt.saturating_add(1);
                 entry.status = WorkerAvailabilityStatusV1::Stopping;
                 entry.recovery = WorkerRecoveryStateV1::None;
                 entry.epoch_reference = None;
                 entry.state_revision = entry.state_revision.saturating_add(1);
                 if let Some(worker) = entry.started.take() {
-                    started.push(worker);
+                    started.push((index, worker));
                 }
             }
             (started, commit(&mut state))
@@ -927,7 +1126,14 @@ impl FormatCapabilitySupervisor {
 
         let shutdowns = started
             .into_iter()
-            .map(|worker| std::thread::spawn(move || worker.shutdown()))
+            .map(|(index, worker)| {
+                let inner = Arc::clone(&self.inner);
+                std::thread::spawn(move || {
+                    let (result, pending) = worker.shutdown();
+                    retain_stopped_host_body(&inner, index, pending);
+                    result
+                })
+            })
             .collect::<Vec<_>>();
         for shutdown in shutdowns {
             let _ = shutdown.join();
@@ -941,8 +1147,75 @@ impl FormatCapabilitySupervisor {
                 .wait(state)
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
         }
+        drop(state);
+        // active_tasks is only bookkeeping. Each actual existing monitor's
+        // JoinHandle must also be consumed outside all graph/account locks.
+        let entries = lock(&self.inner.state).entries.len();
+        for index in 0..entries {
+            let monitor = lock(&self.inner.state).entries[index].monitor.take();
+            if let Some(monitor) = monitor {
+                let _ = monitor.join();
+            }
+        }
+        self.retire_inactive_host_bodies();
+        let mut state = lock(&self.inner.state);
         state.shutdown_complete = true;
         self.inner.changed.notify_all();
+    }
+
+    /// Retry actual stopped Host body destruction after late Session/Job/result
+    /// aliases end. This creates no work/account/receipt and says nothing about
+    /// separately funded transport/runtime heaps or successful HDFS admission.
+    pub fn retire_inactive_host_bodies(&self) {
+        let entries = lock(&self.inner.state).entries.len();
+        for index in 0..entries {
+            retry_stopped_host_bodies(&self.inner, index);
+        }
+    }
+}
+
+impl Drop for SupervisorInner {
+    fn drop(&mut self) {
+        // Unique native owner, with no supervisor mutex held. If known aliases
+        // have now ended, physically retire; unknown roots retain original debt.
+        let state = self
+            .state
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for entry in &mut state.entries {
+            entry.retired_host_bodies.retry_physical_retirement();
+        }
+    }
+}
+
+fn retain_stopped_host_body(
+    inner: &SupervisorInner,
+    index: usize,
+    pending: Option<NativeHostBaseOwner>,
+) {
+    if let Some(owner) = pending {
+        let mut state = lock(&inner.state);
+        if let Some(entry) = state.entries.get_mut(index) {
+            entry.retired_host_bodies.retain(owner);
+        } else {
+            std::mem::forget(owner);
+        }
+    }
+}
+fn retry_stopped_host_bodies(inner: &SupervisorInner, index: usize) {
+    let mut pending = {
+        let mut state = lock(&inner.state);
+        let Some(entry) = state.entries.get_mut(index) else {
+            return;
+        };
+        std::mem::take(&mut entry.retired_host_bodies)
+    };
+    // Actual joins, field destruction and Core loan callbacks run HERE, with
+    // no supervisor/channel/fee/account lock held by this driver.
+    pending.retry_physical_retirement();
+    let mut state = lock(&inner.state);
+    if let Some(entry) = state.entries.get_mut(index) {
+        entry.retired_host_bodies.append(pending);
     }
 }
 
@@ -962,7 +1235,11 @@ fn spawn_launch(inner: Arc<SupervisorInner>, index: usize, attempt: u64) {
             })
         };
         let result = inputs.map(|inputs| match inputs {
-            (Some(executable), Some(plugin)) => start_worker(&executable, &plugin),
+            (Some(executable), Some(plugin)) => crate::supervision::start_worker_with_source(
+                &executable,
+                &plugin,
+                inner.process_source_factory.get().copied(),
+            ),
             _ => Err(StartFailure {
                 code: StartupAdmissionDiagnosticCode::WorkerLaunchFailed,
                 subject: "worker".into(),
@@ -1023,7 +1300,8 @@ fn complete_launch(
         }
     };
     if let Some(started) = stale {
-        let _ = started.shutdown();
+        let (_result, pending) = started.shutdown();
+        retain_stopped_host_body(inner, index, pending);
     }
     if let Some(message) = failure_log {
         eprintln!("prisena format worker: {message}");
@@ -1039,29 +1317,72 @@ fn complete_launch(
 
 /// Fence the epoch as soon as the process or a lane is lost; cleanup then
 /// makes the entry retryable.
-fn spawn_monitor(inner: Arc<SupervisorInner>, index: usize, attempt: u64) {
-    std::thread::spawn(move || {
+fn spawn_monitor(inner: Arc<SupervisorInner>, index: usize, _attempt: u64) {
+    // Keep one existing monitor per plugin across ordinary retries. A retired
+    // root does not spawn another task and does not restrict the next epoch.
+    let old = {
+        let mut state = lock(&inner.state);
+        if state.stopping {
+            return;
+        }
+        let Some(entry) = state.entries.get_mut(index) else {
+            return;
+        };
+        if entry.monitor_running {
+            return;
+        }
+        entry.monitor.take()
+    };
+    if let Some(old) = old {
+        let _ = old.join();
+    }
+    let mut state = lock(&inner.state);
+    if state.stopping {
+        return;
+    }
+    let Some(entry) = state.entries.get_mut(index) else {
+        return;
+    };
+    if entry.monitor_running {
+        return;
+    }
+    entry.monitor_running = true;
+    state.active_tasks = state.active_tasks.saturating_add(1);
+    let weak = Arc::downgrade(&inner);
+    let handle = std::thread::spawn(move || {
+        let _lifetime = MonitorLifetime {
+            inner: weak.clone(),
+            index,
+        };
         loop {
             std::thread::sleep(Duration::from_millis(PROCESS_LOSS_MONITOR_MILLIS));
+            let Some(inner) = weak.upgrade() else {
+                return;
+            };
+            retry_stopped_host_bodies(&inner, index);
             let failure = {
                 let mut state = lock(&inner.state);
-                if state.stopping
-                    || state.entries.get(index).is_none_or(|entry| {
-                        entry.attempt != attempt
-                            || entry.status != WorkerAvailabilityStatusV1::Ready
-                    })
-                {
+                if state.stopping {
                     return;
                 }
-                let live = state.entries[index]
-                    .started
-                    .as_mut()
-                    .is_some_and(StartedWorker::is_live);
+                let Some(entry) = state.entries.get_mut(index) else {
+                    return;
+                };
+                if entry.status != WorkerAvailabilityStatusV1::Ready {
+                    if entry.recovery == WorkerRecoveryStateV1::CleanupPending
+                        || !entry.retired_host_bodies.is_empty()
+                    {
+                        continue;
+                    }
+                    return;
+                }
+                let live = entry.started.as_mut().is_some_and(StartedWorker::is_live);
                 if live {
                     None
                 } else {
                     let entry = &mut state.entries[index];
                     let started = entry.started.take();
+                    let attempt = entry.attempt;
                     entry.status = WorkerAvailabilityStatusV1::Failed;
                     entry.recovery = WorkerRecoveryStateV1::CleanupPending;
                     entry.epoch_reference = None;
@@ -1072,19 +1393,35 @@ fn spawn_monitor(inner: Arc<SupervisorInner>, index: usize, attempt: u64) {
                     entry.state_revision = entry.state_revision.saturating_add(1);
                     let plugin = entry.plugin_id.clone();
                     state.active_tasks = state.active_tasks.saturating_add(1);
-                    Some((started, plugin, commit(&mut state)))
+                    Some((started, plugin, attempt, commit(&mut state)))
                 }
             };
-            let Some((started, plugin, event)) = failure else {
+            let Some((started, plugin, attempt, event)) = failure else {
                 continue;
             };
             eprintln!("prisena format worker: plugin {plugin} lost its process or a lane");
             inner.changed.notify_all();
             emit(&inner, event);
             spawn_cleanup(Arc::clone(&inner), index, attempt, started);
-            return;
         }
     });
+    state.entries[index].monitor = Some(handle);
+}
+struct MonitorLifetime {
+    inner: std::sync::Weak<SupervisorInner>,
+    index: usize,
+}
+impl Drop for MonitorLifetime {
+    fn drop(&mut self) {
+        if let Some(inner) = self.inner.upgrade() {
+            let mut state = lock(&inner.state);
+            if let Some(entry) = state.entries.get_mut(self.index) {
+                entry.monitor_running = false;
+            }
+            state.active_tasks = state.active_tasks.saturating_sub(1);
+            inner.changed.notify_all();
+        }
+    }
 }
 
 fn spawn_cleanup(
@@ -1095,7 +1432,8 @@ fn spawn_cleanup(
 ) {
     std::thread::spawn(move || {
         if let Some(started) = started {
-            let _ = started.shutdown();
+            let (_result, pending) = started.shutdown();
+            retain_stopped_host_body(&inner, index, pending);
         }
         let event = {
             let mut state = lock(&inner.state);
@@ -1360,6 +1698,93 @@ mod tests {
     }
 
     #[test]
+    fn existing_single_monitor_retires_stopped_body_after_late_alias_naturally_ends() {
+        use crate::operation::host_native_base::tests::{paid_stopped_root_for_test, serial};
+        let _serial = serial();
+        let supervisor = supervisor_for(
+            Path::new("/fake/prisena-default-worker"),
+            vec![plugin_description("parquet")],
+            BUILD_ID,
+        );
+        let (mut owner, original) = paid_stopped_root_for_test();
+        let late_alias = owner.alias();
+        retain_stopped_host_body(&supervisor.inner, 0, owner.take_after_stop());
+        spawn_monitor(Arc::clone(&supervisor.inner), 0, 0);
+        let first_id = lock(&supervisor.inner.state).entries[0]
+            .monitor
+            .as_ref()
+            .unwrap()
+            .thread()
+            .id();
+        spawn_monitor(Arc::clone(&supervisor.inner), 0, 0);
+        assert_eq!(
+            lock(&supervisor.inner.state).entries[0]
+                .monitor
+                .as_ref()
+                .unwrap()
+                .thread()
+                .id(),
+            first_id
+        );
+        assert_eq!(original.live_body_loans(), 1);
+        original.close_admission();
+        drop(late_alias);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while original.live_body_loans() != 0 {
+            assert!(
+                Instant::now() < deadline,
+                "late body alias never physically retired"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        supervisor.shutdown();
+        let state = lock(&supervisor.inner.state);
+        assert_eq!(state.active_tasks, 0);
+        assert!(state.entries[0].monitor.is_none());
+        assert!(state.entries[0].retired_host_bodies.is_empty());
+    }
+
+    #[test]
+    fn late_alias_after_supervisor_shutdown_is_retired_without_new_task_or_account() {
+        use crate::operation::host_native_base::tests::{paid_stopped_root_for_test, serial};
+        let _serial = serial();
+        let supervisor = supervisor_for(
+            Path::new("/fake/prisena-default-worker"),
+            vec![plugin_description("parquet")],
+            BUILD_ID,
+        );
+        let (mut owner, original) = paid_stopped_root_for_test();
+        let late_alias = owner.alias();
+        retain_stopped_host_body(&supervisor.inner, 0, owner.take_after_stop());
+        supervisor.shutdown();
+        assert_eq!(original.live_body_loans(), 1);
+        original.close_admission();
+        drop(late_alias);
+        supervisor.retire_inactive_host_bodies();
+        assert_eq!(original.live_body_loans(), 0);
+        let state = lock(&supervisor.inner.state);
+        assert_eq!(state.active_tasks, 0);
+        assert!(state.entries[0].monitor.is_none());
+    }
+
+    #[test]
+    fn unique_supervisor_drop_physically_retires_known_ended_body_aliases() {
+        use crate::operation::host_native_base::tests::{paid_stopped_root_for_test, serial};
+        let _serial = serial();
+        let supervisor = supervisor_for(
+            Path::new("/fake/prisena-default-worker"),
+            vec![plugin_description("parquet")],
+            BUILD_ID,
+        );
+        let (mut owner, original) = paid_stopped_root_for_test();
+        let late_alias = owner.alias();
+        retain_stopped_host_body(&supervisor.inner, 0, owner.take_after_stop());
+        drop(late_alias);
+        drop(supervisor);
+        assert_eq!(original.live_body_loans(), 0);
+    }
+
+    #[test]
     fn described_plugins_publish_lazy_entries_with_their_catalogs() {
         let supervisor = supervisor_for(
             Path::new("/fake/prisena-default-worker"),
@@ -1534,6 +1959,50 @@ mod tests {
                 .validate_captured_copy_source(&selection)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn a_reader_range_belongs_to_a_declaring_open_selection_only() {
+        use prisena_format_plugin_contract::OperationAuthorityKindV1;
+        let undeclared = supervisor_for(
+            Path::new("/fake/prisena-default-worker"),
+            vec![plugin_description("parquet")],
+            BUILD_ID,
+        );
+        let selection = undeclared
+            .resolve_operation_for_provider(PARQUET, "lifecycle.open")
+            .unwrap();
+        let refused = undeclared
+            .validate_reader_range_source(&selection)
+            .unwrap_err();
+        assert_eq!(refused.code, AvailabilityErrorCode::SelectionMismatch);
+        assert_eq!(refused.subject, "reader-range-source");
+        let mut declaring = plugin_description("parquet");
+        for operation in &mut declaring.operation_catalog.operations {
+            if operation.class == OperationClassV1::Open {
+                operation
+                    .required_authority
+                    .push(OperationAuthorityKindV1::ReaderRangeRead);
+            }
+        }
+        let supervisor = supervisor_for(
+            Path::new("/fake/prisena-default-worker"),
+            vec![declaring],
+            BUILD_ID,
+        );
+        let selection = supervisor
+            .resolve_operation_for_provider(PARQUET, "lifecycle.open")
+            .unwrap();
+        supervisor.validate_reader_range_source(&selection).unwrap();
+        // Reader declaration does not replace the plugin's other sources.
+        supervisor
+            .validate_local_source_shape(&selection, InspectionTargetShapeV1::File)
+            .unwrap();
+        let query = supervisor
+            .resolve_operation_for_provider(PARQUET, "lifecycle.query")
+            .unwrap();
+        assert!(supervisor.validate_reader_range_source(&query).is_err());
+        assert!(undeclared.validate_reader_range_source(&selection).is_err());
     }
 
     #[test]
@@ -1882,5 +2351,105 @@ mod tests {
         fn implementations_are_empty(&self) -> bool {
             self.read_directory().unwrap().implementations.is_empty()
         }
+    }
+}
+
+#[cfg(test)]
+mod native_selection_ownership_tests {
+    use super::*;
+    fn text(capacity: usize, value: &str) -> String {
+        let mut result = String::with_capacity(capacity);
+        result.push_str(value);
+        result
+    }
+    #[test]
+    fn actual_selection_inventory_counts_complete_capacities_and_preserves_authority() {
+        use prisena_format_plugin_contract::{
+            LocalFileReadLeaseModeV1, LocalFileReadLeasePolicyV1,
+        };
+        let mut suffixes = Vec::with_capacity(9);
+        suffixes.push(text(64, ".a"));
+        suffixes.push(text(96, ".b"));
+        let selection = ValidatedOperationSelection {
+            stream_id: text(113, "stream"),
+            entry_reference: text(127, "entry"),
+            worker_group_id: text(131, "worker"),
+            operation: SelectedOperation {
+                operation_key: text(200, "format.open"),
+                function_id: text(151, "open"),
+                class: OperationClassV1::Open,
+                local_file_read_lease: Some(LocalFileReadLeasePolicyV1 {
+                    mode: LocalFileReadLeaseModeV1::SharedOfdWholeFile,
+                    maximum_source_bytes: 1024,
+                    absent_suffixes: suffixes,
+                }),
+            },
+        };
+        let pointers = [
+            selection.stream_id.as_ptr(),
+            selection.entry_reference.as_ptr(),
+            selection.worker_group_id.as_ptr(),
+            selection.operation.operation_key.as_ptr(),
+            selection.operation.function_id.as_ptr(),
+        ];
+        let policy = selection.operation.local_file_read_lease.as_ref().unwrap();
+        let expected = selection.stream_id.capacity()
+            + selection.entry_reference.capacity()
+            + selection.worker_group_id.capacity()
+            + selection.operation.operation_key.capacity()
+            + selection.operation.function_id.capacity()
+            + policy.absent_suffixes.capacity() * std::mem::size_of::<String>()
+            + policy
+                .absent_suffixes
+                .iter()
+                .map(String::capacity)
+                .sum::<usize>();
+        let quote = selection.native_ownership_quote().unwrap();
+        assert_eq!(
+            quote.inline_layout(),
+            std::alloc::Layout::new::<ValidatedOperationSelection>()
+        );
+        assert_eq!(quote.backing_bytes(), Some(expected));
+        assert_eq!(quote.backing_layouts().count(), 8);
+        assert_eq!(selection.class(), OperationClassV1::Open);
+        assert_eq!(selection.operation_key(), "format.open");
+        assert_eq!(selection.function_id(), "open");
+        assert_eq!(
+            selection
+                .local_file_read_lease()
+                .unwrap()
+                .maximum_source_bytes,
+            1024
+        );
+        assert_eq!(
+            pointers,
+            [
+                selection.stream_id.as_ptr(),
+                selection.entry_reference.as_ptr(),
+                selection.worker_group_id.as_ptr(),
+                selection.operation.operation_key.as_ptr(),
+                selection.operation.function_id.as_ptr()
+            ]
+        );
+        assert_eq!(
+            selection.native_ownership_quote().unwrap().backing_bytes(),
+            Some(expected)
+        );
+    }
+    #[test]
+    fn selection_without_lease_has_only_its_five_real_string_backings() {
+        let selection = ValidatedOperationSelection {
+            stream_id: "stream".into(),
+            entry_reference: "entry".into(),
+            worker_group_id: "worker".into(),
+            operation: SelectedOperation {
+                operation_key: "format.open".into(),
+                function_id: "open".into(),
+                class: OperationClassV1::Open,
+                local_file_read_lease: None,
+            },
+        };
+        let quote = selection.native_ownership_quote().unwrap();
+        assert_eq!(quote.backing_layouts().count(), 5);
     }
 }

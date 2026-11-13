@@ -6,18 +6,22 @@ import type { StorageBrowserFileAction } from "./storageBrowserRows";
 type Translate = (key: MessageKey, params?: Record<string, string | number>) => string;
 
 /** Copy and direct Browser Open share one guarded intention in every entry point. */
-export function storageBrowserEntryContextMenuEntries({ action, unavailable, description, onOpen, t }: {
+export function storageBrowserEntryContextMenuEntries({ action, unavailable, description, onOpen, onFresh, openAs = [], t }: {
   action: StorageBrowserFileAction | null;
   unavailable: boolean;
   description: string;
   onOpen(): void;
+  onFresh?: () => void;
+  openAs?: readonly { id: string; label: string; run(): void }[];
   t: Translate;
 }): ContextMenuEntry[] {
-  if (!action) return [];
-  return [{ kind: "action", id: "storageBrowser.open", label: t(action.kind === "copy" ? "storageBrowser.copy.open" : "contextMenu.open"),
+  const entries: ContextMenuEntry[] = action ? [{ kind: "action", id: "storageBrowser.open", label: t(action.kind === "copy" ? "storageBrowser.copy.open" : "contextMenu.open"),
     enabled: !unavailable && !action.disabled, description,
     run: () => { if (!unavailable && !action.disabled) onOpen(); },
-  }];
+  }] : [];
+  if (action?.kind === "direct" && onFresh) entries.push({ kind: "action", id: "storageBrowser.openFresh", label: t("contextMenu.openFresh"), enabled: !unavailable && !action.disabled, run: () => { if (!unavailable && !action.disabled) onFresh(); } });
+  if (openAs.length) entries.push({ kind: "submenu", id: "storageBrowser.openAs", label: t("contextMenu.openAs"), enabled: !unavailable, entries: openAs.map((item) => ({ kind: "action", id: item.id, label: item.label, enabled: !unavailable, run: () => { if (!unavailable) item.run(); } })) });
+  return entries;
 }
 
 /** The Root header, empty listing space and no-folder welcome share a menu. */

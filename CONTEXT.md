@@ -614,6 +614,22 @@ _Avoid_: immutable file, content digest, HDFS writer lease
 The retained content-relevant identity from an HDFS File Observation against which later source observations are compared. Replica locations and bearer tokens are separate access material; a match is not proof that every intermediate change was detected.
 _Avoid_: Object Revision, ETag, cryptographic content version, immutable bytes
 
+**HDFS Source correlation epoch**:
+The identity of one retained HDFS Source within its original native process, shared by that Source's reading Jobs. It distinguishes a new Source from the retained one without replacing the actual Connection Revision or granting access.
+_Avoid_: numeric Connection Revision, refreshed Generation, Browser activation
+
+**Original Reader Pregrant**:
+The original reading operation's advance delegation of resources it already owns, before an accepted Worker Job exists. It creates neither another allowance nor source authority or a producer.
+_Avoid_: Bootstrap Budget, accepted Job, new account, refreshed Generation
+
+**Reader Range Admission**:
+The original reading operation's cumulative eligibility to issue range requests, delegated once through its Reader to the Format Worker without creating another allowance.
+_Avoid_: source authority, Reader count, bytes already delivered, live memory
+
+**Reader IPC Stream Admission**:
+The original reading operation's cumulative eligibility for range, connected-socket dial and retirement, and terminal IPC traffic. Final observation and completion keep a reserved share that payload cannot spend. This admission is distinct from simultaneous IPC backing ownership and HDFS socket traffic.
+_Avoid_: IPC-live bytes, HDFS stream bytes, metadata retention, native acceptance
+
 **File-or-Query Route**:
 One File Tab's current presentation path through either its Session's format-native File structure or its SQL Query editor. The Route changes inside the File Tab and is not evidence identity or browser history.
 _Avoid_: structure Tab, Global destination, Node Reference, visit history

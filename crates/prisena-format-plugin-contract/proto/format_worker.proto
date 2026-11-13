@@ -9,6 +9,9 @@ service ControlLane {
   rpc ReleaseOwner(ReleaseOwnerRequest) returns (ControlAck);
   rpc RevokeConnectionRevision(RevokeConnectionRevisionRequest) returns (ControlAck);
   rpc ApplyAdmissionPolicy(ApplyAdmissionPolicyRequest) returns (ApplyAdmissionPolicyReply);
+  // Read only: the selected, startup-frozen Open profile and actual named
+  // import Layouts. No Job, Source, task, FD, reservation or qualification.
+  rpc DescribeHdfsOpen(DescribeHdfsOpenRequest) returns (DescribeHdfsOpenReply);
   rpc Shutdown(ShutdownRequest) returns (ShutdownReply);
   // The connection's ordered Job channel: the Host submits and steers Jobs
   // through it, and the Worker answers each request in order and pushes the
@@ -61,6 +64,40 @@ message LaneHelloReply {
 message CallContext {
   optional string worker_epoch = 1;
   uint64 connection_epoch = 2;
+}
+
+message DescribeHdfsOpenRequest {
+  optional CallContext context = 1;
+  optional string operation_key = 2;
+}
+
+// Actual requested Layout components of the selected Runtime types. Sizes
+// cover the named component only; no serialized-length or RSS inference.
+message ReaderRequestedLayout {
+  uint64 size_bytes = 1;
+  uint64 alignment = 2;
+}
+message ReaderImportLayouts {
+  optional ReaderRequestedLayout account_fixed = 1;
+  optional ReaderRequestedLayout source_fixed = 2;
+  optional ReaderRequestedLayout import_gate = 3;
+  optional ReaderRequestedLayout readiness_fixed = 4;
+  optional ReaderRequestedLayout source_retirement = 5;
+  optional ReaderRequestedLayout import_retirement = 6;
+  optional ReaderRequestedLayout format_retirement = 7;
+}
+message DescribeHdfsOpenReply {
+  optional CallContext context = 1;
+  optional string operation_key = 2;
+  optional string build_id = 3;
+  optional ContractIdentity contract = 4;
+  optional string catalog_sha256 = 5;
+  optional string target_operating_system = 6;
+  optional string target_architecture = 7;
+  uint32 target_pointer_width = 8;
+  bytes metadata_profile_digest = 9;
+  optional ReaderFormatRequirements requirements = 10;
+  optional ReaderImportLayouts import_layouts = 11;
 }
 
 message WatchLaneRequest {
@@ -280,12 +317,27 @@ message CapturedCopySourceAuthority {
   CapturedCopyLengthBasis length_basis = 13;
 }
 
+// The authoritative non-secret header and full witness are in the SAME
+// original sealed metadata FD (ADR-0256). This ordinary bounded ticket carries
+// no profile, configuration, payment descriptor or future Job identity.
+message ReaderRangeSourceAuthority {
+  optional string metadata_descriptor_ticket = 1;
+  reserved 2 to 18;
+  reserved "metadata_bytes", "witness_fingerprint", "connection_revision",
+    "owner_window_id", "worker_epoch", "source_readiness", "release_nonce",
+    "metadata_profile_digest", "witness_predebited_bytes",
+    "open_control_predebited_bytes", "display_name", "display_path",
+    "pregrant_nonce", "operation_deadline_ns", "connection_id",
+    "credential_binding_id", "source_correlation_epoch";
+}
+
 message SourceAuthority {
   optional string source_reference = 1;
   oneof scope {
     LocalSourceAuthority local = 2;
     RemoteSourceAuthority remote = 3;
     CapturedCopySourceAuthority captured_copy = 4;
+    ReaderRangeSourceAuthority reader_range = 5;
   }
 }
 
@@ -425,6 +477,34 @@ message CredentialRequest {
   optional string connection_revision = 4;
 }
 
+// Descriptive requirements of the frozen actual Open execution. They are
+// not a Host loan, resource reservation or successful qualification.
+message ReaderFormatRequirements {
+  bytes execution_profile_digest = 1;
+  uint64 planning_bytes = 2;
+  uint64 working_bytes = 3;
+  uint64 quarantine_bytes = 4;
+  uint64 control_bytes = 5;
+  // Disjoint simultaneous IPC subshare of that same fixed WORK reservation.
+  uint64 control_ipc_bytes = 6;
+  // Separate simultaneous output ownership, never borrowed from Q or WORK.
+  uint64 output_ipc_bytes = 7;
+}
+
+// Distinct from AWS CredentialRequest. Minted once by the actual original
+// Reader source/Job after complete metadata import and the current-source fence.
+message ReaderReadiness {
+  optional JobReference job = 1;
+  bytes readiness_nonce = 2;
+  optional string source_reference = 3;
+  optional string connection_revision = 4;
+  optional string worker_epoch = 5;
+  bytes source_readiness = 6;
+  bytes witness_fingerprint = 7;
+  bytes metadata_profile_digest = 8;
+  optional ReaderFormatRequirements requirements = 9;
+}
+
 message JobSnapshot {
   reserved 1;
   reserved "submission";
@@ -441,6 +521,7 @@ message JobSnapshot {
   // Timing is transport-only diagnostic evidence. It never changes Job state,
   // publication, admission or cancellation and is not a frontend status field.
   optional WorkerJobTiming worker_timing = 12;
+  optional ReaderReadiness reader_readiness = 13;
 }
 
 message WorkerJobTiming {
@@ -505,6 +586,25 @@ message SupplyReaderRangeRequest {
   // Exact fixed reader_grant::GRANT_BYTES frame, including its own prefix,
   // version/build, complete startup correlation, source length and limits.
   bytes grant_frame = 4;
+  bytes readiness_nonce = 5;
+}
+
+// Separate from the descriptor grant to preserve its 1024-byte pending-right
+// bound. The original Job has one combined partition/FD supply attempt.
+message SupplyReaderPartitionRequest {
+  optional CallContext context = 1;
+  optional JobReference job = 2;
+  bytes readiness_nonce = 3;
+  // Exact reader_partition::PARTITION_GRANT_BYTES (528-byte) fixed frame.
+  bytes partition_grant = 4;
+}
+
+message SupplyReaderCompletionRequest {
+  optional CallContext context = 1;
+  optional JobReference job = 2;
+  // Exact reader_partition::COMPLETION_RECEIPT_BYTES fixed frame. Only the
+  // original Host endpoint can issue it after actual reap/current fences.
+  bytes completion_receipt = 3;
 }
 
 message CancelJobRequest {
@@ -550,6 +650,8 @@ message JobRequest {
     // discard a result it has or produces.
     JobReference release = 7;
     SupplyReaderRangeRequest reader_range = 8;
+    SupplyReaderPartitionRequest reader_partition = 9;
+    SupplyReaderCompletionRequest reader_completion = 10;
   }
 }
 
@@ -570,7 +672,40 @@ message JobAck {
   }
 }
 
+// Source retirement is independent of Job completion/ACK. This event may
+// be sent only after the actual complete Source grant/witness storage and
+// every retained alias have physically retired. Channel EOF is not this event
+// and never claims that a Format Worker process was reaped.
+message SourceReleased {
+  optional string source_reference = 1;
+  optional string worker_epoch = 2;
+  bytes source_readiness = 3;
+  bytes release_nonce = 4;
+}
+
+message ReaderAliasesReleasedEvent {
+  // Existing exact reader_partition::ALIAS_RELEASE_BYTES fixed frame. Its
+  // actual final-value producer can outlive Job ACK, terminal and source expiry.
+  bytes release_frame = 1;
+}
+
+// Independent actual registered blocking-producer join, never terminal/ACK
+// or last-values retirement. Host keeps these debts in disjoint domains.
+message ReaderWorkRetiredEvent {
+  bytes retirement_frame = 1;
+}
+
+// Actual original prepartition registered producer join. Its fixed frame
+// carries actual Job/Worker/source/pregrant identity, no amount or credential.
+message OpenImportWorkRetiredEvent {
+  bytes retirement_frame = 1;
+}
+
 message JobEvent {
+  // ADR-0255: native retirement uses only the existing reverse descriptor
+  // lane. These former private gRPC facts have no compatibility route.
+  reserved 3, 4, 5, 6;
+  reserved "source_released", "reader_aliases_released", "reader_work_retired", "open_import_work_retired";
   oneof event {
     JobAck ack = 1;
     // A channel Job's snapshot, sent when it changes. The snapshot that

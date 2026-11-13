@@ -183,9 +183,9 @@ fn native_driver(
 
 #[test]
 fn hdfs_repair_driver_failed_acquisition_owner_eventually_releases() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         let fixture = Fixture::new();
         fixture.vault.hold.store(true, Ordering::Release);
         let vault = Arc::clone(&fixture.vault);
@@ -220,9 +220,9 @@ fn hdfs_repair_driver_failed_acquisition_owner_eventually_releases() {
 
 #[test]
 fn hdfs_repair_concurrent_first_slices_wait_before_vault() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         let fixture = Fixture::new();
         fixture.vault.hold.store(true, Ordering::Release);
         let vault = Arc::clone(&fixture.vault);
@@ -266,13 +266,13 @@ fn hdfs_repair_concurrent_first_slices_wait_before_vault() {
 
 #[test]
 fn hdfs_repair_driver_observation_owner_retires_through_scheduler() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     use crate::workspace_browser::{
         policy::Policy,
         scheduler::{Account, Scheduler},
     };
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         let (runtime, registry, request) =
             setup(&host, Fixture::new(), usize::MAX, peer::Case::Normal);
         let runtime = Arc::new(runtime);
@@ -350,9 +350,9 @@ fn hdfs_repair_driver_observation_owner_retires_through_scheduler() {
 
 #[test]
 fn hdfs_repair_first_settlement_wakes_success_and_auth_pause_waiters() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         for denied in [false, true] {
             let fixture = Fixture::new();
             let vault = fixture.vault.clone();
@@ -422,9 +422,9 @@ fn hdfs_repair_first_settlement_wakes_success_and_auth_pause_waiters() {
 
 #[test]
 fn hdfs_repair_unproven_waiter_expires_at_its_own_reservation_deadline() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         let fixture = Fixture::new();
         let vault = fixture.vault.clone();
         let (runtime, registry, request) = setup(&host, fixture, 1, peer::Case::Normal);
@@ -465,10 +465,10 @@ fn hdfs_repair_unproven_waiter_expires_at_its_own_reservation_deadline() {
 
 #[test]
 fn hdfs_repair_check_queues_at_priority_before_vault_or_kdc() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     use ledger::NnChannelClass;
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         let mut fixture = Fixture::new();
         let vault = fixture.vault.clone();
         let mut operation = fixture.operation("alice");
@@ -508,9 +508,9 @@ fn hdfs_repair_check_queues_at_priority_before_vault_or_kdc() {
 
 #[test]
 fn hdfs_repair_actor_completion_releases_channel_without_reap_and_vault_cannot_pin_it() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         for vault_stuck in [false, true] {
             let fixture = Fixture::new();
             let vault = fixture.vault.clone();
@@ -606,9 +606,9 @@ fn hdfs_repair_actor_completion_releases_channel_without_reap_and_vault_cannot_p
 
 #[test]
 fn hdfs_repair_impossible_slices_refuse_before_begin_vault_and_kdc() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         let fixture = Fixture::new();
         let vault = fixture.vault.clone();
         let (runtime, registry, base) = setup(&host, fixture, usize::MAX, peer::Case::Normal);
@@ -673,9 +673,9 @@ fn hdfs_repair_impossible_slices_refuse_before_begin_vault_and_kdc() {
 
 #[test]
 fn hdfs_repair_numeric_only_constructor_preserves_native_dns_cause() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         let fixture = Fixture::with_nn_host(&[18088], "fictional-nn.test");
         let request = runtime::tests::request(binding(&fixture));
         let vault = fixture.vault.clone();
@@ -706,9 +706,9 @@ fn hdfs_repair_numeric_only_constructor_preserves_native_dns_cause() {
 
 #[test]
 fn hdfs_repair_quarantine_reports_live_nn_socket_and_descriptor() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         let (runtime, registry, request) =
             setup(&host, Fixture::new(), usize::MAX, peer::Case::Normal);
         let stop = runtime::tests::stop();
@@ -747,9 +747,9 @@ fn hdfs_repair_quarantine_reports_live_nn_socket_and_descriptor() {
 
 #[test]
 fn hdfs_hd5_actor_cancels_vault_as_tgs_connect_and_command_and_keeps_real_quarantine() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         for stage in 0..=4 {
             let fixture = Fixture::new();
             fixture.vault.hold.store(stage == 0, Ordering::Release);
@@ -822,9 +822,9 @@ fn hdfs_hd5_actor_cancels_vault_as_tgs_connect_and_command_and_keeps_real_quaran
 
 #[test]
 fn hdfs_hd5_auth_paused_browsing_queries_without_vault_or_budget_debit() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         let fixture = Fixture::new();
         let vault = Arc::clone(&fixture.vault);
         let (runtime, registry, request) = setup(&host, fixture, usize::MAX, peer::Case::Error(24));
@@ -900,9 +900,9 @@ fn hdfs_hd5_auth_paused_browsing_queries_without_vault_or_budget_debit() {
 
 #[test]
 fn hdfs_hd5_actor_preserves_leaf_failures_and_joins_with_original_payment() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         let fixture = Fixture::new();
         let (runtime, registry, mut request) =
             setup(&host, fixture, usize::MAX, peer::Case::Normal);
@@ -978,9 +978,9 @@ fn hdfs_hd5_actor_preserves_leaf_failures_and_joins_with_original_payment() {
 
 #[test]
 fn hdfs_hd5_retirement_timeout_keeps_task_without_pinning_closed_channel() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         let (runtime, registry, request) =
             setup(&host, Fixture::new(), usize::MAX, peer::Case::Normal);
         registry.backend.retire_hold.store(true, Ordering::Release);
@@ -1037,9 +1037,9 @@ fn hdfs_hd5_retirement_timeout_keeps_task_without_pinning_closed_channel() {
 
 #[test]
 fn hdfs_hd5_dropped_acquire_future_stops_and_preserves_the_original_vault_owner() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         let fixture = Fixture::new();
         fixture.vault.hold.store(true, Ordering::Release);
         let vault = Arc::clone(&fixture.vault);
@@ -1084,9 +1084,9 @@ fn hdfs_hd5_dropped_acquire_future_stops_and_preserves_the_original_vault_owner(
 
 #[test]
 fn hdfs_hd5_refuses_a_panicked_vault_and_retires_its_original_owner() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         let fixture = Fixture::new();
         fixture.vault.panic.store(true, Ordering::Release);
         let (runtime, registry, request) = setup(&host, fixture, 0, peer::Case::Normal);
@@ -1130,9 +1130,9 @@ fn hdfs_hd5_refuses_a_panicked_vault_and_retires_its_original_owner() {
 
 #[test]
 fn hdfs_hd5_nn_wait_cancellation_drops_the_original_paid_io_future() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         let mut fixture = Fixture::new();
         let operation = fixture.operation("alice");
         let original = operation.account();
@@ -1155,9 +1155,9 @@ fn hdfs_hd5_nn_wait_cancellation_drops_the_original_paid_io_future() {
 
 #[test]
 fn hdfs_repair_nn_refusals_do_not_mutate_synthetic_or_kdc_binding_policy() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         for reason in [
             NnFailure::Io,
             NnFailure::WrongCredential,

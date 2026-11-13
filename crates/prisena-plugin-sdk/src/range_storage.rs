@@ -1,8 +1,9 @@
 //! Concrete range storage on the actual SDK execution W and its original P.
 //!
-//! The imported Host partition is opaque and currently has NO constructor.
-//! Therefore this module activates no source, receiver, transport or native
-//! authority. It opens no pool/account/global and sends no retirement receipt.
+//! The imported Host partition is opaque and only the actual native runtime
+//! callback can mint it after its original Source/readiness/partition gate.
+//! This module alone activates no source or qualification, opens no new
+//! pool/account/global and sends no retirement receipt.
 //! Arrow's later control allocations require their own original owners.
 //! Raw backing/slot allocation failures are recoverable. Arc/Bytes Shared and
 //! selected native Mutex construction retain the existing infallible allocator
@@ -180,11 +181,46 @@ impl Drop for Owner {
     }
 }
 
+enum ExecutionFunding {
+    Query(QueryWorkingOwner),
+    Hdfs(prisena_format_worker_runtime::HdfsExecutionHandle),
+}
+enum ExecutionPayment {
+    Query {
+        _payment: WorkingLease,
+    },
+    Hdfs {
+        _payment: prisena_format_worker_runtime::HdfsAllocationLoan,
+    },
+}
+impl ExecutionFunding {
+    fn reserve(&self, bytes: usize) -> Result<ExecutionPayment> {
+        self.reserve_domain(Domain::Format, bytes)
+    }
+    fn reserve_domain(&self, domain: Domain, bytes: usize) -> Result<ExecutionPayment> {
+        match self {
+            Self::Query(working) => working
+                .reserve(bytes)
+                .map(|payment| ExecutionPayment::Query { _payment: payment })
+                .map_err(|_| Error::Funding),
+            Self::Hdfs(original) => {
+                let layout = Layout::from_size_align(bytes, 1).map_err(|_| Error::Funding)?;
+                let payment = match domain {
+                    Domain::Format => original.reserve_working(layout),
+                    Domain::Quarantine => original.reserve_range_quarantine(layout),
+                }
+                .map_err(|_| Error::Funding)?;
+                Ok(ExecutionPayment::Hdfs { _payment: payment })
+            }
+        }
+    }
+}
+
 struct State {
     grant: ImportedHostFormatPartition,
-    working: QueryWorkingOwner,
+    working: ExecutionFunding,
     data: OwnedMutex<Data>,
-    construction: Option<WorkingLease>,
+    construction: Option<ExecutionPayment>,
     construction_format_bytes: usize,
 }
 impl Drop for State {
@@ -279,7 +315,7 @@ impl Drop for HostFormatLease {
 struct Payments {
     // W retains original P; the actual Task pool already enforces its original
     // Query local+aggregate or actual local-execution account as selected.
-    _working: WorkingLease,
+    _working: ExecutionPayment,
     _host: HostFormatLease,
 }
 struct SlotReservation {
@@ -319,8 +355,8 @@ pub struct RangeBufferRegistry {
 impl RangeBufferRegistry {
     /// Only an existing actual SDK source execution W is accepted. Resource
     /// validation is NOT original Job/source authentication. Native import must
-    /// independently bind the actual Job/account/source before minting `grant`;
-    /// no production constructor currently exists for that opaque type.
+    /// independently bind the actual Job/account/source before minting `grant`.
+    /// An HDFS Open import uses its distinct original-loan entry below.
     ///
     /// Slots are a frozen caller plan; their exact allocation is charged before
     /// construction, bounded by BOTH actual W and imported Format control cap.
@@ -331,9 +367,49 @@ impl RangeBufferRegistry {
         slots: NonZeroUsize,
     ) -> Result<Self> {
         grant.check_storage_bounds()?;
+        if grant.hdfs_execution().is_some() {
+            return Err(Error::Funding);
+        }
         working
             .validate_resource_context(task)
             .map_err(|_| Error::Funding)?;
+        // An original HDFS Open token cannot borrow another Query/Local Task's
+        // W merely because resource sizes match. Its distinct entry below uses
+        // that exact original Job without constructing a TaskContext.
+        let working = ExecutionFunding::Query(working);
+        Self::admit_original(working, grant, slots)
+    }
+
+    /// Consume the actual runtime-admitted HDFS source/Job input. The runtime
+    /// already authenticated full witness/readiness/partition and the one-use
+    /// FD; neither an anonymous Task nor a Query/Local pool is constructed.
+    pub fn admit_hdfs(
+        input: prisena_format_worker_runtime::source_range::HdfsReaderInput,
+        slots: NonZeroUsize,
+    ) -> Result<(
+        Self,
+        FundedRangeChannel<prisena_format_worker_runtime::source_range::HdfsRangeAuthority>,
+    )> {
+        let (descriptor, grant, original) = input.into_parts();
+        if !grant
+            .hdfs_execution()
+            .is_some_and(|account| account.is_same_original(&original))
+        {
+            return Err(Error::Funding);
+        }
+        original.check_current().map_err(|_| Error::Authority)?;
+        let registry = Self::admit_original(ExecutionFunding::Hdfs(original), grant, slots)?;
+        let client = Client::attach(descriptor)?;
+        let channel = registry.bind(client)?;
+        Ok((registry, channel))
+    }
+
+    fn admit_original(
+        working: ExecutionFunding,
+        grant: ImportedHostFormatPartition,
+        slots: NonZeroUsize,
+    ) -> Result<Self> {
+        grant.check_storage_bounds()?;
         let slot_layout = Layout::array::<Slot>(slots.get()).map_err(|_| Error::Funding)?;
         let construction_bytes = arc_layout::<State>()
             .map_err(|_| Error::Funding)?
@@ -488,7 +564,7 @@ impl RangeBuffers for FundedRangeBuffers {
             .owner
             .get()
             .working
-            .reserve(quote)
+            .reserve_domain(Domain::Quarantine, quote)
             .map_err(|_| Error::Funding)?;
         let host = self.owner.reserve_host(Domain::Quarantine, quote)?;
         let mut quarantine = FundedRangeQuarantine {
@@ -669,4 +745,57 @@ mod allocation_helper_tests {
         );
         drop(slots);
     }
+}
+
+/// Exact existing two-slot HDFS range storage source, including every private
+/// control/seal owner. Arrays are the SAME selected slots, not added capacity.
+#[derive(Clone, Copy, Debug)]
+pub struct HdfsRangeSourceLayouts {
+    pub state_arc: Layout,
+    pub two_slots: Layout,
+    pub native_mutex: Layout,
+    pub byte_shared: Layout,
+    pub registry_working: Layout,
+    pub channel_working: Layout,
+    pub quarantine_working: Layout,
+    pub pending_publication_working: Layout,
+    pub anchor_working: Layout,
+    pub reservation_working: Layout,
+    pub payments_working: Layout,
+    pub format_lease_working: Layout,
+    pub maximum_data_bytes: usize,
+    pub construction_control_upper: Layout,
+}
+pub fn hdfs_range_source_layouts() -> Result<HdfsRangeSourceLayouts> {
+    use prisena_format_worker_runtime::source_range::HdfsRangeAuthority;
+    Ok(HdfsRangeSourceLayouts {
+        state_arc: Layout::new::<[usize; 2]>()
+            .extend(Layout::new::<State>())
+            .map_err(|_| Error::Funding)?
+            .0
+            .pad_to_align(),
+        two_slots: Layout::array::<Slot>(2).map_err(|_| Error::Funding)?,
+        native_mutex: prisena_format_worker_runtime::source_range::hdfs_native_mutex_layout()
+            .map_err(|_| Error::Funding)?,
+        byte_shared: Layout::from_size_align(shared_bytes()?, std::mem::align_of::<usize>())
+            .map_err(|_| Error::Funding)?,
+        registry_working: Layout::new::<RangeBufferRegistry>(),
+        channel_working: Layout::new::<FundedRangeChannel<HdfsRangeAuthority>>(),
+        quarantine_working: Layout::new::<FundedRangeQuarantine>(),
+        pending_publication_working: Layout::new::<PendingPublication>(),
+        anchor_working: Layout::new::<Anchor>(),
+        reservation_working: Layout::new::<SlotReservation>(),
+        payments_working: Layout::new::<Payments>(),
+        format_lease_working: Layout::new::<HostFormatLease>(),
+        maximum_data_bytes: MAX_DATA_BYTES,
+        construction_control_upper: Layout::from_size_align(
+            arc_layout::<State>()
+                .map_err(|_| Error::Funding)?
+                .checked_add(Layout::array::<Slot>(2).map_err(|_| Error::Funding)?.size())
+                .and_then(|n| n.checked_add(native_mutex_bytes().ok()?))
+                .ok_or(Error::Funding)?,
+            1,
+        )
+        .map_err(|_| Error::Funding)?,
+    })
 }

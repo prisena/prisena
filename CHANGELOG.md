@@ -6,6 +6,18 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add explicit development-only Reader barrier/Evidence and postSubmitted
+  withheld-ACK controls on the existing native Job path. The ordinary build
+  excludes the panel; original payments, actual cleanup and retained ownership
+  remain independent of the displayed diagnostic facts. Complete source and
+  paired-native acceptance remain required; HDFS Preview/SQL and product
+  activation are separate.
+
+- Add declaration schema v12 and source-neutral `readerRange` for file Open.
+  Its native backend, original funding and source qualification remain separate;
+  declaring it grants no HDFS Preview or Query reads. Parquet is the only current
+  declaration; other format capabilities stay unchanged.
+
 - Retire the old Workspace Root listing, recognition and entry Open path
   (WP-L), its native commands and the Explorer fallback selection. Local/S3
   always use Storage Browser. The original native Root descriptor and mounted

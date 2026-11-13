@@ -72,7 +72,7 @@ pub(crate) struct StartedWorker {
     control: UnixStream,
     launch_nonce: String,
     process_epoch: String,
-    connection: Arc<WorkerConnection>,
+    connection: crate::operation::host_native_base::NativeHostBaseOwner,
     diagnostic_binding: Option<Arc<crate::streaming_diagnostics::Binding>>,
 }
 
@@ -87,30 +87,59 @@ impl StartedWorker {
         }
     }
     pub(crate) fn connection(&self) -> Arc<WorkerConnection> {
-        Arc::clone(&self.connection)
+        self.connection.alias()
+    }
+    pub(crate) fn connection_ref(&self) -> Option<&Arc<WorkerConnection>> {
+        self.connection.alias_ref()
     }
 
     pub(crate) fn is_live(&mut self) -> bool {
-        self.process.is_running().unwrap_or(false)
-            && control_is_idle(&self.control).unwrap_or(false)
-            && self.connection.is_live()
+        let running = self.process.is_running().unwrap_or(false);
+        if !running {
+            self.report_actual_reap();
+        }
+        running && control_is_idle(&self.control).unwrap_or(false) && self.connection.is_live()
+    }
+    fn report_actual_reap(&mut self) {
+        if self.process.confirmed_reap
+            && self.process.pid.is_none()
+            && self.process.group_is_empty()
+        {
+            let _ = self.connection.record_actual_format_reap(ActualWorkerReap {
+                connection: &self.connection,
+            });
+        }
     }
 
     /// Drain the operation lanes, then send the correlated Shutdown frame and
     /// reap the process within the fixed deadlines. Any failure kills the
     /// process group instead.
-    pub(crate) fn shutdown(mut self) -> Result<(), ()> {
+    pub(crate) fn shutdown(
+        mut self,
+    ) -> (
+        Result<(), ()>,
+        Option<crate::operation::host_native_base::NativeHostBaseOwner>,
+    ) {
+        let result = self.shutdown_inner();
+        // The supervisor keeps this SAME typed root and its original-paid
+        // registry until late ordinary Session/Job/result aliases really end.
+        let pending = self.connection.take_after_stop();
+        (result, pending)
+    }
+    fn shutdown_inner(&mut self) -> Result<(), ()> {
         let lanes_clean = self
             .connection
             .shutdown_timeout()
             .ok()
             .and_then(|timeout| {
-                let connection = Arc::clone(&self.connection);
+                let connection = self.connection.alias();
                 let deadline = Instant::now() + timeout;
                 let (finished, completion) = std::sync::mpsc::sync_channel(1);
-                std::thread::spawn(move || {
-                    let _ = finished.send(connection.shutdown_until(deadline));
-                });
+                self.connection
+                    .start_host_shutdown_thread(move || {
+                        let _ = finished.send(connection.shutdown_until(deadline));
+                    })
+                    .ok()?;
                 completion
                     .recv_timeout(deadline.saturating_duration_since(Instant::now()))
                     .ok()
@@ -123,6 +152,9 @@ impl StartedWorker {
                 .and_then(|nonce| self.finish_shutdown(&nonce, deadline))
                 .is_ok();
         if clean {
+            self.connection
+                .close_host_threads_until(deadline)
+                .map_err(|_| ())?;
             Ok(())
         } else {
             self.abort();
@@ -156,6 +188,7 @@ impl StartedWorker {
         }
         let _ = self.control.shutdown(std::net::Shutdown::Both);
         let status = self.process.wait_until(deadline)?;
+        self.report_actual_reap();
         if exited_successfully(status) && self.process.group_is_empty() {
             self.process.cleanup_scratch()?;
             Ok(())
@@ -165,23 +198,48 @@ impl StartedWorker {
     }
 
     fn abort(&mut self) {
+        let deadline = Instant::now() + Duration::from_millis(STARTUP_SHUTDOWN_TIMEOUT_MILLIS);
         self.connection.abort();
         let _ = self.control.shutdown(std::net::Shutdown::Both);
         self.process.kill_group_and_reap();
+        self.report_actual_reap();
+        let _ = self.connection.close_host_threads_until(deadline);
+    }
+}
+
+/// This value is constructed only by StartedWorker after its sole native
+/// ProcessHandle observed actual waitpid success and process-group absence.
+/// No public constructor, decoder, PID/epoch string or Reader receipt exists.
+pub(crate) struct ActualWorkerReap<'a> {
+    connection: &'a WorkerConnection,
+}
+impl ActualWorkerReap<'_> {
+    pub(crate) fn connection(&self) -> &WorkerConnection {
+        self.connection
     }
 }
 
 impl Drop for StartedWorker {
     fn drop(&mut self) {
-        self.abort();
+        if self.connection.is_present() {
+            self.abort();
+        }
     }
 }
 
 /// Start `executable --plugin <id>` and require its exact Hello within one
 /// shared five-second deadline, then attach both gRPC lanes.
+#[cfg(test)]
 pub(crate) fn start_worker(
     executable: &Path,
     plugin: &DescribedPlugin,
+) -> Result<StartedWorker, StartFailure> {
+    start_worker_with_source(executable, plugin, None)
+}
+pub(crate) fn start_worker_with_source(
+    executable: &Path,
+    plugin: &DescribedPlugin,
+    factory: Option<&'static dyn crate::NativeWorkerProcessSourceFactory>,
 ) -> Result<StartedWorker, StartFailure> {
     let launch = |detail: &str| {
         StartFailure::new(
@@ -197,12 +255,31 @@ pub(crate) fn start_worker(
     let launch_nonce = random_nonce().map_err(|_| launch("no randomness"))?;
     let process_epoch = next_process_epoch().map_err(|_| launch("epochs exhausted"))?;
     let connection_epoch = next_connection_epoch().map_err(|_| launch("epochs exhausted"))?;
+    // Genuine SAME aggregate original claims precede spawn and every child
+    // native constructor. Unknown startup failures keep the WHOLE owner.
+    let mut source = ProcessSourceStart::new(
+        match factory.filter(|factory| factory.selects(&plugin.plugin_id)) {
+            Some(factory) => Some(
+                factory
+                    .prepare(crate::NativeWorkerProcessSourceContext {
+                        plugin_id: &plugin.plugin_id,
+                        provider_id: &plugin.provider_id,
+                        process_epoch: &process_epoch,
+                        launch_nonce: &launch_nonce,
+                        connection_epoch,
+                    })
+                    .map_err(|_| launch("original process source payment refused"))?,
+            ),
+            None => None,
+        },
+    );
     let request = WorkerStartupRequestV2 {
         build_id: BUILD_ID.into(),
         protocol_version: WORKER_PROTOCOL_VERSION.into(),
         plugin_id: plugin.plugin_id.clone(),
         launch_nonce: launch_nonce.clone(),
         process_epoch: process_epoch.clone(),
+        process_source_grant: source.grant().cloned(),
     };
     let scratch = ScratchDirectory::create().map_err(|_| launch("scratch creation"))?;
     let (control, child_control) = UnixStream::pair().map_err(|_| launch("no socket pair"))?;
@@ -242,6 +319,7 @@ pub(crate) fn start_worker(
         connection_epoch,
     )
     .map_err(|error| launch(&error.to_string()))?;
+    source.started = true;
     if let Some(start) = spawn_start {
         diagnostic_startup.push((
             crate::streaming_diagnostics::NativeStartupStage::PosixSpawn,
@@ -259,10 +337,12 @@ pub(crate) fn start_worker(
     let mut control = control;
     if let Err(failure) = exchange_hello(&mut control, &request, plugin, deadline) {
         process.kill_group_and_reap();
+        source.record_reap(&mut process);
         return Err(failure);
     }
     if !process.is_running().unwrap_or(false) || !control_is_idle(&control).unwrap_or(false) {
         process.kill_group_and_reap();
+        source.record_reap(&mut process);
         return Err(StartFailure::new(
             StartupAdmissionDiagnosticCode::WorkerProtocolFailure,
             &plugin.plugin_id,
@@ -277,6 +357,7 @@ pub(crate) fn start_worker(
         operation_control,
         operation_data,
         WorkerConnectionConfig {
+            expected_worker_pid: process.pid.and_then(|pid| u32::try_from(pid).ok()),
             operation_contract: plugin.operation_catalog.operation_contract.clone(),
             operation_catalog: plugin.operation_catalog.clone(),
             launch_nonce: launch_nonce.clone(),
@@ -291,6 +372,7 @@ pub(crate) fn start_worker(
         Ok(connection) => connection,
         Err(error) => {
             process.kill_group_and_reap();
+            source.record_reap(&mut process);
             let code = if error == WorkerConnectionError::HandshakeTimeout {
                 StartupAdmissionDiagnosticCode::WorkerHelloTimeout
             } else {
@@ -326,12 +408,59 @@ pub(crate) fn start_worker(
         connection.attach_diagnostics(endpoint, binding.clone());
         Some(binding)
     });
+    let root =
+        match crate::operation::host_native_base::NativeHostBaseOwner::new_non_hdfs(connection) {
+            Ok(root) => root,
+            Err(_) => {
+                process.kill_group_and_reap();
+                source.record_reap(&mut process);
+                return Err(launch("invalid original Host connection ownership"));
+            }
+        };
+    if let Some(lease) = source.lease.take() {
+        let mut lease = std::mem::ManuallyDrop::new(lease);
+        // From this point a broad Host root invoice may have been consumed.
+        // Any refusal is unknown whole custody: preserve it, never refund from
+        // a pre-Start/EOF/peer marker. Normal path moves SAME Box into Registry.
+        source.unattached = false;
+        let connection = root.alias();
+        if lease.bind_host_root(&connection).is_err() {
+            lease.poison_original();
+            let _retained_unknown_lease = lease; // ManuallyDrop preserves the entire original.
+            process.kill_group_and_reap();
+            record_startup_root_reap(&root, &mut process);
+            return Err(launch("original process source Host binding refused"));
+        }
+        let identity = connection
+            .native_connection_control_identity()
+            .map_err(|_| launch("original process physical identity refused"))?;
+        if connection
+            .begin_native_worker_base_attempt(identity)
+            .is_err()
+        {
+            lease.poison_original();
+            let _retained_unknown_lease = lease; // ManuallyDrop preserves the entire original.
+            process.kill_group_and_reap();
+            record_startup_root_reap(&root, &mut process);
+            return Err(launch("original process source attempt refused"));
+        }
+        let lease: Box<dyn crate::NativeWorkerProcessSourceLease> =
+            std::mem::ManuallyDrop::into_inner(lease);
+        let lease: Box<dyn crate::NativeConnectionControlWorkerLease> = lease;
+        if let Err((_, lease)) = connection.install_native_worker_base_lease(lease) {
+            lease.poison_original();
+            std::mem::forget(lease);
+            process.kill_group_and_reap();
+            record_startup_root_reap(&root, &mut process);
+            return Err(launch("original process source installation refused"));
+        }
+    }
     Ok(StartedWorker {
         process,
         control,
         launch_nonce,
         process_epoch,
-        connection: Arc::new(connection),
+        connection: root,
         diagnostic_binding,
     })
 }
@@ -416,6 +545,7 @@ struct ProcessHandle {
     pid: Option<libc::pid_t>,
     process_group: Option<libc::pid_t>,
     scratch: Option<ScratchDirectory>,
+    confirmed_reap: bool,
 }
 
 impl ProcessHandle {
@@ -438,6 +568,7 @@ impl ProcessHandle {
             let result = unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) };
             if result == pid {
                 self.pid = None;
+                self.confirmed_reap = true;
                 return Ok(Some(status));
             }
             if result == 0 {
@@ -485,10 +616,13 @@ impl ProcessHandle {
             let mut status = 0;
             loop {
                 let result = unsafe { libc::waitpid(pid, &mut status, 0) };
-                if result == pid
-                    || (result < 0
-                        && io::Error::last_os_error().raw_os_error() == Some(libc::ECHILD))
-                {
+                if result == pid {
+                    self.pid = None;
+                    self.confirmed_reap = true;
+                    break;
+                }
+                if result < 0 && io::Error::last_os_error().raw_os_error() == Some(libc::ECHILD) {
+                    // Lost wait ownership is not this waiter's real reap proof.
                     self.pid = None;
                     break;
                 }
@@ -737,6 +871,7 @@ fn spawn_worker(
         pid: Some(pid),
         process_group: Some(pid),
         scratch: Some(scratch),
+        confirmed_reap: false,
     })
 }
 
@@ -950,6 +1085,58 @@ fn hex(bytes: &[u8]) -> String {
     value
 }
 
+/// Stack custody of the same existing lease, not another owner allocation.
+struct ProcessSourceStart {
+    lease: Option<Box<dyn crate::NativeWorkerProcessSourceLease>>,
+    started: bool,
+    reaped: bool,
+    unattached: bool,
+}
+impl ProcessSourceStart {
+    fn new(lease: Option<Box<dyn crate::NativeWorkerProcessSourceLease>>) -> Self {
+        Self {
+            lease,
+            started: false,
+            reaped: false,
+            unattached: true,
+        }
+    }
+    fn grant(&self) -> Option<&prisena_format_plugin_contract::NativeWorkerProcessSourceGrant> {
+        self.lease.as_ref().map(|lease| lease.grant())
+    }
+    fn record_reap(&mut self, process: &mut ProcessHandle) {
+        self.reaped = process.confirmed_reap && process.pid.is_none() && process.group_is_empty();
+    }
+}
+impl Drop for ProcessSourceStart {
+    fn drop(&mut self) {
+        let Some(lease) = self.lease.take() else {
+            return;
+        };
+        if !std::thread::panicking() && self.unattached {
+            if !self.started {
+                unsafe { lease.retire_unused_before_spawn() };
+                return;
+            }
+            if self.reaped {
+                unsafe { lease.retire_unattached_after_reap() };
+                return;
+            }
+        }
+        lease.poison_original();
+        std::mem::forget(lease);
+    }
+}
+
+fn record_startup_root_reap(
+    root: &crate::operation::host_native_base::NativeHostBaseOwner,
+    process: &mut ProcessHandle,
+) {
+    if process.confirmed_reap && process.pid.is_none() && process.group_is_empty() {
+        let _ = root.record_actual_format_reap(ActualWorkerReap { connection: root });
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use prisena_format_plugin_contract::{
@@ -966,6 +1153,7 @@ mod tests {
             plugin_id: plugin.plugin_id.clone(),
             launch_nonce: "e".repeat(64),
             process_epoch: "epoch-7".into(),
+            process_source_grant: None,
         }
     }
 
@@ -1208,6 +1396,7 @@ mod tests {
             pid: Some(pid),
             process_group: Some(pid),
             scratch: Some(scratch),
+            confirmed_reap: false,
         }
     }
 
@@ -1230,6 +1419,10 @@ mod tests {
                 assert!(exited_successfully(process.wait_until(deadline).unwrap()));
                 process.cleanup_scratch().unwrap();
             }
+            assert!(
+                process.confirmed_reap,
+                "only this ProcessHandle's waitpid success is proof"
+            );
             assert!(!path.exists());
             assert!(process.scratch.is_none());
         }
@@ -1266,5 +1459,20 @@ mod tests {
             }
             assert!(!path.exists());
         }
+    }
+    #[test]
+    fn echild_from_lost_native_wait_ownership_is_never_a_reap_proof() {
+        let scratch = ScratchDirectory::create().unwrap();
+        let mut process = scratch_child(scratch, false);
+        let pid = process.pid.unwrap();
+        let mut status = 0;
+        // An unrelated waiter consuming the child deliberately loses the sole
+        // ownership contract; ProcessHandle must not repair it with ECHILD.
+        assert_eq!(unsafe { libc::waitpid(pid, &mut status, 0) }, pid);
+        assert_eq!(
+            process.try_wait().unwrap_err().raw_os_error(),
+            Some(libc::ECHILD)
+        );
+        assert!(!process.confirmed_reap);
     }
 }

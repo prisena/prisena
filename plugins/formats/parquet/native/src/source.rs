@@ -8,6 +8,23 @@
 // funding and source import; no production constructor is installed.
 #[allow(dead_code)]
 mod reader_range;
+// Actual original-account adapter; the full qualified capture/native entry is
+// still being connected, and this feature grants no declaration capability.
+#[cfg(feature = "hdfs-funded-capture")]
+#[allow(dead_code)]
+mod hdfs_capture;
+#[cfg(feature = "hdfs-funded-capture")]
+#[allow(dead_code)]
+mod hdfs_capture_inputs;
+#[cfg(feature = "hdfs-funded-capture")]
+#[allow(dead_code)]
+pub(crate) mod hdfs_job_open;
+#[cfg(feature = "hdfs-funded-capture")]
+#[allow(dead_code)]
+mod hdfs_open_request;
+
+#[cfg(feature = "hdfs-funded-capture")]
+pub(crate) mod hdfs_source_profile;
 
 use std::fmt;
 use std::ops::Range;

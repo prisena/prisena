@@ -647,14 +647,24 @@ impl Projection {
     pub fn finish(
         mut self,
         request: &QuickLookRequest,
-        mut notes: NoteBook,
+        notes: NoteBook,
     ) -> CommandResult<QuickLookAccount> {
-        let detail = request.detail;
         // Before the fold and before the bounds: the reader asked about the
         // rows that match, so those are the rows the two states of detail and
         // the three capacities are about. It is also the one exit a table whose
         // whole `all` is refused has (Phase 13).
         let (row_filter, scale) = self.apply_row_filter(request.row_filter()?);
+        self.finish_filtered(request, notes, row_filter, scale)
+    }
+
+    fn finish_filtered(
+        self,
+        request: &QuickLookRequest,
+        mut notes: NoteBook,
+        row_filter: Option<QuickLookRowFilter>,
+        scale: Option<QuickLookScale>,
+    ) -> CommandResult<QuickLookAccount> {
+        let detail = request.detail;
         let row_layout = axis_layout(self.rows.len(), detail.max_rows(), detail);
         let column_layout = axis_layout(self.columns.len(), detail.max_columns(), detail);
 
@@ -2084,3 +2094,7 @@ mod tests {
         assert_eq!(margin(std::iter::empty()).delete_records, Some(0));
     }
 }
+
+/// Source-free named funded assembly; it creates no account or source grant.
+#[path = "quick_look/funded.rs"]
+pub mod funded;

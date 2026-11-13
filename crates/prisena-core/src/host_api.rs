@@ -99,6 +99,221 @@ pub struct FormatDispatchRequest {
     pub operation_key: String,
     pub target: FormatJobTarget,
     pub private_payload: PrivatePayloadObject,
+    /// Explicit default-off native acceptance selector, never plugin payload.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reader_test_barrier: Option<HdfsReaderTestPhase>,
+    /// Explicit native test fault; ordinary builds reject before Task issuance.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reader_test_withhold_dispatch_ack: bool,
+}
+
+/// Finite same-Reader acceptance positions. A selector grants no authority.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum HdfsReaderTestPhase {
+    AfterInitial,
+    AfterData,
+    BeforeFinal,
+    C2Isolation,
+}
+#[cfg(feature = "hdfs-reader-test-barriers")]
+impl HdfsReaderTestPhase {
+    pub(crate) fn wire(self) -> prisena_format_plugin_contract::reader_test_barrier::Phase {
+        use prisena_format_plugin_contract::reader_test_barrier::Phase;
+        match self {
+            Self::AfterInitial => Phase::AfterInitial,
+            Self::AfterData => Phase::AfterData,
+            Self::BeforeFinal => Phase::BeforeFinal,
+            Self::C2Isolation => Phase::C2Isolation,
+        }
+    }
+}
+
+/// Exact bounded echo of all12 genuine Reader correlation fingerprints and
+/// its actual Reached frame. Integers use fixed big-endian bytes, so JavaScript
+/// cannot round an epoch/ordinal/deadline before echoing it. No input is money.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HdfsReaderTestEcho {
+    pub correlation: [[u8; 32]; 12],
+    pub connection_revision: [u8; 8],
+    pub phase: HdfsReaderTestPhase,
+    pub bootstrap_digest: [u8; 32],
+    pub supply_nonce: [u8; 32],
+    pub barrier_nonce: [u8; 32],
+    pub range_ordinal: [u8; 8],
+    pub event_ordinal: [u8; 8],
+    pub hold_deadline_ns: [u8; 8],
+}
+
+/// Descriptive bounded test evidence; these values grant no source, payment
+/// or account-zero authority. Exact u64 values cross as big-endian bytes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct HdfsReaderTestSnapshot {
+    pub bytes: [u8; 8],
+    pub kerberos_bytes: [u8; 8],
+    pub ipc_bytes: [u8; 8],
+    pub namenode_channels: u8,
+    pub datanode_attempts: u8,
+    pub tasks: u8,
+    pub queues: u8,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct HdfsReaderTestObservation {
+    pub binding_digest: [u8; 32],
+    pub bootstrap_digest: [u8; 32],
+    pub supply_nonce: [u8; 32],
+    pub barrier_nonce: [u8; 32],
+    pub plan_digest: [u8; 32],
+    pub fixture_tag: [u8; 32],
+    pub results: [prisena_format_plugin_contract::reader_test_observation::ProbeResult; 7],
+    pub live: HdfsReaderTestSnapshot,
+    pub peak: HdfsReaderTestSnapshot,
+    pub attempts_admitted: u32,
+    pub flags: u32,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum HdfsReaderTestOutcome {
+    Done,
+    Failed,
+    Closed,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum HdfsReaderTestEvidenceAvailability {
+    Reported,
+    Unavailable,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct HdfsReaderTestAttemptPlan {
+    pub original_physical_cap: u32,
+    pub grant_namenode: u32,
+    pub grant_datanode: u32,
+    pub grant_final: u32,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+pub enum HdfsReaderTestWithheldAckCode {
+    #[serde(rename = "hdfsReaderTestPostSubmittedWithheldAck")]
+    PostSubmittedWithheldAck,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct HdfsReaderTestWithheldAckCut {
+    pub mode: HdfsReaderTestWithheldAckCode,
+    pub native_submitted_observed: bool,
+    pub original_cancel_requested: bool,
+    pub original_live_at_cut: HdfsReaderTestSnapshot,
+}
+/// Complete production original-account sample at the named Released-confirmation
+/// cut. All twelve values are exact big-endian u64 words, ordered bytes,
+/// kerberosBytes, ipcBytes, retainedBytes, nnChannels, dnAttempts,
+/// queuedOperations, tasks, readers, directories, entries, cursors.
+/// Includes all then-live observer/control/native debt; never a final-zero fact.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct HdfsReaderTestOriginalAccountSnapshot {
+    pub live: [[u8; 8]; 12],
+    pub admission_closed: bool,
+    pub accounting_fault: bool,
+}
+impl HdfsReaderTestOriginalAccountSnapshot {
+    #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+    pub(crate) fn from_original(value: &crate::hdfs_account::OperationSnapshot) -> Self {
+        let v = &value.live;
+        Self {
+            live: [
+                (v.bytes as u64).to_be_bytes(),
+                (v.kerberos_bytes as u64).to_be_bytes(),
+                (v.ipc_bytes as u64).to_be_bytes(),
+                (v.retained_bytes as u64).to_be_bytes(),
+                (v.nn_channels as u64).to_be_bytes(),
+                (v.dn_attempts as u64).to_be_bytes(),
+                (v.queued_operations as u64).to_be_bytes(),
+                (v.tasks as u64).to_be_bytes(),
+                (v.readers as u64).to_be_bytes(),
+                (v.directories as u64).to_be_bytes(),
+                (v.entries as u64).to_be_bytes(),
+                (v.cursors as u64).to_be_bytes(),
+            ],
+            admission_closed: value.admission_closed,
+            accounting_fault: value.accounting_fault,
+        }
+    }
+}
+/// Descriptive state of one native output generation, not its slot's physical free.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum HdfsReaderTestGenerationObservation {
+    Unused,
+    Retired,
+    Unavailable,
+}
+/// Same accepted Job's fixed test-only deferred rejection. No value is a payer,
+/// source, credit, join or whole-original retirement receipt.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct HdfsReaderTestWithheldAckRejection {
+    pub code: HdfsReaderTestWithheldAckCode,
+    pub job_id: String,
+    pub released_request_ordinal: [u8; 8],
+    pub succeeded_observed_before_release: bool,
+    pub original_live_at_released_confirmation: HdfsReaderTestOriginalAccountSnapshot,
+    /// Progress, Evidence and Terminal in that fixed order.
+    pub output_generations: [HdfsReaderTestGenerationObservation; 3],
+    #[schemars(default)]
+    pub host_runner_joined: Option<bool>,
+    #[schemars(default)]
+    pub last_native_alias_retired: Option<bool>,
+    #[schemars(default)]
+    pub source_physical_retired: Option<bool>,
+    #[schemars(default)]
+    pub whole_original_zero: Option<bool>,
+}
+
+/// No missing report is represented as zero counters or a successful reap.
+/// hostReapObserved comes only from the Host's opaque actual-reap view; it does
+/// not describe Host task/Format aliases or complete original account-zero.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct HdfsReaderTestEvidence {
+    #[schemars(default)]
+    pub phase: Option<HdfsReaderTestPhase>,
+    pub availability: HdfsReaderTestEvidenceAvailability,
+    #[schemars(default)]
+    pub correlation: Option<[[u8; 32]; 12]>,
+    #[schemars(default)]
+    pub connection_revision: Option<[u8; 8]>,
+    #[schemars(default)]
+    pub bootstrap_digest: Option<[u8; 32]>,
+    #[schemars(default)]
+    pub outcome: Option<HdfsReaderTestOutcome>,
+    #[schemars(default)]
+    pub failure_code: Option<u16>,
+    #[schemars(default)]
+    pub attempt_plan: Option<HdfsReaderTestAttemptPlan>,
+    #[schemars(default)]
+    pub counters: Option<[[u8; 8]; 25]>,
+    #[schemars(default)]
+    pub observation: Option<HdfsReaderTestObservation>,
+    pub host_reap_observed: bool,
+    #[schemars(default)]
+    pub withheld_ack_cut: Option<HdfsReaderTestWithheldAckCut>,
+}
+
+/// Feature-only HD16 command. Actual Window and Job lookup precedes the
+/// same fixed-slot controller's complete echo/deadline/one-shot release gate.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HdfsReaderTestReleaseRequest {
+    #[schemars(regex = "HOST_ID_PATTERN")]
+    pub job_id: String,
+    pub reached: HdfsReaderTestEcho,
+    #[serde(default)]
+    pub abort: bool,
 }
 
 /// `dispatch_format_query`: one Query of a Session's own Function. The
@@ -396,6 +611,25 @@ impl FormatJobWorkerTiming {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum FormatJobEvent {
+    /// One explicitly armed test's bounded, descriptive actual Reader facts.
+    /// Native backing is prepaid before Submit and delivered before terminal.
+    #[serde(rename_all = "camelCase")]
+    ReaderTestEvidence {
+        #[schemars(regex = "HOST_ID_PATTERN")]
+        job_id: String,
+        evidence: Box<HdfsReaderTestEvidence>,
+    },
+    /// Named bounded control metadata. Native delivery must use the original-
+    /// paid HD16 Channel path, retaining its real affine event until outer free.
+    #[serde(rename_all = "camelCase")]
+    ReaderTestReached {
+        #[schemars(regex = "HOST_ID_PATTERN")]
+        job_id: String,
+        // Wire shape is unchanged. An actual native producer must prepay
+        // this exact Box before construction and retain its original through
+        // actual outer free; deriving this DTO grants no allocation authority.
+        reached: Box<HdfsReaderTestEcho>,
+    },
     #[serde(rename_all = "camelCase")]
     Submitted {
         #[schemars(regex = "HOST_ID_PATTERN")]
@@ -683,10 +917,21 @@ pub enum PickGenerationDirectoryResponse {
     },
 }
 
+/// Native source intention, separate from the Browser observation contract.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum BrowserSourceIntent {
+    #[default]
+    FocusOrOpen,
+    Fresh,
+}
+
 /// A Browser row as an Opening's source. Native revalidates its observation.
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BrowserSourceRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent: Option<BrowserSourceIntent>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(
         skip_serializing_if = "Option::is_none",
@@ -3312,6 +3557,7 @@ mod tests {
 
     #[test]
     fn hdfs_check_response_retains_original_payment_through_serialization() {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
         use crate::connection_registry::hdfs_access::HdfsAccessFailure;
         let account = crate::hdfs_account::HdfsAggregate::global()
             .begin_host_operation(std::time::Instant::now() + std::time::Duration::from_secs(15))
@@ -3388,6 +3634,42 @@ mod tests {
                 "displayId": "file-1"
             }
         })
+    }
+
+    #[test]
+    fn browser_source_intent_is_optional_closed_and_native_owned() {
+        let absent = browser_source_request("hdfs-view");
+        let decoded: BrowserSourceRequest = serde_json::from_value(absent.clone()).unwrap();
+        assert_eq!(decoded.intent, None);
+        assert_eq!(
+            BrowserSourceIntent::default(),
+            BrowserSourceIntent::FocusOrOpen
+        );
+        assert!(
+            serde_json::to_value(decoded)
+                .unwrap()
+                .get("intent")
+                .is_none()
+        );
+        for (wire, expected) in [
+            ("focusOrOpen", BrowserSourceIntent::FocusOrOpen),
+            ("fresh", BrowserSourceIntent::Fresh),
+        ] {
+            let mut value = absent.clone();
+            value["intent"] = serde_json::json!(wire);
+            let decoded: BrowserSourceRequest = serde_json::from_value(value.clone()).unwrap();
+            assert_eq!(decoded.intent, Some(expected));
+            assert_eq!(serde_json::to_value(decoded).unwrap(), value);
+        }
+        for invalid in [
+            serde_json::json!("latest"),
+            serde_json::json!(true),
+            serde_json::json!({"kind":"fresh"}),
+        ] {
+            let mut value = absent.clone();
+            value["intent"] = invalid;
+            assert!(serde_json::from_value::<BrowserSourceRequest>(value).is_err());
+        }
     }
 
     #[test]
@@ -3975,5 +4257,93 @@ mod tests {
         });
         request[retired.as_str()] = serde_json::json!("{}");
         assert!(serde_json::from_value::<FormatDispatchRequest>(request).is_err());
+    }
+}
+
+#[cfg(all(
+    test,
+    feature = "hdfs-reader-test-barriers",
+    target_os = "macos",
+    target_pointer_width = "64"
+))]
+mod reader_cleanup_observation_tests {
+    use super::*;
+    #[test]
+    fn all_twelve_actual_original_dimensions_and_fault_are_preserved_exactly() {
+        use crate::hdfs_account::*;
+        let value = OperationSnapshot {
+            live: Live {
+                bytes: usize::MAX,
+                kerberos_bytes: 1,
+                ipc_bytes: 2,
+                retained_bytes: 3,
+                nn_channels: 4,
+                dn_attempts: 5,
+                queued_operations: 6,
+                tasks: 7,
+                readers: 8,
+                directories: 9,
+                entries: 10,
+                cursors: 11,
+            },
+            peak: Live::default(),
+            spent: SpendingSnapshot::default(),
+            assigned: AssignedSnapshot::default(),
+            admission_closed: true,
+            accounting_fault: true,
+        };
+        let actual = HdfsReaderTestOriginalAccountSnapshot::from_original(&value);
+        assert_eq!(actual.live[0], u64::MAX.to_be_bytes());
+        for i in 1..12 {
+            assert_eq!(actual.live[i], (i as u64).to_be_bytes());
+        }
+        assert!(actual.admission_closed && actual.accounting_fault);
+        let maximum = OperationSnapshot {
+            live: Live {
+                bytes: usize::MAX,
+                kerberos_bytes: usize::MAX,
+                ipc_bytes: usize::MAX,
+                retained_bytes: usize::MAX,
+                nn_channels: usize::MAX,
+                dn_attempts: usize::MAX,
+                queued_operations: usize::MAX,
+                tasks: usize::MAX,
+                readers: usize::MAX,
+                directories: usize::MAX,
+                entries: usize::MAX,
+                cursors: usize::MAX,
+            },
+            ..value
+        };
+        assert_eq!(
+            HdfsReaderTestOriginalAccountSnapshot::from_original(&maximum).live,
+            [[255; 8]; 12]
+        );
+    }
+    #[test]
+    fn actual_operation_sample_keeps_its_control_live_until_actual_account_drop() {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        let aggregate = crate::hdfs_account::HdfsAggregate::global();
+        let baseline = aggregate.snapshot().live;
+        let original = aggregate
+            .begin_host_operation(std::time::Instant::now() + std::time::Duration::from_secs(1))
+            .unwrap();
+        original.close_admission();
+        let native_sample = original.snapshot();
+        let wire = HdfsReaderTestOriginalAccountSnapshot::from_original(&native_sample);
+        assert!(
+            native_sample.live.bytes > 0,
+            "the actual account control is still owned"
+        );
+        assert_ne!(wire.live[0], [0; 8]);
+        assert!(wire.admission_closed);
+        assert_eq!(
+            original.snapshot().live,
+            native_sample.live,
+            "copying descriptive POD changes no payment"
+        );
+        drop(original);
+        assert_eq!(aggregate.snapshot().live, baseline);
+        // Real account/control unit evidence; no Reader/native Source is fabricated.
     }
 }

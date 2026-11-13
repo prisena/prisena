@@ -19,6 +19,8 @@ remote = [
 ]
 # Helpers a plugin's own tests check its Documents and frames with.
 test-support = []
+# Opt-in genuine-original physical ownership component tests only.
+hdfs-reader-test-barriers = ["prisena-format-worker-runtime/hdfs-reader-test-barriers"]
 
 [dependencies]
 async-trait = "0.1"

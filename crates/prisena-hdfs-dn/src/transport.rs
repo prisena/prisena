@@ -3,6 +3,7 @@ use crate::packet::Packets;
 use crate::proto::{self, Builder, Fields};
 use crate::*;
 use krb5::checked::CheckedServiceCredential;
+use prisena_hdfs_nn::ConnectedTcp;
 use prisena_hdfs_nn::sasl::{Mechanism, OutboundToken, Phase, SEALED_OVERHEAD_BYTES};
 use std::io;
 use std::time::Duration;
@@ -69,23 +70,23 @@ pub(crate) trait Io: Send {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize>;
     fn shutdown_write(&mut self) -> impl Future<Output = io::Result<()>> + Send;
 }
-impl Io for TcpStream {
+impl<T: ConnectedTcp> Io for T {
     async fn ready(&self, write: bool) -> io::Result<()> {
         if write {
-            self.writable().await
+            self.stream().writable().await
         } else {
-            self.readable().await
+            self.stream().readable().await
         }
     }
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
-        self.try_read(bytes)
+        self.stream().try_read(bytes)
     }
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.try_write(bytes)
+        self.stream().try_write(bytes)
     }
     async fn shutdown_write(&mut self) -> io::Result<()> {
         std::future::poll_fn(|cx| {
-            tokio::io::AsyncWrite::poll_shutdown(std::pin::Pin::new(&mut *self), cx)
+            tokio::io::AsyncWrite::poll_shutdown(std::pin::Pin::new(self.stream_mut()), cx)
         })
         .await
     }
@@ -124,26 +125,8 @@ struct Pending<P> {
     _payment: P,
 }
 
-/// Read one block segment through its explicitly mapped GSS port. The caller
-/// must already authorize this exact source, token, endpoint and credential.
-/// One invocation owns one socket and one READ_BLOCK; it never reconnects,
-/// resumes a suffix, switches mechanism or refreshes a token, including after
-/// ERROR_ACCESS_TOKEN. Drop of this future retires all local owners synchronously.
-pub async fn read_segment<C: Control, F: Funding>(
-    binding: DataNodeBinding<'_>,
-    segment: Segment<'_>,
-    credential: &CheckedServiceCredential,
-    control: &C,
-    funding: &F,
-    limits: Limits,
-) -> Result<SegmentData<F::Permit>> {
-    let Admission {
-        limits,
-        mut last_time,
-        admitted_data,
-        connection_payment,
-    } = admit(binding, segment, credential, control, funding, limits)?;
-    let socket = if binding.numeric.is_ipv4() {
+async fn dial_direct(address: std::net::SocketAddr) -> Result<TcpStream> {
+    let socket = if address.is_ipv4() {
         TcpSocket::new_v4()
     } else {
         TcpSocket::new_v6()
@@ -160,11 +143,60 @@ pub async fn read_segment<C: Control, F: Funding>(
     {
         return Err(Failure::Funding);
     }
-    let connecting = socket.connect(binding.numeric);
-    tokio::pin!(connecting);
+    socket.connect(address).await.map_err(|_| Failure::Connect)
+}
+
+/// Read one block segment through its explicitly mapped GSS port. The caller
+/// must already authorize this exact source, token, endpoint and credential.
+/// One invocation owns one socket and one READ_BLOCK; it never reconnects,
+/// resumes a suffix, switches mechanism or refreshes a token, including after
+/// ERROR_ACCESS_TOKEN. Drop of this future retires all local owners synchronously.
+pub async fn read_segment<C: Control, F: Funding>(
+    binding: DataNodeBinding<'_>,
+    segment: Segment<'_>,
+    credential: &CheckedServiceCredential,
+    control: &C,
+    funding: &F,
+    limits: Limits,
+) -> Result<SegmentData<F::Permit>> {
+    read_segment_via(
+        binding,
+        segment,
+        credential,
+        control,
+        funding,
+        limits,
+        |address, _| async move { dial_direct(address).await },
+    )
+    .await
+}
+
+/// Admit the original segment once, then use only the supplied connected
+/// stream. A refusal cannot create a replacement stream or select a fallback.
+pub async fn read_segment_via<C: Control, F: Funding, Dial, Connected, S: ConnectedTcp>(
+    binding: DataNodeBinding<'_>,
+    segment: Segment<'_>,
+    credential: &CheckedServiceCredential,
+    control: &C,
+    funding: &F,
+    limits: Limits,
+    dial: Dial,
+) -> Result<SegmentData<F::Permit>>
+where
+    Dial: FnOnce(std::net::SocketAddr, Instant) -> Connected,
+    Connected: Future<Output = Result<S>>,
+{
+    let Admission {
+        limits,
+        mut last_time,
+        admitted_data,
+        connection_payment,
+    } = admit(binding, segment, credential, control, funding, limits)?;
     let connect_deadline = limits
         .deadline
         .min(monotonic_now() + Duration::from_secs(5));
+    let connecting = dial(binding.numeric, connect_deadline);
+    tokio::pin!(connecting);
     let stream = loop {
         checkpoint(
             control,
@@ -176,13 +208,13 @@ pub async fn read_segment<C: Control, F: Funding>(
             biased;
             _=control.changed()=>{control.checkpoint()?;},
             _=tokio::time::sleep_until(connect_deadline.into())=>return Err(Failure::Deadline),
-            result=&mut connecting=>break result.map_err(|_|Failure::Connect)?,
+            result=&mut connecting=>break result?,
         }
     };
-    if stream.peer_addr().map_err(|_| Failure::Io)? != binding.numeric {
+    if stream.stream().peer_addr().map_err(|_| Failure::Io)? != binding.numeric {
         return Err(Failure::InvalidBinding);
     }
-    stream.set_nodelay(true).map_err(|_| Failure::Io)?;
+    stream.stream().set_nodelay(true).map_err(|_| Failure::Io)?;
     let mut connection = Connection::new(
         stream,
         credential,

@@ -14,9 +14,9 @@ enum RejectAt {
 
 #[test]
 fn hdfs_ready_rejection_keeps_actor_quarantined_until_actual_join() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         for at in [RejectAt::Explicit, RejectAt::Arithmetic, RejectAt::Begin] {
             let (runtime, registry, request) =
                 setup(&host, Fixture::new(), usize::MAX, peer::Case::Normal);

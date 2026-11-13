@@ -9,6 +9,7 @@ use std::sync::Mutex;
 use std::task::{Context, Poll, Waker};
 use zeroize::Zeroizing;
 pub(super) mod peer;
+mod reader_ownership;
 mod review;
 pub(crate) static TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -223,10 +224,10 @@ pub(super) fn assert_retired(account: &ledger::OperationAccount) {
 
 #[test]
 fn refuses_invalid_host_acquisition_authority_and_drains_every_stage() {
+    let _serial = TEST_LOCK.blocking_lock();
     let host_runtime = supervisor::process::HdfsHostRuntime::new().unwrap();
     host_runtime
         .block_on(async {
-            let _serial = TEST_LOCK.lock().await;
             // Positive two-identity composition proves each AS-REQ carries only its own
             // explicit cname and the service set/NN configuration never crosses owners.
             {

@@ -1,0 +1,2 @@
+# Immutable published Tonic source floor; Root executes the pinned current compiler.
+msrv = "1.88"

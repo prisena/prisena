@@ -11,6 +11,44 @@ and its current successor. Archival does not revoke surviving constraints:
 where an old composition was replaced, the successor and current guide own them.
 Numbered navigation notices are not decision bodies.
 
+[ADR-0283](docs/decisions/0283-sponsor-raw-transport-staging-before-descriptor-commit.md) separates actual same-original structural staging sponsorship before HTTP from the later real 144-byte descriptor/ordinal source binding. Header SHA and descriptor SHA remain different domains; source and native gates stay required.
+
+[ADR-0282](docs/decisions/0282-bind-native-job-requests-before-body-decoding.md) binds native RunJobs requests before owned-body decoding and reuses actual ordinary StageInput registration for first ordinary Submit. A known-Job selector uses its real registered record for later controls; implementation and qualification remain separate.
+
+[ADR-0281](docs/decisions/0281-confine-native-hpack-to-static-indices-and-never-indexed-fields.md) narrows native HPACK decoding to static indices and never-indexed literal fields before ordinary table payload access; ordinary compression and complete source/native gates remain independent.
+
+[ADR-0280](docs/decisions/0280-consume-fixed-native-input-through-an-affine-source-receipt.md) binds borrowed native input consumption to a move-only source receipt after actual same-Task submission and cancellation-duty transfer. Actual caller, ownership and native checks remain required.
+
+[ADR-0279](docs/decisions/0279-transfer-fixed-native-metadata-cancellation-without-ack.md) keeps a fixed native task's pre-ACK cancellation duty in an explicit move-only owner while preserving genuine ACK, join and credit as separate facts. The ordinary Workbench weak alias only breaks the fixed-path ownership cycle; actual caller/native gates remain.
+
+[ADR-0278](docs/decisions/0278-bind-native-job-events-before-response-decoding.md) binds native RunJobs events to their actual original on the existing reverse descriptor lane before response allocation/decoding. Two-ended source/wire/native gates remain required; no Source/Some is enabled.
+
+[ADR-0277](docs/decisions/0277-bind-native-ping-wakes-to-their-original-descriptors.md) binds the eight-byte native PING selector to an already validated actual original, with exact fixed staging and independent payment. It creates no authority or readiness.
+
+[ADR-0276](docs/decisions/0276-separate-known-structural-funding-from-reader-readiness.md) permits independently compiled, original-backed known structural funding while full Source/Ready admission stays closed. Partial installation never authorizes reading or refinancing.
+
+[ADR-0275](docs/decisions/0275-confine-native-tower-operations-to-one-source-boundary.md) preserves ordinary Tower unsafe-code denial and confines candidate native pointer operations to one explicit source boundary. Actual source gates, adoption and native qualification remain separate.
+
+[ADR-0274](docs/decisions/0274-own-prejob-replay-state-on-one-original-until-epoch-reap.md) assigns the persistent dispatch word once to the first genuine original until epoch reap, excluding duplicate bootstrap/base charges. Exact source split, warm baseline and native qualification remain required.
+
+[ADR-0273](docs/decisions/0273-select-inventoried-runtime-cancellation-sources.md) selects complete existing-version Tokio/native Notify and tokio-util cancellation sources for build integration. Actual caller/source/physical and paired native qualification remain closed.
+
+[ADR-0272](docs/decisions/0272-bound-reader-test-barriers-on-the-existing-control-lane.md) selects a default-off 160-byte mutation-test barrier protocol on the existing Reader control lane. Exact source positions, ownership, actual 15-cell native matrix and confinement remain required.
+
+[ADR-0271](docs/decisions/0271-order-original-pregrants-with-a-connection-local-ordinal.md) selects explicit pregrant version 2 with a connection-local dispatch ordinal, preserving bounded replay refusal across sequential Opens. Implementation and source/caller/native qualification remain open.
+
+[ADR-0270](docs/decisions/0270-inventory-the-native-cancellation-control-source.md) authorizes a narrow existing-version cancellation-control source candidate to close the real pre-Job first-constructor gap. It selects no dependency or profile.
+
+[ADR-0269](docs/decisions/0269-select-the-inventoried-http-control-source.md) selects inventoried HTTP 1.4.2 at its unchanged version after primary implementation and real behavioral mutation gates. Full caller/native qualification remains open.
+
+[ADR-0268](docs/decisions/0268-bind-native-control-base-on-the-existing-lane.md) selects the explicit 512-byte zero-rights base binding and original preparation-owner order. Actual generation/import/caller qualification remains closed.
+
+[Owner-accepted ADR-0267](docs/decisions/0267-bound-development-native-ui-through-public-apis.md) authorizes the local development native UI resource boundary after the strict public-allocator probe failed. Controlled application/Reader/transport ownership remains mandatory; system-framework internal metadata/caches are an explicit external residual. Implementation and native qualification remain open.
+
+[ADR-0266](docs/decisions/0266-own-persistent-native-controls-on-the-connection.md) selects a single typed connection/epoch control lease inside the existing ledgers, preserving per-call values, active-four and outstanding-64 admission, and shared byte ceilings. Implementation and native qualification remain open.
+
+[ADR-0265](docs/decisions/0265-keep-native-http2-fields-out-of-shared-hpack-state.md) selects never-indexed native HTTP/2 fields and rejection before native HPACK table mutation, preserving ordinary connection compression. Source/caller implementation and native qualification remain open.
+
 HD-10's token-free Host observation storage is governed by
 [ADR-0248](docs/decisions/0248-borrow-token-free-host-observations-under-requested-layout-funding.md):
 the leaf borrows caller-paid slices; the Host retains exact requested-layout
@@ -24,12 +62,37 @@ The Host orchestration, final receipt and application activation remain HD-13–
 
 NN application receive uses [ADR-0250](docs/decisions/0250-bound-namenode-application-receive-records.md)'s fixed 1 MiB plaintext profile and original payments. DN, handshake/send profiles, algorithms and total budgets remain unchanged.
 
+[ADR-0254](docs/decisions/0254-bind-reader-correlation-epochs-to-original-hdfs-sources.md)
+defines the Reader's historically named integer revision as a checked native
+Source correlation epoch bound to the full actual opaque registry tuple. It
+does not replace current/revoke/ABA fences or enable Source/Reader admission.
+
+[Proposed ADR-0255](docs/decisions/0255-retire-hdfs-notification-control-on-the-original-native-lane.md)
+separates original HDFS Source/WORK/VALUES retirement from actual sender and
+receiver control retirement. It proposes a fixed no-rights reverse notice on
+the existing native descriptor lane; Source/writer/native qualification remains
+open and no application source is enabled.
+
+[ADR-0256](docs/decisions/0256-carry-authoritative-reader-header-in-original-sealed-metadata-fd.md) adopts the authoritative non-secret Reader header and full witness in the SAME existing sealed metadata FD. Its16KiB header consumes the existing16MiB whole-input ceiling; ordinary gRPC retains only an opaque ticket/reference. The borrowed codec and original-value/reap mechanisms are internal implementation; typed native custody, full transport backing retirement, source/profile qualification and native activation remain separate gates.
+
+[ADR-0257](docs/decisions/0257-adopt-selected-existing-backing-before-hdfs-ownership.md) selects source-checked adoption of the closed transport and native adapter/base families before their first HDFS-owned use. The SAME original reading account pays full actual backing/control and disjoint output IPC; new allocations remain payment-before-construction. Independent physical retirement and complete pinned-source/caller/native qualification remain closed gates.
+
+[ADR-0259](docs/decisions/0259-import-reader-pregrant-before-control-decoding.md) selects independently source-qualified expected Open profiles and the same-lane typed sealed metadata pregrant before HDFS-owned control decoding. Its pre-Job imported account creates no accepted Job or producer; the real Submit/ACK binds the actual Job once. Original bootstrap/IPC ownership, selected source hooks, complete qualification and native acceptance remain open; no Source or Some profile is enabled.
+
+[ADR-0264](docs/decisions/0264-select-inventoried-native-transport-sources.md) selects complete inventoried Bytes/h2/Hyper/Tonic sources at the existing exact versions for build integration. Actual caller ownership, full source/profile qualification and native Reader acceptance remain open.
+
+[ADR-0263](docs/decisions/0263-fund-selected-http-and-runtime-control-owners.md) authorizes narrow candidates for the existing HTTP header and Tokio/Tower control owners, sharing the same original scope. Exact source hooks, outer physical retirement, dependency selection and native qualification remain separate gates; it grants no framework exception, new account or Source/Some profile.
+
+[ADR-0262](docs/decisions/0262-bind-retained-current-before-http2-header-allocation.md) refines the retained-current prelude to explicit version 2 with a genuine reserved HTTP/2 stream ID before header allocation. The 1,024-byte frame now has 817 meaningful bytes and 207 zero bytes. Actual reservation, codec ownership and paired native qualification remain open; no Source or Some profile is enabled.
+
+[ADR-0260](docs/decisions/0260-prepay-source-free-current-before-control-decoding.md) binds the real source-free retained-current call to one existing Host original and one moved/reused Worker current before native copies or decoding. Its fixed zero-rights 1,024-byte same-lane prelude, original disjoint live/IPC subdivisions, prior finite future escrow and independent physical retirement are selected contracts. The syntax codec is implemented; actual callers, selected source hooks, complete qualification and paired native acceptance remain open. No Source or Some profile is enabled.
+
 ## Current contract entry points
 
 | Area | Current contract | Governing decisions |
 | --- | --- | --- |
 | HDFS keytab ownership and exact service credentials (policy only) | [Credential Vault](docs/CREDENTIAL_VAULT.md), [Security](SECURITY.md#hdfs-keytab-input-and-planned-service-credential-boundary), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0224](docs/decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md) partially supersedes [ADR-0221](docs/decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md); keytab/vault, original Binding, fixed Generation and lock constraints survive; implementation and native acceptance remain gated |
-| HDFS Reader and private completion (selected; implementation pending) | [HDFS Reader](docs/HDFS_READER.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0228](docs/decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md); same-binary single-Job credential role, post-confinement supply, shared funding and actual exit/reap receipt; ordinary Format Worker contracts survive |
+| HDFS Reader and private completion (selected; qualification pending) | [HDFS Reader](docs/HDFS_READER.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0228](docs/decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) defines the same-binary single-Job credential role and actual exit/reap receipt. [ADR-0292](docs/decisions/0292-delegate-connected-hdfs-reader-sockets.md) selects Host-issued connected TCP rights for exact Stage F endpoints. |
 | HDFS Connection, mount and activation (selected; implementation pending) | [HDFS Connections](docs/HDFS_CONNECTIONS.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0227](docs/decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md); protocol-qualified native configuration, keytab input, scoped checks, explicit Open As and fresh witness before focus reuse |
 | HDFS source authority and revision validation (selected; qualification pending) | [HDFS remote reading](docs/HDFS_REMOTE_READING.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0226](docs/decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md); ordinary closed-file observed witness, private range validation, finite funding and actual drain/final publication fences; no atomic-read claim |
 | HDFS cipher admission (selected; qualification pending) | [Security](SECURITY.md#hdfs-keytab-input-and-planned-service-credential-boundary), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0225](docs/decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md); 20-only standard Kerberos GSSAPI/auth-conf, phase-specific control/data checks and HmacSHA256 block-token policy; coherent native qualification remains required |
@@ -632,12 +695,20 @@ residuals accepted by the coordinator under the standing delegation. It changes
 no authority or role-activation boundary and opens no startup qualification
 constructor.
 [ADR-0253](docs/decisions/0253-default-to-local-and-s3-storage-browser-with-explicit-protocol-opt-in.md)
-records WP-F's Local/S3 default, explicit legacy fallback and retained HDFS/SFTP/FTPS
-opt-in, refining ADR-0245 D-H11's HDFS activation timing. Its implementation
-candidate does not close its merge/native gates.
-The next provisional unreserved record is **ADR-0256**; ADR-0254/0255 are reserved
-by active Reader work. Coordinate against current main and active work before
-allocation. Archived numbers remain reserved.
+records WP-F's Local/S3 default and retained HDFS/SFTP/FTPS opt-in, refining
+ADR-0245 D-H11's HDFS activation timing. WP-L later retires its legacy fallback;
+[exact-source verification](docs/research/storage-browser-sole-path-verification-20261105.md)
+retains the separate native scope.
+[ADR-0254](docs/decisions/0254-bind-reader-correlation-epochs-to-original-hdfs-sources.md)
+binds immutable Reader Source epochs.
+[ADR-0255](docs/decisions/0255-retire-hdfs-notification-control-on-the-original-native-lane.md)
+accepts the single reverse descriptor-lane notification design with independent
+original Source/import/Format payments and actual sender/receiver destruction.
+[ADR-0256](docs/decisions/0256-carry-authoritative-reader-header-in-original-sealed-metadata-fd.md)
+selects authoritative non-secret header delivery in the same sealed metadata FD.
+Their implementation and native qualification remain separate. The next
+provisional unreserved record is **ADR-0293**. Coordinate against current main
+and active work before allocation. Archived numbers remain reserved.
 [ADR-0235](docs/decisions/0235-freeze-storage-browser-observation-contract.md)
 freezes Storage Browser's native/wire observation contract for downstream work
 (owner-accepted D1 of the storage browser execution plan). It enables no
@@ -673,3 +744,36 @@ recorded in [CHANGELOG.md](CHANGELOG.md).
   canonical ADR-0222 prerequisites do not enable a production table profile.
 
 [ADR-0247](docs/decisions/0247-carry-passive-layout-hints-in-browser-status.md) records coordinator CR-5 for WP14-1: the optional, bounded positive layout-hint status follows the existing committed-view transaction. Current producers omit it; matching, presentation and native acceptance remain pending under ADR-0244. It adds no recognition or Open authority.
+
+[ADR-0284](docs/decisions/0284-select-source-owned-native-controls-and-development-ui.md)
+selects the exact existing Tower/Want/native UI versions through complete
+inventoried relative root patches. Source selection and source-identity checks
+have passed; original caller ownership and paired native acceptance remain open.
+[ADR-0285](docs/decisions/0285-retire-event-and-channel-controls-in-one-original-future.md)
+separates event and epoch-channel physical retirement in the SAME original future
+reservation, without another bank, allowance or resource ceiling.
+
+[ADR-0286](docs/decisions/0286-own-the-existing-raw-jobs-thread-platform-storage.md)
+selects a source-owned pthread replacement for the SAME existing raw Jobs thread
+role, with explicit original-paid stack/control ownership and true release gates.
+It enables no Source profile and grants no UI or platform-storage exception.
+
+[ADR-0287](docs/decisions/0287-price-the-existing-pthread-stack-without-a-custom-stack.md)
+refines the same Jobs pthread implementation to a source-priced non-custom
+stack, avoiding joiner semaphore caching while preserving true VM retirement.
+
+[ADR-0288](docs/decisions/0288-fund-the-existing-metadata-epilogue-independently-of-a-current.md)
+selects the existing epoch Shared source for the existing metadata epilogue slot,
+with independent byte/IPC payment and actual whole-Runtime physical retirement.
+
+[ADR-0289](docs/decisions/0289-prepay-the-existing-worker-base-before-native-runtime-creation.md) moves the SAME three-part Worker base predebit before native Runtime creation; late binding uses real origins, with no second import or new account. Implementation and exact native qualification remain gated.
+
+[ADR-0290](docs/decisions/0290-select-a-finite-unix-startup-capacity-allowance.md) selects the independent initial/configured AF_UNIX capacity share required by ADR-0252, with explicit system residuals and no standalone qualification or payment.
+
+[ADR-0291](docs/decisions/0291-keep-reader-acceptance-observations-on-original-funding.md) keeps the default-off Reader observations, original-paid Evidence slot and postSubmitted withheld-ACK test on their existing original owners. Implementation, complete source qualification and paired native acceptance remain distinct.
+
+[ADR-0292](docs/decisions/0292-delegate-connected-hdfs-reader-sockets.md),
+accepted by the owner on 2026-11-11, selects connected TCP rights issued by the
+Host for the Reader's frozen exact Stage F endpoints. It refines ADR-0228's
+endpoint grant and ADR-0291's positive endpoint probes. Transport
+implementation, C2 and paired Stage F qualification remain pending.

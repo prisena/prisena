@@ -371,8 +371,11 @@ Sleep/Wake verification exception. Protocol and Reader acceptance stay separate.
   Connection Check verifies NameNode authentication/protection only. HD-6 adds
   an opt-in Mounted Root Check and explicit/manual directory browsing, with
   fresh Kerberos acquisition for each finite operation and NameNode-reported
-  coverage. Browsing native qualification is pending; HDFS file reads remain
-  unavailable.
+  coverage. Browsing native qualification is pending. An explicit
+  `hdfs-development.json` selection implements metadata Open and retained
+  evidence, with final source/native qualification still open; default product
+  HDFS file reads, HDFS Preview/SQL and remote distribution remain unavailable.
+  See [HDFS Reader](docs/HDFS_READER.md#current-implementation-boundary).
   See [HDFS Connections](docs/HDFS_CONNECTIONS.md).
 - Open Tabs, Sessions, Roots and Run history are held in memory and are not
   restored after quitting. The Tool layout and its sizes, the main window's

@@ -66,7 +66,10 @@ arrow-array = "59.3.0"
 arrow-schema = "59.3.0"
 parquet = "59.3.0"
 futures-util = "=0.3.33"
+bytes = "=1.12.1"
 hyper-util = { version = "=0.1.20", features = ["tokio"] }
+hyper = { version = "=1.11.0", features = ["http2", "server"] }
+http-body = "=1.1.0"
 prost = "=0.14.4"
 tokio = { version = "=1.53.1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
 tokio-stream = "=0.1.19"
@@ -79,6 +82,21 @@ tower = { version = "=0.5.3", features = ["util"] }
 # ambient system SQLite. The maintained fork owns the exact reviewed adapter;
 # pin its immutable commit rather than a branch or an in-tree source copy.
 [patch.crates-io]
+# ADR-0284: exact existing native control/UI sources; no Source/profile promotion.
+tower = { path = "third_party/tower" }
+tauri = { path = "third_party/tauri" }
+tauri-runtime = { path = "third_party/tauri-runtime" }
+tauri-runtime-wry = { path = "third_party/tauri-runtime-wry" }
+wry = { path = "third_party/wry" }
+tokio = { path = "third_party/tokio" }
+tokio-util = { path = "third_party/tokio-util" }
+# ADR-0264: exact existing transport versions; native source/profile gates remain closed.
+bytes = { path = "third_party/bytes" }
+h2 = { path = "third_party/h2" }
+hyper = { path = "third_party/hyper" }
+tonic = { path = "third_party/tonic" }
+# ADR-0269: exact existing HTTP source, no source/profile promotion.
+http = { path = "third_party/http" }
 # ADR-0232: complete published krb5 archive and exact inventoried checked patch.
 krb5 = { path = "third_party/krb5" }
 libsqlite3-sys = { git = "https://github.com/prisena/rusqlite.git", rev = "c78cf9e63d8a0d53fd97c79446fcc4923a2f4f4a" }
@@ -97,3 +115,6 @@ iceberg = { path = "third_party/iceberg-rust/crates/iceberg" }
 
 [patch."https://github.com/apache/datafusion-iceberg"]
 iceberg-datafusion = { path = "third_party/datafusion-iceberg/crates/datafusion" }
+
+[patch.crates-io.want]
+path="third_party/want"

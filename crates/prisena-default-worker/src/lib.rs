@@ -9,11 +9,12 @@
 //! the Host passes. Plugins build on `prisena-plugin-sdk`; their private
 //! schemas and leaf-crate composition stay behind the common Worker runtime.
 //! The separate `--hdfs-reader` startup role assembles no plugin or Query runtime;
-//! its current bounded non-secret Hello/Stop lifecycle accepts no credentials or
-//! source reads and is not an application HDFS activation.
+//! its private producer remains behind the original Host/source and native
+//! qualification gates, and is not an application HDFS activation.
 
 mod adapter;
 mod catalog;
+mod native_source_export;
 mod plugin;
 mod process;
 // The runtime's Query service: it executes every plugin's engine-backed
@@ -34,6 +35,13 @@ mod test_adapter;
 // is gated on the plugin it drives.
 #[cfg(test)]
 mod host_query_tests;
+#[cfg(all(
+    test,
+    feature = "hdfs-reader-test-barriers",
+    target_os = "macos",
+    target_pointer_width = "64"
+))]
+mod known_structural_financial_tests;
 
 // The actual CSV generated factory compiled inside the private Host contract
 // test names its crate's adapter. This alias adds no production/test export.
@@ -134,8 +142,25 @@ impl ServedPlugin {
     fn assemble(self, platform: &PlatformIdentity) -> Result<WorkerAssembly, NativeWorkerError> {
         match self {
             Self::Declared(plugin) => {
-                let adapter = (plugin.create)(Arc::new(SessionAdmission::default()));
-                assemble_worker(platform, adapter, Some(&plugin.manifest)).map_err(Into::into)
+                if let Some(create_owned) = plugin.create_native_owned {
+                    let admission =
+                        prisena_format_worker_runtime::NativeHdfsBaseOwner::new_non_hdfs(
+                            SessionAdmission::default(),
+                        )
+                        .map_err(|_| NativeWorkerError::new("nativeBase", "admission"))?;
+                    let bundle = create_owned(admission.alias())
+                        .map_err(|_| NativeWorkerError::new("nativeBase", "adapter"))?;
+                    adapter::assemble_worker_native_owned(
+                        platform,
+                        bundle,
+                        &plugin.manifest,
+                        admission,
+                    )
+                    .map_err(Into::into)
+                } else {
+                    let adapter = (plugin.create)(Arc::new(SessionAdmission::default()));
+                    assemble_worker(platform, adapter, Some(&plugin.manifest)).map_err(Into::into)
+                }
             }
             #[cfg(feature = "lifecycle-test-adapter")]
             Self::LifecycleTest => {
@@ -209,24 +234,55 @@ fn compiled_plugins() -> Vec<ServedPlugin> {
     plugins
 }
 
-/// The process entry point. Returns the exit status.
+/// The actual binary calls this before collecting arguments. The selected
+/// Reader role retains no args_os Vec/OsString copy throughout its lifetime.
+/// Ordinary Format Worker argument handling is unchanged.
+pub fn run_reader_entry_if_selected() -> Option<i32> {
+    prisena_format_worker_runtime::is_hdfs_reader_entry().then(run_reader_entry)
+}
+
+fn run_reader_entry() -> i32 {
+    match prisena_format_worker_runtime::run_hdfs_reader_startup_process() {
+        Ok(()) => 0,
+        Err(error) => {
+            let diagnostic = error.startup_diagnostic_bytes();
+            // The Reader branch owns a fixed stderr FD before any thread.
+            let _ = unsafe { libc::write(2, diagnostic.as_ptr().cast(), diagnostic.len()) };
+            1
+        }
+    }
+}
+
+/// Ordinary Format Worker argument dispatch. Reader startup has only the
+/// bounded native entry above; an owned argument Vec cannot select that role.
 pub fn run(arguments: Vec<OsString>) -> i32 {
     let first = arguments.first().and_then(|argument| argument.to_str());
     match (first, arguments.len()) {
-        // The Reader is an explicit same-binary role. Branch before plugin
-        // lookup, adapter construction, Query assembly or runtime preparation.
-        (Some("--hdfs-reader"), 1) => {
-            match prisena_format_worker_runtime::run_hdfs_reader_startup_process() {
-                Ok(()) => 0,
+        (Some("--describe"), 1) => match describe_json() {
+            Ok(json) => {
+                println!("{json}");
+                0
+            }
+            Err(error) => {
+                eprintln!("prisena default worker: {error}");
+                1
+            }
+        },
+        (Some("--verify-native-source-profiles"), 1) => {
+            match native_source_export::verify_source_profiles_json() {
+                Ok(report) => {
+                    println!("{report}");
+                    0
+                }
                 Err(error) => {
                     eprintln!("prisena default worker: {error}");
                     1
                 }
             }
         }
-        (Some("--describe"), 1) => match describe_json() {
-            Ok(json) => {
-                println!("{json}");
+        (Some("--native-source-layouts"), 1) => match native_source_export::report_json() {
+            Ok(report) => {
+                println!("{report}");
                 0
             }
             Err(error) => {
@@ -439,6 +495,9 @@ mod tests {
         assert_eq!(run(arguments(&[])), 2);
         assert_eq!(run(arguments(&["--describe", "extra"])), 2);
         assert_eq!(run(arguments(&["--print-package-declaration"])), 2);
+        // Only the bounded actual CRT entry may select Reader startup; an
+        // owned argument Vec is refused before descriptor/environment access.
+        assert_eq!(run(arguments(&["--hdfs-reader"])), 2);
         assert_eq!(run(arguments(&["--plugin"])), 2);
         // An unknown plugin fails before any inherited descriptor is touched.
         assert_eq!(run(arguments(&["--plugin", "telepathy"])), 1);

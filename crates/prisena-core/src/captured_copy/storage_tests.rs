@@ -84,6 +84,69 @@ async fn jobs_idle(jobs: &WriteJobs) {
 // --- The store directory ---
 
 #[test]
+fn native_metadata_is_exact_read_only_unlinked_and_refuses_partial_publication() {
+    let (_guard, parent) = temp_parent();
+    let store = CaptureStore::open(&parent).unwrap();
+    let bytes = pattern(2 * 64 * 1024 + 7);
+    let file = store
+        .seal_metadata_segments(&[&bytes[..40], &bytes[40..]], || Ok(()))
+        .unwrap();
+    let metadata = file.metadata().unwrap();
+    assert!(metadata.is_file());
+    assert_eq!(metadata.len(), bytes.len() as u64);
+    assert_eq!(metadata.nlink(), 0);
+    let mut actual = vec![0; bytes.len()];
+    file.read_exact_at(&mut actual, 0).unwrap();
+    assert_eq!(actual, bytes);
+    assert!(file.write_all_at(b"mutation", 0).is_err());
+    assert!(entries(&store_path(&parent)).is_empty());
+    drop(file);
+    // Refuse before creation, each write, seal, and final publication. Every
+    // partial path closes its real descriptors and exposes no named bytes.
+    for refuse_at in 0..6 {
+        let mut ordinal = 0;
+        assert!(
+            store
+                .seal_metadata_segments(&[&bytes[..40], &bytes[40..]], || {
+                    let current = ordinal;
+                    ordinal += 1;
+                    if current == refuse_at {
+                        Err(CaptureFailure::stopped(StopReason::Cancelled))
+                    } else {
+                        Ok(())
+                    }
+                })
+                .is_err()
+        );
+        assert!(entries(&store_path(&parent)).is_empty());
+    }
+    let mut called = false;
+    assert!(
+        store
+            .seal_metadata_segments(&[], || {
+                called = true;
+                Ok(())
+            })
+            .is_err()
+    );
+    assert!(!called, "invalid extent refuses before any filesystem work");
+    let largest = vec![0; prisena_format_plugin_contract::hdfs_source_metadata::MAX_METADATA_BYTES];
+    assert!(
+        store
+            .seal_metadata_segments(&[b"header", &largest], || {
+                called = true;
+                Ok(())
+            })
+            .is_err()
+    );
+    assert!(
+        !called,
+        "the header does not increase the whole-input ceiling"
+    );
+    assert!(entries(&store_path(&parent)).is_empty());
+}
+
+#[test]
 fn the_store_is_a_private_directory_of_this_user_reached_without_links() {
     let (_guard, parent) = temp_parent();
     let store = CaptureStore::open(&parent).unwrap();

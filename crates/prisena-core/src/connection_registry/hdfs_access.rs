@@ -8,11 +8,23 @@ mod classification;
 mod codegen_tests;
 mod discovery;
 mod dispatch;
+pub mod file_activation;
 mod kdc;
 mod mount;
 mod namenode;
 mod observation;
+mod reader_preparation;
+pub(crate) use reader_preparation::{
+    PreparedReaderCapsule, ReaderPreparationFence, ReservedReaderPreparation,
+};
 mod pins;
+pub mod reader_registry;
+pub(crate) mod reader_runner;
+#[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+pub use reader_runner::{
+    NativeReaderTestReleasePayer, NativeReaderTestResponsePayer, NativeWithheldAckCleanup,
+    ReaderTestEvidenceData, ReaderTestReached,
+};
 pub mod supervisor;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -26,9 +38,16 @@ pub use classification::{HdfsFailureClass, HdfsKdcFailure};
 pub(crate) use kdc::MIN_DISCOVERY_STREAM;
 pub(super) use mount::HdfsMountNamespace;
 pub use mount::{HdfsMountScope, HdfsMountedRootCapture};
+#[cfg(test)]
+pub(crate) use observation::tests::retained_source_metadata_fixture;
 pub use observation::{
     HdfsContentWitness, HdfsFileObservation, HdfsFileObservationOperation, HdfsObservationTarget,
+    SharedHdfsFileObservation,
 };
+pub use reader_runner::{
+    HdfsReaderRunners, NativeReaderJobCapture, ReaderRunnerFailure, ReaderRunnerRequest,
+};
+pub use reader_runner::{NativeRetainedBlockingContext, NativeRetainedBlockingWork};
 use vault::RetirementWatch;
 pub use vault::{HdfsVaultReadHold, HdfsVaultReadResult};
 
@@ -113,6 +132,12 @@ pub(crate) struct ControlArc<T>(Option<Arc<T>>);
 impl<T> ControlArc<T> {
     pub(crate) fn new(value: T) -> Self {
         Self(Some(Arc::new(value)))
+    }
+    pub(crate) fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(
+            self.0.as_ref().expect("live control"),
+            other.0.as_ref().expect("live control"),
+        )
     }
 }
 impl<T> Clone for ControlArc<T> {
@@ -703,6 +728,26 @@ impl HdfsCheckOperation {
         config: &'config HdfsConnectionSettingsV1,
         original_io: &I,
     ) -> Result<prisena_hdfs_auth::AuthServiceSet<'config, ledger::Permit>> {
+        self.acquire_selected_services(
+            config,
+            original_io,
+            &[config.config().namenode()],
+            Duration::from_secs(60),
+        )
+        .await
+    }
+
+    /// The reading caller supplies only the immutable NN + actually observed
+    /// DN subset after its confined-Hello gate. Ordinary Check/discovery keeps
+    /// the NN-only wrapper above. The original once-only preparation and all
+    /// original KDC debit/drain behavior remain in this shared implementation.
+    async fn acquire_selected_services<'config, I: dispatch::TrackedIo>(
+        &mut self,
+        config: &'config HdfsConnectionSettingsV1,
+        original_io: &I,
+        subset: &[&'config prisena_hdfs_contract::ServiceBinding],
+        lifetime: Duration,
+    ) -> Result<prisena_hdfs_auth::AuthServiceSet<'config, ledger::Permit>> {
         if self.started {
             return Err(HdfsAccessFailure::Authority);
         }
@@ -751,7 +796,6 @@ impl HdfsCheckOperation {
         self.control.check()?;
         let raw = borrowed_hdfs_keytab(config.config().client_principal().as_str(), payload)
             .map_err(|_| HdfsAccessFailure::Credential(ConnectionAvailability::Misconfigured))?;
-        let subset = [config.config().namenode()];
         let _io_payment = self
             .account
             .reserve_kerberos_owned(std::mem::size_of::<
@@ -765,7 +809,7 @@ impl HdfsCheckOperation {
         let io = AcquisitionIo::new(observed_io);
         let preparation_funding = self.account.preparation_funding();
         let mut prepared =
-            prisena_hdfs_auth::prepare(config.config(), raw, &subset, &preparation_funding)
+            prisena_hdfs_auth::prepare(config.config(), raw, subset, &preparation_funding)
                 .map_err(HdfsAccessFailure::Authentication)?;
         let mut acquisition = prepared
             .begin(
@@ -775,7 +819,7 @@ impl HdfsCheckOperation {
                     deadline: self.control.deadline,
                     max_exchanges: 73,
                     max_logical_bytes: 16 * 1024 * 1024,
-                    lifetime: Duration::from_secs(60),
+                    lifetime,
                 },
             )
             .map_err(HdfsAccessFailure::Authentication)?;

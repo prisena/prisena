@@ -3,8 +3,9 @@
 //!
 //! An authenticated Job-control claim produces a move-only pending descriptor;
 //! only a complete original-source match and an actual authority/payment adapter
-//! can bind it into a Client lease. No payment implementation or Host final
-//! receipt adapter is supplied. Application activation remains disconnected.
+//! can bind it into a Client lease. The original HDFS runtime supplies a
+//! sealed account/receipt bridge; application registration, complete native
+//! source qualification and sender/control retirement remain separate gates.
 
 use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, OwnedFd};
@@ -58,16 +59,21 @@ impl std::error::Error for Error {}
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// Native-only evidence carrier for one already-paid original Host Format share.
-/// No constructor, Default, Clone, decoder or conversion from a wire Budget is
-/// provided: actual authenticated HDFS source/partition import is not installed.
+/// Its only constructor is the actual registered runtime callback after
+/// authenticated original Source/readiness/partition/FD admission. No public
+/// constructor, Default, Clone, decoder or conversion from a wire Budget exists.
 /// Its private fields cannot be minted by SDK callers. This type alone creates
 /// no Host debit, source grant, transport allowance or retirement/refund proof.
 pub struct ImportedHostFormatPartition {
     source: FrozenSource,
     format_bytes: usize,
     quarantine_bytes: usize,
+    original: Option<crate::HdfsExecutionHandle>,
 }
 impl ImportedHostFormatPartition {
+    pub fn hdfs_execution(&self) -> Option<&crate::HdfsExecutionHandle> {
+        self.original.as_ref()
+    }
     pub fn source(&self) -> &FrozenSource {
         &self.source
     }
@@ -121,6 +127,152 @@ pub trait RangeAuthority: Send + 'static {
     /// publication fails. This is separate from HDFS socket/validated counters.
     /// Original owner storage must remain paid if accounting refuses afterward.
     fn record_ipc(&mut self, sent: u64, received: u64) -> Result<()>;
+    /// Native real-client transition only, after verified ReaderDone and local
+    /// lane close. It grants no publication or Host retirement.
+    fn reader_done(&mut self) -> Result<()> {
+        Ok(())
+    }
+}
+
+/// Actual original HDFS Open's move-only range input. Its only constructor is
+/// the real registered callback after native Source/readiness/partition/FD
+/// admission. No credential, anonymous pool, replacement Task or raw FD escapes.
+pub struct HdfsReaderInput {
+    descriptor: DescriptorLease<HdfsRangeAuthority>,
+    partition: ImportedHostFormatPartition,
+    execution: crate::HdfsExecutionHandle,
+}
+impl HdfsReaderInput {
+    pub(crate) fn bind(
+        pending: PendingDescriptorLease,
+        partition: prisena_format_plugin_contract::reader_partition::FormatPartitionGrant,
+        execution: crate::HdfsExecutionHandle,
+        source: crate::AdapterSourceAuthority,
+        gate: crate::reader_job::ReaderGateRef,
+    ) -> Result<Self> {
+        execution.check_current().map_err(|_| Error::Authority)?;
+        source.authorize_live().map_err(|_| Error::Authority)?;
+        let bytes = std::mem::size_of::<Client<HdfsRangeAuthority>>()
+            .checked_add(HEADER_BYTES)
+            .ok_or(Error::Funding)?;
+        // Borrow the whole SAME original selected WORK subdivision. Its
+        // source-qualified fixed quote includes the complete driver/header/IO
+        // overlap; the actual inline owner is a minimum, never an alternative
+        // payment or a serialized-length estimate. Metadata P/W remain dynamic.
+        let control = execution
+            .profile()
+            .map_err(|_| Error::Authority)?
+            .control_bytes;
+        if control < bytes {
+            return Err(Error::Funding);
+        }
+        let layout = std::alloc::Layout::from_size_align(
+            bytes,
+            std::mem::align_of::<Client<HdfsRangeAuthority>>(),
+        )
+        .map_err(|_| Error::Funding)?;
+        let work = execution
+            .start_driver_control(layout)
+            .map_err(|_| Error::Funding)?;
+        let authority = HdfsRangeAuthority {
+            execution: execution.clone(),
+            source,
+            frozen: partition.source,
+            gate,
+            _work: work,
+        };
+        let descriptor = pending.bind(partition.source, authority)?;
+        let (format, quarantine) = (
+            usize::try_from(partition.format_bytes).map_err(|_| Error::Funding)?,
+            usize::try_from(partition.quarantine_bytes).map_err(|_| Error::Funding)?,
+        );
+        let control = execution
+            .profile()
+            .map_err(|_| Error::Authority)?
+            .control_bytes;
+        let partition = ImportedHostFormatPartition {
+            source: partition.source,
+            format_bytes: format.checked_sub(control).ok_or(Error::Funding)?,
+            quarantine_bytes: quarantine,
+            original: Some(execution.clone()),
+        };
+        Ok(Self {
+            descriptor,
+            partition,
+            execution,
+        })
+    }
+    pub fn execution(&self) -> &crate::HdfsExecutionHandle {
+        &self.execution
+    }
+
+    pub fn into_parts(
+        self,
+    ) -> (
+        DescriptorLease<HdfsRangeAuthority>,
+        ImportedHostFormatPartition,
+        crate::HdfsExecutionHandle,
+    ) {
+        (self.descriptor, self.partition, self.execution)
+    }
+}
+/// Selected Rust 1.98.1 Darwin native std Mutex requested Layout. This is a
+/// source/platform requirement, not allocator usable size or an RSS guarantee.
+pub fn hdfs_native_mutex_layout()
+-> std::result::Result<std::alloc::Layout, crate::HdfsExecutionError> {
+    if !cfg!(all(target_os = "macos", target_pointer_width = "64")) {
+        return Err(crate::HdfsExecutionError::Authority);
+    }
+    std::alloc::Layout::from_size_align(64, 8).map_err(|_| crate::HdfsExecutionError::Invariant)
+}
+
+/// Pure requested-layout minimum for the compiled fixed driver/control profile.
+/// Add the native kernel/callback's own source-qualified simultaneous Layouts.
+/// This computes no payment, source permission or positive qualification.
+pub fn hdfs_driver_control_bytes() -> std::result::Result<usize, crate::HdfsExecutionError> {
+    crate::hdfs_control::ScopeOwner::layout()?
+        .size()
+        .checked_add(std::mem::size_of::<Client<HdfsRangeAuthority>>())
+        .and_then(|bytes| bytes.checked_add(HEADER_BYTES))
+        .ok_or(crate::HdfsExecutionError::Capacity)
+}
+
+/// The original HDFS runtime's sealed authority. An SDK caller may consume it
+/// through Client, but cannot construct it or replace its original payments.
+pub struct HdfsRangeAuthority {
+    execution: crate::HdfsExecutionHandle,
+    source: crate::AdapterSourceAuthority,
+    frozen: FrozenSource,
+    gate: crate::reader_job::ReaderGateRef,
+    _work: crate::HdfsControlLoan,
+}
+impl RangeAuthority for HdfsRangeAuthority {
+    fn check_current(&self, correlation: &Correlation, deadline_ns: u64) -> Result<()> {
+        if correlation != &self.frozen.correlation || deadline_ns > self.frozen.deadline_ns() {
+            return Err(Error::Authority);
+        }
+        self.execution
+            .check_source_current()
+            .map_err(|_| Error::Authority)?;
+        self.source.authorize_live().map_err(|_| Error::Authority)
+    }
+    fn admit_request(&mut self, request: &Header, maximum_ipc_bytes: u64) -> Result<()> {
+        self.check_current(&request.correlation, request.deadline_ns)?;
+        self.execution
+            .admit_range(request, maximum_ipc_bytes)
+            .map_err(|_| Error::Limit)
+    }
+    fn record_ipc(&mut self, sent: u64, received: u64) -> Result<()> {
+        self.execution
+            .record_range_ipc(sent, received)
+            .map_err(|_| Error::Limit)
+    }
+    fn reader_done(&mut self) -> Result<()> {
+        self.execution
+            .await_host_completion()
+            .map_err(|_| Error::Authority)?;
+        self.gate.reader_done().map_err(|_| Error::Authority)
+    }
 }
 
 /// A verified complete range after the Reader's per-range observation. It is
@@ -171,6 +323,57 @@ pub struct AwaitHostCompletion<A: RangeAuthority> {
 impl<A: RangeAuthority> AwaitHostCompletion<A> {
     pub fn correlation(&self) -> &Correlation {
         &self.correlation
+    }
+}
+
+/// Actual same-source final fence, obtained only after ReaderDone, local lane
+/// close and consumption of the independently authenticated Host receipt. It
+/// retains only its genuine original execution. It creates no source authority,
+/// credentials, task, account or constructor.
+pub struct HdfsCompletionFence {
+    execution: crate::HdfsExecutionHandle,
+}
+impl HdfsCompletionFence {
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    pub(crate) fn from_actual_component_gate(
+        execution: crate::HdfsExecutionHandle,
+    ) -> std::result::Result<Self, crate::HdfsExecutionError> {
+        execution.check_completed_current()?;
+        Ok(Self { execution })
+    }
+
+    pub fn correlation(&self) -> &Correlation {
+        self.execution
+            .imported_correlation()
+            .expect("genuine completed original partition")
+    }
+    pub(crate) fn original_execution(&self) -> &crate::HdfsExecutionHandle {
+        &self.execution
+    }
+}
+impl AwaitHostCompletion<HdfsRangeAuthority> {
+    /// Call on the original registered blocking caller BEFORE inserting the
+    /// captured subject into the native Session store. The Runtime repeats its
+    /// current-source/deadline fence before public result publication.
+    pub fn complete(self) -> Result<HdfsCompletionFence> {
+        self._authority
+            .source
+            .authorize_live()
+            .map_err(|_| Error::Authority)?;
+        self._authority
+            .gate
+            .require_completion(&self._authority.execution)
+            .map_err(|_| Error::Authority)?;
+        let execution = self._authority.execution.clone();
+        if execution
+            .imported_correlation()
+            .map_err(|_| Error::Authority)?
+            != &self.correlation
+        {
+            return Err(Error::Authority);
+        }
+        drop(self);
+        Ok(HdfsCompletionFence { execution })
     }
 }
 
@@ -239,6 +442,14 @@ impl PendingDescriptorLease {
         self.grant
             .verify_actual_job(job, worker_epoch, retained_source)
             .map_err(Error::Grant)
+    }
+
+    pub(crate) fn verify_source(&self, source: &FrozenSource) -> Result<()> {
+        if &self.grant.source == source {
+            Ok(())
+        } else {
+            Err(Error::Authority)
+        }
     }
 
     /// Move into one ephemeral per-Job lease only after the concrete native
@@ -433,6 +644,7 @@ impl<A: RangeAuthority> Client<A> {
         let result = self.finish_inner(control);
         self.close();
         result?;
+        self.authority.reader_done()?;
         Ok(AwaitHostCompletion {
             correlation: self.source.correlation,
             _authority: self.authority,

@@ -7,11 +7,13 @@ import {
   type ReactNode,
 } from "react";
 import { en } from "./en";
+import { HDFS_READER_ACCEPTANCE_ENABLED } from "../diagnostics/hdfsReaderAcceptanceFlag";
+import { hdfsReaderAcceptanceEn } from "./hdfsReaderAcceptance.en";
 import { SELECTED_PLUGIN_MESSAGES, type PluginMessages } from "./plugins.generated";
 import { createFormatters, type Formatters } from "../format";
 
 /** The application's keys and every declared plugin's own keys. */
-export type MessageKey = keyof typeof en | keyof PluginMessages;
+export type MessageKey = keyof typeof en | keyof PluginMessages | keyof typeof hdfsReaderAcceptanceEn;
 export type Catalog = Record<MessageKey, string>;
 
 /**
@@ -19,7 +21,10 @@ export type Catalog = Record<MessageKey, string>;
  * (`plugins/formats/<id>/i18n/`). An unselected plugin's keys are typed but
  * absent; no code of an unselected plugin is built to name them.
  */
-export const messages = { ...en, ...SELECTED_PLUGIN_MESSAGES } as Catalog;
+export const messages = {
+  ...en, ...SELECTED_PLUGIN_MESSAGES,
+  ...(HDFS_READER_ACCEPTANCE_ENABLED ? hdfsReaderAcceptanceEn : {}),
+} as Catalog;
 
 /** A message key named by data (a plugin manifest), checked against the catalog. */
 export function isMessageKey(value: string): value is MessageKey {

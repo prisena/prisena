@@ -714,11 +714,11 @@ async fn open_hdfs_mounted_root<R: Runtime>(
                 connection_name: connection.display_name,
                 connection_revision: connection.connection_revision,
                 transport: prisena_core::workspace_root::RemoteRootTransport::HdfsGssapiPrivacy,
-                file_open: prisena_core::workspace_root::RemoteRootFileOpen::None,
+                file_open: format_plugins.reader_file_open(),
             },
             display_name: mounted.display_name,
             display_path,
-            recognition: format_plugins.remote_recognition(),
+            recognition: format_plugins.reader_recognition(),
             hdfs_activation: Some(activation),
         },
     )

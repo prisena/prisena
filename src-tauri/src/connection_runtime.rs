@@ -250,6 +250,50 @@ fn require_hdfs_browser_opt_in() -> Result<(), HdfsAccessFailure> {
 }
 
 impl ApplicationRegistryState {
+    pub(crate) fn activate_hdfs_browser_file(
+        &self,
+        request:prisena_core::connection_registry::hdfs_access::file_activation::HdfsFileActivationRequest,
+    ) -> Result<
+        prisena_core::connection_registry::hdfs_access::file_activation::HdfsFileActivationWait,
+        HdfsAccessFailure,
+    > {
+        require_hdfs_browser_opt_in()?;
+        let registry = self.clone();
+        request.prepare(move |request| async move {
+            let submitter = {
+                let state = HDFS_CHECK_RUNTIME
+                    .lock()
+                    .map_err(|_| HdfsAccessFailure::TaskFailed)?;
+                match &*state {
+                    HdfsCheckRuntimeState::Running(runtime) => runtime.submitter()?,
+                    _ => return Err(HdfsAccessFailure::Authority),
+                }
+            };
+            let work = {
+                let mut runtime = registry.runtime.lock().await;
+                request.begin_native(
+                    ready_authority(&mut runtime).map_err(|_| HdfsAccessFailure::Authority)?,
+                )?
+            };
+            let completed = work.run(&submitter).await?;
+            let runtime = registry.runtime.lock().await;
+            completed
+                .publish(ready_authority_ref(&runtime).map_err(|_| HdfsAccessFailure::Authority)?)
+        })
+    }
+    pub(crate) fn hdfs_reader_runners(
+        &self,
+    ) -> Result<prisena_core::connection_registry::hdfs_access::HdfsReaderRunners, HdfsAccessFailure>
+    {
+        require_hdfs_browser_opt_in()?;
+        let state = HDFS_CHECK_RUNTIME
+            .lock()
+            .map_err(|_| HdfsAccessFailure::TaskFailed)?;
+        match &*state {
+            HdfsCheckRuntimeState::Running(runtime) => runtime.reader_runners(),
+            _ => Err(HdfsAccessFailure::Authority),
+        }
+    }
     /// The original action snapshot and paid scope are indivisible. A later
     /// native unlock may only validate this capture, never mint a replacement.
     pub(crate) async fn mounted_root_action(
@@ -554,6 +598,37 @@ impl ApplicationRegistryState {
         Ok((local.document_revision, local.worker_jobs))
     }
 
+    /// Coherent initialized settings on the native UI source stack: no async
+    /// wait, file read, plugin-default clone or second policy snapshot.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn native_frozen_worker_job_policy(
+        &self,
+    ) -> Result<FrozenHostJobPolicy, prisena_core::SelectedHostError> {
+        let unavailable = || {
+            prisena_core::SelectedHostError::new(
+                prisena_core::SelectedHostErrorCode::InvalidState,
+                "native-worker-policy",
+            )
+        };
+        let runtime = self.runtime.try_lock().map_err(|_| unavailable())?;
+        let ApplicationRegistryRuntime::Ready(authority) = &*runtime else {
+            return Err(unavailable());
+        };
+        let open = authority.open_budget_settings();
+        let evidence = authority.evidence_settings();
+        FrozenHostJobPolicy::new_native(
+            authority.native_worker_job_policy_revision(),
+            authority.worker_job_settings(),
+            WorkerOpenReadPolicyV1 {
+                session_retained_mib: open.session_retained_mib,
+                process_retained_mib: open.process_retained_mib,
+                process_sessions: u64::from(open.process_sessions),
+                open_deadline_seconds: open.open_deadline_seconds,
+                evidence_window_rows: u64::from(evidence.window_rows),
+            },
+        )
+        .map_err(|_| unavailable())
+    }
     pub(crate) async fn frozen_worker_job_policy(&self) -> Result<FrozenHostJobPolicy, String> {
         self.local_execution_settings().await?.frozen_job_policy()
     }
@@ -827,6 +902,54 @@ impl ApplicationRegistryState {
             .await
             .map_err(|_| "credentialCleanupFailed".to_owned())?;
         Ok((outcome.document_revision != before).then(|| authority.snapshot()))
+    }
+}
+
+impl prisena_core::connection_registry::hdfs_access::reader_registry::ReaderRegistryAccess
+    for ApplicationRegistryState
+{
+    fn reserve_reader(
+        &self,
+        request: prisena_core::connection_registry::hdfs_access::reader_registry::ReaderReservationRequest,
+    ) -> Result<
+        prisena_core::connection_registry::hdfs_access::reader_registry::ReaderReservationWait,
+        HdfsAccessFailure,
+    > {
+        require_hdfs_browser_opt_in()?;
+        let registry = self.clone();
+        request.prepare(move |request| async move {
+            require_hdfs_browser_opt_in()?;
+            let mut runtime = registry.runtime.lock().await;
+            request.begin_native(
+                ready_authority(&mut runtime).map_err(|_| HdfsAccessFailure::Authority)?,
+            )
+        })
+    }
+    fn prepare_reader(
+        &self,
+        request: prisena_core::connection_registry::hdfs_access::reader_registry::ReaderPreparationRequest,
+    ) -> Result<
+        prisena_core::connection_registry::hdfs_access::reader_registry::ReaderPreparationWait,
+        HdfsAccessFailure,
+    > {
+        require_hdfs_browser_opt_in()?;
+        let registry = self.clone();
+        request.prepare(move |request| async move {
+            require_hdfs_browser_opt_in()?;
+            let submitter = {
+                let state = HDFS_CHECK_RUNTIME
+                    .lock()
+                    .map_err(|_| HdfsAccessFailure::TaskFailed)?;
+                match &*state {
+                    HdfsCheckRuntimeState::Running(runtime) => runtime.submitter()?,
+                    _ => return Err(HdfsAccessFailure::Authority),
+                }
+            };
+            let completed = request.run_native(&submitter).await?;
+            let runtime = registry.runtime.lock().await;
+            completed
+                .publish(ready_authority_ref(&runtime).map_err(|_| HdfsAccessFailure::Authority)?)
+        })
     }
 }
 

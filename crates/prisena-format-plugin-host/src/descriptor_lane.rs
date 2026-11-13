@@ -16,6 +16,8 @@ use std::time::{Duration, Instant};
 
 use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
 
+pub(crate) mod control_retired;
+
 /// How long a send waits for the Worker to drain a full lane.
 const SEND_DEADLINE: Duration = Duration::from_secs(2);
 
@@ -202,6 +204,64 @@ pub(crate) fn send_observing<E>(
             Err(error) => return Err(CheckedSendError::Io(error)),
         }
     }
+}
+
+pub(crate) fn native_pregrant_send_layouts() -> [std::alloc::Layout; 4] {
+    [
+        std::alloc::Layout::new::<[BorrowedFd<'static>; 1]>(),
+        std::alloc::Layout::new::<[MaybeUninit<u8>; rustix::cmsg_space!(ScmRights(1))]>(),
+        std::alloc::Layout::new::<SendAncillaryBuffer<'static, 'static, 'static>>(),
+        std::alloc::Layout::new::<[IoSlice<'static>; 1]>(),
+    ]
+}
+
+pub(crate) fn send_native_pregrant(
+    lane: &UnixDatagram,
+    frame: &[u8; prisena_format_plugin_contract::reader_pregrant::PREGRANT_FRAME_BYTES],
+    descriptor: BorrowedFd<'_>,
+) -> io::Result<()> {
+    let rights = [descriptor];
+    let mut space = [MaybeUninit::<u8>::uninit(); rustix::cmsg_space!(ScmRights(1))];
+    let mut control = SendAncillaryBuffer::new(&mut space);
+    if !control.push(SendAncillaryMessage::ScmRights(&rights)) {
+        return Err(io::Error::from(io::ErrorKind::InvalidData));
+    }
+    let sent = sendmsg(
+        lane,
+        &[IoSlice::new(frame)],
+        &mut control,
+        SendFlags::DONTWAIT,
+    )
+    .map_err(io::Error::from)?;
+    if sent != frame.len() {
+        return Err(io::Error::from(io::ErrorKind::WriteZero));
+    }
+    Ok(())
+}
+
+pub(crate) fn native_base_send_layouts() -> [std::alloc::Layout; 2] {
+    [
+        std::alloc::Layout::new::<SendAncillaryBuffer<'static, 'static, 'static>>(),
+        std::alloc::Layout::new::<[IoSlice<'static>; 1]>(),
+    ]
+}
+pub(crate) fn send_native_base(
+    lane: &UnixDatagram,
+    frame: &[u8; prisena_format_plugin_contract::connection_control_base::FRAME_BYTES],
+) -> io::Result<()> {
+    let mut empty = [];
+    let mut control = SendAncillaryBuffer::new(&mut empty);
+    let sent = sendmsg(
+        lane,
+        &[IoSlice::new(frame)],
+        &mut control,
+        SendFlags::DONTWAIT,
+    )
+    .map_err(io::Error::from)?;
+    if sent != frame.len() {
+        return Err(io::Error::from(io::ErrorKind::WriteZero));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

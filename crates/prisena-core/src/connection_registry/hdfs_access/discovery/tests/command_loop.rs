@@ -32,9 +32,9 @@ impl Session<Values> for MemorySession {
 }
 #[test]
 fn hdfs_repair_production_loop_resets_deadlines_and_closes_all_listing_forms() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         let mut fixture = Fixture::new();
         let mut operation = fixture.operation("alice");
         let original = operation.account();
@@ -105,9 +105,9 @@ fn hdfs_repair_production_loop_resets_deadlines_and_closes_all_listing_forms() {
 }
 #[test]
 fn hdfs_repair_production_refusal_closes_transport_but_keeps_projection_until_stop() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         let mut fixture = Fixture::new();
         let mut operation = fixture.operation("alice");
         let original = operation.account();

@@ -15,6 +15,9 @@ crate-type = ["rlib"]
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+[features]
+hdfs-reader-test-barriers = ["prisena-core/hdfs-reader-test-barriers", "prisena-format-plugin-host/hdfs-reader-test-barriers"]
+
 [dependencies]
 # Every inspection, evidence, and execution behaviour lives in the Default
 # Format Worker; this crate owns only the Tauri command facade, the native
@@ -46,6 +49,7 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 [dev-dependencies]
 prisena-core = { path = "../crates/prisena-core", features = ["host-test-support"] }
 prisena-format-worker-runtime = { path = "../crates/prisena-format-worker-runtime" }
-tauri = { version = "2", features = ["test"] }
+# Component tests only; default/product and source collectors never enable this observer.
+tauri = { version = "2", features = ["test", "native-reader-test-oracle"] }
 tempfile = "3"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread"] }

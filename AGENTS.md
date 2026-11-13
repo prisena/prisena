@@ -62,8 +62,9 @@ build contracts; consult the ledger when reviewing that migration.
   plugin into one binary. The HDFS crates (ADR-0245) are `prisena-hdfs-contract`
   (non-secret connection/namespace contracts), `prisena-hdfs-auth` (Host keytab
   authentication), `prisena-hdfs-nn` (NameNode transport and the shared `sasl`
-  mechanism), `prisena-hdfs-dn` (DataNode READ_BLOCK transport, not yet used by
-  any role), `prisena-hdfs-file-observation` and `prisena-hdfs-mapped-storage`
+  mechanism), `prisena-hdfs-dn` (READ_BLOCK used only by the explicit
+  development Reader; finite Stage F/native gates: `docs/HDFS_READER.md`),
+  `prisena-hdfs-file-observation` and `prisena-hdfs-mapped-storage`
   (bounded file observations and their storage); the Host never depends on
   `prisena-hdfs-mapped-storage` or `prisena-hdfs-dn`. `spikes/` stays outside
   the workspace.
@@ -72,7 +73,7 @@ build contracts; consult the ledger when reviewing that migration.
   Inspection Document presentation, or Run presentation. Every plugin is
   presented through its
   Inspection Document. Nine `plugins/formats/<id>/plugin.json` documents
-  (schema `prisena-format-plugin-source-v11`) exist: `parquet`, the default
+  (schema `prisena-format-plugin-source-v12`) exist: `parquet`, the default
   product, whose frontend module adds only its Quick Look block renderer and
   SQL defaults; `csv`, a development-only plugin with no frontend module
   (`build-configs/csv-development.json`); `orc`, a local read-only

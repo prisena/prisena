@@ -20,6 +20,7 @@ struct Scene {
     root: String,
     browser: Arc<ApplicationBrowser>,
     sequence: u64,
+    entries: Vec<crate::workspace_browser::wire::BrowserEntry>,
 }
 impl Scene {
     async fn new(host: &supervisor::process::HdfsHostRuntime, explicit_open: bool) -> Self {
@@ -61,7 +62,10 @@ impl Scene {
             },
             "Alice".into(),
             "hdfs://127.0.0.1:18020/acceptance/alice".into(),
-            RemoteRecognition::default(),
+            RemoteRecognition::new(std::collections::BTreeMap::from([(
+                "parquet".into(),
+                std::collections::BTreeSet::from(["parquet".into()]),
+            )])),
         );
         let prepared = if let Some(seed) = seed {
             prepared.with_hdfs_activation(seed).unwrap()
@@ -77,6 +81,7 @@ impl Scene {
             root,
             browser,
             sequence: 0,
+            entries: Vec::new(),
         }
     }
     async fn reads(&self) -> usize {
@@ -199,6 +204,18 @@ impl Scene {
             self.browser.pump();
             tokio::task::yield_now().await;
         }
+        self.entries = events
+            .lock()
+            .unwrap()
+            .iter()
+            .flat_map(|event| match &event.body {
+                BrowserEventBody::Snapshot {
+                    snapshot: BrowserSnapshot::Complete { window },
+                } => window.entries.clone(),
+                BrowserEventBody::Patch { patch } => patch.upserts.clone(),
+                _ => Vec::new(),
+            })
+            .collect();
         view
     }
     async fn close(self) {
@@ -212,10 +229,33 @@ impl Scene {
 }
 
 #[test]
-fn original_native_open_root_continues_across_document_replacement_with_fresh_acquisition() {
+fn explicit_file_hint_uses_only_the_selected_native_path_and_keeps_background_hdfs_disabled() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+    use crate::workspace_browser::wire::{BrowserOpenSelection, BrowserRecognition};
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
+
+        let mut scene=Scene::new(&host,true).await;
+        let view=scene.observe(false,true).await.unwrap();
+        let original=scene.entries.iter().find(|entry|entry.name.display=="a.parquet").unwrap();
+        assert!(matches!(original.recognition,BrowserRecognition::Unknown));
+        let selection=BrowserOpenSelection::CurrentNameBinding {view,display_id:original.display_id.clone()};
+        let before=scene.reads().await;
+        let (_,entry)=scene.browser.selected_entry(&scene.browser.document(),&selection).unwrap();
+        assert!(matches!(entry.recognition,BrowserRecognition::Candidates {ref candidates} if candidates.len()==1 && candidates[0].format_id=="parquet"));
+        assert_eq!(scene.reads().await,before,"offline hint must not acquire credentials or read metadata");
+        scene.edit("/acceptance/bob").await;
+        scene.edit("/acceptance/alice").await;
+        assert!(scene.browser.selected_entry(&scene.browser.document(),&selection).is_err());
+        scene.close().await;
+    }).unwrap();
+}
+
+#[test]
+fn original_native_open_root_continues_across_document_replacement_with_fresh_acquisition() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+    let host = supervisor::process::HdfsHostRuntime::new().unwrap();
+    host.block_on(async {
         let mut scene = Scene::new(&host, true).await;
         let original_document = scene.browser.document();
         let old_view = scene.observe(false, true).await.unwrap();
@@ -247,9 +287,9 @@ fn original_native_open_root_continues_across_document_replacement_with_fresh_ac
 
 #[test]
 fn restored_configuration_never_infers_activation_from_a_prepared_engine() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         let mut scene = Scene::new(&host, false).await;
         scene.observe(false, false).await;
         scene.reload();
@@ -267,9 +307,9 @@ fn restored_configuration_never_infers_activation_from_a_prepared_engine() {
 
 #[test]
 fn original_open_seed_cannot_authorize_an_edit_before_the_first_observation() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         let mut scene = Scene::new(&host, true).await;
         scene.edit("/acceptance/bob").await;
         scene.edit("/acceptance/alice").await;
@@ -286,9 +326,9 @@ fn original_open_seed_cannot_authorize_an_edit_before_the_first_observation() {
 
 #[test]
 fn edit_revoke_or_root_removal_cannot_reuse_a_document_continuation() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = TEST_LOCK.lock().await;
         for action in 0..3 {
             let mut scene = Scene::new(&host, true).await;
             scene.observe(false, true).await;
@@ -304,6 +344,130 @@ fn edit_revoke_or_root_removal_cannot_reuse_a_document_continuation() {
             scene.observe(false, false).await;
             assert_eq!(scene.reads().await, 1);
             scene.close().await;
+        }
+    })
+    .unwrap();
+}
+
+#[test]
+fn connection_and_mount_rebinding_publish_fresh_none_without_reusing_direct_or_stopping_browse() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+    use crate::application_settings::{CredentialBinding, CredentialSource, SettingsMutation};
+    let host = supervisor::process::HdfsHostRuntime::new().unwrap();
+    host.block_on(async {
+        for initial in [RemoteRootFileOpen::None, RemoteRootFileOpen::Direct] {
+            for connection_edit in [false, true] {
+                let mut scene = Scene::new(&host, true).await;
+                let summary = scene.owner.workspace().current().unwrap().unwrap();
+                let mut facts = summary.remote.unwrap();
+                facts.file_open = initial;
+                scene
+                    .owner
+                    .workspace()
+                    .publish_browser_remote_presentation(
+                        &scene.root,
+                        facts,
+                        summary.display_name,
+                        summary.display_path,
+                    )
+                    .unwrap();
+                scene.observe(false, true).await;
+                assert_eq!(scene.reads().await, 1);
+                assert_eq!(
+                    scene
+                        .owner
+                        .workspace()
+                        .current()
+                        .unwrap()
+                        .unwrap()
+                        .remote
+                        .unwrap()
+                        .file_open,
+                    initial
+                );
+                if connection_edit {
+                    // Real OCC settings replacement and native scope fencing,
+                    // with the existing fixture's fictitious vault identity.
+                    let mut fixture = scene.registry.fixture.lock().await;
+                    let old = fixture
+                        .authority
+                        .settings
+                        .snapshot()
+                        .connections()
+                        .iter()
+                        .find(|connection| connection.connection_id == "alice")
+                        .unwrap()
+                        .clone();
+                    let revision = fixture.authority.settings.snapshot().document_revision();
+                    fixture
+                        .authority
+                        .settings
+                        .apply(
+                            revision,
+                            SettingsMutation::ReplaceConnectionAccess {
+                                connection_id: old.connection_id,
+                                expected_connection_revision: old.connection_revision,
+                                connection_revision: "revision.alice-edited".into(),
+                                access: old.access,
+                                credential_binding: CredentialBinding {
+                                    binding_id: "binding.edited.alice".into(),
+                                    source: CredentialSource::VaultStatic {},
+                                },
+                            },
+                        )
+                        .unwrap();
+                    fixture.authority.sync_hdfs_mount_scopes(false);
+                } else {
+                    scene.edit("/acceptance/bob").await;
+                    scene.edit("/acceptance/alice").await;
+                }
+                scene.reload();
+                scene.observe(false, false).await;
+                assert_eq!(
+                    scene.reads().await,
+                    1,
+                    "D4 waits for a fresh browse gesture"
+                );
+                scene.observe(true, true).await;
+                assert_eq!(
+                    scene.reads().await,
+                    2,
+                    "new generation acquires independently"
+                );
+                let current = scene.owner.workspace().current().unwrap().unwrap();
+                let (mount, connection) = scene
+                    .registry
+                    .configuration(&scene.request.mount_id)
+                    .await
+                    .unwrap();
+                let facts = current.remote.unwrap();
+                assert_eq!(facts.file_open, RemoteRootFileOpen::None);
+                assert_eq!(facts.mount_id, mount.mount_id);
+                assert_eq!(facts.connection_id, connection.connection_id);
+                assert_eq!(facts.connection_revision, connection.connection_revision);
+                assert_eq!(
+                    current.display_path,
+                    "hdfs://127.0.0.1:18020/acceptance/alice"
+                );
+                // The installed engine and published summary remain usable on
+                // the next ordinary observation, without another reauthorization.
+                scene.reload();
+                scene.observe(false, true).await;
+                assert_eq!(scene.reads().await, 3);
+                assert_eq!(
+                    scene
+                        .owner
+                        .workspace()
+                        .current()
+                        .unwrap()
+                        .unwrap()
+                        .remote
+                        .unwrap()
+                        .file_open,
+                    RemoteRootFileOpen::None
+                );
+                scene.close().await;
+            }
         }
     })
     .unwrap();

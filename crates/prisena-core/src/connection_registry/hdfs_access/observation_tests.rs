@@ -31,8 +31,58 @@ fn decode_case(operation: &HdfsCheckOperation, logical: &[u8]) -> metadata::Resu
     )
 }
 
+/// Pure paid metadata fixture for retained-source ownership tests. No actual
+/// transport, source authorization or native close proof is supplied.
+pub(crate) fn retained_source_metadata_fixture() -> (HdfsFileObservation, ledger::OperationAccount)
+{
+    let mut fixture = Fixture::new();
+    retained_source_metadata_for(&mut fixture)
+}
+
+/// Same finite metadata decode under the caller's original current Binding.
+/// This is a unit fixture, not Source/Job or native close qualification.
+pub(in crate::connection_registry::hdfs_access) fn retained_source_metadata_for(
+    fixture: &mut Fixture,
+) -> (HdfsFileObservation, ledger::OperationAccount) {
+    retained_source_metadata_blocks(fixture, 2)
+}
+
+pub(in crate::connection_registry::hdfs_access) fn retained_source_metadata_blocks(
+    fixture: &mut Fixture,
+    blocks: usize,
+) -> (HdfsFileObservation, ledger::OperationAccount) {
+    let operation = fixture.operation("alice");
+    let account = operation.account();
+    let Decoded {
+        outcome,
+        datanodes,
+        owner,
+    } = decode_case(&operation, &response(blocks, 1, TokenShape::Empty, false)).unwrap();
+    let configuration_payment = account.reserve_kerberos_owned(256 * 1024).unwrap();
+    let observation = HdfsFileObservation {
+        identity: operation.identity.clone(),
+        request: request(&account),
+        config: operation.config.clone(),
+        outcome,
+        datanodes,
+        expires_at: 100,
+        observed_at_seconds: 1,
+        close: prisena_hdfs_nn::CloseReport {
+            stream_owner_released: true,
+            shutdown_requested_successfully: true,
+            progress: Default::default(),
+        },
+        answered_kdc_endpoint_ordinal: None,
+        _configuration_payment: configuration_payment,
+        _owner: owner,
+    };
+    drop(operation);
+    (observation, account)
+}
+
 #[test]
 fn hd10_requested_layout_is_admitted_before_allocation_and_retained_through_free() {
+    let _serial = super::super::tests::TEST_LOCK.blocking_lock();
     let account = ledger::HdfsAggregate::global()
         .begin_host_operation(Instant::now() + Duration::from_secs(15))
         .unwrap();
@@ -54,6 +104,67 @@ fn hd10_requested_layout_is_admitted_before_allocation_and_retained_through_free
     drop(values);
     assert_eq!(account.snapshot().live, baseline);
     assert!(!account.snapshot().accounting_fault);
+}
+
+#[test]
+fn shared_observation_uses_its_prepaid_backing_and_keeps_the_complete_original_witness() {
+    let _serial = super::super::tests::TEST_LOCK.blocking_lock();
+    let mut fixture = Fixture::new();
+    let operation = fixture.operation("alice");
+    let account = operation.account();
+    let baseline = account.snapshot().live;
+    let Decoded {
+        outcome,
+        datanodes,
+        owner,
+    } = decode_case(&operation, &response(2, 1, TokenShape::Empty, false)).unwrap();
+    let configuration_payment = account.reserve_kerberos_owned(256 * 1024).unwrap();
+    // Synthetic decoded metadata only: no real transport/source admission is
+    // represented by these fixed close/time facts in this ownership unit test.
+    let observation = HdfsFileObservation {
+        identity: operation.identity.clone(),
+        request: request(&account),
+        config: operation.config.clone(),
+        outcome,
+        datanodes,
+        expires_at: 100,
+        observed_at_seconds: 1,
+        close: prisena_hdfs_nn::CloseReport {
+            stream_owner_released: true,
+            shutdown_requested_successfully: true,
+            progress: Default::default(),
+        },
+        answered_kdc_endpoint_ordinal: None,
+        _configuration_payment: configuration_payment,
+        _owner: owner,
+    };
+    let paid = account.snapshot().live;
+    account.close_admission();
+    let original = observation.into_shared();
+    let alias = original.clone();
+    assert_eq!(
+        account.snapshot().live,
+        paid,
+        "sharing uses the original before-allocation payment"
+    );
+    let content = alias.observation().content().unwrap().unwrap();
+    assert_eq!(
+        (content.file_id(), content.length(), content.block_count()),
+        (42, 2, 2)
+    );
+    drop(original);
+    assert_eq!(account.snapshot().live, paid);
+    assert_eq!(
+        alias
+            .observation()
+            .content()
+            .unwrap()
+            .unwrap()
+            .block_count(),
+        2
+    );
+    drop(alias);
+    assert_eq!(account.snapshot().live, baseline);
 }
 
 #[test]

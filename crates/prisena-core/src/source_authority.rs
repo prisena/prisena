@@ -53,7 +53,7 @@ pub enum RemoteSourceSelection {
 
 #[derive(Clone)]
 pub(crate) struct DelegatedSource {
-    wire: SourceAuthority,
+    description: SourceDescription,
     remote: Option<Arc<SessionSourceAuthority>>,
     local_candidate: Option<Arc<prisena_format_plugin_host::root_handle::HeldCandidate>>,
     // A captured copy's read-only twin and delivery fence (ADR-0242), shared
@@ -61,6 +61,15 @@ pub(crate) struct DelegatedSource {
     captured_copy: Option<Arc<CapturedCopyHold>>,
     // Last-Drop payment follows every accepted source/Session alias.
     browser_owner: Option<Arc<dyn Send + Sync>>,
+}
+
+/// A retained Reader source owns its one immutable, originally paid native
+/// witness. Cloning a Session/source must not clone a protobuf grant or keep
+/// the initial Open's operation account alive. Each Job prepares its own grant.
+#[derive(Clone)]
+enum SourceDescription {
+    Ordinary(SourceAuthority),
+    Reader(crate::hdfs_reader_export::HdfsRetainedSourceOwner),
 }
 
 pub(crate) struct ResolvedCredential {
@@ -146,6 +155,49 @@ impl fmt::Debug for PreparedLocalGrant {
 }
 
 impl DelegatedSource {
+    // Exhaustive source graph for source-issued native record copies. Only
+    // this retained Reader variant clones existing paid controls, no DTO.
+    pub(crate) fn native_reader_clone_is_shallow(&self) -> bool {
+        let Self {
+            description,
+            remote,
+            local_candidate,
+            captured_copy,
+            browser_owner,
+        } = self;
+        matches!(description, SourceDescription::Reader(_))
+            && remote.is_none()
+            && local_candidate.is_none()
+            && captured_copy.is_none()
+            && browser_owner.is_none()
+    }
+
+    pub(crate) fn reader(source: crate::hdfs_reader_export::HdfsRetainedSourceOwner) -> Self {
+        Self {
+            description: SourceDescription::Reader(source),
+            remote: None,
+            local_candidate: None,
+            captured_copy: None,
+            browser_owner: None,
+        }
+    }
+
+    pub(crate) fn retained_reader(
+        &self,
+    ) -> Option<&crate::hdfs_reader_export::HdfsRetainedSourceOwner> {
+        match &self.description {
+            SourceDescription::Reader(source) => Some(source),
+            SourceDescription::Ordinary(_) => None,
+        }
+    }
+
+    fn ordinary(&self) -> Result<&SourceAuthority, SelectedHostError> {
+        match &self.description {
+            SourceDescription::Ordinary(wire) => Ok(wire),
+            SourceDescription::Reader(_) => Err(authority_error("reader-operation-grant-required")),
+        }
+    }
+
     pub(crate) fn with_browser_owner(mut self, owner: Arc<dyn Send + Sync>) -> Self {
         self.browser_owner = Some(owner);
         self
@@ -189,10 +241,10 @@ impl DelegatedSource {
             }
         };
         Ok(Self {
-            wire: SourceAuthority {
+            description: SourceDescription::Ordinary(SourceAuthority {
                 source_reference: Some(source_reference),
                 scope: Some(source_authority::Scope::Local(local)),
-            },
+            }),
             remote: None,
             local_candidate: None,
             captured_copy: None,
@@ -212,7 +264,7 @@ impl DelegatedSource {
             .open()
             .map_err(|_| authority_error("browser-entry-changed"))?;
         Ok(Self {
-            wire: SourceAuthority {
+            description: SourceDescription::Ordinary(SourceAuthority {
                 source_reference: Some(source_reference),
                 scope: Some(source_authority::Scope::Local(LocalSourceAuthority {
                     form: if candidate.is_directory() {
@@ -225,7 +277,7 @@ impl DelegatedSource {
                     descriptor_ticket: None,
                     sandbox_extension: None,
                 })),
-            },
+            }),
             remote: None,
             local_candidate: Some(candidate),
             captured_copy: None,
@@ -259,10 +311,10 @@ impl DelegatedSource {
             .map_err(|_| authority_error("captured-copy-provenance"))?;
         let (twin, _) = delivery.into_parts();
         Ok(Self {
-            wire: SourceAuthority {
+            description: SourceDescription::Ordinary(SourceAuthority {
                 source_reference: Some(source_reference),
                 scope: Some(source_authority::Scope::CapturedCopy(Box::new(wire))),
-            },
+            }),
             remote: None,
             local_candidate: None,
             captured_copy: Some(Arc::new(CapturedCopyHold {
@@ -365,10 +417,10 @@ impl DelegatedSource {
             selected_key: Some(selected_key),
         };
         Ok(Self {
-            wire: SourceAuthority {
+            description: SourceDescription::Ordinary(SourceAuthority {
                 source_reference: Some(source_reference),
                 scope: Some(source_authority::Scope::Remote(Box::new(remote))),
-            },
+            }),
             remote: Some(authority),
             local_candidate: None,
             captured_copy: None,
@@ -377,10 +429,13 @@ impl DelegatedSource {
     }
 
     pub(crate) fn source_reference(&self) -> &str {
-        self.wire
-            .source_reference
-            .as_deref()
-            .expect("validated source reference")
+        match &self.description {
+            SourceDescription::Ordinary(wire) => wire
+                .source_reference
+                .as_deref()
+                .expect("validated source reference"),
+            SourceDescription::Reader(source) => source.source_reference(),
+        }
     }
 
     /// The same authority under a freshly minted reference, for a later Open
@@ -400,19 +455,29 @@ impl DelegatedSource {
             ));
         }
         require_reference(&source_reference)?;
-        self.wire.source_reference = Some(source_reference);
+        let SourceDescription::Ordinary(wire) = &mut self.description else {
+            return Err(authority_error("reader-fresh-observation-required"));
+        };
+        wire.source_reference = Some(source_reference);
         Ok(self)
     }
 
     pub(crate) fn connection_revision(&self) -> Option<&str> {
-        match self.wire.scope.as_ref() {
-            Some(source_authority::Scope::Remote(remote)) => remote.connection_revision.as_deref(),
-            _ => None,
+        match &self.description {
+            SourceDescription::Reader(source) => {
+                Some(&source.observation().identity().connection_revision)
+            }
+            SourceDescription::Ordinary(wire) => match wire.scope.as_ref() {
+                Some(source_authority::Scope::Remote(remote)) => {
+                    remote.connection_revision.as_deref()
+                }
+                _ => None,
+            },
         }
     }
 
-    pub(crate) fn wire(&self) -> SourceAuthority {
-        self.wire.clone()
+    pub(crate) fn wire(&self) -> Result<SourceAuthority, SelectedHostError> {
+        self.ordinary().cloned()
     }
 
     /// Prepare a local Open grant once at dispatch. Standalone files carry
@@ -435,7 +500,7 @@ impl DelegatedSource {
         declaration: &OperationDeclarationV1,
         deadline: Instant,
     ) -> Result<Option<PreparedLocalGrant>, SelectedHostError> {
-        if let Some(source_authority::Scope::CapturedCopy(copy)) = self.wire.scope.as_ref() {
+        if let Some(source_authority::Scope::CapturedCopy(copy)) = self.ordinary()?.scope.as_ref() {
             return self
                 .prepare_captured_copy_grant(copy, declaration)
                 .map(Some);
@@ -473,7 +538,7 @@ impl DelegatedSource {
             // Only an Open's declaration admits a copy (`prepare_open_grant`).
             return Err(authority_error("captured-copy-declaration"));
         }
-        let Some(source_authority::Scope::Local(local)) = self.wire.scope.as_ref() else {
+        let Some(source_authority::Scope::Local(local)) = self.ordinary()?.scope.as_ref() else {
             if policy.is_some() {
                 return Err(authority_error("file-read-lease-source"));
             }
@@ -526,7 +591,7 @@ impl DelegatedSource {
                 .map_err(|_| authority_error("local-source"))?,
             ),
         };
-        let mut wire = self.wire.clone();
+        let mut wire = self.ordinary()?.clone();
         if directory {
             let witness = match &descriptor {
                 PreparedLocalDescriptor::Plain(file) => file.metadata(),
@@ -592,7 +657,7 @@ impl DelegatedSource {
         }
         Ok(PreparedLocalGrant {
             descriptor: PreparedLocalDescriptor::Plain(twin),
-            wire: self.wire.clone(),
+            wire: self.ordinary()?.clone(),
         })
     }
 
@@ -607,7 +672,7 @@ impl DelegatedSource {
         lease: &AccessLease,
     ) -> Result<ResolvedCredential, SelectedHostError> {
         lease.authorize_request().map_err(credential_error)?;
-        let expected = match self.wire.scope.as_ref() {
+        let expected = match self.ordinary()?.scope.as_ref() {
             Some(source_authority::Scope::Remote(remote)) => remote,
             _ => return Err(authority_error("local-credential")),
         };
@@ -905,7 +970,7 @@ mod tests {
             local.descriptor_ticket.as_deref(),
             Some("a".repeat(32).as_str())
         );
-        let Some(source_authority::Scope::Local(original)) = source.wire().scope else {
+        let Some(source_authority::Scope::Local(original)) = source.wire().unwrap().scope else {
             panic!("retained accepted source");
         };
         assert!(original.sandbox_extension.is_none());
@@ -934,7 +999,10 @@ mod tests {
             panic!("standalone grant");
         };
         assert!(local.sandbox_extension.is_none());
-        if let Some(source_authority::Scope::Local(local)) = source.wire.scope.as_mut() {
+        let SourceDescription::Ordinary(wire) = &mut source.description else {
+            panic!("ordinary local source");
+        };
+        if let Some(source_authority::Scope::Local(local)) = wire.scope.as_mut() {
             local.sandbox_extension = Some("unexpected-native-token".into());
         }
         assert!(source.prepare_local_grant().is_err());
@@ -1205,7 +1273,7 @@ mod tests {
         // A copy binds no remote authority and asks for no credential.
         assert_eq!(source.connection_revision(), None);
         assert!(source.credential_intent().is_none());
-        let Some(source_authority::Scope::CapturedCopy(copy)) = source.wire().scope else {
+        let Some(source_authority::Scope::CapturedCopy(copy)) = source.wire().unwrap().scope else {
             panic!("a captured copy grant");
         };
         assert!(copy.descriptor_ticket.is_none());
@@ -1507,7 +1575,7 @@ mod tests {
             })
             .unwrap();
 
-        let wire = source.wire();
+        let wire = source.wire().unwrap();
         let Some(source_authority::Scope::Remote(remote)) = wire.scope else {
             panic!("remote source keeps a remote wire scope")
         };

@@ -14,6 +14,24 @@ use prisena_format_plugin_contract::hdfs_reader_supply::{CapsuleSpec, Credential
 use prisena_hdfs_auth::reader_supply::{Identity, canonical_matches};
 use zeroize::Zeroize;
 
+mod profile;
+pub use profile::{VerifiedReaderProfile, verify_reader_profile};
+mod endpoints;
+pub use endpoints::ObservedReaderEndpoints;
+mod source;
+pub use source::{HostSourceFrame, encode_source, observed_content_fingerprint};
+mod reservation;
+pub use reservation::{HostCapsuleEnvelope, HostCapsuleReservation};
+mod retained_source;
+pub(crate) use retained_source::{
+    FormatRetirementSink, SourceRetirementSink, SourceTransferController,
+};
+pub use retained_source::{
+    HdfsRetainedSourceOwner, HdfsSourceOpenAdmission, HdfsSourceRetirement, HdfsSourceTransfer,
+    SourceRetirementFailure,
+};
+pub(crate) use retained_source::{NativeSourceImport, SourceImportControl};
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Failure {
     Funding,
@@ -26,6 +44,7 @@ pub enum Failure {
 
 /// Each service identity is independently selected by original native authority;
 /// it is not recovered from a ticket or mutable Connection lookup.
+#[derive(Clone, Copy)]
 pub struct HostMember<'a> {
     pub credential: &'a CheckedServiceCredential,
     pub service: Identity<'a>,
@@ -61,6 +80,49 @@ impl HostCapsule {
 /// cannot authenticate those native facts or map an account to them by itself.
 pub fn encode(
     original_account: &OperationAccount,
+    expected: Expected<'_>,
+    original_client: Identity<'_>,
+    members: &[HostMember<'_>],
+    now_ns: u64,
+    now: CheckedTime,
+) -> Result<HostCapsule, Failure> {
+    encode_inner(
+        original_account,
+        None,
+        expected,
+        original_client,
+        members,
+        now_ns,
+        now,
+    )
+}
+
+/// Move this exact original prepayment into the actual capsule owner. It is
+/// bound to the original startup/account, complete bootstrap and supply nonce;
+/// no second original reservation is made for the capsule bytes.
+pub fn encode_reserved(
+    original_account: &OperationAccount,
+    reservation: HostCapsuleReservation,
+    expected: Expected<'_>,
+    original_client: Identity<'_>,
+    members: &[HostMember<'_>],
+    now_ns: u64,
+    now: CheckedTime,
+) -> Result<HostCapsule, Failure> {
+    encode_inner(
+        original_account,
+        Some(reservation),
+        expected,
+        original_client,
+        members,
+        now_ns,
+        now,
+    )
+}
+
+fn encode_inner(
+    original_account: &OperationAccount,
+    reserved: Option<HostCapsuleReservation>,
     expected: Expected<'_>,
     original_client: Identity<'_>,
     members: &[HostMember<'_>],
@@ -143,9 +205,12 @@ pub fn encode(
     let quote = size_of::<HostCapsule>()
         .checked_add(length)
         .ok_or(Failure::Funding)?;
-    let payment = original_account
-        .reserve_kerberos_owned(quote)
-        .map_err(|_| Failure::Funding)?;
+    let payment = match reserved {
+        Some(reserved) => reserved.into_payment(original_account, expected, length, quote)?,
+        None => original_account
+            .reserve_kerberos_ipc_owned(quote)
+            .map_err(|_| Failure::Funding)?,
+    };
     let mut bytes = Vec::new();
     bytes
         .try_reserve_exact(length)
@@ -171,3 +236,9 @@ pub fn encode(
         .map_err(|_| Failure::Funding)?;
     Ok(output)
 }
+
+/// Actual independent Host SourceRoot/OpenImport receiver quantities; data only.
+pub use retained_source::{
+    NativeInitialRetirementSourceRequirements, native_initial_retirement_source_requirements,
+    visit_native_initial_retirement_source_rows,
+};

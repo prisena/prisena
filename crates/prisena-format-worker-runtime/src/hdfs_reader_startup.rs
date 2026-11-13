@@ -1,7 +1,7 @@
 //! Actual same-binary Reader startup and private HD-12 producer continuation.
 //!
 //! This role has no adapter, Session, Query runtime, executor or worker thread.
-//! It accepts one non-secret bounded bootstrap, enters its profile with exact numeric TCP rules,
+//! It accepts one non-secret bounded bootstrap, enters a deny-default profile,
 //! emits a correlated Hello, then accepts either StartupStop or the exact private
 //! Host Start command. Start continues to the paid Reader producer; HD-13's real
 //! Host caller and native qualification remain separate.
@@ -14,14 +14,14 @@ use std::{
         fd::{AsRawFd, FromRawFd},
         unix::net::UnixStream,
     },
-    path::Path,
 };
 
 #[cfg(target_os = "macos")]
 use prisena_format_plugin_contract::hdfs_reader::{
-    Bootstrap, MAX_BOOTSTRAP_FRAME_BYTES, MAX_PROFILE_BYTES, READER_BOOTSTRAP_FD,
-    READER_PRIVATE_FD, READER_RANGE_FD, STARTUP_STOP_FRAME_BYTES,
+    Bootstrap, MAX_BOOTSTRAP_FRAME_BYTES, READER_BOOTSTRAP_FD, READER_PRIVATE_FD, READER_RANGE_FD,
 };
+#[cfg(target_os = "macos")]
+use prisena_format_plugin_contract::hdfs_reader_startup_shape::ReaderPreGrantFrames;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HdfsReaderStartupError {
@@ -32,6 +32,21 @@ pub enum HdfsReaderStartupError {
     Protocol,
     Confinement,
     UnsupportedPlatform,
+}
+
+impl HdfsReaderStartupError {
+    /// Fixed path-free diagnostic for the Reader-only native stderr syscall.
+    pub fn startup_diagnostic_bytes(&self) -> &'static [u8] {
+        match self {
+            Self::Environment => b"hdfsReaderStartup:environment\n",
+            Self::Descriptor => b"hdfsReaderStartup:descriptor\n",
+            Self::Deadline => b"hdfsReaderStartup:deadline\n",
+            Self::Transport => b"hdfsReaderStartup:transport\n",
+            Self::Protocol => b"hdfsReaderStartup:protocol\n",
+            Self::Confinement => b"hdfsReaderStartup:confinement\n",
+            Self::UnsupportedPlatform => b"hdfsReaderStartup:unsupportedPlatform\n",
+        }
+    }
 }
 
 impl std::fmt::Display for HdfsReaderStartupError {
@@ -51,6 +66,56 @@ impl std::fmt::Display for HdfsReaderStartupError {
 impl std::error::Error for HdfsReaderStartupError {}
 type Result<T> = std::result::Result<T, HdfsReaderStartupError>;
 
+/// The real same-binary entry checks its one fixed role before args_os/Vec
+/// collection. It borrows only the native argv pointers and reads at most the
+/// fixed role length plus NUL. This selects no source or credential authority.
+#[cfg(target_os = "macos")]
+pub fn is_hdfs_reader_entry() -> bool {
+    // SAFETY: selected Darwin CRT pointers describe the live process argv.
+    // argc is checked before indexing; each argument is a NUL-terminated native
+    // string and the comparison stops on its first mismatch/NUL.
+    unsafe {
+        let argc = libc::_NSGetArgc();
+        let argv = libc::_NSGetArgv();
+        if argc.is_null() || argv.is_null() || *argc != 2 || (*argv).is_null() {
+            return false;
+        }
+        fixed_reader_role(*(*argv).add(1))
+    }
+}
+#[cfg(not(target_os = "macos"))]
+pub fn is_hdfs_reader_entry() -> bool {
+    false
+}
+
+#[cfg(target_os = "macos")]
+unsafe fn fixed_reader_role(argument: *const libc::c_char) -> bool {
+    if argument.is_null() {
+        return false;
+    }
+    for (index, expected) in b"--hdfs-reader\0".iter().enumerate() {
+        // SAFETY: caller supplies one valid CRT C string. A shorter string's
+        // NUL mismatches the role and returns before reading any later byte.
+        if unsafe { *argument.add(index) as u8 } != *expected {
+            return false;
+        }
+    }
+    true
+}
+
+/// Affine evidence that the SAME prepaid temporary check-FD slot is empty.
+/// No public constructor, Clone, descriptor or new capacity is provided. The
+/// original Process pregrant keeps one File/FD capacity ticket paid until reap;
+/// the startup File object itself has already physically retired.
+#[cfg(all(target_os = "macos", feature = "hdfs-reader-test-barriers"))]
+pub(super) struct ReleasedStartupCheckFd {
+    _released: (),
+}
+#[cfg(all(target_os = "macos", feature = "hdfs-reader-test-barriers"))]
+type CheckedEnvelope = ReleasedStartupCheckFd;
+#[cfg(all(target_os = "macos", not(feature = "hdfs-reader-test-barriers")))]
+type CheckedEnvelope = ();
+
 /// Called before any plugin is selected or assembled. This entry point has no
 /// source credential input and does not alter ordinary Format Worker startup.
 #[cfg(target_os = "macos")]
@@ -58,6 +123,9 @@ pub fn run_hdfs_reader_startup_process() -> Result<()> {
     let initial_deadline = monotonic_ns()?
         .checked_add(5_000_000_000)
         .ok_or(HdfsReaderStartupError::Deadline)?;
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    let mut released_check_fd = validate_envelope()?;
+    #[cfg(not(feature = "hdfs-reader-test-barriers"))]
     validate_envelope()?;
     let allowed = [READER_BOOTSTRAP_FD, READER_PRIVATE_FD, READER_RANGE_FD];
     for descriptor in allowed {
@@ -72,7 +140,8 @@ pub fn run_hdfs_reader_startup_process() -> Result<()> {
     control
         .set_nonblocking(true)
         .map_err(|_| HdfsReaderStartupError::Descriptor)?;
-    let mut bootstrap_bytes = [0; MAX_BOOTSTRAP_FRAME_BYTES];
+    let mut frames = ReaderPreGrantFrames::new();
+    let bootstrap_bytes = &mut frames.bootstrap;
     read_exact_until(&mut control, &mut bootstrap_bytes[..4], initial_deadline)?;
     let body_length = u32::from_be_bytes(
         bootstrap_bytes[..4]
@@ -94,30 +163,52 @@ pub fn run_hdfs_reader_startup_process() -> Result<()> {
         .operation_deadline_ns()
         .min(bootstrap.generation_deadline_ns());
     checkpoint(original_deadline)?;
-    // Fixed initialized storage includes the C NUL. Profile text is generated
-    // exclusively by the strict contract renderer, never supplied by a caller.
-    let mut profile_bytes = [0; MAX_PROFILE_BYTES + 1];
-    let profile_length = bootstrap
-        .write_seatbelt_profile(&mut profile_bytes[..MAX_PROFILE_BYTES])
-        .map_err(|_| HdfsReaderStartupError::Confinement)?
-        .len();
-    profile_bytes[profile_length] = 0;
-    enter_profile(&profile_bytes[..=profile_length])?;
+    // Only the Host establishes the original numeric TCP connections.
+    // The Reader enters confinement before receiving any connected right.
+    enter_profile(c"(version 1)\n(deny default)\n".to_bytes_with_nul())?;
     checkpoint(original_deadline)?;
-    let mut control_bytes = [0; STARTUP_STOP_FRAME_BYTES];
+    let control_bytes = &mut frames.exchange;
     let hello = bootstrap
-        .encode_confined_hello(&mut control_bytes)
+        .encode_confined_hello(control_bytes)
         .map_err(|_| HdfsReaderStartupError::Protocol)?;
     write_all_until(&mut control, hello, original_deadline.min(initial_deadline))?;
-    read_exact_until(&mut control, &mut control_bytes, original_deadline)?;
-    if let Ok(supply_nonce) = bootstrap.verify_start(&control_bytes) {
-        return super::hdfs_reader_serve::run(&bootstrap, &control, private, range, supply_nonce);
+    read_exact_until(&mut control, control_bytes, original_deadline)?;
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    if &control_bytes[4..12] == b"PRHDBR01" {
+        use prisena_format_plugin_contract::{
+            hdfs_reader_startup_shape::ReaderPendingBarrier, reader_test_barrier as barrier,
+        };
+        let received_at_ns = monotonic_ns()?;
+        let arm =
+            barrier::Frame::decode(control_bytes).map_err(|_| HdfsReaderStartupError::Protocol)?;
+        if arm.kind != barrier::Kind::Arm || arm.bootstrap_digest != bootstrap.digest() {
+            return Err(HdfsReaderStartupError::Protocol);
+        }
+        // Pending only: activate only after SAME Start nonce and actual Grant.
+        frames.test_barrier = Some(ReaderPendingBarrier {
+            arm,
+            received_at_ns,
+        });
+        read_exact_until(&mut control, control_bytes, original_deadline)?;
+    }
+
+    if let Ok(supply_nonce) = bootstrap.verify_start(control_bytes) {
+        return super::hdfs_reader_serve::run(
+            &bootstrap,
+            &control,
+            private,
+            range,
+            supply_nonce,
+            &mut frames,
+            #[cfg(feature = "hdfs-reader-test-barriers")]
+            &mut released_check_fd,
+        );
     }
     let shutdown_nonce = bootstrap
-        .verify_startup_stop(&control_bytes)
+        .verify_startup_stop(control_bytes)
         .map_err(|_| HdfsReaderStartupError::Protocol)?;
     let stopped = bootstrap
-        .encode_startup_stopped(&shutdown_nonce, &mut control_bytes)
+        .encode_startup_stopped(&shutdown_nonce, control_bytes)
         .map_err(|_| HdfsReaderStartupError::Protocol)?;
     write_all_until(&mut control, stopped, original_deadline)?;
     control
@@ -134,14 +225,16 @@ pub fn run_hdfs_reader_startup_process() -> Result<()> {
 }
 
 #[cfg(target_os = "macos")]
-fn validate_envelope() -> Result<()> {
-    if std::env::vars_os().next().is_some()
-        || std::env::current_dir().ok().as_deref() != Some(Path::new("/"))
+fn validate_envelope() -> Result<CheckedEnvelope> {
+    if !environment_is_empty()
+        || !cwd_is_root()
         || unsafe { libc::getpgrp() } != unsafe { libc::getpid() }
     {
         return Err(HdfsReaderStartupError::Environment);
     }
     let null = File::open("/dev/null").map_err(|_| HdfsReaderStartupError::Descriptor)?;
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    let check_descriptor = null.as_raw_fd();
     let expected = descriptor_stat(null.as_raw_fd())?;
     for descriptor in 0..3 {
         let actual = descriptor_stat(descriptor)?;
@@ -158,7 +251,43 @@ fn validate_envelope() -> Result<()> {
             return Err(HdfsReaderStartupError::Descriptor);
         }
     }
-    Ok(())
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    {
+        // Real std File destruction closes the sole check descriptor. This is
+        // still the single-threaded startup envelope: no other constructor can
+        // recycle that numeric FD before its independent EBADF readback.
+        drop(null);
+        // SAFETY: F_GETFD observes the just-retired scalar descriptor; it creates
+        // no FD, ownership or permission and reads no caller-controlled memory.
+        if unsafe { libc::fcntl(check_descriptor, libc::F_GETFD) } >= 0
+            || io::Error::last_os_error().raw_os_error() != Some(libc::EBADF)
+        {
+            return Err(HdfsReaderStartupError::Descriptor);
+        }
+        Ok(ReleasedStartupCheckFd { _released: () })
+    }
+    #[cfg(not(feature = "hdfs-reader-test-barriers"))]
+    {
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn environment_is_empty() -> bool {
+    // The entry removes the same one known CF display hint before any thread.
+    // Borrow the remaining CRT vector; do not copy an unbounded environment
+    // into Rust ownership merely to discover that it is forbidden.
+    unsafe {
+        let slot = libc::_NSGetEnviron();
+        !slot.is_null() && ((*slot).is_null() || (**slot).is_null())
+    }
+}
+#[cfg(target_os = "macos")]
+fn cwd_is_root() -> bool {
+    // Exactly the admitted spelling plus NUL. Longer directories fail ERANGE;
+    // neither a dynamic current_dir PathBuf nor a growth fallback is permitted.
+    let mut bytes = [0u8; 2];
+    !unsafe { libc::getcwd(bytes.as_mut_ptr().cast(), bytes.len()) }.is_null() && bytes == *b"/\0"
 }
 
 #[cfg(target_os = "macos")]
@@ -350,4 +479,22 @@ fn write_all_until(stream: &mut UnixStream, mut bytes: &[u8], deadline: u64) -> 
         }
     }
     checkpoint(deadline)
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod entry_tests {
+    use super::*;
+    #[test]
+    fn reader_role_is_exact_and_bounded_before_any_argument_collection() {
+        for (value, expected) in [
+            (c"--hdfs-reader", true),
+            (c"--hdfs-reader-extra", false),
+            (c"--hdfs", false),
+            (c"", false),
+            (c"--plugin", false),
+        ] {
+            assert_eq!(unsafe { fixed_reader_role(value.as_ptr()) }, expected);
+        }
+        assert!(!unsafe { fixed_reader_role(std::ptr::null()) });
+    }
 }

@@ -150,6 +150,14 @@ pub struct HdfsObservationTarget<'a> {
     pub path: &'a HdfsAbsolutePath,
 }
 impl HdfsFileObservationOperation {
+    pub(super) fn bind_mount_scope(self, scope: super::HdfsMountScope) -> Result<Self> {
+        self.operation
+            .control
+            .mount_scope
+            .set(scope)
+            .map_err(|_| HdfsAccessFailure::Authority)?;
+        Ok(self)
+    }
     pub fn cancel_handle(&self) -> HdfsCancelHandle {
         self.operation.cancel_handle()
     }
@@ -279,7 +287,48 @@ pub struct HdfsFileObservation {
     _configuration_payment: ledger::Permit,
     _owner: ledger::Permit,
 }
+
+/// Shared immutable observed metadata. This is not a Source/Session admission
+/// token. It keeps the exact original observation and all of its real payments
+/// through derived native owners; no later Job reconstructs its baseline.
+pub struct SharedHdfsFileObservation(ControlArc<HdfsFileObservation>);
+impl Clone for SharedHdfsFileObservation {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+impl SharedHdfsFileObservation {
+    pub fn observation(&self) -> &HdfsFileObservation {
+        &self.0
+    }
+}
 impl HdfsFileObservation {
+    /// Actual retained requested payments only. This describes the existing
+    /// complete Host metadata owner; it creates no transferable source credit.
+    pub(crate) fn retained_requested_bytes(&self) -> Option<usize> {
+        let mut bytes = self
+            ._owner
+            .claim()
+            .bytes
+            .checked_add(self._configuration_payment.claim().bytes)?
+            .checked_add(self.request._payment.claim().bytes)?;
+        if let Observed::Closed(content) = &self.outcome {
+            bytes = bytes
+                .checked_add(content._owner.claim().bytes)?
+                .checked_add(content.blocks._payment.claim().bytes)?
+                .checked_add(content.pool._payment.claim().bytes)?;
+        }
+        Some(bytes)
+    }
+    /// Arc backing was included in result_quote before the observation. The
+    /// private ControlArc frees that backing before dropping the original value
+    /// and its permits. Neither sharing nor dropping it changes source access.
+    pub fn into_shared(self) -> SharedHdfsFileObservation {
+        SharedHdfsFileObservation(ControlArc::new(self))
+    }
+    pub(crate) fn configuration(&self) -> &HdfsConnectionSettingsV1 {
+        &self.config
+    }
     pub fn identity(&self) -> &HdfsOperationIdentity {
         &self.identity
     }
@@ -352,7 +401,11 @@ struct Decoded {
     datanodes: [Option<SocketAddr>; 64],
     owner: ledger::Permit,
 }
-const RESULT_QUOTE: usize = std::mem::size_of::<HdfsFileObservation>() + 4096;
+fn result_quote() -> Option<usize> {
+    control_arc_layout::<HdfsFileObservation>()
+        .ok()?
+        .checked_add(4096)
+}
 
 fn decode(
     response: ObservationReply<'_>,
@@ -377,7 +430,7 @@ fn decode(
     let control = DecodeControl(control);
     let requirements = metadata::host_requirements(&request, length, response.logical, &control)?;
     let mut budget = DecodeBudget::new(account);
-    let result_owner = budget.reserve(RESULT_QUOTE)?;
+    let result_owner = budget.reserve(result_quote().ok_or(metadata::Failure::Funding)?)?;
     let _frame = budget.reserve(
         std::mem::size_of::<DecodeBudget<'_>>()
             + std::mem::size_of::<metadata::HostLocatedObservation<'_, '_, '_>>(),
@@ -540,7 +593,7 @@ impl HdfsCheckOperation {
                 outcome: Observed::Refused(error),
                 datanodes: [None; 64],
                 owner: account
-                    .reserve_owned(RESULT_QUOTE)
+                    .reserve_owned(result_quote().ok_or(HdfsAccessFailure::Funding)?)
                     .map_err(|_| HdfsAccessFailure::Funding)?,
             },
         };

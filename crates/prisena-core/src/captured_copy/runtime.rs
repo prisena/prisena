@@ -314,13 +314,6 @@ impl CaptureKernel {
         &self.quota
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "Native capture seam inspection; retained for independent transport and ownership validation"
-        )
-    )]
     pub(crate) fn store(&self) -> &CaptureStore {
         &self.store
     }

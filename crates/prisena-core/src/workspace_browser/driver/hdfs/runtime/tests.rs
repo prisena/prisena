@@ -67,6 +67,7 @@ pub(crate) fn clock() -> Arc<dyn BrowserClock> {
 
 #[test]
 fn refuses_stopped_and_overfull_typed_exchange_without_replaying() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let exchange: Exchange = Exchange::default();
     let account = ledger::HdfsAggregate::global()
         .begin_host_operation(Instant::now() + Duration::from_secs(10))
@@ -119,12 +120,10 @@ fn host_budget_keeps_exact_retry_time_and_pause_categories() {
 
 #[test]
 fn hdfs_b_hd9_reserves_before_slice_and_priority_precedes_background() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     HdfsHostRuntime::new()
         .unwrap()
         .block_on(async {
-            let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK
-                .lock()
-                .await;
             // Only the one test uses scheduling slots at a time; other HD-1
             // acquisition tests share this original global aggregate as well.
             let aggregate = ledger::HdfsAggregate::global();
@@ -265,11 +264,9 @@ fn reservation_fixture(
 
 #[test]
 fn hdfs_hd5_snapshot_retry_and_channel_wait_are_cancelable_and_precede_slice_time() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK
-            .lock()
-            .await;
         let retry = Instant::now() + Duration::from_secs(10);
         let (runtime, registry, request) = reservation_fixture(&host, Some(retry));
         let stop = stop();
@@ -343,11 +340,9 @@ fn hdfs_hd5_snapshot_retry_and_channel_wait_are_cancelable_and_precede_slice_tim
 
 #[test]
 fn hdfs_hd5_projection_keeps_original_root_payment_and_automatic_browsing_stays_disabled() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK
-            .lock()
-            .await;
         let (runtime, registry, mut request) = reservation_fixture(&host, None);
         let baseline = runtime.root_account.retained();
         let reservation = runtime
@@ -384,11 +379,9 @@ fn hdfs_hd5_projection_keeps_original_root_payment_and_automatic_browsing_stays_
 
 #[test]
 fn hdfs_round2_child_state_payment_outlives_the_driver_until_last_alias() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK
-            .lock()
-            .await;
         let (runtime, _, request) = reservation_fixture(&host, None);
         let runtime = Arc::new(runtime);
         let baseline = runtime.root_account.retained();
@@ -428,11 +421,9 @@ fn hdfs_round2_child_state_payment_outlives_the_driver_until_last_alias() {
 
 #[test]
 fn hdfs_round2_root_state_payment_outlives_the_runtime_until_last_alias() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK
-            .lock()
-            .await;
         let (runtime, _, request) = reservation_fixture(&host, None);
         let runtime = Arc::new(runtime);
         let root = runtime.root_account.clone();
@@ -539,11 +530,9 @@ fn hdfs_repair_error_categories_do_not_turn_limits_and_clock_into_trust_or_revoc
 
 #[test]
 fn hdfs_repair_account_deadline_and_projection_error_share_the_frozen_start() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK
-            .lock()
-            .await;
         let (runtime, _, mut request) = reservation_fixture(&host, None);
         request.limits.wall = Duration::from_millis(50);
         let reservation = runtime
@@ -566,11 +555,9 @@ fn hdfs_repair_account_deadline_and_projection_error_share_the_frozen_start() {
 
 #[test]
 fn hdfs_ready_rejection_control_is_paid_without_observing_itself_as_live() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let host = HdfsHostRuntime::new().unwrap();
     host.block_on(async {
-        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK
-            .lock()
-            .await;
         let (runtime, registry, request) = reservation_fixture(&host, None);
         let reservation = runtime
             .reserve(&request, &stop())

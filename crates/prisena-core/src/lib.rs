@@ -18,6 +18,9 @@ pub mod hdfs_account;
 /// Native-only HDFS keytab envelope; no WebView or credential acquisition.
 pub mod hdfs_credential;
 pub mod hdfs_reader_export;
+// The actual Reader qualification stays beside its original Core payers.
+// Readonly build-tool checks export no selected plan or authority constructor.
+pub(crate) mod hdfs_reader_startup;
 /// Validated, non-secret HDFS settings adapters.
 pub mod hdfs_settings;
 mod host;
@@ -60,3 +63,11 @@ mod sftp_settings_migration_tests;
 
 #[cfg(all(test, feature = "storage-browser-measurements"))]
 mod wp7_measurement_allocator;
+
+/// Exact System-deallocation oracle for ordinary Core tests; the opt-in WP7
+/// measurement executable retains its own independent global allocator.
+#[cfg(all(test, not(feature = "storage-browser-measurements")))]
+mod retained_ingress_allocator;
+
+#[cfg(test)]
+mod test_fd_observation;

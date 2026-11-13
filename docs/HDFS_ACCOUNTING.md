@@ -1,11 +1,178 @@
 # Native Host HDFS resource account
 
+The finite development retained-current implementation distinguishes direct
+original payments, the same original's future destinations, and actual physical
+retirement. Core Scope/keeper construction is charged once separately; each
+source Scope request pays its actual ChargeOwner. Native UI response reservations
+return directly to the original current payer and pay their recursive erased
+loan shells; they do not create a Core source charge owner. Complete source rows,
+concrete factories and the actual App recipe gate the future plan. Missing or
+unknown source roles refuse. These mechanisms retain the existing capacities and
+create no whole-pipeline account-zero or paired-native acceptance claim.
+
+The [Reader acceptance decision](decisions/0291-keep-reader-acceptance-observations-on-original-funding.md)
+keeps the seven fixed fixture checks, Evidence and withheld-ACK cleanup on their
+original payments. Probe descriptors are different actual objects sequentially
+using the existing one-FD capacity ticket after true close/EBADF. No extra FD
+allowance or lane follows. Cleanup after cancel/deadline uses already issued
+same-Task lifecycle escrow; unknown outcomes retain whole debt.
+
+The withheld-ACK observation uses the same encoder's exact maximum of 981 UTF16
+units (930 JSON bytes plus callback wrapper), fully prepaid before Submit with
+its actual Buffer/Owner and recursive invoice shells. Five fixed working
+reservations cover the actual preparation arrays, native source working,
+borrowed rejection view, writer and App caller working. The cleanup preparation
+census has twenty actual requests; ordinary minimum preparation retains its
+fourteen-request shape with repriced actual Layouts. No cap, extra account,
+Task, slot or late reservation follows. Working lifetime is not a heap-free
+receipt. The original sample is taken only after same-Job Released proof,
+outside the control lock, and retains then-live self obligations rather than
+subtracting them to invent zero.
+
+The current pre-spawn epoch stages use the Process Shared producer under
+[ADR-0289](decisions/0289-prepay-the-existing-worker-base-before-native-runtime-creation.md).
+Keep that baseline separate from the Open Original; the earlier ADR-0274/0277
+fallback history does not assign its warm obligation to the current Open
+implementation.
+
+[ADR-0274](decisions/0274-own-prejob-replay-state-on-one-original-until-epoch-reap.md) records the original first-Original persistent-dispatch and warm-obligation design, retained here as ordinary/unqualified fallback history. The current qualified pre-spawn path follows the ADR-0289 Process Shared producer described above. [ADR-0275](decisions/0275-confine-native-tower-operations-to-one-source-boundary.md) limits candidate native Tower unsafe operations to one explicit source boundary. Implementation and qualification remain open.
+
+[ADR-0264](decisions/0264-select-inventoried-native-transport-sources.md) selects complete inventoried Bytes/h2/Hyper/Tonic sources at the existing exact versions for build integration. Actual caller ownership, full source/profile qualification and native Reader acceptance remain open.
+
+[ADR-0263](decisions/0263-fund-selected-http-and-runtime-control-owners.md) authorizes narrow candidates for the existing HTTP header and Tokio/Tower control owners, sharing the same original scope. Exact source hooks, outer physical retirement, dependency selection and native qualification remain separate gates; it grants no framework exception, new account or Source/Some profile.
+
+[ADR-0262](decisions/0262-bind-retained-current-before-http2-header-allocation.md) refines the retained-current prelude to explicit version 2 with a genuine reserved HTTP/2 stream ID before header allocation. The 1,024-byte frame now has 817 meaningful bytes and 207 zero bytes. Actual reservation, codec ownership and paired native qualification remain open; no Source or Some profile is enabled.
+
+[ADR-0260](decisions/0260-prepay-source-free-current-before-control-decoding.md) binds the real source-free retained-current call to one existing Host original and one moved/reused Worker current before native copies or decoding. Its fixed zero-rights 1,024-byte same-lane prelude, original disjoint live/IPC subdivisions, prior finite future escrow and independent physical retirement are selected contracts. The syntax codec is implemented; actual callers, selected source hooks, complete qualification and paired native acceptance remain open. No Source or Some profile is enabled.
+
+[ADR-0271](decisions/0271-order-original-pregrants-with-a-connection-local-ordinal.md) selects explicit 144-byte version-2 pregrants and a connection-local dispatch ordinal for bounded replay refusal. The earlier 136-byte codec remains historical component evidence; the new production protocol and its caller/native gates are pending.
+
+[ADR-0259](decisions/0259-import-reader-pregrant-before-control-decoding.md) selects independently source-qualified expected Open profiles and the same-lane typed sealed metadata pregrant before HDFS-owned control decoding. Its pre-Job imported account creates no accepted Job or producer; the real Submit/ACK binds the actual Job once. Original bootstrap/IPC ownership, selected source hooks, complete qualification and native acceptance remain open; no Source or Some profile is enabled.
+
+[ADR-0258](decisions/0258-assign-reader-range-and-ipc-stream-admission-from-original-operation.md)
+selects the existing 20,000 range-request and 64 MiB cumulative Reader IPC
+ceilings. [ADR-0292](decisions/0292-delegate-connected-hdfs-reader-sockets.md)
+uses the same original 64 MiB stream admission for FD 205 Dial and Retire.
+The Reader admits both fixed frames before sending a request. The Host
+independently bounds the exchange by the next sequence, the original
+physical attempt shares and the live attempt owner. The final NN exchanges
+use the protected final share alongside the existing 1,640-byte reserve for
+Finish, the range terminal frame and the Host report. Simultaneous IPC
+backing and HDFS socket traffic keep their own original payments. Complete
+source and native qualification remain pending.
+
+[ADR-0257](decisions/0257-adopt-selected-existing-backing-before-hdfs-ownership.md) selects source-checked adoption of the closed transport and native adapter/base families before their first HDFS-owned use. The SAME original reading account pays full actual backing/control and disjoint output IPC; new allocations remain payment-before-construction. Independent physical retirement and complete pinned-source/caller/native qualification remain closed gates.
+
+
+[ADR-0256](decisions/0256-carry-authoritative-reader-header-in-original-sealed-metadata-fd.md) adopts the authoritative non-secret Reader header and full witness in the SAME existing sealed metadata FD. Its16KiB header consumes the existing16MiB whole-input ceiling; ordinary gRPC retains only an opaque ticket/reference. The borrowed codec and original-value/reap mechanisms are internal implementation; typed native custody, full transport backing retirement, source/profile qualification and native activation remain separate gates.
+
+
+The [accepted notification-retirement design](decisions/0255-retire-hdfs-notification-control-on-the-original-native-lane.md)
+uses only the existing reverse descriptor datagram for independent SourceRoot,
+Open-import and per-reading Format retirement. Exact1,024-byte frames bind the
+original role/nonces, actual accepted or rejected/no-published-Job ACK and native
+peer. Original-payer sender/receiver destruction, complete caller qualification
+and native acceptance remain implementation gates; the design enables no Source
+or Reader entry. The [transport decision record](research/hdfs-notification-transport-decision-20261105.md)
+preserves the superseded proposal, rejected library-lifetime inference and source hashes.
+
 `prisena_core::hdfs_account` is the original in-process Host resource/spending
 foundation. Its only aggregate constructor is `HdfsAggregate::global()`. The
 module performs no network, credential/vault, registry, renderer, process or file
 operation. HD-3 uses it for the opt-in Connection Check and its pre-operation
 native unlock wait; it grants neither source authorization nor successful
 cleanup/native qualification.
+
+[ADR-0254](decisions/0254-bind-reader-correlation-epochs-to-original-hdfs-sources.md)
+binds the private Reader's historically named numeric revision to one original
+Source correlation epoch, alongside the full actual opaque registry revision.
+The tuple's copies and controller are paid by the original Source/Open owner
+before construction. Neither that epoch, a matching wire amount, nor a received
+partition digest creates payment or refreshes the original account/deadline.
+
+The fixed 136-byte pregrant codec and the Host's borrowed/inline native Open
+expectation are internal implementation. They do not yet supply the before-decode
+private imported account, selected transport hooks, bootstrap live/IPC permit
+closure or native qualification; those gates remain open.
+
+Core's Reader importer now uses the independently selected native expectation
+rather than funding a descriptive RPC reply. Before metadata-FD construction,
+the same original Reading reserves one separate bootstrap VALUES/control
+retention permit with explicit live and simultaneous IPC dimensions. The
+once-only reservation survives unused-permit Drop as a consumed reservation;
+returning old backing cannot reserve a second bootstrap share. Import WORK and
+its actual join do not own or return this permit. Once delivery is possible,
+only the matched opaque
+bootstrap-values retirement fact, the separately authenticated actual Format
+epoch reap, or a consuming native proof that no delivery was ever attempted
+can resolve its respective debt. Receiver/control retirement remains separate,
+and poisoned or unknown ownership keeps the real original charges. These
+internal mechanisms grant no complete source/transport/native qualification.
+
+## Host connection body keeper
+
+The Host's internal [`host_native_base`](../crates/prisena-format-plugin-host/src/operation/host_native_base.rs)
+implements an original-paid body invoice and physical keeper, not a complete
+transport quote. Its requested layout includes the real outer
+`Arc<WorkerConnection>`, inner `Arc<ConnectionInner>` and both headers, eight
+source-enumerated native mutex backends, the new Registry Box and the concrete
+original-loan fee Box. The registry and fees are absent before first adoption;
+new controls and records are paid before construction. Each different genuine
+original pays the complete invoice; the same genuine original reuses its own
+loan. The source-neutral payer trait itself creates no credit or qualification.
+Core binding must move actual original loans, and each Source/import/current
+caller must adopt before its notification invoice can exclude the persistent
+connection body.
+
+The actual `StartedWorker` owns the typed root outside accounts and Sources.
+Consuming both real Arcs, destroying their owning fields, freeing their final
+Weak/Arc shells, and physically unboxing the registry and fee precede original
+loan release. A consuming function boundary is required for each Box: moving
+its value within the refunding scope can leave its allocation live. The System
+allocator oracle detected that early-return bug and verifies the repaired
+boundary; owner Drop or reference counts alone are not its proof. Receiver
+retirement, ACK, EOF, process reap and runtime-scope end cannot retire Host debt.
+
+The existing control/bulk monitors, Job reader and shutdown-RPC helper keep
+their actual JoinHandles and join during native cleanup. The helper's channel
+reply can precede its connection alias and thread teardown; it is not a join.
+Late ordinary Session/Job/result aliases keep
+the same original debt in a typed chain using the already-paid Registry links.
+The existing per-plugin availability monitor drives physical retry without a
+new task, pool, account or epoch restriction, and its actual handle is joined on
+shutdown. Retry after shutdown and unique supervisor destruction can retire
+known ended aliases; unknown owner loss preserves debt. Cleanup does not require
+an original source or admission to remain live.
+
+This invoice does **not** cover declaration tree nodes, string/vector backing,
+connector/prepared-rights/watch Arcs, JobChannel, diagnostic roots,
+CancellationToken, runtime/Tonic/h2 scheduled heaps, native thread packets or OS
+stacks. Retaining and joining the same four existing threads adds no task,
+funding, pool or allowance. Original task funding, full source/caller census,
+deep physical retirement, complete native caller integration and paired native acceptance
+remain open. Source and Some profiles stay closed. Scoped Host checks passed:
+16 body/deferred/shutdown keeper tests and three availability lifetime tests
+through the full Host suite (210 passed, 12 ignored), strict Clippy, formatting
+and the source guard. These component checks do not establish
+application account-zero, a heap/RSS bound or native
+HDFS acceptance.
+
+Native retirement nodes now price only their own Box, fixed keeper/frames and
+native Weak handle obligations. The complete Host connection body/header and
+native mutex obligations use a separate keeper and actual original
+`RootReservation`/`Permit` loans. Each distinct original pays its own requested
+invoice; repeated adoption checks the exact original pointer. Node receiver,
+uninstalled-node and never-supplied endpoint facts cannot return these Host
+fees, and Worker reap cannot replace physical Host destruction. The keeper's
+body/header hook does not qualify the separate runtime, collection or deep
+Tonic/h2/codec owners.
+
+The consumed native supply outcome retains its exact registration and endpoint
+on a known pre-dispatch refusal. Core consumes those owners once for local
+unused-observer/VALUES/future-control retirement while the existing imported
+producer still needs its independent WORK join. Ambiguous/post-dispatch failures
+supply no unused owner and retain debt. Actual original task/source/publication
+fences and all positive source/profile/native qualification gates remain separate.
 
 ## Owning API
 
@@ -39,6 +206,27 @@ leak the owning permit when actual release cannot be confirmed. An operation
 alias/caller future disappearing cannot prove retirement. Reader startup's full
 quote and actual singleton adapter are subsequent work; its wire budget is not
 a payment. No per-process instantiation can claim a shared Host/Reader account.
+
+The native startup qualification owner is now internal to Core beside that
+original payer. Its bounded `inspect_selected` / `require_complete` interface
+reports actual known inline Layouts and explicit missing implementations; it
+cannot produce a successful qualification. Host retains readonly actual generic
+census and physical lifecycle facts. Missing native Authority, Auth preparation,
+Supply, Delivery, real execution bridge, full phase composition or platform
+capacity policy remains a refusal; no subtotal or test Adapter fills it. The
+[CP1 source record](research/hdfs-native-startup-qualification-ownership-20261103.md)
+records its scoped unit/strict verification separately from pending role gates.
+
+The subsequent [paid-lanes checkpoint](research/hdfs-paid-startup-lanes-20261103.md)
+borrows the earlier private Unspawned guard while that guard keeps its same
+independently owned original Permit. It reserves no new money and reports no
+partial qualification. Local FD cleanup precedes the earlier guard's retirement;
+unknown spawn identity retains the actual Permit and uses a separate no-pid
+report. Host locals that outlive reap and late range ownership still require
+their original runner/control or settlement backing in the complete future
+census; this checkpoint changes no domain refund rule or ceiling. Its scoped
+A/B/C/D evidence uses a finite private fixture payer and does not substitute for
+production original funding or positive qualification.
 
 `reserve_owned` and `reserve_task` are generic original Job/account admissions;
 they do not increment the Kerberos dimension. The additive
@@ -308,9 +496,24 @@ mapping and the actual secret-frame backing. The auth leaf's mandatory
 allocation; the same SecretFrame payment survives actual wipe/free. Native
 credential import retains its separate original crypto payment. No frame live
 bytes are paid twice, and source/capsule/source-range overlaps cannot bypass the
-IPC cap. The cumulative Grant stream field remains range+terminal only; Host
-startup/delivery remains separately owned under the original operation, not a
-second copy of that range allowance.
+IPC cap. The cumulative Grant stream field covers range and terminal frames
+and the post-Grant FD 205 Dial and Retire exchanges. Admission counts each
+complete request and reply once, including framing. The Host's startup and
+private Grant, source and credential delivery keep separate original payment.
+The final NN exchanges and the existing Finish, range terminal and report
+frames have a protected tail within the same cumulative ceiling. Payload and
+the armed endpoint probes cannot spend that tail.
+
+The native Host does not read the range lane. Its original operation burns the
+whole `reader-range-ipc-v1` assignment once into the actual Grant before private
+dispatch. Reader and Format enforce the forwarded range request/frame counters
+at their real I/O boundaries. The transferred TCP socket's original 2 MiB
+share covers both directions of its initial and configured capacities, each
+capped at 512 KiB. The Host accepts ordered post-Grant requests against the
+original physical attempt shares. The Reader counts those same exchanges
+against its shared cumulative IPC admission.
+Dropping the original assignment owner returns only its live controller loan,
+and never resets the original operation's consumed assignment.
 
 The fixed post-Start LayoutProfile comes only from the selected Reader's actual
 Layouts, authenticated by its inherited private FD, bootstrap/Start nonce and
@@ -322,16 +525,17 @@ Startup/Start/Profile/Grant controls require original Host startup payment;
 Bootstrap Budget is not that payment. Reader protects the complete source-derived
 final capacity before payload without counting that future, mutually exclusive
 peak as an allocation already live. Every admission must fit both actual live
-ownership and persistent ownership plus that complete protected floor. Only the
-private NN controller and its Connection/Context/CryptoControl/DecodedRecord
-payments may use the mutually exclusive phase capacity; ordinary Control,
-LogicalResponse, imported services, source/capsule/storage/output and IPC owners
-remain independently paid and cannot borrow it. Actual payment Layout bytes are
-included in temporary debt. All NN phase checks and debits share one lock.
+ownership and persistent ownership plus that complete protected floor. The
+private NN and DN transport controllers and their Connection, Context,
+CryptoControl and DecodedRecord payments may use the capacity reserved for
+later final work. Live NN and DN temporary owners cannot overlap. Control,
+LogicalResponse, Packet, imported services, source/capsule/storage/output and
+IPC owners stay on persistent accounting. Temporary debt includes the actual
+payment Layout bytes. The transport phase checks and debits share one lock.
 
-Payload closes before final control. Transition requires zero NN temporary
-payments/debt and zero NN/DN channels, then rechecks persistent live plus the
-complete final floor. It removes only the future hold; final allocations debit
+Payload closes before final control. Transition requires zero temporary
+transport payments and debt, zero NN channels and zero DN attempt owners. It
+then rechecks persistent live ownership plus the complete final floor. It removes only the future hold; final allocations debit
 actual live normally. A leaked child payment blocks transition even after its
 socket/controller drops. Completion reports likewise reject temporary debt or
 accounting faults. Drop validates actual/debt/count retirement before committing
@@ -547,3 +751,23 @@ candidate functions and runtime/native gates. Actual registry/current authority,
 owned vault acquisition/drain, bounded DNS, Root/discovery/idle publication,
 Reader startup/resource quote, Host-controlled cross-role debits, DN/range/final
 source fences and native Parquet/Preview/SQL integration remain unfinished.
+
+### Separate original Open bootstrap VALUES/control retention
+
+ADR-0259's bootstrap live and IPC reservations are named independent subdivisions
+of the SAME original reading. They are not spare import-control/WORK capacity,
+Q, output or the cumulative ADR-0258 stream allowance. The compiled selected
+expectations and sealed authoritative header must agree before the imported
+account or bootstrap controls are constructed; descriptors create no payment.
+The unchanged operation live/IPC caps include these simultaneous shares.
+
+The Runtime retains a full original bootstrap escrow through private strong
+scope aliases. Actual producer end seals new original scope creation, while
+previously reserved bounded future escrow can outlive join. Import/Format WORK
+retirement never waits for bootstrap VALUES. The independent Open-import
+`BootstrapValuesRetired` ordinal follows WORK/no-published-Job and precedes
+control; the Host's known original permit retires only on that separately
+correlated physical fact or genuine sole Format-Worker reap. Arc/Box/control
+backings must physically free before original credit. Fault, panic, unjoined
+work, ACK, Ready/Rejected, EOF, layout counts or matching amounts supply no such
+fact. Actual transport source hooks and paired native qualification remain open.

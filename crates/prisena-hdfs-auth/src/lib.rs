@@ -237,6 +237,19 @@ pub struct AuthServiceSet<'config, P> {
     confirmation: KeyConfirmation,
 }
 impl<'config, P> AuthServiceSet<'config, P> {
+    /// Move the actual service-only provider owners into a delivery owner.
+    /// No key/ticket is cloned, no payment is recreated, and no acquisition or
+    /// raw keytab/TGT owner survives this conversion. The caller independently
+    /// retains its immutable native configuration/source correlation. Losing
+    /// the borrowed config accessors does not create broader service authority.
+    pub fn into_owned(self) -> OwnedAuthServices<P> {
+        OwnedAuthServices {
+            provider: self.provider,
+            selected_to_unique: self.selected_to_unique,
+            selected_count: self.selected_count,
+            confirmation: self.confirmation,
+        }
+    }
     /// Count of exact selected bindings, including explicit shared named services.
     pub fn len(&self) -> usize {
         self.selected_count
@@ -279,6 +292,46 @@ impl<'config, P> AuthServiceSet<'config, P> {
         self.confirmation
     }
     /// Actual provider logical counts; these are not socket bytes or RSS.
+    pub fn progress(&self) -> AcquisitionProgress {
+        self.provider.progress()
+    }
+}
+
+/// Move-only original service output for a native Host delivery. Its provider
+/// collection and every credential keep their original payments until actual
+/// zeroize/free. This owns no Config, keytab, TGT, resolver or refresh method.
+pub struct OwnedAuthServices<P> {
+    provider: ServiceSet<P>,
+    selected_to_unique: [u8; MAX_SELECTED_BINDINGS],
+    selected_count: usize,
+    confirmation: KeyConfirmation,
+}
+impl<P> OwnedAuthServices<P> {
+    pub fn len(&self) -> usize {
+        self.selected_count
+    }
+    pub fn is_empty(&self) -> bool {
+        self.selected_count == 0
+    }
+    /// The caller still checks original Job/Binding/Generation and issuer/local
+    /// validity before each use. This borrow neither copies nor renews a key.
+    pub fn credential(&self, ordinal: usize) -> Option<&CheckedServiceCredential> {
+        if ordinal >= self.selected_count {
+            return None;
+        }
+        self.provider
+            .get(usize::from(self.selected_to_unique[ordinal]))
+    }
+    pub fn facts(&self, ordinal: usize) -> Option<CredentialFacts> {
+        if ordinal >= self.selected_count {
+            return None;
+        }
+        self.provider
+            .service_facts(usize::from(self.selected_to_unique[ordinal]))
+    }
+    pub fn key_confirmation(&self) -> KeyConfirmation {
+        self.confirmation
+    }
     pub fn progress(&self) -> AcquisitionProgress {
         self.provider.progress()
     }

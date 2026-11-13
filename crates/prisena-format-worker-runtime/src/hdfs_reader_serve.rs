@@ -6,16 +6,28 @@
 //! public qualification token or replacement budget exists. HD-13 still owns
 //! the real Host escrow, caller, watchdog and actual process reap.
 
+mod dial;
 mod funding;
+mod source_requirements;
+pub use source_requirements::{
+    NativeReaderChildSourceRequirements, native_reader_child_source_requirements,
+    visit_native_reader_child_source_rows,
+};
+const NN_ATTEMPTS_PER_OBSERVATION: usize = 3;
+const DN_ATTEMPTS_PER_SEGMENT: usize = 3;
+#[cfg(feature = "hdfs-reader-test-barriers")]
+mod test_barrier;
+#[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+mod test_probe;
 use funding::{DnFunding, Live, Partition, Payment};
 use krb5::checked::CheckedTime;
 use prisena_format_plugin_contract::{
     hdfs_reader::{Bootstrap, MAX_ENDPOINTS},
     hdfs_reader_source::{
-        GRANT_BYTES, Grant, LAYOUT_PROFILE_BYTES, READER_REPORT_BYTES, ReaderCounters,
-        ReaderOutcome, ReaderReport, Source,
+        Grant, READER_REPORT_BYTES, ReaderCounters, ReaderOutcome, ReaderReport, Source,
     },
     hdfs_reader_supply::Expected,
+    reader_dial::{self, Phase as DialPhase},
     reader_range::{self, HEADER_BYTES, Header, Kind, Sequence},
 };
 use prisena_hdfs_auth::reader_supply::{
@@ -30,7 +42,7 @@ use prisena_hdfs_file_observation::{self as observation, Storage};
 use prisena_hdfs_nn as nn;
 use sha2::{Digest, Sha256};
 use std::{
-    mem::{size_of, size_of_val},
+    mem::size_of,
     os::{fd::AsRawFd, unix::net::UnixStream},
     sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -195,6 +207,8 @@ struct Control<'a> {
     partition: &'a Partition,
     host_fd: i32,
     last_wall: AtomicU64,
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    barrier: test_barrier::ReaderBarrierSlot,
 }
 impl Control<'_> {
     fn check(&self) -> Result<CheckedTime> {
@@ -285,6 +299,7 @@ struct Native<'a> {
     services: &'a ImportedServices<'a, Partition>,
     partition: &'a Partition,
     control: &'a Control<'a>,
+    dialer: &'a dial::Dialer<'a>,
 }
 struct OriginalPrincipals {
     client: krb5::Principal,
@@ -334,7 +349,7 @@ impl Backend for Native<'_> {
     async fn observe(&self, final_control: bool, deadline_ns: u64) -> Result<Closed<'_>> {
         let until = deadline(deadline_ns.min(self.partition_deadline()))?
             .min(Instant::now() + Duration::from_secs(15));
-        for attempt in 0..3 {
+        for attempt in 0..NN_ATTEMPTS_PER_OBSERVATION {
             self.control.check()?;
             if Instant::now() >= until {
                 return Err(Failure::Expired);
@@ -369,7 +384,12 @@ impl Backend for Native<'_> {
                 },
                 mounted_root: self.root,
             };
-            let connecting = nn::NnClient::connect(
+            let phase = if final_control {
+                DialPhase::FinalNameNode
+            } else {
+                DialPhase::NameNode
+            };
+            let connecting = nn::NnClient::connect_via(
                 nn::NameNodeBinding {
                     config: self.config,
                     numeric: endpoint.address,
@@ -379,6 +399,11 @@ impl Backend for Native<'_> {
                 self.control,
                 &funding,
                 limits,
+                |peer, connect_until| async move {
+                    self.dialer
+                        .connect(phase, endpoint.ordinal, peer, connect_until)
+                        .map_err(nn_dial_error)
+                },
             )
             .await;
             let raw = match connecting {
@@ -392,6 +417,9 @@ impl Backend for Native<'_> {
                 }
                 Err(error) => Err(error),
             };
+            // The connect future, protocol client, GSS context and actual TCP
+            // owner have all returned. A failed physical close cannot retire.
+            self.dialer.retire(until)?;
             match raw {
                 Ok(raw) => {
                     self.control.check()?;
@@ -426,7 +454,7 @@ impl Backend for Native<'_> {
                     };
                 }
                 Err(error)
-                    if attempt < 2
+                    if attempt + 1 < NN_ATTEMPTS_PER_OBSERVATION
                         && matches!(
                             error,
                             nn::Failure::Connect | nn::Failure::Io | nn::Failure::Eof
@@ -456,7 +484,7 @@ impl Backend for Native<'_> {
                 self.control.check().map_err(|_| dn::Failure::Canceled)?,
             )
             .map_err(|_| dn::Failure::WrongCredential)?;
-        dn::read_segment(
+        let result = dn::read_segment_via(
             dn::DataNodeBinding {
                 config: self.config,
                 mapping_ordinal: mapping,
@@ -470,8 +498,35 @@ impl Backend for Native<'_> {
                 deadline: until,
                 allowance: funding.allowance,
             },
+            |peer, connect_until| async move {
+                self.dialer
+                    .connect(DialPhase::DataNode, endpoint.ordinal, peer, connect_until)
+                    .map_err(dn_dial_error)
+            },
         )
-        .await
+        .await;
+        self.dialer.retire(until).map_err(dn_dial_error)?;
+        result
+    }
+}
+
+fn nn_dial_error(error: Failure) -> nn::Failure {
+    match error {
+        Failure::Unavailable => nn::Failure::Connect,
+        Failure::Expired => nn::Failure::Deadline,
+        Failure::Canceled => nn::Failure::Canceled,
+        Failure::Limit => nn::Failure::Funding,
+        _ => nn::Failure::InvalidBinding,
+    }
+}
+
+fn dn_dial_error(error: Failure) -> dn::Failure {
+    match error {
+        Failure::Unavailable => dn::Failure::Connect,
+        Failure::Expired => dn::Failure::Deadline,
+        Failure::Canceled => dn::Failure::Canceled,
+        Failure::Limit => dn::Failure::Funding,
+        _ => dn::Failure::InvalidBinding,
     }
 }
 impl Native<'_> {
@@ -594,7 +649,7 @@ async fn read_range<B: Backend>(
         };
         let until = range_deadline.min(Instant::now() + Duration::from_secs(15));
         let mut completed = false;
-        for attempt in 0..3 {
+        for attempt in 0..DN_ATTEMPTS_PER_SEGMENT {
             control.check()?;
             if Instant::now() >= until {
                 return Err(Failure::Expired);
@@ -632,7 +687,7 @@ async fn read_range<B: Backend>(
                     break;
                 }
                 Err(error)
-                    if attempt < 2
+                    if attempt + 1 < DN_ATTEMPTS_PER_SEGMENT
                         && matches!(
                             error,
                             dn::Failure::Connect | dn::Failure::Io | dn::Failure::Eof
@@ -648,6 +703,11 @@ async fn read_range<B: Backend>(
         return Err(Failure::Protocol);
     }
     control.check()?;
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    control.test_barrier(
+        prisena_format_plugin_contract::reader_test_barrier::Phase::AfterData,
+        request.request,
+    )?;
     let fresh = backend.observe(false, request.deadline_ns).await?;
     if !same_source(source, &fresh) || !initial.content().same_content(fresh.content()) {
         return Err(Failure::SourceChanged);
@@ -678,6 +738,11 @@ async fn serve<B: Backend, S: AsyncRead + AsyncWrite + Unpin>(
     if !same_source(source, &initial) {
         return Err(Failure::SourceChanged);
     }
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    control.test_barrier(
+        prisena_format_plugin_contract::reader_test_barrier::Phase::AfterInitial,
+        0,
+    )?;
     let mut sequence = Sequence::new(
         grant.frozen_source(source.length, bootstrap),
         monotonic_ns()?,
@@ -700,6 +765,11 @@ async fn serve<B: Backend, S: AsyncRead + AsyncWrite + Unpin>(
         }
         if request.kind == Kind::Finish {
             partition.close_payload();
+            #[cfg(feature = "hdfs-reader-test-barriers")]
+            control.test_barrier(
+                prisena_format_plugin_contract::reader_test_barrier::Phase::BeforeFinal,
+                request.request,
+            )?;
             partition.begin_final()?;
             let fence = backend.observe(true, request.deadline_ns).await;
             let failure = match fence {
@@ -804,6 +874,9 @@ pub(super) fn run(
     mut private: UnixStream,
     range: UnixStream,
     start_nonce: [u8; 32],
+    frames: &mut prisena_format_plugin_contract::hdfs_reader_startup_shape::ReaderPreGrantFrames,
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    released_check_fd: &mut super::hdfs_reader_startup::ReleasedStartupCheckFd,
 ) -> std::result::Result<(), super::hdfs_reader_startup::HdfsReaderStartupError> {
     use super::hdfs_reader_startup::HdfsReaderStartupError as E;
     let until = bootstrap
@@ -813,16 +886,16 @@ pub(super) fn run(
     range.set_nonblocking(true).map_err(|_| E::Descriptor)?;
     // Original Host startup-control payment covers this fixed, non-secret
     // frame. These are measurements, never a request to create extra funding.
-    let mut profile = [0; LAYOUT_PROFILE_BYTES];
+    let profile = &mut frames.profile;
     funding::selected_layout_profile()
         .map_err(|_| E::Protocol)?
-        .encode(&mut profile, bootstrap, start_nonce)
+        .encode(profile, bootstrap, start_nonce)
         .map_err(|_| E::Protocol)?;
-    write_control(host, &profile, until, || Ok(()), |_| {}).map_err(|_| E::Transport)?;
-    let mut fixed = [0; GRANT_BYTES];
-    read_private(&mut private, host, &mut fixed, until, || Ok(())).map_err(|_| E::Transport)?;
+    write_control(host, profile, until, || Ok(()), |_| {}).map_err(|_| E::Transport)?;
+    let fixed = &mut frames.grant;
+    read_private(&mut private, host, fixed, until, || Ok(())).map_err(|_| E::Transport)?;
     let grant = Grant::decode(
-        &fixed,
+        fixed,
         bootstrap,
         monotonic_ns().map_err(|_| E::Deadline)?,
         wall().map_err(|_| E::Deadline)?.seconds(),
@@ -832,7 +905,18 @@ pub(super) fn run(
         return Err(E::Protocol);
     }
     let partition = Partition::from_private_grant(grant, bootstrap).map_err(|_| E::Protocol)?;
-    let result = run_imported(bootstrap, host, private, range, grant, &partition);
+    let result = run_imported(
+        bootstrap,
+        host,
+        private,
+        range,
+        grant,
+        &partition,
+        #[cfg(feature = "hdfs-reader-test-barriers")]
+        frames.test_barrier.take(),
+        #[cfg(feature = "hdfs-reader-test-barriers")]
+        Some(released_check_fd),
+    );
     partition.close_payload();
     // No wrapper counts establish Host retirement: the caller returns to real
     // process exit; the independent Host must observe/reap it under HD-13.
@@ -844,6 +928,13 @@ pub(super) fn run(
 }
 
 #[cfg(target_os = "macos")]
+#[cfg_attr(
+    feature = "hdfs-reader-test-barriers",
+    expect(
+        clippy::too_many_arguments,
+        reason = "The independent Bootstrap, Host lane, two owned Unix streams, original Grant/Partition, retained Arm and affine prepaid check-FD ticket keep their distinct custody explicit; runtime_control_bytes visits the existing working owners"
+    )
+)]
 fn run_imported(
     bootstrap: &Bootstrap,
     host: &UnixStream,
@@ -851,16 +942,26 @@ fn run_imported(
     range: UnixStream,
     grant: Grant,
     partition: &Partition,
+    #[cfg(feature = "hdfs-reader-test-barriers")] pending_barrier: Option<
+        prisena_format_plugin_contract::hdfs_reader_startup_shape::ReaderPendingBarrier,
+    >,
+    #[cfg(feature = "hdfs-reader-test-barriers")] mut released_check_fd: Option<
+        &mut super::hdfs_reader_startup::ReleasedStartupCheckFd,
+    >,
 ) -> Result<()> {
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    let barrier_armed = pending_barrier.is_some();
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    let probe_arm = pending_barrier.as_ref().map(|pending| pending.arm);
     let _runtime_payment = partition.reserve(Live {
-        bytes: size_of::<tokio::runtime::Runtime>()
-            + size_of::<Control<'_>>()
-            + size_of::<Source<'_>>()
-            + size_of::<Sequence>()
-            + 2 * HEADER_BYTES
-            + GRANT_BYTES
-            + READER_REPORT_BYTES
-            + size_of::<ReaderReport>(),
+        bytes: source_requirements::runtime_control_bytes(barrier_armed_for_source(
+            #[cfg(feature = "hdfs-reader-test-barriers")]
+            barrier_armed,
+        ))?,
+        ipc: source_requirements::runtime_control_ipc_bytes(barrier_armed_for_source(
+            #[cfg(feature = "hdfs-reader-test-barriers")]
+            barrier_armed,
+        ))?,
         tasks: 1,
         queues: 1,
         ..Live::default()
@@ -873,6 +974,33 @@ fn run_imported(
         partition,
         host_fd: host.as_raw_fd(),
         last_wall: AtomicU64::new(0),
+        #[cfg(feature = "hdfs-reader-test-barriers")]
+        barrier: test_barrier::ReaderBarrierSlot::new(test_barrier::activate(
+            pending_barrier,
+            bootstrap,
+            grant,
+            partition,
+        )?),
+    };
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    let mut test_observation = if let Some(arm) = probe_arm {
+        // A fixed observation transfer is prepaid cumulatively in PAYLOAD
+        // phase, before probes. It cannot consume final/report headroom.
+        partition.admit_ipc(
+            prisena_format_plugin_contract::reader_test_observation::FRAME_BYTES,
+            true,
+        )?;
+        Some(
+            prisena_format_plugin_contract::reader_test_observation::Observation::armed(
+                grant,
+                arm,
+                bootstrap,
+                monotonic_ns()?,
+            )
+            .map_err(|_| Failure::Protocol)?,
+        )
+    } else {
+        None
     };
     let mut lane = {
         let _entered = runtime.enter();
@@ -1023,6 +1151,29 @@ fn run_imported(
             .import(&frame, partition, monotonic_ns()?, control.check()?)
             .map_err(|_| Failure::Authentication)?;
         drop(frame); // no credential-frame alias survives import
+        let dialer = dial::Dialer::new(
+            &private,
+            &control,
+            reader_dial::binding(bootstrap.digest(), grant.supply_nonce),
+        )?;
+        #[cfg(feature = "hdfs-reader-test-barriers")]
+        if let (Some(arm), Some(observation)) = (probe_arm, &mut test_observation) {
+            let slot = released_check_fd.as_deref_mut().ok_or(Failure::Internal)?;
+            test_probe::run(
+                slot,
+                &source,
+                bootstrap,
+                grant,
+                &control,
+                &dialer,
+                arm.phase,
+                observation,
+            )?;
+            use prisena_format_plugin_contract::reader_test_barrier::Phase;
+            if arm.phase == Phase::C2Isolation {
+                control.test_barrier(Phase::C2Isolation, 0)?;
+            }
+        }
         let native = Native {
             bootstrap,
             config: &config,
@@ -1031,11 +1182,17 @@ fn run_imported(
             services: &imported,
             partition,
             control: &control,
+            dialer: &dialer,
         };
+        let _future_payment = partition.reserve(Live {
+            bytes: source_requirements::serve_future_layout().size(),
+            kerberos: source_requirements::serve_future_layout().size(),
+            ipc: HEADER_BYTES,
+            ..Live::default()
+        })?;
         let future = serve(
             &native, &source, grant, bootstrap, partition, &control, &mut lane,
         );
-        let _future_payment = partition.crypto(size_of_val(&future))?;
         runtime.block_on(future)
     })(); // all source mappings, config, observations, sockets and credentials retired
     drop(private);
@@ -1070,6 +1227,10 @@ fn run_imported(
         .encode(&mut bytes)
         .map_err(|_| Failure::Protocol)?;
         let delivered = partition.admit_ipc(bytes.len(), false).and_then(|()| {
+            let _io_work = partition.reserve(Live {
+                bytes: source_requirements::final_write_future_layout().size(),
+                ..Live::default()
+            })?;
             runtime.block_on(io_write(
                 &mut lane,
                 &bytes,
@@ -1082,6 +1243,29 @@ fn run_imported(
         }
     }
     drop(lane); // no range socket/IO owner survives the Host report
+    let mut report_bytes = [0; READER_REPORT_BYTES];
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    if let Some(observation) = &mut test_observation {
+        test_probe::fill_snapshot(observation, partition);
+        let arm = probe_arm.ok_or(Failure::Internal)?;
+        let length = prisena_format_plugin_contract::reader_test_observation::FRAME_BYTES;
+        observation
+            .encode(
+                &mut report_bytes[..length],
+                grant,
+                arm,
+                bootstrap,
+                monotonic_ns()?,
+            )
+            .map_err(|_| Failure::Internal)?;
+        // SAME backing and FD204. No new buffer, lane, FD or late funding.
+        write_host_report(
+            host,
+            &report_bytes[..length],
+            &control,
+            grant.local_deadline_ns,
+        )?;
+    }
     partition.admit_ipc(READER_REPORT_BYTES, false)?;
     let (_, spent) = partition.snapshot();
     let report = ReaderReport {
@@ -1121,7 +1305,18 @@ fn run_imported(
             ipc_received: spent.ipc_received,
         },
     };
-    let mut report_bytes = [0; READER_REPORT_BYTES];
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    if let Some(observation) = test_observation {
+        observation
+            .validate_report(
+                report,
+                grant,
+                probe_arm.ok_or(Failure::Internal)?,
+                bootstrap,
+                monotonic_ns()?,
+            )
+            .map_err(|_| Failure::Internal)?;
+    }
     report
         .encode(&mut report_bytes, grant)
         .map_err(|_| Failure::Internal)?;
@@ -1200,3 +1395,14 @@ fn write_control(
 
 #[cfg(test)]
 mod tests;
+
+fn barrier_armed_for_source(#[cfg(feature = "hdfs-reader-test-barriers")] armed: bool) -> bool {
+    #[cfg(feature = "hdfs-reader-test-barriers")]
+    {
+        armed
+    }
+    #[cfg(not(feature = "hdfs-reader-test-barriers"))]
+    {
+        false
+    }
+}

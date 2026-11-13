@@ -7,17 +7,51 @@
 use prisena_format_plugin_contract::hdfs_reader::{BootstrapSpec, Correlation};
 
 #[cfg(target_os = "macos")]
+mod dial;
+#[cfg(target_os = "macos")]
+mod executable;
+mod execution;
+#[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+mod test_barrier;
+#[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+pub use test_barrier::{
+    IPC_BYTES as READER_TEST_BARRIER_IPC_BYTES, ReaderTestControlWriter,
+    requested_layouts as reader_test_barrier_requested_layouts,
+};
+
+#[cfg(target_os = "macos")]
+mod lanes;
+mod qualification;
+mod retirement;
+pub use qualification::{
+    ReaderStartupFundingDomain, ReaderStartupSourcePart, SelectedReaderStartupCensus,
+};
+pub use retirement::{
+    AuthenticatedReaderFormatEpochReaped, AuthenticatedReaderValuesReleased,
+    AuthenticatedReaderWorkRetired, ReaderSettlementControlRetired, ReaderStartupLocalRetired,
+};
+
+#[cfg(all(test, target_os = "macos"))]
+mod ownership_tests;
+pub use execution::{
+    ConfinedReader, ReaderExecutionAuthority, ReaderExecutionReap, ReaderPrivateSupply,
+    ReaderRangeEndpoint, execute_hdfs_reader,
+};
+#[cfg(feature = "hdfs-reader-test-barriers")]
+pub use execution::{ReaderTestAttemptPlan, ReaderTestReapEvidence};
+
+#[cfg(target_os = "macos")]
 use {
     prisena_format_plugin_contract::hdfs_reader::{
-        Bootstrap, HELLO_FRAME_BYTES, MAX_BOOTSTRAP_FRAME_BYTES, READER_BOOTSTRAP_FD,
-        READER_PRIVATE_FD, READER_RANGE_FD, STARTUP_STOP_FRAME_BYTES,
+        Bootstrap, HELLO_FRAME_BYTES, READER_BOOTSTRAP_FD, READER_PRIVATE_FD, READER_RANGE_FD,
     },
+    prisena_format_plugin_contract::hdfs_reader_startup_shape::HostStartupFrames,
     std::{
-        ffi::CString,
+        ffi::CStr,
         io::{self, Read, Write},
         os::{
             fd::{AsRawFd, FromRawFd, OwnedFd},
-            unix::{ffi::OsStrExt, net::UnixStream},
+            unix::net::UnixStream,
         },
         ptr,
         time::Duration,
@@ -86,9 +120,51 @@ pub trait ReaderStartupAuthority {
     /// Checks original deadline, revocation, Binding, Generation, source, Job,
     /// Worker epoch/readiness and native source liveness; never refreshes them.
     fn checkpoint(&self, correlation: &Correlation) -> Result<()>;
-    /// Report an actual unresolved owned pid/group. The supervisor retains the
-    /// original permit if kill/reap cannot be established; it never asserts zero.
+    /// Report only an actual observed, positive owned pid/group. The supervisor
+    /// retains the original permit if kill/reap cannot be established.
     fn record_unresolved_process(&self, process_id: i32);
+    /// No pid/group identity was observed. The original permit is retained;
+    /// this cannot authorize signal, wait, process lookup or a no-child refund.
+    fn record_unknown_process_identity(&self, uncertainty: ReaderProcessIdentityUnknown);
+    /// Resource retirement only, including failed startup/preparation/delivery.
+    /// Only the sole native waiter constructs this proof, after all local ends
+    /// close and actual waitpid plus group absence. It grants no publication or
+    /// Format alias release. Source-free callers may rely on Permit Drop alone.
+    fn record_process_reaped(&self, _proof: ReaderProcessReaped) {}
+    /// Only the pre-spawn guard reports this after actual local owner Drop.
+    /// It must not be confused with a child that was spawned and later reaped.
+    fn record_startup_local_retired(&self, _proof: ReaderStartupLocalRetired) {}
+    /// Invalidate the actual borrowed writer under the SAME exclusive gate used
+    /// for an external write, before the process owner closes/reuses its FD.
+    /// This must be allocation-free and must not wait for external release.
+    /// Failure/panic retains the actual descriptors and original process debt.
+    #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
+    fn retire_test_barrier_writer(&self, _correlation: &Correlation) -> Result<()> {
+        Ok(())
+    }
+}
+
+/// Actual native process retirement; no public constructor, decoder or Clone.
+/// Separate from a successful source report and the final Host receipt.
+pub struct ReaderProcessReaped {
+    correlation: Correlation,
+}
+
+/// A native uncertainty report with NO process target. It states neither that
+/// a child exists nor that none exists. Only the retaining physical owner can
+/// produce it; no decoder, Clone or caller-supplied pid can fill the gap.
+pub struct ReaderProcessIdentityUnknown {
+    correlation: Correlation,
+}
+impl ReaderProcessIdentityUnknown {
+    pub fn correlation(&self) -> &Correlation {
+        &self.correlation
+    }
+}
+impl ReaderProcessReaped {
+    pub fn correlation(&self) -> &Correlation {
+        &self.correlation
+    }
 }
 
 /// Ordinary source-free startup completion. Only the real supervisor can create
@@ -120,10 +196,12 @@ pub fn verify_hdfs_reader_startup<A: ReaderStartupAuthority>(
     authority: &A,
 ) -> Result<ReaderStartupReap> {
     authority.checkpoint(&spec.correlation)?;
-    let permit = authority.reserve_startup(&spec.correlation)?;
-    let host = std::env::current_exe().map_err(|_| ReaderStartupError::Executable)?;
-    let executable =
-        crate::worker_executable_beside(&host).ok_or(ReaderStartupError::Executable)?;
+    let mut unspawned = UnspawnedReader {
+        correlation: spec.correlation,
+        permit: Some(authority.reserve_startup(&spec.correlation)?),
+        authority,
+    };
+    let executable = executable::ReaderExecutable::current()?;
     // Native admission has already generated, registered and paid the unique
     // immutable launch/Reader correlation. Never change it after checkpoint or
     // reserve: the original owner validates the same complete tuple throughout.
@@ -141,32 +219,18 @@ pub fn verify_hdfs_reader_startup<A: ReaderStartupAuthority>(
         .checked_add(5_000_000_000)
         .ok_or(ReaderStartupError::Deadline)?
         .min(original_deadline);
-    let mut frame = [0; MAX_BOOTSTRAP_FRAME_BYTES];
+    let mut frames = HostStartupFrames::new();
     let encoded = spec
-        .encode(&mut frame)
+        .encode(&mut frames.bootstrap)
         .map_err(|_| ReaderStartupError::Protocol)?;
     let bootstrap =
         Bootstrap::decode(encoded, monotonic_ns()?).map_err(|_| ReaderStartupError::Protocol)?;
-    let (control, child_control) = UnixStream::pair().map_err(|_| ReaderStartupError::Transport)?;
-    let (private, child_private) = UnixStream::pair().map_err(|_| ReaderStartupError::Transport)?;
-    let (range, child_range) = UnixStream::pair().map_err(|_| ReaderStartupError::Transport)?;
-    control
-        .set_nonblocking(true)
-        .map_err(|_| ReaderStartupError::Transport)?;
-    authority.checkpoint(&correlation)?;
-    let pid = spawn_reader(&executable, [&child_control, &child_private, &child_range])?;
-    // The guard takes the original permit immediately after successful spawn.
-    // Every later early return closes channels and kills/reaps before payment.
-    let mut process = ReaderProcess {
-        pid: Some(pid),
-        group: Some(pid),
-        wait_ownership_lost: false,
-        parent_ends: Some([control, private, range]),
-        permit: Some(permit),
-        authority,
-    };
-    drop((child_control, child_private, child_range));
-    drop((executable, host));
+    let lanes = lanes::ConfiguredStartupLanes::create(
+        &mut unspawned,
+        startup_deadline,
+        lanes::LaneUse::StartupProbe,
+    )?;
+    let mut process = lanes.spawn(executable.path())?;
     write_all_until(
         process.control_mut()?,
         encoded,
@@ -174,7 +238,7 @@ pub fn verify_hdfs_reader_startup<A: ReaderStartupAuthority>(
         authority,
         &correlation,
     )?;
-    let mut handshake = [0; STARTUP_STOP_FRAME_BYTES];
+    let handshake = &mut frames.exchange;
     read_exact_until(
         process.control_mut()?,
         &mut handshake[..HELLO_FRAME_BYTES],
@@ -192,7 +256,7 @@ pub fn verify_hdfs_reader_startup<A: ReaderStartupAuthority>(
     let mut shutdown_nonce = [0; 32];
     getrandom::fill(&mut shutdown_nonce).map_err(|_| ReaderStartupError::Spawn)?;
     let stop = bootstrap
-        .encode_startup_stop(&shutdown_nonce, &mut handshake)
+        .encode_startup_stop(&shutdown_nonce, handshake)
         .map_err(|_| ReaderStartupError::Protocol)?;
     write_all_until(
         process.control_mut()?,
@@ -203,13 +267,13 @@ pub fn verify_hdfs_reader_startup<A: ReaderStartupAuthority>(
     )?;
     read_exact_until(
         process.control_mut()?,
-        &mut handshake,
+        handshake,
         original_deadline,
         authority,
         &correlation,
     )?;
     bootstrap
-        .verify_startup_stopped(&shutdown_nonce, &handshake)
+        .verify_startup_stopped(&shutdown_nonce, handshake)
         .map_err(|_| ReaderStartupError::Protocol)?;
     process.close_parent_ends();
     let status = process.wait_until(original_deadline, &correlation)?;
@@ -236,24 +300,82 @@ pub fn verify_hdfs_reader_startup<A: ReaderStartupAuthority>(
 }
 
 #[cfg(target_os = "macos")]
+struct UnspawnedReader<'a, A: ReaderStartupAuthority> {
+    correlation: Correlation,
+    permit: Option<A::Permit>,
+    authority: &'a A,
+}
+#[cfg(target_os = "macos")]
+impl<A: ReaderStartupAuthority> Drop for UnspawnedReader<'_, A> {
+    fn drop(&mut self) {
+        if self.permit.is_some() {
+            // Created before every fallible local startup owner; Rust destroys
+            // those later locals first on every early return. Successful spawn
+            // moves its permit into ReaderProcess without a fallible gap.
+            self.authority
+                .record_startup_local_retired(ReaderStartupLocalRetired {
+                    correlation: self.correlation,
+                });
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
 struct ReaderProcess<'a, A: ReaderStartupAuthority> {
+    correlation: Correlation,
     pid: Option<libc::pid_t>,
     group: Option<libc::pid_t>,
     wait_ownership_lost: bool,
     parent_ends: Option<[UnixStream; 3]>,
+    /// Supervision ends after the unique range endpoint moves to the Worker.
+    transferred_ends: Option<[UnixStream; 2]>,
     permit: Option<A::Permit>,
     authority: &'a A,
 }
 #[cfg(target_os = "macos")]
 impl<A: ReaderStartupAuthority> ReaderProcess<'_, A> {
-    fn control_mut(&mut self) -> Result<&mut UnixStream> {
-        self.parent_ends
-            .as_mut()
-            .map(|ends| &mut ends[0])
+    fn dial_lanes(&self) -> Result<(&UnixStream, &UnixStream)> {
+        self.transferred_ends
+            .as_ref()
+            .map(|[control, private]| (control, private))
             .ok_or(ReaderStartupError::Transport)
     }
+
+    fn control_mut(&mut self) -> Result<&mut UnixStream> {
+        if let Some(ends) = self.parent_ends.as_mut() {
+            Ok(&mut ends[0])
+        } else {
+            self.transferred_ends
+                .as_mut()
+                .map(|ends| &mut ends[0])
+                .ok_or(ReaderStartupError::Transport)
+        }
+    }
     fn close_parent_ends(&mut self) {
+        if self.parent_ends.is_none() && self.transferred_ends.is_none() {
+            return;
+        }
+        #[cfg(feature = "hdfs-reader-test-barriers")]
+        {
+            // A failed/unwinding controller cannot let its stale borrow target a
+            // later reused FD. Leak the real ends and retain original debt.
+            let retired = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                self.authority.retire_test_barrier_writer(&self.correlation)
+            }));
+            if !matches!(retired, Ok(Ok(()))) {
+                std::mem::forget(self.parent_ends.take());
+                std::mem::forget(self.transferred_ends.take());
+                self.wait_ownership_lost = true;
+                return;
+            }
+        }
         if let Some(ends) = self.parent_ends.take() {
+            for stream in &ends {
+                let _ = stream.shutdown(std::net::Shutdown::Both);
+            }
+            drop(ends);
+        }
+        if let Some(ends) = self.transferred_ends.take() {
             for stream in &ends {
                 let _ = stream.shutdown(std::net::Shutdown::Both);
             }
@@ -352,25 +474,47 @@ impl<A: ReaderStartupAuthority> ReaderProcess<'_, A> {
 impl<A: ReaderStartupAuthority> Drop for ReaderProcess<'_, A> {
     fn drop(&mut self) {
         self.close_parent_ends();
-        if self.pid.is_none() && self.group.is_none() {
+        if !self.wait_ownership_lost && self.pid.is_none() && self.group.is_none() {
+            self.authority.record_process_reaped(ReaderProcessReaped {
+                correlation: self.correlation,
+            });
             return;
         }
-        if !self.abort_and_reap() {
+        if self.abort_and_reap() {
+            self.authority.record_process_reaped(ReaderProcessReaped {
+                correlation: self.correlation,
+            });
+        } else {
             // Retain the original payment before invoking the mandatory report;
             // even a panicking report must not release an unresolved obligation.
             if let Some(permit) = self.permit.take() {
                 std::mem::forget(permit);
             }
-            self.authority
-                .record_unresolved_process(self.pid.or(self.group).unwrap_or(0));
+            if let Some(identity) = self.pid.or(self.group).filter(|value| *value > 0) {
+                self.authority.record_unresolved_process(identity);
+            } else {
+                self.authority
+                    .record_unknown_process_identity(ReaderProcessIdentityUnknown {
+                        correlation: self.correlation,
+                    });
+            }
         }
     }
 }
 
 #[cfg(target_os = "macos")]
-fn spawn_reader(path: &std::path::Path, streams: [&UnixStream; 3]) -> Result<libc::pid_t> {
+fn spawn_reader<A: ReaderStartupAuthority>(
+    executable: &CStr,
+    streams: [&UnixStream; 3],
+    attempt: &mut lanes::SpawnAttempt<'_, '_, A>,
+    #[cfg(test)] fault: SpawnFault,
+) -> Result<libc::pid_t> {
     // Sources live above all fixed targets before any dup2 can overwrite one.
-    let sources = streams.map(|stream| {
+    let mut sources: [Option<OwnedFd>; 3] = [None, None, None];
+    for (index, stream) in streams.into_iter().enumerate() {
+        attempt.checkpoint()?;
+        #[cfg(test)]
+        spawn_test_step(fault, SpawnFault::Dup(index))?;
         let fd = unsafe {
             libc::fcntl(
                 stream.as_raw_fd(),
@@ -379,22 +523,26 @@ fn spawn_reader(path: &std::path::Path, streams: [&UnixStream; 3]) -> Result<lib
             )
         };
         if fd < 0 {
-            Err(ReaderStartupError::Spawn)
-        } else {
-            Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+            return Err(ReaderStartupError::Spawn);
         }
-    });
-    let [first, second, third] = sources;
-    let sources = [first?, second?, third?];
-    let executable =
-        CString::new(path.as_os_str().as_bytes()).map_err(|_| ReaderStartupError::Executable)?;
+        sources[index] = Some(unsafe { OwnedFd::from_raw_fd(fd) });
+        #[cfg(test)]
+        record_test_duplicate(index, fd);
+    }
+    let sources = sources.map(|source| source.expect("three pre-spawn duplicates owned"));
     let role = c"--hdfs-reader";
+    attempt.checkpoint()?;
+    #[cfg(test)]
+    spawn_test_step(fault, SpawnFault::ActionsInit)?;
     let mut actions = SpawnActions::new()?;
     for (fd, flags) in [
         (0, libc::O_RDONLY),
         (1, libc::O_WRONLY),
         (2, libc::O_WRONLY),
     ] {
+        attempt.checkpoint()?;
+        #[cfg(test)]
+        spawn_test_step(fault, SpawnFault::Action(fd as usize))?;
         spawn_result(unsafe {
             libc::posix_spawn_file_actions_addopen(
                 &mut actions.value,
@@ -410,9 +558,22 @@ fn spawn_reader(path: &std::path::Path, streams: [&UnixStream; 3]) -> Result<lib
             .iter()
             .zip([READER_BOOTSTRAP_FD, READER_PRIVATE_FD, READER_RANGE_FD])
     {
+        attempt.checkpoint()?;
+        #[cfg(test)]
+        let action = match target {
+            READER_BOOTSTRAP_FD => 3,
+            READER_PRIVATE_FD => 5,
+            READER_RANGE_FD => 7,
+            _ => unreachable!("fixed startup descriptor targets"),
+        };
+        #[cfg(test)]
+        spawn_test_step(fault, SpawnFault::Action(action))?;
         spawn_result(unsafe {
             libc::posix_spawn_file_actions_adddup2(&mut actions.value, source.as_raw_fd(), target)
         })?;
+        attempt.checkpoint()?;
+        #[cfg(test)]
+        spawn_test_step(fault, SpawnFault::Action(action + 1))?;
         spawn_result(unsafe {
             libc::posix_spawn_file_actions_addclose(&mut actions.value, source.as_raw_fd())
         })?;
@@ -423,16 +584,28 @@ fn spawn_reader(path: &std::path::Path, streams: [&UnixStream; 3]) -> Result<lib
             path: *const libc::c_char,
         ) -> libc::c_int;
     }
+    attempt.checkpoint()?;
+    #[cfg(test)]
+    spawn_test_step(fault, SpawnFault::Action(9))?;
     spawn_result(unsafe {
         posix_spawn_file_actions_addchdir_np(&mut actions.value, c"/".as_ptr())
     })?;
+    attempt.checkpoint()?;
+    #[cfg(test)]
+    spawn_test_step(fault, SpawnFault::AttributesInit)?;
     let mut attributes = SpawnAttributes::new()?;
+    attempt.checkpoint()?;
+    #[cfg(test)]
+    spawn_test_step(fault, SpawnFault::AttributesFlags)?;
     spawn_result(unsafe {
         libc::posix_spawnattr_setflags(
             &mut attributes.value,
             (libc::POSIX_SPAWN_CLOEXEC_DEFAULT | libc::POSIX_SPAWN_SETPGROUP) as libc::c_short,
         )
     })?;
+    attempt.checkpoint()?;
+    #[cfg(test)]
+    spawn_test_step(fault, SpawnFault::AttributesGroup)?;
     spawn_result(unsafe { libc::posix_spawnattr_setpgroup(&mut attributes.value, 0) })?;
     let mut argv = [
         executable.as_ptr().cast_mut(),
@@ -441,7 +614,19 @@ fn spawn_reader(path: &std::path::Path, streams: [&UnixStream; 3]) -> Result<lib
     ];
     let mut envp = [ptr::null_mut()];
     let mut pid = 0;
-    spawn_result(unsafe {
+    attempt.checkpoint()?;
+    attempt.begin_native_call();
+    #[cfg(test)]
+    match fault {
+        SpawnFault::KnownNoChild => {
+            attempt.returned_no_child();
+            return Err(ReaderStartupError::Spawn);
+        }
+        SpawnFault::Unknown => return Err(ReaderStartupError::Reap),
+        SpawnFault::PanicUnknown => panic!("injected unobservable spawn outcome"),
+        _ => {}
+    }
+    let result = unsafe {
         libc::posix_spawn(
             &mut pid,
             executable.as_ptr(),
@@ -450,8 +635,52 @@ fn spawn_reader(path: &std::path::Path, streams: [&UnixStream; 3]) -> Result<lib
             argv.as_mut_ptr(),
             envp.as_mut_ptr(),
         )
-    })?;
+    };
+    if result != 0 {
+        // Selected SDK27 contract: a nonzero return creates no child. This
+        // fact cannot be generalized to an unknown result or another platform.
+        attempt.returned_no_child();
+        return Err(ReaderStartupError::Spawn);
+    }
+    if pid <= 0 {
+        return Err(ReaderStartupError::Reap);
+    }
     Ok(pid)
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SpawnFault {
+    None,
+    Dup(usize),
+    ActionsInit,
+    Action(usize),
+    AttributesInit,
+    AttributesFlags,
+    AttributesGroup,
+    KnownNoChild,
+    Unknown,
+    PanicUnknown,
+}
+#[cfg(all(test, target_os = "macos"))]
+fn spawn_test_step(selected: SpawnFault, step: SpawnFault) -> Result<()> {
+    if selected == step {
+        Err(ReaderStartupError::Spawn)
+    } else {
+        Ok(())
+    }
+}
+#[cfg(all(test, target_os = "macos"))]
+thread_local! {
+    static TEST_DUPLICATES: std::cell::Cell<[i32; 3]> = const { std::cell::Cell::new([-1; 3]) };
+}
+#[cfg(all(test, target_os = "macos"))]
+fn record_test_duplicate(index: usize, fd: i32) {
+    TEST_DUPLICATES.with(|cell| {
+        let mut fds = cell.get();
+        fds[index] = fd;
+        cell.set(fds);
+    });
 }
 
 #[cfg(target_os = "macos")]
@@ -500,6 +729,19 @@ fn spawn_result(result: i32) -> Result<()> {
         Ok(())
     } else {
         Err(ReaderStartupError::Spawn)
+    }
+}
+
+/// Read the same native monotonic epoch used by the actual Reader protocol.
+/// This observes time only; it creates no deadline, authority or payment.
+pub fn reader_monotonic_ns() -> Result<u64> {
+    #[cfg(target_os = "macos")]
+    {
+        monotonic_ns()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err(ReaderStartupError::UnsupportedPlatform)
     }
 }
 
@@ -613,4 +855,35 @@ fn write_all_until<A: ReaderStartupAuthority>(
     }
     authority.checkpoint(correlation)?;
     checkpoint(deadline)
+}
+
+/// Fixed capacity accounting policy under ADR-0252/0290. This is not an
+/// installed-kernel allocation or RSS bound, source qualification or payment.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ReaderStartupPlatformRequirements {
+    capacity_allowance_bytes: usize,
+}
+impl ReaderStartupPlatformRequirements {
+    pub fn capacity_allowance_bytes(&self) -> usize {
+        self.capacity_allowance_bytes
+    }
+    pub const fn socket_ends(&self) -> usize {
+        6
+    }
+    pub const fn temporary_spawn_duplicates(&self) -> usize {
+        3
+    }
+}
+/// Read supported cohort/default preconditions without creating a socket or
+/// process. Complete Core source selection and original prepayment are separate.
+pub fn selected_reader_startup_platform_requirements() -> Result<ReaderStartupPlatformRequirements>
+{
+    #[cfg(target_os = "macos")]
+    {
+        lanes::selected_platform_requirements()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err(ReaderStartupError::UnsupportedPlatform)
+    }
 }

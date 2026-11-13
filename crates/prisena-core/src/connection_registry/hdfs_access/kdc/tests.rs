@@ -114,6 +114,9 @@ fn allowance(account: &ledger::OperationAccount, ordinal: usize) -> ExchangeAllo
 }
 #[tokio::test]
 async fn refuses_kdc_switching_after_any_reply_and_burns_each_permitted_attempt() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK
+        .lock()
+        .await;
     for first in [Step::Connect, Step::ConnectTimeout, Step::EmptyEof] {
         let account = ledger::HdfsAggregate::global()
             .begin_host_operation(Instant::now() + Duration::from_secs(10))
@@ -163,6 +166,9 @@ async fn refuses_kdc_switching_after_any_reply_and_burns_each_permitted_attempt(
 }
 #[tokio::test]
 async fn refuses_exchange_reuse_after_cancellation_without_refunding_assignments() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK
+        .lock()
+        .await;
     let account = ledger::HdfsAggregate::global()
         .begin_host_operation(Instant::now() + Duration::from_secs(10))
         .unwrap();
@@ -205,6 +211,9 @@ fn refuses_zero_or_oversized_kdc_frames_before_allocation() {
 
 #[tokio::test]
 async fn refuses_failover_when_the_original_exchange_allowance_is_exhausted() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK
+        .lock()
+        .await;
     let account = ledger::HdfsAggregate::global()
         .begin_host_operation(Instant::now() + Duration::from_secs(10))
         .unwrap();
@@ -240,6 +249,7 @@ async fn refuses_failover_when_the_original_exchange_allowance_is_exhausted() {
 /// Its dispatch fact must survive the next control check, without opening TCP.
 #[test]
 fn refuses_to_erase_preauth_dispatch_when_cancellation_races_the_final_write() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let account = ledger::HdfsAggregate::global()
         .begin_host_operation(Instant::now() + Duration::from_secs(10))
         .unwrap();
@@ -267,6 +277,9 @@ fn refuses_to_erase_preauth_dispatch_when_cancellation_races_the_final_write() {
 
 #[tokio::test]
 async fn hdfs_repair_kdc_slice_limits_refuse_before_transport_with_exact_axis() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK
+        .lock()
+        .await;
     for (bytes, attempts, expected) in [
         (1, 73, super::super::HdfsDiscoveryLimit::Bytes),
         (

@@ -5,7 +5,6 @@
 //! from original live owners, and the Reader must actually enter confinement
 //! before constructing its Hello. No secret-bearing message is defined here.
 
-use std::fmt::{self, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use sha2::{Digest, Sha256};
@@ -17,7 +16,6 @@ pub const MAX_ENDPOINTS: usize = 65;
 pub const READER_BOOTSTRAP_FD: i32 = 204;
 pub const READER_PRIVATE_FD: i32 = 205;
 pub const READER_RANGE_FD: i32 = 206;
-pub const MAX_PROFILE_BYTES: usize = 16 * 1024;
 pub const READER_PROTOCOL_VERSION: u16 = 1;
 const MAGIC: &[u8; 8] = b"PRHDFSR1";
 const BOOTSTRAP_KIND: u8 = 1;
@@ -441,48 +439,6 @@ impl Bootstrap {
         self.digest
     }
 
-    /// Render only validated numeric endpoints into caller-paid storage.
-    ///
-    /// The native role must still call sandbox_init and check actual success.
-    /// This is not a no-KDC/DNS/auth-file guarantee: the exact macOS runtime and
-    /// actual policy enforcement require real qualification. There is no base
-    /// import, agent grant, system-network, mDNS, hosts file, extension, scratch,
-    /// free-form rule or credential filename. The already-connected inherited
-    /// private FDs must be qualified without a broad AF_UNIX/path grant.
-    pub fn write_seatbelt_profile<'a>(&self, output: &'a mut [u8]) -> Result<&'a [u8], Error> {
-        let mut writer = ProfileWriter::new(output);
-        writer
-            .write_str("(version 1)\n(deny default)\n")
-            .map_err(|_| Error::Capacity)?;
-        for (index, endpoint) in self.endpoints().enumerate() {
-            if self
-                .endpoints()
-                .take(index)
-                .any(|old| old.address == endpoint.address)
-            {
-                continue;
-            }
-            match endpoint.address.ip() {
-                IpAddr::V4(address) => writeln!(
-                    writer,
-                    "(allow network-outbound (remote tcp \"{address}:{}\"))",
-                    endpoint.address.port()
-                ),
-                IpAddr::V6(address) => writeln!(
-                    writer,
-                    "(allow network-outbound (remote tcp \"[{address}]:{}\"))",
-                    endpoint.address.port()
-                ),
-            }
-            .map_err(|_| Error::Capacity)?;
-        }
-        let length = writer.position;
-        if length > MAX_PROFILE_BYTES {
-            return Err(Error::Capacity);
-        }
-        Ok(&output[..length])
-    }
-
     /// Call only after actual native confinement succeeds. This encoding has no
     /// OS-observation power; Host requires the private channel, exact frozen
     /// correlation and independently live original owners before secret supply.
@@ -844,30 +800,6 @@ impl<'a> Writer<'a> {
     }
 }
 
-struct ProfileWriter<'a> {
-    bytes: &'a mut [u8],
-    position: usize,
-}
-impl<'a> ProfileWriter<'a> {
-    fn new(bytes: &'a mut [u8]) -> Self {
-        Self { bytes, position: 0 }
-    }
-}
-impl Write for ProfileWriter<'_> {
-    fn write_str(&mut self, value: &str) -> fmt::Result {
-        let end = self.position.checked_add(value.len()).ok_or(fmt::Error)?;
-        if end > MAX_PROFILE_BYTES {
-            return Err(fmt::Error);
-        }
-        self.bytes
-            .get_mut(self.position..end)
-            .ok_or(fmt::Error)?
-            .copy_from_slice(value.as_bytes());
-        self.position = end;
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -965,19 +897,6 @@ mod tests {
         assert_eq!(frame.len(), 4016);
         let actual = Bootstrap::decode(frame, 1_000_000_000).unwrap();
         assert!(actual.endpoints().copied().eq(endpoints));
-        let mut profile = [0; MAX_PROFILE_BYTES];
-        let profile =
-            std::str::from_utf8(actual.write_seatbelt_profile(&mut profile).unwrap()).unwrap();
-        assert_eq!(
-            profile
-                .matches("(allow network-outbound (remote tcp ")
-                .count(),
-            65
-        );
-        assert!(!profile.contains("import"));
-        assert!(!profile.contains("mach-lookup"));
-        assert!(!profile.contains("system-network"));
-        assert!(!profile.contains("extension"));
     }
 
     #[test]
@@ -1001,7 +920,7 @@ mod tests {
     }
 
     #[test]
-    fn shared_numeric_service_deduplicates_only_the_profile_rule() {
+    fn shared_numeric_service_retains_distinct_mapping_ordinals() {
         let endpoints = [
             endpoint(EndpointRole::NameNode, 0, 8020),
             endpoint(EndpointRole::DataNode, 3, 19968),
@@ -1010,15 +929,6 @@ mod tests {
         let mut bytes = [0; MAX_BOOTSTRAP_FRAME_BYTES];
         let frame = spec(&endpoints).encode(&mut bytes).unwrap();
         let actual = Bootstrap::decode(frame, 1_000_000_000).unwrap();
-        assert_eq!(actual.endpoints().len(), 3);
-        let mut profile = [0; MAX_PROFILE_BYTES];
-        let profile =
-            std::str::from_utf8(actual.write_seatbelt_profile(&mut profile).unwrap()).unwrap();
-        assert_eq!(
-            profile
-                .matches("(allow network-outbound (remote tcp ")
-                .count(),
-            2
-        );
+        assert!(actual.endpoints().copied().eq(endpoints));
     }
 }

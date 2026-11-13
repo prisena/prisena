@@ -277,3 +277,69 @@ async fn a_captured_copy_right_is_claimed_once_by_its_ticket() {
         tonic::Code::FailedPrecondition
     );
 }
+
+#[test]
+fn actual_ordinary_captured_open_authority_correlation_requires_the_real_copy_right() {
+    use prisena_format_plugin_contract::native_job_request_prefix::{
+        OrdinaryRole, Prefix, Selector,
+    };
+    use prost::Message;
+    let selected = declaring(|op| op.class == OperationClassV1::Open);
+    let (runtime, _, selected) =
+        runtime_with_catalog(JobRuntimePolicy::default(), TestAdapter::new(), selected);
+    let copy = unnamed_copy(b"once");
+    let identity = copy.metadata().unwrap();
+    let mut submit = copy_open(&runtime, &selected, 7, &copy, &provenance(4));
+    submit.context = Some(runtime.context.clone());
+    assert!(submit.source_reference.is_none());
+    assert!(submit.connection_revision.is_none());
+    let authority = submit.source_authority.as_ref().unwrap();
+    let source = authority.source_reference.clone().unwrap();
+    let Some(source_authority::Scope::CapturedCopy(copy_authority)) = authority.scope.as_ref()
+    else {
+        panic!("copy authority")
+    };
+    let ticket = copy_authority.descriptor_ticket.clone().unwrap();
+    runtime.before_control_copy().unwrap();
+    assert!(runtime.descriptors.has_pending_ordinary_ticket(&ticket));
+    assert_eq!(held(&identity), 2);
+    let actual = JobRequest {
+        request: 7,
+        body: Some(job_request::Body::Submit(Box::new(submit))),
+    };
+    let baseline = runtime.lock().unwrap().queued_parameter_bytes;
+    let receipt = stage_actual_ordinary_request(
+        &runtime,
+        "actual-copy-open-role",
+        &actual,
+        OrdinaryRole::CapturedCopyDescriptor,
+        Some(&source),
+        Some(&ticket),
+    );
+    let body = actual.encode_to_vec();
+    let prefix = Prefix {
+        selector: Selector::OrdinaryRegistered,
+        request: 7,
+        connection_epoch: runtime.context.connection_epoch,
+        body_bytes: body.len() as u32,
+        body_sha256: Sha256::digest(body).into(),
+        metadata_ticket: None,
+        registered_id: receipt.transfer_id.as_deref(),
+    };
+    runtime.prepare_raw_request_prefix(1, 0, &prefix).unwrap();
+    let authority = runtime.claim_raw_request_authority(1, 0, &prefix).unwrap();
+    assert!(runtime.raw_request_matches(1, &prefix, &actual, &authority));
+    let mut changed = actual.clone();
+    let Some(job_request::Body::Submit(submit)) = changed.body.as_mut() else {
+        panic!("Submit")
+    };
+    submit.connection_revision = Some("foreign-revision".into());
+    assert!(!runtime.raw_request_matches(1, &prefix, &changed, &authority));
+    let fd = runtime.descriptors.claim_pending_only(&ticket).unwrap();
+    assert!(!runtime.raw_request_matches(1, &prefix, &actual, &authority));
+    assert!(runtime.descriptors.claim_pending_only(&ticket).is_err());
+    drop(fd);
+    assert_eq!(held(&identity), 1);
+    drop(authority);
+    assert_eq!(runtime.lock().unwrap().queued_parameter_bytes, baseline);
+}

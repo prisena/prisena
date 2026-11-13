@@ -100,9 +100,11 @@ describe("Worker Job protocol primitives", () => {
     { diagnostic: { stage: "planning", message: "detail", truncated: false }, detailOmitted: true },
     { diagnostic: { stage: "privateEngineStage", message: "detail", truncated: false } },
   ])("rejects malformed structured diagnostics without echoing their payload", (extra) => {
-    expect(formatHostErrorMessage(JSON.stringify({ code: "invalidState", subject: "worker-state",
-      operationFailure: { code: "invalidProjection", subject: "page", detailOmitted: false, ...extra } })))
-      .toBe("The native command returned an invalid error");
+    const rejection = { code: "invalidState", subject: "worker-state",
+      operationFailure: { code: "invalidProjection", subject: "page", detailOmitted: false, ...extra } };
+    for (const error of [rejection, JSON.stringify(rejection)]) {
+      expect(formatHostErrorMessage(error)).toBe("The native command returned an invalid error");
+    }
   });
 
   test("a failed Job's sentence keeps the host's fixed code and subject", () => {
@@ -583,6 +585,14 @@ describe("Worker Job protocol primitives", () => {
       args: { request: { operationKey: "parquet.row-groups.v1", sessionHandle: "session-handle-1", privatePayload: { offset: 0, limit: 10 } } },
     });
     expect(calls.at(-1)).toEqual({ command: "close_format_session", args: { sessionHandle: "session-handle-1" } });
+  });
+
+  test("retains the code of a Fetch refusal returned as a native JSON object", async () => {
+    const { transport } = scripted({ fetch_format_job_result: () => {
+      throw { code: "capacityExceeded", subject: "worker-capacity" };
+    } });
+    await expect(fetchFormatJobResult("job-1", transport))
+      .rejects.toThrow("capacityExceeded (worker-capacity)");
   });
 
   test("turns host rejections into sentences that keep the fixed code", () => {

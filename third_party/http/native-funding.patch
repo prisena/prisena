@@ -1,0 +1,1582 @@
+--- a/src/byte_str.rs
++++ b/src/byte_str.rs
+@@ -9,6 +9,34 @@
+ }
+ 
+ impl ByteStr {
++    pub(crate) fn has_only_native_scope(&self, scope: &crate::native_funding::ScopeRef) -> bool {
++        self.bytes.is_native_funded() && self.bytes.has_only_native_scope(scope)
++    }
++
++    pub(crate) fn try_attach_native_scope_request(
++        &self,
++        scope: &crate::native_funding::ScopeRef,
++        ipc: crate::native_funding::IpcCharge<'_>,
++    ) -> Result<(), crate::native_funding::Error> {
++        self.bytes
++            .try_attach_native_scope_request(scope, ipc)
++            .map_err(Into::into)
++    }
++    pub(crate) fn native_requested_layouts(
++        &self,
++    ) -> Result<[crate::native_funding::RequestedLayout; 3], crate::native_funding::Error> {
++        self.bytes.native_requested_layouts().map_err(Into::into)
++    }
++
++    pub(crate) fn try_attach_native_scope(
++        &self,
++        scope: &crate::native_funding::ScopeRef,
++    ) -> Result<(), crate::native_funding::Error> {
++        self.bytes
++            .try_attach_native_scope(scope)
++            .map_err(Into::into)
++    }
++
+     #[inline]
+     pub fn new() -> ByteStr {
+         ByteStr {
+--- a/src/header/map.rs
++++ b/src/header/map.rs
+@@ -1,5 +1,5 @@
++use std::collections::HashMap;
+ use std::collections::hash_map::RandomState;
+-use std::collections::HashMap;
+ use std::convert::TryFrom;
+ use std::hash::{BuildHasher, Hash, Hasher};
+ use std::iter::{FromIterator, FusedIterator};
+@@ -8,8 +8,8 @@
+ 
+ use crate::Error;
+ 
++use super::HeaderValue;
+ use super::name::{HdrName, HeaderName, InvalidHeaderName};
+-use super::HeaderValue;
+ 
+ pub use self::as_header_name::AsHeaderName;
+ pub use self::into_header_name::IntoHeaderName;
+@@ -77,7 +77,6 @@
+ ///
+ /// assert!(!headers.contains_key(HOST));
+ /// ```
+-#[derive(Clone)]
+ pub struct HeaderMap<T = HeaderValue> {
+     // Used to mask values to get an index
+     mask: Size,
+@@ -85,6 +84,7 @@
+     entries: Vec<Bucket<T>>,
+     extra_values: Vec<ExtraValue<T>>,
+     danger: Danger,
++    native: Option<crate::native_funding::MapFunding>,
+ }
+ 
+ // # Implementation notes
+@@ -150,6 +150,7 @@
+     next: Option<usize>,
+     entries: vec::IntoIter<Bucket<T>>,
+     extra_values: Vec<ExtraValue<T>>,
++    native: Option<crate::native_funding::MapFunding>,
+ }
+ 
+ /// An iterator over `HeaderMap` keys.
+@@ -505,11 +506,132 @@
+             entries: Vec::new(),
+             extra_values: Vec::new(),
+             danger: Danger::Green,
+-        }
+-    }
+-}
+-
++            native: None,
++        }
++    }
++}
++
++impl<T> Drop for HeaderMap<T> {
++    fn drop(&mut self) {
++        let native = self.native.take();
++        let indices = mem::replace(&mut self.indices, Box::new([]));
++        let entries = mem::take(&mut self.entries);
++        let extras = mem::take(&mut self.extra_values);
++        drop(indices);
++        drop(entries);
++        drop(extras);
++        if let Some(native) = native {
++            native.release();
++        }
++    }
++}
++impl<T: Clone> Clone for HeaderMap<T> {
++    fn clone(&self) -> Self {
++        if self.native.is_some() {
++            panic!("funded HeaderMap cloning requires try_clone_native and its original scope")
++        } else {
++            HeaderMap {
++                mask: self.mask,
++                indices: self.indices.clone(),
++                entries: self.entries.clone(),
++                extra_values: self.extra_values.clone(),
++                danger: self.danger.clone(),
++                native: None,
++            }
++        }
++    }
++}
++impl<T: Clone> HeaderMap<T> {
++    fn try_clone_native_backing(&self) -> Result<Self, crate::native_funding::Error> {
++        let funding = self
++            .native
++            .as_ref()
++            .ok_or(crate::native_funding::Error::ScopeMismatch)?;
++        if !funding.ready {
++            return Err(crate::native_funding::Error::ScopeMismatch);
++        }
++        let mut copy = Self::allocate_native(
++            self.indices.len(),
++            self.entries.capacity().max(self.capacity()),
++            self.extra_values.capacity(),
++            &funding.scope,
++        )?;
++        copy.entries.extend(self.entries.iter().cloned());
++        copy.extra_values.extend(self.extra_values.iter().cloned());
++        copy.indices.copy_from_slice(&self.indices);
++        copy.danger = self.danger.clone();
++        Ok(copy)
++    }
++}
+ impl<T> HeaderMap<T> {
++    fn native_layouts(
++        indices: usize,
++        entries: usize,
++        extras: usize,
++    ) -> Result<[std::alloc::Layout; 3], crate::native_funding::Error> {
++        use std::alloc::Layout;
++        Ok([
++            Layout::array::<Pos>(indices).map_err(|_| crate::native_funding::Error::Capacity)?,
++            Layout::array::<Bucket<T>>(entries)
++                .map_err(|_| crate::native_funding::Error::Capacity)?,
++            Layout::array::<ExtraValue<T>>(extras)
++                .map_err(|_| crate::native_funding::Error::Capacity)?,
++        ])
++    }
++    fn allocate_native(
++        raw_cap: usize,
++        entry_cap: usize,
++        extra_cap: usize,
++        scope: &crate::native_funding::ScopeRef,
++    ) -> Result<Self, crate::native_funding::Error> {
++        use crate::native_funding::MapFunding;
++        if raw_cap > MAX_SIZE || (raw_cap != 0 && !raw_cap.is_power_of_two()) {
++            return Err(crate::native_funding::Error::Capacity);
++        }
++        let funding =
++            MapFunding::reserve(scope, Self::native_layouts(raw_cap, entry_cap, extra_cap)?)?;
++        Self::allocate_native_funded(raw_cap, entry_cap, extra_cap, funding)
++    }
++    fn allocate_native_funded(
++        raw_cap: usize,
++        entry_cap: usize,
++        extra_cap: usize,
++        mut funding: crate::native_funding::MapFunding,
++    ) -> Result<Self, crate::native_funding::Error> {
++        use crate::native_funding::exact_vec;
++        // Each allocation uses precisely the layouts named before construction.
++        // Allocation refusal drops no covered backing early: unpublished partial
++        // allocations are destroyed first, then the unused charge is released.
++        let allocation = (|| {
++            let mut indices = exact_vec::<Pos>(raw_cap)?;
++            indices.resize(raw_cap, Pos::none());
++            let entries = exact_vec::<Bucket<T>>(entry_cap)?;
++            let extra_values = exact_vec::<ExtraValue<T>>(extra_cap)?;
++            Ok::<_, crate::native_funding::Error>((
++                indices.into_boxed_slice(),
++                entries,
++                extra_values,
++            ))
++        })();
++        match allocation {
++            Ok((indices, entries, extra_values)) => {
++                funding.ready = true;
++                Ok(HeaderMap {
++                    mask: raw_cap.saturating_sub(1) as Size,
++                    indices,
++                    entries,
++                    extra_values,
++                    danger: Danger::Green,
++                    native: Some(funding),
++                })
++            }
++            Err(error) => {
++                funding.release();
++                Err(error)
++            }
++        }
++    }
++
+     /// Create an empty `HeaderMap` with the specified capacity.
+     ///
+     /// The returned map will allocate internal storage in order to hold about
+@@ -578,6 +700,7 @@
+                 entries: Vec::with_capacity(usable_capacity(raw_cap)),
+                 extra_values: Vec::new(),
+                 danger: Danger::Green,
++                native: None,
+             })
+         }
+     }
+@@ -764,6 +887,9 @@
+         let raw_cap = to_raw_capacity(cap)?;
+ 
+         if raw_cap > self.indices.len() {
++            if self.native.is_some() {
++                return Err(MaxSizeReached::new());
++            }
+             let raw_cap = raw_cap
+                 .checked_next_power_of_two()
+                 .ok_or_else(MaxSizeReached::new)?;
+@@ -1372,6 +1498,10 @@
+     }
+ 
+     fn insert_occupied_mult(&mut self, index: usize, value: T) -> ValueDrain<'_, T> {
++        assert!(
++            self.native.is_none(),
++            "native HeaderMap owning multi-drain requires a separately prepaid output owner"
++        );
+         let old;
+         let links;
+ 
+@@ -1495,7 +1625,13 @@
+             },
+             // Occupied
+             {
+-                append_value(pos, &mut self.entries[pos], &mut self.extra_values, value);
++                append_value(
++                    pos,
++                    &mut self.entries[pos],
++                    &mut self.extra_values,
++                    value,
++                    self.native.is_some(),
++                );
+                 true
+             },
+             // Robinhood
+@@ -1510,7 +1646,7 @@
+     #[inline]
+     fn find<K>(&self, key: &K) -> Option<(usize, usize)>
+     where
+-        K: Hash + Into<HeaderName> + ?Sized,
++        K: Hash + Into<HeaderName>,
+         HeaderName: PartialEq<K>,
+     {
+         if self.entries.is_empty() {
+@@ -1687,7 +1823,9 @@
+         key: HeaderName,
+         value: T,
+     ) -> Result<(), MaxSizeReached> {
+-        if self.entries.len() >= MAX_SIZE {
++        if self.entries.len() >= MAX_SIZE
++            || (self.native.is_some() && self.entries.len() == self.entries.capacity())
++        {
+             return Err(MaxSizeReached::new());
+         }
+ 
+@@ -1776,6 +1914,9 @@
+             }
+         } else if len == self.capacity() {
+             if len == 0 {
++                if self.native.is_some() {
++                    return Err(MaxSizeReached::new());
++                }
+                 let new_raw_cap = 8;
+                 self.mask = 8 - 1;
+                 self.indices = vec![Pos::none(); new_raw_cap].into_boxed_slice();
+@@ -1791,6 +1932,9 @@
+ 
+     #[inline]
+     fn try_grow(&mut self, new_raw_cap: usize) -> Result<(), MaxSizeReached> {
++        if self.native.is_some() {
++            return Err(MaxSizeReached::new());
++        }
+         if new_raw_cap > MAX_SIZE {
+             return Err(MaxSizeReached::new());
+         }
+@@ -2045,11 +2189,12 @@
+     /// assert_eq!(iter.next(), Some((None, "xml".parse().unwrap())));
+     /// assert!(iter.next().is_none());
+     /// ```
+-    fn into_iter(self) -> IntoIter<T> {
++    fn into_iter(mut self) -> IntoIter<T> {
+         IntoIter {
+             next: None,
+-            entries: self.entries.into_iter(),
+-            extra_values: self.extra_values,
++            entries: mem::take(&mut self.entries).into_iter(),
++            extra_values: mem::take(&mut self.extra_values),
++            native: self.native.take(),
+         }
+     }
+ }
+@@ -2288,7 +2433,12 @@
+     entry: &mut Bucket<T>,
+     extra: &mut Vec<ExtraValue<T>>,
+     value: T,
++    native: bool,
+ ) {
++    assert!(
++        !native || extra.len() < extra.capacity(),
++        "native HeaderMap append requires try_reserve_native before growth"
++    );
+     match entry.links {
+         Some(links) => {
+             let idx = extra.len();
+@@ -3205,10 +3355,18 @@
+             }
+         }
+ 
+-        let guard = Guard(self);
+-
+-        // Ensure the iterator is consumed
+-        for _ in guard.0.by_ref() {}
++        {
++            let guard = Guard(self);
++            // Ensure the iterator is consumed
++            for _ in guard.0.by_ref() {}
++        }
++        let entries = mem::replace(&mut self.entries, Vec::new().into_iter());
++        let extras = mem::take(&mut self.extra_values);
++        drop(entries);
++        drop(extras);
++        if let Some(native) = self.native.take() {
++            native.release();
++        }
+     }
+ }
+ 
+@@ -3383,7 +3541,13 @@
+     pub fn append(&mut self, value: T) {
+         let idx = self.index;
+         let entry = &mut self.map.entries[idx];
+-        append_value(idx, entry, &mut self.map.extra_values, value);
++        append_value(
++            idx,
++            entry,
++            &mut self.map.extra_values,
++            value,
++            self.map.native.is_some(),
++        );
+     }
+ 
+     /// Remove the entry from the map.
+@@ -3445,6 +3609,10 @@
+     /// The key and all values associated with the entry are removed and
+     /// returned.
+     pub fn remove_entry_mult(self) -> (HeaderName, ValueDrain<'a, T>) {
++        assert!(
++            self.map.native.is_none(),
++            "native HeaderMap owning multi-drain requires a separately prepaid output owner"
++        );
+         let raw_links = self.map.raw_links();
+         let extra_values = &mut self.map.extra_values;
+ 
+@@ -4041,3 +4209,454 @@
+     map.try_append("a", HeaderValue::from_static("b")).unwrap();
+     assert_eq!(map.keys().count(), map.keys_len());
+ }
++
++// Native source APIs are restricted to the actual HTTP HeaderValue family.
++// Arbitrary generic T constructors and cloned model heaps are not quoted here.
++impl HeaderMap<HeaderValue> {
++    /// Read the exact same native constructor's private backing family without
++    /// creating a map, allocation, scope, payment or source permission.
++    pub fn native_capacity_requested_layouts(
++        keys: usize,
++        extra_values: usize,
++    ) -> Result<[crate::native_funding::RequestedLayout; 4], crate::native_funding::Error> {
++        let raw = Self::native_raw_capacity(keys)?;
++        if raw > MAX_SIZE {
++            return Err(crate::native_funding::Error::Capacity);
++        }
++        Ok(crate::native_funding::map_requested_layouts(Self::native_layouts(
++            raw, usable_capacity(raw), extra_values)?,
++        ))
++    }
++
++    fn native_raw_capacity(keys: usize) -> Result<usize, crate::native_funding::Error> {
++        if keys == 0 {
++            Ok(0)
++        } else {
++            to_raw_capacity(keys)
++                .map_err(|_| crate::native_funding::Error::Capacity)?
++                .checked_next_power_of_two()
++                .ok_or(crate::native_funding::Error::Capacity)
++        }
++    }
++
++    /// Allocate exact private header backings after same-original payment.
++    pub fn try_with_native_capacity(
++        keys: usize,
++        extra_values: usize,
++        scope: &crate::native_funding::ScopeRef,
++    ) -> Result<Self, crate::native_funding::Error> {
++        let raw = Self::native_raw_capacity(keys)?;
++        Self::allocate_native(raw, usable_capacity(raw), extra_values, scope)
++    }
++
++    /// Only the audited fixed metadata role supplies this constructor witness.
++    /// Source/role validation precedes the same exact existing allocator.
++    pub fn try_with_native_metadata_capacity_request(
++        keys: usize,
++        extras: usize,
++        scope: &crate::native_funding::ScopeRef,
++        source: bytes::native_funding::SourceAllocationRequest<'_>,
++    ) -> Result<Self, crate::native_funding::Error> {
++        let raw = Self::native_raw_capacity(keys)?;
++        if raw > MAX_SIZE {
++            return Err(crate::native_funding::Error::Capacity);
++        }
++        let entries = usable_capacity(raw);
++        let funding = crate::native_funding::MapFunding::reserve_metadata(
++            scope,
++            Self::native_layouts(raw, entries, extras)?,
++            source,
++        )?;
++        Self::allocate_native_funded(raw, entries, extras, funding)
++    }
++
++    /// Read-only strict map/name/value ownership check with no payment,
++    /// attachment or adoption. Static values do not satisfy native byte copies.
++    pub fn has_only_native_scope(&self, scope: &crate::native_funding::ScopeRef) -> bool {
++        match self.native.as_ref() {
++            Some(native) if native.ready && native.scope.is_same_scope(scope) => {},
++            _ => return false,
++        }
++        self.entries.iter().all(|entry| entry.key.has_only_native_scope(scope) && entry.value.has_only_native_scope(scope))
++            && self.extra_values.iter().all(|entry| entry.value.has_only_native_scope(scope))
++    }
++    /// Verify all actual values against this exact original, retaining aliases.
++    pub fn validate_native_scope(
++        &self,
++        scope: &crate::native_funding::ScopeRef,
++    ) -> Result<(), crate::native_funding::Error> {
++        let native = self
++            .native
++            .as_ref()
++            .ok_or(crate::native_funding::Error::ScopeMismatch)?;
++        if !native.ready || !native.scope.is_same_scope(scope) {
++            return Err(crate::native_funding::Error::ScopeMismatch);
++        }
++        for entry in &self.entries {
++            entry.key.try_attach_native_scope(scope)?;
++            entry.value.try_attach_native_scope(scope)?;
++        }
++        for value in &self.extra_values {
++            value.value.try_attach_native_scope(scope)?;
++        }
++        Ok(())
++    }
++
++    /// Copy each value/name into new prior-paid backing and private map arrays.
++    /// This is not adoption or payment of an unknown old alias.
++    pub fn try_copy_native(
++        &self,
++        scope: &crate::native_funding::ScopeRef,
++    ) -> Result<Self, crate::native_funding::Error> {
++        let mut copy = Self::allocate_native(
++            self.indices.len(),
++            self.entries.capacity().max(self.capacity()),
++            self.extra_values.capacity(),
++            scope,
++        )?;
++        for entry in &self.entries {
++            copy.entries.push(Bucket {
++                hash: entry.hash,
++                key: entry.key.try_copy_native(scope)?,
++                value: entry.value.try_copy_native(scope)?,
++                links: entry.links,
++            });
++        }
++        for extra in &self.extra_values {
++            copy.extra_values.push(ExtraValue {
++                value: extra.value.try_copy_native(scope)?,
++                prev: extra.prev,
++                next: extra.next,
++            });
++        }
++        copy.indices.copy_from_slice(&self.indices);
++        copy.danger = self.danger.clone();
++        Ok(copy)
++    }
++
++    /// Copy a whole map using the actual caller's separately classified field
++    /// constructors. Returned fields must preserve exact names, bytes,
++    /// sensitivity and this source scope; no generic IPC default is selected.
++    pub fn try_copy_native_with<N, V>(
++        &self,
++        scope: &crate::native_funding::ScopeRef,
++        mut name: N,
++        mut value: V,
++    ) -> Result<Self, crate::native_funding::Error>
++    where
++        N: FnMut(
++            &HeaderName,
++            &crate::native_funding::ScopeRef,
++        ) -> Result<HeaderName, crate::native_funding::Error>,
++        V: FnMut(
++            &HeaderValue,
++            &crate::native_funding::ScopeRef,
++        ) -> Result<HeaderValue, crate::native_funding::Error>,
++    {
++        let mut copy = Self::allocate_native(
++            self.indices.len(),
++            self.entries.capacity().max(self.capacity()),
++            self.extra_values.capacity(),
++            scope,
++        )?;
++        for entry in &self.entries {
++            let copied_name = name(&entry.key, scope)?;
++            let copied_value = value(&entry.value, scope)?;
++            Self::validate_native_field_copy(
++                &entry.key,
++                &entry.value,
++                &copied_name,
++                &copied_value,
++                scope,
++            )?;
++            copy.entries.push(Bucket {
++                hash: entry.hash,
++                key: copied_name,
++                value: copied_value,
++                links: entry.links,
++            });
++        }
++        for extra in &self.extra_values {
++            let copied = value(&extra.value, scope)?;
++            if copied != extra.value || copied.is_sensitive() != extra.value.is_sensitive() {
++                return Err(crate::native_funding::Error::ScopeMismatch);
++            }
++            copied.try_attach_native_scope(scope)?;
++            copy.extra_values.push(ExtraValue {
++                value: copied,
++                prev: extra.prev,
++                next: extra.next,
++            });
++        }
++        copy.indices.copy_from_slice(&self.indices);
++        copy.danger = self.danger.clone();
++        Ok(copy)
++    }
++
++    fn validate_native_field_copy(
++        name: &HeaderName,
++        value: &HeaderValue,
++        copied_name: &HeaderName,
++        copied_value: &HeaderValue,
++        scope: &crate::native_funding::ScopeRef,
++    ) -> Result<(), crate::native_funding::Error> {
++        if copied_name != name
++            || copied_value != value
++            || copied_value.is_sensitive() != value.is_sensitive()
++        {
++            return Err(crate::native_funding::Error::ScopeMismatch);
++        }
++        copied_name.try_attach_native_scope(scope)?;
++        copied_value.try_attach_native_scope(scope)?;
++        Ok(())
++    }
++
++    /// Adopt real existing arrays before their first native use, with explicit
++    /// source-caller field constructors instead of an inferred IPC policy.
++    ///
++    /// # Safety
++    /// The same source-proven ordinary non-HDFS origin/first-use obligations as
++    /// try_adopt_native apply to these exact arrays. The callbacks must prepay
++    /// all new copies and their controls before construction; a descriptor or
++    /// an identical result is not proof of their correct source classification.
++    pub unsafe fn try_adopt_native_with<N, V>(
++        &mut self,
++        scope: &crate::native_funding::ScopeRef,
++        mut name: N,
++        mut value: V,
++    ) -> Result<(), crate::native_funding::Error>
++    where
++        N: FnMut(
++            &HeaderName,
++            &crate::native_funding::ScopeRef,
++        ) -> Result<HeaderName, crate::native_funding::Error>,
++        V: FnMut(
++            &HeaderValue,
++            &crate::native_funding::ScopeRef,
++        ) -> Result<HeaderValue, crate::native_funding::Error>,
++    {
++        match self.native.as_ref() {
++            Some(native) if !native.scope.is_same_scope(scope) => {
++                return Err(crate::native_funding::Error::ScopeMismatch);
++            }
++            Some(native) if native.ready => return self.validate_native_scope(scope),
++            Some(_) => {}
++            None => {
++                let layouts = Self::native_layouts(
++                    self.indices.len(),
++                    self.entries.capacity(),
++                    self.extra_values.capacity(),
++                )?;
++                self.native = Some(crate::native_funding::MapFunding::reserve(scope, layouts)?);
++            }
++        }
++        for entry in &mut self.entries {
++            let copied_name = name(&entry.key, scope)?;
++            let copied_value = value(&entry.value, scope)?;
++            Self::validate_native_field_copy(
++                &entry.key,
++                &entry.value,
++                &copied_name,
++                &copied_value,
++                scope,
++            )?;
++            entry.key = copied_name;
++            entry.value = copied_value;
++        }
++        for extra in &mut self.extra_values {
++            let copied = value(&extra.value, scope)?;
++            if copied != extra.value || copied.is_sensitive() != extra.value.is_sensitive() {
++                return Err(crate::native_funding::Error::ScopeMismatch);
++            }
++            copied.try_attach_native_scope(scope)?;
++            extra.value = copied;
++        }
++        self.native
++            .as_mut()
++            .expect("actual adopted map custodian")
++            .ready = true;
++        Ok(())
++    }
++
++    /// Adopt actual existing map capacities before their first native use.
++    ///
++    /// # Safety
++    /// The caller proves these exact private backings were created solely by
++    /// ordinary non-HDFS activity and have never been used unpaid by this native
++    /// operation. An amount or a later descriptor is not that proof. Dynamic old
++    /// names/values are explicitly replaced by new prepaid copies; this does not
++    /// retroactively admit or invoice unknown ordinary Bytes aliases.
++    pub unsafe fn try_adopt_native(
++        &mut self,
++        scope: &crate::native_funding::ScopeRef,
++    ) -> Result<(), crate::native_funding::Error> {
++        match self.native.as_ref() {
++            Some(native) if !native.scope.is_same_scope(scope) => {
++                return Err(crate::native_funding::Error::ScopeMismatch);
++            }
++            Some(native) if native.ready => return self.validate_native_scope(scope),
++            Some(_) => {}
++            None => {
++                let layouts = Self::native_layouts(
++                    self.indices.len(),
++                    self.entries.capacity(),
++                    self.extra_values.capacity(),
++                )?;
++                self.native = Some(crate::native_funding::MapFunding::reserve(scope, layouts)?);
++            }
++        }
++        // A refusal preserves the attached real map custodian and every charge.
++        // ready stays false, so partial adoption cannot enter native publication.
++        for entry in &mut self.entries {
++            let key = entry.key.try_copy_native(scope)?;
++            let value = entry.value.try_copy_native(scope)?;
++            entry.key = key;
++            entry.value = value;
++        }
++        for value in &mut self.extra_values {
++            value.value = value.value.try_copy_native(scope)?;
++        }
++        self.native
++            .as_mut()
++            .expect("actual adopted map owner")
++            .ready = true;
++        Ok(())
++    }
++
++    pub(crate) fn matches_native_layouts(actual: &[crate::native_funding::RequestedLayout],
++    ) -> bool {
++        use crate::native_funding::Role;
++        use std::alloc::Layout;
++        fn capacity<T>(layout: Layout) -> Option<usize> {
++            let element = mem::size_of::<T>();
++            if element == 0 {
++                return None;
++            }
++            let count = layout.size() / element;
++            match Layout::array::<T>(count) {
++                Ok(expected) if expected == layout => Some(count),
++                _ => None,
++            }
++        }
++        if actual.len() != 4
++            || actual[..3].iter().any(|item| item.role != Role::Backing)
++            || actual[3].role != Role::Invoice
++            || !crate::native_funding::matches_map_invoice_layout(actual[3].layout)
++        {
++            return false;
++        }
++        let raw = match capacity::<Pos>(actual[0].layout) {
++            Some(raw) if raw <= MAX_SIZE && (raw == 0 || raw.is_power_of_two()) => raw,
++            _ => return false,
++        };
++        let entries = match capacity::<Bucket<HeaderValue>>(actual[1].layout) {
++            Some(entries) => entries,
++            None => return false,
++        };
++        if entries < usable_capacity(raw) || (raw == 0 && entries != 0) {
++            return false;
++        }
++        capacity::<ExtraValue<HeaderValue>>(actual[2].layout).is_some()
++    }
++
++    /// Reserve a complete new private backing before growth, while old backing
++    /// remains fully charged. No unspecified Vec reserve capacity is used.
++    pub fn try_reserve_native(
++        &mut self,
++        additional_keys: usize,
++        additional_values: usize,
++        scope: &crate::native_funding::ScopeRef,
++    ) -> Result<(), crate::native_funding::Error> {
++        self.validate_native_scope(scope)?;
++        let needed_keys = self
++            .entries
++            .len()
++            .checked_add(additional_keys)
++            .ok_or(crate::native_funding::Error::Capacity)?;
++        let needed_extras = self
++            .extra_values
++            .len()
++            .checked_add(additional_values)
++            .ok_or(crate::native_funding::Error::Capacity)?;
++        let raw = if needed_keys == 0 {
++            0
++        } else {
++            to_raw_capacity(needed_keys)
++                .map_err(|_| crate::native_funding::Error::Capacity)?
++                .checked_next_power_of_two()
++                .ok_or(crate::native_funding::Error::Capacity)?
++        };
++        let mut raw = raw.max(self.indices.len());
++        let yellow_growth = self.danger.is_yellow()
++            && self.entries.len() * LOAD_FACTOR_THRESHOLD >= self.indices.len();
++        if yellow_growth {
++            raw = raw
++                .checked_mul(2)
++                .ok_or(crate::native_funding::Error::Capacity)?;
++        }
++        if raw == self.indices.len()
++            && needed_keys <= self.entries.capacity()
++            && needed_extras <= self.extra_values.capacity()
++        {
++            return Ok(());
++        }
++        let entries = usable_capacity(raw)
++            .max(needed_keys)
++            .max(self.entries.capacity());
++        let extras = needed_extras.max(self.extra_values.capacity());
++        let mut replacement = Self::allocate_native(raw, entries, extras, scope)?;
++        replacement.entries.append(&mut self.entries);
++        replacement.extra_values.append(&mut self.extra_values);
++        replacement.danger = self.danger.clone();
++        if yellow_growth {
++            // This prepaid replacement already performs try_reserve_one's
++            // Yellow-to-Green growth. Do not ask its next insertion to grow
++            // the newly paid arrays again through the ordinary path.
++            replacement.danger.set_green();
++        }
++        replacement.rebuild();
++        let old = mem::replace(self, replacement);
++        // Old arrays and their invoice/controller are physically freed together.
++        drop(old);
++        Ok(())
++    }
++
++    /// Checked insertion; all source-controlled inputs must already be native
++    /// funded or allocation-free standard/static values.
++    pub fn try_insert_native(
++        &mut self,
++        name: HeaderName,
++        value: HeaderValue,
++        scope: &crate::native_funding::ScopeRef,
++    ) -> Result<Option<HeaderValue>, crate::native_funding::Error> {
++        name.try_attach_native_scope(scope)?;
++        value.try_attach_native_scope(scope)?;
++        self.try_reserve_native(1, 0, scope)?;
++        self.try_insert(name, value)
++            .map_err(|_| crate::native_funding::Error::Capacity)
++    }
++
++    /// Checked append with prior payment for any new private extra-value array.
++    pub fn try_append_native(
++        &mut self,
++        name: HeaderName,
++        value: HeaderValue,
++        scope: &crate::native_funding::ScopeRef,
++    ) -> Result<bool, crate::native_funding::Error> {
++        name.try_attach_native_scope(scope)?;
++        value.try_attach_native_scope(scope)?;
++        self.try_reserve_native(1, 1, scope)?;
++        self.try_append(name, value)
++            .map_err(|_| crate::native_funding::Error::Capacity)
++    }
++
++    /// Checked owning map clone; exact new map backing is paid first, while
++    /// header aliases keep their independent original Bytes payments.
++    pub fn try_clone_native(
++        &self,
++        scope: &crate::native_funding::ScopeRef,
++    ) -> Result<Self, crate::native_funding::Error> {
++        self.validate_native_scope(scope)?;
++        self.try_clone_native_backing()
++    }
++}
+--- a/src/header/name.rs
++++ b/src/header/name.rs
+@@ -1109,6 +1109,154 @@
+ }
+ 
+ impl HeaderName {
++    /// Validate and normalize with same-original payment before native backing.
++    pub fn try_from_native_bytes(
++        src: &[u8],
++        scope: &crate::native_funding::ScopeRef,
++    ) -> Result<Self, crate::native_funding::Error> {
++        let mut storage = uninit_u8_array();
++        let parsed = parse_hdr(src, &mut storage, &HEADER_CHARS)
++            .map_err(|_| crate::native_funding::Error::InvalidName)?;
++        match parsed.inner {
++            Repr::Standard(standard) => Ok(standard.into()),
++            Repr::Custom(MaybeLower { buf, lower }) => {
++                let mut bytes = BytesMut::try_with_native_capacity(buf.len(), scope)?;
++                for &byte in buf {
++                    let normalized = if lower {
++                        byte
++                    } else {
++                        HEADER_CHARS[byte as usize]
++                    };
++                    if normalized == 0 {
++                        return Err(crate::native_funding::Error::InvalidName);
++                    }
++                    bytes.extend_from_slice(&[normalized]);
++                }
++                let text = unsafe { ByteStr::from_utf8_unchecked(bytes.freeze()) };
++                Ok(Custom(text).into())
++            }
++        }
++    }
++    /// Normalize using explicit source IPC attribution for each new backing.
++    pub fn try_from_native_bytes_request(
++        src: &[u8],
++        scope: &crate::native_funding::ScopeRef,
++        ipc: crate::native_funding::IpcCharge<'_>,
++    ) -> Result<Self, crate::native_funding::Error> {
++        let mut storage = uninit_u8_array();
++        let parsed = parse_hdr(src, &mut storage, &HEADER_CHARS)
++            .map_err(|_| crate::native_funding::Error::InvalidName)?;
++        match parsed.inner {
++            Repr::Standard(standard) => Ok(standard.into()),
++            Repr::Custom(MaybeLower { buf, lower }) => {
++                let mut bytes = BytesMut::try_with_native_capacity_request(buf.len(), scope, ipc)?;
++                for &byte in buf {
++                    let normalized = if lower {
++                        byte
++                    } else {
++                        HEADER_CHARS[byte as usize]
++                    };
++                    if normalized == 0 {
++                        return Err(crate::native_funding::Error::InvalidName);
++                    }
++                    bytes.extend_from_slice(&[normalized]);
++                }
++                let text = unsafe { ByteStr::from_utf8_unchecked(bytes.freeze()) };
++                Ok(Custom(text).into())
++            }
++        }
++    }
++    /// Consume only already-native-owned lowercase bytes. This allocates no
++    /// new backing and never adopts an ordinary/foreign alias or normalizes IO.
++    pub fn try_from_owned_native_lowercase_bytes(
++        bytes: Bytes,
++        scope: &crate::native_funding::ScopeRef,
++    ) -> Result<Self, crate::native_funding::Error> {
++        if !bytes.is_native_funded() || !bytes.has_only_native_scope(scope) {
++            return Err(crate::native_funding::Error::ScopeMismatch);
++        }
++        if bytes.iter().any(|byte| byte.is_ascii_uppercase()) {
++            return Err(crate::native_funding::Error::InvalidName);
++        }
++        let mut storage = uninit_u8_array();
++        let parsed = parse_hdr(&bytes, &mut storage, &HEADER_CHARS)
++            .map_err(|_| crate::native_funding::Error::InvalidName)?;
++        match parsed.inner {
++            Repr::Standard(standard) => Ok(standard.into()),
++            Repr::Custom(MaybeLower { lower: true, .. }) => {
++                let text = unsafe { ByteStr::from_utf8_unchecked(bytes) };
++                Ok(Custom(text).into())
++            }
++            _ => Err(crate::native_funding::Error::InvalidName),
++        }
++    }
++    /// Parse a lowercase HTTP/2 name with explicit original IPC attribution.
++    /// Uppercase and invalid token bytes refuse before any native constructor;
++    /// unlike the general native constructor this never normalizes peer input.
++    pub fn try_from_native_lowercase_bytes_request(
++        src: &[u8],
++        scope: &crate::native_funding::ScopeRef,
++        ipc: crate::native_funding::IpcCharge<'_>,
++    ) -> Result<Self, crate::native_funding::Error> {
++        if src.iter().any(|byte| HEADER_CHARS_H2[*byte as usize] == 0) {
++            return Err(crate::native_funding::Error::InvalidName);
++        }
++        Self::try_from_native_bytes_request(src, scope, ipc)
++    }
++    /// Copy with explicit source IPC attribution for the new normalized backing.
++    pub fn try_copy_native_request(
++        &self,
++        scope: &crate::native_funding::ScopeRef,
++        ipc: crate::native_funding::IpcCharge<'_>,
++    ) -> Result<Self, crate::native_funding::Error> {
++        Self::try_from_native_bytes_request(self.as_str().as_bytes(), scope, ipc)
++    }
++    /// Exact dynamic already-funded layouts, or no builtin standard-name heap.
++    pub fn native_requested_layouts(
++        &self,
++    ) -> Result<Option<[crate::native_funding::RequestedLayout; 3]>, crate::native_funding::Error>
++    {
++        match &self.inner {
++            Repr::Standard(_) => Ok(None),
++            Repr::Custom(custom) => custom.0.native_requested_layouts().map(Some),
++        }
++    }
++    /// Attach explicit source shares of the complete actual dynamic backing.
++    pub fn try_attach_native_scope_request(
++        &self,
++        scope: &crate::native_funding::ScopeRef,
++        ipc: crate::native_funding::IpcCharge<'_>,
++    ) -> Result<(), crate::native_funding::Error> {
++        match &self.inner {
++            Repr::Standard(_) => Ok(()),
++            Repr::Custom(custom) => custom.0.try_attach_native_scope_request(scope, ipc),
++        }
++    }
++    /// Copy a dynamic name through the prior-paid native constructor.
++    pub fn try_copy_native(
++        &self,
++        scope: &crate::native_funding::ScopeRef,
++    ) -> Result<Self, crate::native_funding::Error> {
++        Self::try_from_native_bytes(self.as_str().as_bytes(), scope)
++    }
++    /// Read-only exclusive ownership check. Builtin names are allocation-free;
++    /// custom ordinary, foreign or mixed aliases refuse without attachment.
++    pub fn has_only_native_scope(&self, scope: &crate::native_funding::ScopeRef) -> bool {
++        match &self.inner {
++            Repr::Standard(_) => true,
++            Repr::Custom(custom) => custom.0.has_only_native_scope(scope),
++        }
++    }
++    /// Attach full actual native dynamic backing, or an allocation-free standard.
++    pub fn try_attach_native_scope(
++        &self,
++        scope: &crate::native_funding::ScopeRef,
++    ) -> Result<(), crate::native_funding::Error> {
++        match &self.inner {
++            Repr::Standard(_) => Ok(()),
++            Repr::Custom(custom) => custom.0.try_attach_native_scope(scope),
++        }
++    }
+     /// Converts a slice of bytes to an HTTP header name.
+     ///
+     /// This function normalizes the input.
+@@ -1857,7 +2005,7 @@
+     #[should_panic]
+     fn test_from_static_custom_long_symbol() {
+         HeaderName::from_static(
+-            "longer-than-63--thisheader{}{}{}{}islongerthansixtythreecharactersandthushandleddifferent"
++            "longer-than-63--thisheader{}{}{}{}islongerthansixtythreecharactersandthushandleddifferent",
+         );
+     }
+ 
+--- a/src/header/value.rs
++++ b/src/header/value.rs
+@@ -22,6 +22,7 @@
+ pub struct HeaderValue {
+     inner: Bytes,
+     is_sensitive: bool,
++    native_static: bool,
+ }
+ 
+ /// A possible error when converting a `HeaderValue` from a string or byte
+@@ -40,6 +41,101 @@
+ }
+ 
+ impl HeaderValue {
++    /// Validate and pay the actual Bytes backing/controls before copying a value.
++    pub fn try_from_native_bytes(
++        src: &[u8],
++        scope: &crate::native_funding::ScopeRef,
++    ) -> Result<Self, crate::native_funding::Error> {
++        if src.iter().any(|&byte| !is_valid(byte)) {
++            return Err(crate::native_funding::Error::InvalidValue);
++        }
++        let bytes = BytesMut::try_copy_native(src, scope)?.freeze();
++        Ok(HeaderValue {
++            inner: bytes,
++            is_sensitive: false,
++            native_static: false,
++        })
++    }
++    /// Construct with explicit source IPC portions for the exact new backing.
++    pub fn try_from_native_bytes_request(
++        src: &[u8],
++        scope: &crate::native_funding::ScopeRef,
++        ipc: crate::native_funding::IpcCharge<'_>,
++    ) -> Result<Self, crate::native_funding::Error> {
++        if src.iter().any(|&byte| !is_valid(byte)) {
++            return Err(crate::native_funding::Error::InvalidValue);
++        }
++        let inner = BytesMut::try_copy_native_request(src, scope, ipc)?.freeze();
++        Ok(HeaderValue {
++            inner,
++            is_sensitive: false,
++            native_static: false,
++        })
++    }
++    /// Copy with explicit source attribution, without adopting an old alias.
++    pub fn try_copy_native_request(
++        &self,
++        scope: &crate::native_funding::ScopeRef,
++        ipc: crate::native_funding::IpcCharge<'_>,
++    ) -> Result<Self, crate::native_funding::Error> {
++        let mut value = Self::try_from_native_bytes_request(self.as_bytes(), scope, ipc)?;
++        value.is_sensitive = self.is_sensitive;
++        Ok(value)
++    }
++    /// Exact actual already-funded backing/control layouts, or no static heap.
++    pub fn native_requested_layouts(
++        &self,
++    ) -> Result<Option<[crate::native_funding::RequestedLayout; 3]>, crate::native_funding::Error>
++    {
++        if self.native_static {
++            return Ok(None);
++        }
++        self.inner
++            .native_requested_layouts()
++            .map(Some)
++            .map_err(Into::into)
++    }
++    /// Attach with source-selected shares of the full actual immutable backing.
++    pub fn try_attach_native_scope_request(
++        &self,
++        scope: &crate::native_funding::ScopeRef,
++        ipc: crate::native_funding::IpcCharge<'_>,
++    ) -> Result<(), crate::native_funding::Error> {
++        if self.native_static {
++            return Ok(());
++        }
++        self.inner
++            .try_attach_native_scope_request(scope, ipc)
++            .map_err(Into::into)
++    }
++    /// Make a separately paid copy without adopting an unknown ordinary alias.
++    pub fn try_copy_native(
++        &self,
++        scope: &crate::native_funding::ScopeRef,
++    ) -> Result<Self, crate::native_funding::Error> {
++        let mut value = Self::try_from_native_bytes(self.as_bytes(), scope)?;
++        value.is_sensitive = self.is_sensitive;
++        Ok(value)
++    }
++    /// Read-only exclusive native byte ownership. Static values return false:
++    /// this strict check requires an actual independently paid native copy.
++    /// Allocation-free static values remain valid in the other existing APIs.
++    pub fn has_only_native_scope(&self, scope: &crate::native_funding::ScopeRef) -> bool {
++        self.inner.is_native_funded() && self.inner.has_only_native_scope(scope)
++    }
++    /// Attach this original to full actual already-funded backing, not length.
++    pub fn try_attach_native_scope(
++        &self,
++        scope: &crate::native_funding::ScopeRef,
++    ) -> Result<(), crate::native_funding::Error> {
++        if self.native_static {
++            return Ok(());
++        }
++        self.inner
++            .try_attach_native_scope(scope)
++            .map_err(Into::into)
++    }
++
+     /// Convert a static string to a `HeaderValue`.
+     ///
+     /// This function will not perform any copying, however the string is
+@@ -72,6 +168,7 @@
+         HeaderValue {
+             inner: Bytes::from_static(bytes),
+             is_sensitive: false,
++            native_static: true,
+         }
+     }
+ 
+@@ -194,6 +291,7 @@
+                 return HeaderValue {
+                     inner: src,
+                     is_sensitive: false,
++                    native_static: false,
+                 };
+             });
+ 
+@@ -201,6 +299,7 @@
+             HeaderValue {
+                 inner: src,
+                 is_sensitive: false,
++                native_static: false,
+             }
+         }
+     }
+@@ -221,6 +320,7 @@
+         Ok(HeaderValue {
+             inner: into(src),
+             is_sensitive: false,
++            native_static: false,
+         })
+     }
+ 
+@@ -388,6 +488,7 @@
+         HeaderValue {
+             inner: h.into_bytes(),
+             is_sensitive: false,
++            native_static: false,
+         }
+     }
+ }
+@@ -401,6 +502,7 @@
+                 HeaderValue {
+                     inner: buf.freeze(),
+                     is_sensitive: false,
++            native_static: false,
+                 }
+             }
+         }
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -208,3 +208,6 @@
+         assert_send_sync::<Response<()>>();
+     }
+ }
++
++/// Original-paid, source-qualified HTTP backing APIs.
++pub mod native_funding;
+--- a/src/method.rs
++++ b/src/method.rs
+@@ -93,6 +93,52 @@
+ 
+     /// TRACE
+     pub const TRACE: Method = Method(Trace);
++
++    /// Construct a method with explicit same-original IPC attribution.
++    /// Standard and inline extension methods allocate nothing. Long extensions
++    /// validate every token byte before constructing their paid Bytes backing.
++    pub fn try_from_native_bytes_request(
++        src: &[u8],
++        scope: &crate::native_funding::ScopeRef,
++        ipc: crate::native_funding::IpcCharge<'_>,
++    ) -> Result<Self, crate::native_funding::Error> {
++        if src.len() <= InlineExtension::MAX {
++            Self::from_bytes(src).map_err(|_| crate::native_funding::Error::InvalidMethod)
++        } else {
++            extension::AllocatedExtension::new_native(src, scope, ipc)
++                .map(|extension| Method(ExtensionAllocated(extension)))
++        }
++    }
++    /// Copy this method into separately paid backing where backing is required.
++    pub fn try_copy_native_request(
++        &self,
++        scope: &crate::native_funding::ScopeRef,
++        ipc: crate::native_funding::IpcCharge<'_>,
++    ) -> Result<Self, crate::native_funding::Error> {
++        Self::try_from_native_bytes_request(self.as_str().as_bytes(), scope, ipc)
++    }
++    /// Quote complete already-funded long-extension backing; inline and standard
++    /// methods return None. Unknown ordinary long-extension backing refuses.
++    pub fn native_requested_layouts(
++        &self,
++    ) -> Result<Option<[crate::native_funding::RequestedLayout; 3]>, crate::native_funding::Error> {
++        match &self.0 {
++            ExtensionAllocated(extension) => extension.native_requested_layouts(),
++            _ => Ok(None),
++        }
++    }
++    /// Attach explicit original shares to known paid backing; never adopts an
++    /// ordinary long-method Box or derives IPC from a method's visible length.
++    pub fn try_attach_native_scope_request(
++        &self,
++        scope: &crate::native_funding::ScopeRef,
++        ipc: crate::native_funding::IpcCharge<'_>,
++    ) -> Result<(), crate::native_funding::Error> {
++        match &self.0 {
++            ExtensionAllocated(extension) => extension.try_attach_native_scope_request(scope, ipc),
++            _ => Ok(()),
++        }
++    }
+ 
+     /// Converts a slice of bytes to an HTTP method.
+     pub fn from_bytes(src: &[u8]) -> Result<Method, InvalidMethod> {
+@@ -326,9 +372,28 @@
+     // Invariant: the first self.1 bytes of self.0 are valid UTF-8.
+     pub struct InlineExtension([u8; InlineExtension::MAX], u8);
+ 
+-    #[derive(Clone, PartialEq, Eq, Hash)]
+-    // Invariant: self.0 contains valid UTF-8.
+-    pub struct AllocatedExtension(Box<[u8]>);
++    #[derive(Clone)]
++    // Invariant: either storage variant contains valid UTF-8.
++    pub struct AllocatedExtension(AllocatedStorage);
++
++    #[derive(Clone)]
++    enum AllocatedStorage {
++        Ordinary(Box<[u8]>),
++        Native(bytes::Bytes),
++    }
++    impl PartialEq for AllocatedExtension {
++        fn eq(&self, other: &Self) -> bool {
++            self.as_str().as_bytes() == other.as_str().as_bytes()
++        }
++    }
++    impl Eq for AllocatedExtension {}
++    impl std::hash::Hash for AllocatedExtension {
++        fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
++            // Preserve the original Box<[u8]> slice hash exactly, including
++            // its length prefix; storage/payment never changes method identity.
++            std::hash::Hash::hash(self.as_str().as_bytes(), state);
++        }
++    }
+ 
+     impl InlineExtension {
+         // Method::from_bytes() assumes this is at least 7
+@@ -360,13 +425,45 @@
+ 
+             // Invariant: data is exactly src.len() long and write_checked
+             // ensures that the first src.len() bytes of data are valid UTF-8.
+-            Ok(AllocatedExtension(data.into_boxed_slice()))
+-        }
+-
++            Ok(AllocatedExtension(AllocatedStorage::Ordinary(data.into_boxed_slice())))
++        }
++
++        pub fn new_native(
++            src: &[u8],
++            scope: &crate::native_funding::ScopeRef,
++            ipc: crate::native_funding::IpcCharge<'_>,
++        ) -> Result<Self, crate::native_funding::Error> {
++            if src.iter().any(|byte| METHOD_CHARS[*byte as usize] == 0) {
++                return Err(crate::native_funding::Error::InvalidMethod);
++            }
++            let bytes = bytes::BytesMut::try_copy_native_request(src, scope, ipc)?.freeze();
++            Ok(Self(AllocatedStorage::Native(bytes)))
++        }
++        pub fn native_requested_layouts(
++            &self,
++        ) -> Result<Option<[crate::native_funding::RequestedLayout; 3]>, crate::native_funding::Error> {
++            match &self.0 {
++                AllocatedStorage::Ordinary(_) => Err(crate::native_funding::Error::ScopeMismatch),
++                AllocatedStorage::Native(bytes) => bytes.native_requested_layouts().map(Some).map_err(Into::into),
++            }
++        }
++        pub fn try_attach_native_scope_request(
++            &self,
++            scope: &crate::native_funding::ScopeRef,
++            ipc: crate::native_funding::IpcCharge<'_>,
++        ) -> Result<(), crate::native_funding::Error> {
++            match &self.0 {
++                AllocatedStorage::Ordinary(_) => Err(crate::native_funding::Error::ScopeMismatch),
++                AllocatedStorage::Native(bytes) => bytes.try_attach_native_scope_request(scope, ipc).map_err(Into::into),
++            }
++        }
+         pub fn as_str(&self) -> &str {
+-            // Safety: the invariant of AllocatedExtension ensures that self.0
+-            // contains valid UTF-8.
+-            unsafe { str::from_utf8_unchecked(&self.0) }
++            let bytes = match &self.0 {
++                AllocatedStorage::Ordinary(bytes) => bytes.as_ref(),
++                AllocatedStorage::Native(bytes) => bytes.as_ref(),
++            };
++            // Safety: both constructors validate the same method token table.
++            unsafe { str::from_utf8_unchecked(bytes) }
+         }
+     }
+ 
+--- a/src/request.rs
++++ b/src/request.rs
+@@ -159,6 +159,10 @@
+ /// The HTTP request head consists of a method, uri, version, and a set of
+ /// header fields.
+ #[derive(Clone)]
++// The original private sentinel already forbids external construction and
++// exhaustive patterns. Preserve every field and make that existing intent explicit.
++// Preserve the published private sentinel and exact public field layout.
++#[allow(clippy::manual_non_exhaustive)]
+ pub struct Parts {
+     /// The request's method
+     pub method: Method,
+--- a/src/response.rs
++++ b/src/response.rs
+@@ -181,6 +181,10 @@
+ /// The HTTP response head consists of a status, version, and a set of
+ /// header fields.
+ #[derive(Clone)]
++// The original private sentinel already forbids external construction and
++// exhaustive patterns. Preserve every field and make that existing intent explicit.
++// Preserve the published private sentinel and exact public field layout.
++#[allow(clippy::manual_non_exhaustive)]
+ pub struct Parts {
+     /// The response's status
+     pub status: StatusCode,
+--- a/src/uri/mod.rs
++++ b/src/uri/mod.rs
+@@ -103,6 +103,10 @@
+ ///
+ /// This struct is used to provide to and retrieve from a URI.
+ #[derive(Debug, Default)]
++// The original private sentinel already forbids external construction and
++// exhaustive patterns. Preserve every field and make that existing intent explicit.
++// Preserve the published private sentinel and exact public field layout.
++#[allow(clippy::manual_non_exhaustive)]
+ pub struct Parts {
+     /// The scheme component of a URI
+     pub scheme: Option<Scheme>,
+--- /dev/null
++++ b/src/native_funding.rs
+@@ -0,0 +1,186 @@
++//! Source-owned native HTTP allocation seams; no account or Source authority.
++//! These APIs spend an already original-paid bytes scope.
++pub use bytes::native_funding::{
++    AllocationRequest, Charge, IpcCharge, IpcSubshare, RequestedLayout, Role, ScopeRef,
++};
++use std::{alloc::Layout, mem::ManuallyDrop};
++
++/// Checked HTTP native admission failure. No owned error allocation.
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub enum Error {
++    /// The same original scope refused payment or ownership.
++    Funding(bytes::native_funding::Error),
++    /// Header name syntax is invalid.
++    InvalidName,
++    /// Method token syntax is invalid.
++    InvalidMethod,
++    /// Header value syntax is invalid.
++    InvalidValue,
++    /// The requested capacity exceeds HTTP/platform limits.
++    Capacity,
++    /// A backing or value is not attached to this exact original scope.
++    ScopeMismatch,
++}
++impl From<bytes::native_funding::Error> for Error {
++    fn from(error: bytes::native_funding::Error) -> Self {
++        Self::Funding(error)
++    }
++}
++impl std::fmt::Display for Error {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.write_str(match self {
++            Self::Funding(_) => "original HTTP backing payment refused",
++            Self::InvalidName => "invalid native HTTP header name",
++            Self::InvalidMethod => "invalid native HTTP method token",
++            Self::InvalidValue => "invalid native HTTP header value",
++            Self::Capacity => "native HTTP header capacity overflow",
++            Self::ScopeMismatch => "HTTP backing is not attached to this original scope",
++        })
++    }
++}
++impl std::error::Error for Error {}
++
++pub(crate) struct MapFunding {
++    pub(crate) scope: ScopeRef,
++    pub(crate) ready: bool,
++    head: Option<Box<Invoice>>,
++}
++struct Invoice {
++    next: Option<Box<Invoice>>,
++    scope: Option<ScopeRef>,
++    charge: Option<ManuallyDrop<Charge>>,
++}
++#[inline(never)]
++#[allow(clippy::boxed_local)] // Actual owning Box frees before its original charge.
++fn unbox<T>(value: Box<T>) -> T {
++    *value
++}
++impl Drop for Invoice {
++    fn drop(&mut self) {
++        if let Some(next) = self.next.take() {
++            std::mem::forget(next);
++        }
++        if let Some(scope) = self.scope.take() {
++            std::mem::forget(scope);
++        }
++    }
++}
++/// Check this selected HTTP source's complete private HeaderMap layout family.
++/// The source reconstructs its actual Pos/Bucket/Extra capacities and Invoice
++/// type. Matching proves no origin, payment, IPC classification or authority.
++/// Actual growth submits the whole new family while the old family stays paid.
++pub fn matches_header_map_layouts(actual: &[RequestedLayout]) -> bool {
++    crate::HeaderMap::<crate::HeaderValue>::matches_native_layouts(actual)
++}
++pub(crate) fn matches_map_invoice_layout(actual: Layout) -> bool {
++    actual == Layout::new::<Invoice>()
++}
++pub(crate) fn map_requested_layouts(backing: [Layout; 3]) -> [RequestedLayout; 4] {
++    [
++            RequestedLayout {
++                role: Role::Backing,
++                layout: backing[0],
++            },
++            RequestedLayout {
++                role: Role::Backing,
++                layout: backing[1],
++            },
++            RequestedLayout {
++                role: Role::Backing,
++                layout: backing[2],
++            },
++            RequestedLayout {
++                role: Role::Invoice,
++                layout: Layout::new::<Invoice>(),
++            },
++        ]
++}
++impl MapFunding {
++    pub(crate) fn reserve_metadata(
++        scope: &ScopeRef,
++        backing: [Layout; 3],
++        source: bytes::native_funding::SourceAllocationRequest<'_>,
++    ) -> Result<Self, Error> {
++        let actual = map_requested_layouts(backing);
++        let request = source.request();
++        if source.operation()
++            != bytes::native_funding::SourceOperation::H2RawResponseMetadata(
++                bytes::native_funding::H2RawResponseMetadataPart::Map,
++            )
++            || request.ipc != IpcCharge::Control
++            || request.actual.len() != actual.len()
++            || !request
++                .actual
++                .iter()
++                .zip(&actual)
++                .all(|(a, b)| a.role == b.role && a.layout == b.layout)
++        {
++            return Err(Error::ScopeMismatch);
++        }
++        let charge = scope.reserve_source_request(source)?;
++        Ok(Self {
++            scope: scope.clone(),
++            ready: false,
++            head: Some(Box::new(Invoice {
++                next: None,
++                scope: Some(scope.clone()),
++                charge: Some(ManuallyDrop::new(charge)),
++            })),
++        })
++    }
++    pub(crate) fn reserve(scope: &ScopeRef, backing: [Layout; 3]) -> Result<Self, Error> {
++        let actual = map_requested_layouts(backing);
++        let charge = scope.reserve_request(AllocationRequest {
++            actual: &actual,
++            ipc: IpcCharge::Control,
++        })?;
++        Ok(Self {
++            scope: scope.clone(),
++            ready: false,
++            head: Some(Box::new(Invoice {
++                next: None,
++                scope: Some(scope.clone()),
++                charge: Some(ManuallyDrop::new(charge)),
++            })),
++        })
++    }
++    pub(crate) fn release(mut self) {
++        while let Some(node) = self.head.take() {
++            let mut node = unbox(node);
++            self.head = node.next.take();
++            let charge = node.charge.take().map(ManuallyDrop::into_inner);
++            let scope = node.scope.take();
++            drop(node);
++            drop(charge);
++            // The actual payer control must physically free before its last
++            // source lease can allow an independent keeper's outer proof.
++            drop(scope);
++        }
++    }
++}
++impl Drop for MapFunding {
++    fn drop(&mut self) {
++        // Unknown/panicking outer destruction retains this exact owning chain.
++        if let Some(head) = self.head.take() {
++            std::mem::forget(head);
++        }
++    }
++}
++/// Allocate exactly the named capacity, avoiding unspecified Vec reserve growth.
++pub(crate) fn exact_vec<T>(capacity: usize) -> Result<Vec<T>, Error> {
++    let layout = Layout::array::<T>(capacity).map_err(|_| Error::Capacity)?;
++    if layout.size() == 0 {
++        return Ok(Vec::new());
++    }
++    let pointer = unsafe { std::alloc::alloc(layout) };
++    if pointer.is_null() {
++        return Err(Error::Funding(bytes::native_funding::Error::Allocation));
++    }
++    Ok(unsafe { Vec::from_raw_parts(pointer.cast::<T>(), 0, capacity) })
++}
++
++impl std::fmt::Debug for MapFunding {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.debug_struct("MapFunding").finish()
++    }
++}
+--- a/tests/header_map.rs
++++ b/tests/header_map.rs
+@@ -77,7 +77,7 @@
+ fn reserve_overflow() {
+     // See https://github.com/hyperium/http/issues/352
+     let mut headers = HeaderMap::<u32>::with_capacity(0);
+-    headers.reserve(std::usize::MAX); // next_power_of_two overflows
++    headers.reserve(usize::MAX); // next_power_of_two overflows
+ }
+ 
+ #[test]
+@@ -313,11 +313,11 @@
+         }
+ 
+         if i != 0 {
+-            for j in (i + 1)..STD.len() {
++            for (j, header) in STD.iter().enumerate().skip(i + 1) {
+                 assert!(
+-                    m.get(&STD[j]).is_none(),
++                    m.get(header).is_none(),
+                     "contained {}; j={}",
+-                    STD[j].as_str(),
++                    header.as_str(),
+                     j
+                 );
+             }
+@@ -337,8 +337,8 @@
+             assert_eq!(h[&hdrs[j]], hdrs[j].as_str());
+         }
+ 
+-        for j in (i + 1)..hdrs.len() {
+-            assert!(h.get(&hdrs[j]).is_none());
++        for header in hdrs.iter().skip(i + 1) {
++            assert!(h.get(header).is_none());
+         }
+     }
+ }
+@@ -368,7 +368,7 @@
+         .collect()
+ }
+ 
+-const STD: &'static [HeaderName] = &[
++const STD: &[HeaderName] = &[
+     ACCEPT,
+     ACCEPT_CHARSET,
+     ACCEPT_ENCODING,

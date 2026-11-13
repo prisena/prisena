@@ -94,6 +94,16 @@ impl InspectionTargetKindV1 {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// Exact heap request made by this value's derived `Clone`.
+    /// Static borrowed target kinds retain their borrow and allocate nothing;
+    /// an owned target clones only its initialized UTF-8 bytes, not spare capacity.
+    pub fn clone_requested_layout(&self) -> Option<std::alloc::Layout> {
+        match &self.0 {
+            Cow::Borrowed(_) => None,
+            Cow::Owned(value) => Some(std::alloc::Layout::for_value(value.as_bytes())),
+        }
+    }
 }
 
 impl std::fmt::Display for InspectionTargetKindV1 {
@@ -2276,5 +2286,37 @@ mod tests {
         let decoded: QueryRunEnvelopeV1 = serde_json::from_value(envelope.clone()).unwrap();
         assert!(decoded.result_coverage.is_none());
         assert_eq!(serde_json::to_value(&decoded).unwrap(), envelope);
+    }
+}
+
+#[cfg(test)]
+mod target_kind_clone_layout_tests {
+    use super::*;
+
+    #[test]
+    fn clone_layout_matches_actual_borrowed_owned_and_empty_cow_storage() {
+        let borrowed = InspectionTargetKindV1::from_static("parquetFile");
+        assert_eq!(borrowed.clone_requested_layout(), None);
+        assert!(matches!(borrowed.clone().0, Cow::Borrowed("parquetFile")));
+        let mut text = String::with_capacity(96);
+        text.push_str("parquetFile");
+        let owned = InspectionTargetKindV1::new(text).unwrap();
+        assert_eq!(
+            owned.clone_requested_layout(),
+            Some(std::alloc::Layout::from_size_align("parquetFile".len(), 1).unwrap())
+        );
+        let Cow::Owned(cloned) = owned.clone().0 else {
+            panic!("owned Clone must own its bytes");
+        };
+        assert_eq!(cloned.capacity(), cloned.len());
+        assert_eq!(cloned, "parquetFile");
+        // Empty is not a public valid target kind. Exercise the actual Cow
+        // representation directly so this getter never invents a nonzero fee.
+        let empty = InspectionTargetKindV1(Cow::Owned(String::with_capacity(96)));
+        assert_eq!(empty.clone_requested_layout().unwrap().size(), 0);
+        let Cow::Owned(cloned) = empty.clone().0 else {
+            panic!("empty owned Clone must remain owned");
+        };
+        assert_eq!(cloned.capacity(), 0);
     }
 }

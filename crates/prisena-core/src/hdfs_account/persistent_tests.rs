@@ -36,6 +36,7 @@ fn spending_numbers(spent: SpendingSnapshot) -> String {
 
 #[test]
 fn normal_persistent_storage_retains_two_backings_until_owned_drop() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
     let aggregate = HdfsAggregate::global();
     let before = aggregate.snapshot();
     assert!(!before.accounting_fault);
@@ -119,4 +120,36 @@ fn normal_persistent_storage_retains_two_backings_until_owned_drop() {
         after.live.tasks,
         spending_numbers(after.spent),
     );
+}
+
+#[test]
+fn persistent_control_marks_ipc_subset_without_double_counting_or_new_allowance() {
+    let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+    let aggregate = HdfsAggregate::global();
+    let layout = Layout::new::<[u8; 4096]>();
+    assert!(matches!(
+        aggregate.reserve_persistent_control_owned(layout, layout.size() + 1),
+        Err(BudgetFailure::Limit)
+    ));
+    let mut payment = aggregate
+        .reserve_persistent_control_owned(layout, 3072)
+        .expect("same original byte and IPC axes before control backing");
+    let backing = std::hint::black_box(Box::new([0u8; 4096]));
+    assert_eq!(
+        payment.claim(),
+        Live {
+            bytes: 4096,
+            ipc_bytes: 3072,
+            ..Live::default()
+        }
+    );
+    assert_eq!(payment.checkpoint(), Ok(()));
+    assert_aggregate_covers(aggregate, payment.claim());
+    // This is ordinary ledger/source-backing coverage, not a native send or
+    // ControlRetired proof. Destroy the actual allocated backing first.
+    drop(backing);
+    assert_eq!(payment.checkpoint(), Ok(()));
+    payment.retired_after_owned_drop();
+    drop(payment);
+    assert!(!aggregate.snapshot().accounting_fault);
 }

@@ -1,0 +1,54 @@
+{
+  "schema": "tn5-denial-slot-effective-policy-contract-v1",
+  "scope": "local-denial-only-acceptance-fixture",
+  "native": "UNRUN",
+  "direction": "Root/coordinator limited reviewed-exact-cohort direction, no new user security exception",
+  "profile": "read",
+  "realm": "PRISENA.TEST",
+  "clientPrincipal": "alice@PRISENA.TEST",
+  "peerPrincipal": "dn/fixture.test@PRISENA.TEST",
+  "gssEndpoint": {
+    "ip": "127.0.0.1",
+    "port": 19868
+  },
+  "advertisedDataNode": {
+    "ip": "127.0.0.1",
+    "port": 19866
+  },
+  "nameNode": {
+    "ip": "127.0.0.1",
+    "port": 18020
+  },
+  "kdc": {
+    "ip": "127.0.0.1",
+    "port": 18088
+  },
+  "startup": "DISARMED_DEFAULT_PROPERTY_ABSENT",
+  "slotPolicy": {
+    "startupArmAsciiCharacters": 2048,
+    "validFields": 14,
+    "malformedTemporarySplitFragmentsMaximum": 15,
+    "slotsPerDN": 1,
+    "admissionCombined": 16,
+    "admissionGSS": 8,
+    "perXceiverNewFields": [
+      "one nullable slot reference",
+      "one int authenticated-read connection ordinal"
+    ],
+    "metadataTransitionLogsMaximum": 1,
+    "ttlMillisMaximum": 60000,
+    "newThread": 0,
+    "newFD": 0,
+    "newQueue": 0,
+    "newPort": 0
+  },
+  "originalTokenChecks": "required; controlled one-shot exception only after original token validation succeeded",
+  "gssProtection": "actual mutual GSS privacy remains required",
+  "wholeBundle": "immutable Java+both overlays+receiver+dual+lifecycle+policy; no single-JAR hot replacement",
+  "noChanges": [
+    "Reader wire/permissions/grant/money",
+    "NN/KDC/keytabs/TGTs/service/client keys",
+    "Bob/seeded namespace"
+  ],
+  "deploymentEffectiveConfiguration": "NOT_YET_OBSERVED_OR_FROZEN; exact resolved configuration hash and loaded class origins are later actual checks, not inferred from this contract"
+}

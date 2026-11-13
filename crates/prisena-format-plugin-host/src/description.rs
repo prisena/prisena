@@ -401,13 +401,17 @@ fn admit_plugin(
     {
         return Err(StartupAdmissionDiagnosticCode::InvalidRecognitionRule);
     }
-    // A captured copy is one regular file (ADR-0242): a directory target's
-    // plugin cannot declare it for any operation.
+    // Captured copies (ADR-0242) and Reader ranges each describe one file;
+    // a directory target cannot declare either authority.
     if plugin.target_shape == InspectionTargetShapeV1::Directory
         && plugin.operation_catalog.operations.iter().any(|operation| {
-            operation
-                .required_authority
-                .contains(&OperationAuthorityKindV1::CapturedCopyRead)
+            operation.required_authority.iter().any(|authority| {
+                matches!(
+                    authority,
+                    OperationAuthorityKindV1::CapturedCopyRead
+                        | OperationAuthorityKindV1::ReaderRangeRead
+                )
+            })
         })
     {
         return Err(StartupAdmissionDiagnosticCode::InvalidRecognitionRule);
@@ -455,6 +459,11 @@ fn source_modes(catalog: &OperationCatalogV1, shape: InspectionTargetShapeV1) ->
         && authority.contains(&OperationAuthorityKindV1::CapturedCopyRead)
     {
         modes.push(SourceMode::CapturedCopy);
+    }
+    if shape == InspectionTargetShapeV1::File
+        && authority.contains(&OperationAuthorityKindV1::ReaderRangeRead)
+    {
+        modes.push(SourceMode::ReaderRange);
     }
     modes
 }
@@ -543,15 +552,16 @@ fn known_functions(functions: &[String]) -> Vec<String> {
 }
 
 fn run_describe(executable: &Path) -> Result<Vec<u8>, String> {
-    let mut child = Command::new(executable)
-        .arg("--describe")
-        .env_clear()
-        .current_dir("/")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| format!("could not start: {error}"))?;
+    let mut child = crate::spawn_host_command(
+        Command::new(executable)
+            .arg("--describe")
+            .env_clear()
+            .current_dir("/")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    )
+    .map_err(|error| format!("could not start: {error}"))?;
     let stdout = child.stdout.take().ok_or("stdout unavailable")?;
     let stderr = child.stderr.take().ok_or("stderr unavailable")?;
     let stdout = std::thread::spawn(move || read_bounded(stdout, MAX_WORKER_DESCRIPTION_BYTES));
@@ -932,6 +942,59 @@ pub(crate) mod tests {
             panic!("the local-only plugin was refused");
         };
         assert_eq!(plugin.recognition.source_modes, [SourceMode::LocalFd]);
+    }
+
+    #[test]
+    fn reader_range_mode_requires_a_declared_file_open_and_refuses_directory_targets() {
+        let mut plugin = plugin_description("reader-neutral");
+        for operation in &mut plugin.operation_catalog.operations {
+            if operation.class == OperationClassV1::Open {
+                operation
+                    .required_authority
+                    .push(OperationAuthorityKindV1::ReaderRangeRead);
+            }
+        }
+        let described = admit_plugin(&plugin, &platform()).unwrap();
+        assert_eq!(
+            described.recognition.source_modes,
+            [
+                SourceMode::LocalFd,
+                SourceMode::RemoteProxy,
+                SourceMode::ReaderRange
+            ]
+        );
+        let ordinary = admit_plugin(&plugin_description("ordinary-neutral"), &platform()).unwrap();
+        assert!(
+            !ordinary
+                .recognition
+                .source_modes
+                .contains(&SourceMode::ReaderRange)
+        );
+        plugin.target_shape = InspectionTargetShapeV1::Directory;
+        plugin.recognition = PluginRecognitionV1 {
+            extensions: Vec::new(),
+            magic_start_hex: None,
+            magic_end_hex: None,
+            magic_extensionless: false,
+            directory: Some(prisena_format_plugin_contract::DirectoryRecognitionV1 {
+                markers: vec![prisena_format_plugin_contract::RecognitionMarkerV1 {
+                    path: "meta".into(),
+                    kind: prisena_format_plugin_contract::RecognitionMarkerKindV1::Directory,
+                }],
+            }),
+        };
+        for operation in &mut plugin.operation_catalog.operations {
+            if operation.class == OperationClassV1::Open {
+                operation.required_authority = vec![
+                    OperationAuthorityKindV1::LocalDirectoryRead,
+                    OperationAuthorityKindV1::ReaderRangeRead,
+                ];
+            }
+        }
+        assert_eq!(
+            admit_plugin(&plugin, &platform()).unwrap_err(),
+            StartupAdmissionDiagnosticCode::InvalidRecognitionRule
+        );
     }
 
     /// A plugin whose Open declares `capturedCopy` gains the captured-copy

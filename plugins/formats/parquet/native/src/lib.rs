@@ -75,23 +75,75 @@ use crate::support::{
 #[path = "declaration.generated.rs"]
 mod declaration;
 mod document;
+#[cfg(feature = "hdfs-funded-capture")]
+mod hdfs_native_sessions;
+#[cfg(feature = "hdfs-funded-capture")]
+mod hdfs_numeric_projection;
+#[cfg(feature = "hdfs-funded-capture")]
+mod hdfs_quicklook_request;
+#[cfg(feature = "hdfs-funded-capture")]
+mod hdfs_schema_request;
 #[cfg(test)]
 mod metadata_query_tests;
+#[cfg(all(test, feature = "hdfs-funded-capture"))]
+mod retained_allocation_probe;
 mod source;
 mod support;
-pub use declaration::{MANIFEST, create};
+pub use declaration::{MANIFEST, create, create_native_owned};
+
+#[cfg(feature = "hdfs-funded-capture")]
+pub use source::hdfs_source_profile::{
+    ParquetActualSourceLayouts, ParquetFormatSourceRequirements,
+    parquet_hdfs_actual_source_layouts, parquet_hdfs_format_source_requirements,
+    parquet_hdfs_open_resource_profile,
+};
 
 const MAX_PRIVATE_PAGE_LIMIT: usize = 500;
 
 pub(crate) struct ParquetAdapter {
     sessions: SessionStore<ParquetSession>,
+    #[cfg(feature = "hdfs-funded-capture")]
+    hdfs_sessions: hdfs_native_sessions::Sessions,
 }
 
 impl ParquetAdapter {
     pub(crate) fn new(admission: Arc<SessionAdmission>) -> Self {
+        #[cfg(feature = "hdfs-funded-capture")]
+        let hdfs_sessions = hdfs_native_sessions::Sessions::new(Arc::clone(&admission));
         Self {
             sessions: SessionStore::new(admission),
+            #[cfg(feature = "hdfs-funded-capture")]
+            hdfs_sessions,
         }
+    }
+
+    /// Only the actual generated typed wrapper may bind/adopt its root. This
+    /// component census names the real HDFS store mutex and creates no owner.
+    #[cfg(feature = "hdfs-funded-capture")]
+    pub(crate) fn native_hdfs_components(
+        &self,
+        census: &mut prisena_format_worker_runtime::NativeHdfsBaseCensus,
+    ) -> Result<(), prisena_format_worker_runtime::HdfsExecutionError> {
+        self.hdfs_sessions.native_hdfs_components(census)
+    }
+
+    /// Actual nominal original-owned outcome. Runtime's external funded codec
+    /// remains separate; this entry constructs no naked result/error header.
+    #[cfg(feature = "hdfs-funded-capture")]
+    pub(crate) fn open_hdfs_owned(
+        &self,
+        job: AdapterJob,
+        context: &JobExecutionContext,
+    ) -> prisena_format_worker_runtime::OwnedHdfsOpenOutcome {
+        self.hdfs_sessions.open_owned(job, context)
+    }
+
+    #[cfg(feature = "hdfs-funded-capture")]
+    pub(crate) fn project_hdfs_owned(
+        &self,
+        request: RetainedProjectionRequest,
+    ) -> prisena_format_worker_runtime::OwnedHdfsProjectionOutcome {
+        self.hdfs_sessions.project_actual(request)
     }
 }
 
@@ -153,6 +205,42 @@ enum SessionSource {
 }
 
 impl ParquetFunctions for ParquetAdapter {
+    #[cfg(feature = "hdfs-funded-capture")]
+    fn hdfs_open_resource_profile(
+        &self,
+        operation_key: &str,
+    ) -> Option<prisena_format_worker_runtime::HdfsOpenResourceProfile> {
+        if operation_key != "parquet.open.v1" {
+            return None;
+        }
+        parquet_hdfs_open_resource_profile().ok()
+    }
+
+    #[cfg(feature = "hdfs-funded-capture")]
+    fn execute_hdfs_open(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> prisena_format_worker_runtime::OwnedHdfsOpenOutcome {
+        self.open_hdfs_owned(job, &context)
+    }
+
+    #[cfg(feature = "hdfs-funded-capture")]
+    fn project_hdfs_retained(
+        &self,
+        request: RetainedProjectionRequest,
+    ) -> prisena_format_worker_runtime::OwnedHdfsProjectionOutcome {
+        self.project_hdfs_owned(request)
+    }
+
+    #[cfg(feature = "hdfs-funded-capture")]
+    fn native_hdfs_components(
+        &self,
+        census: &mut prisena_format_worker_runtime::NativeHdfsBaseCensus,
+    ) -> Result<(), prisena_format_worker_runtime::HdfsExecutionError> {
+        ParquetAdapter::native_hdfs_components(self, census)
+    }
+
     fn open(
         &self,
         mut job: AdapterJob,
@@ -362,7 +450,26 @@ impl ParquetFunctions for ParquetAdapter {
 }
 
 impl PluginSessions for ParquetAdapter {
+    fn release_hdfs_session(
+        &self,
+        session_id: &str,
+        original: &prisena_format_worker_runtime::HdfsExecutionHandle,
+    ) -> Result<(), prisena_format_worker_runtime::NativeHdfsSessionReleaseError> {
+        #[cfg(feature = "hdfs-funded-capture")]
+        {
+            self.hdfs_sessions
+                .release_native_session(session_id, original)
+        }
+        #[cfg(not(feature = "hdfs-funded-capture"))]
+        {
+            let _ = (session_id, original);
+            Err(prisena_format_worker_runtime::NativeHdfsSessionReleaseError::Unsupported)
+        }
+    }
+
     fn release_session(&self, session_id: &str) {
+        // Native HDFS nodes are consumed only by release_hdfs_session under
+        // their original Job's actual drain/ownership fence.
         self.sessions.release_session(session_id);
     }
 

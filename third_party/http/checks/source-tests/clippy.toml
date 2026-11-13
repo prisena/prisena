@@ -1,0 +1,2 @@
+# Match the immutable source floor while executing on the pinned toolchain.
+msrv = "1.57.0"

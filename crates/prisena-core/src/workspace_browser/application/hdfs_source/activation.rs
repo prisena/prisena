@@ -2,6 +2,8 @@
 //! Configuration, an existing Engine, or equal display paths cannot mint it.
 //! Only accepted Open Root or an accepted native Gesture issues continuation.
 use super::*;
+mod file_open;
+pub(crate) use file_open::HdfsFileOpenSeed;
 
 // Native Workspace Root IDs are `root-` plus a checked u64 counter.
 const ROOT_ID_BYTES: usize = 25;

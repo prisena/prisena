@@ -216,21 +216,27 @@ impl DefaultFormatAdapter for SnapshotProbeAdapter {
                 let (frame, owner, sample) = paid_component_frame_with_extra(&actual, quote, extra);
                 let tail_receipt = Arc::new(Mutex::new(TailReceipt::default()));
                 trace::watch([sample.box_address, sample.alias_address]);
-                let (failure, error_trace) = trace::capture(|| {
-                    Arc::new(datafusion::error::DataFusionError::External(Box::new(
-                        OwnedSnapshotFailure {
-                            _frame: frame,
-                            _tail: Tail {
-                                pool: actual.task_context.memory_pool().clone(),
-                                receipt: tail_receipt.clone(),
+                // Inspect fixed TLS in place: returning its 96 KiB Trace here
+                // needlessly exhausts the actual adapter's default thread stack.
+                let failure = trace::capture_inspect(
+                    || {
+                        Arc::new(datafusion::error::DataFusionError::External(Box::new(
+                            OwnedSnapshotFailure {
+                                _frame: frame,
+                                _tail: Tail {
+                                    pool: actual.task_context.memory_pool().clone(),
+                                    receipt: tail_receipt.clone(),
+                                },
+                                _payment: owner,
                             },
-                            _payment: owner,
-                        },
-                    )))
-                });
-                assert_eq!(
-                    error_trace.bytes, extra,
-                    "error box/Arc adds an unquoted family"
+                        )))
+                    },
+                    |_, error_trace, _| {
+                        assert_eq!(
+                            error_trace.bytes, extra,
+                            "error box/Arc adds an unquoted family"
+                        );
+                    },
                 );
                 let alias = datafusion::error::DataFusionError::Shared(failure.clone());
                 let second_alias = datafusion::error::DataFusionError::Shared(failure.clone());

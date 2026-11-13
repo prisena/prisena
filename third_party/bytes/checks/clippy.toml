@@ -1,0 +1,2 @@
+# Independent fixture harness; original published crate policy is unchanged.
+msrv = "1.98.1"
