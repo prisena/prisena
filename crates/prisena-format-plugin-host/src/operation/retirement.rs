@@ -10,6 +10,7 @@ use prisena_format_plugin_contract::{
 };
 use std::{
     alloc::Layout,
+    any::Any,
     sync::{Arc, Weak},
 };
 
@@ -620,7 +621,7 @@ pub enum RetirementFact {
 
 /// Concrete Core implementations retain independent original debt, never a
 /// strong execution owner. No amount/payer callback or reserve factory exists.
-pub trait NativeRetirementSink: Send + 'static {
+pub trait NativeRetirementSink: Any + Send {
     fn observed(&mut self, fact: RetirementFact) -> Result<()>;
     fn unresolved(&mut self);
     fn receiver_retired(self, proof: NativeReceiverRetired) -> Result<()>;
@@ -866,7 +867,7 @@ impl<S: NativeRetirementSink> std::fmt::Debug for NativeRetirementInstallRefused
 pub struct RetirementNode<S: NativeRetirementSink> {
     identity: Identity,
     next: Option<Box<dyn ErasedNode>>,
-    sink: Option<S>,
+    sink: Option<Box<S>>,
     pending: [Option<RetirementFact>; 2],
     preparation: Option<super::reader_preparation::Preparation>,
     native_observer: super::native_job_snapshot_observer::Slot,
@@ -945,6 +946,7 @@ impl<S: NativeRetirementSink> RetirementNode<S> {
         job: &HostChannelJob,
         original: FormatPartitionGrant,
         sink: S,
+        prepay_receiver: impl FnOnce() -> Result<()>,
     ) -> Result<Self> {
         if source.prepared != job.prepared_sequence
             || !Weak::ptr_eq(&source.connection, &Arc::downgrade(&job.connection.inner))
@@ -962,11 +964,14 @@ impl<S: NativeRetirementSink> RetirementNode<S> {
         {
             return Err(WorkerConnectionError::InvalidRequest);
         }
+        let job_id = NativeId::new(&job.job_id)?;
+        drop(view);
+        prepay_receiver()?;
         Ok(Self::new(
             source.duplicate(),
             Role::Format,
             original.partition_nonce,
-            Binding::Accepted(NativeId::new(&job.job_id)?),
+            Binding::Accepted(job_id),
             job.prepared_sequence,
             Some(original),
             sink,
@@ -1005,9 +1010,39 @@ impl<S: NativeRetirementSink> RetirementNode<S> {
             preparation: None,
             native_observer: super::native_job_snapshot_observer::Slot::default(),
             native_view: None,
-            sink: Some(sink),
+            sink: Some(Box::new(sink)),
             pending: [None, None],
         }
+    }
+    fn complete_reap(&mut self) -> Result<()> {
+        self.identity.early = [[0; RETIREMENT_FRAME_BYTES]; 3];
+        self.identity.early_len = 0;
+        let complete = if self.identity.role == Role::SourceRoot {
+            1
+        } else {
+            3
+        };
+        if self.identity.facts != complete || self.identity.fault || self.pending() {
+            // A pending ordinary notification is superseded by the stronger
+            // actual epoch fact, without requiring another pending slot.
+            self.pending = [None, None];
+            // This exact Box backing was included in the original role quote
+            // before installation; the actual waiter is its sole constructor.
+            let proof = AuthenticatedSubscriptionEpochReaped {
+                role: self.identity.role,
+                source: self.identity.source.source,
+                epoch: self.identity.source.epoch,
+                pregrant: self.identity.source.pregrant,
+                job: match self.identity.binding {
+                    Binding::Accepted(job) => Some(job),
+                    _ => None,
+                },
+                partition: self.identity.partition,
+            };
+            self.queue_fact(Some(RetirementFact::EpochReaped(Box::new(proof))))?;
+        }
+        self.identity.control = true;
+        Ok(())
     }
     fn queue_fact(&mut self, fact: Option<RetirementFact>) -> Result<()> {
         if let Some(fact) = fact {
@@ -1020,6 +1055,11 @@ impl<S: NativeRetirementSink> RetirementNode<S> {
         Ok(())
     }
 }
+#[inline(never)]
+fn unbox_retirement_sink<S: NativeRetirementSink>(sink: Box<S>) -> S {
+    *sink
+}
+
 impl<S: NativeRetirementSink> Drop for RetirementNode<S> {
     fn drop(&mut self) {
         if let Some(sink) = &mut self.sink {
@@ -1090,7 +1130,12 @@ pub(super) trait ErasedNode: Send {
     fn ack(&mut self, job: Option<&str>) -> Result<()>;
     fn reverse(&mut self, frame: &[u8; RETIREMENT_FRAME_BYTES]) -> Result<()>;
     fn pending(&self) -> bool;
-    fn deliver(&mut self) -> Result<()>;
+    fn take_notification(&mut self) -> Option<Notification> {
+        None
+    }
+    fn restore_notification(&mut self, _: Notification, _: Result<()>) -> Result<()> {
+        Err(FAILURE)
+    }
     fn finish(self: Box<Self>) -> Result<()>;
     fn event_controls_ready(&mut self) -> Result<bool> {
         Ok(true)
@@ -1263,27 +1308,46 @@ impl<S: NativeRetirementSink> ErasedNode for RetirementNode<S> {
         self.queue_fact(fact)
     }
     fn pending(&self) -> bool {
-        self.pending.iter().any(Option::is_some)
+        self.sink.is_none() || self.pending.iter().any(Option::is_some)
     }
-    fn deliver(&mut self) -> Result<()> {
-        let fact = self
-            .pending
-            .iter_mut()
-            .find_map(Option::take)
-            .ok_or(FAILURE)?;
+    fn take_notification(&mut self) -> Option<Notification> {
+        if self.sink.is_none() {
+            return None;
+        }
+        let fact = self.pending.iter_mut().find_map(Option::take)?;
         let epoch = matches!(fact, RetirementFact::EpochReaped(_));
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            self.sink.as_mut().ok_or(FAILURE)?.observed(fact)
-        }))
-        .unwrap_or(Err(FAILURE));
+        Some(Notification {
+            identity: std::ptr::from_ref(&self.identity).addr(),
+            sink: Some(self.sink.take().expect("same available retirement sink")),
+            fact: Some(fact),
+            epoch,
+            started_reaped: self.identity.physically_reaped,
+        })
+    }
+    fn restore_notification(
+        &mut self,
+        mut notification: Notification,
+        result: Result<()>,
+    ) -> Result<()> {
+        if self.sink.is_some() || notification.fact.is_some() {
+            return Err(FAILURE);
+        }
+        let sink: Box<dyn Any + Send> = notification.sink.take().ok_or(FAILURE)?;
+        self.sink = Some(sink.downcast().map_err(|sink| {
+            std::mem::forget(sink);
+            FAILURE
+        })?);
         if result.is_err() {
             self.identity.fault = true;
-        } else if epoch && self.identity.physically_reaped {
-            // The concrete ledger accepted the real physical alternative;
-            // accounting poison itself remains that ledger's independent fault.
+        } else if notification.epoch && self.identity.physically_reaped {
+            // The concrete ledger accepted the real physical alternative.
+            // Accounting poison remains that ledger's independent fault.
             self.identity.fault = false;
         }
-        result
+        if !notification.started_reaped && self.identity.physically_reaped {
+            self.complete_reap()?;
+        }
+        Ok(())
     }
     fn never_attempted(&mut self) -> Result<()> {
         let id = &mut self.identity;
@@ -1325,33 +1389,9 @@ impl<S: NativeRetirementSink> ErasedNode for RetirementNode<S> {
             return Ok(());
         }
         self.identity.physically_reaped = true;
-        self.identity.early = [[0; RETIREMENT_FRAME_BYTES]; 3];
-        self.identity.early_len = 0;
-        let complete = if self.identity.role == Role::SourceRoot {
-            1
-        } else {
-            3
-        };
-        if self.identity.facts != complete || self.identity.fault || self.pending() {
-            // A pending ordinary notification is superseded by the stronger
-            // actual epoch fact, without requiring another pending slot.
-            self.pending = [None, None];
-            // This exact Box backing was included in the original role quote
-            // before installation; the actual waiter is its sole constructor.
-            let proof = AuthenticatedSubscriptionEpochReaped {
-                role: self.identity.role,
-                source: self.identity.source.source,
-                epoch: self.identity.source.epoch,
-                pregrant: self.identity.source.pregrant,
-                job: match self.identity.binding {
-                    Binding::Accepted(job) => Some(job),
-                    _ => None,
-                },
-                partition: self.identity.partition,
-            };
-            self.queue_fact(Some(RetirementFact::EpochReaped(Box::new(proof))))?;
+        if self.sink.is_some() {
+            self.complete_reap()?;
         }
-        self.identity.control = true;
         Ok(())
     }
     fn finish(mut self: Box<Self>) -> Result<()> {
@@ -1374,6 +1414,7 @@ impl<S: NativeRetirementSink> ErasedNode for RetirementNode<S> {
         };
         let sink = self.sink.take().ok_or(FAILURE)?;
         drop(self); // actual Box/native Weak/frame storage before keeper callback
+        let sink = unbox_retirement_sink(sink);
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             sink.receiver_retired(proof)
         }))
@@ -1387,13 +1428,34 @@ pub(super) struct Registry {
 pub(super) struct Delivery {
     node: Box<dyn ErasedNode>,
 }
-impl Delivery {
-    pub(super) fn reaped(&mut self) -> Result<()> {
-        self.node.reaped()
-    }
+
+/// Move only the prepaid sink and its one fact out of ChannelState. The
+/// original node stays linked for its response record, Scope and controls.
+pub(super) struct Notification {
+    // The node's pending state retains this allocation through restoration.
+    identity: usize,
+    sink: Option<Box<dyn NativeRetirementSink>>,
+    fact: Option<RetirementFact>,
+    epoch: bool,
+    started_reaped: bool,
+}
+impl Notification {
     pub(super) fn deliver(&mut self) -> Result<()> {
-        self.node.deliver()
+        let fact = self.fact.take().ok_or(FAILURE)?;
+        let sink = self.sink.as_mut().ok_or(FAILURE)?;
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| sink.observed(fact)))
+            .unwrap_or(Err(FAILURE))
     }
+}
+impl Drop for Notification {
+    fn drop(&mut self) {
+        if let Some(sink) = &mut self.sink {
+            sink.unresolved();
+        }
+    }
+}
+
+impl Delivery {
     #[inline(never)]
     pub(super) fn finish_with_work(
         mut self,
@@ -2216,8 +2278,32 @@ impl Registry {
     pub(super) fn control_wait(&self) -> bool {
         self.head.is_some()
     }
-    pub(super) fn take_delivery(&mut self) -> Option<Delivery> {
-        self.take_matching(|node| node.pending())
+    pub(super) fn take_notification(&mut self) -> Option<Notification> {
+        let mut cursor = &mut self.head;
+        while let Some(node) = cursor {
+            if let Some(notification) = node.take_notification() {
+                return Some(notification);
+            }
+            cursor = node.next();
+        }
+        None
+    }
+    pub(super) fn restore_notification(
+        &mut self,
+        notification: Notification,
+        result: Result<()>,
+    ) -> Result<()> {
+        let mut cursor = &mut self.head;
+        while let Some(node) = cursor {
+            if node
+                .reader_identity()
+                .is_some_and(|id| std::ptr::from_ref(id).addr() == notification.identity)
+            {
+                return node.restore_notification(notification, result);
+            }
+            cursor = node.next();
+        }
+        Err(FAILURE)
     }
     pub(super) fn take_complete(&mut self) -> Result<Option<Delivery>> {
         let mut cursor = &mut self.head;
@@ -2232,22 +2318,6 @@ impl Registry {
             }
             cursor = cursor.as_mut().ok_or(FAILURE)?.next();
         }
-    }
-    fn take_matching(&mut self, selected: impl Fn(&dyn ErasedNode) -> bool) -> Option<Delivery> {
-        let mut cursor = &mut self.head;
-        loop {
-            let found = selected(cursor.as_deref()?);
-            if found {
-                let mut node = cursor.take()?;
-                *cursor = node.next().take();
-                return Some(Delivery { node });
-            }
-            cursor = cursor.as_mut()?.next();
-        }
-    }
-    pub(super) fn restore(&mut self, mut delivery: Delivery) {
-        *delivery.node.next() = self.head.take();
-        self.head = Some(delivery.node);
     }
 }
 
@@ -2379,8 +2449,8 @@ pub(super) mod tests {
             assert_eq!(proof.role(), self.role);
             if self.watch_deallocation {
                 assert!(
-                    FREED.load(Ordering::Acquire),
-                    "actual node deallocation must precede original keeper"
+                    both_freed(),
+                    "node and sink backing must free before settlement"
                 );
             }
             self.seen.lock().unwrap().local_flags.push((
@@ -2662,13 +2732,45 @@ pub(super) mod tests {
         result
     }
     fn deliver(registry: &mut Registry) -> Result<()> {
-        while let Some(mut d) = registry.take_delivery() {
-            let result = d.deliver();
-            registry.restore(d);
+        while let Some(mut notification) = registry.take_notification() {
+            let result = notification.deliver();
+            registry.restore_notification(notification, result)?;
             result?;
         }
         Ok(())
     }
+    #[test]
+    fn open_import_stays_routable_during_retirement_callback() {
+        let seen = Arc::new(Mutex::new(Seen::default()));
+        let mut registry = Registry::default();
+        add(&mut registry, node(Role::OpenImport, &seen));
+        registry.request(77, 3).unwrap();
+        registry.ack(3, Some("job-actual")).unwrap();
+        let work = frame(Role::OpenImport, Kind::ImportWorkRetired, 1, false);
+        let values = frame(Role::OpenImport, Kind::BootstrapValuesRetired, 2, false);
+        registry.reverse(&work).unwrap();
+        let mut delivery = registry.take_notification().unwrap();
+
+        // The real Host would now release ChannelState for the callback.
+        // Native response validation and direct controls still need the same
+        // accepted OpenImport record while that callback is in flight.
+        assert!(registry.has_native_request(3));
+        assert!(registry.reverse(&work).is_err());
+        registry.reverse(&values).unwrap();
+        assert!(registry.take_notification().is_none());
+        let result = delivery.deliver();
+        registry.restore_notification(delivery, result).unwrap();
+        result.unwrap();
+        deliver(&mut registry).unwrap();
+        assert_eq!(
+            seen.lock().unwrap().facts,
+            [
+                (Role::OpenImport, Kind::ImportWorkRetired),
+                (Role::OpenImport, Kind::BootstrapValuesRetired),
+            ]
+        );
+    }
+
     #[test]
     fn early_native_frames_never_bind_their_job_and_source_import_roles_are_independent() {
         let seen = Arc::new(Mutex::new(Seen::default()));
@@ -2683,7 +2785,7 @@ pub(super) mod tests {
         registry
             .reverse(&frame(Role::SourceRoot, Kind::ControlRetired, 2, false))
             .unwrap();
-        assert!(registry.take_delivery().is_none());
+        assert!(registry.take_notification().is_none());
         assert!(registry.take_complete().unwrap().is_none());
         registry.ack(3, Some("job-actual")).unwrap();
         deliver(&mut registry).unwrap();
@@ -2828,11 +2930,14 @@ pub(super) mod tests {
     }
     #[test]
     fn actual_node_box_deallocation_precedes_the_original_keeper_callback() {
-        let _serial = SERIAL.lock().unwrap();
         let seen = Arc::new(Mutex::new(Seen::default()));
         let mut r = Registry::default();
         let mut watched = node(Role::SourceRoot, &seen);
-        watched.sink.as_mut().unwrap().watch_deallocation = true;
+        let sink = watched.sink.as_mut().unwrap();
+        sink.watch_deallocation = true;
+        let sink_address = std::ptr::from_ref(&**sink).addr();
+        let node_address = std::ptr::from_ref(&*watched).addr();
+        let _serial = watch_two(node_address, sink_address);
         add(&mut r, watched);
         r.request(77, 3).unwrap();
         r.ack(3, Some("job-actual")).unwrap();
@@ -2841,12 +2946,9 @@ pub(super) mod tests {
         deliver(&mut r).unwrap();
         r.reverse(&frame(Role::SourceRoot, Kind::ControlRetired, 2, false))
             .unwrap();
-        let address = r.head.as_deref().unwrap() as *const dyn ErasedNode as *const () as usize;
-        FREED.store(false, Ordering::Release);
-        WATCH.store(address, Ordering::Release);
         r.take_complete().unwrap().unwrap().finish().unwrap();
-        assert!(FREED.load(Ordering::Acquire));
-        WATCH.store(0, Ordering::Release);
+        assert!(both_freed());
+        clear_two();
         assert_eq!(seen.lock().unwrap().lost, 0);
     }
     #[test]
@@ -2949,16 +3051,18 @@ pub(super) mod tests {
         node.reverse(&frame(Role::SourceRoot, Kind::SourceReleased, 1, false))
             .unwrap();
         let mut registry = Registry { head: Some(node) };
-        let mut delivery = registry.take_delivery().unwrap();
-        assert!(registry.head.is_none());
-        assert!(delivery.deliver().is_err());
-        // This mirrors ChannelState's restore branch after the actual waiter
-        // set physically_reaped while the concrete callback was out of lock.
-        delivery.reaped().unwrap();
-        registry.restore(delivery);
-        let mut epoch = registry.take_delivery().unwrap();
-        epoch.deliver().unwrap();
-        registry.restore(epoch);
+        let mut delivery = registry.take_notification().unwrap();
+        assert!(registry.head.is_some());
+        let result = delivery.deliver();
+        assert!(result.is_err());
+        // The sole waiter can reap while a fact is outside ChannelState.
+        registry.head.as_mut().unwrap().reaped().unwrap();
+        assert!(registry.take_complete().unwrap().is_none());
+        registry.restore_notification(delivery, result).unwrap();
+        let mut epoch = registry.take_notification().unwrap();
+        let result = epoch.deliver();
+        registry.restore_notification(epoch, result).unwrap();
+        result.unwrap();
         registry.take_complete().unwrap().unwrap().finish().unwrap();
         assert_eq!(*seen.lock().unwrap(), (1, 1, true));
     }
@@ -3079,7 +3183,6 @@ pub(super) mod tests {
     fn rejected_install_returns_same_actual_box_and_node_only_cleanup_frees_before_callback() {
         use crate::operation::HostJobRequest;
         use prisena_format_plugin_contract::grpc_wire::{OwnerKind, OwnerReference};
-        let _serial = SERIAL.lock().unwrap();
         let seen = Arc::new(Mutex::new(Seen::default()));
         let connection = super::super::tests::reader_cleanup_test_connection();
         let prepared = connection
@@ -3099,14 +3202,11 @@ pub(super) mod tests {
             })
             .unwrap();
         let mut unpaid_for_dispatch = node(Role::Format, &seen);
-        unpaid_for_dispatch
-            .sink
-            .as_mut()
-            .unwrap()
-            .watch_deallocation = true;
-        let address = (&*unpaid_for_dispatch) as *const RetirementNode<Sink> as usize;
-        WATCH.store(address, Ordering::Release);
-        FREED.store(false, Ordering::Release);
+        let sink = unpaid_for_dispatch.sink.as_mut().unwrap();
+        sink.watch_deallocation = true;
+        let sink_address = std::ptr::from_ref(&**sink).addr();
+        let address = std::ptr::from_ref(&*unpaid_for_dispatch).addr();
+        let _serial = watch_two(address, sink_address);
         let mut registry = Registry::default();
         let refusal = registry
             .install(unpaid_for_dispatch, &prepared)
@@ -3123,7 +3223,7 @@ pub(super) mod tests {
         // is proven, not Prepared no-send, remote no-Job, WORK, VALUES or join.
         refusal.node.discard_uninstalled().unwrap();
         assert!(FREED.load(Ordering::Acquire));
-        WATCH.store(0, Ordering::Release);
+        clear_two();
         let seen = seen.lock().unwrap();
         assert_eq!(seen.local, [Role::Format]);
         assert_eq!(seen.local_flags, [(false, true, false)]);

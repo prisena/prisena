@@ -1242,11 +1242,15 @@ impl JobChannel {
             failed |= delivery.finish_detached(false).is_err();
             state = self.state.lock().map_err(|_| failure)?;
         }
-        while let Some(mut delivery) = state.retirements.take_delivery() {
+        while let Some(mut notification) = state.retirements.take_notification() {
             drop(state);
-            failed |= delivery.deliver().is_err();
+            let result = notification.deliver();
             state = self.state.lock().map_err(|_| failure)?;
-            state.retirements.restore(delivery);
+            failed |= state
+                .retirements
+                .restore_notification(notification, result)
+                .is_err();
+            failed |= result.is_err();
         }
         loop {
             let delivery = match state.retirements.take_complete() {
@@ -1396,15 +1400,14 @@ impl JobChannel {
                 }
             }
         }
-        while let Some(mut delivery) = state.retirements.take_delivery() {
+        while let Some(mut notification) = state.retirements.take_notification() {
             drop(state);
-            let result = delivery.deliver();
+            let result = notification.deliver();
             state = self.state.lock().map_err(|_| failure)?;
-            if state.physically_reaped {
-                delivery.reaped()?;
-            }
-            state.retirements.restore(delivery);
-            if result.is_err() && !state.physically_reaped {
+            state
+                .retirements
+                .restore_notification(notification, result)?;
+            if !state.physically_reaped {
                 result?;
             }
         }

@@ -114,9 +114,6 @@ impl super::retirement::ErasedNode for FinancialPreparationNode {
     fn pending(&self) -> bool {
         false
     }
-    fn deliver(&mut self) -> Result<(), E> {
-        Err(E::PermissionDenied)
-    }
     fn reaped(&mut self) -> Result<(), E> {
         if self.reaped {
             return Err(E::Conflict);

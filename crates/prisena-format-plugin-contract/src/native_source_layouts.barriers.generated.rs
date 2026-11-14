@@ -7,8 +7,8 @@ pub const WORKER_JOB_POLICY_SCHEMA_SHA256: &str =
 pub const SOURCE_TEST_BARRIERS: bool = true;
 pub const SOURCE_QUERY_TEST_CONTROLS: bool = true;
 pub const SOURCE_DATA_SHA256: [u8; 32] = [
-    5, 220, 142, 105, 107, 177, 242, 135, 142, 146, 229, 3, 5, 154, 181, 154, 153, 35, 150, 79,
-    168, 69, 143, 18, 160, 235, 199, 240, 227, 82, 127, 160,
+    110, 237, 36, 221, 71, 216, 89, 2, 195, 241, 216, 228, 212, 192, 135, 90, 101, 100, 206, 95,
+    41, 70, 183, 157, 21, 255, 0, 179, 244, 171, 176, 37,
 ];
 pub const ACTUAL_JOB_BYTES: usize = 24;
 pub const ACTUAL_RESULT_BYTES: usize = 31;
@@ -40,7 +40,7 @@ pub const ROWS: &[SourceLayoutRow] = &[
     SourceLayoutRow {
         family: "host-open-import-retirement",
         role: "node",
-        requested: Some((5456, 8)),
+        requested: Some((5448, 8)),
         ipc_bytes: 3072,
         max_simultaneous: 1,
     },
@@ -68,7 +68,7 @@ pub const ROWS: &[SourceLayoutRow] = &[
     SourceLayoutRow {
         family: "host-source-root-retirement",
         role: "node",
-        requested: Some((5568, 8)),
+        requested: Some((5448, 8)),
         ipc_bytes: 3072,
         max_simultaneous: 1,
     },
@@ -1825,7 +1825,7 @@ pub const ROWS: &[SourceLayoutRow] = &[
     SourceLayoutRow {
         family: "reader.startup.core",
         role: "settlement-node",
-        requested: Some((5456, 8)),
+        requested: Some((5448, 8)),
         ipc_bytes: 3072,
         max_simultaneous: 1,
     },
@@ -17472,7 +17472,7 @@ pub const READER_SOURCE_REQUIREMENTS: &[ReaderSourceRow] = &[ReaderSourceRow {
     runtime_control_bytes: 9853,
     runtime_control_ipc_bytes: 1440,
     source_digest: [
-        206, 246, 217, 178, 5, 99, 243, 39, 19, 81, 154, 198, 128, 68, 153, 22, 105, 140, 252, 235,
-        33, 45, 82, 138, 49, 122, 245, 56, 53, 141, 254, 44,
+        103, 207, 10, 243, 226, 218, 158, 173, 62, 49, 171, 212, 63, 144, 154, 128, 210, 96, 160,
+        220, 193, 212, 32, 237, 24, 100, 140, 53, 77, 227, 114, 150,
     ],
 }];

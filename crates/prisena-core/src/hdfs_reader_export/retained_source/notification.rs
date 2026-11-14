@@ -325,10 +325,12 @@ impl FormatRetirementSink {
             Self {
                 settlement: settlement.retain_for_receiver(),
             },
+            || {
+                settlement
+                    .begin_receiver(bytes, RetirementNode::<Self>::early_ipc_capacity_bytes())
+                    .map_err(|_| WorkerConnectionError::CapacityExceeded)
+            },
         )?;
-        settlement
-            .begin_receiver(bytes, RetirementNode::<Self>::early_ipc_capacity_bytes())
-            .map_err(|_| WorkerConnectionError::CapacityExceeded)?;
         Ok(Box::new(node))
     }
 }
