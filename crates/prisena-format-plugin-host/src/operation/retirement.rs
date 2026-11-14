@@ -1055,6 +1055,8 @@ impl<S: NativeRetirementSink> RetirementNode<S> {
         Ok(())
     }
 }
+// Free the actual sink backing before the original settlement callback.
+#[allow(clippy::boxed_local)]
 #[inline(never)]
 fn unbox_retirement_sink<S: NativeRetirementSink>(sink: Box<S>) -> S {
     *sink
@@ -1311,9 +1313,7 @@ impl<S: NativeRetirementSink> ErasedNode for RetirementNode<S> {
         self.sink.is_none() || self.pending.iter().any(Option::is_some)
     }
     fn take_notification(&mut self) -> Option<Notification> {
-        if self.sink.is_none() {
-            return None;
-        }
+        self.sink.as_ref()?;
         let fact = self.pending.iter_mut().find_map(Option::take)?;
         let epoch = matches!(fact, RetirementFact::EpochReaped(_));
         Some(Notification {
