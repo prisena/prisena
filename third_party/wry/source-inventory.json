@@ -183,8 +183,8 @@
     },
     "native-ownership.patch": {
       "mode": "0o644",
-      "bytes": 371414,
-      "sha256": "e7f04004e039edfdc640cfaf07850e52dcc6095c98d7289aee9ae322f9bbe348"
+      "bytes": 371443,
+      "sha256": "d4e44cbe82ddf4c35dbb04fe51da0adcdc9d22b83d0e25300b6d4bc4feba972b"
     },
     "renovate.json": {
       "mode": "0o644",
@@ -318,8 +318,8 @@
     },
     "src/native_reader_test_channel_source.rs": {
       "mode": "0o644",
-      "bytes": 60859,
-      "sha256": "585cadc76f796b2d5a4463b9d813be2c7b198ea7ea1e9ad2aa30f57f7c449cbe"
+      "bytes": 60883,
+      "sha256": "9253975bd1cf77bf08b3b0604eabd112241d1c70f818443aacaa3bcaa2e89bb4"
     },
     "src/native_reader_test_control.rs": {
       "mode": "0o644",

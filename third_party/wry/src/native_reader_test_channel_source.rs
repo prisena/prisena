@@ -379,12 +379,13 @@ fn perform_inner(p: NonNull<Info>) -> Result<(), E> {
     let job =
       std::str::from_utf8(&bytes[..v.job_len.load(Ordering::Acquire)]).map_err(|_| E::Invariant)?;
     let scope = v.funding.reader_test_channel_scope().ok_or(E::Invariant)?;
-    if !binding.live() || !scope.current_job(job) {
+    let performed = if !binding.live() || !scope.current_job(job) {
       unsafe { (&mut *v.pause.get()).as_mut() }
         .ok_or(E::Invariant)?
         .refuse_before_eval()
         .map_err(|_| E::Invariant)?;
       v.phase.store(REFUSED, Ordering::Release);
+      false
     } else {
       // The actual lease froze this original counter only after complete
       // payment during commit; UI must never pause a second alias/event.
@@ -392,28 +393,32 @@ fn perform_inner(p: NonNull<Info>) -> Result<(), E> {
       let text = unsafe { (&mut *v.submitted.get()).as_mut() }
         .ok_or(E::Invariant)?
         .create_on_ui(index.index(), Some(job))?;
-      if !scope.current_job(job) || !binding.live() {
+      let performed = if !scope.current_job(job) || !binding.live() {
         index.refuse_before_eval().map_err(|_| E::Invariant)?;
         v.phase.store(REFUSED, Ordering::Release);
+        false
       } else {
         let commit = index.commit_for_eval().map_err(|_| E::Invariant)?;
         binding.evaluate_control(&text)?;
         commit.complete();
-        v.phase.store(PERFORMED, Ordering::Release);
-        if withhold_ack {
-          // No successful dispatch ACK was formatted or evaluated. The real
-          // accepted Job and Submitted source both exist before this cut.
-          scope.post_submitted_withheld_ack_cut(job)?;
-        }
-      }
+        true
+      };
       drop(text);
-    }
+      performed
+    };
     // Each phase has its own immutable body. Removing this source reference does
     // not free/overwrite any CF/WebKit retained alias or manufacture its fee.
     drop(unsafe { (&mut *v.submitted.get()).take() });
-    // Removing the source reference does not touch native retained aliases.
-    // The phase buffer is immutable and separately financed from End.
+    // Return the Submitted lease before publishing PERFORMED. The next
+    // producer can immediately install its own lease in this same slot.
     drop(unsafe { (&mut *v.pause.get()).take() });
+    if performed {
+      v.phase.store(PERFORMED, Ordering::Release);
+      if withhold_ack {
+        // The actual Submitted was performed before this test-only cut.
+        scope.post_submitted_withheld_ack_cut(job)?;
+      }
+    }
     scope.wake_existing_watch(job);
   }
   if v.phase.load(Ordering::Acquire) == PERFORMED
