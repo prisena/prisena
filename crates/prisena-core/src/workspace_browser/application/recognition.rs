@@ -2,10 +2,7 @@
 //! enumerate a directory, acquire credentials or authorize a Session.
 use super::super::policy::local::{RECOGNITION_BATCH_ROWS, RECOGNITION_BATCH_WALL};
 use super::*;
-use crate::workspace_root::{
-    BoundWorkspaceFormatRecognizer, RemoteRecognition, WorkspaceFormatRecognition,
-    WorkspaceStructuralKind,
-};
+use crate::workspace_root::{BoundWorkspaceFormatRecognizer, WorkspaceFormatRecognition};
 use prisena_format_plugin_host::root_handle::{
     CandidateWitness, DirectoryIdentity, HeldCandidate, RecognitionParent, RootHandle,
 };
@@ -31,43 +28,7 @@ impl Drop for RecognitionStop {
     }
 }
 
-#[derive(Clone)]
-pub(super) enum Recognizer {
-    Local(Arc<dyn BoundWorkspaceFormatRecognizer>),
-    S3(RemoteRecognition),
-    /// Declared extensions of the absolute server path only; no SFTP read.
-    Sftp(RemoteRecognition),
-    /// Declared extensions of the absolute server path only; no FTPS read.
-    Ftps(RemoteRecognition),
-    /// Offline declared Reader file extensions, never magic/NN/DN IO.
-    Hdfs(RemoteRecognition),
-}
-impl Recognizer {
-    fn layout_catalog(&self) -> Option<&prisena_format_plugin_host::RecognitionCatalog> {
-        match self {
-            Self::Local(_) => None,
-            Self::S3(recognizer) | Self::Sftp(recognizer) | Self::Ftps(recognizer) => {
-                recognizer.directory_layout_catalog()
-            }
-            Self::Hdfs(_) => None,
-        }
-    }
-    fn marker_fds(&self) -> u32 {
-        match self {
-            Self::Local(recognizer) => recognizer.max_marker_fds(),
-            _ => 0,
-        }
-    }
-    fn version(&self) -> [u8; 32] {
-        match self {
-            Self::Local(recognizer) => recognizer.rule_version(),
-            Self::S3(recognizer)
-            | Self::Sftp(recognizer)
-            | Self::Ftps(recognizer)
-            | Self::Hdfs(recognizer) => recognizer.rule_version(),
-        }
-    }
-}
+pub(super) type Recognizer = Arc<dyn BoundWorkspaceFormatRecognizer>;
 
 pub(super) fn local_candidate(
     root: &Arc<RootHandle>,
@@ -192,15 +153,10 @@ impl ApplicationBrowser {
             let Some(engine) = &mut state.engine else {
                 return false;
             };
-            let layout_progressed = with_engine!(
-                engine,
-                browser,
-                browser.set_layout_catalog(recognizer.layout_catalog())
-            );
             if with_engine!(
                 engine,
                 browser,
-                browser.set_recognition_marker_fds(recognizer.marker_fds())
+                browser.set_recognition_marker_fds(recognizer.max_marker_fds())
             )
             .is_err()
             {
@@ -209,9 +165,9 @@ impl ApplicationBrowser {
             let _ = with_engine!(
                 engine,
                 browser,
-                browser.set_recognition_rules(recognizer.version())
+                browser.set_recognition_rules(recognizer.rule_version())
             );
-            let mut progressed = layout_progressed;
+            let mut progressed = false;
             let next = views.into_iter().find_map(|view| {
                 let step =
                     with_engine!(engine, browser, browser.recognition_step(&owner, &view)).ok()?;
@@ -242,12 +198,9 @@ impl ApplicationBrowser {
             // The first candidate was paid and validated under the state lock.
             // It must do work even if that observation has since gone stale;
             // the ordinary commit fence still refuses its late result.
-            let parent = if matches!(recognizer, Recognizer::Local(_)) {
-                root.as_ref()
-                    .and_then(|root| service.recognition_parent(root, &work))
-            } else {
-                None
-            };
+            let parent = root
+                .as_ref()
+                .and_then(|root| service.recognition_parent(root, &work));
             let mut next = Some(work);
             let mut processed = 0;
             let mut excluded = false;
@@ -285,8 +238,11 @@ impl ApplicationBrowser {
                 if !state.live
                     || state.owner != owner
                     || expired()
-                    || state.recognizer.as_ref().map(Recognizer::version)
-                        != Some(recognizer.version())
+                    || state
+                        .recognizer
+                        .as_ref()
+                        .map(|recognizer| recognizer.rule_version())
+                        != Some(recognizer.rule_version())
                 {
                     break;
                 }
@@ -329,7 +285,10 @@ impl ApplicationBrowser {
         if let Ok((owner, results, excluded)) = result {
             let made_progress = progressed || !results.is_empty() || excluded;
             let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
-            let version = state.recognizer.as_ref().map(Recognizer::version);
+            let version = state
+                .recognizer
+                .as_ref()
+                .map(|recognizer| recognizer.rule_version());
             if state.live
                 && state.owner == owner
                 && results
@@ -350,52 +309,28 @@ impl ApplicationBrowser {
     }
 }
 
-/// Only the selected native file path is considered. The HDFS background
-/// scheduler still refuses recognition; this performs no body/namespace IO.
-pub(super) fn explicit_hdfs_file_hint(
-    recognizer: Option<&Recognizer>,
-    entry: &EntryWitness,
-) -> Option<BrowserRecognition> {
-    let recognizer = recognizer.filter(|r| matches!(r, Recognizer::Hdfs(_)))?;
-    (entry.native.kind == BrowserEntryKind::File)
-        .then(|| recognize_one(recognizer, None, None, entry))
-}
-
 fn recognize_one(
     recognizer: &Recognizer,
     root: Option<&Arc<RootHandle>>,
     parent: Option<&Arc<RecognitionParent>>,
     entry: &EntryWitness,
 ) -> BrowserRecognition {
-    let result = match recognizer {
-        Recognizer::Local(recognizer) => {
-            let candidate = root
-                .filter(|_| parent.is_some())
-                .ok_or(BrowserCommandRefusal::StaleDirectoryBinding)
-                .and_then(|root| local_candidate_with_parent(root, entry, parent));
-            match candidate {
-                Ok(candidate) => {
-                    let result = recognizer.recognize_held(&candidate);
-                    if candidate.finish_recognition().is_err() {
-                        unavailable_result()
-                    } else {
-                        result
-                    }
+    let result = {
+        let candidate = root
+            .filter(|_| parent.is_some())
+            .ok_or(BrowserCommandRefusal::StaleDirectoryBinding)
+            .and_then(|root| local_candidate_with_parent(root, entry, parent));
+        match candidate {
+            Ok(candidate) => {
+                let result = recognizer.recognize_held(&candidate);
+                if candidate.finish_recognition().is_err() {
+                    unavailable_result()
+                } else {
+                    result
                 }
-                Err(_) => unavailable_result(),
             }
+            Err(_) => unavailable_result(),
         }
-        Recognizer::S3(recognizer)
-        | Recognizer::Sftp(recognizer)
-        | Recognizer::Ftps(recognizer)
-        | Recognizer::Hdfs(recognizer) => recognizer.recognize(
-            std::str::from_utf8(entry.locator.bytes()).unwrap_or_default(),
-            if entry.native.kind == BrowserEntryKind::File {
-                WorkspaceStructuralKind::File
-            } else {
-                WorkspaceStructuralKind::Directory
-            },
-        ),
     };
     recognition_result(result)
 }

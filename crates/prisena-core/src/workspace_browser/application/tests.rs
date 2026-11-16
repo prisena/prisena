@@ -238,35 +238,6 @@ pub(super) fn observe(sequence: u64) -> serde_json::Value {
         "pins": { "selected": [], "expanded": [] } })
 }
 
-#[derive(Clone)]
-struct NoRemoteAccess;
-impl BrowserMountAccess for NoRemoteAccess {
-    async fn reacquire(
-        &self,
-        _: crate::connection_registry::SessionAccessIntent,
-    ) -> Result<AccessLease, crate::connection_registry::ConnectionAuthorityError> {
-        panic!("canceled preparation must not acquire credentials")
-    }
-    async fn configuration(
-        &self,
-        _: &str,
-    ) -> Result<
-        (
-            crate::connection_registry::MountedRootProjection,
-            crate::connection_registry::ConnectionProjection,
-        ),
-        BrowserCommandRefusal,
-    > {
-        panic!("canceled preparation must not consult source configuration")
-    }
-    async fn acquire(
-        &self,
-        _: crate::connection_registry::AccessIntent,
-    ) -> Result<AccessLease, crate::connection_registry::ConnectionAuthorityError> {
-        panic!("canceled preparation must not acquire credentials")
-    }
-}
-
 #[tokio::test]
 async fn canceled_queued_preparation_remains_paid_until_it_exits() {
     let browser = service();
@@ -280,14 +251,7 @@ async fn canceled_queued_preparation_remains_paid_until_it_exits() {
     let pending = browser.clone();
     let task = tokio::spawn(async move {
         pending
-            .prepare_source(
-                workbench,
-                document,
-                "root-test".into(),
-                true,
-                &NoRemoteAccess,
-                &permit,
-            )
+            .prepare_local_source(workbench, document, "root-test".into(), true, &permit)
             .await
     });
     tokio::task::yield_now().await;
@@ -580,39 +544,6 @@ async fn owner_lease_count_never_exceeds_policy_when_receipts_are_lost() {
     assert_eq!(browser.state.lock().unwrap().subscriptions.len(), accepted);
     browser.replace_document();
     assert!(browser.state.lock().unwrap().subscriptions.is_empty());
-}
-
-#[tokio::test]
-async fn rebinding_fences_source_work_until_a_gesture_and_keeps_old_lease() {
-    let directory = fixture();
-    let browser = service();
-    let document = local(&browser, directory.path()).await;
-    let view = observed(browser.command(
-        &document,
-        BrowserCommandKind::Observe,
-        &observe(1),
-        Some(sink()),
-        Ok(()),
-    ));
-    browser.configuration_changed();
-    assert!(!browser.needs_source(&document, "root-test", false));
-    assert!(browser.needs_source(&document, "root-test", true));
-    assert_eq!(browser.state.lock().unwrap().subscriptions[0].view, view);
-    let mut update = observe(2);
-    update["existing"] = serde_json::to_value(view).unwrap();
-    update["directory"] = json!({"kind":"existingObservation"});
-    assert!(matches!(
-        outcome(browser.command(
-            &document,
-            BrowserCommandKind::Observe,
-            &update,
-            Some(sink()),
-            Ok(())
-        )),
-        BrowserReceiptOutcome::Refused {
-            refusal: BrowserCommandRefusal::StaleDirectoryBinding
-        }
-    ));
 }
 
 #[tokio::test]

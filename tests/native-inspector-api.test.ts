@@ -49,70 +49,6 @@ async function listWorkspace(native: ReturnType<typeof api>["native"]) {
 }
 
 describe("native inspector data layer", () => {
-  test("Browser Open echoes copy consent, projects exact copy bytes separately and cancels the same Job", async () => {
-    const selection = { kind: "currentNameBinding", view: { lease: "lease-1", epoch: 1 }, displayId: "entry-1" } as const;
-    const copyRoot = { ...root, kind: "remoteDirectory", displayPath: "sftp://server.test:22/exports", remote: {
-      connectionId: "connection", connectionName: "Server", connectionRevision: "revision", mountId: "mount",
-      transport: "sshPinnedHostKey", fileOpen: { kind: "copy", limitBytes: 4096 },
-    } } as const;
-    const { host, native } = api({
-      command: (command) => {
-        if (command === "describe_browser_selection") return { root: root.rootId, entry: browserEntry("entry-1", "orders.parquet", {
-          size: 2048, recognition: { kind: "candidates", candidates: [{ formatId: "parquet", callability: "unknown" }] },
-        }) };
-        if (command === "get_window_workspace_root") return copyRoot;
-        throw new Error(`unexpected command ${command}`);
-      },
-      job: () => ({ privatePayload: parquetOpenResult(), progress: [
-        { state: "copyingSource", completed: "1024", total: "2048" },
-      ], hold: true }),
-    });
-    const held = host.held();
-    const opening = native.activateBrowserSelection(selection, "copy-open", { limitBytes: 4096 });
-    await held;
-    const accepted = host.calls.find((call) => call.command === "accept_browser_entry_source");
-    expect(accepted?.args?.request).toMatchObject({ selection, copy: { limitBytes: 4096 }, openRequestId: "copy-open" });
-    const [snapshot] = await native.getOpenRequests(["copy-open"]);
-    expect(snapshot?.status).toBe("running");
-    expect(snapshot?.sourceCopyProgress).toEqual({ state: "copyingSource", completed: "1024", total: "2048" });
-    expect(snapshot?.progress).toBeNull();
-    expect(await native.cancelOpenRequest("copy-open")).toBe("accepted");
-    await expect(opening).rejects.toThrow("canceled");
-    expect(host.commands()).toContain("cancel_format_job");
-    expect(host.commands()).not.toContain("fetch_format_job_result");
-    await expect(native.activateBrowserSelection({ ...selection, kind: "sameObservedObject", observationGeneration: 1 }, "same-copy", { limitBytes: 4096 }))
-      .rejects.toThrow("unsupportedPath");
-  });
-
-  test("Worker Open keeps the last copy-byte reading without treating its units as bytes", async () => {
-    const selection = { kind: "currentNameBinding", view: { lease: "lease-1", epoch: 1 }, displayId: "entry-1" } as const;
-    const copyRoot = { ...root, kind: "remoteDirectory", displayPath: "sftp://server.test:22/exports", remote: {
-      connectionId: "connection", connectionName: "Server", connectionRevision: "revision", mountId: "mount",
-      transport: "sshPinnedHostKey", fileOpen: { kind: "copy", limitBytes: 4096 },
-    } } as const;
-    const { host, native } = api({
-      command: (command) => {
-        if (command === "describe_browser_selection") return { root: root.rootId, entry: browserEntry("entry-1", "orders.parquet", {
-          recognition: { kind: "candidates", candidates: [{ formatId: "parquet", callability: "unknown" }] },
-        }) };
-        if (command === "get_window_workspace_root") return copyRoot;
-        throw new Error(`unexpected command ${command}`);
-      },
-      job: () => ({ privatePayload: parquetOpenResult(), progress: [
-        { state: "copyingSource", completed: "2048", total: "2048" },
-        { state: "copyingSource" },
-        { state: "running", phase: "capture", completed: "3", total: "12" },
-      ], hold: true }),
-    });
-    const held = host.held();
-    const opening = native.activateBrowserSelection(selection, "copy-open-worker", { limitBytes: 4096 });
-    const jobId = await held;
-    try {
-      const [snapshot] = await native.getOpenRequests(["copy-open-worker"]);
-      expect(snapshot?.sourceCopyProgress).toEqual({ state: "running", completed: "2048", total: "2048" });
-      expect(snapshot?.progress?.completedUnits).toBe(3);
-    } finally { host.release(jobId); await opening; }
-  });
 
   test("a picked Root is immediately usable and removal releases only discovery", async () => {
     let removed = false;
@@ -136,13 +72,13 @@ describe("native inspector data layer", () => {
     expect(host.commands()).not.toContain("close_format_session");
   });
 
-  for (const entrypoint of ["pickWorkspaceRoot", "openMountedRoot"] as const) {
+  for (const entrypoint of ["pickWorkspaceRoot"] as const) {
     test.each(["focusedExisting", "openedWindow"] as const)(`${entrypoint} leaves a %s Root with its other Window`, async (kind) => {
       const foreignRoot = { ...root, rootId: "root-other" };
       const { host, native } = api({
         job: () => ({ privatePayload: parquetOpenResult() }),
         command: (command, args) => {
-          if (command === "pick_local_workspace_root" || command === "open_mounted_root") {
+          if (command === "pick_local_workspace_root") {
             // Only an opened Window names the Root it opened; a focused one names its Window.
             return kind === "openedWindow"
               ? { kind, windowId: "window-other", root: foreignRoot }
@@ -152,9 +88,7 @@ describe("native inspector data layer", () => {
         },
       });
       await listWorkspace(native);
-      const result = entrypoint === "pickWorkspaceRoot"
-        ? await native.pickWorkspaceRoot()
-        : await native.openMountedRoot("mount-other", "newWindow");
+      const result = await native.pickWorkspaceRoot();
       expect(result).toEqual({ kind, windowId: "window-other" });
       await expect(native.activateBrowserSelection(selection("entry-foreign"), "open-foreign"))
         .rejects.toThrow("storageBrowserEntryChanged");
@@ -163,29 +97,6 @@ describe("native inspector data layer", () => {
       expect(own.kind).toBe("opened");
     });
   }
-
-  test("invalid or failed mounts publish no Root and a later retry can bind it", async () => {
-    let fail = true;
-    const { host, native } = api({
-      job: () => ({ privatePayload: parquetOpenResult() }),
-      command: (command, args) => {
-        if (command === "describe_browser_selection" && fail) throw new Error("storageBrowserEntryChanged");
-        if (command === "open_mounted_root") {
-          if (fail) throw new Error("Connection unavailable");
-          return { kind: "boundCaller", root };
-        }
-        return workspaceCommands(command, args);
-      },
-    });
-    await expect(native.openMountedRoot("")).rejects.toThrow("identity is required");
-    expect(host.commands()).toEqual([]);
-    await expect(native.openMountedRoot("mount-1")).rejects.toThrow("Connection unavailable");
-    await expect(native.activateBrowserSelection(selection("entry-1"), "open-failed"))
-      .rejects.toThrow("storageBrowserEntryChanged");
-    fail = false;
-    await native.openMountedRoot("mount-1");
-    expect((await native.activateBrowserSelection(selection("entry-1"), "open-retried")).kind).toBe("opened");
-  });
 
   test("opens a Browser selection through source acceptance and the Job protocol, folding the attachment into the Overview", async () => {
     const readings: string[] = [];
@@ -894,85 +805,4 @@ describe("native inspector data layer", () => {
     expect([canceled.completedOutputs, canceled.rowsWritten]).toEqual([1, 30]);
     expect(acceptGenerationSnapshot(canceling, canceled)).toBe(true);
   });
-});
-
-describe("native inspector data layer on an object-store Root", () => {
-  const remote = {
-    mountId: "mount-1",
-    connectionId: "connection-1",
-    connectionName: "Warehouse",
-    connectionRevision: "revision-7",
-    transport: "httpsSystemTrust" as const,
-    fileOpen: { kind: "direct" as const },
-  };
-  const mountedRoot = { kind: "objectStore", rootId: "root-2", displayName: "tables", displayPath: "s3://warehouse/tables/", remote };
-  function remoteApi(job: FakeHostScript["job"]) {
-    const host = createFakeHost({
-      job,
-      sourceAcceptance: (_command, request) => request.openRequestId === "open-remote-2" ? focusReply() : undefined,
-      command: (command, args) => {
-        if (command === "get_window_workspace_root") return mountedRoot;
-        if (command === "describe_browser_selection") return { root: mountedRoot.rootId, entry: browserEntry("entry-10", "orders.parquet", {
-          recognition: { kind: "candidates", candidates: [{ formatId: "parquet", callability: "unknown" }] },
-        }) };
-        throw new Error(`unexpected command ${command}`);
-      },
-    });
-    const native = createNativeInspectorApi({ capabilities: () => capabilities, transport: host.transport, channel: host.channel, now: () => 0 });
-    return { host, native };
-  }
-
-  test("presents a Worker-opened object as remote source access under the Mount's Connection", async () => {
-    const { host, native } = remoteApi(() => ({
-      privatePayload: parquetOpenResult({ sourcePath: "warehouse/tables/orders.parquet", sourceRevision: "etag-0123456789abcdef01234567" }),
-    }));
-    const root = await native.getWindowWorkspaceRoot();
-    expect(root?.remote).toEqual(remote);
-    const activation = await native.activateBrowserSelection(selection("entry-10"), "open-remote");
-    if (activation.kind !== "opened") throw new Error("expected an opened activation");
-    expect(activation.overview.sourceAccess).toEqual({
-      kind: "remote",
-      connectionId: "connection-1",
-      connectionName: "Warehouse",
-      connectionRevision: "revision-7",
-      transport: "httpsSystemTrust",
-      guardStrength: "etagConditioned",
-      revisionFingerprint: "etag·0123456789ab",
-      httpWarning: false,
-      targetRevisionId: "etag-0123456789abcdef01234567",
-    });
-    expect(host.calls.find((call) => call.command === "accept_browser_entry_source")?.args).toEqual({
-      request: { operationKey: "parquet.open.v1", workerGroupId: "prisena.plugin.parquet.v1", openRequestId: "open-remote", selection: selection("entry-10") },
-    });
-    const again = await native.activateBrowserSelection(selection("entry-10"), "open-remote-2");
-    expect(again.kind).toBe("focusSession");
-  });
-});
-
-test("explicit Browser Open As selects one file producer for an extensionless entry and forwards Fresh", async () => {
-  let accepted: Record<string, unknown> | undefined;
-  const { host, native } = api({
-    command: (command, args) => command === "describe_browser_selection"
-      ? { root: root.rootId, entry: browserEntry("entry-1", "opaque", { recognition: { kind: "notTarget" } }) }
-      : workspaceCommands(command, args),
-    sourceAcceptance: (_command, request) => { accepted = request; return undefined; },
-    job: () => ({ privatePayload: parquetOpenResult() }),
-  });
-  await expect(native.activateBrowserSelection(selection(), "unrecognized-default")).rejects.toThrow("storageBrowserOpenUnavailable");
-  expect(host.commands()).not.toContain("accept_browser_entry_source");
-  const opened = await native.activateBrowserSelection(selection(), "explicit-open", undefined, { formatId: "parquet", intent: "fresh" });
-  expect(opened.kind).toBe("opened");
-  expect(accepted).toMatchObject({ operationKey: "parquet.open.v1", intent: "fresh", selection: selection() });
-  expect(host.commands().filter((command) => command === "dispatch_format_operation")).toHaveLength(1);
-});
-
-test("Browser Open As refuses directory shapes before source acceptance", async () => {
-  const { host, native } = api({
-    job: () => { throw new Error("A directory must not submit a file Open"); },
-    command: (command, args) => command === "describe_browser_selection"
-      ? { root: root.rootId, entry: browserEntry("entry-1", "folder", { kind: "directory", recognition: { kind: "notTarget" } }) }
-      : workspaceCommands(command, args),
-  });
-  await expect(native.activateBrowserSelection(selection(), "explicit-directory", undefined, { formatId: "parquet" })).rejects.toThrow("storageBrowserOpenUnavailable");
-  expect(host.commands()).not.toContain("accept_browser_entry_source");
 });

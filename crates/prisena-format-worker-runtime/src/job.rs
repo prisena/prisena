@@ -2,13 +2,12 @@ use crate::payload::{AdapterPayload, SharedResultBytes};
 use crate::projection_memory::{
     OpenResultReceiver, PayloadMemoryLedger, RetainedProjectionContext,
 };
-use crate::source_metadata::SourceInfoExt;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::File;
 use std::os::fd::OwnedFd;
 use std::sync::{
     Arc, Mutex, MutexGuard,
-    atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
+    atomic::{AtomicU32, AtomicU64, Ordering},
 };
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -23,8 +22,8 @@ use prisena_format_plugin_contract::grpc_wire::{
     JobPolicySnapshot, JobProgress, JobReference, JobSnapshot, JobState, OwnerKind, OwnerReference,
     ProjectRetainedRequest, QueryResourceStatus, ResourceReport, ResourceUsage, ResultDisposition,
     ResultReference, RevokeConnectionRevisionRequest, SessionReference, SubmitJobRequest,
-    SupplyCredentialsRequest, SupplyReaderCompletionRequest, SupplyReaderPartitionRequest,
-    SupplyReaderRangeRequest, TransferReference, WorkerJobTiming, source_authority,
+    SupplyCredentialsRequest, SupplyReaderRangeRequest, TransferReference, WorkerJobTiming,
+    source_authority,
 };
 use prisena_format_plugin_contract::{
     GenerationOutputDispositionV1, GenerationResultEnvelopeV1, InspectionTargetKindV1,
@@ -57,32 +56,6 @@ use crate::{
     source::{AdapterLocalSourceForm, AdapterSourceAccessError, AdapterSourceAuthority},
     timing::{WorkerStageTiming, WorkerTimingStage, saturating_micros},
 };
-
-#[path = "job/ended_body.rs"]
-pub(crate) mod ended_body;
-#[path = "job/native_admission.rs"]
-mod native_admission;
-#[path = "job/native_controls.rs"]
-pub(crate) mod native_controls;
-#[path = "job/native_execution.rs"]
-pub(crate) mod native_execution;
-#[path = "job/native_policy.rs"]
-mod native_policy;
-pub(crate) mod native_retained;
-mod native_retained_retirement;
-#[path = "job/native_store.rs"]
-mod native_store;
-#[path = "job/reader.rs"]
-mod reader;
-#[path = "job/rejected_retirement.rs"]
-mod rejected_retirement;
-#[path = "job/request_registration.rs"]
-pub(crate) mod request_registration;
-#[path = "job/retirement_driver.rs"]
-mod retirement_driver;
-pub(crate) use rejected_retirement::RejectedRole;
-#[path = "job/retirement_group.rs"]
-mod retirement_group;
 
 #[path = "job/adapter_execution.rs"]
 mod adapter_execution;
@@ -263,9 +236,6 @@ pub struct AdapterJob {
     pub query_memory: Option<QueryMemoryAccount>,
     /// Optional compiled LiveRead resource core; minted only by this real Job.
     pub local_execution: Option<LocalExecutionHandle>,
-    pub hdfs_execution: Option<crate::HdfsExecutionHandle>,
-    pub hdfs_native_bases: Option<crate::HdfsSessionNativeBases>,
-    pub reader_input: Option<crate::source_range::HdfsReaderInput>,
     pub policy_revision: String,
     pub job_policy: WorkerJobPolicyV1,
     pub admission_policy_revision: String,
@@ -275,9 +245,6 @@ pub struct AdapterJob {
     pub source: Option<AdapterSourceAuthority>,
     pub credential: Option<AdapterCredential>,
     pub output_authority: Option<AdapterOutputAuthority>,
-    // Drop actual adapter children before both independent invoices. This
-    // strong DTO alias is the SAME original decoded request invoice.
-    _native_payment: Option<native_admission::NativeAdapterPayment>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -437,47 +404,9 @@ pub struct RetainedProjectionRequest {
     /// Minted for the actual Worker callback, with no source/Query/Job authority.
     /// Direct legacy adapter unit fixtures may omit it; funded paths must refuse None.
     pub memory: Option<RetainedProjectionContext>,
-    pub hdfs_session: Option<crate::RetainedHdfsProjection>,
-    pub native_base: Option<crate::NativeProjectionBaseUse>,
 }
 
 pub trait FormatWorkerAdapter: Send + Sync + 'static {
-    /// Only the selected native factory has typed roots to install.
-    fn install_native_factory_roots(
-        &self,
-        _base: &crate::NativeFactoryBase<'_>,
-    ) -> Result<(), crate::HdfsExecutionError> {
-        Ok(())
-    }
-
-    fn execute_hdfs_open(
-        &self,
-        _job: AdapterJob,
-        context: JobExecutionContext,
-    ) -> crate::OwnedHdfsOpenOutcome {
-        crate::OwnedHdfsOpenOutcome::Failure(
-            context.owned_hdfs_open_failure("unsupported", "reader"),
-        )
-    }
-    fn project_hdfs_retained(
-        &self,
-        request: RetainedProjectionRequest,
-    ) -> crate::OwnedHdfsProjectionOutcome {
-        crate::OwnedHdfsProjectionOutcome::Failure(
-            request.owned_hdfs_projection_failure("unsupported", "reader"),
-        )
-    }
-
-    /// Native compiled opt-in, frozen at Worker startup. Requirements alone
-    /// create no account/source/qualification; current declarations do not yet
-    /// register ReaderRange sources and every existing adapter returns None.
-    fn hdfs_open_resource_profile(
-        &self,
-        _operation_key: &str,
-    ) -> Option<crate::HdfsOpenResourceProfile> {
-        None
-    }
-
     /// Resolved once for declared operations at startup, outside runtime locks.
     /// Only LiveRead without a Query permit may opt in. Default is unchanged.
     fn local_live_read_profile(
@@ -514,15 +443,6 @@ pub trait FormatWorkerAdapter: Send + Sync + 'static {
         Err(AdapterFailure::new("unsupported", "projection"))
     }
 
-    /// Only an actual consuming native store unlink may return success.
-    fn release_hdfs_session(
-        &self,
-        _session_id: &str,
-        _original: &crate::HdfsExecutionHandle,
-    ) -> Result<(), crate::NativeHdfsSessionReleaseError> {
-        Err(crate::NativeHdfsSessionReleaseError::Unsupported)
-    }
-
     fn release_session(&self, _session_id: &str) {}
 
     fn release_owner(&self, _owner: &OwnerReference) {}
@@ -550,7 +470,7 @@ pub(crate) fn rejecting_adapter() -> Arc<dyn FormatWorkerAdapter> {
 
 #[derive(Clone)]
 pub struct JobExecutionContext {
-    cancellation: crate::retained_current::ProjectionCancellation,
+    cancellation: CancellationToken,
     progress: Arc<dyn Fn(JobProgress) + Send + Sync>,
     source: Option<AdapterSourceAuthority>,
     credential_expiry: Option<u64>,
@@ -568,53 +488,14 @@ pub struct JobExecutionContext {
     open_result_receiver: Option<OpenResultReceiver>,
     /// Distinct issuer only for this actual compiled local LiveRead callback.
     live_read_result_receiver: Option<crate::LiveReadResultReceiver>,
-    hdfs_execution: Option<crate::HdfsExecutionHandle>,
-    // Last: contexts free timing/progress/source children before this invoice.
-    _native_control: Option<native_execution::NativeExecutionControl>,
 }
 
 impl JobExecutionContext {
-    pub(crate) fn original_hdfs_execution(&self) -> Option<&crate::HdfsExecutionHandle> {
-        self.hdfs_execution.as_ref()
-    }
-    pub(crate) fn validate_bound_native_base(
-        &self,
-        base: &crate::NativeHdfsBaseUse,
-    ) -> Result<(), crate::HdfsExecutionError> {
-        let actual = self
-            .hdfs_execution
-            .as_ref()
-            .ok_or(crate::HdfsExecutionError::Authority)?;
-        if !base.is_same_original(actual) {
-            return Err(crate::HdfsExecutionError::Authority);
-        }
-        actual.check_current()
-    }
-
     /// Allocation identity of this real execution and its borrowed/cloned
     /// contexts. The runtime creates one timing owner per dispatched Job;
     /// retaining either context prevents allocation-address reuse.
     pub fn is_same_execution(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.timing, &other.timing)
-    }
-
-    pub fn validate_original_hdfs_execution(
-        &self,
-        execution: &crate::HdfsExecutionHandle,
-    ) -> Result<(), crate::HdfsExecutionError> {
-        if !self.has_original_hdfs_execution(execution) {
-            return Err(crate::HdfsExecutionError::Authority);
-        }
-        execution.check_current()
-    }
-
-    pub(crate) fn has_original_hdfs_execution(
-        &self,
-        execution: &crate::HdfsExecutionHandle,
-    ) -> bool {
-        self.hdfs_execution
-            .as_ref()
-            .is_some_and(|original| original.is_same_original(execution))
     }
 
     /// The actual Open's source-free receiver; None for Query/LiveRead/Generate.
@@ -699,24 +580,12 @@ impl JobExecutionContext {
     }
 
     pub fn is_cancelled(&self) -> bool {
-        self.hdfs_execution
-            .as_ref()
-            .and_then(crate::HdfsExecutionHandle::native_cancellation)
-            .is_some_and(|token| token.is_cancelled())
-            || self.cancellation.is_cancelled()
+        self.cancellation.is_cancelled()
     }
 
     /// Wake an in-flight engine computation when this exact Job is canceled.
     pub async fn cancelled(&self) {
-        if let Some(token) = self
-            .hdfs_execution
-            .as_ref()
-            .and_then(crate::HdfsExecutionHandle::native_cancellation)
-        {
-            tokio::select! {_ = token.cancelled()=>(),_ = self.cancellation.cancelled()=>()}
-        } else {
-            self.cancellation.cancelled().await;
-        }
+        self.cancellation.cancelled().await;
     }
 
     pub fn check_cancelled(&self) -> Result<(), AdapterFailure> {
@@ -847,33 +716,7 @@ enum ScheduleClass {
 #[derive(Default)]
 struct WindowTurns {
     pending: VecDeque<String>,
-    last_started: Option<WindowCursor>,
-}
-
-/// The same one Window cursor, represented inline so native fairness never
-/// creates an unpriced String outside its original constructor lifetime.
-struct WindowCursor {
-    bytes: [u8; 128],
-    len: u8,
-}
-impl WindowCursor {
-    fn new(value: &str) -> Option<Self> {
-        if value.len() > 128 {
-            return None;
-        }
-        let mut bytes = [0; 128];
-        bytes[..value.len()].copy_from_slice(value.as_bytes());
-        Some(Self {
-            bytes,
-            len: value.len() as u8,
-        })
-    }
-}
-impl std::ops::Deref for WindowCursor {
-    type Target = str;
-    fn deref(&self) -> &str {
-        std::str::from_utf8(&self.bytes[..usize::from(self.len)]).expect("validated Window cursor")
-    }
+    last_started: Option<String>,
 }
 
 impl WindowTurns {
@@ -895,8 +738,7 @@ impl WindowTurns {
     #[cfg(test)]
     fn choose(&self, eligible: impl Fn(&str) -> bool) -> Option<&str> {
         let skip = usize::from(
-            self.pending.len() > 1
-                && self.pending.front().map(String::as_str) == self.last_started.as_deref(),
+            self.pending.len() > 1 && self.pending.front() == self.last_started.as_ref(),
         );
         self.pending
             .iter()
@@ -907,14 +749,10 @@ impl WindowTurns {
     }
 
     fn started(&mut self, window: String) {
-        self.started_borrowed(&window);
-    }
-
-    fn started_borrowed(&mut self, window: &str) {
-        if let Some(index) = self.pending.iter().position(|pending| pending == window) {
+        if let Some(index) = self.pending.iter().position(|pending| pending == &window) {
             self.pending.rotate_left(index + 1);
         }
-        self.last_started = WindowCursor::new(window);
+        self.last_started = Some(window);
     }
 
     fn release_window(&mut self, window: &str) {
@@ -973,12 +811,6 @@ impl OwnerKey {
 enum StagedInputState {
     Receiving,
     Ready(Vec<u8>),
-    OrdinaryRequest {
-        channel: u64,
-        bytes: Vec<u8>,
-        source_issued: bool,
-        reader_claimed: bool,
-    },
 }
 
 struct StagedInput {
@@ -1064,8 +896,7 @@ pub(crate) enum ResultObject {
     EvidenceChunk(u32),
 }
 
-pub(crate) struct JobRecord {
-    raw_request: Option<request_registration::RawKnownBinding>,
+struct JobRecord {
     id: String,
     owner: OwnerReference,
     owner_key: OwnerKey,
@@ -1091,7 +922,6 @@ pub(crate) struct JobRecord {
     query_memory: Option<QueryMemoryAccount>,
     local_profile: Option<LocalExecutionResourceProfile>,
     local_execution: Option<LocalExecutionOwner>,
-    reader: Option<crate::reader_job::ReaderJob>,
     units_reserved: bool,
     parameter_bytes: u64,
     result_reservation: u64,
@@ -1106,7 +936,7 @@ pub(crate) struct JobRecord {
     result: Option<ResultData>,
     credential_request: Option<CredentialRequest>,
     credential: Option<AdapterCredential>,
-    cancellation: crate::retained_current::ProjectionCancellation,
+    cancellation: CancellationToken,
     cancel_cause: Option<CancelCause>,
     slot_reserved: bool,
     terminal_reserved: bool,
@@ -1129,14 +959,6 @@ pub(crate) struct JobRecord {
     diagnostic_cohort_peak: Option<u64>,
     diagnostic_queue: Option<(u64, u64)>,
     diagnostic_reasons: u8,
-    // SAME original-owned deep snapshot; never a generic reported BTree entry.
-    native_last_snapshot: Option<crate::NativeJobEventSnapshot>,
-    // Record owned children free before their separate original metadata loan;
-    // moved DTO children additionally retain the original decoder invoice LAST.
-    native_execution: Option<native_execution::NativeExecutionRecord>,
-    native_failure: Option<crate::OwnedHdfsOpenFailure>,
-    _native_metadata_payment: Option<crate::native_job_events::NativeInputPayment>,
-    _native_dto_payment: Option<crate::native_job_events::NativeRequestPayment>,
 }
 
 /// Why a running Job is Canceling. Only the reader's own cancel can be
@@ -1164,31 +986,6 @@ struct AcceptedCallPolicy {
 }
 
 impl JobRecord {
-    pub(crate) fn native_store_id(&self) -> &String {
-        &self.id
-    }
-    pub(crate) fn native_store_event_original(&self) -> Option<&crate::NativeJobEventOriginal> {
-        self.reader
-            .as_ref()
-            .and_then(|reader| reader.native_events.as_ref())
-    }
-    pub(crate) fn native_store_original(&self) -> Option<crate::HdfsExecutionHandle> {
-        self.reader
-            .as_ref()
-            .filter(|reader| reader.native_events.is_some())
-            .map(|reader| reader.execution.handle())
-    }
-
-    fn cancel_native_owner(&self) {
-        if let Some(reader) = &self.reader {
-            reader.execution.block_native_publication();
-            if let Some(token) = reader.execution.native_cancellation() {
-                token.cancel();
-                return;
-            }
-        }
-        self.cancellation.cancel();
-    }
     fn terminal(&self) -> bool {
         matches!(
             self.state,
@@ -1209,116 +1006,6 @@ impl JobRecord {
         std::mem::take(&mut self.result_reservation)
     }
 
-    fn native_snapshot_heap_quote(&self, context: &CallContext) -> Option<usize> {
-        let mut bytes = self
-            .id
-            .len()
-            .checked_add(self.policy.revision.len())?
-            .checked_add(self.admission_policy_revision.len())?;
-        let mut add = |n: usize| {
-            bytes = bytes.checked_add(n)?;
-            Some(())
-        };
-        if let Some(progress) = &self.progress {
-            for value in [
-                &progress.phase,
-                &progress.completed,
-                &progress.total,
-                &progress.current_table,
-                &progress.current_format,
-            ]
-            .into_iter()
-            .flatten()
-            {
-                add(value.len())?;
-            }
-        }
-        if let Some(failure) = &self.failure {
-            for value in [&failure.code, &failure.subject].into_iter().flatten() {
-                add(value.len())?;
-            }
-            if let Some(diagnostic) = &failure.diagnostic {
-                add(diagnostic.message.len())?;
-            }
-        }
-        if let Some(failure) = &self.native_failure {
-            add(failure.code().len())?;
-            add(failure.subject().len())?;
-        }
-        if let Some(result) = &self.result {
-            if let Some(epoch) = &context.worker_epoch {
-                add(epoch.len())?;
-            }
-            add(self.id.len())?;
-            add(result.result_id.len())?;
-            add(result.object_sha256.len())?;
-            if let Some(session) = &result.published_session_id {
-                add(session.len())?;
-            }
-            for value in [
-                &result.query_run_envelope_json,
-                &result.generation_result_envelope_json,
-            ]
-            .into_iter()
-            .flatten()
-            {
-                add(value.len())?;
-            }
-            if let Some(evidence) = &result.evidence {
-                add(evidence.reference.segment_sha256.len())?;
-            }
-        }
-        if let Some(credentials) = &self.credential_request {
-            if let Some(job) = &credentials.job
-                && let Some(id) = &job.job_id
-            {
-                add(id.len())?;
-            }
-            for value in [
-                &credentials.readiness_nonce,
-                &credentials.source_reference,
-                &credentials.connection_revision,
-            ]
-            .into_iter()
-            .flatten()
-            {
-                add(value.len())?;
-            }
-        }
-        if let Some(ready) = self
-            .reader
-            .as_ref()
-            .and_then(|reader| reader.readiness.as_ref())
-        {
-            if let Some(job) = &ready.job
-                && let Some(id) = &job.job_id
-            {
-                add(id.len())?;
-            }
-            for value in [
-                &ready.source_reference,
-                &ready.connection_revision,
-                &ready.worker_epoch,
-            ]
-            .into_iter()
-            .flatten()
-            {
-                add(value.len())?;
-            }
-            for value in [
-                &ready.readiness_nonce,
-                &ready.source_readiness,
-                &ready.witness_fingerprint,
-                &ready.metadata_profile_digest,
-            ] {
-                add(value.len())?;
-            }
-            if let Some(requirements) = &ready.requirements {
-                add(requirements.execution_profile_digest.len())?;
-            }
-        }
-        Some(bytes)
-    }
     fn snapshot(&self, context: &CallContext) -> JobSnapshot {
         let result = self.result.as_ref().map(|result| ResultReference {
             context: Some(context.clone()),
@@ -1348,20 +1035,9 @@ impl JobRecord {
             state: self.state as i32,
             result_disposition: self.result_disposition as i32,
             progress: self.progress.clone(),
-            failure: self.failure.clone().or_else(|| {
-                self.native_failure.as_ref().map(|failure| JobFailure {
-                    code: Some(failure.code().to_owned()),
-                    subject: Some(failure.subject().to_owned()),
-                    diagnostic: None,
-                    detail_omitted: false,
-                })
-            }),
+            failure: self.failure.clone(),
             result,
             credential_request: self.credential_request.clone(),
-            reader_readiness: self
-                .reader
-                .as_ref()
-                .and_then(|reader| reader.readiness.clone()),
             job_policy_revision: Some(self.policy.revision.clone()),
             admission_policy_revision: Some(self.admission_policy_revision.clone()),
             generation_output_disposition: self.publication.as_ref().map_or(
@@ -1432,162 +1108,14 @@ impl ActiveCounts {
     }
 }
 
-/// Strong source origins stay on the existing OUTER service owner. Resolver
-/// holds only a Weak back to it: Inner/Stream/Hook cannot cycle through Runtime.
-pub(crate) trait NativeServerOriginSink: Send + Sync {
-    fn metadata_epilogue_permit(
-        &self,
-        _runtime_identity: usize,
-        _context: &CallContext,
-    ) -> Result<crate::projection_memory::NativeMetadataEpiloguePermit, crate::PayloadMemoryError>
-    {
-        Err(crate::PayloadMemoryError::Closed)
-    }
-    fn capture(
-        &self,
-        lane: tonic::transport::server::NativeServerLane,
-        origin: tonic::transport::server::NativeConnectionOrigin,
-    ) -> Result<(), tonic::transport::server::NativeCurrentReadError>;
-    fn check_raw_job_origin(
-        &self,
-        _origin: &tonic::transport::server::NativeConnectionOrigin,
-    ) -> Result<(), tonic::transport::server::NativeCurrentReadError> {
-        Err(tonic::transport::server::NativeCurrentReadError)
-    }
-    fn process_raw_response_control_base(
-        &self,
-        _origin: &tonic::transport::server::NativeConnectionOrigin,
-    ) -> Result<
-        bytes::native_funding::ConnectionControlScopeRef,
-        tonic::transport::server::NativeCurrentReadError,
-    > {
-        Err(tonic::transport::server::NativeCurrentReadError)
-    }
-    fn check_raw_stage_proof(
-        &self,
-        _lane: tonic::transport::server::NativeServerLane,
-        _proof: &tonic::transport::server::NativeRawReadStageProof,
-    ) -> Result<(), tonic::transport::server::NativeCurrentReadError> {
-        Err(tonic::transport::server::NativeCurrentReadError)
-    }
-    fn notify_raw_read_ready(
-        &self,
-    ) -> Result<(), tonic::transport::server::NativeCurrentReadError> {
-        Err(tonic::transport::server::NativeCurrentReadError)
-    }
-    fn check_ping_stage_proof(
-        &self,
-        _lane: tonic::transport::server::NativeServerLane,
-        _proof: &tonic::transport::server::NativePingOrdinaryStageProof,
-    ) -> Result<(), tonic::transport::server::NativeCurrentReadError> {
-        Err(tonic::transport::server::NativeCurrentReadError)
-    }
-    fn has_origin(
-        &self,
-        lane: tonic::transport::server::NativeServerLane,
-    ) -> Result<bool, tonic::transport::server::NativeCurrentReadError>;
-    fn check_partial_binding(
-        &self,
-        _frame: &prisena_format_plugin_contract::connection_control_base::Frame<'_>,
-    ) -> Result<(), tonic::transport::server::NativeCurrentReadError> {
-        Err(tonic::transport::server::NativeCurrentReadError)
-    }
-    fn install_process_base(&self) -> Result<(), tonic::transport::server::NativeCurrentReadError> {
-        Err(tonic::transport::server::NativeCurrentReadError)
-    }
-    fn install_partial_ended(
-        &self,
-        custody: crate::projection_memory::NativeConnectionBaseCustody,
-    ) -> Result<(), tonic::transport::server::NativeCurrentReadError> {
-        std::mem::forget(custody);
-        Err(tonic::transport::server::NativeCurrentReadError)
-    }
-    fn install_partial(
-        &self,
-        custody: crate::projection_memory::NativeConnectionBaseCustody,
-    ) -> Result<(), tonic::transport::server::NativeCurrentReadError> {
-        // Unknown outside owner preserves WHOLE original custody/debt.
-        std::mem::forget(custody);
-        Err(tonic::transport::server::NativeCurrentReadError)
-    }
-}
-/// Existing synchronous512 call's prepaid temporary, not another persistent
-/// slot/queue/async future. It leaves RuntimeState before ANY h2Inner access.
-pub(crate) struct DeferredNativeBase {
-    custody: Option<crate::projection_memory::NativeConnectionBaseCustody>,
-    process_bind: bool,
-    sink: Arc<dyn NativeServerOriginSink>,
-    original: Option<crate::HdfsExecutionHandle>,
-    reply: [u8; prisena_format_plugin_contract::connection_control_base::FRAME_BYTES],
-    payment: DeferredBasePayment,
-}
-#[expect(
-    clippy::large_enum_variant,
-    reason = "DeferredNativeBase::actual_layout covers the existing inline Open/Process loan and its finalizer; another Box would add ownership outside the pre-h2-Inner original reservation"
-)]
-pub(crate) enum DeferredBasePayment {
-    Open(crate::HdfsBootstrapLoan),
-    Process(crate::projection_memory::connection_base::NativeConnectionBaseLoan),
-}
-impl DeferredBasePayment {
-    fn finish(self) {
-        match self {
-            Self::Open(payment) => drop(payment),
-            Self::Process(payment) => drop(payment),
-        }
-    }
-}
-impl DeferredNativeBase {
-    pub(crate) fn actual_layout() -> std::alloc::Layout {
-        std::alloc::Layout::new::<Self>()
-    }
-    #[inline(never)]
-    fn complete(self, descriptors: &DescriptorInbox) -> (std::io::Result<()>, DeferredBasePayment) {
-        let Self {
-            custody,
-            process_bind,
-            sink,
-            original,
-            reply,
-            payment,
-        } = self;
-        if process_bind {
-            if sink.install_process_base().is_err() {
-                drop(sink);
-                drop(original);
-                return (Err(std::io::ErrorKind::PermissionDenied.into()), payment);
-            }
-        } else if let Some(custody) = custody {
-            if original
-                .as_ref()
-                .is_none_or(|original| original.check_current().is_ok())
-            {
-                let _ = sink.install_partial(custody);
-            } else {
-                let _ = sink.install_partial_ended(custody);
-            }
-        }
-        let result = descriptors.send_native_reply(&reply).and_then(|sent| {
-            if sent {
-                Ok(())
-            } else {
-                Err(std::io::ErrorKind::PermissionDenied.into())
-            }
-        });
-        drop(sink);
-        drop(original);
-        (result, payment)
-    }
-}
 struct RuntimeState {
-    raw_job_channel: Option<request_registration::RawJobChannelBinding>,
     policy: JobRuntimePolicy,
     managed_settings: WorkerJobSettingsV1,
     admission_revision: u64,
     query_resource_reading_sequence: u64,
     next_job: u64,
     next_readiness: u64,
-    jobs: native_store::JobStore,
+    jobs: BTreeMap<String, JobRecord>,
     queue: VecDeque<String>,
     window_turns: [WindowTurns; 4],
     query_resources: QueryResourceState,
@@ -1598,23 +1126,14 @@ struct RuntimeState {
     result_reserved_bytes: u64,
     active: ActiveCounts,
     session_owners: BTreeMap<String, SessionOwner>,
-    reader_retirements: [Option<retirement_group::RetirementGroup>; 64],
-    retirement_control: Option<
-        prisena_format_plugin_contract::connection_control_base::MetadataEpilogueSlotStorage,
-    >,
     revoked_connection_revisions: BTreeSet<String>,
     retained_projection_active: u32,
-    native_currents: crate::retained_current::PendingCurrents,
-    native_origin_sink: Option<std::sync::Weak<dyn NativeServerOriginSink>>,
-    native_pregrant_highwater: prisena_format_plugin_contract::reader_pregrant::DispatchHighWater,
-    native_base_preparation_attempted: bool,
     shutting_down: bool,
 }
 
 struct ResolvedOperation {
     declaration: OperationDeclarationV1,
     local_profile: Option<LocalExecutionResourceProfile>,
-    hdfs_profile: Option<crate::HdfsOpenResourceProfile>,
 }
 
 /// Rights claimed by one authenticated submission before any admission check.
@@ -1622,20 +1141,14 @@ struct ResolvedOperation {
 pub(crate) struct SubmissionDescriptors {
     source: Option<OwnedFd>,
     output: Option<OwnedFd>,
-    native_open: Option<crate::source_metadata::PreparedOpen>,
 }
 
 pub(crate) struct JobRuntime {
     state: Mutex<RuntimeState>,
-    retirement_pending: AtomicBool,
     diagnostics: std::sync::OnceLock<prisena_worker_diagnostics::Sampler>,
-    native_current_profile: std::sync::OnceLock<crate::NativeCurrentProfileResolver>,
-    native_predecode_profile: std::sync::OnceLock<crate::source_metadata::NativePredecodeSelection>,
-    known_structural_preparation: std::sync::OnceLock<prisena_format_plugin_contract::reader_open_requirements::KnownStructuralPreparationRequirements>,
     adapter: Arc<dyn FormatWorkerAdapter>,
     query_memory: Arc<QueryMemoryLedger>,
     payload_memory: Arc<PayloadMemoryLedger>,
-    process_source: Option<crate::projection_memory::ProcessSourceFunding>,
     /// Every Run Evidence byte being frozen or waiting to be fetched; kept
     /// outside the state lock so writers reserve pages without it.
     staged_evidence: Arc<StagedEvidenceLedger>,
@@ -1658,8 +1171,7 @@ pub(crate) struct JobRuntime {
 
 struct ExecutionLaunch {
     job: AdapterJob,
-    reader: Option<crate::reader_job::ReaderLaunch>,
-    cancellation: crate::retained_current::ProjectionCancellation,
+    cancellation: CancellationToken,
     publication: Option<Arc<GenerationPublicationControl>>,
     execution_timeout: Option<Duration>,
     cancel_drain: Duration,
@@ -1671,7 +1183,6 @@ struct ExecutionLaunch {
 }
 
 impl JobRuntime {
-    #[cfg(test)]
     pub(crate) fn new(
         catalog: &OperationCatalogV1,
         policy: JobRuntimePolicy,
@@ -1681,47 +1192,12 @@ impl JobRuntime {
         worker_shutdown: CancellationToken,
         descriptors: DescriptorInbox,
     ) -> Result<Arc<Self>, &'static str> {
-        Self::new_with_process_memory(
-            catalog,
-            policy,
-            adapter,
-            context,
-            worker_group_id,
-            worker_shutdown,
-            descriptors,
-            None,
-        )
-    }
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Catalog, policy, adapter, call identity, worker owner, shutdown and descriptor inbox remain distinct from the already-paid process-source tuple; this boundary must not hide source adoption in an ordinary constructor"
-    )]
-    pub(crate) fn new_with_process_memory(
-        catalog: &OperationCatalogV1,
-        policy: JobRuntimePolicy,
-        adapter: Arc<dyn FormatWorkerAdapter>,
-        context: CallContext,
-        worker_group_id: String,
-        worker_shutdown: CancellationToken,
-        descriptors: DescriptorInbox,
-        prepared: Option<(
-            Arc<PayloadMemoryLedger>,
-            Arc<Notify>,
-            Option<crate::projection_memory::ProcessSourceFunding>,
-        )>,
-    ) -> Result<Arc<Self>, &'static str> {
         policy.validate()?;
         // Compiled adapter code is queried only here, before any runtime
         // state/account lock exists. Accepted Jobs use this frozen resolution.
         let mut local_core = None;
         let mut declarations = BTreeMap::new();
         for declaration in &catalog.operations {
-            let hdfs_profile = adapter.hdfs_open_resource_profile(&declaration.operation_key);
-            if let Some(profile) = hdfs_profile
-                && (declaration.class != OperationClassV1::Open || profile.validate().is_err())
-            {
-                return Err("job-runtime-hdfs-profile");
-            }
             let local_profile = adapter.local_live_read_profile(&declaration.operation_key);
             if let Some(profile) = local_profile {
                 if declaration.class != OperationClassV1::LiveRead
@@ -1737,7 +1213,6 @@ impl JobRuntime {
                 ResolvedOperation {
                     declaration: declaration.clone(),
                     local_profile,
-                    hdfs_profile,
                 },
             );
         }
@@ -1746,37 +1221,23 @@ impl JobRuntime {
         }
         let query_memory = adapter.query_memory_ledger().unwrap_or_default();
         let staged_evidence = StagedEvidenceLedger::new(policy.staged_evidence_bytes);
-        let (payload_memory, state_changed, process_source) = match prepared {
-            Some((ledger, changed, source)) => (ledger, changed, source),
-            None => {
-                let changed = Arc::new(Notify::new());
-                (
-                    PayloadMemoryLedger::new(
-                        policy.owned_payload_memory_bytes,
-                        policy.owned_payload_operations,
-                        worker_shutdown.clone(),
-                        changed.clone(),
-                    ),
-                    changed,
-                    None,
-                )
-            }
-        };
+        let state_changed = Arc::new(Notify::new());
+        let payload_memory = PayloadMemoryLedger::new(
+            policy.owned_payload_memory_bytes,
+            policy.owned_payload_operations,
+            worker_shutdown.clone(),
+            state_changed.clone(),
+        );
         let runtime = Arc::new(Self {
-            retirement_pending: AtomicBool::new(false),
             diagnostics: std::sync::OnceLock::new(),
-            native_current_profile: std::sync::OnceLock::new(),
-            native_predecode_profile: std::sync::OnceLock::new(),
-            known_structural_preparation: std::sync::OnceLock::new(),
             state: Mutex::new(RuntimeState {
-                raw_job_channel: None,
                 policy,
                 managed_settings: WorkerJobSettingsV1::default(),
                 admission_revision: 0,
                 query_resource_reading_sequence: 0,
                 next_job: 1,
                 next_readiness: 1,
-                jobs: Default::default(),
+                jobs: BTreeMap::new(),
                 queue: VecDeque::new(),
                 window_turns: std::array::from_fn(|_| WindowTurns::default()),
                 query_resources: QueryResourceState::default(),
@@ -1787,20 +1248,13 @@ impl JobRuntime {
                 result_reserved_bytes: 0,
                 active: ActiveCounts::default(),
                 session_owners: BTreeMap::new(),
-                reader_retirements: std::array::from_fn(|_| None),
-                retirement_control: None,
                 revoked_connection_revisions: BTreeSet::new(),
                 retained_projection_active: 0,
-                native_currents: crate::retained_current::PendingCurrents::default(),
-                native_origin_sink: None,
-                native_pregrant_highwater: Default::default(),
-                native_base_preparation_attempted: false,
                 shutting_down: false,
             }),
             adapter,
             query_memory,
             payload_memory,
-            process_source,
             staged_evidence,
             descriptors,
             declarations,
@@ -1815,7 +1269,7 @@ impl JobRuntime {
             #[cfg(test)]
             finalization_hook: Mutex::new(None),
         });
-        runtime.watch_query_memory()?;
+        runtime.watch_query_memory();
         Ok(runtime)
     }
 
@@ -1900,24 +1354,9 @@ impl JobRuntime {
     }
 
     pub(crate) fn abandon_staged_input(&self, transfer_id: &str) {
-        if let Ok(mut state) = self.state.lock() {
-            if state.staged_inputs.get(transfer_id).is_some_and(|staged| {
-                matches!(
-                    staged.state,
-                    StagedInputState::OrdinaryRequest {
-                        source_issued: true,
-                        ..
-                    } | StagedInputState::OrdinaryRequest {
-                        reader_claimed: true,
-                        ..
-                    }
-                )
-            }) {
-                return;
-            }
-            let Some(staged) = state.staged_inputs.remove(transfer_id) else {
-                return;
-            };
+        if let Ok(mut state) = self.state.lock()
+            && let Some(staged) = state.staged_inputs.remove(transfer_id)
+        {
             if matches!(staged.state, StagedInputState::Receiving) {
                 state.staged_transfer_active = state.staged_transfer_active.saturating_sub(1);
             }
@@ -1945,16 +1384,11 @@ impl JobRuntime {
         &self,
         request: &SubmitJobRequest,
     ) -> Result<SubmissionDescriptors, Status> {
-        // The SAME RuntimeState lock orders every descriptor consumer with both
-        // before-copy readers. Pending-only claims cannot receive/drop metadata.
-        let mut state = self.lock()?;
-        let mut deferred = None;
-        let drained = self.drain_native_with_state(&mut state, &mut deferred);
         let claim = |ticket: Option<&str>, subject: &str| {
             // Even a malformed ticket drains malformed lane deliveries, whose
             // rights must not wait for a later valid Open to be closed.
             let ticket = ticket.unwrap_or_default();
-            let descriptor = self.descriptors.claim_pending_only(ticket);
+            let descriptor = self.descriptors.claim(ticket);
             if descriptor
                 .as_ref()
                 .is_err_and(|error| *error == DescriptorClaimError::LaneFailed)
@@ -1970,7 +1404,6 @@ impl JobRuntime {
                 Status::failed_precondition(format!("delegated {subject} is unavailable"))
             })
         };
-        let mut native_open = None;
         let source = match request
             .source_authority
             .as_ref()
@@ -1984,39 +1417,6 @@ impl JobRuntime {
             Some(source_authority::Scope::CapturedCopy(copy)) => {
                 claim(copy.descriptor_ticket.as_deref(), "captured copy").map(Some)
             }
-            Some(source_authority::Scope::ReaderRange(reader)) => {
-                let ticket = reader
-                    .metadata_descriptor_ticket
-                    .as_deref()
-                    .unwrap_or_default();
-                let claimed = state.jobs.native_prejobs.claim_for_submit(ticket);
-                if claimed.is_err() {
-                    Err(Status::failed_precondition(
-                        "native Reader preparation ended",
-                    ))
-                } else {
-                    native_open = claimed.unwrap_or(None);
-                    if native_open.is_some() {
-                        self.descriptors
-                            .release_native_pending()
-                            .map_err(|_| Status::unavailable("native pending accounting fault"))?;
-                        Ok(None)
-                    } else {
-                        // Legacy direct metadata fixtures have no native pregrant.
-                        // Production never falls back to a second late decode/import.
-                        #[cfg(test)]
-                        {
-                            claim(Some(ticket), "Reader metadata").map(Some)
-                        }
-                        #[cfg(not(test))]
-                        {
-                            Err(Status::failed_precondition(
-                                "native Reader preparation is unavailable",
-                            ))
-                        }
-                    }
-                }
-            }
             _ => Ok(None),
         };
         // Attempt both claims before returning either failure: an invalid
@@ -2026,297 +1426,99 @@ impl JobRuntime {
             .as_ref()
             .map(|output| claim(output.descriptor_ticket.as_deref(), "output directory"))
             .transpose();
-        // Both claims are complete before request validation/order rejection.
-        // Native preparation moves out while its SAME paid Node stays retained.
-        drop(state);
-        let completed = if drained.is_ok() {
-            self.complete_native_base(deferred)
-        } else {
-            drop(deferred);
-            Ok(())
-        };
-        // Prepared value moved from SAME retained original Node; no unbox.
-
-        drained
-            .map_err(|_| Status::failed_precondition("native descriptor preparation refused"))?;
-        completed.map_err(|_| Status::failed_precondition("native base preparation refused"))?;
         let source = source?;
         let output = output?;
-        Ok(SubmissionDescriptors {
-            source,
-            output,
-            native_open,
-        })
+        Ok(SubmissionDescriptors { source, output })
     }
 
-    pub(crate) fn set_native_origin_sink(
+    /// Called only after Job-channel context authentication, before ordering,
+    /// ownership or admission rejection. A supplied right never waits for a
+    /// later successful request merely because this request is stale/invalid.
+    pub(crate) fn claim_reader_range_descriptor(
         &self,
-        sink: std::sync::Weak<dyn NativeServerOriginSink>,
-    ) -> Result<(), tonic::transport::server::NativeCurrentReadError> {
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| tonic::transport::server::NativeCurrentReadError)?;
-        if state.native_origin_sink.is_some() {
-            return Err(tonic::transport::server::NativeCurrentReadError);
-        }
-        state.native_origin_sink = Some(sink);
-        Ok(())
-    }
-    pub(crate) fn detach_native_origin_sink(&self) {
-        if let Ok(mut state) = self.state.lock() {
-            state.native_origin_sink.take();
-        }
-    }
-    fn check_native_server_origin(
-        &self,
-        lane: tonic::transport::server::NativeServerLane,
-    ) -> Result<(), tonic::transport::server::NativeCurrentReadError> {
-        let sink = self
-            .state
-            .lock()
-            .map_err(|_| tonic::transport::server::NativeCurrentReadError)?
-            .native_origin_sink
+        request: &SupplyReaderRangeRequest,
+    ) -> Result<crate::source_range::PendingDescriptorLease, Status> {
+        let ticket = request.descriptor_ticket.as_deref().unwrap_or_default();
+        let descriptor = self.descriptors.claim(ticket);
+        if descriptor
             .as_ref()
-            .and_then(std::sync::Weak::upgrade)
-            .ok_or(tonic::transport::server::NativeCurrentReadError)?;
-        if !sink.has_origin(lane)? {
-            return Err(tonic::transport::server::NativeCurrentReadError);
+            .is_err_and(|error| *error == DescriptorClaimError::LaneFailed)
+        {
+            self.worker_shutdown.cancel();
         }
-        Ok(())
-    }
-    pub(crate) fn set_native_current_profile(&self, profile: crate::NativeCurrentProfileResolver) {
-        let _ = self.native_current_profile.set(profile);
-    }
-    pub(crate) fn set_native_predecode_profile(&self, profile: crate::NativePredecodeProfile) {
-        let _ = self.native_predecode_profile.set(
-            crate::source_metadata::NativePredecodeSelection::Legacy(profile),
-        );
-    }
-    pub(crate) fn set_native_raw_predecode_profile(&self, profile: crate::NativePredecodeProfile) {
-        let _ = self
-            .native_predecode_profile
-            .set(crate::source_metadata::NativePredecodeSelection::RawReading(profile));
-    }
-    pub(crate) fn enable_known_structural_preparation(
-        &self,
-    ) -> Result<(), crate::HdfsExecutionError> {
-        let requirements = crate::source_metadata::known_structural_preparation_requirements()?;
-        self.known_structural_preparation
-            .set(requirements)
-            .map_err(|_| crate::HdfsExecutionError::Authority)
-    }
-    /// Both existing reader tasks serialize native Prepare consumption under
-    /// the existing RuntimeState. Inbox callbacks run without its own mutex.
-    pub(crate) fn before_control_copy(&self) -> std::io::Result<()> {
-        let deny = || std::io::Error::from(std::io::ErrorKind::PermissionDenied);
-        let mut state = self.state.lock().map_err(|_| deny())?;
-        let mut deferred = None;
-        self.drain_native_with_state(&mut state, &mut deferred)?;
-        drop(state);
-        self.complete_native_base(deferred)
-    }
-    fn complete_native_base(&self, deferred: Option<DeferredNativeBase>) -> std::io::Result<()> {
-        if let Some(deferred) = deferred {
-            let (result, payment) = deferred.complete(&self.descriptors);
-            payment.finish();
-            result
-        } else {
-            Ok(())
+        // Claim first even for malformed ticket text, draining malformed rights.
+        if !valid_descriptor_ticket(ticket) {
+            return Err(Status::invalid_argument(
+                "Reader range descriptor ticket is required",
+            ));
         }
-    }
-    fn drain_native_with_state(
-        &self,
-        state: &mut RuntimeState,
-        deferred: &mut Option<DeferredNativeBase>,
-    ) -> std::io::Result<()> {
-        let deny = || std::io::Error::from(std::io::ErrorKind::PermissionDenied);
-        state
-            .native_currents
-            .flush_ready(&self.descriptors)
-            .map_err(|_| deny())?;
-        state
-            .jobs
-            .native_prejobs
-            .flush_metadata_ready(&self.descriptors)?;
-        if state.retirement_control.is_some() {
-            return Ok(());
-        }
-        self.descriptors.drain_before_native_copy_until(|delivery| {
-            let dispatched=(|| { match delivery {
-                crate::descriptor_lane::NativeDelivery::Metadata(frame, descriptor, frozen) => {
-                    // Burn before any variable owner/import, including refused
-                    // preparation. Only actual connection teardown resets it.
-                    state
-                        .native_pregrant_highwater
-                        .admit(frame.dispatch_ordinal)
-                        .map_err(|_| deny())?;
-                    if state.jobs.native_prejobs.preparation_closed() {
-                        drop(descriptor);
-                        return Ok(()); // native epoch sealed; ordinary sessions remain live
-                    }
-                    if state.shutting_down || state.jobs.native_prejobs.contains_ticket(&frame.ticket) {
-                        return Err(deny());
-                    }
-                    let compiled=crate::source_metadata::PredecodeProfiles{
-                        reading:self.native_predecode_profile.get().copied().map(crate::source_metadata::NativePredecodeSelection::resolver),
-                        financial:self.known_structural_preparation.get().copied(),
-                    };
-                    if compiled.reading.is_none()&&compiled.financial.is_none(){return Err(deny());}
-                    let epoch = self.context.worker_epoch.as_deref().ok_or_else(deny)?;
-                    self.descriptors.reserve_native_pending()?;
-                    let mut validated_deadline=None;
-                    let prepared = crate::source_metadata::Plan::predecode_observing_original(
-                        descriptor,
-                        frame,
-                        epoch,
-                        compiled,
-                        self.worker_shutdown.clone(), // read-only preparation fence
-                        self.worker_shutdown.clone(),
-                        &mut |deadline| validated_deadline=Some(deadline),
-                    );
-                    if let Some(deadline)=validated_deadline {
-                        state.jobs.native_prejobs.record_validated_epoch_original(frozen,deadline).map_err(|_|deny())?;
-                    }
-                    let raw_mode = self.native_predecode_profile.get().copied()
-                        .is_some_and(crate::source_metadata::NativePredecodeSelection::is_raw_reading)
-                        && prepared.as_ref().is_ok_and(|plan|!plan.is_financial_only());
-                    let prepared=prepared.and_then(|plan| if raw_mode {
-                        state.jobs.native_prejobs.insert_frozen_for_raw(plan,frozen)
-                    } else {state.jobs.native_prejobs.insert_frozen(plan,frozen)});
-                    if let Err(error) = prepared {
-                        self.descriptors.release_native_pending()?;
-                        if error == crate::source_metadata::NativePredecodeError::Ended {
-                            // Full source/header/epoch/profile checks already
-                            // passed before this typed normal end. Host's SENT
-                            // original retirement node retains the real fixedraw
-                            // debit until reap; no new financial owner exists.
-                            state.jobs.native_prejobs.seal_preparation();
-                            return Ok(());
-                        }
-                        return Err(deny()); // identity/build/protocol stays fatal
-                    }
-                    // Bootstrap observation only. Source/base/codec Ready have
-                    // independent actual installation gates and stay closed.
-                    state.jobs.native_prejobs.flush_metadata_ready(&self.descriptors)
-                }
-                crate::descriptor_lane::NativeDelivery::ConnectionBase(frame, frozen) => {
-                    use prisena_format_plugin_contract::connection_control_base::{
-                        FRAME_BYTES, Kind, PreparationOwnerKind, Rejection,
-                    };
-                    if frame.preparation_owner == PreparationOwnerKind::ProcessStartup {
-                        if frame.kind!=Kind::Prepare || frame.preparation_deadline_ns!=0
-                            || self.context.worker_epoch.as_deref()!=Some(frame.worker_epoch)
-                            || self.context.connection_epoch!=frame.connection_epoch || state.native_base_preparation_attempted {return Err(deny())}
-                        let process=self.process_source.as_ref().ok_or_else(deny)?;
-                        let sink=state.native_origin_sink.as_ref().and_then(std::sync::Weak::upgrade).ok_or_else(deny)?;
-                        sink.check_partial_binding(&frame).map_err(|_|deny())?;
-                        state.native_base_preparation_attempted=true; // affine bind attempt
-                        let payment=process.reserve_deferred_base().map_err(|_|deny())?;
-                        let _bound=self.payload_memory.bind_process_base(&frame).map_err(|_|deny())?;
-                        let mut reply=frame;reply.kind=Kind::Ready;reply.rejection=None;
-                        let mut bytes=[0;FRAME_BYTES];reply.encode(&mut bytes).map_err(|_|deny())?;
-                        if deferred.is_some(){return Err(deny())}
-                        *deferred=Some(DeferredNativeBase{custody:None,process_bind:true,sink,original:None,reply:bytes,payment:DeferredBasePayment::Process(payment)});
-                        return Ok(());
-                    }
-                    if frame.kind != Kind::Prepare
-                        || frame.preparation_owner != PreparationOwnerKind::OriginalOpenPreJob
-                        || self.context.worker_epoch.as_deref() != Some(frame.worker_epoch)
-                        || self.context.connection_epoch != frame.connection_epoch
-                    {
-                        return Err(deny());
-                    }
-                    // Match independently compiled named financial quantities;
-                    // received amounts never choose capacity or issue money.
-                    let profile = crate::projection_memory::KnownStructuralSubset::compiled()
-                        .map_err(|_| deny())?;
-                    if !profile.matches_frame(&frame) || state.native_base_preparation_attempted {
-                        return Err(deny());
-                    }
-                    let sink = state.native_origin_sink.as_ref()
-                        .and_then(std::sync::Weak::upgrade).ok_or_else(deny)?;
-                    sink.check_partial_binding(&frame).map_err(|_| deny())?;
-                    // Burn before import/partial IO. A new nonce, Open or
-                    // stronger profile cannot upgrade/refinance this epoch.
-                    state.jobs.native_prejobs.register_base_ping(&frame,frozen).map_err(|_|deny())?;
-                    state.native_base_preparation_attempted = true;
-                    let original = match state.jobs.native_prejobs.borrow_preparation(
-                        &frame.preparation_nonce,
-                        frame.worker_epoch,
-                        frame.preparation_deadline_ns,
-                    ) {
-                        Ok(original) => original,
-                        Err(crate::source_metadata::NativePredecodeError::Ended) => return Ok(()),
-                        Err(_) => return Err(deny()),
-                    };
-                    if let Err(error) = original.check_current() {
-                        return match error {
-                            crate::HdfsExecutionError::Authority | crate::HdfsExecutionError::Deadline => Ok(()),
-                            _ => Err(deny()),
-                        };
-                    }
-                    let mut epoch = [0; 128];
-                    epoch[..frame.worker_epoch.len()].copy_from_slice(frame.worker_epoch.as_bytes());
-                    let identity = crate::projection_memory::ConnectionBaseIdentity {
-                        worker_epoch: epoch,
-                        worker_epoch_len: frame.worker_epoch.len() as u8,
-                        connection_epoch: frame.connection_epoch,
-                        control_generation: frame.control_generation,
-                        bulk_generation: frame.bulk_generation,
-                        nonce: frame.base_nonce,
-                        profile: profile.digest,
-                    };
-                    // SAFETY: genuine SAME before-Submit original and deadline
-                    // were resolved above; trusted inherited descriptor lane,
-                    // actual distinct outside Origins + exact validated Hello
-                    // labels are checked by the sink. The Host producer retains
-                    // its SAME aggregate-paid affine lease before sending512;
-                    // only these independent compile-time parts are imported.
-                    let imported = unsafe {
-                        crate::projection_memory::AuthenticatedBaseImport::from_source_checked_original(
-                            identity, profile.parts,
-                        )
-                    };
-                    // Pay the COMPLETE actual existing synchronous temporary,
-                    // including custody/Arc refs/reply512/loan bookkeeping,
-                    // before constructing it. No wire amount sets this quote.
-                    let payment = original.scope().reserve(std::alloc::Layout::new::<DeferredNativeBase>(), FRAME_BYTES)
-                        .map_err(|_| deny())?;
-                    let custody = match self.payload_memory.import_original_connection_base(imported) {
-                        Ok(base) => {
-                            let mut custody = crate::projection_memory::NativeConnectionBaseCustody::new(base);
-                            let _ = custody.prepare_source_scopes();
-                            if custody.prepare_metadata_epilogue_source(self as *const Self as usize, &self.context).is_err() { std::mem::forget(custody); return Err(deny()); }
-                            if custody.adopt_shared_root().is_err() { std::mem::forget(custody); return Err(deny()); }
-                            Some(custody)
-                        }
-                        Err(_) => None,
-                    };
-                    let mut reply = frame;
-                    reply.kind = Kind::Rejected;
-                    reply.rejection = Some(Rejection::Unavailable);
-                    let mut bytes = [0; FRAME_BYTES];
-                    reply.encode(&mut bytes).map_err(|_| deny())?;
-                    if deferred.is_some() { return Err(deny()); }
-                    *deferred = Some(DeferredNativeBase { custody, process_bind:false, sink, original: Some(original.original_handle()), reply: bytes, payment: DeferredBasePayment::Open(payment) });
-                    Ok(())
-                    // Financial-only partial install is never full Source,
-                    // SelectedNativeStartupQualification or positive Ready.
-                }
-                crate::descriptor_lane::NativeDelivery::Current(frame, frozen) => {
-                    let profile=self.native_current_profile.get().and_then(|resolve|resolve(frame.operation,&frame.current_profile_digest));
-                    self.prepare_native_retained_locked(state,frame,frozen,profile).map_err(|_|deny())
-                }
-            }})();
-            dispatched?;
-            Ok(state.retirement_control.is_none() && deferred.is_none())
-        })
+        let descriptor = descriptor
+            .map_err(|_| Status::failed_precondition("Reader range descriptor is unavailable"))?;
+        crate::source_range::PendingDescriptorLease::decode_claimed(descriptor, request)
+            .map_err(|_| Status::failed_precondition("Reader range native grant refused"))
     }
 
-    #[cfg(test)]
-    pub(crate) fn payload_reserved_for_test(&self) -> u64 {
-        self.payload_memory.usage().reserved
+    pub(crate) fn supply_reader_range(
+        &self,
+        request: SupplyReaderRangeRequest,
+        descriptor: Result<crate::source_range::PendingDescriptorLease, Status>,
+    ) -> Result<ControlAck, Status> {
+        let mut state = self.lock()?;
+        let job_id = request
+            .job
+            .as_ref()
+            .and_then(|job| job.job_id.as_deref())
+            .ok_or_else(|| Status::invalid_argument("Job id is required"))?;
+        let job = state
+            .jobs
+            .get_mut(job_id)
+            .ok_or_else(|| Status::not_found("unknown Job"))?;
+        if job.reader_range_attempted {
+            return Err(Status::failed_precondition(
+                "Reader range supply was already consumed",
+            ));
+        }
+        job.reader_range_attempted = true;
+        // Burn the known original Job's attempt even if descriptor/frame
+        // admission failed. Fresh rights cannot restart a failed Reader Job.
+        let descriptor = descriptor?;
+        let job = state
+            .jobs
+            .get(job_id)
+            .ok_or_else(|| Status::not_found("unknown Job"))?;
+        let source_reference = job
+            .source_reference
+            .as_deref()
+            .ok_or_else(|| Status::failed_precondition("Reader Job source is unavailable"))?;
+        // These are actual runtime identities. The declared frame cannot
+        // authorize itself by echoing only its own Job/source/Worker fields.
+        descriptor
+            .verify_actual_job(&job.id, &job.process_epoch, source_reference)
+            .map_err(|_| Status::failed_precondition("Reader range original Job mismatch"))?;
+        if job.terminal()
+            || job.owner_released
+            || job.cancellation.is_cancelled()
+            || job
+                .connection_revision
+                .as_ref()
+                .is_some_and(|revision| state.revoked_connection_revisions.contains(revision))
+        {
+            return Err(Status::failed_precondition(
+                "Reader range original Job ended",
+            ));
+        }
+        if let Some(source) = &job.source {
+            source
+                .authorize_live()
+                .map_err(|_| Status::failed_precondition("Reader range original source ended"))?;
+        }
+        // No HDFS retained-source/readiness/witness or shared original cross-role
+        // payment adapter is installed in this runtime. In particular an S3
+        // credential request is not a Reader grant. Refuse and close this right;
+        // do not install it in AdapterSourceAuthority or fabricate a controller.
+        Err(Status::failed_precondition(
+            "Reader range source admission is not installed",
+        ))
     }
 
     pub(crate) fn close_descriptor_lane(&self) {
@@ -2326,7 +1528,7 @@ impl JobRuntime {
     pub(crate) fn submit_claimed_on_channel(
         self: &Arc<Self>,
         channel: u64,
-        mut request: SubmitJobRequest,
+        request: SubmitJobRequest,
         mut descriptors: SubmissionDescriptors,
     ) -> Result<String, Status> {
         let received_at = Instant::now();
@@ -2336,13 +1538,7 @@ impl JobRuntime {
             if state.shutting_down {
                 return Err(Status::unavailable("Worker is shutting down"));
             }
-            self.admit_locked(
-                &mut state,
-                &mut request,
-                &mut descriptors,
-                channel,
-                received_at,
-            )?
+            self.admit_locked(&mut state, &request, &mut descriptors, channel, received_at)?
         };
         self.spawn_launches(launches);
         self.state_changed.notify_waiters();
@@ -2357,168 +1553,6 @@ impl JobRuntime {
             .jobs
             .get(job_id)
             .is_some_and(|job| job.channel != channel))
-    }
-
-    pub(crate) fn native_event_original_before_submit(
-        &self,
-        request_id: u64,
-        request: &SubmitJobRequest,
-    ) -> Result<Option<crate::NativeJobEventOriginal>, crate::NativeJobEventError> {
-        if !matches!(
-            request
-                .source_authority
-                .as_ref()
-                .and_then(|v| v.scope.as_ref()),
-            Some(source_authority::Scope::ReaderRange(_))
-        ) {
-            return Ok(None);
-        }
-        if request.context.as_ref() != Some(&self.context) {
-            return Err(crate::NativeJobEventError::Original);
-        }
-        let state = self
-            .state
-            .lock()
-            .map_err(|_| crate::NativeJobEventError::Invariant)?;
-        state
-            .jobs
-            .native_prejobs
-            .native_event_for_submit(request_id, request, &self.context)
-            .map_err(|_| crate::NativeJobEventError::Original)
-    }
-    pub(crate) fn native_event_original(
-        &self,
-        channel: u64,
-        job_id: &str,
-    ) -> Result<Option<crate::NativeJobEventOriginal>, crate::NativeJobEventError> {
-        let state = self
-            .state
-            .lock()
-            .map_err(|_| crate::NativeJobEventError::Invariant)?;
-        let Some(job) = state.jobs.get(job_id) else {
-            return Ok(None);
-        };
-        if job.channel != channel {
-            return Err(crate::NativeJobEventError::Original);
-        }
-        Ok(job
-            .reader
-            .as_ref()
-            .and_then(|reader| reader.native_events.clone()))
-    }
-    pub(crate) fn prepare_native_event_snapshot(
-        &self,
-        channel: u64,
-        job_id: &str,
-    ) -> Result<crate::NativeJobEventSnapshot, crate::NativeJobEventError> {
-        let state = self
-            .state
-            .lock()
-            .map_err(|_| crate::NativeJobEventError::Invariant)?;
-        let job = state
-            .jobs
-            .get(job_id)
-            .ok_or(crate::NativeJobEventError::Original)?;
-        if job.channel != channel || job.class != ScheduleClass::Open {
-            return Err(crate::NativeJobEventError::Original);
-        }
-        let original = job
-            .reader
-            .as_ref()
-            .and_then(|reader| reader.native_events.as_ref())
-            .ok_or(crate::NativeJobEventError::Original)?;
-        let quote = job
-            .native_snapshot_heap_quote(&self.context)
-            .ok_or(crate::NativeJobEventError::Capacity)?;
-        original.prepare_snapshot(quote, || job.snapshot(&self.context))
-    }
-
-    /// ONE source-paid native event at a time, scanned in the existing merged
-    /// record store. No new map/list/queue or cloned Job-ID collection exists.
-    pub(crate) fn next_native_channel_report(
-        &self,
-        channel: u64,
-    ) -> Result<Option<crate::NativeJobEventFrame>, crate::NativeJobEventError> {
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| crate::NativeJobEventError::Invariant)?;
-        if state.shutting_down {
-            return Err(crate::NativeJobEventError::Closed);
-        }
-        for job in state.jobs.values_mut() {
-            if job.channel != channel || !job.channel_open {
-                continue;
-            }
-            let Some(original) = job.native_store_event_original().cloned() else {
-                continue;
-            };
-            if job.class != ScheduleClass::Open {
-                return Err(crate::NativeJobEventError::Original);
-            }
-            // Expiry/claimed-Session cleanup is driven before report by the
-            // SAME raw role and original record; it never closes all Jobs.
-            // The SAME existing raw channel owns native progress cadence.
-            // No auxiliary Tokio timer task or cloned job ID is constructed.
-            let now = Instant::now();
-            if job.pending_progress.is_some()
-                && job
-                    .progress_updated_at
-                    .is_none_or(|last| now.saturating_duration_since(last) >= PROGRESS_INTERVAL)
-            {
-                flush_pending_progress(job, now);
-            }
-            let quote = job
-                .native_snapshot_heap_quote(&self.context)
-                .ok_or(crate::NativeJobEventError::Capacity)?;
-            let mut snapshot = original.prepare_snapshot(quote, || job.snapshot(&self.context))?;
-            snapshot.normalize_for_output()?;
-            if job
-                .native_last_snapshot
-                .as_ref()
-                .is_some_and(|old| old.snapshot() == snapshot.snapshot())
-            {
-                continue;
-            }
-            let frame = snapshot.encode_retained()?;
-            job.native_last_snapshot = Some(snapshot);
-            return Ok(Some(frame));
-        }
-        Ok(None)
-    }
-
-    /// Earliest work already retained on this channel's existing native
-    /// records. This is a borrowed scan, with no collection or ID clone.
-    pub(crate) fn native_channel_recheck_at(
-        &self,
-        channel: u64,
-    ) -> Result<Option<Instant>, crate::NativeJobEventError> {
-        let state = self
-            .state
-            .lock()
-            .map_err(|_| crate::NativeJobEventError::Invariant)?;
-        let mut at: Option<Instant> = None;
-        for job in state.jobs.values() {
-            if job.channel != channel
-                || !job.channel_open
-                || job.native_store_event_original().is_none()
-            {
-                continue;
-            }
-            if job.pending_progress.is_some() {
-                let next = job
-                    .progress_updated_at
-                    .and_then(|last| last.checked_add(PROGRESS_INTERVAL))
-                    .unwrap_or_else(Instant::now);
-                at = Some(at.map_or(next, |old| old.min(next)));
-            }
-            if job.result_disposition == ResultDisposition::Available
-                && let Some(result) = &job.result
-            {
-                at = Some(at.map_or(result.expires_at, |old| old.min(result.expires_at)));
-            }
-        }
-        Ok(at)
     }
 
     /// The snapshot of each of a channel's Jobs (`None` once one is gone), and
@@ -2598,7 +1632,7 @@ impl JobRuntime {
     fn admit_locked(
         self: &Arc<Self>,
         state: &mut RuntimeState,
-        request: &mut SubmitJobRequest,
+        request: &SubmitJobRequest,
         descriptors: &mut SubmissionDescriptors,
         channel: u64,
         received_at: Instant,
@@ -2615,7 +1649,6 @@ impl JobRuntime {
             .ok_or_else(|| Status::not_found("unknown operation"))?;
         let declaration = resolved.declaration.clone();
         let local_profile = resolved.local_profile;
-        let hdfs_profile = resolved.hdfs_profile;
         if request.function_id.as_deref() != Some(declaration.function_id.as_str()) {
             return Err(Status::failed_precondition(
                 "operation declaration identity mismatch",
@@ -2689,99 +1722,6 @@ impl JobRuntime {
             .as_ref()
             .and_then(|session| session.session_id.clone());
         let mut session_target_kind = None;
-        let candidate_job_id = format!("job-{}", state.next_job);
-        let mut reader_plan = None;
-        let carries_reader = request
-            .source_authority
-            .as_ref()
-            .and_then(|authority| authority.scope.as_ref())
-            .is_some_and(|scope| matches!(scope, source_authority::Scope::ReaderRange(_)));
-        if class == ScheduleClass::Open && carries_reader {
-            if hdfs_profile.is_none() {
-                return Err(Status::failed_precondition(
-                    "Reader Open compiled resource profile is absent",
-                ));
-            }
-            // Move the already-decoded bounded native description into its
-            // plan. Do not allocate duplicate String/Vec payloads merely to
-            // re-decode an authority while constructing the original account.
-            let authority = request
-                .source_authority
-                .take()
-                .ok_or_else(|| Status::invalid_argument("Reader source is required"))?;
-            let reference = authority
-                .source_reference
-                .filter(|value| valid_wire_id(value, 96))
-                .ok_or_else(|| Status::invalid_argument("source reference is invalid"))?;
-            let Some(source_authority::Scope::ReaderRange(_)) = authority.scope else {
-                return Err(Status::invalid_argument("Reader source is required"));
-            };
-            reader_plan = Some(if let Some(prepared) = descriptors.native_open.take() {
-                // Move the SAME prior original bootstrap/frame/SHA; do not
-                // release future event ownership before ACK/terminal events.
-                prepared
-                    .bind(
-                        &reference,
-                        &owner_key.window_id,
-                        self.context
-                            .worker_epoch
-                            .as_deref()
-                            .ok_or_else(|| Status::internal("Worker epoch is absent"))?,
-                        operation_key,
-                        hdfs_profile.ok_or_else(|| {
-                            Status::failed_precondition("Reader profile is absent")
-                        })?,
-                        &candidate_job_id,
-                    )
-                    .map_err(|_| {
-                        Status::failed_precondition("native Reader preparation binding refused")
-                    })?
-            } else {
-                #[cfg(not(test))]
-                {
-                    return Err(Status::failed_precondition(
-                        "native Reader preparation is absent",
-                    ));
-                }
-                #[cfg(test)]
-                {
-                    let ordinary = CancellationToken::new();
-                    crate::source_metadata::Plan::decode(
-                        descriptors.source.take().ok_or_else(|| {
-                            Status::failed_precondition("Reader metadata descriptor is unavailable")
-                        })?,
-                        crate::source_metadata::NativeMetadataImport {
-                            source_reference: &reference,
-                            actual_window: &owner_key.window_id,
-                            actual_worker_epoch: self
-                                .context
-                                .worker_epoch
-                                .as_deref()
-                                .ok_or_else(|| Status::internal("Worker epoch is absent"))?,
-                            actual_operation: operation_key,
-                            profile: hdfs_profile.ok_or_else(|| {
-                                Status::failed_precondition("Reader profile is absent")
-                            })?,
-                            actual_job: &candidate_job_id,
-                            cancellation: ordinary,
-                            shutdown: self.worker_shutdown.clone(),
-                        },
-                    )?
-                }
-            });
-        }
-        if let Some(plan) = &reader_plan
-            && (state
-                .jobs
-                .values()
-                .any(|job| job.source_reference.as_deref() == Some(&plan.info.source_reference))
-                || state
-                    .session_owners
-                    .values()
-                    .any(|session| session.source.source_reference() == plan.info.source_reference))
-        {
-            return Err(Status::already_exists("source reference is already owned"));
-        }
         let source = if let Some(session_id) = &session_id {
             if request.source_authority.is_some() {
                 return Err(Status::invalid_argument(
@@ -2814,48 +1754,30 @@ impl JobRuntime {
             }
             Some(source)
         } else if class == ScheduleClass::Open {
-            let native_pregrant = reader_plan
-                .as_ref()
-                .is_some_and(|plan| plan.native_events.is_some());
-            if request.connection_revision.is_some()
-                || (!native_pregrant && request.source_reference.is_some())
-            {
+            if request.source_reference.is_some() || request.connection_revision.is_some() {
                 return Err(Status::invalid_argument(
                     "Open source correlation must be carried by its authority",
                 ));
             }
-            if native_pregrant
-                && reader_plan.as_ref().is_some_and(|plan| {
-                    request.source_reference.as_deref() != Some(plan.info.source_reference.as_str())
+            let source = AdapterSourceAuthority::decode_claimed(
+                request
+                    .source_authority
+                    .clone()
+                    .ok_or_else(|| Status::invalid_argument("Open source is required"))?,
+                descriptors.source.take(),
+            )?;
+            if state.jobs.values().any(|job| {
+                job.source.as_ref().is_some_and(|existing| {
+                    existing.source_reference() == source.source_reference()
                 })
+            }) || state
+                .session_owners
+                .values()
+                .any(|session| session.source.source_reference() == source.source_reference())
             {
-                return Err(Status::failed_precondition(
-                    "native Open source correlation mismatch",
-                ));
+                return Err(Status::already_exists("source reference is already owned"));
             }
-            if reader_plan.is_some() {
-                None
-            } else {
-                let source = AdapterSourceAuthority::decode_claimed(
-                    request
-                        .source_authority
-                        .clone()
-                        .ok_or_else(|| Status::invalid_argument("Open source is required"))?,
-                    descriptors.source.take(),
-                )?;
-                if state.jobs.values().any(|job| {
-                    job.source.as_ref().is_some_and(|existing| {
-                        existing.source_reference() == source.source_reference()
-                    })
-                }) || state
-                    .session_owners
-                    .values()
-                    .any(|session| session.source.source_reference() == source.source_reference())
-                {
-                    return Err(Status::already_exists("source reference is already owned"));
-                }
-                Some(source)
-            }
+            Some(source)
         } else {
             if request.source_authority.is_some()
                 || request.source_reference.is_some()
@@ -2890,7 +1812,6 @@ impl JobRuntime {
             .as_ref()
             .is_some_and(|source| !source_allowed_for_declaration(source, &declaration))
             || source.is_none()
-                && reader_plan.is_none()
                 && declaration.required_authority.iter().any(|authority| {
                     matches!(
                         authority,
@@ -2971,21 +1892,11 @@ impl JobRuntime {
         };
         let source_reference = source
             .as_ref()
-            .map(|source| source.source_reference().to_owned())
-            .or_else(|| {
-                reader_plan
-                    .as_ref()
-                    .map(|plan| plan.info.source_reference.clone())
-            });
+            .map(|source| source.source_reference().to_owned());
         let connection_revision = source
             .as_ref()
             .and_then(AdapterSourceAuthority::connection_revision)
-            .map(str::to_owned)
-            .or_else(|| {
-                reader_plan
-                    .as_ref()
-                    .map(|plan| plan.info.connection_revision.clone())
-            });
+            .map(str::to_owned);
         if connection_revision
             .as_ref()
             .is_some_and(|revision| state.revoked_connection_revisions.contains(revision))
@@ -3044,7 +1955,7 @@ impl JobRuntime {
         {
             return Err(Status::resource_exhausted("result pool is full"));
         }
-        let job_id = candidate_job_id;
+        let job_id = format!("job-{}", state.next_job);
         let next_job = state
             .next_job
             .checked_add(1)
@@ -3086,98 +1997,7 @@ impl JobRuntime {
         let query_resources =
             (class == ScheduleClass::Query).then(|| state.query_resources.snapshot(query_weight));
         state.next_job = next_job;
-        let reader = reader_plan
-            .map(|prepared| -> Result<_, Status> {
-                let crate::source_metadata::AdmittedPlan {
-                    plan,
-                    execution,
-                    cancellation_control,
-                    native_events,
-                } = prepared;
-                let retirement_group = state
-                    .reader_retirements
-                    .iter()
-                    .position(Option::is_none)
-                    .ok_or_else(|| {
-                        Status::resource_exhausted("Reader original retirement slots are full")
-                    })?;
-                execution
-                    .prepare_retirements(channel, &plan.info, &self.state_changed)
-                    .map_err(hdfs_execution_status)?;
-                let control = execution
-                    .handle()
-                    .reserve_open_control(
-                        crate::reader_job::ReaderGate::control_layout()
-                            .map_err(hdfs_execution_status)?,
-                    )
-                    .map_err(hdfs_execution_status)?;
-                let gate = crate::reader_job::ReaderGateRef::new(&execution.handle(), control)
-                    .map_err(hdfs_execution_status)?;
-                let source = execution
-                    .take_prepared_retirement(
-                        prisena_format_plugin_contract::reader_retirement::Role::SourceRoot,
-                    )
-                    .map_err(hdfs_execution_status)?;
-                let import = execution
-                    .take_prepared_retirement(
-                        prisena_format_plugin_contract::reader_retirement::Role::OpenImport,
-                    )
-                    .map_err(hdfs_execution_status)?;
-                let native_events = if let Some(seed) = native_events {
-                    let (reference, keeper) = seed.into_owners();
-                    if !reference.belongs_to(&execution.handle()) {
-                        return Err(Status::failed_precondition(
-                            "foreign canonical native event original",
-                        ));
-                    }
-                    import
-                        .as_ref()
-                        .ok_or_else(|| Status::unavailable("native event retirement owner absent"))?
-                        .retain_native_events(keeper)
-                        .map_err(|(error, keeper)| {
-                            std::mem::forget(keeper);
-                            hdfs_execution_status(error)
-                        })?;
-                    Some(reference)
-                } else {
-                    None
-                };
-                if let Some(control) = cancellation_control {
-                    import
-                        .as_ref()
-                        .ok_or_else(|| {
-                            Status::unavailable("native initial control retirement is absent")
-                        })?
-                        .retain_initial_cancellation(control)
-                        .map_err(hdfs_execution_status)?;
-                }
-                state.reader_retirements[retirement_group] =
-                    Some(retirement_group::RetirementGroup {
-                        channel,
-                        source,
-                        import,
-                        format: None,
-                        format_reserved: true,
-                    });
-                self.retirement_pending.store(true, Ordering::Release);
-                Ok(crate::reader_job::ReaderJob {
-                    retirement_group,
-                    plan: Some(plan),
-                    execution,
-                    gate: Some(gate),
-                    native_events,
-                    readiness: None,
-                    readiness_payment: None,
-                })
-            })
-            .transpose()?;
-        // Native custody is already on the original import-retirement actor.
-        // Only now clone the SAME actual Job token; early admission failures
-        // cannot strand its outside keeper behind a temporary scheduler alias.
-        let cancellation = reader
-            .as_ref()
-            .map(|reader| reader.execution.prejob_cancellation())
-            .unwrap_or_else(|| CancellationToken::new().into());
+        let cancellation = CancellationToken::new();
         state.terminal_reservations += 1;
         state.result_reserved_bytes += result_allowance;
         state.queued_parameter_bytes += if was_staged {
@@ -3186,92 +2006,82 @@ impl JobRuntime {
             parameter_bytes
         };
         let admission_policy_revision = worker_policy_revision_v1(state.admission_revision);
-        state
-            .jobs
-            .insert(
-                job_id.clone(),
-                JobRecord {
-                    raw_request: None,
-                    id: job_id.clone(),
-                    owner,
-                    owner_key,
-                    worker_group_id: self.worker_group_id.clone(),
-                    process_epoch,
-                    admission_policy_revision,
-                    target_kind: declaration
-                        .opened_target_kind
-                        .clone()
-                        .or(session_target_kind),
-                    session_id,
-                    source_reference,
-                    connection_revision,
-                    source,
-                    output_authority,
-                    publication,
-                    capture: (class == ScheduleClass::Query)
-                        .then(|| Arc::new(RunCaptureControl::default())),
-                    credential_generation: None,
-                    declaration,
-                    class,
-                    private_request: Some(private_request),
-                    query_settings,
-                    query_resources,
-                    query_memory,
-                    local_profile,
-                    local_execution: None,
-                    reader,
-                    units_reserved: false,
-                    parameter_bytes,
-                    result_reservation: result_allowance,
-                    policy,
-                    state: JobState::Queued,
-                    result_disposition: ResultDisposition::Unspecified,
-                    progress: None,
-                    pending_progress: None,
-                    progress_updated_at: None,
-                    progress_flush_scheduled: false,
-                    failure: None,
-                    result: None,
-                    credential_request: None,
-                    credential: None,
-                    cancellation,
-                    cancel_cause: None,
-                    slot_reserved: false,
-                    terminal_reserved: true,
-                    owner_released: false,
-                    channel,
-                    channel_open: true,
-                    reader_range_attempted: false,
-                    terminal_at: None,
-                    received_at,
-                    execution_micros: None,
-                    finalization_micros: None,
-                    phase_timing: WorkerJobTiming::default(),
-                    diagnostic_admission_generation: self
-                        .diagnostics
-                        .get()
-                        .map_or(0, |s| s.generation()),
-                    diagnostic_peak: None,
-                    diagnostic_cohort_peak: None,
-                    diagnostic_queue: self.diagnostics.get().and_then(|s| {
-                        s.deferred_scope_begin(
-                            job_id
-                                .strip_prefix("job-")
-                                .and_then(|s| s.parse().ok())
-                                .unwrap_or(0),
-                            prisena_format_plugin_contract::worker_diagnostics::Stage::Queue,
-                            false,
-                        )
-                    }),
-                    diagnostic_reasons: 0,
-                    native_last_snapshot: None,
-                    native_execution: None,
-                    native_failure: None,
-                    _native_metadata_payment: None,
-                    _native_dto_payment: None,
-                },
-            )
-            .map_err(|_| Status::internal("original Job storage binding refused"))?;
+        state.jobs.insert(
+            job_id.clone(),
+            JobRecord {
+                id: job_id.clone(),
+                owner,
+                owner_key,
+                worker_group_id: self.worker_group_id.clone(),
+                process_epoch,
+                admission_policy_revision,
+                target_kind: declaration
+                    .opened_target_kind
+                    .clone()
+                    .or(session_target_kind),
+                session_id,
+                source_reference,
+                connection_revision,
+                source,
+                output_authority,
+                publication,
+                capture: (class == ScheduleClass::Query)
+                    .then(|| Arc::new(RunCaptureControl::default())),
+                credential_generation: None,
+                declaration,
+                class,
+                private_request: Some(private_request),
+                query_settings,
+                query_resources,
+                query_memory,
+                local_profile,
+                local_execution: None,
+                units_reserved: false,
+                parameter_bytes,
+                result_reservation: result_allowance,
+                policy,
+                state: JobState::Queued,
+                result_disposition: ResultDisposition::Unspecified,
+                progress: None,
+                pending_progress: None,
+                progress_updated_at: None,
+                progress_flush_scheduled: false,
+                failure: None,
+                result: None,
+                credential_request: None,
+                credential: None,
+                cancellation,
+                cancel_cause: None,
+                slot_reserved: false,
+                terminal_reserved: true,
+                owner_released: false,
+                channel,
+                channel_open: true,
+                reader_range_attempted: false,
+                terminal_at: None,
+                received_at,
+                execution_micros: None,
+                finalization_micros: None,
+                phase_timing: WorkerJobTiming::default(),
+                diagnostic_admission_generation: self
+                    .diagnostics
+                    .get()
+                    .map_or(0, |s| s.generation()),
+                diagnostic_peak: None,
+                diagnostic_cohort_peak: None,
+                diagnostic_queue: self.diagnostics.get().and_then(|s| {
+                    s.deferred_scope_begin(
+                        job_id
+                            .strip_prefix("job-")
+                            .and_then(|s| s.parse().ok())
+                            .unwrap_or(0),
+                        prisena_format_plugin_contract::worker_diagnostics::Stage::Queue,
+                        false,
+                    )
+                }),
+                diagnostic_reasons: 0,
+            },
+        );
         state.queue.push_back(job_id.clone());
         let launches = self.select_launches_locked(state)?;
         Ok((job_id, launches))
@@ -3326,7 +2136,7 @@ impl JobRuntime {
             }
             let active_execution = job.state == JobState::Running;
             let cancel_drain = Duration::from_secs(job.policy.values.cancel_drain_seconds);
-            job.cancel_native_owner();
+            job.cancellation.cancel();
             job.cancel_cause = Some(CancelCause::Requested);
             job.state = JobState::Canceling;
             job.credential_request = None;
@@ -3714,12 +2524,6 @@ impl JobRuntime {
     ) -> Result<(Vec<ExecutionLaunch>, bool), Status> {
         let mut orphan_released = false;
         for job_id in jobs {
-            if let Some(job) = state.jobs.get_mut(&job_id)
-                && job.native_store_event_original().is_some()
-            {
-                native_controls::fence_native_management(job, CancelCause::Released);
-                continue;
-            }
             if state.jobs.get(&job_id).is_some_and(JobRecord::terminal) {
                 orphan_released |= self.discard_for_release_locked(state, &job_id);
             } else {
@@ -3746,20 +2550,6 @@ impl JobRuntime {
             if state.shutting_down {
                 return Err(Status::unavailable("Worker is shutting down"));
             }
-            let mut native = false;
-            for job in state.jobs.values_mut() {
-                if native_controls::native_owner_matches(job, &owner_key) {
-                    native_controls::fence_native_management(job, CancelCause::Released);
-                    native = true;
-                }
-            }
-            if native {
-                // Logical owner fence only. The existing raw role supplies the
-                // actual consuming SDK/drain receipt on its original Job route.
-                drop(state);
-                self.state_changed.notify_waiters();
-                return Ok(ack(AckDisposition::Released, "session"));
-            }
             if state
                 .session_owners
                 .get(&session_id)
@@ -3773,7 +2563,6 @@ impl JobRuntime {
             let jobs = state
                 .jobs
                 .values()
-                .filter(|job| job.native_store_event_original().is_none())
                 .filter(|job| {
                     job.session_id.as_deref() == Some(session_id.as_str())
                         || job.result.as_ref().is_some_and(|result| {
@@ -3805,27 +2594,6 @@ impl JobRuntime {
                 return Err(Status::unavailable("Worker is shutting down"));
             }
             let process_release = owner_key.kind == OwnerKind::Process;
-            let native_match = state
-                .jobs
-                .values()
-                .any(|job| native_controls::native_owner_matches(job, &owner_key));
-            let ordinary_match = state.jobs.values().any(|job| {
-                job.native_store_event_original().is_none()
-                    && (if process_release {
-                        job.owner_key.window_id == owner_key.window_id
-                    } else {
-                        job.owner_key == owner_key
-                    })
-            }) || state.session_owners.iter().any(|(id, session)| {
-                session.window_id == owner_key.window_id
-                    && (process_release
-                        || owner_key.kind == OwnerKind::Session && id == &owner_key.owner_id)
-            });
-            for job in state.jobs.values_mut() {
-                if native_controls::native_owner_matches(job, &owner_key) {
-                    native_controls::fence_native_management(job, CancelCause::Released);
-                }
-            }
             if process_release {
                 for turns in &mut state.window_turns {
                     turns.release_window(&owner_key.window_id);
@@ -3845,7 +2613,6 @@ impl JobRuntime {
             let jobs = state
                 .jobs
                 .values()
-                .filter(|job| job.native_store_event_original().is_none())
                 .filter(|job| {
                     if process_release {
                         job.owner_key.window_id == owner_key.window_id
@@ -3856,12 +2623,8 @@ impl JobRuntime {
                 .map(|job| job.id.clone())
                 .collect::<Vec<_>>();
             let launches = self.release_jobs_locked(&mut state, jobs)?.0;
-            // A native-only owner uses no ordinary cleanup Task. Unknown
-            // ordinary owners retain their existing idempotent callback.
-            if !native_match || ordinary_match {
-                self.reserve_cleanup_locked(&state)?;
-                self.spawn_owner_release_reserved(owner.clone());
-            }
+            self.reserve_cleanup_locked(&state)?;
+            self.spawn_owner_release_reserved(owner.clone());
             launches
         };
         self.spawn_launches(launches);
@@ -3890,13 +2653,6 @@ impl JobRuntime {
                 ));
             }
             state.revoked_connection_revisions.insert(revision.clone());
-            for job in state.jobs.values_mut() {
-                if job.native_store_event_original().is_some()
-                    && job.connection_revision.as_deref() == Some(revision.as_str())
-                {
-                    native_controls::fence_native_management(job, CancelCause::Revoked);
-                }
-            }
             for session in state.session_owners.values() {
                 if session.source.connection_revision() == Some(revision.as_str()) {
                     session.source.install_revocation();
@@ -3905,10 +2661,7 @@ impl JobRuntime {
             let matching = state
                 .jobs
                 .values()
-                .filter(|job| {
-                    job.native_store_event_original().is_none()
-                        && job.connection_revision.as_deref() == Some(revision.as_str())
-                })
+                .filter(|job| job.connection_revision.as_deref() == Some(revision.as_str()))
                 .map(|job| job.id.clone())
                 .collect::<Vec<_>>();
             let mut cancel_deadlines = Vec::new();
@@ -3935,7 +2688,7 @@ impl JobRuntime {
                     continue;
                 }
                 let running = matches!(job.state, JobState::Running | JobState::Canceling);
-                job.cancel_native_owner();
+                job.cancellation.cancel();
                 job.credential_request = None;
                 if job.cancel_cause != Some(CancelCause::Released) {
                     job.cancel_cause = Some(CancelCause::Revoked);
@@ -3960,7 +2713,6 @@ impl JobRuntime {
             let orphan_jobs = state
                 .jobs
                 .iter()
-                .filter(|(_, job)| job.native_store_event_original().is_none())
                 .filter(|(_, job)| {
                     job.connection_revision.as_deref() == Some(revision.as_str())
                         && job.result_disposition == ResultDisposition::Discarded
@@ -4073,49 +2825,11 @@ impl JobRuntime {
         self.project_retained_with_cancellation(request, CancellationToken::new())
     }
 
-    pub(crate) fn projection_call_cancellation(
-        &self,
-        request: &ProjectRetainedRequest,
-    ) -> Result<crate::retained_current::ProjectionCancellation, Status> {
-        let state = self.lock()?;
-        let session_id = request
-            .session
-            .as_ref()
-            .and_then(|s| s.session_id.as_deref())
-            .unwrap_or_default();
-        let Some(session) = state.session_owners.get(session_id).filter(|s| s.claimed) else {
-            return Err(Status::not_found("unknown Session"));
-        };
-        if session.source.is_reader_range() {
-            let actual = crate::retained_current::ActualCurrent {
-                worker_epoch: self.context.worker_epoch.as_deref().ok_or_else(|| {
-                    Status::failed_precondition("native Worker epoch unavailable")
-                })?,
-                connection_epoch: self.context.connection_epoch,
-                window: &session.window_id,
-                session: session_id,
-                operation: request.operation_key.as_deref().unwrap_or_default(),
-            };
-            state
-                .native_currents
-                .cancellation_for_callback(
-                    actual,
-                    request.transfer_id.as_deref().unwrap_or_default(),
-                )
-                .map_err(|_| {
-                    Status::failed_precondition("native cancellation original unavailable")
-                })
-        } else {
-            Ok(CancellationToken::new().into())
-        }
-    }
-
     pub(crate) fn project_retained_with_cancellation(
         self: &Arc<Self>,
         request: ProjectRetainedRequest,
-        cancellation: impl Into<crate::retained_current::ProjectionCancellation>,
+        cancellation: CancellationToken,
     ) -> Result<AdapterPayload, Status> {
-        let cancellation = cancellation.into();
         let session_id = request
             .session
             .as_ref()
@@ -4135,7 +2849,7 @@ impl JobRuntime {
         {
             return Err(Status::invalid_argument("invalid projection request"));
         }
-        let (private_request, memory_owner, reader_retained) = {
+        let (private_request, memory_owner) = {
             let mut state = self.lock()?;
             if state.shutting_down {
                 return Err(Status::unavailable("Worker is shutting down"));
@@ -4147,13 +2861,7 @@ impl JobRuntime {
             {
                 return Err(Status::not_found("unknown Session"));
             }
-            let reader_retained = state
-                .session_owners
-                .get(&session_id)
-                .is_some_and(|session| session.source.is_reader_range());
-            if !reader_retained
-                && state.retained_projection_active >= state.policy.retained_projection_concurrency
-            {
+            if state.retained_projection_active >= state.policy.retained_projection_concurrency {
                 return Err(Status::resource_exhausted(
                     "retained projection capacity is full",
                 ));
@@ -4170,93 +2878,29 @@ impl JobRuntime {
             } else {
                 request.inline_private_json
             };
-
-            let memory_owner = if reader_retained {
-                let RuntimeState {
-                    session_owners,
-                    native_currents,
-                    ..
-                } = &mut *state;
-                let session = session_owners
-                    .get(&session_id)
-                    .ok_or_else(|| Status::not_found("unknown Session"))?;
-                let actual = crate::retained_current::ActualCurrent {
-                    worker_epoch: self.context.worker_epoch.as_deref().ok_or_else(|| {
-                        Status::failed_precondition("native current Worker is invalid")
-                    })?,
-                    connection_epoch: self.context.connection_epoch,
-                    window: &session.window_id,
-                    session: &session_id,
-                    operation: &operation_key,
-                };
-                native_currents
-                    .claim_for_callback(
-                        actual,
-                        request.transfer_id.as_deref().unwrap_or_default(),
-                        cancellation,
-                    )
-                    .map_err(|_| {
-                        Status::failed_precondition("native current is not raw-validated")
-                    })?
-            } else {
-                let crate::retained_current::ProjectionCancellation::Ordinary(cancellation) =
-                    cancellation
-                else {
-                    return Err(Status::failed_precondition("foreign native cancellation"));
-                };
-                let owner = self
-                    .payload_memory
-                    .open(cancellation)
-                    .map_err(projection_memory_status)?;
-                state.retained_projection_active += 1;
-                owner
-            };
-            (private_request, memory_owner, reader_retained)
+            let memory_owner = self
+                .payload_memory
+                .open(cancellation)
+                .map_err(projection_memory_status)?;
+            state.retained_projection_active += 1;
+            (private_request, memory_owner)
         };
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let hdfs_session = if reader_retained {
-                Some(
-                    crate::RetainedHdfsProjection::for_actual_retained_session(
-                        &session_id,
-                        memory_owner.context(),
-                    )
-                    .map_err(|_| AdapterFailure::new("readerAuthorityEnded", "projection"))?,
-                )
-            } else {
-                None
-            };
             self.adapter.project_retained(RetainedProjectionRequest {
                 operation_key,
                 session_id,
                 private_request,
                 memory: Some(memory_owner.context()),
-                hdfs_session,
-                native_base: None,
             })
         }))
         .unwrap_or_else(|_| Err(AdapterFailure::new("adapterPanic", "projection")));
-        let payload_identity = outcome.as_ref().map_or(Ok(()), |result| {
-            result
-                .private_result
-                .validate_current_projection(&memory_owner.context())
-        });
-        let final_checkpoint = if reader_retained {
-            memory_owner.context().checkpoint()
-        } else {
-            Ok(())
-        };
         // The actual native callback has ended. No escaped context may grow
         // while runtime validation/framing retains its already paid values.
         drop(memory_owner);
         let mut state = self.lock()?;
-        state.retained_projection_active = state
-            .retained_projection_active
-            .checked_sub(1)
-            .ok_or_else(|| Status::unavailable("retained projection active accounting fault"))?;
+        state.retained_projection_active = state.retained_projection_active.saturating_sub(1);
         drop(state);
         self.state_changed.notify_waiters();
-        final_checkpoint.map_err(projection_memory_status)?;
-        payload_identity.map_err(projection_memory_status)?;
         let result = outcome.map_err(adapter_status)?;
         if result.published_session_id.is_some() {
             self.worker_shutdown.cancel();
@@ -4272,38 +2916,16 @@ impl JobRuntime {
 
     pub(crate) async fn shutdown(self: &Arc<Self>) -> bool {
         self.payload_memory.stop();
-        let unsubmitted = {
-            let mut state = match self.state.lock() {
-                Ok(state) => state,
-                Err(_) => return false,
-            };
-            state.shutting_down = true;
-            state.native_currents.take_unsubmitted()
-        };
-        let destroyed = unsubmitted.destroy();
-        if let Ok(mut state) = self.state.lock() {
-            state.retained_projection_active = state
-                .retained_projection_active
-                .saturating_sub(destroyed.count() as u32);
-        }
         let cancel_drain = {
             let mut state = match self.state.lock() {
                 Ok(state) => state,
                 Err(_) => return false,
             };
             state.shutting_down = true;
-            for job in state.jobs.values_mut() {
-                if job.native_store_event_original().is_some() {
-                    native_controls::fence_native_management(job, CancelCause::Released);
-                }
-            }
             for session in state.session_owners.values() {
                 session.source.release();
             }
             for job in state.jobs.values() {
-                if let Some(reader) = &job.reader {
-                    reader.execution.block_native_publication();
-                }
                 if let Some(source) = &job.source {
                     source.release();
                 }
@@ -4323,7 +2945,7 @@ impl JobRuntime {
             let completed = state
                 .jobs
                 .values()
-                .filter(|job| job.native_store_event_original().is_none() && job.terminal())
+                .filter(|job| job.terminal())
                 .map(|job| job.id.clone())
                 .collect::<Vec<_>>();
             for job_id in completed {
@@ -4332,7 +2954,7 @@ impl JobRuntime {
             let jobs = state
                 .jobs
                 .values()
-                .filter(|job| job.native_store_event_original().is_none() && !job.terminal())
+                .filter(|job| !job.terminal())
                 .map(|job| job.id.clone())
                 .collect::<Vec<_>>();
             let cancel_drain = state
@@ -4347,7 +2969,6 @@ impl JobRuntime {
             }
             cancel_drain
         };
-        self.state_changed.notify_waiters();
         let deadline = tokio::time::Instant::now() + cancel_drain;
         loop {
             if self.worker_shutdown.is_cancelled() {
@@ -4360,17 +2981,13 @@ impl JobRuntime {
                 .state
                 .lock()
                 .map(|state| {
-                    state.jobs.values().all(|job| {
-                        if job.native_store_event_original().is_some() {
-                            native_controls::native_release_settled(job)
-                        } else {
-                            job.terminal()
-                        }
-                    }) && state.jobs.values().all(|job| {
-                        job.result
-                            .as_ref()
-                            .is_none_or(|result| result.transfers == 0)
-                    }) && state.staged_transfer_active == 0
+                    state.jobs.values().all(JobRecord::terminal)
+                        && state.jobs.values().all(|job| {
+                            job.result
+                                .as_ref()
+                                .is_none_or(|result| result.transfers == 0)
+                        })
+                        && state.staged_transfer_active == 0
                         && state.retained_projection_active == 0
                         && self.payload_memory.usage().operations == 0
                         && self.cleanup_active.load(Ordering::Acquire) == 0
@@ -4386,38 +3003,43 @@ impl JobRuntime {
         }
     }
 
-    fn watch_query_memory(self: &Arc<Self>) -> Result<(), &'static str> {
+    fn watch_query_memory(self: &Arc<Self>) {
         let Ok(handle) = tokio::runtime::Handle::try_current() else {
-            return Ok(());
+            return;
         };
-        let work = match self.process_source.as_ref() {
-            Some(source) => Some(
-                source
-                    .reserve_query_watcher_work()
-                    .map_err(|_| "native-query-watch-source")?,
-            ),
-            None => None,
-        };
-        let future = watch_query_memory_source(
-            Arc::downgrade(self),
-            Arc::clone(&self.query_memory),
-            self.worker_shutdown.clone(),
-        );
-        if let Some(source) = self.process_source.as_ref() {
-            match unsafe {
-                tokio::native_current_funding::spawn_unit_native(future, &source.scope())
-            } {
-                Ok(join) => drop(join),
-                Err((_error, future)) => {
-                    drop(future);
-                    return Err("native-query-watch-source");
+        let weak = Arc::downgrade(self);
+        let memory = Arc::clone(&self.query_memory);
+        let shutdown = self.worker_shutdown.clone();
+        handle.spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = shutdown.cancelled() => break,
+                    _ = memory.changed().notified() => {}
                 }
+                let Some(runtime) = weak.upgrade() else {
+                    break;
+                };
+                if memory.usage().fault {
+                    shutdown.cancel();
+                    break;
+                }
+                let launches = {
+                    let Ok(mut state) = runtime.lock() else {
+                        shutdown.cancel();
+                        break;
+                    };
+                    match runtime.select_launches_locked(&mut state) {
+                        Ok(launches) => launches,
+                        Err(_) => {
+                            shutdown.cancel();
+                            break;
+                        }
+                    }
+                };
+                runtime.spawn_launches(launches);
+                runtime.state_changed.notify_waiters();
             }
-        } else {
-            drop(handle.spawn(future));
-        }
-        drop(work); // actual constructor work ended; Cell has its own invoice
-        Ok(())
+        });
     }
 
     fn reconcile_query_resources_locked(&self, state: &mut RuntimeState) -> Result<(), Status> {
@@ -4550,10 +3172,6 @@ impl JobRuntime {
     }
 
     fn choose_class_head(&self, state: &mut RuntimeState, class: ScheduleClass) -> Option<usize> {
-        if state.queue.iter().any(|id| !state.jobs.contains_key(id)) {
-            self.worker_shutdown.cancel();
-            return None;
-        }
         if state.active.get(class) >= class_limit(&state.policy, class) {
             self.diagnostic_queue_reason(
                 state,
@@ -4563,20 +3181,9 @@ impl JobRuntime {
             );
             return None;
         }
-        if class == ScheduleClass::Open
-            && state.jobs.values().any(|job| {
-                job.class == class
-                    && job.state == JobState::Queued
-                    && job.native_store_event_original().is_some()
-            })
-        {
-            let head = native_execution::fair_open_head(state)?;
-            return state.queue.iter().position(|id| id == &head.id);
-        }
         let turns = &state.window_turns[class.index()];
         let skip = usize::from(
-            turns.pending.len() > 1
-                && turns.pending.front().map(String::as_str) == turns.last_started.as_deref(),
+            turns.pending.len() > 1 && turns.pending.front() == turns.last_started.as_ref(),
         );
         let heads = turns
             .pending
@@ -4585,10 +3192,8 @@ impl JobRuntime {
             .chain(turns.pending.iter().take(skip))
             .filter_map(|window| {
                 state.queue.iter().position(|id| {
-                    state
-                        .jobs
-                        .get(id)
-                        .is_some_and(|job| job.class == class && job.owner_key.window_id == *window)
+                    let job = &state.jobs[id];
+                    job.class == class && job.owner_key.window_id == *window
                 })
             })
             .collect::<Vec<_>>();
@@ -4619,7 +3224,7 @@ impl JobRuntime {
                 let index = *heads
                     .iter()
                     .find(|index| state.queue[**index] == protected.job_id)?;
-                let job = state.jobs.get(state.queue.get(index)?)?;
+                let job = &state.jobs[&state.queue[index]];
                 let weight = job.query_resources.as_ref()?.execution_weight;
                 if state.query_resources.fits(weight)
                     && (!job.declaration.requires_execution_permit
@@ -4634,7 +3239,7 @@ impl JobRuntime {
             }
         }
         for index in heads.iter().copied() {
-            let job = state.jobs.get(state.queue.get(index)?)?;
+            let job = &state.jobs[&state.queue[index]];
             if job
                 .local_profile
                 .is_some_and(|profile| state.active.local_live_read >= profile.max_active())
@@ -4676,7 +3281,7 @@ impl JobRuntime {
                 continue;
             }
             for other in heads.iter().copied().filter(|other| *other != index) {
-                let candidate = state.jobs.get(state.queue.get(other)?)?;
+                let candidate = &state.jobs[&state.queue[other]];
                 if candidate
                     .local_profile
                     .is_some_and(|profile| state.active.local_live_read >= profile.max_active())
@@ -4738,7 +3343,7 @@ impl JobRuntime {
                 ScheduleClass::LiveRead,
             ] {
                 state.window_turns[class.index()].sync(state.queue.iter().filter_map(|id| {
-                    let job = state.jobs.get(id)?;
+                    let job = &state.jobs[id];
                     (job.class == class).then(|| job.owner_key.window_id.clone())
                 }));
             }
@@ -4748,7 +3353,7 @@ impl JobRuntime {
             let classes = state
                 .queue
                 .iter()
-                .filter_map(|id| state.jobs.get(id).map(|job| job.class))
+                .map(|id| state.jobs[id].class)
                 .collect::<Vec<_>>();
             let selected = classes.into_iter().find_map(|class| {
                 if considered[class.index()] {
@@ -4761,10 +3366,7 @@ impl JobRuntime {
                 break;
             };
             let job_id = state.queue.remove(index).expect("selected Job is queued");
-            let job = state.jobs.get(&job_id).ok_or_else(|| {
-                self.worker_shutdown.cancel();
-                Status::internal("queued Job disappeared")
-            })?;
+            let job = &state.jobs[&job_id];
             let requires_credentials = job.source.as_ref().is_some_and(|source| source.is_remote());
             state.window_turns[job.class.index()].started(job.owner_key.window_id.clone());
             if job.class == ScheduleClass::Query {
@@ -4928,8 +3530,6 @@ impl JobRuntime {
             capture: launch.capture.clone(),
             open_result_receiver: None,
             live_read_result_receiver: None,
-            hdfs_execution: launch.job.hdfs_execution.clone(),
-            _native_control: None,
         };
         let is_open = self
             .declarations
@@ -4950,12 +3550,9 @@ impl JobRuntime {
         let publication = launch.publication.clone();
         let query_memory = launch.job.query_memory.clone();
         let has_local_execution = launch.job.local_execution.is_some();
-        let has_hdfs_execution = launch.job.hdfs_execution.is_some();
         let execution_duration = Arc::new(AtomicU64::new(0));
         let reported_duration = Arc::clone(&execution_duration);
         tokio::spawn(async move {
-            let runtime_for_reader = Arc::clone(&runtime);
-            let job_id_for_reader = job_id.clone();
             let mut task = tokio::task::spawn_blocking(move || {
                 let started = Instant::now();
                 let scope = context.diagnostic_scope(
@@ -4963,57 +3560,13 @@ impl JobRuntime {
                 );
                 let outcome = AdapterExecutionOutcome::capture(unwind_escrow, || {
                     let mut context = context;
-                    if let Some(reader) = launch.reader.take() {
-                        let source = runtime_for_reader.import_reader_source(
-                            &launch.job.job_id,
-                            reader.plan,
-                            &reader.execution,
-                        )?;
-                        launch.job.source = Some(source.clone());
-                        context.source = Some(source.clone());
-                        let (descriptor, partition) = reader
-                            .gate
-                            .take_descriptor(&reader.execution)
-                            .map_err(hdfs_execution_failure)?;
-                        launch.job.reader_input = Some(
-                            crate::source_range::HdfsReaderInput::bind(
-                                descriptor,
-                                partition,
-                                reader.execution,
-                                source,
-                                reader.gate,
-                            )
-                            .map_err(|_| AdapterFailure::new("readerSourceRefused", "reader"))?,
-                        );
-                    }
-                    let reader_fence = launch.job.hdfs_execution.clone();
-                    let reader_gate = runtime_for_reader.reader_gate(&launch.job.job_id)?;
                     let receiver_owner = if is_open {
-                        let native_original = {
-                            let state = runtime_for_reader.state.lock().map_err(|_| {
-                                AdapterFailure::new("readerAccountingFault", "reader")
-                            })?;
-                            state
-                                .jobs
-                                .get(&launch.job.job_id)
-                                .and_then(JobRecord::native_store_event_original)
-                                .cloned()
-                        };
-                        let (owner, receiver) = match native_original {
-                            Some(original) => receiver_ledger.open_native_hdfs_result_receiver(
-                                &original,
-                                launch.job.hdfs_execution.as_ref().ok_or_else(|| {
-                                    AdapterFailure::new("readerAuthorityEnded", "reader")
-                                })?,
+                        let (owner, receiver) = receiver_ledger
+                            .open_result_receiver(
                                 receiver_cancellation.clone(),
                                 receiver_origin.clone(),
-                            ),
-                            None => receiver_ledger.open_result_receiver(
-                                receiver_cancellation.clone(),
-                                receiver_origin.clone(),
-                            ),
-                        }
-                        .map_err(payload_memory_failure)?;
+                            )
+                            .map_err(payload_memory_failure)?;
                         context.open_result_receiver = Some(receiver);
                         Some(owner)
                     } else {
@@ -5047,21 +3600,6 @@ impl JobRuntime {
                     // Close growth immediately on this actual callback outcome;
                     // original returned/panic values retain their own permits.
                     drop(receiver_owner);
-                    if result.is_ok()
-                        && let (Some(execution), Some(gate)) = (reader_fence, reader_gate)
-                        && let Err(error) = gate.require_completion(&execution)
-                    {
-                        if let Ok(candidate) = &result
-                            && let Some(session) = &candidate.published_session_id
-                        {
-                            runtime_for_reader.release_unpublished_reader_session(
-                                &job_id_for_reader,
-                                session,
-                                adapter.as_ref(),
-                            )?;
-                        }
-                        return Err(hdfs_execution_failure(error));
-                    }
                     result
                 });
                 // Keep prior panic diagnostic/timing behavior. The original
@@ -5173,13 +3711,6 @@ impl JobRuntime {
                 Ok(result) => runtime.prepare_result(result).await,
                 Err(failure) => Err(failure),
             };
-            // Both the original adapter callback and the existing blocking
-            // result-preparation producer have actually joined now. Keep the
-            // SAME original WORK/task reservation through both sequential phases.
-            if has_hdfs_execution && runtime.reader_producer_joined(&job_id).is_err() {
-                runtime.worker_shutdown.cancel();
-                return;
-            }
             let evidence = evidence.map(PreparedRunEvidence::prepare);
             runtime.finish_execution(
                 &job_id,
@@ -5334,17 +3865,6 @@ impl JobRuntime {
                             .err()
                             .map(source_failure)
                             .unwrap_or_else(|| AdapterFailure::new("sourceFenced", "source"))
-                    })
-                    .or_else(|| {
-                        if outcome.is_err() {
-                            return None;
-                        }
-                        state
-                            .jobs
-                            .get(job_id)
-                            .and_then(|job| job.reader.as_ref())
-                            .and_then(|reader| reader.execution.verify_publication().err())
-                            .map(hdfs_execution_failure)
                     });
                 let (outcome, evidence) = if let Some(failure) = source_failure {
                     if let Ok(result) = &outcome
@@ -6062,14 +4582,7 @@ impl JobRuntime {
                         job.pending_progress = Some(progress);
                         if !job.progress_flush_scheduled {
                             job.progress_flush_scheduled = true;
-                            if job.native_store_event_original().is_some() {
-                                // Wake the SAME raw channel so it observes the
-                                // inline deadline. It already owns the timer,
-                                // queue and native task's original invoice.
-                                published = true;
-                            } else {
-                                flush_after = Some(PROGRESS_INTERVAL - now.duration_since(last));
-                            }
+                            flush_after = Some(PROGRESS_INTERVAL - now.duration_since(last));
                         }
                     }
                 }
@@ -6174,7 +4687,7 @@ impl JobRuntime {
             }
             let active_execution = matches!(job.state, JobState::Running | JobState::Canceling);
             job.owner_released = true;
-            job.cancel_native_owner();
+            job.cancellation.cancel();
             job.cancel_cause = Some(CancelCause::Released);
             job.state = JobState::Canceling;
             job.credential_request = None;
@@ -6222,9 +4735,6 @@ impl JobRuntime {
 
     fn release_orphan_session_locked(&self, state: &mut RuntimeState, job_id: &str) -> bool {
         let release = state.jobs.get_mut(job_id).and_then(|job| {
-            if job.native_store_event_original().is_some() {
-                return None;
-            }
             if job.class != ScheduleClass::Open
                 || job.result_disposition == ResultDisposition::Claimed
             {
@@ -6377,15 +4887,7 @@ impl JobRuntime {
             .staged_inputs
             .iter()
             .filter(|(_, staged)| {
-                staged.expires_at <= now
-                    && matches!(
-                        staged.state,
-                        StagedInputState::Ready(_)
-                            | StagedInputState::OrdinaryRequest {
-                                source_issued: false,
-                                ..
-                            }
-                    )
+                staged.expires_at <= now && matches!(staged.state, StagedInputState::Ready(_))
             })
             .map(|(id, _)| id.clone())
             .collect::<Vec<_>>();
@@ -6398,9 +4900,6 @@ impl JobRuntime {
         let mut expired_results = Vec::new();
         let mut terminal_releases = 0_usize;
         for job in state.jobs.values_mut() {
-            if job.native_store_event_original().is_some() {
-                continue;
-            }
             if job.result_disposition == ResultDisposition::Available
                 && job.result.as_ref().is_some_and(|result| {
                     result.expires_at <= now
@@ -6446,12 +4945,7 @@ impl JobRuntime {
             .jobs
             .iter()
             .filter(|(_, job)| {
-                job.native_store_event_original().is_none()
-                    && !job.channel_open
-                    && !job
-                        .raw_request
-                        .as_ref()
-                        .is_some_and(request_registration::RawKnownBinding::in_flight)
+                !job.channel_open
                     && job.terminal()
                     && job
                         .result
@@ -6809,10 +5303,6 @@ fn take_execution_locked(
         .jobs
         .get_mut(job_id)
         .ok_or_else(|| Status::not_found("unknown Job"))?;
-    // Native adapter cloning is independently prepaid before taking ANY
-    // moved child or constructing a clone. Legacy/ordinary jobs remain None.
-    let native_payment = native_admission::NativeAdapterPayment::prepare(job)
-        .map_err(|_| Status::failed_precondition("native adapter construction refused"))?;
     let private_request = job
         .private_request
         .take()
@@ -6821,27 +5311,7 @@ fn take_execution_locked(
         .queued_parameter_bytes
         .saturating_sub(job.parameter_bytes);
     job.parameter_bytes = 0;
-    let reader = job
-        .reader
-        .as_mut()
-        .map(|reader| -> Result<_, Status> {
-            let plan = reader.plan.take().ok_or_else(|| {
-                Status::failed_precondition("Reader metadata import was already launched")
-            })?;
-            Ok(crate::reader_job::ReaderLaunch {
-                plan,
-                execution: reader
-                    .execution
-                    .begin_import()
-                    .map_err(hdfs_execution_status)?,
-                gate: reader.gate.clone().ok_or_else(|| {
-                    Status::failed_precondition("Reader supply attempt is closed")
-                })?,
-            })
-        })
-        .transpose()?;
     Ok(ExecutionLaunch {
-        reader,
         job: AdapterJob {
             job_id: job.id.clone(),
             operation_key: job.declaration.operation_key.clone(),
@@ -6860,9 +5330,6 @@ fn take_execution_locked(
                 .map(LocalExecutionOwner::launch)
                 .transpose()
                 .map_err(|_| Status::unavailable("localExecutionAccountingFault"))?,
-            hdfs_execution: job.reader.as_ref().map(|reader| reader.execution.handle()),
-            hdfs_native_bases: None,
-            reader_input: None,
             policy_revision: job.policy.revision.clone(),
             job_policy: job.policy.values,
             admission_policy_revision: job.admission_policy_revision.clone(),
@@ -6886,7 +5353,6 @@ fn take_execution_locked(
             source: job.source.clone(),
             credential: job.credential.take(),
             output_authority: job.output_authority.clone(),
-            _native_payment: native_payment,
         },
         cancellation: job.cancellation.clone(),
         publication: job.publication.clone(),
@@ -6902,32 +5368,6 @@ fn take_execution_locked(
             .then_some(job.policy.values.run_metrics_mib.saturating_mul(MIB)),
         capture: job.capture.clone(),
     })
-}
-
-fn hdfs_execution_status(error: crate::HdfsExecutionError) -> Status {
-    match error {
-        crate::HdfsExecutionError::Capacity => {
-            Status::resource_exhausted("Reader original resource share exhausted")
-        }
-        crate::HdfsExecutionError::Deadline => {
-            Status::deadline_exceeded("Reader original operation expired")
-        }
-        crate::HdfsExecutionError::Authority => {
-            Status::failed_precondition("Reader original authority ended")
-        }
-        crate::HdfsExecutionError::Invariant => {
-            Status::unavailable("Reader original accounting fault")
-        }
-    }
-}
-fn hdfs_execution_failure(error: crate::HdfsExecutionError) -> AdapterFailure {
-    let code = match error {
-        crate::HdfsExecutionError::Capacity => "readerResourceLimit",
-        crate::HdfsExecutionError::Deadline => "readerDeadline",
-        crate::HdfsExecutionError::Authority => "readerAuthorityEnded",
-        crate::HdfsExecutionError::Invariant => "readerAccountingFault",
-    };
-    AdapterFailure::new(code, "reader")
 }
 
 fn source_allowed_for_declaration(
@@ -6968,7 +5408,6 @@ fn release_running_resources(
         ledger.poison();
         Status::unavailable("queryResourceAccountingFault")
     };
-    reader::retire_unlaunched_reader(state, job_id)?;
     let job = state.jobs.get(job_id).ok_or_else(failure)?;
     // Validate every decrement before closing the account or releasing any
     // capacity. An invariant fault preserves all outstanding reservations.
@@ -7261,734 +5700,11 @@ fn payload_memory_failure(error: crate::PayloadMemoryError) -> AdapterFailure {
     AdapterFailure::new(code, "result")
 }
 
-impl AdapterJob {
-    pub fn take_hdfs_native_bases(
-        &mut self,
-        context: &JobExecutionContext,
-    ) -> Result<crate::HdfsSessionNativeBases, crate::HdfsExecutionError> {
-        let actual = self
-            .hdfs_execution
-            .as_ref()
-            .ok_or(crate::HdfsExecutionError::Authority)?;
-        context.validate_original_hdfs_execution(actual)?;
-        self.hdfs_native_bases
-            .as_ref()
-            .ok_or(crate::HdfsExecutionError::Authority)?
-            .validate(context)?;
-        self.hdfs_native_bases
-            .take()
-            .ok_or(crate::HdfsExecutionError::Authority)
-    }
-}
-impl RetainedProjectionRequest {
-    pub fn take_native_hdfs_base(
-        &mut self,
-    ) -> Result<crate::NativeProjectionBaseUse, crate::PayloadMemoryError> {
-        self.hdfs_session
-            .as_ref()
-            .ok_or(crate::PayloadMemoryError::Foreign)?
-            .validate(self)?;
-        crate::native_hdfs_context::validate_projection_base(
-            self,
-            self.native_base
-                .as_ref()
-                .ok_or(crate::PayloadMemoryError::Foreign)?,
-        )?;
-        self.native_base
-            .take()
-            .ok_or(crate::PayloadMemoryError::Foreign)
-    }
-}
-
-// SAFETY: actual same-connection literal9B identity selects a prior original
-// canonical scope. Separate installed-source Ready is checked BEFORE payload,
-// HPACK/decoder/Prost constructors. Missing source coverage never falls ordinary.
-unsafe impl tonic::transport::server::NativeCurrentReadResolver for JobRuntime {
-    fn adopt_raw_staging_on_server(
-        &self,
-        lane: tonic::transport::server::NativeServerLane,
-        proof: &tonic::transport::server::NativeRawReadStageProof,
-    ) -> Result<
-        Option<tonic::transport::server::NativeRawStagePriorCustody>,
-        tonic::transport::server::NativeCurrentReadError,
-    > {
-        use tonic::transport::server::{
-            NativeCurrentReadError, NativeRawStagePriorCustody, NativeServerLane,
-        };
-        self.check_native_server_origin(lane)?;
-        if self.process_source.is_some() {
-            if lane == NativeServerLane::Bulk {
-                return Ok(None);
-            }
-            let expected = crate::native_worker_fixed_epoch_stage_requirements();
-            if proof.requested_layout() != expected.raw_stage
-                || proof.fixed_ipc_bytes() != expected.raw_stage_ipc
-            {
-                return Err(NativeCurrentReadError);
-            }
-            let sink = self
-                .state
-                .lock()
-                .map_err(|_| NativeCurrentReadError)?
-                .native_origin_sink
-                .as_ref()
-                .and_then(std::sync::Weak::upgrade)
-                .ok_or(NativeCurrentReadError)?;
-            sink.check_raw_stage_proof(lane, proof)?;
-            // SAFETY: actual inherited startup imported independently compiled
-            // process original; Host RemoteRawStage token preceded child spawn
-            // and survives true remote epoch reap. Body144 stays independent.
-            return unsafe {
-                NativeRawStagePriorCustody::from_remote_source_checked_process_epoch_original(
-                    proof,
-                    self.context.connection_epoch,
-                )
-                .map(Some)
-            };
-        }
-
-        // Hook installation also covers actual ordinary setup and Bulk. These
-        // paths have no raw sponsor to adopt. Returning None here cannot grant
-        // ordinary body routing: FramedRead still refuses Required(raw) DATA
-        // without both a real raw prior and the actual prepared source role.
-        if lane == NativeServerLane::Bulk
-            || !self
-                .native_predecode_profile
-                .get()
-                .copied()
-                .is_some_and(crate::source_metadata::NativePredecodeSelection::is_raw_reading)
-        {
-            return Ok(None);
-        }
-        // The actual Host source committed independently reserved REMOTE stage
-        // principal before its true ordinal1 send, then awaited the real PING
-        // ACK before opening this HTTP stream. Drain/validate the same source;
-        // no first-pending account, local Host charge or old PING8 is borrowed.
-        self.before_control_copy()
-            .map_err(|_| NativeCurrentReadError)?;
-        let (sink, header, deadline) = {
-            let state = self.state.lock().map_err(|_| NativeCurrentReadError)?;
-            let sink = state
-                .native_origin_sink
-                .as_ref()
-                .and_then(std::sync::Weak::upgrade)
-                .ok_or(NativeCurrentReadError)?;
-            let (header, deadline) = state
-                .jobs
-                .native_prejobs
-                .remote_raw_stage_sponsor()
-                .map_err(|_| NativeCurrentReadError)?;
-            (sink, header, deadline)
-        };
-        sink.check_raw_stage_proof(lane, proof)?;
-        if deadline == 0 || self.context.connection_epoch == 0 {
-            return Err(NativeCurrentReadError);
-        }
-        // SAFETY: actual immutable ordinal1 Header/original/profile validation
-        // and same physical connection/complete source getter are joined above.
-        // Fixed Host caller owns a DISTINCT original remote reserve before144
-        // until actual Worker epoch reap. This is attribution only: no local
-        // Charge credit, Scope, current input or Source8/Ready is constructed.
-        unsafe {
-            NativeRawStagePriorCustody::from_remote_source_checked_metadata_header_original(
-                proof,
-                header,
-                self.context.connection_epoch,
-            )
-            .map(Some)
-        }
-    }
-    fn raw_message_kind_on_server(
-        &self,
-        lane: tonic::transport::server::NativeServerLane,
-        stream: u32,
-    ) -> Result<
-        Option<tonic::transport::server::NativeRawPrefixKind>,
-        tonic::transport::server::NativeCurrentReadError,
-    > {
-        use tonic::transport::server::{
-            NativeCurrentReadError, NativeRawPrefixKind, NativeServerLane,
-        };
-        self.check_native_server_origin(lane)?;
-        match lane {
-            NativeServerLane::Control => self
-                .raw_request_stream_matches(stream)
-                .map(|raw| raw.then_some(NativeRawPrefixKind::Request))
-                .map_err(|_| NativeCurrentReadError),
-            NativeServerLane::Bulk => Ok(None),
-        }
-    }
-    fn prepare_raw_prefix_on_server(
-        &self,
-        lane: tonic::transport::server::NativeServerLane,
-        stream: u32,
-        kind: tonic::transport::server::NativeRawPrefixKind,
-        prefix: &[u8],
-    ) -> Result<
-        tonic::transport::server::NativeRawPrefixScope,
-        tonic::transport::server::NativeCurrentReadError,
-    > {
-        use tonic::transport::server::{
-            NativeCurrentReadError, NativeRawPrefixKind, NativeRawPrefixScope, NativeServerLane,
-        };
-        self.check_native_server_origin(lane)?;
-        if lane != NativeServerLane::Control || kind != NativeRawPrefixKind::Request {
-            return Err(NativeCurrentReadError);
-        }
-        let prefix: &[u8; prisena_format_plugin_contract::native_job_request_prefix::PREFIX_BYTES] =
-            prefix.try_into().map_err(|_| NativeCurrentReadError)?;
-        match self.prepare_raw_request_on_stream(stream, prefix) {
-            Ok(request_registration::PreparedRawRequest::Bound(original)) => {
-                Ok(NativeRawPrefixScope::Bound(original))
-            }
-            Ok(request_registration::PreparedRawRequest::RegisteredOrdinary) => {
-                Ok(NativeRawPrefixScope::RegisteredOrdinary)
-            }
-            Ok(request_registration::PreparedRawRequest::KnownEnded) => {
-                Ok(NativeRawPrefixScope::Discard)
-            }
-            Err(request_registration::RequestAuthorityError::Busy) => {
-                Ok(NativeRawPrefixScope::SourcePending)
-            }
-            Err(_) => Err(NativeCurrentReadError),
-        }
-    }
-    fn raw_discard_chunk_on_server(
-        &self,
-        lane: tonic::transport::server::NativeServerLane,
-        stream: u32,
-        prefix: &[u8],
-        chunk: &[u8],
-    ) -> Result<(), tonic::transport::server::NativeCurrentReadError> {
-        use tonic::transport::server::{NativeCurrentReadError, NativeServerLane};
-        self.check_native_server_origin(lane)?;
-        if lane != NativeServerLane::Control {
-            return Err(NativeCurrentReadError);
-        }
-        self.append_raw_known_discard(stream, prefix, chunk)
-            .map_err(|_| NativeCurrentReadError)
-    }
-    fn finish_raw_discard_on_server(
-        &self,
-        lane: tonic::transport::server::NativeServerLane,
-        stream: u32,
-        prefix: &[u8],
-    ) -> Result<(), tonic::transport::server::NativeCurrentReadError> {
-        use tonic::transport::server::{NativeCurrentReadError, NativeServerLane};
-        self.check_native_server_origin(lane)?;
-        if lane != NativeServerLane::Control {
-            return Err(NativeCurrentReadError);
-        }
-        self.finish_raw_known_discard(stream, prefix)
-            .map_err(|_| NativeCurrentReadError)
-    }
-    fn check_raw_message_current_on_server(
-        &self,
-        lane: tonic::transport::server::NativeServerLane,
-        stream: u32,
-        kind: tonic::transport::server::NativeRawPrefixKind,
-        prefix: &[u8],
-        expected: Option<&bytes::native_funding::ScopeRef>,
-    ) -> Result<(), tonic::transport::server::NativeCurrentReadError> {
-        use tonic::transport::server::{
-            NativeCurrentReadError, NativeRawPrefixKind, NativeServerLane,
-        };
-        self.check_native_server_origin(lane)?;
-        if lane != NativeServerLane::Control || kind != NativeRawPrefixKind::Request {
-            return Err(NativeCurrentReadError);
-        }
-        self.check_prepared_raw_request_current(stream, prefix, expected)
-            .map_err(|_| NativeCurrentReadError)
-    }
-    fn server_connection_origin(
-        &self,
-        lane: tonic::transport::server::NativeServerLane,
-        origin: tonic::transport::server::NativeConnectionOrigin,
-    ) -> Result<(), tonic::transport::server::NativeCurrentReadError> {
-        let sink = self
-            .state
-            .lock()
-            .map_err(|_| tonic::transport::server::NativeCurrentReadError)?
-            .native_origin_sink
-            .as_ref()
-            .and_then(std::sync::Weak::upgrade)
-            .ok_or(tonic::transport::server::NativeCurrentReadError)?;
-        sink.capture(lane, origin)
-    }
-    fn adopt_ping_staging_on_server(
-        &self,
-        lane: tonic::transport::server::NativeServerLane,
-        proof: &tonic::transport::server::NativePingOrdinaryStageProof,
-    ) -> Result<
-        Option<tonic::transport::server::NativePingStagePriorCustody>,
-        tonic::transport::server::NativeCurrentReadError,
-    > {
-        use tonic::transport::server::{
-            NativeCurrentReadError, NativePingEpochStage, NativePingStagePriorCustody,
-        };
-
-        if self.process_source.is_some() {
-            self.check_native_server_origin(lane)?;
-            let expected = crate::native_worker_fixed_epoch_stage_requirements();
-            if proof.requested_layout() != expected.ping_stage {
-                return Err(NativeCurrentReadError);
-            }
-            let sink = self
-                .state
-                .lock()
-                .map_err(|_| NativeCurrentReadError)?
-                .native_origin_sink
-                .as_ref()
-                .and_then(std::sync::Weak::upgrade)
-                .ok_or(NativeCurrentReadError)?;
-            sink.check_ping_stage_proof(lane, proof)?;
-            // SAME remote Host PingStages token covers both exact boxes; no
-            // second Worker Shared debit or zero metadata-header substitute.
-            return unsafe {
-                NativePingStagePriorCustody::from_process_epoch_original(
-                    proof,
-                    self.context.connection_epoch,
-                )
-                .map(Some)
-            };
-        }
-        self.before_control_copy()
-            .map_err(|_| NativeCurrentReadError)?;
-        let state = self.state.lock().map_err(|_| NativeCurrentReadError)?;
-        let sink = state
-            .native_origin_sink
-            .as_ref()
-            .and_then(std::sync::Weak::upgrade)
-            .ok_or(NativeCurrentReadError)?;
-        sink.check_ping_stage_proof(lane, proof)?;
-        if proof.requested_layout() != NativePingEpochStage::requested_layout() {
-            return Err(NativeCurrentReadError);
-        }
-        let Some(original) = state.jobs.native_prejobs.epoch_ping_original() else {
-            return Ok(None);
-        };
-        // SAFETY: SAME actual once-sent metadata/frame/header/static-profile
-        // observer bound first epoch original; trusted producer's real prior
-        // loan preceded144. Actual source ordinary-born slot/origin/lane and
-        // complete source Layout independently checked. This mints no money.
-        unsafe {
-            NativePingStagePriorCustody::from_source_checked_original(
-                proof,
-                original.frozen_metadata_sha256,
-                self.context.connection_epoch,
-            )
-            .map(Some)
-        }
-    }
-    fn before_ping_on_server(
-        &self,
-        lane: tonic::transport::server::NativeServerLane,
-        selector: &[u8; 8],
-        ack: bool,
-    ) -> Result<
-        tonic::transport::server::NativePingReadScope,
-        tonic::transport::server::NativeCurrentReadError,
-    > {
-        use tonic::transport::server::{NativeCurrentReadError, NativeServerLane};
-        self.check_native_server_origin(lane)?;
-        if ack {
-            return Err(NativeCurrentReadError);
-        }
-        let mut state = self.state.lock().map_err(|_| NativeCurrentReadError)?;
-        let epoch = self
-            .context
-            .worker_epoch
-            .as_deref()
-            .ok_or(NativeCurrentReadError)?;
-        match lane {
-            NativeServerLane::Control => state
-                .jobs
-                .native_prejobs
-                .resolve_ping(selector, epoch)
-                .map_err(|_| NativeCurrentReadError),
-            NativeServerLane::Bulk => self
-                .resolve_native_current_ping_locked(&mut state, selector)
-                .map_err(|_| NativeCurrentReadError),
-        }
-    }
-    fn before_frame_on_server(
-        &self,
-        lane: tonic::transport::server::NativeServerLane,
-        header: &[u8; 9],
-    ) -> Result<
-        Option<bytes::native_funding::ScopeRef>,
-        tonic::transport::server::NativeCurrentReadError,
-    > {
-        self.check_native_server_origin(lane)?;
-        match lane {
-            tonic::transport::server::NativeServerLane::Control => Ok(None),
-            tonic::transport::server::NativeServerLane::Bulk => self.before_frame(header),
-        }
-    }
-    fn expected_write_scope_on_server(
-        &self,
-        lane: tonic::transport::server::NativeServerLane,
-        id: u32,
-    ) -> Result<
-        Option<bytes::native_funding::ScopeRef>,
-        tonic::transport::server::NativeCurrentReadError,
-    > {
-        self.check_native_server_origin(lane)?;
-        match lane {
-            tonic::transport::server::NativeServerLane::Control => Ok(None),
-            tonic::transport::server::NativeServerLane::Bulk => self.expected_write_scope(id),
-        }
-    }
-    fn expected_header_write_scope_on_server(
-        &self,
-        lane: tonic::transport::server::NativeServerLane,
-        id: u32,
-    ) -> Result<
-        Option<bytes::native_funding::ScopeRef>,
-        tonic::transport::server::NativeCurrentReadError,
-    > {
-        self.check_native_server_origin(lane)?;
-        match lane {
-            tonic::transport::server::NativeServerLane::Control => {
-                // Independent writer expectation: actual registry binding and
-                // canonical process source, not a HeaderMap or received scope.
-                self.process_raw_response_header_write_scope(id)
-            }
-            tonic::transport::server::NativeServerLane::Bulk => self.expected_write_scope(id),
-        }
-    }
-    fn before_raw_message_on_server(
-        &self,
-        lane: tonic::transport::server::NativeServerLane,
-        id: u32,
-        raw: &[u8],
-    ) -> Result<(), tonic::transport::server::NativeCurrentReadError> {
-        self.check_native_server_origin(lane)?;
-        match lane {
-            tonic::transport::server::NativeServerLane::Control => {
-                Err(tonic::transport::server::NativeCurrentReadError)
-            }
-            tonic::transport::server::NativeServerLane::Bulk => self.before_raw_message(id, raw),
-        }
-    }
-    fn before_frame(
-        &self,
-        header: &[u8; 9],
-    ) -> Result<
-        Option<bytes::native_funding::ScopeRef>,
-        tonic::transport::server::NativeCurrentReadError,
-    > {
-        use tonic::transport::server::NativeCurrentReadError;
-        let mut state = self.state.lock().map_err(|_| NativeCurrentReadError)?;
-        if state.shutting_down {
-            return Err(NativeCurrentReadError);
-        }
-        let id = u32::from_be_bytes(
-            header[5..9]
-                .try_into()
-                .map_err(|_| NativeCurrentReadError)?,
-        ) & 0x7fff_ffff;
-        if self
-            .no_import_stream_locked(&state, id)
-            .map_err(|_| NativeCurrentReadError)?
-        {
-            return Err(NativeCurrentReadError);
-        }
-        let scope = state
-            .native_currents
-            .canonical_scope_for_stream(self.context.connection_epoch, id)
-            .map_err(|_| NativeCurrentReadError)?;
-        let Some(scope) = scope else {
-            return Ok(None);
-        };
-        state
-            .native_currents
-            .ready_for_bound_frame(self.context.connection_epoch, id, header[3])
-            .map_err(|_| NativeCurrentReadError)?;
-        if header[3] == 1 {
-            let selected = state
-                .native_currents
-                .bind_actual_headers(self.context.connection_epoch, header)
-                .map_err(|_| NativeCurrentReadError)?;
-            if selected.is_none() {
-                return Err(NativeCurrentReadError);
-            }
-        }
-        Ok(Some(scope))
-    }
-    fn expected_write_scope(
-        &self,
-        id: u32,
-    ) -> Result<
-        Option<bytes::native_funding::ScopeRef>,
-        tonic::transport::server::NativeCurrentReadError,
-    > {
-        use tonic::transport::server::NativeCurrentReadError;
-        let state = self.state.lock().map_err(|_| NativeCurrentReadError)?;
-        if state.shutting_down {
-            return Err(NativeCurrentReadError);
-        }
-        if self
-            .no_import_stream_locked(&state, id)
-            .map_err(|_| NativeCurrentReadError)?
-        {
-            return Err(NativeCurrentReadError);
-        }
-        let scope = state
-            .native_currents
-            .canonical_scope_for_stream(self.context.connection_epoch, id)
-            .map_err(|_| NativeCurrentReadError)?;
-        if scope.is_some() {
-            state
-                .native_currents
-                .ready_write_for_stream(self.context.connection_epoch, id)
-                .map_err(|_| NativeCurrentReadError)?;
-        }
-        Ok(scope)
-    }
-    fn before_raw_message(
-        &self,
-        id: u32,
-        raw: &[u8],
-    ) -> Result<(), tonic::transport::server::NativeCurrentReadError> {
-        use tonic::transport::server::NativeCurrentReadError;
-        let mut state = self.state.lock().map_err(|_| NativeCurrentReadError)?;
-        if state.shutting_down {
-            return Err(NativeCurrentReadError);
-        }
-        state
-            .native_currents
-            .ready_for_stream(self.context.connection_epoch, id)
-            .map_err(|_| NativeCurrentReadError)?;
-        state
-            .native_currents
-            .validate_actual_raw_message(self.context.connection_epoch, id, raw)
-            .map_err(|_| NativeCurrentReadError)
-    }
-}
-
-async fn watch_query_memory_source(
-    weak: std::sync::Weak<JobRuntime>,
-    memory: Arc<QueryMemoryLedger>,
-    shutdown: CancellationToken,
-) {
-    loop {
-        tokio::select! {
-            _ = shutdown.cancelled() => break,
-            _ = memory.changed().notified() => {}
-        }
-        let Some(runtime) = weak.upgrade() else {
-            break;
-        };
-        if memory.usage().fault {
-            shutdown.cancel();
-            break;
-        }
-        let launches = {
-            let Ok(mut state) = runtime.lock() else {
-                shutdown.cancel();
-                break;
-            };
-            match runtime.select_launches_locked(&mut state) {
-                Ok(launches) => launches,
-                Err(_) => {
-                    shutdown.cancel();
-                    break;
-                }
-            }
-        };
-        runtime.spawn_launches(launches);
-        runtime.state_changed.notify_waiters();
-    }
-}
-pub(crate) fn native_query_watcher_source_layouts() -> (
-    std::alloc::Layout,
-    [tokio::native_current_funding::NativeUnitTaskLayouts; 2],
-) {
-    fn quote<F: std::future::Future<Output = ()> + Send + 'static>(
-        _: fn(std::sync::Weak<JobRuntime>, Arc<QueryMemoryLedger>, CancellationToken) -> F,
-    ) -> (
-        std::alloc::Layout,
-        [tokio::native_current_funding::NativeUnitTaskLayouts; 2],
-    ) {
-        (
-            std::alloc::Layout::new::<F>(),
-            [
-                tokio::native_current_funding::unit_task_requested_layouts::<F>(),
-                tokio::native_current_funding::unit_task_multi_thread_requested_layouts::<F>(),
-            ],
-        )
-    }
-    quote(watch_query_memory_source)
-}
-
-impl JobRuntime {
-    pub(crate) fn has_process_source_base_storage(
-        &self,
-        storage: &prisena_format_plugin_contract::connection_control_base::StructuralCustodyStorage,
-    ) -> bool {
-        self.process_source.as_ref().is_some_and(|source| {
-            let actual = source.base().clone_storage();
-            actual.identity == storage.base.identity
-                && Arc::ptr_eq(&actual.ledger.owner, &storage.base.ledger.owner)
-        })
-    }
-}
-
-impl JobRuntime {
-    pub(crate) fn native_raw_process_source(
-        &self,
-    ) -> Option<crate::projection_memory::ProcessSourceFunding> {
-        self.process_source.clone()
-    }
-}
-
 #[cfg(test)]
-pub(crate) mod tests {
-    include!("job/request_registration_tests.rs");
-    include!("job/native_store_tests.rs");
-    #[tokio::test]
-    async fn first_expired_native_preparation_seals_only_native_epoch_and_ordinary_job_continues() {
-        use std::os::fd::AsFd;
-        let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), TestAdapter::new());
-        runtime.set_native_predecode_profile(crate::source_metadata::tests::compiled_predecode);
-        let epoch = runtime.context.worker_epoch.as_deref().unwrap();
-        let (fd, frame) =
-            crate::source_metadata::tests::pregrant_fixture_with(Some(1), Some(epoch));
-        let mut bytes = [0; prisena_format_plugin_contract::reader_pregrant::PREGRANT_FRAME_BYTES];
-        frame.encode(&mut bytes).unwrap();
-        HOST_LANE.with(|lane| {
-            crate::descriptor_lane::tests::send(
-                lane.borrow().as_ref().unwrap(),
-                &bytes,
-                &[fd.as_fd()],
-            )
-        });
-        drop(fd);
-        let constructions = crate::hdfs_execution::prejob_account_constructions_for_test();
-        runtime.before_control_copy().unwrap();
-        assert_eq!(
-            crate::hdfs_execution::prejob_account_constructions_for_test(),
-            constructions
-        );
-        assert!(
-            runtime
-                .state
-                .lock()
-                .unwrap()
-                .jobs
-                .native_prejobs
-                .preparation_closed()
-        );
-        assert!(!runtime.worker_shutdown.is_cancelled());
-        let selector = prisena_format_plugin_contract::native_ping_selector::Selector::derive(
-            prisena_format_plugin_contract::native_ping_selector::Purpose::ControlMetadata,
-            &bytes,
-        )
-        .unwrap();
-        {
-            let mut state = runtime.state.lock().unwrap();
-            let receipt = state.jobs.native_prejobs.epoch_ping_original().unwrap();
-            assert_eq!(receipt.immutable_deadline_ns, 1);
-            assert_eq!(receipt.selector, *selector.as_bytes());
-            assert!(matches!(
-                state
-                    .jobs
-                    .native_prejobs
-                    .resolve_ping(selector.as_bytes(), epoch)
-                    .unwrap(),
-                tonic::transport::server::NativePingReadScope::Discard { .. }
-            ));
-            assert!(
-                state
-                    .jobs
-                    .native_prejobs
-                    .resolve_ping(selector.as_bytes(), epoch)
-                    .is_err()
-            );
-        }
-        assert_eq!(
-            crate::hdfs_execution::prejob_account_constructions_for_test(),
-            constructions
-        );
-        // The scalar is neither reset nor reminted by this normal end.
-        assert!(
-            runtime
-                .state
-                .lock()
-                .unwrap()
-                .native_pregrant_highwater
-                .admit(frame.dispatch_ordinal)
-                .is_err()
-        );
-        let request = request(
-            &catalog,
-            1,
-            "lifecycle.open",
-            owner(OwnerKind::Open, "window-ordinary", "open-ordinary"),
-            None,
-            b"open",
-        );
-        assert!(
-            runtime.submit_on_channel(1, request).is_ok(),
-            "ordinary Local source is still usable"
-        );
-        assert!(!runtime.worker_shutdown.is_cancelled());
-    }
-    #[tokio::test]
-    async fn server_origin_sink_uses_weak_outer_owner_and_refuses_after_that_owner_drops() {
-        struct Sink(Arc<std::sync::atomic::AtomicBool>);
-        impl Drop for Sink {
-            fn drop(&mut self) {
-                self.0.store(true, Ordering::SeqCst);
-            }
-        }
-        impl NativeServerOriginSink for Sink {
-            fn capture(
-                &self,
-                _: tonic::transport::server::NativeServerLane,
-                _: tonic::transport::server::NativeConnectionOrigin,
-            ) -> Result<(), tonic::transport::server::NativeCurrentReadError> {
-                Err(tonic::transport::server::NativeCurrentReadError)
-            }
-            fn has_origin(
-                &self,
-                _: tonic::transport::server::NativeServerLane,
-            ) -> Result<bool, tonic::transport::server::NativeCurrentReadError> {
-                Ok(false)
-            }
-        }
-        let (runtime, _, _) = runtime(JobRuntimePolicy::default(), TestAdapter::new());
-        let gone = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let sink: Arc<dyn NativeServerOriginSink> = Arc::new(Sink(gone.clone()));
-        let before = Arc::strong_count(&sink);
-        runtime
-            .set_native_origin_sink(Arc::downgrade(&sink))
-            .unwrap();
-        assert_eq!(
-            Arc::strong_count(&sink),
-            before,
-            "resolver must not create strong source-origin backedge"
-        );
-        drop(sink);
-        assert!(gone.load(Ordering::SeqCst));
-        use tonic::transport::server::{NativeCurrentReadResolver, NativeServerLane};
-        assert!(
-            runtime
-                .before_frame_on_server(NativeServerLane::Control, &[0; 9])
-                .is_err()
-        );
-        assert!(
-            runtime
-                .before_frame_on_server(NativeServerLane::Bulk, &[0; 9])
-                .is_err()
-        );
-        runtime.detach_native_origin_sink();
-    }
+mod tests {
     mod captured_copy_tests;
     #[cfg(target_os = "macos")]
     mod descriptor_rejection_tests;
-    mod hdfs_reader_tests;
     mod layout_authority_tests;
     mod live_read_result_tests;
     mod local_live_read_tests;
@@ -8136,7 +5852,6 @@ pub(crate) mod tests {
         owned_payload: Mutex<Option<AdapterPayload>>,
         fund_projection: AtomicBool,
         fund_open: AtomicBool,
-        fund_hdfs: AtomicBool,
         pending_open_hold: Mutex<Option<TestSessionHold>>,
         session_holds: Mutex<BTreeMap<String, TestSessionHold>>,
         session_release_entered: Mutex<Option<std::sync::mpsc::SyncSender<()>>>,
@@ -8158,7 +5873,6 @@ pub(crate) mod tests {
                 owned_payload: Mutex::new(None),
                 fund_projection: AtomicBool::new(false),
                 fund_open: AtomicBool::new(false),
-                fund_hdfs: AtomicBool::new(false),
                 pending_open_hold: Mutex::new(None),
                 session_holds: Mutex::new(BTreeMap::new()),
                 session_release_entered: Mutex::new(None),
@@ -8267,24 +5981,6 @@ pub(crate) mod tests {
     }
 
     impl FormatWorkerAdapter for TestAdapter {
-        fn hdfs_open_resource_profile(
-            &self,
-            operation: &str,
-        ) -> Option<crate::HdfsOpenResourceProfile> {
-            (operation == "lifecycle.open" && self.fund_hdfs.load(Ordering::Acquire)).then_some(
-                crate::HdfsOpenResourceProfile {
-                    bootstrap: prisena_format_plugin_contract::reader_open_requirements::BootstrapRequirements { live_bytes: 32 * 1024, ipc_bytes: 16 * 1024 },
-                    metadata_profile_digest: [5; 32],
-                    execution_profile_digest: [6; 32],
-                    planning_bytes: 512,
-                    working_bytes: 512,
-                    quarantine_bytes: 512,
-                    control_bytes: 2048,
-                    control_ipc_bytes: 512,
-                    output_ipc_bytes: 256,
-                },
-            )
-        }
         fn query_execution_weight(
             &self,
             _operation: &str,
@@ -9652,9 +7348,7 @@ pub(crate) mod tests {
             .unwrap()
             .source = AdapterSourceAuthority::decode(
             remote_source("source-resource", "revision-resource"),
-            // Remote grants own no delegated descriptor. A second test_inbox
-            // would replace HOST_LANE and close this runtime's actual peer.
-            &DescriptorInbox::default(),
+            &test_inbox(),
         )
         .unwrap();
         let old = WorkerJobSettingsV1 {
@@ -10971,7 +8665,6 @@ pub(crate) mod tests {
         publication.mark_published().unwrap();
         let envelope = vec![b'x'; MAX_RESULT_ENVELOPE_BYTES];
         JobRecord {
-            raw_request: None,
             owner_key: OwnerKey::parse(&owner).unwrap(),
             owner,
             worker_group_id: "test.worker".into(),
@@ -10995,7 +8688,6 @@ pub(crate) mod tests {
             query_memory: None,
             local_profile: None,
             local_execution: None,
-            reader: None,
             units_reserved: false,
             parameter_bytes: 0,
             result_reservation: 0,
@@ -11078,7 +8770,7 @@ pub(crate) mod tests {
                 connection_revision: Some(widest("revision-", 96)),
             }),
             credential: None,
-            cancellation: CancellationToken::new().into(),
+            cancellation: CancellationToken::new(),
             cancel_cause: None,
             slot_reserved: false,
             terminal_reserved: true,
@@ -11108,11 +8800,6 @@ pub(crate) mod tests {
             diagnostic_cohort_peak: None,
             diagnostic_queue: None,
             diagnostic_reasons: 0,
-            native_last_snapshot: None,
-            native_execution: None,
-            native_failure: None,
-            _native_metadata_payment: None,
-            _native_dto_payment: None,
             id,
         }
     }
@@ -11148,11 +8835,7 @@ pub(crate) mod tests {
                 admission_policy_revision,
                 generation_output_disposition,
                 worker_timing,
-                reader_readiness,
             } = &snapshot;
-            // Result publication follows actual join, which clears readiness;
-            // preserve this widest-result cohort rather than weakening its bound.
-            assert!(reader_readiness.is_none());
             assert_eq!(
                 job.as_ref()
                     .and_then(|job| job.job_id.as_deref())
@@ -12535,7 +10218,7 @@ pub(crate) mod tests {
         let (_host, socket) = prisena_worker_diagnostics::pair().unwrap();
         let worker = prisena_worker_diagnostics::Endpoint::worker(socket, 0).unwrap();
         let context = JobExecutionContext {
-            cancellation: CancellationToken::new().into(),
+            cancellation: CancellationToken::new(),
             progress: Arc::new(|_| {}),
             source: None,
             credential_expiry: None,
@@ -12549,8 +10232,6 @@ pub(crate) mod tests {
             capture: None,
             open_result_receiver: None,
             live_read_result_receiver: None,
-            hdfs_execution: None,
-            _native_control: None,
         };
         let before = worker.counters();
         let stage = prisena_format_plugin_contract::worker_diagnostics::Stage::OpenRead;
@@ -12591,7 +10272,7 @@ pub(crate) mod tests {
     #[test]
     fn borrowed_execution_identity_distinguishes_clones_from_foreign_jobs() {
         let context = JobExecutionContext {
-            cancellation: CancellationToken::new().into(),
+            cancellation: CancellationToken::new(),
             progress: Arc::new(|_| {}),
             source: None,
             credential_expiry: None,
@@ -12605,8 +10286,6 @@ pub(crate) mod tests {
             capture: None,
             open_result_receiver: None,
             live_read_result_receiver: None,
-            hdfs_execution: None,
-            _native_control: None,
         };
         let alias = context.clone();
         assert!(context.is_same_execution(&alias));
@@ -12626,7 +10305,7 @@ pub(crate) mod tests {
         let clock = Arc::new(AtomicU64::new(9));
         let observed_clock = Arc::clone(&clock);
         let context = JobExecutionContext {
-            cancellation: CancellationToken::new().into(),
+            cancellation: CancellationToken::new(),
             progress: Arc::new(|_| {}),
             source: Some(source.clone()),
             credential_expiry: Some(10),
@@ -12640,8 +10319,6 @@ pub(crate) mod tests {
             capture: None,
             open_result_receiver: None,
             live_read_result_receiver: None,
-            hdfs_execution: None,
-            _native_control: None,
         };
 
         assert!(context.authorize_read_attempt().is_ok());

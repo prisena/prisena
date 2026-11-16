@@ -15,15 +15,11 @@ crate-type = ["rlib"]
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
-[features]
-hdfs-reader-test-barriers = ["prisena-core/hdfs-reader-test-barriers", "prisena-format-plugin-host/hdfs-reader-test-barriers"]
-
 [dependencies]
 # Every inspection, evidence, and execution behaviour lives in the Default
 # Format Worker; this crate owns only the Tauri command facade, the native
 # pickers, and the app lifecycle.
 prisena-core = { path = "../crates/prisena-core" }
-prisena-credential-vault = { path = "../crates/prisena-credential-vault" }
 prisena-format-plugin-host = { path = "../crates/prisena-format-plugin-host" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -33,9 +29,7 @@ tauri-plugin-dialog = "2"
 tokio = { version = "1", features = ["rt", "sync", "time"] }
 
 # Everything below is reached only from `#[cfg(target_os = "macos")]` code:
-# the AppKit/WebKit chrome and credential sheets, the vault-backed
-# Connection registry, its bucket-discovery cursor identifiers, and the
-# no-follow portable settings file exchange.
+# the AppKit/WebKit chrome and native window presentation.
 [target.'cfg(target_os = "macos")'.dependencies]
 getrandom = "0.3.4"
 rustix = { version = "1.1.4", features = ["fs"] }
@@ -49,7 +43,6 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 [dev-dependencies]
 prisena-core = { path = "../crates/prisena-core", features = ["host-test-support"] }
 prisena-format-worker-runtime = { path = "../crates/prisena-format-worker-runtime" }
-# Component tests only; default/product and source collectors never enable this observer.
-tauri = { version = "2", features = ["test", "native-reader-test-oracle"] }
+tauri = { version = "2", features = ["test"] }
 tempfile = "3"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread"] }

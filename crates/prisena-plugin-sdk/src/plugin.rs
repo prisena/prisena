@@ -155,16 +155,6 @@ impl PluginManifest {
 pub trait PluginSessions: Send + Sync + 'static {
     fn release_session(&self, session_id: &str);
 
-    /// Consuming native store unlink and physical value destruction only.
-    /// A void ordinary release or missing entry cannot authorize success.
-    fn release_hdfs_session(
-        &self,
-        _session_id: &str,
-        _original: &prisena_format_worker_runtime::HdfsExecutionHandle,
-    ) -> Result<(), prisena_format_worker_runtime::NativeHdfsSessionReleaseError> {
-        Err(prisena_format_worker_runtime::NativeHdfsSessionReleaseError::Unsupported)
-    }
-
     /// Drop what one owner holds: a Session, or every Session of a closing
     /// Window.
     fn release_owner(&self, owner: &OwnerReference);
@@ -172,11 +162,4 @@ pub trait PluginSessions: Send + Sync + 'static {
     fn revoke_connection_revision(&self, _connection_revision: &str) -> Result<(), AdapterFailure> {
         Ok(())
     }
-}
-
-/// Actual typed native adapter root captured by the generated factory before
-/// erasure. This inline bundle creates no HDFS tracking allocation or authority.
-pub struct NativeAdapterFactoryBundle {
-    pub adapter: std::sync::Arc<dyn crate::adapter::DefaultFormatAdapter>,
-    pub retirement: prisena_format_worker_runtime::NativeHdfsBaseRetirement,
 }

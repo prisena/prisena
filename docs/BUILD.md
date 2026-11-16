@@ -1,5 +1,9 @@
 # Building Prisena
 
+> [ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md) defines the
+> local filesystem scope of `main`. Sections describing remote sources, stages,
+> build selections or acceptance are historical records of the paused branch.
+
 Prisena is one engine-free Host (`prisena-core` plus the Tauri package
 `prisena`) and one Format Worker binary, `prisena-default-worker`, that
 compiles every selected plugin ([ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)).
@@ -17,41 +21,6 @@ Arrow/Parquet 60 is a separate, incompatible engine migration. See
 [ADR-0209](decisions/0209-adopt-inventoried-delta-provider-for-local-nodv-rows.md).
 
 ### HDFS pure Rust client route — staged implementation
-
-The root Cargo patches select the inventoried existing-version Tower and
-Tauri/tauri-runtime/tauri-runtime-wry/Wry sources alongside the selected
-transport and Tokio/cancellation sources (ADR-0284). Source selection and build
-identity do not establish caller ownership or native Reader acceptance.
-`build-configs/hdfs-development.json` explicitly enables the Parquet
-`hdfs-funded-capture` source for finite metadata Open and retained evidence.
-The actual App metadata and retained-input policies are registered; complete
-source/caller and paired native qualification still gate activation. The strict
-cold runtime selects only the source-qualified macOS 64-bit std synchronization
-backend. The workspace's existing Delta dependency also enables Tokio
-`parking_lot`; that artifact verifies actual early native refusal and ordinary
-Check behavior. The explicit supported std artifact separately executes the
-full native financial/physical component positives. A negative backend test is
-not positive Reader or paired native acceptance. Normal
-metadata does not require test barriers; the default-off
-`hdfs-reader-test-barriers` feature is separate on App and Worker.
-See [the current Reader boundary](HDFS_READER.md#current-implementation-boundary).
-
-The explicit `PRISENA_HDFS_READER_ACCEPTANCE=1` frontend build flavor adds a
-small native-only acceptance panel, with exactly the sole-Parquet HDFS
-`query`/`generate`/`testControls`/`hdfsFundedCapture` selection required. Its
-ordinary value is `0`; ordinary bundles exclude the panel and its copy.
-Build the frontend with that variable and
-`PRISENA_BUILD_CONFIG=build-configs/hdfs-development.json`, and pair it with
-an App and same-binary Worker both compiled with the existing default-off
-`hdfs-reader-test-barriers` feature. The panel itself enables no backend feature.
-It arms only the next new HDFS Open on this Window, consumes the actual pushed
-same-Job Reached echo once, and releases or aborts that exact echo on the existing
-control lane. Finish the owned fixture mutation before pressing Release.
-No polling, extra Submit, source authority, credential operation, acceptance or
-publication proof follows from the panel; it displays actual terminal outcomes.
-The ordinary metadata Open path remains available without this flavor.
-
-[ADR-0259](decisions/0259-import-reader-pregrant-before-control-decoding.md) selects independently source-qualified expected Open profiles and the same-lane typed sealed metadata pregrant before HDFS-owned control decoding. Its pre-Job imported account creates no accepted Job or producer; the real Submit/ACK binds the actual Job once. Original bootstrap/IPC ownership, selected source hooks, complete qualification and native acceptance remain open; no Source or Some profile is enabled.
 
 The staged service-only Reader capsule adds Core→Auth and Auth→FormatContract/
 zeroize edges while preserving all 834 locked package identities/checksums.
@@ -83,9 +52,8 @@ stack, native keytab admission. The Tauri owner-window picker and vault adapter
 use that bounded input path. The existing exact Host allowance already names
 auth and NN, while preserving engine/Worker/Reader boundaries. HD-3 connects
 explicit Connection Check to Host acquisition and the NN handshake only when
-`PRISENA_STORAGE_BROWSER=1`. Manual browsing and the finite development
-metadata Open/retained callers are implemented, with their separate source/native
-qualification still required; Check and credential acceptance remain scoped. Earlier Docker runtime/component
+`PRISENA_STORAGE_BROWSER=1`. Browsing and file reads remain disabled; native
+Check and credential acceptance remain pending. Earlier Docker runtime/component
 checks do not qualify the combined native input/vault transaction.
 
 The dependent Host ownership increment explicitly enables Core Tokio `net`
@@ -155,7 +123,7 @@ its controlled provider for the auth leaf described above, with the later
 service/MSRV derivative recorded above. The new
 wrapper/dependency cohort and native caller integration require their own evidence.
 
-[ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](HDFS_READER.md) select an explicit Reader role with internal startup/range foundations in the same selected `prisena-default-worker` executable: one process per reading Job, without plugin/Query assembly, receiving exact service credentials only after role-specific confinement/Hello. Normal Format Workers keep one process per plugin, the four lanes and one contract build identity; they receive no HDFS tickets/keys/block tokens. No second sidecar package, per-plugin artifact/receipt or caller library path is introduced. Qualify the exact Rust provider/source/feature and platform runtime closure; historical system Kerberos/MIT prototype linkage is outside the selected app client. The finite prototype does not qualify this new role or its actual app bundle. HD-12 preserves Hello/Stop/Stopped and adds Start, measured LayoutProfile, private Grant/source/capsule import, the internal NN/DN producer and separate Host terminal report. Its actual Host exporter/caller and final receipt path are implemented for finite metadata Open; complete HD-13 source and native resource/confinement acceptance remain pending. Contract-module changes require rebuilding Host and Worker together. Preserve empty environments and no Reader keytab/TGT/KDC/default resolver grants; the ordinary S3 network profile remains unchanged. [Reader](https://github.com/prisena/prisena/issues/813), [Host acquisition](https://github.com/prisena/prisena/issues/814) and coherent source/native qualification remain open; the pure contract leaf and excluded Docker proof do not qualify HD-3's application Check or activate browsing/reading.
+[ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](HDFS_READER.md) select an explicit Reader role with internal startup/range foundations in the same selected `prisena-default-worker` executable: one process per reading Job, without plugin/Query assembly, receiving exact service credentials only after role-specific confinement/Hello. Normal Format Workers keep one process per plugin, the four lanes and one contract build identity; they receive no HDFS tickets/keys/block tokens. No second sidecar package, per-plugin artifact/receipt or caller library path is introduced. Qualify the exact Rust provider/source/feature and platform runtime closure; historical system Kerberos/MIT prototype linkage is outside the selected app client. The finite prototype does not qualify this new role or its actual app bundle. HD-12 preserves Hello/Stop/Stopped and adds Start, measured LayoutProfile, private Grant/source/capsule import, the internal NN/DN producer and separate Host terminal report. Its actual Host exporter/caller, final receipt and native resource/confinement acceptance remain pending HD-13. Contract-module changes require rebuilding Host and Worker together. Preserve empty environments and no Reader keytab/TGT/KDC/default resolver grants; the ordinary S3 network profile remains unchanged. [Reader](https://github.com/prisena/prisena/issues/813), [Host acquisition](https://github.com/prisena/prisena/issues/814) and coherent source/native qualification remain open; the pure contract leaf and excluded Docker proof do not qualify HD-3's application Check or activate browsing/reading.
 
 The [standalone GSSAPI proof](../spikes/hdfs-service-ticket-gss-proof/README.md) exercised a controlled cohort outside the workspace. Its DN receive path is GSS-only; ordinary-client coexistence and shared-client/upgrade/rollback qualification are unrun. Rust-client-to-stock-DN control does not prove the reverse client/server combination, and one-DN evidence does not certify a wider topology. Operator-managed server delivery and distribution/signing need separate evidence; no real-production deployment or cluster-administration authority follows.
 
@@ -655,7 +623,6 @@ read; the script also accepts `--config`. Both parse it with the one
 | `default.json` | `parquet` with Query and Generate: the shipping product |
 | `all-formats-development.json` | Native development launcher's default: `parquet`, `csv`, `orc`, `avro`, `delta`, `iceberg`, `paimon`, `hudi` and `duckdb`, Query, Parquet Generate and `testControls`; existing per-plugin scope and acceptance apply |
 | `parquet-development.json` | The default selection plus `testControls` |
-| `hdfs-development.json` | Explicit `parquet` development source with `hdfsFundedCapture`, Query, Parquet Generate and `testControls`; the HDFS slice is metadata Open/retained evidence only and still requires explicit protocol opt-in plus complete source/native qualification. Query selection does not admit HDFS Preview/SQL; test barriers are a separate default-off Cargo feature |
 | `parquet-preview-no-query-development.json` | `parquet` without Query or Generate, plus `testControls` (Query compiled out, so the controls are too) |
 | `csv-development.json` | `parquet` and the `csv` document plugin, Query, Parquet Generate and `testControls` |
 | `orc-development.json` | `parquet` and the read-only `orc` plugin, Query, Parquet Generate and `testControls` |
@@ -859,7 +826,7 @@ Worker. The PATH, a plugin directory and renderer input are never searched.
 
 `crates/prisena-format-plugin-contract/build.rs` computes `PRISENA_BUILD_ID`:
 the first 16 hex digits of a SHA-256 over the relative paths and contents of
-that crate's `Cargo.toml`, `build.rs`, `src/`, `proto/` and `build_support/`, plus ADR-0249's
+that crate's `Cargo.toml`, `build.rs`, `src/` and `proto/`, plus ADR-0249's
 explicit Reader quote source closure, in sorted order,
 never times or absolute paths. Host and Worker both compile it as `BUILD_ID`,
 beside `WORKER_PROTOCOL_VERSION`.
@@ -871,8 +838,7 @@ the reference protoc 33.4, review its updated `EXPECTED_DESCRIPTOR_SHA256`, then
 run `bun run wire:write`. The native-only Reader range grant/supply adds no
 WebView DTO or secret field: its private protobuf descriptor is regenerated
 through that same pinned procedure, and both processes require rebuilding.
-The Reader quote closure is enumerated in the shared build-time
-`build_support/source_identity.rs` helper: non-secret HDFS
+The Reader quote closure is enumerated in the build script: non-secret HDFS
 configuration, NN, file-observation and mapped-storage sources/manifests, and the
 Reader startup/serve/funding sources (including source tests), and the auth
 leaf's private Reader-supply payment contract. It binds the
@@ -882,83 +848,6 @@ Cargo dependency on the Worker runtime, mapped-storage or DN. It does not attest
 an executable or an executing compiler override. Runtime internals/allocator
 residual and native source/artifact qualification remain separate. The Proto
 file and its expected descriptor hash are unchanged by HD-12.
-
-HD-13 CP1 adds the actual Core connection wrapper, ControlArc/runner/closed
-runtime, original reading/native startup accounting, source/capsule owners and
-closed native qualification module to that source closure. Required selected
-files must exist; directory watches include newly added implementation files.
-The same helper is used by build.rs and in-crate source-mirror unit tests for
-missing files and content changes. It reads source without adding a Contract or
-Host Cargo dependency on Core, Worker runtime, DN or mapped storage. The native
-qualification remains closed; this identity change requires fresh paired
-artifacts and does not supply new platform, source, payment or C1/C2 evidence.
-
-The subsequent paid-lanes checkpoint requires the actual lanes/platform source
-files and also hashes the repository-root `Cargo.lock`, `Cargo.toml` and
-`rust-toolchain.toml`. Thus changing the locked Tokio graph or its declared pins
-changes this source identity. This is not proof of the executing compiler,
-features, SDK or installed kernel, and it grants no platform qualification.
-
-The native Session checkpoint includes the full selected Host, Worker runtime
-and DefaultWorker source directories, plus Core's HDFS funding, access and
-browser-activation directories. This covers the actual native base owners,
-owned outcomes, generated adapter composition and original Open caller rather
-than only their entry facades. Newly added modules change the identity; required
-owner implementations cannot disappear or be replaced by symlinks. Overlapping
-required-file and directory selections are sorted and hashed once. Source-mirror
-regressions exercise missing implementations, changed contents and new modules.
-This closes a source-identity omission; it supplies no payment, positive Source
-profile or native acceptance.
-
-The original Host-base integration also watches the complete Core HDFS-account
-implementation directory and requires both the actual original-payer adapter and
-the Host connection-body keeper. Their contents and newly added account modules
-change the identity; removing either selected implementation refuses the build.
-The same source-mirror tests cover these owners without granting native authority.
-The complete Core Host implementation and Tauri command sources are also watched,
-including their manifest/build facade, so future current-response modules cannot
-be omitted from the same caller identity. This binds source only; current-response
-payment and native ownership require their independent gates.
-The actual Core `source_authority.rs` facade and captured-copy implementation
-directory are selected too: their shallow Reader-alias classification and sealed
-metadata backing determine the original native payment. The facade and
-`captured_copy/store.rs` are mandatory; changed contents, missing files and new
-implementation modules are covered by the same source-mirror regressions.
-
-The independent source exports additionally include Core's `retained.core`
-controls and the actual App's `retained.ui` response recipe, beside
-`reader.ui.metadata`. Type and direct-construction rows are descriptive;
-only named future destinations enter the same original future envelope. The
-App compares the complete actual metadata and retained recipes before native
-entry. Normal and barrier artifacts remain independently generated and checked;
-the source-only CLI initializes no App, Window, credential or Source authority.
-Matching quantities and fourteen operation/kind profiles do not establish native
-acceptance.
-
-The HDFS development quantity collector reuses `parseBuildSelection` and
-`workerFeatures` from the production build scripts. Its default is
-`build-configs/hdfs-development.json`, including that configuration's
-`query-test-controls`; it does not maintain another feature list. The explicit
-barrier variant adds only `hdfs-reader-test-barriers` and has its own generated
-table and source-data hash:
-
-```sh
-python3 scripts/native-source-layouts.py --write
-python3 scripts/native-source-layouts.py --write --barriers
-python3 scripts/native-source-layouts.py
-python3 scripts/native-source-layouts.py --barriers
-```
-
-The actual Worker `--native-source-layouts` and independent Core example export
-quantities, not peer-supplied prices. Their source-feature report/hash includes
-Query, Generate, funded capture, Query test controls and the barrier bit. Source
-implementation closure is limited to the actual sole-Parquet development
-selection. The production Core example's `--verify-source-selection` and the
-same built Worker's `--verify-native-source-profiles` call the real private
-selectors; the latter checks all fourteen operation/kind profiles and rejects
-foreign digests. These tools issue no original, account, task, credential or
-source authority and establish no paired native acceptance. Instrumented
-libtest layouts and mixed dependency-feature cohorts remain strict refusals.
 
 Contract-source changes update `BUILD_ID`; rebuild the Host and Worker together. The additive diagnostic fields retained protocol v2.
 The descriptor lane ([ADR-0165](decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md))
@@ -1026,11 +915,10 @@ source yet. Rebuild paired Host/Worker; protocol v3 remains unchanged.
 
 There is still no separate plugin version negotiation.
 
-This is the identity of the enumerated contract/Reader sources, not of the whole
-application or Worker executable. Root lockfile/manifest/toolchain declarations
-and the selected Reader implementations are included; other implementation files
-and feature flags such as `query-test-controls` do not by themselves change it.
-Development commands build the Worker for the selected configuration
+This is the identity of the contract sources, not of the whole application or
+the Worker executable. Adapter/model/runtime-only changes, dependency lockfile
+changes and feature flags such as `query-test-controls` do not by themselves
+change it. Development commands build the Worker for the selected configuration
 before launching the Host; Cargo freshness and paired bundle construction own
 implementation freshness. Directly running old artifacts does not gain that
 guarantee merely because their contract identities match.
@@ -1253,9 +1141,3 @@ Iceberg quotes 39424/45764 and OCF `before_schema=1` stay unchanged. No ordered-
 or full Read/Seek trace equality is inferred. The [verification record](research/value-key-guards-verification-20261024.md)
 retains all stage identities, original historical native bindings and explicit
 limits. Complete still excludes raw/AP; table-row/dependency migration remains separate.
-
-ADR-0264 selects the inventoried transport source patches for build integration.
-The shared identity now binds each selected Bytes/h2/Hyper/Tonic source directory,
-original manifest, immutable archive, full inventory and exact maintained patch.
-This selection and identity bind source only; complete caller/physical ownership
-and paired native Reader qualification still gate every positive Source profile.

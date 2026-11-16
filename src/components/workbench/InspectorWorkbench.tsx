@@ -94,7 +94,6 @@ import { ErrorBanner } from "./ErrorBanner";
 import { WorkspaceDivider } from "./WorkspaceDivider";
 import { ActivityBar } from "./ActivityBar";
 import type { WorkbenchActivity } from "./ActivityBar";
-import { ConnectionsSidebar } from "../connections/ConnectionsSidebar";
 import { GeneratorSidebar } from "../generator/GeneratorSidebar";
 import { BUILD_GENERATOR } from "../../buildSelection";
 import { GenerationPluginPage } from "./GenerationPluginPage";
@@ -139,17 +138,10 @@ interface WorkspaceEntryDragProjection {
 const WorkspaceEntryDragContext = createContext<
   WorkspaceEntryDragProjection | null
 >(null);
-const OpenConnectionQuickPickContext = createContext<(() => void) | null>(null);
 
 function useWorkspaceEntryDrag(): WorkspaceEntryDragProjection {
   const value = useContext(WorkspaceEntryDragContext);
   if (!value) throw new Error("Workspace entry drag projection is unavailable");
-  return value;
-}
-
-function useOpenConnectionQuickPick(): () => void {
-  const value = useContext(OpenConnectionQuickPickContext);
-  if (!value) throw new Error("Connection Quick Pick is unavailable");
   return value;
 }
 
@@ -249,7 +241,6 @@ function InspectorWorkbenchLayout({
   >(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [activeActivity, setActiveActivity] = useState<WorkbenchActivity>("explorer");
-  const [connectionPickerRequest, setConnectionPickerRequest] = useState(0);
   const workbenchRef = useRef<HTMLDivElement>(null);
   const hasTabs = [...paneMap.values()].some((pane) => pane.tabs.length > 0);
   const startsOnWelcome = workspaceRoot === null && !hasTabs;
@@ -368,7 +359,7 @@ function InspectorWorkbenchLayout({
   const activeDockViews = useMemo(
     () => {
       const shown = new Set(visibleWorkbenchViews(dockProjection));
-      // Connections and Generator replace the Primary Tool stack.
+      // Generator replaces the Primary Tool stack.
       if (capabilities.activityBar && activeActivity !== "explorer") {
         for (const view of dockProjection.regions.primarySidebar.views) shown.delete(view.id);
       }
@@ -383,12 +374,6 @@ function InspectorWorkbenchLayout({
       applyDockTransition({ type: "view.reveal", view: "workspaceExplorer" });
     }
   }, [applyDockTransition, explorerVisible]);
-  const openFromConnection = useCallback(() => {
-    setConnectionPickerRequest((current) => current + 1);
-  }, []);
-  // A Storage Browser fact that a locked vault stops shows Connections, where
-  // the vault is unlocked; a Window without the Activity Bar has no such view.
-  const showConnections = useCallback(() => selectActivity("connections"), [selectActivity]);
   const toggleExplorer = useCallback(() => {
     const regionId = findWorkbenchViewRegion(dockLayout, "workspaceExplorer");
     if (!regionId) return;
@@ -508,7 +493,6 @@ function InspectorWorkbenchLayout({
             workspaceRoot={workspaceRoot}
             layout={layout}
             explorerVisible={explorerVisible}
-            connectionPickerRequest={connectionPickerRequest}
             onToggleExplorer={toggleExplorer}
           />
           </>
@@ -526,7 +510,6 @@ function InspectorWorkbenchLayout({
       {settingsOpen ? (
         <SettingsWindow onClose={() => setSettingsOpen(false)} />
       ) : null}
-      <OpenConnectionQuickPickContext.Provider value={openFromConnection}>
         <WorkspaceEntryDragContext.Provider value={dragProjection}>
         <WorkbenchToolRevealScope reveal={revealTool}>
         <RunToolDockScope value={{
@@ -553,20 +536,11 @@ function InspectorWorkbenchLayout({
             />
           )}
           primaryActivity={!capabilities.activityBar ? undefined : {
-            id: activeActivity === "generator" ? "generator" : "connections",
+            id: "generator",
             active: activeActivity !== "explorer",
-            label: t(activeActivity === "generator" ? "generator.title" : "connections.ariaLabel"),
+            label: t("generator.title"),
             content: (
               <>
-                <div className="workbench-primary-activity__content" hidden={activeActivity !== "connections"}>
-                  <ConnectionsSidebar
-                    canBindRootHere={workspaceRoot === null
-                      && [...paneMap.values()].every((pane) => pane.tabs.length === 0)
-                      && !rootSelectionInFlight}
-                    rootSelectionInFlight={rootSelectionInFlight}
-                    onOpenMountedRoot={workspaceActions.openMountedRoot}
-                  />
-                </div>
                 {BUILD_GENERATOR && <div className="workbench-primary-activity__content" hidden={activeActivity !== "generator"}>
                   <GeneratorSidebar
                     controller={generator}
@@ -603,13 +577,9 @@ function InspectorWorkbenchLayout({
                   rootSelectionInFlight={rootSelectionInFlight}
                   onAddRoot={workspaceActions.pickWorkspaceRoot}
                   onOpenStorageSelection={workspaceActions.activateBrowserSelection}
-                  onShowConnections={capabilities.activityBar ? showConnections : undefined}
                   onRemoveRoot={workspaceActions.removeWorkspaceRoot}
                   onEntryDragStart={dragProjection.start}
                   onEntryDragEnd={dragProjection.finish}
-                  // The welcome pane's second action issues the Explorer
-                  // heading's own Connection command, not a second one.
-                  onOpenConnection={openFromConnection}
                 />
               );
             }
@@ -629,16 +599,6 @@ function InspectorWorkbenchLayout({
           renderViewActions={(view) => {
             return view === "workspaceExplorer" ? (
               <>
-                <button
-                  id="workspace-open-connection-button"
-                  type="button"
-                  aria-label={t("explorer.openFromConnection")}
-                  title={t("explorer.openFromConnectionHelp")}
-                  disabled={rootSelectionInFlight}
-                  onClick={(event) => measureUiAction("open", event.nativeEvent, openFromConnection)}
-                >
-                  <WorkbenchIcon name="connections" />
-                </button>
                 <button
                   id="workspace-open-folder-button"
                   type="button"
@@ -711,7 +671,6 @@ function InspectorWorkbenchLayout({
         </RunToolDockScope>
         </WorkbenchToolRevealScope>
         </WorkspaceEntryDragContext.Provider>
-      </OpenConnectionQuickPickContext.Provider>
       <OpenFailureAlert paneMap={paneMap} />
       <ErrorBanner
         error={ownedError}
@@ -815,7 +774,6 @@ const WorkspacePane = memo(function WorkspacePane() {
     rootSelectionInFlight,
   } = useWorkbenchPane();
   const workspaceActions = useWorkbenchActions();
-  const openFromConnection = useOpenConnectionQuickPick();
   const workspaceEntryDrag = useWorkspaceEntryDrag();
   const drag = useWorkspaceDrag();
   const generator = useGeneratorController();
@@ -1008,7 +966,6 @@ const WorkspacePane = memo(function WorkspacePane() {
           busy={rootSelectionInFlight}
           onOpenFormat={(formatId) => void workspaceActions.openFormat(formatId)}
           onOpenWorkspaceRoot={() => void workspaceActions.pickWorkspaceRoot()}
-          onOpenConnection={openFromConnection}
         />
           )}
         </section>

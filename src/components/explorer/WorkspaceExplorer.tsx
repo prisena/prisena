@@ -25,9 +25,7 @@ interface WorkspaceExplorerProps {
   onRemoveRoot(rootId: string): Promise<boolean>;
   onEntryDragStart(payload: WorkspaceEntryDragPayload): void;
   onEntryDragEnd(): void;
-  onOpenConnection?(): void;
   onOpenStorageSelection?(selection: BrowserOpenSelection, options?: StorageBrowserOpenOptions): void;
-  onShowConnections?(): void;
 }
 
 /** Browser leases and tree presentation survive Dock moves. */
@@ -60,7 +58,7 @@ export function useWorkspaceExplorerPresentation(rootId: string | null): Workspa
 
 export function WorkspaceExplorer({ contentOnly = false, presentation, root,
   rootSelectionInFlight, onAddRoot, onRemoveRoot, onEntryDragStart, onEntryDragEnd,
-  onOpenConnection, onOpenStorageSelection, onShowConnections }: WorkspaceExplorerProps) {
+  onOpenStorageSelection }: WorkspaceExplorerProps) {
   const { t } = useI18n();
   const showContextMenu = useContextMenu();
   const explorerRef = useRef<HTMLElement>(null);
@@ -82,7 +80,6 @@ export function WorkspaceExplorer({ contentOnly = false, presentation, root,
       returnFocusTo: () => focused?.isConnected ? focused : explorerRef.current?.querySelector("button") ?? document.getElementById("workspace-open-folder-button"),
       entries: explorerRootContextMenuEntries({ root, rootSelectionInFlight, canCollapse: rootExpanded,
         onAddRoot: () => { void onAddRoot(); },
-        onOpenConnection: onOpenConnection ? () => window.setTimeout(onOpenConnection, 0) : undefined,
         onRefresh: refreshRoot, onCollapseAll: () => setRootExpanded(false),
         onRemoveRoot: () => { if (root) void removeRoot(root); }, copyText: copyTextToClipboard, t }),
     });
@@ -107,9 +104,8 @@ export function WorkspaceExplorer({ contentOnly = false, presentation, root,
       <div className="workspace-explorer__roots">
         {root && storageBrowser ? <StorageBrowserRootSection root={root} browser={storageBrowser} presentation={presentation}
           expanded={rootExpanded} onToggle={() => setRootExpanded((current) => !current)} onRemove={() => void removeRoot(root)}
-          onOpenSelection={onOpenStorageSelection} onEntryDragStart={onEntryDragStart} onEntryDragEnd={onEntryDragEnd}
-          onShowConnections={onShowConnections} />
-          : <WorkspaceExplorerWelcomePane rootSelectionInFlight={rootSelectionInFlight} onAddRoot={onAddRoot} onOpenConnection={onOpenConnection} />}
+          onOpenSelection={onOpenStorageSelection} onEntryDragStart={onEntryDragStart} onEntryDragEnd={onEntryDragEnd} />
+          : <WorkspaceExplorerWelcomePane rootSelectionInFlight={rootSelectionInFlight} onAddRoot={onAddRoot} />}
       </div>
       <span className="visually-hidden" aria-live="polite">{announcement}</span>
     </aside>
@@ -126,11 +122,9 @@ export function WorkspaceExplorer({ contentOnly = false, presentation, root,
 function WorkspaceExplorerWelcomePane({
   rootSelectionInFlight,
   onAddRoot,
-  onOpenConnection,
 }: {
   rootSelectionInFlight: boolean;
   onAddRoot(): Promise<void>;
-  onOpenConnection?(): void;
 }) {
   const { t } = useI18n();
   const [expanded, setExpanded] = useState(true);
@@ -163,25 +157,6 @@ function WorkspaceExplorerWelcomePane({
               {t("explorer.openFolder")}
             </button>
           </div>
-          {/* The buttons say what they open (ADR-0175). */}
-          {onOpenConnection && (
-            <>
-              <div className="workspace-explorer__welcome-actions">
-                <button
-                  type="button"
-                  className="workspace-explorer__welcome-button"
-                  disabled={rootSelectionInFlight}
-                  title={t("storageBrowser.copy.openConnectionHelp")}
-                  // The Quick Pick is an overlay: opening it from inside this
-                  // click would hand it a focus target that is about to move.
-                  // Deferring one turn lets this activation settle first.
-                  onClick={() => window.setTimeout(onOpenConnection, 0)}
-                >
-                  {t("explorer.openFromConnection")}
-                </button>
-              </div>
-            </>
-          )}
         </div>
       )}
     </section>

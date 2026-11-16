@@ -8,7 +8,6 @@ rust-version = "1.95"
 publish = false
 
 [features]
-hdfs-reader-test-barriers = ["prisena-format-worker-runtime/hdfs-reader-test-barriers", "prisena-core/hdfs-reader-test-barriers"]
 # Workspace development exercises only the explicitly non-shipping adapter.
 # `scripts/build-worker.ts` maps a build configuration to one `plugin-<id>`
 # feature per selected plugin plus `query` and `generate`; every selected
@@ -33,7 +32,6 @@ plugin-iceberg = ["dep:prisena-plugin-iceberg"]
 plugin-avro = ["dep:prisena-plugin-avro"]
 plugin-orc = ["dep:prisena-plugin-orc"]
 plugin-parquet = ["dep:prisena-plugin-parquet"]
-hdfs-funded-capture = ["plugin-parquet", "prisena-plugin-parquet/hdfs-funded-capture"]
 plugin-paimon = ["dep:prisena-plugin-paimon"]
 
 [[bin]]

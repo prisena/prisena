@@ -172,13 +172,3 @@ describe("build selection and the Query test controls", () => {
       .toThrow("prisena-build-selection-v2");
   });
 });
-
-test("HDFS funded capture stays explicit and uses the normal Worker feature path", () => {
-  const ordinary = parseBuildSelection(config("default.json"), PLUGIN_MANIFESTS);
-  const hdfs = parseBuildSelection(config("hdfs-development.json"), PLUGIN_MANIFESTS);
-  expect(workerFeatures(ordinary, PLUGIN_MANIFESTS)).not.toContain("hdfs-funded-capture");
-  expect(workerFeatures(hdfs, PLUGIN_MANIFESTS)).toEqual(["generate", "hdfs-funded-capture", "plugin-parquet", "query", "query-test-controls"]);
-  expect(frontendDefines(hdfs, PLUGIN_MANIFESTS)).toEqual(frontendDefines(ordinary, PLUGIN_MANIFESTS));
-  expect(() => parseBuildSelection({ ...config("hdfs-development.json"), plugins: ["csv"], generate: [] }, PLUGIN_MANIFESTS)).toThrow("requires the selected parquet plugin");
-  expect(() => parseBuildSelection({ ...config("default.json"), hdfsFundedCapture: 1 }, PLUGIN_MANIFESTS)).toThrow("must be a boolean");
-});

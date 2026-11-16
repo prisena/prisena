@@ -1173,18 +1173,6 @@ impl Scheduler {
         )
     }
 
-    /// HD-6: the Host owns HDFS acquisition debit, while the Browser keeps its
-    /// ordinary request-rate/fairness accounting. A snapshot is never a grant.
-    pub(crate) fn admit_hdfs_operation(
-        &self,
-        account: &Account,
-        class: BrowserInterest,
-        now: Tick,
-        snapshot: crate::connection_registry::hdfs_access::HdfsKdcBudgetSnapshot,
-    ) -> Result<(), BrowserFailure> {
-        super::driver::hdfs::runtime::budget_preflight(snapshot)?;
-        self.admit_rate(account, class, false, now)
-    }
     pub fn s3_acquisition_ready(
         &self,
         account: &Account,

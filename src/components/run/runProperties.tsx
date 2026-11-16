@@ -40,7 +40,7 @@ export function runPropertiesOf(
   const { run } = context;
   const target = targetOf(run, session);
   const access = target?.sourceAccess ?? null;
-  const groups: PropertiesGroup[] = [sourceGroup(context, session, target, t, formats)];
+  const groups: PropertiesGroup[] = [sourceGroup(session, target, t)];
   const notes: RunPropertiesNote[] = [];
   if (run !== null) {
     groups.push(boundsGroup(run, t, formats));
@@ -50,10 +50,6 @@ export function runPropertiesOf(
       notes.push({ key: "run/resources", title: t("run.resourcesTitle"), items: [t("run.resourcesBoundary")] });
     }
     groups.push(engineGroup(run, t, formats));
-    // A remote read's own caveats, as its ledger reported them.
-    if (run.remoteReadSummary && run.remoteReadSummary.warnings.length > 0) {
-      notes.push({ key: "run/remote", title: t("run.boundaryScope"), items: run.remoteReadSummary.warnings });
-    }
   }
   groups.push(handleGroup(context, t));
   return { groups, notes, access: access?.kind === "remote" ? access : null };
@@ -81,17 +77,13 @@ function fact(term: string, value: PropertiesFact["value"], text: string, extra:
 
 /** The file the Run read, its Revision, and how it was reached. */
 function sourceGroup(
-  context: ActiveRunPropertiesContext,
   session: InspectionSessionBinding,
   target: ReturnType<typeof targetOf>,
   t: Translate,
-  formats: Formats,
 ): PropertiesGroup {
-  const { run } = context;
   const path = session.tab.sourcePath;
   const access = target?.sourceAccess ?? null;
   const remote = access?.kind === "remote" ? access : null;
-  const summary = run?.remoteReadSummary;
   const facts: PropertiesFact[] = [
     fact(t("run.propertiesFile"), { kind: "rendered", label: path, content: <PathText path={path} /> }, path, { rank: "lead" }),
   ];
@@ -115,20 +107,6 @@ function sourceGroup(
   } else if (access?.kind === "local") {
     const local = t("overview.localSource");
     facts.push(fact(t("overview.sourceAccess"), { kind: "text", value: local }, local));
-  }
-  if (summary) {
-    const requests = t("overview.remoteRequestsSummary", {
-      logical: formats.number(summary.logicalRequests),
-      attempts: formats.number(summary.httpAttempts),
-    });
-    const bytes = t("overview.remoteBytesSummary", {
-      admitted: formats.bytes(summary.admittedSourceBytes),
-      wire: formats.bytes(summary.wireBodyBytes),
-    });
-    facts.push(
-      fact(t("overview.remoteRequests"), { kind: "text", value: requests }, requests),
-      fact(t("overview.remoteBytes"), { kind: "text", value: bytes }, bytes),
-    );
   }
   return {
     key: "run/source",

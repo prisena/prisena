@@ -276,48 +276,6 @@ fn unpublished_channel_pays_selected_native_locks_and_relocking_allocates_zero()
 }
 
 #[cfg(all(target_os = "macos", target_pointer_width = "64"))]
-#[test]
-fn ordinary_channel_whole_backing_matches_source_and_system_frees_precede_original_w_credit() {
-    let p = 16 * 1024;
-    let w = 32 * 1024;
-    let (pool, current) = context(64 * 1024);
-    let planning = QueryPlanningOwner::admit(&current.task_ctx(), p).unwrap();
-    let working = QueryWorkingOwner::admit_with_driver(
-        &planning,
-        &current.task_ctx(),
-        w,
-        funded_driver_controls().unwrap(),
-    )
-    .unwrap();
-    let [channel, block] = crate::query_funding_driver::ordinary_channel_source_layouts().unwrap();
-    let native = crate::query_funding_driver::notify_native_bytes().unwrap();
-    let expected = channel.size() + block.size() + 2 * native;
-    let ((), stats) = crate::funding_test_alloc::measure(|| {
-        let (sender, receiver) = mpsc::channel::<Result<RecordBatch>>(1);
-        initialize_funded_channel(&sender).unwrap();
-        drop(sender);
-        drop(receiver);
-    });
-    assert_eq!(stats.calls, 2 + 2 * usize::from(native != 0), "{stats:?}");
-    assert_eq!(stats.requested, expected, "{stats:?}");
-    assert_eq!(stats.peak, expected, "{stats:?}");
-    assert_eq!(stats.live, 0, "{stats:?}");
-    assert_eq!(
-        stats.system_frees, stats.calls,
-        "actual System frees, not pre-free bookkeeping"
-    );
-    assert_eq!(
-        pool.reserved(),
-        p + w,
-        "same original P/W remains held through every physical free"
-    );
-    drop(working);
-    assert_eq!(pool.reserved(), p);
-    drop(planning);
-    assert_eq!(pool.reserved(), 0);
-}
-
-#[cfg(all(target_os = "macos", target_pointer_width = "64"))]
 #[tokio::test(flavor = "current_thread")]
 async fn actual_one_sender_channel_crosses_block_boundaries_within_the_source_driver_envelope() {
     for count in [32, 33, 64, 96] {
@@ -354,11 +312,6 @@ async fn actual_one_sender_channel_crosses_block_boundaries_within_the_source_dr
         .await;
         assert_eq!(observed, count);
         assert!(stats.calls > 0);
-        let channel_only = crate::query_funding_driver::ordinary_channel_control_bytes().unwrap();
-        assert!(
-            stats.peak <= channel_only,
-            "{stats:?}; actual source channel {channel_only}"
-        );
         assert!(stats.peak <= driver, "{stats:?}; driver {driver}");
         assert_eq!(stats.live, 0, "{stats:?}");
         drop(working);

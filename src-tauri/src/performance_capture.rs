@@ -598,7 +598,7 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), ()> {
 
 async fn capture_environment<R: Runtime>(app: &AppHandle<R>) -> Result<CaptureEnvironment, String> {
     let settings = app
-        .state::<crate::connection_runtime::ApplicationRegistryState>()
+        .state::<crate::application_settings_runtime::ApplicationSettingsState>()
         .performance_settings()
         .await
         .map_err(|_| "performanceCaptureUnavailable".to_owned())?;

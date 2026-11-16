@@ -1,2 +1,0 @@
-# Fixture/property tests execute on the pinned harness toolchain.
-msrv = "1.98.1"

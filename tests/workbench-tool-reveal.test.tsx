@@ -52,7 +52,7 @@ async function moveProperties(dom: Awaited<ReturnType<typeof mountReactDom>>, re
 }
 
 describe("Page Tool reveal through the Workbench", () => {
-  for (const detail of [false, true]) for (const activity of ["Generator", "Connections", "Explorer"]) {
+  for (const detail of [false, true]) for (const activity of ["Generator", "Explorer"]) {
     test(`${detail ? "Page Detail" : "file page"} reveals Properties in the primary side bar from ${activity}`, async () => {
       const dom = await mountWorkbench(detail);
       try {
@@ -71,7 +71,7 @@ describe("Page Tool reveal through the Workbench", () => {
     });
   }
 
-  for (const region of ["Secondary Side Bar", "Bottom Panel"]) for (const activity of ["Generator", "Connections"]) {
+  for (const region of ["Secondary Side Bar", "Bottom Panel"]) for (const activity of ["Generator"]) {
     test(`revealing Properties in the ${region} preserves ${activity}`, async () => {
       const dom = await mountWorkbench(false);
       try {

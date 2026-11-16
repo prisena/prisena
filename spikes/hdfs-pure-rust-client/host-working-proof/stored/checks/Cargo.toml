@@ -1,9 +1,0 @@
-[workspace]
-members=["core","adapter","pollcheck"]
-resolver="2"
-[patch.crates-io]
-libsqlite3-sys = { git = "https://github.com/prisena/rusqlite.git", rev = "c78cf9e63d8a0d53fd97c79446fcc4923a2f4f4a" }
-krb5={path="/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/provider"}
-
-[workspace.dependencies]
-krb5={version="=1.0.0",default-features=false}

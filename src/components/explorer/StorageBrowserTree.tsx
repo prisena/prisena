@@ -19,7 +19,6 @@ import { storageBrowserFirstWindowPerformance } from "../../performance/storageB
 import { useObservedSize } from "../../shared/useObservedSize";
 import type { BrowserEntry, BrowserLayoutHint, BrowserOpenSelection } from "../../generated/wire/types";
 import type { StorageBrowserOpenOptions, WorkspaceRootBinding } from "../../types";
-import { formatLabelKey } from "../../formats/frontend/targetPresentation";
 import { targetKindOfFormat } from "../../formats/frontend/catalog";
 import { beginWorkspaceEntryDrag, type WorkspaceEntryDragPayload } from "../workbench/DocumentTabSplitDrag";
 import { storageBrowserEntryContextMenuEntries } from "./explorerContextMenu";
@@ -41,7 +40,6 @@ import {
   rootKindLabel,
   rootSummaryFacts,
   storageBrowserOpensFiles,
-  storageBrowserOpenAsFormats,
   storageBrowserFileAction,
   storageBrowserCopyServer,
   storageBrowserProtocol,
@@ -455,17 +453,8 @@ function StorageBrowserTree({
     const offered = storageBrowserFileAction(root, row.entry);
     const action = offered?.kind === "copy" && !copyActive ? null : offered;
     const description = actionDescription(action, t, formats);
-    const formatLabel = (formatId: string) => {
-      const key = formatLabelKey(formatId);
-      return key ? t(key) : formatId;
-    };
     const entries = storageBrowserEntryContextMenuEntries({ action, unavailable: rootRemoving || halted, description,
-      onOpen: () => openRow(row),
-      onFresh: () => { const selection = browser.openSelection(row.directoryKey, row.entry.displayId); if (selection && action) onOpenSelection(selection, { ...openOptions(row.entry, action), intent: "fresh" }); },
-      openAs: storageBrowserOpenAsFormats(root, row.entry).map((manifest) => ({
-        id: `storageBrowser.openAs.${manifest.formatId}`, label: formatLabel(manifest.formatId),
-        run: () => { const selection = browser.openSelection(row.directoryKey, row.entry.displayId); if (selection) onOpenSelection(selection, { sourceName: row.entry.name.display, targetKind: manifest.targetKind, formatId: manifest.formatId }); },
-      })), t });
+      onOpen: () => openRow(row), t });
     if (entries.length === 0) return false;
     showContextMenu({ label: t("contextMenu.explorerAria", { name: row.entry.name.display }),
       anchor, selectFirst: keyboard, returnFocusTo: () => target, entries });

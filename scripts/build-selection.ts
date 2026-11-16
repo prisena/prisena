@@ -22,8 +22,6 @@ export interface BuildSelection {
    * configurations set it, and the shipping default never does.
    */
   readonly testControls: boolean;
-  /** Explicit finite HDFS development source; never enabled by default. */
-  readonly hdfsFundedCapture?: boolean;
 }
 
 function identities(value: unknown, field: string): string[] {
@@ -49,16 +47,13 @@ export function parseBuildSelection(value: unknown, declared: readonly Selectabl
     throw new Error("the build configuration is not a JSON object");
   }
   const raw = value as Record<string, unknown>;
-  const keys = Object.keys(raw).filter((key) => key !== "testControls" && key !== "hdfsFundedCapture").sort().join();
+  const keys = Object.keys(raw).filter((key) => key !== "testControls").sort().join();
   if (keys !== "formats,generate,plugins,query,schemaVersion"
     || raw.schemaVersion !== BUILD_SELECTION_SCHEMA || typeof raw.query !== "boolean") {
     throw new Error(`the build configuration must be a ${BUILD_SELECTION_SCHEMA} document`);
   }
   if (raw.testControls !== undefined && typeof raw.testControls !== "boolean") {
     throw new Error("testControls must be a boolean when present");
-  }
-  if (raw.hdfsFundedCapture !== undefined && typeof raw.hdfsFundedCapture !== "boolean") {
-    throw new Error("hdfsFundedCapture must be a boolean when present");
   }
   if (!Array.isArray(raw.formats) || raw.formats.length !== 0) {
     throw new Error("formats must be empty; select plugins instead");
@@ -79,13 +74,7 @@ export function parseBuildSelection(value: unknown, declared: readonly Selectabl
       throw new Error(`plugin ${omitted} also declares generate; the one Worker compiles Generate for every selected plugin, so list it too`);
     }
   }
-  // This one explicitly selected development source currently composes the
-  // Parquet native feature. Refuse a configuration that would silently compile
-  // an otherwise unselected plugin; this grants no remote/product capability.
-  if (raw.hdfsFundedCapture === true && !plugins.includes("parquet")) {
-    throw new Error("hdfsFundedCapture requires the selected parquet plugin");
-  }
-  return { plugins, query: raw.query, generate, testControls: raw.testControls === true, hdfsFundedCapture: raw.hdfsFundedCapture === true };
+  return { plugins, query: raw.query, generate, testControls: raw.testControls === true };
 }
 
 /** The selection facts the frontend compiles; test controls are Worker-only. */
@@ -110,7 +99,6 @@ export function workerFeatures(selection: BuildSelection, declared: readonly Sel
   if (query) features.push("query");
   if (query && selection.testControls) features.push("query-test-controls");
   if (selection.generate.length > 0) features.push("generate");
-  if (selection.hdfsFundedCapture === true) features.push("hdfs-funded-capture");
   return features.sort();
 }
 

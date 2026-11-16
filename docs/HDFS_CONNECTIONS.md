@@ -1,5 +1,8 @@
 # HDFS Connections, mounts and activation
 
+> Historical record of `remote-storage-development`. [ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md) sets the current source scope.
+
+
 NN application responses use [ADR-0250](decisions/0250-bound-namenode-application-receive-records.md)'s fixed 1 MiB receive profile, advertised before use and prepaid from the original account. DN and handshake/send bounds and all total budgets remain unchanged; the [NN source record](research/hdfs-nn-application-receive-profile-20261102.md) separates component evidence from paired native qualification.
 
 **HDFS configuration/path editing, native keytab/vault input and opt-in

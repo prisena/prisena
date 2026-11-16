@@ -384,73 +384,6 @@ pub struct LocalLiveReadContext<'a> {
 /// `<Plugin>Plugin` wrapper over its `<Plugin>Functions` implementation, or
 /// the Worker's non-shipping lifecycle adapter.
 pub trait DefaultFormatAdapter: Send + Sync + 'static {
-    fn execute_hdfs_open(
-        &self,
-        _job: AdapterJob,
-        context: JobExecutionContext,
-    ) -> prisena_format_worker_runtime::OwnedHdfsOpenOutcome {
-        prisena_format_worker_runtime::OwnedHdfsOpenOutcome::Failure(
-            context.owned_hdfs_open_failure("unsupported", "reader"),
-        )
-    }
-
-    fn project_hdfs_retained(
-        &self,
-        request: RetainedProjectionRequest,
-    ) -> prisena_format_worker_runtime::OwnedHdfsProjectionOutcome {
-        prisena_format_worker_runtime::OwnedHdfsProjectionOutcome::Failure(
-            request.owned_hdfs_projection_failure("unsupported", "reader"),
-        )
-    }
-
-    /// Selected native factory hooks, implemented only by the typed Parquet root.
-    fn install_native_factory_root(
-        &self,
-        _base: &prisena_format_worker_runtime::NativeFactoryBase<'_>,
-    ) -> Result<(), prisena_format_worker_runtime::HdfsExecutionError> {
-        Err(prisena_format_worker_runtime::HdfsExecutionError::Authority)
-    }
-
-    fn native_factory_root_layouts(
-        &self,
-    ) -> Result<
-        prisena_format_worker_runtime::NativeHdfsBaseSourceLayouts,
-        prisena_format_worker_runtime::HdfsExecutionError,
-    > {
-        Err(prisena_format_worker_runtime::HdfsExecutionError::Authority)
-    }
-
-    /// Adopt only the actual generated typed native root under this exact Job.
-    fn adopt_hdfs_native_base(
-        &self,
-        _context: &JobExecutionContext,
-        _execution: &prisena_format_worker_runtime::HdfsExecutionHandle,
-    ) -> Result<
-        prisena_format_worker_runtime::NativeHdfsBaseUse,
-        prisena_format_worker_runtime::HdfsExecutionError,
-    > {
-        Err(prisena_format_worker_runtime::HdfsExecutionError::Authority)
-    }
-
-    fn adopt_hdfs_projection_base(
-        &self,
-        _current: &prisena_format_worker_runtime::RetainedProjectionContext,
-    ) -> Result<
-        prisena_format_worker_runtime::NativeProjectionBaseUse,
-        prisena_format_worker_runtime::HdfsExecutionError,
-    > {
-        Err(prisena_format_worker_runtime::HdfsExecutionError::Authority)
-    }
-
-    /// Independently compiled original-funded Reader Open backend. The
-    /// declaration alone creates no profile, source, account or native admission.
-    fn hdfs_open_resource_profile(
-        &self,
-        _operation_key: &str,
-    ) -> Option<prisena_format_worker_runtime::HdfsOpenResourceProfile> {
-        None
-    }
-
     /// Optional combined compiled LiveRead profile; no production default.
     fn local_live_read_profile(&self, _operation_key: &str) -> Option<LocalLiveReadProfile> {
         None
@@ -512,16 +445,6 @@ pub trait DefaultFormatAdapter: Send + Sync + 'static {
     }
 
     fn release_session(&self, _session_id: &str) {}
-
-    /// Consuming native store unlink and physical value destruction only.
-    /// A void ordinary release or missing entry cannot authorize success.
-    fn release_hdfs_session(
-        &self,
-        _session_id: &str,
-        _original: &prisena_format_worker_runtime::HdfsExecutionHandle,
-    ) -> Result<(), prisena_format_worker_runtime::NativeHdfsSessionReleaseError> {
-        Err(prisena_format_worker_runtime::NativeHdfsSessionReleaseError::Unsupported)
-    }
 
     fn release_owner(&self, _owner: &OwnerReference) {}
 

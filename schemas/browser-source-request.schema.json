@@ -88,14 +88,6 @@
       ],
       "type": "object"
     },
-    "BrowserSourceIntent": {
-      "description": "Native source intention, separate from the Browser observation contract.",
-      "enum": [
-        "focusOrOpen",
-        "fresh"
-      ],
-      "type": "string"
-    },
     "BrowserViewRef": {
       "additionalProperties": false,
       "description": "Only the exact retained window of this lease may interpret these values.",
@@ -126,9 +118,6 @@
         }
       ],
       "description": "Explicit consent to the Root's displayed copy limit. Native checks the exact current profile before accepting its source."
-    },
-    "intent": {
-      "$ref": "#/definitions/BrowserSourceIntent"
     },
     "openRequestId": {
       "maxLength": 96,

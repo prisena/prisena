@@ -8,9 +8,7 @@
 //! descriptors (ADR-0165, ADR-0166). Standalone files use only their delivered
 //! descriptors; table sources receive a read-only extension for descriptor-
 //! relative member acquisition. Generate receives a separate read-write
-//! extension for its output directory ([`SandboxExtension`]). A plugin
-//! that reads remote sources also gets the network, as the system's
-//! `system-network` rules grant it, and outbound connections.
+//! extension for its output directory ([`SandboxExtension`]).
 
 use std::ffi::{CStr, CString, c_char, c_int};
 use std::path::{Path, PathBuf};
@@ -34,8 +32,6 @@ static SCRATCH: OnceLock<PathBuf> = OnceLock::new();
 /// What a Worker process may reach beyond its descriptors.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Confinement {
-    /// Outbound connections and name resolution, for remote sources.
-    pub network: bool,
     /// A private directory, by its canonical path, the process may read and
     /// write: where a Query spills to disk.
     pub scratch: Option<PathBuf>,
@@ -59,16 +55,6 @@ impl Confinement {
                 "(allow file-read* file-write* (subpath {}))\n",
                 profile_string(scratch)?
             ));
-        }
-        if self.network {
-            // Name resolution goes to mDNSResponder over its socket and
-            // reads the hosts file.
-            profile.push_str(
-                "(system-network)\n\
-                 (allow network-outbound (remote ip))\n\
-                 (allow network-outbound (literal \"/private/var/run/mDNSResponder\"))\n\
-                 (allow file-read* (literal \"/private/etc/hosts\"))\n",
-            );
         }
         Some(profile)
     }
@@ -152,31 +138,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_profile_grants_the_network_only_to_remote_plugins() {
-        let local = Confinement {
-            network: false,
-            scratch: None,
-        }
-        .profile()
-        .unwrap();
+    fn the_worker_profile_has_no_network_rule() {
+        let local = Confinement { scratch: None }.profile().unwrap();
         assert!(local.contains("(deny default)"));
         assert!(local.contains("(extension \"com.apple.app-sandbox.read-write\")"));
         assert!(!local.contains("network"));
         assert!(!local.contains("subpath"));
-        let remote = Confinement {
-            network: true,
-            scratch: None,
-        }
-        .profile()
-        .unwrap();
-        assert!(remote.contains("(system-network)"));
-        assert!(remote.contains("(allow network-outbound (remote ip))"));
     }
 
     #[test]
     fn a_scratch_path_is_quoted_into_the_profile_or_refused() {
         let scratch = |path: &str| Confinement {
-            network: false,
             scratch: Some(PathBuf::from(path)),
         };
         let profile = scratch("/private/var/folders/a\"b\\c/T/prisena")

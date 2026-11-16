@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "prisena-format-plugin-source-v12",
+  "schemaVersion": "prisena-format-plugin-source-v11",
   "id": "parquet",
   "formatId": "parquet",
   "targetKind": "parquetFile",
@@ -27,10 +27,7 @@
   },
   "sources": [
     "localFile",
-    "localDirectory",
-    "remote",
-    "capturedCopy",
-    "readerRange"
+    "localDirectory"
   ],
   "recognition": {
     "extensions": [

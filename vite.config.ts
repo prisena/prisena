@@ -19,14 +19,6 @@ const selection = buildSelection();
 const profilingSetting = process.env.PRISENA_REACT_PROFILING ?? "0";
 if (profilingSetting !== "0" && profilingSetting !== "1") throw new Error("PRISENA_REACT_PROFILING must be 0 or 1");
 const reactProfiling = profilingSetting === "1";
-const readerAcceptanceSetting = process.env.PRISENA_HDFS_READER_ACCEPTANCE ?? "0";
-if (readerAcceptanceSetting !== "0" && readerAcceptanceSetting !== "1") throw new Error("PRISENA_HDFS_READER_ACCEPTANCE must be 0 or 1");
-const readerAcceptance = readerAcceptanceSetting === "1";
-if (readerAcceptance && (selection.plugins.length !== 1 || selection.plugins[0] !== "parquet"
-  || !selection.query || selection.generate.length !== 1 || selection.generate[0] !== "parquet"
-  || !selection.testControls || !selection.hdfsFundedCapture)) {
-  throw new Error("Reader acceptance UI requires the sole-Parquet HDFS development selection");
-}
 
 /** The specifier the generated registration uses for one frontend entry. */
 function registrySpecifier(entry: string): string {
@@ -157,7 +149,7 @@ function defineDevelopmentDiagnostics(): Plugin {
 
 export default defineConfig({
   plugins: [omitUnselectedPluginImports(), serveBrowserMockRecordings(), defineDevelopmentDiagnostics(), react()],
-  define: { ...frontendDefines(selection, PLUGIN_MANIFESTS), __PRISENA_REACT_PROFILING__: JSON.stringify(reactProfiling), __PRISENA_HDFS_READER_ACCEPTANCE__: JSON.stringify(readerAcceptance) },
+  define: { ...frontendDefines(selection, PLUGIN_MANIFESTS), __PRISENA_REACT_PROFILING__: JSON.stringify(reactProfiling) },
   optimizeDeps: {
     // The application has one HTML entry. Experiments may retain upstream
     // template HTML under spikes/; those are not runnable frontend entries.

@@ -92,30 +92,3 @@ spikes/hdfs-pure-rust-client/host-working-proof/stored/checks/adapter/src/lib.rs
 spikes/hdfs-pure-rust-client/host-working-proof/stored/checks/core/Cargo.toml whitespace=-blank-at-eof
 spikes/hdfs-pure-rust-client/host-working-proof/stored/checks/core/src/connection_registry.rs.patch whitespace=-blank-at-eol
 spikes/hdfs-pure-rust-client/host-working-proof/stored/nn/v1-to-v2.patch whitespace=-blank-at-eol
-
-# Preserve exact unified-diff blank context in the inventoried bytes source patch.
-third_party/bytes/native-funding.patch whitespace=-blank-at-eol
-third_party/http/native-funding.patch whitespace=-blank-at-eol
-third_party/h2/native-bootstrap.patch whitespace=-blank-at-eol
-third_party/hyper/native-bootstrap.patch whitespace=-blank-at-eol
-third_party/tonic/native-bootstrap.patch whitespace=-blank-at-eol
-
-# Exact native-source patch context retains original blank-line markers.
-third_party/tokio/native-current.patch whitespace=-blank-at-eol
-third_party/tokio-util/native-cancellation.patch whitespace=-blank-at-eol,-blank-at-eof
-third_party/tower/native-current.patch whitespace=-blank-at-eol
-third_party/tower/native-ownership.patch whitespace=-blank-at-eol
-third_party/want/native-ownership.patch whitespace=-blank-at-eol
-third_party/tauri/native-ownership.patch whitespace=-blank-at-eol,-space-before-tab
-third_party/tauri-runtime/native-ownership.patch whitespace=-blank-at-eol
-third_party/tauri-runtime-wry/native-ownership.patch whitespace=-blank-at-eol
-third_party/wry/native-ownership.patch whitespace=-blank-at-eol
-
-# Preserve exact inventoried upstream, derivative and native-patch whitespace.
-spikes/hdfs-app-acceptance/tn5/source-overrides/spikes/hdfs-dn-coexistence/integration/dual-listener/derivative/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/DataXceiver.java whitespace=-blank-at-eol
-third_party/tauri/mobile/ios-api/Sources/Tauri/Logger.swift whitespace=-blank-at-eol
-third_party/tower/CHANGELOG.md whitespace=-blank-at-eol
-third_party/tower/src/buffer/service.rs whitespace=-blank-at-eof
-third_party/tower/src/retry/backoff.rs whitespace=-blank-at-eol
-third_party/want/LICENSE whitespace=-blank-at-eof
-third_party/wry/SECURITY.md whitespace=-blank-at-eol

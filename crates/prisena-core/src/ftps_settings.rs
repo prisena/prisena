@@ -15,17 +15,72 @@
 use crate::sftp_settings::{
     MAX_TRUST_EPOCH, valid_sftp_display_name, valid_sftp_host, valid_sftp_username,
 };
-use crate::workspace_browser::driver::ftp::{
-    CertificateFacts, MAX_ALTERNATIVE_NAME_BYTES, MAX_ALTERNATIVE_NAMES, MAX_NAME_TEXT_BYTES,
-    TRUNCATED, is_safe_certificate_text,
-};
 use schemars::{JsonSchema, r#gen::SchemaGenerator, schema::Schema};
 use serde::{Deserialize, Deserializer, Serialize};
 
-/// The SFTP host bound: a DNS name (253 bytes) or an IP literal.
-pub const MAX_FTPS_HOST_BYTES: usize = 253;
-/// The SFTP user-name bound and character set (WP10b), shared on purpose.
-pub const MAX_FTPS_USERNAME_BYTES: usize = 128;
+pub(crate) const MAX_NAME_TEXT_BYTES: usize = 512;
+pub(crate) const MAX_ALTERNATIVE_NAMES: usize = 16;
+pub(crate) const MAX_ALTERNATIVE_NAME_BYTES: usize = 300;
+pub(crate) const TRUNCATED: &str = "... (truncated)";
+
+/// What a certificate says about itself, for people to compare. Every field
+/// is optional: absent means not present or not readable, never empty.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[cfg(test)]
+pub(crate) struct CertificateFacts {
+    /// Rendered in DER order (`CN=ftp.example.test, O=Example`), escaped.
+    pub subject: Option<String>,
+    pub issuer: Option<String>,
+    /// `DNS:…`, `IP:…`, `email:…` or `URI:…`, at most [`MAX_ALTERNATIVE_NAMES`].
+    pub alternative_names: Vec<String>,
+    /// Names not shown: beyond the first [`MAX_ALTERNATIVE_NAMES`], of another
+    /// form (directory names, other names) or unreadable.
+    pub unshown_alternative_names: u32,
+    /// `YYYY-MM-DDTHH:MM:SSZ` (UTC), as the certificate states it.
+    pub not_before: Option<String>,
+    pub not_after: Option<String>,
+}
+
+pub(crate) fn is_safe_certificate_text(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    if bytes.first().is_none_or(|byte| *byte == b' ')
+        || bytes.last() == Some(&b' ')
+        || text.contains("  ")
+    {
+        return false;
+    }
+    let mut index = 0;
+    while index < bytes.len() {
+        index += match bytes[index] {
+            b'\\' => match escape_length(&bytes[index..]) {
+                Some(length) => length,
+                None => return false,
+            },
+            0x20..=0x7e => 1,
+            _ => return false,
+        };
+    }
+    true
+}
+
+/// The length of the escape at the start of `rest`: `\\`, an RFC 4514
+/// special, or `\u{…}` with one to six hexadecimal digits.
+fn escape_length(rest: &[u8]) -> Option<usize> {
+    match rest {
+        [b'\\', b'u', b'{', tail @ ..] => {
+            let close = tail.iter().position(|byte| *byte == b'}')?;
+            ((1..=6).contains(&close) && tail[..close].iter().all(u8::is_ascii_hexdigit))
+                .then_some(close + 4)
+        }
+        [
+            b'\\',
+            b'\\' | b',' | b'+' | b'"' | b'<' | b'>' | b';' | b'#',
+            ..,
+        ] => Some(2),
+        _ => None,
+    }
+}
+
 /// The Driver's prototype locator bound (`FtpProtocolLimits::locator_bytes`).
 pub const MAX_FTPS_PATH_BYTES: usize = 4096;
 /// The proposed Browser locator depth (`BrowserPolicy` locators).
@@ -91,7 +146,7 @@ impl std::fmt::Display for FtpsSettingsError {
 /// way, so an unusable label (`a..b`, a leading `-`, an all-numeric last
 /// label that is no IPv4 address) is refused here rather than at connect.
 pub fn valid_ftps_host(host: &str) -> bool {
-    valid_sftp_host(host) && rustls::pki_types::ServerName::try_from(host).is_ok()
+    valid_sftp_host(host) && rustls_pki_types::ServerName::try_from(host).is_ok()
 }
 
 /// The login names RFC 1635 reserves for anonymous FTP. D7 provides no
@@ -348,6 +403,7 @@ pub struct FtpsCertificateFactsV1 {
 impl FtpsCertificateFactsV1 {
     /// The Driver's facts as settings state. A field this record could not
     /// hold is dropped, never shortened again.
+    #[cfg(test)]
     pub(crate) fn from_observed(facts: &CertificateFacts) -> Self {
         let name = |text: &Option<String>| {
             text.clone()
@@ -687,7 +743,7 @@ mod tests {
         assert!(!refused("username", json!("user@example.com")));
         assert!(refused(
             "username",
-            json!("u".repeat(MAX_FTPS_USERNAME_BYTES + 1))
+            json!("u".repeat(crate::sftp_settings::MAX_SFTP_USERNAME_BYTES + 1))
         ));
         assert!(refused("schemaVersion", json!(2)));
         let mut unknown = connection();

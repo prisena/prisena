@@ -19,16 +19,4 @@ fn resident_ring_selected_lease_headers_fit_original_control_allowance() {
         );
     }
     check::<WakeDriver<LocalDriver>>("local");
-    check::<WakeDriver<S3Driver<MountedS3Source>>>("s3");
-    check::<WakeDriver<super::super::super::driver::sftp::SftpDriver<ApplicationSftpSource>>>(
-        "sftp",
-    );
-    check::<WakeDriver<super::super::super::driver::ftp::FtpDriver<ApplicationFtpsSource>>>("ftps");
-    check::<
-        WakeDriver<
-            super::super::super::driver::hdfs::HdfsDriver<
-                super::super::super::driver::hdfs::runtime::NativeRuntime,
-            >,
-        >,
-    >("hdfs");
 }

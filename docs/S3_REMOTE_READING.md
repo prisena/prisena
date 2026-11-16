@@ -1,5 +1,8 @@
 # Connection-based S3-compatible remote reading
 
+> Historical record of `remote-storage-development`. [ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md) sets the current source scope.
+
+
 This is the current remote authority and data-access contract, with the durable
 settings envelope updated on 2026-10-28.
 The supported product remains **local Parquet**. Remote Connections, discovery

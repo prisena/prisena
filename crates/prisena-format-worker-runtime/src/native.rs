@@ -10,9 +10,9 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use prisena_format_plugin_contract::{
-    BUILD_ID, MAX_ID_BYTES, MAX_SOURCE_PATH_BYTES, MAX_STARTUP_FRAME_BYTES,
-    OperationAuthorityKindV1, OperationCatalogV1, PlatformIdentity, WORKER_PROTOCOL_VERSION,
-    WorkerStartupHelloV2, WorkerStartupRequestV2, WorkerStartupShutdownV1, WorkerStartupStoppedV1,
+    BUILD_ID, MAX_ID_BYTES, MAX_SOURCE_PATH_BYTES, MAX_STARTUP_FRAME_BYTES, OperationCatalogV1,
+    PlatformIdentity, WORKER_PROTOCOL_VERSION, WorkerStartupHelloV2, WorkerStartupRequestV2,
+    WorkerStartupShutdownV1, WorkerStartupStoppedV1,
     grpc::{valid_sha256_hex, valid_wire_id},
     managed_operation_contract_identity_v1, managed_operation_protocol_policy_v1,
     validate_operation_catalog_v1,
@@ -21,6 +21,7 @@ use serde::{Serialize, de::DeserializeOwned};
 
 use crate::sandbox::{Confinement, confine_process};
 use crate::{FormatWorkerAdapter, GrpcWorkerRuntime, GrpcWorkerRuntimeConfig, JobRuntimePolicy};
+use prisena_format_plugin_contract::OperationAuthorityKindV1;
 
 const MIN_INHERITED_FD: i32 = 3;
 
@@ -34,10 +35,6 @@ pub struct NativeWorkerProcessConfig {
     pub worker_group_id: String,
     pub operation_catalog: OperationCatalogV1,
     pub job_policy: JobRuntimePolicy,
-    pub native_process_source:
-        Option<prisena_format_plugin_contract::NativeWorkerProcessSourceRequirements>,
-    pub native_predecode_profile: Option<crate::NativePredecodeProfile>,
-    pub native_current_profile: Option<crate::NativeCurrentProfileResolver>,
 }
 
 /// A bounded, path-free process-bootstrap failure safe for a closed stderr.
@@ -56,11 +53,7 @@ impl NativeWorkerProcessError {
         self.subject
     }
 
-    pub fn factory_retirement_failed() -> Self {
-        Self::new("nativeBaseRetirement", "joined")
-    }
-
-    pub(crate) fn new(code: &'static str, subject: &'static str) -> Self {
+    fn new(code: &'static str, subject: &'static str) -> Self {
         Self { code, subject }
     }
 }
@@ -81,7 +74,6 @@ pub fn run_native_worker_process(
     config: NativeWorkerProcessConfig,
     adapter: Arc<dyn FormatWorkerAdapter>,
     descriptor_arguments: Vec<OsString>,
-    retire_factory_roots: impl FnOnce() -> Result<(), NativeWorkerProcessError>,
 ) -> Result<(), NativeWorkerProcessError> {
     validate_config(&config)?;
     validate_process_envelope()?;
@@ -117,14 +109,12 @@ pub fn run_native_worker_process(
     }
     reject_unexpected_inherited_fds(&inherited)?;
     // From here the process reaches nothing but its descriptors, its own
-    // scratch directory, the system's base services and, for a
-    // remote-reading plugin, the network (ADR-0167).
+    // scratch directory and the system's base services (ADR-0167).
     let scratch = validate_scratch_directory(&descriptors.scratch_path, &scratch_descriptor)
         .map_err(|_| NativeWorkerProcessError::new("confinementUnavailable", "scratch"))?;
     let sandbox_start = (diagnostics.is_some() && descriptors.diagnostic_generation != 0)
         .then(prisena_worker_diagnostics::monotonic_ns);
     confine_process(Confinement {
-        network: reads_remote_sources(&config.operation_catalog),
         scratch: Some(scratch.clone()),
     })
     .map_err(|_| NativeWorkerProcessError::new("confinementUnavailable", "sandbox"))?;
@@ -161,33 +151,7 @@ pub fn run_native_worker_process(
         write_json_frame(&mut startup, &hello)?;
         return Err(NativeWorkerProcessError::new("startupMismatch", "request"));
     }
-    let process_source = match (
-        request.process_source_grant.as_ref(),
-        config.native_process_source,
-    ) {
-        (Some(grant), Some(expected)) => {
-            grant
-                .validate_for(
-                    expected,
-                    &request.process_epoch,
-                    descriptors.connection_epoch,
-                    &request.launch_nonce,
-                )
-                .map_err(|_| NativeWorkerProcessError::new("processSourceOriginal", "startup"))?;
-            Some((grant.clone(), expected))
-        }
-        (Some(_), None) => {
-            return Err(NativeWorkerProcessError::new(
-                "processSourceProfile",
-                "startup",
-            ));
-        }
-        (None, _) => None,
-    };
-    let process_selected = process_source.is_some();
-    let predecode_profile = config.native_predecode_profile;
-    let current_profile = config.native_current_profile;
-    let mut runtime = GrpcWorkerRuntime::with_adapter(
+    let runtime = GrpcWorkerRuntime::with_adapter(
         operation_control,
         operation_data,
         GrpcWorkerRuntimeConfig {
@@ -203,29 +167,17 @@ pub fn run_native_worker_process(
     )
     .map_err(|_| NativeWorkerProcessError::new("operationRuntime", "configuration"))?
     .with_descriptor_lane(descriptor_lane)
-    .with_diagnostics(diagnostics.clone())
-    .with_native_process_source(process_source);
-
-    if process_selected {
-        if let Some(profile) = predecode_profile {
-            // SAFETY: exact source-selected process and complete profile factory;
-            // actual Body/Source8/Job qualification remains an independent gate.
-            runtime = unsafe { runtime.with_source_qualified_raw_predecode_profile(profile) };
-        }
-        if let Some(profile) = current_profile {
-            runtime = runtime.with_native_current_profile(profile);
-        }
-    }
+    .with_diagnostics(diagnostics.clone());
 
     write_json_frame(&mut startup, &hello)?;
     if let Some(scope) = hello_scope {
         scope.finish(false);
     }
     let _diagnostics = diagnostics;
-    let prepared = runtime
-        .prepare_process_source()
-        .map_err(|_| NativeWorkerProcessError::new("processSourceOriginal", "prepare"))?;
-    let operation_thread = crate::native_operation_thread::OperationThread::spawn(prepared)?;
+    let operation_thread = std::thread::Builder::new()
+        .name("prisena-format-worker-runtime".into())
+        .spawn(move || runtime.run())
+        .map_err(|_| NativeWorkerProcessError::new("operationRuntime", "thread"))?;
     let shutdown: WorkerStartupShutdownV1 = read_json_frame(&mut startup)?;
     if shutdown.launch_nonce != request.launch_nonce
         || shutdown.process_epoch != request.process_epoch
@@ -233,14 +185,7 @@ pub fn run_native_worker_process(
     {
         return Err(NativeWorkerProcessError::new("shutdownMismatch", "startup"));
     }
-    let clean = operation_thread
-        .join()
-        .and_then(|exit| {
-            exit.finish_after_factory_retirement(|| {
-                retire_factory_roots().map_err(|_| crate::GrpcRuntimeError::TransportFailure)
-            })
-        })
-        .is_ok();
+    let clean = operation_thread.join().is_ok_and(|outcome| outcome.is_ok());
     write_json_frame(
         &mut startup,
         &WorkerStartupStoppedV1 {
@@ -271,6 +216,15 @@ fn validate_config(config: &NativeWorkerProcessConfig) -> Result<(), NativeWorke
             &managed_operation_protocol_policy_v1(),
         )
         .is_err()
+        || config.operation_catalog.operations.iter().any(|operation| {
+            operation.required_authority.iter().any(|authority| {
+                matches!(
+                    authority,
+                    OperationAuthorityKindV1::RemoteRead
+                        | OperationAuthorityKindV1::CapturedCopyRead
+                )
+            })
+        })
         || config.job_policy.validate().is_err()
     {
         Err(NativeWorkerProcessError::new(
@@ -535,16 +489,6 @@ fn validate_scratch_directory(path: &Path, descriptor: &File) -> io::Result<Path
     Ok(path.to_owned())
 }
 
-/// Whether any operation of the catalog reads remote sources, so the process
-/// needs the network.
-fn reads_remote_sources(catalog: &OperationCatalogV1) -> bool {
-    catalog.operations.iter().any(|operation| {
-        operation
-            .required_authority
-            .contains(&OperationAuthorityKindV1::RemoteRead)
-    })
-}
-
 fn reject_unexpected_inherited_fds(allowed: &[i32]) -> Result<(), NativeWorkerProcessError> {
     for descriptor in MIN_INHERITED_FD..descriptor_limit()? {
         if allowed.contains(&descriptor) {
@@ -672,9 +616,6 @@ mod tests {
                 }],
             },
             job_policy: JobRuntimePolicy::default(),
-            native_process_source: None,
-            native_predecode_profile: None,
-            native_current_profile: None,
         }
     }
 
@@ -685,25 +626,7 @@ mod tests {
             plugin_id: config.plugin_id.clone(),
             launch_nonce: "e".repeat(64),
             process_epoch: "epoch-1".into(),
-            process_source_grant: None,
         }
-    }
-
-    /// Only a remote-reading catalog confines its Worker with the network: a
-    /// captured copy is already local, so declaring it adds none (ADR-0242).
-    #[test]
-    fn only_remote_reads_give_the_worker_its_network_profile() {
-        let mut config = config();
-        assert!(!reads_remote_sources(&config.operation_catalog));
-        config.operation_catalog.operations[0].required_authority = vec![
-            OperationAuthorityKindV1::LocalFileRead,
-            OperationAuthorityKindV1::CapturedCopyRead,
-        ];
-        assert!(!reads_remote_sources(&config.operation_catalog));
-        config.operation_catalog.operations[0]
-            .required_authority
-            .push(OperationAuthorityKindV1::RemoteRead);
-        assert!(reads_remote_sources(&config.operation_catalog));
     }
 
     #[test]

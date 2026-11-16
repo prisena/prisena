@@ -1,22 +1,16 @@
 # Changelog
 
+## 2026-11-16
+
+- Scope `main` to local filesystem work. Keep the remote storage implementation
+  and Stage F draft on `remote-storage-development`. [ADR-0293](docs/decisions/0293-maintain-local-filesystem-on-main.md)
+
+
 All notable project changes are recorded here. The project follows semantic
 versioning in intent, but `0.x` releases may make incompatible changes while the
 interfaces are still experimental.
 
 ## Unreleased
-
-- Add explicit development-only Reader barrier/Evidence and postSubmitted
-  withheld-ACK controls on the existing native Job path. The ordinary build
-  excludes the panel; original payments, actual cleanup and retained ownership
-  remain independent of the displayed diagnostic facts. Complete source and
-  paired-native acceptance remain required; HDFS Preview/SQL and product
-  activation are separate.
-
-- Add declaration schema v12 and source-neutral `readerRange` for file Open.
-  Its native backend, original funding and source qualification remain separate;
-  declaring it grants no HDFS Preview or Query reads. Parquet is the only current
-  declaration; other format capabilities stay unchanged.
 
 - Retire the old Workspace Root listing, recognition and entry Open path
   (WP-L), its native commands and the Explorer fallback selection. Local/S3

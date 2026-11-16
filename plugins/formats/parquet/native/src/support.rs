@@ -12,9 +12,7 @@ use std::time::{Duration, Instant};
 
 #[cfg(feature = "generate")]
 use prisena_format_plugin_contract::InspectionTargetKindV1;
-use prisena_format_worker_runtime::{
-    AdapterFailure, AdapterReadPolicy, CapturedCopyProvenance, JobExecutionContext,
-};
+use prisena_format_worker_runtime::{AdapterFailure, AdapterReadPolicy, JobExecutionContext};
 #[cfg(feature = "generate")]
 use prisena_generator::{GenerationError, GenerationObserver, WriterProgress};
 use prisena_model::document::{
@@ -28,7 +26,6 @@ use prisena_parquet::{
 use prisena_plugin_sdk::document_support::{RowsWindow, encode_rows_frame};
 
 use crate::document::row_group_descriptor;
-use crate::source::{COPY_EVIDENCE_LIMITATION, copy_preview_note, copy_undetectable_changes};
 
 const MIB: u64 = 1024 * 1024;
 
@@ -234,7 +231,6 @@ pub(crate) fn resolve_open_budget(
 /// Structural scope and display-only source evidence remain separate.
 pub(crate) struct PreviewLabels<'a> {
     pub scope: &'a [Breadcrumb],
-    pub copy: Option<&'a CapturedCopyProvenance>,
 }
 
 /// Frame one read Preview window as a document `rows` window
@@ -250,22 +246,13 @@ pub(crate) struct PreviewLabels<'a> {
 pub(crate) fn encode_preview_rows(
     scope: &ParquetPreviewScope,
     labels: PreviewLabels<'_>,
-    mut preview: ParquetDataPreview,
+    preview: ParquetDataPreview,
     offset: u64,
     limit: u64,
     file_fields: u64,
     payload_limit_bytes: u64,
 ) -> Result<Vec<u8>, AdapterFailure> {
     let mut notes = Vec::new();
-    if let Some(copy) = labels.copy {
-        notes.push(copy_preview_note(copy));
-        let warnings = match &mut preview {
-            ParquetDataPreview::Rows { warnings, .. }
-            | ParquetDataPreview::Unavailable { warnings, .. } => warnings,
-        };
-        warnings.insert(0, copy_undetectable_changes(copy));
-        warnings.insert(0, COPY_EVIDENCE_LIMITATION.into());
-    }
     match preview {
         ParquetDataPreview::Unavailable {
             code,
@@ -420,58 +407,6 @@ pub(crate) fn encode_preview_rows(
                 },
                 payload_limit_bytes,
             )
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use prisena_format_worker_runtime::{CapturedCopyProtocol, CapturedCopyTimePrecision};
-    use prisena_plugin_sdk::tabular_frame::decode_frame;
-
-    #[test]
-    fn captured_copy_unavailable_preview_keeps_a_full_scope_and_visible_notes() {
-        let scope = ParquetPreviewScope::SchemaField {
-            field_path: "a.list.element.b.list.element.c".into(),
-        };
-        let trail = crate::document::preview_scope(&scope, None);
-        assert_eq!(trail.len(), prisena_model::document::MAX_BREADCRUMBS);
-        for protocol in [CapturedCopyProtocol::Sftp, CapturedCopyProtocol::Ftps] {
-            let copy = crate::source::copy_fixture(1, protocol, CapturedCopyTimePrecision::Seconds);
-            let frame = encode_preview_rows(
-                &scope,
-                PreviewLabels {
-                    scope: &trail,
-                    copy: Some(&copy),
-                },
-                ParquetDataPreview::Unavailable {
-                    evidence_origin: "fixture",
-                    code: "unavailable",
-                    message: "not available".into(),
-                    warnings: Vec::new(),
-                },
-                0,
-                10,
-                1,
-                1024 * 1024,
-            )
-            .unwrap();
-            let (header, _, _) = decode_frame(&frame);
-            assert_eq!(header["scope"], serde_json::to_value(&trail).unwrap());
-            assert!(
-                header["notes"][0]
-                    .as_str()
-                    .unwrap()
-                    .contains(&copy.content_revision())
-            );
-            assert!(
-                header["notes"][0]
-                    .as_str()
-                    .unwrap()
-                    .contains("modification time precision: Seconds")
-            );
-            assert_eq!(header["warnings"].as_array().unwrap().len(), 2);
         }
     }
 }

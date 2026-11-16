@@ -10,9 +10,9 @@
 //! (`sftp_credential`). A host-key trust record pins one endpoint's key; it
 //! is local-only settings state and never part of a portable document.
 
-use russh::keys::ssh_key::Fingerprint;
 use schemars::{JsonSchema, r#gen::SchemaGenerator, schema::Schema};
 use serde::{Deserialize, Deserializer, Serialize};
+use ssh_key::Fingerprint;
 use std::str::FromStr;
 
 /// The Driver's host bound (`credential::MAX_HOST`): a DNS name or literal.
@@ -29,7 +29,6 @@ pub const MAX_SFTP_PATH_DEPTH: usize = 256;
 pub const MAX_HOST_KEY_ALGORITHM_BYTES: usize = 64;
 /// Trust epochs and timestamps stay exact in a JavaScript number.
 pub const MAX_TRUST_EPOCH: u64 = (1 << 53) - 1;
-pub const SFTP_DEFAULT_PORT: u16 = 22;
 
 /// The only authentication methods D6 admits. The secret itself lives in the
 /// vault; this non-secret choice decides which native sheet collects it.
@@ -174,29 +173,6 @@ fn is_default_ignorable(character: char) -> bool {
 /// common display-name bounds (non-empty, trimmed, 256 bytes) apply as well.
 pub fn valid_sftp_display_name(name: &str) -> bool {
     !name.chars().any(is_unsafe_display_character)
-}
-
-/// Renderer- or settings-supplied text for a native sheet: every character
-/// `is_unsafe_display_character` names, and every space that is leading,
-/// trailing or part of a run, becomes a visible `\u{…}` escape, so even a
-/// value admitted before these rules cannot break, pad or reorder a line.
-pub fn escape_for_native_display(text: &str) -> String {
-    let mut escaped = String::with_capacity(text.len());
-    let mut previous: Option<char> = None;
-    let mut characters = text.chars().peekable();
-    while let Some(character) = characters.next() {
-        let next = characters.peek().copied();
-        let lone_space = character == ' '
-            && previous.is_some_and(|c| c != ' ')
-            && next.is_some_and(|c| c != ' ');
-        if is_unsafe_display_character(character) || (character == ' ' && !lone_space) {
-            escaped.push_str(&format!("\\u{{{:04X}}}", character as u32));
-        } else {
-            escaped.push(character);
-        }
-        previous = Some(character);
-    }
-    escaped
 }
 
 /// An absolute server path as the Driver's locator admission accepts it:
@@ -534,12 +510,6 @@ mod tests {
         for name in ["Café", "Cafe\u{0301}", "नमस्ते", "Prod files", "東京"] {
             assert!(valid_sftp_display_name(name), "{name}");
         }
-        assert_eq!(escape_for_native_display("Prod files"), "Prod files");
-        assert_eq!(escape_for_native_display("a  b"), "a\\u{0020}\\u{0020}b");
-        assert_eq!(escape_for_native_display(" a "), "\\u{0020}a\\u{0020}");
-        assert_eq!(escape_for_native_display("a\u{00A0}b"), "a\\u{00A0}b");
-        assert_eq!(escape_for_native_display("a\u{3164}b"), "a\\u{3164}b");
-        assert_eq!(escape_for_native_display("Cafe\u{0301}"), "Cafe\u{0301}");
     }
 
     use serde_json::json;

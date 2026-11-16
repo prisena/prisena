@@ -7,8 +7,6 @@ rust-version = "1.94"
 
 [features]
 default = []
-# Additional schema-constructor geometry; no materializer or row authority.
-metadata-admission = []
 physical = ["dep:arrow-buffer", "dep:arrow-array", "dep:arrow-schema", "dep:bytes", "dep:crc32fast", "dep:parquet", "dep:snap", "dep:miniz_oxide"]
 
 [dependencies]

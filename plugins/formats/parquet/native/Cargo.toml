@@ -1,25 +1,20 @@
 [package]
 name = "prisena-plugin-parquet"
 version = "0.1.0"
-description = "The parquet format plugin's native adapter: Parquet files, local or S3, as an Inspection Document, a Query table and generated outputs"
+description = "The parquet format plugin's native adapter: local Parquet files as an Inspection Document, a Query table and generated outputs"
 authors = ["Prisena contributors"]
 edition = "2024"
 rust-version = "1.95"
 publish = false
 
 [features]
-# Actual HDFS Open account mapping; source/backend admission remains explicit.
-hdfs-funded-capture = ["prisena-parquet/funded-capture"]
 # Generate writes TPC-H tables as Parquet (`parquet.generate`); only a build
 # that selects Generate compiles the writer.
 generate = ["dep:prisena-generator", "prisena-generator/parquet-writer"]
 
 [dependencies]
-# SAME existing locked libc for the Darwin pthread identity; no new package.
-libc = "0.2"
 async-trait = "0.1"
 bytes = "1"
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
 datafusion.workspace = true
 object_store.workspace = true
 prisena-format-plugin-contract = { path = "../../../../crates/prisena-format-plugin-contract" }
@@ -28,11 +23,10 @@ prisena-generator = { path = "../../../../crates/prisena-generator", optional = 
 prisena-model = { path = "../../../../crates/prisena-model", features = ["arrow"] }
 prisena-parquet = { path = "../../../../crates/prisena-parquet" }
 prisena-plugin-parquet-wire = { path = "../wire" }
-prisena-plugin-sdk = { path = "../../../../crates/prisena-plugin-sdk", features = ["remote"] }
+prisena-plugin-sdk = { path = "../../../../crates/prisena-plugin-sdk" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.10.9"
 tokio.workspace = true
 
 [dev-dependencies]
-prisena-plugin-sdk = { path = "../../../../crates/prisena-plugin-sdk", features = ["remote", "test-support"] }
+prisena-plugin-sdk = { path = "../../../../crates/prisena-plugin-sdk", features = ["test-support"] }

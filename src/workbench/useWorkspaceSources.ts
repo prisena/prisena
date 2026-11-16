@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
-import { createOpenRequestId, inspectorApi, isTauri } from "../api";
+import { createOpenRequestId, inspectorApi } from "../api";
 import { subscribeNativeBrowserRoot } from "../api/nativeInspectorApi";
 import {
   enabledPluginPerformanceContext,
@@ -7,7 +7,6 @@ import {
   pluginPerformanceNow,
 } from "../api/pluginPerformance";
 import { pluginRenderPerformance } from "../api/pluginRenderPerformance";
-import { connectConnectionRegistryChanges } from "../connectionRegistryEvents";
 import { useI18n } from "../i18n";
 import { errorMessage } from "../shared/errors";
 import { MAX_WINDOW_PENDING_OPENS } from "../shared/openPolicy";
@@ -257,24 +256,6 @@ export function useWorkspaceSources({
     }
   }, [dispatch]);
 
-  const openMountedRoot = useCallback(async (
-    mountId: string,
-    disposition: "focusOrOpen" | "newWindow",
-  ) => {
-    nativeRootSyncSequenceRef.current += 1;
-    if (!dispatch({ type: "workspace-root/selection-started" })) return;
-    try {
-      const opened = await inspectorApi.openMountedRoot(mountId, disposition);
-      if (opened.kind !== "boundCaller") {
-        dispatch({ type: "workspace-root/selection-cancelled" });
-        return;
-      }
-      dispatch({ type: "workspace-root/added", root: opened.root });
-    } catch (error) {
-      dispatch({ type: "workspace-root/selection-failed", error: errorMessage(error) });
-    }
-  }, [dispatch]);
-
   const synchronizeWindowWorkspaceRoot = useCallback(async () => {
     nativeRootSyncSequenceRef.current += 1;
     const sequence = nativeRootSyncSequenceRef.current;
@@ -297,33 +278,16 @@ export function useWorkspaceSources({
 
   useEffect(() => {
     let admitted = true;
-    let disconnect: (() => void) | null = null;
     const disconnectBrowser = subscribeNativeBrowserRoot(() => {
       if (admitted) void synchronizeWindowWorkspaceRoot();
     });
     void synchronizeWindowWorkspaceRoot();
-    if (isTauri()) {
-      void connectConnectionRegistryChanges(() => {
-        if (admitted) void synchronizeWindowWorkspaceRoot();
-      }).then((registeredDisconnect) => {
-        if (admitted) disconnect = registeredDisconnect;
-        else registeredDisconnect();
-      }).catch((error) => {
-        if (!admitted) return;
-        dispatch({
-          type: "workspace/set-error",
-          error: errorMessage(error),
-          category: "workspaceDiscovery",
-        });
-      });
-    }
     return () => {
       admitted = false;
       nativeRootSyncSequenceRef.current += 1;
-      disconnect?.();
       disconnectBrowser();
     };
-  }, [dispatch, synchronizeWindowWorkspaceRoot]);
+  }, [synchronizeWindowWorkspaceRoot]);
 
   const removeWorkspaceRoot = useCallback(async (rootId: string) => {
     nativeRootSyncSequenceRef.current += 1;
@@ -372,10 +336,7 @@ export function useWorkspaceSources({
     }, placement);
     if (!openRequestId) return;
     try {
-      const result = await inspectorApi.activateBrowserSelection(selection, openRequestId, options.copy, {
-        ...(options.intent || options.openToSide ? { intent: options.intent ?? "fresh" } : {}),
-        ...(options.formatId ? { formatId: options.formatId } : {}),
-      });
+      const result = await inspectorApi.activateBrowserSelection(selection, openRequestId, options.copy);
       if (result.kind === "focusSession") { await resolveFocusedOpen(openRequestId, result); return; }
       const overview = result.overview;
       const route = overviewRoute(overview);
@@ -724,7 +685,6 @@ export function useWorkspaceSources({
 
   return {
     pickWorkspaceRoot,
-    openMountedRoot,
     cancelCurrentOpenAttempt,
     removeWorkspaceRoot,
     activateBrowserSelection,

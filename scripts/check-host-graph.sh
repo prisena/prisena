@@ -15,13 +15,8 @@ cd "$repository_root"
 # never a plugin's native crate or format leaf. Every violation is printed with
 # the inverted dependency path that reaches it.
 engines='^(datafusion|datafusion[-_].*|arrow|arrow[-_].*|parquet)$'
-# Exact HDFS contract/NN leaves serve the native in-process resource account.
-# The auth leaf supplies checked service-only export to that original account.
-# ADR-0245 D-H17 additionally allows the engine-free file-observation leaf for
-# HD-10's bounded metadata/witness validation only: it performs no file-content
-# IO or mmap. Neither mapped-storage nor the DataNode reader is a Host package.
-# No Reader runtime, format or engine edge is authorized here.
-host_packages='prisena|prisena-core|prisena-model|prisena-hdfs-contract|prisena-hdfs-file-observation|prisena-hdfs-nn|prisena-hdfs-auth|prisena-credential-vault|prisena-format-plugin-contract|prisena-format-plugin-host|prisena-worker-diagnostics'
+# The HDFS contract leaf only decodes saved settings on main.
+host_packages='prisena|prisena-core|prisena-model|prisena-hdfs-contract|prisena-format-plugin-contract|prisena-format-plugin-host|prisena-worker-diagnostics'
 schema_packages="$host_packages|prisena-schemas|prisena-plugin-[a-z0-9-]+-wire"
 targets=(aarch64-apple-darwin x86_64-apple-darwin)
 

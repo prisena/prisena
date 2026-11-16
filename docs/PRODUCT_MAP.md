@@ -1,5 +1,9 @@
 # Product Map
 
+**Current source scope (2026-11-16).** Main maintains the macOS local filesystem
+paths. The remote implementation and its acceptance history belong to
+`remote-storage-development`. [ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md)
+
 Prisena is a macOS data engineering application under development. Its current
 supported workflow is local Parquet inspection, read-only SQL and Parquet
 test-data generation. This page describes the product as of 2026-09-27; the
@@ -432,103 +436,13 @@ plus an optional frontend module with custom block renderers and SQL defaults
 This is not a downloadable extension marketplace, frontend isolation boundary
 or independently versioned public SDK.
 
-## Connections, credentials and settings
+## Application settings
 
-Connections manages named S3-compatible service settings and saved mounted paths.
-Optional bounded bucket discovery does not replace manual bucket/prefix entry.
-A Session retains the exact accepted Connection Revision and source binding;
-editing a Connection does not silently retarget existing work. Remote body reads
-remain contained Worker operations; the SFTP/FTPS Open Copy below is the scoped
-exception, in which the Host copies one file and the Worker reads only the copy.
-See [S3 remote reading](S3_REMOTE_READING.md)
-for the implemented slice and its separate release gates.
-
-Settings now writes local V8 and portable V7 with explicit S3/HDFS/SFTP/FTPS access
-and mounted-root variants. Legacy S3 records keep IDs, Bindings, fields, all
-preferences and cleanup obligations without a startup rewrite; portable import
-still mints fresh local identities and requires native credential re-entry.
-Saved HDFS configuration displays an unchecked protocol summary. Access commands
-refuse it before AWS credentials or S3 work. The inline HDFS configuration/path
-editors and owner-window native keytab/vault import are implemented. Access
-edits require fresh native import; stale forms cannot acquire a newer mutation
-basis silently. HD-3 implements an explicit Connection Check on the opt-in
-Storage Browser path: Host Kerberos acquisition and NN mutual GSS/auth-conf,
-with fixed failure categories and original-Revision protocol facts. HD-6 adds
-typed Mounted Root Check and explicit/manual browsing on that opt-in path;
-their native qualification remains pending. The finite development Parquet
-metadata Open/retained composition is implemented with final source/native gates
-still open; HDFS Preview/SQL remain separate. Scoped HD-3 native records do not qualify
-the new browsing composition;
-[HDFS Connections](HDFS_CONNECTIONS.md) owns the distinction.
-
-SFTP Connections (WP10b, [ADR-0240](decisions/0240-configure-sftp-connections-with-vault-credentials-and-pinned-host-keys.md))
-exist only on the opt-in Storage Browser path (`PRISENA_STORAGE_BROWSER=1`):
-native password or OpenSSH-key entry into the vault, explicit host-key
-confirmation with a changed key stopping connections, the Mounted Root Check
-and budgeted read-only listing. Without explicit protocol opt-in, saved and
-imported SFTP rows stay read-only and every SFTP mutation or command is refused
-(owner-accepted 2026-10-31, #912). WP-L removes the old Explorer fallback while
-preserving this boundary. On the opt-in path a Parquet file of at most
-512 MiB opens, previews and queries through an explicit **Open Copy**
-([ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md), WP12):
-the Host copies it once into a temporary, unnamed, Session-bound local copy
-that only the Parquet plugin reads, and **Copy Again** copies it into a new
-Session. Native acceptance of browsing and of Open Copy is pending;
-[SFTP Connections](SFTP_CONNECTIONS.md) owns the distinction.
-
-FTPS Connections (WP11b, [ADR-0241](decisions/0241-configure-ftps-connections-with-vault-passwords-and-pinned-leaf-certificates.md))
-exist only on the opt-in Storage Browser path under the owner's D7 decision
-(TLS only, no downgrade, no plaintext FTP, no anonymous profile): explicit or
-implicit FTPS, native password entry into the vault, explicit confirmation of
-the server's exact certificate (SHA-256 leaf pin; any change, a renewal
-included, stops connections until compared; only certificates whose key the
-server proved are offered), the Mounted Root Check (MLST of the path, then
-one MLSD batch of a directory) and budgeted read-only listing at most as
-complete as the server reported. FTPS follows the three SFTP rules the owner accepted on
-2026-10-31: exponential recovery, 4 connection attempts per Connection per
-minute, and read-only rows without explicit protocol opt-in. WP-L preserves
-that refusal after retiring the old Explorer fallback. System-root or private-CA trust is deferred. FTPS Parquet files open, preview and query through the same
-Open Copy (ADR-0242, WP12), over one TLS data connection per copy; native
-acceptance of browsing and of Open Copy is pending;
-[FTPS Connections](FTPS_CONNECTIONS.md) owns the distinction.
-
-The owner's direct 2026-10-28 instruction selects pure Rust client/authentication and staged application implementation under [ADR-0232](decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md). It replaces the client/MIT direction of ADR-0220 while preserving its first-cohort requirements. Its first acceptance scope remains macOS Apple Silicon, Hadoop 3.5.0, one NameNode and ordinary replicated single Parquet files, with privacy on RPC and data transfer. The pure non-secret contract leaf and opt-in Connection Check are implemented; native Check acceptance and application directory/file access remain pending. [The excluded Docker proof](../spikes/hdfs-pure-rust-client/integration-client/VERIFICATION.md) passes its normal Linux authentication/read cohort, separately from macOS/app acceptance. The later [controlled Host/provider cohort](../spikes/hdfs-pure-rust-client/checked-host/VERIFICATION.md) also passes actual external AS/TGS and native reads with checked imports, explicit source inventories and retained owning payments; that excluded runtime remains separate. The application workspace now selects the same immutable controlled provider for `prisena-hdfs-auth`, with an independent locked interface harness and preserved existing dependency identities. Native keytab admission and the opt-in Host Connection Check call this leaf; manual HDFS browsing and the finite development Reader metadata Open/retained callers are implemented, with complete source/native qualification still required; default product file reads remain unavailable.
-
-Through a direct reply on 2026-10-27, the owner accepted [ADR-0224](decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md)'s service-only GSSAPI route and required operator-installed, inventoried controlled DataNode cohort. It preserves native vault-owned keytab input and explicit principal under [ADR-0221](decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md), with Host-owned KDC/keytab/TGT acquisition and a finite exact NN/DN service-credential set for the per-Job Reader role selected by ADR-0228. Original Binding, fixed validity, non-refreshing Generations, lock/revocation and retained-evidence rules survive. The Reader gets no keytab/TGT/KDC/default identity grant, and the Format Worker gets no HDFS service credential/block token; no silent refresh/fallback or per-ticket server-cancellation promise is adopted.
-
-The [finite GSSAPI prototype](research/hdfs-service-ticket-gss-verification-20261027.md) proved protected range reads on one DN. Its patched receive path is GSS-only, ordinary-client coexistence and upgrade/rollback matrices are unrun, and its Rust-to-stock-DN control does not prove ordinary-client-to-patched-DN compatibility. One-DN evidence certifies no wider topology. This choice authorizes no production deployment, cluster administration or data mutation.
-
-The owner subsequently accepted [ADR-0230](decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md)'s independent stock/GSS transfer listeners, with legacy algorithms limited to the ordinary Hadoop path. Prisena keeps20-only dual privacy and no fallback, using explicit advertised-to-GSS endpoint mapping. The GSS role is READ_BLOCK-only; shared resources and actual both-listener cleanup remain required. [Controlled DataNode](HDFS_CONTROLLED_DATANODE.md) owns the selected contract. No dual-listener implementation or ordinary-client compatibility has yet been verified.
-
-The owner additionally accepted [ADR-0231](decisions/0231-maintain-controlled-java-cohorts-for-hdfs.md)'s
-conditional long-term controlled Java-base/two-module/DataNode maintenance route.
-The [published model](research/hdfs-controlled-jdk-runtime-direction-proposal-20261027.md)
-binds exact artifacts and requires source/trust, enabled startup refusal,
-requalification and whole-unit update/rollback. These are selected requirements,
-not an implemented distribution or supported shipping JDK. Normal RFC4752 proof
-and metadata evidence remain finite; real NN/DN/ordinary coexistence and all
-application/native gates remain open.
-
-[ADR-0225](decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md) selects the 20-only GSSAPI/auth-conf and block-token policy. Source/protection/budget/drain and native qualification remain gated in the [HDFS map](https://github.com/prisena/prisena/issues/752). [HDFS remote reading](HDFS_REMOTE_READING.md) selects ordinary closed-file observed witnesses and private range/final fences; it claims no atomic read, lease or all-intermediate-change detection. [HDFS Connections](HDFS_CONNECTIONS.md) now implements distinct non-secret settings variants and migration; native keytab input and Connection Check have separately scoped HD-3 native records; HD-6 implements opt-in Mounted Root Check and manual browsing with native qualification pending. Open As and file activation witnesses remain pending. [HDFS Reader](HDFS_READER.md) still requires the per-Job role, post-confinement service-only supply, shared funding and actual exit/reap receipt. The settings slice grants none of that source authority. The older token-only task #769 remains off route. The [implementation plan](HDFS_IMPLEMENTATION_PLAN.md) separates policy, components and actual native Open/live-read/SQL acceptance.
-
-Saved credentials use one application-wide SQLCipher vault. Master password is
-the default. The explicit public-key mode remains labelled weak protection;
-setup, unlock and secret edits use native secure sheets. Current sources are
-vault-static and anonymous. Lock stops future credential acquisition while
-already-issued task credentials continue; local-file inspection requires no
-vault unlock. [Credential Vault](CREDENTIAL_VAULT.md) defines the exact protection,
-reset and recovery behavior.
-
-Durable non-secret settings cover appearance, Query/Open/Worker policies,
-Connections/Mounts and the whole-plugin default. Accepted work keeps its frozen
-policy. These settings do not save a Workspace or restore prior-process Sessions
-and Runs. Appearance includes a persisted high-refresh preference for native
-development and release builds. It takes effect at the next launch; all Windows
-in one process share its startup choice. Off restores WebKit's system policy. Saved intent and latest policy
-application are distinct from measured callback cadence. This opt-in private
-WebKit adapter does not establish App Store eligibility or fixed-FPS/energy
-guarantees. See [Application Settings](APPLICATION_SETTINGS.md) and
-[Build](BUILD.md#native-high-refresh).
+The native settings owner stores appearance, editor, Query, Open budget,
+evidence, Worker Job and plugin preferences. A local preference change
+preserves existing saved Connection sections in the settings document.
+Remote storage development and its acceptance records live on
+`remote-storage-development`. [ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md)
 
 ## Deferred work and limits
 
@@ -578,10 +492,7 @@ The following are not current product capabilities or accepted guarantees:
   future Catalog needs its own record satisfying C1–C6.
 - HDFS application browsing is an opt-in implementation awaiting its own native
   qualification. HD-6 wires HD-5's Runtime, typed Root Check, original-activation
-  continuation and synchronous Mount edit fences. The finite development metadata
-  Open/retained composition now has its actual App/Host/Worker callers and private
-  Core positive selector; final source/native gates still prevent an acceptance
-  claim. See [the current Reader boundary](HDFS_READER.md#current-implementation-boundary).
+  continuation and synchronous Mount edit fences; files still cannot open.
   HD-3's limited native Connection Check records remain separately scoped
   ([ADR-0245](decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md),
   under the owner's 2026-10-31 delegation): Check and browsing run in the Host

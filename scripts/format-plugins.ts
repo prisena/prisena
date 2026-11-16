@@ -4,7 +4,7 @@
  *   bun run scripts/format-plugins.ts write   # validate and rewrite the owned outputs
  *   bun run scripts/format-plugins.ts check   # validate, render to memory and diff
  *
- * `plugins/formats/<id>/plugin.json` (`prisena-format-plugin-source-v12`) is the
+ * `plugins/formats/<id>/plugin.json` (`prisena-format-plugin-source-v11`) is the
  * only declaration of a plugin. This script validates every declaration and
  * renders the frontend manifest facts and registration, the build-selection
  * constants, the Generator registration, the Worker factory table and, into
@@ -19,7 +19,7 @@ import { Buffer } from "node:buffer";
 import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
-export const PLUGIN_SOURCE_SCHEMA = "prisena-format-plugin-source-v12";
+export const PLUGIN_SOURCE_SCHEMA = "prisena-format-plugin-source-v11";
 export const PLUGIN_CAPABILITIES = ["open", "metadataPreview", "dataPreview", "query", "generate"] as const;
 export type PluginCapability = (typeof PLUGIN_CAPABILITIES)[number];
 export const TARGET_SHAPES = ["file", "directory"] as const;
@@ -33,14 +33,8 @@ export const FUNCTION_CLASSES = [
 export type FunctionClass = (typeof FUNCTION_CLASSES)[number];
 export const QUERY_TABLE_LAYOUTS = ["dataWithMetadata", "schemaQualified"] as const;
 export type QueryTableLayout = (typeof QUERY_TABLE_LAYOUTS)[number];
-/**
- * The sources a plugin's Open, live reads and Query may read, in canonical
- * order. `capturedCopy` is a Host-captured copy of one SFTP or FTPS file,
- * read through its delivered read-only descriptor (ADR-0242); only a file
- * target may declare it. `readerRange` is a source-neutral Reader range
- * backend for file Open. Later live reads and Query need separate admission.
- */
-export const SOURCE_KINDS = ["localFile", "localDirectory", "remote", "capturedCopy", "readerRange"] as const;
+/** Native filesystem authorities, in declaration order. */
+export const SOURCE_KINDS = ["localFile", "localDirectory"] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 
 export interface EntryPoint {
@@ -494,16 +488,6 @@ export function parseManifest(value: unknown, label = "plugin.json"): PluginMani
   if (targetShape === "directory" && sources.includes("localFile") && !sources.includes("localDirectory")) {
     fail(`${id} directory recognition needs localDirectory for local access`);
   }
-  if (targetShape !== "file" && sources.includes("capturedCopy")) {
-    fail(`${id} capturedCopy requires a file target: a captured copy is one regular file`);
-  }
-  if (targetShape !== "file" && sources.includes("readerRange")) {
-    fail(`${id} readerRange requires a file target`);
-  }
-  if (sources.every((source) => source === "readerRange")
-    && Object.values(functionClasses).some((kind) => kind === "liveRead" || kind === "engineExecution")) {
-    fail(`${id} readerRange alone cannot admit live reads or Query`);
-  }
   const nativeRaw = closedRecord(raw.native, `${id} native`, ["adapter"], ["fileReadLease"]);
   let fileReadLease: PluginFileReadLease | null = null;
   if (nativeRaw.fileReadLease !== undefined) {
@@ -564,12 +548,11 @@ const FIXED_CLASSES: ReadonlyMap<string, FunctionClass> = new Map([
 const METADATA_CLASSES: readonly FunctionClass[] = ["retainedProjection", "liveRead"];
 /** Names a Function's Rust method may not take: keywords and the Session methods every plugin implements. */
 const RESERVED_METHODS = new Set([
-  "hdfs_open_resource_profile", "native_hdfs_components", "execute_hdfs_open", "project_hdfs_retained",
   "abstract", "as", "async", "await", "become", "box", "break", "const", "continue", "crate", "do", "dyn",
   "else", "enum", "extern", "false", "final", "fn", "for", "gen", "if", "impl", "in", "let", "loop", "macro",
   "match", "mod", "move", "mut", "override", "priv", "pub", "ref", "return", "self", "static", "struct",
   "super", "trait", "true", "try", "type", "typeof", "unsafe", "unsized", "use", "virtual", "where", "while",
-  "yield", "release_session", "release_hdfs_session", "release_owner", "revoke_connection_revision", "table_provider",
+  "yield", "release_session", "release_owner", "revoke_connection_revision", "table_provider",
 ]);
 
 /** The Rust method of a Function name: `page-introspect` is `page_introspect`. */
@@ -1045,9 +1028,6 @@ function upperCamel(value: string): string {
 const SOURCE_AUTHORITIES: Readonly<Record<SourceKind, string>> = {
   localFile: "LocalFileRead",
   localDirectory: "LocalDirectoryRead",
-  remote: "RemoteRead",
-  capturedCopy: "CapturedCopyRead",
-  readerRange: "ReaderRangeRead",
 };
 
 /** The Rust names of one plugin's native crate, Functions trait and wrapper. */
@@ -1102,7 +1082,6 @@ function renderDeclaration(manifest: PluginManifest): string {
   const engine = ofClass("engineExecution")[0];
   const queryType = manifest.queryTableLayout === "schemaQualified" ? "QueryBinding" : "QueryTable";
   const { magic } = manifest.recognition;
-  const reader = manifest.sources.includes("readerRange");
   const optional = (value: string | null) => (value === null ? "None" : `Some(${rustString(magicHex(value))})`);
   let output = `${HEADER}//\n// The \`${manifest.id}\` plugin's declaration, which \`${manifest.native.adapter}\` implements.\n\n`;
   output += "use std::sync::Arc;\n\n";
@@ -1148,16 +1127,6 @@ function renderDeclaration(manifest: PluginManifest): string {
     + "fn local_live_read_profile(&self, _operation_key: &str) -> Option<LocalLiveReadProfile> { None }\n\n"
     + "fn execute_local_live_read(&self, job: AdapterJob, context: JobExecutionContext, actual: LocalLiveReadContext<'_>) -> Result<AdapterResult, AdapterFailure> {\n"
     + "let _ = (job, context, actual);\nErr(AdapterFailure::new(\"unsupported\", \"local-live-read\"))\n}\n\n";
-  if (reader) {
-    output += "fn execute_hdfs_open(&self, _job: AdapterJob, context: JobExecutionContext) -> prisena_format_worker_runtime::OwnedHdfsOpenOutcome { prisena_format_worker_runtime::OwnedHdfsOpenOutcome::Failure(context.owned_hdfs_open_failure(\"unsupported\", \"reader\")) }\n\n"
-      + "fn project_hdfs_retained(&self, request: RetainedProjectionRequest) -> prisena_format_worker_runtime::OwnedHdfsProjectionOutcome { prisena_format_worker_runtime::OwnedHdfsProjectionOutcome::Failure(request.owned_hdfs_projection_failure(\"unsupported\", \"reader\")) }\n\n";
-  }
-  if (manifest.sources.includes("readerRange")) {
-    output += "/// Optional original-funded Reader Open backend, independent of its declaration.\n"
-      + "fn hdfs_open_resource_profile(&self, _operation_key: &str) -> Option<prisena_format_worker_runtime::HdfsOpenResourceProfile> { None }\n\n"
-      + "/// Exact actual native components; an unqualified default refuses adoption.\n"
-      + "fn native_hdfs_components(&self, _census: &mut prisena_format_worker_runtime::NativeHdfsBaseCensus) -> Result<(), prisena_format_worker_runtime::HdfsExecutionError> { Err(prisena_format_worker_runtime::HdfsExecutionError::Authority) }\n\n";
-  }
   if (engine === undefined) {
     // This is the existing SDK hook, not a declaration or a second executor.
     // Catalog admission still refuses Engine Jobs absent from plugin.json.
@@ -1171,44 +1140,15 @@ function renderDeclaration(manifest: PluginManifest): string {
     .join("\n\n");
   output += "\n}\n\n";
   output += `/// Serves a [\`${names.functions}\`] implementation as the declared operations.\n`;
-  output += `pub(crate) struct ${names.plugin}<T>(pub(crate) T${reader ? ", prisena_format_worker_runtime::NativeHdfsBaseTracker" : ""});\n\n`;
+  output += `pub(crate) struct ${names.plugin}<T>(pub(crate) T);\n\n`;
   output += "/// The adapter the Worker serves for this plugin.\n";
   output += "pub fn create(admission: Arc<SessionAdmission>) -> Arc<dyn DefaultFormatAdapter> {\n"
-    + `Arc::new(${names.plugin}(crate::${manifest.native.adapter}::new(admission)${reader ? ", Default::default()" : ""}))\n}\n\n`;
-  if (reader) {
-    output += `impl<T: ${names.functions}> prisena_format_worker_runtime::NativeHdfsBaseRoot for ${names.plugin}<T> {\n`
-      + "fn native_hdfs_tracker(&self) -> &prisena_format_worker_runtime::NativeHdfsBaseTracker { &self.1 }\n"
-      + "fn native_hdfs_tracker_mut(&mut self) -> &mut prisena_format_worker_runtime::NativeHdfsBaseTracker { &mut self.1 }\n"
-      + "fn native_hdfs_components(&self, census: &mut prisena_format_worker_runtime::NativeHdfsBaseCensus) -> Result<(), prisena_format_worker_runtime::HdfsExecutionError> { self.0.native_hdfs_components(census) }\n}\n\n"
-      + "/// Capture the actual typed root before trait erasure; no tracking heap is created.\n"
-      + "pub fn create_native_owned(admission: Arc<SessionAdmission>) -> Result<prisena_plugin_sdk::plugin::NativeAdapterFactoryBundle, prisena_format_worker_runtime::HdfsExecutionError> {\n"
-      + `let owner = prisena_format_worker_runtime::NativeHdfsBaseOwner::new_non_hdfs(${names.plugin}(crate::${manifest.native.adapter}::new(admission), Default::default()))?;\n`
-      + "Ok(prisena_plugin_sdk::plugin::NativeAdapterFactoryBundle { adapter: owner.alias(), retirement: owner.into_retirement() })\n}\n\n";
-  }
+    + `Arc::new(${names.plugin}(crate::${manifest.native.adapter}::new(admission)))\n}\n\n`;
   output += `impl<T: ${names.functions}> DefaultFormatAdapter for ${names.plugin}<T> {\n`;
   output += "fn local_live_read_profile(&self, operation_key: &str) -> Option<LocalLiveReadProfile> {\n"
     + "self.0.local_live_read_profile(operation_key)\n}\n\n";
   output += "fn execute_local_live_read(&self, job: AdapterJob, context: JobExecutionContext, actual: LocalLiveReadContext<'_>) -> Result<AdapterResult, AdapterFailure> {\n"
     + "self.0.execute_local_live_read(job, context, actual)\n}\n\n";
-  if (manifest.sources.includes("readerRange")) {
-    output += "fn hdfs_open_resource_profile(&self, operation_key: &str) -> Option<prisena_format_worker_runtime::HdfsOpenResourceProfile> {\n"
-      + "self.0.hdfs_open_resource_profile(operation_key)\n}\n\n";
-  }
-  if (reader) {
-    output += "fn execute_hdfs_open(&self, job: AdapterJob, context: JobExecutionContext) -> prisena_format_worker_runtime::OwnedHdfsOpenOutcome { self.0.execute_hdfs_open(job, context) }\n\n"
-      + "fn project_hdfs_retained(&self, request: RetainedProjectionRequest) -> prisena_format_worker_runtime::OwnedHdfsProjectionOutcome { self.0.project_hdfs_retained(request) }\n\n";
-  }
-  if (reader) {
-    output += "fn install_native_factory_root(&self, base: &prisena_format_worker_runtime::NativeFactoryBase<'_>) -> Result<(), prisena_format_worker_runtime::HdfsExecutionError> {\n"
-      + "prisena_format_worker_runtime::NativeHdfsBaseRoot::install_native_factory_base(self, base, \"adapter\")\n}\n\n"
-      + "fn native_factory_root_layouts(&self) -> Result<prisena_format_worker_runtime::NativeHdfsBaseSourceLayouts, prisena_format_worker_runtime::HdfsExecutionError> {\n"
-      + "prisena_format_worker_runtime::NativeHdfsBaseRoot::native_hdfs_source_layouts(self)\n}\n\n";
-    output += "fn adopt_hdfs_native_base(&self, context: &JobExecutionContext, execution: &prisena_format_worker_runtime::HdfsExecutionHandle) -> Result<prisena_format_worker_runtime::NativeHdfsBaseUse, prisena_format_worker_runtime::HdfsExecutionError> {\n"
-      + "context.validate_original_hdfs_execution(execution)?;\n"
-      + "prisena_format_worker_runtime::NativeHdfsBaseRoot::adopt_current_native_base(self, execution)\n}\n\n"
-      + "fn adopt_hdfs_projection_base(&self, current: &prisena_format_worker_runtime::RetainedProjectionContext) -> Result<prisena_format_worker_runtime::NativeProjectionBaseUse, prisena_format_worker_runtime::HdfsExecutionError> {\n"
-      + "prisena_format_worker_runtime::NativeHdfsBaseRoot::adopt_current_projection_base(self, current)\n}\n\n";
-  }
   output += "fn contribution(&self, _platform: &PlatformIdentity) -> AdapterContribution {\n"
     + "declared_contribution(&MANIFEST)\n}\n\n";
   const arm = (item: (typeof declared)[number], call: string) => (
@@ -1232,7 +1172,6 @@ function renderDeclaration(manifest: PluginManifest): string {
       + projections.map((item) => arm(item, "request")).join("")
       + "_ => Err(AdapterFailure::new(\"unsupported\", \"projection\")),\n}\n}\n";
   }
-  output += "\nfn release_hdfs_session(&self, session_id: &str, original: &prisena_format_worker_runtime::HdfsExecutionHandle) -> Result<(), prisena_format_worker_runtime::NativeHdfsSessionReleaseError> {\nself.0.release_hdfs_session(session_id, original)\n}\n\n";
   output += "\nfn release_session(&self, session_id: &str) {\nself.0.release_session(session_id);\n}\n\n"
     + "fn release_owner(&self, owner: &OwnerReference) {\nself.0.release_owner(owner);\n}\n\n"
     + "fn revoke_connection_revision(&self, connection_revision: &str) -> Result<(), AdapterFailure> {\n"
@@ -1251,7 +1190,7 @@ function renderWorkerFactories(manifests: readonly PluginManifest[]): string {
   for (const manifest of ordered) {
     const { crate } = rustNames(manifest);
     output += `#[cfg(feature = ${rustString(`plugin-${manifest.id}`)})]\ncrate::plugin::CompiledPlugin {\n`
-      + `manifest: ${crate}::MANIFEST,\ncreate: ${crate}::create,\ncreate_native_owned: ${manifest.sources.includes("readerRange") ? `Some(${crate}::create_native_owned)` : "None"},\n},\n`;
+      + `manifest: ${crate}::MANIFEST,\ncreate: ${crate}::create,\n},\n`;
   }
   output += "];\n";
   return rustfmt(output, OUTPUTS.workerFactories);

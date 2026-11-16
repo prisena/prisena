@@ -49,7 +49,7 @@ impl<D: NamespaceDriver> Lease<D> {
     }
     pub(super) fn calibration_interval(&self, policy: Policy) -> std::time::Duration {
         if self.is_s3() {
-            super::super::driver::s3::refresh::interval(policy, self.interest)
+            s3_refresh_interval(policy, self.interest)
         } else if self.traits.endpoint == EndpointKind::Sftp {
             policy.sftp_calibration_interval(self.interest)
         } else if self.traits.endpoint == EndpointKind::Ftps {
@@ -391,4 +391,18 @@ fn unix_ms() -> Option<i64> {
             .as_millis(),
     )
     .ok()
+}
+
+fn s3_refresh_interval(policy: Policy, interest: BrowserInterest) -> std::time::Duration {
+    // D8 value adopted 2026-10-31 under owner delegation, revisable by measurement. The existing four-acquisitions/minute
+    // Binding quota rules out the common 5-second visible cadence. Leave room
+    // for explicit work: visible 30 s, expanded 60 s, background 120 s. These
+    // are quota-derived floors, not a measured latency or freshness SLA.
+    policy.calibration_interval(interest).max(match interest {
+        BrowserInterest::ForegroundDirect | BrowserInterest::VisibleDirectory => {
+            std::time::Duration::from_secs(30)
+        }
+        BrowserInterest::ExpandedDirectory => std::time::Duration::from_secs(60),
+        _ => std::time::Duration::from_secs(120),
+    })
 }

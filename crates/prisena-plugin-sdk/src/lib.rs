@@ -22,8 +22,6 @@
 //!   scan, with producer drain before the final source Revision fence;
 //! - [`metadata_table`]: a table plugin's SQL metadata tables, built from
 //!   retained Session rows and paid from the Query's planning P (ADR-0234);
-//! - `remote_store` (feature `remote`): the S3-compatible transport a plugin
-//!   that reads remote sources uses.
 
 pub mod adapter;
 pub mod blocking_source;
@@ -32,7 +30,6 @@ pub mod document_support;
 pub mod encoding_scope;
 #[cfg(test)]
 mod funding_test_alloc;
-pub mod hdfs_session_store;
 pub mod local_context;
 pub mod local_source;
 pub mod local_table;
@@ -43,8 +40,6 @@ pub mod query_funding;
 mod query_funding_driver;
 pub mod range_channel;
 pub mod range_storage;
-#[cfg(feature = "remote")]
-pub mod remote_store;
 mod rows_annotation_funding;
 pub mod rows_frame_funding;
 pub mod session_admission;
@@ -60,14 +55,6 @@ pub mod table_source_test_support {
     };
     pub use bytes::Bytes;
     pub use prisena_capture::{CaptureLimits, CaptureRuntime, ResourceDelta};
-}
-
-/// Load what a Worker process can no longer reach once it is confined
-/// (ADR-0167): with the remote transport, the system's TLS trust roots. The
-/// Worker calls this before it enters its profile.
-pub fn prepare_confined_process() {
-    #[cfg(feature = "remote")]
-    remote_store::preload_trust_roots();
 }
 
 // Prior original-W invoice for staged, already-source-funded nested Rows.

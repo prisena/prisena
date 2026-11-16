@@ -784,39 +784,3 @@ These merge adaptations and the new regression are UNCOMPILED/UNRUN here. The
 prior f272 component failure remains recorded; it is not relabelled as a passing
 quote measurement. Both feature modes, strict checks and affected caller gates
 remain required on this combined source.
-
-## Optional flattened-schema geometry preflight
-
-The additive `metadata-admission` feature exposes `preflight_footer_schema`.
-It runs the same bounded Compact walker with a fixed33-frame, zero-heap tracker
-for flattened schema geometry. It requires exactly one complete message tree,
-coherent child sums, no orphans, valid non-root repetition and physical-node
-shape, and at most32 non-root path levels. Returned counts include nodes,
-leaves, child slots, UTF-8 name bytes and the repeated component/name totals of
-leaf descriptor paths. The root name is excluded from descriptor paths.
-
-The default protocol and existing physical entry points retain schema=None;
-this feature does not change their admission or raise any neutral ceiling.
-In particular Compact wire depth is not semantic schema depth. This extra
-geometry pass still grants **no** materializer, statistics, Arrow, source or row
-authority. A composing caller needs the complete selected constructor allocation
-profile and original prior payment before using these counts. The Parquet leaf's
-[in-progress capture hooks](../prisena-parquet/README.md) keep that remaining
-boundary explicit.
-
-
-`preflight_footer_allocations` additionally emits the selected default-options,
-unencrypted/no-external-file constructor counts: File KV/text (separate from
-skipped column KV), created-by, row-group schema-leaf capacity, sorting/orders,
-histograms, Geo and conservative per-occurrence ByteArray statistics capacity.
-Unknown/crypto/external-file profiles, duplicate fields and incoherent columns
-are refused before any decoder. These are source terms, not a materializer
-permission or an actual paid account.
-
-`preflight_footer_inspection` is a separate, explicitly selected inspection
-profile. Its caller narrows the ceiling to its actual Parquet Open policy;
-it does not silently inherit the smaller table declaration/input limits and
-does not raise the existing neutral/physical profiles. Declared row/value
-counts grant no rows. The complete source/pin/feature/error/caller price, original
-prior reservations and all source/final fences remain required. The Parquet
-leaf's candidate guide records the implementation and outstanding native gates.

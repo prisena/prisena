@@ -1,5 +1,10 @@
 # Security Policy
 
+> On `main`, the application admits native filesystem paths and Format
+> Workers use their local confinement profile. Remote protocol and vault
+> sections describe the paused branch. [ADR-0293](docs/decisions/0293-maintain-local-filesystem-on-main.md)
+
+
 The current product is a macOS data engineering application supporting local
 Parquet inspection, read-only SQL and Parquet test-data generation. Parquet is
 the only product format; the development-only `csv` plugin reads local CSV/TSV

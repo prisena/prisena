@@ -19,7 +19,7 @@ assert.equal(BUILD_GENERATOR, false);
 assert.deepEqual(BUILT_FORMAT_IDS, ["parquet"]);
 
 const welcome = render(<WorkspaceWelcome busy={false}
-  onOpenFormat={noop} onOpenWorkspaceRoot={noop} onOpenConnection={noop}
+  onOpenFormat={noop} onOpenWorkspaceRoot={noop}
 />);
 assert.match(welcome, /Open a supported file to inspect its structure and data/);
 assert.match(welcome, /Parquet file/);

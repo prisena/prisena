@@ -11,88 +11,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-mod connection_control_base;
-mod connection_control_worker;
-pub use connection_control_base::{HostConnectionControlLoan, HostConnectionControlPayer};
-#[expect(
-    clippy::large_enum_variant,
-    reason = "Keep the complete original-paid native frame or owning refusal inline; boxing introduces an unreserved allocation during dispatch."
-)]
-pub enum NativeRetainedDispatchOutcome {
-    Success(NativeRetainedFramedResponse),
-    Failure(NativeRetainedOwnedError),
-    Unsent(NativeErrorRefused),
-    SilentUnsent,
-}
-impl NativeRetainedDispatchOutcome {
-    fn from_error(mut value: NativeErrorRefused) -> Self {
-        match value.try_encode() {
-            Ok(v) => Self::Failure(v),
-            Err(_) => Self::Unsent(value),
-        }
-    }
-}
-mod hdfs_open_funding;
-pub(crate) use hdfs_open_funding::NativeJobEventControlsRetired;
-#[cfg(test)]
-pub(crate) use hdfs_open_funding::native_job_event_accounting_test_receipt;
-#[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
-pub(crate) use hdfs_open_funding::selected_native_metadata_cleanup_layouts;
-mod job_hold;
-mod native_job_event_bridge;
-mod native_preparation_bridge;
-pub(crate) use native_job_event_bridge::NativeJobChannelControlsRetired;
-#[cfg(test)]
-pub(crate) use native_job_event_bridge::native_job_channel_accounting_test_receipt;
-mod native_retained_error;
-mod native_retained_response;
-pub use native_retained_error::{
-    NativeErrorRefused, NativeRetainedOwnedError, NativeRetainedUiError,
-};
-mod retained_current;
-#[cfg(test)]
-pub(crate) use hdfs_open_funding::NativeAckProbe;
-#[cfg(target_os = "macos")]
-pub use hdfs_open_funding::NativeHdfsInputFailure;
-#[cfg(target_os = "macos")]
-pub use hdfs_open_funding::NativeHdfsMetadataAcceptedJob;
-#[cfg(target_os = "macos")]
-pub use hdfs_open_funding::NativeHdfsMetadataInputHandoff;
-#[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
-pub use hdfs_open_funding::NativeOutputObservation;
-pub(crate) use hdfs_open_funding::NativeReaderIntentionCapture;
-pub(crate) use hdfs_open_funding::{HdfsOpenFundingOwner, OriginalHdfsSourceCustody};
-pub use hdfs_open_funding::{
-    HdfsOpenMetadataFrame, HdfsSourceCorrelation, NativeHdfsMetadataDispatchSink,
-    NativeHdfsMetadataTaskContext, PreparedBrowserHdfsSource, PreparedNativeHdfsSource,
-};
-#[cfg(target_os = "macos")]
-pub use hdfs_open_funding::{NativeHdfsMetadataCloseOwner, NativeHdfsMetadataCloseSignal};
-#[cfg(target_os = "macos")]
-pub(crate) use hdfs_open_funding::{NativeReaderMetadataAcknowledged, NativeReaderMetadataHandoff};
-pub(crate) use hdfs_open_funding::{
-    selected_metadata_layouts, selected_native_reader_execution_layouts,
-    selected_native_reader_startup_census,
-};
-use job_hold::HostJobHold;
-pub use native_retained_response::{
-    NativeFrameError, NativeFrameRefused, NativeRetainedFramedResponse,
-};
-pub use retained_current::native_result::NativeResultAction;
-pub use retained_current::{
-    NativeBorrowedResultUri, NativeRetainedControllerLoan, NativeRetainedRunnerPayment,
-    PreparedRetainedProjectionIngress,
-};
-pub(crate) use retained_current::{
-    NativeScopePhysicalRetired, verify_native_retained_future_source_parts,
-};
-
 use prisena_format_plugin_contract::grpc::{EVIDENCE_CHUNK_BYTES, valid_wire_id};
 use prisena_format_plugin_contract::grpc_wire::{
-    AckDisposition, ApplyAdmissionPolicyReply, CredentialAvailability, DelegatedOutputAuthority,
-    EvidenceSegmentReference, GenerationOutputDisposition as WireGenerationOutputDisposition,
-    JobFailure, JobReference, JobSnapshot, JobState, OwnerKind, OwnerReference, ResultDisposition,
-    ResultReference, SupplyCredentialsRequest,
+    AckDisposition, ApplyAdmissionPolicyReply, DelegatedOutputAuthority, EvidenceSegmentReference,
+    GenerationOutputDisposition as WireGenerationOutputDisposition, JobFailure, JobReference,
+    JobSnapshot, JobState, OwnerKind, OwnerReference, ResultDisposition, ResultReference,
 };
 use prisena_format_plugin_contract::{
     GeneratedOutputV1, GenerationOutputDispositionV1, GenerationResultEnvelopeV1,
@@ -112,15 +35,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::application_preferences::WorkerJobPolicyConstraint;
-use crate::connection_registry::{AccessLease, SessionAccessIntent, SessionSourceAuthority};
-use crate::source_authority::{
-    DelegatedSource, LocalSourceSelection, RemoteSourceSelection, ResolvedCredential,
-};
-use crate::workspace_browser::application::captured_open::{
-    self, CapturedOpenIntent, CapturedSession, OpenCopyService,
-};
-use crate::workspace_browser::application::{OpenCopyBindingProbe, OpenCopyEventSink, OpenCopyJob};
-use crate::workspace_browser::contract::StopReason;
+use crate::source_authority::{DelegatedSource, LocalSourceSelection};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -421,35 +336,6 @@ pub enum FormatJobTarget {
         #[schemars(regex = "crate::host_api::WIRE_ID_PATTERN")]
         generation_id: String,
     },
-}
-
-#[derive(Clone)]
-pub struct PendingCredentialResolution {
-    job_id: String,
-    worker_job_id: String,
-    readiness_nonce: String,
-    source_reference: String,
-    connection_revision: String,
-    intent: SessionAccessIntent,
-    route: RoutedOperation,
-}
-
-impl PendingCredentialResolution {
-    pub fn intent(&self) -> SessionAccessIntent {
-        self.intent.clone()
-    }
-
-    /// The Worker's readiness attempt this request answers: a Job asks once
-    /// per attempt, and the Workbench hands each attempt out once.
-    pub fn readiness_nonce(&self) -> &str {
-        &self.readiness_nonce
-    }
-}
-
-impl std::fmt::Debug for PendingCredentialResolution {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("PendingCredentialResolution([REDACTED])")
-    }
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -1180,8 +1066,6 @@ struct ProcessState {
 pub struct ProcessWorkbenchRuntime {
     workers: Arc<FormatWorkerRegistry>,
     state: Mutex<ProcessState>,
-    hdfs_liveness_changed: tokio::sync::Notify,
-    captures: std::sync::OnceLock<Result<Arc<OpenCopyService>, SelectedHostError>>,
 }
 
 impl Default for ProcessWorkbenchRuntime {
@@ -1195,23 +1079,11 @@ impl ProcessWorkbenchRuntime {
         Self {
             workers,
             state: Mutex::new(ProcessState::default()),
-            hdfs_liveness_changed: tokio::sync::Notify::new(),
-            captures: std::sync::OnceLock::new(),
         }
     }
 
     pub fn worker_registry(&self) -> &Arc<FormatWorkerRegistry> {
         &self.workers
-    }
-
-    /// Native startup calls this before accepting Open Copy operations. A
-    /// refused store/runtime remains unavailable with a fixed safe failure.
-    pub fn initialize_captured_copies(&self) -> Result<(), SelectedHostError> {
-        self.capture_service().map(|_| ())
-    }
-
-    fn capture_service(&self) -> Result<Arc<OpenCopyService>, SelectedHostError> {
-        self.captures.get_or_init(OpenCopyService::new).clone()
     }
 
     pub fn create_workbench(
@@ -1239,7 +1111,6 @@ impl ProcessWorkbenchRuntime {
             state: Mutex::new(WorkbenchState::default()),
             closed: AtomicBool::new(false),
             shutdown_started: AtomicBool::new(false),
-            hdfs_liveness_changed: tokio::sync::Notify::new(),
         })
     }
 
@@ -1247,10 +1118,6 @@ impl ProcessWorkbenchRuntime {
         if let Ok(mut state) = self.state.lock() {
             state.closed = true;
             state.windows.clear();
-        }
-        self.hdfs_liveness_changed.notify_waiters();
-        if let Some(Ok(captures)) = self.captures.get() {
-            captures.wait_owner(None);
         }
     }
 
@@ -1273,23 +1140,16 @@ struct PreparedRecord {
     job_policy_revision: String,
     job_policy: prisena_format_plugin_contract::WorkerJobPolicyV1,
     generation: Option<FrozenGenerationAuthority>,
-    capture: Option<Arc<CapturedSession>>,
-    hdfs_funding: Option<HdfsOpenFundingOwner>,
 }
 
 #[derive(Clone)]
 struct JobRecord {
-    #[cfg(target_os = "macos")]
-    native_metadata: Option<hdfs_open_funding::NativeMetadataRecord>,
-    #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
-    reader_test_controller:
-        Option<crate::connection_registry::hdfs_access::reader_runner::ReaderTestJobRef>,
     worker_job_id: String,
     route: RoutedOperation,
     /// The Job on its connection's Job channel (ADR-0168), which pushes its
     /// snapshots and carries its requests. Dropping the last record of an
     /// unsettled Job releases it.
-    channel_job: HostJobHold,
+    channel_job: Arc<HostChannelJob>,
     /// Nothing about the Job is left to settle: it finished without a result,
     /// or its result was acknowledged, discarded or attached.
     settled: bool,
@@ -1312,34 +1172,10 @@ struct JobRecord {
     open_request_id: Option<String>,
     pending_session_handle: Option<String>,
     source: Option<DelegatedSource>,
-    credential_readiness: CredentialReadiness,
     query_settings: Option<QuerySettingsSnapshotV1>,
     job_policy_revision: String,
     job_policy: prisena_format_plugin_contract::WorkerJobPolicyV1,
     generation: Option<FrozenGenerationAuthority>,
-    capture: Option<Arc<CapturedSession>>,
-    hdfs_funding: Option<HdfsOpenFundingOwner>,
-}
-
-/// One bounded, non-secret readiness nonce per Job. Completing an answer
-/// invalidates pending handles while retaining the once-only resolution claim.
-#[derive(Clone, Default)]
-enum CredentialReadiness {
-    #[default]
-    Unclaimed,
-    Resolving(String),
-    Answered(String),
-}
-impl CredentialReadiness {
-    fn claimed(&self, nonce: &str) -> bool {
-        matches!(self, Self::Resolving(value) | Self::Answered(value) if value == nonce)
-    }
-    fn resolving_nonce(&self) -> Option<&str> {
-        match self {
-            Self::Resolving(nonce) => Some(nonce),
-            Self::Unclaimed | Self::Answered(_) => None,
-        }
-    }
 }
 
 /// One chunk of a Query Run's evidence segment, delivered to its owner as
@@ -1428,14 +1264,6 @@ impl JobRecord {
     /// counts that time from the Job's end, which the Host observes no
     /// earlier, so such a result has expired in the Worker.
     fn settled_at(&self, now: Instant) -> bool {
-        #[cfg(target_os = "macos")]
-        if self
-            .native_metadata
-            .as_ref()
-            .is_some_and(|native| native.close.is_some())
-        {
-            return false;
-        }
         !self.settlement_in_flight
             && (self.settled
                 || self.terminal_observed_at.is_some_and(|observed| {
@@ -1507,7 +1335,6 @@ struct SettledResult {
     identity: SettledResultIdentity,
     acknowledge: bool,
     receipt: FormatResultReceipt,
-    connection_revision: Option<String>,
     settled_at: Instant,
     accounted_bytes: usize,
 }
@@ -1568,9 +1395,6 @@ struct SessionRecord {
     opening_job_id: String,
     source: DelegatedSource,
     presentation: SessionPresentationRecord,
-    capture: Option<Arc<CapturedSession>>,
-    native_open_job: Option<HostJobHold>,
-    hdfs_funding: Option<HdfsOpenFundingOwner>,
 }
 
 #[derive(Clone)]
@@ -1579,36 +1403,14 @@ struct OpeningRecord {
     open_request_id: String,
     source: Option<DelegatedSource>,
     source_reference: String,
-    capture_intent: Option<Arc<CapturedOpenIntent>>,
-    capture_factory: Option<captured_open::CaptureFactory>,
-    capture_stop: Option<crate::workspace_browser::application::OpenCopyCancellation>,
-    capture_request: Option<crate::captured_copy::CaptureRequest>,
-    capture_job: Option<Arc<OpenCopyJob>>,
-    capture_session: Option<Arc<CapturedSession>>,
-    capture_preparation: Option<crate::workspace_browser::scheduler::Reservation>,
     prepared_sequence: Option<u64>,
     job_id: Option<String>,
-    hdfs_funding: Option<HdfsOpenFundingOwner>,
-}
-
-/// Prepared native consent/authority, committed inside the shell's existing
-/// one-use picker guard. It exposes no credential or descriptor.
-pub struct PreparedBrowserCopySource {
-    source: crate::workspace_browser::application::BrowserOpenSource,
-    intent: Arc<CapturedOpenIntent>,
-    factory: captured_open::CaptureFactory,
-    route: OpeningRoute,
-    reference: String,
-    open_request_id: String,
 }
 
 impl OpeningRecord {
     fn source(&self) -> Result<&DelegatedSource, SelectedHostError> {
         self.source.as_ref().ok_or_else(|| {
-            if let Some(funding) = &self.hdfs_funding {
-                return funding.pending_source();
-            }
-            captured_open::failure(crate::captured_copy::CaptureFailureCode::Protocol)
+            SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "opening-source")
         })
     }
 }
@@ -1737,7 +1539,6 @@ struct WorkbenchState {
     settlement_receipts: SettlementReceipts,
     openings: BTreeMap<String, OpeningRecord>,
     pending_publications: BTreeMap<String, Vec<PendingPublication>>,
-    revoked_connection_revisions: BTreeSet<String>,
     selected_generation_directory: Option<(String, OutputDirectoryAuthorization)>,
     generation_request_sequence: u64,
     unfinished_generation: Option<String>,
@@ -1753,70 +1554,9 @@ pub struct Workbench {
     state: Mutex<WorkbenchState>,
     closed: AtomicBool,
     shutdown_started: AtomicBool,
-    hdfs_liveness_changed: tokio::sync::Notify,
 }
 
 impl Workbench {
-    #[cfg(feature = "host-test-support")]
-    pub(crate) fn install_copy_fixture(
-        &self,
-        browser: Arc<crate::workspace_browser::application::ApplicationBrowser>,
-        service: Arc<OpenCopyService>,
-    ) -> Result<(), &'static str> {
-        self.storage_browser
-            .set(browser)
-            .map_err(|_| "fixtureBrowserAlreadySet")?;
-        self.process
-            .captures
-            .set(Ok(service))
-            .map_err(|_| "fixtureCaptureAlreadySet")
-    }
-    /// Exact native owner liveness; an Editor projects this owner rather than
-    /// manufacturing its own HDFS owner from a renderer Window label.
-    pub(crate) fn hdfs_owner_current(&self) -> bool {
-        self.with_hdfs_owner_current(|| ()).is_ok()
-    }
-
-    /// Existing process and Workbench state locks serialize HDFS publication
-    /// with process shutdown and Window fence. The Connection registry lock is
-    /// held by the caller before entering this synchronous callback.
-    pub(crate) fn with_hdfs_owner_current<T>(
-        &self,
-        publish: impl FnOnce() -> T,
-    ) -> Result<T, crate::connection_registry::hdfs_access::HdfsAccessFailure> {
-        use crate::connection_registry::hdfs_access::HdfsAccessFailure;
-        let process = self
-            .process
-            .state
-            .lock()
-            .map_err(|_| HdfsAccessFailure::Authority)?;
-        let _state = self
-            .state
-            .lock()
-            .map_err(|_| HdfsAccessFailure::Authority)?;
-        if process.closed
-            || !process.windows.contains(&self.window_id)
-            || self.closed.load(Ordering::Acquire)
-        {
-            return Err(HdfsAccessFailure::Authority);
-        }
-        Ok(publish())
-    }
-
-    pub(crate) async fn hdfs_owner_closed(&self) {
-        loop {
-            let window = self.hdfs_liveness_changed.notified();
-            let process = self.process.hdfs_liveness_changed.notified();
-            tokio::pin!(window, process);
-            window.as_mut().enable();
-            process.as_mut().enable();
-            if !self.hdfs_owner_current() {
-                return;
-            }
-            tokio::select! { _ = &mut window => {}, _ = &mut process => {} }
-        }
-    }
-
     pub fn window_id(&self) -> &str {
         &self.window_id
     }
@@ -1851,12 +1591,6 @@ impl Workbench {
     ) -> Option<Arc<crate::workspace_browser::application::ApplicationBrowser>> {
         self.storage_browser.get().cloned()
     }
-    pub fn browser_registry_unavailable(&self, root: &str) {
-        if let Some(browser) = self.storage_browser.get() {
-            browser.registry_unavailable(root);
-        }
-    }
-
     pub fn retire_browser_document(&self) {
         let _state = self.state.lock();
         if let Some(browser) = self.storage_browser.get() {
@@ -1867,31 +1601,6 @@ impl Workbench {
     pub fn close_browser(&self) {
         if let Some(browser) = self.storage_browser.get() {
             browser.close();
-        }
-    }
-
-    pub fn revoke_browser_revision(&self, revision: &str) {
-        if let Some(browser) = self.storage_browser.get() {
-            browser.revoke_revision(revision);
-        }
-    }
-
-    pub fn browser_registry_configuration(
-        &self,
-        revision: String,
-        scope: crate::application_settings::MountedRootScopeV1,
-        trust_epoch: u64,
-    ) {
-        if let Some(browser) = self.storage_browser.get() {
-            browser.registry_configuration(revision, scope, trust_epoch);
-        }
-    }
-
-    /// An SFTP host-key observation of this Connection was cleared without
-    /// trusting it: fence its Root so the next gesture reconnects (D4).
-    pub fn browser_connection_trust_cleared(&self, connection_id: &str) {
-        if let Some(browser) = self.storage_browser.get() {
-            browser.connection_trust_cleared(connection_id);
         }
     }
 
@@ -1916,19 +1625,18 @@ impl Workbench {
         state.settlement_receipts.reap(Instant::now());
         WorkbenchOwnershipSnapshot {
             prepared_submissions: state.prepared.len(),
-            jobs: state.job_count(),
-            sessions: state.session_count(),
+            jobs: state.jobs.len(),
+            sessions: state.sessions.len(),
             fetched_result_count: state
-                .jobs()
+                .jobs
+                .values()
                 .filter(|job| job.fetched_result.is_some())
                 .count(),
             fetched_result_bytes: state
-                .jobs()
-                .filter_map(|job| {
-                    job.fetched_result
-                        .as_ref()
-                        .map(|result| result.private_result.len() as u64)
-                })
+                .jobs
+                .values()
+                .filter_map(|job| job.fetched_result.as_ref())
+                .map(|result| result.private_result.len() as u64)
                 .sum(),
             settlement_receipts: state.settlement_receipts.entries.len(),
             settlement_metadata_bytes: state.settlement_receipts.accounted_bytes,
@@ -2200,16 +1908,12 @@ impl Workbench {
         operation_key: Option<&str>,
     ) -> Result<SourceAcceptance, SelectedHostError> {
         self.ensure_open()?;
-        let (session_route, source, capture) = {
+        let (session_route, source) = {
             let state = lock(&self.state)?;
-            let session = state.session(session_handle).ok_or_else(|| {
+            let session = state.sessions.get(session_handle).ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-handle")
             })?;
-            (
-                session.route.clone(),
-                session.source.clone(),
-                session.capture.clone(),
-            )
+            (session.route.clone(), session.source.clone())
         };
         let requested_key = operation_key.unwrap_or(&session_route.declaration.operation_key);
         if requested_key != session_route.declaration.operation_key {
@@ -2222,9 +1926,6 @@ impl Workbench {
             .process
             .workers
             .opening_route_provider(ProviderOperation::bound(&session_route))?;
-        if let Some(capture) = capture {
-            return self.install_recapture(open_request_id, route, capture.intent.clone());
-        }
         let reference = mint_private_identity("source")?;
         let source = source.with_reference(reference.clone())?;
         self.install_source(open_request_id, route, source)?;
@@ -2233,43 +1934,12 @@ impl Workbench {
 
     /// Non-secret preflight for an explicit native operation. Resolves only
     /// this Window's already accepted target and never reads a credential.
-    pub fn target_requires_vault(
-        &self,
-        target: &FormatJobTarget,
-    ) -> Result<bool, SelectedHostError> {
-        self.ensure_open()?;
-        let state = lock(&self.state)?;
-        let needs_vault = |source: &DelegatedSource| {
-            source
-                .credential_intent()
-                .is_some_and(|intent| intent.uses_vault_credentials())
-        };
-        match target {
-            FormatJobTarget::Opening { open_request_id } => {
-                let opening = state.openings.get(open_request_id).ok_or_else(|| {
-                    SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "opening")
-                })?;
-                if opening.capture_intent.is_some() {
-                    return Ok(true);
-                }
-                Ok(needs_vault(opening.source()?))
-            }
-            FormatJobTarget::Session { session_handle } => {
-                let session = state.session(session_handle).ok_or_else(|| {
-                    SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-handle")
-                })?;
-                Ok(needs_vault(&session.source))
-            }
-            FormatJobTarget::Generation { .. } => Ok(false),
-        }
-    }
-
     pub fn session_open_operation(
         &self,
         session: &str,
     ) -> Result<(String, String), SelectedHostError> {
         let state = lock(&self.state)?;
-        let session = state.session(session).ok_or_else(|| {
+        let session = state.sessions.get(session).ok_or_else(|| {
             SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-handle")
         })?;
         Ok((
@@ -2282,16 +1952,6 @@ impl Workbench {
         &self,
         session: &str,
     ) -> Result<HostSessionSourceAccess, SelectedHostError> {
-        {
-            let state = lock(&self.state)?;
-            if state
-                .session(session)
-                .is_some_and(|session| session.requires_native_output_custody())
-            {
-                // Source access is a non-owning enum decision, not a DTO clone.
-                return Ok(HostSessionSourceAccess::Direct);
-            }
-        }
         Ok(self.session_presentation(session)?.attachment.source_access)
     }
 
@@ -2302,16 +1962,12 @@ impl Workbench {
         selection: &ValidatedOperationSelection,
     ) -> Result<SourceAcceptance, SelectedHostError> {
         self.ensure_open()?;
-        let (session_route, source, capture) = {
+        let (session_route, source) = {
             let state = lock(&self.state)?;
-            let session = state.session(session_handle).ok_or_else(|| {
+            let session = state.sessions.get(session_handle).ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-handle")
             })?;
-            (
-                session.route.clone(),
-                session.source.clone(),
-                session.capture.clone(),
-            )
+            (session.route.clone(), session.source.clone())
         };
         // Reopen follows the source Session's producer; another plugin of the
         // same target never takes over its source.
@@ -2327,9 +1983,6 @@ impl Workbench {
             .process
             .workers
             .opening_route_provider(ProviderOperation::verified(selection))?;
-        if let Some(capture) = capture {
-            return self.install_recapture(open_request_id, route, capture.intent.clone());
-        }
         let reference = mint_private_identity("source")?;
         self.install_source(
             open_request_id,
@@ -2337,75 +1990,6 @@ impl Workbench {
             source.with_reference(reference.clone())?,
         )?;
         Ok(SourceAcceptance::direct(reference, open_request_id.into()))
-    }
-
-    fn install_recapture(
-        &self,
-        open_request_id: &str,
-        route: OpeningRoute,
-        intent: Arc<CapturedOpenIntent>,
-    ) -> Result<SourceAcceptance, SelectedHostError> {
-        let root = self
-            .workspace
-            .current()?
-            .and_then(|root| root.remote)
-            .filter(|root| root.mount_id == intent.request.mount_id())
-            .ok_or_else(|| {
-                captured_open::failure(crate::captured_copy::CaptureFailureCode::ConnectionChanged)
-            })?;
-        if root.connection_id != intent.request.binding().connection {
-            return Err(captured_open::failure(
-                crate::captured_copy::CaptureFailureCode::ConnectionChanged,
-            ));
-        }
-        let browser = self.existing_storage_browser().ok_or_else(|| {
-            captured_open::failure(crate::captured_copy::CaptureFailureCode::ConnectionChanged)
-        })?;
-        let (intent, factory, preparation) = intent.for_current_root(&browser)?;
-        let request = intent.renewed_request()?;
-        let source_access = intent.opening_access();
-        let reference = mint_private_identity("source")?;
-        let mut state = lock(&self.state)?;
-        if self.closed.load(Ordering::Acquire)
-            || !valid_id(open_request_id)
-            || state.openings.contains_key(open_request_id)
-        {
-            return Err(captured_open::failure(
-                crate::captured_copy::CaptureFailureCode::Canceled,
-            ));
-        }
-        if state
-            .revoked_connection_revisions
-            .contains(&request.binding().revision)
-        {
-            return Err(captured_open::failure(
-                crate::captured_copy::CaptureFailureCode::Revoked,
-            ));
-        }
-        state.openings.insert(
-            open_request_id.into(),
-            OpeningRecord {
-                route,
-                open_request_id: open_request_id.into(),
-                source: None,
-                source_reference: reference.clone(),
-                capture_intent: Some(intent),
-                capture_factory: Some(factory),
-                capture_stop: Some(Default::default()),
-                capture_request: Some(request),
-                capture_job: None,
-                capture_session: None,
-                capture_preparation: Some(preparation),
-                prepared_sequence: None,
-                job_id: None,
-                hdfs_funding: None,
-            },
-        );
-        Ok(SourceAcceptance::Opening {
-            source_reference: reference,
-            open_request_id: open_request_id.into(),
-            source_access,
-        })
     }
 
     pub fn accept_local_source(
@@ -2449,7 +2033,6 @@ impl Workbench {
         selection: &ValidatedOperationSelection,
         open_request_id: &str,
         source: crate::workspace_browser::application::BrowserOpenSource,
-        remote: Option<Arc<SessionSourceAuthority>>,
     ) -> Result<String, SelectedHostError> {
         self.ensure_open()?;
         let route = self
@@ -2458,7 +2041,7 @@ impl Workbench {
             .opening_route_provider(ProviderOperation::verified(selection))?;
         let reference = mint_private_identity("source")?;
         // Descriptor-relative opening is outside all Root/Window state locks.
-        let delegated = source.delegated(reference.clone(), remote)?;
+        let delegated = source.delegated(reference.clone())?;
         let browser = self.storage_browser().map_err(|_| {
             SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "browser-owner")
         })?;
@@ -2468,652 +2051,6 @@ impl Workbench {
         browser.accept_open(&source, || {
             self.install_source_locked(&mut state, open_request_id, route, delegated)
         })?;
-        Ok(reference)
-    }
-
-    pub async fn prepare_browser_copy_source_qualified(
-        &self,
-        selection: &ValidatedOperationSelection,
-        open_request_id: &str,
-        mut source: crate::workspace_browser::application::BrowserOpenSource,
-        copy: Option<crate::host_api::BrowserSourceCopy>,
-        registry: &impl crate::workspace_browser::application::BrowserMountAccess,
-        probe: OpenCopyBindingProbe,
-    ) -> Result<PreparedBrowserCopySource, SelectedHostError> {
-        self.ensure_open()?;
-        source.validate_copy_consent(copy).map_err(|_| {
-            captured_open::failure(crate::captured_copy::CaptureFailureCode::Protocol)
-        })?;
-        let root = self
-            .workspace
-            .current()?
-            .filter(|root| root.root_id == source.root_id())
-            .ok_or_else(|| {
-                captured_open::failure(crate::captured_copy::CaptureFailureCode::ConnectionChanged)
-            })?;
-        let facts = root.remote.ok_or_else(|| {
-            captured_open::failure(crate::captured_copy::CaptureFailureCode::ConnectionChanged)
-        })?;
-        crate::host_api::BrowserSourceRequest::validate_copy_consent(copy, facts.file_open)
-            .map_err(|_| {
-                captured_open::failure(crate::captured_copy::CaptureFailureCode::Protocol)
-            })?;
-        let (intent, factory) = source
-            .bind_capture(&facts.mount_id, registry, probe)
-            .await?;
-        let route = self
-            .process
-            .workers
-            .opening_route_provider(ProviderOperation::verified(selection))?;
-        let reference = mint_private_identity("source")?;
-        Ok(PreparedBrowserCopySource {
-            source,
-            intent,
-            factory,
-            route,
-            reference,
-            open_request_id: open_request_id.into(),
-        })
-    }
-
-    pub fn accept_browser_copy_source(
-        &self,
-        prepared: PreparedBrowserCopySource,
-    ) -> Result<SourceAcceptance, SelectedHostError> {
-        let PreparedBrowserCopySource {
-            source,
-            intent,
-            factory,
-            route,
-            reference,
-            open_request_id,
-        } = prepared;
-        let browser = self.storage_browser().map_err(|_| {
-            captured_open::failure(crate::captured_copy::CaptureFailureCode::Canceled)
-        })?;
-        let preparation = source.capture_preparation();
-        let mut state = lock(&self.state)?;
-        if state
-            .revoked_connection_revisions
-            .contains(&intent.request.binding().revision)
-        {
-            return Err(captured_open::failure(
-                crate::captured_copy::CaptureFailureCode::Revoked,
-            ));
-        }
-        browser.accept_open(&source, || {
-            if self.closed.load(Ordering::Acquire)
-                || !valid_id(&open_request_id)
-                || state.openings.contains_key(&open_request_id)
-            {
-                return Err(captured_open::failure(
-                    crate::captured_copy::CaptureFailureCode::Canceled,
-                ));
-            }
-            if let Some(session) = state.sessions().find(|session| {
-                session.presentation.state == SessionPresentationState::Live
-                    && session.presentation.file_references > 0
-                    && session.route.connection.is_live()
-                    && route.can_bind(&session.route)
-                    && session
-                        .capture
-                        .as_ref()
-                        .is_some_and(|capture| capture.matches_intent(&intent))
-            }) {
-                // WP12g focuses the File Tab named by this attachment.
-                // No new Opening, credential or capture is made.
-                return Ok(SourceAcceptance::FocusSession {
-                    attachment: session.presentation.attachment.clone(),
-                });
-            }
-            let source_access = intent.opening_access();
-            state.openings.insert(
-                open_request_id.clone(),
-                OpeningRecord {
-                    route,
-                    open_request_id: open_request_id.clone(),
-                    source: None,
-                    source_reference: reference.clone(),
-                    capture_request: Some(intent.request.clone()),
-                    capture_intent: Some(intent),
-                    capture_factory: Some(factory),
-                    capture_stop: Some(Default::default()),
-                    capture_job: None,
-                    capture_session: None,
-                    capture_preparation: Some(preparation),
-                    prepared_sequence: None,
-                    job_id: None,
-                    hdfs_funding: None,
-                },
-            );
-            Ok(SourceAcceptance::Opening {
-                source_reference: reference,
-                open_request_id,
-                source_access,
-            })
-        })
-    }
-
-    pub fn is_captured_copy_target(
-        &self,
-        target: &FormatJobTarget,
-    ) -> Result<bool, SelectedHostError> {
-        self.ensure_open()?;
-        let state = lock(&self.state)?;
-        Ok(match target {
-            FormatJobTarget::Opening { open_request_id } => state
-                .openings
-                .get(open_request_id)
-                .is_some_and(|record| record.capture_intent.is_some()),
-            _ => false,
-        })
-    }
-
-    pub fn captured_open_cancellation(
-        &self,
-        target: &FormatJobTarget,
-    ) -> Result<crate::workspace_browser::application::OpenCopyCancellation, SelectedHostError>
-    {
-        let FormatJobTarget::Opening { open_request_id } = target else {
-            return Err(captured_open::failure(
-                crate::captured_copy::CaptureFailureCode::UnsupportedPath,
-            ));
-        };
-        lock(&self.state)?
-            .openings
-            .get(open_request_id)
-            .and_then(|opening| opening.capture_stop.clone())
-            .ok_or_else(|| {
-                captured_open::failure(crate::captured_copy::CaptureFailureCode::Canceled)
-            })
-    }
-
-    pub fn validate_captured_open(
-        &self,
-        target: &FormatJobTarget,
-    ) -> Result<(), SelectedHostError> {
-        let FormatJobTarget::Opening { open_request_id } = target else {
-            return Err(captured_open::failure(
-                crate::captured_copy::CaptureFailureCode::UnsupportedPath,
-            ));
-        };
-        let (intent, stop) = {
-            let state = lock(&self.state)?;
-            let opening = state.openings.get(open_request_id).ok_or_else(|| {
-                captured_open::failure(crate::captured_copy::CaptureFailureCode::Canceled)
-            })?;
-            (opening.capture_intent.clone(), opening.capture_stop.clone())
-        };
-        if let Some(error) = stop.and_then(|stop| stop.failure()) {
-            return Err(error);
-        }
-        intent
-            .ok_or_else(|| {
-                captured_open::failure(crate::captured_copy::CaptureFailureCode::UnsupportedPath)
-            })?
-            .current()
-    }
-
-    pub fn reconcile_open_copies(&self) {
-        let waiting = self
-            .state
-            .lock()
-            .map(|state| {
-                state
-                    .openings
-                    .values()
-                    .filter(|opening| opening.capture_job.is_none())
-                    .filter_map(|opening| {
-                        Some((
-                            opening.capture_intent.clone()?,
-                            opening.capture_stop.clone()?,
-                        ))
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        for (intent, stop) in waiting {
-            match intent.status() {
-                crate::workspace_browser::application::OpenCopyAuthorityStatus::Revoked => {
-                    stop.request(StopReason::Revoked)
-                }
-                crate::workspace_browser::application::OpenCopyAuthorityStatus::Changed => {
-                    stop.request(StopReason::Rebinding)
-                }
-                crate::workspace_browser::application::OpenCopyAuthorityStatus::TrustChanged => {
-                    stop.request_failure(
-                        StopReason::Rebinding,
-                        crate::captured_copy::CaptureFailureCode::TrustChanged,
-                    )
-                }
-                _ => {}
-            }
-        }
-        if let Some(Ok(service)) = self.process.captures.get() {
-            service.reconcile_owner(&self.window_id);
-        }
-    }
-
-    /// Reserves Host capture concurrency before the shell publishes submitted.
-    /// Preparing/submitting a Worker Job happens only after the copy is sealed.
-    pub fn reserve_open_copy(
-        &self,
-        operation_key: &str,
-        target: &FormatJobTarget,
-        sink: OpenCopyEventSink,
-    ) -> Result<Arc<OpenCopyJob>, SelectedHostError> {
-        self.reserve_open_copy_after(operation_key, target, sink, || {})
-    }
-
-    fn reserve_open_copy_after(
-        &self,
-        operation_key: &str,
-        target: &FormatJobTarget,
-        sink: OpenCopyEventSink,
-        before_install: impl FnOnce(),
-    ) -> Result<Arc<OpenCopyJob>, SelectedHostError> {
-        use crate::captured_copy::CaptureFailureCode as Code;
-        self.ensure_open()?;
-        let FormatJobTarget::Opening { open_request_id } = target else {
-            return Err(captured_open::failure(Code::UnsupportedPath));
-        };
-        let opening = lock(&self.state)?
-            .openings
-            .get(open_request_id)
-            .cloned()
-            .ok_or_else(|| captured_open::failure(Code::Canceled))?;
-        if opening.capture_job.is_some() || opening.prepared_sequence.is_some() {
-            return Err(captured_open::failure(Code::Busy));
-        }
-        let intent = opening
-            .capture_intent
-            .clone()
-            .ok_or_else(|| captured_open::failure(Code::UnsupportedPath))?;
-        if let Some(error) = opening
-            .capture_stop
-            .as_ref()
-            .and_then(|stop| stop.failure())
-        {
-            return Err(error);
-        }
-        intent.current()?;
-        let browser = self
-            .existing_storage_browser()
-            .ok_or_else(|| captured_open::failure(Code::ConnectionChanged))?;
-        let root = self
-            .workspace
-            .current()?
-            .filter(|root| root.root_id == intent.account.root.0)
-            .and_then(|root| root.remote)
-            .filter(|root| {
-                root.mount_id == intent.request.mount_id()
-                    && root.connection_id == intent.request.binding().connection
-            });
-        if root.is_none() {
-            return Err(captured_open::failure(Code::ConnectionChanged));
-        }
-        intent.validate_current_root(&browser)?;
-
-        let route = match &opening.route {
-            OpeningRoute::AwaitingProvider(provider) => {
-                self.process.workers.route_provider(provider)?
-            }
-            OpeningRoute::Bound(route) => self
-                .process
-                .workers
-                .route_provider(&ProviderOperation::bound(route))?,
-            OpeningRoute::AwaitingWorker(_) => self.process.workers.route(operation_key)?,
-        };
-        ensure_open_route(&route)?;
-        if route.declaration.operation_key != operation_key
-            || !route.declaration.required_authority.contains(
-                &prisena_format_plugin_contract::OperationAuthorityKindV1::CapturedCopyRead,
-            )
-            || route.declaration.local_file_read_lease.is_some()
-        {
-            return Err(captured_open::failure(Code::UnsupportedPath));
-        }
-        let request = opening
-            .capture_request
-            .clone()
-            .ok_or_else(|| captured_open::failure(Code::Protocol))?;
-        let factory = opening
-            .capture_factory
-            .clone()
-            .ok_or_else(|| captured_open::failure(Code::Protocol))?;
-        let service = self.process.capture_service()?;
-        let id = mint_private_identity("job-handle")?;
-        let job = service.reserve(
-            id.clone(),
-            self.window_id.clone(),
-            intent.clone(),
-            captured_open::CopyExecution {
-                factory,
-                cancellation: opening.capture_stop.clone().unwrap_or_default(),
-                request,
-            },
-            sink,
-        )?;
-        before_install();
-        let mut state = lock(&self.state)?;
-        let valid = !self.closed.load(Ordering::Acquire)
-            && state.openings.get(open_request_id).is_some_and(|current| {
-                current.source_reference == opening.source_reference
-                    && current.capture_job.is_none()
-                    && current
-                        .capture_stop
-                        .as_ref()
-                        .is_none_or(|stop| stop.failure().is_none())
-                    && current.prepared_sequence.is_none()
-                    && current
-                        .capture_intent
-                        .as_ref()
-                        .is_some_and(|current| Arc::ptr_eq(current, &intent))
-            });
-        if !valid {
-            job.stop(StopReason::OwnerReleased);
-            service.settled(&id);
-            return Err(captured_open::failure(Code::Canceled));
-        }
-        // Keep the same Workbench -> Browser order as source acceptance.
-        // The generation fence spans installation, including a rebind racing
-        // with route/slot preparation outside the locks.
-        let installed = intent.with_current_root(&browser, || {
-            if !self
-                .workspace
-                .current()?
-                .is_some_and(|root| root.root_id == intent.account.root.0)
-            {
-                return Err(captured_open::failure(Code::ConnectionChanged));
-            }
-            let current = state
-                .openings
-                .get_mut(open_request_id)
-                .ok_or_else(|| captured_open::failure(Code::Canceled))?;
-            current.capture_request.take();
-            current.capture_factory.take();
-            current.route = OpeningRoute::Bound(Box::new(route));
-            current.capture_job = Some(job.clone());
-            current.job_id = Some(id.clone());
-            Ok(())
-        });
-        if let Err(error) = installed {
-            job.stop(StopReason::OwnerReleased);
-            service.settled(&id);
-            return Err(error);
-        }
-        Ok(job)
-    }
-
-    /// Runs to settlement even when the Job/Window is stopped. The caller
-    /// retains this future; cancellation requests the kernel's stop handle.
-    pub async fn run_open_copy(
-        self: &Arc<Self>,
-        job: Arc<OpenCopyJob>,
-        operation_key: String,
-        private_payload: PrivateFormatPayload,
-        policy: FrozenHostJobPolicy,
-    ) -> Result<String, SelectedHostError> {
-        struct Caller {
-            owner: Arc<Workbench>,
-            job: Arc<OpenCopyJob>,
-            complete: bool,
-        }
-        impl Drop for Caller {
-            fn drop(&mut self) {
-                if !self.complete {
-                    self.job.stop(StopReason::OwnerReleased);
-                    let owner = self.owner.clone();
-                    let job = self.job.clone();
-                    tokio::task::spawn_blocking(move || owner.abandon_open_copy(&job));
-                }
-            }
-        }
-        let mut caller = Caller {
-            owner: self.clone(),
-            job: job.clone(),
-            complete: false,
-        };
-        let owner = self.clone();
-        // The process, not the invoking future, owns settlement. Dropping an
-        // invocation requests stop but never drops a pending capture future.
-        let outcome = tokio::spawn(async move {
-            owner
-                .run_owned_open_copy(job, operation_key, private_payload, policy)
-                .await
-        })
-        .await
-        .map_err(|_| captured_open::failure(crate::captured_copy::CaptureFailureCode::Protocol))?;
-        caller.complete = true;
-        outcome
-    }
-
-    async fn run_owned_open_copy(
-        self: &Arc<Self>,
-        job: Arc<OpenCopyJob>,
-        operation_key: String,
-        private_payload: PrivateFormatPayload,
-        policy: FrozenHostJobPolicy,
-    ) -> Result<String, SelectedHostError> {
-        let service = self.process.capture_service()?;
-        struct Settlement(Arc<OpenCopyService>, Arc<Workbench>, Arc<OpenCopyJob>);
-        impl Drop for Settlement {
-            fn drop(&mut self) {
-                if !self.2.handed_off() {
-                    self.1.abandon_open_copy(&self.2);
-                }
-                self.0.settled(self.2.job_id());
-            }
-        }
-        let _settlement = Settlement(service.clone(), self.clone(), job.clone());
-        let captured = job.capture(&service).await;
-        job.check()?;
-        let report = captured?;
-        let copy = report
-            .result
-            .map_err(|error| captured_open::failure(error.code()))?;
-        service.validate_quota(copy.content.length())?;
-        let workbench = self.clone();
-        let completion_job = job.clone();
-        let result = tokio::task::spawn_blocking(move || {
-            workbench.finish_open_copy(
-                &completion_job,
-                copy,
-                &operation_key,
-                private_payload,
-                policy,
-            )
-        })
-        .await
-        .map_err(|_| captured_open::failure(crate::captured_copy::CaptureFailureCode::Protocol))?;
-        if result.is_err() {
-            self.abandon_open_copy(&job);
-        }
-        result
-    }
-
-    fn finish_open_copy(
-        &self,
-        job: &OpenCopyJob,
-        copy: crate::captured_copy::CapturedCopy,
-        operation_key: &str,
-        private_payload: PrivateFormatPayload,
-        policy: FrozenHostJobPolicy,
-    ) -> Result<String, SelectedHostError> {
-        job.check()?;
-        self.ensure_open().map_err(|_| {
-            captured_open::failure(crate::captured_copy::CaptureFailureCode::Canceled)
-        })?;
-        job.intent.current()?;
-        let (open_request_id, reference, route) = {
-            let state = lock(&self.state)?;
-            let opening = state
-                .openings
-                .values()
-                .find(|record| record.job_id.as_deref() == Some(job.job_id()))
-                .ok_or_else(|| {
-                    captured_open::failure(crate::captured_copy::CaptureFailureCode::Canceled)
-                })?;
-            if state
-                .revoked_connection_revisions
-                .contains(&job.request.binding().revision)
-            {
-                return Err(captured_open::failure(
-                    crate::captured_copy::CaptureFailureCode::Revoked,
-                ));
-            }
-            let route = opening.route.bound().cloned().ok_or_else(|| {
-                captured_open::failure(crate::captured_copy::CaptureFailureCode::Protocol)
-            })?;
-            (
-                opening.open_request_id.clone(),
-                opening.source_reference.clone(),
-                route,
-            )
-        };
-        self.process
-            .workers
-            .route_provider(&ProviderOperation::bound(&route))?;
-        let (source, held) = CapturedSession::compose(job.intent.clone(), copy, reference)?;
-        let _delivery = held.delivery_lock();
-        source
-            .captured_copy_delivery_current()
-            .map_err(captured_open::delivery_failure)?;
-        let owner = owner_reference(OwnerKind::Open, &self.window_id, &open_request_id)?;
-        self.process.capture_service()?.retain_until_epoch(
-            held.clone(),
-            route.connection.clone(),
-            job.take_release_slot()?,
-        )?;
-        struct UnpublishedCopy<'a> {
-            held: &'a CapturedSession,
-            owner: OwnerReference,
-            submitted: bool,
-        }
-        impl Drop for UnpublishedCopy<'_> {
-            fn drop(&mut self) {
-                if !self.submitted {
-                    self.held.request_release(self.owner.clone(), None);
-                }
-            }
-        }
-        let mut unpublished = UnpublishedCopy {
-            held: &held,
-            owner,
-            submitted: false,
-        };
-        #[cfg(test)]
-        job.publication_hook_for_test();
-        {
-            let mut state = lock(&self.state)?;
-            job.check()?;
-            if self.closed.load(Ordering::Acquire) {
-                return Err(captured_open::failure(
-                    crate::captured_copy::CaptureFailureCode::Canceled,
-                ));
-            }
-            let opening = state
-                .openings
-                .get_mut(&open_request_id)
-                .filter(|record| record.job_id.as_deref() == Some(job.job_id()))
-                .ok_or_else(|| {
-                    captured_open::failure(crate::captured_copy::CaptureFailureCode::Canceled)
-                })?;
-            opening.source = Some(source);
-            opening.capture_session = Some(held.clone());
-        }
-        let target = FormatJobTarget::Opening {
-            open_request_id: open_request_id.clone(),
-        };
-        let sequence = self
-            .prepare_job(operation_key, &target, private_payload, policy)
-            .map_err(|error| {
-                job.check()
-                    .err()
-                    .unwrap_or_else(|| captured_open::delivery_failure(error))
-            })?;
-        {
-            let mut state = lock(&self.state)?;
-            job.check()?;
-            let record = state.prepared.get_mut(&sequence).ok_or_else(|| {
-                captured_open::failure(crate::captured_copy::CaptureFailureCode::Canceled)
-            })?;
-            record.host_job_id = job.job_id().into();
-        }
-        job.check()?;
-        let submitted = self
-            .submit_prepared(sequence)
-            .map_err(captured_open::delivery_failure)?;
-        job.hand_off();
-        unpublished.submitted = true;
-        Ok(submitted)
-    }
-
-    pub fn abandon_open_copy(&self, job: &OpenCopyJob) {
-        job.stop(StopReason::Cancelled);
-        let open_request_id = self.state.lock().ok().and_then(|state| {
-            state
-                .openings
-                .values()
-                .find(|record| record.job_id.as_deref() == Some(job.job_id()))
-                .map(|record| record.open_request_id.clone())
-        });
-        if let Some(id) = open_request_id {
-            let _ = self.close_opening(&id);
-        }
-        if !job.started()
-            && let Some(Ok(service)) = self.process.captures.get()
-        {
-            service.settled(job.job_id());
-        }
-    }
-
-    pub fn accept_remote_source(
-        &self,
-        operation_key: &str,
-        open_request_id: &str,
-        authority: Arc<SessionSourceAuthority>,
-        selection: RemoteSourceSelection,
-    ) -> Result<String, SelectedHostError> {
-        let route = self.process.workers.opening_route(operation_key)?;
-        self.accept_remote_source_routed(route, open_request_id, authority, selection)
-    }
-
-    pub fn accept_remote_source_qualified(
-        &self,
-        selection_binding: &ValidatedOperationSelection,
-        open_request_id: &str,
-        authority: Arc<SessionSourceAuthority>,
-        selection: RemoteSourceSelection,
-    ) -> Result<String, SelectedHostError> {
-        let route = self
-            .process
-            .workers
-            .opening_route_provider(ProviderOperation::verified(selection_binding))?;
-        self.accept_remote_source_routed(route, open_request_id, authority, selection)
-    }
-
-    fn accept_remote_source_routed(
-        &self,
-        route: OpeningRoute,
-        open_request_id: &str,
-        authority: Arc<SessionSourceAuthority>,
-        selection: RemoteSourceSelection,
-    ) -> Result<String, SelectedHostError> {
-        self.ensure_open()?;
-        let reference = mint_private_identity("source")?;
-        let source = DelegatedSource::remote(reference.clone(), authority, selection)?;
-        if source.connection_revision().is_some_and(|revision| {
-            lock(&self.state)
-                .ok()
-                .is_some_and(|state| state.revoked_connection_revisions.contains(revision))
-        }) {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::PermissionDenied,
-                "connection-revoked",
-            ));
-        }
-        self.install_source(open_request_id, route, source)?;
         Ok(reference)
     }
 
@@ -3140,15 +2077,6 @@ impl Workbench {
                 "open-request",
             ));
         }
-        if source
-            .connection_revision()
-            .is_some_and(|revision| state.revoked_connection_revisions.contains(revision))
-        {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::PermissionDenied,
-                "connection-revoked",
-            ));
-        }
         if self.closed.load(Ordering::Acquire)
             || state.openings.contains_key(open_request_id)
             || state
@@ -3168,16 +2096,8 @@ impl Workbench {
                 open_request_id: open_request_id.into(),
                 source_reference: source.source_reference().into(),
                 source: Some(source),
-                capture_intent: None,
-                capture_factory: None,
-                capture_stop: None,
-                capture_request: None,
-                capture_job: None,
-                capture_session: None,
-                capture_preparation: None,
                 prepared_sequence: None,
                 job_id: None,
-                hdfs_funding: None,
             },
         );
         Ok(())
@@ -3218,7 +2138,7 @@ impl Workbench {
         let state = lock(&self.state)?;
         match target {
             FormatJobTarget::Session { session_handle } => {
-                let session = state.session(session_handle).ok_or_else(|| {
+                let session = state.sessions.get(session_handle).ok_or_else(|| {
                     SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-handle")
                 })?;
                 self.process
@@ -3306,7 +2226,8 @@ impl Workbench {
             }
             FormatJobTarget::Session { session_handle } => {
                 let session_route = lock(&self.state)?
-                    .session(session_handle)
+                    .sessions
+                    .get(session_handle)
                     .ok_or_else(|| {
                         SelectedHostError::new(
                             SelectedHostErrorCode::OwnerMismatch,
@@ -3404,7 +2325,7 @@ impl Workbench {
         }
         let (session_route, target_kind) = {
             let state = lock(&self.state)?;
-            let session = state.session(session_handle).ok_or_else(|| {
+            let session = state.sessions.get(session_handle).ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-handle")
             })?;
             (session.route.clone(), session.target_kind.clone())
@@ -3471,7 +2392,7 @@ impl Workbench {
                 }
                 FormatJobTarget::Session { session_handle } => {
                     let mut state = lock(&self.state)?;
-                    let mut session = state.session_mut(session_handle).ok_or_else(|| {
+                    let session = state.sessions.get_mut(session_handle).ok_or_else(|| {
                         SelectedHostError::new(
                             SelectedHostErrorCode::OwnerMismatch,
                             "session-handle",
@@ -3507,20 +2428,6 @@ impl Workbench {
                     false,
                 ),
             };
-        if source
-            .as_ref()
-            .and_then(DelegatedSource::connection_revision)
-            .is_some_and(|revision| {
-                lock(&self.state)
-                    .ok()
-                    .is_some_and(|state| state.revoked_connection_revisions.contains(revision))
-            })
-        {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::PermissionDenied,
-                "connection-revoked",
-            ));
-        }
         let query_settings = match (&route.declaration.query, query_settings) {
             (Some(_), Some(settings)) => Some(settings),
             (Some(query), None) => Some(default_query_settings_v1(query)),
@@ -3552,7 +2459,12 @@ impl Workbench {
                         let (wire, descriptor) = prepared.into_parts();
                         (wire, Some(descriptor))
                     }
-                    None => (source.wire()?, None),
+                    None => {
+                        return Err(SelectedHostError::new(
+                            SelectedHostErrorCode::InvalidAuthority,
+                            "local-source",
+                        ));
+                    }
                 },
             ),
             _ => None,
@@ -3598,14 +2510,7 @@ impl Workbench {
                         .map(|source| source.source_reference().to_owned())
                 })
                 .flatten(),
-            connection_revision: (!opening)
-                .then(|| {
-                    source
-                        .as_ref()
-                        .and_then(DelegatedSource::connection_revision)
-                        .map(str::to_owned)
-                })
-                .flatten(),
+            connection_revision: None,
             source_authority,
             output_authority,
         };
@@ -3640,16 +2545,6 @@ impl Workbench {
                 "window-closed",
             ));
         }
-        if source
-            .as_ref()
-            .and_then(DelegatedSource::connection_revision)
-            .is_some_and(|revision| state.revoked_connection_revisions.contains(revision))
-        {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::PermissionDenied,
-                "connection-revoked",
-            ));
-        }
         if let Some(open_request_id) = open_request_id.as_deref()
             && state.openings.get(open_request_id).is_none_or(|record| {
                 record.prepared_sequence.is_some()
@@ -3674,37 +2569,12 @@ impl Workbench {
                 &authority.generation_id,
             ));
         }
-        let capture = open_request_id
-            .as_ref()
-            .and_then(|id| state.openings.get(id))
-            .and_then(|opening| opening.capture_session.clone());
-        let hdfs_funding = open_request_id
-            .as_ref()
-            .and_then(|id| state.openings.get(id))
-            .and_then(|opening| opening.hdfs_funding.clone());
-        let host_job_id = mint_private_identity("job-handle")?;
-        if let Some(funding) = &hdfs_funding {
-            let open = open_request_id.as_deref().ok_or_else(|| {
-                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "hdfs-open-funding")
-            })?;
-            let reference = source
-                .as_ref()
-                .map(DelegatedSource::source_reference)
-                .unwrap_or_default();
-            if !funding.matches_open(&self.window_id, open, reference) {
-                return Err(SelectedHostError::new(
-                    SelectedHostErrorCode::OwnerMismatch,
-                    "hdfs-open-funding",
-                ));
-            }
-            funding.prepared(sequence, &route.connection)?;
-        }
         if state
             .prepared
             .insert(
                 sequence,
                 PreparedRecord {
-                    host_job_id,
+                    host_job_id: mint_private_identity("job-handle")?,
                     route: route.clone(),
                     prepared,
                     worker_session_id,
@@ -3715,8 +2585,6 @@ impl Workbench {
                     job_policy_revision,
                     job_policy,
                     generation: generation.clone(),
-                    capture,
-                    hdfs_funding,
                 },
             )
             .is_some()
@@ -3750,38 +2618,14 @@ impl Workbench {
                     "window-closed",
                 ));
             }
-            let record = state.prepared.remove(&sequence).ok_or_else(|| {
+            state.prepared.remove(&sequence).ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "submission")
-            })?;
-            if let Err(error) = ensure_source_not_revoked(
-                record.source.as_ref(),
-                &state.revoked_connection_revisions,
-            ) {
-                Self::end_unfinished_generation(&mut state, &record);
-                return Err(error);
-            }
-            record
+            })?
         };
-        if let Some(capture) = &record.capture {
-            // Only the first Open hands the descriptor out. Published Session
-            // reads use no remote authority, even after registry changes.
-            capture.intent.current()?;
-            if let Some(source) = &record.source {
-                source.captured_copy_delivery_current()?;
-            }
-        }
-        // Independent original custody is held before a Submit can possibly
-        // leave Host and through every fallible result/record-install path.
-        // Dropping channel_job alone establishes no HDFS Source retirement.
-        let _hdfs_submission = record
-            .hdfs_funding
-            .as_ref()
-            .map(|funding| funding.begin_submission(&record.prepared, &record.route.connection))
-            .transpose()?;
         // The connection's Job channel (ADR-0168) accepts or refuses the
         // submission outright, so no outcome is left to look up.
         let channel_job = match record.route.connection.submit_on_channel(&record.prepared) {
-            Ok(channel_job) => HostJobHold::ordinary(channel_job),
+            Ok(channel_job) => Arc::new(channel_job),
             Err(error) => {
                 Self::end_unfinished_generation(&mut *lock(&self.state)?, &record);
                 // A submit the Worker left unanswered failed the connection.
@@ -3793,42 +2637,18 @@ impl Workbench {
             }
         };
         let mut state = lock(&self.state)?;
-        let revoked = record
-            .source
-            .as_ref()
-            .and_then(DelegatedSource::connection_revision)
-            .is_some_and(|revision| state.revoked_connection_revisions.contains(revision));
         let opening_closed = record
             .open_request_id
             .as_ref()
             .is_some_and(|open_request_id| !state.openings.contains_key(open_request_id));
-        let copy_stop = record
-            .open_request_id
-            .as_ref()
-            .and_then(|id| state.openings.get(id))
-            .and_then(|opening| opening.capture_job.as_ref())
-            .and_then(|job| job.check().err());
-        if let Some(error) = copy_stop {
-            drop(state);
-            drop(channel_job);
-            return Err(error);
-        }
-        if self.closed.load(Ordering::Acquire) || revoked || opening_closed {
+        if self.closed.load(Ordering::Acquire) || opening_closed {
             Self::end_unfinished_generation(&mut state, &record);
             drop(state);
             // Dropping the unrecorded handle releases its Job.
             drop(channel_job);
             return Err(SelectedHostError::new(
-                if revoked {
-                    SelectedHostErrorCode::PermissionDenied
-                } else {
-                    SelectedHostErrorCode::InvalidState
-                },
-                if revoked {
-                    "connection-revoked"
-                } else {
-                    "window-closed"
-                },
+                SelectedHostErrorCode::InvalidState,
+                "window-closed",
             ));
         }
         let worker_id = channel_job.job().job_id.clone();
@@ -3896,11 +2716,11 @@ impl Workbench {
         let records = match self
             .ensure_open()
             .and_then(|()| lock(&self.state))
-            .and_then(|state| {
+            .map(|state| {
                 job_ids
                     .iter()
-                    .map(|job_id| state.job(job_id).map(|job| job.copy_for(self)).transpose())
-                    .collect::<Result<Vec<_>, SelectedHostError>>()
+                    .map(|job_id| state.jobs.get(job_id).cloned())
+                    .collect::<Vec<_>>()
             }) {
             Ok(records) => records,
             Err(error) => return job_ids.iter().map(|_| Err(error.clone())).collect(),
@@ -3941,19 +2761,16 @@ impl Workbench {
                 "window-closed",
             ));
         }
-        if !state.job_contains(job_id)
-            || record
-                .source
-                .as_ref()
-                .and_then(DelegatedSource::connection_revision)
-                .is_some_and(|revision| state.revoked_connection_revisions.contains(revision))
-        {
+        if !state.jobs.contains_key(job_id) {
             return Err(SelectedHostError::new(
                 SelectedHostErrorCode::PermissionDenied,
                 "source-fenced",
             ));
         }
-        let mut job = state.job_mut(job_id).expect("Job presence was checked");
+        let job = state
+            .jobs
+            .get_mut(job_id)
+            .expect("Job presence was checked");
         let snapshot = generation_worker_loss_snapshot(
             job.last_snapshot.as_ref(),
             job.generation_publication_fenced,
@@ -3961,7 +2778,6 @@ impl Workbench {
         );
         job.settled = true;
         job.last_snapshot = Some(snapshot.clone());
-        drop(job);
         if record.generation.as_ref().is_some_and(|generation| {
             state.unfinished_generation.as_deref() == Some(generation.generation_id.as_str())
         }) {
@@ -3986,20 +2802,14 @@ impl Workbench {
                 "window-closed",
             ));
         }
-        if !state.job_contains(job_id)
-            || record
-                .source
-                .as_ref()
-                .and_then(DelegatedSource::connection_revision)
-                .is_some_and(|revision| state.revoked_connection_revisions.contains(revision))
-        {
+        if !state.jobs.contains_key(job_id) {
             return Err(SelectedHostError::new(
                 SelectedHostErrorCode::PermissionDenied,
                 "source-fenced",
             ));
         }
         if let Some(snapshot) = &snapshot
-            && let Some(mut job) = state.job_mut(job_id)
+            && let Some(job) = state.jobs.get_mut(job_id)
         {
             job.observe(snapshot);
         }
@@ -4023,7 +2833,7 @@ impl Workbench {
     /// tracks the Job.
     pub fn job_worker(&self, job_id: &str) -> Option<WorkerPresentationBinding> {
         let state = self.state.lock().ok()?;
-        state.job(job_id).map(|job| job.route.worker.clone())
+        state.jobs.get(job_id).map(|job| job.route.worker.clone())
     }
 
     /// What wakes a watch of this Window's Jobs on `worker`: the count of
@@ -4033,20 +2843,15 @@ impl Workbench {
     pub fn worker_job_changes(
         &self,
         worker: &WorkerPresentationBinding,
-    ) -> Option<prisena_format_plugin_host::NativeJobChangesReceiver> {
+    ) -> Option<tokio::sync::watch::Receiver<u64>> {
         let state = self.state.lock().ok()?;
         state
-            .jobs()
-            .find_map(|job| {
-                (&job.route.worker == worker).then(|| job.route.connection.job_changes())
-            })
-            .or_else(|| {
-                state
-                    .prepared
-                    .values()
-                    .find(|record| &record.route.worker == worker)
-                    .map(|record| record.route.connection.job_changes())
-            })
+            .jobs
+            .values()
+            .map(|job| &job.route)
+            .chain(state.prepared.values().map(|record| &record.route))
+            .find(|route| &route.worker == worker)
+            .map(|route| route.connection.job_changes())
     }
 
     /// Cumulative two-lane socket bytes of the owning plugin process. A
@@ -4057,7 +2862,7 @@ impl Workbench {
         job_id: &str,
     ) -> Result<Option<(String, WorkerWireCounts)>, SelectedHostError> {
         self.ensure_open()?;
-        Ok(lock(&self.state)?.job(job_id).map(|job| {
+        Ok(lock(&self.state)?.jobs.get(job_id).map(|job| {
             (
                 job.route.worker.worker_group_id.clone(),
                 job.route.connection.wire_counts(),
@@ -4065,252 +2870,16 @@ impl Workbench {
         }))
     }
 
-    pub fn begin_credential_resolution(
-        &self,
-        job_id: &str,
-    ) -> Result<Option<PendingCredentialResolution>, SelectedHostError> {
-        let Some(snapshot) = self.poll_job(job_id)? else {
-            return Ok(None);
-        };
-        self.credential_resolution_for(job_id, &snapshot)
-    }
-
-    /// The current credential request one reading of `job_id` carries, claimed
-    /// once per readiness nonce. Old or already answered readings are `None`.
-    pub fn credential_resolution_for(
-        &self,
-        job_id: &str,
-        snapshot: &JobSnapshot,
-    ) -> Result<Option<PendingCredentialResolution>, SelectedHostError> {
-        let Some(request) = snapshot.credential_request.clone() else {
-            return Ok(None);
-        };
-        let readiness_nonce = request
-            .readiness_nonce
-            .filter(|value| valid_id(value))
-            .ok_or_else(|| {
-                SelectedHostError::new(SelectedHostErrorCode::InvalidIdentity, "credential-ready")
-            })?;
-        let source_reference = request
-            .source_reference
-            .filter(|value| valid_id(value))
-            .ok_or_else(|| {
-                SelectedHostError::new(SelectedHostErrorCode::InvalidIdentity, "source-reference")
-            })?;
-        let connection_revision = request
-            .connection_revision
-            .filter(|value| valid_id(value))
-            .ok_or_else(|| {
-                SelectedHostError::new(
-                    SelectedHostErrorCode::InvalidIdentity,
-                    "connection-revision",
-                )
-            })?;
-        let mut state = lock(&self.state)?;
-        if self.closed.load(Ordering::Acquire)
-            || state
-                .revoked_connection_revisions
-                .contains(&connection_revision)
-        {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::PermissionDenied,
-                "connection-revoked",
-            ));
-        }
-        let mut job = state.job_mut(job_id).ok_or_else(|| {
-            SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "credential-job")
-        })?;
-        let source = job.source.as_ref().ok_or_else(|| {
-            SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "credential-source")
-        })?;
-        if source.source_reference() != source_reference
-            || source.connection_revision() != Some(connection_revision.as_str())
-        {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::OwnerMismatch,
-                "credential-source",
-            ));
-        }
-        if job.credential_readiness.claimed(&readiness_nonce)
-            || job
-                .channel_job
-                .snapshot()
-                .and_then(|snapshot| snapshot.credential_request)
-                .and_then(|request| request.readiness_nonce)
-                .as_deref()
-                != Some(readiness_nonce.as_str())
-        {
-            return Ok(None);
-        }
-        let intent = source.credential_intent().ok_or_else(|| {
-            SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "credential-source")
-        })?;
-        job.credential_readiness = CredentialReadiness::Resolving(readiness_nonce.clone());
-        Ok(Some(PendingCredentialResolution {
-            job_id: job_id.into(),
-            worker_job_id: job.worker_job_id.clone(),
-            readiness_nonce,
-            source_reference,
-            connection_revision,
-            intent,
-            route: job.route.clone(),
-        }))
-    }
-
-    pub fn supply_resolved_credentials(
-        &self,
-        pending: PendingCredentialResolution,
-        lease: AccessLease,
-    ) -> Result<AckDisposition, SelectedHostError> {
-        let source = self.validate_pending_credential(&pending)?;
-        let resolved = source.resolve_credential(&lease)?;
-        self.supply_credential_request(
-            pending,
-            CredentialAvailability::Available,
-            Some(resolved),
-            None,
-        )
-    }
-
-    pub fn supply_unavailable_credentials(
-        &self,
-        pending: PendingCredentialResolution,
-        unavailable_code: &str,
-    ) -> Result<AckDisposition, SelectedHostError> {
-        if !valid_id(unavailable_code) {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::InvalidIdentity,
-                "credential-availability",
-            ));
-        }
-        self.validate_pending_credential(&pending)?;
-        self.supply_credential_request(
-            pending,
-            CredentialAvailability::Unavailable,
-            None,
-            Some(unavailable_code.into()),
-        )
-    }
-
-    fn validate_pending_credential(
-        &self,
-        pending: &PendingCredentialResolution,
-    ) -> Result<DelegatedSource, SelectedHostError> {
-        self.ensure_open()?;
-        let state = lock(&self.state)?;
-        if state
-            .revoked_connection_revisions
-            .contains(&pending.connection_revision)
-        {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::PermissionDenied,
-                "connection-revoked",
-            ));
-        }
-        let job = state.job(&pending.job_id).ok_or_else(|| {
-            SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "credential-job")
-        })?;
-        if !same_worker_epoch(&job.route, &pending.route)
-            || job.worker_job_id != pending.worker_job_id
-            || job.credential_readiness.resolving_nonce() != Some(pending.readiness_nonce.as_str())
-        {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::OwnerMismatch,
-                "credential-readiness",
-            ));
-        }
-        let source = job.source.clone().ok_or_else(|| {
-            SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "credential-source")
-        })?;
-        if source.source_reference() != pending.source_reference
-            || source.connection_revision() != Some(pending.connection_revision.as_str())
-        {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::OwnerMismatch,
-                "credential-source",
-            ));
-        }
-        Ok(source)
-    }
-
-    fn supply_credential_request(
-        &self,
-        pending: PendingCredentialResolution,
-        availability: CredentialAvailability,
-        resolved: Option<ResolvedCredential>,
-        unavailable_code: Option<String>,
-    ) -> Result<AckDisposition, SelectedHostError> {
-        self.validate_pending_credential(&pending)?;
-        let request = SupplyCredentialsRequest {
-            context: None,
-            job: Some(JobReference {
-                job_id: Some(pending.worker_job_id.clone()),
-            }),
-            readiness_nonce: Some(pending.readiness_nonce.clone()),
-            source_reference: Some(pending.source_reference.clone()),
-            connection_revision: Some(pending.connection_revision.clone()),
-            credential_generation: (availability == CredentialAvailability::Available)
-                .then(|| mint_private_identity("generation"))
-                .transpose()?,
-            availability: availability as i32,
-            material: resolved.map(|resolved| resolved.material),
-            unavailable_code,
-        };
-        let record = lock(&self.state)?
-            .job(&pending.job_id)
-            .map(|job| job.copy_for(self))
-            .transpose()?
-            .ok_or_else(|| {
-                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "credential-job")
-            })?;
-        let disposition = record.channel_job.supply_credentials(request)?;
-        let mut state = lock(&self.state)?;
-        if self.closed.load(Ordering::Acquire) {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::InvalidState,
-                "window-closed",
-            ));
-        }
-        if state
-            .revoked_connection_revisions
-            .contains(&pending.connection_revision)
-        {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::PermissionDenied,
-                "connection-revoked",
-            ));
-        }
-        if let Some(mut job) = state.job_mut(&pending.job_id)
-            && job.credential_readiness.resolving_nonce() == Some(pending.readiness_nonce.as_str())
-        {
-            job.credential_readiness = CredentialReadiness::Answered(pending.readiness_nonce);
-        }
-        Ok(disposition)
-    }
-
     pub fn cancel_job(&self, job_id: &str) -> Result<AckDisposition, SelectedHostError> {
-        {
-            let state = lock(&self.state)?;
-            if !state.job_contains(job_id)
-                && let Some(copy) = state
-                    .openings
-                    .values()
-                    .filter_map(|record| record.capture_job.as_ref())
-                    .find(|job| job.job_id() == job_id && !job.handed_off())
-            {
-                copy.stop(StopReason::Cancelled);
-                return Ok(AckDisposition::Accepted);
-            }
-        }
         let record = lock(&self.state)?
-            .job(job_id)
-            .map(|job| job.copy_for(self))
-            .transpose()?
+            .jobs
+            .get(job_id)
+            .cloned()
             .ok_or_else(|| SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job"))?;
         let disposition = record.channel_job.cancel()?;
         if disposition == AckDisposition::Fenced && record.generation.is_some() {
             let mut state = lock(&self.state)?;
-            if let Some(mut job) = state.job_mut(job_id) {
+            if let Some(job) = state.jobs.get_mut(job_id) {
                 job.generation_publication_fenced = true;
             }
         }
@@ -4335,56 +2904,23 @@ impl Workbench {
         now: Instant,
     ) -> Result<usize, SelectedHostError> {
         let mut state = lock(&self.state)?;
-        let before = state.job_count();
-        let unattached = state
-            .openings
-            .iter()
-            .filter(|(_, opening)| opening.capture_intent.is_some())
-            .map(|(id, _)| id.clone())
-            .collect::<BTreeSet<_>>();
-        let mut copies = Vec::new();
-        state.jobs.retain(|_, job| {
-            let keep = job.route.worker != *worker || !job.settled_at(now);
-            if !keep
-                && job
-                    .open_request_id
-                    .as_ref()
-                    .is_some_and(|id| unattached.contains(id))
-                && job.capture.is_some()
-            {
-                copies.push(job.clone());
-            }
-            keep
-        });
-        let mut forgotten = before - state.job_count();
-        drop(state);
-        for job in copies {
-            self.release_unattached_copy(job);
-        }
-        forgotten += self.forget_native_settled_jobs(Some(worker), now)?;
-        Ok(forgotten)
+        let before = state.jobs.len();
+        state
+            .jobs
+            .retain(|_, job| job.route.worker != *worker || !job.settled_at(now));
+        Ok(before - state.jobs.len())
     }
 
     pub fn fetch_result(&self, job_id: &str) -> Result<Option<HostJobResult>, SelectedHostError> {
         self.ensure_open()?;
-        if lock(&self.state)?.requires_native_output_custody(job_id) {
-            return Err(hdfs_open_funding::native_scalar_error(
-                SelectedHostErrorCode::InvalidAuthority,
-            ));
-        }
-
         {
             let state = lock(&self.state)?;
-            if state.job(job_id).is_some_and(|job| job.result_settled) {
+            if state.jobs.get(job_id).is_some_and(|job| job.result_settled) {
                 return Ok(None);
             }
-            if let Some(job) = state.job(job_id)
+            if let Some(job) = state.jobs.get(job_id)
                 && let Some(result) = &job.fetched_result
             {
-                ensure_source_not_revoked(
-                    job.source.as_ref(),
-                    &state.revoked_connection_revisions,
-                )?;
                 return Ok(Some(result.clone()));
             }
         }
@@ -4395,9 +2931,9 @@ impl Workbench {
             return Ok(None);
         };
         let record = lock(&self.state)?
-            .job(job_id)
-            .map(|job| job.copy_for(self))
-            .transpose()?
+            .jobs
+            .get(job_id)
+            .cloned()
             .ok_or_else(|| SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job"))?;
         if record.route.declaration.class == OperationClassV1::Generation
             && prisena_format_plugin_contract::grpc_wire::GenerationOutputDisposition::try_from(
@@ -4443,47 +2979,34 @@ impl Workbench {
             .map_err(|_| worker_identity_failure(&record.route, "worker-result-reference"))?;
         let mut state = lock(&self.state)?;
         if state.settlement_receipts.entries.contains_key(job_id)
-            || state.job(job_id).is_some_and(|job| job.result_settled)
+            || state.jobs.get(job_id).is_some_and(|job| job.result_settled)
         {
             // A fetch that started before settlement cannot reinstall bytes
             // after the receiving owner has acknowledged them.
             return Ok(None);
         }
-        let source_revoked = record
-            .source
-            .as_ref()
-            .and_then(DelegatedSource::connection_revision)
-            .is_some_and(|revision| state.revoked_connection_revisions.contains(revision));
         let opening_closed = record.route.declaration.class == OperationClassV1::Open
             && ensure_live_opening(&state, &record, job_id).is_err();
-        if self.closed.load(Ordering::Acquire)
-            || source_revoked
-            || opening_closed
-            || !state.job_contains(job_id)
+        if self.closed.load(Ordering::Acquire) || opening_closed || !state.jobs.contains_key(job_id)
         {
             if let Some(session_id) = published_session_id.as_deref() {
                 remove_pending_publication(&mut state, &record.route, session_id, job_id);
             }
             drop(state);
-            let channel_job = record.channel_job.clone();
+            let channel_job = Arc::clone(&record.channel_job);
             let reference = result.reference.clone();
             std::thread::spawn(move || {
                 let _ = channel_job.discard_result(reference);
             });
             return Err(SelectedHostError::new(
-                if source_revoked {
-                    SelectedHostErrorCode::PermissionDenied
-                } else {
-                    SelectedHostErrorCode::InvalidState
-                },
-                if source_revoked {
-                    "connection-revoked"
-                } else {
-                    "opening-closed"
-                },
+                SelectedHostErrorCode::InvalidState,
+                "opening-closed",
             ));
         }
-        let mut job = state.job_mut(job_id).expect("Job presence was checked");
+        let job = state
+            .jobs
+            .get_mut(job_id)
+            .expect("Job presence was checked");
         if job.result_settled {
             return Ok(None);
         }
@@ -4517,7 +3040,7 @@ impl Workbench {
         self.ensure_open()?;
         let validated = {
             let state = lock(&self.state)?;
-            let Some(job) = state.job(job_id) else {
+            let Some(job) = state.jobs.get(job_id) else {
                 return Ok(None);
             };
             if job.result_settled || job.settlement_in_flight {
@@ -4537,13 +3060,13 @@ impl Workbench {
         }
         let (route, reference, worker_job_id) = {
             let mut state = lock(&self.state)?;
-            let Some(job) = state.job(job_id) else {
+            let Some(job) = state.jobs.get(job_id) else {
                 return Ok(None);
             };
             if job.result_settled || job.settlement_in_flight {
                 return Ok(None);
             }
-            ensure_source_not_revoked(job.source.as_ref(), &state.revoked_connection_revisions)?;
+
             let reference = job
                 .fetched_result
                 .as_ref()
@@ -4557,8 +3080,10 @@ impl Workbench {
             let segment = reference.evidence_segment.clone().ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::InvalidState, "evidence-segment")
             })?;
-            drop(job);
-            let mut job = state.job_mut(job_id).expect("Job presence was checked");
+            let job = state
+                .jobs
+                .get_mut(job_id)
+                .expect("Job presence was checked");
             let delivery = job
                 .evidence
                 .get_or_insert_with(|| EvidenceDelivery::new(segment));
@@ -4579,11 +3104,7 @@ impl Workbench {
         };
         let fetched = route.connection.fetch_evidence_chunk(reference, ordinal);
         let mut state = lock(&self.state)?;
-        let source_revoked = state.job(job_id).is_some_and(|job| {
-            ensure_source_not_revoked(job.source.as_ref(), &state.revoked_connection_revisions)
-                .is_err()
-        });
-        let Some(mut job) = state.job_mut(job_id) else {
+        let Some(job) = state.jobs.get_mut(job_id) else {
             return Ok(None);
         };
         let settled = job.result_settled || job.settlement_in_flight;
@@ -4596,14 +3117,7 @@ impl Workbench {
             return Ok(None);
         }
         let bytes = match fetched {
-            Ok(bytes) if !source_revoked => bytes,
-            Ok(_) => {
-                delivery.interrupted = true;
-                return Err(SelectedHostError::new(
-                    SelectedHostErrorCode::PermissionDenied,
-                    "connection-revoked",
-                ));
-            }
+            Ok(bytes) => bytes,
             Err(error) => {
                 delivery.interrupted = true;
                 return Err(error.into());
@@ -4612,7 +3126,6 @@ impl Workbench {
         let final_chunk = match delivery.accept(&bytes) {
             Ok(final_chunk) => final_chunk,
             Err(EvidenceDeliveryFault::SegmentMismatch) => {
-                drop(job);
                 drop(state);
                 return Err(worker_identity_failure(&route, "worker-evidence-segment"));
             }
@@ -4628,14 +3141,9 @@ impl Workbench {
 
     pub fn validate_fetched_result(&self, job_id: &str) -> Result<(), SelectedHostError> {
         let mut state = lock(&self.state)?;
-        let source = state
-            .job(job_id)
-            .ok_or_else(|| SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job"))?
-            .source
-            .clone();
-        ensure_source_not_revoked(source.as_ref(), &state.revoked_connection_revisions)?;
         let job = state
-            .job(job_id)
+            .jobs
+            .get(job_id)
             .ok_or_else(|| SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job"))?;
         let result = job.fetched_result.as_ref().ok_or_else(|| {
             SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "result-not-fetched")
@@ -4650,7 +3158,7 @@ impl Workbench {
             let session_handle = job.session_handle.as_deref().ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "query-session")
             })?;
-            let session = state.session(session_handle).ok_or_else(|| {
+            let session = state.sessions.get(session_handle).ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-handle")
             })?;
             if !same_worker_epoch(&session.route, &job.route)
@@ -4763,9 +3271,9 @@ impl Workbench {
                 "unexpected-generation-result",
             ));
         }
-        drop(job);
         state
-            .job_mut(job_id)
+            .jobs
+            .get_mut(job_id)
             .expect("Job presence was checked")
             .result_validated = true;
         Ok(())
@@ -4790,12 +3298,6 @@ impl Workbench {
         acknowledge: bool,
     ) -> Result<FormatResultReceipt, SelectedHostError> {
         self.ensure_open()?;
-        if lock(&self.state)?.requires_native_output_custody(job_id) {
-            return Err(hdfs_open_funding::native_scalar_error(
-                SelectedHostErrorCode::InvalidAuthority,
-            ));
-        }
-
         let reference = {
             let mut state = lock(&self.state)?;
             if let Some(receipt) =
@@ -4803,7 +3305,7 @@ impl Workbench {
             {
                 return Ok(receipt);
             }
-            let Some(job) = state.job(job_id) else {
+            let Some(job) = state.jobs.get(job_id) else {
                 return Ok(unavailable_receipt());
             };
             if job.result_settled {
@@ -4835,12 +3337,6 @@ impl Workbench {
         acknowledge: bool,
     ) -> Result<FormatResultReceipt, SelectedHostError> {
         self.ensure_open()?;
-        if lock(&self.state)?.requires_native_output_custody(job_id) {
-            return Err(hdfs_open_funding::native_scalar_error(
-                SelectedHostErrorCode::InvalidAuthority,
-            ));
-        }
-
         let gate = {
             let mut state = lock(&self.state)?;
             if let Some(receipt) = cached_settlement(
@@ -4852,13 +3348,13 @@ impl Workbench {
             )? {
                 return Ok(receipt);
             }
-            let Some(job) = state.job(job_id) else {
+            let Some(job) = state.jobs.get(job_id) else {
                 return Ok(unavailable_receipt());
             };
             Arc::clone(&job.settlement_gate)
         };
         let _settling = lock(&gate)?;
-        let connection_revision = {
+        {
             let mut state = lock(&self.state)?;
             if let Some(receipt) = cached_settlement(
                 &mut state,
@@ -4869,26 +3365,20 @@ impl Workbench {
             )? {
                 return Ok(receipt);
             }
-            let Some(job) = state.job(job_id) else {
+            let Some(job) = state.jobs.get(job_id) else {
                 return Ok(unavailable_receipt());
             };
             if job.result_settled {
                 return Ok(unavailable_receipt());
             }
-            validate_worker_result_reference(&job, &reference)?;
-            ensure_source_not_revoked(job.source.as_ref(), &state.revoked_connection_revisions)?;
-            let revision = job
-                .source
-                .as_ref()
-                .and_then(DelegatedSource::connection_revision)
-                .map(str::to_owned);
-            drop(job);
+            validate_worker_result_reference(job, &reference)?;
+
             state
-                .job_mut(job_id)
+                .jobs
+                .get_mut(job_id)
                 .expect("Job was checked")
                 .settlement_in_flight = true;
-            revision
-        };
+        }
         let outcome = if acknowledge {
             self.accept_decoded_result_native(job_id, reference.clone())
         } else {
@@ -4900,7 +3390,7 @@ impl Workbench {
                 })
         };
         let mut state = lock(&self.state)?;
-        if let Some(mut job) = state.job_mut(job_id) {
+        if let Some(job) = state.jobs.get_mut(job_id) {
             job.settlement_in_flight = false
         }
         let receipt = outcome?;
@@ -4912,20 +3402,18 @@ impl Workbench {
         // step records the committed outcome; a new receipt-replay request
         // performs its own current revocation check in cached_settlement.
         let identity = SettledResultIdentity::of(&reference);
-        let accounted_bytes =
-            settlement_metadata_bytes(job_id, &identity, &receipt, connection_revision.as_deref());
+        let accounted_bytes = settlement_metadata_bytes(job_id, &identity, &receipt);
         state.settlement_receipts.insert(
             job_id.into(),
             SettledResult {
                 identity,
                 acknowledge,
                 receipt: receipt.clone(),
-                connection_revision,
                 settled_at: Instant::now(),
                 accounted_bytes,
             },
         );
-        if let Some(mut job) = state.job_mut(job_id) {
+        if let Some(job) = state.jobs.get_mut(job_id) {
             job.fetched_result = None;
             job.evidence = None;
             job.result_validated = false;
@@ -4943,7 +3431,8 @@ impl Workbench {
         reference: ResultReference,
     ) -> Result<FormatResultReceipt, SelectedHostError> {
         let class = lock(&self.state)?
-            .job(job_id)
+            .jobs
+            .get(job_id)
             .map(|job| job.route.declaration.class)
             .ok_or_else(|| SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job"))?;
         if class == OperationClassV1::Open {
@@ -4976,13 +3465,9 @@ impl Workbench {
                 {
                     Some(current.binding.clone())
                 } else {
-                    let job = state
-                        .job(job_id)
-                        .map(|job| job.copy_for(self))
-                        .transpose()?
-                        .ok_or_else(|| {
-                            SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job")
-                        })?;
+                    let job = state.jobs.get(job_id).cloned().ok_or_else(|| {
+                        SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job")
+                    })?;
                     let result = job.fetched_result.as_ref().ok_or_else(|| {
                         SelectedHostError::new(
                             SelectedHostErrorCode::OwnerMismatch,
@@ -5042,14 +3527,10 @@ impl Workbench {
         self.ensure_open()?;
         let (record, worker_session_id, session_handle) = {
             let mut state = lock(&self.state)?;
-            let record = state
-                .job(job_id)
-                .map(|job| job.copy_for(self))
-                .transpose()?
-                .ok_or_else(|| {
-                    SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job")
-                })?;
-            if let Some(session) = state.sessions().find(|session| {
+            let record = state.jobs.get(job_id).cloned().ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job")
+            })?;
+            if let Some(session) = state.sessions.values().find(|session| {
                 session.opening_job_id == job_id && same_worker_epoch(&session.route, &record.route)
             }) {
                 if session.route.declaration.class != OperationClassV1::Open {
@@ -5070,7 +3551,7 @@ impl Workbench {
                     "open-attachment",
                 ));
             }
-            ensure_source_not_revoked(record.source.as_ref(), &state.revoked_connection_revisions)?;
+
             ensure_live_opening(&state, &record, job_id)?;
             let result = record.fetched_result.as_ref().ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "result-not-fetched")
@@ -5094,14 +3575,16 @@ impl Workbench {
                 })?;
             reserve_pending_publication(&mut state, &record.route, &worker_session_id, job_id)?;
             let session_handle = match state
-                .job(job_id)
+                .jobs
+                .get(job_id)
                 .and_then(|job| job.pending_session_handle.clone())
             {
                 Some(handle) => handle,
                 None => {
                     let handle = mint_private_identity("session-handle")?;
                     state
-                        .job_mut(job_id)
+                        .jobs
+                        .get_mut(job_id)
                         .expect("Job presence was checked")
                         .pending_session_handle = Some(handle.clone());
                     handle
@@ -5117,7 +3600,7 @@ impl Workbench {
         ) {
             let mut state = lock(&self.state)?;
             remove_pending_publication(&mut state, &record.route, &worker_session_id, job_id);
-            if let Some(mut job) = state.job_mut(job_id) {
+            if let Some(job) = state.jobs.get_mut(job_id) {
                 job.pending_session_handle = None;
             }
             return Ok(FormatResultReceipt {
@@ -5130,7 +3613,7 @@ impl Workbench {
         let mut release_new_session = false;
         let attachment = {
             let mut state = lock(&self.state)?;
-            if let Some(session) = state.sessions().find(|session| {
+            if let Some(session) = state.sessions.values().find(|session| {
                 session.opening_job_id == job_id && same_worker_epoch(&session.route, &record.route)
             }) {
                 return Ok(FormatResultReceipt {
@@ -5142,7 +3625,8 @@ impl Workbench {
             let opening = record
                 .open_request_id
                 .as_ref()
-                .and_then(|open_request_id| state.openings.get(open_request_id));
+                .and_then(|open_request_id| state.openings.get(open_request_id))
+                .cloned();
             let valid_destination = !self.closed.load(Ordering::Acquire)
                 && opening.as_ref().is_some_and(|opening| {
                     opening.job_id.as_deref() == Some(job_id)
@@ -5151,22 +3635,15 @@ impl Workbench {
                             source.source_reference() == opening.source_reference
                         })
                 })
-                && state.job(job_id).is_some_and(|job| {
+                && state.jobs.get(job_id).is_some_and(|job| {
                     job.pending_session_handle.as_deref() == Some(session_handle.as_str())
-                })
-                && !state.revoked_connection_revisions.contains(
-                    record
-                        .source
-                        .as_ref()
-                        .and_then(DelegatedSource::connection_revision)
-                        .unwrap_or_default(),
-                );
+                });
             if !valid_destination
-                || state.session_contains(&session_handle)
+                || state.sessions.contains_key(&session_handle)
                 || session_identity_conflicts(&state, &record.route, &worker_session_id, job_id)
             {
                 remove_pending_publication(&mut state, &record.route, &worker_session_id, job_id);
-                if let Some(mut job) = state.job_mut(job_id) {
+                if let Some(job) = state.jobs.get_mut(job_id) {
                     job.pending_session_handle = None;
                 }
                 release_new_session = true;
@@ -5178,69 +3655,43 @@ impl Workbench {
                         "published-source",
                     )
                 })?;
-                let native_session_payment = record.prepay_native_session(
-                    self,
-                    &worker_session_id,
-                    &session_handle,
-                    job_id,
-                )?;
                 let attachment = HostSessionAttachment {
                     session_handle: session_handle.clone(),
                     worker: record.route.worker.clone(),
                     source_reference: source.source_reference().into(),
-                    source_access: record
-                        .capture
-                        .as_ref()
-                        .map_or(HostSessionSourceAccess::Direct, |capture| {
-                            capture.source_access()
-                        }),
+                    source_access: HostSessionSourceAccess::Direct,
                 };
-                let session_record = SessionRecord {
-                    target_kind: record
-                        .route
-                        .declaration
-                        .opened_target_kind
-                        .clone()
-                        .ok_or_else(|| {
-                            SelectedHostError::new(
-                                SelectedHostErrorCode::InvalidCatalog,
-                                "open-target-kind",
-                            )
-                        })?,
-                    route: record.route.clone(),
-                    worker_session_id: worker_session_id.clone(),
-                    opening_job_id: job_id.into(),
-                    source,
-                    capture: record.capture.clone(),
-                    native_open_job: native_session_payment
-                        .as_ref()
-                        .map(|_| record.channel_job.clone()),
-                    hdfs_funding: record.hdfs_funding.clone(),
-                    presentation: SessionPresentationRecord {
-                        attachment: attachment.clone(),
-                        state: SessionPresentationState::Live,
-                        file_references: 1,
-                        run_references: 0,
+                state.sessions.insert(
+                    session_handle.clone(),
+                    SessionRecord {
+                        target_kind: record
+                            .route
+                            .declaration
+                            .opened_target_kind
+                            .clone()
+                            .ok_or_else(|| {
+                                SelectedHostError::new(
+                                    SelectedHostErrorCode::InvalidCatalog,
+                                    "open-target-kind",
+                                )
+                            })?,
+                        route: record.route.clone(),
+                        worker_session_id: worker_session_id.clone(),
+                        opening_job_id: job_id.into(),
+                        source,
+                        presentation: SessionPresentationRecord {
+                            attachment: attachment.clone(),
+                            state: SessionPresentationState::Live,
+                            file_references: 1,
+                            run_references: 0,
+                        },
                     },
-                };
-                let native_attached = if let Some((funding, payment)) = native_session_payment {
-                    funding.install_native_session(
-                        session_handle.clone(),
-                        session_record,
-                        payment,
-                    )?;
-                    true
-                } else {
-                    state
-                        .sessions
-                        .insert(session_handle.clone(), session_record);
-                    false
-                };
-                if let Some(mut job) = state.job_mut(job_id) {
+                );
+                if let Some(job) = state.jobs.get_mut(job_id) {
                     job.result_validated = true;
                 }
                 remove_pending_publication(&mut state, &record.route, &worker_session_id, job_id);
-                if !native_attached && let Some(open_request_id) = &record.open_request_id {
+                if let Some(open_request_id) = &record.open_request_id {
                     state.openings.remove(open_request_id);
                 }
                 Some(attachment)
@@ -5271,19 +3722,15 @@ impl Workbench {
     ) -> Result<AckDisposition, SelectedHostError> {
         self.ensure_open()?;
         let record = lock(&self.state)?
-            .job(job_id)
-            .map(|job| job.copy_for(self))
-            .transpose()?
+            .jobs
+            .get(job_id)
+            .cloned()
             .ok_or_else(|| SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job"))?;
         if record.route.declaration.class == OperationClassV1::Open {
             return Err(SelectedHostError::new(
                 SelectedHostErrorCode::InvalidState,
                 "open-attachment-required",
             ));
-        }
-        {
-            let state = lock(&self.state)?;
-            ensure_source_not_revoked(record.source.as_ref(), &state.revoked_connection_revisions)?;
         }
         if !record.result_validated
             || record
@@ -5300,7 +3747,7 @@ impl Workbench {
             (&record.session_handle, &record.worker_session_id)
         {
             let state = lock(&self.state)?;
-            let session = state.session(session_handle).ok_or_else(|| {
+            let session = state.sessions.get(session_handle).ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-handle")
             })?;
             if session.worker_session_id != *worker_session_id
@@ -5319,10 +3766,6 @@ impl Workbench {
                 "window-closed",
             ));
         }
-        {
-            let state = lock(&self.state)?;
-            ensure_source_not_revoked(record.source.as_ref(), &state.revoked_connection_revisions)?;
-        }
         if matches!(
             disposition,
             AckDisposition::Discarded | AckDisposition::Unavailable
@@ -5334,7 +3777,7 @@ impl Workbench {
                     "window-closed",
                 ));
             }
-            if let Some(mut job) = state.job_mut(job_id) {
+            if let Some(job) = state.jobs.get_mut(job_id) {
                 job.fetched_result = None;
                 job.evidence = None;
                 job.result_validated = false;
@@ -5359,9 +3802,9 @@ impl Workbench {
     ) -> Result<AckDisposition, SelectedHostError> {
         self.ensure_open()?;
         let record = lock(&self.state)?
-            .job(job_id)
-            .map(|job| job.copy_for(self))
-            .transpose()?
+            .jobs
+            .get(job_id)
+            .cloned()
             .ok_or_else(|| SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job"))?;
         validate_worker_result_reference(&record, &reference)?;
         let published_session_id = reference
@@ -5393,7 +3836,7 @@ impl Workbench {
                     "window-closed",
                 ));
             }
-            if let Some(mut job) = state.job_mut(job_id) {
+            if let Some(job) = state.jobs.get_mut(job_id) {
                 job.fetched_result = None;
                 job.evidence = None;
                 job.result_validated = false;
@@ -5402,116 +3845,6 @@ impl Workbench {
         Ok(disposition)
     }
 
-    /// Stage-F retained metadata only on the existing paid blocking runner.
-    pub fn project_retained_native(
-        &self,
-        current: PreparedRetainedProjectionIngress,
-        context: &crate::connection_registry::hdfs_access::NativeRetainedBlockingContext<'_>,
-    ) -> NativeRetainedDispatchOutcome {
-        let reject = |current, error| {
-            NativeRetainedDispatchOutcome::from_error(NativeErrorRefused::before_dispatch(
-                current, error,
-            ))
-        };
-        if context.checkpoint().is_err() {
-            return reject(current, NativeRetainedUiError::Cancelled);
-        }
-        if current.is_native_result() {
-            return self.fetch_retained_native(current, context);
-        }
-        let Some((operation, handle)) = current.native_dispatch_ids() else {
-            return reject(current, NativeRetainedUiError::Unqualified);
-        };
-        let mut handle_copy = [0u8; 128];
-        if handle.len() > handle_copy.len() {
-            return reject(current, NativeRetainedUiError::Unqualified);
-        }
-        let handle_len = handle.len();
-        handle_copy[..handle_len].copy_from_slice(handle.as_bytes());
-        let request = prisena_format_plugin_host::NativeRetainedCurrentFunding::request(&current);
-        let connection = {
-            let Ok(state) = self.state.lock() else {
-                return reject(current, NativeRetainedUiError::Unqualified);
-            };
-            let Some(session) = state.session(handle) else {
-                return reject(current, NativeRetainedUiError::Unqualified);
-            };
-            if self.closed.load(Ordering::Acquire)
-                || request.window != self.window_id
-                || request.operation != operation
-                || request.session != session.worker_session_id
-                || session.route.connection.process_epoch() != Some(request.worker_epoch)
-                || session
-                    .source
-                    .connection_revision()
-                    .is_some_and(|revision| state.revoked_connection_revisions.contains(revision))
-                || !session.route.connection.is_live()
-                || session.presentation.state != SessionPresentationState::Live
-                || (session.source.retained_reader().is_none() && session.funding().is_none())
-                || session
-                    .route
-                    .connection
-                    .native_retained_current_profile(operation)
-                    .is_none()
-            {
-                return reject(current, NativeRetainedUiError::Unqualified);
-            }
-            Arc::clone(&session.route.connection)
-        };
-        let response = match connection.prepare_retained_current(current) {
-            Ok(prepared) => match prepared.send(&connection) {
-                Ok(v) => v,
-                Err(error) => {
-                    return NativeRetainedDispatchOutcome::from_error(
-                        NativeErrorRefused::from_host(error),
-                    );
-                }
-            },
-            Err(error) => {
-                return NativeRetainedDispatchOutcome::from_error(NativeErrorRefused::from_host(
-                    error,
-                ));
-            }
-        };
-        let live_session = self.state.lock().ok().is_some_and(|state| {
-            let handle = std::str::from_utf8(&handle_copy[..handle_len])
-                .expect("copied validated UTF8 handle");
-            let request = response.original_request();
-            state.session(handle).is_some_and(|session| {
-                session.presentation.state == SessionPresentationState::Live
-                    && session.source.connection_revision().is_none_or(|revision| {
-                        !state.revoked_connection_revisions.contains(revision)
-                    })
-                    && Arc::ptr_eq(&session.route.connection, &connection)
-                    && session.route.connection.is_live()
-                    && request.window == self.window_id
-                    && request.session == session.worker_session_id
-                    && session.route.connection.process_epoch() == Some(request.worker_epoch)
-            })
-        });
-        if self.closed.load(Ordering::Acquire)
-            || !live_session
-            || context.check_response_delivery().is_err()
-        {
-            return NativeRetainedDispatchOutcome::from_error(NativeErrorRefused::after_response(
-                response,
-                NativeRetainedUiError::Cancelled,
-            ));
-        }
-        let mut framed = NativeFrameRefused::new(response);
-        match framed.try_encode() {
-            Ok(v) => NativeRetainedDispatchOutcome::Success(v),
-            Err(_) => {
-                NativeRetainedDispatchOutcome::from_error(NativeErrorRefused::after_response(
-                    framed
-                        .response
-                        .take()
-                        .expect("refused frame keeps actual response"),
-                    NativeRetainedUiError::Capacity,
-                ))
-            }
-        }
-    }
     pub fn project_retained(
         &self,
         operation_key: &str,
@@ -5527,18 +3860,9 @@ impl Workbench {
                     "window-closed",
                 ));
             }
-            let mut session = state.session_mut(session_handle).ok_or_else(|| {
+            let session = state.sessions.get_mut(session_handle).ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-handle")
             })?;
-            // A retained HDFS call must use its same-current ingress and the
-            // authenticated native transport/response hooks. The ordinary RPC
-            // cannot borrow the expired Open or bypass that closed boundary.
-            if session.source.retained_reader().is_some() || session.funding().is_some() {
-                return Err(SelectedHostError::new(
-                    SelectedHostErrorCode::InvalidAuthority,
-                    "retained-current-unqualified",
-                ));
-            }
             if !session.route.connection.is_live() {
                 session.presentation.state = SessionPresentationState::Lost;
             }
@@ -5561,7 +3885,8 @@ impl Workbench {
         )?;
         if self.closed.load(Ordering::Acquire)
             || lock(&self.state)?
-                .session(session_handle)
+                .sessions
+                .get(session_handle)
                 .is_none_or(|session| {
                     session.presentation.state != SessionPresentationState::Live
                         || !same_worker_epoch(&session.route, &route)
@@ -5582,7 +3907,7 @@ impl Workbench {
     ) -> Result<bool, SelectedHostError> {
         let session = {
             let mut state = lock(&self.state)?;
-            let Some(mut session) = state.session_mut(session_handle) else {
+            let Some(session) = state.sessions.get_mut(session_handle) else {
                 return Ok(false);
             };
             let counter = match kind {
@@ -5596,18 +3921,15 @@ impl Workbench {
                 ));
             }
             *counter -= 1;
-            let retire = session.presentation.file_references == 0
-                && session.presentation.run_references == 0;
-            drop(session);
-            if retire {
-                state.session_remove(session_handle)
+            if session.presentation.file_references == 0 && session.presentation.run_references == 0
+            {
+                state.sessions.remove(session_handle)
             } else {
                 None
             }
         };
         if let Some(session) = session {
             spawn_session_record_release(&self.window_id, session);
-            self.forget_native_settled_jobs(None, Instant::now())?;
             Ok(true)
         } else {
             Ok(false)
@@ -5619,15 +3941,7 @@ impl Workbench {
         session_handle: &str,
     ) -> Result<SessionPresentationRecord, SelectedHostError> {
         let mut state = lock(&self.state)?;
-        if state
-            .session(session_handle)
-            .is_some_and(|session| session.requires_native_output_custody())
-        {
-            return Err(hdfs_open_funding::native_scalar_error(
-                SelectedHostErrorCode::InvalidAuthority,
-            ));
-        }
-        let mut session = state.session_mut(session_handle).ok_or_else(|| {
+        let session = state.sessions.get_mut(session_handle).ok_or_else(|| {
             SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-handle")
         })?;
         if !session.route.connection.is_live() {
@@ -5649,7 +3963,7 @@ impl Workbench {
         }
         let mut state = lock(&self.state)?;
         let mut changed = 0;
-        for mut session in state.sessions_mut() {
+        for session in state.sessions.values_mut() {
             if session.route.worker.entry_reference == entry_reference
                 && session.route.worker.epoch_reference == epoch_reference
                 && session.presentation.state == SessionPresentationState::Live
@@ -5689,14 +4003,6 @@ impl Workbench {
     ) -> Result<bool, SelectedHostError> {
         let (opening, jobs) = {
             let mut state = lock(&self.state)?;
-            if state
-                .openings
-                .get(open_request_id)
-                .and_then(|opening| opening.hdfs_funding.as_ref())
-                .is_some_and(HdfsOpenFundingOwner::has_native_session)
-            {
-                return Ok(false);
-            }
             if pending_only
                 && state.openings.get(open_request_id).is_some_and(|opening| {
                     opening.prepared_sequence.is_some() || opening.job_id.is_some()
@@ -5704,19 +4010,9 @@ impl Workbench {
             {
                 return Ok(false);
             }
-            if let Some(stop) = state
-                .openings
-                .get(open_request_id)
-                .and_then(|opening| opening.capture_stop.as_ref())
-            {
-                stop.request(StopReason::OwnerReleased);
-            }
             let Some(opening) = state.openings.remove(open_request_id) else {
                 return Ok(false);
             };
-            if let Some(copy) = &opening.capture_job {
-                copy.stop(StopReason::OwnerReleased);
-            }
             let prepared_sequences = state
                 .prepared
                 .iter()
@@ -5734,7 +4030,7 @@ impl Workbench {
                 .collect::<Vec<_>>();
             let jobs = job_ids
                 .into_iter()
-                .filter_map(|job_id| state.job_remove(&job_id).map(|job| (job_id, job)))
+                .filter_map(|job_id| state.jobs.remove(&job_id).map(|job| (job_id, job)))
                 .collect::<Vec<_>>();
             for (job_id, job) in &jobs {
                 if let Some(worker_session_id) = job
@@ -5748,153 +4044,15 @@ impl Workbench {
             }
             (opening, jobs)
         };
-        let native_job = opening.hdfs_funding.as_ref().and_then(|funding| {
-            funding.cancel();
-            funding.take_native_job()
-        });
         if let Some(route) = opening.route.bound() {
             let worker = Arc::clone(&route.connection);
             let owner = owner_reference(OwnerKind::Open, &self.window_id, open_request_id)?;
-            if let Some(capture) = opening.capture_session {
-                capture.request_release(owner, None);
-            } else if opening.capture_intent.is_none() && opening.hdfs_funding.is_none() {
-                std::thread::spawn(move || release_owner_until_resolved(worker, owner));
-            }
+            std::thread::spawn(move || release_owner_until_resolved(worker, owner));
         }
         // Dropping the opening's Jobs releases them, which discards a result
         // nobody claimed.
-        drop(native_job);
         drop(jobs);
         Ok(true)
-    }
-
-    pub fn revoke_connection_revision(
-        &self,
-        connection_revision: &str,
-    ) -> Result<usize, SelectedHostError> {
-        if !valid_id(connection_revision) {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::InvalidIdentity,
-                "connection-revision",
-            ));
-        }
-        let workers =
-            {
-                let mut state = lock(&self.state)?;
-                state
-                    .revoked_connection_revisions
-                    .insert(connection_revision.into());
-                for funding in state
-                    .openings
-                    .values()
-                    .filter_map(|entry| entry.hdfs_funding.as_ref().cloned())
-                    .chain(
-                        state
-                            .prepared
-                            .values()
-                            .filter_map(|entry| entry.hdfs_funding.as_ref().cloned()),
-                    )
-                    .chain(state.jobs().filter_map(|entry| entry.funding().cloned()))
-                    .chain(
-                        state
-                            .sessions()
-                            .filter_map(|entry| entry.funding().cloned()),
-                    )
-                {
-                    if funding.revision() == connection_revision {
-                        funding.cancel();
-                    }
-                }
-                for job in state
-                    .openings
-                    .values()
-                    .filter_map(|opening| opening.capture_job.as_ref())
-                {
-                    if job.request.binding().revision == connection_revision {
-                        job.stop(StopReason::Revoked);
-                    }
-                }
-                for opening in state.openings.values() {
-                    if opening.capture_intent.as_ref().is_some_and(|intent| {
-                        intent.request.binding().revision == connection_revision
-                    }) && let Some(stop) = &opening.capture_stop
-                    {
-                        stop.request(StopReason::Revoked);
-                    }
-                }
-                let mut workers = Vec::<Arc<WorkerConnection>>::new();
-                for record in state.openings.values() {
-                    if record
-                        .source
-                        .as_ref()
-                        .and_then(DelegatedSource::connection_revision)
-                        == Some(connection_revision)
-                        && let Some(route) = record.route.bound()
-                        && !workers
-                            .iter()
-                            .any(|worker| Arc::ptr_eq(worker, &route.connection))
-                    {
-                        workers.push(Arc::clone(&route.connection));
-                    }
-                }
-                for record in state.prepared.values() {
-                    if record
-                        .source
-                        .as_ref()
-                        .and_then(DelegatedSource::connection_revision)
-                        == Some(connection_revision)
-                        && !workers
-                            .iter()
-                            .any(|worker| Arc::ptr_eq(worker, &record.route.connection))
-                    {
-                        workers.push(Arc::clone(&record.route.connection));
-                    }
-                }
-                for session in state.sessions() {
-                    if session.source.connection_revision() == Some(connection_revision)
-                        && !workers
-                            .iter()
-                            .any(|worker| Arc::ptr_eq(worker, &session.route.connection))
-                    {
-                        workers.push(Arc::clone(&session.route.connection));
-                    }
-                }
-                for mut job in state.jobs_mut() {
-                    if job
-                        .source
-                        .as_ref()
-                        .and_then(DelegatedSource::connection_revision)
-                        == Some(connection_revision)
-                    {
-                        job.credential_readiness = CredentialReadiness::Unclaimed;
-                        if !workers
-                            .iter()
-                            .any(|worker| Arc::ptr_eq(worker, &job.route.connection))
-                        {
-                            workers.push(Arc::clone(&job.route.connection));
-                        }
-                    }
-                }
-                workers
-            };
-        let mut first_error = None;
-        for worker in &workers {
-            let outcome = mint_private_identity("revoke").and_then(|nonce| {
-                worker
-                    .revoke_connection_revision(connection_revision.into(), nonce)
-                    .map(|_| ())
-                    .map_err(SelectedHostError::from)
-            });
-            if let Err(error) = outcome
-                && first_error.is_none()
-            {
-                first_error = Some(error);
-            }
-        }
-        if let Some(error) = first_error {
-            return Err(error);
-        }
-        Ok(workers.len())
     }
 
     pub fn shutdown(&self) -> Result<(), SelectedHostError> {
@@ -5902,65 +4060,20 @@ impl Workbench {
         if self.shutdown_started.swap(true, Ordering::AcqRel) {
             return Ok(());
         }
-        if let Some(Ok(captures)) = self.process.captures.get() {
-            captures.wait_owner(Some(&self.window_id));
-        }
-        let captured_sessions = {
-            let state = lock(&self.state)?;
-            state
-                .sessions()
-                .filter(|session| session.capture.is_some())
-                .map(|session| {
-                    session
-                        .copy_for(self)
-                        .and_then(|owned| owned.into_ordinary())
-                })
-                .collect::<Result<Vec<_>, SelectedHostError>>()?
-        };
-
-        for session in captured_sessions {
-            spawn_session_record_release(&self.window_id, session);
-        }
-        let captured_openings = lock(&self.state)?
-            .openings
-            .values()
-            .filter_map(|opening| {
-                Some((
-                    opening.route.bound()?.connection.clone(),
-                    opening.open_request_id.clone(),
-                    opening.capture_session.clone()?,
-                ))
-            })
-            .collect::<Vec<_>>();
-        for (_worker, id, held) in captured_openings {
-            let owner = owner_reference(OwnerKind::Open, &self.window_id, &id)?;
-            held.request_release(owner, None);
-        }
         let workers = {
             let state = lock(&self.state)?;
             state
-                .jobs()
+                .jobs
+                .values()
                 .map(|record| record.route.clone())
                 .chain(
                     state
                         .openings
                         .values()
-                        .filter(|record| record.hdfs_funding.is_none())
                         .filter_map(|record| record.route.bound().cloned()),
                 )
-                .chain(
-                    state
-                        .prepared
-                        .values()
-                        .filter(|record| record.hdfs_funding.is_none())
-                        .map(|record| record.route.clone()),
-                )
-                .chain(
-                    state
-                        .sessions()
-                        .filter(|record| record.funding().is_none())
-                        .map(|record| record.route.clone()),
-                )
+                .chain(state.prepared.values().map(|record| record.route.clone()))
+                .chain(state.sessions.values().map(|record| record.route.clone()))
                 .collect::<Vec<_>>()
         };
         let mut released = Vec::<Arc<WorkerConnection>>::new();
@@ -5979,14 +4092,17 @@ impl Workbench {
                 std::thread::spawn(move || release_owner_until_resolved(worker, owner));
             }
         }
-        let retired = if let Ok(mut state) = self.state.lock() {
-            Some(std::mem::take(&mut *state))
-        } else {
-            None
-        };
-        // Any Source/Box/global alias finalizer can reenter WB; no actual
-        // record is deeply destroyed while its Window state mutex is held.
-        drop(retired);
+        if let Ok(mut state) = self.state.lock() {
+            state.prepared.clear();
+            state.jobs.clear();
+            state.sessions.clear();
+            state.settlement_receipts = SettlementReceipts::default();
+            state.openings.clear();
+            state.pending_publications.clear();
+            state.selected_generation_directory = None;
+            state.unfinished_generation = None;
+            state.published_generation = None;
+        }
         self.process.release_window(&self.window_id);
         Ok(())
     }
@@ -5994,62 +4110,21 @@ impl Workbench {
     pub fn fence(&self) {
         // Serialize against an already admitted synchronous HDFS publication.
         // Poison still fences; HDFS publication refuses the poisoned lock.
-        let state = self.state.lock();
+        let _state = self.state.lock();
         self.closed.store(true, Ordering::Release);
-        if let Ok(state) = &state {
-            #[cfg(target_os = "macos")]
-            for (funding, signal) in state.jobs().filter_map(|job| {
-                job.native_metadata()
-                    .map(|native| (native.funding.clone(), native.close.cloned()))
-            }) {
-                funding.cancel();
-                if let Some(signal) = signal {
-                    signal.request_close();
-                }
-            }
-            for funding in state
-                .openings
-                .values()
-                .filter_map(|entry| entry.hdfs_funding.as_ref().cloned())
-                .chain(
-                    state
-                        .prepared
-                        .values()
-                        .filter_map(|entry| entry.hdfs_funding.as_ref().cloned()),
-                )
-                .chain(state.jobs().filter_map(|entry| entry.funding().cloned()))
-                .chain(
-                    state
-                        .sessions()
-                        .filter_map(|entry| entry.funding().cloned()),
-                )
-            {
-                funding.cancel();
-            }
-            for opening in state.openings.values() {
-                if let Some(stop) = &opening.capture_stop {
-                    stop.request(StopReason::OwnerReleased);
-                }
-            }
-        }
-        if let Some(Ok(captures)) = self.process.captures.get() {
-            captures.stop_owner(&self.window_id, StopReason::OwnerReleased);
-        }
         if let Some(browser) = self.storage_browser.get() {
             browser.fence();
         }
-        self.hdfs_liveness_changed.notify_waiters();
     }
 
     pub fn bind_job_diagnostics(&self, job_id: &str) {
         let Ok(state) = self.state.lock() else { return };
-        let Some(job) = state.job(job_id) else {
+        let Some(job) = state.jobs.get(job_id) else {
             return;
         };
         let connection = job.route.connection.clone();
         let worker_id = job.worker_job_id.clone();
         let class = job.route.declaration.class;
-        drop(job);
         drop(state);
         connection.bind_diagnostic_job(&worker_id, &self.window_id, job_id, class);
     }
@@ -6057,7 +4132,7 @@ impl Workbench {
     fn record_submission(
         state: &mut WorkbenchState,
         record: &PreparedRecord,
-        channel_job: HostJobHold,
+        channel_job: Arc<HostChannelJob>,
     ) -> Result<String, SelectedHostError> {
         let worker_job_id = channel_job
             .job()
@@ -6065,24 +4140,17 @@ impl Workbench {
             .clone()
             .filter(|job_id| valid_id(job_id))
             .ok_or_else(|| worker_identity_failure(&record.route, "submission-job"))?;
-        if state.job_contains(&record.host_job_id)
-            || state.jobs().any(|existing| {
+        if state.jobs.contains_key(&record.host_job_id)
+            || state.jobs.values().any(|existing| {
                 existing.worker_job_id == worker_job_id
                     && same_worker_epoch(&existing.route, &record.route)
             })
         {
             return Err(worker_identity_failure(&record.route, "worker-job-reused"));
         }
-        if let Some(funding) = &record.hdfs_funding {
-            funding.submitted(&record.prepared, &record.route.connection, &channel_job)?;
-        }
         state.jobs.insert(
             record.host_job_id.clone(),
             JobRecord {
-                #[cfg(target_os = "macos")]
-                native_metadata: None,
-                #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
-                reader_test_controller: None,
                 worker_job_id,
                 route: record.route.clone(),
                 channel_job,
@@ -6101,20 +4169,16 @@ impl Workbench {
                 open_request_id: record.open_request_id.clone(),
                 pending_session_handle: None,
                 source: record.source.clone(),
-                credential_readiness: CredentialReadiness::Unclaimed,
                 query_settings: record.query_settings.clone(),
                 job_policy_revision: record.job_policy_revision.clone(),
                 job_policy: record.job_policy,
                 generation: record.generation.clone(),
-                capture: record.capture.clone(),
-                hdfs_funding: record.hdfs_funding.clone(),
             },
         );
         if let Some(open_request_id) = &record.open_request_id
             && let Some(opening) = state.openings.get_mut(open_request_id)
         {
             opening.job_id = Some(record.host_job_id.clone());
-            opening.capture_preparation.take();
         }
         Ok(record.host_job_id.clone())
     }
@@ -6123,79 +4187,13 @@ impl Workbench {
     fn forget_settled_job(&self, job_id: &str) -> Result<(), SelectedHostError> {
         let mut state = lock(&self.state)?;
         if state
-            .job(job_id)
+            .jobs
+            .get(job_id)
             .is_some_and(|job| job.settled_at(Instant::now()))
         {
-            let job = state.job_remove(job_id);
-            let unattached = job
-                .as_ref()
-                .and_then(|job| job.open_request_id.as_ref())
-                .is_some_and(|id| state.openings.contains_key(id));
-            drop(state);
-            if unattached && let Some(job) = job {
-                self.release_unattached_copy(job);
-            }
+            state.jobs.remove(job_id);
         }
         Ok(())
-    }
-
-    fn forget_native_settled_jobs(
-        &self,
-        worker: Option<&WorkerPresentationBinding>,
-        now: Instant,
-    ) -> Result<usize, SelectedHostError> {
-        let mut count = 0;
-        loop {
-            let record = {
-                let state = self.state.lock().map_err(|_| {
-                    hdfs_open_funding::native_scalar_error(SelectedHostErrorCode::WorkerFailure)
-                })?;
-                state
-                    .openings
-                    .values()
-                    .filter_map(|opening| opening.hdfs_funding.as_ref())
-                    .find_map(|funding| funding.take_settled_native_job(worker, now))
-            };
-            let Some(record) = record else {
-                break;
-            };
-            count += 1;
-            drop(record);
-        }
-        self.prune_native_record_roots()?;
-        Ok(count)
-    }
-    fn prune_native_record_roots(&self) -> Result<(), SelectedHostError> {
-        loop {
-            let retired = {
-                let mut state = self.state.lock().map_err(|_| {
-                    hdfs_open_funding::native_scalar_error(SelectedHostErrorCode::WorkerFailure)
-                })?;
-                state
-                    .openings
-                    .extract_if(.., |_, opening| {
-                        opening
-                            .hdfs_funding
-                            .as_ref()
-                            .is_some_and(HdfsOpenFundingOwner::native_records_retired)
-                    })
-                    .next()
-                    .map(|(_, opening)| opening)
-            };
-            let Some(retired) = retired else {
-                break;
-            };
-            drop(retired);
-        }
-        Ok(())
-    }
-
-    fn release_unattached_copy(&self, job: JobRecord) {
-        if let (Some(held), Some(id)) = (job.capture, job.open_request_id)
-            && let Ok(owner) = owner_reference(OwnerKind::Open, &self.window_id, &id)
-        {
-            held.request_release(owner, None);
-        }
     }
 
     fn ensure_open(&self) -> Result<(), SelectedHostError> {
@@ -6314,7 +4312,6 @@ fn generation_worker_loss_snapshot(
             failure: None,
             result: None,
             credential_request: None,
-            reader_readiness: None,
             job_policy_revision: None,
             admission_policy_revision: None,
             generation_output_disposition: WireGenerationOutputDisposition::Unknown as i32,
@@ -6326,7 +4323,6 @@ fn generation_worker_loss_snapshot(
     snapshot.result_disposition = ResultDisposition::Unspecified as i32;
     snapshot.result = None;
     snapshot.credential_request = None;
-    snapshot.reader_readiness = None;
     if prior_terminal.is_none() {
         snapshot.state = JobState::Failed as i32;
         snapshot.failure = Some(JobFailure {
@@ -6383,22 +4379,6 @@ fn spawn_session_release(
 }
 
 fn spawn_session_record_release(window_id: &str, session: SessionRecord) {
-    if session.native_open_job.is_some() {
-        // The genuine last Session/File alias drops the SAME unique native
-        // Job owner. Its existing source-paid raw Release owns remote cleanup;
-        // local data Drop is not a remote/source retirement receipt.
-        drop(session);
-        return;
-    }
-    if let Some(capture) = session.capture {
-        let owner = OwnerReference {
-            kind: OwnerKind::Session as i32,
-            window_id: Some(window_id.into()),
-            owner_id: Some(session.worker_session_id.clone()),
-        };
-        capture.request_release(owner, Some(session.worker_session_id));
-        return;
-    }
     spawn_session_release(
         Arc::clone(&session.route.connection),
         window_id,
@@ -6485,20 +4465,18 @@ fn session_identity_conflicts(
     worker_session_id: &str,
     job_id: &str,
 ) -> bool {
-    state.native_pending_publication_conflicts(route, worker_session_id, job_id)
-        || state.sessions().any(|session| {
-            session.worker_session_id == worker_session_id
-                && same_worker_epoch(&session.route, route)
-                && session.opening_job_id != job_id
-        })
-        || state
-            .pending_publications
-            .get(worker_session_id)
-            .is_some_and(|pending| {
-                pending.iter().any(|publication| {
-                    same_worker_epoch(&publication.route, route) && publication.job_id != job_id
-                })
+    state.sessions.values().any(|session| {
+        session.worker_session_id == worker_session_id
+            && same_worker_epoch(&session.route, route)
+            && session.opening_job_id != job_id
+    }) || state
+        .pending_publications
+        .get(worker_session_id)
+        .is_some_and(|pending| {
+            pending.iter().any(|publication| {
+                same_worker_epoch(&publication.route, route) && publication.job_id != job_id
             })
+        })
 }
 
 fn remove_pending_publication(
@@ -6874,23 +4852,6 @@ fn ensure_open_route(route: &RoutedOperation) -> Result<(), SelectedHostError> {
     }
 }
 
-fn ensure_source_not_revoked(
-    source: Option<&DelegatedSource>,
-    revoked: &BTreeSet<String>,
-) -> Result<(), SelectedHostError> {
-    if source
-        .and_then(DelegatedSource::connection_revision)
-        .is_some_and(|revision| revoked.contains(revision))
-    {
-        Err(SelectedHostError::new(
-            SelectedHostErrorCode::PermissionDenied,
-            "connection-revoked",
-        ))
-    } else {
-        Ok(())
-    }
-}
-
 fn unavailable_receipt() -> FormatResultReceipt {
     FormatResultReceipt {
         disposition: AckDisposition::Unavailable,
@@ -6905,7 +4866,6 @@ fn settlement_metadata_bytes(
     job_id: &str,
     identity: &SettledResultIdentity,
     receipt: &FormatResultReceipt,
-    connection_revision: Option<&str>,
 ) -> usize {
     let wire = crate::host_api::FormatJobReceipt {
         disposition: receipt.disposition.into(),
@@ -6916,7 +4876,6 @@ fn settlement_metadata_bytes(
         + identity.accounted_bytes()
         + std::mem::size_of::<SettledResult>()
         + job_id.len() * 2
-        + connection_revision.map_or(0, str::len)
 }
 
 fn cached_settlement(
@@ -6930,16 +4889,6 @@ fn cached_settlement(
     let Some(settled) = state.settlement_receipts.entries.get(job_id) else {
         return Ok(None);
     };
-    if settled
-        .connection_revision
-        .as_ref()
-        .is_some_and(|revision| state.revoked_connection_revisions.contains(revision))
-    {
-        return Err(SelectedHostError::new(
-            SelectedHostErrorCode::PermissionDenied,
-            "connection-revoked",
-        ));
-    }
     if reference.is_some_and(|reference| SettledResultIdentity::of(reference) != settled.identity) {
         return Err(SelectedHostError::new(
             SelectedHostErrorCode::OwnerMismatch,
@@ -6975,77 +4924,6 @@ fn safe_subject(value: &str) -> String {
     }
 }
 
-#[cfg(all(
-    feature = "host-test-support",
-    feature = "hdfs-reader-test-barriers",
-    target_os = "macos"
-))]
-#[doc(hidden)]
-pub use native_job_event_bridge::NativeRawJobsFinancialOriginal;
-
-pub use retained_current::{
-    visit_native_retained_core_source_layouts, visit_native_retained_host_source_layouts,
-};
-
-/// Select the existing actual aggregate's independently compiled process source.
-pub fn native_worker_process_source_factory()
--> &'static dyn prisena_format_plugin_host::NativeWorkerProcessSourceFactory {
-    connection_control_worker::process_source_factory()
-}
-/// Closed source quantities of that same concrete factory, never money.
-pub fn native_worker_process_source_factory_layouts()
--> Result<[std::alloc::Layout; 10], prisena_format_plugin_host::WorkerConnectionError> {
-    connection_control_worker::process_factory_source_layouts()
-}
-
-/// Actual private Reader authority source phases; no authority is constructed.
-pub fn visit_native_reader_startup_source_parts(
-    emit: impl FnMut(prisena_format_plugin_host::hdfs_reader_startup::ReaderStartupSourcePart),
-) -> Result<(), prisena_format_plugin_host::hdfs_reader_startup::ReaderStartupError> {
-    selected_native_reader_startup_census()?.visit_source_parts(emit);
-    Ok(())
-}
-
-#[cfg(all(
-    feature = "host-test-support",
-    feature = "hdfs-reader-test-barriers",
-    target_os = "macos"
-))]
-pub fn native_worker_process_financial_original(
-    context: prisena_format_plugin_host::NativeWorkerProcessSourceContext<'_>,
-    expected: prisena_format_plugin_contract::NativeWorkerProcessSourceRequirements,
-) -> Result<
-    Box<dyn prisena_format_plugin_host::NativeWorkerProcessSourceLease>,
-    prisena_format_plugin_host::WorkerConnectionError,
-> {
-    connection_control_worker::financial_process_source(context, expected)
-}
-
-/// Actual closed Core Reader controls, source measurements only.
-pub fn visit_native_reader_startup_core_source_rows(
-    emit: impl FnMut(prisena_format_plugin_contract::native_source_layouts::SourceLayoutRow),
-) -> Result<(), &'static str> {
-    crate::hdfs_reader_startup::visit_native_source_rows(emit)
-        .map_err(|_| "hdfsReaderStartup:sourceLayoutUnavailable")
-}
-
-/// Readonly verification of the same private compiled Reader source selector.
-/// Returns no selected plan, original, account, payer, credential or authority.
-/// The build-tool example uses the production library, without libtest's
-/// injected backend pointers, task observer field or asynchronous probe arms.
-#[doc(hidden)]
-pub fn verify_native_reader_startup_source_selection() -> Result<(), &'static str> {
-    crate::hdfs_reader_startup::verify_compiled_source_selection()
-}
-
-#[cfg(all(
-    feature = "host-test-support",
-    feature = "hdfs-reader-test-barriers",
-    target_os = "macos"
-))]
-#[doc(hidden)]
-pub use retained_current::NativeRetainedUiFinancialOriginal;
-
 #[cfg(test)]
 pub(crate) mod tests {
     use std::os::unix::net::UnixStream;
@@ -7071,14 +4949,6 @@ pub(crate) mod tests {
     };
 
     use super::*;
-    use crate::application_settings::{
-        Addressing, ConnectionEndpoint, NativeSettings, RegionBinding, SettingsStartup,
-        TransportSecurity,
-    };
-    use crate::connection_registry::{
-        AccessIntent, ConnectionAuthority, ConnectionChangeIntent, ConnectionMutationOutcome,
-        ConnectionMutationTarget, CredentialSourceIntent, RegistryDerivedTarget,
-    };
 
     #[test]
     fn browser_service_is_lazy_and_shared_by_its_workbench() {
@@ -7105,7 +4975,6 @@ pub(crate) mod tests {
             failure: None,
             result: None,
             credential_request: None,
-            reader_readiness: None,
             job_policy_revision: Some("policy-1".into()),
             admission_policy_revision: Some("admission-1".into()),
             generation_output_disposition: GenerationOutputDisposition::NotPublished as i32,
@@ -7238,24 +5107,8 @@ pub(crate) mod tests {
                 );
             }
             if job.operation_key == "lifecycle.open" {
-                let captured = job
-                    .source
-                    .as_ref()
-                    .is_some_and(|source| source.is_captured_copy());
-                if captured {
-                    let (file, provenance) =
-                        job.source.as_ref().unwrap().captured_copy_file().unwrap();
-                    assert!(file.path().as_os_str().is_empty());
-                    assert_eq!(file.descriptor().metadata().unwrap().len(), provenance.size);
-                    if job.private_request == b"fail-copy" {
-                        return Err(AdapterFailure::new("parquetCaptureFailed", "parquet"));
-                    }
-                }
-                let session_id = if captured {
-                    format!("captured-{}", job.job_id)
-                } else {
-                    "worker-session-reused".to_owned()
-                };
+                let session_id = "worker-session-reused".to_owned();
+
                 let mut sessions = self
                     .sessions
                     .lock()
@@ -7263,16 +5116,9 @@ pub(crate) mod tests {
                 if !sessions.insert(session_id.clone()) {
                     return Err(AdapterFailure::new("duplicateSession", "session"));
                 }
-                let mut private_result = serde_json::json!({
+                let private_result = serde_json::json!({
                     "revision": format!("revision-{}", job.job_id), "overview": "complete",
                 });
-                if captured {
-                    let (_, provenance) =
-                        job.source.as_ref().unwrap().captured_copy_file().unwrap();
-                    private_result["capturedCopy"] = serde_json::json!(true);
-                    private_result["sourceRevision"] =
-                        serde_json::json!(provenance.content_revision());
-                }
                 return Ok(AdapterResult {
                     private_result: serde_json::to_vec(&private_result).unwrap().into(),
                     published_session_id: Some(session_id),
@@ -7456,6 +5302,7 @@ pub(crate) mod tests {
             .and_then(|operation| operation.query.as_ref())
             .expect("lifecycle Query declaration");
         QueryRunEnvelopeV1 {
+            capture,
             schema_version: QUERY_RUN_ENVELOPE_SCHEMA_V1.into(),
             run_id: job.job_id.clone(),
             function_id: job.function_id.clone(),
@@ -7510,7 +5357,6 @@ pub(crate) mod tests {
                 result_payload_limit_bytes: job.result_policy.payload_bytes,
                 complete_execution: true,
             }),
-            capture,
             evidence_segment,
             evidence: declaration
                 .evidence
@@ -7605,63 +5451,6 @@ pub(crate) mod tests {
             AckDisposition::Claimed | AckDisposition::AlreadyApplied
         ));
         receipt.published_generation.unwrap()
-    }
-
-    fn bound_remote_source() -> (Arc<SessionSourceAuthority>, String) {
-        let directory = tempfile::tempdir().unwrap();
-        let settings = match NativeSettings::open(directory.path()).unwrap() {
-            SettingsStartup::FirstRun(settings) => settings,
-            _ => panic!("isolated settings start empty"),
-        };
-        let mut authority = ConnectionAuthority::new(settings);
-        let created = authority
-            .apply(ConnectionChangeIntent::CreateConnection {
-                expected_document_revision: 0,
-                display_name: "Remote".into(),
-                presentation_order: 0,
-                endpoint: ConnectionEndpoint::AwsRegional {
-                    region: "us-east-1".into(),
-                },
-                addressing: Addressing::VirtualHostedStyle,
-                transport: TransportSecurity::HttpsSystemTrust,
-                credential_source: CredentialSourceIntent::Anonymous,
-            })
-            .unwrap();
-        let ConnectionMutationOutcome::Applied(created) = created else {
-            panic!("anonymous connection is applied directly")
-        };
-        let ConnectionMutationTarget::Connection {
-            connection_id,
-            connection_revision,
-            ..
-        } = created.target
-        else {
-            panic!("connection mutation returns identities")
-        };
-        let mounted = authority
-            .apply(ConnectionChangeIntent::CreateMountedRoot {
-                expected_document_revision: 1,
-                connection_id: connection_id.clone(),
-                display_name: "Remote root".into(),
-                bucket: "bucket".into(),
-                prefix: String::new(),
-                region_binding: RegionBinding::ConnectionDefault,
-            })
-            .unwrap();
-        let ConnectionMutationOutcome::Applied(mounted) = mounted else {
-            panic!("mount is applied directly")
-        };
-        let ConnectionMutationTarget::MountedRoot { mount_id, .. } = mounted.target else {
-            panic!("mount mutation returns identity")
-        };
-        let source = authority
-            .bind_session_source(AccessIntent {
-                connection_id,
-                connection_revision: connection_revision.clone(),
-                target: RegistryDerivedTarget::MountedRoot { mount_id },
-            })
-            .unwrap();
-        (Arc::new(source), connection_revision)
     }
 
     #[test]
@@ -8567,183 +6356,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn cold_start_remote_source_revocation_prevents_later_dispatch() {
-        let registry = Arc::new(FormatWorkerRegistry::default());
-        let process = Arc::new(ProcessWorkbenchRuntime::new(Arc::clone(&registry)));
-        let workbench = process.create_workbench("window-cold-remote").unwrap();
-        let (authority, revision) = bound_remote_source();
-        workbench
-            .accept_remote_source(
-                "lifecycle.open",
-                "cold-remote",
-                authority,
-                RemoteSourceSelection::Object {
-                    relative_key: "data.parquet".into(),
-                },
-            )
-            .unwrap();
-        assert_eq!(workbench.revoke_connection_revision(&revision).unwrap(), 0);
-        let (worker, runtime) = connected_worker("worker-cold-remote", 1);
-        registry
-            .register_connection(
-                "test.parquet.worker".into(),
-                "entry-remote".into(),
-                "epoch-remote".into(),
-                Arc::clone(&worker),
-            )
-            .unwrap();
-        let error = workbench
-            .prepare_job(
-                "lifecycle.open",
-                &FormatJobTarget::Opening {
-                    open_request_id: "cold-remote".into(),
-                },
-                PrivateFormatPayload::new(Vec::new()).unwrap(),
-                frozen_policy(),
-            )
-            .unwrap_err();
-        assert_eq!(error.code, SelectedHostErrorCode::PermissionDenied);
-        assert_eq!(error.subject, "connection-revoked");
-        let _ = workbench.shutdown();
-        let _ = worker.shutdown();
-        let _ = runtime.join();
-    }
-
-    #[test]
-    fn a_remote_opens_credential_request_and_answer_travel_on_its_channel() {
-        let registry = Arc::new(FormatWorkerRegistry::default());
-        let process = Arc::new(ProcessWorkbenchRuntime::new(Arc::clone(&registry)));
-        let workbench = process
-            .create_workbench("window-channel-credentials")
-            .unwrap();
-        let (authority, _) = bound_remote_source();
-        workbench
-            .accept_remote_source(
-                "lifecycle.open",
-                "channel-remote",
-                authority,
-                RemoteSourceSelection::Object {
-                    relative_key: "data.parquet".into(),
-                },
-            )
-            .unwrap();
-        let (worker, runtime) = connected_worker("worker-channel-credentials", 1);
-        registry
-            .register_connection(
-                "test.parquet.worker".into(),
-                "entry-channel-credentials".into(),
-                "epoch-channel-credentials".into(),
-                Arc::clone(&worker),
-            )
-            .unwrap();
-        let job_id = workbench
-            .submit_job(
-                "lifecycle.open",
-                &FormatJobTarget::Opening {
-                    open_request_id: "channel-remote".into(),
-                },
-                PrivateFormatPayload::new(br#"{}"#.to_vec()).unwrap(),
-                frozen_policy(),
-            )
-            .unwrap();
-        let mut changes = workbench
-            .worker_job_changes(&workbench.job_worker(&job_id).unwrap())
-            .unwrap();
-        // The Worker pushes the credential request; nothing polls for it.
-        let read = |workbench: &Workbench,
-                    changes: &mut prisena_format_plugin_host::NativeJobChangesReceiver,
-                    ready: fn(&JobSnapshot) -> bool| {
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-            loop {
-                changes.borrow_and_update();
-                let snapshot = workbench.poll_job(&job_id).unwrap().unwrap();
-                if ready(&snapshot) {
-                    return snapshot;
-                }
-                assert!(
-                    std::time::Instant::now() < deadline,
-                    "the Job did not progress"
-                );
-                tokio::runtime::Builder::new_current_thread()
-                    .enable_time()
-                    .build()
-                    .unwrap()
-                    .block_on(async {
-                        let _ = tokio::time::timeout(
-                            std::time::Duration::from_secs(1),
-                            changes.changed(),
-                        )
-                        .await;
-                    });
-            }
-        };
-        let awaiting = read(&workbench, &mut changes, |snapshot| {
-            snapshot.credential_request.is_some() || snapshot_is_terminal(snapshot)
-        });
-        assert_eq!(
-            JobState::try_from(awaiting.state).unwrap(),
-            JobState::AwaitingCredentials
-        );
-        let mut different = awaiting.clone();
-        different
-            .credential_request
-            .as_mut()
-            .unwrap()
-            .readiness_nonce = Some("different-ready".into());
-        assert!(
-            workbench
-                .credential_resolution_for(&job_id, &different)
-                .unwrap()
-                .is_none()
-        );
-        let pending = workbench
-            .credential_resolution_for(&job_id, &awaiting)
-            .unwrap()
-            .unwrap();
-        let duplicate = pending.clone();
-        assert!(
-            workbench
-                .credential_resolution_for(&job_id, &awaiting)
-                .unwrap()
-                .is_none()
-        );
-        assert_eq!(
-            workbench
-                .supply_unavailable_credentials(pending, "credential-unavailable")
-                .unwrap(),
-            AckDisposition::Unavailable
-        );
-        // The retained request may still be the channel's last pushed snapshot;
-        // answering its nonce must not authorize a second native resolution.
-        assert!(
-            workbench
-                .credential_resolution_for(&job_id, &awaiting)
-                .unwrap()
-                .is_none()
-        );
-        assert!(
-            workbench
-                .supply_unavailable_credentials(duplicate, "credential-unavailable")
-                .is_err()
-        );
-        let failed = read(&workbench, &mut changes, snapshot_is_terminal);
-        assert_eq!(JobState::try_from(failed.state).unwrap(), JobState::Failed);
-        assert_eq!(
-            failed.failure.and_then(|failure| failure.code).as_deref(),
-            Some("credentialUnavailable")
-        );
-        assert!(
-            workbench
-                .credential_resolution_for(&job_id, &awaiting)
-                .unwrap()
-                .is_none()
-        );
-        let _ = workbench.shutdown();
-        let _ = worker.shutdown();
-        let _ = runtime.join();
-    }
-
-    #[test]
     fn accepted_local_source_survives_root_remove_but_not_another_window() {
         let registry = Arc::new(FormatWorkerRegistry::default());
         let process = Arc::new(ProcessWorkbenchRuntime::new(Arc::clone(&registry)));
@@ -8877,9 +6489,8 @@ pub(crate) mod tests {
             identity: identity.clone(),
             acknowledge: true,
             receipt: receipt.clone(),
-            connection_revision: None,
             settled_at: now,
-            accounted_bytes: settlement_metadata_bytes(id, &identity, receipt, None),
+            accounted_bytes: settlement_metadata_bytes(id, &identity, receipt),
         };
         let mut state = WorkbenchState::default();
         for ordinal in 0..=MAX_SETTLEMENT_RECEIPTS {
@@ -9016,53 +6627,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn revision_revocation_fences_a_prepared_open_before_submit() {
-        let registry = Arc::new(FormatWorkerRegistry::default());
-        let (worker, runtime) = connected_worker("worker-prepared-revoke", 1);
-        registry
-            .register_connection(
-                "test.parquet.worker".into(),
-                "entry-revoke".into(),
-                "epoch-revoke".into(),
-                Arc::clone(&worker),
-            )
-            .unwrap();
-        let process = Arc::new(ProcessWorkbenchRuntime::new(registry));
-        let workbench = process.create_workbench("window-prepared-revoke").unwrap();
-        let (authority, revision) = bound_remote_source();
-        workbench
-            .accept_remote_source(
-                "lifecycle.open",
-                "open-prepared-revoke",
-                authority,
-                RemoteSourceSelection::Object {
-                    relative_key: "data.parquet".into(),
-                },
-            )
-            .unwrap();
-        let sequence = workbench
-            .prepare_job(
-                "lifecycle.open",
-                &FormatJobTarget::Opening {
-                    open_request_id: "open-prepared-revoke".into(),
-                },
-                PrivateFormatPayload::new(Vec::new()).unwrap(),
-                frozen_policy(),
-            )
-            .unwrap();
-
-        assert_eq!(workbench.revoke_connection_revision(&revision).unwrap(), 1);
-        let error = workbench.submit_prepared(sequence).unwrap_err();
-        assert_eq!(error.code, SelectedHostErrorCode::PermissionDenied);
-        assert_eq!(error.subject, "connection-revoked");
-
-        workbench.fence();
-        let _ = workbench.shutdown();
-        let _ = worker.shutdown();
-        let _ = runtime.join();
-    }
-
-    #[test]
     fn claimed_session_rejects_replacement_epoch_even_when_private_id_is_reused() {
         let registry = Arc::new(FormatWorkerRegistry::default());
         let (old_worker, old_runtime) = connected_worker("worker-epoch-old", 1);
@@ -9083,8 +6647,6 @@ pub(crate) mod tests {
                 route: old_route.clone(),
                 target_kind: InspectionTargetKindV1::from_static("parquetFile"),
                 worker_session_id: "session-reused".into(),
-                native_open_job: None,
-                hdfs_funding: None,
                 opening_job_id: "opening-job-old".into(),
                 source: DelegatedSource::local(
                     "source-reused".into(),
@@ -9093,7 +6655,6 @@ pub(crate) mod tests {
                     ),
                 )
                 .unwrap(),
-                capture: None,
                 presentation: SessionPresentationRecord {
                     attachment: HostSessionAttachment {
                         session_handle: "handle-reused".into(),
@@ -10482,239 +8043,6 @@ pub(crate) mod tests {
         )
     }
 
-    pub(crate) fn connected_copy_worker() -> (
-        Arc<WorkerConnection>,
-        JoinHandle<Result<(), GrpcRuntimeError>>,
-    ) {
-        let mut catalog = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
-            operating_system: std::env::consts::OS.into(),
-            architecture: std::env::consts::ARCH.into(),
-        });
-        for operation in &mut catalog.operations {
-            if matches!(
-                operation.class,
-                OperationClassV1::Open
-                    | OperationClassV1::LiveRead
-                    | OperationClassV1::EngineExecution
-            ) {
-                operation.required_authority = vec![
-                    prisena_format_plugin_contract::OperationAuthorityKindV1::CapturedCopyRead,
-                ];
-            }
-        }
-        let detail = catalog
-            .operations
-            .iter()
-            .find(|op| op.operation_key == "lifecycle.logical-preview")
-            .unwrap()
-            .clone();
-        for key in ["lifecycle.page-detail", "lifecycle.page-bytes"] {
-            let mut operation = detail.clone();
-            operation.operation_key = key.into();
-            catalog.operations.push(operation);
-        }
-        connected_worker_with_catalog("test.parquet.worker", "copy-epoch", 1, catalog)
-    }
-
-    pub(crate) fn reserve_copy_during_close(
-        workbench: &Workbench,
-    ) -> Result<Arc<OpenCopyJob>, SelectedHostError> {
-        workbench.reserve_open_copy_after(
-            "lifecycle.open",
-            &FormatJobTarget::Opening {
-                open_request_id: "copy-case".into(),
-            },
-            Arc::new(|_| true),
-            || workbench.fence(),
-        )
-    }
-
-    pub(crate) fn reserve_copy_during_root_change(
-        workbench: &Workbench,
-        browser: &crate::workspace_browser::application::ApplicationBrowser,
-        workspace_only: bool,
-    ) -> Result<Arc<OpenCopyJob>, SelectedHostError> {
-        let root = workbench.workspace.current().unwrap().unwrap();
-        workbench.reserve_open_copy_after(
-            "lifecycle.open",
-            &FormatJobTarget::Opening {
-                open_request_id: "copy-case".into(),
-            },
-            Arc::new(|_| true),
-            || {
-                if workspace_only {
-                    workbench.workspace.bind_prepared(crate::workspace_root::SelectedWorkspaceRegistry::prepare_browser_remote(
-                        root.remote.unwrap(), root.display_name, root.display_path, crate::workspace_root::RemoteRecognition::default(),
-                    )).unwrap();
-                } else { browser.remove_root(&root.root_id); }
-            },
-        )
-    }
-
-    pub(crate) fn assert_copy_session_reads(workbench: &Workbench, session: &str) {
-        for operation in [
-            "lifecycle.logical-preview",
-            "lifecycle.page-detail",
-            "lifecycle.page-bytes",
-            "lifecycle.query",
-        ] {
-            let payload = PrivateFormatPayload::new(b"{}".to_vec()).unwrap();
-            let job = if operation == "lifecycle.query" {
-                workbench.submit_session_query("parquet.query", session, payload, frozen_policy())
-            } else {
-                workbench.submit_job(
-                    operation,
-                    &FormatJobTarget::Session {
-                        session_handle: session.into(),
-                    },
-                    payload,
-                    frozen_policy(),
-                )
-            }
-            .unwrap_or_else(|error| panic!("published copy {operation} was refused: {error:?}"));
-            let result = wait_for_result(workbench, &job);
-            assert_eq!(
-                workbench.poll_job(&job).unwrap().unwrap().state,
-                prisena_format_plugin_contract::grpc_wire::JobState::Succeeded as i32,
-                "{operation}"
-            );
-            workbench.discard_result(&job, result).unwrap();
-        }
-    }
-
-    pub(crate) fn bind_copy_test_runtime(
-        workbench: &Workbench,
-        browser: Arc<crate::workspace_browser::application::ApplicationBrowser>,
-        service: Arc<OpenCopyService>,
-    ) {
-        assert!(workbench.storage_browser.set(browser).is_ok());
-        assert!(workbench.process.captures.set(Ok(service)).is_ok());
-    }
-
-    pub(crate) async fn accept_browser_copy_for_test(
-        workbench: &Workbench,
-        source: crate::workspace_browser::application::BrowserOpenSource,
-        open_request_id: &str,
-        registry: &impl crate::workspace_browser::application::BrowserMountAccess,
-        probe: OpenCopyBindingProbe,
-    ) -> Result<SourceAcceptance, SelectedHostError> {
-        let prepared =
-            prepare_browser_copy_for_test(workbench, source, open_request_id, registry, probe)
-                .await?;
-        workbench.accept_browser_copy_source(prepared)
-    }
-
-    pub(crate) async fn prepare_browser_copy_for_test(
-        workbench: &Workbench,
-        mut source: crate::workspace_browser::application::BrowserOpenSource,
-        open_request_id: &str,
-        registry: &impl crate::workspace_browser::application::BrowserMountAccess,
-        probe: OpenCopyBindingProbe,
-    ) -> Result<PreparedBrowserCopySource, SelectedHostError> {
-        source
-            .validate_copy_consent(Some(crate::host_api::BrowserSourceCopy {
-                limit_bytes: crate::workspace_browser::policy::captured_copy::MAX_COPY_BYTES,
-            }))
-            .map_err(|_| {
-                captured_open::failure(crate::captured_copy::CaptureFailureCode::Protocol)
-            })?;
-        let root = workbench.workspace.current()?.unwrap().remote.unwrap();
-        let (intent, factory) = source.bind_capture(&root.mount_id, registry, probe).await?;
-        let route = workbench.process.workers.opening_route("lifecycle.open")?;
-        let prepared = PreparedBrowserCopySource {
-            source,
-            intent,
-            factory,
-            route,
-            reference: mint_private_identity("source")?,
-            open_request_id: open_request_id.into(),
-        };
-        Ok(prepared)
-    }
-
-    pub(crate) fn copy_test_ownership(workbench: &Workbench, job: &OpenCopyJob) -> (usize, usize) {
-        let state = lock(&workbench.state).unwrap();
-        (
-            state.jobs.len(),
-            state.prepared.len()
-                + usize::from(state.openings.values().any(|opening| {
-                    opening
-                        .capture_job
-                        .as_ref()
-                        .is_some_and(|capture| capture.job_id() == job.job_id())
-                        && opening.source.is_some()
-                })),
-        )
-    }
-
-    pub(crate) fn clear_copy_test_registry(workbench: &Workbench) {
-        let mut state = lock(&workbench.process.workers.state).unwrap();
-        state.operations.clear();
-        state.workers.clear();
-    }
-
-    pub(crate) fn gate_copy_for_test(
-        workbench: &Workbench,
-        id: &str,
-        after_capture: bool,
-    ) -> (
-        tokio::sync::oneshot::Receiver<()>,
-        tokio::sync::oneshot::Sender<()>,
-    ) {
-        let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
-        let (release_tx, release_rx) = tokio::sync::oneshot::channel();
-        let gate = Arc::new(Mutex::new(Some((entered_tx, release_rx))));
-        let mut state = lock(&workbench.state).unwrap();
-        let factory = state
-            .openings
-            .get_mut(id)
-            .unwrap()
-            .capture_factory
-            .as_mut()
-            .unwrap();
-        let original = factory.clone();
-        *factory = Arc::new(move |kernel, slot, request, account, job| {
-            let gate = gate.lock().unwrap().take();
-            let original = original.clone();
-            Box::pin(async move {
-                if after_capture {
-                    let report = original(kernel, slot, request, account, job).await;
-                    if let Some((entered, release)) = gate {
-                        let _ = entered.send(());
-                        let _ = release.await;
-                    }
-                    report
-                } else {
-                    if let Some((entered, release)) = gate {
-                        let _ = entered.send(());
-                        let _ = release.await;
-                    }
-                    original(kernel, slot, request, account, job).await
-                }
-            })
-        });
-        (entered_rx, release_tx)
-    }
-
-    pub(crate) fn copy_account_for_test(
-        workbench: &Workbench,
-        id: &str,
-    ) -> crate::workspace_browser::scheduler::Account {
-        lock(&workbench.state).unwrap().openings[id]
-            .capture_intent
-            .as_ref()
-            .unwrap()
-            .account
-            .clone()
-    }
-
-    pub(crate) fn copy_hold_for_test(workbench: &Workbench, session: &str) -> Arc<CapturedSession> {
-        lock(&workbench.state).unwrap().sessions[session]
-            .capture
-            .clone()
-            .unwrap()
-    }
-
     fn connected_worker_with_catalog(
         worker_group_id: &str,
         process_epoch: &str,
@@ -10755,7 +8083,6 @@ pub(crate) mod tests {
             host_control,
             host_bulk,
             WorkerConnectionConfig {
-                expected_worker_pid: None,
                 operation_contract: operation_catalog.operation_contract.clone(),
                 operation_catalog,
                 launch_nonce,

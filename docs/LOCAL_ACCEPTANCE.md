@@ -1,5 +1,9 @@
 # Local Acceptance
 
+> [ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md) defines the
+> local filesystem scope of `main`. Sections describing remote sources, stages,
+> build selections or acceptance are historical records of the paused branch.
+
 > **WP-L implementation, 2026-11-05:** Local/S3 now use Storage Browser
 > exclusively. Legacy-mode instructions and comparisons below describe their
 > original source cohorts; `=0` no longer selects an old Explorer. The
@@ -3998,66 +4002,3 @@ Run the protocol scripts only during the coordinator's exclusive fixture slot:
 the FTP cohort uses fixed ports and must not replace a live acceptance cohort.
 The command recipe and pending gates are in
 [WP14-4 preparation](research/storage-browser-layout-acceptance-preparation-20261102.md).
-
-## HDFS finite Stage F: current paired-native gates
-
-Status: implemented source, final source/caller and paired-native acceptance
-pending. Bind each run to the committed source, BUILD_ID, actual App and
-same-binary Worker/Reader hashes, SDK/features and unchanged owned read fixture.
-Use the explicit HDFS development selection and matching default-off test
-features, launched with process-only `PRISENA_STORAGE_BROWSER=1` and no
-`PRISENA_STORAGE_BROWSER_LEGACY`. The default-off Host acceptance feature and
-admitted ReaderRange file declaration expose the existing file Open gesture;
-feature-off/default, opt-out and unsupported selections retain None. Verify
-that reauthorization preserves the same eligible Root without upgrading None
-or carrying eligibility across another Root/binding. The gesture does not
-replace actual native Source/profile/Job admission. Preserve the saved vault and original keytabs; a needed native Unlock
-sheet is human-only. The declined fresh Vault Lock remains unrun and unwaived
-under #984; real Sleep/Wake remains owner-skipped. Neither is recorded as passing.
-
-- Run ordinary workflows first: actual Local Parquet Open/Preview/SQL, local
-  Generate and reopen, then the existing S3 fixture Open/Preview/SQL. S3
-  Generate or remote writes are outside scope. Then run HDFS metadata Open
-  and retained Projection, Fetch, acknowledgement, discard and presentation
-  through the actual before-owned HTTP path. Verify retained evidence and
-  source-read counters independently.
-- At each of the three actual Reader barriers, perform each of the five owned
-  mutations once, release the same identity once, and observe final refusal,
-  no partial publication, actual reap/drain and explicit restoration facts.
-- Collect the seven fixed observations from the actual signed Reader. NN and
-  GSS DN successes use a single Host-granted TCP descriptor and show actual
-  peer, capacity and close checks. The other five observations exercise fresh
-  KDC TCP, KDC UDP connect-only, stock DN, DNS and canary operations. Run the
-  independently reachable outside controls. EPERM/EACCES show actual denial.
-  Keep missing observations, unreachable controls and other refusals explicit.
-- In the same signed App session, select the C2 isolation arm for a separate
-  Open on the unchanged owned target. The bound plan uses seven original
-  attempts. For each of the two Host-granted sockets, it tries the other owned
-  tuple and verifies that the actual peer remains unchanged before closing
-  and retiring the right. It then tests fresh TCP to each granted tuple and
-  the canary. EISCONN plus an unchanged peer establishes TCP non-retargeting;
-  fresh connections require EPERM/EACCES and reachable outside controls.
-  Release that exact C2 arm once at range ordinal zero with no mutation.
-  Retain the actual outcome, report and reap evidence with both plan digests.
-- Exercise postSubmitted withheld-ACK, fast Done, Window close, cancellation,
-  deadline, stale generations and late aliases. Retain the original actual
-  accepted Job and Promise history, true native Released/cleanup, Evidence,
-  Terminal, End and physical release/remaining-account facts. Save the real
-  bounded rejection object and its `originalLiveAtReleasedConfirmation` sample;
-  it includes then-live obligations and does not establish account-zero. Keep
-  unused/retired/unavailable generation states distinct, and retain unavailable
-  Host join, last-alias, Source physical-release and whole-zero fields as such.
-  Use the default-off manual settlement controls for the separate fresh
-  Discard and acknowledged-Session presentation actions; neither an already
-  claimed replay nor several retained pages supplies those action records.
-- Pair actual Reader counters and opaque Host reap evidence with bounded
-  fixture activity and performance observations. The 512-byte observation and
-  704-byte report describe named subsets; neither proves whole-original zero,
-  native heap/RSS, framework cache retirement or broader source qualification.
-
-The [Reader guide](HDFS_READER.md),
-[original funding decision](decisions/0291-keep-reader-acceptance-observations-on-original-funding.md)
-and [owned tooling history](../spikes/hdfs-app-acceptance/STAGE_F.md) define scope.
-Preview/SQL source reads, default product activation and distribution remain
-separate. Record exact actual results after execution; a checklist or schema
-validator supplies no native acceptance.

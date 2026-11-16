@@ -6,11 +6,10 @@ use prisena_core::application_preferences::{
 };
 use prisena_core::host_api::RetryFormatCapabilityEntryRequest;
 use prisena_core::workspace_root::{
-    BoundWorkspaceFormatRecognizer, RemoteRecognition, WorkspaceFormatRecognition,
-    WorkspaceFormatRecognizer,
+    BoundWorkspaceFormatRecognizer, WorkspaceFormatRecognition, WorkspaceFormatRecognizer,
 };
 use prisena_format_plugin_host::contract::{
-    FormatCapabilityDirectoryV1, PlatformIdentity, QuerySettingDescriptorV1, SourceMode,
+    FormatCapabilityDirectoryV1, PlatformIdentity, QuerySettingDescriptorV1,
     StartupAdmissionDiagnostic, function_format, plugin_provider_id, valid_format_identifier,
     valid_plugin_id,
 };
@@ -31,33 +30,6 @@ pub(crate) const CAPABILITY_DIRECTORY_CHANGED_EVENT: &str = "format-capability-d
 #[derive(Clone)]
 pub(crate) struct FormatPluginRuntime {
     inner: Arc<RuntimeInner>,
-}
-
-/// Only an old ordinary availability route is weak. Task/Source/Channel and
-/// original money remain strong affine owners. No AppHandle/WB ring is retained.
-#[cfg(target_os = "macos")]
-pub(crate) struct NativeMetadataRuntimeRoute(std::sync::Weak<RuntimeInner>);
-#[cfg(target_os = "macos")]
-impl NativeMetadataRuntimeRoute {
-    pub(crate) fn acquire_registered(
-        &self,
-        owner: &Arc<prisena_core::Workbench>,
-        selection: &ValidatedOperationSelection,
-        context: &prisena_core::NativeHdfsMetadataTaskContext<'_, '_>,
-    ) -> Result<(), prisena_core::SelectedHostError> {
-        context.checkpoint()?;
-        let unavailable = || {
-            prisena_core::SelectedHostError::new(
-                prisena_core::SelectedHostErrorCode::InvalidState,
-                "native-worker-route",
-            )
-        };
-        // Same registered Task stack only. Missing config is a refusal, never
-        // proof that any producer/source/original obligation was retired.
-        let runtime = self.0.upgrade().ok_or_else(unavailable)?;
-        let supervisor = runtime.supervisor.as_ref().ok_or_else(unavailable)?;
-        context.acquire_already_registered_ready(owner, selection, supervisor)
-    }
 }
 
 struct RuntimeInner {
@@ -182,12 +154,7 @@ impl FormatPluginRuntime {
             inner: Arc::new(RuntimeInner {
                 #[cfg(test)]
                 test_worker: None,
-                supervisor: Some(
-                    FormatCapabilitySupervisor::new(description)
-                        .with_native_process_source_factory(
-                            prisena_core::native_worker_process_source_factory(),
-                        ),
-                ),
+                supervisor: Some(FormatCapabilitySupervisor::new(description)),
             }),
         }
     }
@@ -255,57 +222,12 @@ impl FormatPluginRuntime {
         Ok((plugins, identities))
     }
 
-    #[cfg(target_os = "macos")]
-    pub(crate) fn native_metadata_route(&self) -> NativeMetadataRuntimeRoute {
-        NativeMetadataRuntimeRoute(Arc::downgrade(&self.inner))
-    }
     fn supervisor(&self) -> Option<&FormatCapabilitySupervisor> {
         self.inner.supervisor.as_ref()
     }
 
     /// Object-store recognition from every admitted plugin whose Open accepts
     /// remote sources: its declared extensions, by format.
-    pub(crate) fn remote_recognition(&self) -> RemoteRecognition {
-        self.supervisor()
-            .map(|supervisor| {
-                let catalog = supervisor.recognition_catalog();
-                RemoteRecognition::new(catalog.extensions_for_source_mode(SourceMode::RemoteProxy))
-                    .with_directory_layout_rules(&catalog)
-            })
-            .unwrap_or_default()
-    }
-    /// Only the explicit native acceptance build offers this gesture. The
-    /// described file operation must support ReaderRange; actual Open still
-    /// revalidates native Source qualification and the funded resource profile.
-    /// A catalog declaration alone never enables an ordinary product build.
-    pub(crate) fn reader_file_open(&self) -> prisena_core::workspace_root::RemoteRootFileOpen {
-        if cfg!(feature = "hdfs-reader-test-barriers")
-            && prisena_core::workspace_browser::application::opt_in_enabled()
-            && self.supervisor().is_some_and(|supervisor| {
-                !supervisor
-                    .recognition_catalog()
-                    .extensions_for_source_mode(SourceMode::ReaderRange)
-                    .is_empty()
-            })
-        {
-            prisena_core::workspace_root::RemoteRootFileOpen::Direct
-        } else {
-            prisena_core::workspace_root::RemoteRootFileOpen::None
-        }
-    }
-
-    pub(crate) fn reader_recognition(&self) -> RemoteRecognition {
-        self.supervisor()
-            .map(|supervisor| {
-                RemoteRecognition::new(
-                    supervisor
-                        .recognition_catalog()
-                        .extensions_for_source_mode(SourceMode::ReaderRange),
-                )
-            })
-            .unwrap_or_default()
-    }
-
     pub(crate) fn install_directory_events<R: Runtime>(&self, app: AppHandle<R>) {
         if let Some(supervisor) = self.supervisor() {
             supervisor.set_directory_listener(move |event| {
@@ -340,39 +262,6 @@ impl FormatPluginRuntime {
             .map_err(availability_error)
     }
 
-    pub(crate) fn validate_captured_copy_source(
-        &self,
-        selection: &ValidatedOperationSelection,
-    ) -> Result<(), String> {
-        self.supervisor()
-            .ok_or_else(|| BLOCKED_INVOKE_CODE.to_owned())?
-            .validate_captured_copy_source(selection)
-            .map_err(|_| {
-                crate::host::command_error(prisena_core::SelectedHostError {
-                    code: prisena_core::SelectedHostErrorCode::InvalidAuthority,
-                    subject: "capturedCopy".into(),
-                    operation_failure: Some(
-                        prisena_format_plugin_host::contract::OperationFailureV1 {
-                            code: "unsupportedPath".into(),
-                            subject: "capturedCopy".into(),
-                            diagnostic: None,
-                            detail_omitted: false,
-                        },
-                    ),
-                })
-            })
-    }
-    pub(crate) fn validate_reader_range_source(
-        &self,
-        selection: &ValidatedOperationSelection,
-    ) -> Result<(), String> {
-        self.supervisor()
-            .ok_or_else(|| BLOCKED_INVOKE_CODE.to_owned())?
-            .validate_reader_range_source(selection)
-            .map_err(availability_error)
-    }
-
-    /// A whole-plugin default names a described plugin that opens `format_id`.
     pub(crate) fn validate_plugin_default(
         &self,
         format_id: &str,
@@ -615,27 +504,6 @@ fn supported_platform(platform: &PlatformIdentity) -> bool {
 }
 
 #[cfg(test)]
-pub(crate) fn in_process_worker_for_test(
-    worker: &crate::test_worker::TestWorker,
-    catalog: prisena_format_plugin_host::contract::OperationCatalogV1,
-) -> FormatPluginRuntime {
-    let mut plugin = selected_tests::plugin("parquet");
-    plugin.operation_catalog = catalog;
-    let provider = plugin.provider_id.clone();
-    let mut runtime = selected_tests::described_runtime(vec![plugin]);
-    let selected = runtime
-        .select_operation("lifecycle.open", Some(&provider))
-        .unwrap();
-    Arc::get_mut(&mut runtime.inner).unwrap().test_worker = Some(ReadyWorker {
-        entry_reference: selected.entry_reference().into(),
-        worker_group_id: provider,
-        epoch_reference: worker.epoch_reference.clone(),
-        connection: worker.connection.clone(),
-    });
-    runtime
-}
-
-#[cfg(test)]
 mod selected_tests {
     use std::fs;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -714,55 +582,6 @@ mod selected_tests {
     }
 
     #[test]
-    fn reader_open_gesture_needs_the_explicit_build_and_admitted_file_declaration() {
-        use prisena_core::workspace_root::RemoteRootFileOpen;
-        use prisena_format_plugin_host::contract::{OperationAuthorityKindV1, OperationClassV1};
-        const CASE: &str = "PRISENA_READER_ROOT_ELIGIBILITY_CASE";
-        let Ok(case) = std::env::var(CASE) else {
-            for (case, browser, legacy) in [
-                ("default", None, None),
-                ("zero", Some("0"), None),
-                ("opt-in", Some("1"), None),
-                ("legacy", Some("1"), Some("0")),
-            ] {
-                let mut child = std::process::Command::new(std::env::current_exe().unwrap());
-                child.args(["--exact", "format_plugin_runtime::selected_tests::reader_open_gesture_needs_the_explicit_build_and_admitted_file_declaration"])
-                    .env(CASE, case).env_remove("PRISENA_STORAGE_BROWSER").env_remove("PRISENA_STORAGE_BROWSER_LEGACY");
-                if let Some(value) = browser {
-                    child.env("PRISENA_STORAGE_BROWSER", value);
-                }
-                if let Some(value) = legacy {
-                    child.env("PRISENA_STORAGE_BROWSER_LEGACY", value);
-                }
-                assert!(child.status().unwrap().success(), "{case}");
-            }
-            return;
-        };
-        assert_eq!(empty_runtime().reader_file_open(), RemoteRootFileOpen::None);
-        assert_eq!(
-            described_runtime(vec![plugin("ordinary")]).reader_file_open(),
-            RemoteRootFileOpen::None
-        );
-        let mut reader = plugin("reader");
-        for operation in &mut reader.operation_catalog.operations {
-            if operation.class == OperationClassV1::Open {
-                operation
-                    .required_authority
-                    .push(OperationAuthorityKindV1::ReaderRangeRead);
-            }
-        }
-        let runtime = described_runtime(vec![reader]);
-        assert_eq!(
-            runtime.reader_file_open(),
-            if cfg!(feature = "hdfs-reader-test-barriers") && case == "opt-in" {
-                RemoteRootFileOpen::Direct
-            } else {
-                RemoteRootFileOpen::None
-            }
-        );
-    }
-
-    #[test]
     fn a_development_orc_file_is_recognized_but_refused_before_capture() {
         let declaration: serde_json::Value =
             serde_json::from_str(include_str!("../../plugins/formats/orc/plugin.json")).unwrap();
@@ -803,17 +622,6 @@ mod selected_tests {
         assert!(
             matches!(runtime.bind_local_root(root.path()).unwrap().recognize(std::path::Path::new("sample.orc")), WorkspaceFormatRecognition::Candidate { format_id } if format_id == "orc")
         );
-        let selected = runtime
-            .select_operation("orc.open.v1", Some(&plugin_provider_id("orc")))
-            .unwrap();
-        let error: serde_json::Value = serde_json::from_str(
-            &runtime
-                .validate_captured_copy_source(&selected)
-                .unwrap_err(),
-        )
-        .unwrap();
-        assert_eq!(error["operationFailure"]["code"], "unsupportedPath");
-        assert_eq!(error["operationFailure"]["subject"], "capturedCopy");
     }
 
     #[test]

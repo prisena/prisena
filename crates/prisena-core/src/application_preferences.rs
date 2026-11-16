@@ -1557,6 +1557,41 @@ impl fmt::Display for PreferenceValidationError {
 
 impl std::error::Error for PreferenceValidationError {}
 
+/// One typed application-preference intent the settings surface may submit.
+/// There is deliberately no generic key-value passthrough.
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum PreferenceMutation {
+    SetAppearanceMode {
+        mode: Option<AppearanceMode>,
+    },
+    SetCodeTheme {
+        theme: Option<CodeTheme>,
+    },
+    SetHighRefreshRate {
+        value: Option<bool>,
+    },
+    SetQueryEngineSetting {
+        setting: QueryEngineSetting,
+    },
+    SetOpenBudgetSetting {
+        setting: OpenBudgetSetting,
+    },
+    SetEvidenceSetting {
+        setting: EvidenceSetting,
+    },
+    SetWorkerJobSetting {
+        setting: WorkerJobSetting,
+    },
+    SetPluginDefault {
+        format_id: String,
+        plugin_id: Option<String>,
+    },
+    ResetSettingsDomain {
+        domain: SettingsDomain,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

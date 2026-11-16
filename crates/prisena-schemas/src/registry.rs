@@ -9,29 +9,19 @@
 //! parameters keep their parameters in the Tauri package.
 
 use prisena_core::application_preferences::ApplicationSettingsView;
-use prisena_core::connection_registry::ConnectionMutationOutcome;
 use prisena_core::host_api::{
-    BrowserOpenTarget, BrowserSourceRequest, BucketDiscoveryResponse,
-    BucketRegionResolutionResponse, ConnectionCheckReply, ConnectionCheckResponse,
-    ConnectionMutationRequest, ConnectionRegistryChanged, ConnectionRegistryRuntimeProjection,
-    ConnectionRevocationResponse, CredentialVaultAction, CredentialVaultChanged,
-    CredentialVaultOutcome, CredentialVaultProjection, EditorWindowScreenPoint,
-    EditorWindowTabOffset, EngineOptionView, FocusWorkspaceWindowRequest, FormatDispatchRequest,
-    FormatDispatchResponse, FormatGenerationRequest, FormatJobEvent,
-    FormatJobEvidenceChunkEnvelope, FormatJobIdRequest, FormatJobReceipt, FormatJobResultEnvelope,
-    FormatJobResultRequest, FormatQueryRequest, FtpsCertificateConfirmationOutcome,
-    FtpsMountedRootCheckResponse, HdfsConnectionCheckResponse, HdfsMountedRootCheckRequest,
-    HdfsMountedRootCheckResponse, HdfsReaderTestReleaseRequest, LocalOpenSourceCancelRequest,
-    LocalOpenSourceCancelResponse, LocalOpenSourceRequest, LocalOpenSourceResponse,
-    LocalPluginDefaultView, MountedRootCheckResponse, NativeHoverRequest, NativeMenuEventTarget,
-    NewPluginOperationKind, NewPluginOperationSelection, OpenCopyFailureCode, OpenRootDisposition,
-    PickGenerationDirectoryResponse, PickWorkspaceRootResponse, PluginPerformanceSnapshot,
-    PortableSettingsExportResponse, PreferenceMutationRequest, PublishedGenerationDirectoryRequest,
-    PublishedGenerationOutputRequest, QueryMenuEvent, QueryMenuStateRequest,
-    RegistryReplacementResponse, RemoteCommandError, RetainedProjectionEnvelope,
-    RetainedProjectionRequest, RetryFormatCapabilityEntryRequest, SessionPresentationResponse,
-    SessionSourceReopenRequest, SftpHostKeyConfirmationOutcome, SftpMountedRootCheckResponse,
-    StorageBrowserModeResponse, WorkspaceWindowEvent, WorkspaceWindowGeometry,
+    BrowserOpenTarget, BrowserSourceRequest, EditorWindowScreenPoint, EditorWindowTabOffset,
+    EngineOptionView, FocusWorkspaceWindowRequest, FormatDispatchRequest, FormatDispatchResponse,
+    FormatGenerationRequest, FormatJobEvent, FormatJobEvidenceChunkEnvelope, FormatJobIdRequest,
+    FormatJobReceipt, FormatJobResultEnvelope, FormatJobResultRequest, FormatQueryRequest,
+    LocalOpenSourceCancelRequest, LocalOpenSourceCancelResponse, LocalOpenSourceRequest,
+    LocalOpenSourceResponse, LocalPluginDefaultView, NativeHoverRequest, NativeMenuEventTarget,
+    NewPluginOperationKind, NewPluginOperationSelection, PickGenerationDirectoryResponse,
+    PickWorkspaceRootResponse, PluginPerformanceSnapshot, PreferenceMutationRequest,
+    PublishedGenerationDirectoryRequest, PublishedGenerationOutputRequest, QueryMenuEvent,
+    QueryMenuStateRequest, RetainedProjectionEnvelope, RetainedProjectionRequest,
+    RetryFormatCapabilityEntryRequest, SessionPresentationResponse, SessionSourceReopenRequest,
+    WorkspaceWindowEvent, WorkspaceWindowGeometry,
 };
 use prisena_core::workbench_state::{
     PresentationChoiceChanged, RememberPresentationChoiceRequest, RememberWorkbenchLayoutRequest,
@@ -86,7 +76,6 @@ pub fn roots() -> Vec<Root> {
         Root::input::<PaimonPreviewRequest>(),
         // Worker Jobs, their Channel events and framed results, and retained projections.
         Root::input::<FormatDispatchRequest>(),
-        Root::input::<HdfsReaderTestReleaseRequest>(),
         Root::input::<FormatQueryRequest>(),
         Root::input::<FormatGenerationRequest>(),
         Root::input::<FormatJobIdRequest>(),
@@ -94,9 +83,7 @@ pub fn roots() -> Vec<Root> {
         Root::input::<RetainedProjectionRequest>(),
         Root::output::<FormatDispatchResponse>(),
         Root::output::<FormatJobEvent>(),
-        Root::output::<prisena_core::host_api::HdfsReaderTestWithheldAckRejection>(),
         // The closed Host Open Copy subset of the extensible Job failure codes.
-        Root::output::<OpenCopyFailureCode>(),
         Root::output::<prisena_core::SelectedHostError>(),
         Root::output::<FormatJobResultEnvelope>(),
         // One chunk of a Query Run's evidence segment (ADR-0181).
@@ -124,7 +111,6 @@ pub fn roots() -> Vec<Root> {
         Root::output::<BrowserIssue>(),
         Root::input::<BrowserSourceRequest>(),
         Root::output::<BrowserOpenTarget>(),
-        Root::output::<StorageBrowserModeResponse>(),
         Root::input::<LocalOpenSourceRequest>(),
         Root::input::<LocalOpenSourceCancelRequest>(),
         Root::output::<LocalOpenSourceCancelResponse>(),
@@ -146,35 +132,6 @@ pub fn roots() -> Vec<Root> {
         Root::input::<PreferenceMutationRequest>(),
         Root::output::<LocalPluginDefaultView>(),
         Root::output::<EngineOptionView>(),
-        // Connections and remote Roots.
-        Root::output::<ConnectionRegistryRuntimeProjection>(),
-        Root::input::<ConnectionMutationRequest>(),
-        Root::output::<ConnectionMutationOutcome>(),
-        Root::output::<ConnectionCheckResponse>(),
-        Root::output::<HdfsConnectionCheckResponse>(),
-        Root::input::<HdfsMountedRootCheckRequest>(),
-        Root::output::<HdfsMountedRootCheckResponse>(),
-        Root::output::<ConnectionCheckReply>(),
-        Root::output::<ConnectionRevocationResponse>(),
-        Root::output::<PortableSettingsExportResponse>(),
-        Root::output::<RegistryReplacementResponse>(),
-        Root::output::<ConnectionRegistryChanged>(),
-        Root::input::<OpenRootDisposition>(),
-        Root::output::<BucketDiscoveryResponse>(),
-        Root::output::<BucketRegionResolutionResponse>(),
-        Root::output::<MountedRootCheckResponse>(),
-        Root::output::<RemoteCommandError>(),
-        // SFTP (WP10b, opt-in Storage Browser only).
-        Root::output::<SftpMountedRootCheckResponse>(),
-        Root::output::<SftpHostKeyConfirmationOutcome>(),
-        // FTPS (WP11b, opt-in Storage Browser only).
-        Root::output::<FtpsMountedRootCheckResponse>(),
-        Root::output::<FtpsCertificateConfirmationOutcome>(),
-        // The credential vault.
-        Root::output::<CredentialVaultProjection>(),
-        Root::input::<CredentialVaultAction>(),
-        Root::output::<CredentialVaultOutcome>(),
-        Root::output::<CredentialVaultChanged>(),
         // The Workbench State Document: the remembered layout and presentation choices.
         Root::output::<WorkbenchStateView>(),
         Root::input::<RememberWorkbenchLayoutRequest>(),

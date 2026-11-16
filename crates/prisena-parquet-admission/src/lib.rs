@@ -2,12 +2,6 @@
 mod footer;
 mod header;
 
-#[cfg(feature = "metadata-admission")]
-pub use footer::{
-    FooterMetadataStats, FooterSchemaStats, MAX_METADATA_SCHEMA_DEPTH, inspection_footer_ceiling,
-    preflight_footer_allocations, preflight_footer_inspection, preflight_footer_schema,
-};
-
 pub use footer::{
     FooterError, FooterLimit, FooterLimits, FooterStats, FooterSyntax, preflight_footer,
 };

@@ -24,11 +24,9 @@ if ! jq -e --argjson plugins "$declared_plugins" '
     and (.default == ["lifecycle-test-adapter"])
     and has("query") and has("generate") and has("lifecycle-test-adapter")
     and has("query-test-controls") and (."query-test-controls" == [])
-    and (."hdfs-funded-capture" == ["plugin-parquet", "prisena-plugin-parquet/hdfs-funded-capture"])
-    and (."hdfs-reader-test-barriers" == ["prisena-format-worker-runtime/hdfs-reader-test-barriers", "prisena-core/hdfs-reader-test-barriers"])
     and ([keys[]
           | select(. as $name
-              | (["default", "lifecycle-test-adapter", "query", "query-test-controls", "generate", "hdfs-funded-capture", "hdfs-reader-test-barriers"] | index($name)) == null
+              | (["default", "lifecycle-test-adapter", "query", "query-test-controls", "generate"] | index($name)) == null
                 and ($name | startswith("plugin-") | not))
           | . as $support
           | [$plugins[] | $features[.][]] | index($support) != null]
@@ -99,7 +97,7 @@ for plugin in $plugin_list; do
   selections+=("$plugin" "$plugin,query" "$plugin,generate" "$plugin,query,generate")
 done
 # Development configurations add the Query test controls (`testControls`).
-selections+=("$all_plugins,query,generate" "$all_plugins,query,generate,query-test-controls" "plugin-parquet,query,hdfs-funded-capture")
+selections+=("$all_plugins,query,generate" "$all_plugins,query,generate,query-test-controls")
 
 # Workspace format/tests/Clippy run in the standard local checks. This gate
 # adds feature combinations those checks do not compile; Clippy also checks

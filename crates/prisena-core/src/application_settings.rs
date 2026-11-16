@@ -42,7 +42,6 @@ const BACKUP_FILE_NAME: &str = "application-settings.backup.json";
 const LOCK_FILE_NAME: &str = "application-settings.lock";
 const UNREADABLE_FILE_PREFIX: &str = "application-settings.unreadable.";
 const MAX_SETTINGS_BYTES: u64 = 8 * 1024 * 1024;
-pub const PORTABLE_SETTINGS_MAX_BYTES: u64 = MAX_SETTINGS_BYTES;
 const SETTINGS_FORMAT: &str = "prisena.application-settings";
 const CURRENT_SCHEMA_VERSION: u64 = 8;
 const V7_SCHEMA_VERSION: u64 = 7;
@@ -52,10 +51,6 @@ const V4_SCHEMA_VERSION: u64 = 4;
 const V3_SCHEMA_VERSION: u64 = 3;
 const V2_SCHEMA_VERSION: u64 = 2;
 const LEGACY_SCHEMA_VERSION: u64 = 1;
-const PORTABLE_SETTINGS_FORMAT: &str = "prisena.portable-connection-settings";
-const PORTABLE_SETTINGS_SCHEMA_VERSION: u64 = 7;
-const PORTABLE_V6_SCHEMA_VERSION: u64 = 6;
-const PORTABLE_V5_SCHEMA_VERSION: u64 = 5;
 const MAX_CONNECTIONS: usize = 256;
 const MAX_MOUNTS_PER_CONNECTION: usize = 32;
 const MAX_MOUNTED_ROOTS: usize = 1_024;
@@ -253,13 +248,6 @@ pub enum SettingsRecoveryError {
 }
 
 /// A credential-free portable desired-settings document was invalid.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[non_exhaustive]
-pub enum PortableSettingsError {
-    TooLarge,
-    Invalid,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SettingsWriteState {
     Writable,
@@ -649,119 +637,6 @@ impl SettingsDocumentV4Legacy {
     }
 }
 
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct PortableSettingsDocumentV1 {
-    format: String,
-    schema_version: u64,
-    pub(crate) connections: Vec<PortableConnectionV1>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct PortableSettingsDocumentV2 {
-    format: String,
-    schema_version: u64,
-    connections: Vec<PortableConnectionV1>,
-    #[serde(default)]
-    appearance: Option<AppearanceSection>,
-    #[serde(default)]
-    query_engine: Option<QueryEngineSection>,
-    #[serde(default)]
-    open_budget: Option<OpenBudgetSection>,
-    #[serde(default)]
-    evidence: Option<EvidenceSection>,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct PortableSettingsDocumentV7 {
-    format: String,
-    schema_version: u64,
-    pub(crate) connections: Vec<PortableConnectionV7>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) appearance: Option<AppearanceSection>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) query_engine: Option<QueryEngineSection>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) open_budget: Option<OpenBudgetSection>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) evidence: Option<EvidenceSection>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) worker_jobs: Option<WorkerJobsSection>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) plugin_defaults: Option<PluginDefaultsSection>,
-}
-
-impl PortableSettingsDocumentV7 {
-    fn carries(
-        &self,
-        access: fn(&ConnectionAccessV1) -> bool,
-        root: fn(&MountedRootScopeV1) -> bool,
-    ) -> bool {
-        self.connections.iter().any(|connection| {
-            access(&connection.access)
-                || connection
-                    .mounted_roots
-                    .iter()
-                    .any(|mounted| root(&mounted.root))
-        })
-    }
-
-    fn carries_sftp(&self) -> bool {
-        self.carries(
-            |access| access.sftp().is_some(),
-            |root| root.sftp().is_some(),
-        )
-    }
-
-    fn carries_ftps(&self) -> bool {
-        self.carries(
-            |access| access.ftps().is_some(),
-            |root| root.ftps().is_some(),
-        )
-    }
-
-    /// Portable V5 has V7's shape without an SFTP or FTPS Connection or Mount.
-    fn migrate_v5(mut self) -> Option<Self> {
-        if self.schema_version != PORTABLE_V5_SCHEMA_VERSION
-            || self.carries_sftp()
-            || self.carries_ftps()
-        {
-            return None;
-        }
-        self.schema_version = PORTABLE_SETTINGS_SCHEMA_VERSION;
-        Some(self)
-    }
-
-    /// Portable V6 has V7's shape without an FTPS Connection or Mount.
-    fn migrate_v6(mut self) -> Option<Self> {
-        if self.schema_version != PORTABLE_V6_SCHEMA_VERSION || self.carries_ftps() {
-            return None;
-        }
-        self.schema_version = PORTABLE_SETTINGS_SCHEMA_VERSION;
-        Some(self)
-    }
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct PortableSettingsDocumentV3 {
-    format: String,
-    schema_version: u64,
-    pub(crate) connections: Vec<PortableConnectionV1>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) appearance: Option<AppearanceSection>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) query_engine: Option<QueryEngineSection>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) open_budget: Option<OpenBudgetSection>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) evidence: Option<EvidenceSection>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) worker_jobs: Option<WorkerJobsSection>,
-}
-
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 /// Preference sections replaced atomically with imported desired configuration.
 ///
@@ -775,75 +650,6 @@ pub struct PortablePreferenceSections {
     pub(crate) evidence: EvidenceSection,
     pub(crate) worker_jobs: WorkerJobsSection,
     pub(crate) plugin_defaults: PluginDefaultsSection,
-}
-
-impl PortableSettingsDocumentV1 {
-    fn migrate(self) -> PortableSettingsDocumentV2 {
-        PortableSettingsDocumentV2 {
-            format: self.format,
-            schema_version: 2,
-            connections: self.connections,
-            appearance: None,
-            query_engine: None,
-            open_budget: None,
-            evidence: None,
-        }
-    }
-}
-
-impl PortableSettingsDocumentV2 {
-    fn migrate(self) -> PortableSettingsDocumentV3 {
-        PortableSettingsDocumentV3 {
-            format: self.format,
-            schema_version: 3,
-            connections: self.connections,
-            appearance: self.appearance,
-            query_engine: self.query_engine,
-            open_budget: self.open_budget,
-            evidence: self.evidence,
-            worker_jobs: None,
-        }
-    }
-}
-
-impl PortableSettingsDocumentV3 {
-    fn migrate(self) -> PortableSettingsDocumentV7 {
-        PortableSettingsDocumentV7 {
-            format: self.format,
-            schema_version: PORTABLE_SETTINGS_SCHEMA_VERSION,
-            connections: self
-                .connections
-                .into_iter()
-                .map(PortableConnectionV7::from)
-                .collect(),
-            appearance: self.appearance,
-            query_engine: self.query_engine,
-            open_budget: self.open_budget,
-            evidence: self.evidence,
-            worker_jobs: self.worker_jobs,
-            plugin_defaults: None,
-        }
-    }
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct PortableConnectionV1 {
-    pub(crate) display_name: String,
-    pub(crate) presentation_order: u32,
-    pub(crate) endpoint: ConnectionEndpoint,
-    pub(crate) addressing: Addressing,
-    pub(crate) transport: TransportSecurity,
-    pub(crate) mounted_roots: Vec<PortableMountedRootV1>,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct PortableMountedRootV1 {
-    pub(crate) display_name: String,
-    pub(crate) bucket: String,
-    pub(crate) prefix: String,
-    pub(crate) region_binding: RegionBinding,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -993,6 +799,49 @@ pub struct SettingsSnapshot {
 }
 
 impl NativeSettings {
+    /// Apply a local preference while preserving all other stored settings.
+    pub fn apply_preference_mutation(
+        &mut self,
+        expected_document_revision: u64,
+        mutation: crate::application_preferences::PreferenceMutation,
+        plugins: &[PluginDefaultCandidate],
+    ) -> Result<MutationReceipt, SettingsApplyError> {
+        use crate::application_preferences::PreferenceMutation;
+        let mutation = match mutation {
+            PreferenceMutation::SetAppearanceMode { mode } => {
+                SettingsMutation::SetAppearanceMode { mode }
+            }
+            PreferenceMutation::SetCodeTheme { theme } => SettingsMutation::SetCodeTheme { theme },
+            PreferenceMutation::SetHighRefreshRate { value } => {
+                SettingsMutation::SetHighRefreshRate { value }
+            }
+            PreferenceMutation::SetQueryEngineSetting { setting } => {
+                SettingsMutation::SetQueryEngineSetting { setting }
+            }
+            PreferenceMutation::SetOpenBudgetSetting { setting } => {
+                SettingsMutation::SetOpenBudgetSetting { setting }
+            }
+            PreferenceMutation::SetEvidenceSetting { setting } => {
+                SettingsMutation::SetEvidenceSetting { setting }
+            }
+            PreferenceMutation::SetWorkerJobSetting { setting } => {
+                SettingsMutation::SetWorkerJobSetting { setting }
+            }
+            PreferenceMutation::SetPluginDefault {
+                format_id,
+                plugin_id,
+            } => SettingsMutation::SetPluginDefault {
+                format_id,
+                plugin_id,
+                plugins: plugins.to_vec(),
+            },
+            PreferenceMutation::ResetSettingsDomain { domain } => {
+                SettingsMutation::ResetSettingsDomain { domain }
+            }
+        };
+        self.apply(expected_document_revision, mutation)
+    }
+
     /// Reads one committed primary mirror for local-only work in a second
     /// process. This path does not take the lifetime lock, repair permissions,
     /// recover a backup, or grant Connection/credential authority. A primary
@@ -1112,162 +961,6 @@ impl NativeSettings {
     /// Returns the current non-secret registry projection.
     pub fn snapshot(&self) -> &SettingsSnapshot {
         &self.snapshot
-    }
-
-    /// Serializes portable non-secret preferences and desired Connection/Mount
-    /// configuration. Local identity, bindings and tombstones never enter it.
-    pub(crate) fn export_portable_settings(&self) -> Result<Vec<u8>, PortableSettingsError> {
-        let mut connections = self.snapshot.connections.iter().collect::<Vec<_>>();
-        connections.sort_by(|left, right| {
-            left.presentation_order
-                .cmp(&right.presentation_order)
-                .then_with(|| left.connection_id.cmp(&right.connection_id))
-        });
-        let connections = connections
-            .into_iter()
-            .map(|connection| {
-                let mut mounted_roots = self
-                    .snapshot
-                    .mounted_roots
-                    .iter()
-                    .filter(|mounted| mounted.connection_id == connection.connection_id)
-                    .collect::<Vec<_>>();
-                mounted_roots.sort_by(|left, right| left.mount_id.cmp(&right.mount_id));
-                PortableConnectionV7 {
-                    display_name: connection.display_name.clone(),
-                    presentation_order: connection.presentation_order,
-                    access: connection.access.clone(),
-                    mounted_roots: mounted_roots
-                        .into_iter()
-                        .map(|mounted| PortableMountedRootV7 {
-                            display_name: mounted.display_name.clone(),
-                            root: mounted.root.clone(),
-                        })
-                        .collect(),
-                }
-            })
-            .collect();
-        let document = PortableSettingsDocumentV7 {
-            format: PORTABLE_SETTINGS_FORMAT.to_owned(),
-            schema_version: PORTABLE_SETTINGS_SCHEMA_VERSION,
-            connections,
-            appearance: Some(self.snapshot.appearance.clone())
-                .filter(|section| !section.is_default()),
-            query_engine: Some(self.snapshot.query_engine.clone())
-                .filter(|section| !section.is_default()),
-            open_budget: Some(self.snapshot.open_budget.clone())
-                .filter(|section| !section.is_default()),
-            evidence: Some(self.snapshot.evidence).filter(|section| !section.is_default()),
-            worker_jobs: Some(self.snapshot.worker_jobs.clone())
-                .filter(|section| !section.is_default()),
-            plugin_defaults: Some(self.snapshot.plugin_defaults.clone())
-                .filter(|section| !section.is_default()),
-        };
-        let serialized =
-            serde_json::to_vec_pretty(&document).map_err(|_| PortableSettingsError::Invalid)?;
-        if serialized.len() as u64 > MAX_SETTINGS_BYTES {
-            return Err(PortableSettingsError::TooLarge);
-        }
-        Ok(serialized)
-    }
-
-    pub(crate) fn decode_portable_settings(
-        bytes: &[u8],
-    ) -> Result<PortableSettingsDocumentV7, PortableSettingsError> {
-        if bytes.len() as u64 > MAX_SETTINGS_BYTES {
-            return Err(PortableSettingsError::TooLarge);
-        }
-        let probe: SettingsDocumentProbe =
-            serde_json::from_slice(bytes).map_err(|_| PortableSettingsError::Invalid)?;
-        if probe.format != PORTABLE_SETTINGS_FORMAT
-            || probe.schema_version > PORTABLE_SETTINGS_SCHEMA_VERSION
-        {
-            return Err(PortableSettingsError::Invalid);
-        }
-        let document = match probe.schema_version {
-            PORTABLE_SETTINGS_SCHEMA_VERSION => {
-                serde_json::from_slice(bytes).map_err(|_| PortableSettingsError::Invalid)?
-            }
-            PORTABLE_V6_SCHEMA_VERSION => {
-                serde_json::from_slice::<PortableSettingsDocumentV7>(bytes)
-                    .map_err(|_| PortableSettingsError::Invalid)?
-                    .migrate_v6()
-                    .ok_or(PortableSettingsError::Invalid)?
-            }
-            PORTABLE_V5_SCHEMA_VERSION => {
-                serde_json::from_slice::<PortableSettingsDocumentV7>(bytes)
-                    .map_err(|_| PortableSettingsError::Invalid)?
-                    .migrate_v5()
-                    .ok_or(PortableSettingsError::Invalid)?
-            }
-            4 => serde_json::from_slice::<PortableSettingsDocumentV4>(bytes)
-                .map_err(|_| PortableSettingsError::Invalid)?
-                .migrate(),
-            3 => serde_json::from_slice::<PortableSettingsDocumentV3>(bytes)
-                .map_err(|_| PortableSettingsError::Invalid)?
-                .migrate(),
-            2 => {
-                let document = serde_json::from_slice::<PortableSettingsDocumentV2>(bytes)
-                    .map_err(|_| PortableSettingsError::Invalid)?;
-                if document.schema_version != 2 || document.format != PORTABLE_SETTINGS_FORMAT {
-                    return Err(PortableSettingsError::Invalid);
-                }
-                document.migrate().migrate()
-            }
-            1 => serde_json::from_slice::<PortableSettingsDocumentV1>(bytes)
-                .map_err(|_| PortableSettingsError::Invalid)?
-                .migrate()
-                .migrate()
-                .migrate(),
-            _ => return Err(PortableSettingsError::Invalid),
-        };
-        if !is_valid_portable_settings_document(&document) {
-            return Err(PortableSettingsError::Invalid);
-        }
-        Ok(document)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_commit_failpoint_for_test(&mut self, failpoint: SettingsCommitFailpoint) {
-        self.commit_failpoint = failpoint;
-    }
-
-    /// Validates one candidate without publishing it. The Connection
-    /// Authority uses this before presenting/staging a native credential so an
-    /// invalid non-secret draft cannot create a credential-store side effect.
-    pub(crate) fn validate_mutation(
-        &self,
-        expected_document_revision: u64,
-        mutation: &SettingsMutation,
-    ) -> Result<(), SettingsApplyError> {
-        if self.write_state == SettingsWriteState::CommitIndeterminate {
-            return Err(SettingsApplyError::CommitIndeterminate(io::Error::other(
-                "application settings writes remain frozen after an indeterminate commit",
-            )));
-        }
-        let actual_document_revision = self.snapshot.document_revision;
-        if expected_document_revision != actual_document_revision {
-            return Err(SettingsApplyError::StaleDocumentRevision {
-                expected: expected_document_revision,
-                actual: actual_document_revision,
-            });
-        }
-        let mut candidate = self.snapshot.clone().into_document();
-        if !apply_settings_mutation(&mut candidate, mutation.clone())? {
-            return Ok(());
-        }
-        candidate.document_revision = actual_document_revision
-            .checked_add(1)
-            .ok_or(SettingsApplyError::DocumentRevisionExhausted)?;
-        if !is_valid_settings_document(&candidate) {
-            return Err(SettingsApplyError::InvalidMutation);
-        }
-        let serialized =
-            serde_json::to_vec(&candidate).map_err(|_| SettingsApplyError::InvalidMutation)?;
-        if serialized.len() as u64 > MAX_SETTINGS_BYTES {
-            return Err(SettingsApplyError::InvalidMutation);
-        }
-        Ok(())
     }
 
     /// Applies one semantic mutation against the exact current document
@@ -1402,17 +1095,6 @@ impl std::error::Error for SettingsRecoveryError {
         }
     }
 }
-
-impl fmt::Display for PortableSettingsError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::TooLarge => formatter.write_str("portable settings exceed the 8 MiB limit"),
-            Self::Invalid => formatter.write_str("portable settings are invalid"),
-        }
-    }
-}
-
-impl std::error::Error for PortableSettingsError {}
 
 impl UnsupportedSettings {
     pub const fn schema_version(&self) -> u64 {
@@ -2484,72 +2166,6 @@ fn prune_empty_preference_sections(document: &mut SettingsDocumentV8) {
     }
 }
 
-fn is_valid_portable_settings_document(document: &PortableSettingsDocumentV7) -> bool {
-    if document
-        .plugin_defaults
-        .as_ref()
-        .is_some_and(|section| section.validate().is_err())
-    {
-        return false;
-    }
-    if document.format != PORTABLE_SETTINGS_FORMAT
-        || document.schema_version != PORTABLE_SETTINGS_SCHEMA_VERSION
-        || document.connections.len() > MAX_CONNECTIONS
-    {
-        return false;
-    }
-    if document
-        .query_engine
-        .as_ref()
-        .is_some_and(|section| section.validate().is_err())
-        || document
-            .open_budget
-            .as_ref()
-            .is_some_and(|section| section.validate().is_err())
-        || document
-            .evidence
-            .as_ref()
-            .is_some_and(|section| section.validate().is_err())
-        || document
-            .worker_jobs
-            .as_ref()
-            .is_some_and(|section| section.validate().is_err())
-    {
-        return false;
-    }
-    let mut total_mounted_roots = 0usize;
-    for connection in &document.connections {
-        if !is_valid_display_name(&connection.display_name)
-            || !is_valid_sftp_connection_name(&connection.access, &connection.display_name)
-            || !is_valid_ftps_connection_name(&connection.access, &connection.display_name)
-            || !match &connection.access {
-                ConnectionAccessV1::S3(config) => {
-                    is_valid_endpoint(&config.endpoint, config.transport)
-                }
-                ConnectionAccessV1::Hdfs(_)
-                | ConnectionAccessV1::Sftp(_)
-                | ConnectionAccessV1::Ftps(_) => true,
-            }
-            || connection.mounted_roots.len() > MAX_MOUNTS_PER_CONNECTION
-        {
-            return false;
-        }
-        total_mounted_roots = match total_mounted_roots.checked_add(connection.mounted_roots.len())
-        {
-            Some(total) if total <= MAX_MOUNTED_ROOTS => total,
-            _ => return false,
-        };
-        for mounted_root in &connection.mounted_roots {
-            if !is_valid_display_name(&mounted_root.display_name)
-                || !is_valid_mounted_scope(&mounted_root.root, &connection.access)
-            {
-                return false;
-            }
-        }
-    }
-    true
-}
-
 fn is_valid_display_name(name: &str) -> bool {
     is_valid_bounded_text(name, MAX_DISPLAY_NAME_BYTES)
 }
@@ -2877,33 +2493,6 @@ impl SettingsSnapshot {
     pub const fn credential_cleanup_tombstone_count(&self) -> usize {
         self.credential_cleanup_tombstones.len()
     }
-
-    pub(crate) fn credential_cleanup_obligations(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.credential_cleanup_tombstones.iter().map(|tombstone| {
-            (
-                tombstone.connection_id.as_str(),
-                tombstone.vault_binding_id.as_str(),
-            )
-        })
-    }
-
-    pub(crate) fn deletion_reconciliation_candidates(&self) -> impl Iterator<Item = &str> {
-        self.connection_deletion_tombstones
-            .iter()
-            .filter(|deleted| {
-                !self
-                    .credential_cleanup_tombstones
-                    .iter()
-                    .any(|cleanup| cleanup.connection_id == deleted.connection_id)
-            })
-            .map(|deleted| deleted.connection_id.as_str())
-    }
-
-    pub(crate) fn has_connection_deletion_tombstone(&self, connection_id: &str) -> bool {
-        self.connection_deletion_tombstones
-            .iter()
-            .any(|tombstone| tombstone.connection_id == connection_id)
-    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
@@ -3197,87 +2786,6 @@ fn is_valid_mounted_scope(root: &MountedRootScopeV1, access: &ConnectionAccessV1
     }
 }
 
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct PortableSettingsDocumentV4 {
-    format: String,
-    schema_version: u64,
-    pub(crate) connections: Vec<PortableConnectionV1>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) appearance: Option<AppearanceSection>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) query_engine: Option<QueryEngineSection>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) open_budget: Option<OpenBudgetSection>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) evidence: Option<EvidenceSection>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) worker_jobs: Option<WorkerJobsSection>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) plugin_defaults: Option<PluginDefaultsSection>,
-}
-impl PortableSettingsDocumentV4 {
-    fn migrate(self) -> PortableSettingsDocumentV7 {
-        PortableSettingsDocumentV7 {
-            format: self.format,
-            schema_version: PORTABLE_SETTINGS_SCHEMA_VERSION,
-            connections: self
-                .connections
-                .into_iter()
-                .map(PortableConnectionV7::from)
-                .collect(),
-            appearance: self.appearance,
-            query_engine: self.query_engine,
-            open_budget: self.open_budget,
-            evidence: self.evidence,
-            worker_jobs: self.worker_jobs,
-            plugin_defaults: self.plugin_defaults,
-        }
-    }
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct PortableConnectionV7 {
-    pub(crate) display_name: String,
-    pub(crate) presentation_order: u32,
-    pub(crate) access: ConnectionAccessV1,
-    pub(crate) mounted_roots: Vec<PortableMountedRootV7>,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct PortableMountedRootV7 {
-    pub(crate) display_name: String,
-    pub(crate) root: MountedRootScopeV1,
-}
-
-impl From<PortableConnectionV1> for PortableConnectionV7 {
-    fn from(old: PortableConnectionV1) -> Self {
-        Self {
-            display_name: old.display_name,
-            presentation_order: old.presentation_order,
-            access: ConnectionAccessV1::S3(S3ConnectionAccessV1 {
-                endpoint: old.endpoint,
-                addressing: old.addressing,
-                transport: old.transport,
-            }),
-            mounted_roots: old
-                .mounted_roots
-                .into_iter()
-                .map(|root| PortableMountedRootV7 {
-                    display_name: root.display_name,
-                    root: MountedRootScopeV1::S3(S3MountedRootV1 {
-                        bucket: root.bucket,
-                        prefix: root.prefix,
-                        region_binding: root.region_binding,
-                    }),
-                })
-                .collect(),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3544,117 +3052,6 @@ mod tests {
     /// the pool leaves room for, keeps both stored values through other
     /// commits, and takes an assignment of either value only when it meets
     /// the current rule. An older portable export reads the same way.
-    #[test]
-    fn a_staged_pool_saved_without_its_headroom_opens_and_keeps_its_values() {
-        let directory = tempfile::tempdir().expect("create isolated app config directory");
-        let path = directory.path().join(PRIMARY_FILE_NAME);
-        let mut document: serde_json::Value = serde_json::from_str(LEGACY_DOCUMENT).unwrap();
-        document["schemaVersion"] = 5.into();
-        document["workerJobs"] = serde_json::json!({"stagedEvidenceMib": 64});
-        let original = serde_json::to_vec(&document).unwrap();
-        std::fs::write(&path, &original).unwrap();
-
-        let mut settings = match NativeSettings::open(directory.path()).unwrap() {
-            SettingsStartup::Ready(settings) => settings,
-            other => panic!("expected the saved document to read, got {other:?}"),
-        };
-        assert_eq!(std::fs::read(&path).unwrap(), original);
-        let worker_jobs = settings.snapshot().worker_jobs();
-        assert_eq!(worker_jobs.run_metrics_mib_in_effect(), Some(48));
-        let effective = worker_jobs.effective();
-        assert_eq!(
-            (effective.run_metrics_mib, effective.staged_evidence_mib),
-            (48, 64)
-        );
-        prisena_format_plugin_contract::validate_worker_job_settings_v1(&effective)
-            .expect("the Host's policy meets the current catalog");
-        let view = settings.snapshot().application_settings_view(&[]);
-        assert_eq!(view.worker_jobs.run_metrics_mib.value, 64);
-        assert!(!view.worker_jobs.run_metrics_mib.modified);
-        assert_eq!(view.worker_jobs.staged_evidence_mib.value, 64);
-        assert!(view.worker_jobs.staged_evidence_mib.modified);
-        assert_eq!(view.worker_jobs.run_metrics_mib_in_effect, Some(48));
-
-        // Other commits keep the stored pool as it is.
-        settings
-            .apply(
-                4,
-                SettingsMutation::SetAppearanceMode {
-                    mode: Some(AppearanceMode::Dark),
-                },
-            )
-            .unwrap();
-        settings
-            .apply(
-                5,
-                SettingsMutation::SetWorkerJobSetting {
-                    setting: WorkerJobSetting::ResultRows(Some(600)),
-                },
-            )
-            .unwrap();
-        assert_eq!(
-            primary_json(directory.path())["workerJobs"],
-            serde_json::json!({"resultRows": 600, "stagedEvidenceMib": 64})
-        );
-        // Assigning the pool or the budget is new input: it meets the
-        // current rule or is refused, never lowered.
-        for setting in [
-            WorkerJobSetting::StagedEvidenceMib(Some(79)),
-            WorkerJobSetting::RunMetricsMib(Some(49)),
-        ] {
-            assert!(matches!(
-                settings.apply(6, SettingsMutation::SetWorkerJobSetting { setting }),
-                Err(SettingsApplyError::InvalidPreference(
-                    PreferenceValidationError::Incoherent {
-                        field: "workerJobs.stagedEvidenceMib"
-                    }
-                ))
-            ));
-        }
-        assert_eq!(settings.snapshot().document_revision(), 6);
-        settings
-            .apply(
-                6,
-                SettingsMutation::SetWorkerJobSetting {
-                    setting: WorkerJobSetting::StagedEvidenceMib(Some(80)),
-                },
-            )
-            .unwrap();
-        drop(settings);
-        let settings = open_ready(directory.path());
-        assert_eq!(
-            settings
-                .snapshot()
-                .worker_jobs()
-                .run_metrics_mib_in_effect(),
-            None
-        );
-        assert_eq!(
-            settings
-                .snapshot()
-                .worker_jobs()
-                .effective()
-                .run_metrics_mib,
-            64
-        );
-        assert_eq!(
-            primary_json(directory.path())["workerJobs"]["stagedEvidenceMib"],
-            80
-        );
-
-        let portable = serde_json::json!({
-            "format": PORTABLE_SETTINGS_FORMAT,
-            "schemaVersion": PORTABLE_SETTINGS_SCHEMA_VERSION,
-            "connections": [],
-            "workerJobs": {"runMetricsMib": 512, "stagedEvidenceMib": 512},
-        });
-        let decoded =
-            NativeSettings::decode_portable_settings(&serde_json::to_vec(&portable).unwrap())
-                .expect("an older export still imports");
-        let worker_jobs = decoded.worker_jobs.expect("its Worker Job section");
-        assert_eq!(worker_jobs.run_metrics_mib, Some(512));
-        assert_eq!(worker_jobs.run_metrics_mib_in_effect(), Some(496));
-    }
 
     #[test]
     fn invalid_high_refresh_rate_documents_are_preserved_as_damaged() {

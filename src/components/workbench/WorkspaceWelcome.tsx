@@ -26,12 +26,10 @@ export function WorkspaceWelcome({
   busy,
   onOpenFormat,
   onOpenWorkspaceRoot,
-  onOpenConnection,
 }: {
   busy: boolean;
   onOpenFormat(formatId: FormatId): void;
   onOpenWorkspaceRoot(): void;
-  onOpenConnection(): void;
 }) {
   const { t } = useI18n();
 
@@ -97,18 +95,6 @@ export function WorkspaceWelcome({
                 label={t("workspace.openFolder")}
                 help={t("workspace.openFolderHelp")}
                 onOpen={onOpenWorkspaceRoot}
-              />
-            </li>
-            <li>
-              <WelcomeLink
-                busy={busy}
-                icon="connections"
-                label={t("workspace.openFromConnection")}
-                help={t("storageBrowser.copy.openConnectionHelp")}
-                // The Connection Quick Pick is another overlay; opening it from
-                // inside this click hands it a focus target that is about to
-                // move. Deferring one turn lets this activation settle first.
-                onOpen={() => window.setTimeout(onOpenConnection, 0)}
               />
             </li>
           </ul>

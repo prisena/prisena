@@ -421,7 +421,6 @@ fn confined_catalog_helper() {
     lane.set_read_timeout(Some(Duration::from_secs(20)))
         .unwrap();
     crate::native_test_sandbox::confine_process(crate::native_test_sandbox::Confinement {
-        network: false,
         scratch: Some(scratch.into()),
     })
     .unwrap();

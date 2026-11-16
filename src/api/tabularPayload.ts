@@ -13,7 +13,6 @@ import type {
   ResultColumn,
   RunEvidence,
   RunTargetBinding,
-  RemoteReadSummary,
 } from "../types";
 import { checkDocumentPageDescriptor, DOCUMENT_BOUNDS } from "../formats/frontend/documentModel";
 import { freezeWire, utf8ByteLength, validateWire } from "./wire";
@@ -281,7 +280,6 @@ export interface QueryRunEnvelope {
   readonly sql: string;
   readonly targetBinding: RunTargetBinding | null;
   readonly providerId: string | null;
-  readonly remoteReadSummary?: RemoteReadSummary;
   readonly settings?: QuerySettingsSnapshotV1;
   readonly resources?: QueryResourceSnapshotV1;
   readonly evidence: RunEvidence;
@@ -314,7 +312,6 @@ export function queryRunFromPayload(
     ...(envelope.settings ? { settings: freezeWire(structuredClone(envelope.settings)) } : {}),
     table: result.table,
     ...(encodedPayloadBytes === undefined ? {} : { encodedPayloadBytes }),
-    ...(envelope.remoteReadSummary ? { remoteReadSummary: envelope.remoteReadSummary } : {}),
   });
 }
 

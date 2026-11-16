@@ -6,9 +6,6 @@ authors = ["Prisena contributors"]
 edition = "2024"
 rust-version = "1.94"
 
-[features]
-hdfs-reader-test-barriers = []
-
 [dependencies]
 prost.workspace = true
 prost-types = "=0.14.4"

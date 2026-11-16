@@ -325,7 +325,6 @@ impl TestWorker {
             host_control,
             host_bulk,
             WorkerConnectionConfig {
-                expected_worker_pid: None,
                 operation_contract: catalog.operation_contract.clone(),
                 selected_function_ids: catalog
                     .operations

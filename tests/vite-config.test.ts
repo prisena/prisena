@@ -8,7 +8,6 @@ describe("Vite development boundary", () => {
   test("uses the default product selection for ordinary frontend builds and previews", () => {
     expect(viteConfig.define?.__PRISENA_QUERY__).toBe("true");
     expect(viteConfig.define?.__PRISENA_GENERATE__).toBe("true");
-    expect(viteConfig.define?.__PRISENA_HDFS_READER_ACCEPTANCE__).toBe("false");
     // One selection constant per declared plugin, and only the default plugin selected.
     const pluginDefines = PLUGIN_MANIFESTS.map((manifest) => (
       `__PRISENA_PLUGIN_SELECTED_${manifest.id.toUpperCase().replaceAll("-", "_")}__`
@@ -18,7 +17,7 @@ describe("Vite development boundary", () => {
     });
     // Nothing else: the retired per-format and per-plugin Query/Generate constants are gone.
     expect(Object.keys(viteConfig.define ?? {}).sort())
-      .toEqual(["__PRISENA_GENERATE__", "__PRISENA_HDFS_READER_ACCEPTANCE__", "__PRISENA_QUERY__", "__PRISENA_REACT_PROFILING__", ...pluginDefines].sort());
+      .toEqual(["__PRISENA_GENERATE__", "__PRISENA_QUERY__", "__PRISENA_REACT_PROFILING__", ...pluginDefines].sort());
   });
 
   test("admits the exact shared dependency root used by a linked worktree", () => {

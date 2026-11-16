@@ -40,9 +40,6 @@ import type {
 } from "../generated/wire/types";
 import {
   BROWSER_MOCK_COPY_LIMIT_BYTES,
-  browserFtpsRootTrusted,
-  browserSftpRootTrusted,
-  browserHdfsRoot,
   forgetBrowserStorageView,
   rememberBrowserStorageView,
 } from "../api/browserFixtures";
@@ -561,28 +558,13 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
       const lease = leaseFor(request.existing);
       if (!("id" in lease)) return lease;
       if (request.freshness === "explicitRetry") {
-        if ((lease.ftps && browserFtpsRootTrusted(request.root) === false)
-          || (lease.sftp && browserSftpRootTrusted(request.root) === false)) {
-          lease.freshness = certificateReview;
-          statusEvent(lease, 120);
-          return { kind: "observed", view: { lease: lease.id, epoch: lease.epoch } };
-        }
-        if ((lease.ftps || lease.sftp) && lease.end === 0) {
-          lease.freshness = { kind: "observed" };
-          lease.end = Math.min(lease.node.children.length, lease.node.behavior === "large" ? 50 : lease.node.children.length);
-        }
         lease.calibratedAt = now();
         commitSnapshot(lease, 160);
       }
       return { kind: "observed", view: { lease: lease.id, epoch: lease.epoch } };
     }
     if (request.directory.kind === "root") {
-      const ftpsTrusted = browserFtpsRootTrusted(request.root);
-      const sftpTrusted = browserSftpRootTrusted(request.root);
-      const remoteCopy = ftpsTrusted !== null || sftpTrusted !== null;
-      const hdfs = browserHdfsRoot(request.root);
-      const lease = open(hdfs ? hdfsTree : remoteCopy ? copyTree : tree, request.root, ftpsTrusted !== null, sftpTrusted !== null,
-        ftpsTrusted !== false && sftpTrusted !== false, hdfs);
+      const lease = open(tree, request.root, false, false, true, false);
       return { kind: "observed", view: { lease: lease.id, epoch: lease.epoch } };
     }
     if (request.directory.kind !== "entry") return refuse({ kind: "invalidRequest" });

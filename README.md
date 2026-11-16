@@ -130,26 +130,8 @@ remains bound to `b99d1001`.
 
 Opened data stays read-only. File structure is captured at Open; Preview and
 a Page's detail perform bounded reads: Preview while its Tool shows a local
-page, and a Page's detail when a local Page opens. A remote source reads either
-only when you ask. An SFTP or FTPS file (opt-in Storage Browser) is read from
-the server once, by Open Copy, and every later read uses that local copy. Query results retain a bounded
-window while reporting totals from the completed execution.
-
-## Saved credentials
-
-Connections collect S3 credentials in a native input window (SFTP passwords and
-OpenSSH keys and FTPS passwords on the opt-in Storage Browser path likewise). A shared local
-SQLCipher vault uses a master password by default, requested on first use after
-restart or manual lock. Local inspection needs no password. You may explicitly
-skip the master password and use the public default key; anyone who obtains that
-credential database can decrypt it, and the interface keeps this warning visible.
-Changing or locking storage leaves already executing tasks unaffected. Forgotten
-password reset archives the old database and requires credential re-entry.
-
-Old connection names, locations and preferences remain, but Keychain, environment
-and profile credential sources are retired. No developer signing identity is
-required by this storage mechanism. Application distribution signing is separate.
-See [credential storage and acceptance](docs/CREDENTIAL_VAULT.md).
+page, and a Page's detail when a local Page opens. Query results retain a
+bounded window while reporting totals from the completed execution.
 
 ## Format support
 
@@ -334,19 +316,11 @@ cargo run -p prisena-parquet --locked --example generate_demo_parquet -- \
   /tmp/prisena-demo.parquet
 ```
 
-## Storage Browser selection
+## Storage Browser
 
-Local and S3 use the bounded Storage Browser. WP-L removes the old Explorer
-listing, recognition, Open commands and fallback selection; `=0` no longer
-selects another implementation.
-`PRISENA_STORAGE_BROWSER=1` retains the explicit HDFS/SFTP/FTPS development
-opt-in. The presence of `PRISENA_STORAGE_BROWSER_LEGACY`, with any value,
-continues to deny that protocol opt-in for compatibility with existing launch
-environments; it does not restore the old Explorer. This native protocol choice
-is fixed for the process and cannot be changed by the WebView.
-The [WP-F gate inventory](docs/research/storage-browser-default-path-gates-20261103.md)
-retains the source-bound default-path evidence and the owner-directed
-Sleep/Wake verification exception. Protocol and Reader acceptance stay separate.
+The Explorer uses the bounded Storage Browser for directories selected through
+the macOS filesystem picker. The paused S3, HDFS, SFTP and FTPS implementations
+live on `remote-storage-development`. [ADR-0293](docs/decisions/0293-maintain-local-filesystem-on-main.md)
 
 ## Current limitations
 
@@ -355,28 +329,7 @@ Sleep/Wake verification exception. Protocol and Reader acceptance stay separate.
 - Parquet is the only default format. CSV is a development format without
   recorded native UI acceptance; the other formats removed under ADR-0155 are
   not on the current roadmap.
-- Current product support is local-only. S3-compatible Connections remain a
-  development capability with separate native, credential, and distribution
-  acceptance gates; see [remote-reading status](docs/S3_REMOTE_READING.md).
-  SFTP and FTPS Connections, browsing and **Open Copy** exist only on the
-  opt-in Storage Browser path (`PRISENA_STORAGE_BROWSER=1`) and await native
-  acceptance. Open Copy copies one Parquet file of at most 512 MiB into a
-  temporary, unnamed copy on this Mac, which Open, Preview and SQL then read;
-  there is no live remote reading, and directories, tables and larger files
-  cannot be opened; see [SFTP Connections](docs/SFTP_CONNECTIONS.md) and
-  [FTPS Connections](docs/FTPS_CONNECTIONS.md). FTPS is TLS only (no plaintext
-  FTP or anonymous access) and each Connection trusts one explicitly
-  confirmed certificate, so a renewed certificate must be confirmed again.
-  HDFS configuration and native keytab import are implemented. Its opt-in
-  Connection Check verifies NameNode authentication/protection only. HD-6 adds
-  an opt-in Mounted Root Check and explicit/manual directory browsing, with
-  fresh Kerberos acquisition for each finite operation and NameNode-reported
-  coverage. Browsing native qualification is pending. An explicit
-  `hdfs-development.json` selection implements metadata Open and retained
-  evidence, with final source/native qualification still open; default product
-  HDFS file reads, HDFS Preview/SQL and remote distribution remain unavailable.
-  See [HDFS Reader](docs/HDFS_READER.md#current-implementation-boundary).
-  See [HDFS Connections](docs/HDFS_CONNECTIONS.md).
+- Application sources on `main` are local files and directories.
 - Open Tabs, Sessions, Roots and Run history are held in memory and are not
   restored after quitting. The Tool layout and its sizes, the main window's
   frame and view choices such as the Quick Look's colouring are remembered

@@ -339,7 +339,6 @@ export interface ActivityBarContextMenuInput {
 
 const ACTIVITIES: ReadonlyArray<{ readonly id: WorkbenchActivity; readonly label: MessageKey }> = [
   { id: "explorer", label: "shell.explorerActivity" },
-  { id: "connections", label: "shell.connectionsActivity" },
   { id: "generator", label: "shell.generatorActivity" },
 ];
 

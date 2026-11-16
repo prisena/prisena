@@ -1,5 +1,8 @@
 # SFTP Connections, credentials and host-key trust
 
+> Historical record of `remote-storage-development`. [ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md) sets the current source scope.
+
+
 **SFTP configuration, native vault-static credential entry, host-key trust,
 the Mounted Root Check, Storage Browser listing and Open Copy are implemented
 on the opt-in path (`PRISENA_STORAGE_BROWSER=1`); native acceptance is

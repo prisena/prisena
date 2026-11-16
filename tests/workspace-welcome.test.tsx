@@ -19,7 +19,6 @@ function renderWelcome(busy: boolean) {
         busy={busy}
         onOpenFormat={noop}
         onOpenWorkspaceRoot={noop}
-        onOpenConnection={noop}
       />
     </I18nProvider>,
   );
@@ -41,22 +40,20 @@ describe("Workspace Welcome", () => {
     expect(markup).not.toContain('aria-haspopup="menu"');
   });
 
-  test("offers three Start commands and the Quick Access shortcut", () => {
+  test("offers two Start commands and the Quick Access shortcut", () => {
     const start = labelled(renderWelcome(false), "Start");
 
     expect(start).toContain(">Start</h2>");
-    expect(links(start)).toHaveLength(3);
+    expect(links(start)).toHaveLength(2);
     expect(start).toContain("<span>Open File…</span>");
     expect(start).toContain("<span>Open Folder…</span>");
-    expect(start).toContain("<span>Open from Connection…</span>");
     // Every row states what it will do; the ellipsis says a picker follows.
     expect(start).toContain(
       'title="Choose one file through the native picker"',
     );
     expect(start).toContain(
-      'title="Discover candidates from a local folder or mounted storage path"',
+      'title="Discover candidates from a local folder"',
     );
-    expect(start).toContain('title="Search and open a mounted storage path"');
 
     // The keybinding is two upstream keys, not one "⌘P" string, so each key
     // gets its own chip.
@@ -84,24 +81,24 @@ describe("Workspace Welcome", () => {
         ? `codicon-${rendition.name}` : `workbench-icon--${manifest.open.icon}`;
       expect(rows[index]).toContain(iconClass);
     });
-    // Three Start commands and one row per target, and nothing else clickable.
-    expect(markup.match(/<button/g) ?? []).toHaveLength(3 + openable.length);
+    // Two Start commands and one row per target, and nothing else clickable.
+    expect(markup.match(/<button/g) ?? []).toHaveLength(2 + openable.length);
   });
 
   test("closes every command while another Run owns admission", () => {
     const markup = renderWelcome(true);
 
     expect(markup.match(/aria-busy="true"/g) ?? []).toHaveLength(2);
-    expect(markup.match(/ disabled=""/g) ?? []).toHaveLength(3 + openable.length);
+    expect(markup.match(/ disabled=""/g) ?? []).toHaveLength(2 + openable.length);
     // One spinner, on the row that owns the attempt — a page of four
     // spinners would say four things are opening.
     expect(markup.match(/class="spinner"/g) ?? []).toHaveLength(1);
     expect(markup).toContain(
       '<span class="spinner" aria-hidden="true"></span><span>Open File…</span>',
     );
-    // The other three rows keep their own mark, so a busy page still reads as
+    // The other rows keep their own mark, so a busy page still reads as
     // the same list rather than a row of identical placeholders.
-    expect(markup.match(/class="workbench-icon/g) ?? []).toHaveLength(2 + openable.length);
+    expect(markup.match(/class="workbench-icon/g) ?? []).toHaveLength(1 + openable.length);
   });
 
   test("keeps the idle page free of busy state", () => {

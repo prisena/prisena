@@ -7,7 +7,6 @@ edition = "2024"
 rust-version = "1.91"
 
 [features]
-hdfs-reader-test-barriers = ["prisena-format-plugin-host/hdfs-reader-test-barriers","prisena-format-plugin-contract/hdfs-reader-test-barriers"]
 # Native command tests only; no production default or dependency changes.
 host-test-support = []
 # Test/benchmark counters only; no dependency or production default changes.
@@ -17,56 +16,28 @@ storage-browser-measurements = ["prisena-format-plugin-host/storage-browser-meas
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(tokio_unstable)', 'cfg(tokio_taskdump)'] }
 
 [dependencies]
-bytes.workspace = true
-prisena-hdfs-auth = { path = "../prisena-hdfs-auth" }
 # The host owns Windows, Workspaces, Settings/Connection authority and Worker
 # supervision. It composes no format crate and no execution engine.
 prisena-model = { path = "../prisena-model" }
 prisena-hdfs-contract = { path = "../prisena-hdfs-contract" }
-prisena-hdfs-file-observation = { path = "../prisena-hdfs-file-observation" }
-prisena-hdfs-nn = { path = "../prisena-hdfs-nn" }
-krb5 = { workspace = true, features = ["prisena-host-acquisition"] }
 prisena-format-plugin-contract = { path = "../prisena-format-plugin-contract" }
 prisena-format-plugin-host = { path = "../prisena-format-plugin-host" }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 getrandom = "0.3.4"
 hex = "0.4.3"
-hmac = "0.12.1"
-http = "1"
-quick-xml = "0.39"
-reqsign-aws-core = "=3.1.0"
-reqsign-core = "=3.3.0"
-reqwest = { version = "=0.12.28", default-features = false, features = ["rustls-tls-native-roots"] }
-# ADR-0237 (WP10a/D6 route B): SSH transport for the read-only SFTP Namespace
-# Driver; the SFTP v3 browse codec is Prisena's own. Exact pin, defaults off:
-# `ring` reuses the Host's existing provider; `rsa` (RSA host keys/user keys,
-# RUSTSEC-2023-0071 prerelease `rsa`) and `flate2`/`aws-lc-rs` stay out. Its
-# upgrade gate (harness, OSV, prerelease ssh-key check) is in the ADR.
-russh = { version = "=0.65.0", default-features = false, features = ["ring"] }
+rustix = { version = "1.1.4", features = ["fs"] }
+# Saved Connection settings still round-trip in the shared settings document.
+ssh-key = { version = "=0.7.0-rc.11", default-features = false, features = ["alloc"] }
+rustls-pki-types = "1"
 sha2 = "0.10.9"
-# `process` gives the captured-copy store a safe `geteuid` for its owner
-# checks (WP12a); it adds no package to the locked graph.
-rustix = { version = "1.1.4", features = ["fs", "process"] }
-# FTPS browsing Driver (ADR-0236): the exact rustls/tokio-rustls identities and
-# features this graph already resolves through reqwest. The ring provider is
-# passed explicitly; no FTP library and no new package.
-rustls = { version = "=0.23.43", default-features = false, features = ["ring", "std", "tls12"] }
-tokio-rustls = { version = "=0.26.4", default-features = false, features = ["ring", "tls12"] }
 # Wire types derive their JSON Schema; `prisena-schemas` exports them (P6).
 schemars = "0.8.22"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["native-current-funding", "io-util", "macros", "rt-multi-thread", "sync", "time", "net"] }
+tokio = { version = "1", features = ["io-util", "macros", "rt-multi-thread", "sync", "time", "net"] }
 url = "2.5.8"
-zeroize = "1.9"
 
 [dev-dependencies]
-# Actual closed raw-FD test observations only; no normal Host graph edge.
-libc = "0.2"
-prisena-hdfs-file-observation = { path = "../prisena-hdfs-file-observation", features = ["test-support"] }
-# HD-6 only: real bounded directory/listing constructors for offline source
-# composition tests. The production NN dependency above has no test feature.
-prisena-hdfs-nn = { path = "../prisena-hdfs-nn", features = ["test-support"] }
 prisena-format-worker-runtime = { path = "../prisena-format-worker-runtime" }
 tempfile = "3"
 tokio = { version = "1", features = ["io-util", "net"] }

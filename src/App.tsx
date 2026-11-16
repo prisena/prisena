@@ -1,8 +1,7 @@
 import { createNavigationController, navigationChoiceLabel, nextNavigationChoice } from "./workbench/navigationController";
 import { createNavigationScrollMemory } from "./workbench/navigationScroll";
 import type { WorkbenchNavigation } from "./types";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { HDFS_READER_ACCEPTANCE_ENABLED } from "./diagnostics/hdfsReaderAcceptanceFlag";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isTauri, nativeWindowLabel, type BrowserMockSeed } from "./api";
 import { createNativeWorkspaceWindowPlatform } from "./api/workspaceWindowPlatform";
 import {
@@ -56,9 +55,6 @@ import {
 import type { InspectorWorkspaceState } from "./workbench/workspaceState";
 import { rememberedWorkbenchLayout } from "./workbenchState";
 
-const HdfsReaderAcceptancePanel = HDFS_READER_ACCEPTANCE_ENABLED
-  ? lazy(() => import("./diagnostics/HdfsReaderAcceptancePanel"))
-  : null;
 const browser = !isTauri();
 const NO_QUERY_MENU_ENTRIES: readonly QueryMenuCommand[] = Object.freeze([]);
 
@@ -178,7 +174,6 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
 
   const {
     pickWorkspaceRoot,
-    openMountedRoot,
     cancelCurrentOpenAttempt,
     removeWorkspaceRoot,
     activateBrowserSelection,
@@ -420,7 +415,6 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     pickWorkspaceRoot,
     activateBrowserSelection,
     removeWorkspaceRoot,
-    openMountedRoot,
     cancelOpenAttempt: cancelCurrentOpenAttempt,
     retryFailedOpen,
     activatePane(paneId) {
@@ -490,7 +484,6 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     openFile,
     openGeneratedTarget,
     openLatestRevision,
-    openMountedRoot,
     pickWorkspaceRoot,
     removeWorkspaceRoot,
     reopenLostSession,
@@ -575,9 +568,6 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
   return (
     <div className="app-root">
       <InspectorWorkbench {...workbenchProps} />
-      {HdfsReaderAcceptancePanel && isTauri() && (
-        <Suspense fallback={null}><HdfsReaderAcceptancePanel /></Suspense>
-      )}
     </div>
   );
 }

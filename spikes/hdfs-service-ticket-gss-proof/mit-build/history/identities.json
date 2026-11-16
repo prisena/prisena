@@ -1,9 +1,0 @@
-{
-  "scope": "historical actual v2 failure then v3 incremental build; not a clean-v3 replay",
-  "runtime": "/private/tmp/prisena-mit-service-ticket-build-20261026.5_40ywj3",
-  "files": {
-    "build-record.failed-v2.json": "21f5e1f5c3576babda44e37194efabdd6b97290f6ba5b31479169ba802876075",
-    "build-record.json": "79b8699bc6f7cfca5ddbeb9f580f1d766f2977a1fd7995007f725ab03eaadbf3",
-    "recorded-initial-build.py": "734f11af7372ca49eee1a26f83b6ece608f589a035b56421f5c0466d16a33ee5"
-  }
-}

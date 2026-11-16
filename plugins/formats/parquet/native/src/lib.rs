@@ -1,5 +1,5 @@
 //! The `parquet` plugin's native adapter: one Parquet file, local, in an S3
-//! Mount or a Host-captured copy, presented through the Inspection Document,
+//! descriptor, presented through the Inspection Document,
 //! bound as the Query table `data`, and, with Generate, TPC-H tables written as Parquet.
 //!
 //! `ParquetAdapter` implements the `ParquetFunctions` trait the generator
@@ -17,8 +17,7 @@ use std::time::{Duration, Instant};
 use prisena_format_plugin_contract::InspectionTargetShapeV1;
 use prisena_format_plugin_contract::grpc_wire::OwnerReference;
 use prisena_format_worker_runtime::{
-    AdapterCredential, AdapterFailure, AdapterJob, AdapterResult, AdapterSourceAuthority,
-    CapturedCopyCheck, CapturedCopyProtocol, CapturedCopyProvenance, JobExecutionContext,
+    AdapterFailure, AdapterJob, AdapterResult, AdapterSourceAuthority, JobExecutionContext,
     RetainedProjectionRequest,
 };
 #[cfg(feature = "generate")]
@@ -35,11 +34,10 @@ use prisena_parquet::quick_look::quick_look_account;
 use prisena_parquet::{
     ColumnChunk, LeafColumnStorage, OpenedParquetFile, ParquetOpenBudget, ParquetOpenTimingStage,
     ParquetOverview, ParquetPage, ParquetPageByteView, ParquetPageKind, ParquetPreviewScope,
-    ParquetSubject, RemoteParquetOverviewProvenance, RowGroup, ensure_unchanged, get_column_chunks,
-    get_parquet_pages, get_row_groups, inspect_parquet_file_from_random_access_with_timing,
-    inspect_parquet_file_with_control_and_timing, inspect_parquet_page_detail_from_random_access,
-    leaf_column_storage, parquet_arrow_schema, preview_parquet_data_from_random_access,
-    read_parquet_page_window_from_random_access,
+    ParquetSubject, RowGroup, ensure_unchanged, get_column_chunks, get_parquet_pages,
+    get_row_groups, inspect_parquet_file_with_control_and_timing,
+    inspect_parquet_page_detail_from_random_access, leaf_column_storage, parquet_arrow_schema,
+    preview_parquet_data_from_random_access, read_parquet_page_window_from_random_access,
 };
 use prisena_plugin_parquet_wire::quick_look::QuickLookRequest;
 use prisena_plugin_sdk::adapter::{
@@ -58,13 +56,12 @@ use serde::{Deserialize, Serialize};
 use crate::declaration::ParquetFunctions;
 use crate::document::{
     LeafChunkWindow, OpenAccount, PageCount, WINDOW_ROWS, column_chunk_outline, column_chunk_page,
-    document_overview, label_copy_page, open_document, page_outline, physical_page_page,
-    preview_scope, row_group_outline, row_group_page, row_groups_page, schema_field_page,
-    schema_outline, schema_page,
+    document_overview, open_document, page_outline, physical_page_page, preview_scope,
+    row_group_outline, row_group_page, row_groups_page, schema_field_page, schema_outline,
+    schema_page,
 };
 use crate::source::{
-    JobReadBudget, ReadPurpose, RemoteObjectBinding, RemoteRevision, WorkerParquetReader,
-    apply_copy_provenance, guarded_table_provider, local_open_file,
+    JobReadBudget, ReadPurpose, WorkerParquetReader, guarded_table_provider, local_open_file,
 };
 #[cfg(feature = "generate")]
 use crate::support::{PARQUET_FILE, WorkerGenerationObserver, generation_failure};
@@ -75,75 +72,23 @@ use crate::support::{
 #[path = "declaration.generated.rs"]
 mod declaration;
 mod document;
-#[cfg(feature = "hdfs-funded-capture")]
-mod hdfs_native_sessions;
-#[cfg(feature = "hdfs-funded-capture")]
-mod hdfs_numeric_projection;
-#[cfg(feature = "hdfs-funded-capture")]
-mod hdfs_quicklook_request;
-#[cfg(feature = "hdfs-funded-capture")]
-mod hdfs_schema_request;
 #[cfg(test)]
 mod metadata_query_tests;
-#[cfg(all(test, feature = "hdfs-funded-capture"))]
-mod retained_allocation_probe;
 mod source;
 mod support;
-pub use declaration::{MANIFEST, create, create_native_owned};
-
-#[cfg(feature = "hdfs-funded-capture")]
-pub use source::hdfs_source_profile::{
-    ParquetActualSourceLayouts, ParquetFormatSourceRequirements,
-    parquet_hdfs_actual_source_layouts, parquet_hdfs_format_source_requirements,
-    parquet_hdfs_open_resource_profile,
-};
+pub use declaration::{MANIFEST, create};
 
 const MAX_PRIVATE_PAGE_LIMIT: usize = 500;
 
 pub(crate) struct ParquetAdapter {
     sessions: SessionStore<ParquetSession>,
-    #[cfg(feature = "hdfs-funded-capture")]
-    hdfs_sessions: hdfs_native_sessions::Sessions,
 }
 
 impl ParquetAdapter {
     pub(crate) fn new(admission: Arc<SessionAdmission>) -> Self {
-        #[cfg(feature = "hdfs-funded-capture")]
-        let hdfs_sessions = hdfs_native_sessions::Sessions::new(Arc::clone(&admission));
         Self {
             sessions: SessionStore::new(admission),
-            #[cfg(feature = "hdfs-funded-capture")]
-            hdfs_sessions,
         }
-    }
-
-    /// Only the actual generated typed wrapper may bind/adopt its root. This
-    /// component census names the real HDFS store mutex and creates no owner.
-    #[cfg(feature = "hdfs-funded-capture")]
-    pub(crate) fn native_hdfs_components(
-        &self,
-        census: &mut prisena_format_worker_runtime::NativeHdfsBaseCensus,
-    ) -> Result<(), prisena_format_worker_runtime::HdfsExecutionError> {
-        self.hdfs_sessions.native_hdfs_components(census)
-    }
-
-    /// Actual nominal original-owned outcome. Runtime's external funded codec
-    /// remains separate; this entry constructs no naked result/error header.
-    #[cfg(feature = "hdfs-funded-capture")]
-    pub(crate) fn open_hdfs_owned(
-        &self,
-        job: AdapterJob,
-        context: &JobExecutionContext,
-    ) -> prisena_format_worker_runtime::OwnedHdfsOpenOutcome {
-        self.hdfs_sessions.open_owned(job, context)
-    }
-
-    #[cfg(feature = "hdfs-funded-capture")]
-    pub(crate) fn project_hdfs_owned(
-        &self,
-        request: RetainedProjectionRequest,
-    ) -> prisena_format_worker_runtime::OwnedHdfsProjectionOutcome {
-        self.hdfs_sessions.project_actual(request)
     }
 }
 
@@ -154,7 +99,6 @@ struct ParquetSession {
     /// The file's top-level Arrow field count: the column population of a
     /// file or Row Group Preview window.
     file_fields: u64,
-    source: SessionSource,
     query_revision: String,
     projection_limit: usize,
     remote_read_budget: RemoteReadBudgetPolicy,
@@ -178,105 +122,48 @@ impl ParquetSession {
         requested.clamp(1, self.projection_limit)
     }
 
-    fn copy_provenance(&self) -> Option<&CapturedCopyProvenance> {
-        match &self.source {
-            SessionSource::CapturedCopy(copy) => Some(copy),
-            _ => None,
-        }
-    }
-
-    fn encode_page(&self, mut page: Page) -> Result<Vec<u8>, AdapterFailure> {
-        if let Some(copy) = self.copy_provenance() {
-            label_copy_page(&mut page, copy);
-        }
+    fn encode_page(&self, page: Page) -> Result<Vec<u8>, AdapterFailure> {
         encode_document_page(page)
     }
 }
 
-#[derive(Clone)]
-enum SessionSource {
-    Local,
-    CapturedCopy(Box<CapturedCopyProvenance>),
-    Remote {
-        table_member: Option<String>,
-        relative_key: String,
-        revision: RemoteRevision,
-    },
-}
-
 impl ParquetFunctions for ParquetAdapter {
-    #[cfg(feature = "hdfs-funded-capture")]
-    fn hdfs_open_resource_profile(
-        &self,
-        operation_key: &str,
-    ) -> Option<prisena_format_worker_runtime::HdfsOpenResourceProfile> {
-        if operation_key != "parquet.open.v1" {
-            return None;
-        }
-        parquet_hdfs_open_resource_profile().ok()
-    }
-
-    #[cfg(feature = "hdfs-funded-capture")]
-    fn execute_hdfs_open(
+    fn open(
         &self,
         job: AdapterJob,
         context: JobExecutionContext,
-    ) -> prisena_format_worker_runtime::OwnedHdfsOpenOutcome {
-        self.open_hdfs_owned(job, &context)
-    }
-
-    #[cfg(feature = "hdfs-funded-capture")]
-    fn project_hdfs_retained(
-        &self,
-        request: RetainedProjectionRequest,
-    ) -> prisena_format_worker_runtime::OwnedHdfsProjectionOutcome {
-        self.project_hdfs_owned(request)
-    }
-
-    #[cfg(feature = "hdfs-funded-capture")]
-    fn native_hdfs_components(
-        &self,
-        census: &mut prisena_format_worker_runtime::NativeHdfsBaseCensus,
-    ) -> Result<(), prisena_format_worker_runtime::HdfsExecutionError> {
-        ParquetAdapter::native_hdfs_components(self, census)
-    }
-
-    fn open(
-        &self,
-        mut job: AdapterJob,
-        context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure> {
         let request = decode::<ParquetOpenRequest>(&job.private_request, "open")?;
-        self.open_session(&mut job, request, context)
+        self.open_session(&job, request, context)
     }
 
     fn preview(
         &self,
-        mut job: AdapterJob,
+        job: AdapterJob,
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure> {
         let (block, window) =
             decode_rows_request::<PreviewBlockRequest>(&job.private_request, "preview")?;
-        self.read_preview(&mut job, block.scope, window.offset, window.limit, context)
+        self.read_preview(&job, block.scope, window.offset, window.limit, context)
     }
 
     fn page_bytes(
         &self,
-        mut job: AdapterJob,
+        job: AdapterJob,
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure> {
         let (request, window) =
             decode_bytes_request::<PageBytesRequest>(&job.private_request, "pageBytes")?;
-        self.read_page_bytes(&mut job, request, window, context)
+        self.read_page_bytes(&job, request, window, context)
     }
 
     fn page_introspect(
         &self,
-        mut job: AdapterJob,
+        job: AdapterJob,
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure> {
         let request = decode::<PageIntrospectRequest>(&job.private_request, "page")?;
-        self.read_page_detail(&mut job, request, context)
+        self.read_page_detail(&job, request, context)
     }
 
     #[cfg(feature = "generate")]
@@ -299,25 +186,16 @@ impl ParquetFunctions for ParquetAdapter {
             .owned(session_id, Some(&request.window_id), "session")?;
         let reader = prepare_reader(
             request.source,
-            request.credential,
             &session,
             request.context,
             ReadPurpose::Query,
         )?;
         Ok(QueryTable {
-            provider: guarded_table_provider(
-                session.subject.clone(),
-                Arc::clone(&reader),
-                session.copy_provenance().map(|copy| copy.protocol),
-            )?,
+            provider: guarded_table_provider(session.subject.clone(), Arc::clone(&reader))?,
             metadata: metadata_tables(&session.subject),
             source_revision: session.overview.source_revision.clone(),
             revision_id: session.query_revision.clone(),
-            binding_profile_id: match session.copy_provenance().map(|copy| copy.protocol) {
-                Some(CapturedCopyProtocol::Sftp) => "target.parquet.captured-copy.sftp.session.v1",
-                Some(CapturedCopyProtocol::Ftps) => "target.parquet.captured-copy.ftps.session.v1",
-                None => "target.parquet.session.v1",
-            },
+            binding_profile_id: "target.parquet.session.v1",
             guard: reader,
         })
     }
@@ -450,26 +328,7 @@ impl ParquetFunctions for ParquetAdapter {
 }
 
 impl PluginSessions for ParquetAdapter {
-    fn release_hdfs_session(
-        &self,
-        session_id: &str,
-        original: &prisena_format_worker_runtime::HdfsExecutionHandle,
-    ) -> Result<(), prisena_format_worker_runtime::NativeHdfsSessionReleaseError> {
-        #[cfg(feature = "hdfs-funded-capture")]
-        {
-            self.hdfs_sessions
-                .release_native_session(session_id, original)
-        }
-        #[cfg(not(feature = "hdfs-funded-capture"))]
-        {
-            let _ = (session_id, original);
-            Err(prisena_format_worker_runtime::NativeHdfsSessionReleaseError::Unsupported)
-        }
-    }
-
     fn release_session(&self, session_id: &str) {
-        // Native HDFS nodes are consumed only by release_hdfs_session under
-        // their original Job's actual drain/ownership fence.
         self.sessions.release_session(session_id);
     }
 
@@ -481,7 +340,7 @@ impl PluginSessions for ParquetAdapter {
 impl ParquetAdapter {
     fn open_session(
         &self,
-        job: &mut AdapterJob,
+        job: &AdapterJob,
         request: ParquetOpenRequest,
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure> {
@@ -552,107 +411,35 @@ impl ParquetAdapter {
             );
         };
 
-        let (subject, mut overview, session_source) = if source.is_remote() {
-            let credential = job
-                .credential
-                .take()
-                .ok_or_else(|| AdapterFailure::new("credentialUnavailable", "credential"))?;
-            let binding =
-                RemoteObjectBinding::bind(&source, credential, table_member, &remote_read_budget)?;
-            let read_budget = JobReadBudget::new(
-                context.clone(),
-                ReadPurpose::Open,
-                &remote_read_budget,
-                Some(Duration::from_secs(job.read_policy.open_deadline_seconds)),
-            )?;
-            let runtime = current_thread_runtime("open")?;
-            let revision = runtime.block_on(binding.observe_revision(&read_budget))?;
-            let provenance = RemoteParquetOverviewProvenance {
-                source_name: binding.source_name(),
-                source_path: binding.display_path(),
-                source_revision: revision.source_revision(),
-                modified_at: revision.modified_at(),
-            };
-            let reader = WorkerParquetReader::remote(
-                binding.clone(),
-                revision.clone(),
-                None,
-                Arc::clone(&read_budget),
-            );
-            context.report_timing(WorkerTimingStage::OpenSource, source_started.elapsed());
-            let scope = source_scope.lock().ok().and_then(|mut s| s.take());
-            if let Some(scope) = scope {
-                scope.finish(false);
-            }
-            let captured = runtime.block_on(inspect_parquet_file_from_random_access_with_timing(
-                reader.as_ref(),
-                provenance,
-                0,
-                &open_budget,
-                Some(&observe_open),
-            ));
-            let (subject, overview) =
-                captured.map_err(|_| reader.failure_or("parquetCaptureFailed", "open"))?;
-            runtime.block_on(reader.validate_final())?;
-            let relative_key = binding.relative_key().to_owned();
-            (
-                subject,
-                overview,
-                SessionSource::Remote {
-                    table_member: request.table_member.clone(),
-                    relative_key,
-                    revision,
-                },
-            )
-        } else {
-            let (file, session_source) = if source.is_captured_copy() {
-                if table_member.is_some() {
-                    return Err(AdapterFailure::new("invalidSource", "member"));
-                }
-                let (file, provenance) = source
-                    .captured_copy_file()
-                    .map_err(prisena_plugin_sdk::plugin_support::source_access_failure)?;
-                (file, SessionSource::CapturedCopy(Box::new(provenance)))
+        let file = local_open_file(&source, table_member)?;
+        let capture = Arc::new(WorkerCaptureControl::new(
+            context.clone(),
+            Duration::from_secs(job.read_policy.open_deadline_seconds),
+            OpenBudgetPolicy::default()
+                .common
+                .metadata_source_read_bytes,
+            process_headroom,
+        ));
+        let captured = inspect_parquet_file_with_control_and_timing(
+            OpenedParquetFile {
+                file: Arc::clone(file.descriptor()),
+                path: file.path().to_owned(),
+            },
+            0,
+            &open_budget,
+            capture.clone(),
+            Some(&observe_open),
+        );
+        let (subject, mut overview) = captured.map_err(|_| {
+            if context.is_cancelled() {
+                AdapterFailure::canceled()
             } else {
-                (
-                    local_open_file(&source, table_member)?,
-                    SessionSource::Local,
-                )
-            };
-            let capture = Arc::new(WorkerCaptureControl::new(
-                context.clone(),
-                Duration::from_secs(job.read_policy.open_deadline_seconds),
-                OpenBudgetPolicy::default()
-                    .common
-                    .metadata_source_read_bytes,
-                process_headroom,
-            ));
-            let captured = inspect_parquet_file_with_control_and_timing(
-                OpenedParquetFile {
-                    file: Arc::clone(file.descriptor()),
-                    path: file.path().to_owned(),
-                },
-                0,
-                &open_budget,
-                capture.clone(),
-                Some(&observe_open),
-            );
-            let (subject, mut overview) = captured.map_err(|_| {
-                if context.is_cancelled() {
-                    AdapterFailure::canceled()
-                } else {
-                    capture.failure_or("parquetCaptureFailed", "open")
-                }
-            })?;
-            context.authorize_read_attempt()?;
-            ensure_unchanged(&subject)
-                .map_err(|_| AdapterFailure::new("sourceChanged", "revision"))?;
-            context.admit_read_completion()?;
-            if let SessionSource::CapturedCopy(copy) = &session_source {
-                apply_copy_provenance(&mut overview, copy)?;
+                capture.failure_or("parquetCaptureFailed", "open")
             }
-            (subject, overview, session_source)
-        };
+        })?;
+        context.authorize_read_attempt()?;
+        ensure_unchanged(&subject).map_err(|_| AdapterFailure::new("sourceChanged", "revision"))?;
+        context.admit_read_completion()?;
         context.check_cancelled()?;
         let document_scope =
             context.diagnostic_scope(prisena_format_worker_runtime::DiagnosticStage::OpenDocument);
@@ -664,16 +451,6 @@ impl ParquetAdapter {
         let retained_bytes = subject
             .retained_bytes()
             .checked_add(overview_bytes)
-            .and_then(|bytes| match &session_source {
-                SessionSource::CapturedCopy(copy) => bytes.checked_add(
-                    (std::mem::size_of_val(copy.as_ref())
-                        + copy.endpoint_display.capacity()
-                        + copy.path_display.capacity()
-                        + copy.checks.capacity() * std::mem::size_of::<CapturedCopyCheck>())
-                        as u64,
-                ),
-                _ => Some(bytes),
-            })
             .ok_or_else(|| AdapterFailure::new("retainedAccountOverflow", "session"))?;
         let arrow_schema = parquet_arrow_schema(&subject)
             .map_err(|_| AdapterFailure::new("parquetCaptureFailed", "arrow-schema"))?;
@@ -685,10 +462,6 @@ impl ParquetAdapter {
                 &OpenAccount {
                     retained_bytes,
                     counts: subject.structure_counts(),
-                },
-                match &session_source {
-                    SessionSource::CapturedCopy(copy) => Some(copy),
-                    _ => None,
                 },
             ),
         )?;
@@ -702,7 +475,6 @@ impl ParquetAdapter {
             subject,
             overview,
             file_fields: arrow_schema.fields().len() as u64,
-            source: session_source,
             query_revision,
             projection_limit: usize::try_from(job.read_policy.evidence_window_rows)
                 .unwrap_or(usize::MAX)
@@ -728,20 +500,14 @@ impl ParquetAdapter {
 
     fn read_preview(
         &self,
-        job: &mut AdapterJob,
+        job: &AdapterJob,
         scope: ParquetPreviewScope,
         offset: u64,
         limit: u64,
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure> {
         let session = self.session_for_job(job)?;
-        let reader = prepare_reader(
-            job.source.clone(),
-            job.credential.take(),
-            &session,
-            context,
-            ReadPurpose::LiveRead,
-        )?;
+        let reader = prepare_reader(job.source.clone(), &session, context, ReadPurpose::LiveRead)?;
         let runtime = current_thread_runtime("preview")?;
         let preview = runtime
             .block_on(preview_parquet_data_from_random_access(
@@ -768,10 +534,7 @@ impl ParquetAdapter {
         let trail = preview_scope(&scope, column_path.as_deref());
         Ok(result(encode_preview_rows(
             &scope,
-            PreviewLabels {
-                scope: &trail,
-                copy: session.copy_provenance(),
-            },
+            PreviewLabels { scope: &trail },
             preview,
             offset,
             limit,
@@ -782,7 +545,7 @@ impl ParquetAdapter {
 
     fn read_page_detail(
         &self,
-        job: &mut AdapterJob,
+        job: &AdapterJob,
         request: PageIntrospectRequest,
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure> {
@@ -795,13 +558,7 @@ impl ParquetAdapter {
             request.column,
             request.page,
         )?;
-        let reader = prepare_reader(
-            job.source.clone(),
-            job.credential.take(),
-            &session,
-            context,
-            ReadPurpose::LiveRead,
-        )?;
+        let reader = prepare_reader(job.source.clone(), &session, context, ReadPurpose::LiveRead)?;
         let runtime = current_thread_runtime("page-introspect")?;
         let detail = runtime
             .block_on(inspect_parquet_page_detail_from_random_access(
@@ -827,7 +584,7 @@ impl ParquetAdapter {
     /// read is bound to the Session's Revision on both sides.
     fn read_page_bytes(
         &self,
-        job: &mut AdapterJob,
+        job: &AdapterJob,
         request: PageBytesRequest,
         window: u64,
         context: JobExecutionContext,
@@ -847,13 +604,7 @@ impl ParquetAdapter {
         {
             return Err(AdapterFailure::new("invalidByteWindow", "page-bytes"));
         }
-        let reader = prepare_reader(
-            job.source.clone(),
-            job.credential.take(),
-            &session,
-            context,
-            ReadPurpose::LiveRead,
-        )?;
+        let reader = prepare_reader(job.source.clone(), &session, context, ReadPurpose::LiveRead)?;
         let runtime = current_thread_runtime("page-bytes")?;
         let read = runtime
             .block_on(read_parquet_page_window_from_random_access(
@@ -940,7 +691,6 @@ fn metadata_tables(subject: &ParquetSubject) -> Vec<MetadataTable> {
 /// Bind one Job's delegated source to a Session's retained Revision.
 fn prepare_reader(
     source: Option<AdapterSourceAuthority>,
-    credential: Option<AdapterCredential>,
     session: &ParquetSession,
     context: JobExecutionContext,
     purpose: ReadPurpose,
@@ -950,40 +700,13 @@ fn prepare_reader(
         return Err(AdapterFailure::new("sessionSourceMismatch", "source"));
     }
     let budget = JobReadBudget::new(context, purpose, &session.remote_read_budget, None)?;
-    match &session.source {
-        SessionSource::Local | SessionSource::CapturedCopy(_) => {
-            ensure_unchanged(&session.subject)
-                .map_err(|_| AdapterFailure::new("sourceChanged", "revision"))?;
-            Ok(WorkerParquetReader::local(
-                session.subject.clone(),
-                session.overview.file_size,
-                budget,
-            ))
-        }
-        SessionSource::Remote {
-            table_member,
-            relative_key,
-            revision,
-        } => {
-            let credential = credential
-                .ok_or_else(|| AdapterFailure::new("credentialUnavailable", "credential"))?;
-            let binding = RemoteObjectBinding::bind(
-                &source,
-                credential,
-                table_member.as_deref(),
-                &session.remote_read_budget,
-            )?;
-            if binding.relative_key() != relative_key {
-                return Err(AdapterFailure::new("sessionSourceMismatch", "source"));
-            }
-            Ok(WorkerParquetReader::remote(
-                binding,
-                revision.clone(),
-                Some(session.subject.clone()),
-                budget,
-            ))
-        }
-    }
+    ensure_unchanged(&session.subject)
+        .map_err(|_| AdapterFailure::new("sourceChanged", "revision"))?;
+    Ok(WorkerParquetReader::local(
+        session.subject.clone(),
+        session.overview.file_size,
+        budget,
+    ))
 }
 
 #[cfg(feature = "generate")]
@@ -1410,49 +1133,4 @@ fn result(private_result: Vec<u8>) -> AdapterResult {
 
 fn encode_leaf<T: Serialize>(value: Result<T, String>) -> Result<Vec<u8>, AdapterFailure> {
     encode(&value.map_err(|_| AdapterFailure::new("invalidProjection", "parquet"))?)
-}
-
-#[cfg(all(test, feature = "generate"))]
-mod captured_copy_measurement_fixtures {
-    use super::*;
-    use prisena_generator::{
-        FormatOptions, GenerationError, GenerationObserver, OutputFormat, ScaleFactor, TpchTable,
-        WriterProgress,
-    };
-
-    struct Observer;
-    impl GenerationObserver for Observer {
-        fn checkpoint(&self) -> Result<(), GenerationError> {
-            Ok(())
-        }
-        fn update(&self, _progress: WriterProgress) {}
-    }
-
-    /// Inputs for the leaf's M1 measurement; uses the actual default writer.
-    #[test]
-    #[ignore = "writes disposable TPC-H SF0.1/SF1 files under target/m1-remote-open-measurement"]
-    fn generate_captured_copy_measurement_fixtures() {
-        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../../target/m1-remote-open-measurement/fixtures");
-        for (name, scale_factor) in [("sf0.1", ScaleFactor::Medium), ("sf1", ScaleFactor::Large)] {
-            let directory = root.join(name);
-            std::fs::create_dir_all(&directory).unwrap();
-            if directory.join("parquet/lineitem.parquet").exists() {
-                continue;
-            }
-            let spec = GenerationSpec {
-                scale_factor,
-                tables: vec![TpchTable::Lineitem],
-                formats: vec![OutputFormat::Parquet],
-                format_options: FormatOptions::default(),
-            };
-            let written =
-                generate_parquet(&spec, &std::fs::File::open(&directory).unwrap(), &Observer)
-                    .unwrap();
-            println!(
-                "{name}: {} rows, {} bytes",
-                written[0].row_count, written[0].byte_count
-            );
-        }
-    }
 }

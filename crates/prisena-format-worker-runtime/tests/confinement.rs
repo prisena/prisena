@@ -53,7 +53,6 @@ fn a_confined_process_reaches_its_descriptors_and_granted_directories_only() {
     std::fs::create_dir(&scratch).unwrap();
 
     confine_process(Confinement {
-        network: false,
         scratch: Some(scratch.clone()),
     })
     .unwrap();

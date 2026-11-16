@@ -1,9 +1,0 @@
-{
-  "pinnedBeforeRotation": true,
-  "russhAfterRotation": {
-    "decision": "changedRefused",
-    "error": "UnknownKey",
-    "observedIsNewKey": true
-  },
-  "ssh2AfterRotation": null
-}

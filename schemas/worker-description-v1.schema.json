@@ -68,8 +68,7 @@
         "localDirectoryRead",
         "remoteRead",
         "outputTransaction",
-        "capturedCopyRead",
-        "readerRangeRead"
+        "capturedCopyRead"
       ],
       "type": "string"
     },

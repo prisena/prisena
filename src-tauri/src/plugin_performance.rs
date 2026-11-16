@@ -171,44 +171,6 @@ pub(crate) fn observe(
     deliver(owner, &record, Some(started), false, None);
 }
 
-pub(crate) fn observe_vault_wait(
-    started: Option<Instant>,
-    duration_ms: f64,
-    owner: &str,
-    operation: Operation,
-    job_id: Option<&str>,
-    outcome: Outcome,
-) {
-    if !collecting() {
-        return;
-    }
-    let Some(started) = started else { return };
-    deliver(
-        owner,
-        &PluginPerformanceRecord {
-            schema_version: SCHEMA.into(),
-            realm: Realm::NativeHost,
-            operation,
-            stage: Stage::VaultWait,
-            duration_ms,
-            provider_id: None,
-            epoch_reference: None,
-            attempt_id: None,
-            job_id: job_id.map(str::to_owned),
-            bytes: None,
-            calls: Some(1),
-            outcome: Some(outcome),
-            safe_code: None,
-        },
-        Some(started),
-        false,
-        None,
-    );
-}
-
-/// One watched Job's whole Host watch, emitted once at its terminal event:
-/// the elapsed time from dispatch to the terminal reading and the number of
-/// batched readings that covered the Job.
 pub(crate) fn observe_watch(
     started: Option<Instant>,
     owner: &str,
@@ -303,14 +265,6 @@ fn capture_worker_record(
         record.epoch_reference = Some(binding.epoch_reference.clone());
     }
     record
-}
-
-pub(crate) fn elapsed_if_collecting(start: Option<Instant>) -> f64 {
-    if collecting() {
-        start.map_or(0.0, |s| s.elapsed().as_secs_f64() * 1000.0)
-    } else {
-        0.0
-    }
 }
 
 fn worker_timing_records<'a>(

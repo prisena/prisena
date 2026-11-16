@@ -595,7 +595,7 @@ describe("Activity Bar context menu", () => {
     const selected: string[] = [];
     let toggles = 0;
     const entries = activityBarContextMenuEntries({
-      activeActivity: "connections",
+      activeActivity: "explorer",
       explorerVisible: true,
       primarySidebarVisible: true,
       onSelectActivity: (activity) => selected.push(activity),
@@ -609,10 +609,10 @@ describe("Activity Bar context menu", () => {
   test("checks the showing Activity and switches on choosing another", () => {
     const { entries, selected } = menu();
     expect(labels(entries)).toEqual([
-      "Explorer", "Connections", "Data generator", "—", "Primary Side Bar",
+      "Explorer", "Data generator", "—", "Primary Side Bar",
     ]);
     expect(flatten(entries).filter((entry) => entry.checked).map((entry) => entry.id))
-      .toEqual(["activityBar.connections", "activityBar.primarySidebar"]);
+      .toEqual(["activityBar.explorer", "activityBar.primarySidebar"]);
     action(entries, "activityBar.generator").run();
     expect(selected).toEqual(["generator"]);
   });

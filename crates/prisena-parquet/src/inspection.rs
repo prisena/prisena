@@ -45,14 +45,14 @@ use crate::{
 
 const DEFAULT_PAGE_METADATA_LIMIT: usize = 100;
 const MAX_PAGE_METADATA_LIMIT: usize = 500;
-pub(super) const MAX_PAGE_WARNINGS: usize = 16;
+const MAX_PAGE_WARNINGS: usize = 16;
 
 const MAX_PAGE_DETAIL_PREFIX_BYTES: usize = 64;
 const MAX_PAGE_DETAIL_PAYLOAD_BYTES: u64 = 8 * 1_024 * 1_024;
 const MAX_PAGE_DETAIL_VALUES: u64 = 100_000;
 const MAX_PAGE_DETAIL_ENTRIES: usize = 100;
 const MAX_PAGE_DETAIL_VALUE_DISPLAY_CHARS: usize = 512;
-pub(super) const RANDOM_ACCESS_PAGE_SCAN_BLOCK_BYTES: u64 = 1_024 * 1_024;
+const RANDOM_ACCESS_PAGE_SCAN_BLOCK_BYTES: u64 = 1_024 * 1_024;
 
 const DEFAULT_PREVIEW_LIMIT: usize = 50;
 const MAX_PREVIEW_LIMIT: usize = 100;
@@ -157,10 +157,6 @@ pub(crate) struct ParquetPageFacts {
 }
 
 impl ParquetPageInventory {
-    #[cfg(feature = "funded-capture")]
-    pub(super) fn captured(pages: Vec<ParquetPage>, warnings: Vec<String>) -> Self {
-        Self { pages, warnings }
-    }
     pub(crate) fn page_count(&self) -> usize {
         self.pages.len()
     }
@@ -168,10 +164,6 @@ impl ParquetPageInventory {
     /// The retained Pages in physical order, for the `pages` SQL table.
     pub(crate) fn pages(&self) -> &[ParquetPage] {
         &self.pages
-    }
-    #[cfg(feature = "funded-capture")]
-    pub(crate) fn warnings(&self) -> &[String] {
-        &self.warnings
     }
 
     pub(crate) fn page_facts(&self) -> impl ExactSizeIterator<Item = ParquetPageFacts> {
@@ -2985,7 +2977,7 @@ where
     Ok((pages, warnings.finish()))
 }
 
-pub(super) struct RandomAccessPageHeaderBlocks<'a, Reader: ?Sized> {
+struct RandomAccessPageHeaderBlocks<'a, Reader: ?Sized> {
     reader: &'a Reader,
     source_end: u64,
     buffered_start: Option<u64>,
@@ -2996,7 +2988,7 @@ impl<'a, Reader> RandomAccessPageHeaderBlocks<'a, Reader>
 where
     Reader: ParquetRandomAccess + ?Sized,
 {
-    pub(super) fn new(reader: &'a Reader, source_end: u64) -> Self {
+    fn new(reader: &'a Reader, source_end: u64) -> Self {
         Self {
             reader,
             source_end,
@@ -3005,7 +2997,7 @@ where
         }
     }
 
-    pub(super) async fn read_header(
+    async fn read_header(
         &mut self,
         offset: u64,
         max_page_header_bytes: u64,
@@ -3114,7 +3106,7 @@ where
     }
 }
 
-pub(super) fn decode_page_header_prefix(
+fn decode_page_header_prefix(
     bytes: &[u8],
     offset: u64,
     max_page_header_bytes: u64,
@@ -3319,7 +3311,7 @@ impl<R: Read> Read for CountingRead<R> {
     }
 }
 
-pub(super) fn page_kind(header: &PageHeader) -> ParquetPageKind {
+fn page_kind(header: &PageHeader) -> ParquetPageKind {
     match header.type_ {
         PageType::DICTIONARY_PAGE => ParquetPageKind::Dictionary,
         PageType::DATA_PAGE => ParquetPageKind::DataPageV1,
@@ -3374,7 +3366,7 @@ fn page_header_values(
     }
 }
 
-pub(super) fn encoding_name(encoding: i32) -> &'static str {
+fn encoding_name(encoding: i32) -> &'static str {
     crate::page_header::encoding_name(encoding).unwrap_or("UNKNOWN")
 }
 

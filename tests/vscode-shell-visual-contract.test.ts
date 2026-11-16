@@ -229,11 +229,7 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).not.toMatch(
       /\.workspace-explorer-root__actions \{[^}]*pointer-events: none;/,
     );
-    // The empty Explorer's second action issues the heading's own Connection
-    // command, deferred one turn so this activation settles before the overlay
-    // takes focus — exactly as the Welcome page issues it.
-    expect(workspaceExplorer).toContain("window.setTimeout(onOpenConnection, 0)");
-    expect(inspectorWorkbench).toContain("onOpenConnection={openFromConnection}");
+    expect(inspectorWorkbench).toContain('id="workspace-open-folder-button"');
   });
 
   test("does not draw a second focus frame inside the SQL editor", () => {

@@ -28,7 +28,6 @@ import type {
   DocumentPageDescriptor,
   DocumentLinkTarget,
   InspectionDocument,
-  RemoteReadSummary,
   ResultColumn,
   ArrowBatchSummary,
   QueryRunCoverage,
@@ -115,8 +114,6 @@ export type {
   QueryRunCoverage,
   RatioMergeStrategyV1 as RatioMergeStrategy,
   RawPlanEvidence,
-  RemoteReadLimitingAxis,
-  RemoteReadSummary,
   ResultColumn,
   // A Run's plan phases as its Run Evidence segment delivers them (ADR-0181
   // decision 3), under the Workbench's names: operator graph v2, whose nodes
@@ -294,7 +291,6 @@ export type SessionLiveness =
 export interface InspectionTargetIdentity extends DocumentOverviewV1 {
   /** Older browser fixtures may omit this; normalized native payloads never do. */
   sourceAccess?: SourceAccess;
-  remoteReadSummary?: RemoteReadSummary;
   /** Every native publication carries it; only producer-less Browser Mock and test seeds omit it. */
   worker?: WorkerPresentationBinding;
 }
@@ -474,11 +470,9 @@ export interface OpeningTarget {
   replay: OpeningReplay | null;
 }
 
-/** Explorer placement and format choice; source intention uses the generated Rust type. */
+/** Explorer display hints and placement; only `copy` crosses to native. */
 export interface StorageBrowserOpenOptions {
   copy?: BrowserSourceCopy;
-  intent?: import("./generated/wire/types").BrowserSourceIntent;
-  formatId?: FormatId;
   sourceName?: string;
   copyServer?: string;
   targetKind?: TargetKind;
@@ -577,7 +571,6 @@ export interface QueryRun {
   readonly table: Table;
   /** Exact encoded result size; unknown for unmeasured fixtures. */
   readonly encodedPayloadBytes?: number;
-  readonly remoteReadSummary?: RemoteReadSummary;
 }
 
 /**
@@ -1272,10 +1265,6 @@ export interface InspectorWorkspaceActions {
   pickWorkspaceRoot(): Promise<void>;
   activateBrowserSelection?(selection: BrowserOpenSelection, options?: StorageBrowserOpenOptions): Promise<void>;
   removeWorkspaceRoot(rootId: string): Promise<boolean>;
-  openMountedRoot(
-    mountId: string,
-    disposition: "focusOrOpen" | "newWindow",
-  ): Promise<void>;
   cancelOpenAttempt(openRequestId: string): Promise<void>;
   /**
    * Ask for a failed Open's source again from its own Tab. A no-op for an Open
@@ -1454,59 +1443,3 @@ export interface FrameSecond {
 }
 
 export interface TimedPluginPerformanceEntry { readonly record: import("./generated/wire/types").PluginPerformanceRecord; readonly recordedAtMs: number; }
-
-/** Non-secret HDFS form state. Native code validates and owns credential import. */
-type HdfsCreateConnectionMutation = Extract<import("./generated/wire/types").ConnectionMutationRequest, { kind: "createHdfsConnection" }>;
-type HdfsReplaceConnectionMutation = Extract<import("./generated/wire/types").ConnectionMutationRequest, { kind: "replaceHdfsConnectionAccess" }>;
-export type HdfsConnectionFormBasis = Omit<HdfsCreateConnectionMutation, "config" | "displayName">
-  | Omit<HdfsReplaceConnectionMutation, "config">;
-export interface HdfsConnectionFormDraft {
-  protocol: "hdfs";
-  mutation: HdfsCreateConnectionMutation | HdfsReplaceConnectionMutation;
-}
-export type HdfsMountFormBasis = Pick<HdfsReplaceConnectionMutation,
-  "expectedDocumentRevision" | "connectionId" | "expectedConnectionRevision">
-  & { readonly mountId?: import("./generated/wire/types").MountedRootProjection["mountId"] };
-export interface HdfsMountFormDraft {
-  protocol: "hdfs";
-  mutation: Extract<import("./generated/wire/types").ConnectionMutationRequest,
-    { kind: "createHdfsMountedRoot" | "updateHdfsMountedRoot" }>;
-}
-/** Non-secret SFTP form state (WP10b). Native sheets collect and admit the secret. */
-type SftpCreateConnectionMutation = Extract<import("./generated/wire/types").ConnectionMutationRequest, { kind: "createSftpConnection" }>;
-type SftpReplaceConnectionMutation = Extract<import("./generated/wire/types").ConnectionMutationRequest, { kind: "replaceSftpConnectionAccess" }>;
-export type SftpConnectionFormBasis = Omit<SftpCreateConnectionMutation, "config" | "displayName">
-  | Omit<SftpReplaceConnectionMutation, "config">;
-export interface SftpConnectionFormDraft {
-  protocol: "sftp";
-  mutation: SftpCreateConnectionMutation | SftpReplaceConnectionMutation;
-}
-export type SftpMountFormBasis = HdfsMountFormBasis;
-export interface SftpMountFormDraft {
-  protocol: "sftp";
-  mutation: Extract<import("./generated/wire/types").ConnectionMutationRequest,
-    { kind: "createSftpMountedRoot" | "updateSftpMountedRoot" }>;
-}
-/** Non-secret FTPS form state (WP11b). The native sheet collects and admits the password. */
-type FtpsCreateConnectionMutation = Extract<import("./generated/wire/types").ConnectionMutationRequest, { kind: "createFtpsConnection" }>;
-type FtpsReplaceConnectionMutation = Extract<import("./generated/wire/types").ConnectionMutationRequest, { kind: "replaceFtpsConnectionAccess" }>;
-export type FtpsConnectionFormBasis = Omit<FtpsCreateConnectionMutation, "config" | "displayName">
-  | Omit<FtpsReplaceConnectionMutation, "config">;
-export interface FtpsConnectionFormDraft {
-  protocol: "ftps";
-  mutation: FtpsCreateConnectionMutation | FtpsReplaceConnectionMutation;
-}
-export type FtpsMountFormBasis = HdfsMountFormBasis;
-export interface FtpsMountFormDraft {
-  protocol: "ftps";
-  mutation: Extract<import("./generated/wire/types").ConnectionMutationRequest,
-    { kind: "createFtpsMountedRoot" | "updateFtpsMountedRoot" }>;
-}
-export interface HdfsEndpointFormRow {
-  id: number;
-  value: import("./generated/wire/types").HdfsConnectionSettingsV1["kdcEndpoints"][number];
-}
-export interface HdfsDataNodeFormRow {
-  id: number;
-  value: import("./generated/wire/types").HdfsConnectionSettingsV1["dataNodeMappings"][number];
-}

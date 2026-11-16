@@ -26,7 +26,6 @@ import type {
   BrowserRemovalReason,
   BrowserViewStatus,
   BrowserSourceCopy,
-  OpenCopyFailureCode,
   RemoteRootFileOpen,
 } from "../../generated/wire/types";
 import type { MessageKey } from "../../i18n";
@@ -136,20 +135,9 @@ export function rootKindLabel(root: Pick<WorkspaceRoot, "remote">): MessageKey {
 /** Presentation eligibility only; native still admits the source and consent. */
 export function storageBrowserOpensFiles(root: Pick<WorkspaceRoot, "remote">): boolean {
   if (!root.remote) return true;
+  if (storageBrowserProtocol(root) === "hdfs") return false;
   return root.remote.fileOpen.kind === "direct"
     || (root.remote.fileOpen.kind === "copy" && storageBrowserProtocol(root) !== undefined);
-}
-
-/** Explicit file choices; no extension or body recognition grants source authority. */
-export function storageBrowserOpenAsFormats(root: Pick<WorkspaceRoot, "remote">, entry: BrowserEntry) {
-  if (!storageBrowserOpensFiles(root) || entry.kind !== "file" || root.remote?.fileOpen.kind === "copy") return [];
-  const mode = !root.remote ? "localFile" : storageBrowserProtocol(root) === "hdfs" ? "readerRange" : "remote";
-  const seen = new Set<string>();
-  return presentedPluginManifests().filter((manifest) => {
-    if (manifest.targetShape !== "file" || manifest.open.picker !== "file" || !manifest.sources.some((source) => source === mode) || seen.has(manifest.formatId)) return false;
-    seen.add(manifest.formatId);
-    return true;
-  });
 }
 
 export interface StorageBrowserFileAction {
@@ -174,11 +162,7 @@ export function storageBrowserFileAction(
     readonly sources: readonly string[];
   }[] = presentedPluginManifests(),
 ): StorageBrowserFileAction | null {
-  if (!storageBrowserOpensFiles(root)) return null;
-  // HDFS never runs background recognition. An explicit native Open resolves
-  // only the selected file's declared extension; Open As needs no extension.
-  if (storageBrowserProtocol(root) === "hdfs") return entry.kind === "file" ? { kind: "direct", disabled: false } : null;
-  if (entry.recognition.kind !== "candidates") return null;
+  if (entry.recognition.kind !== "candidates" || !storageBrowserOpensFiles(root)) return null;
   const fileOpen = root.remote?.fileOpen;
   if (fileOpen?.kind !== "copy") return { kind: "direct", disabled: false };
   if (entry.kind !== "file") return null;
@@ -240,11 +224,11 @@ export const OPEN_COPY_FAILURE_MESSAGES = {
   unsupportedPath: "storageBrowser.copy.failure.unsupportedPath",
   captureStorageUnavailable: "storageBrowser.copy.failure.captureStorageUnavailable",
   vaultCanceled: "storageBrowser.copy.failure.vaultCanceled",
-} as const satisfies Record<OpenCopyFailureCode, MessageKey>;
+} as const satisfies Record<string, MessageKey>;
 
 export function openCopyFailureKey(code: string): MessageKey {
   return Object.hasOwn(OPEN_COPY_FAILURE_MESSAGES, code)
-    ? OPEN_COPY_FAILURE_MESSAGES[code as OpenCopyFailureCode]
+    ? OPEN_COPY_FAILURE_MESSAGES[code as keyof typeof OPEN_COPY_FAILURE_MESSAGES]
     : "storageBrowser.copy.failure.unknown";
 }
 

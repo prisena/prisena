@@ -65,16 +65,6 @@
           "type": "object"
         }
       ]
-    },
-    "HdfsReaderTestPhase": {
-      "description": "Finite same-Reader acceptance positions. A selector grants no authority.",
-      "enum": [
-        "afterInitial",
-        "afterData",
-        "beforeFinal",
-        "c2Isolation"
-      ],
-      "type": "string"
     }
   },
   "description": "`dispatch_format_operation`: one Job of an operation the directory names. The command's `onEvent` Channel receives the Job's [`FormatJobEvent`]s.",
@@ -85,18 +75,6 @@
     "privatePayload": {
       "additionalProperties": true,
       "type": "object"
-    },
-    "readerTestBarrier": {
-      "allOf": [
-        {
-          "$ref": "#/definitions/HdfsReaderTestPhase"
-        }
-      ],
-      "description": "Explicit default-off native acceptance selector, never plugin payload."
-    },
-    "readerTestWithholdDispatchAck": {
-      "description": "Explicit native test fault; ordinary builds reject before Task issuance.",
-      "type": "boolean"
     },
     "target": {
       "$ref": "#/definitions/FormatJobTarget"

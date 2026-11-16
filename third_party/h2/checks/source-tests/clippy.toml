@@ -1,2 +1,0 @@
-# Match the preserved published h2 source floor, not the helper toolchain.
-msrv = "1.63.0"

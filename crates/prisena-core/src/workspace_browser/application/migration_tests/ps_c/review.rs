@@ -176,9 +176,7 @@ async fn ps_c_watched_directory_candidate_completes_with_open_and_pass() {
     assert!(sync.test_control().is_some());
     assert_eq!(browser.runtime.scheduler.usage().file_descriptors, 9);
     let calls = Arc::new(AtomicUsize::new(0));
-    browser.state.lock().unwrap().recognizer = Some(recognition::Recognizer::Local(Arc::new(
-        DirectoryRule(calls.clone()),
-    )));
+    browser.state.lock().unwrap().recognizer = Some(Arc::new(DirectoryRule(calls.clone())));
     let selection = first_selection(&browser, &document);
     let payment = BatchPayment::new(&browser, &document, &window.view);
     let pass = browser
@@ -385,9 +383,7 @@ async fn ps_c_recognizer_panic_drops_its_original_payment_and_backs_off() {
     let browser = service();
     let (_directory, document, window, calls) = names(&browser, 4).await;
     let payment = BatchPayment::new(&browser, &document, &window.view);
-    browser.state.lock().unwrap().recognizer = Some(recognition::Recognizer::Local(Arc::new(
-        Panic(calls.clone()),
-    )));
+    browser.state.lock().unwrap().recognizer = Some(Arc::new(Panic(calls.clone())));
     assert!(!browser.recognize_next().await);
     assert_eq!(calls.load(Ordering::Acquire), 1);
     payment.released().await;

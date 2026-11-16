@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "prisena-format-plugin-source-v12",
+  "schemaVersion": "prisena-format-plugin-source-v11",
   "id": "csv",
   "formatId": "csv",
   "targetKind": "csvFile",

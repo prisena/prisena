@@ -6,10 +6,6 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
-import {
-  inspectorApi,
-  type ConnectionRegistryRuntime,
-} from "../../api";
 import { useFormatCapabilities } from "../../formats/frontend";
 import { resolveDocumentPage } from "../../formats/frontend/documentModel";
 import {
@@ -43,8 +39,7 @@ import { matchRange } from "./quickInputMatch";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
 import type { WorkbenchWindowCapabilities } from "./workbenchWindowRole";
 
-type CommandGroup = "connections" | "tabs" | "routes" | "actions";
-type QuickAccessMode = "all" | "connections";
+type CommandGroup = "tabs" | "routes" | "actions";
 
 interface CommandItem {
   id: string;
@@ -85,14 +80,12 @@ export function CommandCenter({
   workspaceRoot,
   layout,
   explorerVisible,
-  connectionPickerRequest,
   onToggleExplorer,
 }: {
   capabilities: WorkbenchWindowCapabilities;
   workspaceRoot: WorkspaceRootBinding | null;
   layout: WorkspaceSplitNode;
   explorerVisible: boolean;
-  connectionPickerRequest: number;
   onToggleExplorer(): void;
 }) {
   const { t } = useI18n();
@@ -106,87 +99,14 @@ export function CommandCenter({
   } = useWorkbenchLayout();
   const workspaceActions = useWorkbenchActions();
   const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<QuickAccessMode>("all");
   const [query, setQuery] = useState("");
   const [highlighted, setHighlighted] = useState(0);
-  const [connectionRuntime, setConnectionRuntime] = useState<
-    ConnectionRegistryRuntime | null
-  >(null);
-  const [connectionsLoading, setConnectionsLoading] = useState(false);
-  const connectionRequestSeen = useRef(0);
-  const connectionLoadSequence = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listboxId = `${useId()}-command-results`;
   const activePane = paneMap.get(activePaneId) ?? null;
   const activeSession = activePane?.activeSession ?? null;
   const activeTab = activeSession?.tab ?? null;
   const openingTab = activePane?.tabs.find((tab) => tab.tabId === activePane.activeTabId && tab.kind === "opening");
-  useEffect(() => {
-    if (
-      connectionPickerRequest === 0
-      || connectionPickerRequest === connectionRequestSeen.current
-    ) return;
-    connectionRequestSeen.current = connectionPickerRequest;
-    connectionLoadSequence.current += 1;
-    const sequence = connectionLoadSequence.current;
-    setMode("connections");
-    setQuery("");
-    setConnectionsLoading(true);
-    setConnectionRuntime(null);
-    setOpen(true);
-    void inspectorApi.getConnectionRegistry().then((runtime) => {
-      if (connectionLoadSequence.current !== sequence) return;
-      setConnectionRuntime(runtime);
-      setConnectionsLoading(false);
-    }).catch(() => {
-      if (connectionLoadSequence.current !== sequence) return;
-      setConnectionRuntime({ status: "unavailable" });
-      setConnectionsLoading(false);
-    });
-  }, [connectionPickerRequest]);
-
-  useEffect(() => () => {
-    connectionLoadSequence.current += 1;
-  }, []);
-
-  const connectionItems = useMemo<CommandItem[]>(() => {
-    if (rootSelectionInFlight || connectionRuntime?.status !== "ready") return [];
-    const connections = [...connectionRuntime.registry.connections].sort((left, right) => (
-      left.presentationOrder - right.presentationOrder
-      || left.displayName.localeCompare(right.displayName)
-    ));
-    return connections.flatMap((connection) => {
-      return connectionRuntime.registry.mountedRoots
-        .filter((root) => root.connectionId === connection.connectionId)
-        .sort((left, right) => left.displayName.localeCompare(right.displayName))
-        .flatMap((root) => {
-          const access = connection.access;
-          let path: string;
-          if (access.protocol === "s3" && root.root.protocol === "s3") {
-            const { bucket, prefix } = root.root.config;
-            path = `s3://${bucket}${prefix ? `/${prefix}` : ""}`;
-          } else if ((access.protocol === "sftp" && root.root.protocol === "sftp")
-            || (access.protocol === "ftps" && root.root.protocol === "ftps")) {
-            const { host, port } = access.config;
-            path = `${access.protocol}://${host.includes(":") ? `[${host}]` : host}:${port}${root.root.config.absolutePath}`;
-          } else return [];
-          return [{
-            id: `connection:${connection.connectionId}:${root.mountId}`,
-            group: "connections" as const,
-            label: connection.displayName,
-            description: t("commandCenter.connectionPathDescription", {
-              mount: root.displayName,
-              path,
-            }),
-            keywords: `${connection.displayName} ${root.displayName} ${path}`,
-            icon: "connections" as const,
-            run: () => {
-              void workspaceActions.openMountedRoot(root.mountId, "focusOrOpen");
-            },
-          }];
-        });
-    });
-  }, [connectionRuntime, rootSelectionInFlight, t, workspaceActions]);
   const items = useMemo<CommandItem[]>(() => {
     const next: CommandItem[] = [];
 
@@ -402,21 +322,19 @@ export function CommandCenter({
     workspaceActions,
     workspaceRoot,
   ]);
-  const scopedItems = mode === "connections" ? connectionItems : items;
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const filtered = useMemo(() => {
-    const matches = scopedItems.filter((item) => (
+    const matches = items.filter((item) => (
       !normalizedQuery
       || `${item.label} ${item.description} ${item.keywords}`
         .toLocaleLowerCase()
         .includes(normalizedQuery)
     ));
-    const connections = matches.filter((item) => item.group === "connections");
     const tabs = matches.filter((item) => item.group === "tabs").slice(0, 100);
     const routes = matches.filter((item) => item.group === "routes").slice(0, 32);
     const actions = matches.filter((item) => item.group === "actions");
-    return [...connections, ...tabs, ...routes, ...actions];
-  }, [normalizedQuery, scopedItems]);
+    return [...tabs, ...routes, ...actions];
+  }, [items, normalizedQuery]);
   const selectedIndex = Math.min(highlighted, Math.max(filtered.length - 1, 0));
   const selected = filtered[selectedIndex] ?? null;
 
@@ -474,10 +392,7 @@ export function CommandCenter({
   return (
     <Popover
       open={open}
-      onOpenChange={(nextOpen) => {
-        if (nextOpen && !open) setMode("all");
-        setOpen(nextOpen);
-      }}
+      onOpenChange={setOpen}
       modal
       contentClassName="quick-input"
       ariaLabel={t("commandCenter.dialogLabel")}
@@ -511,13 +426,6 @@ export function CommandCenter({
         </button>
       )}
     >
-      {mode === "connections" ? (
-        <div className="quick-input__titlebar">
-          <span className="quick-input__title">
-            {t("commandCenter.groupConnections")}
-          </span>
-        </div>
-      ) : null}
       <div className="quick-input__header">
         <div className="quick-input__filter">
           <input
@@ -529,9 +437,7 @@ export function CommandCenter({
             aria-controls={listboxId}
             aria-expanded="true"
             aria-activedescendant={selected ? `${listboxId}-${selected.id}` : undefined}
-            placeholder={mode === "connections"
-              ? t("commandCenter.connectionPlaceholder")
-              : t("commandCenter.placeholder")}
+            placeholder={t("commandCenter.placeholder")}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={onInputKeyDown}
           />
@@ -542,18 +448,12 @@ export function CommandCenter({
           <div className="quick-input__row is-empty" role="option" aria-disabled="true">
             <span className="quick-input__label">
               <span className="quick-input__name">
-                {mode === "connections"
-                  ? connectionsLoading
-                    ? t("commandCenter.connectionsLoading")
-                    : connectionRuntime?.status === "ready"
-                      ? t("commandCenter.noConnectionPaths")
-                      : t("commandCenter.connectionsUnavailable")
-                  : t("commandCenter.noResults")}
+                {t("commandCenter.noResults")}
               </span>
             </span>
           </div>
         ) : filtered.map((item, index) => {
-          // The four groups arrive in order, so a group starts wherever the
+          // The groups arrive in order, so a group starts wherever the
           // previous row belonged to a different one. Its name is drawn on
           // that row; the list's own first row draws no hairline above it.
           const startsGroup = index === 0 || filtered[index - 1].group !== item.group;
@@ -622,7 +522,6 @@ export function HighlightedText({ text, query }: { text: string; query: string }
 }
 
 const groupLabels: Record<CommandGroup, MessageKey> = {
-  connections: "commandCenter.groupConnections",
   tabs: "commandCenter.groupTabs",
   routes: "commandCenter.groupRoutes",
   actions: "commandCenter.groupActions",

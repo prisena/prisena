@@ -70,7 +70,6 @@ async function inspectProfile(profile: Profile, outputRoot: string, recordings: 
       assert.equal(config.define.__PRISENA_BROWSER_MOCK__, "false", `${profile.name}: Browser Mock recordings in a build`);
       // Only the dev server shows the development performance line.
       assert.equal(config.define.__PRISENA_DIAGNOSTICS__, "false", `${profile.name}: development diagnostics in a build`);
-      assert.equal(config.define.__PRISENA_HDFS_READER_ACCEPTANCE__, "false", `${profile.name}: Reader acceptance UI in an ordinary build`);
       assert.equal(config.define.__PRISENA_REACT_PROFILING__, String(profile.profiling === true), `${profile.name}: explicit React build flavor`);
       const selectedPlugins = profile.plugins ?? ["parquet"];
       for (const manifest of PLUGIN_MANIFESTS) {
@@ -86,16 +85,10 @@ async function inspectProfile(profile: Profile, outputRoot: string, recordings: 
     generateBundle(_options, bundle) {
       for (const artifact of Object.values(bundle)) {
         if (artifact.type !== "chunk") continue;
-        assert(!/(HdfsReaderAcceptancePanel|hdfsReaderAcceptance|hdfsReaderSettlement)/.test(artifact.fileName),
-          `${profile.name}: Reader acceptance chunk in ordinary bundle: ${artifact.fileName}`);
         for (const [path, module] of Object.entries(artifact.modules)) {
           if (module.renderedLength > 0 && /react-dom\/cjs\/react-dom-(client\.production|profiling\.profiling)\.js$/.test(path)) renderers.add(path.split("/").pop()!);
           const source = sourceModule(path);
           if (source !== null) {
-            if (module.renderedLength > 0) {
-              assert(!/src\/(diagnostics\/(HdfsReaderAcceptancePanel|hdfsReaderAcceptance|hdfsReaderSettlement)\.|i18n\/hdfsReaderAcceptance\.en\.)/.test(source),
-                `${profile.name}: Reader acceptance control/copy in ordinary bundle: ${source}`);
-            }
             rendered.set(source, (rendered.get(source) ?? 0) + module.renderedLength);
             if (artifact.isEntry && module.renderedLength > 0) initial.add(source);
           }
@@ -106,8 +99,6 @@ async function inspectProfile(profile: Profile, outputRoot: string, recordings: 
 
   const previousConfig = process.env.PRISENA_BUILD_CONFIG;
   const previousProfiling = process.env.PRISENA_REACT_PROFILING;
-  const previousReaderAcceptance = process.env.PRISENA_HDFS_READER_ACCEPTANCE;
-  process.env.PRISENA_HDFS_READER_ACCEPTANCE = "0";
   process.env.PRISENA_REACT_PROFILING = profile.profiling ? "1" : "0";
   if (profile.configPath === undefined) delete process.env.PRISENA_BUILD_CONFIG;
   else process.env.PRISENA_BUILD_CONFIG = profile.configPath;
@@ -127,8 +118,6 @@ async function inspectProfile(profile: Profile, outputRoot: string, recordings: 
       },
     });
   } finally {
-    if (previousReaderAcceptance === undefined) delete process.env.PRISENA_HDFS_READER_ACCEPTANCE;
-    else process.env.PRISENA_HDFS_READER_ACCEPTANCE = previousReaderAcceptance;
     if (previousProfiling === undefined) delete process.env.PRISENA_REACT_PROFILING;
     else process.env.PRISENA_REACT_PROFILING = previousProfiling;
     if (previousConfig === undefined) delete process.env.PRISENA_BUILD_CONFIG;

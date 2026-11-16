@@ -1,28 +1,15 @@
 //! The Tauri shell: Window creation, native pickers, the application menu and
 //! the command facade over the format-neutral host in `prisena-core`.
 
-#[cfg(target_os = "macos")]
-mod native_reader_metadata_producer;
-#[cfg(target_os = "macos")]
-pub(crate) mod native_reader_metadata_sink;
-#[cfg(target_os = "macos")]
-mod native_reader_source_census;
-#[cfg(target_os = "macos")]
-pub use native_reader_source_census::{
-    native_reader_ui_source_quantities_match, visit_native_reader_ui_source_layouts,
-};
-mod native_retained_ui;
-use crate::job_events::{JobCredentials, JobEventChannel, JobEventHub};
+use crate::job_events::{JobEventChannel, JobEventHub};
 use crate::{
-    connection_runtime, editor_windows, format_plugin_runtime, native_shell_copy, remote_roots,
+    application_settings_runtime, editor_windows, format_plugin_runtime, native_shell_copy,
 };
-use prisena_core::remote_discovery::S3DiscoveryClient;
 use prisena_core::workspace_browser::application::{BrowserCommandKind, BrowserEventSink};
 use prisena_core::workspace_browser::wire::{
     BrowserCommandReceipt, BrowserCommandRefusal, BrowserErrorCode, BrowserEvent,
     BrowserReceiptOutcome,
 };
-use prisena_core::workspace_root::RemoteRootFacts;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -91,8 +78,6 @@ struct SelectedHostStateInner {
 struct SelectedWindowRegistry {
     workbenches: BTreeMap<String, Arc<Workbench>>,
     workspace_paths: BTreeMap<PathBuf, String>,
-    /// Mounted Root owners by Mount id, the object-store twin of the paths.
-    mounted_owners: BTreeMap<String, String>,
     pending_windows: BTreeMap<String, Arc<OnceLock<bool>>>,
 }
 
@@ -108,30 +93,6 @@ impl Default for SelectedHostState {
             }),
         }
     }
-}
-
-/// Everything one object-store mount needs to become a Workspace Root: the
-/// non-secret facts, the display identities, and the engine-free client.
-/// Only tests clone it: a production copy would share one client and
-/// AccessLease between two Roots and defer that lease's cleanup.
-#[cfg_attr(test, derive(Clone))]
-pub(crate) struct RemoteWorkspaceBinding {
-    pub(crate) facts: RemoteRootFacts,
-    pub(crate) display_name: String,
-    pub(crate) display_path: String,
-    pub(crate) client: Arc<S3DiscoveryClient>,
-    pub(crate) recognition: prisena_core::workspace_root::RemoteRecognition,
-}
-
-/// One SFTP Mounted Root for the opt-in Storage Browser (WP10b): registry
-/// facts only, without a client, lease or secret.
-pub(crate) struct BrowserRemoteBinding {
-    pub(crate) facts: RemoteRootFacts,
-    pub(crate) display_name: String,
-    pub(crate) display_path: String,
-    pub(crate) recognition: prisena_core::workspace_root::RemoteRecognition,
-    pub(crate) hdfs_activation:
-        Option<prisena_core::workspace_browser::application::HdfsRootActivationSeed>,
 }
 
 impl SelectedHostState {
@@ -245,18 +206,14 @@ impl SelectedHostState {
     }
 
     /// Follow one dispatched Job on its Channel until its terminal event;
-    /// the watch answers the Job's credential requests through `credentials`.
+    /// the watch delivers the Worker's last pushed snapshot.
     fn watch_job(
         &self,
         workbench: Arc<Workbench>,
         dispatched: &FormatDispatchResponse,
         on_event: JobEventChannel,
-        credentials: &connection_runtime::ApplicationRegistryState,
     ) {
-        let credentials: Arc<dyn JobCredentials> = Arc::new(credentials.clone());
-        self.inner
-            .jobs
-            .watch(workbench, dispatched, on_event, credentials);
+        self.inner.jobs.watch(workbench, dispatched, on_event);
     }
 
     pub(crate) async fn apply_worker_job_settings(
@@ -273,59 +230,6 @@ impl SelectedHostState {
         })
         .await
         .map_err(|_| "formatPluginPolicyApplicationFailed".to_owned())?
-    }
-
-    /// An SFTP host-key observation was cleared without trusting it: every
-    /// Window's Browser Root of that Connection rebinds (D4).
-    pub(crate) fn browser_connection_trust_cleared(&self, connection_id: &str) {
-        let workbenches = self
-            .inner
-            .windows
-            .lock()
-            .map(|windows| windows.workbenches.values().cloned().collect::<Vec<_>>())
-            .unwrap_or_default();
-        for workbench in workbenches {
-            workbench.browser_connection_trust_cleared(connection_id);
-        }
-    }
-
-    pub(crate) fn reconcile_open_copies(&self) {
-        let owners = self
-            .inner
-            .windows
-            .lock()
-            .map(|windows| windows.workbenches.values().cloned().collect::<Vec<_>>())
-            .unwrap_or_default();
-        for owner in owners {
-            owner.reconcile_open_copies();
-        }
-    }
-
-    pub(crate) fn install_worker_revision_fences(
-        &self,
-        revisions: &[String],
-    ) -> Result<(), String> {
-        let workbenches = self
-            .inner
-            .windows
-            .lock()
-            .map_err(|_| "selectedHostStateUnavailable".to_owned())?
-            .workbenches
-            .values()
-            .cloned()
-            .collect::<Vec<_>>();
-        let mut first_error = None;
-        for revision in revisions {
-            for workbench in &workbenches {
-                workbench.revoke_browser_revision(revision);
-                if let Err(error) = workbench.revoke_connection_revision(revision)
-                    && first_error.is_none()
-                {
-                    first_error = Some(command_error(error));
-                }
-            }
-        }
-        first_error.map_or(Ok(()), Err)
     }
 
     pub(crate) fn worker_query_resources_projection(
@@ -369,7 +273,6 @@ impl SelectedHostState {
             windows
                 .workspace_paths
                 .retain(|_, owner| owner != window_id);
-            windows.mounted_owners.retain(|_, owner| owner != window_id);
             if let Some(ready) = windows.pending_windows.remove(window_id) {
                 let _ = ready.set(false);
             }
@@ -401,7 +304,6 @@ impl SelectedHostState {
             .lock()
             .map(|mut windows| {
                 windows.workspace_paths.clear();
-                windows.mounted_owners.clear();
                 for ready in std::mem::take(&mut windows.pending_windows).into_values() {
                     let _ = ready.set(false);
                 }
@@ -441,7 +343,6 @@ impl SelectedHostState {
                 windows
                     .workspace_paths
                     .retain(|_, owner| owner != window_id);
-                windows.mounted_owners.retain(|_, owner| owner != window_id);
             }
             (detached, workbench)
         };
@@ -450,155 +351,6 @@ impl SelectedHostState {
             workbench.remove_browser_root(root_id);
         }
         Ok(detached.is_some())
-    }
-
-    /// Mount one object-store Root with the local picker's ownership policy.
-    pub(crate) fn bind_remote_workspace<R: Runtime>(
-        &self,
-        app: &AppHandle<R>,
-        caller_window_id: &str,
-        disposition: prisena_core::host_api::OpenRootDisposition,
-        binding: RemoteWorkspaceBinding,
-    ) -> Result<PickWorkspaceRootResponse, String> {
-        self.bind_remote_workspace_with(app, caller_window_id, disposition, binding, |id| {
-            build_workbench_window(app, id)
-        })
-    }
-
-    fn bind_remote_workspace_with<R: Runtime>(
-        &self,
-        app: &AppHandle<R>,
-        caller_window_id: &str,
-        disposition: prisena_core::host_api::OpenRootDisposition,
-        binding: RemoteWorkspaceBinding,
-        build: impl FnOnce(&str) -> tauri::Result<WebviewWindow<R>>,
-    ) -> Result<PickWorkspaceRootResponse, String> {
-        let mount_id = binding.facts.mount_id.clone();
-        let prepared = SelectedWorkspaceRegistry::prepare_remote(
-            binding.facts,
-            binding.display_name,
-            binding.display_path,
-            binding.client,
-            binding.recognition,
-        )
-        .map_err(command_error)?;
-        self.bind_prepared_mount_with(
-            app,
-            caller_window_id,
-            disposition,
-            mount_id,
-            prepared,
-            build,
-        )
-    }
-
-    /// Mount one SFTP Root for the opt-in Storage Browser (WP10b). Memory
-    /// only: no connection, vault read or client; each Browser operation
-    /// later acquires from the original Binding.
-    pub(crate) fn bind_browser_remote_workspace<R: Runtime>(
-        &self,
-        app: &AppHandle<R>,
-        caller_window_id: &str,
-        disposition: prisena_core::host_api::OpenRootDisposition,
-        binding: BrowserRemoteBinding,
-    ) -> Result<PickWorkspaceRootResponse, String> {
-        let mount_id = binding.facts.mount_id.clone();
-        let prepared = SelectedWorkspaceRegistry::prepare_browser_remote(
-            binding.facts,
-            binding.display_name,
-            binding.display_path,
-            binding.recognition,
-        );
-        let prepared = if let Some(seed) = binding.hdfs_activation {
-            prepared.with_hdfs_activation(seed).map_err(command_error)?
-        } else {
-            prepared
-        };
-        self.bind_prepared_mount_with(
-            app,
-            caller_window_id,
-            disposition,
-            mount_id,
-            prepared,
-            |id| build_workbench_window(app, id),
-        )
-    }
-
-    /// One Mounted Root's Window ownership: an owner Window is focused, an
-    /// empty caller binds it, an occupied caller opens another Window.
-    fn bind_prepared_mount_with<R: Runtime>(
-        &self,
-        app: &AppHandle<R>,
-        caller_window_id: &str,
-        disposition: prisena_core::host_api::OpenRootDisposition,
-        mount_id: String,
-        prepared: prisena_core::workspace_root::PreparedWorkspaceRoot,
-        build: impl FnOnce(&str) -> tauri::Result<WebviewWindow<R>>,
-    ) -> Result<PickWorkspaceRootResponse, String> {
-        let mut retried_pending = false;
-        loop {
-            let mut windows = self
-                .inner
-                .windows
-                .lock()
-                .map_err(|_| "selectedHostStateUnavailable".to_owned())?;
-            if let Some(owner) = windows.mounted_owners.get(&mount_id).cloned() {
-                let ready = windows.pending_windows.get(&owner).cloned();
-                drop(windows);
-                if let Some(response) = focus_workspace_owner(app, owner, ready)? {
-                    return Ok(response);
-                }
-                if retried_pending {
-                    return Err("selectedWorkspaceOwnerUnavailable".into());
-                }
-                retried_pending = true;
-                continue;
-            }
-            let caller = windows
-                .workbenches
-                .get(caller_window_id)
-                .cloned()
-                .ok_or_else(|| "selectedWorkspaceOwnerUnavailable".to_owned())?;
-            let bind_here = matches!(
-                disposition,
-                prisena_core::host_api::OpenRootDisposition::FocusOrOpen
-            ) && caller
-                .workspace()
-                .current()
-                .map_err(command_error)?
-                .is_none();
-            if bind_here {
-                let root = caller
-                    .workspace()
-                    .bind_prepared(prepared)
-                    .map_err(command_error)?;
-                windows
-                    .mounted_owners
-                    .insert(mount_id, caller_window_id.into());
-                return Ok(PickWorkspaceRootResponse::BoundCaller { root });
-            }
-            let window_id = self.next_window_label()?;
-            let workbench = Arc::new(
-                self.inner
-                    .process
-                    .create_workbench(&window_id)
-                    .map_err(command_error)?,
-            );
-            let root = workbench
-                .workspace()
-                .bind_prepared(prepared)
-                .map_err(command_error)?;
-            let ready = Arc::new(OnceLock::new());
-            windows
-                .pending_windows
-                .insert(window_id.clone(), Arc::clone(&ready));
-            windows
-                .workbenches
-                .insert(window_id.clone(), Arc::clone(&workbench));
-            windows.mounted_owners.insert(mount_id, window_id.clone());
-            drop(windows);
-            return self.open_workspace_window(window_id, root, workbench, ready, build);
-        }
     }
 
     fn bind_local_workspace<R: Runtime>(
@@ -823,123 +575,25 @@ fn submit_prepared_job(
     })
 }
 
-/// Feature-only exact echo release on the existing invocation transport.
-/// No Worker RPC/proto, new FD/task, blocking wait or polling bridge is added.
-#[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
-#[tauri::command]
-fn release_hdfs_reader_test_barrier<R: Runtime>(
-    window: WebviewWindow<R>,
-    state: State<'_, SelectedHostState>,
-    settings: State<'_, connection_runtime::ApplicationRegistryState>,
-    request: prisena_core::host_api::HdfsReaderTestReleaseRequest,
-) -> Result<(), String> {
-    // Only the future source-qualified native pre-callback entrance may use
-    // the real controller gate. Generic command decoding has no original-paid
-    // input/request custodian; stay an ordinary refusal until that exact path
-    // intercepts before deserialization. DTO/feature existence grants nothing.
-    let _ = (window, state, settings, request);
-    Err("hdfsNativeUnavailable".to_owned())
-}
-
 #[tauri::command]
 async fn dispatch_format_operation<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
     format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
-    settings: State<'_, connection_runtime::ApplicationRegistryState>,
+    settings: State<'_, application_settings_runtime::ApplicationSettingsState>,
     request: FormatDispatchRequest,
     on_event: JobEventChannel,
 ) -> Result<FormatDispatchResponse, String> {
-    // Only the source-sealed before-owned native input path owns HDFS/barrier
-    // currency. A macro-decoded selector never creates another original Task.
-    if request.reader_test_barrier.is_some() || request.reader_test_withhold_dispatch_ack {
-        return Err("hdfsNativeUnavailable".into());
-    }
     let diagnostic_started = crate::plugin_performance::started();
     let diagnostic_operation = match &request.target {
         FormatJobTarget::Opening { .. } => PluginPerformanceOperation::Open,
         _ => PluginPerformanceOperation::Job,
     };
-    let mut diagnostic_vault_wait = None;
     let workbench = state.workbench(window.label())?;
     let operation_key = request.operation_key;
     let target = request.target;
-    let captured_copy = workbench
-        .is_captured_copy_target(&target)
-        .map_err(command_error)?;
-    let hdfs = workbench
-        .is_pending_hdfs_target(&target)
-        .map_err(command_error)?;
-    if hdfs {
-        // Before vault, availability, registration, Worker or financial issue.
-        // Real fixed metadata requests are consumed on the original UI stack;
-        // unsupported transports/profiles retain this ordinary early refusal.
-        return Err("hdfsNativeUnavailable".into());
-    }
-    struct CopyAcceptanceGuard(Option<(Arc<Workbench>, String)>);
-    impl Drop for CopyAcceptanceGuard {
-        fn drop(&mut self) {
-            if let Some((owner, id)) = &self.0 {
-                let _ = owner.close_pending_opening(id);
-            }
-        }
-    }
-    let mut copy_guard = CopyAcceptanceGuard(if captured_copy {
-        let FormatJobTarget::Opening { open_request_id } = &target else {
-            return Err("storageBrowserInvalidRequest".into());
-        };
-        Some((workbench.clone(), open_request_id.clone()))
-    } else {
-        None
-    });
     let payload = private_payload(&request.private_payload)?;
     let policy = settings.frozen_worker_job_policy().await?;
-    if captured_copy {
-        let cancellation = workbench
-            .captured_open_cancellation(&target)
-            .map_err(command_error)?;
-        let validating = workbench.clone();
-        let validating_target = target.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            validating.validate_captured_open(&validating_target)
-        })
-        .await
-        .map_err(|_| "formatPluginDispatchFailed".to_owned())?
-        .map_err(command_error)?;
-        let vault = window.state::<crate::credential_vault::CredentialVaultState>();
-        vault
-            .ensure_ready_for_copy(&window, &cancellation)
-            .await
-            .map_err(command_error)?;
-    }
-    if !captured_copy
-        && workbench
-            .target_requires_vault(&target)
-            .map_err(command_error)?
-    {
-        let vault = window.state::<crate::credential_vault::CredentialVaultState>();
-        let wait_started = crate::plugin_performance::started();
-        let ready = vault.ensure_ready(&window).await;
-        let wait_ms = crate::plugin_performance::elapsed_if_collecting(wait_started);
-        if matches!(ready, Ok(true)) {
-            diagnostic_vault_wait = Some((wait_started, wait_ms));
-        } else {
-            crate::plugin_performance::observe_vault_wait(
-                wait_started,
-                wait_ms,
-                window.label(),
-                diagnostic_operation,
-                None,
-                match &ready {
-                    Ok(false) => PluginPerformanceOutcome::Canceled,
-                    _ => PluginPerformanceOutcome::Failed,
-                },
-            );
-        }
-        if !ready? {
-            return Err("vaultCanceled".to_owned());
-        }
-    }
     let availability = format_plugins.inner().clone();
     let selection = match workbench
         .accepted_operation_selection(&operation_key, &target)
@@ -954,9 +608,6 @@ async fn dispatch_format_operation<R: Runtime>(
         }
     };
     let owner = window.label().to_owned();
-    if captured_copy {
-        format_plugins.validate_captured_copy_source(&selection)?;
-    }
     let ready = tauri::async_runtime::spawn_blocking(move || {
         availability.acquire_operation(&selection, &owner)
     })
@@ -970,47 +621,6 @@ async fn dispatch_format_operation<R: Runtime>(
             ready.connection,
         )])
         .await?;
-    if captured_copy {
-        let progress_channel = on_event.clone();
-        let sink: prisena_core::workspace_browser::application::OpenCopyEventSink =
-            Arc::new(move |event| progress_channel.send(event).is_ok());
-        let reserve_workbench = workbench.clone();
-        let reserve_operation = operation_key.clone();
-        let copy_job = tauri::async_runtime::spawn_blocking(move || {
-            reserve_workbench.reserve_open_copy(&reserve_operation, &target, sink)
-        })
-        .await
-        .map_err(|_| "formatPluginDispatchFailed".to_owned())?
-        .map_err(command_error)?;
-        if !crate::job_events::copy_submitted(&workbench, &copy_job, &on_event) {
-            workbench.abandon_open_copy(&copy_job);
-            return Err("formatPluginDispatchFailed".into());
-        }
-        let response = FormatDispatchResponse {
-            job_id: copy_job.job_id().into(),
-        };
-        copy_guard.0 = None;
-        let settings = settings.inner().clone();
-        let hub = state.inner.jobs.clone();
-        tauri::async_runtime::spawn(async move {
-            let outcome = workbench
-                .run_open_copy(copy_job.clone(), operation_key, payload, policy)
-                .await;
-            match outcome {
-                Ok(job_id) => hub.watch_after_copy(
-                    workbench,
-                    &FormatDispatchResponse { job_id },
-                    on_event,
-                    Arc::new(settings),
-                ),
-                Err(error) => {
-                    workbench.abandon_open_copy(&copy_job);
-                    crate::job_events::copy_failed(&workbench, &copy_job, &on_event, &error);
-                }
-            }
-        });
-        return Ok(response);
-    }
     let dispatch_workbench = Arc::clone(&workbench);
     let response = tauri::async_runtime::spawn_blocking(move || {
         let sequence = dispatch_workbench.prepare_job(&operation_key, &target, payload, policy)?;
@@ -1019,17 +629,7 @@ async fn dispatch_format_operation<R: Runtime>(
     .await
     .map_err(|_| "formatPluginDispatchFailed".to_owned())?
     .map_err(command_error)?;
-    state.watch_job(workbench, &response, on_event, &settings);
-    if let Some((start, duration)) = diagnostic_vault_wait {
-        crate::plugin_performance::observe_vault_wait(
-            start,
-            duration,
-            window.label(),
-            diagnostic_operation,
-            Some(response.job_id.as_str()),
-            PluginPerformanceOutcome::Observed,
-        );
-    }
+    state.watch_job(workbench, &response, on_event);
     crate::plugin_performance::observe(
         diagnostic_started,
         window.label(),
@@ -1047,7 +647,7 @@ async fn dispatch_format_generation<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
     format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
-    settings: State<'_, connection_runtime::ApplicationRegistryState>,
+    settings: State<'_, application_settings_runtime::ApplicationSettingsState>,
     request: FormatGenerationRequest,
     on_event: JobEventChannel,
 ) -> Result<FormatDispatchResponse, String> {
@@ -1088,7 +688,7 @@ async fn dispatch_format_generation<R: Runtime>(
     .await
     .map_err(|_| "formatPluginGenerationDispatchFailed".to_owned())?
     .map_err(command_error)?;
-    state.watch_job(workbench, &response, on_event, &settings);
+    state.watch_job(workbench, &response, on_event);
     Ok(response)
 }
 
@@ -1096,46 +696,16 @@ async fn dispatch_format_generation<R: Runtime>(
 async fn dispatch_format_query<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
-    settings: State<'_, connection_runtime::ApplicationRegistryState>,
+    settings: State<'_, application_settings_runtime::ApplicationSettingsState>,
     request: FormatQueryRequest,
     on_event: JobEventChannel,
 ) -> Result<FormatDispatchResponse, String> {
     let diagnostic_started = crate::plugin_performance::started();
-    let mut diagnostic_vault_wait = None;
     let workbench = state.workbench(window.label())?;
     let payload = private_payload(&request.private_payload)?;
     let declaration = workbench
         .session_query_declaration(&request.function_id, &request.session_handle)
         .map_err(command_error)?;
-    if workbench
-        .target_requires_vault(&FormatJobTarget::Session {
-            session_handle: request.session_handle.clone(),
-        })
-        .map_err(command_error)?
-    {
-        let vault = window.state::<crate::credential_vault::CredentialVaultState>();
-        let wait_started = crate::plugin_performance::started();
-        let ready = vault.ensure_ready(&window).await;
-        let wait_ms = crate::plugin_performance::elapsed_if_collecting(wait_started);
-        if matches!(ready, Ok(true)) {
-            diagnostic_vault_wait = Some((wait_started, wait_ms));
-        } else {
-            crate::plugin_performance::observe_vault_wait(
-                wait_started,
-                wait_ms,
-                window.label(),
-                PluginPerformanceOperation::Query,
-                None,
-                match &ready {
-                    Ok(false) => PluginPerformanceOutcome::Canceled,
-                    _ => PluginPerformanceOutcome::Failed,
-                },
-            );
-        }
-        if !ready? {
-            return Err("vaultCanceled".to_owned());
-        }
-    }
     let (effective_settings, policy) = settings.frozen_query_configuration().await?;
     let query_settings = freeze_query_settings(&declaration, effective_settings)?;
     let dispatch_workbench = Arc::clone(&workbench);
@@ -1152,17 +722,7 @@ async fn dispatch_format_query<R: Runtime>(
     .await
     .map_err(|_| "formatPluginQueryDispatchFailed".to_owned())?
     .map_err(command_error)?;
-    state.watch_job(workbench, &response, on_event, &settings);
-    if let Some((start, duration)) = diagnostic_vault_wait {
-        crate::plugin_performance::observe_vault_wait(
-            start,
-            duration,
-            window.label(),
-            PluginPerformanceOperation::Query,
-            Some(response.job_id.as_str()),
-            PluginPerformanceOutcome::Observed,
-        );
-    }
+    state.watch_job(workbench, &response, on_event);
     crate::plugin_performance::observe(
         diagnostic_started,
         window.label(),
@@ -1440,21 +1000,6 @@ async fn project_retained_format_evidence<R: Runtime>(
     request: RetainedProjectionRequest,
 ) -> Result<tauri::ipc::Response, String> {
     let workbench = state.workbench(window.label())?;
-    if let Some(ingress) = workbench
-        .prepare_retained_projection_ingress(
-            &request.operation_key,
-            &request.session_handle,
-            &request.private_payload,
-        )
-        .map_err(command_error)?
-    {
-        // The decoded Map is borrowed only. It never enters a new blocking
-        // closure, and its unknown node backing is never adopted as HDFS debt.
-        drop(request);
-        // No authenticated current transport or typed native response carrier
-        // exists yet. Refuse before spawning or sending an ordinary RPC.
-        return Err(command_error(ingress.refuse_unqualified()));
-    }
     let private_payload = private_payload(&request.private_payload)?;
     let projected = tauri::async_runtime::spawn_blocking(move || {
         workbench.project_retained(
@@ -1596,13 +1141,11 @@ async fn reveal_published_generation<R: Runtime>(
     .map_err(|_| "generationRevealFailed".to_owned())?
     .map_err(command_error)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let status = prisena_format_plugin_host::spawn_host_command(
-            std::process::Command::new("/usr/bin/open")
-                .arg("-R")
-                .arg(path),
-        )
-        .and_then(|mut child| child.wait())
-        .map_err(|_| "generationRevealFailed".to_owned())?;
+        let status = std::process::Command::new("/usr/bin/open")
+            .arg("-R")
+            .arg(path)
+            .status()
+            .map_err(|_| "generationRevealFailed".to_owned())?;
         status
             .success()
             .then_some(())
@@ -1624,13 +1167,6 @@ fn get_window_workspace_root<R: Runtime>(
         .map_err(command_error)
 }
 
-#[tauri::command]
-fn storage_browser_opt_in_enabled() -> prisena_core::host_api::StorageBrowserModeResponse {
-    prisena_core::host_api::StorageBrowserModeResponse(
-        prisena_core::workspace_browser::application::opt_in_enabled(),
-    )
-}
-
 fn browser_unavailable(code: BrowserErrorCode) -> BrowserCommandRefusal {
     prisena_core::workspace_browser::application::unavailable(code)
 }
@@ -1648,134 +1184,9 @@ fn browser_refusal(
     )
 }
 
-impl prisena_core::workspace_browser::application::BrowserMountAccess
-    for connection_runtime::ApplicationRegistryState
-{
-    fn activate_hdfs_file(
-        &self,
-        request:prisena_core::connection_registry::hdfs_access::file_activation::HdfsFileActivationRequest,
-    ) -> Result<
-        prisena_core::connection_registry::hdfs_access::file_activation::HdfsFileActivationWait,
-        prisena_core::connection_registry::hdfs_access::HdfsAccessFailure,
-    > {
-        self.activate_hdfs_browser_file(request)
-    }
-    async fn hdfs_mount_scope(
-        &self,
-        mount: &str,
-        revision: &str,
-        account: &prisena_core::hdfs_account::RootAccount,
-    ) -> Result<
-        prisena_core::connection_registry::hdfs_access::HdfsMountScope,
-        prisena_core::connection_registry::hdfs_access::HdfsAccessFailure,
-    > {
-        connection_runtime::ApplicationRegistryState::hdfs_mount_scope(
-            self, mount, revision, account,
-        )
-        .await
-    }
-    async fn hdfs_discovery_runtime(
-        &self,
-    ) -> Result<
-        prisena_core::connection_registry::HdfsDiscoveryRuntime,
-        prisena_core::connection_registry::hdfs_access::HdfsAccessFailure,
-    > {
-        self.hdfs_browser_runtime().await
-    }
-    async fn hdfs_discovery_budget(
-        &self,
-        connection: &str,
-        revision: &str,
-        binding: &str,
-        account: &prisena_core::hdfs_account::RootAccount,
-    ) -> Result<
-        prisena_core::connection_registry::hdfs_access::HdfsDiscoveryBudget,
-        prisena_core::connection_registry::hdfs_access::HdfsAccessFailure,
-    > {
-        self.hdfs_browser_budget(connection, revision, binding, account)
-            .await
-    }
-    fn begin_hdfs_discovery(
-        &self,
-        request: prisena_core::connection_registry::hdfs_access::HdfsDiscoveryRequest,
-    ) -> Result<
-        prisena_core::connection_registry::hdfs_access::HdfsDiscoveryBegin,
-        prisena_core::connection_registry::hdfs_access::HdfsAccessFailure,
-    > {
-        self.begin_hdfs_browser_discovery(request)
-    }
-    async fn reacquire(
-        &self,
-        intent: prisena_core::connection_registry::SessionAccessIntent,
-    ) -> Result<
-        prisena_core::connection_registry::AccessLease,
-        prisena_core::connection_registry::ConnectionAuthorityError,
-    > {
-        self.reacquire_access_lease(intent).await
-    }
-    async fn configuration(
-        &self,
-        mount: &str,
-    ) -> Result<
-        (
-            prisena_core::connection_registry::MountedRootProjection,
-            prisena_core::connection_registry::ConnectionProjection,
-        ),
-        BrowserCommandRefusal,
-    > {
-        self.mounted_root_binding(mount)
-            .await
-            .map_err(|_| BrowserCommandRefusal::StaleDirectoryBinding)
-    }
-    async fn acquire(
-        &self,
-        intent: prisena_core::connection_registry::AccessIntent,
-    ) -> Result<
-        prisena_core::connection_registry::AccessLease,
-        prisena_core::connection_registry::ConnectionAuthorityError,
-    > {
-        self.acquire_browser_access_lease(intent).await
-    }
-    async fn acquire_sftp(
-        &self,
-        request: prisena_core::connection_registry::sftp_access::SftpBindingRequest,
-    ) -> Result<
-        prisena_core::connection_registry::sftp_access::SftpAcquiredMaterial,
-        prisena_core::connection_registry::sftp_access::SftpAcquisitionError,
-    > {
-        self.acquire_sftp_material(request).await
-    }
-    async fn sftp_host_keys(
-        &self,
-    ) -> Option<Arc<prisena_core::sftp_host_key::SftpHostKeyObservations>> {
-        connection_runtime::ApplicationRegistryState::sftp_host_keys(self).await
-    }
-    async fn acquire_ftps(
-        &self,
-        request: prisena_core::connection_registry::ftps_access::FtpsBindingRequest,
-    ) -> Result<
-        prisena_core::connection_registry::ftps_access::FtpsAcquiredMaterial,
-        prisena_core::connection_registry::ftps_access::FtpsAcquisitionError,
-    > {
-        self.acquire_ftps_material(request).await
-    }
-    async fn admit_ftps_first_contact(
-        &self,
-        request: prisena_core::connection_registry::ftps_access::FtpsBindingRequest,
-    ) -> Result<(), prisena_core::connection_registry::ftps_access::FtpsAcquisitionError> {
-        self.admit_ftps_first_contact(request).await
-    }
-    async fn ftps_certificates(
-        &self,
-    ) -> Option<Arc<prisena_core::ftps_certificate::FtpsCertificateObservations>> {
-        connection_runtime::ApplicationRegistryState::ftps_certificates(self).await
-    }
-}
-
 async fn observe_browser<R: Runtime>(
     window: WebviewWindow<R>,
     state: &SelectedHostState,
-    registry: connection_runtime::ApplicationRegistryState,
     payload: serde_json::Value,
     on_event: Option<tauri::ipc::JavaScriptChannelId>,
     kind: BrowserCommandKind,
@@ -1827,12 +1238,11 @@ async fn observe_browser<R: Runtime>(
                 let source_document = document.clone();
                 let prepare = tauri::async_runtime::spawn(async move {
                     source_browser
-                        .prepare_source(
+                        .prepare_local_source(
                             workbench,
                             source_document,
                             root,
                             matches!(kind, BrowserCommandKind::Gesture),
-                            &registry,
                             &permit,
                         )
                         .await
@@ -1862,14 +1272,12 @@ async fn observe_browser<R: Runtime>(
 async fn storage_browser_observe<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
-    registry: State<'_, connection_runtime::ApplicationRegistryState>,
     request: serde_json::Value,
     on_event: Option<tauri::ipc::JavaScriptChannelId>,
 ) -> Result<BrowserCommandReceipt, String> {
     Ok(observe_browser(
         window,
         &state,
-        registry.inner().clone(),
         request,
         on_event,
         BrowserCommandKind::Observe,
@@ -1881,14 +1289,12 @@ async fn storage_browser_observe<R: Runtime>(
 async fn storage_browser_gesture<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
-    registry: State<'_, connection_runtime::ApplicationRegistryState>,
     request: serde_json::Value,
     on_event: Option<tauri::ipc::JavaScriptChannelId>,
 ) -> Result<BrowserCommandReceipt, String> {
     Ok(observe_browser(
         window,
         &state,
-        registry.inner().clone(),
         request,
         on_event,
         BrowserCommandKind::Gesture,
@@ -2008,9 +1414,11 @@ async fn accept_browser_entry_source<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
     format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
-    registry: State<'_, connection_runtime::ApplicationRegistryState>,
     request: prisena_core::host_api::BrowserSourceRequest,
 ) -> Result<prisena_core::SourceAcceptance, String> {
+    if request.copy.is_some() {
+        return Err("storageBrowserInvalidRequest".to_owned());
+    }
     request
         .validate()
         .map_err(|_| "storageBrowserInvalidRequest".to_owned())?;
@@ -2027,68 +1435,18 @@ async fn accept_browser_entry_source<R: Runtime>(
         .map_err(|error| {
             prisena_core::workspace_browser::application::open_refusal_code(&error).to_owned()
         })?;
-    source
-        .validate_copy_consent(request.copy)
-        .map_err(|_| "storageBrowserInvalidRequest".to_owned())?;
-    if source.is_hdfs() {
-        format_plugins.validate_reader_range_source(&selected)?;
-        let prepared = workbench
-            .prepare_browser_hdfs_source_qualified(
-                selected,
-                &request.open_request_id,
-                source,
-                request.intent,
-                registry.inner(),
-            )
-            .await
-            .map_err(command_error)?;
-        return guard.accept_source(|| {
-            workbench
-                .accept_browser_hdfs_source(prepared)
-                .map_err(command_error)
-        });
-    }
-    if source.is_captured_copy() {
-        format_plugins.validate_captured_copy_source(&selected)?;
-        let prepared = workbench
-            .prepare_browser_copy_source_qualified(
-                &selected,
-                &request.open_request_id,
-                source,
-                request.copy,
-                registry.inner(),
-                registry.captured_copy_binding_probe(),
-            )
-            .await
-            .map_err(command_error)?;
-        return guard.accept_source(|| {
-            workbench
-                .accept_browser_copy_source(prepared)
-                .map_err(command_error)
-        });
-    }
-    let remote = if let Some(intent) = source.remote_intent() {
-        Some(registry.bind_worker_session_source(intent).await?)
-    } else {
-        format_plugins.validate_local_source_shape(
-            &selected,
-            if source.is_directory() {
-                prisena_format_plugin_host::contract::InspectionTargetShapeV1::Directory
-            } else {
-                prisena_format_plugin_host::contract::InspectionTargetShapeV1::File
-            },
-        )?;
-        None
-    };
+    format_plugins.validate_local_source_shape(
+        &selected,
+        if source.is_directory() {
+            prisena_format_plugin_host::contract::InspectionTargetShapeV1::Directory
+        } else {
+            prisena_format_plugin_host::contract::InspectionTargetShapeV1::File
+        },
+    )?;
     tauri::async_runtime::spawn_blocking(move || {
         guard.accept_source(|| {
             workbench
-                .accept_browser_source_qualified(
-                    &selected,
-                    &request.open_request_id,
-                    source,
-                    remote,
-                )
+                .accept_browser_source_qualified(&selected, &request.open_request_id, source)
                 .map(|reference| {
                     prisena_core::SourceAcceptance::direct(
                         reference,
@@ -2110,12 +1468,12 @@ async fn accept_browser_entry_source<R: Runtime>(
 /// provider. This conveys no source authority and never launches a process.
 #[tauri::command]
 async fn resolve_new_plugin_operation(
-    registry: State<'_, connection_runtime::ApplicationRegistryState>,
+    settings: State<'_, application_settings_runtime::ApplicationSettingsState>,
     format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
     format_id: String,
     kind: NewPluginOperationKind,
 ) -> Result<NewPluginOperationSelection, String> {
-    let defaults = registry.plugin_defaults().await?;
+    let defaults = settings.plugin_defaults().await?;
     let plugin_id = format_plugins.default_plugin(&format_id, &defaults)?;
     let function_id = match kind {
         NewPluginOperationKind::Open => format!("{format_id}.open"),
@@ -2217,36 +1575,13 @@ async fn reopen_session_source<R: Runtime>(
     let workbench = state.source_workbench(&window)?;
     let guard =
         crate::local_source_picker::PickerGuard::reserve(&workbench, &request.open_request_id)?;
-    let captured = matches!(
-        workbench
-            .session_source_access(&request.session_handle)
-            .map_err(command_error)?,
-        prisena_core::HostSessionSourceAccess::CapturedCopy { .. }
-    );
-    let selected = if captured {
-        let (provider, operation) = workbench
-            .session_open_operation(&request.session_handle)
-            .map_err(command_error)?;
-        if request.operation_key.is_none() && request.worker_group_id.is_some() {
-            return Err("formatPluginProviderSelectionMismatch".into());
-        }
-        let selected = format_plugins.select_operation(
-            request.operation_key.as_deref().unwrap_or(&operation),
-            request.worker_group_id.as_deref().or(Some(&provider)),
-        )?;
-        format_plugins.validate_captured_copy_source(&selected)?;
-        Some(selected)
-    } else {
-        // Preserve the existing direct-source default reopen path. Only an
-        // explicit operation selection asks the current capability directory.
-        request
-            .operation_key
-            .as_deref()
-            .map(|operation| {
-                format_plugins.select_operation(operation, request.worker_group_id.as_deref())
-            })
-            .transpose()?
-    };
+    let selected = request
+        .operation_key
+        .as_deref()
+        .map(|operation| {
+            format_plugins.select_operation(operation, request.worker_group_id.as_deref())
+        })
+        .transpose()?;
     tauri::async_runtime::spawn_blocking(move || {
         guard.accept_source(|| {
             match selected.as_ref() {
@@ -2460,7 +1795,7 @@ fn dispatch_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
 }
 
 /// Every command the WebView may invoke: the Job, Session, Workspace,
-/// Settings, Connection, vault and Window facades. A Job's progress and
+/// Settings and Window facades. A Job's progress and
 /// terminal state arrive on its dispatch's Channel, not through a command.
 fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
     Box::new(tauri::generate_handler![
@@ -2474,8 +1809,6 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
         format_plugin_runtime::read_format_capability_directory,
         format_plugin_runtime::retry_format_capability_entry,
         dispatch_format_operation,
-        #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
-        release_hdfs_reader_test_barrier,
         dispatch_format_generation,
         dispatch_format_query,
         cancel_format_job,
@@ -2496,7 +1829,6 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
         accept_published_generation_output,
         reveal_published_generation,
         get_window_workspace_root,
-        storage_browser_opt_in_enabled,
         storage_browser_observe,
         storage_browser_gesture,
         storage_browser_advance,
@@ -2505,31 +1837,10 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
         storage_browser_ack,
         storage_browser_reset,
         remove_workspace_root,
-        remote_roots::open_mounted_root,
-        connection_runtime::read_application_settings,
-        connection_runtime::read_local_plugin_default,
-        connection_runtime::read_engine_options,
-        connection_runtime::apply_application_settings_mutation,
-        connection_runtime::get_connection_registry,
-        crate::credential_vault::get_credential_vault,
-        crate::credential_vault::manage_credential_vault,
-        connection_runtime::recover_connection_registry,
-        connection_runtime::apply_connection_mutation,
-        connection_runtime::check_connection,
-        connection_runtime::confirm_sftp_host_key,
-        connection_runtime::clear_sftp_host_key_observation,
-        remote_roots::check_sftp_mounted_root,
-        connection_runtime::confirm_ftps_certificate,
-        connection_runtime::clear_ftps_certificate_observation,
-        remote_roots::check_ftps_mounted_root,
-        remote_roots::check_hdfs_mounted_root,
-        remote_roots::discover_buckets,
-        remote_roots::resolve_aws_bucket_region,
-        remote_roots::check_mounted_root,
-        connection_runtime::revoke_previous_connection_revisions,
-        connection_runtime::export_connection_settings,
-        connection_runtime::import_connection_settings,
-        connection_runtime::reset_application_settings,
+        application_settings_runtime::read_application_settings,
+        application_settings_runtime::read_local_plugin_default,
+        application_settings_runtime::read_engine_options,
+        application_settings_runtime::apply_application_settings_mutation,
         editor_windows::get_workspace_window_geometry,
         editor_windows::present_editor_window,
         editor_windows::focus_workspace_window,
@@ -2546,7 +1857,6 @@ fn shutdown_selected_host(
     format_plugins: &format_plugin_runtime::FormatPluginRuntime,
 ) {
     host.shutdown();
-    connection_runtime::shutdown_hdfs_checks();
     let _ = format_plugins.shutdown();
 }
 
@@ -2564,14 +1874,7 @@ pub fn run() {
     let setup_host = host.clone();
     let window_host = host.clone();
     let shutdown_host = host.clone();
-    let builder =
-        native_retained_ui::install(tauri::Builder::default().plugin(tauri_plugin_dialog::init()));
-    #[cfg(target_os = "macos")]
-    let builder = builder.manage(native_reader_metadata_sink::input_policy::<tauri::Wry>());
-    #[cfg(all(feature = "hdfs-reader-test-barriers", target_os = "macos"))]
-    let builder = builder.manage(native_reader_metadata_sink::release_input_policy::<
-        tauri::Wry,
-    >());
+    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(crate::webview_frame_policy::init());
     builder
@@ -2580,80 +1883,11 @@ pub fn run() {
         .manage(Arc::clone(crate::performance_capture::recorder()))
         .manage(editor_windows::EditorWindowDirectory::default())
         .manage(crate::query_menu::QueryMenuState::default())
-        .manage(remote_roots::BucketCursorRegistry::default())
         .setup(move |app| {
-            connection_runtime::install_application_registry(app);
-            {
-                // Settings ownership is installed before touching process files.
-                if setup_host.inner.process.initialize_captured_copies().is_err() {
-                    eprintln!("captured-copy-initialization-unavailable");
-                }
-                use tauri::Listener;
-                let resume_host = setup_host.clone();
-                remote_roots::install_browser_vault_resume(app, move || {
-                    resume_host
-                        .inner
-                        .windows
-                        .lock()
-                        .map(|windows| windows.workbenches.values().cloned().collect::<Vec<_>>())
-                        .unwrap_or_default()
-                });
-                let app_handle = app.handle().clone();
-                let host = setup_host.clone();
-                app.listen("prisena://connection-registry/changed", move |_| {
-                    // The notification is a hint, never authority. Consult the
-                    // actual native registry, outside the windows lock.
-                    // Tauri runs this handler synchronously on the emitting
-                    // thread: it only copies the Workbench list under the
-                    // windows lock and spawns; the SFTP host-key notifier
-                    // emits from a spawned task, never a Driver's task.
-                    let owners = host
-                        .inner
-                        .windows
-                        .lock()
-                        .map(|windows| windows.workbenches.values().cloned().collect::<Vec<_>>())
-                        .unwrap_or_default();
-                    let registry = app_handle
-                        .state::<connection_runtime::ApplicationRegistryState>()
-                        .inner()
-                        .clone();
-                    tauri::async_runtime::spawn(async move {
-                        for owner in owners {
-                            let capture_owner = owner.clone();
-                            let _ = tauri::async_runtime::spawn_blocking(move || capture_owner.reconcile_open_copies()).await;
-                            let Some(root) = owner.workspace().current().ok().flatten() else {
-                                continue;
-                            };
-                            let Some(facts) = root.remote else {
-                                continue;
-                            };
-                            match registry.mounted_root_binding(&facts.mount_id).await {
-                                // An SFTP or FTPS trust epoch is part of its
-                                // Binding (at most one exists per protocol).
-                                Ok((mount, connection)) => owner.browser_registry_configuration(
-                                    connection.connection_revision,
-                                    mount.root,
-                                    connection
-                                        .host_key_trust
-                                        .as_ref()
-                                        .map(prisena_core::sftp_settings::SftpHostKeyTrustV1::trust_epoch)
-                                        .or_else(|| {
-                                            connection.certificate_trust.as_ref().map(
-                                                prisena_core::ftps_settings::FtpsCertificateTrustV1::trust_epoch,
-                                            )
-                                        })
-                                        .unwrap_or(0),
-                                ),
-                                Err(_) => owner.browser_registry_unavailable(&root.root_id),
-                            }
-                        }
-                    });
-                });
-            }
+            application_settings_runtime::install_application_settings(app);
             crate::workbench_state::install_workbench_state(app);
             crate::performance_capture::install(app.handle().clone());
-            let registry = app.state::<connection_runtime::ApplicationRegistryState>();
-            let _ = tauri::async_runtime::block_on(registry.reconcile_credential_cleanup());
+            let registry = app.state::<application_settings_runtime::ApplicationSettingsState>();
             if let Ok((revision, settings)) =
                 tauri::async_runtime::block_on(registry.worker_job_policy())
             {
@@ -2687,11 +1921,6 @@ pub fn run() {
             editor_windows::observe_window_event(app, &directory, window.label(), event);
             crate::query_menu::observe_window_event(app, window.label(), event);
             if matches!(event, tauri::WindowEvent::Destroyed) {
-                if let Some(registry)=app.try_state::<connection_runtime::ApplicationRegistryState>()
-                    && let Ok(runners)=registry.hdfs_reader_runners() {
-                    runners.cancel_retained_window(window.label());
-                }
-
                 crate::performance_capture::retire_owner(window.label());
                 crate::performance_capture::refresh_gates();
                 if !editor_windows::is_editor_window_label(window.label()) {
@@ -2728,10 +1957,6 @@ pub fn run() {
             }
         });
 }
-
-#[cfg(test)]
-#[path = "host_open_copy_tests.rs"]
-mod open_copy_tests;
 
 #[cfg(test)]
 mod tests {
@@ -2924,108 +2149,6 @@ mod tests {
         }
     }
 
-    fn remote_workspace_binding() -> (tempfile::TempDir, RemoteWorkspaceBinding) {
-        use prisena_core::application_settings::{
-            Addressing, ConnectionEndpoint, NativeSettings, RegionBinding, SettingsStartup,
-            TransportSecurity,
-        };
-        use prisena_core::connection_registry::{
-            AccessIntent, ConnectionAuthority, ConnectionChangeIntent, CredentialSourceIntent,
-            RegistryDerivedTarget,
-        };
-        let directory = tempfile::tempdir().unwrap();
-        let SettingsStartup::FirstRun(settings) = NativeSettings::open(directory.path()).unwrap()
-        else {
-            panic!("isolated settings start empty");
-        };
-        let mut authority = ConnectionAuthority::new(settings);
-        authority
-            .apply(ConnectionChangeIntent::CreateConnection {
-                expected_document_revision: 0,
-                display_name: "Remote".into(),
-                presentation_order: 0,
-                endpoint: ConnectionEndpoint::Custom {
-                    base_url: "http://127.0.0.1:9".into(),
-                    signing_region: "us-east-1".into(),
-                    default_bucket_region: "us-east-1".into(),
-                },
-                addressing: Addressing::PathStyle,
-                transport: TransportSecurity::HttpCleartext,
-                credential_source: CredentialSourceIntent::Anonymous,
-            })
-            .unwrap();
-        let connection = authority.snapshot().connections.remove(0);
-        authority
-            .apply(ConnectionChangeIntent::CreateMountedRoot {
-                expected_document_revision: 1,
-                connection_id: connection.connection_id.clone(),
-                display_name: "Root".into(),
-                bucket: "bucket".into(),
-                prefix: String::new(),
-                region_binding: RegionBinding::ConnectionDefault,
-            })
-            .unwrap();
-        let mount = authority.snapshot().mounted_roots.remove(0);
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        let lease = runtime
-            .block_on(authority.acquire(AccessIntent {
-                connection_id: connection.connection_id.clone(),
-                connection_revision: connection.connection_revision.clone(),
-                target: RegistryDerivedTarget::MountedRoot {
-                    mount_id: mount.mount_id.clone(),
-                },
-            }))
-            .unwrap();
-        (
-            directory,
-            RemoteWorkspaceBinding {
-                facts: RemoteRootFacts {
-                    mount_id: mount.mount_id,
-                    connection_id: connection.connection_id,
-                    connection_name: connection.display_name,
-                    connection_revision: connection.connection_revision,
-                    transport: TransportSecurity::HttpCleartext.into(),
-                    file_open: prisena_core::workspace_root::RemoteRootFileOpen::Direct,
-                },
-                display_name: mount.display_name,
-                display_path: "s3://bucket/".into(),
-                client: Arc::new(S3DiscoveryClient::from_access_lease(Arc::new(lease)).unwrap()),
-                recognition: prisena_core::workspace_root::RemoteRecognition::default(),
-            },
-        )
-    }
-
-    #[derive(Clone)]
-    enum TestWorkspaceBinding {
-        Local(PathBuf),
-        Remote(Box<RemoteWorkspaceBinding>),
-    }
-
-    impl TestWorkspaceBinding {
-        fn bind(
-            self,
-            state: &SelectedHostState,
-            app: &AppHandle<tauri::test::MockRuntime>,
-            build: impl FnOnce(&str) -> tauri::Result<WebviewWindow<tauri::test::MockRuntime>>,
-        ) -> Result<PickWorkspaceRootResponse, String> {
-            match self {
-                Self::Local(path) => {
-                    state.bind_local_workspace_with(app, "main", path, &NoFormats, build)
-                }
-                Self::Remote(binding) => state.bind_remote_workspace_with(
-                    app,
-                    "main",
-                    prisena_core::host_api::OpenRootDisposition::FocusOrOpen,
-                    *binding,
-                    build,
-                ),
-            }
-        }
-    }
-
     fn occupied_workspace() -> (
         tauri::App<tauri::test::MockRuntime>,
         SelectedHostState,
@@ -3058,7 +2181,7 @@ mod tests {
         Shutdown,
     }
 
-    fn check_pending_bind(remote: bool, outcome: PendingCreation) {
+    fn check_pending_bind(outcome: PendingCreation) {
         use std::sync::mpsc;
         use std::time::Duration;
         // Only the shutdown outcome resets the process-wide picker registry.
@@ -3066,19 +2189,14 @@ mod tests {
             .then(crate::local_source_picker::serial_test_guard);
         let (app, state, _occupied) = occupied_workspace();
         let local = tempfile::tempdir().unwrap();
-        let (_settings, remote_binding) = remote_workspace_binding();
-        let binding = if remote {
-            TestWorkspaceBinding::Remote(Box::new(remote_binding))
-        } else {
-            TestWorkspaceBinding::Local(local.path().to_owned())
-        };
+        let binding = local.path().to_owned();
         let (entered, started) = mpsc::channel();
         let (release, resume) = mpsc::channel();
         let creating = state.clone();
         let first_binding = binding.clone();
         let handle = app.handle().clone();
         let creation = std::thread::spawn(move || {
-            first_binding.bind(&creating, &handle, |id| {
+            creating.bind_local_workspace_with(&handle, "main", first_binding, &NoFormats, |id| {
                 entered.send(id.to_owned()).unwrap();
                 resume.recv_timeout(Duration::from_secs(10)).unwrap();
                 if matches!(outcome, PendingCreation::Failed) {
@@ -3089,7 +2207,7 @@ mod tests {
         });
         let first_window = started.recv_timeout(Duration::from_secs(5)).unwrap();
         // Drive a second actual bind on a sole Tokio worker, matching the
-        // synchronous bind called by the async open_mounted_root command.
+        // synchronous bind called by the async local picker command.
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .enable_all()
@@ -3107,9 +2225,13 @@ mod tests {
         let duplicate = runtime.spawn(async move {
             enter_wait.send(()).unwrap();
             returned
-                .send(binding.bind(&duplicate_state, &handle, |id| {
-                    build_workbench_window(&handle, id)
-                }))
+                .send(duplicate_state.bind_local_workspace_with(
+                    &handle,
+                    "main",
+                    binding,
+                    &NoFormats,
+                    |id| build_workbench_window(&handle, id),
+                ))
                 .unwrap();
         });
         let worker_responsive = heartbeat_received.recv_timeout(Duration::from_secs(1));
@@ -3127,7 +2249,7 @@ mod tests {
         runtime.block_on(heartbeat_task).unwrap();
         assert!(
             worker_responsive.is_ok(),
-            "pending bind blocked Tokio's only worker: remote={remote}, outcome={outcome:?}"
+            "pending bind blocked Tokio's only worker: outcome={outcome:?}"
         );
         assert!(
             !returned_early,
@@ -3159,24 +2281,18 @@ mod tests {
     }
 
     #[test]
-    fn pending_local_and_remote_binds_keep_the_tokio_worker_available() {
-        for remote in [true, false] {
-            check_pending_bind(remote, PendingCreation::Ready);
-        }
+    fn pending_local_binds_keep_the_tokio_worker_available() {
+        check_pending_bind(PendingCreation::Ready);
     }
 
     #[test]
-    fn failed_pending_local_and_remote_binds_retry_window_creation() {
-        for remote in [true, false] {
-            check_pending_bind(remote, PendingCreation::Failed);
-        }
+    fn failed_pending_local_binds_retry_window_creation() {
+        check_pending_bind(PendingCreation::Failed);
     }
 
     #[test]
-    fn pending_local_and_remote_binds_refuse_publication_after_shutdown() {
-        for remote in [true, false] {
-            check_pending_bind(remote, PendingCreation::Shutdown);
-        }
+    fn pending_local_binds_refuse_publication_after_shutdown() {
+        check_pending_bind(PendingCreation::Shutdown);
     }
 
     #[tokio::test]
@@ -3186,57 +2302,6 @@ mod tests {
         assert!(error.contains("workerFailure"));
         ready.set(true).unwrap();
         assert!(wait_for_workspace_window(&ready).unwrap());
-    }
-
-    #[test]
-    fn retiring_a_mounted_owner_allows_the_mount_to_open_a_new_window() {
-        let (app, state, _occupied) = occupied_workspace();
-        let (_settings, binding) = remote_workspace_binding();
-        let mount_id = binding.facts.mount_id.clone();
-        let first = state
-            .bind_remote_workspace(
-                app.handle(),
-                "main",
-                prisena_core::host_api::OpenRootDisposition::FocusOrOpen,
-                binding.clone(),
-            )
-            .unwrap();
-        let PickWorkspaceRootResponse::OpenedWindow {
-            window_id: first, ..
-        } = first
-        else {
-            panic!("occupied caller needs a new window");
-        };
-        state.retire_window(&first);
-        app.get_webview_window(&first).unwrap().close().unwrap();
-        assert!(
-            !state
-                .inner
-                .windows
-                .lock()
-                .unwrap()
-                .mounted_owners
-                .contains_key(&mount_id)
-        );
-        let reopened = state
-            .bind_remote_workspace(
-                app.handle(),
-                "main",
-                prisena_core::host_api::OpenRootDisposition::FocusOrOpen,
-                binding,
-            )
-            .unwrap();
-        let PickWorkspaceRootResponse::OpenedWindow {
-            window_id: second, ..
-        } = reopened
-        else {
-            panic!("retired mount must not focus a destroyed window");
-        };
-        assert_ne!(first, second);
-        assert_eq!(
-            state.inner.windows.lock().unwrap().mounted_owners[&mount_id],
-            second
-        );
     }
 
     #[test]
@@ -3928,7 +2993,6 @@ mod tests {
                 host_control,
                 host_bulk,
                 WorkerConnectionConfig {
-                    expected_worker_pid: None,
                     operation_contract: catalog.operation_contract.clone(),
                     selected_function_ids: catalog
                         .operations

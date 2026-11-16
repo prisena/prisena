@@ -7,36 +7,18 @@ use super::browser::{Command, EntryWitness, RecognitionWork, RootRegistration, S
 use super::contract::*;
 use super::delivery::Receipts;
 use super::driver::local::{LocalBudget, LocalDriver, LocalLimits};
-use super::driver::s3::{
-    S3Driver, S3Policy,
-    access::{AccessLeaseSource, LeaseSource},
-    transport::NativeHttp,
-};
 use super::policy::{
     LEASE_CONTROL_HEADER_BYTES, Policy, directory_epoch, encoded_size, failure, issue, next_id,
     refusal,
 };
 use super::scheduler::{Account, Reservation, RetirementWait, Scheduler};
 use super::wire::*;
-use crate::connection_registry::AccessLease;
-#[cfg(feature = "host-test-support")]
-pub mod host_test_support;
-mod s3_source;
-use s3_source::{MountCheck, MountFactory, MountFailure, MountedS3Source};
 mod source;
-pub use source::BrowserMountAccess;
 mod wake;
 use wake::WakeDriver;
 
-mod path;
-pub use path::opt_in_enabled;
-
 pub fn unavailable(code: BrowserErrorCode) -> BrowserCommandRefusal {
     refusal(failure(code))
-}
-
-pub fn lease_revision(lease: &AccessLease) -> String {
-    lease.remote_material().connection_revision
 }
 
 /// Native token captured before any await. It is not a wire type.
@@ -109,53 +91,11 @@ impl Runtime {
 
 enum Engine {
     Local(StorageBrowser<WakeDriver<LocalDriver>>),
-    S3(StorageBrowser<WakeDriver<S3Driver<MountedS3Source>>>),
-    /// One SSH connection per finite operation (WP10b).
-    Sftp(StorageBrowser<WakeDriver<super::driver::sftp::SftpDriver<ApplicationSftpSource>>>),
-    /// The same SFTP source over the WP10a scripted server, for tests.
-    #[cfg(test)]
-    SftpScripted(
-        StorageBrowser<
-            WakeDriver<
-                super::driver::sftp::SftpDriver<
-                    ApplicationSftpSource,
-                    super::driver::sftp::tests_support::ScriptedTransport,
-                >,
-            >,
-        >,
-    ),
-    /// One control connection per finite operation (WP11b).
-    Ftps(StorageBrowser<WakeDriver<super::driver::ftp::FtpDriver<ApplicationFtpsSource>>>),
-    Hdfs(
-        StorageBrowser<
-            WakeDriver<
-                super::driver::hdfs::HdfsDriver<super::driver::hdfs::runtime::NativeRuntime>,
-            >,
-        >,
-    ),
 }
 
-// Check the five actual production Engine selections in every compilation,
-// including the non-test Host library. The allowance is the original fixed
-// header share, before bounded copies or the 64KiB floor. Lease already owns
-// Projection, so no second Projection term belongs in these assertions.
 const _: () = {
     assert!(
         StorageBrowser::<WakeDriver<LocalDriver>>::fixed_control_header_bytes()
-            <= LEASE_CONTROL_HEADER_BYTES
-    );
-    assert!(
-        StorageBrowser::<WakeDriver<S3Driver<MountedS3Source>>>::fixed_control_header_bytes()
-            <= LEASE_CONTROL_HEADER_BYTES
-    );
-    assert!(StorageBrowser::<WakeDriver<super::driver::sftp::SftpDriver<ApplicationSftpSource>>>::fixed_control_header_bytes() <= LEASE_CONTROL_HEADER_BYTES);
-    assert!(StorageBrowser::<WakeDriver<super::driver::ftp::FtpDriver<ApplicationFtpsSource>>>::fixed_control_header_bytes() <= LEASE_CONTROL_HEADER_BYTES);
-    assert!(
-        StorageBrowser::<
-            WakeDriver<
-                super::driver::hdfs::HdfsDriver<super::driver::hdfs::runtime::NativeRuntime>,
-            >,
-        >::fixed_control_header_bytes()
             <= LEASE_CONTROL_HEADER_BYTES
     );
 };
@@ -164,35 +104,13 @@ macro_rules! with_engine {
     ($engine:expr, $browser:ident, $body:expr) => {
         match $engine {
             Engine::Local($browser) => $body,
-            Engine::S3($browser) => $body,
-            Engine::Sftp($browser) => $body,
-            #[cfg(test)]
-            Engine::SftpScripted($browser) => $body,
-            Engine::Ftps($browser) => $body,
-            Engine::Hdfs($browser) => $body,
         }
     };
 }
 
-pub(crate) mod captured_open;
 mod open;
-pub use captured_open::{
-    OpenCopyAuthorityStatus, OpenCopyBindingProbe, OpenCopyCancellation, OpenCopyEventSink,
-    OpenCopyJob, captured_copy_binding_status,
-};
 mod recognition;
 pub use open::{BrowserOpenSource, open_refusal_code};
-// After `with_engine!`: macros are textually scoped.
-mod ftps_source;
-mod hdfs_source;
-pub(crate) use hdfs_source::activation::HdfsFileOpenSeed;
-pub(crate) use hdfs_source::{BoundHdfsActivationSeed, HdfsSeedContext};
-pub use hdfs_source::{HdfsRootActivationSeed, HdfsRootCheckReply, check_hdfs_mounted_root};
-mod sftp_source;
-use ftps_source::ApplicationFtpsSource;
-pub use ftps_source::{FtpsRootCheckReport, check_ftps_mounted_root};
-use sftp_source::ApplicationSftpSource;
-pub use sftp_source::{SftpRootCheckReport, check_sftp_mounted_root};
 
 struct Subscription {
     view: BrowserViewRef,
@@ -202,8 +120,6 @@ struct Subscription {
 }
 
 struct State {
-    #[cfg(feature = "host-test-support")]
-    copy_fixture: Option<host_test_support::CopyFixture>,
     owner: NativeOwner,
     live: bool,
     root: Option<BrowserRootId>,
@@ -211,26 +127,12 @@ struct State {
     engine_version: Option<u64>,
     mount: MountAuthorityEpoch,
     binding: Option<BindingRevision>,
-    rebinding: bool,
-    mount_activation: bool,
-    hdfs_scope: Option<crate::connection_registry::hdfs_access::HdfsMountScope>,
-    hdfs_prepared: Option<hdfs_source::activation::HdfsActivationPreparation>,
-    hdfs_activation: Option<hdfs_source::activation::HdfsActivationContinuation>,
-    hdfs_resume: Option<hdfs_source::activation::HdfsDocumentResume>,
     inner_sequence: u64,
     preparation_version: u64,
     receipts: Receipts,
     subscriptions: Vec<Subscription>,
     local_handle: Option<Arc<prisena_format_plugin_host::root_handle::RootHandle>>,
     recognizer: Option<recognition::Recognizer>,
-    mounted_lease: Option<Arc<AccessLease>>,
-    /// Registry Revision, Mount scope and the SFTP host-key or FTPS
-    /// certificate trust epoch.
-    configuration: Option<(String, crate::application_settings::MountedRootScopeV1, u64)>,
-    /// An SFTP (WP10b) or FTPS (WP11b) Root's absolute server path: its
-    /// rebinding registration keeps the locator and per-operation
-    /// acquisition, and its rows offer no Open.
-    remote_root: Option<Vec<u8>>,
     _control: Reservation,
 }
 
@@ -288,8 +190,6 @@ impl ApplicationBrowser {
         Ok(Arc::new(Self {
             runtime,
             state: Mutex::new(State {
-                #[cfg(feature = "host-test-support")]
-                copy_fixture: None,
                 owner,
                 live: true,
                 root: None,
@@ -297,21 +197,12 @@ impl ApplicationBrowser {
                 engine_version: None,
                 mount: MountAuthorityEpoch(0),
                 binding: None,
-                rebinding: false,
-                mount_activation: false,
-                hdfs_scope: None,
-                hdfs_prepared: None,
-                hdfs_activation: None,
-                hdfs_resume: None,
                 inner_sequence: 0,
                 receipts: Receipts::new(policy.ipc),
                 preparation_version: 0,
                 subscriptions: Vec::new(),
                 local_handle: None,
                 recognizer: None,
-                mounted_lease: None,
-                configuration: None,
-                remote_root: None,
                 _control: control,
             }),
             initializing: tokio::sync::Mutex::new(()),
@@ -439,7 +330,6 @@ impl ApplicationBrowser {
         }
         // ADR-0235 D7: carry only an issued native Root owner (or its original
         // unconsumed Open Root seed), never an Engine-derived permission flag.
-        hdfs_source::activation::retire_document(&mut state);
         drop(state);
         self.wake.notify_one();
     }
@@ -467,11 +357,6 @@ impl ApplicationBrowser {
     }
 
     fn remove_inner(state: &mut State) {
-        hdfs_source::activation::clear(state);
-        #[cfg(feature = "host-test-support")]
-        {
-            state.copy_fixture = None;
-        }
         state.preparation_version = state.preparation_version.saturating_add(1);
         if let (Some(engine), Some(root)) = (&mut state.engine, &state.root) {
             with_engine!(
@@ -486,25 +371,18 @@ impl ApplicationBrowser {
         state.root = None;
         state.local_handle = None;
         state.recognizer = None;
-        state.mount_activation = false;
-        state.mounted_lease = None;
         state.subscriptions.clear();
         state.binding = None;
         state.inner_sequence = 0;
-        state.rebinding = false;
-        state.configuration = None;
-        state.remote_root = None;
     }
 
-    pub fn needs_source(&self, document: &BrowserDocument, root: &str, gesture: bool) -> bool {
+    pub fn needs_source(&self, document: &BrowserDocument, root: &str, _gesture: bool) -> bool {
         let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         state.live
             && state.owner == document.0
-            && (!state.rebinding || gesture)
             && (state.engine.is_none()
                 || state.engine_version != Some(state.preparation_version)
-                || state.root.as_ref().is_none_or(|id| id.0 != root)
-                || (state.rebinding && gesture))
+                || state.root.as_ref().is_none_or(|id| id.0 != root))
     }
 
     pub fn acquisition_timeout(&self) -> Duration {
@@ -774,321 +652,6 @@ impl ApplicationBrowser {
         Ok(())
     }
 
-    pub fn mounted_lease(
-        &self,
-        document: &BrowserDocument,
-        root: &str,
-    ) -> Option<Arc<AccessLease>> {
-        let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
-        (state.owner == document.0
-            && !state.rebinding
-            && state.root.as_ref().is_some_and(|id| id.0 == root))
-        .then(|| state.mounted_lease.clone())
-        .flatten()
-    }
-
-    #[cfg(test)]
-    pub fn install_s3(
-        &self,
-        document: &BrowserDocument,
-        root: &str,
-        lease: Arc<AccessLease>,
-        version: u64,
-    ) -> Result<String, BrowserCommandRefusal> {
-        // WP7 fixtures retain their explicit mounted-generation mode. Native
-        // always supplies an original-Binding resolver and selects D2.
-        self.install_s3_checked(document, root, lease, version, None, None)
-    }
-
-    fn install_s3_checked(
-        &self,
-        document: &BrowserDocument,
-        root: &str,
-        lease: Arc<AccessLease>,
-        version: u64,
-        check: Option<MountCheck>,
-        reacquire: Option<super::driver::s3::access::ReacquireLease>,
-    ) -> Result<String, BrowserCommandRefusal> {
-        let material = lease.remote_material();
-        let binding = BindingRevision {
-            connection: material.connection_id.clone(),
-            revision: material.connection_revision.clone(),
-            binding: material.credential_binding_id.clone(),
-            endpoint: material.mount_id.clone(),
-            trust_epoch: 1,
-        };
-        let mount = MountAuthorityEpoch(next_id().map_err(refusal)?);
-        let root = BrowserRootId(root.to_owned());
-        let directory = DirectoryBinding {
-            owner: document.0.clone(),
-            root: root.clone(),
-            mount_epoch: mount,
-            directory_epoch: directory_epoch().map_err(refusal)?,
-            locator: Vec::new(),
-            expected_identity: None,
-        };
-        let prefix = if material.prefix.is_empty() || material.prefix.ends_with('/') {
-            material.prefix.clone()
-        } else {
-            format!("{}/", material.prefix)
-        };
-        let display_path = format!("s3://{}/{}", material.bucket, prefix);
-        let endpoint = if material.bucket.ends_with("--x-s3") {
-            EndpointKind::S3DirectoryBucket
-        } else if matches!(
-            material.endpoint,
-            crate::application_settings::ConnectionEndpoint::AwsRegional { .. }
-        ) {
-            EndpointKind::S3GeneralBucket
-        } else {
-            EndpointKind::S3Compatible
-        };
-        let factory: MountFactory = Arc::new({
-            let lease = lease.clone();
-            move || {
-                let lease = lease.clone();
-                Box::pin(async move { Ok(lease) })
-            }
-        });
-        self.install_s3_factory(
-            document,
-            directory,
-            binding,
-            endpoint,
-            prefix.into_bytes(),
-            factory,
-            Some(lease),
-            version,
-            check,
-            reacquire,
-            false,
-        )?;
-        Ok(display_path)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn install_s3_factory(
-        &self,
-        document: &BrowserDocument,
-        directory: DirectoryBinding,
-        binding: BindingRevision,
-        endpoint: EndpointKind,
-        prefix: Vec<u8>,
-        factory: MountFactory,
-        lease: Option<Arc<AccessLease>>,
-        version: u64,
-        check: Option<MountCheck>,
-        reacquire: Option<super::driver::s3::access::ReacquireLease>,
-        initial_is_fresh: bool,
-    ) -> Result<(), BrowserCommandRefusal> {
-        let policy = self.runtime.scheduler.policy();
-        let root = directory.root.clone();
-        let mount = directory.mount_epoch;
-        let scheduler = self.runtime.scheduler.clone();
-        let account = Account::observation(&directory, Some(&binding));
-        // Pre-reserve the Root's idle capacity before enqueueing operations.
-        // Otherwise full operation quotes could consume every Root FD/socket
-        // slot before the lazy pool can reserve its own. This creates no I/O.
-        let pool_payment = scheduler
-            .reserve(
-                account.clone(),
-                LiveResources {
-                    // D8 value (adopted 2026-10-31): the WP5 single keep-alive baseline, bounded by
-                    // for_browser's one-idle-connection client configuration.
-                    sockets: 1,
-                    file_descriptors: 1,
-                    ..LiveResources::default()
-                },
-            )
-            .map_err(refusal)?;
-        let source = MountedS3Source {
-            binding: binding.clone(),
-            endpoint,
-            prefix,
-            factory,
-            check,
-            reacquire,
-            initial_is_fresh,
-            pool_reserve: Arc::new(move || {
-                Ok(Box::new(pool_payment.clone()) as Box<dyn RetainedOwnership>)
-            }),
-            clock: self.runtime.clock.clone(),
-            policy,
-            ready: tokio::sync::OnceCell::new(),
-        };
-        let acquisition = source.acquisition();
-        let automatic = source.reacquire.is_some();
-        let driver = S3Driver::new(
-            source,
-            NativeHttp,
-            directory,
-            S3Policy::from_policy(&policy, CapabilityEpoch(0)).map_err(refusal)?,
-            self.runtime.clock.clone(),
-            Arc::new(move |bytes| {
-                scheduler
-                    .reserve(
-                        account.clone(),
-                        LiveResources {
-                            bytes,
-                            ..LiveResources::default()
-                        },
-                    )
-                    .map(|payment| Box::new(payment) as Box<dyn RetainedOwnership>)
-            }),
-        )
-        .map_err(refusal)?
-        .share_endpoint_health({
-            let scheduler = self.runtime.scheduler.clone();
-            Arc::new(move |bytes| {
-                scheduler
-                    .reserve_shared_memory(bytes)
-                    .map(|payment| Box::new(payment) as Box<dyn RetainedOwnership>)
-            })
-        })
-        .map_err(refusal)?;
-        let mut browser = StorageBrowser::with_scheduler(
-            Arc::new(WakeDriver {
-                driver: Arc::new(driver),
-                wake: self.wake.clone(),
-            }),
-            self.runtime.clock.clone(),
-            self.runtime.scheduler.clone(),
-        )
-        .map_err(refusal)?;
-        browser.set_wake(self.wake.clone());
-        browser
-            .register_owner(document.0.clone())
-            .map_err(refusal)?;
-        let mut root_registration =
-            registration(document, root.clone(), mount, Some(binding.clone()));
-        root_registration.acquisition = acquisition;
-        if automatic {
-            root_registration.calibration = BrowserCalibrationMode::BudgetedWhileActivated;
-        }
-        browser.register_root(root_registration).map_err(refusal)?;
-        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
-        current(&state, document)?;
-        if state.preparation_version != version {
-            return Err(BrowserCommandRefusal::StaleDirectoryBinding);
-        }
-        if state.root.as_ref() != Some(&root) {
-            return Err(BrowserCommandRefusal::StaleDirectoryBinding);
-        }
-        state.engine = Some(Engine::S3(browser));
-        state.engine_version = Some(version);
-        state.root = Some(root);
-        state.mount = mount;
-        state.binding = Some(binding);
-        state.mounted_lease = lease;
-        state.rebinding = false;
-        state.subscriptions.clear();
-        state.inner_sequence = 0;
-        state.remote_root = None;
-        Ok(())
-    }
-
-    /// Registry notification only fences browsing. No credential acquisition,
-    /// Session revocation, or source I/O is performed by this transition.
-    pub fn configuration_changed(&self) {
-        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
-        Self::configuration_changed_state(&mut state);
-        self.wake.notify_one();
-    }
-
-    fn configuration_changed_state(state: &mut State) {
-        hdfs_source::activation::clear(state);
-        if state.rebinding {
-            return;
-        }
-        let Some(root) = state.root.clone() else {
-            return;
-        };
-        let document = BrowserDocument(state.owner.clone());
-        let Ok(id) = next_id() else {
-            state.live = false;
-            return;
-        };
-        let mount = MountAuthorityEpoch(id);
-        let mut registration = registration(&document, root.clone(), mount, state.binding.clone());
-        if let Some(locator) = &state.remote_root {
-            // The fenced SFTP Root keeps its path; it never had a mounted lease.
-            registration.locator = locator.clone();
-            registration.acquisition = BrowserLeaseAcquisition::FreshPerOperation;
-        }
-        if let Some(engine) = &mut state.engine
-            && let Err(error) = with_engine!(engine, browser, browser.rebind_root(registration))
-        {
-            with_engine!(
-                engine,
-                browser,
-                browser.suspend_root(document.0.window, &root, error)
-            );
-        }
-        state.mount = mount;
-        state.rebinding = true;
-        state.preparation_version = state.preparation_version.saturating_add(1);
-    }
-
-    pub fn registry_unavailable(&self, root: &str) {
-        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
-        if !state.root.as_ref().is_some_and(|id| id.0 == root) {
-            return;
-        }
-        hdfs_source::activation::clear(&mut state);
-        let owner = state.owner.clone();
-        if let Some(engine) = &mut state.engine {
-            with_engine!(
-                engine,
-                browser,
-                browser.suspend_root(
-                    owner.window,
-                    &BrowserRootId(root.to_owned()),
-                    failure(BrowserErrorCode::UnknownCause)
-                )
-            );
-        }
-        state.rebinding = true;
-        state.preparation_version = state.preparation_version.saturating_add(1);
-        self.wake.notify_one();
-    }
-
-    /// `trust_epoch` is the SFTP host-key trust epoch (0 elsewhere): a
-    /// confirmed or replaced key is a configuration change (D4).
-    pub fn registry_configuration(
-        &self,
-        revision: String,
-        scope: crate::application_settings::MountedRootScopeV1,
-        trust_epoch: u64,
-    ) {
-        let changed = {
-            let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
-            let next = (revision, scope, trust_epoch);
-            let changed = state.configuration.as_ref().is_some_and(|old| old != &next);
-            state.configuration = Some(next);
-            changed
-        };
-        if changed {
-            self.configuration_changed();
-        }
-    }
-
-    pub fn revoke_revision(&self, revision: &str) {
-        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
-        if state
-            .binding
-            .as_ref()
-            .is_some_and(|binding| binding.revision == revision)
-        {
-            hdfs_source::activation::clear(&mut state);
-        }
-        if let Some(binding) = state.binding.clone().filter(|b| b.revision == revision)
-            && let Some(engine) = &mut state.engine
-        {
-            with_engine!(engine, browser, browser.revoke(&binding));
-        }
-        self.wake.notify_one();
-    }
-
     pub fn command_deferred(
         &self,
         document: &BrowserDocument,
@@ -1163,21 +726,10 @@ impl ApplicationBrowser {
             let outcome = (|| {
                 let mut command = decode_command(kind, payload)?;
                 preparation?;
-                let first_root = matches!(&command, Command::Observe(r) if r.existing.is_none() && matches!(r.directory, BrowserDirectoryRef::Root));
-                let mounting = state.mount_activation && first_root && hdfs_source::activation::can_mount(&state);
-                let resuming = first_root && hdfs_source::activation::can_resume(&state);
-                if mounting && let Command::Observe(request) = &mut command {
-                    request.interest = BrowserInterest::ForegroundDirect;
-                    request.activation = BrowserActivationIntent::ActivateForBrowsing;
-                }
-                if resuming && let Command::Observe(request) = &mut command {
-                    request.interest = BrowserInterest::ForegroundDirect;
-                    request.activation = BrowserActivationIntent::PreserveActivation;
-                }
                 if matches!(
                     kind,
                     BrowserCommandKind::Gesture | BrowserCommandKind::Advance
-                ) || mounting || resuming {
+                ) {
                     self.runtime
                         .scheduler
                         .admit_rate(
@@ -1255,9 +807,6 @@ impl ApplicationBrowser {
                     drop(payment);
                 }
                 if let BrowserReceiptOutcome::Observed { view } = &outcome {
-                    if mounting { state.mount_activation = false; }
-                    hdfs_source::activation::accepted(&mut state,
-                        mounting || matches!(kind, BrowserCommandKind::Gesture), resuming);
                     let (intent, payment) = retained.take().ok_or(BrowserCommandRefusal::InvalidRequest)?;
                     if intent.activation == BrowserActivationIntent::ActivateForBrowsing
                         && let Some(Engine::Local(browser)) = &state.engine

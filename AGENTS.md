@@ -1,28 +1,16 @@
 # Prisena Agent Guide
 
-## Credential vault policy (ADR-0152, 2026-09-22)
-
-The current credential implementation uses a process-wide, user-controlled
-SQLCipher 4.19.0 vault. Master password is the default; the explicitly confirmed
-public built-in key is weak protection and must remain visibly warned. All
-secrets enter through native sheets, never WebView DTOs. Lock stops subsequent
-credential acquisition only; already issued task credentials continue. Current
-sources are vault-static and anonymous. Old Keychain/environment/profile paths
-are retired; settings preserve non-secret configurations but require credential
-re-entry. No actual legacy Keychain items or external AWS files are touched.
-Legacy Keychain/signing history is archived; ADR-0152 governs current
-credential storage. Remote/distribution acceptance remains separate. See
-`docs/CREDENTIAL_VAULT.md` for current behavior and gates. The native adapter is
-sourced from the public `prisena/rusqlite` fork through an immutable root Cargo
-patch; preserve its pinned source/build policy and run the credential-vault/native
-integration gates when changing the pin (ADR-0152).
-
 This file applies to the standalone repository rooted at this directory and is
 the complete project-specific guide. The repository lives directly under the
 owner's `~/Source` directory and does not inherit instructions from an enclosing
 source repository.
 
 ## Current direction
+
+[ADR-0293](docs/decisions/0293-maintain-local-filesystem-on-main.md) keeps
+`main` focused on native local filesystem work. Use
+`remote-storage-development` for the paused remote storage implementation.
+The shared settings document retains saved Connection data for branch compatibility.
 
 [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 (2026-09-26) replaced the multi-format V1/V2 plugin split, receipts, staging and
@@ -57,23 +45,15 @@ build contracts; consult the ledger when reviewing that migration.
   `prisena-capture`/`prisena-csv` (bounded capture and
   CSV reading for the development `csv` plugin).
   `prisena-format-plugin-contract`/`-host`/`-worker-runtime` own the plugin
-  contract, native admission and Worker runtime; `prisena-credential-vault`
-  owns the SQLCipher vault; `prisena-default-worker` compiles every selected
-  plugin into one binary. The HDFS crates (ADR-0245) are `prisena-hdfs-contract`
-  (non-secret connection/namespace contracts), `prisena-hdfs-auth` (Host keytab
-  authentication), `prisena-hdfs-nn` (NameNode transport and the shared `sasl`
-  mechanism), `prisena-hdfs-dn` (READ_BLOCK used only by the explicit
-  development Reader; finite Stage F/native gates: `docs/HDFS_READER.md`),
-  `prisena-hdfs-file-observation` and `prisena-hdfs-mapped-storage`
-  (bounded file observations and their storage); the Host never depends on
-  `prisena-hdfs-mapped-storage` or `prisena-hdfs-dn`. `spikes/` stays outside
-  the workspace.
+  contract, native admission and Worker runtime. `prisena-default-worker`
+  compiles every selected plugin into one binary. `spikes/` stays outside the
+  workspace.
 - **Format plugins (ADR-0155, ADR-0153):** read `docs/PLUGINS.md`,
   the one plugin guide, before changing plugin composition, Worker ownership,
   Inspection Document presentation, or Run presentation. Every plugin is
   presented through its
   Inspection Document. Nine `plugins/formats/<id>/plugin.json` documents
-  (schema `prisena-format-plugin-source-v12`) exist: `parquet`, the default
+  (schema `prisena-format-plugin-source-v11`) exist: `parquet`, the default
   product, whose frontend module adds only its Quick Look block renderer and
   SQL defaults; `csv`, a development-only plugin with no frontend module
   (`build-configs/csv-development.json`); `orc`, a local read-only
@@ -222,17 +202,10 @@ build contracts; consult the ledger when reviewing that migration.
   or source activity/final fences.
   Source quiescence is separate from value last-Drop and actual Job account-zero;
   these SDK mechanisms grant no native table-provider/row authority.
-- **Storage Browser (ADR-0235, map #912):** before changing
-  `crates/prisena-core/src/workspace_browser/` (contract, observation core,
-  the Local/S3/HDFS/SFTP/FTPS Drivers or the `sim/` harness) or the Explorer
-  projection, read the [execution plan](docs/research/storage-browser-execution-plan-20261029.md),
-  ADR-0235 and the Storage Browser section of `docs/ARCHITECTURE.md`;
-  `contract.rs`/`wire.rs` change only through a contract change request.
-  SFTP browsing pins `russh =0.65.0`, which exactly locks pre-release
-  `ssh-key 0.7.0-rc.11` (ADR-0237); FTPS browsing is a hand-written client on
-  the existing rustls/tokio-rustls (ADR-0236). When changing either, run the
-  Driver tests and its `spikes/storage-browser-{sftp,ftp}/run.sh` container
-  harness. Nothing is wired into the application before WP7.
+- **Storage Browser (ADR-0235):** before changing the observation core, Local
+  Driver or Explorer projection, read the Storage Browser section of
+  `docs/ARCHITECTURE.md` and ADR-0235. The local work keeps the established
+  observation contract and descriptor handoff.
 - DataFusion is pinned at `55.1.0` (Parquet/Arrow `59.3.0`); the root
   `Cargo.lock` fixes the exact resolved graph — do not replace it with a local
   path or Git revision without an explicit dependency-policy decision. The
@@ -273,9 +246,7 @@ default product and remote/catalog/Generate promotion remains outside scope.
 Current architecture and evidence have one entry each: `docs/PRODUCT_MAP.md`
 (capabilities and deferred scope), `docs/ARCHITECTURE.md` (module interfaces
 and lifetime/authority rules), `docs/LOCAL_ACCEPTANCE.md` (the native smoke
-workflow; acceptance binds to a Git commit, not a receipt), and
-`docs/CREDENTIAL_VAULT.md` / `docs/S3_REMOTE_READING.md` (credentials and
-remote development scope, with separate release gates). Before changing
+workflow with commit-bound acceptance). Before changing
 inspection, Query/Generate presentation, evidence bounds or Workbench
 lifecycle, also read `docs/agents/inspection-contracts.md` for the Workbench
 module map, the Workspace/Tab/Tool/Run lifetime invariants and the Parquet

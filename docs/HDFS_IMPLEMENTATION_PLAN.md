@@ -1,5 +1,8 @@
 # Native HDFS implementation and verification plan
 
+> Historical record of `remote-storage-development`. [ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md) sets the current source scope.
+
+
 > Owner direction,2026-10-28: explore a pure-Rust Prisena client and authentication
 > backend; Docker may retain Hadoop and the existing server patches. Work proceeds
 > in a separate worktree. The [pure-Rust feasibility report](research/hdfs-pure-rust-client-feasibility-20261028.md)

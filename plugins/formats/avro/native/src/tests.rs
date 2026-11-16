@@ -74,8 +74,6 @@ fn projected(
     request: serde_json::Value,
 ) -> Result<AdapterResult, AdapterFailure> {
     let request = RetainedProjectionRequest {
-        hdfs_session: None,
-        native_base: None,
         memory: None,
         operation_key: format!("avro.{function}.v1"),
         session_id: "session-1".into(),

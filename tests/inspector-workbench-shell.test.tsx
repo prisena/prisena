@@ -121,7 +121,7 @@ describe("Inspector Workbench shell", () => {
     expect(markup.match(/role="tabpanel"/g) ?? []).toHaveLength(0);
     expect(markup).toContain('aria-label="Activity Bar"');
     expect(markup).toContain('aria-label="Explorer"');
-    expect(markup).toContain('aria-label="Connections"');
+    expect(markup).not.toContain('aria-label="Connections"');
     expect(markup).not.toContain('aria-label="Primary Side Bar"');
     expect(markup).not.toContain('aria-label="Secondary Side Bar"');
     expect(markup).not.toContain('aria-label="Bottom Panel"');
@@ -376,8 +376,8 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain(
       "Open another folder in a new Window, or focus it if already open",
     );
-    expect(markup).toContain('aria-label="Open from Connection"');
-    expect(markup).toContain('id="workspace-open-connection-button"');
+    expect(markup).not.toContain('aria-label="Open from Connection"');
+    expect(markup).toContain('id="workspace-open-folder-button"');
     expect(explorer).toContain('aria-label="Storage entries"');
     expect(explorer).toContain("Loading…");
     expect(explorer).not.toContain('aria-label="Workspace entries"');
@@ -398,7 +398,7 @@ describe("Inspector Workbench shell", () => {
     const welcome = explorer.slice(explorer.indexOf("<p>You have not yet opened a folder.</p>"));
     expect(welcome.match(/<p>/g)).toHaveLength(1);
     expect(elements(welcome, (tag) => tag.startsWith("<button")).map(textOf))
-      .toEqual(["Open Folder", "Open from Connection"]);
+      .toEqual(["Open Folder"]);
     expect(welcome.indexOf("You have not yet opened a folder."))
       .toBeLessThan(welcome.indexOf("Open Folder"));
     // The heading keeps its own open-folder control and its focus target.
@@ -1110,63 +1110,7 @@ describe("a Run's Properties (ADR-0182 decision 3)", () => {
     expect(toolOf(markup, "properties")).not.toContain("Target Revision");
   });
 
-  test("keeps remote provenance and the cleartext warning on the immutable Run's Properties", () => {
-    const markup = renderOne(session("session-remote-run", { root: "run", view: "results", part: "rows" }, {
-      ...mockQueryRun,
-      targetBinding: {
-        targetKind: "parquetFile",
-        sourceName: "remote.parquet",
-        sourceRevision: "remote-revision-7",
-        sourceAccess: {
-          kind: "remote",
-          connectionId: "connection.analytics",
-          connectionName: "Analytics remote",
-          connectionRevision: "revision.analytics.7",
-          transport: "httpCleartext",
-          guardStrength: "versionQualified",
-          revisionFingerprint: "version·0a1b2c3d4e5f",
-          httpWarning: true,
-          targetRevisionId: "target.remote.7",
-        },
-      },
-      remoteReadSummary: {
-        policyVersion: 1,
-        operation: "liveRead",
-        outcome: "succeeded",
-        logicalRequests: 7,
-        httpAttempts: 8,
-        retries: 1,
-        throttlingRetries: 0,
-        admittedSourceBytes: 4096,
-        wireBodyBytes: 8192,
-        coalescingOverreadBytes: 0,
-        discardedLateBodyBytes: 0,
-        listPages: 0,
-        listItems: 0,
-        uniqueObjects: 1,
-        cacheHitRequests: 2,
-        cacheHitBytes: 2048,
-        cacheMissRequests: 5,
-        cacheJoins: 0,
-        cacheInsertions: 5,
-        cacheEvictions: 0,
-        cacheBypasses: 0,
-        byteLimited: false,
-        warnings: [],
-        omittedWarningCount: 0,
-      },
-    }));
 
-    const properties = toolOf(markup, "properties");
-    expect(properties).toContain("HTTP cleartext");
-    expect(properties).toContain("Analytics remote");
-    expect(properties).toContain("revision.analytics.7");
-    expect(properties).toContain("Version-qualified");
-    expect(properties).toContain("Remote requests");
-    expect(properties).toContain("7 / 8");
-    // The page states none of it.
-    expect(editorOf(markup)).not.toContain("Analytics remote");
-  });
 });
 
 describe("a delivered Run stays readable through its own snapshot", () => {

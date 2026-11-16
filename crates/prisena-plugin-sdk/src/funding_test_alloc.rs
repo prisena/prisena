@@ -7,7 +7,6 @@ use std::cell::RefCell;
 pub(crate) struct Stats {
     pub calls: usize,
     pub requested: usize,
-    pub system_frees: usize,
     pub live: usize,
     pub peak: usize,
     pub overflow: bool,
@@ -26,7 +25,7 @@ struct State {
     stats: Stats,
     slots: [Slot; 256],
 }
-thread_local! {static STATE:RefCell<State>=const {RefCell::new(State {active:false,stats:Stats {calls:0,requested:0,system_frees:0,live:0,peak:0,overflow:false},slots:[EMPTY;256]})};}
+thread_local! {static STATE:RefCell<State>=const {RefCell::new(State {active:false,stats:Stats {calls:0,requested:0,live:0,peak:0,overflow:false},slots:[EMPTY;256]})};}
 struct Meter;
 #[global_allocator]
 static ALLOCATOR: Meter = Meter;
@@ -69,29 +68,13 @@ unsafe impl GlobalAlloc for Meter {
         p
     }
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
-        let tracked = STATE
-            .try_with(|s| {
-                let mut s = s.borrow_mut();
-                let tracked = s.active && s.slots.iter().any(|slot| slot.pointer == p as usize);
-                if s.active {
-                    remove(&mut s, p as usize);
-                }
-                tracked
-            })
-            .unwrap_or(false);
-        let observed = system_before_free(p as usize, l);
-        unsafe { System.dealloc(p, l) };
-        system_after_free(observed);
-        // Counter observes only actual completed System frees of allocations
-        // captured by this active test. It is never a production credit hook.
-        if tracked {
-            let _ = STATE.try_with(|s| {
-                let mut s = s.borrow_mut();
-                if s.active {
-                    s.stats.system_frees += 1;
-                }
-            });
-        }
+        let _ = STATE.try_with(|s| {
+            let mut s = s.borrow_mut();
+            if s.active {
+                remove(&mut s, p as usize);
+            }
+        });
+        unsafe { System.dealloc(p, l) }
     }
     unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
         let _ = STATE.try_with(|s| {
@@ -164,68 +147,4 @@ pub(crate) fn allocation_is_live(address: usize) -> bool {
         let state = state.borrow();
         state.active && state.slots.iter().any(|slot| slot.pointer == address)
     })
-}
-
-/// Exact post-System.free observations for native Session ownership tests.
-/// Fixed TLS/generation slots; marks before System.dealloc never count as free.
-#[derive(Clone, Copy)]
-struct SystemWatchState {
-    generation: u64,
-    parts: [(usize, usize, usize); 3],
-    freed: [bool; 3],
-}
-thread_local! {static SYSTEM_WATCH:RefCell<SystemWatchState>=const{RefCell::new(SystemWatchState{generation:0,parts:[(0,0,0);3],freed:[false;3]})};}
-#[cfg(feature = "hdfs-reader-test-barriers")]
-pub(crate) struct SystemWatch(u64);
-#[cfg(feature = "hdfs-reader-test-barriers")]
-pub(crate) fn watch_system_parts(parts: [(usize, Layout); 3]) -> SystemWatch {
-    SYSTEM_WATCH.with(|state| {
-        let mut state = state.borrow_mut();
-        state.generation = state
-            .generation
-            .checked_add(1)
-            .expect("test watch generation");
-        state.parts = parts.map(|(pointer, layout)| (pointer, layout.size(), layout.align()));
-        state.freed = [false; 3];
-        SystemWatch(state.generation)
-    })
-}
-fn system_before_free(pointer: usize, layout: Layout) -> (u64, [bool; 3]) {
-    SYSTEM_WATCH
-        .try_with(|state| {
-            let state = state.borrow();
-            (
-                state.generation,
-                state
-                    .parts
-                    .map(|part| part == (pointer, layout.size(), layout.align()) && pointer != 0),
-            )
-        })
-        .unwrap_or((0, [false; 3]))
-}
-fn system_after_free(observed: (u64, [bool; 3])) {
-    let _ = SYSTEM_WATCH.try_with(|state| {
-        let mut state = state.borrow_mut();
-        if state.generation == observed.0 {
-            for (index, yes) in observed.1.into_iter().enumerate() {
-                state.freed[index] |= yes;
-            }
-        }
-    });
-}
-#[cfg(feature = "hdfs-reader-test-barriers")]
-pub(crate) fn system_parts_freed() -> [bool; 3] {
-    SYSTEM_WATCH.with(|state| state.borrow().freed)
-}
-#[cfg(feature = "hdfs-reader-test-barriers")]
-impl Drop for SystemWatch {
-    fn drop(&mut self) {
-        SYSTEM_WATCH.with(|state| {
-            let mut state = state.borrow_mut();
-            if state.generation == self.0 {
-                state.parts = [(0, 0, 0); 3];
-                state.freed = [false; 3];
-            }
-        });
-    }
 }

@@ -13,17 +13,6 @@ mod capture;
 #[cfg(feature = "physical")]
 pub(crate) use capture::{Capture as FooterCapture, ChunkRecord, RowRecord, SchemaRecord};
 
-#[cfg(feature = "metadata-admission")]
-#[path = "footer_schema.rs"]
-mod schema;
-#[cfg(feature = "metadata-admission")]
-pub use schema::{FooterSchemaStats, MAX_METADATA_SCHEMA_DEPTH};
-#[cfg(feature = "metadata-admission")]
-#[path = "footer_metadata.rs"]
-mod metadata;
-#[cfg(feature = "metadata-admission")]
-pub use metadata::FooterMetadataStats;
-
 const HARD_DEPTH: usize = 32;
 const HARD_FIELDS_PER_STRUCT: usize = 128;
 const CHECKPOINT_STEPS: usize = 1024;
@@ -136,8 +125,6 @@ pub enum FooterSyntax {
     NegativeValue,
     InvalidUtf8,
     InvalidUnion,
-    #[cfg(feature = "metadata-admission")]
-    InvalidSchemaTopology,
     NonEmptyMarker,
     /// The physical-only closed profile refuses this otherwise bounded field.
     UnadmittedField,
@@ -202,16 +189,12 @@ pub fn preflight_footer<E>(
         strict: false,
         #[cfg(feature = "physical")]
         capture: None,
-        #[cfg(any(feature = "physical", feature = "metadata-admission"))]
+        #[cfg(feature = "physical")]
         field_owner: NodeKind::Unknown,
-        #[cfg(any(feature = "physical", feature = "metadata-admission"))]
+        #[cfg(feature = "physical")]
         field_id: 0,
         #[cfg(feature = "physical")]
         field_boolean: false,
-        #[cfg(feature = "metadata-admission")]
-        schema: None,
-        #[cfg(feature = "metadata-admission")]
-        metadata: None,
         stats: FooterStats {
             input_bytes: bytes.len(),
             ..FooterStats::default()
@@ -226,151 +209,6 @@ pub fn preflight_footer<E>(
     }
     parser.check()?;
     Ok(parser.stats)
-}
-
-/// Adds allocation-free flattened schema geometry admission to the same Compact
-/// preflight. It bounds the selected schema constructors' recursion and path
-/// expansions; it does NOT admit a metadata materializer, statistics, Arrow,
-/// source reads or rows. The caller still needs the full source-qualified
-/// constructor allocation profile and its original prior-paid resources.
-#[cfg(feature = "metadata-admission")]
-pub fn preflight_footer_schema<E>(
-    bytes: &[u8],
-    limits: &FooterLimits,
-    checkpoint: impl FnMut() -> Result<(), E>,
-) -> Result<(FooterStats, FooterSchemaStats), FooterError<E>> {
-    let (footer, schema, _) =
-        preflight_metadata_profile(bytes, limits, checkpoint, false, &FooterLimits::default())?;
-    Ok((footer, schema))
-}
-
-/// Source terms for the unencrypted, no-external-file, default-options59.3
-/// materializer. Rejects unknown/crypto fields and incoherent column lists before
-/// that constructor. Counts alone are NOT its full price, source authority or
-/// permission to invoke it; original prior funding and complete error/temporary
-/// source qualification remain required.
-#[cfg(feature = "metadata-admission")]
-pub fn preflight_footer_allocations<E>(
-    bytes: &[u8],
-    limits: &FooterLimits,
-    checkpoint: impl FnMut() -> Result<(), E>,
-) -> Result<(FooterStats, FooterSchemaStats, FooterMetadataStats), FooterError<E>> {
-    let (footer, schema, metadata) =
-        preflight_metadata_profile(bytes, limits, checkpoint, true, &FooterLimits::default())?;
-    let metadata = metadata.ok_or(FooterError::Syntax {
-        kind: FooterSyntax::UnadmittedField,
-        offset: 0,
-    })?;
-    Ok((footer, schema, metadata))
-}
-
-/// Separate inspection metadata ceiling matching the widest existing Parquet
-/// Open declarations. Row/value declarations do not authorize row materializing.
-/// This does not raise the neutral table/physical preflight ceilings. Actual
-/// source/account/constructor/semantic-depth gates remain independent.
-#[cfg(feature = "metadata-admission")]
-pub fn inspection_footer_ceiling() -> FooterLimits {
-    const BODY: usize = 64 * 1024 * 1024;
-    FooterLimits {
-        max_input_bytes: BODY,
-        max_depth: HARD_DEPTH,
-        max_fields_per_struct: HARD_FIELDS_PER_STRUCT,
-        // Every field/container item requires source bytes. The checkpointed
-        // duplicate-field comparison costs at most128 tests per field.256 per
-        // input byte bounds this walk's declared logical work, not CPU/RSS or a
-        // wall deadline; the original live/deadline callback is still mandatory.
-        max_fields: BODY,
-        max_container_items: BODY,
-        max_total_container_items: BODY,
-        max_binary_bytes: BODY,
-        max_total_binary_bytes: BODY,
-        max_work_steps: BODY.saturating_mul(256),
-        max_schema_elements: 8_192 + 1,
-        max_row_groups: 16_384,
-        max_columns_per_row_group: 8_192,
-        max_column_chunks: 262_144,
-        max_rows: i64::MAX as u64,
-        max_column_values: i64::MAX as u64,
-    }
-}
-
-/// Inspector-specific, no-heap allocation counters. The caller narrows this
-/// separate ceiling to its frozen actual Parquet Open policy BEFORE source
-/// read/construction; original128MiB resource/account limits are not enlarged.
-/// Passing still is not permission to run a materializer: its complete selected
-/// source/error/temporary profile, prior actual loans and final source fences
-/// remain mandatory. Default/table/physical entrances keep their own ceilings.
-#[cfg(feature = "metadata-admission")]
-pub fn preflight_footer_inspection<E>(
-    bytes: &[u8],
-    limits: &FooterLimits,
-    checkpoint: impl FnMut() -> Result<(), E>,
-) -> Result<(FooterStats, FooterSchemaStats, FooterMetadataStats), FooterError<E>> {
-    let (footer, schema, metadata) = preflight_metadata_profile(
-        bytes,
-        limits,
-        checkpoint,
-        true,
-        &inspection_footer_ceiling(),
-    )?;
-    let metadata = metadata.ok_or(FooterError::Syntax {
-        kind: FooterSyntax::UnadmittedField,
-        offset: 0,
-    })?;
-    Ok((footer, schema, metadata))
-}
-
-#[cfg(feature = "metadata-admission")]
-fn preflight_metadata_profile<E>(
-    bytes: &[u8],
-    limits: &FooterLimits,
-    checkpoint: impl FnMut() -> Result<(), E>,
-    with_allocations: bool,
-    ceiling: &FooterLimits,
-) -> Result<(FooterStats, FooterSchemaStats, Option<FooterMetadataStats>), FooterError<E>> {
-    let mut parser = Parser {
-        bytes,
-        at: 0,
-        limits,
-        checkpoint,
-        next_check: CHECKPOINT_STEPS,
-        #[cfg(feature = "physical")]
-        strict: false,
-        #[cfg(feature = "physical")]
-        capture: None,
-        field_owner: NodeKind::Unknown,
-        field_id: 0,
-        #[cfg(feature = "physical")]
-        field_boolean: false,
-        schema: Some(schema::SchemaTracker::new()),
-        metadata: with_allocations.then(metadata::MetadataTracker::new),
-        stats: FooterStats {
-            input_bytes: bytes.len(),
-            ..FooterStats::default()
-        },
-    };
-    parser.check()?;
-    validate_limits_against(limits, ceiling)?;
-    parser.bound(FooterLimit::InputBytes, bytes.len(), limits.max_input_bytes)?;
-    parser.structure(NodeKind::File, 0)?;
-    if parser.at != bytes.len() {
-        return Err(parser.syntax(FooterSyntax::TrailingInput));
-    }
-    parser.check()?;
-    let schema = parser
-        .schema
-        .take()
-        .and_then(schema::SchemaTracker::finish)
-        .ok_or_else(|| parser.syntax(FooterSyntax::InvalidSchemaTopology))?;
-    let metadata = match parser.metadata.take() {
-        Some(tracker) => Some(
-            tracker
-                .finish()
-                .ok_or_else(|| parser.syntax(FooterSyntax::UnadmittedField))?,
-        ),
-        None => None,
-    };
-    Ok((parser.stats, schema, metadata))
 }
 
 fn validate_limits<E>(limits: &FooterLimits) -> Result<(), FooterError<E>> {
@@ -631,16 +469,12 @@ struct Parser<'a, 'l, F> {
     strict: bool,
     #[cfg(feature = "physical")]
     capture: Option<&'l mut FooterCapture<'a>>,
-    #[cfg(any(feature = "physical", feature = "metadata-admission"))]
+    #[cfg(feature = "physical")]
     field_owner: NodeKind,
-    #[cfg(any(feature = "physical", feature = "metadata-admission"))]
+    #[cfg(feature = "physical")]
     field_id: i16,
     #[cfg(feature = "physical")]
     field_boolean: bool,
-    #[cfg(feature = "metadata-admission")]
-    schema: Option<schema::SchemaTracker>,
-    #[cfg(feature = "metadata-admission")]
-    metadata: Option<metadata::MetadataTracker>,
     stats: FooterStats,
 }
 impl<'a, F, E> Parser<'a, '_, F>
@@ -765,14 +599,6 @@ where
         self.depth(depth)?;
         self.work(1)?;
         self.stats.structs += 1;
-        #[cfg(feature = "metadata-admission")]
-        if let Some(tracker) = self.metadata.as_mut() {
-            tracker.begin(schema);
-        }
-        #[cfg(feature = "metadata-admission")]
-        if let Some(tracker) = self.schema.as_mut() {
-            tracker.begin(schema);
-        }
         #[cfg(feature = "physical")]
         if let Some(capture) = self.capture.as_mut()
             && !capture.begin(schema)
@@ -841,23 +667,10 @@ where
             {
                 return Err(self.syntax(FooterSyntax::UnadmittedField));
             }
-            #[cfg(feature = "metadata-admission")]
-            if self.metadata.is_some()
-                && !metadata::MetadataTracker::admitted_field(
-                    schema,
-                    id,
-                    known(schema, id).is_some(),
-                )
-            {
-                return Err(self.syntax(FooterSyntax::UnadmittedField));
-            }
-            #[cfg(any(feature = "physical", feature = "metadata-admission"))]
+            #[cfg(feature = "physical")]
             {
                 self.field_owner = schema;
                 self.field_id = id;
-            }
-            #[cfg(feature = "physical")]
-            {
                 self.field_boolean = header & 0x0f == 1;
                 if let Some(capture) = self.capture.as_mut() {
                     capture.field(schema, id);
@@ -880,16 +693,6 @@ where
         #[cfg(feature = "physical")]
         if let Some(capture) = self.capture.as_mut() {
             capture.end(schema);
-        }
-        #[cfg(feature = "metadata-admission")]
-        if let Some(tracker) = self.metadata.as_mut() {
-            tracker.end(schema);
-        }
-        #[cfg(feature = "metadata-admission")]
-        if let Some(tracker) = self.schema.as_mut()
-            && !tracker.end(schema)
-        {
-            return Err(self.syntax(FooterSyntax::InvalidSchemaTopology));
         }
         Ok(())
     }
@@ -991,10 +794,6 @@ where
         Ok(())
     }
     fn observe_number(&mut self, n: i64) {
-        #[cfg(feature = "metadata-admission")]
-        if let Some(tracker) = self.schema.as_mut() {
-            tracker.number(self.field_owner, self.field_id, n);
-        }
         #[cfg(feature = "physical")]
         if let Some(capture) = self.capture.as_mut() {
             capture.number(self.field_owner, self.field_id, n);
@@ -1023,12 +822,6 @@ where
         )?;
         let start = self.at;
         self.skip_bytes(length)?;
-        #[cfg(feature = "metadata-admission")]
-        if let Some(tracker) = self.metadata.as_mut()
-            && !tracker.binary(self.field_owner, self.field_id, length)
-        {
-            return Err(self.limit(FooterLimit::TotalBinaryBytes));
-        }
         if text {
             let text = std::str::from_utf8(&self.bytes[start..self.at])
                 .map_err(|_| self.syntax(FooterSyntax::InvalidUtf8))?;
@@ -1040,10 +833,6 @@ where
             }
             #[cfg(not(feature = "physical"))]
             let _ = text;
-            #[cfg(feature = "metadata-admission")]
-            if let Some(tracker) = self.schema.as_mut() {
-                tracker.text(self.field_owner, self.field_id, length);
-            }
             self.stats.text_bytes += length;
         }
         self.stats.binary_values += 1;
@@ -1102,20 +891,6 @@ where
             }
         }
         self.items(count)?;
-        #[cfg(feature = "metadata-admission")]
-        if let Some(tracker) = self.metadata.as_mut() {
-            let schema = self
-                .schema
-                .as_ref()
-                .and_then(schema::SchemaTracker::completed);
-            if !tracker.list(self.field_owner, self.field_id, count, schema) {
-                return Err(self.syntax(FooterSyntax::UnadmittedField));
-            }
-        }
-        #[cfg(feature = "metadata-admission")]
-        if let Some(tracker) = self.schema.as_mut() {
-            tracker.list(self.field_owner, self.field_id, count);
-        }
         #[cfg(feature = "physical")]
         if let Some(capture) = self.capture.as_mut() {
             capture.list(self.field_owner, self.field_id, count);
@@ -1290,10 +1065,6 @@ pub(crate) fn physical_footer_profile<'a, 'l, E>(
         field_owner: NodeKind::Unknown,
         field_id: 0,
         field_boolean: false,
-        #[cfg(feature = "metadata-admission")]
-        schema: None,
-        #[cfg(feature = "metadata-admission")]
-        metadata: None,
         stats: FooterStats {
             input_bytes: bytes.len(),
             ..FooterStats::default()
@@ -1333,10 +1104,6 @@ pub(crate) fn preflight_page_header_prefix<E>(
         field_owner: NodeKind::Unknown,
         field_id: 0,
         field_boolean: false,
-        #[cfg(feature = "metadata-admission")]
-        schema: None,
-        #[cfg(feature = "metadata-admission")]
-        metadata: None,
         stats: FooterStats::default(),
     };
     let result = (|| {

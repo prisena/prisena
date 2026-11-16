@@ -411,7 +411,6 @@ fn child_checks(
     inbox: &DescriptorInbox,
 ) -> Result<(usize, RootMoveOutcome), String> {
     crate::sandbox::confine_process(crate::sandbox::Confinement {
-        network: false,
         scratch: Some(request.scratch.clone()),
     })
     .map_err(|_| {

@@ -9,18 +9,10 @@ use prisena_plugin_sdk::adapter::DefaultFormatAdapter;
 use prisena_plugin_sdk::plugin::PluginManifest;
 use prisena_plugin_sdk::session_admission::SessionAdmission;
 
-type NativeOwnedFactory = fn(
-    Arc<SessionAdmission>,
-) -> Result<
-    prisena_plugin_sdk::plugin::NativeAdapterFactoryBundle,
-    prisena_format_worker_runtime::HdfsExecutionError,
->;
-
 /// One plugin compiled behind its `plugin-<id>` Cargo feature.
 pub(crate) struct CompiledPlugin {
     pub manifest: PluginManifest,
     pub create: fn(Arc<SessionAdmission>) -> Arc<dyn DefaultFormatAdapter>,
-    pub create_native_owned: Option<NativeOwnedFactory>,
 }
 
 /// The declared Functions this binary compiles: the engine-backed one

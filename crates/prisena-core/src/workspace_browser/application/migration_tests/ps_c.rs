@@ -113,9 +113,7 @@ async fn names(
         .await
         .unwrap();
     let calls = Arc::new(AtomicUsize::new(0));
-    browser.state.lock().unwrap().recognizer = Some(recognition::Recognizer::Local(Arc::new(
-        Names(calls.clone()),
-    )));
+    browser.state.lock().unwrap().recognizer = Some(Arc::new(Names(calls.clone())));
     (directory, document, window, calls)
 }
 
@@ -177,7 +175,7 @@ async fn ps_c_batch_publishes_one_patch_with_unchanged_magic_results() {
         let bound = wpp::MagicFormats
             .bind_shared_root(state.local_handle.clone().unwrap())
             .unwrap();
-        state.recognizer = Some(recognition::Recognizer::Local(bound.clone()));
+        state.recognizer = Some(bound.clone());
         bound
     };
     browser.recognize_next().await;
@@ -344,12 +342,11 @@ fn block(
 ) -> (Release, tokio::sync::oneshot::Receiver<()>) {
     let (entered, receiver) = tokio::sync::oneshot::channel();
     let release = Arc::new((Mutex::new(false), Condvar::new()));
-    browser.state.lock().unwrap().recognizer =
-        Some(recognition::Recognizer::Local(Arc::new(Blocked {
-            calls,
-            entered: Mutex::new(Some(entered)),
-            release: release.clone(),
-        })));
+    browser.state.lock().unwrap().recognizer = Some(Arc::new(Blocked {
+        calls,
+        entered: Mutex::new(Some(entered)),
+        release: release.clone(),
+    }));
     (Release(release), receiver)
 }
 
@@ -528,7 +525,7 @@ async fn ps_c_deep_parent_uses_existing_walk_when_cache_fd_quote_cannot_fit() {
         drop(parent);
         drop(work);
         let bound = wpp::MagicFormats.bind_shared_root(root).unwrap();
-        state.recognizer = Some(recognition::Recognizer::Local(bound.clone()));
+        state.recognizer = Some(bound.clone());
         bound
     };
     let payment = BatchPayment::new(&browser, &document, &window.view);
@@ -589,8 +586,7 @@ async fn ps_c_entry_replacement_inside_recognizer_refuses_the_result() {
     let browser = service();
     let (_directory, document, window, _) = names(&browser, 1).await;
     let payment = BatchPayment::new(&browser, &document, &window.view);
-    browser.state.lock().unwrap().recognizer =
-        Some(recognition::Recognizer::Local(Arc::new(ReplaceEntry)));
+    browser.state.lock().unwrap().recognizer = Some(Arc::new(ReplaceEntry));
     browser.recognize_next().await;
     {
         let state = browser.state.lock().unwrap();

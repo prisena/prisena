@@ -21,14 +21,14 @@ function fixture() {
   /** Entries are relative to the plugin's directory. */
   function plugin(id, entry, generator) {
     write(`plugins/formats/${id}/plugin.json`, JSON.stringify({
-      schemaVersion: 'prisena-format-plugin-source-v12', id,
+      schemaVersion: 'prisena-format-plugin-source-v11', id,
       frontend: { entry }, generator: generator === undefined ? null : { entry: generator },
     }));
   }
   /** A plugin that compiles no frontend at all. */
   function headlessPlugin(id) {
     write(`plugins/formats/${id}/plugin.json`, JSON.stringify({
-      schemaVersion: 'prisena-format-plugin-source-v12', id,
+      schemaVersion: 'prisena-format-plugin-source-v11', id,
     }));
   }
   write('src/formats/frontend/types.ts', 'export type Context = string;\n');
@@ -321,7 +321,7 @@ test("a plugin's message catalog is its own and imports nothing global", () => {
   const f = fixture();
   try {
     f.write(`${SECOND}/plugin.json`, JSON.stringify({
-      schemaVersion: 'prisena-format-plugin-source-v12', id: 'second',
+      schemaVersion: 'prisena-format-plugin-source-v11', id: 'second',
       frontend: { entry: 'frontend/second.ts' }, messages: { entry: 'i18n/en.ts' },
     }));
     f.write(`${SECOND}/i18n/en.ts`, 'export const messages = { "second.title": "Second" };');
@@ -359,7 +359,7 @@ test('a manifest from another schema generation is refused instead of skipped', 
       schemaVersion: 'prisena-format-plugin-source-v8', id: 'stale',
       frontend: { entry: 'frontend/stale.ts' },
     }));
-    assert.throws(() => inspectPluginImportBoundaries(f.root), /stale is not a prisena-format-plugin-source-v12 manifest/);
+    assert.throws(() => inspectPluginImportBoundaries(f.root), /stale is not a prisena-format-plugin-source-v11 manifest/);
   } finally { f.close(); }
 });
 

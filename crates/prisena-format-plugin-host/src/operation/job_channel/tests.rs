@@ -7,7 +7,7 @@
 
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::{UnixDatagram, UnixStream};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -41,44 +41,6 @@ use sha2::{Digest, Sha256};
 
 const WAIT: Duration = Duration::from_secs(10);
 
-#[test]
-fn unavailable_hdfs_description_does_not_create_a_job_or_fence_ordinary_connection() {
-    let hosted = Hosted::start("description-native-epoch");
-    assert!(hosted.adapter.returned.lock().unwrap().is_none());
-    assert_eq!(
-        hosted.connection.describe_hdfs_open("lifecycle.open").err(),
-        Some(WorkerConnectionError::FailedPrecondition)
-    );
-    assert_eq!(
-        hosted.connection.describe_hdfs_open("unknown.open").err(),
-        Some(WorkerConnectionError::InvalidRequest)
-    );
-    assert!(hosted.connection.is_live());
-    assert!(hosted.adapter.returned.lock().unwrap().is_none());
-    assert_eq!(hosted.adapter.canceled.load(Ordering::Acquire), 0);
-}
-
-#[test]
-fn native_job_identity_binds_the_actual_connection_and_preparation() {
-    // General channel identity only. These ordinary lifecycle Open fixtures
-    // are not an HDFS source, payer or readiness witness.
-    let first = Hosted::start("same-native-epoch-text");
-    let other = Hosted::start("same-native-epoch-text");
-    let original = first.prepare_open(serde_json::json!({"holdMillis": 100}));
-    let different = first.prepare_open(serde_json::json!({}));
-    let foreign = other.prepare_open(serde_json::json!({}));
-    assert!(original.belongs_to_connection(&first.connection));
-    assert!(!original.belongs_to_connection(&other.connection));
-    assert!(!foreign.belongs_to_connection(&first.connection));
-    let job = first.submit(&original);
-    assert!(job.belongs_to_connection(&first.connection));
-    assert!(!job.belongs_to_connection(&other.connection));
-    assert!(job.was_submitted_from(&original));
-    assert!(!job.was_submitted_from(&different));
-    assert!(!job.was_submitted_from(&foreign));
-    job.release().unwrap();
-}
-
 /// Opens follow their private request: `{"holdMillis": n}` holds, checking
 /// cancellation, before succeeding; `{"fail": code}` fails. Each reports
 /// progress (and again every `progressEveryMillis` while it holds),
@@ -88,7 +50,6 @@ fn native_job_identity_binds_the_actual_connection_and_preparation() {
 /// at its bound, which no result envelope can carry.
 #[derive(Default)]
 struct ChannelAdapter {
-    terminal_gate: AtomicBool,
     next_session: AtomicU64,
     returned: Mutex<Option<Instant>>,
     canceled: AtomicU64,
@@ -166,12 +127,6 @@ impl FormatWorkerAdapter for ChannelAdapter {
         context.report_progress("capture", 1, Some(2));
         if job.operation_key == "lifecycle.query" {
             return query_with_evidence(&job, &context, request["evidence"].as_str().unwrap_or(""));
-        }
-        if request["terminalGate"].as_bool() == Some(true) {
-            while !self.terminal_gate.load(Ordering::Acquire) {
-                context.check_cancelled()?;
-                std::thread::yield_now();
-            }
         }
         if let Some(code) = request["fail"].as_str() {
             return Err(AdapterFailure::new(code, "source"));
@@ -421,21 +376,6 @@ impl Hosted {
         open_response_bytes: Option<u32>,
         source_policy: Option<crate::contract::LocalFileReadLeasePolicyV1>,
     ) -> Self {
-        Self::start_with_source_policy_and_pid(
-            epoch,
-            policy,
-            open_response_bytes,
-            source_policy,
-            None,
-        )
-    }
-    fn start_with_source_policy_and_pid(
-        epoch: &str,
-        policy: JobRuntimePolicy,
-        open_response_bytes: Option<u32>,
-        source_policy: Option<crate::contract::LocalFileReadLeasePolicyV1>,
-        expected_worker_pid: Option<u32>,
-    ) -> Self {
         let mut catalog = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
             operating_system: std::env::consts::OS.into(),
             architecture: std::env::consts::ARCH.into(),
@@ -483,7 +423,6 @@ impl Hosted {
             host_control,
             host_bulk,
             WorkerConnectionConfig {
-                expected_worker_pid,
                 operation_contract: catalog.operation_contract.clone(),
                 selected_function_ids: catalog
                     .operations
@@ -1256,7 +1195,7 @@ impl ChannelSampler {
 
 /// The snapshots delivered and control bytes moved between two readings.
 struct Traffic {
-    changes: crate::NativeJobChangesReceiver,
+    changes: tokio::sync::watch::Receiver<u64>,
     snapshots: u64,
     bytes: u64,
     at: Instant,
@@ -1668,313 +1607,4 @@ fn runtime_probe_job_channel_pressure() {
             "scope": "Host WorkerConnection + in-process Worker runtime (lifecycle catalog) over Unix-stream gRPC; Ack latency is the caller's call duration (a submit also waits for the Job's first snapshot)",
         })
     );
-}
-
-#[test]
-fn actual_reap_flag_blocks_new_requests_and_buffered_ack_before_channel_end() {
-    use super::{ChannelState, JobChannel};
-    use crate::contract::grpc_wire::{
-        CallContext, ControlAck, JobAck, JobEvent, JobReference, job_ack, job_event, job_request,
-    };
-    let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
-    let (requests, mut delivered) = tokio::sync::mpsc::unbounded_channel();
-    let channel = JobChannel {
-        runtime,
-        requests: super::Requests::Ordinary(requests),
-        // This pre-existing private ordinary state-race fixture has no actual
-        // Worker connection; it cannot enter raw/native registration at all.
-        connection: std::sync::Weak::new(),
-        state: Mutex::new(ChannelState::default()),
-        retirement_changed: tokio::sync::Notify::new(),
-        raw_stream: std::sync::atomic::AtomicU32::new(0),
-        actual_reaped: std::sync::atomic::AtomicBool::new(false),
-        reader_joined: std::sync::atomic::AtomicBool::new(false),
-    };
-    let body = || {
-        job_request::Body::Release(JobReference {
-            job_id: Some("job-actual".into()),
-        })
-    };
-    let pending = channel.request(body(), None).unwrap();
-    assert_eq!(delivered.try_recv().unwrap().request, 1);
-    // Unit fixture of the private state set only by the native waiter. It is
-    // deliberately before end(), while an earlier request/ACK can still race.
-    channel.state.lock().unwrap().physically_reaped = true;
-    assert!(matches!(
-        channel.request(body(), None),
-        Err(WorkerConnectionError::WorkerLost)
-    ));
-    assert!(delivered.try_recv().is_err());
-    let event = JobEvent {
-        event: Some(job_event::Event::Ack(JobAck {
-            request: 1,
-            job: Some(JobReference {
-                job_id: Some("job-buffered".into()),
-            }),
-            outcome: Some(job_ack::Outcome::Accepted(ControlAck {
-                disposition: AckDisposition::Accepted as i32,
-                ..Default::default()
-            })),
-        })),
-    };
-    assert_eq!(
-        channel.deliver(event, &CallContext::default()),
-        Err(WorkerConnectionError::WorkerLost)
-    );
-    let state = channel.state.lock().unwrap();
-    assert_eq!(
-        state.pending.len(),
-        1,
-        "late ACK cannot bind or consume its request"
-    );
-    assert!(state.jobs.is_empty(), "late ACK cannot publish a Job view");
-    drop(state);
-    channel.end(WorkerConnectionError::WorkerLost);
-    assert!(pending.blocking_recv().is_err());
-}
-
-// Drive the actual DONTWAIT descriptor-receive path without the asynchronous
-// channel reader selecting stop first. The borrowed test callback pins the
-// precise abort-after-entry ordering; it creates no production owner or task.
-fn native_drain_fixture() -> (
-    WorkerConnection,
-    super::JobChannel,
-    UnixDatagram,
-    super::super::retirement::tests::PendingDebtSpy,
-) {
-    let connection = super::super::tests::reader_cleanup_test_connection();
-    let (host, peer) = UnixDatagram::pair().unwrap();
-    connection.attach_descriptor_lane(host);
-    let (requests, _received) = tokio::sync::mpsc::unbounded_channel();
-    let (retirements, debt) = super::super::retirement::tests::pending_drain_debt_fixture();
-    let channel = super::JobChannel {
-        runtime: Arc::clone(&connection.inner.runtime),
-        requests: super::Requests::Ordinary(requests),
-        connection: Arc::downgrade(&connection.inner),
-        state: Mutex::new(super::ChannelState {
-            retirements,
-            ..super::ChannelState::default()
-        }),
-        retirement_changed: tokio::sync::Notify::new(),
-        raw_stream: std::sync::atomic::AtomicU32::new(0),
-        actual_reaped: std::sync::atomic::AtomicBool::new(false),
-        reader_joined: std::sync::atomic::AtomicBool::new(false),
-    };
-    (connection, channel, peer, debt)
-}
-#[test]
-fn actual_abort_during_retirement_receive_reports_loss_without_reap_or_credit() {
-    let (connection, channel, _peer, debt) = native_drain_fixture();
-    assert!(connection.is_live());
-    let before_receive = || {
-        connection.abort();
-        // The SAME existing descriptor FD now returns actual EOF to recvmsg,
-        // before the surrounding driver's stop select can run. No new right.
-        connection
-            .inner
-            .descriptors
-            .lock()
-            .unwrap()
-            .as_ref()
-            .unwrap()
-            .shutdown(std::net::Shutdown::Read)
-            .unwrap();
-    };
-    assert_eq!(
-        channel.drain_retirements_inner(&Arc::downgrade(&connection.inner), Some(&before_receive)),
-        Err(WorkerConnectionError::WorkerLost)
-    );
-    let state = channel.state.lock().unwrap();
-    assert!(
-        !state.physically_reaped,
-        "abort/EOF is never sole Worker reap"
-    );
-    assert!(
-        state.retirements.control_wait(),
-        "pending original obligations survive loss/refusal"
-    );
-    debt.assert_untouched();
-    assert!(state.jobs.is_empty());
-    assert!(state.pending.is_empty());
-}
-#[test]
-fn malformed_retirement_on_live_native_lane_remains_protocol_failure() {
-    let (connection, channel, peer, debt) = native_drain_fixture();
-    peer.send(&[0x55]).unwrap();
-    assert!(connection.is_live());
-    assert_eq!(
-        channel.drain_retirements(&Arc::downgrade(&connection.inner)),
-        Err(WorkerConnectionError::ProtocolFailure)
-    );
-    let state = channel.state.lock().unwrap();
-    assert!(!state.physically_reaped);
-    assert!(
-        state.retirements.control_wait(),
-        "pending original obligations survive loss/refusal"
-    );
-    debt.assert_untouched();
-    assert!(state.jobs.is_empty());
-    assert!(state.pending.is_empty());
-}
-#[test]
-fn already_aborted_native_lane_cannot_process_a_late_retirement_packet() {
-    let (connection, channel, peer, debt) = native_drain_fixture();
-    peer.send(&[0x55]).unwrap();
-    connection.abort();
-    assert_eq!(
-        channel.drain_retirements(&Arc::downgrade(&connection.inner)),
-        Err(WorkerConnectionError::WorkerLost)
-    );
-    let state = channel.state.lock().unwrap();
-    assert!(!state.physically_reaped);
-    assert!(state.retirements.control_wait());
-    debt.assert_untouched();
-}
-
-#[test]
-fn native_identity_refuses_untrusted_fixture_pid_before_any_base_payment() {
-    let hosted = Hosted::start("native-origin-no-trusted-pid");
-    let mut owner = super::super::host_native_base::NativeHostBaseOwner::new_non_hdfs(
-        hosted.connection.clone(),
-    )
-    .unwrap();
-    assert!(matches!(
-        owner.native_connection_control_identity(),
-        Err(WorkerConnectionError::FailedPrecondition)
-    ));
-    assert!(matches!(
-        owner.native_connection_control_scope(),
-        Err(WorkerConnectionError::FailedPrecondition)
-    ));
-    drop(hosted);
-    assert!(owner.take_after_stop().is_none());
-}
-#[test]
-fn actual_two_channel_origins_and_trusted_pid_mint_one_affine_identity_per_root() {
-    // The private in-process test runtime supplies the actual process ID; this
-    // exercises source origin/binding order, never a qualified production profile.
-    let first = Hosted::start_with_source_policy_and_pid(
-        "native-same-numeric-epoch",
-        JobRuntimePolicy::default(),
-        None,
-        None,
-        Some(std::process::id()),
-    );
-    let second = Hosted::start_with_source_policy_and_pid(
-        "native-same-numeric-epoch",
-        JobRuntimePolicy::default(),
-        None,
-        None,
-        Some(std::process::id()),
-    );
-    let mut first_owner =
-        super::super::host_native_base::NativeHostBaseOwner::new_non_hdfs(first.connection.clone())
-            .unwrap();
-    let mut second_owner = super::super::host_native_base::NativeHostBaseOwner::new_non_hdfs(
-        second.connection.clone(),
-    )
-    .unwrap();
-    assert_eq!(
-        first_owner.inner.call_context.connection_epoch,
-        second_owner.inner.call_context.connection_epoch
-    );
-    let first_id = first_owner.native_connection_control_identity().unwrap();
-    assert_eq!(
-        first_id,
-        first_owner.native_connection_control_identity().unwrap()
-    );
-    let second_id = second_owner.native_connection_control_identity().unwrap();
-    assert_ne!(
-        first_id, second_id,
-        "equal PID/epoch cannot identify another real source connection"
-    );
-    let labels = first_owner.native_connection_generation_labels().unwrap();
-    assert_ne!(labels.0, [0; 32]);
-    assert_ne!(labels.1, [0; 32]);
-    assert_ne!(labels.0, labels.1);
-    assert_eq!(
-        first_owner
-            .inner
-            .control_connector
-            .supplied
-            .load(Ordering::Acquire),
-        1
-    );
-    assert_eq!(
-        first_owner
-            .inner
-            .bulk_connector
-            .supplied
-            .load(Ordering::Acquire),
-        1
-    );
-    first_owner
-        .inner
-        .control_connector
-        .supplied
-        .store(2, Ordering::Release);
-    assert!(matches!(
-        first_owner.native_connection_control_identity(),
-        Err(WorkerConnectionError::PermissionDenied)
-    ));
-    first_owner
-        .inner
-        .control_connector
-        .supplied
-        .store(1, Ordering::Release);
-    drop(first);
-    drop(second);
-    assert!(first_owner.take_after_stop().is_none());
-    assert!(second_owner.take_after_stop().is_none());
-}
-
-#[test]
-fn real_terminal_push_between_cancel_observation_and_enqueue_is_local_noop() {
-    let hosted = Hosted::start("terminal-cancel-race");
-    let prepared = hosted.prepare_open(serde_json::json!({"terminalGate":true,"fail":"badFile"}));
-    let job = hosted.submit(&prepared);
-    assert!(!job.settled());
-    let before = job.channel.state.lock().unwrap().next_request;
-    let reached = AtomicBool::new(false);
-    let barrier = || {
-        reached.store(true, Ordering::Release);
-        hosted.adapter.terminal_gate.store(true, Ordering::Release);
-        let deadline = Instant::now() + WAIT;
-        while !job.settled() {
-            assert!(
-                Instant::now() < deadline,
-                "real pushed terminal did not reach SAME watch"
-            );
-            std::thread::yield_now();
-        }
-    };
-    assert_eq!(
-        job.cancel_inner(Some(&barrier)).unwrap(),
-        AckDisposition::AlreadyApplied
-    );
-    assert!(reached.load(Ordering::Acquire));
-    assert_eq!(
-        job.channel.state.lock().unwrap().next_request,
-        before,
-        "terminal-known cancel must not enqueue unknown control"
-    );
-    assert_eq!(job.cancel().unwrap(), AckDisposition::AlreadyApplied);
-    drop(job);
-    assert_eq!(
-        hosted
-            .connection
-            .inner
-            .job_channel
-            .lock()
-            .unwrap()
-            .as_ref()
-            .unwrap()
-            .state
-            .lock()
-            .unwrap()
-            .next_request,
-        before,
-        "ordinary settled Drop keeps old no-Release behavior"
-    );
-    assert!(hosted.connection.is_live());
 }

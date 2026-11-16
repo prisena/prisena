@@ -35,69 +35,7 @@ use crate::sandbox::SandboxExtension;
 
 #[derive(Clone)]
 pub struct AdapterSourceAuthority {
-    inner: SourceOwner,
-}
-
-#[derive(Clone)]
-struct SourceOwner(Option<Arc<SourceGrant>>);
-impl SourceOwner {
-    fn new(source: SourceGrant) -> Self {
-        if matches!(source.scope, AdapterSourceScope::Reader(_)) {
-            // Reader construction already holds the exact original witness
-            // control loan. Warm its selected native mutex before any alias.
-            drop(
-                source
-                    .resources
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner),
-            );
-        }
-        Self(Some(Arc::new(source)))
-    }
-}
-impl std::ops::Deref for SourceOwner {
-    type Target = SourceGrant;
-    fn deref(&self) -> &SourceGrant {
-        self.0.as_deref().expect("live source owner")
-    }
-}
-impl Drop for SourceOwner {
-    fn drop(&mut self) {
-        if let Some(owner) = self.0.take()
-            && let Some(source) = Arc::into_inner(owner)
-        {
-            let SourceGrant {
-                reference,
-                scope,
-                resources,
-                ..
-            } = source;
-            drop(resources);
-            drop(reference);
-            match scope {
-                AdapterSourceScope::Reader(reader) => {
-                    // Consuming this Box is an allocation-release barrier:
-                    // its backing must die before the moved final loan drops.
-                    #[allow(clippy::boxed_local)]
-                    fn unbox<T>(value: Box<T>) -> T {
-                        *value
-                    }
-                    let crate::reader_job::ReaderWitness {
-                        info,
-                        buffer,
-                        _control,
-                        _info_payment,
-                        ..
-                    } = unbox(reader);
-                    drop(info);
-                    drop(buffer);
-                    drop(_info_payment);
-                    drop(_control);
-                }
-                other => drop(other),
-            }
-        }
-    }
+    inner: Arc<SourceGrant>,
 }
 
 struct SourceGrant {
@@ -121,7 +59,6 @@ enum AdapterSourceScope {
     /// A Host-captured copy (ADR-0242): its read-only, unnamed descriptor is
     /// a grant resource like a local file's, beside display provenance.
     CapturedCopy(Box<CapturedCopyProvenance>),
-    Reader(Box<crate::reader_job::ReaderWitness>),
 }
 
 enum LocalScope {
@@ -239,10 +176,6 @@ impl AdapterSourceAuthority {
             Some(source_authority::Scope::CapturedCopy(copy)) => {
                 Some((copy.descriptor_ticket.as_deref(), "captured copy"))
             }
-            Some(source_authority::Scope::ReaderRange(reader)) => Some((
-                reader.metadata_descriptor_ticket.as_deref(),
-                "Reader metadata",
-            )),
             _ => None,
         };
         let descriptor = match ticket {
@@ -291,17 +224,10 @@ impl AdapterSourceAuthority {
                     resources,
                 )
             }
-            Some(source_authority::Scope::ReaderRange(_)) => {
-                // Ordinary Local/S3/copy decoding must not turn metadata or a
-                // descriptive predebit into an authorized Reader source.
-                return Err(Status::failed_precondition(
-                    "Reader source requires its original Open admission",
-                ));
-            }
             None => return Err(Status::invalid_argument("source scope is required")),
         };
         Ok(Self {
-            inner: SourceOwner::new(SourceGrant {
+            inner: Arc::new(SourceGrant {
                 reference,
                 scope,
                 revoked: AtomicBool::new(false),
@@ -309,105 +235,6 @@ impl AdapterSourceAuthority {
                 resources: Mutex::new(resources),
             }),
         })
-    }
-
-    /// Runtime-only installation after the paid complete metadata read and the
-    /// current original Job/source/epoch fence. A raw FD or digest cannot call
-    /// this constructor; ordinary source decoding still refuses ReaderRange.
-    pub(crate) fn install_reader_witness(witness: crate::reader_job::ReaderWitness) -> Self {
-        Self {
-            inner: SourceOwner::new(SourceGrant {
-                reference: witness.info.source_reference.clone(),
-                scope: AdapterSourceScope::Reader(Box::new(witness)),
-                revoked: AtomicBool::new(false),
-                released: AtomicBool::new(false),
-                resources: Mutex::new(SourceResources::default()),
-            }),
-        }
-    }
-
-    pub fn is_reader_range(&self) -> bool {
-        matches!(self.inner.scope, AdapterSourceScope::Reader(_))
-    }
-
-    /// Borrow only the original native display provenance. These strings are
-    /// not URLs/paths to open, source grants, credentials or new allocations.
-    pub fn reader_display(&self) -> Result<(&str, &str), AdapterSourceAccessError> {
-        self.authorize_live()?;
-        match &self.inner.scope {
-            AdapterSourceScope::Reader(reader) => {
-                Ok((&reader.info.display_name, &reader.info.display_path))
-            }
-            _ => Err(AdapterSourceAccessError::OutsideScope),
-        }
-    }
-
-    /// Borrow the actual complete immutable token-free baseline. No raw owning
-    /// buffer, source replacement, credential, endpoint or path opener escapes.
-    pub fn reader_content_witness(
-        &self,
-    ) -> Result<
-        prisena_format_plugin_contract::hdfs_source_metadata::MetadataView<'_>,
-        AdapterSourceAccessError,
-    > {
-        self.authorize_live()?;
-        let AdapterSourceScope::Reader(reader) = &self.inner.scope else {
-            return Err(AdapterSourceAccessError::OutsideScope);
-        };
-        prisena_format_plugin_contract::hdfs_source_metadata::MetadataView::decode(
-            &reader.buffer.bytes,
-            &reader.info.witness_fingerprint,
-        )
-        .map_err(|_| AdapterSourceAccessError::SourceChanged)
-    }
-
-    pub(crate) fn reader_content_length(&self) -> Result<u64, AdapterSourceAccessError> {
-        self.authorize_live()?;
-        match &self.inner.scope {
-            AdapterSourceScope::Reader(reader) => Ok(reader.length),
-            _ => Err(AdapterSourceAccessError::OutsideScope),
-        }
-    }
-
-    pub(crate) fn reader_control_quote<T: crate::source_metadata::SourceText>(
-        info: &crate::source_metadata::SourceInfo<T>,
-    ) -> Result<std::alloc::Layout, crate::hdfs_execution::HdfsExecutionError> {
-        let strings = [
-            &info.source_reference,
-            &info.connection_revision,
-            &info.connection_id,
-            &info.credential_binding_id,
-            &info.window,
-            &info.worker_epoch,
-            &info.display_name,
-            &info.display_path,
-        ];
-        prisena_format_plugin_contract::reader_open_requirements::validate_source_capacities(
-            strings.map(|s| s.backing_capacity()),
-        )
-        .map_err(|_| crate::hdfs_execution::HdfsExecutionError::Capacity)?;
-        let bytes = strings
-            .into_iter()
-            .try_fold(0usize, |bytes, string| {
-                bytes.checked_add(string.backing_capacity())
-            })
-            .and_then(|bytes| bytes.checked_add(info.source_reference.as_ref().len()))
-            .and_then(|bytes| bytes.checked_add(info.source_reference.as_ref().len()))
-            .and_then(|bytes| bytes.checked_add(info.connection_revision.as_ref().len()))
-            .and_then(|bytes| bytes.checked_add(Self::reader_fixed_control_layout().ok()?.size()))
-            .ok_or(crate::hdfs_execution::HdfsExecutionError::Capacity)?;
-        std::alloc::Layout::from_size_align(bytes, align_of::<SourceGrant>())
-            .map_err(|_| crate::hdfs_execution::HdfsExecutionError::Capacity)
-    }
-
-    pub(crate) fn reader_fixed_control_layout()
-    -> Result<std::alloc::Layout, crate::hdfs_execution::HdfsExecutionError> {
-        let bytes = size_of::<SourceGrant>()
-            .checked_add(size_of::<crate::reader_job::ReaderWitness>())
-            .and_then(|v| v.checked_add(2 * size_of::<usize>() + 71))
-            .ok_or(crate::hdfs_execution::HdfsExecutionError::Capacity)?;
-        std::alloc::Layout::from_size_align(bytes, align_of::<SourceGrant>())
-            .map_err(|_| crate::hdfs_execution::HdfsExecutionError::Capacity)
     }
 
     pub fn source_reference(&self) -> &str {
@@ -468,7 +295,6 @@ impl AdapterSourceAuthority {
     pub fn connection_revision(&self) -> Option<&str> {
         match &self.inner.scope {
             AdapterSourceScope::Local(_) | AdapterSourceScope::CapturedCopy(_) => None,
-            AdapterSourceScope::Reader(reader) => Some(&reader.info.connection_revision),
             AdapterSourceScope::Remote(remote) => remote.wire.connection_revision.as_deref(),
         }
     }
@@ -476,7 +302,6 @@ impl AdapterSourceAuthority {
     pub fn credential_binding_id(&self) -> Option<&str> {
         match &self.inner.scope {
             AdapterSourceScope::Local(_) | AdapterSourceScope::CapturedCopy(_) => None,
-            AdapterSourceScope::Reader(reader) => Some(&reader.info.credential_binding_id),
             AdapterSourceScope::Remote(remote) => remote.wire.credential_binding_id.as_deref(),
         }
     }
@@ -503,9 +328,7 @@ impl AdapterSourceAuthority {
             AdapterSourceScope::Local(LocalScope::TableRoot {
                 metadata: Some(_), ..
             }) => Some(AdapterLocalSourceForm::TableRootWithMetadata),
-            AdapterSourceScope::Remote(_)
-            | AdapterSourceScope::CapturedCopy(_)
-            | AdapterSourceScope::Reader(_) => None,
+            AdapterSourceScope::Remote(_) | AdapterSourceScope::CapturedCopy(_) => None,
         }
     }
 
@@ -533,8 +356,7 @@ impl AdapterSourceAuthority {
             }
             AdapterSourceScope::Local(LocalScope::TableRoot { .. })
             | AdapterSourceScope::Remote(_)
-            | AdapterSourceScope::CapturedCopy(_)
-            | AdapterSourceScope::Reader(_) => Err(AdapterSourceAccessError::OutsideScope),
+            | AdapterSourceScope::CapturedCopy(_) => Err(AdapterSourceAccessError::OutsideScope),
         }
     }
 
@@ -711,9 +533,7 @@ impl AdapterSourceAuthority {
     pub fn remote_binding(&self) -> Option<&RemoteSourceAuthority> {
         match &self.inner.scope {
             AdapterSourceScope::Remote(remote) => Some(&remote.wire),
-            AdapterSourceScope::Local(_)
-            | AdapterSourceScope::CapturedCopy(_)
-            | AdapterSourceScope::Reader(_) => None,
+            AdapterSourceScope::Local(_) | AdapterSourceScope::CapturedCopy(_) => None,
         }
     }
 

@@ -1,8 +1,0 @@
-{
-  "v1CompleteSupplement": 182820,
-  "v2AdditionalAllEmittedDefinitions": 72681,
-  "combinedSupplement": 255501,
-  "v2Definitions": 237,
-  "unknown": [],
-  "compositionRule": "Keep full v1 source/IR over-sum and additionally count every emitted v2 definition. Shared scalar/array/std helpers remain included by the v1 and sibling full standard census; do not replace the old154865B ledger by the newer smaller namespace census. Root must refresh actual final Host cohort and full Working total."
-}
