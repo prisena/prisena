@@ -2,4 +2,8 @@
 mod conformance;
 mod document;
 
-pub(crate) use conformance::driver;
+use crate::host_query_tests::plugin_test_support::Driver;
+
+pub(crate) fn driver() -> Option<Driver> {
+    Some(conformance::driver())
+}

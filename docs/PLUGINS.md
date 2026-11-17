@@ -3877,9 +3877,9 @@ that magic; CSV declares `.csv`/`.tsv`.
 The disposable `csv-probe` extension proof (P3 of
 [the simplification plan](SIMPLIFICATION_PLAN.md)) added an Open-only plugin
 with a new format and target through exactly one hand-written shared edit to
-what the Worker compiles (step 3). That proof predates the operation
-conformance gate (#559): a plugin compiled into the Worker now also needs its
-entry in the conformance driver (step 6), a second shared edit, to test data.
+what the Worker compiles (step 3). The operation conformance gate (#559)
+requires a fixture driver. The generated Worker test registry discovers the
+plugin's entry (step 6).
 A plugin touches:
 
 1. **`plugins/formats/<id>/plugin.json`** (new): the declaration above.
@@ -3902,15 +3902,12 @@ A plugin touches:
    files it renders; never edit them.
 5. **A build configuration** to compile it, such as
    `build-configs/<id>-development.json` (`prisena-build-selection-v2`).
-6. **Its conformance fixtures**: one `driver()` entry in
-   `crates/prisena-default-worker/src/host_query_tests/operation_conformance.rs`
-   naming a source file under `test-data/` (new), its row count, its Open
-   operation and the tables its Open states beside `data`, and one case per
-   callable operation, of the class its catalog declares. An Open-only plugin
-   needs the entry with no case; `every_compiled_operation_has_a_successful_semantic_fixture`
-   fails a compiled plugin without one (`compiled plugin <id> has no operation
-   conformance driver`), and `default-worker:check` runs it for every plugin
-   selection.
+6. **Its conformance fixtures** in `plugins/formats/<id>/native/host_tests/`.
+   The entry's `driver()` names a fixture under `test-data/`, its row count,
+   the Open operation, the tables beside `data` and a case for each other
+   callable operation using its declared class. An Open-only plugin supplies
+   the driver with an empty case list. `default-worker:check` checks each
+   compiled catalog. [Host-path tests](#host-path-tests-in-a-plugin)
 
 The driver compares operation keys and classes with the actual compiled
 catalog before executing semantic assertions, so a new operation without its
@@ -3940,8 +3937,7 @@ Optional, when the plugin needs them:
   crate, registered in `crates/prisena-schemas/src/registry.rs` and generated
   by `bun run wire:write`;
 - Generator options under the plugin's `generator/` when it declares Generate;
-- Host-API tests beyond its conformance cases in
-  `crates/prisena-default-worker/src/host_query_tests.rs`;
+- Host-path tests beyond conformance in the same plugin test directory;
 - [Browser Mock recordings](#browser-mock-recordings) via one
   `record_document_payloads` call, without which the Browser Mock opens
   nothing of the format.
@@ -4032,8 +4028,12 @@ including the combined Developer Detail configuration.
 ### Host-path tests in a plugin
 
 Put Worker-assembled tests in the plugin's `native/host_tests/` directory.
-An entry at `native/host_tests/mod.rs` exposes `driver() -> Driver` for
-conformance and owns its test modules. Run `bun run format-plugins:write`
+An entry at `native/host_tests/mod.rs` exposes `driver() -> Option<Driver>`
+for conformance and owns its test modules. An entry can return `None` on an
+unsupported target and gate its fixture modules to the supported target.
+The coverage check still requires a driver for every plugin in the compiled
+catalog.
+Run `bun run format-plugins:write`
 after adding or removing an entry. Adding cases inside the module only
 changes the plugin's test sources. The Worker test target compares every
 compiled callable operation with its fixture and fails for a missing or
@@ -4051,6 +4051,11 @@ Parquet's Document, Page Bytes, metadata Query and operation conformance
 cases use its generated Worker test entry. The shared Worker suite owns the
 Query preparation, resource, shutdown and result transport probes.
 [Parquet Host-path tests](../plugins/formats/parquet/native/host_tests/)
+
+DuckDB's entry owns the macOS fixtures, catalog, lease, Preview and
+conformance cases. Its native-capacity test mutex also serializes the Worker
+row probes that inject or inspect runtime behavior.
+[DuckDB Host-path tests](../plugins/formats/duckdb/native/host_tests/)
 
 `prisena-plugin-harness` serves the assembled runtime adapter over real
 control, bulk and descriptor lanes in-process. The default Worker composes

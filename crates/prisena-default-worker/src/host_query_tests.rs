@@ -79,9 +79,9 @@ mod delta_dv_fixtures;
 #[path = "host_query_tests/hudi_host_tests.rs"]
 mod hudi_documents;
 
-#[cfg(all(feature = "plugin-duckdb", target_os = "macos"))]
-#[path = "host_query_tests/duckdb_documents.rs"]
-mod duckdb_documents;
+#[cfg(all(feature = "plugin-duckdb", feature = "query", target_os = "macos"))]
+#[path = "host_query_tests/duckdb_rows_tests.rs"]
+mod duckdb_rows_tests;
 
 #[cfg(feature = "plugin-iceberg")]
 #[path = "host_query_tests/iceberg_host_tests.rs"]
@@ -147,7 +147,7 @@ impl HostedPlugin {
     /// Serve a compiled plugin's adapter as `wrap` returns it, so a probe can
     /// observe the calls the runtime makes of it; the assembly and connection
     /// are otherwise `start`'s.
-    fn start_with_adapter(
+    pub(crate) fn start_with_adapter(
         plugin_id: &str,
         wrap: impl FnOnce(
             Arc<dyn prisena_plugin_sdk::adapter::DefaultFormatAdapter>,

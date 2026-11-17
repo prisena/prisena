@@ -4,29 +4,34 @@
 
 #[cfg(feature = "plugin-avro")]
 #[path = "../../../plugins/formats/avro/native/host_tests/mod.rs"]
-mod plugin_avro;
+pub(crate) mod plugin_avro;
 #[cfg(feature = "plugin-csv")]
 #[path = "../../../plugins/formats/csv/native/host_tests/mod.rs"]
-mod plugin_csv;
+pub(crate) mod plugin_csv;
+#[cfg(feature = "plugin-duckdb")]
+#[path = "../../../plugins/formats/duckdb/native/host_tests/mod.rs"]
+pub(crate) mod plugin_duckdb;
 #[cfg(feature = "plugin-orc")]
 #[path = "../../../plugins/formats/orc/native/host_tests/mod.rs"]
-mod plugin_orc;
+pub(crate) mod plugin_orc;
 #[cfg(feature = "plugin-parquet")]
 #[path = "../../../plugins/formats/parquet/native/host_tests/mod.rs"]
-mod plugin_parquet;
+pub(crate) mod plugin_parquet;
 
 use crate::host_query_tests::plugin_test_support::Driver;
 
 pub(crate) fn driver(plugin: &str) -> Option<Driver> {
     match plugin {
         #[cfg(feature = "plugin-avro")]
-        "avro" => Some(plugin_avro::driver()),
+        "avro" => plugin_avro::driver(),
         #[cfg(feature = "plugin-csv")]
-        "csv" => Some(plugin_csv::driver()),
+        "csv" => plugin_csv::driver(),
+        #[cfg(feature = "plugin-duckdb")]
+        "duckdb" => plugin_duckdb::driver(),
         #[cfg(feature = "plugin-orc")]
-        "orc" => Some(plugin_orc::driver()),
+        "orc" => plugin_orc::driver(),
         #[cfg(feature = "plugin-parquet")]
-        "parquet" => Some(plugin_parquet::driver()),
+        "parquet" => plugin_parquet::driver(),
         _ => None,
     }
 }
