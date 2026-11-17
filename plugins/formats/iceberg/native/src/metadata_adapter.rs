@@ -228,7 +228,9 @@ fn projection_error<E>(error: &crate::document_complete::ProjectionFailure<E>) -
         crate::document_complete::ProjectionFailure::Refused(
             crate::document_complete::Refusal::InvalidWindow
             | crate::document_complete::Refusal::UnknownOccurrence,
-        ) => AdapterFailure::new("invalidWindow", "iceberg-metadata"),
+        ) => AdapterFailure::new("invalidWindow", "iceberg-metadata").with_static_developer_detail(
+            "The Iceberg window or occurrence is invalid for the retained capture",
+        ),
         crate::document_complete::ProjectionFailure::Refused(
             crate::document_complete::Refusal::Overview,
         ) => FailureClass::Unsupported.outcome(),

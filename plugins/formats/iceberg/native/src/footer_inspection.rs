@@ -100,7 +100,10 @@ fn failure(error: &(dyn std::error::Error + 'static)) -> AdapterFailure {
                 return AdapterFailure::new("queryMemoryExhausted", "iceberg-footer");
             }
             if read.refusal() == Some(TableReadRefusal::SourceChanged) {
-                return AdapterFailure::new("sourceChanged", "iceberg-footer");
+                return AdapterFailure::new("sourceChanged", "iceberg-footer")
+                    .with_static_developer_detail(
+                        "A held Iceberg member ended before its captured extent",
+                    );
             }
             if read.io_error().is_some() {
                 return AdapterFailure::new("sourceReadFailed", "iceberg-footer");
@@ -241,10 +244,12 @@ pub(crate) fn execute(
     let request: Request =
         serde_json::from_slice(&job.private_request).map_err(|_| refused("private-request"))?;
     if !revision_matches(&request.revision, session.revision()) {
-        return Err(AdapterFailure::new(
-            "sourceChanged",
-            "iceberg-footer-revision",
-        ));
+        return Err(
+            AdapterFailure::new("sourceChanged", "iceberg-footer-revision")
+                .with_static_developer_detail(
+                    "The requested footer revision differs from the Iceberg Session revision",
+                ),
+        );
     }
     let selected = FooterPage::from_parts(
         request.section,
