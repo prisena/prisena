@@ -4239,6 +4239,12 @@ failure for the matching attempt, operation, and origin. The App separately
 shows these fields through the Workbench. The CLI is tracked in
 [Stage B2](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#b2-the-command-line).
 
+The Delta development Worker also exposes static detail for classified
+Open, retained Raw, held footer and row-source failures. The scoped
+verification exercises the actual Worker and shows which events correlate
+in the log.
+[Delta failure evidence](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#a3c-delta-failure-evidence)
+
 ### Preserve the cause at the mapping site
 
 Carry the typed error into the adapter's classifier. Keep an existing

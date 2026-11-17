@@ -11,6 +11,11 @@ original verifications.
 [Delta Host test inventory](../plugins/formats/delta/native/host_tests/README.md) ·
 [Iceberg Host test inventory](../plugins/formats/iceberg/native/host_tests/README.md)
 
+The Delta development Worker also reports approved static failure detail at
+classified local boundaries. Its confined diagnostic proof records the
+same source and accounting contracts.
+[Delta failure evidence](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#a3c-delta-failure-evidence)
+
 ## Current integration status — 2026-10-27
 
 Finite ordinary local Delta Lake and Iceberg inspection, Document Rows,

@@ -254,6 +254,51 @@ The [DuckDB verification](DUCKDB_PLUGIN_PLAN.md#a3b-failure-diagnostics)
 correlates corrupt Open and out-of-scope Preview with the real Host Jobs
 and Worker Epoch.
 
+### A3c Delta failure evidence
+
+Delta selects static Developer Detail for a non-object operation request,
+an absent retained log version, a different held-footer Revision and an
+unadmitted logical row source. Typed held-member short reads and the
+metadata revision check also select fixed text. Failure Origin identifies
+the mapping site. The existing Operation Diagnostic takes precedence,
+and the source and Query guards forward the original owning failure when
+one is present. Provider errors of unclassified provenance keep their
+existing classification. [#998](https://github.com/prisena/prisena/issues/998)
+
+The paired local fixture exercises these failures on the actual compiled
+Delta development Worker.
+
+| Surface | Observed failure |
+| --- | --- |
+| Open | A non-object request keeps `privateSchemaMismatch (delta-open)`. |
+| Retained Raw | An absent captured version keeps `invalidWindow (delta-raw-log)`. |
+| Held footer | A different Revision keeps `sourceChanged (delta-physical-revision)`. The current Revision still reads its footer. |
+| Preview and Query | A metadata-only Session keeps `deltaRowsUnsupported` and its original prose subject. The structured Job reply identifies the mapping in the corresponding adapter callback. |
+
+The Open, Raw and footer observations also correlate to the actual Worker
+Epoch in the log. The Worker Log admits token subjects, and the row-source
+refusals retain their prose subjects in the Job reply. Testing both Host
+detail policies on the same artifact verifies that Developer Detail
+follows the selection. The query-account reading returns to zero,
+descriptors retire with the File references, and the process reaps cleanly.
+
+On macOS 27.0.1 arm64 at source `1aa884dfa`, the three confined tests
+passed with Worker SHA-256
+`4761f51be966ff339ea8be7e86094eed36099657289b8950e42c91772122c7fc`.
+
+```sh
+PRISENA_BUILD_CONFIG=build-configs/delta-development.json bun run worker:build
+delta_worker="$PWD/target/debug/prisena-default-worker"
+PRISENA_SMOKE_WORKER="$delta_worker" \
+  PRISENA_SMOKE_WORKER_SHA256="$(shasum -a 256 "$delta_worker" | cut -d ' ' -f 1)" \
+  cargo test --locked -p prisena-default-worker --lib --no-default-features \
+  --features plugin-parquet,plugin-delta,query,generate,query-test-controls,developer-detail -- \
+  --ignored --test-threads=1 \
+  delta_reports_local_failure_boundaries_and_preserves_worker_ownership \
+  delta_checkpoint_spawned_worker_captures_sidecars_retains_bytes_and_releases_owner \
+  spawned_delta_ordinary_rows_sql_profile_footer_revision_and_reap
+```
+
 ### A4: the contract
 
 [#994](https://github.com/prisena/prisena/issues/994) ships the private
