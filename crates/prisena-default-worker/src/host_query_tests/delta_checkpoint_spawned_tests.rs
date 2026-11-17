@@ -1,11 +1,11 @@
 //! The shared process Supervisor with a real Delta checkpoint.
 
-use super::{HostedPlugin, checkpoint_fixtures};
-use crate::plugin_host_tests::plugin_delta::{
-    checkpoint_fixtures::{Topology, source},
-    checkpoint_tests::{byte_window, open, release},
-    fixtures::linked_figure,
+use super::{
+    HostedPlugin,
+    checkpoint_fixtures::{self, Topology, source},
+    linked_figure,
 };
+use crate::plugin_host_tests::plugin_delta::checkpoint_tests::{byte_window, open, release};
 
 #[test]
 #[ignore = "needs a built delta-development Worker; exercises actual confined process supervision"]

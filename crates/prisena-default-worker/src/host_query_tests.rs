@@ -34,6 +34,9 @@ use prisena_plugin_sdk::tabular_frame::QUERY_RUN_RESULT_SCHEMA;
 
 use crate::{compiled_plugins, native_platform};
 
+#[cfg(feature = "plugin-delta")]
+use crate::plugin_host_tests::plugin_delta::fixtures::linked_figure;
+
 #[cfg(all(feature = "plugin-parquet", feature = "query"))]
 #[path = "query_shutdown_tests.rs"]
 mod query_shutdown_tests;

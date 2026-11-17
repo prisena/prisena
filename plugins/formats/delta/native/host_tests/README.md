@@ -34,7 +34,7 @@ original `#[ignore]` annotation where listed.
 | `delta_source_revision_binds_the_recipe_without_per_open_authority_or_clock_nonces` | Identical held recipe produces a stable Revision across independent Open requests. |
 | `delta_retained_projections_need_no_source_io_after_the_log_changes_or_disappears` | Previously captured projections survive log mutation and removal. |
 | `delta_open_refuses_checkpoint_dependent_or_incomplete_history_without_fallback` | Incomplete JSON history refuses Open without selecting an older source. |
-| `delta_open_distinguishes_budgets_unsupported_actions_and_json_syntax` | Each failure retains its own cause. |
+| `delta_open_distinguishes_budgets_unsupported_actions_and_json_syntax` | The three refusals carry distinct failure codes. |
 | `delta_open_preserves_native_source_failures_instead_of_calling_them_json_errors` | Source failures retain their original classification. |
 | `delta_open_rejects_unadmitted_version_selection_and_nonobject_requests` | Invalid selection and request shape fail at Open. |
 | `delta_checkpoint_open_honors_host_cancellation_then_retries_real_capture` | Cancel before checkpoint capture and retry on the same Host. |
@@ -78,7 +78,7 @@ versions above JavaScript's exact integer range.
 | `delta_strict_known_unsupported_metadata_declines_before_any_data_bind` | Unsupported metadata prevents data acquisition. |
 | `delta_strict_in_place_data_change_after_prefix_is_refused_by_actual_final_capture_fence` | Final verification detects in-place data mutation. |
 | `delta_strict_actual_job_cancel_after_bound_prefix_releases_sources_and_recovers` | Actual Job cancellation drains descriptors before a same-Host retry. |
-| `delta_strict_joint128_member133_descriptor_profile_admits_exact_and_refuses_one_more` | The original joint member and descriptor bounds accept their exact limit and reject the next member. |
+| `delta_strict_joint128_member133_descriptor_profile_admits_exact_and_refuses_one_more` | The 128-member source holds 127 data descriptors. The next member refuses before any data opens. |
 | `delta_strict_source_revision_changes_for_a_new_held_data_object_without_changing_metadata` | Replacing a held data object changes its source Revision. |
 | `delta_strict_discovery_hint_updates_do_not_change_the_frozen_recipe_source_revision` | The discovery hint leaves the strict Revision stable. |
 | `delta_strict_data_member_size_or_role_failure_never_falls_back_to_metadata` | Invalid size or role fails strict Open. |
