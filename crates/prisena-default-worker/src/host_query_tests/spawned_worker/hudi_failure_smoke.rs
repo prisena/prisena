@@ -19,6 +19,7 @@ fn hudi_reports_local_failure_boundaries_with_the_original_owners() {
         let hosted = HostedPlugin::spawn_with_detail("hudi", allow_detail);
         let mut probe = Probe::started(&hosted);
         let fixture = HudiFixture::new();
+        let root = fixture.root.canonicalize().unwrap();
         let invalid = submit(
             &hosted,
             LocalSourceSelection::TableRoot(&fixture.root),
@@ -27,7 +28,7 @@ fn hudi_reports_local_failure_boundaries_with_the_original_owners() {
         );
         let invalid = hosted.wait_terminal(&invalid);
         let (session, doc) = hudi_open(&hosted, &fixture, "hudi-diagnostics-cow");
-        probe.source_open(&fixture.root);
+        probe.source_open(&root);
 
         let request = hudi_footers(&doc).remove(0).load.request;
         let mut stale = request.clone();
@@ -135,7 +136,7 @@ fn hudi_reports_local_failure_boundaries_with_the_original_owners() {
         );
 
         release(&hosted, &session);
-        probe.source_closed(&fixture.root);
+        probe.source_closed(&root);
         release(&hosted, &metadata_session);
         probe.source_closed(&metadata.root);
         assert_eq!(raw_bytes(&metadata_doc), original_properties);
