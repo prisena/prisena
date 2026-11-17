@@ -6,10 +6,85 @@ use serde::{Deserialize, Serialize};
 
 pub const MAX_OPERATION_DIAGNOSTIC_BYTES: usize = 2 * 1024;
 pub const MAX_OPERATION_FAILURE_VALUE_BYTES: usize = 96;
+pub const MAX_FAILURE_ORIGIN_BYTES: usize = 160;
+pub const MAX_DEVELOPER_DETAIL_BYTES: usize = 2 * 1024;
 pub const OPERATION_FAILURE_STATUS: &str = "prisena-operation-failure-v1";
-const MAX_STATUS_FAILURE_BYTES: usize = MAX_OPERATION_DIAGNOSTIC_BYTES + 512;
+const MAX_STATUS_FAILURE_BYTES: usize =
+    MAX_OPERATION_DIAGNOSTIC_BYTES + MAX_DEVELOPER_DETAIL_BYTES + 512;
 const DETAIL_PATTERN: &str = r"^[^\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]+$";
 const FAILURE_VALUE_PATTERN: &str = r"^[\u0020-\u007e]+$";
+pub const FAILURE_ORIGIN_PATTERN: &str = r"^(crates/|plugins/formats/)([A-Za-z0-9][A-Za-z0-9._+-]*/)*[A-Za-z0-9][A-Za-z0-9._+-]*\.rs:[1-9][0-9]*:[1-9][0-9]*$";
+
+pub fn valid_failure_origin(origin: &str) -> bool {
+    fn positive_decimal(value: &str) -> bool {
+        !value.starts_with('0')
+            && value.bytes().all(|byte| byte.is_ascii_digit())
+            && value.parse::<u32>().is_ok()
+    }
+    if origin.len() > MAX_FAILURE_ORIGIN_BYTES {
+        return false;
+    }
+    let Some((file_and_line, column)) = origin.rsplit_once(':') else {
+        return false;
+    };
+    let Some((file, line)) = file_and_line.rsplit_once(':') else {
+        return false;
+    };
+    (file.starts_with("crates/") || file.starts_with("plugins/formats/"))
+        && file.ends_with(".rs")
+        && file.split('/').all(|part| {
+            part.as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_alphanumeric)
+                && part.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'+' | b'-')
+                })
+                && !part.contains("..")
+        })
+        && positive_decimal(line)
+        && positive_decimal(column)
+}
+
+#[derive(Clone, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DeveloperDetailV1 {
+    #[schemars(
+        regex = "DETAIL_PATTERN",
+        length(min = 1, max = "MAX_DEVELOPER_DETAIL_BYTES")
+    )]
+    pub message: String,
+    pub truncated: bool,
+}
+
+impl std::fmt::Debug for DeveloperDetailV1 {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("DeveloperDetailV1([REDACTED])")
+    }
+}
+
+impl std::fmt::Debug for wire::DeveloperDetail {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("DeveloperDetail([REDACTED])")
+    }
+}
+
+impl DeveloperDetailV1 {
+    fn from_wire(value: &wire::DeveloperDetail) -> Result<Self, &'static str> {
+        if value.message.is_empty()
+            || value.message.len() > MAX_DEVELOPER_DETAIL_BYTES
+            || value
+                .message
+                .chars()
+                .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\r' | '\t'))
+        {
+            return Err("invalidDeveloperDetail");
+        }
+        Ok(Self {
+            message: value.message.clone(),
+            truncated: value.truncated,
+        })
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -91,7 +166,7 @@ impl OperationDiagnosticV1 {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OperationFailureV1 {
     #[schemars(
@@ -108,6 +183,16 @@ pub struct OperationFailureV1 {
     pub diagnostic: Option<OperationDiagnosticV1>,
     #[serde(default)]
     pub detail_omitted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        regex = "FAILURE_ORIGIN_PATTERN",
+        length(min = 1, max = "MAX_FAILURE_ORIGIN_BYTES")
+    )]
+    pub origin: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub developer_detail: Option<DeveloperDetailV1>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub developer_detail_omitted: bool,
 }
 
 impl OperationFailureV1 {
@@ -117,6 +202,15 @@ impl OperationFailureV1 {
             subject: Some(self.subject.clone()),
             diagnostic: self.diagnostic.as_ref().map(OperationDiagnosticV1::to_wire),
             detail_omitted: self.detail_omitted,
+            origin: self.origin.clone(),
+            developer_detail: self
+                .developer_detail
+                .as_ref()
+                .map(|detail| wire::DeveloperDetail {
+                    message: detail.message.clone(),
+                    truncated: detail.truncated,
+                }),
+            developer_detail_omitted: self.developer_detail_omitted,
         }
     }
     pub fn from_wire(value: &wire::JobFailure) -> Result<Self, &'static str> {
@@ -127,7 +221,15 @@ impl OperationFailureV1 {
         };
         let code = value.code.as_deref().unwrap_or("unspecified");
         let subject = value.subject.as_deref().unwrap_or("operation");
-        if !valid(code) || !valid(subject) || (value.detail_omitted && value.diagnostic.is_some()) {
+        if !valid(code)
+            || !valid(subject)
+            || (value.detail_omitted && value.diagnostic.is_some())
+            || (value.developer_detail_omitted && value.developer_detail.is_some())
+            || value
+                .origin
+                .as_deref()
+                .is_some_and(|origin| !valid_failure_origin(origin))
+        {
             return Err("invalidOperationFailure");
         }
         Ok(Self {
@@ -139,7 +241,18 @@ impl OperationFailureV1 {
                 .map(OperationDiagnosticV1::from_wire)
                 .transpose()?,
             detail_omitted: value.detail_omitted,
+            origin: value.origin.clone(),
+            developer_detail: value
+                .developer_detail
+                .as_ref()
+                .map(DeveloperDetailV1::from_wire)
+                .transpose()?,
+            developer_detail_omitted: value.developer_detail_omitted,
         })
+    }
+    pub fn clear_developer_detail(&mut self) {
+        self.developer_detail = None;
+        self.developer_detail_omitted = false;
     }
     pub fn into_status(self) -> tonic::Status {
         tonic::Status::with_details(
@@ -183,6 +296,12 @@ pub fn bound_job_snapshot_event(
     };
     if event(snapshot.clone()).encoded_len() > CONTROL_ENCODED_MESSAGE_BYTES
         && let Some(failure) = &mut snapshot.failure
+        && failure.developer_detail.take().is_some()
+    {
+        failure.developer_detail_omitted = true;
+    }
+    if event(snapshot.clone()).encoded_len() > CONTROL_ENCODED_MESSAGE_BYTES
+        && let Some(failure) = &mut snapshot.failure
         && failure.diagnostic.take().is_some()
     {
         failure.detail_omitted = true;
@@ -209,6 +328,7 @@ mod tests {
                 &"x".repeat(MAX_OPERATION_DIAGNOSTIC_BYTES),
             ),
             detail_omitted: false,
+            ..Default::default()
         }
         .to_wire()
     }
@@ -224,6 +344,38 @@ mod tests {
         assert!(
             OperationDiagnosticV1::public_message(OperationFailureStage::Planning, "a\0b")
                 .is_none()
+        );
+    }
+
+    #[test]
+    fn development_omission_preserves_the_public_diagnostic() {
+        let mut failure = failure();
+        failure.origin = Some("crates/native/src/lib.rs:4:7".into());
+        failure.developer_detail = Some(wire::DeveloperDetail {
+            message: "y".repeat(MAX_DEVELOPER_DETAIL_BYTES),
+            truncated: false,
+        });
+        let snapshot = wire::JobSnapshot {
+            failure: Some(failure),
+            result: Some(wire::ResultReference {
+                query_run_envelope_json: Some(vec![b'x'; CONTROL_ENCODED_MESSAGE_BYTES - 2600]),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let event = bound_job_snapshot_event(snapshot).unwrap();
+        assert!(event.encoded_len() <= CONTROL_ENCODED_MESSAGE_BYTES);
+        let Some(wire::job_event::Event::Snapshot(snapshot)) = event.event else {
+            panic!("expected a snapshot");
+        };
+        let decoded = OperationFailureV1::from_wire(&snapshot.failure.unwrap()).unwrap();
+        assert!(decoded.developer_detail_omitted);
+        assert!(decoded.developer_detail.is_none());
+        assert!(decoded.diagnostic.is_some());
+        assert!(!decoded.detail_omitted);
+        assert_eq!(
+            decoded.origin.as_deref(),
+            Some("crates/native/src/lib.rs:4:7")
         );
     }
     #[test]

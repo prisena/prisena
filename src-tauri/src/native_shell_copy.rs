@@ -25,6 +25,8 @@ pub(crate) const QUERY_USE_RUN_SQL: &str = "Use this SQL";
 
 pub(crate) const PERFORMANCE: &str = "Performance";
 pub(crate) const PERFORMANCE_EXPORT: &str = "Export performance capture";
+pub(crate) const WORKER_LOG_EXPORT: &str = "Export Worker log";
+pub(crate) const WORKER_LOG: &str = "Worker log";
 
 pub(crate) const HELP: &str = "Help";
 pub(crate) const PERFORMANCE_RECORD: &str = "Record Performance (60 Seconds)";

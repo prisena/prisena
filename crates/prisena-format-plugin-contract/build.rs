@@ -8,7 +8,7 @@ use std::{
 // The descriptor is part of the Host/Worker operation contract. This is the
 // descriptor produced by the reference protoc 33.4 for format_worker.proto.
 const EXPECTED_DESCRIPTOR_SHA256: &str =
-    "3c2a5c7b83d2ee4e1e45935585538c0d93a6d4b66c9bc6022bd854419e2689a9";
+    "e8b2647e764f1f7f237dd68a6811edc970a531b8584e500a78ddad20da9017d3";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-env-changed=PROTOC");
@@ -30,6 +30,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ".prisena.format_worker.v2.LocalSourceAuthority",
             ".prisena.format_worker.v2.CapturedCopySourceAuthority",
             ".prisena.format_worker.v2.SupplyReaderRangeRequest",
+            ".prisena.format_worker.v2.DeveloperDetail",
         ])
         .boxed(".prisena.format_worker.v2.SourceAuthority.scope.remote")
         .boxed(".prisena.format_worker.v2.SourceAuthority.scope.captured_copy")

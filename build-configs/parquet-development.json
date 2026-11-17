@@ -8,5 +8,6 @@
   "generate": [
     "parquet"
   ],
-  "testControls": true
+  "testControls": true,
+  "developerDetail": true
 }

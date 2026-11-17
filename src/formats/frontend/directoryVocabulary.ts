@@ -35,6 +35,7 @@ export const FORMAT_PLUGIN_DIAGNOSTIC_CODES = everyMember<StartupAdmissionDiagno
   "workerLaunchFailed",
   "workerHelloTimeout",
   "workerProtocolFailure",
+  "workerExited",
   "workerIdentityMismatch",
   "workerShutdownFailure",
 ]);

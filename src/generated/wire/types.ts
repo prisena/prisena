@@ -870,9 +870,12 @@ export type FormatJobEvent = ({
 } | {
     readonly code: string;
     readonly detailOmitted?: boolean;
+    readonly developerDetail?: DeveloperDetailV1;
+    readonly developerDetailOmitted?: boolean;
     readonly diagnostic?: OperationDiagnosticV1;
     readonly jobId: string;
     readonly kind: "failed";
+    readonly origin?: string;
     /**
      * A failed Query that kept partial Run Evidence leaves it claimable (ADR-0181): fetch the result, then its evidence chunks, then acknowledge or discard it.
      */
@@ -1785,7 +1788,7 @@ export type SourceAcceptance = ({
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "StartupAdmissionDiagnosticCode".
  */
-export type StartupAdmissionDiagnosticCode = ("invalidIdentifier" | "descriptionBoundsExceeded" | "missingWorkerArtifact" | "platformMismatch" | "functionOwnerMismatch" | "functionNotProvided" | "incompleteFunctionClosure" | "invalidRecognitionRule" | "recognitionBoundsExceeded" | "missingRecognitionRule" | "workerLaunchFailed" | "workerHelloTimeout" | "workerProtocolFailure" | "workerIdentityMismatch" | "workerShutdownFailure");
+export type StartupAdmissionDiagnosticCode = ("invalidIdentifier" | "descriptionBoundsExceeded" | "missingWorkerArtifact" | "platformMismatch" | "functionOwnerMismatch" | "functionNotProvided" | "incompleteFunctionClosure" | "invalidRecognitionRule" | "recognitionBoundsExceeded" | "missingRecognitionRule" | "workerLaunchFailed" | "workerHelloTimeout" | "workerProtocolFailure" | "workerExited" | "workerIdentityMismatch" | "workerShutdownFailure");
 /**
  * The rule a summary merged its sources by (DataFusion 55.1.0 `MetricValue::aggregate`, over the frozen values).
  *
@@ -1889,6 +1892,8 @@ export type WorkerJobSettingEffectV1 = ("nextJob" | "nextAdmission" | "nextCall"
 export type WorkerJobSettingKindV1 = ("unsignedInteger" | "optionalUnsignedInteger");
 export type WorkerJobSettingScopeV1 = ("openJobs" | "queryJobs" | "generateJobs" | "liveReadJobs" | "allJobs" | "workerAdmission" | "controlCalls" | "bulkCalls");
 export type WorkerJobSettingUnitV1 = ("count" | "mib" | "seconds" | "rows" | "characters");
+export type WorkerLogExportOutcomeV1 = ("saved" | "canceled" | "unavailable" | "failed");
+export type WorkerLogKindV1 = ("confined" | "started" | "startFailed" | "connectionLost" | "exited" | "failure" | "panic");
 export type WorkerRecoveryStateV1 = ("none" | "cleanupPending" | "retryable" | "repairRequired");
 export type WorkspaceRootKind = (("localDirectory" | "objectStore") | "remoteDirectory");
 export type WorkspaceWindowEventKind = ("focused" | "closed");
@@ -1988,6 +1993,9 @@ export interface WireRoots {
     readonly SourceAcceptance: SourceAcceptance;
     readonly WorkbenchStateView: WorkbenchStateView;
     readonly WorkerDescriptionV1: WorkerDescriptionV1;
+    readonly WorkerLogExportOutcomeV1: WorkerLogExportOutcomeV1;
+    readonly WorkerLogReadRequest: WorkerLogReadRequest;
+    readonly WorkerLogWindowV1: WorkerLogWindowV1;
     readonly WorkspaceRootSummary: WorkspaceRootSummary;
     readonly WorkspaceWindowEvent: WorkspaceWindowEvent;
     readonly WorkspaceWindowGeometry: WorkspaceWindowGeometry;
@@ -2431,6 +2439,10 @@ export interface CodeThemeSetting {
     readonly default: CodeTheme;
     readonly modified: boolean;
     readonly value: CodeTheme;
+}
+export interface DeveloperDetailV1 {
+    readonly message: string;
+    readonly truncated: boolean;
 }
 /**
  * Every marker must match; no wildcard, listing or payload read is implied.
@@ -3639,7 +3651,10 @@ export interface OperationDiagnosticV1 {
 export interface OperationFailureV1 {
     readonly code: string;
     readonly detailOmitted: boolean;
+    readonly developerDetail?: DeveloperDetailV1;
+    readonly developerDetailOmitted?: boolean;
     readonly diagnostic?: OperationDiagnosticV1;
+    readonly origin?: string;
     readonly subject: string;
 }
 /**
@@ -5463,6 +5478,35 @@ export interface WorkerJobsProjection {
     readonly unclaimedResultMib: Uint64Setting;
     readonly unclaimedResultSeconds: Uint64Setting;
     readonly unclaimedResults: Uint64Setting;
+}
+export interface WorkerLogReadRequest {
+    readonly afterSequence?: string;
+    readonly attempt?: string;
+    readonly entryReference: string;
+}
+export interface WorkerLogRowV1 {
+    readonly code?: string;
+    readonly developerDetail?: DeveloperDetailV1;
+    readonly hostKillRequested?: boolean;
+    readonly jobId?: string;
+    readonly kind: WorkerLogKindV1;
+    readonly operation?: string;
+    readonly origin?: string;
+    readonly sequence: string;
+    readonly subject?: string;
+}
+export interface WorkerLogWindowV1 {
+    readonly attempt: string;
+    readonly coverageGap: boolean;
+    readonly epochReference?: string;
+    readonly hasMore: boolean;
+    readonly lostRecords: string;
+    readonly nextSequence: string;
+    /**
+     * @maxItems 64
+     */
+    readonly records: readonly WorkerLogRowV1[];
+    readonly transportUnavailable: boolean;
 }
 export interface WorkerOpenReadPolicyV1 {
     readonly evidenceWindowRows: number;

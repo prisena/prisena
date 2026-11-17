@@ -94,6 +94,9 @@ pub fn roots() -> Vec<Root> {
         Root::output::<FormatCapabilityDirectoryV1>(),
         Root::output::<CapabilityDirectoryInvalidationV1>(),
         Root::input::<RetryFormatCapabilityEntryRequest>(),
+        Root::input::<prisena_core::host_api::WorkerLogReadRequest>(),
+        Root::output::<prisena_core::host_api::WorkerLogWindowV1>(),
+        Root::output::<prisena_core::host_api::WorkerLogExportOutcomeV1>(),
         // Workspace Roots, sources, Sessions and generation outputs.
         Root::output::<PickWorkspaceRootResponse>(),
         Root::output::<WorkspaceRootSummary>(),

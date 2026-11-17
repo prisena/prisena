@@ -532,7 +532,7 @@ async fn export_with_token<R: Runtime>(
 }
 /// Retain the selected parent descriptor, create an exclusive 0600 candidate,
 /// sync and atomically replace the selected leaf. RAII cleans every failure.
-fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), ()> {
+pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), ()> {
     if bytes.len() > MAX_EXPORT_BYTES {
         return Err(());
     }

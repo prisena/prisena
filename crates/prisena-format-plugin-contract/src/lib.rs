@@ -235,6 +235,7 @@ pub enum StartupAdmissionDiagnosticCode {
     WorkerLaunchFailed,
     WorkerHelloTimeout,
     WorkerProtocolFailure,
+    WorkerExited,
     WorkerIdentityMismatch,
     WorkerShutdownFailure,
 }

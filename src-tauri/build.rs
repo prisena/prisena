@@ -3,6 +3,28 @@ fn main() {
         "cargo:rustc-env=PRISENA_CAPTURE_PROFILE={}",
         std::env::var("PROFILE").unwrap_or_default()
     );
+    println!("cargo:rerun-if-env-changed=PRISENA_BUILD_CONFIG");
+    let root = std::path::PathBuf::from(
+        std::env::var_os("CARGO_MANIFEST_DIR").expect("manifest directory"),
+    )
+    .join("..");
+    let config = root.join(
+        std::env::var_os("PRISENA_BUILD_CONFIG")
+            .unwrap_or_else(|| "build-configs/default.json".into()),
+    );
+    println!("cargo:rerun-if-changed={}", config.display());
+    let selection: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(config).expect("read the application build configuration"),
+    )
+    .expect("decode the application build configuration");
+    let developer_detail = selection
+        .get("developerDetail")
+        .and_then(serde_json::Value::as_bool)
+        == Some(true);
+    println!(
+        "cargo:rustc-env=PRISENA_DEVELOPER_DETAIL={}",
+        u8::from(developer_detail)
+    );
     // `bun run app:build` bundles the application with the Tauri CLI; the one
     // Worker binary is a sidecar declared only by `tauri.bundle.conf.json`, so
     // ordinary Cargo builds never require a staged sidecar (see docs/BUILD.md).

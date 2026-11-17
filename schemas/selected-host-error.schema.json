@@ -2,6 +2,25 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
   "definitions": {
+    "DeveloperDetailV1": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "pattern": "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f]+$",
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "message",
+        "truncated"
+      ],
+      "type": "object"
+    },
     "OperationDiagnosticV1": {
       "additionalProperties": false,
       "properties": {
@@ -45,8 +64,20 @@
         "detailOmitted": {
           "type": "boolean"
         },
+        "developerDetail": {
+          "$ref": "#/definitions/DeveloperDetailV1"
+        },
+        "developerDetailOmitted": {
+          "type": "boolean"
+        },
         "diagnostic": {
           "$ref": "#/definitions/OperationDiagnosticV1"
+        },
+        "origin": {
+          "maxLength": 160,
+          "minLength": 1,
+          "pattern": "^(crates/|plugins/formats/)([A-Za-z0-9][A-Za-z0-9._+-]*/)*[A-Za-z0-9][A-Za-z0-9._+-]*\\.rs:[1-9][0-9]*:[1-9][0-9]*$",
+          "type": "string"
         },
         "subject": {
           "maxLength": 96,

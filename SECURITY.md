@@ -317,8 +317,10 @@ domain refusals do not. No structured SQL span is exposed.
 separate local failure evidence and a Host-owned Worker Log. The approved
 producer, operation's authority and application configuration govern
 Developer Detail. The plan records when those additions are implemented
-and verified. Product logs carry safe metadata, and exports use a native
-save action and the invoking Window's scope. The Worker's standard streams
+and verified. The product Host removes Developer Detail even if a paired
+development Worker offers it. Worker logs use validated first-party
+metadata and the known Window's accepted Job or Session; the native
+save action exports a single bounded attempt. The Worker's standard streams
 stay on `/dev/null`.
 
 The Host checks native Window ownership, exact epochs and bounded results. It

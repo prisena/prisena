@@ -2,6 +2,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { en } from "../i18n/en";
 import type {
   OperationDiagnosticV1,
+  OperationFailureV1,
   FormatAckDisposition,
   FormatDispatchRequest,
   FormatDispatchResponse,
@@ -192,10 +193,14 @@ export class FormatJobFailure extends Error {
   readonly subject: string | null;
   readonly diagnostic: OperationDiagnosticV1 | undefined;
   readonly detailOmitted: boolean;
+  readonly origin: OperationFailureV1["origin"];
+  readonly developerDetail: OperationFailureV1["developerDetail"];
+  readonly developerDetailOmitted: boolean;
   /** A failed or canceled Query left its partial Run Evidence to claim or discard (ADR-0181). */
   readonly resultAvailable: boolean;
   constructor(jobId: string, state: FormatJobState, code: string | null, subject: string | null = null,
-    diagnostic?: OperationDiagnosticV1, detailOmitted = false, resultAvailable = false) {
+    diagnostic?: OperationDiagnosticV1, detailOmitted = false, resultAvailable = false,
+    evidence: Pick<OperationFailureV1, "origin" | "developerDetail" | "developerDetailOmitted"> = {}) {
     const summary = state === "canceled" ? "The Worker Job was canceled"
       : code === null ? "The Worker Job failed"
       : RESOURCE_FAILURE_MESSAGES.get(code) ?? `The Worker Job failed: ${code}${subject === null ? "" : ` (${subject})`}`;
@@ -208,6 +213,9 @@ export class FormatJobFailure extends Error {
     this.subject = subject;
     this.diagnostic = diagnostic;
     this.detailOmitted = detailOmitted;
+    this.origin = evidence.origin;
+    this.developerDetail = evidence.developerDetail;
+    this.developerDetailOmitted = evidence.developerDetailOmitted === true;
     this.resultAvailable = resultAvailable;
   }
 }
@@ -216,7 +224,7 @@ export class FormatJobFailure extends Error {
 export function formatJobFailureOf(event: Extract<FormatJobEvent, { kind: "failed" | "canceled" }>): FormatJobFailure {
   return event.kind === "failed"
     ? new FormatJobFailure(event.jobId, "failed", event.code, event.subject ?? null,
-      event.diagnostic, event.detailOmitted, event.resultAvailable === true)
+      event.diagnostic, event.detailOmitted, event.resultAvailable === true, event)
     : new FormatJobFailure(event.jobId, "canceled", null, null, undefined, false, event.resultAvailable === true);
 }
 
@@ -224,6 +232,20 @@ const MAX_OPERATION_DIAGNOSTIC_BYTES = 2 * 1024;
 function checkDiagnostic(diagnostic: OperationDiagnosticV1 | undefined, omitted: boolean | undefined): void {
   if (diagnostic && (omitted || utf8ByteLength(diagnostic.message) > MAX_OPERATION_DIAGNOSTIC_BYTES)) {
     throw new WireValidationError("Operation failure", "diagnostic disagrees with its byte bound or omission");
+  }
+}
+function checkFailureEvidence(evidence: Partial<Pick<OperationFailureV1,
+  "diagnostic" | "detailOmitted" | "origin" | "developerDetail" | "developerDetailOmitted">>): void {
+  checkDiagnostic(evidence.diagnostic, evidence.detailOmitted);
+  if (evidence.developerDetail &&
+    (evidence.developerDetailOmitted || utf8ByteLength(evidence.developerDetail.message) > MAX_OPERATION_DIAGNOSTIC_BYTES)) {
+    throw new WireValidationError("Operation failure", "developer detail disagrees with its byte bound or omission");
+  }
+  if (evidence.origin) {
+    const [file, line, column] = evidence.origin.split(":");
+    if (file?.includes("..") || Number(line) > 0xffff_ffff || Number(column) > 0xffff_ffff) {
+      throw new WireValidationError("Operation failure", "invalid source location");
+    }
   }
 }
 function failureMessage(summary: string, diagnostic?: OperationDiagnosticV1, omitted = false): string {
@@ -247,7 +269,7 @@ export function formatHostErrorMessage(error: unknown): string {
   if (text.trimStart().startsWith("{")) {
     try {
       const parsed = validateWire(JSON.parse(text), validateSelectedHostError, "Host error", {
-        check: (value) => { if (value.operationFailure) checkDiagnostic(value.operationFailure.diagnostic, value.operationFailure.detailOmitted); },
+        check: (value) => { if (value.operationFailure) checkFailureEvidence(value.operationFailure); },
       });
       const failure = parsed.operationFailure;
       return failure
@@ -1189,7 +1211,7 @@ function dispatchResponse(raw: unknown): FormatDispatchResponse {
 
 function jobEvent(raw: unknown): FormatJobEvent {
   return validateWire(raw, validateFormatJobEvent, "Job event", {
-    check: (event) => { if (event.kind === "failed") checkDiagnostic(event.diagnostic, event.detailOmitted); },
+    check: (event) => { if (event.kind === "failed") checkFailureEvidence(event); },
   });
 }
 

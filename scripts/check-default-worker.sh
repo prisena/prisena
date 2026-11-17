@@ -98,7 +98,7 @@ for plugin in $plugin_list; do
   selections+=("$plugin" "$plugin,query" "$plugin,generate" "$plugin,query,generate")
 done
 # Development configurations add the Query test controls (`testControls`).
-selections+=("$all_plugins,query,generate" "$all_plugins,query,generate,query-test-controls")
+selections+=("$all_plugins,query,generate" "$all_plugins,query,generate,query-test-controls,developer-detail")
 
 # Workspace format/tests/Clippy run in the standard local checks. This gate
 # adds feature combinations those checks do not compile; Clippy also checks

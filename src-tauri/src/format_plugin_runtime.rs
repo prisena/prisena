@@ -17,6 +17,10 @@ use prisena_format_plugin_host::{
     AvailabilityError, AvailabilityErrorCode, FormatCapabilitySupervisor, ReadyWorker,
     ValidatedOperationSelection,
 };
+
+pub(crate) fn developer_detail_enabled() -> bool {
+    env!("PRISENA_DEVELOPER_DETAIL") == "1"
+}
 use prisena_format_plugin_host::{
     RecognitionOutcome, RecognitionRejectionCode, RecognitionRoot, WorkerDescription,
     describe_worker_binary, worker_executable_beside,
@@ -154,7 +158,10 @@ impl FormatPluginRuntime {
             inner: Arc::new(RuntimeInner {
                 #[cfg(test)]
                 test_worker: None,
-                supervisor: Some(FormatCapabilitySupervisor::new(description)),
+                supervisor: Some(FormatCapabilitySupervisor::with_developer_detail(
+                    description,
+                    developer_detail_enabled(),
+                )),
             }),
         }
     }
@@ -224,6 +231,17 @@ impl FormatPluginRuntime {
 
     fn supervisor(&self) -> Option<&FormatCapabilitySupervisor> {
         self.inner.supervisor.as_ref()
+    }
+
+    pub(crate) fn worker_log_snapshot(
+        &self,
+        entry: &str,
+        attempt: Option<u64>,
+    ) -> Result<Option<prisena_format_plugin_host::WorkerLogSnapshot>, String> {
+        self.supervisor()
+            .ok_or_else(|| "workerLogUnavailable".to_owned())?
+            .worker_log_snapshot(entry, attempt)
+            .map_err(|_| "workerLogUnavailable".to_owned())
     }
 
     /// Object-store recognition from every admitted plugin whose Open accepts

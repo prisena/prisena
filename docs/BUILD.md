@@ -618,6 +618,13 @@ Choose another configuration with
 read; the script also accepts `--config`. Both parse it with the one
 `scripts/build-selection.ts`, so the halves cannot disagree.
 
+The optional boolean `developerDetail` defaults to false. Development
+configurations set it to compile the Worker's `developer-detail` feature.
+Tauri's build script reads the same configuration to select the Host's
+independent Developer Detail policy. The default product omits the field.
+The flag applies to local Open and retained projections even in a build
+without Query.
+
 | Configuration | Selection |
 | --- | --- |
 | `default.json` | `parquet` with Query and Generate: the shipping product |
@@ -830,16 +837,18 @@ Workers that lack this argument reject that launch before Hello.
 
 `crates/prisena-format-plugin-contract/build.rs` computes `PRISENA_BUILD_ID`:
 the first 16 hex digits of a SHA-256 over the relative paths and contents of
-that crate's `Cargo.toml`, `build.rs`, `src/` and `proto/`, plus ADR-0249's
-explicit Reader quote source closure, in sorted order,
-never times or absolute paths. Host and Worker both compile it as `BUILD_ID`,
+that crate's `Cargo.toml`, `build.rs`, `src/` and `proto/` in sorted order,
+never times, build selection flags or absolute paths. Host and Worker both compile it as `BUILD_ID`,
 beside `WORKER_PROTOCOL_VERSION`.
 
 Operation diagnostics ([ADR-0164](decisions/0164-preserve-bounded-operation-diagnostics.md))
 extend the protobuf failure message and generated WebView error types. A proto
 change must preserve the descriptor check in this build script: regenerate with
 the reference protoc 33.4, review its updated `EXPECTED_DESCRIPTOR_SHA256`, then
-run `bun run wire:write`. The native-only Reader range grant/supply adds no
+run `bun run wire:write`. ADR-0294's failure fields require a paired rebuild.
+Build Identity alone does not authorize Developer Detail.
+
+The remote branch's native-only Reader range grant/supply adds no
 WebView DTO or secret field: its private protobuf descriptor is regenerated
 through that same pinned procedure, and both processes require rebuilding.
 The Reader quote closure is enumerated in the build script: non-secret HDFS

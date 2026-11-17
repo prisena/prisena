@@ -95,6 +95,7 @@ pub(crate) struct WorkerLog {
     pub(crate) attempt: u64,
     pub(crate) epoch_reference: OnceLock<String>,
     ended: OnceLock<Instant>,
+    exit: OnceLock<(WorkerExit, bool)>,
     ring: Mutex<Ring>,
     lost: AtomicU64,
     transport_unavailable: AtomicBool,
@@ -106,6 +107,7 @@ impl WorkerLog {
             attempt,
             epoch_reference: OnceLock::new(),
             ended: OnceLock::new(),
+            exit: OnceLock::new(),
             ring: Mutex::default(),
             lost: AtomicU64::new(0),
             transport_unavailable: AtomicBool::new(false),
@@ -128,6 +130,20 @@ impl WorkerLog {
         }
         ring.records.push_back(WorkerLogRecord { sequence, event });
         ring.last_sequence = sequence;
+    }
+
+    pub(crate) fn observe_exit(&self, exit: WorkerExit, host_kill_requested: bool) {
+        let _ = self.exit.set((exit, host_kill_requested));
+        self.record(WorkerLogEvent::Exited {
+            exit,
+            host_kill_requested,
+        });
+    }
+
+    pub(crate) fn unexpected_exit(&self) -> Option<WorkerExit> {
+        self.exit
+            .get()
+            .and_then(|(exit, requested)| (!requested).then_some(*exit))
     }
 
     fn count_loss(&self, count: u64) {

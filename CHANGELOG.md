@@ -12,6 +12,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Carry Failure Origin and separately gated Developer Detail through the
+  Job and retained projection protocol. Add Window-scoped Worker log reads
+  and explicit native export.
+
 - Preserve first-party failure locations and record terminal failures and
   panic observations through a separate Worker log sender. The Worker
   retains selected developer explanations behind its development feature.

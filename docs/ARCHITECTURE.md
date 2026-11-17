@@ -593,6 +593,11 @@ outcome or replays the operation.
 
 Operation failures preserve stable code/subject and optional public diagnostics
 under [ADR-0164](decisions/0164-preserve-bounded-operation-diagnostics.md).
+An observed Failure Origin and independent Developer Detail follow
+[ADR-0294](decisions/0294-own-local-worker-failure-diagnostics.md). Developer
+Detail reaches the Workbench only through the paired development policies and
+known local or source-free authority. The Host projects and exports log records
+against the exact Window, attempt and Job or Session identity.
 The contract crate owns the bounded diagnostic and projection status envelope;
 the shared Query executor classifies safe SQL/schema leaves, and Host admission
 validates them before the generated WebView boundary. Each pushed channel

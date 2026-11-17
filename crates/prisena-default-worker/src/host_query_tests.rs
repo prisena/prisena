@@ -2811,6 +2811,9 @@ fn failed_job_event(
             })
             .and_then(|failure| failure.diagnostic),
         detail_omitted: failure.is_some_and(|failure| failure.detail_omitted),
+        origin: failure.and_then(|failure| failure.origin.clone()),
+        developer_detail: None,
+        developer_detail_omitted: false,
         worker_timing: None,
         result_available: snapshot.result.is_some()
             && snapshot.result_disposition == ResultDisposition::Available as i32,

@@ -517,23 +517,50 @@ impl AdapterFailure {
         self
     }
 
-    fn into_operation_failure(self) -> prisena_format_plugin_contract::OperationFailureV1 {
-        prisena_format_plugin_contract::OperationFailureV1 {
-            code: self.code,
-            subject: self.subject,
-            diagnostic: match self.detail {
-                AdapterDetail::Public {
-                    stage,
-                    message,
-                    truncated,
-                } => Some(prisena_format_plugin_contract::OperationDiagnosticV1 {
+    fn into_operation_failure(
+        self,
+        local_or_source_free: bool,
+    ) -> prisena_format_plugin_contract::OperationFailureV1 {
+        use prisena_format_plugin_contract::{DeveloperDetailV1, OperationDiagnosticV1};
+        let origin = self.origin().map(|origin| origin.to_string());
+        let allow_detail = cfg!(feature = "developer-detail") && local_or_source_free;
+        let (diagnostic, developer_detail) = match self.detail {
+            AdapterDetail::Public {
+                stage,
+                message,
+                truncated,
+            } => (
+                Some(OperationDiagnosticV1 {
                     stage,
                     message: message.into(),
                     truncated,
                 }),
-                _ => None,
-            },
+                None,
+            ),
+            AdapterDetail::DeveloperStatic { message, truncated } if allow_detail => (
+                None,
+                Some(DeveloperDetailV1 {
+                    message: message.to_owned(),
+                    truncated,
+                }),
+            ),
+            AdapterDetail::DeveloperOwned { message, truncated } if allow_detail => (
+                None,
+                Some(DeveloperDetailV1 {
+                    message: message.into(),
+                    truncated,
+                }),
+            ),
+            _ => (None, None),
+        };
+        prisena_format_plugin_contract::OperationFailureV1 {
+            code: self.code,
+            subject: self.subject,
+            diagnostic,
             detail_omitted: false,
+            origin,
+            developer_detail,
+            developer_detail_omitted: false,
         }
     }
 
@@ -544,7 +571,8 @@ impl AdapterFailure {
 }
 
 fn developer_detail_prefix(message: &str) -> Option<(&str, bool)> {
-    let end = message.floor_char_boundary(2 * 1024);
+    let end =
+        message.floor_char_boundary(prisena_format_plugin_contract::MAX_DEVELOPER_DETAIL_BYTES);
     let prefix = &message[..end];
     (!prefix.is_empty()
         && prefix
@@ -3019,18 +3047,19 @@ impl JobRuntime {
         {
             return Err(Status::invalid_argument("invalid projection request"));
         }
-        let (private_request, memory_owner) = {
+        let (private_request, memory_owner, local_source) = {
             let mut state = self.lock()?;
             if state.shutting_down {
                 return Err(Status::unavailable("Worker is shutting down"));
             }
-            if state
+            let Some(session) = state
                 .session_owners
                 .get(&session_id)
-                .is_none_or(|session| !session.claimed)
-            {
+                .filter(|session| session.claimed)
+            else {
                 return Err(Status::not_found("unknown Session"));
-            }
+            };
+            let local_source = session.source.local_form().is_some();
             if state.retained_projection_active >= state.policy.retained_projection_concurrency {
                 return Err(Status::resource_exhausted(
                     "retained projection capacity is full",
@@ -3053,7 +3082,7 @@ impl JobRuntime {
                 .open(cancellation)
                 .map_err(projection_memory_status)?;
             state.retained_projection_active += 1;
-            (private_request, memory_owner)
+            (private_request, memory_owner, local_source)
         };
         let log_scope = crate::failure_reporter::enter_callback(
             prisena_worker_diagnostics::failure_log::FailureScope::Projection(&session_id),
@@ -3077,7 +3106,7 @@ impl JobRuntime {
         self.state_changed.notify_waiters();
         let result = outcome.map_err(|failure| {
             crate::failure_reporter::report_projection_failure(&failure);
-            adapter_status(failure)
+            failure.into_operation_failure(local_source).into_status()
         });
         drop(log_scope);
         let result = result?;
@@ -4696,7 +4725,18 @@ impl JobRuntime {
             &job.declaration.operation_key,
             &failure,
         );
-        job.failure = Some(failure.into_operation_failure().to_wire());
+        let local_or_source_free = job
+            .source
+            .as_ref()
+            .is_some_and(|source| source.local_form().is_some())
+            || (job.source.is_none()
+                && job.class == ScheduleClass::Generate
+                && job.output_authority.is_some());
+        job.failure = Some(
+            failure
+                .into_operation_failure(local_or_source_free)
+                .to_wire(),
+        );
         job.terminal_at = Some(Instant::now());
         state.result_reserved_bytes = state
             .result_reserved_bytes
@@ -5823,10 +5863,6 @@ fn resource_usage(
         reserved,
         limit: Some(limit),
     }
-}
-
-fn adapter_status(failure: AdapterFailure) -> Status {
-    failure.into_operation_failure().into_status()
 }
 
 fn required_id<'a>(value: &'a Option<String>, subject: &str) -> Result<&'a str, Status> {
@@ -8946,7 +8982,7 @@ mod tests {
                             ),
                         ),
                     )
-                    .into_operation_failure()
+                    .into_operation_failure(false)
                     .to_wire()
             }),
             result: Some(ResultData {

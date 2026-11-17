@@ -403,19 +403,26 @@ fn reading_event(job_id: &str, snapshot: &JobSnapshot) -> FormatJobEvent {
         }
         Ok(JobState::Failed) => {
             let failure = snapshot.failure.as_ref();
+            let mut evidence = failure
+                .and_then(|failure| {
+                    prisena_format_plugin_host::contract::OperationFailureV1::from_wire(failure)
+                        .ok()
+                })
+                .unwrap_or_default();
+            if !crate::format_plugin_runtime::developer_detail_enabled() {
+                evidence.clear_developer_detail();
+            }
             return FormatJobEvent::Failed {
                 job_id,
                 code: failure
                     .and_then(|failure| failure.code.clone())
                     .unwrap_or_else(|| "unspecified".to_owned()),
                 subject: failure.and_then(|failure| failure.subject.clone()),
-                diagnostic: failure
-                    .and_then(|failure| {
-                        prisena_format_plugin_host::contract::OperationFailureV1::from_wire(failure)
-                            .ok()
-                    })
-                    .and_then(|failure| failure.diagnostic),
+                diagnostic: evidence.diagnostic,
                 detail_omitted: failure.is_some_and(|failure| failure.detail_omitted),
+                origin: evidence.origin,
+                developer_detail: evidence.developer_detail,
+                developer_detail_omitted: evidence.developer_detail_omitted,
                 worker_timing: worker_timing(snapshot),
                 result_available,
             };
@@ -466,6 +473,9 @@ fn host_failure(job_id: String, error: &SelectedHostError) -> FormatJobEvent {
         subject: (!error.subject.is_empty()).then(|| error.subject.clone()),
         diagnostic: None,
         detail_omitted: false,
+        origin: None,
+        developer_detail: None,
+        developer_detail_omitted: false,
         worker_timing: None,
         // The Host lost the Job: nothing it can claim is left.
         result_available: false,
@@ -754,6 +764,7 @@ mod tests {
                     subject: "/private/source.parquet".into(),
                     diagnostic: None,
                     detail_omitted: false,
+                    ..Default::default()
                 }
                 .to_wire()
             }),
@@ -871,6 +882,7 @@ mod tests {
                 "No field named missing_column.",
             ),
             detail_omitted: false,
+            ..Default::default()
         }
         .to_wire();
         let snapshot = |failure| JobSnapshot {

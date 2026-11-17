@@ -3421,7 +3421,11 @@ python3 scripts/probe-plugin-runtime.py --stages channel --output target/probes/
 [ADR-0164](decisions/0164-preserve-bounded-operation-diagnostics.md) adds public
 detail without changing the meaning of existing failure codes or source fences.
 `OperationFailureV1` carries `code`, `subject`, optional `diagnostic` and
-`detailOmitted`. A diagnostic has a closed `stage` (`planning`, `execution`,
+`detailOmitted`. [ADR-0294](decisions/0294-own-local-worker-failure-diagnostics.md)
+adds optional `origin`, `developerDetail` and `developerDetailOmitted`.
+An origin is a first-party repository-relative source location of at most
+160 ASCII bytes. A missing location stays absent, including on a Host refusal
+without a Worker observation. A diagnostic has a closed `stage` (`planning`, `execution`,
 `projection`), `message` and `truncated`. Its message is at most 2 KiB of UTF-8;
 truncation ends at a character boundary. Controls other than tab, CR and LF
 refuse detail. Omitted detail and present detail cannot coexist.
@@ -3444,13 +3448,20 @@ does not fence the Worker. Both the failed event and the command-error envelope
 use Rust-generated frontend validators plus UTF-8/coherence checks.
 
 Before pushing a snapshot, the Worker measures it against 64 KiB. One that
-does not fit loses its diagnostic detail, with `detailOmitted` set; its code
-and subject stay. If it still does not fit, the channel ends with
+does not fit loses Developer Detail first and sets `developerDetailOmitted`.
+If still oversized it removes the public diagnostic with `detailOmitted` set.
+The original code, subject and observed origin stay. If it still does not fit, the channel ends with
 `ResourceExhausted`; large successful envelopes are not fragmented, so a
 result envelope is held to the budget that keeps its snapshots within the
 message (see [the Job channel](#the-job-channel)).
 The UI marks truncation and omission explicitly; performance logs carry no
 diagnostic message. See [verification](research/plugin-operation-diagnostics-acceptance-20261003.md).
+
+The Worker's compile flag and the actual source grant gate Developer Detail.
+Only known local authority or a source-free Generation qualifies. The Host
+independently requires a development selection and a local-only admitted
+catalog, and strips the developer fields before retaining product snapshots
+or projection errors. Developer Detail is bounded to 2 KiB of UTF-8.
 
 ### Results and acknowledgement
 
@@ -3653,6 +3664,16 @@ observations under the Host's launch attempt. A projection record names the
 Session and operation. Its exact invocation is not identified by the pipe.
 The Worker reports observed sender loss when another frame can be sent and can
 lose queued records at process exit.
+
+`read_worker_log` returns at most 64 rows and 64 KiB of encoded JSON. A cursor
+is specific to the selected launch attempt. A verified exit may appear as a
+`workerExited` diagnostic beside the capability entry's protocol failure.
+Loss or Host cleanup without a prior observed exit leaves the additional
+explanation unavailable. A Job or projection row is visible only to its
+owning Window on the matching Worker Epoch. The Workbench keeps up to 512
+failed Job correlations and 256 KiB of approved details through settlement.
+`export_worker_log` takes one authorized attempt through the native save
+panel and writes at most 1 MiB. Log files are written on explicit export.
 
 With the developer opt-in `PRISENA_TRACE_PLUGIN_PERF`, bounded timing records (no values, SQL or
 paths) cover the WebView stages
