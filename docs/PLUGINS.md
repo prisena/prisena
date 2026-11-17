@@ -4023,6 +4023,12 @@ cargo test -p prisena-plugin-parquet --all-features
 cargo test -p prisena-plugin-csv
 ```
 
+For changes within one plugin's native sources or Host tests, run
+`bun run default-worker:check --plugin <id>` during development. Its four
+Worker selections exercise the plugin with and without Query and Generate.
+Use the [full matrix](BUILD.md#worker-checks-for-one-plugin) for integration,
+including the combined Developer Detail configuration.
+
 ### Host-path tests in a plugin
 
 Put Worker-assembled tests in the plugin's `native/host_tests/` directory.
