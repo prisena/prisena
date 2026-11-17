@@ -120,7 +120,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | A6 | Check for new discarded causes and document diagnosis | none | A3a | implemented and verified |
 | B1 | `prisena-plugin-harness`, extracted from the Worker crate's tests | none | D0 | implemented and verified in all 38 Worker selections |
 | B2 | `prisena-plugin` command line and `bun run plugin` | none | B1, A4 | implemented and verified through confined Workers |
-| B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | CSV, Avro and ORC migrated and verified on macOS |
+| B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | CSV, Avro, ORC and Parquet migrated and verified on macOS |
 | B4a | Per-plugin gate | none | B3 pilot | implemented and verified on macOS |
 | B4b | Development Worker restart with the same admitted catalog | Host lifecycle | A5, B2 | planned |
 | C1 | SDK operation scopes, adopted by CSV and Parquet | SDK interface | A6, B3 through Parquet, B4a | planned |
@@ -619,23 +619,25 @@ metadata Query test joins `metadata_query` under the existing `query` gate.
 | --- | --- | --- | --- |
 | `parquet_document_walk_reaches_page_detail_and_row_group_rows_through_the_host_api` | `document` | — | `prisena-demo.parquet`. Validated landing, Row Group, Column Chunk and Page links lead to live Page detail and three rows in a 500-row Group. |
 | `parquet_schema_catalog_and_field_pages_project_through_the_host_api` | `document` | — | Demo fixture. Schema has 19 tree rows, nested field evidence and links to its Row Group and Column Chunk. Checks the field's final page window and a refused Schema window. |
-| `parquet_rows_windows_annotate_row_and_page_ownership` | `document` | — | Demo fixture. A file window crosses Row Groups, a Column Chunk adds Page and row-position annotations, and the Dictionary Page check validates the typed reason for an unavailable window. |
+| `parquet_rows_windows_annotate_row_and_page_ownership` | `document` | — | Demo fixture. A file window crosses Row Groups and a Column Chunk adds Page and row-position annotations. When the Dictionary Page returns an empty schema and zero rows, the test checks the typed reason. |
 | `parquet_outline_lists_row_groups_column_chunks_and_pages_lazily` | `document` | — | Demo fixture. Deferred Outline reads walk the 12 Row Groups to Chunk and Page entries and load Schema children separately. |
 | `parquet_quick_look_accounts_project_from_the_retained_session` | `document` | — | Demo fixture. A Quick Look block opens the target account with complete coverage and rows. |
 | `parquet_projections_refuse_conflicting_requests` | `document` | — | Demo fixture. A request combining a physical Page selection with Outline and an unknown Row Group request both fail. |
 | `every_window_of_a_page_reads_the_files_own_bytes` | `page_bytes` | — | Generated 12,000-row SNAPPY file. Joins stored windows against the original file and checks the decoded view's length and first window. Invalid grid, view and Page requests fail. |
-| `a_failed_or_canceled_read_leaves_the_session_readable` | `page_bytes` | — | Same generated file. Insufficient decode budget returns `readByteLimit`; stored window reads continue after the failure and canceled Jobs. A late cancel preserves its completed result. |
+| `a_failed_or_canceled_read_leaves_the_session_readable` | `page_bytes` | — | Same generated file. Insufficient decode budget returns `readByteLimit`. Stored window reads continue after the failure and cancel attempts. A late cancel preserves its completed result. |
 | `a_file_changed_after_open_is_not_read` | `page_bytes` | — | Appends to the generated file after Open. The next stored-byte window returns `sourceChanged`. |
 | `parquet_metadata_queries_count_from_the_retained_rows_and_keep_the_revision` | `metadata_query` | `query` | Disposable copy of the demo fixture. Counts 888 Pages using `PlaceholderRowExec`, projects Page and compressed-byte columns, then refuses the changed Revision. |
 
 The conformance driver opens `prisena-demo.parquet` with `parquet.open.v1`.
 The compiled-catalog runner uses the same fixture, routes and decoder
-assertions through the generated `plugin-parquet` entry.
+assertions through the generated `plugin-parquet` entry. The shared runner
+checks `parquet.recognize` as the catalog's Control operation outside the
+Job fixture map.
 
 | Operation | Class and additional gate | Assertion |
 | --- | --- | --- |
 | `parquet.schema.v1` | Retained projection | The Schema tree contains 19 rows including the borough field. |
-| `parquet.row-groups.v1` | Retained projection | First three Groups of 12, the next window and first Outline item. |
+| `parquet.row-groups.v1` | Retained projection | First three Groups of 12, a continuation and the first Outline item. |
 | `parquet.column-chunks.v1` | Retained projection | Three of the first Group's 15 Chunks and its first Outline item. |
 | `parquet.pages.v1` | Retained projection | The vendor ID Chunk and the first Page's deferred detail and Outline references. |
 | `parquet.quick-look.v1` | Retained projection | Target account with 12 rows, 15 columns, cells and a layout. |
@@ -647,9 +649,26 @@ assertions through the generated `plugin-parquet` entry.
 
 The Worker suite owns transport, Query controls and read-only planning,
 resource and preparation fences, process supervision, and the Captured Copy
-authority probe. Its multi-plugin recorder still exercises the Parquet
-recording case. The format-owned `spawned_host::open_through_confined_worker`
-test runs in the Parquet native crate against a built Worker.
+authority probe. The shared probes inspect runtime preparation and result
+ownership, the supervisor's Worker Epoch and Window Job evidence, or the
+connection's preparation boundary before descriptor delivery. The
+multi-plugin recorder owns the Parquet recording case. The format-owned
+`spawned_host::open_through_confined_worker` test runs in the Parquet native
+crate against a built Worker.
+
+On macOS 27.0.1, source `663a3d939` passed all 38
+`bun run default-worker:check` selections, strict Clippy, 22 Parquet native
+tests in each feature mode and 189 SDK tests. The four Parquet Worker
+selections ran nine moved tests without Query and ten with Query. Normalized
+test IDs, outcomes, ignored reasons and expected-panic markers matched the
+B3b baseline, with 3,607 passing Worker observations.
+
+The confined plugin Open passed its decoder refusal, Session claim and
+release checks. The paired Worker group passed all ten tests after supplying
+`PRISENA_RESOURCE_PRESSURE_FIXTURE` to the Sort spill probe. The initial run
+without that input stopped in the spill probe's fixture lookup. Generated
+registration, 2,529 Bun tests, frontend build, the Host graph and the A6 gate
+also passed.
 
 ### B4: the development loop
 
