@@ -59,7 +59,8 @@ fn refusal_failure(error: TableReadRefusal) -> AdapterFailure {
                 ReadByteAxis::Total => "total-bytes",
             },
         ),
-        TableReadRefusal::SourceChanged => AdapterFailure::new("sourceChanged", "hudi-cow"),
+        TableReadRefusal::SourceChanged => AdapterFailure::new("sourceChanged", "hudi-cow")
+            .with_static_developer_detail("The held Hudi member ended before its witnessed length"),
         TableReadRefusal::Funding(_) | TableReadRefusal::ScratchLimit => {
             AdapterFailure::new("hudiQueryBudgetExceeded", "source-storage")
         }
@@ -578,6 +579,9 @@ fn bind_inner(
                 return Err(AdapterFailure::new(
                     "hudiCowRecipeUnavailable",
                     "captured-metadata-only",
+                )
+                .with_static_developer_detail(
+                    "The Hudi Session has metadata without a captured row recipe",
                 ));
             }
             cow_capture::CowScope::Frozen(recipe) if recipe.selected_members.is_empty() => {

@@ -4254,6 +4254,10 @@ Paimon describes classified local Open, retained Raw, held footer, Preview
 and Query refusals. Preview carries the existing static availability reason.
 [Paimon failure evidence](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#a3c-paimon-failure-evidence)
 
+Hudi describes classified local Open, held footer, Preview and Query
+refusals. Raw Properties evidence stays inline in the Open Document.
+[Hudi failure evidence](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#a3c-hudi-failure-evidence)
+
 ### Preserve the cause at the mapping site
 
 Carry the typed error into the adapter's classifier. Keep an existing

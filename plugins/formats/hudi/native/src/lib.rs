@@ -343,7 +343,8 @@ fn request(bytes: &[u8]) -> Result<OpenRequest, AdapterFailure> {
         .find(|byte| !matches!(byte, b' ' | b'\r' | b'\n' | b'\t'))
         != Some(&b'{')
     {
-        return Err(AdapterFailure::new("privateSchemaMismatch", "hudi-open"));
+        return Err(AdapterFailure::new("privateSchemaMismatch", "hudi-open")
+            .with_static_developer_detail("Hudi Open requests must be JSON objects"));
     }
     decode(bytes, "hudi-open")
 }

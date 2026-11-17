@@ -69,6 +69,12 @@ mod duckdb_failure_smoke;
         target_os = "macos"
     ),
     all(
+        feature = "plugin-hudi",
+        feature = "query",
+        feature = "developer-detail",
+        target_os = "macos"
+    ),
+    all(
         feature = "plugin-paimon",
         feature = "query",
         feature = "developer-detail",
@@ -77,6 +83,13 @@ mod duckdb_failure_smoke;
     all(feature = "plugin-duckdb", target_os = "macos")
 ))]
 mod failure_smoke_support;
+#[cfg(all(
+    feature = "plugin-hudi",
+    feature = "query",
+    feature = "developer-detail",
+    target_os = "macos"
+))]
+mod hudi_failure_smoke;
 #[cfg(all(
     feature = "plugin-iceberg",
     feature = "query",
