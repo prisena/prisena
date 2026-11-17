@@ -4094,7 +4094,83 @@ Signing, notarization, distribution, third-party or dynamically installed
 plugins, independent plugin versioning and hostile-code sandboxing are out of
 scope.
 
-## Diagnose authoring failures
+## Diagnose a failing operation
+
+### Find the producer of a failed Open
+
+Use the paired Parquet development selection and the four-byte
+`short-footer.parquet` from the
+[native smoke procedure](LOCAL_ACCEPTANCE.md#workbench-failure-details-and-worker-log).
+After Open fails, expand **Failure details**. The code `parquetCaptureFailed`
+and subject `open` classify the failure. **Failure origin** is the recorded
+`file:line:column` where Rust built the failure. Use the source from the same
+build. In this case the Parquet adapter's Open calls `parquet_open_failure`
+and the development detail says the selected file is too short to contain
+a Parquet footer.
+
+Select **Open Worker log** and check the **Worker Epoch** and the matching
+Job, operation and code. For a retained projection, compare its owning
+Session's Worker Epoch and the recorded operation. For a startup failure,
+open the Status Bar's **Format Workers** panel and select the Worker log
+for the launch attempt. **Export log…** saves the selected attempt's bounded
+records. An expired attempt, loss marker or unavailable log channel limits
+the records you can correlate. A standalone origin identifies a mapping
+site. The retained input and any approved explanation are the evidence for
+investigating the underlying cause.
+
+Run the same short-footer case and two other failures through a confined
+Worker from the repository root:
+
+```sh
+PRISENA_BUILD_CONFIG=build-configs/parquet-development.json bun run worker:build
+cargo test --locked -p prisena-default-worker --lib \
+  --no-default-features --features plugin-parquet,query,developer-detail \
+  host_query_tests::spawned_worker::spawned_worker_logs_failed_jobs_and_projections_with_real_origins \
+  -- --ignored --exact
+```
+
+The test creates and removes its own short-footer fixture. It checks the
+Open, a retained projection with an invalid limit, and a SQL execution
+failure for the matching attempt, operation, and origin. The App separately
+shows these fields through the Workbench. The CLI is tracked in
+[Stage B2](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#b2-the-command-line).
+
+### Preserve the cause at the mapping site
+
+Carry the typed error into the adapter's classifier. Keep an existing
+source or budget failure when it owns the reason for the refusal. Use an
+approved public diagnostic for its defined stage. Use
+`with_static_developer_detail` for an approved fixed explanation, or
+`with_developer_detail` when the bounded, producer-selected local text and
+its allocation are eligible. An adapter can forward a typed failure as
+well as classify an error variant. A wrapper that constructs a failure
+can use `#[track_caller]` to attribute it to the mapping site. Source
+authority, build selection, and the limits in
+[Operation failures](#operation-failures) govern both text fields.
+
+Run `bun run failure-causes:check` after changing a mapper.
+`verify-local.sh` runs it before the build. It checks syntax in the native
+plugin modules, shared Worker, Host, runtime and SDK. It recognizes
+`map_err`, `match` and `if let` error bindings and arguments forwarded to
+helpers it can resolve by Rust module or associated-function path. It counts
+lexical uses of a binding. Expanded macros, unresolved aliases, dynamic
+dispatch and complete data flow require code review. The scan excludes
+test-only items and generated source.
+
+The [exception ledger](../tools/failure-causes/baseline.tsv) identifies
+one site per row by repository-relative file, qualified symbol and
+tokenized source and mapping. Line shifts and comments keep that identity.
+Duplicates require separate rows. A removed or relocated site produces a
+stale entry. If a move keeps the same behavior, map the old row to the new
+one in review. Prefer carrying the cause. When intentional, document a
+public classification (`classification`), a cancellation
+(`cancellation`), or a funded path's fixed refusal (`funded-static`).
+`legacy` records the existing producer audit queue. Adding or removing an
+unrelated entry cannot satisfy another site. To inspect source locations
+and the two expressions, use
+`cargo run --locked -p prisena-failure-causes -- inspect`.
+
+### Build and startup symptoms
 
 | Failure | Action |
 | --- | --- |

@@ -31,6 +31,7 @@ members = [
     "plugins/formats/*/native",
     "plugins/formats/*/wire",
     "src-tauri",
+    "tools/failure-causes",
 ]
 resolver = "2"
 # Keep any future throwaway route evaluation under spikes/ outside the
