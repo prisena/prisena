@@ -79,6 +79,7 @@ prisena-avro = { path = "../prisena-avro", features = ["test-support"] }
 # edges exist only for tests; the Worker's normal graph stays host-free.
 prisena-core = { path = "../prisena-core" }
 prisena-format-plugin-host = { path = "../prisena-format-plugin-host" }
+prisena-plugin-harness = { path = "../prisena-plugin-harness" }
 prisena-plugin-sdk = { path = "../prisena-plugin-sdk", features = ["test-support"] }
 # The Query runtime probes bind a written Parquet file by its URL.
 url = "2.5.8"

@@ -78,6 +78,7 @@ pub struct GrpcWorkerRuntime {
     config: GrpcWorkerRuntimeConfig,
     policy: JobRuntimePolicy,
     adapter: Arc<dyn FormatWorkerAdapter>,
+    shutdown: CancellationToken,
 }
 
 struct ObservedUnixStream {
@@ -225,6 +226,7 @@ impl GrpcWorkerRuntime {
             config,
             policy,
             adapter,
+            shutdown: CancellationToken::new(),
         })
     }
 
@@ -240,6 +242,13 @@ impl GrpcWorkerRuntime {
 
     pub fn with_descriptor_lane(mut self, lane: StdUnixDatagram) -> Self {
         self.descriptors = Some(lane);
+        self
+    }
+
+    /// Allow an in-process owner to stop the server even if its Host refuses
+    /// the connection before either RPC lane reaches Hello.
+    pub fn with_shutdown(mut self, shutdown: CancellationToken) -> Self {
+        self.shutdown = shutdown;
         self
     }
 
@@ -269,7 +278,7 @@ impl GrpcWorkerRuntime {
             .map_err(|_| GrpcRuntimeError::InvalidConfiguration)?;
         let bulk =
             UnixStream::from_std(self.bulk).map_err(|_| GrpcRuntimeError::InvalidConfiguration)?;
-        let shutdown = CancellationToken::new();
+        let shutdown = self.shutdown;
         let lane_shutdown = shutdown.clone();
         tokio::spawn(async move {
             lane_shutdown.cancelled().await;

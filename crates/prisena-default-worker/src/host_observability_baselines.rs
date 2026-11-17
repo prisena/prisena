@@ -13,6 +13,7 @@ use prisena_format_plugin_contract::{QuerySettingValueV1, default_query_settings
 use prisena_model::document::OpenDocumentResultV1;
 use std::collections::BTreeMap;
 use std::sync::{Condvar, Mutex};
+use std::thread::JoinHandle;
 #[derive(Default)]
 struct PumpState {
     active: bool,

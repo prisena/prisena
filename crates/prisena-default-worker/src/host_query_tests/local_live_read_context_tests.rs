@@ -937,7 +937,7 @@ fn actual_local_callback_errors_panic_planning_and_cancel_join_before_next_job()
         let hosted = local_hosted(&probe);
         let session = open(&hosted, &source);
         let other = hosted
-            ._process
+            .process
             .create_workbench("local-next-window")
             .unwrap();
         let other_session = open_other_table(&other, &source);

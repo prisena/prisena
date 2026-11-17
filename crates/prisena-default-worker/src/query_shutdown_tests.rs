@@ -267,7 +267,7 @@ fn query_success_failure_cancel_and_owner_close_drain_before_terminal_and_next_p
         });
         let _release = ReleaseOnDrop(Arc::clone(&control));
         let session = hosted.open_demo();
-        let other = hosted._process.create_workbench("other-window").unwrap();
+        let other = hosted.process.create_workbench("other-window").unwrap();
         let next_session = open_in(
             &other,
             "parquet.open.v1",

@@ -722,7 +722,7 @@ fn binding_error_panic_cancel_and_planning_failure_stop_then_join_actual_runtime
         let hosted = hosted(&probe);
         let session = hosted.open_demo();
         let other = hosted
-            ._process
+            .process
             .create_workbench("preparation-next-window")
             .unwrap();
         let next_session = open_in(

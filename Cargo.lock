@@ -5304,6 +5304,7 @@ dependencies = [
  "prisena-plugin-csv",
  "prisena-plugin-delta",
  "prisena-plugin-duckdb",
+ "prisena-plugin-harness",
  "prisena-plugin-hudi",
  "prisena-plugin-iceberg",
  "prisena-plugin-orc",
@@ -5624,6 +5625,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "prisena-plugin-harness"
+version = "0.1.0"
+dependencies = [
+ "prisena-core",
+ "prisena-format-plugin-contract",
+ "prisena-format-plugin-host",
+ "prisena-format-worker-runtime",
+ "prisena-plugin-sdk",
+ "serde_json",
+ "tokio-util",
+]
+
+[[package]]
 name = "prisena-plugin-hudi"
 version = "0.1.0"
 dependencies = [
@@ -5744,6 +5758,7 @@ dependencies = [
  "prisena-generator",
  "prisena-model",
  "prisena-parquet",
+ "prisena-plugin-harness",
  "prisena-plugin-parquet-wire",
  "prisena-plugin-sdk",
  "serde",

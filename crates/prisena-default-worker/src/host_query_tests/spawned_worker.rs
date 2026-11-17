@@ -35,18 +35,12 @@ use prisena_format_plugin_contract::{
 };
 use prisena_format_plugin_host::{
     FormatCapabilitySupervisor, HostJobRequest, ReadyWorker, RecognitionOutcome, RecognitionRoot,
-    WorkerExit, WorkerFailureScope, WorkerLogEvent, describe_worker_binary,
+    WorkerExit, WorkerFailureScope, WorkerLogEvent,
 };
 
-use super::*;
+use prisena_plugin_harness::SpawnedWorker;
 
-/// The Host supervision behind one spawned [`HostedPlugin`].
-pub(super) struct SpawnedWorker {
-    pub(super) supervisor: FormatCapabilitySupervisor,
-    open_operation: String,
-    entry_reference: String,
-    epoch_reference: String,
-}
+use super::*;
 
 /// Tests that spawn a Worker run one at a time: the loss test kills the one
 /// Worker child of this test process.
@@ -96,78 +90,25 @@ impl HostedPlugin {
     }
 
     fn spawn_with_detail(plugin_id: &str, developer_detail: bool) -> Self {
-        let description = describe_worker_binary(&worker_binary(), &native_platform());
-        assert!(description.is_usable(), "{}", description.message());
-        let supervisor =
-            FormatCapabilitySupervisor::with_developer_detail(description, developer_detail);
-        let provider = plugin_provider_id(plugin_id);
-        let directory = supervisor.read_directory().unwrap();
-        let implementations = directory
-            .implementations
-            .iter()
-            .filter(|implementation| implementation.worker_group_id == provider)
-            .collect::<Vec<_>>();
-        let open_operation = implementations
-            .iter()
-            .find(|implementation| implementation.class == OperationClassV1::Open)
-            .unwrap_or_else(|| panic!("the binary does not compile `{plugin_id}`"))
-            .operation_key
-            .clone();
-        let functions = implementations
-            .iter()
-            .map(|implementation| implementation.function_id.clone())
-            .collect();
-        let live_reads = implementations
-            .iter()
-            .filter(|implementation| implementation.class == OperationClassV1::LiveRead)
-            .map(|implementation| implementation.function_id.clone())
-            .collect();
-        let ready = acquire(&supervisor, &open_operation);
-        let process = Arc::new(ProcessWorkbenchRuntime::new(Arc::new(
-            FormatWorkerRegistry::default(),
-        )));
-        register(&process, &ready);
-        let workbench = process.create_workbench("window-spawned").unwrap();
-        Self {
-            workbench,
-            functions,
-            live_reads,
-            connection: Arc::clone(&ready.connection),
-            runtime: None,
-            _process: process,
-            spawned: Some(SpawnedWorker {
-                supervisor,
-                open_operation,
-                entry_reference: ready.entry_reference,
-                epoch_reference: ready.epoch_reference,
-            }),
-        }
+        Self(
+            HostedWorker::spawn(
+                &worker_binary(),
+                &native_platform(),
+                plugin_id,
+                developer_detail,
+            )
+            .unwrap(),
+        )
     }
 
     fn spawned(&self) -> &SpawnedWorker {
-        self.spawned.as_ref().expect("a spawned Worker")
+        self.0.spawned().expect("a spawned Worker")
     }
 }
 
 /// The first authorized request starts the entry's process; wait for its Hello.
 fn acquire(supervisor: &FormatCapabilitySupervisor, operation_key: &str) -> ReadyWorker {
-    let selection = supervisor.resolve_operation(operation_key).unwrap();
-    let request = supervisor
-        .begin_validated_operation_request(&selection, "window-spawned")
-        .unwrap();
-    supervisor.wait_for_request(&request).unwrap()
-}
-
-fn register(process: &ProcessWorkbenchRuntime, ready: &ReadyWorker) {
-    process
-        .worker_registry()
-        .register_connection(
-            ready.worker_group_id.clone(),
-            ready.entry_reference.clone(),
-            ready.epoch_reference.clone(),
-            Arc::clone(&ready.connection),
-        )
-        .unwrap();
+    prisena_plugin_harness::acquire(supervisor, operation_key, "window-spawned").unwrap()
 }
 
 fn directory_entry(spawned: &SpawnedWorker) -> WorkerCapabilityEntryV1 {
@@ -796,30 +737,26 @@ fn spawned_worker_generates_into_the_directory_the_host_delivered() {
         .unwrap();
     let request =
         serde_json::json!({"scaleFactor": "0.001", "tables": ["region"], "formats": ["parquet"]});
-    let sequence = hosted
-        .workbench
-        .prepare_generation(
+    let result = hosted
+        .0
+        .generate(
             &generate,
             "spawned-generation",
             &prisena_core::SelectedGenerationDestination::Selected {
                 directory_id: destination.directory_id,
             },
             "generated",
-            PrivateFormatPayload::new(serde_json::to_vec(&request).unwrap()).unwrap(),
-            HostedPlugin::policy(),
+            &serde_json::to_vec(&request).unwrap(),
+            |result| {
+                result
+                    .generation_result
+                    .ok_or(HarnessError::InvalidReply("Generation envelope"))
+            },
         )
-        .unwrap();
-    let job = hosted.workbench.submit_prepared(sequence).unwrap();
-    let snapshot = hosted.wait_terminal(&job);
-    assert_eq!(state(&snapshot), JobState::Succeeded, "{snapshot:?}");
-    let result = hosted.workbench.fetch_result(&job).unwrap().unwrap();
-    let receipt = hosted
-        .workbench
-        .accept_decoded_result(&job, result.reference)
         .unwrap();
     // The Worker wrote beneath the directory descriptor the Host delivered
     // and renamed its staging tree into place: one child, nothing beside it.
-    let published = receipt.published_generation.unwrap();
+    let published = result.receipt.published_generation.unwrap();
     assert_eq!(published.total_rows, 5);
     let output = hosted
         .workbench
@@ -1169,8 +1106,8 @@ fn spawned_worker_loss_fences_its_epoch_and_retry_rebinds_nothing() {
             .unwrap()
             .is_none()
     );
-    register(&hosted._process, &ready);
-    hosted.connection = Arc::clone(&ready.connection);
+    prisena_plugin_harness::register(&hosted.process, &ready).unwrap();
+    hosted.0.connection = Arc::clone(&ready.connection);
     let replacement = worker_children(&worker_binary());
     assert_eq!(replacement.len(), 1);
     assert_ne!(replacement[0], children[0]);
@@ -1371,8 +1308,8 @@ fn spawned_worker_loss_does_not_poison_subsequent_capture_generations() {
         )
         .unwrap();
     let ready = acquire(&spawned.supervisor, &spawned.open_operation);
-    register(&hosted._process, &ready);
-    hosted.connection = Arc::clone(&ready.connection);
+    prisena_plugin_harness::register(&hosted.process, &ready).unwrap();
+    hosted.0.connection = Arc::clone(&ready.connection);
     let later = begin(&recorder);
     let reopened = hosted.open_demo();
     assert_eq!(

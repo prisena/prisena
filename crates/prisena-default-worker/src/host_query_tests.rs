@@ -15,26 +15,22 @@
 //! helpers a selection does not exercise stay unused there.
 #![allow(dead_code)]
 
-use std::os::unix::net::UnixStream;
+use std::ops::Deref;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use datafusion::arrow::record_batch::RecordBatch;
-use prisena_core::{
-    FormatJobTarget, FormatWorkerRegistry, LocalSourceSelection, PrivateFormatPayload,
-    ProcessWorkbenchRuntime, Workbench,
-};
+use prisena_core::{FormatJobTarget, LocalSourceSelection, PrivateFormatPayload, Workbench};
 use prisena_format_plugin_contract::grpc_wire::{JobSnapshot, JobState};
-use prisena_format_plugin_contract::{
-    WorkerJobSettingsV1, WorkerOpenReadPolicyV1, managed_operation_protocol_policy_v1,
+// Several feature-gated probes use the policy types through this module.
+#[allow(unused_imports)]
+use prisena_format_plugin_contract::{WorkerJobSettingsV1, WorkerOpenReadPolicyV1};
+use prisena_format_plugin_host::FrozenHostJobPolicy;
+use prisena_plugin_harness::{
+    ClaimedQuery, HarnessError, HostedWorker, decode_frame, read_evidence, segment_records, state,
 };
-use prisena_format_plugin_host::{FrozenHostJobPolicy, WorkerConnection, WorkerConnectionConfig};
-use prisena_format_worker_runtime::{
-    GrpcRuntimeError, GrpcWorkerRuntime, GrpcWorkerRuntimeConfig, JobRuntimePolicy,
-};
-use prisena_plugin_sdk::tabular_frame::{QUERY_RUN_RESULT_SCHEMA, decode_frame};
+use prisena_plugin_sdk::tabular_frame::QUERY_RUN_RESULT_SCHEMA;
 
 use crate::{compiled_plugins, native_platform};
 
@@ -122,18 +118,15 @@ mod observability_baselines;
 #[path = "host_query_tests/funded_source_fence_tests.rs"]
 mod funded_source_fences;
 
-/// One compiled plugin served in-process and registered with a Host.
-struct HostedPlugin {
-    workbench: Workbench,
-    /// The Functions the plugin's catalog declares.
-    functions: Vec<String>,
-    /// The Functions the catalog declares as live reads.
-    live_reads: Vec<String>,
-    connection: Arc<WorkerConnection>,
-    runtime: Option<JoinHandle<Result<(), GrpcRuntimeError>>>,
-    _process: Arc<ProcessWorkbenchRuntime>,
-    /// The Host supervision of a spawned Worker process, instead of `runtime`.
-    spawned: Option<spawned_worker::SpawnedWorker>,
+/// Keep the real Worker assembly and format-specific conveniences here.
+struct HostedPlugin(HostedWorker);
+
+impl Deref for HostedPlugin {
+    type Target = HostedWorker;
+
+    fn deref(&self) -> &HostedWorker {
+        &self.0
+    }
 }
 
 impl HostedPlugin {
@@ -201,106 +194,20 @@ impl HostedPlugin {
         host_catalog: Option<prisena_format_plugin_contract::OperationCatalogV1>,
         runtime_adapter: Arc<dyn prisena_format_worker_runtime::FormatWorkerAdapter>,
     ) -> Self {
-        let catalog = assembly.catalog().operation_catalog().clone();
-        let functions = catalog
-            .operations
-            .iter()
-            .map(|operation| operation.function_id.clone())
-            .collect::<Vec<_>>();
-        let live_reads = catalog
-            .operations
-            .iter()
-            .filter(|operation| {
-                operation.class == prisena_format_plugin_contract::OperationClassV1::LiveRead
-            })
-            .map(|operation| operation.function_id.clone())
-            .collect::<Vec<_>>();
-        let launch_nonce = "e".repeat(64);
-        let process_epoch = format!("epoch-e2e-{plugin_id}");
-        let (host_control, worker_control) = UnixStream::pair().unwrap();
-        let (host_bulk, worker_bulk) = UnixStream::pair().unwrap();
-        let (host_descriptors, worker_descriptors) =
-            std::os::unix::net::UnixDatagram::pair().unwrap();
-        let runtime = GrpcWorkerRuntime::with_adapter(
-            worker_control,
-            worker_bulk,
-            GrpcWorkerRuntimeConfig {
-                operation_contract: catalog.operation_contract.clone(),
-                operation_catalog: catalog.clone(),
-                worker_group_id: worker_group_id.clone(),
-                launch_nonce: launch_nonce.clone(),
-                process_epoch: process_epoch.clone(),
-                connection_epoch: 1,
-            },
-            JobRuntimePolicy::default(),
-            runtime_adapter,
-        )
-        .unwrap()
-        .with_descriptor_lane(worker_descriptors);
-        let runtime = std::thread::spawn(move || {
-            let result = runtime.run();
-            if let Err(error) = &result {
-                eprintln!("actual test Worker runtime failed: {error:?}");
-            }
-            result
-        });
-        let catalog = host_catalog.unwrap_or(catalog);
-        let connection = Arc::new(
-            WorkerConnection::connect(
-                host_control,
-                host_bulk,
-                WorkerConnectionConfig {
-                    operation_contract: catalog.operation_contract.clone(),
-                    selected_function_ids: catalog
-                        .operations
-                        .iter()
-                        .map(|operation| operation.function_id.clone())
-                        .collect(),
-                    operation_catalog: catalog,
-                    launch_nonce,
-                    process_epoch: process_epoch.clone(),
-                    connection_epoch: 1,
-                    policy: managed_operation_protocol_policy_v1(),
-                },
+        Self(
+            HostedWorker::in_process_with_host_catalog(
+                plugin_id,
+                worker_group_id,
+                assembly.catalog().operation_catalog().clone(),
+                runtime_adapter,
+                host_catalog,
             )
             .unwrap(),
-        );
-        connection.attach_descriptor_lane(host_descriptors);
-        let registry = Arc::new(FormatWorkerRegistry::default());
-        registry
-            .register_connection(
-                worker_group_id,
-                format!("entry-e2e-{plugin_id}"),
-                process_epoch,
-                Arc::clone(&connection),
-            )
-            .unwrap();
-        let process = Arc::new(ProcessWorkbenchRuntime::new(registry));
-        let workbench = process.create_workbench("window-e2e").unwrap();
-        Self {
-            workbench,
-            functions,
-            live_reads,
-            connection,
-            runtime: Some(runtime),
-            _process: process,
-            spawned: None,
-        }
-    }
-
-    fn describes_function(&self, function_id: &str) -> bool {
-        self.functions
-            .iter()
-            .any(|function| function == function_id)
+        )
     }
 
     fn policy() -> FrozenHostJobPolicy {
-        FrozenHostJobPolicy::new(
-            0,
-            WorkerJobSettingsV1::default(),
-            WorkerOpenReadPolicyV1::default(),
-        )
-        .unwrap()
+        HostedWorker::policy()
     }
 
     /// Open the demo fixture and claim its Session; returns the Session Handle.
@@ -333,37 +240,13 @@ impl HostedPlugin {
         root: &std::path::Path,
         payload: &[u8],
     ) -> Result<(String, Vec<u8>), Box<JobSnapshot>> {
-        self.workbench
-            .accept_local_source(
-                open_operation,
-                "open-table-root",
-                LocalSourceSelection::TableRoot(root),
-            )
-            .unwrap();
-        let job = self
-            .workbench
-            .submit_job(
-                open_operation,
-                &FormatJobTarget::Opening {
-                    open_request_id: "open-table-root".into(),
-                },
-                PrivateFormatPayload::new(payload.to_vec()).unwrap(),
-                Self::policy(),
-            )
-            .unwrap();
-        let terminal = self.wait_terminal(&job);
-        if state(&terminal) != JobState::Succeeded {
-            return Err(Box::new(terminal));
-        }
-        let result = self.workbench.fetch_result(&job).unwrap().unwrap();
-        let session = self
-            .workbench
-            .accept_decoded_result(&job, terminal.result.unwrap())
-            .unwrap()
-            .attachment
-            .unwrap()
-            .session_handle;
-        Ok((session, result.private_result))
+        terminal_failure(self.0.open_table_root(
+            open_operation,
+            "open-table-root",
+            root,
+            payload,
+            Ok,
+        ))
     }
 
     fn submit_query(&self, session_handle: &str, sql: &str) -> String {
@@ -382,20 +265,8 @@ impl HostedPlugin {
         sql: &str,
         runtime_metrics: &str,
     ) -> String {
-        self.workbench
-            .submit_session_query(
-                function_id,
-                session_handle,
-                PrivateFormatPayload::new(
-                    serde_json::to_vec(&serde_json::json!({
-                        "sql": sql,
-                        "captureProfile": { "runtimeMetrics": runtime_metrics },
-                    }))
-                    .unwrap(),
-                )
-                .unwrap(),
-                Self::policy(),
-            )
+        self.0
+            .submit_query(function_id, session_handle, sql, runtime_metrics)
             .unwrap()
     }
 
@@ -436,48 +307,27 @@ impl HostedPlugin {
     /// does: its Results frame, every chunk of its segment, one
     /// acknowledgement.
     fn claim_succeeded_query(&self, job_id: &str) -> ClaimedQuery {
-        let snapshot = self.wait_terminal(job_id);
-        assert_eq!(state(&snapshot), JobState::Succeeded, "{snapshot:?}");
-        let result = self.workbench.fetch_result(job_id).unwrap().unwrap();
-        let worker_job_id = result
-            .reference
-            .job
-            .as_ref()
-            .and_then(|job| job.job_id.clone())
-            .expect("a result names its Worker Job");
-        let (envelope, segment) = run_evidence_segment(self, job_id);
-        self.workbench
-            .accept_decoded_result(job_id, snapshot.result.unwrap())
-            .unwrap();
-        ClaimedQuery {
-            frame: result.private_result,
-            worker_job_id,
-            envelope,
-            segment,
-        }
+        self.0.claim_query(job_id, Ok).unwrap()
     }
 
     fn function_query(&self, function_id: &str, session_handle: &str, sql: &str) -> Vec<u8> {
         let job_id = self.submit_function_query(function_id, session_handle, sql);
-        let snapshot = self.wait_terminal(&job_id);
-        assert_eq!(state(&snapshot), JobState::Succeeded, "{snapshot:?}");
-        let result = self.workbench.fetch_result(&job_id).unwrap().unwrap();
-        let envelope = result
-            .query_run
-            .clone()
-            .expect("a Query publishes its Run envelope");
-        assert_eq!(
-            envelope
-                .result_coverage
-                .as_ref()
-                .map(|coverage| coverage.result_payload_bytes),
-            Some(result.private_result.len() as u64)
-        );
-        // Receipt re-validates the Run envelope against the Host's Job record.
-        self.workbench
-            .accept_decoded_result(&job_id, snapshot.result.unwrap())
-            .unwrap();
-        result.private_result
+        self.0
+            .claim(&job_id, |result| {
+                let envelope = result
+                    .query_run
+                    .expect("a Query publishes its Run envelope");
+                assert_eq!(
+                    envelope
+                        .result_coverage
+                        .as_ref()
+                        .map(|coverage| coverage.result_payload_bytes),
+                    Some(result.private_result.len() as u64),
+                );
+                Ok(result.private_result)
+            })
+            .unwrap()
+            .payload
     }
 
     /// One Parquet Preview window of a `rows` block's scope.
@@ -505,7 +355,7 @@ impl HostedPlugin {
     ) -> serde_json::Value {
         let key = format!("{}.v1", operation.function_id);
         let request = serde_json::to_vec(&operation.request).unwrap();
-        if self.live_reads.contains(&operation.function_id) {
+        if self.is_live_read(&operation.function_id) {
             let bytes = self
                 .live_read(&key, session_handle, operation.request.clone())
                 .unwrap_or_else(|snapshot| panic!("{key} failed: {snapshot:?}"));
@@ -523,39 +373,15 @@ impl HostedPlugin {
         session_handle: &str,
         request: serde_json::Value,
     ) -> Result<Vec<u8>, Box<JobSnapshot>> {
-        let job_id = self
-            .workbench
-            .submit_job(
-                operation,
-                &FormatJobTarget::Session {
-                    session_handle: session_handle.into(),
-                },
-                PrivateFormatPayload::new(serde_json::to_vec(&request).unwrap()).unwrap(),
-                Self::policy(),
-            )
-            .unwrap();
-        let snapshot = self.wait_terminal(&job_id);
-        if state(&snapshot) != JobState::Succeeded {
-            return Err(Box::new(snapshot));
-        }
-        let result = self.workbench.fetch_result(&job_id).unwrap().unwrap();
-        self.workbench
-            .accept_decoded_result(&job_id, snapshot.result.unwrap())
-            .unwrap();
-        Ok(result.private_result)
+        let request = serde_json::to_vec(&request).unwrap();
+        terminal_failure(self.0.live_read(operation, session_handle, &request, Ok))
     }
 
     /// One retained projection's private JSON.
     fn project(&self, operation: &str, session_handle: &str, request: &[u8]) -> serde_json::Value {
-        let payload = self
-            .workbench
-            .project_retained(
-                operation,
-                session_handle,
-                PrivateFormatPayload::new(request.to_vec()).unwrap(),
-            )
-            .unwrap();
-        serde_json::from_slice(payload.as_bytes()).unwrap()
+        self.0
+            .project_json(operation, session_handle, request)
+            .unwrap()
     }
 
     fn wait_terminal(&self, job_id: &str) -> JobSnapshot {
@@ -582,40 +408,22 @@ fn open_in(
     path: &std::path::Path,
     payload: &[u8],
 ) -> Result<(String, Vec<u8>), Box<JobSnapshot>> {
-    workbench
-        .accept_local_source(
-            open_operation,
-            open_request_id,
-            LocalSourceSelection::StandaloneFile(path),
-        )
-        .unwrap();
-    let job_id = workbench
-        .submit_job(
-            open_operation,
-            &FormatJobTarget::Opening {
-                open_request_id: open_request_id.into(),
-            },
-            PrivateFormatPayload::new(payload.to_vec()).unwrap(),
-            HostedPlugin::policy(),
-        )
-        .unwrap();
-    let snapshot = wait_for_in(workbench, &job_id, |snapshot| {
-        matches!(
-            state(snapshot),
-            JobState::Succeeded | JobState::Failed | JobState::Canceled
-        )
-    });
-    if state(&snapshot) != JobState::Succeeded {
-        return Err(Box::new(snapshot));
+    terminal_failure(prisena_plugin_harness::open(
+        workbench,
+        open_operation,
+        open_request_id,
+        LocalSourceSelection::StandaloneFile(path),
+        payload,
+        Ok,
+    ))
+}
+
+fn terminal_failure<T>(result: Result<T, HarnessError>) -> Result<T, Box<JobSnapshot>> {
+    match result {
+        Ok(value) => Ok(value),
+        Err(HarnessError::Terminal { snapshot, .. }) => Err(snapshot),
+        Err(error) => panic!("{error}"),
     }
-    let result = workbench.fetch_result(&job_id).unwrap().unwrap();
-    let session = workbench
-        .accept_decoded_result(&job_id, snapshot.result.unwrap())
-        .unwrap()
-        .attachment
-        .expect("the Open attaches its Session")
-        .session_handle;
-    Ok((session, result.private_result))
 }
 
 fn wait_for_in(
@@ -623,31 +431,7 @@ fn wait_for_in(
     job_id: &str,
     reached: impl Fn(&JobSnapshot) -> bool,
 ) -> JobSnapshot {
-    let deadline = Instant::now() + Duration::from_secs(60);
-    loop {
-        let snapshot = workbench.poll_job(job_id).unwrap().unwrap();
-        if reached(&snapshot) {
-            return snapshot;
-        }
-        assert!(Instant::now() < deadline, "Job {job_id} did not progress");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
-
-impl Drop for HostedPlugin {
-    fn drop(&mut self) {
-        self.workbench.fence();
-        let _ = self.workbench.shutdown();
-        if let Some(spawned) = self.spawned.take() {
-            // Application exit: drain both lanes, send Shutdown, reap the group.
-            spawned.supervisor.shutdown();
-            return;
-        }
-        let _ = self.connection.shutdown();
-        if let Some(runtime) = self.runtime.take() {
-            let _ = runtime.join();
-        }
-    }
+    prisena_plugin_harness::wait_for(workbench, job_id, reached).unwrap()
 }
 
 fn demo_fixture() -> PathBuf {
@@ -685,10 +469,6 @@ fn failure_code(snapshot: &JobSnapshot) -> Option<String> {
         .failure
         .as_ref()
         .and_then(|failure| failure.code.clone())
-}
-
-fn state(snapshot: &JobSnapshot) -> JobState {
-    JobState::try_from(snapshot.state).unwrap_or(JobState::Unspecified)
 }
 
 fn rows(batches: &[RecordBatch]) -> usize {
@@ -736,40 +516,6 @@ fn parquet_query_runs_through_the_host_api_and_returns_arrow_rows() {
     select_five_rows("parquet");
 }
 
-/// One Query's Results frame, Run envelope and Run Evidence segment, as
-/// the WebView receives them.
-struct ClaimedQuery {
-    frame: Vec<u8>,
-    /// The Worker-local Job identity the result's envelope states.
-    worker_job_id: String,
-    envelope: prisena_format_plugin_contract::QueryRunEnvelopeV1,
-    /// The segment's chunks, joined in order.
-    segment: Vec<u8>,
-}
-
-impl ClaimedQuery {
-    fn records(&self) -> Vec<serde_json::Value> {
-        segment_records(&self.segment)
-    }
-
-    /// The segment's four plan phases, in order.
-    fn plan_phases(&self) -> Vec<serde_json::Value> {
-        self.records()
-            .into_iter()
-            .filter(|record| record["record"] == "planPhase")
-            .map(|record| record["artifact"].clone())
-            .collect()
-    }
-}
-
-fn segment_records(bytes: &[u8]) -> Vec<serde_json::Value> {
-    bytes
-        .split(|byte| *byte == b'\n')
-        .filter(|line| !line.is_empty())
-        .map(|line| serde_json::from_slice(line).unwrap())
-        .collect()
-}
-
 /// Fetch a fetched result's Run Evidence segment chunk by chunk, as the
 /// WebView does, and return its bytes with the envelope that states them.
 fn run_evidence_segment(
@@ -786,18 +532,7 @@ fn workbench_evidence_segment(
 ) -> (prisena_format_plugin_contract::QueryRunEnvelopeV1, Vec<u8>) {
     let result = workbench.fetch_result(job_id).unwrap().unwrap();
     let envelope = result.query_run.expect("a Query states its Run envelope");
-    let segment = envelope.evidence_segment.clone();
-    let mut bytes = Vec::new();
-    for ordinal in 0..segment.chunks {
-        let chunk = workbench
-            .fetch_evidence_chunk(job_id, ordinal)
-            .unwrap()
-            .expect("each chunk is fetched once, in order");
-        assert_eq!(chunk.ordinal, ordinal);
-        assert_eq!(chunk.final_chunk, ordinal + 1 == segment.chunks);
-        bytes.extend(chunk.bytes);
-    }
-    assert_eq!(bytes.len() as u64, segment.bytes);
+    let bytes = read_evidence(workbench, job_id, &envelope.evidence_segment).unwrap();
     (envelope, bytes)
 }
 

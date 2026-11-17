@@ -200,7 +200,7 @@ fn query(hosted: &HostedPlugin, session: &str, sql: &str, retained_rows: u64) ->
     // These cases change retained rows (100 -> 2 -> 100). As in Settings,
     // transport and acknowledge the actual values before freezing this Job;
     // an invented future revision cannot authorize a normal Query submission.
-    let registry = hosted._process.worker_registry();
+    let registry = hosted.process.worker_registry();
     let previous = registry.worker_policy_status().unwrap();
     let revision = previous.committed_revision.checked_add(1).unwrap();
     registry

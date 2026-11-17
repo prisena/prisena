@@ -205,7 +205,7 @@ fn retained_executed_hash_join_fails_epoch_instead_of_publishing_a_success_or_re
     });
     let session = hosted.open_demo();
     let other = hosted
-        ._process
+        .process
         .create_workbench("resource-next-window")
         .unwrap();
     let next_session = open_in(

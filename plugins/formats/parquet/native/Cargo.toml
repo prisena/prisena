@@ -29,4 +29,5 @@ serde_json = "1"
 tokio.workspace = true
 
 [dev-dependencies]
+prisena-plugin-harness = { path = "../../../../crates/prisena-plugin-harness" }
 prisena-plugin-sdk = { path = "../../../../crates/prisena-plugin-sdk", features = ["test-support"] }

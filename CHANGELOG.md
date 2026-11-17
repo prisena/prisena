@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Run plugin Host-path tests through a shared development harness for a
+  locally assembled adapter or an explicitly selected confined Worker.
+
 - Check new cause-discarding sites during local verification and document
   tracing a failing operation from the Workbench to its Worker and Rust producer.
 

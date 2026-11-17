@@ -86,7 +86,7 @@ worker_tree="$(
   cargo tree --locked -p prisena-default-worker --no-default-features \
     --features "$all_plugins,query,generate" --edges normal,build --prefix none
 )"
-forbidden='^(prisena-core|prisena-format-plugin-host|tauri)( |$)'
+forbidden='^(prisena-core|prisena-format-plugin-host|prisena-plugin-harness|tauri)( |$)'
 if grep -Eq "$forbidden" <<<"$worker_tree"; then
   printf '%s\n' "default Worker graph reaches a host, shell, or external adapter owner:" >&2
   grep -E "$forbidden" <<<"$worker_tree" >&2
