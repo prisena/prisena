@@ -4057,6 +4057,12 @@ conformance cases. Its native-capacity test mutex also serializes the Worker
 row probes that inject or inspect runtime behavior.
 [DuckDB Host-path tests](../plugins/formats/duckdb/native/host_tests/)
 
+Paimon's ordinary Open, file Preview, held-footer, Query and conformance
+cases share their fixture and receipt helpers with the Worker probes.
+Ordinary Query tests can inspect the real ledger from the assembled Worker.
+Probes that inject runtime behavior or supervise confined processes live with
+the Worker. [Paimon Host-path tests](../plugins/formats/paimon/native/host_tests/)
+
 `prisena-plugin-harness` serves the assembled runtime adapter over real
 control, bulk and descriptor lanes in-process. The default Worker composes
 the catalog, shared Query service and funded callbacks before handing the

@@ -731,6 +731,65 @@ exercised both branches of the optional driver contract using a synthetic
 target flag. Generated registration, all 2,530 Bun tests, frontend build,
 Host graph and A6 gate passed.
 
+#### B3e: Paimon
+
+[#1005](https://github.com/prisena/prisena/issues/1005) adds the generated
+`plugin-paimon` test entry. The normalized IDs use the function names below.
+The old prefix `host_query_tests::paimon_documents` becomes
+`plugin_host_tests::plugin_paimon` for the migrated tests. Root cases join
+`document`. The file Preview, footer and ordinary Query cases keep their
+module names. `query_tests::metadata_table_tests` becomes
+`metadata_table_tests`. Query and metadata-table cases keep the `query` gate.
+
+| Normalized ID | Module | Fixture and assertion |
+| --- | --- | --- |
+| `paimon_real_jobs_capture_metadata_and_advertise_finite_append_queries` | `document` | Standard append, PK MOR and DV. Checks selected Snapshots, active files, Query columns and metadata pages. |
+| `paimon_fixed_snapshot_ignores_stale_hints_and_unreferenced_new_schemas` | `document` | Standard append with a stale latest hint and unreferenced Schema 9. The Revision and selected Snapshot 2 and Schema 0 agree across Opens. |
+| `paimon_retained_pages_need_no_source_and_malformed_selected_latest_never_falls_back` | `document` | Retained Files survives deleted manifests. A malformed selected Snapshot fails a later Open without a result. |
+| `paimon_required_member_change_after_covered_preparation_refuses_publication` | `document` | The adapter fence observer rewrites selected Snapshot 2 after preparation. Open fails `sourceChanged` and publishes no result. |
+| `paimon_empty_without_snapshot_is_a_separate_recipe_and_selected_symlinks_refuse` | `document` | No-Snapshot append has absent Snapshot and zero files. A symlinked selected Schema fails Open. |
+| `paimon_append_rows_name_their_files_and_each_files_page_reads_its_own` | `file_preview_tests` | Partitioned append. Whole-table rows name their four files. Each file window matches the selected rows and annotation. An unknown entry refuses and the same Session recovers. |
+| `paimon_primary_key_rows_stay_whole_table` | `file_preview_tests` | Standard PK MOR. The merged Preview has no file annotations; a file page offers no rows and a file request refuses. |
+| `paimon_file_preview_follows_its_source` | `file_preview_tests` | Append. A changed held data file refuses the file window; fresh Open reads it again. |
+| `paimon_held_footers_read_only_metadata_of_every_held_file_and_lead_back_to_it` | `footer_host_tests` | Standard append, MOR and DV. Reads each held footer's metadata without data bytes and checks navigation, real Task/account retirement and FD bounds. |
+| `paimon_held_footer_refusals_fail_alone_and_the_same_session_recovers` | `footer_host_tests` | Append. Bad selectors, a foreign Revision, schema mismatches and a released Session refuse. Valid reads recover after each active-Session failure. |
+| `paimon_held_footer_refuses_a_changed_file_or_required_member_and_a_new_open_recovers` | `footer_host_tests` | Append. Changed held data and metadata Required members refuse; fresh Open reads a valid footer. |
+| `paimon_held_footer_cancel_has_no_result_and_the_same_session_recovers` | `footer_host_tests` | Append. A paused actual footer Job cancels without output and releases its funded observations before another read. |
+| `paimon_query_actual_jobs_preserve_append_duplicates_and_fresh_sql_semantics` | `query_tests` | Standard append. Ordinary Queries retain duplicates and verify count, filter, projection, joins and fresh results. |
+| `paimon_query_actual_jobs_cover_real_empty_extrema_id_order_and_manifest_partition_values` | `query_tests` | Official append-read oracle with empty, empty-commit, append and partitioned tables. Reordered declared IDs and a disposable physical partition mutation exercise manifest values. |
+| `paimon_query_normal_factory_merges_mor_and_applies_dv_before_sql` | `query_tests` | Standard PK MOR and DV with their oracle. Normal factory SQL observes merged rows for projection, filtering, limit and count. |
+| `paimon_query_unsupported_pk_profiles_refuse_rows_without_losing_inspection` | `query_tests` | MOR and DV set `partial-update`; Query refuses rows and retained Files still projects. |
+| `paimon_query_required_data_change_and_replacement_refuse_but_pages_and_worker_recover` | `query_tests` | Append data mutation and replacement refuse Query. Retained Files agree, and fresh Open on the same Worker counts four rows. |
+| `paimon_query_selected_data_symlink_aborts_open_instead_of_falling_back_to_metadata` | `query_tests` | A symlinked selected Parquet member fails Open with no result. Fresh append Open and Query recover. |
+| `paimon_metadata_tables_state_the_retained_recipe_beside_data_and_retire_their_payments` | `metadata_table_tests` | Append and MOR. The four metadata tables match retained declarations and Query evidence, including the UTC timestamp type and ledger retirement. |
+| `paimon_metadata_tables_follow_data_source_changes_and_refused_rows` | `metadata_table_tests` | Metadata Query refuses changed Required data and recovers after a fresh Open. A refused PK row scope publishes no metadata Query tables. |
+
+The driver opens `paimon-standard-v1/append` through `paimon.open.v1` and
+supplies the existing cases below. The shared catalog test checks Recognition
+separately as the Control operation.
+
+| Operation | Class and additional gate | Assertion |
+| --- | --- | --- |
+| `paimon.page.v1` | Retained projection | Schema field link, both active files and Snapshot, manifests, index and Raw pages. |
+| `paimon.physical.v1` | Live read | Follows one held-file footer link and observes two rows, one Row Group, metadata bytes and zero data bytes. |
+| `paimon.preview.v1` | Live read | Offset 0, limit 100, four rows and the original duplicate append row. |
+| `paimon.query.v1` | Engine execution, `query` | Counts four rows of `data` and reads `snapshots`, `schemas`, `manifests` and `files`. |
+
+The 37 retained tests keep their Worker IDs and original feature, target and
+ignore gates. They include the isolated resource/runtime cases below.
+
+| Worker cases | Count and gate | Evidence they own |
+| --- | --- | --- |
+| Confined metadata navigation | 1, ignored | Real Supervisor, descriptor admission and the process surviving recovery. |
+| Query module root | 6, `query`, including one ignored | Injected actual Task, cancellation, final Required fence, native result encoding, shared read-only guard and confined Query lifecycle. |
+| FD probes | 2, `query`, macOS | Actual kernel descriptor peaks, source-gate cancellation, unwind and recovery. |
+| PK Query and its boundary modules | 24, `query` | Instrumented merge with original P/W and actual Task, literal rows, DV and logical/empty boundaries, terminal failures and alias retirement. |
+| Instrumented Preview | 4, `query` | Actual Preview profile, source Job observations, cancellation and Required fences. |
+
+The ordinary Query tests inspect the existing assembled Query ledger. They
+share fixture and receipt helpers with the private observers. The
+multi-plugin Browser Mock recorder owns the recording path.
+
 ### B4: the development loop
 
 #### B4a: checks for one plugin

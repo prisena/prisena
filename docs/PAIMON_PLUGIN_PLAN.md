@@ -74,8 +74,12 @@ lockfile until that choice is recorded.
 - `plugins/formats/paimon/plugin.json`, its SDK-based `native/` crate and
   optional `i18n/` catalog are the plugin. Add the Worker's optional dependency
   and `plugin-paimon` feature, a development build configuration, generated
-  registration and conformance fixtures. Declare only implemented capabilities.
-  Shared Host/Workbench code remains format generic.
+  registration and conformance fixtures. The plugin test entry owns ordinary
+  Host-path cases. The Worker owns probes that instrument Task and original
+  P/W lifetime or inspect a supervised process.
+  [Test ownership and mapping](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#b3e-paimon)
+  Declare only implemented capabilities. Shared Host/Workbench code remains
+  format generic.
 - Discover the current Snapshot first, then capture its exact referenced
   Schema and complete manifest-list/manifest closure. An empty table with no
   Snapshot needs a separate valid metadata/zero-row recipe. Never select a

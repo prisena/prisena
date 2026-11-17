@@ -2,19 +2,21 @@
 //! whole table's rows name their data files, each file's page offers its own
 //! rows, and the Preview reads that file alone. A primary-key merge stays
 //! whole-table.
-use super::*;
 use datafusion::arrow::util::display::array_value_to_string;
-use prisena_model::document::{DocumentRowsAnnotation, DocumentRowsHeaderV1};
+use prisena_model::document::{
+    Block, DocumentRowsAnnotation, DocumentRowsHeaderV1, LinkTarget, Page, Value,
+};
+use prisena_plugin_harness::decode_frame;
+use serde_json::json;
+
+use crate::host_query_tests::plugin_test_support::{HostedPlugin, failure_code};
+
+use super::fixtures::{Source, open, projected};
 
 const PREVIEW: &str = "paimon.preview.v1";
 
 fn hosted() -> HostedPlugin {
-    let plugin = compiled_plugins()
-        .into_iter()
-        .find(|plugin| plugin.id() == "paimon")
-        .unwrap();
-    let assembly = plugin.assemble(&native_platform()).unwrap();
-    HostedPlugin::serve("paimon", plugin.provider_id(), assembly, None)
+    HostedPlugin::start("paimon")
 }
 /// One Preview's validated header and its rows, each cell as text.
 fn preview(

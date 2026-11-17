@@ -2,10 +2,20 @@
 //! (ADR-0234): read from the retained inspection with no source read, paid
 //! from the Query's exact P, stated by Open and named by the Run. Every
 //! `claimed` statement also checks the Query ledger drained to zero.
-use super::*;
-use datafusion::arrow::array::{TimestampMillisecondArray, UInt64Array};
-use datafusion::arrow::datatypes::TimeUnit;
+use datafusion::arrow::array::{
+    Array, Int64Array, StringArray, TimestampMillisecondArray, UInt64Array,
+};
+use datafusion::arrow::datatypes::{DataType, TimeUnit};
+use datafusion::arrow::record_batch::RecordBatch;
+use prisena_format_plugin_contract::grpc_wire::JobState;
 use prisena_model::document::{Block, Page, Value};
+use prisena_plugin_harness::{decode_frame, state};
+use serde_json::{Value as JsonValue, json};
+
+use crate::host_query_tests::plugin_test_support::failure_code;
+
+use super::fixtures::{Source, open, projected, value};
+use super::query_fixtures::{claimed, data_files, hosted, no_results, result_rows, zero};
 
 /// The texts of one column of a page's listing table, in its order.
 fn listed(page: &Page, column: &str) -> Vec<String> {

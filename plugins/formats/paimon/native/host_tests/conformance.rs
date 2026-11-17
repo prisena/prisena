@@ -1,0 +1,229 @@
+use prisena_format_plugin_contract::{OperationClassV1, OperationDeclarationV1};
+use prisena_model::document::{Block, DocumentPageResultV1, Value};
+use prisena_plugin_harness::decode_frame;
+use serde_json::json;
+
+#[cfg(feature = "query")]
+use crate::host_query_tests::plugin_test_support::query_count;
+use crate::host_query_tests::plugin_test_support::{Driver, HostedPlugin, case, page, read};
+
+pub(crate) fn driver() -> Driver {
+    use OperationClassV1::{LiveRead, RetainedProjection};
+    Driver {
+        source: "paimon-standard-v1/append",
+        rows: 4,
+        open: "paimon.open.v1",
+        query_tables: &["snapshots", "schemas", "manifests", "files"],
+        cases: vec![
+            case("paimon.page.v1", RetainedProjection, paimon_page),
+            case("paimon.physical.v1", LiveRead, paimon_held_footer),
+            case("paimon.preview.v1", LiveRead, paimon_rows),
+            #[cfg(feature = "query")]
+            case(
+                "paimon.query.v1",
+                OperationClassV1::EngineExecution,
+                query_count,
+            ),
+        ],
+    }
+}
+
+fn paimon_rows(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    use datafusion::arrow::array::{Int32Array, StringArray};
+    use prisena_model::document::DocumentRowsHeaderV1;
+
+    read(
+        hosted,
+        session,
+        operation,
+        json!({"request":{},"offset":0,"limit":100}),
+        |bytes| {
+            let (header, schema, batches) = decode_frame(bytes);
+            let header: DocumentRowsHeaderV1 = serde_json::from_value(header).unwrap();
+            header.validate().unwrap();
+            assert_eq!(
+                (
+                    header.offset,
+                    header.limit,
+                    header.total,
+                    header.retained_rows
+                ),
+                (0, 100, Some(4), 4)
+            );
+            assert_eq!(schema.fields().len(), 2);
+            let mut actual: Vec<_> = batches
+                .iter()
+                .flat_map(|batch| {
+                    let ids = batch
+                        .column(0)
+                        .as_any()
+                        .downcast_ref::<Int32Array>()
+                        .unwrap();
+                    let values = batch
+                        .column(1)
+                        .as_any()
+                        .downcast_ref::<StringArray>()
+                        .unwrap();
+                    (0..batch.num_rows())
+                        .map(|n| (ids.value(n), values.value(n).to_owned()))
+                        .collect::<Vec<_>>()
+                })
+                .collect();
+            actual.sort();
+            assert_eq!(
+                actual,
+                vec![
+                    (1, "a".into()),
+                    (2, "b".into()),
+                    (2, "b".into()),
+                    (3, "c".into())
+                ]
+            );
+        },
+    );
+}
+
+/// A held data file's footer, from the link on its Data file page.
+fn paimon_held_footer(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    use prisena_model::document::LinkTarget;
+    let files: DocumentPageResultV1 = serde_json::from_value(hosted.project(
+        "paimon.page.v1",
+        session,
+        br#"{"section":"files"}"#,
+    ))
+    .unwrap();
+    let record = files
+        .page
+        .blocks
+        .iter()
+        .find_map(|block| match block {
+            Block::Table { rows, .. } => rows.first().and_then(|row| match row.first() {
+                Some(Value::Link {
+                    target: LinkTarget::DeferredPage { page },
+                    ..
+                }) => Some(page.load.request.clone()),
+                _ => None,
+            }),
+            _ => None,
+        })
+        .unwrap();
+    let detail: DocumentPageResultV1 = serde_json::from_value(hosted.project(
+        "paimon.page.v1",
+        session,
+        &serde_json::to_vec(&record).unwrap(),
+    ))
+    .unwrap();
+    let footer = detail
+        .page
+        .actions
+        .iter()
+        .find_map(|action| match action {
+            Value::Link {
+                label,
+                target: LinkTarget::DeferredPage { page },
+                ..
+            } if label == "Parquet footer" => Some(page.as_ref().clone()),
+            _ => None,
+        })
+        .unwrap();
+    let result = page(
+        hosted,
+        session,
+        operation,
+        footer.load.request.clone(),
+        &footer.id,
+    );
+    let value = |label: &str| {
+        result
+            .blocks
+            .iter()
+            .find_map(|block| match block {
+                Block::KeyValues { rows, .. } => rows
+                    .iter()
+                    .find(|row| row.label == label)
+                    .map(|row| &row.value),
+                _ => None,
+            })
+            .unwrap()
+    };
+    // Each of the append table's two files holds two of its four rows.
+    assert_eq!(value("Rows"), &Value::count(2));
+    assert!(matches!(value("Row Groups"), Value::Link { label, .. } if label == "1"));
+    assert!(matches!(value("Metadata bytes read"), Value::Bytes { value, .. } if *value > 0));
+    assert_eq!(value("Data bytes read"), &Value::bytes(0));
+}
+
+fn paimon_page(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    let schemas = page(
+        hosted,
+        session,
+        operation,
+        json!({"section":"schema"}),
+        "paimon-schema",
+    );
+    let declared = schemas
+        .blocks
+        .iter()
+        .find_map(|block| match block {
+            Block::Table { rows, .. } => rows.iter().flatten().find_map(|value| match value {
+                Value::Link {
+                    target: prisena_model::document::LinkTarget::DeferredPage { page },
+                    ..
+                } => Some(page.as_ref()),
+                _ => None,
+            }),
+            _ => None,
+        })
+        .unwrap();
+    let schema = page(
+        hosted,
+        session,
+        operation,
+        declared.load.request.clone(),
+        &declared.id,
+    );
+    assert!(schema.blocks.iter().any(|block| {
+        match block {
+            Block::Table { rows, .. } => rows.iter().any(|row| row.contains(&Value::text("value"))),
+            Block::TreeTable { rows, .. } => rows
+                .iter()
+                .any(|row| row.cells.contains(&Value::text("value"))),
+            _ => false,
+        }
+    }));
+    let files = page(
+        hosted,
+        session,
+        operation,
+        json!({"section":"files"}),
+        "paimon-files",
+    );
+    assert!(files.blocks.iter().any(|block| matches!(block,
+        Block::Table { total: Some(2), rows, .. } if rows.len() == 2
+    )));
+    for section in ["snapshot", "manifests", "index", "raw"] {
+        let expected = format!("paimon-{section}");
+        page(
+            hosted,
+            session,
+            operation,
+            json!({"section":section}),
+            &expected,
+        );
+    }
+}
