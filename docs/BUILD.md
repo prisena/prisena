@@ -358,12 +358,14 @@ backend for P/W admission.
 
 ### Optional local context Snapshot component
 
-On macOS, the Worker library's `plugin-parquet,query` selection runs the
-30 shared Snapshot tests. Adding `plugin-delta` enables 59 more
-source and account probes. D6 assigns both cohorts to the shared Worker
-test tree. [Compiled entry and test inventory](../crates/prisena-default-worker/src/host_query_tests/snapshot_candidate/README.md)
+On macOS, the Worker library's `plugin-parquet,query` selection registers
+30 shared Snapshot tests. Adding `plugin-delta` enables 59 more source and
+account probes. Use macOS arm64 for the commands below. The positive
+allocation Layout cases require that architecture. D6 assigns both
+cohorts to the shared Worker test tree.
+[Compiled entry and test inventory](../crates/prisena-default-worker/src/host_query_tests/snapshot_candidate/README.md)
 
-Run the shared cohort from the repository root using the existing command:
+From the repository root, run the existing shared-cohort command.
 
 ```sh
 cargo +1.98.1 test -p prisena-default-worker --lib --locked --offline -j 1 \
@@ -372,7 +374,7 @@ cargo +1.98.1 test -p prisena-default-worker --lib --locked --offline -j 1 \
   -- --test-threads=1 --nocapture
 ```
 
-Run the full Snapshot test tree with the Delta branches enabled:
+The second command enables the Delta branches.
 
 ```sh
 cargo +1.98.1 test -p prisena-default-worker --lib --locked --offline -j 6 \

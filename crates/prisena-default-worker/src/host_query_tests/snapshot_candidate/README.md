@@ -1,11 +1,12 @@
 # Shared Worker Snapshot tests
 
 D6 retains this directory under the existing Worker test entry for
-[#1007](https://github.com/prisena/prisena/issues/1007). The tests share
-the actual Host Job, Session and Task, a requested-Layout tracer and
-original source and account fences. The Delta-specific branches use that
-same setup. Keeping the tree together preserves the source, account and
-last-Drop observations and their test IDs.
+[#1007](https://github.com/prisena/prisena/issues/1007). The tree contains
+pure quote and guard checks and probes that share the actual Host Job,
+Session and Task, a requested-Layout tracer and original source and account
+fences. The Delta-specific branches use that same setup. Keeping the tree
+together preserves the source, account and last-Drop observations and their
+test IDs.
 
 ## Compiled entry and feature coverage
 
@@ -13,11 +14,12 @@ The Worker library includes `host_query_tests` only for tests. On macOS,
 `plugin-parquet,query` enables `funded_source_fences`, which includes
 `local_live_read_context` and then `snapshot_clone_candidate`.
 The reconciled-provider subtree under `logical_quote_candidate_tests`
-also requires `plugin-delta`. Both active cohorts use regular `#[test]`
-registration and execute without ignored tests.
+also requires `plugin-delta`. Both cohorts use regular `#[test]`
+registration. The positive Layout witnesses require a macOS arm64 build
+and run without ignored tests in that cohort.
 [Outer gate](../../host_query_tests.rs) · [Source fences](../funded_source_fence_tests.rs) · [Local context](../local_live_read_context_tests.rs)
 
-| macOS Worker library features | Snapshot tests |
+| macOS Worker library features | Registered Snapshot tests |
 | --- | --- |
 | `plugin-parquet,query` | 30 shared tests |
 | `plugin-parquet,plugin-delta,query` | The same 30 plus 59 Delta-specific tests |
@@ -43,11 +45,11 @@ filter. [Snapshot commands](../../../../../docs/BUILD.md#optional-local-context-
   describe that experiment. Current source-account obligations follow the
   table-format guide. [Logical quote](logical_quote.rs) · [Source-account scope](../../../../../docs/TABLE_FORMAT_PLUGIN_PLAN.md#source-account-scope-clarified-2026-10-26)
 
-The older Snapshot18, artifact events and native existing-caller checks
-stay bound to their recorded sources. Their one-time measurements supply
-historical evidence. The partial quotes remain test scaffolding and
-ADR-0206 retains its Proposed status.
-[Historical execution and artifacts](../../../../../docs/research/local-live-read-context-snapshot-proof-20261024.md) · [ADR-0206](../../../../../docs/decisions/0206-lend-one-actual-local-live-read-engine-context.md)
+The older Snapshot18, logical/origin measurements, artifact events and
+native existing-caller checks stay bound to their recorded sources.
+The partial quotes remain test scaffolding and ADR-0206 retains its
+Proposed status.
+[Snapshot execution and artifacts](../../../../../docs/research/local-live-read-context-snapshot-proof-20261024.md) · [Logical and origin evidence](../../../../../docs/research/delta-logical-origin-components-20261025.md) · [ADR-0206](../../../../../docs/decisions/0206-lend-one-actual-local-live-read-engine-context.md)
 
 ## Test inventory
 

@@ -898,10 +898,10 @@ passed.
 #### B3g: Snapshot test ownership
 
 [#1007](https://github.com/prisena/prisena/issues/1007) records the decision
-to keep the existing Snapshot test tree in the Worker. Its 89 tests use
-the actual Host context, original source and account observations, and
-one requested-Layout tracer. The 59 Delta-specific cases call the same
-private test machinery. Two Iceberg held-footer probes use the tracer in
+to keep the existing Snapshot test tree in the Worker. Its 89 tests include
+pure quote and guard checks and probes of the actual Host context, original
+source and account observations. The Delta-specific subtree uses that same
+private harness. Two Iceberg held-footer probes use the tree's tracer in
 the five-format Query selection. The [inventory](../crates/prisena-default-worker/src/host_query_tests/snapshot_candidate/README.md)
 assigns each test to its original ID and explains its gate and evidence.
 
@@ -910,6 +910,30 @@ and last-Drop checks. The older artifact measurements and native
 compatibility results keep their original source labels. The Snapshot
 quotes remain test mechanisms under proposed ADR-0206. Delta's plugin
 test migration follows this ownership boundary.
+
+On macOS 27.0.1 arm64 at source `706dbeeca`, both
+[Snapshot commands](BUILD.md#optional-local-context-snapshot-component)
+passed with 30 shared and 89 Delta-enabled tests, with zero failures or
+ignored tests. The listed IDs match the preceding B3f full matrix in
+both selections. Listing the same filter under `plugin-parquet` or
+`plugin-delta,query` produced zero tests.
+
+The cross-format caller gate passed two tests in this configuration.
+
+```sh
+cargo +1.98.1 test -p prisena-default-worker --lib --locked --offline -j 6 \
+  --no-default-features \
+  --features plugin-parquet,plugin-orc,plugin-avro,plugin-delta,plugin-iceberg,query -- \
+  all_five_actual_model_constructors_fit_their_own_original_paid_request_families \
+  constructor_observation_panic_disarms_allocator_and_preserves_actual_job_failure \
+  --test-threads=1
+```
+
+Strict `cargo +1.98.1 clippy -p prisena-default-worker --all-targets --locked
+--offline -j 6 --no-default-features --features <selection> -- -D warnings`
+passed for both Snapshot selections and the five-format selection above.
+Rust format, generated plugin registration, local links and diff checks
+passed. The Rust edits affect only test comments.
 
 ### B4: the development loop
 
