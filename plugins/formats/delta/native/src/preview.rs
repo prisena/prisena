@@ -61,7 +61,8 @@ pub(crate) fn execute(
         .ok_or_else(|| refused("window"))?;
     let session = adapter.sessions.owned(id, Some(owner), "delta-preview")?;
     if let Some(reason) = session.row_sources.refusal() {
-        return Err(AdapterFailure::new("deltaRowsUnsupported", reason));
+        return Err(AdapterFailure::new("deltaRowsUnsupported", reason)
+            .with_static_developer_detail(crate::row_source::UNADMITTED_DETAIL));
     }
     let authority = job.source.as_ref().ok_or_else(|| refused("source"))?;
     if authority.is_remote()

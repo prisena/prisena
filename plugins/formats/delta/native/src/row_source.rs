@@ -62,6 +62,9 @@ pub(super) struct BoundSources {
     pub metadata: Vec<RecipeMember>,
     pub deletion_vectors: Vec<BoundDv>,
 }
+pub(super) const UNADMITTED_DETAIL: &str =
+    "This Delta Session has no admitted source for logical rows";
+
 pub(super) enum RowSources {
     NotRequested,
     Unadmitted {

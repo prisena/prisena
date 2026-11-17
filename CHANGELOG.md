@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add static development failure detail to classified Delta Open, retained
+  Raw, held-footer, Preview and Query refusals.
+
 - Move Iceberg's Complete capture, ordinary metadata, Rows, held-footer and
   conformance tests into the plugin. Resolve every plugin's operation
   conformance driver through generated registration.

@@ -44,11 +44,24 @@ use super::*;
 
 #[cfg(feature = "plugin-avro")]
 mod avro_failure_smoke;
+#[cfg(all(
+    feature = "plugin-delta",
+    feature = "query",
+    feature = "developer-detail",
+    target_os = "macos"
+))]
+mod delta_failure_smoke;
 #[cfg(all(feature = "plugin-duckdb", target_os = "macos"))]
 mod duckdb_failure_smoke;
 #[cfg(any(
     feature = "plugin-avro",
     feature = "plugin-orc",
+    all(
+        feature = "plugin-delta",
+        feature = "query",
+        feature = "developer-detail",
+        target_os = "macos"
+    ),
     all(feature = "plugin-duckdb", target_os = "macos")
 ))]
 mod failure_smoke_support;

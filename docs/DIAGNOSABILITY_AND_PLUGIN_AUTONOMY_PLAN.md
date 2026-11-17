@@ -114,7 +114,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | A2 | Worker Log transport, ring, exit status | paired private launch | D0 | implemented and verified on macOS |
 | A3a | Failure Origin, approved causes, panic and terminal failure records for Parquet, CSV and shared Query | runtime only | A2 | implemented and verified on macOS |
 | A3b | Extend approved causes to ORC, Avro and DuckDB | runtime only | A3a, A6 | implemented and verified through confined Workers |
-| A3c | Extend approved causes to the table formats | runtime only | A3a, A6 | planned |
+| A3c | Extend approved causes to the table formats | runtime only | A3a, A6 | Delta verified through a confined Worker. Iceberg, Paimon and Hudi planned |
 | A4 | Origin and Developer Detail on the wire; Worker exit diagnostic; scoped log reads and export | yes: protobuf, Build Identity, generated wire types | A3a | implemented and verified on macOS |
 | A5 | Workbench: structured failures, shared details, Worker Log view, prose | generated frontend bindings for Job log links and exact-epoch lookup | A4 | implemented; scoped [native and Browser Mock verification](#a5-the-workbench) |
 | A6 | Check for new discarded causes and document diagnosis | none | A3a | implemented and verified |
@@ -253,6 +253,66 @@ a requested table beyond the retained catalog with fixed Developer Detail.
 The [DuckDB verification](DUCKDB_PLUGIN_PLAN.md#a3b-failure-diagnostics)
 correlates corrupt Open and out-of-scope Preview with the real Host Jobs
 and Worker Epoch.
+
+### A3c Delta failure evidence
+
+Delta selects static Developer Detail for a non-object operation request,
+an absent retained log version, a different held-footer Revision and an
+unadmitted logical row source. Typed held-member short reads and metadata
+length mismatches also select fixed text. Failure Origin identifies
+the mapping site. The existing Operation Diagnostic takes precedence,
+and the source and Query guards forward the original owning failure when
+one is present. Provider errors of unclassified provenance keep their
+existing classification. [#998](https://github.com/prisena/prisena/issues/998)
+
+The paired local fixture exercises these failures on the actual compiled
+Delta development Worker.
+
+| Surface | Observed failure |
+| --- | --- |
+| Open | A non-object request keeps `privateSchemaMismatch (delta-open)`. |
+| Retained Raw | An absent captured version keeps `invalidWindow (delta-raw-log)`. |
+| Held footer | A different Revision keeps `sourceChanged (delta-physical-revision)`. The current Revision still reads its footer. |
+| Preview | The metadata-only Session keeps `deltaRowsUnsupported` and its original prose subject, with the origin in `preview.rs`. |
+| Query | The same Session keeps `deltaRowsUnsupported` and the same subject, with the origin in `checked_query_binding.rs`. |
+
+The short-read and metadata length descriptions follow the typed producer
+paths. The paired run exercises the cases in the table.
+
+The Open, Raw and footer observations also correlate to the actual Worker
+Epoch in the log. The Worker Log admits token subjects, and the row-source
+refusals retain their prose subjects in the Job reply. Testing both Host
+detail policies on the same artifact verifies that Developer Detail
+follows the selection. The query-account reading returns to zero,
+descriptors retire with the File references, and the process reaps cleanly.
+
+On macOS 27.0.1 arm64 at source `b7a73f9d0`, the three confined tests
+passed with Worker SHA-256
+`8c3d8d265d01248c6ea6f7720a7ae6f94b2fd71de866158d4876089722a4f270`.
+
+```sh
+PRISENA_BUILD_CONFIG=build-configs/delta-development.json bun run worker:build
+delta_worker="$PWD/target/debug/prisena-default-worker"
+PRISENA_SMOKE_WORKER="$delta_worker" \
+  PRISENA_SMOKE_WORKER_SHA256="$(shasum -a 256 "$delta_worker" | cut -d ' ' -f 1)" \
+  cargo test --locked -p prisena-default-worker --lib --no-default-features \
+  --features plugin-parquet,plugin-delta,query,generate,query-test-controls,developer-detail -- \
+  --ignored --test-threads=1 \
+  delta_reports_local_failure_boundaries_and_preserves_worker_ownership \
+  delta_checkpoint_spawned_worker_captures_sidecars_retains_bytes_and_releases_owner \
+  spawned_delta_ordinary_rows_sql_profile_footer_revision_and_reap
+```
+
+The A6 gate matches 1,124 reviewed exceptions. The retained Raw UTF-8
+conversion keeps its existing policy. The adjacent missing-version branch
+updates that conversion's expression fingerprint. The Host graph, current
+wire schemas, generated registration, 2,530 Bun tests and frontend build
+passed.
+
+Both Delta native feature modes passed 112 tests each. All 38 Worker test
+selections and strict Clippy passed. The 3,607 passing observations match
+the B3i baseline by ID, outcome, ignored reason and expected panic marker.
+The new paired case is opt-in and passed with the two original Delta probes.
 
 ### A4: the contract
 

@@ -48,7 +48,10 @@ fn source_failure(error: &(dyn std::error::Error + 'static)) -> AdapterFailure {
         if let Some(read) = cause.downcast_ref::<TableReadError>()
             && read.refusal() == Some(TableReadRefusal::SourceChanged)
         {
-            return AdapterFailure::new("sourceChanged", "delta-physical-footer");
+            return AdapterFailure::new("sourceChanged", "delta-physical-footer")
+                .with_static_developer_detail(
+                    "The held Delta member ended before its captured extent",
+                );
         }
         if let Some(funding) =
             cause.downcast_ref::<prisena_plugin_sdk::query_funding::FundingError>()
@@ -199,10 +202,12 @@ pub(crate) fn execute(
         .map_err(|e| source_failure(&e))?;
     let request: Request = crate::request(&job.private_request, "delta-physical-footer")?;
     if request.revision != session.source_revision || request.revision.len() > 128 {
-        return Err(AdapterFailure::new(
-            "sourceChanged",
-            "delta-physical-revision",
-        ));
+        return Err(
+            AdapterFailure::new("sourceChanged", "delta-physical-revision")
+                .with_static_developer_detail(
+                    "The requested footer revision differs from the Delta Session revision",
+                ),
+        );
     }
     let selected = FooterPage::from_parts(
         request.section,

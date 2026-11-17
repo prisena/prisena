@@ -423,6 +423,9 @@ impl Scope {
                 return prisena_format_worker_runtime::AdapterFailure::new(
                     "sourceChanged",
                     "delta-query",
+                )
+                .with_static_developer_detail(
+                    "A held Delta member ended before its captured extent",
                 );
             }
         }
