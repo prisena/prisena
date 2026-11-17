@@ -1156,3 +1156,7 @@ fn result(private_result: Vec<u8>) -> AdapterResult {
 fn encode_leaf<T: Serialize>(value: Result<T, String>) -> Result<Vec<u8>, AdapterFailure> {
     encode(&value.map_err(|_| AdapterFailure::new("invalidProjection", "parquet"))?)
 }
+
+#[cfg(test)]
+#[path = "../host_tests/spawned.rs"]
+mod spawned_host;

@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Run plugin Host-path tests through a shared development harness for a
+  locally assembled adapter or an explicitly selected confined Worker.
+
 - Verify that the local Parquet catalog refuses Captured Copy before a
   descriptor can be delivered. The remote development branch owns the
   positive Captured Copy tests and recording workflow.

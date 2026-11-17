@@ -86,11 +86,11 @@ fn submit(
 }
 fn apply(h: &HostedPlugin, revision: u64, settings: WorkerJobSettingsV1) -> Value {
     let started = Instant::now();
-    h._process
+    h.process
         .worker_registry()
         .apply_worker_job_settings(revision, settings)
         .unwrap();
-    json!({ "ack_ms": ms(started.elapsed()), "readings": h._process.worker_registry().worker_query_resource_status().unwrap() })
+    json!({ "ack_ms": ms(started.elapsed()), "readings": h.process.worker_registry().worker_query_resource_status().unwrap() })
 }
 fn open(w: &Workbench, id: &str, path: &std::path::Path) -> String {
     open_in(w, "parquet.open.v1", id, path, b"{}").unwrap().0
@@ -245,7 +245,7 @@ fn observe(
     }
     let zero = apply(h, revision, settings);
     let readings = h
-        ._process
+        .process
         .worker_registry()
         .worker_query_resource_status()
         .unwrap();
@@ -284,8 +284,8 @@ fn runtime_probe_query_resources() {
         [pid] => pid,
         ref others => panic!("one Worker, {others:?}"),
     };
-    let b = h._process.create_workbench("resource-window-b").unwrap();
-    let c = h._process.create_workbench("resource-window-c").unwrap();
+    let b = h.process.create_workbench("resource-window-b").unwrap();
+    let c = h.process.create_workbench("resource-window-c").unwrap();
     let a_cpu = open(
         &h.workbench,
         "cpu-a",

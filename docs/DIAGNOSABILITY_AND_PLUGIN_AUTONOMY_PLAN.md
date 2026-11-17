@@ -118,7 +118,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | A4 | Origin and Developer Detail on the wire; Worker exit diagnostic; scoped log reads and export | yes: protobuf, Build Identity, generated wire types | A3a | implemented and verified on macOS |
 | A5 | Workbench: structured failures, shared details, Worker Log view, prose | generated frontend bindings for Job log links and exact-epoch lookup | A4 | implemented; scoped [native and Browser Mock verification](#a5-the-workbench) |
 | A6 | Check for new discarded causes and document diagnosis | none | A3a | implemented and verified |
-| B1 | `prisena-plugin-harness`, extracted from the Worker crate's tests | none | D0 | planned |
+| B1 | `prisena-plugin-harness`, extracted from the Worker crate's tests | none | D0 | implemented and verified in all 38 Worker selections |
 | B2 | `prisena-plugin` command line and `bun run plugin` | none | B1, A4 | planned |
 | B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | planned |
 | B4a | Per-plugin gate | none | B3 pilot | planned |
@@ -379,9 +379,9 @@ will measure the same test-only count for the next plugin-owned cohort.
 
 ### B1: the harness crate
 
-`crates/prisena-plugin-harness` (unpublished, never bundled) takes the wiring
-of `HostedPlugin` (`host_query_tests.rs:126`, about 450 lines) and of
-`spawned_worker.rs`:
+[#999](https://github.com/prisena/prisena/issues/999) moves the Host and
+transport wiring of `HostedPlugin` and `spawned_worker.rs` into
+`crates/prisena-plugin-harness`, an unpublished development crate:
 
 - in process: a Worker runtime adapter and its catalog served over connected
   streams and registered with a `prisena-core` Workbench;
@@ -391,12 +391,36 @@ of `HostedPlugin` (`host_query_tests.rs:126`, about 450 lines) and of
   Preview, Query and Generate, each returning its decoded result or its
   terminal failure.
 
-The harness depends on `prisena-core`, the Host crate, the Worker runtime,
-the contract and the SDK. Callers give in-process mode the real catalog
-and runtime adapter. The Worker crate uses the harness through a
-development dependency and remains responsible for its own assembly.
-Acceptance compares the test coverage and features in every applicable
-selection and checks the production dependency graphs.
+The Worker crate's development wrapper passes the real catalog and runtime
+adapter after assembly. The Parquet native crate's independent test uses
+the confined mode. It exercises decoder refusal, successful attachment and
+explicit File Session release. See [Host-path tests in a plugin](PLUGINS.md#host-path-tests-in-a-plugin).
+The Worker matrix covers the same four feature modes of each of nine
+plugin selections and the two combined selections. The existing Worker
+test registrations and fixture routes keep their test identities and
+feature gates.
+
+The first B1 draft passed the harness shutdown tests, independent confined
+Open and ten paired Parquet development Worker tests. Its scoped matrix
+recorded 3,601 passing observations across all 38 test and strict Clippy
+selections after excluding the four Captured Copy cases described under
+[A3a](#a3-failure-origin-and-cause-in-the-worker).
+[#1027](https://github.com/prisena/prisena/pull/1027) updated main's tests to
+exercise the actual local catalog. The integrated source `b8d402831`
+passed the unfiltered `bun run default-worker:check` on macOS 27.0.1
+on 2026-11-17. All 38 Worker test and strict Clippy selections ran,
+with 3,607 passing Worker test observations. Per-selection test IDs and
+outcomes match the earlier scoped cohorts, with the local Parquet
+admission regression and the three A3b smoke registrations in their
+respective selections. The four Captured Copy cases retain their remote
+source scope in the record for #1027.
+
+The same source passed two harness and 218 Worker-runtime unit tests,
+strict harness/runtime Clippy, the Host and registration checks, and
+the A6 gate. A paired Parquet development Worker passed the independent
+plugin-owned Open and all ten confined Worker checks. Those checks include
+result acknowledgement, cancellation, Query, retained projections,
+Worker loss and cleanup.
 
 ### B2: the command line
 

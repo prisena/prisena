@@ -4022,6 +4022,40 @@ cargo test -p prisena-plugin-parquet --all-features
 cargo test -p prisena-plugin-csv
 ```
 
+### Host-path tests in a plugin
+
+`prisena-plugin-harness` serves the assembled runtime adapter over real
+control, bulk and descriptor lanes in-process. The default Worker composes
+the catalog, shared Query service and funded callbacks before handing the
+adapter and catalog to the harness. An in-process owner can stop both lanes
+if the Host rejects the connection before Hello.
+
+A plugin's native crate can use the development dependency with a built
+Worker. The harness starts the explicitly selected plugin through the
+artifact's `--describe`, Host supervisor, startup Hello and confinement.
+The shared Workbench path grants the file or table root descriptor, prepares
+Jobs and routes retained projections. Give the harness the format's private
+payload decoder. A successful claim decodes the result before committing
+the receipt. Query also fetches Run Evidence, chunk by chunk, before its
+single acknowledgement. A refused decoder discards the result. A terminal
+failure includes its snapshot and Host Job id. Dropping the harness fences
+the Window and closes the runtime or reaps the supervised Worker.
+
+The Parquet native test uses the checked-in demo file. It rejects one
+decoded reply, then opens the file, checks the attached Session and
+releases it through the same Host API:
+
+```sh
+PRISENA_BUILD_CONFIG=build-configs/parquet-development.json bun run worker:build
+PRISENA_SMOKE_WORKER="$PWD/target/debug/prisena-default-worker" \
+  cargo test --locked -p prisena-plugin-parquet --lib \
+  spawned_host::open_through_confined_worker -- --ignored --exact
+```
+
+The independent test uses the compiled artifact's real adapter. For
+assembly-dependent in-process probes, use the Worker crate's test selection.
+Host and Worker production dependency graphs exclude the harness.
+
 `default-worker:check` does not run a format leaf crate's own tests
 (`prisena-parquet`, `prisena-csv`, `prisena-capture`), where a format's
 parsing, inventory and retained tables live; `cargo test --workspace` does.

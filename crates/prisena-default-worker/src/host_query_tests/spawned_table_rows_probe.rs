@@ -94,7 +94,7 @@ impl Probe {
     }
     pub(crate) fn query_idle(&mut self, hosted: &HostedPlugin) {
         let deadline = Instant::now() + Duration::from_secs(20);
-        let registry = hosted._process.worker_registry();
+        let registry = hosted.process.worker_registry();
         let frozen = HostedPlugin::policy();
         let settings = WorkerJobSettingsV1::default();
         assert_eq!(

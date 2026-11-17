@@ -25,6 +25,7 @@
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::JoinHandle;
 
 use datafusion::arrow::array::{Array, Int64Array};
 use prisena_format_plugin_contract::{
@@ -803,7 +804,7 @@ fn queued_windows(meter: &Meter, sessions: &[(&Workbench, &str); 5]) -> Value {
 fn apply_query_concurrency(hosted: &HostedPlugin, revision: u64, query_concurrency: u64) -> Value {
     let started = Instant::now();
     hosted
-        ._process
+        .process
         .worker_registry()
         .apply_worker_job_settings(
             revision,
@@ -844,7 +845,7 @@ fn measure(mode: Mode, rounds: usize, unit: &CpuUnit, fixtures: &Fixtures) -> Va
     // Declared after `hosted`, so a failure drops them, joining the sampler
     // and closing the second Window, before the Worker stops.
     let meter = Meter::start(pid, unit);
-    let second = SecondWindow(hosted._process.create_workbench("window-b").unwrap());
+    let second = SecondWindow(hosted.process.create_workbench("window-b").unwrap());
     let a = &hosted.workbench;
     let b = &second.0;
     let mut checkpoints = vec![meter.checkpoint("started")];
@@ -852,7 +853,7 @@ fn measure(mode: Mode, rounds: usize, unit: &CpuUnit, fixtures: &Fixtures) -> Va
     let pages = meter.open(&mut opens, a, "pages_at_cap", &fixtures.pages);
     let representative = meter.open(&mut opens, a, "representative", &fixtures.representative);
     let demo = meter.open(&mut opens, b, "canonical", &demo_fixture());
-    let third = SecondWindow(hosted._process.create_workbench("window-c").unwrap());
+    let third = SecondWindow(hosted.process.create_workbench("window-c").unwrap());
     let a2 = meter.open(&mut opens, a, "representative_a2", &fixtures.representative);
     let a3 = meter.open(&mut opens, a, "representative_a3", &fixtures.representative);
     let b_long = meter.open(&mut opens, b, "representative_b", &fixtures.representative);
