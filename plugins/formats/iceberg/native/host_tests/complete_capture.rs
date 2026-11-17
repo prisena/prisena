@@ -10,9 +10,9 @@ use prisena_plugin_sdk::table_source_test_support::ResourceDelta;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 
-struct CompleteSource {
-    root: PathBuf,
-    members: Vec<(u64, u64)>,
+pub(crate) struct CompleteSource {
+    pub(crate) root: PathBuf,
+    pub(crate) members: Vec<(u64, u64)>,
 }
 impl CompleteSource {
     fn new() -> Self {
@@ -33,10 +33,10 @@ impl CompleteSource {
             .collect();
         Self { root, members }
     }
-    fn selected(&self) -> PathBuf {
+    pub(crate) fn selected(&self) -> PathBuf {
         self.root.join("metadata/selected.json")
     }
-    fn descriptors(&self) -> usize {
+    pub(crate) fn descriptors(&self) -> usize {
         self.members
             .iter()
             .map(|&(dev, ino)| held_metadata_descriptors(dev, ino))
@@ -51,7 +51,11 @@ impl Drop for CompleteSource {
 fn start(probe: Arc<CaptureProbe>, admission: Arc<SessionAdmission>) -> HostedPlugin {
     HostedPlugin::start_with_adapter("iceberg", move |_| create(admission, probe))
 }
-fn submit(hosted: &HostedPlugin, source: &CompleteSource, request: &str) -> (String, JobSnapshot) {
+pub(crate) fn submit(
+    hosted: &HostedPlugin,
+    source: &CompleteSource,
+    request: &str,
+) -> (String, JobSnapshot) {
     hosted
         .workbench
         .accept_local_source(
@@ -77,7 +81,7 @@ fn submit(hosted: &HostedPlugin, source: &CompleteSource, request: &str) -> (Str
     let terminal = hosted.wait_terminal(&job);
     (job, terminal)
 }
-fn assert_failed(terminal: &JobSnapshot, probe: &CaptureProbe) {
+pub(crate) fn assert_failed(terminal: &JobSnapshot, probe: &CaptureProbe) {
     assert_eq!(state(terminal), JobState::Failed, "{terminal:?}");
     assert!(terminal.result.is_none());
     assert!(
@@ -85,7 +89,7 @@ fn assert_failed(terminal: &JobSnapshot, probe: &CaptureProbe) {
         "no covered Session was published"
     );
 }
-fn full(probe: &CaptureProbe) -> u64 {
+pub(crate) fn full(probe: &CaptureProbe) -> u64 {
     probe.policy().unwrap().process_retained_mib * 1024 * 1024
 }
 #[test]
@@ -978,16 +982,11 @@ fn current_row_capture_does_not_open_missing_historical_lists_or_data() {
     );
 }
 
-#[path = "iceberg_ready_read_tests.rs"]
-mod ready_reads;
-
-#[path = "iceberg_captured_document_tests.rs"]
+#[path = "captured_document.rs"]
 mod captured_document;
 
-#[path = "iceberg_normal_metadata_tests.rs"]
+#[path = "normal_metadata.rs"]
 mod normal_metadata;
 
-/// Forward only to the existing ordinary writer/source fixture; no native hook.
-pub(super) fn ordinary_conformance(hosted: &HostedPlugin, function: &str) {
-    ready_reads::ordinary_conformance(hosted, function)
-}
+#[path = "ordinary_rows.rs"]
+pub(crate) mod ordinary_rows;

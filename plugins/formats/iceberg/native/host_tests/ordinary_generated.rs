@@ -2,12 +2,15 @@
 //! capture callbacks/fixture planning/working amounts in the normal call path.
 use super::*;
 use datafusion::arrow::array::Array;
-use prisena_format_worker_runtime::{AdapterJob, AdapterResult, JobExecutionContext};
+use prisena_format_worker_runtime::{
+    AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext,
+};
 use prisena_model::document::OpenDocumentResultV1;
 use prisena_plugin_sdk::adapter::{
-    DefaultFormatAdapter, LocalLiveReadContext, QueryTable, QueryTableRequest,
+    DefaultFormatAdapter, LocalLiveReadContext, LocalLiveReadProfile, QueryTable, QueryTableRequest,
 };
 use std::sync::Weak;
+use std::sync::atomic::AtomicUsize;
 
 struct QuerySeen {
     account: prisena_format_worker_runtime::QueryMemoryAccount,
@@ -28,7 +31,7 @@ struct FooterPayloadAlias {
     job: String,
 }
 #[derive(Default)]
-struct Seen {
+pub(crate) struct Seen {
     opens: AtomicUsize,
     query: Mutex<Vec<QuerySeen>>,
     local: Mutex<Vec<LocalSeen>>,
@@ -164,7 +167,7 @@ impl DefaultFormatAdapter for Observe {
         self.inner.revoke_connection_revision(revision)
     }
 }
-fn normal() -> (HostedPlugin, Arc<Seen>) {
+pub(crate) fn normal() -> (HostedPlugin, Arc<Seen>) {
     let seen = Arc::new(Seen::default());
     let observe = seen.clone();
     let hosted = HostedPlugin::start_with_adapter("iceberg", move |actual_generated| {
@@ -175,7 +178,7 @@ fn normal() -> (HostedPlugin, Arc<Seen>) {
     });
     (hosted, seen)
 }
-fn open_normal(
+pub(crate) fn open_normal(
     hosted: &HostedPlugin,
     source: &CompleteSource,
     name: &str,
@@ -194,7 +197,7 @@ fn open_normal(
         .session_handle;
     (session, document)
 }
-fn released(hosted: &HostedPlugin, id: &str, source: &CompleteSource) {
+pub(crate) fn released(hosted: &HostedPlugin, id: &str, source: &CompleteSource) {
     hosted
         .workbench
         .release_session_reference(id, SessionReferenceKind::File)
@@ -209,7 +212,7 @@ fn released(hosted: &HostedPlugin, id: &str, source: &CompleteSource) {
         "real descriptor cleanup, not only reference ACK"
     );
 }
-fn accounts_retired(seen: &Seen) {
+pub(crate) fn accounts_retired(seen: &Seen) {
     for local in seen.local.lock().unwrap().iter() {
         let usage = local.account.usage();
         assert_eq!(
@@ -234,7 +237,7 @@ fn accounts_retired(seen: &Seen) {
         );
     }
 }
-fn body(n: usize) -> CompleteSource {
+pub(crate) fn body(n: usize) -> CompleteSource {
     super::ordinary_body(n)
 }
 fn scalar(batch: &RecordBatch, column: usize) -> i64 {
@@ -531,5 +534,5 @@ fn generated_explicit_none_uses_true_empty_plan_and_undeclared_stays_metadata_wi
     }
 }
 
-#[path = "iceberg_footer_tests.rs"]
-mod physical_footer;
+#[path = "physical_footer.rs"]
+pub(crate) mod physical_footer;

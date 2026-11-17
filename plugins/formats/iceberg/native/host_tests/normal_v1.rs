@@ -7,10 +7,11 @@ use prisena_plugin_iceberg::capture_probe::{
 use std::os::unix::fs::MetadataExt;
 const MODE: &str = "PRISENA_NORMAL_V1_MODE";
 const ROOT: &str = "PRISENA_NORMAL_V1_ROOT";
-const ENTRY: &str = "host_query_tests::iceberg_documents::complete_capture::normal_metadata::v1_metadata::cold_v1_normal_child";
+const ENTRY: &str = concat!(module_path!(), "::cold_v1_normal_child");
 fn child(mode: &str, root: &std::path::Path) {
+    let test = ENTRY.split_once("::").expect("crate and module").1;
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", ENTRY, "--ignored", "--nocapture"])
+        .args(["--exact", test, "--ignored", "--nocapture"])
         .env_clear()
         .env(MODE, mode)
         .env(ROOT, root)

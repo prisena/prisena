@@ -4076,6 +4076,13 @@ Snapshot tree. The two suites use the same disposable writers and Host
 helpers.
 [Delta Host-path tests](../plugins/formats/delta/native/host_tests/README.md)
 
+Iceberg's generated entry owns its selected JSON, Complete capture, ordinary
+Rows, held-footer and conformance tests. The Worker keeps the private
+ReadyRead assembly, shared allocator observations and confined Supervisor
+tests. Every repository plugin's conformance driver now uses the generated
+test entry.
+[Iceberg Host-path tests](../plugins/formats/iceberg/native/host_tests/README.md)
+
 `prisena-plugin-harness` serves the assembled runtime adapter over real
 control, bulk and descriptor lanes in-process. The default Worker composes
 the catalog, shared Query service and funded callbacks before handing the

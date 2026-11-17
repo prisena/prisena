@@ -4,7 +4,7 @@ use super::*;
 use prisena_model::document::{
     Block, BlockProvenance, DocumentPageResultV1, LinkTarget, PageDescriptor, Value,
 };
-fn links(hosted: &HostedPlugin, session: &str) -> Vec<PageDescriptor> {
+pub(crate) fn links(hosted: &HostedPlugin, session: &str) -> Vec<PageDescriptor> {
     let value = hosted.project(
         "iceberg.metadata.v1",
         session,
@@ -30,7 +30,11 @@ fn links(hosted: &HostedPlugin, session: &str) -> Vec<PageDescriptor> {
         })
         .collect()
 }
-fn load(hosted: &HostedPlugin, session: &str, descriptor: &PageDescriptor) -> DocumentPageResultV1 {
+pub(crate) fn load(
+    hosted: &HostedPlugin,
+    session: &str,
+    descriptor: &PageDescriptor,
+) -> DocumentPageResultV1 {
     let bytes = hosted
         .live_read(
             "iceberg.physical.v1",
@@ -43,7 +47,7 @@ fn load(hosted: &HostedPlugin, session: &str, descriptor: &PageDescriptor) -> Do
     assert_eq!(page.page.id, descriptor.id);
     page
 }
-fn counters(page: &DocumentPageResultV1) -> [u64; 2] {
+pub(crate) fn counters(page: &DocumentPageResultV1) -> [u64; 2] {
     let rows = page
         .page
         .blocks
@@ -65,7 +69,7 @@ fn counters(page: &DocumentPageResultV1) -> [u64; 2] {
     })
 }
 /// The page a fact's value opens, such as a figure's count.
-fn value_link(page: &DocumentPageResultV1, label: &str) -> PageDescriptor {
+pub(crate) fn value_link(page: &DocumentPageResultV1, label: &str) -> PageDescriptor {
     page.page
         .blocks
         .iter()
@@ -82,7 +86,7 @@ fn value_link(page: &DocumentPageResultV1, label: &str) -> PageDescriptor {
         .unwrap()
 }
 /// The first listed record's page in a page's table, by its section.
-fn listed(page: &DocumentPageResultV1, section: &str) -> PageDescriptor {
+pub(crate) fn listed(page: &DocumentPageResultV1, section: &str) -> PageDescriptor {
     page.page
         .blocks
         .iter()
@@ -444,5 +448,5 @@ fn ordinary_footer_repeated_parent_occurrences_and_real_thirty_two_item_windows_
     released(&hosted, &session, &source);
 }
 
-#[path = "iceberg_footer_boundary_tests.rs"]
-mod boundaries;
+#[path = "footer_boundaries.rs"]
+pub(crate) mod boundaries;

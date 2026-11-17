@@ -120,7 +120,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | A6 | Check for new discarded causes and document diagnosis | none | A3a | implemented and verified |
 | B1 | `prisena-plugin-harness`, extracted from the Worker crate's tests | none | D0 | implemented and verified in all 38 Worker selections |
 | B2 | `prisena-plugin` command line and `bun run plugin` | none | B1, A4 | implemented and verified through confined Workers |
-| B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | CSV, Avro, ORC, Parquet, DuckDB, Paimon, Hudi and Delta migrated and verified on macOS |
+| B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | all nine plugins migrated and verified on macOS |
 | B4a | Per-plugin gate | none | B3 pilot | implemented and verified on macOS |
 | B4b | Development Worker restart with the same admitted catalog | Host lifecycle | A5, B2 | planned |
 | C1 | SDK operation scopes, adopted by CSV and Parquet | SDK interface | A6, B3 through Parquet, B4a | planned |
@@ -980,6 +980,54 @@ PRISENA_SMOKE_WORKER="$delta_worker" \
 The opt-in Bun large-version case and ordinary fixture export also passed.
 Both exported member hashes matched the manifest, which listed 601 rows
 and a sum of 180300. Generated registration, 2,530 Bun tests, frontend
+build, Host graph and A6 gate passed.
+
+#### B3i Iceberg
+
+Iceberg's generated test entry takes ownership of 54 Host tests and every
+Iceberg operation fixture. The Worker runner now resolves every conformance
+driver through generated registration. The test inventory maps all 84
+original IDs to their fixtures and gates. The cold V1 and Null/raw Deflate
+parents derive the exact child test selector from the module path and
+require the child to pass.
+[#1009](https://github.com/prisena/prisena/issues/1009) ·
+[Iceberg test inventory](../plugins/formats/iceberg/native/host_tests/README.md)
+
+The Worker retains 25 ReadyRead tests that use the private fixture catalog
+and original runtime, two shared Snapshot allocator probes and three
+confined Supervisor tests. The ordinary tests and the retained probes
+share the same writer fixtures and footer observer lock. The Browser Mock
+recorder uses the same explicit metadata selection.
+
+At source `83999c743`, the Iceberg-only Worker selections passed 94 tests
+without Query and 127 with Query, with or without Generate. Both native
+Iceberg feature modes passed 159 tests and kept two original ignored
+cases each. The SDK passed 189 tests.
+
+The full Worker matrix passed all 38 selections and strict Clippy. Each
+normalized ID, outcome, ignored reason and expected panic matched the B3h
+baseline, with 3,607 passing observations. Both combined selections
+passed the full conformance catalog and both shared allocator probes.
+
+All three original confined tests passed on macOS 27.0.1 arm64 at source
+`83999c743` with the selected development Worker. The artifact's SHA-256
+was `5df4a157737a2e877bd6673b5e93dc9cd3e116067ed3861958d65547314a8c96`.
+
+```sh
+PRISENA_BUILD_CONFIG=build-configs/iceberg-development.json bun run worker:build
+iceberg_worker="$PWD/target/debug/prisena-default-worker"
+PRISENA_SMOKE_WORKER="$iceberg_worker" \
+  PRISENA_SMOKE_WORKER_SHA256="$(shasum -a 256 "$iceberg_worker" | cut -d ' ' -f 1)" \
+  cargo test --locked -p prisena-default-worker --lib --no-default-features \
+  --features plugin-parquet,plugin-iceberg,query,generate,query-test-controls,developer-detail -- \
+  --ignored --test-threads=1 \
+  iceberg_spawned_worker_binds_only_explicit_metadata_and_recovers_after_refusal \
+  iceberg_spawned_worker_preserves_literal_del_and_c1_bytes_across_raw_windows \
+  spawned_iceberg_ordinary_rows_sql_profile_footer_revision_and_reap
+```
+
+The opt-in ordinary writer export passed with all five member checksums
+matching its manifest. Generated registration, 2,530 Bun tests, frontend
 build, Host graph and A6 gate passed.
 
 ### B4: the development loop

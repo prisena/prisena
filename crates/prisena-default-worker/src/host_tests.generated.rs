@@ -17,6 +17,9 @@ pub(crate) mod plugin_duckdb;
 #[cfg(feature = "plugin-hudi")]
 #[path = "../../../plugins/formats/hudi/native/host_tests/mod.rs"]
 pub(crate) mod plugin_hudi;
+#[cfg(feature = "plugin-iceberg")]
+#[path = "../../../plugins/formats/iceberg/native/host_tests/mod.rs"]
+pub(crate) mod plugin_iceberg;
 #[cfg(feature = "plugin-orc")]
 #[path = "../../../plugins/formats/orc/native/host_tests/mod.rs"]
 pub(crate) mod plugin_orc;
@@ -41,6 +44,8 @@ pub(crate) fn driver(plugin: &str) -> Option<Driver> {
         "duckdb" => plugin_duckdb::driver(),
         #[cfg(feature = "plugin-hudi")]
         "hudi" => plugin_hudi::driver(),
+        #[cfg(feature = "plugin-iceberg")]
+        "iceberg" => plugin_iceberg::driver(),
         #[cfg(feature = "plugin-orc")]
         "orc" => plugin_orc::driver(),
         #[cfg(feature = "plugin-paimon")]
