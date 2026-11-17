@@ -1,18 +1,29 @@
 //! Official Paimon tables, their held data files and the actual LocalLiveRead
 //! footer Job. No fixture provider, replacement Task/P, path reopen or read
 //! fallback.
-use super::*;
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::{Duration, Instant};
+
+use prisena_core::{FormatJobTarget, PrivateFormatPayload};
+use prisena_format_plugin_contract::grpc_wire::JobState;
 use prisena_format_plugin_contract::{PlatformIdentity, grpc_wire::OwnerReference};
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, LocalExecutionHandle,
     RetainedProjectionRequest,
 };
-use prisena_model::document::BlockProvenance;
+use prisena_model::document::{
+    Block, BlockProvenance, DocumentPageResultV1, LinkTarget, Page, PageDescriptor, Value,
+};
+use prisena_plugin_harness::state;
 use prisena_plugin_sdk::{
     adapter::{DefaultFormatAdapter, LocalLiveReadContext, LocalLiveReadProfile},
     catalog::AdapterContribution,
 };
-use std::sync::{Mutex, mpsc};
+use serde_json::json;
+
+use crate::host_query_tests::plugin_test_support::{HostedPlugin, failure_code};
+
+use super::fixtures::{Source, footers, open, projected, source_fds, value};
 
 const PHYSICAL: &str = "paimon.physical.v1";
 

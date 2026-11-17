@@ -14,6 +14,9 @@ pub(crate) mod plugin_duckdb;
 #[cfg(feature = "plugin-orc")]
 #[path = "../../../plugins/formats/orc/native/host_tests/mod.rs"]
 pub(crate) mod plugin_orc;
+#[cfg(feature = "plugin-paimon")]
+#[path = "../../../plugins/formats/paimon/native/host_tests/mod.rs"]
+pub(crate) mod plugin_paimon;
 #[cfg(feature = "plugin-parquet")]
 #[path = "../../../plugins/formats/parquet/native/host_tests/mod.rs"]
 pub(crate) mod plugin_parquet;
@@ -30,6 +33,8 @@ pub(crate) fn driver(plugin: &str) -> Option<Driver> {
         "duckdb" => plugin_duckdb::driver(),
         #[cfg(feature = "plugin-orc")]
         "orc" => plugin_orc::driver(),
+        #[cfg(feature = "plugin-paimon")]
+        "paimon" => plugin_paimon::driver(),
         #[cfg(feature = "plugin-parquet")]
         "parquet" => plugin_parquet::driver(),
         _ => None,

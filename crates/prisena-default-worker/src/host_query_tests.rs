@@ -131,6 +131,21 @@ impl HostedPlugin {
         Self::start_with_host_catalog(plugin_id, None)
     }
 
+    /// Start the ordinary assembly and expose its actual Query ledger for assertions.
+    #[cfg(feature = "query")]
+    pub(crate) fn start_with_query_ledger(
+        plugin_id: &str,
+    ) -> (Self, Arc<prisena_format_worker_runtime::QueryMemoryLedger>) {
+        let plugin = compiled_plugins()
+            .into_iter()
+            .find(|plugin| plugin.id() == plugin_id)
+            .unwrap();
+        let assembly = plugin.assemble(&native_platform()).unwrap();
+        let ledger = assembly.runtime_adapter().query_memory_ledger().unwrap();
+        let hosted = Self::serve(plugin_id, plugin.provider_id(), assembly, None);
+        (hosted, ledger)
+    }
+
     fn start_with_host_catalog(
         plugin_id: &str,
         host_catalog: Option<prisena_format_plugin_contract::OperationCatalogV1>,
@@ -293,7 +308,7 @@ impl HostedPlugin {
         self.claim_function_query_with(function_id, session_handle, sql, "collect")
     }
 
-    fn claim_function_query_with(
+    pub(crate) fn claim_function_query_with(
         &self,
         function_id: &str,
         session_handle: &str,
@@ -530,7 +545,7 @@ fn parquet_query_runs_through_the_host_api_and_returns_arrow_rows() {
 
 /// Fetch a fetched result's Run Evidence segment chunk by chunk, as the
 /// WebView does, and return its bytes with the envelope that states them.
-fn run_evidence_segment(
+pub(crate) fn run_evidence_segment(
     hosted: &HostedPlugin,
     job_id: &str,
 ) -> (prisena_format_plugin_contract::QueryRunEnvelopeV1, Vec<u8>) {

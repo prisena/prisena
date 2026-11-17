@@ -11,4 +11,6 @@ pub(crate) use super::operation_conformance::claim;
 pub(crate) use super::operation_conformance::{Driver, case, outline, page, read};
 #[cfg(feature = "query")]
 pub(crate) use super::operation_conformance::{query_count, query_value, single_count};
+#[cfg(feature = "query")]
+pub(crate) use super::run_evidence_segment;
 pub(crate) use super::{HostedPlugin, demo_fixture, failure_code, fixture, rows};

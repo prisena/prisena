@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Move Paimon's ordinary Open, file Preview, held-footer, Query and
+  conformance tests into the plugin.
+
 - Move DuckDB's catalog, source lease, selected-table Preview and
   operation conformance tests into the plugin.
 
