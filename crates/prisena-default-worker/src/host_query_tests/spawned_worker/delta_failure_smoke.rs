@@ -11,11 +11,18 @@ use crate::plugin_host_tests::plugin_delta::{
 
 const PRODUCER: &str = "plugins/formats/delta/native/src/";
 
-fn assert_job_failure(snapshot: &JobSnapshot, code: &str, file: &str, detail: Option<&str>) {
+fn assert_job_failure(
+    snapshot: &JobSnapshot,
+    code: &str,
+    subject: &str,
+    file: &str,
+    detail: Option<&str>,
+) {
     assert_eq!(state(snapshot), JobState::Failed, "{snapshot:?}");
     assert!(snapshot.result.is_none());
     let failure = snapshot.failure.as_ref().unwrap();
     assert_eq!(failure.code.as_deref(), Some(code), "{failure:?}");
+    assert_eq!(failure.subject.as_deref(), Some(subject), "{failure:?}");
     let origin = failure.origin.as_deref().unwrap();
     assert!(origin.starts_with(PRODUCER), "{origin}");
     assert!(origin[PRODUCER.len()..].starts_with(file), "{origin}");
@@ -45,6 +52,7 @@ fn delta_reports_local_failure_boundaries_and_preserves_worker_ownership() {
         assert_job_failure(
             &open,
             "privateSchemaMismatch",
+            "delta-open",
             "lib.rs:",
             allow_detail.then_some("Delta operation requests must be JSON objects"),
         );
@@ -85,6 +93,7 @@ fn delta_reports_local_failure_boundaries_and_preserves_worker_ownership() {
         assert_job_failure(
             &footer,
             "sourceChanged",
+            "delta-physical-revision",
             "footer_inspection.rs:",
             allow_detail
                 .then_some("The requested footer revision differs from the Delta Session revision"),
@@ -117,13 +126,21 @@ fn delta_reports_local_failure_boundaries_and_preserves_worker_ownership() {
             .unwrap_err();
         let unadmitted =
             allow_detail.then_some("This Delta Session has no admitted source for logical rows");
-        assert_job_failure(&preview, "deltaRowsUnsupported", "preview.rs:", unadmitted);
+        let profile_reason = "The row reader does not support this table's log or file layout";
+        assert_job_failure(
+            &preview,
+            "deltaRowsUnsupported",
+            profile_reason,
+            "preview.rs:",
+            unadmitted,
+        );
         let job =
             hosted.submit_function_query("delta.query", &session, "SELECT COUNT(*) FROM data");
         let query = hosted.wait_terminal(&job);
         assert_job_failure(
             &query,
             "deltaRowsUnsupported",
+            profile_reason,
             "checked_query_binding.rs:",
             unadmitted,
         );
@@ -149,7 +166,8 @@ fn delta_reports_local_failure_boundaries_and_preserves_worker_ownership() {
             .unwrap();
         assert!(log.records.iter().any(|record| {
             matches!(&record.event, WorkerLogEvent::Failure(failure)
-                if matches!(failure.scope, WorkerFailureScope::Projection(_))
+                if matches!(&failure.scope, WorkerFailureScope::Projection(worker_session)
+                    if worker_session == &document.overview.session_id)
                     && failure.operation == "delta.raw.v1"
                     && failure.code == raw.code
                     && failure.origin.as_deref() == Some(raw_origin))

@@ -318,7 +318,7 @@ fn leaf_failure(error: DeltaError<input::InputError>) -> AdapterFailure {
         }
         DeltaError::SourceChanged => {
             return AdapterFailure::new("sourceChanged", "revision").with_static_developer_detail(
-                "Delta metadata changed during revision verification",
+                "The captured Delta metadata length differs from the recorded member size",
             );
         }
         DeltaError::CheckpointRequired { .. } => {

@@ -258,8 +258,8 @@ and Worker Epoch.
 
 Delta selects static Developer Detail for a non-object operation request,
 an absent retained log version, a different held-footer Revision and an
-unadmitted logical row source. Typed held-member short reads and the
-metadata revision check also select fixed text. Failure Origin identifies
+unadmitted logical row source. Typed held-member short reads and metadata
+length mismatches also select fixed text. Failure Origin identifies
 the mapping site. The existing Operation Diagnostic takes precedence,
 and the source and Query guards forward the original owning failure when
 one is present. Provider errors of unclassified provenance keep their
@@ -273,7 +273,11 @@ Delta development Worker.
 | Open | A non-object request keeps `privateSchemaMismatch (delta-open)`. |
 | Retained Raw | An absent captured version keeps `invalidWindow (delta-raw-log)`. |
 | Held footer | A different Revision keeps `sourceChanged (delta-physical-revision)`. The current Revision still reads its footer. |
-| Preview and Query | A metadata-only Session keeps `deltaRowsUnsupported` and its original prose subject. The structured Job reply identifies the mapping in the corresponding adapter callback. |
+| Preview | The metadata-only Session keeps `deltaRowsUnsupported` and its original prose subject, with the origin in `preview.rs`. |
+| Query | The same Session keeps `deltaRowsUnsupported` and the same subject, with the origin in `checked_query_binding.rs`. |
+
+The short-read and metadata length descriptions follow the typed producer
+paths. The paired run exercises the cases in the table.
 
 The Open, Raw and footer observations also correlate to the actual Worker
 Epoch in the log. The Worker Log admits token subjects, and the row-source
