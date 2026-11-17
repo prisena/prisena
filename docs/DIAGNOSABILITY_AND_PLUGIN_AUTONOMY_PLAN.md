@@ -120,7 +120,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | A6 | Check for new discarded causes and document diagnosis | none | A3a | implemented and verified |
 | B1 | `prisena-plugin-harness`, extracted from the Worker crate's tests | none | D0 | implemented and verified in all 38 Worker selections |
 | B2 | `prisena-plugin` command line and `bun run plugin` | none | B1, A4 | implemented and verified through confined Workers |
-| B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | CSV pilot implemented and verified on macOS |
+| B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | CSV and Avro migrated and verified on macOS |
 | B4a | Per-plugin gate | none | B3 pilot | implemented and verified on macOS |
 | B4b | Development Worker restart with the same admitted catalog | Host lifecycle | A5, B2 | planned |
 | C1 | SDK operation scopes, adopted by CSV and Parquet | SDK interface | A6, B3 through Parquet, B4a | planned |
@@ -529,7 +529,7 @@ The normalized IDs retain the function names below.
 | `rich_row_assertions_reject_wrong_enum_symbol_after_key_remapping` | `plugin-avro` | Same batch with a wrong symbol. Expects a panic containing `category symbol for row ID`. |
 | `rich_row_assertions_reject_null_enum_symbol_after_key_remapping` | `plugin-avro` | Same batch with a null symbol. Expects a panic containing `category dictionary value is null`. |
 | `avro_host_preview_keeps_dense_union_across_decoder_batches` | `plugin-avro` | Generated 1,025-row rich OCF. Checks nested columns, dense union values in Preview across Blocks and the empty window at EOF. |
-| `avro_host_query_keeps_dense_union_across_decoder_batches` | `plugin-avro,query` | Same OCF. Ordered Query claims and decodes all 15 values for IDs 1,023 through 1,025. |
+| `avro_host_query_keeps_dense_union_across_decoder_batches` | `plugin-avro,query` | Same OCF. Ordered Query claims IDs 1,023 through 1,025 and checks Arrow types and fixture values across 15 columns. |
 | `avro_host_live_reads_refuse_change_but_retained_schema_survives` | `plugin-avro` | Generated rich OCF overwritten after Open. Retained Schema and Blocks agree with their earlier projections. Preview and both Bytes views refuse the Revision change, as does Query when enabled. |
 | `avro_host_recursive_writer_keeps_open_and_retained_schema` | `plugin-avro` | Generated OCF with a recursive Writer Schema. Open reports the recursion, the retained Schema validates and Preview returns `avroReadFailed`. |
 
@@ -541,14 +541,31 @@ against the compiled catalog.
 | --- | --- | --- |
 | `avro.schema.v1` | Retained projection | Schema, Header and Writer JSON pages validate and contain blocks. |
 | `avro.blocks.v1` | Retained projection | Two inventory rows, both Block details and the first Outline item. |
-| `avro.block-bytes.v1` | Live read | Stored and decoded windows match their original fixture bytes and offsets. |
-| `avro.preview.v1` | Live read | Offset, limit, total and all 15 columns for IDs 2 and 3. |
-| `avro.query.v1` | Engine execution, `query` | Count, scalar and nested sums, join sum and all 15 columns for the three ordered rows. |
+| `avro.block-bytes.v1` | Live read | The stored window matches the tracked source. The decoded window matches a generated null-codec payload. The stored view alone shows its file offset. |
+| `avro.preview.v1` | Live read | Offset, limit, total and the rich Arrow row assertions for IDs 2 and 3. |
+| `avro.query.v1` | Engine execution, `query` | Count, scalar and nested sums, join sum and the rich Arrow row assertions for the three ordered rows. |
 
-The ignored Avro failure smoke keeps its existing
-`host_query_tests::spawned_worker::avro_failure_smoke` ID. It uses the private
-spawned supervisor and Window Job lookup to correlate both failures with
-their Worker Epoch. The cross-plugin recorder retains the Avro recording case.
+The ignored `avro_reports_truncated_header_and_out_of_scope_block_reads`
+test keeps its `host_query_tests::spawned_worker::avro_failure_smoke` module.
+It uses the private spawned supervisor and Window Job lookup to correlate both
+failures with their Worker Epoch. The cross-plugin recorder retains the Avro
+recording case. The move updates three handwritten shared test files and the
+generated entry. Additional cases that use the existing support functions live
+in the plugin.
+
+On macOS 27.0.1, source `48e07867f` passed the Avro native and SDK tests,
+strict Clippy, and all 38 Worker selections. The shared test changes caused
+`bun run default-worker:check --plugin avro` to select the full matrix.
+With the Avro Document prefix normalized, test IDs, outcomes, ignored reasons
+and expected panics matched B4a, with 3,607 passing observations. The Avro
+selections ran six moved tests without Query and seven with Query. A reused
+artifact from a temporary checkout caused one initial file lookup failure.
+Rebuilding the SDK and Avro test artifacts fixed the lookup and the original
+failing test passed both alone and in the matrix.
+
+The confined Avro diagnostic test, Arrow Avro source inventory, generated
+registration, all 2,529 Bun tests, frontend build, Host graph and A6 gate
+also passed.
 
 ### B4: the development loop
 
