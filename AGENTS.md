@@ -419,11 +419,12 @@ does not create a new native acceptance.
 - `src/formats/frontend/manifests.generated.ts`,
   `src/formats/frontend/plugins.generated.ts`, `src/buildSelection.ts`,
   `src/formats/generator/bundled.generated.ts`,
-  `crates/prisena-default-worker/src/plugin_factories.generated.rs` and each
+  `crates/prisena-default-worker/src/plugin_factories.generated.rs`,
+  `crates/prisena-default-worker/src/host_tests.generated.rs` and each
   `plugins/formats/<id>/native/src/declaration.generated.rs` come from
-  `scripts/format-plugins.ts` reading `plugins/formats/*/plugin.json`; run
-  `bun run format-plugins:write` and commit them together
-  (`format-plugins:check` fails on drift).
+  `scripts/format-plugins.ts`. Run `bun run format-plugins:write` after
+  changing a plugin declaration or adding or removing a
+  `native/host_tests/mod.rs` entry. Commit the affected outputs with it.
 - `src/generated/semanticMarks.{ts,css}`, `design/icon-system/audit.json` and
   `design/icon-system/specimens.html` come from
   `scripts/semantic-marks/compile.ts` reading `design/icon-system/`; run

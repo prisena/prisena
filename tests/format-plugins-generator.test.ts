@@ -117,6 +117,35 @@ function fixture(manifests: readonly Record<string, unknown>[], features = ["plu
   return { root, write, close: () => rmSync(root, { recursive: true, force: true }) };
 }
 
+test("discovers plugin-owned Host tests in a separate feature-gated output", () => {
+  const repository = fixture([manifest()]);
+  const entry = "plugins/formats/csv-probe/native/host_tests/mod.rs";
+  try {
+    const before = new Map(renderOutputs(repository.root).map((file) => [file.path, file.content]));
+    const previous = before.get(OUTPUTS.workerHostTests)!;
+    expect(previous).not.toContain("csv-probe");
+
+    repository.write("plugins/formats/csv-probe/native/host_tests/spawned.rs", "// Separate crate test.\n");
+    expect(renderOutputs(repository.root).find((file) => file.path === OUTPUTS.workerHostTests)?.content).toBe(previous);
+
+    repository.write(entry, "// Plugin-owned Worker test entry.\n");
+    const after = renderOutputs(repository.root);
+    expect(after.filter((file) => file.content !== before.get(file.path)).map((file) => file.path))
+      .toEqual([OUTPUTS.workerHostTests]);
+    const registration = after.find((file) => file.path === OUTPUTS.workerHostTests)!;
+    expect(registration.content).toContain('#[cfg(feature = "plugin-csv-probe")]\n#[path = "../../../' + entry + '"]\nmod plugin_csv_probe;');
+    expect(registration.content).toContain('#[cfg(feature = "plugin-csv-probe")]\n        "csv-probe" => Some(plugin_csv_probe::driver())');
+    repository.write(OUTPUTS.workerHostTests, previous);
+    expect(staleOutputs(repository.root, [registration])).toEqual([OUTPUTS.workerHostTests]);
+
+    repository.write(entry, "#[test]\nfn another_case() {}\n");
+    expect(renderOutputs(repository.root).find((file) => file.path === OUTPUTS.workerHostTests)?.content)
+      .toBe(registration.content);
+  } finally {
+    repository.close();
+  }
+});
+
 describe("format-plugin generator", () => {
   test("the layout-owned information schema option is not a plugin switch", () => {
     expect(rejection(manifest({

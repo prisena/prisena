@@ -32,6 +32,10 @@ mod test_adapter;
 #[cfg(test)]
 mod host_query_tests;
 
+#[cfg(test)]
+#[path = "host_tests.generated.rs"]
+mod plugin_host_tests;
+
 // The actual CSV generated factory compiled inside the private Host contract
 // test names its crate's adapter. This alias adds no production/test export.
 #[cfg(all(test, feature = "plugin-csv"))]

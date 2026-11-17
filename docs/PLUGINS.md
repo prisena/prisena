@@ -794,6 +794,7 @@ message keys and the icon name exist, and the Worker `Cargo.toml` declares
 | `src/formats/generator/bundled.generated.ts` | `BUNDLED_FORMAT_GENERATOR_CONTRIBUTIONS`: one Generator contribution per format with a selected Generate plugin |
 | `src/i18n/plugins.generated.ts` | `PluginMessages`, every declared plugin's keys for `MessageKey`; `PluginMessagesAreDisjoint`, which fails to compile when two catalogs (the application's included) share a key; `SELECTED_PLUGIN_MESSAGES`, the selected plugins' messages the catalog merges |
 | `crates/prisena-default-worker/src/plugin_factories.generated.rs` | `COMPILED`: each plugin behind `#[cfg(feature = "plugin-<id>")]` with its native crate's `MANIFEST` and `create` |
+| `crates/prisena-default-worker/src/host_tests.generated.rs` | Worker test modules and conformance drivers from declared plugins with a `native/host_tests/mod.rs` entry, gated by the corresponding plugin feature |
 | `plugins/formats/<id>/native/src/declaration.generated.rs` | The plugin's manifest facts (`MANIFEST`), the trait of its declared Functions (`<Plugin>Functions`), the wrapper that serves an implementation as its operations (`<Plugin>Plugin`) and `create`, the adapter the Worker serves |
 
 It evaluates no plugin code and reads no build configuration: selection enters
@@ -4023,6 +4024,22 @@ cargo test -p prisena-plugin-csv
 ```
 
 ### Host-path tests in a plugin
+
+Put Worker-assembled tests in the plugin's `native/host_tests/` directory.
+An entry at `native/host_tests/mod.rs` exposes `driver() -> Driver` for
+conformance and owns its test modules. Run `bun run format-plugins:write`
+after adding or removing an entry. Adding cases inside the module only
+changes the plugin's test sources. The Worker test target compares every
+compiled callable operation with its fixture and fails for a missing or
+duplicate case.
+
+The explicit support imports are under
+`crate::host_query_tests::plugin_test_support`. They supply assembled
+`HostedPlugin` operations, repository fixtures, result helpers and
+`Driver`/`case` declarations. Use `feature = "query"` or
+`feature = "generate"` for cases that require those Worker features.
+Probes that need private Worker assembly or callback internals live with
+the Worker's tests.
 
 `prisena-plugin-harness` serves the assembled runtime adapter over real
 control, bulk and descriptor lanes in-process. The default Worker composes

@@ -470,6 +470,37 @@ tests, frontend build, A6, registration and Host graph checks also passed.
   fixtures, feature/target gates and ignored status. The Snapshot candidate
   has its own disposition task before Delta.
 
+#### B3a: CSV pilot
+
+[#1001](https://github.com/prisena/prisena/issues/1001) adds the
+[plugin-owned Worker test registration](PLUGINS.md#host-path-tests-in-a-plugin).
+The generated test module consumes the declared plugins'
+`native/host_tests/mod.rs` entries. It uses the same Cargo feature as the
+compiled adapter and supplies each registered conformance driver to the
+existing catalog comparison.
+
+The six Document tests moved from `host_query_tests::csv_documents` to
+`plugin_host_tests::plugin_csv::document`. Their normalized IDs are the
+function names below. Each is a regular Worker unit test.
+
+| Normalized ID | Worker gate | Fixture and assertion |
+| --- | --- | --- |
+| `csv_open_returns_a_validated_document_with_its_revision` | `plugin-csv` | `csv-standard-v1.csv`, validated overview and pages, counts and source Revision |
+| `csv_schema_page_projects_the_inferred_columns` | `plugin-csv` | Standard CSV, retained Schema column types and nullability |
+| `csv_preview_returns_a_rows_frame_of_typed_values` | `plugin-csv` | Standard CSV, Arrow values, null cell and EOF window |
+| `csv_query_counts_rows_through_the_host_api` | `plugin-csv,query` | Standard CSV, count and filtered Arrow values |
+| `csv_open_refuses_a_table_member` | `plugin-csv` | Standard CSV with a table-member request, typed source refusal |
+| `csv_reads_refuse_a_changed_file` | `plugin-csv` | Temporary CSV appended after Open, Preview refuses the Revision change. Query does the same with `query` |
+
+The old `operation_conformance` CSV driver maps to
+`plugin_host_tests::plugin_csv::conformance::driver`. It retains the
+standard CSV Open, `csv.schema.v1` column assertions,
+`csv.preview.v1` Arrow value assertions and the `query`-gated
+`csv.query.v1` count. The assembled catalog comparison still checks for
+missing cases. The two generated local callback probes keep their IDs
+under `generated_local_callback_tests` and exercise the Worker's private
+assembly.
+
 ### B4: the development loop
 
 - `scripts/check-default-worker.sh --plugin <id>` runs the SDK's tests, that
