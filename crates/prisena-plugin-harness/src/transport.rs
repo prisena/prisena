@@ -9,8 +9,8 @@ use prisena_format_plugin_contract::{
     plugin_provider_id,
 };
 use prisena_format_plugin_host::{
-    FormatCapabilitySupervisor, ReadyWorker, WorkerConnection, WorkerConnectionConfig,
-    describe_worker_binary,
+    FormatCapabilitySupervisor, ReadyWorker, ValidatedOperationSelection, WorkerConnection,
+    WorkerConnectionConfig, describe_worker_binary,
 };
 use prisena_format_worker_runtime::{
     FormatWorkerAdapter, GrpcRuntimeError, GrpcWorkerRuntime, GrpcWorkerRuntimeConfig,
@@ -176,25 +176,47 @@ impl HostedWorker {
         }
         let supervisor =
             FormatCapabilitySupervisor::with_developer_detail(description, developer_detail);
+        let provider = plugin_provider_id(plugin_id);
+        let implementation = supervisor
+            .read_directory()
+            .map_err(|error| HarnessError::setup("capability directory", error))?
+            .implementations
+            .into_iter()
+            .find(|implementation| {
+                implementation.worker_group_id == provider
+                    && implementation.class == OperationClassV1::Open
+            })
+            .ok_or_else(|| HarnessError::setup("select compiled plugin", plugin_id))?;
+        let selection = supervisor
+            .resolve_operation_for_provider(&provider, &implementation.operation_key)
+            .map_err(|error| HarnessError::setup("resolve Open", error))?;
+        Self::spawn_selected(supervisor, &selection, None)
+    }
+
+    /// Start a provider selected from this supervisor's admitted directory.
+    /// The caller may keep the supervisor to read that attempt's diagnostics.
+    pub fn spawn_selected(
+        supervisor: FormatCapabilitySupervisor,
+        selection: &ValidatedOperationSelection,
+        cancellation: Option<&CancellationToken>,
+    ) -> Result<Self, HarnessError> {
         let prepared = (|| {
+            if selection.class() != OperationClassV1::Open {
+                return Err(HarnessError::setup("acquire Worker", selection.class()));
+            }
             let directory = supervisor
                 .read_directory()
                 .map_err(|error| HarnessError::setup("capability directory", error))?;
-            let provider = plugin_provider_id(plugin_id);
-            let selected = directory
-                .implementations
-                .iter()
-                .filter(|implementation| implementation.worker_group_id == provider);
-            let open_operation = selected
-                .clone()
-                .find(|implementation| implementation.class == OperationClassV1::Open)
-                .ok_or_else(|| HarnessError::setup("select compiled plugin", plugin_id))?
-                .operation_key
-                .clone();
             let (functions, live_reads) = collect_functions(
-                selected.map(|implementation| (&implementation.function_id, implementation.class)),
+                directory
+                    .implementations
+                    .iter()
+                    .filter(|implementation| {
+                        implementation.worker_group_id == selection.worker_group_id()
+                    })
+                    .map(|implementation| (&implementation.function_id, implementation.class)),
             );
-            let ready = acquire(&supervisor, &open_operation, "window-spawned")?;
+            let ready = acquire_selected(&supervisor, selection, "window-spawned", cancellation)?;
             let process = Arc::new(ProcessWorkbenchRuntime::new(Arc::new(
                 FormatWorkerRegistry::default(),
             )));
@@ -204,7 +226,7 @@ impl HostedWorker {
                 workbench,
                 process,
                 ready,
-                open_operation,
+                selection.operation_key().to_owned(),
                 functions,
                 live_reads,
             ))
@@ -268,12 +290,23 @@ pub fn acquire(
     let selection = supervisor
         .resolve_operation(operation_key)
         .map_err(|error| HarnessError::setup("resolve operation", error))?;
+    acquire_selected(supervisor, &selection, window_id, None)
+}
+
+fn acquire_selected(
+    supervisor: &FormatCapabilitySupervisor,
+    selection: &ValidatedOperationSelection,
+    window_id: &str,
+    cancellation: Option<&CancellationToken>,
+) -> Result<ReadyWorker, HarnessError> {
     let request = supervisor
-        .begin_validated_operation_request(&selection, window_id)
+        .begin_validated_operation_request(selection, window_id)
         .map_err(|error| HarnessError::setup("request Worker", error))?;
-    supervisor
-        .wait_for_request(&request)
-        .map_err(|error| HarnessError::setup("acquire Worker", error))
+    match cancellation {
+        Some(cancellation) => supervisor.wait_for_request_cancellable(&request, cancellation),
+        None => supervisor.wait_for_request(&request),
+    }
+    .map_err(|error| HarnessError::setup("acquire Worker", error))
 }
 
 pub fn register(

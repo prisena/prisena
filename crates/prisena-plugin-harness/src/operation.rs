@@ -117,16 +117,25 @@ impl HostedWorker {
         payload: &[u8],
         decode: impl FnOnce(Vec<u8>) -> Result<T, HarnessError>,
     ) -> Result<T, HarnessError> {
-        let job = self.workbench.submit_job(
+        let job = self.submit_live_read(operation, session, payload)?;
+        let result = self.claim(&job, |result| decode(result.private_result))?;
+        Ok(result.payload)
+    }
+
+    pub fn submit_live_read(
+        &self,
+        operation: &str,
+        session: &str,
+        payload: &[u8],
+    ) -> Result<String, HarnessError> {
+        Ok(self.workbench.submit_job(
             operation,
             &FormatJobTarget::Session {
                 session_handle: session.into(),
             },
             PrivateFormatPayload::new(payload.to_vec())?,
             Self::policy(),
-        )?;
-        let result = self.claim(&job, |result| decode(result.private_result))?;
-        Ok(result.payload)
+        )?)
     }
 
     pub fn submit_query(
@@ -203,6 +212,20 @@ impl HostedWorker {
         claim(&self.workbench, job_id, decode)
     }
 
+    /// Settle a Job after the caller has observed its terminal state. The
+    /// check reads the cached Host snapshot without another Worker call.
+    pub fn claim_terminal<T>(
+        &self,
+        job_id: &str,
+        decode: impl FnOnce(HostJobResult) -> Result<T, HarnessError>,
+    ) -> Result<ClaimedResult<T>, HarnessError> {
+        let snapshot = self
+            .workbench
+            .poll_job(job_id)?
+            .ok_or(HarnessError::InvalidReply("Job observation"))?;
+        settle(&self.workbench, job_id, snapshot, decode)
+    }
+
     pub fn release_file(&self, session: &str) -> Result<bool, HarnessError> {
         Ok(self
             .workbench
@@ -218,16 +241,7 @@ pub fn open<T>(
     payload: &[u8],
     decode: impl FnOnce(Vec<u8>) -> Result<T, HarnessError>,
 ) -> Result<(String, T), HarnessError> {
-    let payload = PrivateFormatPayload::new(payload.to_vec())?;
-    workbench.accept_local_source(operation, request_id, source)?;
-    let job = workbench.submit_job(
-        operation,
-        &FormatJobTarget::Opening {
-            open_request_id: request_id.into(),
-        },
-        payload,
-        HostedWorker::policy(),
-    )?;
+    let job = submit_open(workbench, operation, request_id, source, payload)?;
     let result = claim(workbench, &job, |result| decode(result.private_result))?;
     let session = result
         .receipt
@@ -236,22 +250,56 @@ pub fn open<T>(
     Ok((session.session_handle, result.payload))
 }
 
+pub fn submit_open(
+    workbench: &Workbench,
+    operation: &str,
+    request_id: &str,
+    source: LocalSourceSelection<'_>,
+    payload: &[u8],
+) -> Result<String, HarnessError> {
+    let payload = PrivateFormatPayload::new(payload.to_vec())?;
+    workbench.accept_local_source(operation, request_id, source)?;
+    Ok(workbench.submit_job(
+        operation,
+        &FormatJobTarget::Opening {
+            open_request_id: request_id.into(),
+        },
+        payload,
+        HostedWorker::policy(),
+    )?)
+}
+
 fn claim<T>(
     workbench: &Workbench,
     job_id: &str,
     decode: impl FnOnce(HostJobResult) -> Result<T, HarnessError>,
 ) -> Result<ClaimedResult<T>, HarnessError> {
-    let snapshot = wait_for(workbench, job_id, |snapshot| {
-        matches!(
-            state(snapshot),
-            JobState::Succeeded | JobState::Failed | JobState::Canceled,
-        )
-    })?;
-    if state(&snapshot) != JobState::Succeeded {
-        return Err(HarnessError::Terminal {
-            job_id: job_id.into(),
-            snapshot: Box::new(snapshot),
-        });
+    let snapshot = wait_for(workbench, job_id, is_terminal)?;
+    settle(workbench, job_id, snapshot, decode)
+}
+
+pub fn is_terminal(snapshot: &JobSnapshot) -> bool {
+    matches!(
+        state(snapshot),
+        JobState::Succeeded | JobState::Failed | JobState::Canceled,
+    )
+}
+
+fn settle<T>(
+    workbench: &Workbench,
+    job_id: &str,
+    snapshot: JobSnapshot,
+    decode: impl FnOnce(HostJobResult) -> Result<T, HarnessError>,
+) -> Result<ClaimedResult<T>, HarnessError> {
+    match state(&snapshot) {
+        JobState::Succeeded => {}
+        JobState::Failed | JobState::Canceled => {
+            return Err(HarnessError::Terminal {
+                job_id: job_id.into(),
+                snapshot: Box::new(snapshot),
+            });
+        }
+        _ => return Err(HarnessError::InvalidReply("terminal Job observation")),
     }
     let result = workbench
         .fetch_result(job_id)?
@@ -281,6 +329,21 @@ pub fn read_evidence(
     segment: &QueryEvidenceSegmentV1,
 ) -> Result<Vec<u8>, HarnessError> {
     let mut bytes = Vec::new();
+    consume_evidence(workbench, job_id, segment, |chunk| {
+        bytes.extend(chunk);
+        Ok(())
+    })?;
+    Ok(bytes)
+}
+
+/// Check and deliver each retained Evidence chunk exactly once.
+pub fn consume_evidence(
+    workbench: &Workbench,
+    job_id: &str,
+    segment: &QueryEvidenceSegmentV1,
+    mut consume: impl FnMut(Vec<u8>) -> Result<(), HarnessError>,
+) -> Result<(), HarnessError> {
+    let mut bytes = 0_u64;
     for ordinal in 0..segment.chunks {
         let chunk = workbench
             .fetch_evidence_chunk(job_id, ordinal)?
@@ -288,12 +351,16 @@ pub fn read_evidence(
         if chunk.ordinal != ordinal || chunk.final_chunk != (ordinal + 1 == segment.chunks) {
             return Err(HarnessError::InvalidReply("Run Evidence ordinal or end"));
         }
-        bytes.extend(chunk.bytes);
+        bytes = bytes
+            .checked_add(chunk.bytes.len() as u64)
+            .filter(|bytes| *bytes <= segment.bytes)
+            .ok_or(HarnessError::InvalidReply("Run Evidence length"))?;
+        consume(chunk.bytes)?;
     }
-    if bytes.len() as u64 != segment.bytes {
+    if bytes != segment.bytes {
         return Err(HarnessError::InvalidReply("Run Evidence length"));
     }
-    Ok(bytes)
+    Ok(())
 }
 
 pub fn wait_for(

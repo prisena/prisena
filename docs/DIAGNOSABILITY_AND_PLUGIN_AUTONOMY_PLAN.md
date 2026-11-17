@@ -119,7 +119,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | A5 | Workbench: structured failures, shared details, Worker Log view, prose | generated frontend bindings for Job log links and exact-epoch lookup | A4 | implemented; scoped [native and Browser Mock verification](#a5-the-workbench) |
 | A6 | Check for new discarded causes and document diagnosis | none | A3a | implemented and verified |
 | B1 | `prisena-plugin-harness`, extracted from the Worker crate's tests | none | D0 | implemented and verified in all 38 Worker selections |
-| B2 | `prisena-plugin` command line and `bun run plugin` | none | B1, A4 | planned |
+| B2 | `prisena-plugin` command line and `bun run plugin` | none | B1, A4 | implemented and verified through confined Workers |
 | B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | planned |
 | B4a | Per-plugin gate | none | B3 pilot | planned |
 | B4b | Development Worker restart with the same admitted catalog | Host lifecycle | A5, B2 | planned |
@@ -424,15 +424,34 @@ Worker loss and cleanup.
 
 ### B2: the command line
 
-`prisena-plugin`, a binary of the harness crate, and `bun run plugin`, which
-builds the Worker for the selected configuration first. One invocation is one
-Session: `open <path>` followed by any of `--page <function>`, `--rows`,
-`--sql`. It recognizes the format as the Host does unless `--plugin` names
-one, prints a summary or `--json`, and on failure prints the code, subject,
-origin, Developer Detail and that Job's Worker Log lines with a nonzero exit
-status. It uses the spawned mode, so it exercises confinement, descriptor
-delivery and the Worker Log as the application does. The application bundle
-declares only the Worker sidecar, so the tool cannot ship.
+[#1000](https://github.com/prisena/prisena/issues/1000) adds the
+[`prisena-plugin` CLI](PLUGINS.md#run-a-plugin-from-the-terminal).
+`bun run plugin` builds the selected Worker and harness tool with the
+locked graph. The CLI recognizes local input through the Host and accepts
+both standalone files and table directories. An explicit plugin still
+uses the admitted local source shape and descriptor route. One invocation
+runs Open and ordered Page, Rows or SQL steps on one Session. The report
+includes bounded result samples, the real Worker binding and scoped
+failure evidence. Deadlines and Ctrl-C use Host cancellation and
+supervisor cleanup. The bundle contains the Worker sidecar.
+
+On macOS 27.0.1 the Parquet development command opened the fixture, read
+one projected Row Group page, returned three Preview rows and queried a
+count of 6,000. The Delta ordinary directory returned its 40 active rows
+through SQL. Iceberg explicitly opened the selected JSON metadata within
+its directory and projected Schema. The two native CLI tests exercised
+invalid paths and plugin selection, public and development failure
+evidence, a refused write, timeout, Ctrl-C and Worker exit. They verified
+the affected Query Job and checked the actual reap and scratch removal
+after each interrupted attempt. The Bun launcher also returned 130 with
+its Query Job after Ctrl-C.
+
+At source `53a072d10`, all 38 unfiltered Worker test and strict Clippy
+selections passed with 3,607 passing Worker test observations. The paired
+Parquet development artifact passed the ten Host/Worker checks and the
+independent plugin-owned Open with its decoder refusal and Session release.
+The Host's 155 unit tests, CLI/harness unit and strict checks, 2,517 Bun
+tests, frontend build, A6, registration and Host graph checks also passed.
 
 ### B3: plugin-owned tests
 

@@ -14,6 +14,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+use tokio_util::sync::CancellationToken;
 
 use prisena_format_plugin_contract::{
     BUILD_ID, BUILD_ID_HEX_LENGTH, InspectionTargetShapeV1, MAX_FUNCTION_IMPLEMENTATIONS,
@@ -164,6 +165,22 @@ impl WorkerDescription {
 /// Run `<executable> --describe` with a cleared environment, `/` as working
 /// directory, bounded output and a fixed deadline, then admit its plugins.
 pub fn describe_worker_binary(executable: &Path, platform: &PlatformIdentity) -> WorkerDescription {
+    describe_worker(executable, platform, None)
+}
+
+pub fn describe_worker_binary_cancellable(
+    executable: &Path,
+    platform: &PlatformIdentity,
+    cancellation: &CancellationToken,
+) -> WorkerDescription {
+    describe_worker(executable, platform, Some(cancellation))
+}
+
+fn describe_worker(
+    executable: &Path,
+    platform: &PlatformIdentity,
+    cancellation: Option<&CancellationToken>,
+) -> WorkerDescription {
     let rebuild = "rebuild the application (`bun run dev` builds it, or run `bun run scripts/build-worker.ts`)";
     match std::fs::metadata(executable) {
         Ok(metadata) if metadata.is_file() => {}
@@ -178,7 +195,7 @@ pub fn describe_worker_binary(executable: &Path, platform: &PlatformIdentity) ->
             );
         }
     }
-    let output = match run_describe(executable) {
+    let output = match run_describe(executable, cancellation) {
         Ok(output) => output,
         Err(detail) => {
             return WorkerDescription::unavailable(
@@ -542,7 +559,13 @@ fn known_functions(functions: &[String]) -> Vec<String> {
         .collect()
 }
 
-fn run_describe(executable: &Path) -> Result<Vec<u8>, String> {
+fn run_describe(
+    executable: &Path,
+    cancellation: Option<&CancellationToken>,
+) -> Result<Vec<u8>, String> {
+    if cancellation.is_some_and(CancellationToken::is_cancelled) {
+        return Err("description canceled".into());
+    }
     let mut child = Command::new(executable)
         .arg("--describe")
         .env_clear()
@@ -560,6 +583,11 @@ fn run_describe(executable: &Path) -> Result<Vec<u8>, String> {
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
+            Ok(None) if cancellation.is_some_and(CancellationToken::is_cancelled) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("description canceled".into());
+            }
             Ok(None) if Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(5));
             }

@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 use prisena_format_plugin_contract::{
     CAPABILITY_DIRECTORY_SCHEMA_V2, CapabilityDirectoryInvalidationV1,
@@ -830,6 +831,24 @@ impl FormatCapabilitySupervisor {
         &self,
         request: &WorkerAvailabilityRequest,
     ) -> Result<ReadyWorker, AvailabilityError> {
+        self.wait_for_request_inner(request, None)
+    }
+
+    /// Wait for this owner's admitted request. Canceling withdraws the
+    /// waiter; the supervisor still owns the startup attempt and its reap.
+    pub fn wait_for_request_cancellable(
+        &self,
+        request: &WorkerAvailabilityRequest,
+        cancellation: &CancellationToken,
+    ) -> Result<ReadyWorker, AvailabilityError> {
+        self.wait_for_request_inner(request, Some(cancellation))
+    }
+
+    fn wait_for_request_inner(
+        &self,
+        request: &WorkerAvailabilityRequest,
+        cancellation: Option<&CancellationToken>,
+    ) -> Result<ReadyWorker, AvailabilityError> {
         let request_id = parse_request_reference(&request.request_reference)?;
         let mut state = lock(&self.inner.state);
         loop {
@@ -844,6 +863,13 @@ impl FormatCapabilitySupervisor {
                 return Err(AvailabilityError::new(
                     AvailabilityErrorCode::SelectionMismatch,
                     "entry",
+                ));
+            }
+            if cancellation.is_some_and(CancellationToken::is_cancelled) {
+                state.waiters.remove(&request_id);
+                return Err(AvailabilityError::new(
+                    AvailabilityErrorCode::Canceled,
+                    "request",
                 ));
             }
             if waiting.attempt != state.entries[entry_index].attempt {
@@ -886,11 +912,18 @@ impl FormatCapabilitySupervisor {
                     ));
                 }
                 WorkerAvailabilityStatusV1::NotStarted | WorkerAvailabilityStatusV1::Starting => {
-                    state = self
-                        .inner
-                        .changed
-                        .wait(state)
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    state = if cancellation.is_some() {
+                        self.inner
+                            .changed
+                            .wait_timeout(state, Duration::from_millis(25))
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .0
+                    } else {
+                        self.inner
+                            .changed
+                            .wait(state)
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    };
                 }
             }
         }
