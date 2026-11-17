@@ -114,7 +114,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | A2 | Worker Log transport, ring, exit status | paired private launch | D0 | implemented and verified on macOS |
 | A3a | Failure Origin, approved causes, panic and terminal failure records for Parquet, CSV and shared Query | runtime only | A2 | implemented and verified on macOS |
 | A3b | Extend approved causes to ORC, Avro and DuckDB | runtime only | A3a, A6 | implemented and verified through confined Workers |
-| A3c | Extend approved causes to the table formats | runtime only | A3a, A6 | Delta and Iceberg verified through confined Workers. Paimon and Hudi planned |
+| A3c | Extend approved causes to the table formats | runtime only | A3a, A6 | Delta, Iceberg and Paimon verified through confined Workers. Hudi planned |
 | A4 | Origin and Developer Detail on the wire; Worker exit diagnostic; scoped log reads and export | yes: protobuf, Build Identity, generated wire types | A3a | implemented and verified on macOS |
 | A5 | Workbench: structured failures, shared details, Worker Log view, prose | generated frontend bindings for Job log links and exact-epoch lookup | A4 | implemented; scoped [native and Browser Mock verification](#a5-the-workbench) |
 | A6 | Check for new discarded causes and document diagnosis | none | A3a | implemented and verified |
@@ -374,6 +374,56 @@ test selections and strict Clippy passed. The 3,607 passing observations
 match the Delta diagnostics baseline by ID, outcome, ignored reason and
 expected panic marker. The one added opt-in case passed in the confined
 run.
+
+### A3c Paimon failure evidence
+
+Paimon uses static Developer Detail for classified local requests,
+retained member selection, held footer Revision, and row admission.
+Preview carries the existing static availability reason at its callback
+boundary. The typed SDK short-read refusal gains a fixed explanation.
+The footer still forwards the SDK's original adapter failure. Preview
+and Query still use the first SDK read failure to select the existing
+closed category. [#998](https://github.com/prisena/prisena/issues/998)
+
+| Surface | Observed failure |
+| --- | --- |
+| Open | The append fixture refuses a non-object request with `privateSchemaMismatch (paimon-open)` and opens successfully on retry. |
+| Retained Raw | A missing member ordinal in the append Session keeps `invalidWindow (paimon-raw-member)` at the retained member lookup. |
+| Held footer | A mismatched Revision keeps `sourceChanged (paimon-physical-revision)`. The same Session reads the footer with its current Revision. |
+| Preview | An unknown append file entry keeps `paimonPreviewFileUnavailable`. A metadata-only Session keeps `unsupported` with the original availability explanation. |
+| Query | A primary-key fixture with the unadmitted partial-update profile keeps `paimonRowsUnavailable`. Open still publishes the captured metadata. |
+
+The confined test matches five owned Job log records and the retained Raw
+record's Worker Session and Epoch. Both Host detail policies preserve the
+same code, subject and origin. The active Query account, source descriptors
+and Worker process retire. The short-read wording follows the SDK's typed
+producer. Unclassified I/O and engine failures keep their existing
+classifications. The A6 scan reports 1,123 exceptions after removal of
+the one Preview availability mapping that now carries its static reason.
+
+At source `9bd7f7905` on macOS 27.0.1 arm64, three confined tests passed
+with Worker SHA-256
+`3b4386095a2fbc9eeaf43de04db17270ed3569e277b83f3ba972ac3fd68e7a74`.
+
+```sh
+PRISENA_BUILD_CONFIG=build-configs/paimon-development.json bun run worker:build
+paimon_worker="$PWD/target/debug/prisena-default-worker"
+PRISENA_SMOKE_WORKER="$paimon_worker" \
+  PRISENA_SMOKE_WORKER_SHA256="$(shasum -a 256 "$paimon_worker" | cut -d ' ' -f 1)" \
+  cargo test --locked -p prisena-default-worker --lib --no-default-features \
+  --features plugin-parquet,plugin-paimon,query,generate,query-test-controls,developer-detail -- \
+  --ignored --test-threads=1 \
+  paimon_reports_local_failure_boundaries_with_the_original_accounts \
+  paimon_spawned_confined_metadata_navigation_retention_refusal_and_recovery \
+  paimon_spawned_confined_query_rows_required_data_refusal_and_same_process_recovery
+```
+
+The two native test selections passed 120 and 121 tests. All 38 Worker
+selections and strict Clippy passed. The 3,607 passing observations match
+the Iceberg diagnostics baseline by ID, outcome, ignored reason and
+expected panic marker. The added opt-in case ran in the confined check.
+The Host graph, 98 current wire schemas, generated registration, 2,530
+Bun tests and frontend build passed.
 
 ### A4: the contract
 

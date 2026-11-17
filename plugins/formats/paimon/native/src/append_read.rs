@@ -85,6 +85,7 @@ struct OutputLease<L> {
     _constants: WorkingLease,
 }
 
+#[track_caller]
 fn framework(code: &'static str) -> AdapterFailure {
     AdapterFailure::new(code, "paimon-query")
 }
@@ -128,7 +129,8 @@ fn rows(session: &PaimonSession) -> Result<&RowBindings, AdapterFailure> {
     match &session.rows {
         RowAdmission::Append(rows) => Ok(rows),
         RowAdmission::PrimaryKey(rows) => Ok(&rows.base),
-        RowAdmission::MetadataOnly(_) => Err(framework("paimonRowsUnavailable")),
+        RowAdmission::MetadataOnly(_) => Err(framework("paimonRowsUnavailable")
+            .with_static_developer_detail("The Paimon Session has no admitted row source")),
     }
 }
 
@@ -309,7 +311,11 @@ fn read_failure(error: &TableReadError) -> AdapterFailure {
         }
     } else {
         match error.refusal() {
-            Some(TableReadRefusal::SourceChanged) => "sourceChanged",
+            Some(TableReadRefusal::SourceChanged) => {
+                return framework("sourceChanged").with_static_developer_detail(
+                    "The held Paimon member ended before its witnessed length",
+                );
+            }
             Some(TableReadRefusal::Funding(_)) => "queryMemoryExhausted",
             Some(TableReadRefusal::ByteLimit(_)) => "paimonQueryReadLimit",
             _ => "sourceReadFailed",

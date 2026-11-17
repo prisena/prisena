@@ -134,7 +134,9 @@ fn failure(cause: Cause) -> AdapterFailure {
         Cause::Table(error) => match (error.adapter_failure(), error.refusal()) {
             (Some(original), _) => original.clone(),
             (_, Some(TableReadRefusal::SourceChanged)) => {
-                AdapterFailure::new("sourceChanged", SUBJECT)
+                AdapterFailure::new("sourceChanged", SUBJECT).with_static_developer_detail(
+                    "The held Paimon member ended before its witnessed length",
+                )
             }
             (_, Some(TableReadRefusal::Funding(error))) => failure(Cause::Funding(error)),
             _ if error.io_error().is_some() => AdapterFailure::new("sourceReadFailed", SUBJECT),
@@ -632,10 +634,12 @@ pub(super) fn execute(
         .map_err(|error| failure(Cause::Funding(error)))?;
     let request: FooterRequest = super::request(&job.private_request, SUBJECT)?;
     if request.revision != session.overview.source_revision || request.revision.len() > 128 {
-        return Err(AdapterFailure::new(
-            "sourceChanged",
-            "paimon-physical-revision",
-        ));
+        return Err(
+            AdapterFailure::new("sourceChanged", "paimon-physical-revision")
+                .with_static_developer_detail(
+                    "The requested footer revision differs from the Paimon Session revision",
+                ),
+        );
     }
     let selected = FooterPage::from_parts(
         request.section,

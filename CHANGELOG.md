@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add static development failure details to classified Paimon Open, Raw,
+  held-footer, Preview and Query refusals.
+
 - Add static development details to classified Iceberg Open, Raw and
   held-footer refusals. Record the row-admission origin for Preview and SQL.
 

@@ -17,6 +17,10 @@ Preview operational profile and source/Run/FD/Quit lifecycle. Unsupported
 profiles keep explicit shortfalls; writing, remote/catalog/default-product and
 release distribution remain outside this acceptance.
 
+The development Worker reports classified local refusals with static
+Developer Detail and retains the original Query and read accounting.
+[Paimon failure evidence](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#a3c-paimon-failure-evidence)
+
 ## Outcome and scope
 
 Deliver a local read-only `paimon` development plugin with bounded inspection,

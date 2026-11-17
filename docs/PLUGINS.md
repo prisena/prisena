@@ -4250,6 +4250,10 @@ footer failures. Preview and Query retain the existing public diagnostic
 with the origin of the row-admission decision.
 [Iceberg failure evidence](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#a3c-iceberg-failure-evidence)
 
+Paimon describes classified local Open, retained Raw, held footer, Preview
+and Query refusals. Preview carries the existing static availability reason.
+[Paimon failure evidence](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#a3c-paimon-failure-evidence)
+
 ### Preserve the cause at the mapping site
 
 Carry the typed error into the adapter's classifier. Keep an existing
