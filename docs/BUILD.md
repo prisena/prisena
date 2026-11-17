@@ -328,12 +328,14 @@ untracked files Git includes. A change outside those directories, a Cargo
 manifest or lockfile, generated Rust, or an unavailable comparison base
 selects the full matrix. The scoped graph check requires the selected native
 crate and excludes unselected native crates from production dependency edges.
+Worker unit tests also compile the declared development dependencies for their
+fixtures.
 
 For final integration, run `bun run default-worker:check`. The full matrix
 adds the all-plugin production and development compositions. The latter
 exercises `developer-detail` with `query-test-controls`, Query and Generate.
-Format leaf tests, source and cohort checks, and native workflow verification
-remain governed by the [plugin guide](PLUGINS.md#checks) and each format's plan.
+Follow the [plugin guide](PLUGINS.md#checks) and each format's plan for leaf
+tests, source and cohort checks, and native workflow verification.
 
 ### Local unwind payment controls
 

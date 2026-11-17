@@ -121,7 +121,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | B1 | `prisena-plugin-harness`, extracted from the Worker crate's tests | none | D0 | implemented and verified in all 38 Worker selections |
 | B2 | `prisena-plugin` command line and `bun run plugin` | none | B1, A4 | implemented and verified through confined Workers |
 | B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | CSV pilot implemented and verified on macOS |
-| B4a | Per-plugin gate | none | B3 pilot | planned |
+| B4a | Per-plugin gate | none | B3 pilot | implemented and verified on macOS |
 | B4b | Development Worker restart with the same admitted catalog | Host lifecycle | A5, B2 | planned |
 | C1 | SDK operation scopes, adopted by CSV and Parquet | SDK interface | A6, B3 through Parquet, B4a | planned |
 | C2a | Study the trade-offs of resource accounting tiers | documents | — | planned |
@@ -524,6 +524,24 @@ the SDK, the selected native crate's feature modes and the plugin's four
 Query/Generate combinations with tests and strict Clippy. Full integration
 retains all plugin selections and both combined configurations, including
 Developer Detail and Query test controls in the development configuration.
+
+Verification ran on macOS 27.0.1 at source `51c8f6fc`. The scoped commands ran
+in a temporary checkout with that source as the local `origin/main` base and
+one comment-only change in the selected plugin's Host test or native source.
+The commands shared the existing Cargo target cache.
+
+| Command | Worker selections | Elapsed |
+| --- | --- | --- |
+| `bun run default-worker:check --plugin csv` | `plugin-csv` with the four Query/Generate combinations | 124.48 s |
+| `bun run default-worker:check --plugin iceberg` | `plugin-iceberg` with the four Query/Generate combinations | 112.10 s |
+| `bun run default-worker:check` | 38, including both all-plugin combinations | 856.81 s |
+
+Tests, strict Clippy and all applicable dependency checks passed for all three
+commands. The scoped Worker test identities and outcomes matched the full B3a
+baseline for both plugins, including the migrated CSV tests. All 38 full
+selections likewise matched the baseline with 3,607 passing observations.
+The 11 gate regression cases, all 2,529 Bun tests, the frontend build,
+generated plugin registration, the engine-free Host graph and the A6 gate passed.
 
 #### B4b: development Worker restart
 
