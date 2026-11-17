@@ -7,7 +7,7 @@ import {
   TEST_WORKER_EPOCH_REFERENCE,
 } from "../src/formats/frontend";
 import { QueryFailedWithEvidence, QueryReleasedError } from "../src/api/queryOperation";
-import type { QueryFailure, RunEvidence } from "../src/types";
+import type { WorkbenchFailure, RunEvidence } from "../src/types";
 import { executeSessionQuery } from "../src/workbench/queryExecution";
 import {
   createInspectorWorkspaceState,
@@ -15,7 +15,7 @@ import {
   type InspectorWorkspaceAction,
   WORKER_LOST_FAILURE,
 } from "../src/workbench/workspaceReducer";
-import { queryFailureFromError } from "../src/workbench/queryFailure";
+import { operationFailureFromError } from "../src/api/operationFailure";
 import { mockOverview } from "./documentFixtures";
 import { PARQUET_PROVIDER_ID } from "./pluginRunFixtures";
 import { acceptRun, runTabOf, submitRun } from "./runFixtures";
@@ -30,7 +30,7 @@ const WORKER = {
   entryReference: TEST_WORKER_ENTRY_REFERENCE,
   epochReference: TEST_WORKER_EPOCH_REFERENCE,
 };
-const DIAGNOSTIC: NonNullable<QueryFailure["diagnostic"]> = {
+const DIAGNOSTIC: NonNullable<WorkbenchFailure["diagnostic"]> = {
   message: "The Worker process stopped during the held Query.",
   stage: "execution",
   truncated: true,
@@ -97,24 +97,24 @@ test("directory-first Worker loss keeps its canonical terminal snapshot and igno
   const state = await workerLoss("directoryFirst");
   expect(state.sessions[SESSION]?.presentation.state).toBe("lost");
   expect(runTabOf(state, JOB)?.execution.state).toBe("failed");
-  expect(runTabOf(state, JOB)?.execution.failure).toBe(WORKER_LOST_FAILURE);
+  expect(runTabOf(state, JOB)?.execution.failure).toMatchObject({ ...WORKER_LOST_FAILURE, jobId: JOB, worker: WORKER });
   expect(state.sessions[SESSION]?.currentRun).toMatchObject({ runId: JOB, state: "failed" });
   expect(state.runningSessionIds).toEqual([]);
 });
 
 test("epoch failure classification preserves omitted-detail metadata and does not parse other failures", () => {
   const omitted = new FormatJobFailure(JOB, "failed", "workerEpochFailed", "worker-epoch", undefined, true);
-  expect(queryFailureFromError(omitted)).toEqual({
+  expect(operationFailureFromError(omitted)).toMatchObject({ jobId: JOB,
     message: omitted.summary, code: "workerLost", subject: "worker-epoch", diagnostic: undefined, detailOmitted: true,
   });
   for (const code of ["queryPlanningFailed", "workerFailure", "workerLost", "futureWorkerCode"]) {
     const failure = new FormatJobFailure(JOB, "failed", code, "sql", DIAGNOSTIC);
-    expect(queryFailureFromError(failure)).toEqual({
+    expect(operationFailureFromError(failure)).toMatchObject({ jobId: JOB,
       message: failure.summary, code, subject: "sql", diagnostic: DIAGNOSTIC, detailOmitted: false,
     });
   }
   const message = "The Worker Job failed: workerEpochFailed (worker-epoch)";
-  expect(queryFailureFromError(new Error(message))).toEqual({
+  expect(operationFailureFromError(new Error(message))).toMatchObject({
     message, code: null, subject: null, detailOmitted: false,
   });
 });
@@ -269,11 +269,11 @@ test("a Results fetch the Host refuses as workerEpochFailed fails the Run as wor
 });
 
 test("only a Host refusal naming the Worker's epoch reads as workerLost", () => {
-  expect(queryFailureFromError("workerEpochFailed")).toMatchObject({ code: "workerLost", subject: null });
-  expect(queryFailureFromError(new Error("workerEpochFailed (worker-epoch)",
+  expect(operationFailureFromError("workerEpochFailed")).toMatchObject({ code: "workerLost", subject: null });
+  expect(operationFailureFromError(new Error("workerEpochFailed (worker-epoch)",
     { cause: '{"code":"workerEpochFailed","subject":"worker-epoch"}' })))
     .toMatchObject({ message: "workerEpochFailed (worker-epoch)", code: "workerLost", subject: "worker-epoch" });
-  expect(queryFailureFromError(new Error("permissionDenied (connection-revoked)",
+  expect(operationFailureFromError(new Error("permissionDenied (connection-revoked)",
     { cause: '{"code":"permissionDenied","subject":"connection-revoked"}' })))
-    .toMatchObject({ code: null, subject: null });
+    .toMatchObject({ code: "permissionDenied", subject: "connection-revoked" });
 });

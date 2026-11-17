@@ -115,7 +115,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | A3a | Failure Origin, approved causes, panic and terminal failure records for Parquet, CSV and shared Query | runtime only | A2 | implemented and verified on macOS |
 | A3b/c | Extend approved causes to the remaining plugins in small PRs | runtime only | A3a, A6 | planned |
 | A4 | Origin and Developer Detail on the wire; Worker exit diagnostic; scoped log reads and export | yes: protobuf, Build Identity, generated wire types | A3a | implemented and verified on macOS |
-| A5 | Workbench: structured failures, shared details, Worker Log view, prose | none | A4 | proposed |
+| A5 | Workbench: structured failures, shared details, Worker Log view, prose | generated frontend bindings for Job log links and exact-epoch lookup | A4 | implemented; scoped [native and Browser Mock verification](#a5-the-workbench) |
 | A6 | Ratchet against new discarded causes; "Diagnose a failing operation" | none | A3a | proposed |
 | B1 | `prisena-plugin-harness`, extracted from the Worker crate's tests | none | D0 | planned |
 | B2 | `prisena-plugin` command line and `bun run plugin` | none | B1, A4 | planned |
@@ -270,9 +270,9 @@ rebuild and the regenerated files are paid once.
 
 ### A5: the Workbench
 
-- One frontend failure type replaces `QueryFailure` and the strings: message,
-  code, subject, Job, origin, diagnostic, Developer Detail and omission.
-  `queryFailureFromError` becomes the one normalizer.
+- `WorkbenchFailure` replaces `QueryFailure` and the failure strings. The
+  shared normalizer carries the message, code, subject, Job, Worker binding,
+  origin, diagnostic, Developer Detail and omission.
 - The Opening Tab, Document page, rows, Preview, outline and Generation
   failure states and their actions carry it (`workspaceState.ts:200`,
   `documentState.ts`, `workspaceActions.ts`).
@@ -289,6 +289,30 @@ rebuild and the regenerated files are paid once.
 - A recorded failed Open joins the Browser Mock. System, light, dark and
   minimum-window checks apply; the Editor Window projection is checked to
   carry the failure object.
+
+The recording is `test-data/mock/documents/parquet/open-failed.json`. Build
+a paired Parquet development Worker, then run the recorder from the root:
+
+```sh
+PRISENA_BUILD_CONFIG=build-configs/parquet-development.json bun run worker:build
+PRISENA_RECORD_FAILED_OPEN_ONLY=1 cargo test --locked -p prisena-default-worker \
+  --lib --no-default-features --features plugin-parquet,query \
+  host_query_tests::record_browser_mock_payloads -- --ignored --exact
+```
+
+In `bun run dev:browser`, open `http://localhost:1420/?mockOpen=failed` and
+use the local file picker action. The recorded failure displayed at 400 ×
+270 in System, Light and Dark, with a keyboard-operable disclosure.
+
+On macOS, a paired Parquet development build showed `parquetCaptureFailed`
+for the four-byte fixture. The same Job and origin survived moving the
+failed Tab to an Editor Window. Copy included the origin and Developer
+Detail. The log opened on the original Epoch and showed the failed Job
+record. **Export log…** opened the native save panel. The desktop locked
+before the save selection completed. A native regression passed through
+the export encoder and file writer, read back the JSON and checked the
+attempt and Epoch and the absence of another Window's Job. See the
+[native smoke procedure](LOCAL_ACCEPTANCE.md#workbench-failure-details-and-worker-log).
 
 ### A6: keeping it
 

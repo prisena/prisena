@@ -392,7 +392,7 @@ export interface OpenAttemptSnapshot {
   deadlineMillis?: number;
   sourceName?: string;
   remoteReadProgress?: RemoteReadProgress;
-  failure?: string;
+  failure?: WorkbenchFailure;
 }
 
 export type OpenAttemptCancelRequest =
@@ -527,13 +527,18 @@ export interface RunTargetBinding {
   sourceAccess?: SourceAccess;
 }
 
-/** Frontend-only failure state; diagnostic is the generated, bounded native evidence. */
-export interface QueryFailure {
+/** The Workbench's presentation of a failed operation, including bounded native evidence. */
+export interface WorkbenchFailure {
   readonly message: string;
   readonly code: string | null;
-  readonly subject: string | null;
+  readonly subject?: string | null;
   readonly diagnostic?: import("./generated/wire/types").OperationDiagnosticV1;
-  readonly detailOmitted: boolean;
+  readonly detailOmitted?: boolean;
+  readonly jobId?: string;
+  readonly worker?: WorkerPresentationBinding;
+  readonly origin?: import("./generated/wire/types").OperationFailureV1["origin"];
+  readonly developerDetail?: import("./generated/wire/types").OperationFailureV1["developerDetail"];
+  readonly developerDetailOmitted?: boolean;
 }
 
 /**
@@ -609,7 +614,7 @@ export interface QueryRunExecution {
   /** How long it took, once it ended. */
   readonly durationMs: number | null;
   /** Why it failed; a lost Worker is `workerLost`. */
-  readonly failure: QueryFailure | null;
+  readonly failure: WorkbenchFailure | null;
 }
 
 /**
@@ -638,7 +643,7 @@ export interface SessionQueryState {
   /** The Current Run's cancel was asked for and is waiting for its answer. */
   readonly cancelRequested: boolean;
   /** Why the last submission was refused, until the next one is made. */
-  readonly refusal: QueryFailure | null;
+  readonly refusal: WorkbenchFailure | null;
   /** The most recently accepted Run, retained even after its menu record expires. */
   readonly currentRun: RunRecord | null;
   /** This Session's bounded Runs menu, in acceptance order. */
@@ -735,7 +740,7 @@ export type DocumentPageState =
   | {
       readonly status: "failed";
       readonly requestId: string;
-      readonly error: string;
+      readonly error: WorkbenchFailure;
       readonly page: DocumentPage | null;
       /** The read was refused before it reached the Worker, and why. */
       readonly refusal?: DocumentReadRefusal;
@@ -752,7 +757,7 @@ export interface DocumentOutlineChildren {
   readonly more: DocumentOperationRef | null;
   /** The Session's listing bound stopped this node's listing. */
   readonly truncated: boolean;
-  readonly error: string | null;
+  readonly error: WorkbenchFailure | null;
 }
 
 /** One File Tab's window of one `rows` block, or of its Preview Tool. */
@@ -762,7 +767,7 @@ export interface DocumentRowsState {
   readonly limit: number;
   readonly loading: boolean;
   readonly data: DocumentRowsWindow | null;
-  readonly error: string | null;
+  readonly error: WorkbenchFailure | null;
   /** The last read was refused before it reached the Worker, and why. */
   readonly refusal?: DocumentReadRefusal;
 }
@@ -900,8 +905,6 @@ export interface GenerationRequest {
   formats: GenerationFormat[];
   formatOptions: GenerationFormatOptions;
 }
-export type GenerationErrorCode = "invalidRequest" | "busy" | "directoryUnavailable" | "destinationChanged" | "nameConflict" | "runtimeUnavailable" | "writeFailed" | "canceled" | "cleanupFailed" | "notFound";
-export interface GenerationFailure { code: GenerationErrorCode; message: string }
 export interface GeneratedOutput {
   outputId: string;
   table: GenerationTable;
@@ -928,7 +931,7 @@ export interface GenerationSnapshot {
   completedOutputs: number;
   totalOutputs: number;
   outputs: GeneratedOutput[];
-  error: GenerationFailure | null;
+  error: WorkbenchFailure | null;
 }
 
 export interface WorkspaceRootBinding extends WorkspaceRootSummary {
@@ -1185,7 +1188,7 @@ export interface OpeningTabBinding {
    * pre-first-poll window while the ✕ still announced itself as "Cancel".
    */
   cancellable: boolean;
-  failure: string | null;
+  failure: WorkbenchFailure | null;
   hasError: boolean;
   closing: boolean;
 }

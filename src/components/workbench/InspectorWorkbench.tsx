@@ -117,6 +117,7 @@ import {
 import { WorkbenchDockHost } from "./WorkbenchDockHost";
 import { ContextMenuProvider } from "../overlays/ContextMenu";
 import { WorkerAvailabilityPanelProvider } from "./workerAvailabilityPanel";
+import { failureHeadline } from "./FailureDetails";
 import { useNoTextSelectionGuard } from "../../shared/textSelection";
 import { useObservedSize } from "../../shared/useObservedSize";
 import { useFormatCapabilities } from "../../formats/frontend";
@@ -718,7 +719,7 @@ function OpenFailureAlert({
       {failed?.kind === "opening" && failed.failure !== null
         ? t("workspace.openFailedAnnouncement", {
             name: workbenchTabTitle(failed, t),
-            reason: failed.failure,
+            reason: failureHeadline(failed.failure, t, failed.attempt?.snapshot?.plugin?.pluginId),
           })
         : ""}
     </div>

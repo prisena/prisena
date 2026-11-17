@@ -37,7 +37,7 @@ mod worker_log;
 
 pub use worker_log::{
     WorkerExit, WorkerFailureObservation, WorkerFailureScope, WorkerLogEvent, WorkerLogRecord,
-    WorkerLogSnapshot,
+    WorkerLogSelection, WorkerLogSnapshot,
 };
 
 pub use availability::{

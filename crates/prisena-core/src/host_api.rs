@@ -373,6 +373,8 @@ pub enum FormatJobEvent {
         developer_detail: Option<prisena_format_plugin_contract::DeveloperDetailV1>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         developer_detail_omitted: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        worker: Option<Box<crate::WorkerPresentationBinding>>,
         #[serde(skip_serializing_if = "Option::is_none")]
         worker_timing: Option<FormatJobWorkerTiming>,
         /// A failed Query that kept partial Run Evidence leaves it claimable
@@ -860,6 +862,8 @@ pub struct WorkerLogReadRequest {
     pub entry_reference: String,
     #[schemars(regex = "EXACT_DECIMAL_PATTERN", length(max = 20))]
     pub attempt: Option<String>,
+    #[schemars(regex = "HOST_REFERENCE_PATTERN", length(max = 160))]
+    pub epoch_reference: Option<String>,
     #[schemars(regex = "EXACT_DECIMAL_PATTERN", length(max = 20))]
     pub after_sequence: Option<String>,
 }
@@ -911,6 +915,11 @@ pub enum WorkerLogKindV1 {
 pub struct WorkerLogWindowV1 {
     #[schemars(regex = "EXACT_DECIMAL_PATTERN", length(max = 20))]
     pub attempt: String,
+    #[schemars(regex = "EXACT_DECIMAL_PATTERN", length(max = 20))]
+    pub latest_attempt: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(regex = "EXACT_DECIMAL_PATTERN", length(max = 20))]
+    pub previous_attempt: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(regex = "HOST_REFERENCE_PATTERN")]
     pub epoch_reference: Option<String>,
@@ -2217,6 +2226,7 @@ mod tests {
                 origin: None,
                 developer_detail: None,
                 developer_detail_omitted: false,
+                worker: None,
                 worker_timing: None,
                 result_available: false,
             },
@@ -2233,6 +2243,7 @@ mod tests {
                 origin: None,
                 developer_detail: None,
                 developer_detail_omitted: false,
+                worker: None,
                 worker_timing: None,
                 result_available: true,
             },

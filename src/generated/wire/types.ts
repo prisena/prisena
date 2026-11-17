@@ -881,6 +881,7 @@ export type FormatJobEvent = ({
      */
     readonly resultAvailable?: boolean;
     readonly subject?: string;
+    readonly worker?: WorkerPresentationBinding;
     readonly workerTiming?: FormatJobWorkerTiming;
 } | {
     readonly jobId: string;
@@ -5483,6 +5484,7 @@ export interface WorkerLogReadRequest {
     readonly afterSequence?: string;
     readonly attempt?: string;
     readonly entryReference: string;
+    readonly epochReference?: string;
 }
 export interface WorkerLogRowV1 {
     readonly code?: string;
@@ -5500,8 +5502,10 @@ export interface WorkerLogWindowV1 {
     readonly coverageGap: boolean;
     readonly epochReference?: string;
     readonly hasMore: boolean;
+    readonly latestAttempt: string;
     readonly lostRecords: string;
     readonly nextSequence: string;
+    readonly previousAttempt?: string;
     /**
      * @maxItems 64
      */

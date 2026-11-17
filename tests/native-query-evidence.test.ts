@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
 import { QueryCanceledError, QueryFailedWithEvidence, QueryReleasedError } from "../src/api/queryOperation";
-import { queryFailureFromError } from "../src/workbench/queryFailure";
+import { operationFailureFromError } from "../src/api/operationFailure";
 import type { FormatJobResultEnvelope, RunEvidenceRecordV1 } from "../src/generated/wire/types";
 import { entry } from "./workspace-browser-fixtures";
 import { parquetDocument } from "./documentFixtures";
@@ -161,7 +161,7 @@ describe("a succeeded Run's two-part result", () => {
     }));
     const error = await native.runQuery(sessionId, runInput(run.head.sql)).then(() => null, (reason: unknown) => reason);
     expect(error).toBeInstanceOf(Error);
-    expect(queryFailureFromError(error)).toMatchObject({ message: "permissionDenied (connection-revoked)", code: null });
+    expect(operationFailureFromError(error)).toMatchObject({ message: "permissionDenied (connection-revoked)", code: "permissionDenied", subject: "connection-revoked" });
     expect(claimCommands(host)).toEqual(["results", "chunk 0", "acknowledge"]);
     // A disposition that does not confirm fails it too.
     const unconfirmed = await session(() => succeeded(recorded(), { acknowledgementDisposition: "notFound" }));
@@ -177,7 +177,7 @@ describe("a succeeded Run's two-part result", () => {
     const error = await native.runQuery(sessionId, runInput(run.head.sql), {
       attemptId: "attempt-lost", onProgress() {}, onDelivering() { delivering.push("delivering"); },
     }).then(() => null, (reason: unknown) => reason);
-    expect(queryFailureFromError(error)).toMatchObject({ code: "workerLost", subject: "worker-epoch" });
+    expect(operationFailureFromError(error)).toMatchObject({ code: "workerLost", subject: "worker-epoch" });
     // It never reached the point of no return.
     expect(delivering).toEqual([]);
     expect(claimCommands(host)).toEqual(["results"]);

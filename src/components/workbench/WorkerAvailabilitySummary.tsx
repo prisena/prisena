@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { isTauri } from "@tauri-apps/api/core";
 import {
   formatIdOfFunction,
   useFormatCapabilityRealm,
@@ -17,7 +18,8 @@ import {
 import { useI18n, type MessageKey } from "../../i18n";
 import { Popover } from "../overlays/Popover";
 import { Tag, type TagTone } from "../primitives/Tag";
-import { useWorkerAvailabilityPanel } from "./workerAvailabilityPanel";
+import { useWorkerAvailabilityPanel, type WorkerLogTarget } from "./workerAvailabilityPanel";
+import { WorkerLogPane } from "./WorkerLogPane";
 
 export type WorkerAvailabilityTone = "ready" | "busy" | "failed" | "fault" | "muted";
 
@@ -152,6 +154,7 @@ export function WorkerAvailabilitySummary() {
   const store = useFormatCapabilityStore();
   const panel = useWorkerAvailabilityPanel();
   const [open, setOpen] = useState(false);
+  const [log, setLog] = useState<(WorkerLogTarget & { serial: number }) | null>(null);
   const [focusEntry, setFocusEntry] = useState<{ reference: string | null; serial: number } | null>(null);
   const [announcement, setAnnouncement] = useState<Announcement | null>(null);
   const previousRealm = useRef<FormatCapabilityRealmState | null>(null);
@@ -164,6 +167,7 @@ export function WorkerAvailabilitySummary() {
     const request = panel.request;
     if (request === null) return;
     setOpen(true);
+    setLog(request.log ? { ...request.log, serial: request.serial } : null);
     setFocusEntry({ reference: request.entryReference, serial: request.serial });
   }, [panel.request]);
 
@@ -179,7 +183,10 @@ export function WorkerAvailabilitySummary() {
     <>
       <Popover
         open={open}
-        onOpenChange={setOpen}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setLog(null);
+        }}
         side="top"
         align="end"
         sideOffset={6}
@@ -199,7 +206,11 @@ export function WorkerAvailabilitySummary() {
           </button>
         )}
       >
-        <WorkerAvailabilityPanel realm={realm} store={store} focusEntry={focusEntry} />
+        {log
+          ? <WorkerLogPane key={log.serial} target={log}
+              name={realm.admitted?.workers.find((worker) => worker.entry.entryReference === log.entryReference)?.entry.displayName}
+              onBack={() => panel.open(log.entryReference)} />
+          : <WorkerAvailabilityPanel realm={realm} store={store} focusEntry={focusEntry} />}
       </Popover>
       <span
         className="visually-hidden"
@@ -344,13 +355,13 @@ function WorkerAvailabilityRow({
   count(value: number): string;
 }) {
   const { t } = useI18n();
+  const panel = useWorkerAvailabilityPanel();
   const rowRef = useRef<HTMLLIElement>(null);
   const [showFunctions, setShowFunctions] = useState(false);
   const entry = worker.entry;
   const rejected = worker.rejection !== null;
   const formatCount = affectedFormats(worker);
   const functionCount = entry.expectedFunctionIds.length;
-  const diagnostic = entry.diagnostics[0] ?? null;
   const retryable = entry.status === "failed" && entry.recovery === "retryable" && !rejected && !syncFault;
   const cleanup = entry.status === "failed" && entry.recovery === "cleanupPending";
   const repair = entry.status === "failed" && entry.recovery === "repairRequired";
@@ -391,9 +402,11 @@ function WorkerAvailabilityRow({
         <span>{formatCount === 1 ? t("workerAvailability.formatsOne") : t("workerAvailability.formatsMany", { count: count(formatCount) })}</span>
         <span>{t("workerAvailability.functionsMany", { count: count(functionCount) })}</span>
         <span>{entry.epochReference === undefined ? t("workerAvailability.noEpoch") : t("workerAvailability.epoch", { epoch: entry.epochReference })}</span>
-        {diagnostic !== null && (
-          <code>{t("workerAvailability.diagnostic", { code: diagnostic.code, subject: diagnostic.subject })}</code>
-        )}
+        {entry.diagnostics.slice(0, 3).map((diagnostic) => (
+          <code key={`${diagnostic.code}:${diagnostic.subject}`}>
+            {t("workerAvailability.diagnostic", { code: diagnostic.code, subject: diagnostic.subject })}
+          </code>
+        ))}
       </p>
       {explanation !== null && (
         <p className="worker-availability__entry-explanation">{explanation}</p>
@@ -404,6 +417,10 @@ function WorkerAvailabilityRow({
         </p>
       )}
       <div className="worker-availability__entry-actions">
+        {isTauri() && !rejected && entry.status !== "notStarted" && (
+          <button type="button" className="worker-availability__button"
+            onClick={() => panel.openLog(entry.entryReference)}>{t("workerLog.open")}</button>
+        )}
         {(retryable || cleanup) && (
           <button
             type="button"

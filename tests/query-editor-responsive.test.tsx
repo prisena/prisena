@@ -3,7 +3,7 @@ import { act } from "react";
 import { I18nProvider } from "../src/i18n";
 import { QueryEditor } from "../src/components/query/QueryViews";
 import { RUN_LINE_STEPS, chooseRunLineSteps } from "../src/components/query/editorGiveWay";
-import type { QueryFailure, RunRecord, SessionQueryState } from "../src/types";
+import type { WorkbenchFailure, RunRecord, SessionQueryState } from "../src/types";
 import { buttonNamed, mountReactDom } from "./reactDomFixture";
 import { sessionQuery } from "./sessionFixtures";
 import { stylesheet } from "./stylesheet";
@@ -21,7 +21,7 @@ const run: RunRecord = {
   closedSequence: null,
   input: { sql: "SELECT 1", captureProfile: { runtimeMetrics: "collect" } },
 };
-const refusal: QueryFailure = {
+const refusal: WorkbenchFailure = {
   code: "queryPlanningFailed", subject: "sql", detailOmitted: false,
   message: "The Worker Job failed: queryPlanningFailed (sql)",
   diagnostic: { stage: "planning", message: "original engine leaf\n<verbatim SQL detail>", truncated: true },
@@ -290,7 +290,7 @@ test("crossing a band keeps keyboard focus on whichever of the refusal's two con
   const dom = await mountReactDom(editor(sessionQuery({ runs: [run], refusal })), { ResizeObserver: observers.ResizeObserver });
   try {
     const panel = dom.container.querySelector<HTMLElement>(".query-editor-panel")!;
-    const summary = dom.container.querySelector<HTMLElement>(".query-refusal .query-error__detail > summary")!;
+    const summary = dom.container.querySelector<HTMLElement>(".query-refusal .failure-details > summary")!;
     const trigger = buttonNamed(dom.container, "Failure details");
     const narrow = async (compact: boolean) => {
       panel.style.setProperty("--query-refusal-form", compact ? "compact" : "full");
@@ -321,7 +321,7 @@ test("crossing a band keeps keyboard focus on whichever of the refusal's two con
 });
 
 test("a refusal without Failure details gives the focus to the alert itself, and acceptance restores the Current Run", async () => {
-  const plain: QueryFailure = { message: "The Worker's queue is full.", code: null, subject: null, detailOmitted: false };
+  const plain: WorkbenchFailure = { message: "The Worker's queue is full.", code: null, subject: null, detailOmitted: false };
   const observers = resizeObservers();
   const dom = await mountReactDom(editor(sessionQuery({ runs: [run], refusal: plain })), { ResizeObserver: observers.ResizeObserver });
   try {

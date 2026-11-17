@@ -1,5 +1,6 @@
 import { useI18n } from "../../i18n";
-import type { QueryFailure } from "../../types";
+import type { WorkbenchFailure } from "../../types";
+import { FailureDetails, failureHeadline } from "../workbench/FailureDetails";
 
 /**
  * A Query's failure, said once where it belongs (ADR-0180): a failed Run's on
@@ -7,7 +8,7 @@ import type { QueryFailure } from "../../types";
  * Properties describes delivered evidence, never a failure.
  */
 export function QueryFailureAlert({ failure, tables, refused = false, announce = true }: {
-  failure: QueryFailure;
+  failure: WorkbenchFailure;
   tables: readonly string[];
   /** The submission never became a Run: no Tab, no number. */
   refused?: boolean;
@@ -20,14 +21,13 @@ export function QueryFailureAlert({ failure, tables, refused = false, announce =
   const { t } = useI18n();
   const planning = failure.code === "queryPlanningFailed";
   const workerLost = failure.code === "workerLost";
-  const detail = failure.code !== null || failure.diagnostic || failure.detailOmitted;
   return (
     <div className="query-error" role={announce ? "alert" : undefined} data-error-category="query" data-query-refused={refused || undefined}>
       {refused && <span className="query-error__kicker">{t("query.refusedKicker")}</span>}
       <strong>
         {planning ? t("query.failurePlanningHeadline")
           : workerLost ? t(refused ? "query.refusedWorkerLostHeadline" : "query.failureWorkerLostHeadline")
-            : failure.message}
+            : failureHeadline(failure, t)}
       </strong>
       {planning && (
         <>
@@ -40,15 +40,7 @@ export function QueryFailureAlert({ failure, tables, refused = false, announce =
         </>
       )}
       {workerLost && <p>{t("query.failureWorkerLostGuidance")}</p>}
-      {detail && (
-        <details className="query-error__detail">
-          <summary>{t("query.failureDetails")}</summary>
-          {failure.code !== null && <code>{failure.code}{failure.subject === null ? "" : ` (${failure.subject})`}</code>}
-          {failure.diagnostic && <pre>{failure.diagnostic.message}</pre>}
-          {failure.diagnostic?.truncated && <p>{t("operationFailure.diagnosticTruncated")}</p>}
-          {failure.detailOmitted && <p>{t("operationFailure.detailOmitted")}</p>}
-        </details>
-      )}
+      <FailureDetails failure={failure} />
     </div>
   );
 }

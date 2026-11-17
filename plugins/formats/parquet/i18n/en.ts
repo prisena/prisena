@@ -4,6 +4,7 @@
  * options, its Quick Look picture and its Query setting.
  */
 export const parquetMessages = {
+  "failure.parquet.parquetCaptureFailed": "The Worker could not open this Parquet file. Check that the file is complete and valid.",
   "generator.formatParquet": "Parquet",
   "generator.options.rowGroupRows": "Row Group rows",
   "generator.options.pageKiB": "Page target (KiB)",

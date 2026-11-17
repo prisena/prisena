@@ -8,6 +8,7 @@ import type {
 import { validateBrowserMockDocumentIndexV1 } from "../generated/wire/validators";
 import type { DocumentOperationRef } from "../types";
 import { freezeWire, validateWire } from "./wire";
+import { decodeFormatJobEvent, formatJobFailureOf } from "./formatOperation";
 
 /**
  * The Browser Mock's recordings are real Worker responses, never
@@ -105,6 +106,14 @@ export async function fetchRecordedFixture(pluginId: string, name: string): Prom
   );
   if (!response.ok) fail(`${pluginId}/${name} is unavailable`);
   return response;
+}
+
+/** The opt-in failed Open repeats a recorded terminal event in Browser Mock. */
+export async function replayRecordedFailedOpen(pluginId: string): Promise<never> {
+  const response = await fetchRecordedFixture(pluginId, "open-failed.json");
+  const event = decodeFormatJobEvent(await response.json());
+  if (event.kind !== "failed") throw new Error("The recording does not contain a failed Open");
+  throw formatJobFailureOf(event);
 }
 
 const indexes = new Map<string, Promise<RecordedDocumentIndex>>();

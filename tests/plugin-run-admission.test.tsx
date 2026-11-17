@@ -1,4 +1,4 @@
-import { queryFailureFromError } from "../src/workbench/queryFailure";
+import { operationFailureFromError } from "../src/api/operationFailure";
 import { describe, expect, test } from "bun:test";
 import { mockOverview } from "./documentFixtures";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
@@ -158,7 +158,7 @@ describe("the Workbench admits a Run only from its Session's frozen producer", (
       attemptId: "attempt-a", query: run })).toBe(canceled);
 
     const failed = reduce(running(canceled, "session-a", "attempt-b", "run-b"), { type: "run/failed",
-      sessionId: "session-a", attemptId: "attempt-b", error: queryFailureFromError("boom"), endedAtMillis: null });
+      sessionId: "session-a", attemptId: "attempt-b", error: operationFailureFromError("boom"), endedAtMillis: null });
     expect(reduce(failed, { type: "run/succeeded", sessionId: "session-a",
       attemptId: "attempt-b", query: mockParquetPluginRun("run-b") })).toBe(failed);
     // Each accepted Run kept its own Tab, and neither holds evidence.

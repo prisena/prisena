@@ -74,7 +74,7 @@ pub struct WorkerLogRecord {
     pub event: WorkerLogEvent,
 }
 
-/// Internal Host snapshot for tooling. The WebView has no log command yet.
+/// Internal Host snapshot. Native presentation filters records by Window.
 #[derive(Debug)]
 pub struct WorkerLogSnapshot {
     pub attempt: u64,
@@ -82,6 +82,14 @@ pub struct WorkerLogSnapshot {
     pub records: Vec<WorkerLogRecord>,
     pub lost_records: u64,
     pub transport_unavailable: bool,
+}
+
+/// The chosen log and the selectable attempt references at the same observation.
+#[derive(Debug)]
+pub struct WorkerLogSelection {
+    pub snapshot: WorkerLogSnapshot,
+    pub latest_attempt: u64,
+    pub previous_attempt: Option<u64>,
 }
 
 #[derive(Default)]

@@ -1,3 +1,4 @@
+import { operationFailureFromError } from "../src/api/operationFailure";
 import { beforeAll, describe, expect, test } from "bun:test";
 import { preloadDeferredPresentations } from "../src/components/workbench/deferredPresentations";
 import { nextWorkbenchTabIndex } from "../src/components/workbench/PaneNavigation";
@@ -201,7 +202,7 @@ describe("Inspector Workbench shell", () => {
 
   test("a failed Open is stated on its Tab and announced by the Shell exactly once", () => {
     const markup = renderOpening(openingTab({
-      failure: "The source changed.", hasError: true, attempt: null, cancellable: false,
+      failure: operationFailureFromError("The source changed."), hasError: true, attempt: null, cancellable: false,
     }));
     // Stated on the page…
     expect(markup).toContain("Could not open this source");

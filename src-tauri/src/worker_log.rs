@@ -8,7 +8,8 @@ use prisena_core::host_api::{
     WorkerLogWindowV1,
 };
 use prisena_format_plugin_host::{
-    WorkerExit, WorkerFailureScope, WorkerLogEvent, WorkerLogRecord, WorkerLogSnapshot,
+    WorkerExit, WorkerFailureScope, WorkerLogEvent, WorkerLogRecord, WorkerLogSelection,
+    WorkerLogSnapshot,
 };
 use tauri::{Manager, Runtime, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
@@ -35,20 +36,45 @@ fn cursor(value: Option<&str>) -> Result<Option<u64>, String> {
         .transpose()
 }
 
-fn log_target(request: &WorkerLogReadRequest) -> Result<(&str, Option<u64>, u64), String> {
+struct LogTarget<'a> {
+    entry: &'a str,
+    attempt: Option<u64>,
+    epoch: Option<&'a str>,
+    after: u64,
+}
+
+fn log_target(request: &WorkerLogReadRequest) -> Result<LogTarget<'_>, String> {
     let reference = &request.entry_reference;
     let attempt = cursor(request.attempt.as_deref())?;
     let after = cursor(request.after_sequence.as_deref())?;
+    let epoch = request.epoch_reference.as_deref();
     if reference.len() > 160
         || !reference.starts_with("worker-entry-")
         || !reference
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
         || (after.is_some() && attempt.is_none())
+        || epoch.is_some_and(|epoch| {
+            epoch.len() > 160
+                || !epoch
+                    .strip_prefix(reference)
+                    .and_then(|suffix| suffix.strip_prefix(':'))
+                    .is_some_and(|suffix| {
+                        !suffix.is_empty()
+                            && suffix.bytes().all(|byte| {
+                                byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
+                            })
+                    })
+        })
     {
         return Err("workerLogInvalidTarget".into());
     }
-    Ok((reference, attempt, after.unwrap_or(0)))
+    Ok(LogTarget {
+        entry: reference,
+        attempt,
+        epoch,
+        after: after.unwrap_or(0),
+    })
 }
 
 #[tauri::command]
@@ -59,9 +85,14 @@ pub(crate) fn read_worker_log<R: Runtime>(
     request: WorkerLogReadRequest,
 ) -> Result<WorkerLogWindowV1, String> {
     let owner = host.source_workbench(&window)?;
-    let (entry, attempt, after) = log_target(&request)?;
+    let LogTarget {
+        entry,
+        attempt,
+        epoch,
+        after,
+    } = log_target(&request)?;
     let snapshot = runtime
-        .worker_log_snapshot(entry, attempt)?
+        .select_worker_log(entry, attempt, epoch)?
         .ok_or_else(|| "workerLogUnavailable".to_owned())?;
     page(&owner, entry, &snapshot, after)
 }
@@ -69,11 +100,14 @@ pub(crate) fn read_worker_log<R: Runtime>(
 fn page(
     owner: &Workbench,
     entry: &str,
-    snapshot: &WorkerLogSnapshot,
+    log: &WorkerLogSelection,
     after: u64,
 ) -> Result<WorkerLogWindowV1, String> {
+    let snapshot = &log.snapshot;
     let mut page = WorkerLogWindowV1 {
         attempt: snapshot.attempt.to_string(),
+        latest_attempt: log.latest_attempt.to_string(),
+        previous_attempt: log.previous_attempt.map(|attempt| attempt.to_string()),
         epoch_reference: snapshot.epoch_reference.clone(),
         next_sequence: after.to_string(),
         lost_records: snapshot.lost_records.to_string(),
@@ -195,23 +229,12 @@ struct WorkerLogExport<'a> {
     records: Vec<WorkerLogRowV1>,
 }
 
-#[tauri::command]
-pub(crate) async fn export_worker_log<R: Runtime>(
-    window: WebviewWindow<R>,
-    host: State<'_, SelectedHostState>,
-    runtime: State<'_, FormatPluginRuntime>,
-    request: WorkerLogReadRequest,
-) -> Result<WorkerLogExportOutcomeV1, String> {
-    use WorkerLogExportOutcomeV1 as Outcome;
-    let owner = host.source_workbench(&window)?;
-    let (entry, attempt, _) = log_target(&request)?;
-    if request.after_sequence.is_some() {
-        return Err("workerLogInvalidTarget".into());
-    }
-    let Some(snapshot) = runtime.worker_log_snapshot(entry, attempt)? else {
-        return Ok(Outcome::Unavailable);
-    };
-    let file = WorkerLogExport {
+fn encode_export(
+    owner: &Workbench,
+    entry: &str,
+    snapshot: &WorkerLogSnapshot,
+) -> Result<Vec<u8>, String> {
+    json_bytes(&WorkerLogExport {
         schema_version: "prisena-worker-log-v1",
         attempt: snapshot.attempt.to_string(),
         epoch_reference: snapshot.epoch_reference.as_deref(),
@@ -221,11 +244,35 @@ pub(crate) async fn export_worker_log<R: Runtime>(
             .records
             .iter()
             .filter_map(|record| {
-                visible_record(&owner, entry, snapshot.epoch_reference.as_deref(), record)
+                visible_record(owner, entry, snapshot.epoch_reference.as_deref(), record)
             })
             .collect(),
+    })
+}
+
+#[tauri::command]
+pub(crate) async fn export_worker_log<R: Runtime>(
+    window: WebviewWindow<R>,
+    host: State<'_, SelectedHostState>,
+    runtime: State<'_, FormatPluginRuntime>,
+    request: WorkerLogReadRequest,
+) -> Result<WorkerLogExportOutcomeV1, String> {
+    use WorkerLogExportOutcomeV1 as Outcome;
+    let owner = host.source_workbench(&window)?;
+    let LogTarget {
+        entry,
+        attempt,
+        epoch,
+        ..
+    } = log_target(&request)?;
+    if request.after_sequence.is_some() {
+        return Err("workerLogInvalidTarget".into());
+    }
+    let Some(log) = runtime.select_worker_log(entry, attempt, epoch)? else {
+        return Ok(Outcome::Unavailable);
     };
-    let bytes = json_bytes(&file)?;
+    let snapshot = &log.snapshot;
+    let bytes = encode_export(&owner, entry, snapshot)?;
     if bytes.len() > MAX_EXPORT_BYTES || EXPORTING.swap(true, Ordering::AcqRel) {
         return Ok(Outcome::Failed);
     }
@@ -258,7 +305,7 @@ pub(crate) async fn export_worker_log<R: Runtime>(
     };
     if host.source_workbench(&window).is_err()
         || runtime
-            .worker_log_snapshot(entry, Some(snapshot.attempt))?
+            .select_worker_log(entry, Some(snapshot.attempt), epoch)?
             .is_none()
     {
         return Ok(Outcome::Unavailable);
@@ -277,6 +324,7 @@ pub(crate) async fn export_worker_log<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use prisena_format_plugin_host::WorkerFailureObservation;
     use std::sync::Arc;
 
     #[test]
@@ -286,6 +334,7 @@ mod tests {
                 entry_reference: "worker-entry-test".into(),
                 attempt: None,
                 after_sequence: Some("8".into()),
+                epoch_reference: None,
             })
             .is_err()
         );
@@ -293,20 +342,27 @@ mod tests {
             prisena_core::FormatWorkerRegistry::default(),
         )));
         let owner = process.create_workbench("window-log").unwrap();
-        let snapshot = WorkerLogSnapshot {
-            attempt: 2,
-            epoch_reference: Some("worker-entry-test:epoch".into()),
-            lost_records: 1,
-            transport_unavailable: false,
-            records: (2..=90)
-                .map(|sequence| WorkerLogRecord {
-                    sequence,
-                    event: WorkerLogEvent::Started,
-                })
-                .collect(),
+        let snapshot = WorkerLogSelection {
+            latest_attempt: 3,
+            previous_attempt: Some(2),
+            snapshot: WorkerLogSnapshot {
+                attempt: 2,
+                epoch_reference: Some("worker-entry-test:epoch".into()),
+                lost_records: 1,
+                transport_unavailable: false,
+                records: (2..=90)
+                    .map(|sequence| WorkerLogRecord {
+                        sequence,
+                        event: WorkerLogEvent::Started,
+                    })
+                    .collect(),
+            },
         };
         let first = page(&owner, "worker-entry-test", &snapshot, 0).unwrap();
         assert_eq!(first.records.len(), 64);
+        assert_eq!(first.attempt, "2");
+        assert_eq!(first.latest_attempt, "3");
+        assert_eq!(first.previous_attempt.as_deref(), Some("2"));
         assert!(first.has_more && first.coverage_gap);
         let second = page(
             &owner,
@@ -318,5 +374,50 @@ mod tests {
         assert_eq!(second.records.first().unwrap().sequence, "66");
         assert!(!second.has_more);
         assert_eq!(second.next_sequence, "90");
+    }
+
+    #[test]
+    fn export_saves_the_selected_attempt_without_another_windows_job() {
+        let process = Arc::new(prisena_core::ProcessWorkbenchRuntime::new(Arc::new(
+            prisena_core::FormatWorkerRegistry::default(),
+        )));
+        let owner = process.create_workbench("window-log").unwrap();
+        let snapshot = WorkerLogSnapshot {
+            attempt: 2,
+            epoch_reference: Some("worker-entry-test:previous".into()),
+            lost_records: 1,
+            transport_unavailable: false,
+            records: vec![
+                WorkerLogRecord {
+                    sequence: 2,
+                    event: WorkerLogEvent::Started,
+                },
+                WorkerLogRecord {
+                    sequence: 3,
+                    event: WorkerLogEvent::Failure(Arc::new(WorkerFailureObservation {
+                        scope: WorkerFailureScope::Job("job-in-another-window".into()),
+                        operation: "open".into(),
+                        code: "privateJobFailed".into(),
+                        subject: "open".into(),
+                        origin: Some("plugin.open".into()),
+                        panic: false,
+                    })),
+                },
+            ],
+        };
+        let bytes = encode_export(&owner, "worker-entry-test", &snapshot).unwrap();
+        let output = tempfile::tempdir().unwrap();
+        let path = output.path().join("prisena-worker-log.json");
+        crate::performance_capture::atomic_write(&path, &bytes).unwrap();
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        assert_eq!(saved["schemaVersion"], "prisena-worker-log-v1");
+        assert_eq!(saved["attempt"], "2");
+        assert_eq!(saved["epochReference"], "worker-entry-test:previous");
+        assert_eq!(saved["lostRecords"], "1");
+        assert_eq!(
+            saved["records"],
+            serde_json::json!([{"sequence": "2", "kind": "started"}])
+        );
     }
 }

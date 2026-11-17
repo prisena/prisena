@@ -12,6 +12,7 @@ import {
 import { useFormatCapabilities } from "../../formats/frontend";
 import { useI18n } from "../../i18n";
 import { cx } from "../../shared/classNames";
+import { FailureDetails } from "./FailureDetails";
 import { centredRevealScrollTop } from "../../shared/revealScroll";
 import { useObservedSize } from "../../shared/useObservedSize";
 import type {
@@ -348,6 +349,7 @@ export function InspectionSessionOutline({
     row: InspectionOutlineRow,
     index: number,
   ) => {
+    if (event.target instanceof Element && event.target.closest("[data-operation-failure-details]")) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       focusRow(Math.max(0, Math.min(
@@ -423,6 +425,7 @@ export function InspectionSessionOutline({
               row.current && "is-current",
               row.placeholder && "is-placeholder",
               acts && "is-navigable",
+              row.failure && "has-failure",
               pointedPage !== null && row.pageId === pointedPage && "is-pointed",
             )}
             role="treeitem"
@@ -443,6 +446,7 @@ export function InspectionSessionOutline({
             ))}
             onKeyDown={(event) => onTreeKeyDown(event, row, index)}
             onClick={(event) => {
+              if (event.target instanceof Element && event.target.closest("[data-operation-failure-details]")) return;
               if (!acts) return;
               event.currentTarget.focus();
               activateInspectionOutlineRow(session, row, onNavigate, onSelectRunView);
@@ -491,6 +495,7 @@ export function InspectionSessionOutline({
                 {row.label}
               </span>
             )}
+            {row.failure && <FailureDetails failure={row.failure} />}
           </div>
           );
         })}

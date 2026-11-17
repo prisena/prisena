@@ -24,7 +24,7 @@ import type {
   DocumentRowsWindow,
   GeneratedOutput,
   GenerationDirectory,
-  GenerationFailure,
+  WorkbenchFailure,
   GenerationFormat,
   GenerationPhase,
   GenerationRequest,
@@ -150,6 +150,7 @@ import {
   type FormatOperationTransport,
   type PublishedGenerationBinding,
 } from "./formatOperation";
+import { operationFailureFromError } from "./operationFailure";
 import {
   QueryCanceledError,
   QueryFailedWithEvidence,
@@ -220,7 +221,7 @@ interface OpeningRecord {
   acceptedPendingSource: boolean;
   acceptance?: SourceAcceptance;
   dispatchedAt: number | null;
-  failure: string | null;
+  failure: WorkbenchFailure | null;
 }
 
 /** Where a Session's source authority came from: the local file system or one Mounted Root. */
@@ -248,7 +249,7 @@ interface GenerationRecord {
   latest: FormatJobReading | null;
   phase: GenerationPhase;
   published: PublishedGenerationBinding | null;
-  error: GenerationFailure | null;
+  error: WorkbenchFailure | null;
   cancelRequested: boolean;
 }
 
@@ -342,10 +343,6 @@ let generationSequence = 0;
 function createGenerationId(): string {
   generationSequence += 1;
   return `generation-${Date.now().toString(36)}-${generationSequence.toString(36)}`;
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : formatHostErrorMessage(error);
 }
 
 function builtFormat(value: string, subject: string): FormatId {
@@ -524,7 +521,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       : opening.cancelRequested && opening.jobId === null
         ? "canceled"
         : "failed";
-    opening.failure = errorMessage(error);
+    opening.failure = operationFailureFromError(error);
     throw error;
   }
 
@@ -689,7 +686,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
                 : "running"
           : opening.status;
     const reading = status === "running" || status === "canceling";
-    const failure = opening.failure ?? latest?.failureCode;
+    const failure = opening.failure;
     const producer = opening.implementation === null
       ? null
       : dependencies.capabilities().providerModule(opening.implementation.workerGroupId)?.descriptor ?? null;
@@ -815,24 +812,6 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     }
   }
 
-  function generationFailure(error: unknown): GenerationFailure {
-    const code = error instanceof FormatJobFailure ? error.code : null;
-    const message = errorMessage(error);
-    if (error instanceof FormatJobFailure && error.state === "canceled") {
-      return { code: "canceled", message };
-    }
-    return {
-      code: code === "runtimeUnavailable"
-        ? "runtimeUnavailable"
-        : code === "invalidGenerationRequest"
-          ? "invalidRequest"
-          : code === "operationInFlight"
-            ? "busy"
-            : "writeFailed",
-      message,
-    };
-  }
-
   async function followGeneration(
     active: GenerationRecord,
     dispatch: Parameters<typeof runFormatJob>[0],
@@ -877,8 +856,8 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       active.published = published;
       active.phase = "completed";
     } catch (error) {
-      active.error = generationFailure(error);
-      active.phase = active.error.code === "canceled" ? "canceled" : "failed";
+      active.error = operationFailureFromError(error);
+      active.phase = error instanceof FormatJobFailure && error.state === "canceled" ? "canceled" : "failed";
     }
   }
 

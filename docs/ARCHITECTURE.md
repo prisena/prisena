@@ -598,6 +598,10 @@ An observed Failure Origin and independent Developer Detail follow
 Detail reaches the Workbench only through the paired development policies and
 known local or source-free authority. The Host projects and exports log records
 against the exact Window, attempt and Job or Session identity.
+The frontend normalizes validated Job events and Host refusals once into its
+failure state. Opening Tabs, Document reads, Outline, Preview, Runs, and
+Generation retain that state through the same request and Session fences as
+their results. Editor Windows project the Workspace's same failure record.
 The contract crate owns the bounded diagnostic and projection status envelope;
 the shared Query executor classifies safe SQL/schema leaves, and Host admission
 validates them before the generated WebView boundary. Each pushed channel

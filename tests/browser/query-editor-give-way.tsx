@@ -9,7 +9,7 @@ import "@vscode/codicons/dist/codicon.css";
 import "../../src/styles.css";
 import { I18nProvider } from "../../src/i18n";
 import { QueryEditor } from "../../src/components/query/QueryViews";
-import type { QueryFailure, RunRecord, RunState, SessionQueryState } from "../../src/types";
+import type { WorkbenchFailure, RunRecord, RunState, SessionQueryState } from "../../src/types";
 
 const report = document.querySelector<HTMLPreElement>("#report")!;
 const fixture = document.querySelector<HTMLDivElement>("#fixture")!;
@@ -18,12 +18,12 @@ document.documentElement.dataset.theme = params.get("theme") === "dark" ? "dark"
 document.documentElement.style.colorScheme = document.documentElement.dataset.theme;
 
 const SQL = "SELECT pickup_location.borough AS borough,\n  count(*) AS trips\nFROM data\nGROUP BY 1\nORDER BY trips DESC";
-const PLANNING: QueryFailure = {
+const PLANNING: WorkbenchFailure = {
   message: "The Worker Job failed: queryPlanningFailed (sql)", code: "queryPlanningFailed", subject: "sql",
   detailOmitted: false,
   diagnostic: { stage: "planning", message: "Error during planning: table 'datum' not found", truncated: false },
 };
-const PLAIN: QueryFailure = { message: "The Worker's queue is full. Run again when a Run ends.", code: null, subject: null, detailOmitted: false };
+const PLAIN: WorkbenchFailure = { message: "The Worker's queue is full. Run again when a Run ends.", code: null, subject: null, detailOmitted: false };
 
 function record(ordinal: number, state: RunState, tabOpen: boolean): RunRecord {
   return {
@@ -35,7 +35,7 @@ function record(ordinal: number, state: RunState, tabOpen: boolean): RunRecord {
 }
 
 /** A Session's Runs menu holding `count` Runs, the newest numbered `ordinal`. */
-function query(current: RunRecord | null, count: number, refusal: QueryFailure | null = null): SessionQueryState {
+function query(current: RunRecord | null, count: number, refusal: WorkbenchFailure | null = null): SessionQueryState {
   const runs: RunRecord[] = [];
   if (current !== null) {
     for (let index = 1; index < count; index++) runs.push({ ...record(index, "succeeded", false), runId: `older-${index}` });
@@ -251,7 +251,7 @@ async function refusalFocus() {
     key: "focus", width, height: 400, query: query(record(4, "succeeded", true), 3, failure),
   }]);
   const page = () => pane("focus");
-  const summary = () => page().querySelector<HTMLElement>(".query-refusal .query-error__detail > summary")!;
+  const summary = () => page().querySelector<HTMLElement>(".query-refusal .failure-details > summary")!;
   const trigger = () => page().querySelector<HTMLButtonElement>(".query-refusal__trigger")!;
   at(700);
   await settle();

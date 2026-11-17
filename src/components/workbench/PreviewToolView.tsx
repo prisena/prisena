@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 import { useI18n } from "../../i18n";
+import { FailureDetails, failureHeadline } from "./FailureDetails";
 import { pageWindow } from "../../shared/paging";
 import { sameOperation } from "../../workbench/documentState";
 import { useFormatCapabilities } from "../../formats/frontend";
@@ -273,7 +274,10 @@ function PreviewWindow({ session, context, slot, shown }: {
           ) : (
             <div className="preview-tool-surface__state is-error" role="alert">
               <strong>{t("preview.failed")}</strong>
-              {slot.rows.error && <span>{slot.rows.error}</span>}
+              {slot.rows.error && <>
+                <span>{failureHeadline(slot.rows.error, t)}</span>
+                <FailureDetails failure={slot.rows.error} />
+              </>}
               {waiting}
               {readable && (
                 <button type="button" className="document-action" onClick={() => page(slot.rows.offset)}

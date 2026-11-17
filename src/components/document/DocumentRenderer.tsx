@@ -2,6 +2,7 @@ import { capturedCopyAccessKey } from "../../workbench/sourceAccessPresentation"
 import { PerformanceProfiler } from "../../performance/PerformanceProfiler";
 import { Component, useMemo, type ReactNode } from "react";
 import { useI18n } from "../../i18n";
+import { FailureDetails, failureHeadline } from "../workbench/FailureDetails";
 import {
   documentBlockIsPicture,
   documentBlockTool,
@@ -288,9 +289,10 @@ function DocumentRendererContent({
         <AccountCard key="window-failure" id="document-window-failure" icon="error" tone="page"
           title={t("document.windowFailed")} bodyKind="facts" wide
           coverage={{ kind: "unavailable", reason: t("document.pageFailed") }}>
-          <p className="document-state is-failed" role="alert">
-            <span className="document-state__evidence">{state.error}</span>
-          </p>
+          <div className="document-state is-failed" role="alert">
+            <span className="document-state__evidence">{failureHeadline(state.error, t)}</span>
+            <FailureDetails failure={state.error} />
+          </div>
         </AccountCard>,
       );
     } else if (state?.status === "failed" && state.refusal !== undefined && windowRead
@@ -492,7 +494,8 @@ export function UnprojectedPageCard({ resolved, readCost, actions, pageIcon }: {
       <AccountCard id="document-unprojected" icon="error" tone="page" title={resolved.title}
         bodyKind="facts" coverage={{ kind: "unavailable", reason: t("document.pageFailed") }} wide>
         <div className="document-state is-failed" role="alert">
-          <p className="document-state__evidence">{state.error}</p>
+          <p className="document-state__evidence">{failureHeadline(state.error, t)}</p>
+          <FailureDetails failure={state.error} />
           {actions.readPage && (
             <AccountAction kind="retry" label={t("document.retry")} onInvoke={actions.readPage} />
           )}
@@ -560,7 +563,8 @@ export function DetailReadCard({ operation, state, actions, pageIcon, remote }: 
       <AccountCard id="document-detail" icon="error" tone="page" title={title}
         bodyKind="facts" coverage={{ kind: "unavailable", reason: t("document.detailFailed") }} wide>
         <div className="document-state is-failed" role="alert">
-          <p className="document-state__evidence">{state.error}</p>
+          <p className="document-state__evidence">{failureHeadline(state.error, t)}</p>
+          <FailureDetails failure={state.error} />
           {actions.readDetail && (
             <AccountAction kind="retry" label={t("document.retry")} onInvoke={actions.readDetail} />
           )}
@@ -1155,7 +1159,10 @@ function DocumentRowsCard({ id, title, block, index, rows, actions, visual }: {
             />
           )}
         />
-        {failure && <p className="document-state is-failed" role="alert">{failure}</p>}
+        {failure && <div className="document-state is-failed" role="alert">
+          <p className="document-state__evidence">{failureHeadline(failure, t)}</p>
+          <FailureDetails failure={failure} />
+        </div>}
         {waiting}
         <DocumentRowsNotes window={data} />
       </div>
@@ -1178,7 +1185,10 @@ function DocumentRowsCard({ id, title, block, index, rows, actions, visual }: {
     body = (
       <div className={failure ? "document-state is-failed" : "document-state"}
         role={failure ? "alert" : "status"}>
-        {failure && <p className="document-state__evidence">{failure}</p>}
+        {failure && <>
+          <p className="document-state__evidence">{failureHeadline(failure, t)}</p>
+          <FailureDetails failure={failure} />
+        </>}
         <RowsHint block={block} />
         {refused && <p>{t("document.readUnavailable")}</p>}
         {waiting}

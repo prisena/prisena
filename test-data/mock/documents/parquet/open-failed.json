@@ -1,0 +1,16 @@
+{
+  "kind": "failed",
+  "jobId": "job-handle-f673aa5a09547b31babaa51d2c616ab2680c",
+  "code": "parquetCaptureFailed",
+  "subject": "open",
+  "origin": "plugins/formats/parquet/native/src/lib.rs:459:44",
+  "developerDetail": {
+    "message": "The selected file is too short to contain a Parquet footer",
+    "truncated": false
+  },
+  "worker": {
+    "workerGroupId": "prisena.plugin.parquet.v1",
+    "entryReference": "worker-entry-d207de16e5753f06d647e80e3f16205e",
+    "epochReference": "worker-entry-d207de16e5753f06d647e80e3f16205e:epoch-1"
+  }
+}

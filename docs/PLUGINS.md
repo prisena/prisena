@@ -3666,14 +3666,24 @@ The Worker reports observed sender loss when another frame can be sent and can
 lose queued records at process exit.
 
 `read_worker_log` returns at most 64 rows and 64 KiB of encoded JSON. A cursor
-is specific to the selected launch attempt. A verified exit may appear as a
-`workerExited` diagnostic beside the capability entry's protocol failure.
+is specific to the selected launch attempt. The initial read can name the
+exact Worker Epoch, including the retained previous attempt. A verified
+exit may appear as a `workerExited` diagnostic beside the capability entry's
+protocol failure.
 Loss or Host cleanup without a prior observed exit leaves the additional
 explanation unavailable. A Job or projection row is visible only to its
 owning Window on the matching Worker Epoch. The Workbench keeps up to 512
 failed Job correlations and 256 KiB of approved details through settlement.
 `export_worker_log` takes one authorized attempt through the native save
 panel and writes at most 1 MiB. Log files are written on explicit export.
+
+The Workbench's shared **Failure details** shows the Job, code, subject,
+observed origin, and the two explanation fields when recorded. The Copy
+action includes those same fields. Failed Jobs carry the Worker binding
+from their original watch. A retained projection uses its owning Session's
+binding. **Open Worker log** uses that exact Epoch. If the attempt ages
+out, the pane offers the latest attempt as a separate choice. The Status
+Bar's Format Workers panel also opens the log without a failed Job.
 
 With the developer opt-in `PRISENA_TRACE_PLUGIN_PERF`, bounded timing records (no values, SQL or
 paths) cover the WebView stages

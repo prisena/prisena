@@ -26,7 +26,9 @@ use crate::description::{DescribedPlugin, DescriptionOutcome, PluginEntry, Worke
 use crate::diagnostic::diagnostic;
 use crate::recognition::RecognitionCatalog;
 use crate::supervision::{StartFailure, StartedWorker, start_worker};
-use crate::worker_log::{WorkerExit, WorkerLog, WorkerLogEvent, WorkerLogSnapshot};
+use crate::worker_log::{
+    WorkerExit, WorkerLog, WorkerLogEvent, WorkerLogSelection, WorkerLogSnapshot,
+};
 
 const MAX_PENDING_START_REQUESTS: usize = 4_096;
 const PROCESS_LOSS_MONITOR_MILLIS: u64 = 20;
@@ -342,7 +344,20 @@ impl FormatCapabilitySupervisor {
         entry_reference: &str,
         attempt: Option<u64>,
     ) -> Result<Option<WorkerLogSnapshot>, AvailabilityError> {
-        let log = {
+        Ok(self
+            .select_worker_log(entry_reference, attempt, None)?
+            .map(|log| log.snapshot))
+    }
+
+    /// Resolve the exact attempt or epoch. A retired match never falls through
+    /// to the replacement Worker, even when a page or export races Retry.
+    pub fn select_worker_log(
+        &self,
+        entry_reference: &str,
+        attempt: Option<u64>,
+        epoch_reference: Option<&str>,
+    ) -> Result<Option<WorkerLogSelection>, AvailabilityError> {
+        let (log, latest_attempt, previous_attempt) = {
             let mut state = lock(&self.inner.state);
             let entry = state
                 .entries
@@ -356,17 +371,36 @@ impl FormatCapabilitySupervisor {
                     *retained = None;
                 }
             }
-            if let Some(attempt) = attempt {
+            let Some(latest) = &entry.log else {
+                return Ok(None);
+            };
+            let log = if attempt.is_some() || epoch_reference.is_some() {
                 [&entry.log, &entry.previous_log]
                     .into_iter()
                     .flatten()
-                    .find(|log| log.attempt == attempt)
+                    .find(|log| {
+                        attempt.is_none_or(|attempt| log.attempt == attempt)
+                            && epoch_reference.is_none_or(|epoch| {
+                                log.epoch_reference
+                                    .get()
+                                    .is_some_and(|value| value == epoch)
+                            })
+                    })
                     .cloned()
             } else {
-                entry.log.clone()
-            }
+                Some(latest.clone())
+            };
+            (
+                log,
+                latest.attempt,
+                entry.previous_log.as_ref().map(|log| log.attempt),
+            )
         };
-        Ok(log.map(|log| log.snapshot()))
+        Ok(log.map(|log| WorkerLogSelection {
+            snapshot: log.snapshot(),
+            latest_attempt,
+            previous_attempt,
+        }))
     }
 
     /// Offline recognition from every admitted plugin, usable while its

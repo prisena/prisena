@@ -1,3 +1,4 @@
+import { operationFailureFromError } from "../src/api/operationFailure";
 import { describe, expect, test } from "bun:test";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
 import { projectPaneState } from "../src/workbench/workspaceSelectors";
@@ -35,7 +36,7 @@ describe("multiple source Open requests", () => {
   });
   test("failure and retry preserve the exact slot and reject stale completions", () => {
     let state = start(start(createInspectorWorkspaceState(), "A"), "B");
-    state = reduce(state, { type: "workspace/open-failed", openRequestId: "A", error: "changed" });
+    state = reduce(state, { type: "workspace/open-failed", openRequestId: "A", error: operationFailureFromError("changed") });
     state = reduce(state, { type: "workspace/open-started", openRequestId: "retry-A", replaceTabId: "opening-A" });
     expect(state.panes["pane-1"].tabIds).toEqual(["opening-A", "opening-B"]);
     expect(state.panes["pane-1"].activeTabId).toBe("opening-B");

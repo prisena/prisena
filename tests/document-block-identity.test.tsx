@@ -1,3 +1,4 @@
+import { operationFailureFromError } from "../src/api/operationFailure";
 import { describe, expect, test } from "bun:test";
 import { decodeDocumentPage, decodeOpenDocument } from "../src/formats/frontend/documentModel";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -90,7 +91,7 @@ describe("Document block identity across whole-page replacement", () => {
     expect(afterRemoval.rows[request.key]).toBeUndefined();
     subject.dispatch({ type: "document/rows-loaded", ...request, data: windowA });
     expect(subject.tab()).toBe(afterRemoval);
-    subject.dispatch({ type: "document/rows-failed", ...request, error: "Late failure for the removed block" });
+    subject.dispatch({ type: "document/rows-failed", ...request, error: operationFailureFromError("Late failure for the removed block") });
     expect(subject.tab()).toBe(afterRemoval);
   });
 
