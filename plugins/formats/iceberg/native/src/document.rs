@@ -434,7 +434,10 @@ pub(super) fn raw(bytes: &[u8], offset: u32) -> Result<Page, AdapterFailure> {
         .map_err(|_| AdapterFailure::new("icebergInvalidMetadata", "captured-utf8"))?;
     let start = offset as usize;
     if start > text.len() || !text.is_char_boundary(start) || (start == text.len() && start != 0) {
-        return Err(AdapterFailure::new("invalidWindow", "iceberg-raw"));
+        return Err(AdapterFailure::new("invalidWindow", "iceberg-raw")
+            .with_static_developer_detail(
+                "The Raw offset must select a UTF-8 boundary within the captured Iceberg metadata",
+            ));
     }
     let mut end = (start + RAW_WINDOW).min(text.len());
     while !text.is_char_boundary(end) {

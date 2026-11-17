@@ -178,6 +178,7 @@ impl Attempt {
         drop(self.0.take());
     }
 }
+#[track_caller]
 pub(crate) fn rows_unavailable(reason: Option<Unavailable>) -> AdapterFailure {
     crate::failure(
         "icebergRowsUnavailable",
@@ -339,7 +340,10 @@ pub(crate) fn binding_failure(error: &(dyn std::error::Error + 'static)) -> Adap
                 return original.clone();
             }
             if read.refusal() == Some(TableReadRefusal::SourceChanged) {
-                return AdapterFailure::new("sourceChanged", "iceberg-query");
+                return AdapterFailure::new("sourceChanged", "iceberg-query")
+                    .with_static_developer_detail(
+                        "A held Iceberg member ended before its captured extent",
+                    );
             }
         }
         at = cause.source();

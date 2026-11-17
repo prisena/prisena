@@ -123,7 +123,10 @@ impl Common {
                     prisena_plugin_sdk::local_table::query_reads::TableReadRefusal::SourceChanged,
                 )
             {
-                return AdapterFailure::new("sourceChanged", "iceberg-query");
+                return AdapterFailure::new("sourceChanged", "iceberg-query")
+                    .with_static_developer_detail(
+                        "A held Iceberg member ended before its captured extent",
+                    );
             }
         }
         if self.first_scan_funding.first().is_some() {

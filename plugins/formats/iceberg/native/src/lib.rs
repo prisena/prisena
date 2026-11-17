@@ -185,10 +185,12 @@ pub fn create_open_probe(
 struct OpenRequest {}
 fn request<T: for<'de> Deserialize<'de>>(bytes: &[u8], subject: &str) -> Result<T, AdapterFailure> {
     if bytes.iter().find(|byte| !byte.is_ascii_whitespace()) != Some(&b'{') {
-        return Err(AdapterFailure::new("privateSchemaMismatch", subject));
+        return Err(AdapterFailure::new("privateSchemaMismatch", subject)
+            .with_static_developer_detail("Iceberg operation requests must be JSON objects"));
     }
     decode(bytes, subject)
 }
+#[track_caller]
 fn failure(code: &str, reason: &str) -> AdapterFailure {
     AdapterFailure::new(code, "iceberg-metadata").with_diagnostic(
         OperationDiagnosticV1::public_message(OperationFailureStage::Execution, reason),

@@ -62,9 +62,22 @@ mod duckdb_failure_smoke;
         feature = "developer-detail",
         target_os = "macos"
     ),
+    all(
+        feature = "plugin-iceberg",
+        feature = "query",
+        feature = "developer-detail",
+        target_os = "macos"
+    ),
     all(feature = "plugin-duckdb", target_os = "macos")
 ))]
 mod failure_smoke_support;
+#[cfg(all(
+    feature = "plugin-iceberg",
+    feature = "query",
+    feature = "developer-detail",
+    target_os = "macos"
+))]
+mod iceberg_failure_smoke;
 #[cfg(feature = "plugin-orc")]
 mod orc_failure_smoke;
 

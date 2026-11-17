@@ -114,7 +114,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | A2 | Worker Log transport, ring, exit status | paired private launch | D0 | implemented and verified on macOS |
 | A3a | Failure Origin, approved causes, panic and terminal failure records for Parquet, CSV and shared Query | runtime only | A2 | implemented and verified on macOS |
 | A3b | Extend approved causes to ORC, Avro and DuckDB | runtime only | A3a, A6 | implemented and verified through confined Workers |
-| A3c | Extend approved causes to the table formats | runtime only | A3a, A6 | Delta verified through a confined Worker. Iceberg, Paimon and Hudi planned |
+| A3c | Extend approved causes to the table formats | runtime only | A3a, A6 | Delta and Iceberg verified through confined Workers. Paimon and Hudi planned |
 | A4 | Origin and Developer Detail on the wire; Worker exit diagnostic; scoped log reads and export | yes: protobuf, Build Identity, generated wire types | A3a | implemented and verified on macOS |
 | A5 | Workbench: structured failures, shared details, Worker Log view, prose | generated frontend bindings for Job log links and exact-epoch lookup | A4 | implemented; scoped [native and Browser Mock verification](#a5-the-workbench) |
 | A6 | Check for new discarded causes and document diagnosis | none | A3a | implemented and verified |
@@ -313,6 +313,67 @@ Both Delta native feature modes passed 112 tests each. All 38 Worker test
 selections and strict Clippy passed. The 3,607 passing observations match
 the B3i baseline by ID, outcome, ignored reason and expected panic marker.
 The new paired case is opt-in and passed with the two original Delta probes.
+
+### A3c Iceberg failure evidence
+
+Iceberg selects static Developer Detail for a non-object request, an
+invalid Raw offset in explicit JSON, an invalid Complete projection
+window or occurrence, and a held footer Revision mismatch. The held-read
+paths also select static text for the SDK's typed short-read refusal.
+Preview and Query retain the public row-admission diagnostic with an
+origin at the shared Session check. The original source and paid
+failures keep their priority.
+[#998](https://github.com/prisena/prisena/issues/998)
+
+The paired Worker checks an explicit JSON Session and an ordinary
+Complete Session.
+
+| Surface | Observed failure |
+| --- | --- |
+| Open | A non-object request keeps `privateSchemaMismatch (iceberg-open)`. A valid request opens the selected JSON. |
+| Retained Raw, selected JSON | An offset outside the capture keeps `invalidWindow (iceberg-raw)` with an origin in `document.rs`. |
+| Retained Raw, Complete | The same request on a Complete Session keeps `invalidWindow (iceberg-metadata)` with an origin in `metadata_adapter.rs`. |
+| Held footer | A different Revision keeps `sourceChanged (iceberg-footer-revision)`. The same Session accepts its real footer request. |
+| Preview | An explicit metadata-only Session keeps `icebergRowsUnavailable (iceberg-metadata)` and the public explanation from `ordinary_rows.rs`. |
+| Query | The same metadata-only Session keeps its row-admission classification and public explanation at the same origin. |
+
+The SDK short-read description follows its typed producer. The confined
+smoke exercises the table's cases. Job records match the owned Jobs
+and both Raw observations match their actual Worker Session IDs in the
+same Epoch. The two Host detail selections retain the same public
+diagnostic. Query account readings return to zero and the source
+descriptors and process retire.
+
+At source `f1ba84f9f` on macOS 27.0.1 arm64, four confined tests passed with
+Worker SHA-256
+`4ab50f0c80ec72bd5cd83bba1d52ff397c622f3bf5c23e563fea8cf5242a7c82`.
+
+```sh
+PRISENA_BUILD_CONFIG=build-configs/iceberg-development.json bun run worker:build
+iceberg_worker="$PWD/target/debug/prisena-default-worker"
+PRISENA_SMOKE_WORKER="$iceberg_worker" \
+  PRISENA_SMOKE_WORKER_SHA256="$(shasum -a 256 "$iceberg_worker" | cut -d ' ' -f 1)" \
+  cargo test --locked -p prisena-default-worker --lib --no-default-features \
+  --features plugin-parquet,plugin-iceberg,query,generate,query-test-controls,developer-detail -- \
+  --ignored --test-threads=1 \
+  iceberg_reports_local_failure_boundaries_and_preserves_public_diagnostics \
+  iceberg_spawned_worker_binds_only_explicit_metadata_and_recovers_after_refusal \
+  iceberg_spawned_worker_preserves_literal_del_and_c1_bytes_across_raw_windows \
+  spawned_iceberg_ordinary_rows_sql_profile_footer_revision_and_reap
+```
+
+The Host graph, current wire schemas, generated registration, 1,124
+reviewed A6 exceptions, 2,530 Bun tests and frontend build passed.
+The retained UTF-8 and request-decoding exceptions keep their prior
+fingerprints. The unclassified Complete projection branch keeps its
+budget outcome. The binder's unclassified source-profile failures keep
+`icebergCheckedQueryRefused`.
+
+Both Iceberg native feature modes passed 159 tests each. All 38 Worker
+test selections and strict Clippy passed. The 3,607 passing observations
+match the Delta diagnostics baseline by ID, outcome, ignored reason and
+expected panic marker. The one added opt-in case passed in the confined
+run.
 
 ### A4: the contract
 

@@ -11,10 +11,11 @@ original verifications.
 [Delta Host test inventory](../plugins/formats/delta/native/host_tests/README.md) ·
 [Iceberg Host test inventory](../plugins/formats/iceberg/native/host_tests/README.md)
 
-The Delta development Worker also reports approved static failure detail at
-classified local boundaries. Its confined diagnostic proof records the
-same source and accounting contracts.
-[Delta failure evidence](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#a3c-delta-failure-evidence)
+The table development Workers report classified failure details at local
+boundaries. The scoped Delta and Iceberg proofs record the source and
+accounting contracts.
+[Delta failure evidence](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#a3c-delta-failure-evidence) ·
+[Iceberg failure evidence](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#a3c-iceberg-failure-evidence)
 
 ## Current integration status — 2026-10-27
 
