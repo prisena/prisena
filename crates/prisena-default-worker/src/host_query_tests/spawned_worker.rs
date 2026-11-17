@@ -68,6 +68,12 @@ mod duckdb_failure_smoke;
         feature = "developer-detail",
         target_os = "macos"
     ),
+    all(
+        feature = "plugin-paimon",
+        feature = "query",
+        feature = "developer-detail",
+        target_os = "macos"
+    ),
     all(feature = "plugin-duckdb", target_os = "macos")
 ))]
 mod failure_smoke_support;
@@ -80,6 +86,13 @@ mod failure_smoke_support;
 mod iceberg_failure_smoke;
 #[cfg(feature = "plugin-orc")]
 mod orc_failure_smoke;
+#[cfg(all(
+    feature = "plugin-paimon",
+    feature = "query",
+    feature = "developer-detail",
+    target_os = "macos"
+))]
+mod paimon_failure_smoke;
 
 /// Tests that spawn a Worker run one at a time: the loss test kills the one
 /// Worker child of this test process.

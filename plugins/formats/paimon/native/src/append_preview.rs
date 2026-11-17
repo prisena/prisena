@@ -66,6 +66,7 @@ pub(super) enum Error {
     ValueOwner,
 }
 impl Error {
+    #[track_caller]
     fn adapter(self) -> AdapterFailure {
         AdapterFailure::new(
             match self {
@@ -714,6 +715,9 @@ pub(super) async fn collect(
 }
 fn file_unavailable() -> AdapterFailure {
     AdapterFailure::new("paimonPreviewFileUnavailable", "paimon-preview")
+        .with_static_developer_detail(
+            "A file-scoped Paimon Preview requires an entry held for append rows",
+        )
 }
 fn memory(error: PayloadMemoryError) -> AdapterFailure {
     match error {
@@ -788,7 +792,8 @@ pub(super) fn execute_private(
         ));
     }
     session.source.bind_current_source(authority)?;
-    availability(&session.rows, &session.inspection).map_err(|_| Error::Schema.adapter())?;
+    availability(&session.rows, &session.inspection)
+        .map_err(|reason| Error::Schema.adapter().with_static_developer_detail(reason))?;
     let handle = job
         .local_execution
         .as_ref()

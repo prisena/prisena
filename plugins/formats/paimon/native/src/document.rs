@@ -36,6 +36,7 @@ const DATA_FILE: &str = "tableDataFile";
 const SCHEMA: &str = "schema";
 const BYTES: &str = "bytes";
 
+#[track_caller]
 fn failure(subject: &'static str) -> AdapterFailure {
     AdapterFailure::new("invalidWindow", subject)
 }
@@ -2862,10 +2863,11 @@ fn raw_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFailur
     if request.offset != 0 {
         return Err(failure("paimon-raw-member-window"));
     }
-    let member = i
-        .members
-        .get(member as usize)
-        .ok_or_else(|| failure("paimon-raw-member"))?;
+    let member = i.members.get(member as usize).ok_or_else(|| {
+        failure("paimon-raw-member").with_static_developer_detail(
+            "The requested Paimon metadata member is outside the retained capture",
+        )
+    })?;
     let mut result = code_window(
         i,
         request,

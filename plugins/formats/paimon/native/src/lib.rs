@@ -383,7 +383,8 @@ fn request<T: for<'de> Deserialize<'de>>(bytes: &[u8], subject: &str) -> Result<
         .find(|byte| !matches!(byte, b' ' | b'\r' | b'\n' | b'\t'))
         != Some(&b'{')
     {
-        return Err(AdapterFailure::new("privateSchemaMismatch", subject));
+        return Err(AdapterFailure::new("privateSchemaMismatch", subject)
+            .with_static_developer_detail("Paimon operation requests must be JSON objects"));
     }
     decode(bytes, subject)
 }
