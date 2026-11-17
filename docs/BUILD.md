@@ -358,11 +358,12 @@ backend for P/W admission.
 
 ### Optional local context Snapshot component
 
-The [source-bound Snapshot record](research/local-live-read-context-snapshot-proof-20261024.md)
-keeps the historical main638+22-path composition separate from fresh89f3befd
-on main586a724a. Both explicitly run18 actual central-context component tests
-and10 focused gates. From the ordinary WT5 checkout, using its existing target,
-locked/offline graph and jobs1, the executed Snapshot command is:
+On macOS, the Worker library's `plugin-parquet,query` selection runs the
+30 shared Snapshot tests. Adding `plugin-delta` enables 59 more
+source and account probes. D6 assigns both cohorts to the shared Worker
+test tree. [Compiled entry and test inventory](../crates/prisena-default-worker/src/host_query_tests/snapshot_candidate/README.md)
+
+Run the shared cohort from the repository root using the existing command:
 
 ```sh
 cargo +1.98.1 test -p prisena-default-worker --lib --locked --offline -j 1 \
@@ -371,7 +372,19 @@ cargo +1.98.1 test -p prisena-default-worker --lib --locked --offline -j 1 \
   -- --test-threads=1 --nocapture
 ```
 
-The native-host units use Rust1.98.1 commit48a229cea, DataFusion55.1/Arrow59.3.
+Run the full Snapshot test tree with the Delta branches enabled:
+
+```sh
+cargo +1.98.1 test -p prisena-default-worker --lib --locked --offline -j 6 \
+  --no-default-features --features plugin-parquet,plugin-delta,query \
+  snapshot_clone_candidate -- --test-threads=1
+```
+
+The [source-bound Snapshot record](research/local-live-read-context-snapshot-proof-20261024.md)
+keeps the historical main638+22-path composition separate from fresh89f3befd
+on main586a724a. Both historical cohorts ran18 actual central-context
+component tests and10 focused gates. The historical native-host units use
+Rust1.98.1 commit48a229cea, DataFusion55.1/Arrow59.3.
 Historical Snapshot02 has417 artifact events/27 selected units; fresh89f
 Snapshot01 has419 events/27 units/53 emitted files on the693-package a42 lock.
 Its actual Tokio unit lacks parking_lot and DF-common lacks backtrace. Old53

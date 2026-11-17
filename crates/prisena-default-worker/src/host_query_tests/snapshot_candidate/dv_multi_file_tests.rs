@@ -1,5 +1,4 @@
 //! Independent physical-value/set oracle for three genuine original DV files.
-//! All new source is UNRUN; no declaration, native policy or budget is changed.
 use super::*;
 use std::collections::BTreeSet;
 const DELETES: [&[u16]; 3] = [&[0, 5, 36], &[1, 127, 128, 256, 512], &[0, 257, 1024]];

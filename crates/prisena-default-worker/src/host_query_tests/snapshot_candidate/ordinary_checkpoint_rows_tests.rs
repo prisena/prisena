@@ -1,6 +1,6 @@
 //! Genuine checkpoint bodies + contiguous tail, same original ordinary wrapper.
 //! Writer fixtures precede Open; every row oracle is the actual Parquet data,
-//! not checkpoint/Add Stats or fabricated JSON rows. All source-only/UNRUN.
+//! not checkpoint/Add Stats or fabricated JSON rows.
 use super::*;
 use crate::host_query_tests::delta_documents::checkpoint_fixtures::checkpoint_bytes;
 use datafusion::parquet::basic::Compression;

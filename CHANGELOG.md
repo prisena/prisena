@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Record the shared Worker ownership, active feature gates and inventory of
+  the Snapshot tests and their cross-format allocation tracer.
+
 - Move Hudi's Host-path properties, COW and MOR compatibility, Preview,
   held-footer, metadata Query and conformance tests into the plugin.
 

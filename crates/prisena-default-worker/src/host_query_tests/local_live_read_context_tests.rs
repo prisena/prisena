@@ -1270,6 +1270,6 @@ fn open_other_table(workbench: &Workbench, source: &Source) -> String {
         .session_handle
 }
 
-// Disposable SnapshotClone component experiment; no dependency adoption.
+// Shared Worker Snapshot regression suite. See snapshot_candidate/README.md.
 #[path = "snapshot_candidate/snapshot_clone_tests.rs"]
 pub(in crate::host_query_tests) mod snapshot_clone_candidate;
