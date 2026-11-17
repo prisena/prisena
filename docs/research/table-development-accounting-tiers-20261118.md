@@ -113,9 +113,12 @@ reserve on that same context, with the current last-alias transfer and
 prepaid fixed writer. The scratch and its permit must retire before the
 callback returns on success or error, including unwinding. With that
 lifetime proved, the four-callback cap limits simultaneous scratch charges
-to 8 MiB. Encoded backing and concurrent current
-Open/other projection ownership still compete in the existing 64 MiB,
-64-operation ledger. The 2 MiB scratch value is a test envelope. Establish
+to 8 MiB. The existing encoder can charge up to 8 MiB of output backing
+per callback before the runtime checks the 2 MiB reply ceiling. Four
+active calls could therefore charge 40 MiB plus encoded-owner controls
+for model and output together. Returned payload aliases, Open replies
+and other projections compete in the same 64 MiB, 64-operation ledger.
+The 2 MiB scratch value is a test envelope. Establish
 a conservative sum for this operation's requests, including transient
 work, before changing any guarantees. A real allocation or required
 accepted page that exceeds it invalidates the candidate. No additional
