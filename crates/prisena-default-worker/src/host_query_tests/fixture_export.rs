@@ -4,7 +4,7 @@ use sha2::{Digest, Sha256};
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 
-pub(super) fn export(
+pub(crate) fn export(
     source: &Path,
     key: &str,
     format: &str,

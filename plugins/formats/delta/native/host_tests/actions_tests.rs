@@ -1,7 +1,19 @@
 //! P7-A actual generated factory/Host projections, never a fixture adapter.
 //! CDC files are deliberately absent: declaration inspection grants no payload read.
-use super::*;
-use prisena_model::document::LinkTarget;
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use prisena_core::PrivateFormatPayload;
+use prisena_format_plugin_contract::grpc_wire::JobState;
+use prisena_model::document::{Block, LinkTarget, Page, Value};
+use prisena_plugin_harness::state;
+use serde_json::{Value as Json, json};
+
+use super::checkpoint_fixtures;
+use super::fixtures::{Source, open_table, projected, value};
+use crate::host_query_tests::plugin_test_support::{HostedPlugin, failure_code};
+
 fn rows(page: &Page) -> &Vec<Vec<Value>> {
     page.blocks
         .iter()

@@ -34,6 +34,9 @@ use prisena_plugin_sdk::tabular_frame::QUERY_RUN_RESULT_SCHEMA;
 
 use crate::{compiled_plugins, native_platform};
 
+#[cfg(feature = "plugin-delta")]
+use crate::plugin_host_tests::plugin_delta::fixtures::linked_figure;
+
 #[cfg(all(feature = "plugin-parquet", feature = "query"))]
 #[path = "query_shutdown_tests.rs"]
 mod query_shutdown_tests;
@@ -463,24 +466,6 @@ fn wait_for_in(
 
 pub(crate) fn demo_fixture() -> PathBuf {
     fixture("prisena-demo.parquet")
-}
-
-/// A landing page's linked figure, by its label: the words its way in draws.
-#[cfg(feature = "plugin-delta")]
-fn linked_figure(page: &prisena_model::document::Page, label: &str) -> String {
-    page.blocks
-        .iter()
-        .find_map(|block| match block {
-            prisena_model::document::Block::KeyValues { rows, .. } => {
-                rows.iter().find(|row| row.label == label)
-            }
-            _ => None,
-        })
-        .map(|row| match &row.value {
-            prisena_model::document::Value::Link { label, .. } => label.clone(),
-            other => panic!("{label} is a linked figure, not {other:?}"),
-        })
-        .unwrap_or_else(|| panic!("missing figure {label}"))
 }
 
 pub(crate) fn fixture(name: &str) -> PathBuf {
@@ -1490,7 +1475,7 @@ ORDER BY c."id";
 }
 
 /// The modification time every recorded copy carries: 2026-08-08T03:35:04.240Z.
-const RECORDED_MODIFIED_MILLIS: u64 = 1_786_160_104_240;
+pub(crate) const RECORDED_MODIFIED_MILLIS: u64 = 1_786_160_104_240;
 /// Deferred pages one recording follows beyond the ones a document lists.
 const RECORDED_PAGES: usize = 40;
 /// Rows links one recording reads, beside every `rows` block's window.

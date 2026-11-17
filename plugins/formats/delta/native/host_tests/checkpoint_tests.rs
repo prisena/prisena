@@ -3,18 +3,34 @@
 //! compiled adapter/runtime/Host and the exact captured members it publishes.
 
 use datafusion::parquet::basic::Compression;
-use prisena_model::document::{BYTE_WINDOW_BYTES, DocumentBytesWindowV1};
+use prisena_core::PrivateFormatPayload;
+use prisena_format_plugin_contract::grpc_wire::JobState;
+use prisena_model::document::{
+    BYTE_WINDOW_BYTES, Block, DocumentBytesWindowV1, OpenDocumentResultV1, Value,
+};
+use prisena_plugin_harness::state;
+use serde_json::{Value as Json, json};
 
-use super::checkpoint_fixtures::*;
-use super::*;
+use super::checkpoint_fixtures::{
+    self, JSON_ROOT, LONG_TAG_FRAGMENT, SECOND_PART, SIDECAR, TAIL, Topology, checkpoint_bytes,
+    recording, source,
+};
+use super::fixtures::{
+    COMMIT_TIME, Source, add, linked_figure, ndjson, open_table, projected, value,
+};
+use crate::host_query_tests::plugin_test_support::{HostedPlugin, failure_code};
 
-fn open(source: &Source, hosted: &HostedPlugin, id: &str) -> (String, OpenDocumentResultV1) {
+pub(crate) fn open(
+    source: &Source,
+    hosted: &HostedPlugin,
+    id: &str,
+) -> (String, OpenDocumentResultV1) {
     let (session, bytes) = open_table(hosted, &source.root, id, b"{}").unwrap();
     let result: OpenDocumentResultV1 = serde_json::from_slice(&bytes).unwrap();
     result.validate().unwrap();
     (session, result)
 }
-fn release(hosted: &HostedPlugin, session: &str) {
+pub(crate) fn release(hosted: &HostedPlugin, session: &str) {
     assert!(
         hosted
             .workbench
@@ -70,7 +86,7 @@ fn replace_sidecar(source: &Source, bytes: Vec<u8>) {
     std::fs::write(source.root.join(JSON_ROOT), ndjson(&root)).unwrap();
     std::fs::write(source.root.join(SIDECAR), bytes).unwrap();
 }
-fn byte_window(
+pub(crate) fn byte_window(
     hosted: &HostedPlugin,
     session: &str,
     member: u32,
@@ -706,21 +722,4 @@ fn write_disposable_delta_checkpoint_fixture() {
         json!({"canonicalRoot":canonical.root,"root":source.root,"checkpointVersion":8,"selectedVersion":9,"activeFiles":2,"jsonCommits":1,"checkpointRecords":8,"checkpointMembers":2,"tombstones":1,"transactionVersion":-2,"domainRemoved":true,"declaredPhysicalRecords":5,"dataPayloadsAdmitted":false})
     );
     source.cleanup = None;
-}
-
-#[test]
-#[ignore = "needs a built delta-development Worker; exercises actual confined process supervision"]
-fn delta_checkpoint_spawned_worker_captures_sidecars_retains_bytes_and_releases_owner() {
-    let _serialized = super::super::spawned_worker::one_spawned_worker_at_a_time();
-    let source = source(Topology::JsonSidecar, true);
-    let hosted = HostedPlugin::spawn("delta");
-    let (session, result) = open(&source, &hosted, "spawned-checkpoint");
-    assert_eq!(linked_figure(&result.document.pages[0], "Version"), "9");
-    let before = byte_window(&hosted, &session, 1, 0);
-    std::fs::remove_dir_all(source.root.join("_delta_log")).unwrap();
-    assert_eq!(byte_window(&hosted, &session, 1, 0), before);
-    release(&hosted, &session);
-    let valid = checkpoint_fixtures::source(Topology::ParquetSidecar, true);
-    let (session, _) = open(&valid, &hosted, "spawned-after-release");
-    release(&hosted, &session);
 }

@@ -8,6 +8,9 @@ pub(crate) mod plugin_avro;
 #[cfg(feature = "plugin-csv")]
 #[path = "../../../plugins/formats/csv/native/host_tests/mod.rs"]
 pub(crate) mod plugin_csv;
+#[cfg(feature = "plugin-delta")]
+#[path = "../../../plugins/formats/delta/native/host_tests/mod.rs"]
+pub(crate) mod plugin_delta;
 #[cfg(feature = "plugin-duckdb")]
 #[path = "../../../plugins/formats/duckdb/native/host_tests/mod.rs"]
 pub(crate) mod plugin_duckdb;
@@ -32,6 +35,8 @@ pub(crate) fn driver(plugin: &str) -> Option<Driver> {
         "avro" => plugin_avro::driver(),
         #[cfg(feature = "plugin-csv")]
         "csv" => plugin_csv::driver(),
+        #[cfg(feature = "plugin-delta")]
+        "delta" => plugin_delta::driver(),
         #[cfg(feature = "plugin-duckdb")]
         "duckdb" => plugin_duckdb::driver(),
         #[cfg(feature = "plugin-hudi")]

@@ -4,7 +4,8 @@ use crate::host_query_tests::spawned_worker::{
     self,
     table_rows::{Probe, assert_data_file_page, assert_failed, assert_profile},
 };
-use datafusion::arrow::array::Int64Array;
+use datafusion::arrow::array::{Int64Array, StringArray};
+use serde_json::json;
 
 fn preview(hosted: &HostedPlugin, session: &str) {
     let frame = hosted

@@ -1,11 +1,24 @@
 //! Real generated Delta factory, held descriptors and actual LocalLiveRead Job.
 //! No fixture provider/C, replacement Task/P, source executor or read fallback.
-use super::*;
-use prisena_format_plugin_contract::{PlatformIdentity, grpc_wire::OwnerReference};
+
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, mpsc};
+use std::time::{Duration, Instant};
+
+use datafusion::parquet::file::properties::WriterProperties;
+use prisena_core::{FormatJobTarget, PrivateFormatPayload};
+use prisena_format_plugin_contract::{
+    PlatformIdentity,
+    grpc_wire::{JobState, OwnerReference},
+};
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, LocalExecutionHandle,
     RetainedProjectionRequest,
 };
+use prisena_model::document::{Block, DocumentPageResultV1, OpenDocumentResultV1, Value};
+use prisena_plugin_harness::state;
 use prisena_plugin_sdk::{
     adapter::{
         DefaultFormatAdapter, LocalLiveReadContext, LocalLiveReadProfile, QueryTable,
@@ -13,7 +26,10 @@ use prisena_plugin_sdk::{
     },
     catalog::AdapterContribution,
 };
-use std::sync::{Mutex, mpsc};
+use serde_json::{Value as Json, json};
+
+use super::fixtures::{COMMIT_TIME, Source, ndjson, open_table};
+use crate::host_query_tests::plugin_test_support::HostedPlugin;
 
 #[derive(Default)]
 struct Observed {

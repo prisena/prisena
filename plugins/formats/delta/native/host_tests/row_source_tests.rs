@@ -1,11 +1,25 @@
 //! Real submitted TableRoot Jobs through the one native Open body. The strict
 //! factory is explicit test machinery; this unadmitted metadata fixture keeps
 //! its normal-factory metadata-only compatibility path.
-use super::*;
-use prisena_format_worker_runtime::AdapterFailure;
-use prisena_plugin_delta::RowSourceProbeObserver;
+
 use std::mem::size_of;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+use prisena_core::{FormatJobTarget, LocalSourceSelection, PrivateFormatPayload};
+use prisena_format_plugin_contract::grpc_wire::JobState;
+use prisena_format_worker_runtime::AdapterFailure;
+use prisena_model::document::OpenDocumentResultV1;
+use prisena_plugin_delta::RowSourceProbeObserver;
+use prisena_plugin_harness::state;
+use serde_json::{Value as Json, json};
+
+use super::checkpoint_fixtures;
+use super::fixtures::{Source, add, metadata, ndjson, open_table, parquet, projected};
+use crate::host_query_tests::plugin_test_support::{HostedPlugin, failure_code};
 
 fn strict(observer: Option<RowSourceProbeObserver>) -> HostedPlugin {
     HostedPlugin::start_with_adapter("delta", move |_metadata_adapter| {

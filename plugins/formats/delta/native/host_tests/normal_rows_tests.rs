@@ -1,13 +1,26 @@
 //! Parent-generated real bytes -> fresh child -> unchanged generated factory.
 //! Observers only borrow actual accounts/Task; no test provider, callback,
 //! constructor allowance, replacement source or execution policy is installed.
-use super::*;
-use datafusion::arrow::array::{Array, BinaryArray, BooleanArray, Int32Array};
-use prisena_format_plugin_contract::{PlatformIdentity, grpc_wire::OwnerReference};
+
+use std::fs::File;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::{Duration, Instant};
+
+use datafusion::arrow::array::{Array, BinaryArray, BooleanArray, Int32Array, Int64Array};
+use datafusion::arrow::record_batch::RecordBatch;
+use prisena_core::{FormatJobTarget, PrivateFormatPayload};
+use prisena_format_plugin_contract::{
+    PlatformIdentity,
+    grpc_wire::{JobState, OwnerReference},
+};
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, LocalExecutionHandle,
     RetainedProjectionRequest,
 };
+use prisena_model::document::{Block, OpenDocumentResultV1};
+use prisena_plugin_harness::{decode_frame, state};
 use prisena_plugin_sdk::{
     adapter::{
         DefaultFormatAdapter, LocalLiveReadContext, LocalLiveReadProfile, QueryTable,
@@ -15,7 +28,10 @@ use prisena_plugin_sdk::{
     },
     catalog::AdapterContribution,
 };
-use std::sync::{Mutex, mpsc};
+use serde_json::json;
+
+use super::fixtures::{Source, open_table};
+use crate::host_query_tests::plugin_test_support::{HostedPlugin, rows};
 
 fn parent(test: &str, case: &str) -> Option<PathBuf> {
     const KEY: &str = "PRISENA_NORMAL_DELTA_CHILD_ROOT";
@@ -626,5 +642,5 @@ fn delta_normal_real_decoder_error_and_missing_active_member_never_fallback_then
     zero(&o);
     release(&h, &session, &root);
 }
-#[path = "delta_metadata_table_tests.rs"]
+#[path = "metadata_table_tests.rs"]
 mod metadata_table_tests;
