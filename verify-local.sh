@@ -18,6 +18,9 @@ if ! command -v cargo >/dev/null 2>&1; then
   exit 1
 fi
 
+echo "== Discarded failure causes =="
+(cd "$repository_dir" && bun run failure-causes:check)
+
 echo "== Frontend build =="
 (cd "$repository_dir" && bun run build)
 

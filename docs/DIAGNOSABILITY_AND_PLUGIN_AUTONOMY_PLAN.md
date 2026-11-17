@@ -116,7 +116,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | A3b/c | Extend approved causes to the remaining plugins in small PRs | runtime only | A3a, A6 | planned |
 | A4 | Origin and Developer Detail on the wire; Worker exit diagnostic; scoped log reads and export | yes: protobuf, Build Identity, generated wire types | A3a | implemented and verified on macOS |
 | A5 | Workbench: structured failures, shared details, Worker Log view, prose | generated frontend bindings for Job log links and exact-epoch lookup | A4 | implemented; scoped [native and Browser Mock verification](#a5-the-workbench) |
-| A6 | Ratchet against new discarded causes; "Diagnose a failing operation" | none | A3a | proposed |
+| A6 | Check for new discarded causes and document diagnosis | none | A3a | implemented and verified |
 | B1 | `prisena-plugin-harness`, extracted from the Worker crate's tests | none | D0 | planned |
 | B2 | `prisena-plugin` command line and `bun run plugin` | none | B1, A4 | planned |
 | B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | planned |
@@ -316,12 +316,30 @@ attempt and Epoch and the absence of another Window's Job. See the
 
 ### A6: keeping it
 
-- `bun run failure-causes:check` compares each discarded-cause site it
-  recognizes with an individual reviewed exception. Removing an old site
-  cannot offset adding a new site. `verify-local.sh` runs the check.
-- [Diagnose authoring failures](PLUGINS.md#diagnose-authoring-failures)
-  becomes "Diagnose a failing operation": where the Worker Log is, how to
-  read a record, what an origin is and how to attach a cause.
+[#996](https://github.com/prisena/prisena/issues/996) adds
+`bun run failure-causes:check` to `verify-local.sh`. It keys each recognized
+site to one exception. Replacing a site with an unrelated site yields both
+a stale entry and a new finding. The first scan records 1,124 sites,
+including the existing producer audit queue. That count is for the
+documented syntax and source scope. The original audit counts stay
+historical estimates.
+
+[Diagnose a failing operation](PLUGINS.md#diagnose-a-failing-operation)
+explains how to correlate a Job or retained projection with its Worker
+and find the producer. The paired development run built
+`target/debug/prisena-default-worker` and verified 3 of 3 chosen symptoms
+with correlated origins (short Parquet footer, invalid retained projection
+limit and failed SQL cast). A5 also traced the short-footer case through
+the native Workbench. This sample measures how often these exercised
+failures can be traced to a mapping site.
+
+For plugin-owned tests, the test registration baseline uses the first
+Avro and Paimon Host-path suites ([#691](https://github.com/prisena/prisena/pull/691),
+[#749](https://github.com/prisena/prisena/pull/749)). Each added a shared
+Worker test file and changed `host_query_tests.rs` and
+`host_query_tests/operation_conformance.rs` (3 shared test files). The
+build feature and generated catalog belong to plugin registration. B3
+will measure the same test-only count for the next plugin-owned cohort.
 
 ## Stage B: one plugin, developed alone
 

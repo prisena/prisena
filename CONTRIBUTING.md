@@ -146,7 +146,7 @@ artifact hashing — see
 | `bun run wire:check` | The Rust wire types, `schemas/` and `src/generated/wire/` agree (`wire:write` regenerates both) |
 | `bun run typecheck` | TypeScript check only, for fast iteration |
 | `bun run icon` | Compile the tracked Icon Composer document into `src-tauri/icons/` |
-| `./verify-local.sh` | Frontend build/tests, generated wire types, Rust format/tests/Clippy, disposable Parquet fixture verification, and a diff check |
+| `./verify-local.sh` | Discarded failure causes, frontend build/tests, generated wire types, Rust format/tests/Clippy, disposable Parquet fixture verification, and a diff check |
 | `bun run test:frontend` | Bun frontend test suite under `tests/` |
 
 Never use the browser-only preview as proof that file selection, native IPC,

@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Check new cause-discarding sites during local verification and document
+  tracing a failing operation from the Workbench to its Worker and Rust producer.
+
 - Show structured operation failures across the Workbench. Copy recorded
   failure details or open the log for the operation's original Worker Epoch.
   The Format Workers panel can browse retained attempts and export a log.
