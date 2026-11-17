@@ -1,5 +1,4 @@
-//! TMP component candidate for DF55.1's actual fresh local SessionState snapshot.
-//! Returns a concrete named component quote; it is NOT complete Preview admission.
+//! Test-only quote for one component of DF55.1's actual local SessionState snapshot.
 //! Compiler/allocator/artifact and central-origin evidence remain external gates.
 
 use std::alloc::Layout;

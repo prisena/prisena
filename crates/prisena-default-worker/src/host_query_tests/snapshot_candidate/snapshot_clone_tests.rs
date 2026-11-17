@@ -1,5 +1,4 @@
-//! TMP focused component tests, included as a child of the existing real
-//! local_live_read_context test module in a disposable source copy ONLY.
+//! Snapshot component regressions included by the shared Worker test suite.
 //! Every engine context below is the existing central actual Host Job context.
 use super::*;
 use datafusion::common::alias::AliasGenerator;

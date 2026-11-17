@@ -1,4 +1,4 @@
-//! Include as a CHILD of snapshot_clone_tests.rs in a disposable legal stage.
+//! Logical probes in the shared Worker's Snapshot test tree.
 //! Reuses its unique fixed TLS allocator and actual Host/central Job harness.
 //! No replacement Session, rule pipeline or physical plan is constructed.
 //! These logical mechanism probes do not admit or fund complete Delta Preview.

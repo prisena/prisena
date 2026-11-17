@@ -57,7 +57,7 @@ an operation failed.
 | D3 | Require known local or source-free provenance for Developer Detail. Withhold detail for remote and unknown sources from every local sink. | Selected in D0, ADR-0294 |
 | D4 | One unpublished harness receives the real validated catalog and runtime adapter, or starts the built artifact through supervision. The assembly and shared Query service stay in the Worker. This prevents duplicated protocol wiring and avoids a dependency on `prisena-default-worker` in the harness. | Selected in D0 for B1 |
 | D5 | Place format-owned Host-path tests in `plugins/formats/<id>/native/host_tests/`. The generated registration keeps composition tests as feature-gated Worker unit tests. The spawned harness also gives a plugin a way to exercise its built Worker from an independent test. | Selected in D0 for B3 |
-| D6 | Determine whether to retain, adopt or remove `host_query_tests/snapshot_candidate/`. It is still included by `local_live_read_context_tests.rs` and has a verification entry in [BUILD.md](BUILD.md#optional-local-context-snapshot-component). | Pending [#1007](https://github.com/prisena/prisena/issues/1007), before Delta test migration |
+| D6 | Retain `host_query_tests/snapshot_candidate/` in place as shared Worker tests. Preserve the actual Host context, source and account probes and the cross-format allocation tracer. | Retained for [#1007](https://github.com/prisena/prisena/issues/1007). [B3g](#b3g-snapshot-test-ownership) |
 | D7 | Determine whether a development profile may use coarser resource accounting. C2a must identify the guarantees the pilot would change. | Pending research in [#1013](https://github.com/prisena/prisena/issues/1013) |
 | D8 | Split the largest shared files once the paused branch has a reconciliation plan. | Deferred in [#1016](https://github.com/prisena/prisena/issues/1016) |
 
@@ -467,8 +467,8 @@ tests, frontend build, A6, registration and Host graph checks also passed.
   Worker internals stay.
 - Order: CSV, Avro, ORC, Parquet, DuckDB, Paimon, Hudi, Delta, Iceberg, one
   pull request each or in small groups. Match the pre/post test IDs,
-  fixtures, feature/target gates and ignored status. The Snapshot candidate
-  has its own disposition task before Delta.
+  fixtures, feature/target gates and ignored status. D6 keeps the Snapshot
+  tests in the Worker through the Delta migration.
 
 #### B3a: CSV pilot
 
@@ -894,6 +894,46 @@ metadata Query and same-process recovery. The original ZIP gates retain
 their existing prerequisites and source-bound records. Generated
 registration, 2,530 Bun tests, frontend build, Host graph and A6 gate
 passed.
+
+#### B3g: Snapshot test ownership
+
+[#1007](https://github.com/prisena/prisena/issues/1007) records the decision
+to keep the existing Snapshot test tree in the Worker. Its 89 tests include
+pure quote and guard checks and probes of the actual Host context, original
+source and account observations. The Delta-specific subtree uses that same
+private harness. Two Iceberg held-footer probes use the tree's tracer in
+the five-format Query selection. The [inventory](../crates/prisena-default-worker/src/host_query_tests/snapshot_candidate/README.md)
+assigns each test to its original ID and explains its gate and evidence.
+
+Retaining the tree preserves the executable clone, source fence, account
+and last-Drop checks. The older artifact measurements and native
+compatibility results keep their original source labels. The Snapshot
+quotes remain test mechanisms under proposed ADR-0206. Delta's plugin
+test migration follows this ownership boundary.
+
+On macOS 27.0.1 arm64 at source `706dbeeca`, both
+[Snapshot commands](BUILD.md#optional-local-context-snapshot-component)
+passed with 30 shared and 89 Delta-enabled tests, with zero failures or
+ignored tests. The listed IDs match the preceding B3f full matrix in
+both selections. Listing the same filter under `plugin-parquet` or
+`plugin-delta,query` produced zero tests.
+
+The cross-format caller gate passed two tests in this configuration.
+
+```sh
+cargo +1.98.1 test -p prisena-default-worker --lib --locked --offline -j 6 \
+  --no-default-features \
+  --features plugin-parquet,plugin-orc,plugin-avro,plugin-delta,plugin-iceberg,query -- \
+  all_five_actual_model_constructors_fit_their_own_original_paid_request_families \
+  constructor_observation_panic_disarms_allocator_and_preserves_actual_job_failure \
+  --test-threads=1
+```
+
+Strict `cargo +1.98.1 clippy -p prisena-default-worker --all-targets --locked
+--offline -j 6 --no-default-features --features <selection> -- -D warnings`
+passed for both Snapshot selections and the five-format selection above.
+Rust format, generated plugin registration, local links and diff checks
+passed. The Rust edits affect only test comments.
 
 ### B4: the development loop
 

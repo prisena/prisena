@@ -296,6 +296,10 @@ ownership rather than by the fact that a request occurred inside DataFusion:
 | Recursive protection/stack runtime | Keep the selected engine features and actual runtime cleanup; do not invent a source-memory margin for them |
 | Source-owned first error/unwind lifetime | Prepay each reachable native source error/control and preserve its original cause/payment through actual last alias and unwind; ordinary SQL/optimizer errors retain engine ownership |
 
+D6 keeps the Snapshot, reconciled NoStats and original-source lifetime probes
+with the shared Worker tests that supply their actual context and allocator.
+[Snapshot test inventory](../crates/prisena-default-worker/src/host_query_tests/snapshot_candidate/README.md)
+
 The ordinary Query integration point already exists: the Worker prepares one
 actual Task/runtime, validates its Query pool/account, and lends
 `QueryTableRequest` to native provider binding. The native implementation admits

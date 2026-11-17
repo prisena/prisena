@@ -4449,9 +4449,12 @@ are separate gates. Detached bounded rows keep the existing result budget.
 
 `QueryPlanningOwner::control_bytes()` performs pure Layout arithmetic for the
 controls that `admit` itself withholds; it creates no registration, source or
-credit and chooses no P allowance. The test-only Snapshot component retains
-the real read_table/SessionState clone route and observes original payment,
-one-less refusal and owning-error last aliases. Historical Snapshot18/focused10
+credit and chooses no P allowance. The shared Worker Snapshot tests retain
+the real read_table/SessionState clone route and observe original payment,
+one-less refusal and owning-error last aliases.
+[Current Snapshot ownership and gates](../crates/prisena-default-worker/src/host_query_tests/snapshot_candidate/README.md)
+
+Historical Snapshot18/focused10
 and standard13 observations stay bound to main638+22 source hashes. Fresh89f
 on main586a724a repeats Snapshot18/focused10 with its own419-event/27-unit/
 53-file artifact record, then passes exact confined Parquet7/Delta1/Iceberg2,
