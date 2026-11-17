@@ -1,6 +1,8 @@
 //! Parent-generated actual compressed OCFs. Cold child setup touches only file
 //! metadata, never Apache writers/readers/default validators before normal Open.
 use super::*;
+use prisena_format_plugin_contract::WorkerOpenReadPolicyV1;
+use prisena_format_plugin_host::FrozenHostJobPolicy;
 use prisena_plugin_iceberg::capture_probe::{
     MetadataFixtureCodec as Codec, recode_metadata_decoded_limit_fixture, recode_metadata_fixture,
 };
@@ -8,7 +10,7 @@ use std::os::unix::fs::MetadataExt;
 
 const CHILD: &str = "PRISENA_ICB_NORMAL_DEFLATE_CHILD";
 const INPUT: &str = "PRISENA_ICB_NORMAL_DEFLATE_ROOT";
-const ENTRY: &str = "host_query_tests::iceberg_documents::complete_capture::normal_metadata::raw_deflate::cold_normal_open_child";
+const ENTRY: &str = concat!(module_path!(), "::cold_normal_open_child");
 fn existing(root: PathBuf) -> CompleteSource {
     let root = root.canonicalize().unwrap();
     let members = ["selected.json", "list.avro", "manifest.avro"]
@@ -27,8 +29,9 @@ fn child(mode: &str, root: &std::path::Path) {
     } else {
         (0, 0)
     };
+    let test = ENTRY.split_once("::").expect("crate and module").1;
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", ENTRY, "--ignored", "--nocapture"])
+        .args(["--exact", test, "--ignored", "--nocapture"])
         .env_clear()
         .env(CHILD, mode)
         .env(INPUT, root)
@@ -53,10 +56,10 @@ fn child(mode: &str, root: &std::path::Path) {
         std::thread::sleep(Duration::from_millis(10));
     };
     let output = child.wait_with_output().unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        !timeout && output.status.success(),
-        "cold normal {mode}: timeout={timeout}, stdout={} stderr={}",
-        String::from_utf8_lossy(&output.stdout),
+        !timeout && output.status.success() && stdout.contains("test result: ok. 1 passed"),
+        "cold normal {mode}: timeout={timeout}, stdout={stdout} stderr={}",
         String::from_utf8_lossy(&output.stderr)
     );
 }

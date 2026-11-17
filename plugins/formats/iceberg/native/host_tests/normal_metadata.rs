@@ -231,8 +231,8 @@ fn generated_factory_keeps_selected_json_64k_and_referenced_ocf_one_mib_limits_d
     wait_no_descriptors(&source);
 }
 
-#[path = "iceberg_normal_raw_deflate_tests.rs"]
+#[path = "normal_raw_deflate.rs"]
 mod raw_deflate;
 
-#[path = "iceberg_normal_v1_tests.rs"]
+#[path = "normal_v1.rs"]
 mod v1_metadata;
