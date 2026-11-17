@@ -120,7 +120,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | A6 | Check for new discarded causes and document diagnosis | none | A3a | implemented and verified |
 | B1 | `prisena-plugin-harness`, extracted from the Worker crate's tests | none | D0 | implemented and verified in all 38 Worker selections |
 | B2 | `prisena-plugin` command line and `bun run plugin` | none | B1, A4 | implemented and verified through confined Workers |
-| B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | CSV, Avro, ORC, Parquet, DuckDB, Paimon and Hudi migrated and verified on macOS |
+| B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | CSV, Avro, ORC, Parquet, DuckDB, Paimon, Hudi and Delta migrated and verified on macOS |
 | B4a | Per-plugin gate | none | B3 pilot | implemented and verified on macOS |
 | B4b | Development Worker restart with the same admitted catalog | Host lifecycle | A5, B2 | planned |
 | C1 | SDK operation scopes, adopted by CSV and Parquet | SDK interface | A6, B3 through Parquet, B4a | planned |
@@ -937,18 +937,50 @@ passed. The Rust edits affect only test comments.
 
 #### B3h Delta
 
-[#1008](https://github.com/prisena/prisena/issues/1008) moves 53 Delta Host
-tests and the semantic fixtures for every Delta operation into the generated
-plugin test entry. The [Delta test inventory](../plugins/formats/delta/native/host_tests/README.md)
-maps each old ID to its new home, gate and assertion. The six ordinary Rows
+Delta's generated plugin test entry takes ownership of 53 Host tests and
+the semantic fixtures for every Delta operation. The test inventory maps
+each old ID to its new home, gate and assertion. The six ordinary Rows
 and metadata Query tests still re-execute the exact test in a fresh child
 and require its body to pass.
+[#1008](https://github.com/prisena/prisena/issues/1008) ·
+[Delta test inventory](../plugins/formats/delta/native/host_tests/README.md)
 
 The shared Worker retains three private probes. Covered Open cancellation
 uses the compiled factory with an original Session admission ledger.
 Checkpoint and ordinary Rows smoke tests use the process Supervisor. The
 multi-plugin recorder and the D6 Snapshot tree continue to use the same
 fixture writers and Host helpers.
+
+On macOS 27.0.1 arm64 at source `d801c2cfa`, the four Delta-only Worker
+selections passed 91 tests without Query and 102 with Query, with or without
+Generate. Both native Delta feature modes passed 112 tests. The SDK passed
+189 tests. The original 89 Snapshot tests passed in the combined Parquet
+and Delta development selection.
+
+The full Worker matrix passed all 38 test selections and strict Clippy.
+Every normalized ID, outcome, ignored reason and expected panic matched
+the B3f baseline, with 3,607 passing observations. Both combined selections
+exercised the shared fixtures and the full operation conformance catalog.
+
+Both confined tests passed with the same development Worker. Its SHA-256
+was `d505d83335fd08369988ab7d5988fca98c206a39810ddd9b36371d4193c8038d`.
+
+```sh
+PRISENA_BUILD_CONFIG=build-configs/delta-development.json bun run worker:build
+delta_worker="$PWD/target/debug/prisena-default-worker"
+PRISENA_SMOKE_WORKER="$delta_worker" \
+  PRISENA_SMOKE_WORKER_SHA256="$(shasum -a 256 "$delta_worker" | cut -d ' ' -f 1)" \
+  cargo test --locked -p prisena-default-worker --lib --no-default-features \
+  --features plugin-parquet,plugin-delta,query,generate,query-test-controls,developer-detail -- \
+  --ignored --test-threads=1 \
+  delta_checkpoint_spawned_worker_captures_sidecars_retains_bytes_and_releases_owner \
+  spawned_delta_ordinary_rows_sql_profile_footer_revision_and_reap
+```
+
+The opt-in Bun large-version case and ordinary fixture export also passed.
+Both exported member hashes matched the manifest, which listed 601 rows
+and a sum of 180300. Generated registration, 2,530 Bun tests, frontend
+build, Host graph and A6 gate passed.
 
 ### B4: the development loop
 

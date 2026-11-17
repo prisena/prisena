@@ -3,7 +3,7 @@
 The generated `plugin-delta` entry compiles these tests into the default
 Worker's test target. They assemble the compiled Delta adapter and exercise
 its operations through the same Host harness. New cases belong here and
-operation fixtures belong in [conformance.rs](conformance.rs).
+operation fixtures belong in the conformance driver. [Conformance driver](conformance.rs)
 
 ## Test IDs and feature gates
 
@@ -150,5 +150,6 @@ These three tests keep their original IDs under
 | `spawned_rows::spawned_delta_ordinary_rows_sql_profile_footer_revision_and_reap` | `plugin-delta`, `query`, macOS, ignored | Shared Supervisor, source-descriptor and process retirement probes. |
 
 The multi-plugin Browser Mock recorder still uses the original ordinary
-Delta fixture. Shared [Snapshot tests](../../../../../crates/prisena-default-worker/src/host_query_tests/snapshot_candidate/README.md)
-continue to use the same checkpoint encoder, Open helper and DVs.
+Delta fixture. The shared Snapshot tests continue to use the same checkpoint
+encoder, Open helper and DVs.
+[Snapshot test inventory](../../../../../crates/prisena-default-worker/src/host_query_tests/snapshot_candidate/README.md)
