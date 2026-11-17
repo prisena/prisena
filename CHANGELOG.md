@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Document the resource accounting guarantees of the four local table
+  plugins and the criteria for a possible Delta retained projection pilot.
+
 - Add static development failure details to classified Hudi Open,
   held-footer, Preview and Query refusals.
 
