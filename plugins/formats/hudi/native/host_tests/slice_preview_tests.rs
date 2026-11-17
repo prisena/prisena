@@ -2,20 +2,22 @@
 //! slice page offers them, the Preview reads the slice's one base file, and
 //! the rows header states the slice and annotates every row with that base
 //! file, whose footer page each value opens.
-use super::*;
 use datafusion::arrow::datatypes::SchemaRef;
-use prisena_model::document::{DocumentRowsHeaderV1, LinkTarget, Page, PageDescriptor};
+use datafusion::arrow::record_batch::RecordBatch;
+use prisena_model::document::{
+    Block, DocumentPageResultV1, DocumentRowsHeaderV1, LinkTarget, Page, PageDescriptor, Value,
+};
+use prisena_plugin_harness::decode_frame;
+use serde_json::json;
+
+use crate::host_query_tests::plugin_test_support::{HostedPlugin, failure_code};
+
+use super::cow_fixture::{HUDI_SELECTED, HudiFixture, PHYSICAL, hudi_open, hudi_selected_rows};
 
 const PREVIEW: &str = "hudi.preview.v1";
-const PHYSICAL: &str = "hudi.physical.v1";
 
 fn hosted() -> HostedPlugin {
-    let plugin = compiled_plugins()
-        .into_iter()
-        .find(|plugin| plugin.id() == "hudi")
-        .unwrap();
-    let assembly = plugin.assemble(&native_platform()).unwrap();
-    HostedPlugin::serve("hudi", plugin.provider_id(), assembly, None)
+    HostedPlugin::start("hudi")
 }
 /// One Preview's validated header, schema and rows.
 fn preview(

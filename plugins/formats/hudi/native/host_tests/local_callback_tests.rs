@@ -1,22 +1,35 @@
 //! Actual runtime-minted Hudi local Some callbacks. Test observation only;
 //! no replacement Task/runtime, source grant, payment or production interface.
-use super::*;
+use std::fs::File;
+use std::sync::{Arc, Mutex, Weak};
+
 use datafusion::execution::{TaskContext, memory_pool::MemoryPool};
 use datafusion::parquet::file::reader::{FileReader, SerializedFileReader};
-use prisena_core::SessionReferenceKind;
-use prisena_format_plugin_contract::{
-    PlatformIdentity, grpc_wire::OwnerReference, worker_policy_revision_v1,
+use prisena_core::{
+    FormatJobTarget, LocalSourceSelection, PrivateFormatPayload, SessionReferenceKind,
 };
+use prisena_format_plugin_contract::{
+    PlatformIdentity, WorkerJobSettingsV1, WorkerOpenReadPolicyV1,
+    grpc_wire::{JobSnapshot, JobState, OwnerReference},
+    worker_policy_revision_v1,
+};
+use prisena_format_plugin_host::FrozenHostJobPolicy;
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, LocalExecutionHandle,
     RetainedProjectionRequest,
 };
+use prisena_model::document::{DocumentRowsHeaderV1, OpenDocumentResultV1};
+use prisena_plugin_harness::{decode_frame, state};
 use prisena_plugin_sdk::adapter::{
     DefaultFormatAdapter, LocalLiveReadContext, LocalLiveReadProfile, QueryBinding, QueryTable,
     QueryTableRequest,
 };
 use prisena_plugin_sdk::catalog::AdapterContribution;
-use std::sync::{Mutex, Weak};
+use serde_json::json;
+
+use crate::host_query_tests::plugin_test_support::{HostedPlugin, claim, failure_code, rows};
+
+use super::cow_fixture::HudiFixture;
 
 struct Seen {
     account: LocalExecutionHandle,
@@ -314,7 +327,7 @@ fn corrupt_data_headers(fixture: &HudiFixture) {
         panic!("one trusted selected physical member")
     };
     let original = include_bytes!(
-        "../../../prisena-parquet-admission/checks/hudi_v6/testdata/v6_nonpartitioned-1-0.parquet"
+        "../../../../../crates/prisena-parquet-admission/checks/hudi_v6/testdata/v6_nonpartitioned-1-0.parquet"
     );
     assert_eq!(
         std::fs::metadata(selected).unwrap().len(),

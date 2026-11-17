@@ -9,24 +9,21 @@
 //! harness does not depend on native post-claim payload retention.
 
 use std::collections::BTreeMap;
-#[cfg(feature = "plugin-hudi")]
-use std::fs::File;
 
 use datafusion::arrow::array::Int64Array;
-#[cfg(feature = "plugin-hudi")]
-use datafusion::arrow::array::{Array, StringArray};
 use prisena_core::FormatResultReceipt;
 use prisena_format_plugin_contract::grpc_wire::AckDisposition;
 use prisena_format_plugin_contract::{OperationClassV1, OperationDeclarationV1};
 use prisena_format_plugin_host::HostJobResult;
-#[cfg(feature = "plugin-hudi")]
-use prisena_model::document::DocumentRowsHeaderV1;
 #[allow(unused_imports)] // Used by the remaining feature-gated Document fixtures.
 use prisena_model::document::{Block, Value};
 use prisena_model::document::{
     DocumentOutlineResultV1, DocumentPageResultV1, OpenDocumentResultV1, Page,
 };
 use serde_json::json;
+
+#[cfg(feature = "plugin-hudi")]
+use crate::plugin_host_tests::plugin_hudi::cow_fixture::HudiFixture;
 
 use super::*;
 
@@ -66,25 +63,6 @@ fn driver(plugin: &str) -> Driver {
     #[allow(unused_imports)] // The generated drivers import their own operation classes.
     use OperationClassV1::{LiveRead, RetainedProjection};
     match plugin {
-        #[cfg(feature = "plugin-hudi")]
-        "hudi" => Driver {
-            source: "v6_nonpartitioned",
-            // Exact immutable latest-member fixture expectation, exercised by
-            // the real provider; commit row declarations are not the result.
-            rows: 4,
-            open: "hudi.open.v1",
-            query_tables: &["timeline", "properties", "files"],
-            cases: vec![
-                case("hudi.physical.v1", LiveRead, hudi_held_footer),
-                case("hudi.preview.v1", LiveRead, hudi_rows),
-                #[cfg(feature = "query")]
-                case(
-                    "hudi.query.v1",
-                    OperationClassV1::EngineExecution,
-                    query_count,
-                ),
-            ],
-        },
         #[cfg(feature = "plugin-iceberg")]
         "iceberg" => Driver {
             source: "iceberg-json-v2",
@@ -511,251 +489,6 @@ fn every_compiled_operation_has_a_successful_semantic_fixture() {
             (case.exercise)(&hosted, &session, operation, &driver);
         }
     }
-}
-
-/// Smaller trusted composition of authentic v6 fixture bytes. No external ZIP
-/// or environment is needed, and no extra tracked binary copy is introduced.
-/// The obsolete physical base is absent; both real completed commits preserve
-/// predecessor closure. The actual generated adapter owns capture and rows.
-#[cfg(feature = "plugin-hudi")]
-struct HudiFixture {
-    root: PathBuf,
-    outer: PathBuf,
-}
-/// The composed table's one selected base file.
-#[cfg(feature = "plugin-hudi")]
-const HUDI_SELECTED: &str =
-    "a079bdb3-731c-4894-b855-abfcd6921007-0_0-203-274_20240418173551906.parquet";
-#[cfg(feature = "plugin-hudi")]
-impl HudiFixture {
-    fn new() -> Self {
-        use sha2::{Digest, Sha256};
-        use std::sync::atomic::{AtomicU64, Ordering};
-        use std::time::{SystemTime, UNIX_EPOCH};
-
-        static NEXT: AtomicU64 = AtomicU64::new(1);
-        let outer = std::env::temp_dir().join(format!(
-            "prisena-hudi-conformance-{}-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos(),
-            NEXT.fetch_add(1, Ordering::Relaxed),
-        ));
-        std::fs::create_dir(&outer).unwrap();
-        let fixture = Self {
-            root: outer.join("v6_nonpartitioned"),
-            outer,
-        };
-        std::fs::create_dir_all(fixture.root.join(".hoodie/archived")).unwrap();
-        for (relative, bytes, expected) in [
-            (
-                ".hoodie/hoodie.properties",
-                include_bytes!("../../../prisena-hudi/checks/cow_selection/testdata/v6_nonpartitioned/.hoodie/hoodie.properties").as_slice(),
-                "cb5baae820f2764b914f57e6389004511ebf8c19c1df2a5a3767bec829175faf",
-            ),
-            (
-                ".hoodie/20240418173550988.commit",
-                include_bytes!("../../../prisena-hudi/checks/commit/testdata/v6_nonpartitioned/.hoodie/20240418173550988.commit").as_slice(),
-                "5fc7736b10dd227a2c04c9005f1727cd048c6afd5563a93ca9b8ff20410e206e",
-            ),
-            (
-                ".hoodie/20240418173551906.commit",
-                include_bytes!("../../../prisena-hudi/checks/commit/testdata/v6_nonpartitioned/.hoodie/20240418173551906.commit").as_slice(),
-                "ee5e811d6fb929c6555e36f75ebd69918d352b468a3b1ad83e3182f1bc11b2e5",
-            ),
-            (
-                HUDI_SELECTED,
-                include_bytes!("../../../prisena-parquet-admission/checks/hudi_v6/testdata/v6_nonpartitioned-1-0.parquet").as_slice(),
-                "cc18898bf01dcd707edb8552a7931ddd8809f3b5b99881628f351cb852b9c83e",
-            ),
-        ] {
-            assert_eq!(format!("{:x}", Sha256::digest(bytes)), expected);
-            std::fs::write(fixture.root.join(relative), bytes).unwrap();
-        }
-        fixture
-    }
-}
-#[cfg(feature = "plugin-hudi")]
-impl Drop for HudiFixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.outer);
-    }
-}
-
-/// Open one composed table and claim its Session.
-#[cfg(feature = "plugin-hudi")]
-fn hudi_open(
-    hosted: &HostedPlugin,
-    fixture: &HudiFixture,
-    id: &str,
-) -> (String, OpenDocumentResultV1) {
-    hosted
-        .workbench
-        .accept_local_source(
-            "hudi.open.v1",
-            id,
-            LocalSourceSelection::TableRoot(&fixture.root),
-        )
-        .unwrap();
-    let job = hosted
-        .workbench
-        .submit_job(
-            "hudi.open.v1",
-            &FormatJobTarget::Opening {
-                open_request_id: id.into(),
-            },
-            PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
-            HostedPlugin::policy(),
-        )
-        .unwrap();
-    let (open, receipt) = claim(hosted, &job, |result| {
-        let open: OpenDocumentResultV1 = serde_json::from_slice(&result.private_result).unwrap();
-        open.validate().unwrap();
-        open
-    });
-    (receipt.attachment.unwrap().session_handle, open)
-}
-
-/// The recipe's footer links, one per selected base file, in its order.
-#[cfg(feature = "plugin-hudi")]
-fn hudi_footers(open: &OpenDocumentResultV1) -> Vec<prisena_model::document::PageDescriptor> {
-    let recipe = open
-        .document
-        .pages
-        .iter()
-        .find(|page| page.id == "cow-recipe")
-        .expect("a frozen recipe lists its selected base files");
-    recipe
-        .blocks
-        .iter()
-        .filter_map(|block| match block {
-            Block::Table { rows, .. } => Some(rows),
-            _ => None,
-        })
-        .flatten()
-        .filter_map(|row| match row.last() {
-            Some(Value::Link {
-                target: prisena_model::document::LinkTarget::DeferredPage { page },
-                ..
-            }) if page.load.function_id == "hudi.physical" => Some((**page).clone()),
-            _ => None,
-        })
-        .collect()
-}
-
-/// The rows the composed table's selected base file declares in its footer.
-#[cfg(feature = "plugin-hudi")]
-fn hudi_selected_rows(fixture: &HudiFixture) -> u64 {
-    use datafusion::parquet::file::reader::{FileReader, SerializedFileReader};
-    let file = File::open(fixture.root.join(HUDI_SELECTED)).unwrap();
-    u64::try_from(
-        SerializedFileReader::new(file)
-            .unwrap()
-            .metadata()
-            .file_metadata()
-            .num_rows(),
-    )
-    .unwrap()
-}
-
-/// A held base file's footer, from the recipe's link. The Document is the
-/// Open's own, so a fresh Open of the same composed table supplies it.
-#[cfg(feature = "plugin-hudi")]
-fn hudi_held_footer(
-    hosted: &HostedPlugin,
-    _: &str,
-    operation: &OperationDeclarationV1,
-    _: &Driver,
-) {
-    let fixture = HudiFixture::new();
-    let (session, open) = hudi_open(hosted, &fixture, "conformance-hudi-held-footer");
-    let footers = hudi_footers(&open);
-    assert_eq!(footers.len(), 1);
-    assert_eq!(
-        footers[0].load.request["revision"],
-        open.overview.source_revision
-    );
-    let result = page(
-        hosted,
-        &session,
-        operation,
-        footers[0].load.request.clone(),
-        &footers[0].id,
-    );
-    assert_eq!(result.title, HUDI_SELECTED);
-    let value = |label: &str| {
-        result
-            .blocks
-            .iter()
-            .find_map(|block| match block {
-                Block::KeyValues { rows, .. } => rows
-                    .iter()
-                    .find(|row| row.label == label)
-                    .map(|row| &row.value),
-                _ => None,
-            })
-            .unwrap()
-    };
-    assert_eq!(value("Rows"), &Value::count(hudi_selected_rows(&fixture)));
-    assert!(matches!(value("Metadata bytes read"), Value::Bytes { value, .. } if *value > 0));
-    assert_eq!(value("Data bytes read"), &Value::bytes(0));
-    assert!(
-        hosted
-            .workbench
-            .release_session_reference(&session, prisena_core::SessionReferenceKind::File)
-            .unwrap()
-    );
-}
-
-#[cfg(feature = "plugin-hudi")]
-fn hudi_rows(hosted: &HostedPlugin, session: &str, operation: &OperationDeclarationV1, _: &Driver) {
-    read(
-        hosted,
-        session,
-        operation,
-        json!({"request":{},"offset":1,"limit":2}),
-        |bytes| {
-            let (header, schema, batches) = decode_frame(bytes);
-            let header: DocumentRowsHeaderV1 = serde_json::from_value(header).unwrap();
-            header.validate().unwrap();
-            assert_eq!(
-                (
-                    header.offset,
-                    header.limit,
-                    header.total,
-                    header.retained_rows
-                ),
-                (1, 2, None, 2)
-            );
-            assert_eq!(header.captured_columns as usize, schema.fields().len());
-            assert_eq!(header.total_columns, header.captured_columns);
-            assert_eq!(rows(&batches), 2);
-            let column = schema.index_of("_hoodie_record_key").unwrap();
-            let keys = batches
-                .iter()
-                .flat_map(|batch| {
-                    let values = batch
-                        .column(column)
-                        .as_any()
-                        .downcast_ref::<StringArray>()
-                        .unwrap();
-                    assert_eq!(values.null_count(), 0);
-                    values
-                        .iter()
-                        .map(|value| value.unwrap().to_owned())
-                        .collect::<Vec<_>>()
-                })
-                .collect::<Vec<_>>();
-            assert_eq!(keys.len(), 2);
-            assert!(keys.iter().all(|value| !value.is_empty()));
-            assert_ne!(
-                keys[0], keys[1],
-                "real v6 COW fixture record identities are distinct"
-            );
-        },
-    );
 }
 
 #[cfg(feature = "plugin-iceberg")]
@@ -1294,18 +1027,5 @@ pub(crate) fn query_value(
 }
 
 #[cfg(feature = "plugin-hudi")]
-#[path = "hudi_local_callback_tests.rs"]
-mod hudi_local_callback_tests;
-
-#[cfg(feature = "plugin-hudi")]
-#[path = "hudi_footer_host_tests.rs"]
+#[path = "hudi_footer_spawned_test.rs"]
 mod hudi_footer_host_tests;
-// A COW file slice's own rows (S6d2).
-#[cfg(feature = "plugin-hudi")]
-#[path = "hudi_slice_preview_tests.rs"]
-mod hudi_slice_preview_tests;
-
-// The retained capture as SQL tables beside `data` (ADR-0234).
-#[cfg(all(feature = "plugin-hudi", feature = "query"))]
-#[path = "hudi_metadata_table_tests.rs"]
-mod hudi_metadata_table_tests;

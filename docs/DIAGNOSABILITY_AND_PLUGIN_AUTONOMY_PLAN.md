@@ -809,6 +809,69 @@ process. Generated registration, 2,530 Bun tests, frontend build, Host graph
 and A6 gate passed. The native App acceptance cohorts retain their verified
 source and artifact bindings.
 
+#### B3f: Hudi
+
+[#1006](https://github.com/prisena/prisena/issues/1006) adds the generated
+`plugin-hudi` test entry. It keeps the function names below as normalized
+IDs. The moved `host_query_tests::hudi_documents` cases join
+`plugin_host_tests::plugin_hudi::document`, `cow_recipe` and
+`mor_raw_compatibility`. The latter still uses its source in
+`native/checks/mor_raw_compatibility`. The four format-specific modules
+previously below `host_query_tests::operation_conformance` use the same
+module names without the `hudi_` prefix below `plugin_hudi`.
+
+| Normalized ID | Module | Fixture and assertion |
+| --- | --- | --- |
+| `hudi_host_inline_windows_reconstruct_non_utf8_source_and_all_bounded_property_occurrences` | `document` | Disposable Properties fixture. Inline windows reconstruct the source bytes and bounded occurrences. |
+| `hudi_host_refuses_missing_symlink_fifo_and_directory_properties_then_recovers_on_the_same_host` | `document` | Missing, symlink, FIFO and directory Properties refuse. A restored file opens on the same Host. |
+| `hudi_host_keeps_path_bearing_values_declarative_and_refuses_unadmitted_source_forms_and_payloads` | `document` | Path-bearing Properties stay declarations. Unadmitted source forms and private requests refuse. |
+| `hudi_host_preserves_properties_failure_classes_and_source_budget_refusal_with_recovery` | `document` | Malformed and bounded Properties preserve their failure classes. Recovery uses restored Properties. |
+| `hudi_host_discard_releases_the_unclaimed_native_session_and_exact_source_descriptor` | `document` | Discarding the actual unclaimed Open releases its Session and source FD. Fresh Open reads the original bytes. |
+| `hudi_host_window_shutdown_releases_fetched_unclaimed_result_and_native_source_while_inline_values_survive` | `document` | Window shutdown releases fetched Job and source ownership. Detached inline bytes stay readable. |
+| `hudi_host_active_v6_v8_v9_keep_nonempty_names_and_exact_inline_payloads_without_rows` | `document` | Actual v6, v8 and v9 active metadata captures preserve names and raw payloads, including after source changes, while row requests refuse. |
+| `hudi_host_layout_two_absence_is_evidence_and_wrong_kind_unsafe_limits_refuse_with_recovery` | `document` | Layout two preserves absent namespace evidence, rejects wrong-kind and unsafe/beyond-bound members, then recovers. |
+| `hudi_host_active_open_cancellation_before_capture_preserves_context_and_recovers` | `document` | SDK adapter observer pauses before capture. The original Job cancels and the same Host recovers. |
+| `hudi_host_active_listing_pages_and_empty_payloads_stay_inline_and_cross_reference_exactly` | `document` | Layout two listing links and windowed empty payloads remain inline and cross-reference their captured entries. |
+| `actual_factory_missing_or_wrong_kind_archive_keeps_raw_without_a_poisoned_attempt` | `cow_recipe` | Disposable v6 COW recipe with missing or wrong archive shape. Raw inspection succeeds without a row recipe. |
+| `actual_factory_binds_selected_fd_releases_it_and_reports_real_recipe` | `cow_recipe` | Holds and releases the actual selected base descriptor and reports the frozen recipe. |
+| `actual_factory_unsupported_action_and_missing_current_stay_labelled_raw_not_empty_recipe` | `cow_recipe` | Unsupported action and absent current member have explicit raw-only evidence. |
+| `actual_factory_real_archive_directory_io_failure_is_hard_and_recovers` | `cow_recipe` | Inaccessible archive fails, then the restored archive permits Open. |
+| `actual_factory_missing_selected_after_discovery_is_hard_not_semantic_fallback` | `cow_recipe` | Selected base disappears at its capture fence and Open fails without a recipe. |
+| `actual_factory_finish_fences_discovery_and_final_verify_fences_required_archive_and_data` | `cow_recipe` | Changes at discovery completion or final Required verification refuse publication. |
+| `actual_factory_post_finish_later_commit_keeps_t_and_open_latest_builds_new_recipe` | `cow_recipe` | Later commit preserves the first frozen recipe and appears after Open Latest. |
+| `hudi_cow_official_archive_held_recipes` | `cow_recipe` | Official ZIP fixture recipes. Keeps the ignored gate requiring `PRISENA_HUDI_UPSTREAM_ROOT`. |
+| `actual_factory_cancellation_uses_original_context_before_selected_and_after_finish_with_recovery` | `cow_recipe` | Cancels the original Job before selected-member capture and after finish, then opens again. |
+| `actual_factory_complete_data_walk_refuses_unsafe_entry_count_and_depth_with_recovery` | `cow_recipe` | Unsafe and over-bound directory entries refuse an actual capture and allow a clean retry. |
+| `actual_factory_unqualified_extra_discovery_still_binds_original_witnesses_into_revision` | `cow_recipe` | Extra discovery changes preserve raw evidence and change the original witness-bound Revision. |
+| `actual_ordinary_open_v8_v9_layout2_mor_preserves_raw_active_metadata_without_candidate` | `mor_raw_compatibility` | Ordinary v8/v9 layout two MOR Open preserves raw active bytes, skips candidate discovery and refuses row operations. |
+| `actual_ordinary_open_mor_missing_or_unsupported_version_layout_keeps_properties_only` | `mor_raw_compatibility` | Missing and unsupported version/layout declarations preserve Properties-only metadata and refuse candidate rows. |
+| `hudi_held_footer_pages_read_only_metadata_of_the_held_base_file_and_lead_back_to_it` | `footer_host_tests` | Composed v6 COW. The real footer Job reads metadata, preserves file links and retires its original Task/account. |
+| `hudi_held_footer_refusals_fail_alone_and_the_same_session_recovers` | `footer_host_tests` | Bad selectors and Revision refuse; the same Session reads after each failure. |
+| `hudi_held_footer_refuses_a_changed_base_file_or_required_member_and_a_new_open_recovers` | `footer_host_tests` | Changed held file and rewritten Required commit fail, then fresh Open reads. |
+| `hudi_held_footer_cancel_has_no_result_and_the_same_session_recovers` | `footer_host_tests` | Paused footer callback cancels without a result and retires its observations before retry. |
+| `hudi_some_callbacks_retire_accounts_tasks_and_pools_on_success_empty_and_checked_error` | `local_callback_tests` | Composed v6 COW. Success, empty window, checked malformed physical data and recovery use real Some callbacks and retire original accounts, Tasks and pools. |
+| `hudi_slice_preview_reads_its_base_file_states_its_slice_and_opens_its_footer` | `slice_preview_tests` | One COW slice reads only its selected base, annotates rows and opens its bound footer. |
+| `hudi_slice_preview_follows_its_source` | `slice_preview_tests` | A changed held base file refuses the slice window. Fresh Open reads it again. |
+| `hudi_metadata_tables_state_the_retained_capture_and_open_states_the_data_columns` | `metadata_table_tests` | With `query`, metadata SQL matches retained COW views, and Open's hints agree with the Query data columns. |
+| `hudi_metadata_tables_follow_their_data_source` | `metadata_table_tests` | With `query`, Required data changes refuse metadata SQL and valid Open recovers. |
+
+The conformance driver uses the same hash-checked composed
+`v6_nonpartitioned` source for `hudi.open.v1`. The shared runner checks
+Recognition as the Control operation.
+
+| Operation | Class and additional gate | Assertion |
+| --- | --- | --- |
+| `hudi.physical.v1` | Live read | Follows the selected file's footer link, checks its rows and observes metadata bytes and zero data bytes. |
+| `hudi.preview.v1` | Live read | Offset 1 and limit 2 return two rows with distinct nonempty record keys and unknown total. |
+| `hudi.query.v1` | Engine execution, `query` | Counts four actual rows and reads `timeline`, `properties` and `files`. |
+
+The six retained tests keep their original Worker IDs. The Properties Open
+test inspects the private compiled factory's live-read profiles. The
+confined metadata and footer tests use the shared Supervisor and process
+oracles. The three original-ZIP COW/MOR spawned tests retain their archive
+and applicable Query/test-control gates. The multi-plugin recorder still
+owns the Browser Mock recording path.
+
 ### B4: the development loop
 
 #### B4a: checks for one plugin

@@ -4064,6 +4064,11 @@ assembly's actual Query ledger. Tests that instrument the private Worker
 runtime or supervise confined processes live with the Worker.
 [Paimon Host-path tests](../plugins/formats/paimon/native/host_tests/)
 
+Hudi's generated entry owns its ordinary Host tests and the actual local
+callback observations for Preview and held footers. The Worker suite keeps
+the compiled-factory probe and the supervised process tests.
+[Hudi Host-path tests](../plugins/formats/hudi/native/host_tests/)
+
 `prisena-plugin-harness` serves the assembled runtime adapter over real
 control, bulk and descriptor lanes in-process. The default Worker composes
 the catalog, shared Query service and funded callbacks before handing the

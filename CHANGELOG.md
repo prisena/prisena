@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Move Hudi's Host-path properties, COW and MOR compatibility, Preview,
+  held-footer, metadata Query and conformance tests into the plugin.
+
 - Move Paimon's ordinary Open, file Preview, held-footer, Query and
   conformance tests into the plugin.
 

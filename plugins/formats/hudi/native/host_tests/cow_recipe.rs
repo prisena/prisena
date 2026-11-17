@@ -1,9 +1,26 @@
 //! Actual generated adapter/Host/runtime membership and publication tests.
 //! Open retains the recipe and lazy row operation; it does not decode rows.
 //! Physical Preview/Query correctness is qualified by separate row gates.
-use super::*;
+use std::ffi::CString;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use prisena_core::LocalSourceSelection;
+use prisena_format_plugin_contract::grpc_wire::JobState;
+use prisena_model::document::{Block, OpenDocumentResultV1, Value};
+use prisena_plugin_harness::state;
 use prisena_plugin_hudi::CowCaptureStage;
-use std::os::unix::fs::PermissionsExt;
+
+use crate::host_query_tests::plugin_test_support::HostedPlugin;
+
+use super::fixtures::{
+    Source, descriptors, fact, failed, hudi_preview_links, hudi_query_hints, open, page, raw_bytes,
+    release, released, submit, timeline_payload,
+};
 
 const P:&[u8]=b"hoodie.table.version=6\nhoodie.timeline.layout.version=1\nhoodie.table.type=COPY_ON_WRITE\nhoodie.archivelog.folder=archived\n";
 const C1:&[u8]=br#"{"operationType":"UPSERT","compacted":false,"partitionToWriteStats":{"p":[{"fileId":"f","path":"p/f_t_1.parquet","prevCommit":"null","fileSizeInBytes":4}]}}"#;
@@ -237,7 +254,7 @@ fn hudi_cow_official_archive_held_recipes() {
             .expect("select exact inventoried hudi-rs root"),
     );
     let binding: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../prisena-hudi/checks/cow_selection/FIXTURE_PROVENANCE.json"
+        "../../../../../crates/prisena-hudi/checks/cow_selection/FIXTURE_PROVENANCE.json"
     ))
     .unwrap();
     let h = HostedPlugin::start("hudi");
@@ -416,6 +433,3 @@ fn actual_factory_unqualified_extra_discovery_still_binds_original_witnesses_int
     release(&h, &first);
     release(&h, &second);
 }
-
-#[path = "hudi_cow_spawned_tests.rs"]
-mod spawned_cow;

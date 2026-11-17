@@ -119,8 +119,8 @@ The first cause decides the failure:
   Document tests check the recipe's Footer column and the slice actions over
   the original fixtures, and the MOR maximum shape's Base links and Log
   reasons, each within its measured quote.
-- Worker Host tests (`hudi_footer_host_tests.rs`), on the composed v6 COW
-  table:
+- [Plugin-owned Worker Host tests](host_tests/footer_host_tests.rs) on the
+  composed v6 COW table:
   - the recipe link and the slice action open the same page, whose Rows are
     the base file's own and whose schema keeps the `_hoodie_` columns;
   - the schema, Row Groups, Row Group and Column Chunk pages lead back to the

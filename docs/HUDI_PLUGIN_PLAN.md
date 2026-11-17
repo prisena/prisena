@@ -102,6 +102,11 @@ and `build-configs/hudi-development.json` select the plugin. Prefer existing
 generic Document blocks; no private Query executor, Workbench format branch,
 per-plugin binary or hand-written WebView DTO mirror is introduced.
 
+The generated Hudi test entry owns the format's Host-path fixtures and SDK
+adapter callback observations. The shared Worker tests retain the private
+compiled-factory, process-supervision and original-archive spawned checks.
+[Host test ownership and mapping](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#b3f-hudi)
+
 Use SDK descriptor-relative, no-follow table capture and covered Session
 publication. Capture required metadata once, freeze an actual completed instant
 and complete selected member recipe, and hash the source witnesses/bytes and

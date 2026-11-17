@@ -2,24 +2,24 @@
 //! (ADR-0234), on the composed v6 COW table: read from the retained capture
 //! with no source read, paid from the Query's original P, and stated by Open
 //! with the columns `data` actually has (D15).
-use super::*;
-use datafusion::arrow::array::{BooleanArray, UInt64Array};
-use datafusion::arrow::datatypes::SchemaRef;
-use prisena_format_worker_runtime::QueryMemoryLedger;
-use prisena_model::document::Page;
 use std::io::Write;
+use std::sync::Arc;
+
+use datafusion::arrow::array::{Array, BooleanArray, Int64Array, StringArray, UInt64Array};
+use datafusion::arrow::datatypes::SchemaRef;
+use datafusion::arrow::record_batch::RecordBatch;
+use prisena_format_plugin_contract::grpc_wire::JobState;
+use prisena_format_worker_runtime::QueryMemoryLedger;
+use prisena_model::document::{Block, OpenDocumentResultV1, Page, Value};
+use prisena_plugin_harness::{decode_frame, state};
+use serde_json::json;
+
+use crate::host_query_tests::plugin_test_support::{HostedPlugin, failure_code};
+
+use super::cow_fixture::{HUDI_SELECTED, HudiFixture, hudi_open, hudi_selected_rows};
 
 fn hosted() -> (HostedPlugin, Arc<QueryMemoryLedger>) {
-    let plugin = compiled_plugins()
-        .into_iter()
-        .find(|plugin| plugin.id() == "hudi")
-        .unwrap();
-    let assembly = plugin.assemble(&native_platform()).unwrap();
-    let ledger = assembly.runtime_adapter().query_memory_ledger().unwrap();
-    (
-        HostedPlugin::serve("hudi", plugin.provider_id(), assembly, None),
-        ledger,
-    )
+    HostedPlugin::start_with_query_ledger("hudi")
 }
 fn zero(ledger: &QueryMemoryLedger) {
     let usage = ledger.usage();
@@ -37,7 +37,7 @@ fn run(
     session: &str,
     sql: &str,
 ) -> (serde_json::Value, SchemaRef, Vec<RecordBatch>) {
-    let result = hosted.claim_function_query("hudi.query", session, sql);
+    let result = hosted.claim_function_query_with("hudi.query", session, sql, "collect");
     zero(ledger);
     decode_frame(&result.frame)
 }
