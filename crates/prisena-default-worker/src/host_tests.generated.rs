@@ -2,6 +2,9 @@
 // Run `bun run format-plugins:write` after adding or removing a declared plugin's host_tests/mod.rs.
 // Plugin-owned Host tests are compiled only by the Worker test target.
 
+#[cfg(feature = "plugin-avro")]
+#[path = "../../../plugins/formats/avro/native/host_tests/mod.rs"]
+mod plugin_avro;
 #[cfg(feature = "plugin-csv")]
 #[path = "../../../plugins/formats/csv/native/host_tests/mod.rs"]
 mod plugin_csv;
@@ -10,6 +13,8 @@ use crate::host_query_tests::plugin_test_support::Driver;
 
 pub(crate) fn driver(plugin: &str) -> Option<Driver> {
     match plugin {
+        #[cfg(feature = "plugin-avro")]
+        "avro" => Some(plugin_avro::driver()),
         #[cfg(feature = "plugin-csv")]
         "csv" => Some(plugin_csv::driver()),
         _ => None,

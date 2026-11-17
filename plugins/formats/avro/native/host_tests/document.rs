@@ -1,5 +1,7 @@
 //! Real Avro adapter/runtime/Host checks over disposable leaf-generated files.
 use std::io::Cursor;
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use datafusion::arrow::array::{
@@ -8,13 +10,15 @@ use datafusion::arrow::array::{
     TimestampMicrosecondArray, UnionArray,
 };
 use datafusion::arrow::datatypes::Int32Type;
+use datafusion::arrow::record_batch::RecordBatch;
 use prisena_model::document::{
     BYTE_WINDOW_BYTES, Block, DocumentBytesWindowV1, DocumentPageResultV1, DocumentRowsHeaderV1,
     OpenDocumentResultV1,
 };
+use prisena_plugin_harness::decode_frame;
 use serde_json::json;
 
-use super::*;
+use crate::host_query_tests::plugin_test_support::{HostedPlugin, failure_code, rows};
 
 static NEXT_SOURCE: AtomicU64 = AtomicU64::new(1);
 

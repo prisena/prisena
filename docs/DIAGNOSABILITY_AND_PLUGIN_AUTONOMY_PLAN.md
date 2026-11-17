@@ -511,6 +511,45 @@ Schema, returned two Preview rows and reported a SQL count of two.
 The plugin generator check and its 20 tests, all 2,518 Bun tests, the
 frontend build, the engine-free Host graph and the A6 gate also passed.
 
+#### B3b: Avro and ORC
+
+[#1002](https://github.com/prisena/prisena/issues/1002) moves each format's
+tests in a separate pull request.
+
+##### Avro
+
+The generated entry compiles `plugins/formats/avro/native/host_tests/` with
+`plugin-avro`. The Document test prefix changes from
+`host_query_tests::avro_documents` to `plugin_host_tests::plugin_avro::document`.
+The normalized IDs retain the function names below.
+
+| Normalized ID | Worker gate | Fixture and assertion |
+| --- | --- | --- |
+| `rich_row_assertions_accept_permuted_enum_dictionary_keys` | `plugin-avro` | Generated rich OCF, three rows in two Blocks. Query or Preview supplies the batch. Remapped dictionary keys still resolve to the correct symbols. |
+| `rich_row_assertions_reject_wrong_enum_symbol_after_key_remapping` | `plugin-avro` | Same batch with a wrong symbol. Expects a panic containing `category symbol for row ID`. |
+| `rich_row_assertions_reject_null_enum_symbol_after_key_remapping` | `plugin-avro` | Same batch with a null symbol. Expects a panic containing `category dictionary value is null`. |
+| `avro_host_preview_keeps_dense_union_across_decoder_batches` | `plugin-avro` | Generated 1,025-row rich OCF. Checks nested columns, dense union values in Preview across Blocks and the empty window at EOF. |
+| `avro_host_query_keeps_dense_union_across_decoder_batches` | `plugin-avro,query` | Same OCF. Ordered Query claims and decodes all 15 values for IDs 1,023 through 1,025. |
+| `avro_host_live_reads_refuse_change_but_retained_schema_survives` | `plugin-avro` | Generated rich OCF overwritten after Open. Retained Schema and Blocks agree with their earlier projections. Preview and both Bytes views refuse the Revision change, as does Query when enabled. |
+| `avro_host_recursive_writer_keeps_open_and_retained_schema` | `plugin-avro` | Generated OCF with a recursive Writer Schema. Open reports the recursion, the retained Schema validates and Preview returns `avroReadFailed`. |
+
+The conformance driver moves to `plugin_host_tests::plugin_avro::conformance`.
+It opens `avro-demo-v1.avro` with `avro.open.v1` and exercises the same cases
+against the compiled catalog.
+
+| Operation | Class and additional gate | Assertion |
+| --- | --- | --- |
+| `avro.schema.v1` | Retained projection | Schema, Header and Writer JSON pages validate and contain blocks. |
+| `avro.blocks.v1` | Retained projection | Two inventory rows, both Block details and the first Outline item. |
+| `avro.block-bytes.v1` | Live read | Stored and decoded windows match their original fixture bytes and offsets. |
+| `avro.preview.v1` | Live read | Offset, limit, total and all 15 columns for IDs 2 and 3. |
+| `avro.query.v1` | Engine execution, `query` | Count, scalar and nested sums, join sum and all 15 columns for the three ordered rows. |
+
+The ignored Avro failure smoke keeps its existing
+`host_query_tests::spawned_worker::avro_failure_smoke` ID. It uses the private
+spawned supervisor and Window Job lookup to correlate both failures with
+their Worker Epoch. The cross-plugin recorder retains the Avro recording case.
+
 ### B4: the development loop
 
 #### B4a: checks for one plugin
