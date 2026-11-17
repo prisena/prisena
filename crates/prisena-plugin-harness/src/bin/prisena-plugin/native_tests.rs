@@ -1,0 +1,289 @@
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+
+const HOLD: &str = "/* prisena-test:hold */ SELECT 1";
+
+struct Artifacts {
+    cli: PathBuf,
+    worker: PathBuf,
+    fixture: PathBuf,
+}
+
+impl Artifacts {
+    fn paired() -> Self {
+        let test_binary = std::env::current_exe().unwrap();
+        let profile = test_binary.parent().and_then(Path::parent).unwrap();
+        let cli = std::env::var_os("PRISENA_PLUGIN_CLI")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| profile.join("prisena-plugin"));
+        let worker = std::env::var_os("PRISENA_SMOKE_WORKER")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| profile.join("prisena-default-worker"));
+        assert!(
+            cli.is_file() && worker.is_file(),
+            "build the CLI and the parquet-development Worker first"
+        );
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../test-data/prisena-demo.parquet")
+            .canonicalize()
+            .unwrap();
+        Self {
+            cli,
+            worker,
+            fixture,
+        }
+    }
+
+    fn command(&self, path: &Path, worker: &Path) -> Command {
+        let mut command = Command::new(&self.cli);
+        command
+            .arg("open")
+            .arg(path)
+            .arg("--worker")
+            .arg(worker)
+            .arg("--json")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        command
+    }
+
+    fn invoke(&self, args: &[&str], status: i32) -> Value {
+        report(
+            self.command(&self.fixture, &self.worker)
+                .args(args)
+                .output()
+                .unwrap(),
+            status,
+        )
+    }
+}
+
+fn report(output: Output, status: i32) -> Value {
+    assert_eq!(
+        output.status.code(),
+        Some(status),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    assert!(output.stdout.len() <= super::payload::OUTPUT_BYTES + 1);
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["schemaVersion"], "prisena-plugin-cli-v1");
+    report
+}
+
+#[test]
+#[ignore = "requires a built prisena-plugin and parquet-development Worker"]
+fn cli_native_session_and_failure_evidence() {
+    let artifacts = Artifacts::paired();
+    let original = std::fs::read(&artifacts.fixture).unwrap();
+    let success = artifacts.invoke(
+        &[
+            "--page",
+            "parquet.row-groups",
+            r#"{"offset":0,"limit":1}"#,
+            "--rows",
+            "parquet.preview.v1",
+            r#"{"scope":{"kind":"file"}}"#,
+            "0",
+            "3",
+            "--sql",
+            "SELECT COUNT(*) AS n FROM data",
+        ],
+        0,
+    );
+    assert_eq!(success["outcome"], "succeeded");
+    let steps = success["steps"].as_array().unwrap();
+    assert_eq!(
+        steps
+            .iter()
+            .map(|step| step["kind"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["open", "page", "rows", "query"]
+    );
+    assert!(steps[0]["jobId"].is_string() && steps[1]["jobId"].is_null());
+    assert_eq!(steps[2]["result"]["retainedRows"], 3);
+    assert_eq!(
+        steps[3]["result"]["sample"]["rows"],
+        serde_json::json!([["6000"]])
+    );
+    assert!(steps[3]["result"]["evidenceBytes"].as_u64().unwrap() > 0);
+    assert_eq!(
+        success["worker"]["epochReference"],
+        success["session"]["worker"]["epochReference"]
+    );
+
+    let projection = artifacts.invoke(&["--page", "parquet.schema", r#"{"offset":0}"#], 1);
+    let failure = &projection["failure"];
+    assert_eq!(failure["stage"], "projection");
+    assert_eq!(failure["code"], "privateSchemaMismatch");
+    assert!(failure["jobId"].is_null());
+    assert_log(failure, "parquet.schema.v1");
+
+    let refused = artifacts.invoke(&["--sql", "DROP TABLE data"], 1);
+    assert_eq!(refused["failure"]["stage"], "query");
+    assert_eq!(refused["failure"]["code"], "queryPlanningFailed");
+    assert!(refused["failure"]["jobId"].is_string());
+    assert_eq!(std::fs::read(&artifacts.fixture).unwrap(), original);
+
+    let scratch = tempfile::tempdir().unwrap();
+    let bad = scratch.path().join("truncated.parquet");
+    std::fs::write(&bad, b"PAR1").unwrap();
+    for detail in [true, false] {
+        let mut command = artifacts.command(&bad, &artifacts.worker);
+        command.args(["--plugin", "parquet"]);
+        if detail {
+            command.arg("--developer-detail");
+        }
+        let refused = report(command.output().unwrap(), 1);
+        let failure = &refused["failure"];
+        assert_eq!(failure["code"], "parquetCaptureFailed");
+        assert_eq!(failure.get("developerDetail").is_some(), detail);
+        assert_eq!(
+            failure["workerLog"]["epochReference"],
+            refused["worker"]["epochReference"]
+        );
+        assert_log(failure, "parquet.open.v1");
+    }
+    let missing = report(
+        artifacts
+            .command(&artifacts.fixture, &scratch.path().join("unbuilt"))
+            .output()
+            .unwrap(),
+        1,
+    );
+    assert_eq!(missing["failure"]["code"], "missingWorkerArtifact");
+    let unselected = artifacts.invoke(&["--plugin", "avro"], 1);
+    assert_eq!(unselected["failure"]["code"], "selectionMismatch");
+    let shape = report(
+        artifacts
+            .command(scratch.path(), &artifacts.worker)
+            .args(["--plugin", "parquet"])
+            .output()
+            .unwrap(),
+        1,
+    );
+    assert_eq!(shape["failure"]["subject"], "source-shape");
+    let link = scratch.path().join("linked.parquet");
+    std::os::unix::fs::symlink(&artifacts.fixture, &link).unwrap();
+    let rejected = report(
+        artifacts
+            .command(&link, &artifacts.worker)
+            .output()
+            .unwrap(),
+        1,
+    );
+    assert_eq!(rejected["failure"]["code"], "invalidAuthority");
+    assert_eq!(rejected["failure"]["stage"], "selection");
+}
+
+fn assert_log(failure: &Value, operation: &str) {
+    assert!(failure["origin"].is_string());
+    assert!(
+        failure["workerLog"]["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| {
+                row["operation"] == operation
+                    && row["code"] == failure["code"]
+                    && row["origin"] == failure["origin"]
+                    && row["jobId"] == failure["jobId"]
+            })
+    );
+}
+
+#[test]
+#[ignore = "requires a built prisena-plugin and parquet-development Worker with test controls"]
+fn cli_native_deadline_interrupt_and_worker_loss_reap_the_attempt() {
+    let artifacts = Artifacts::paired();
+    for (signal, timeout, status, code) in [
+        (None, "2500", 124, "deadlineExceeded"),
+        (Some("INT"), "15000", 130, "interrupted"),
+        (Some("KILL"), "15000", 1, "workerEpochFailed"),
+    ] {
+        let child = artifacts
+            .command(&artifacts.fixture, &artifacts.worker)
+            .args(["--sql", HOLD, "--timeout-ms", timeout])
+            .spawn()
+            .unwrap();
+        let owner = child.id().to_string();
+        let observation = spawned_worker(&owner);
+        let delivered = if let (Some(signal), Some((worker, _))) = (signal, &observation) {
+            // The held statement stays pending. The report must name the
+            // accepted Query Job, so interrupting during startup fails here.
+            std::thread::sleep(Duration::from_millis(800));
+            let target = if signal == "INT" { &owner } else { worker };
+            Command::new("/bin/kill")
+                .args(["-s", signal, target])
+                .status()
+                .is_ok_and(|status| status.success())
+        } else {
+            signal.is_none()
+        };
+        let output = child.wait_with_output().unwrap();
+        assert!(delivered, "the test could not signal its own process");
+        let value = report(output, status);
+        let failure = &value["failure"];
+        assert_eq!(failure["stage"], "query");
+        assert_eq!(failure["code"], code);
+        assert!(failure["jobId"].is_string());
+        let (pid, scratch) = observation.expect("the CLI spawned its own Worker");
+        assert!(
+            !scratch.exists(),
+            "the supervisor left the Worker's scratch directory"
+        );
+        let process = Command::new("/bin/ps")
+            .args(["-p", &pid, "-o", "command="])
+            .output()
+            .unwrap();
+        assert!(
+            !String::from_utf8_lossy(&process.stdout)
+                .contains("prisena-default-worker --plugin parquet ")
+        );
+        if signal == Some("KILL") {
+            assert!(
+                failure["workerLog"]["records"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|row| {
+                        row["kind"] == "exited"
+                            && row["subject"] == "signal-9"
+                            && row["hostKillRequested"] == false
+                    })
+            );
+        }
+    }
+}
+
+fn spawned_worker(owner: &str) -> Option<(String, PathBuf)> {
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while Instant::now() < deadline {
+        let output = Command::new("/bin/ps")
+            .args(["-ax", "-o", "pid=,ppid=,command="])
+            .output()
+            .ok()?;
+        let table = String::from_utf8_lossy(&output.stdout);
+        for line in table.lines() {
+            let line = line.trim_start();
+            let Some((pid, rest)) = line.split_once(' ') else {
+                continue;
+            };
+            let Some((parent, command)) = rest.trim_start().split_once(' ') else {
+                continue;
+            };
+            if parent == owner
+                && command.contains("prisena-default-worker --plugin parquet ")
+                && let Some((_, scratch)) = command.split_once(" --scratch-path ")
+            {
+                let scratch = scratch.split(" --").next().unwrap();
+                return Some((pid.to_owned(), PathBuf::from(scratch.trim_end())));
+            }
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    None
+}

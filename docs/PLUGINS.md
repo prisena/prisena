@@ -4215,6 +4215,72 @@ unrelated entry cannot satisfy another site. To inspect source locations
 and the two expressions, use
 `cargo run --locked -p prisena-failure-causes -- inspect`.
 
+### Run a plugin from the terminal
+
+`bun run plugin` builds the host-architecture Worker and the unpublished
+`prisena-plugin` tool using locked Cargo inputs. A leading `--config`
+selects the same build file as `PRISENA_BUILD_CONFIG`. The command uses the
+Host's description, startup Hello, confinement, source admission and result
+acknowledgement. The bundle declaration contains the Worker sidecar.
+
+```sh
+bun run plugin -- --config build-configs/parquet-development.json \
+  open test-data/prisena-demo.parquet \
+  --page parquet.row-groups '{"offset":0,"limit":1}' \
+  --rows parquet.preview '{"scope":{"kind":"file"}}' 0 3 \
+  --sql 'SELECT COUNT(*) AS n FROM data' --json
+```
+
+The example opens one File Session, projects its first Row Group listing,
+samples three Preview rows and returns the count 6,000. By default Open uses
+the Host's recognition of the path. Use `--plugin <id>` to select a
+compiled provider explicitly, including when a damaged file cannot be
+recognized. Open still checks the provider's declared local target shape.
+For a table whose Open takes a selected metadata file, pass its root as
+the source path and supply `--metadata <file>`. Paths are relative to the
+invocation directory.
+
+`--request <json>` supplies the Open request. Page and rows steps accept
+the declared Function ID or the versioned operation key and the private
+request object from the Document. Supply `{}` for an empty request.
+`--rows` then takes the numeric offset and limit. Each of up to 16 steps
+runs in argument order. SQL uses the Session's declared read-only Query.
+The CLI observes the Host's Job channel, validates the result before
+acknowledgement and consumes Run Evidence chunks once in order.
+
+`--json` writes one `prisena-plugin-cli-v1` report of at most 1 MiB plus
+the final newline. It includes the actual Worker Epoch, Session, completed
+steps and their Job or projection association. Each Document's content
+appears up to 16 KiB. Tabular results report retained row counts and a
+sample of up to eight rows and eight columns. Sample values are Arrow
+display text or JSON null. Each sample cell has a 96-byte UTF-8 bound.
+On failure, the report keeps the admitted code, subject, origin, optional
+diagnostic and allowed Developer Detail. It includes up to 32 scoped
+Worker Log records and their loss and coverage facts. Without `--json`
+the CLI prints a text summary.
+
+The default invocation deadline is 60 seconds. Set `--timeout-ms` to
+change it. Ctrl-C and the deadline withdraw startup waits or cancel an
+active Job. A stopped synchronous Host call shuts down the invocation's
+supervisor to drain the lanes. The CLI releases its Session and reaps the
+Worker before it returns. Exit statuses are 0 for success, 1 for operation
+or setup failure, 2 for argument errors, 124 for deadline and 130 for
+Ctrl-C.
+
+The native tests use the paired binaries produced by these commands.
+
+```sh
+PRISENA_BUILD_CONFIG=build-configs/parquet-development.json bun run worker:build
+cargo build --locked -p prisena-plugin-harness --features cli --bin prisena-plugin
+cargo test --locked -p prisena-plugin-harness --features cli --bin prisena-plugin \
+  native_tests:: -- --ignored --test-threads=1
+```
+
+The standalone tool looks for the Worker beside it unless
+`--worker <binary>` is given. Set `--developer-detail` on the standalone
+tool to allow the detail admitted by a paired development Worker. The
+Bun command derives this policy from the build selection.
+
 ### Build and startup symptoms
 
 | Failure | Action |

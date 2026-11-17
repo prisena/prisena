@@ -6,11 +6,27 @@ edition = "2024"
 rust-version = "1.95"
 publish = false
 
+[features]
+cli = ["dep:arrow-cast", "dep:arrow-ipc", "dep:prisena-model", "dep:serde", "dep:tokio"]
+
+[[bin]]
+name = "prisena-plugin"
+path = "src/bin/prisena-plugin/main.rs"
+required-features = ["cli"]
+
 [dependencies]
+arrow-cast = { version = "59.3.0", optional = true }
+arrow-ipc = { version = "59.3.0", optional = true }
 prisena-core = { path = "../prisena-core" }
 prisena-format-plugin-contract = { path = "../prisena-format-plugin-contract" }
 prisena-format-plugin-host = { path = "../prisena-format-plugin-host" }
 prisena-format-worker-runtime = { path = "../prisena-format-worker-runtime" }
+prisena-model = { path = "../prisena-model", optional = true }
 prisena-plugin-sdk = { path = "../prisena-plugin-sdk", features = ["test-support"] }
+serde = { version = "1", features = ["derive"], optional = true }
 serde_json = "1"
+tokio = { workspace = true, features = ["signal"], optional = true }
 tokio-util.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

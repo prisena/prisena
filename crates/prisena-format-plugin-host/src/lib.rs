@@ -45,7 +45,10 @@ pub use availability::{
     ReadyWorker, ValidatedOperationSelection, WorkerAvailabilityRequest,
 };
 pub use captured_copy::captured_copy_descriptor_is_delivery_ready;
-pub use description::{WorkerDescription, describe_worker_binary, worker_executable_beside};
+pub use description::{
+    WorkerDescription, describe_worker_binary, describe_worker_binary_cancellable,
+    worker_executable_beside,
+};
 pub use descriptor_lane::{open_selected_standalone_file, open_without_links};
 pub use file_read_lease::{
     FileReadLease, FileReadLeaseError, FileReadLeaseErrorKind, FileReadLeaseMode,

@@ -309,6 +309,7 @@ check) and an OSV query of every added or changed package.
 | `bun run build` | Frontend type check and Vite bundle into `dist/`, then `scripts/check-dist-assets.ts`: the bundle may hold no Browser Mock recording |
 | `bun run app:build` | `tauri build --config src-tauri/tauri.bundle.conf.json`: release Worker sidecar, frontend, release Host and `Prisena.app` |
 | `bun run worker:build` | `scripts/build-worker.ts`: the Worker alone (`--config <path>`, `--release`, `--sidecar`) |
+| `bun run plugin -- open <path>` | Build the selected Worker and run a local Session through the Host from the terminal. See the [plugin CLI](PLUGINS.md#run-a-plugin-from-the-terminal) |
 | `bun run format-host:check` | `cargo tree` proof that the Host reaches no engine, format, Worker runtime or helper on both macOS targets, and the schema export nothing beyond the Host's packages and the plugins' wire crates |
 | `bun run default-worker:check` | Worker feature surface, leaf closures and feature-selection tests/Clippy, alongside the standard workspace checks |
 | `bun run failure-causes:check` | Parse first-party plugin and Worker-boundary Rust and compare recognized dropped causes with individual reviewed exceptions |

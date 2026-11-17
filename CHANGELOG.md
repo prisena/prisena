@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Run a selected Format Worker from the terminal through the Host with
+  `bun run plugin`, with bounded results and correlated failure evidence.
+
 - Run plugin Host-path tests through a shared development harness for a
   locally assembled adapter or an explicitly selected confined Worker.
 

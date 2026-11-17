@@ -5628,12 +5628,18 @@ dependencies = [
 name = "prisena-plugin-harness"
 version = "0.1.0"
 dependencies = [
+ "arrow-cast",
+ "arrow-ipc",
  "prisena-core",
  "prisena-format-plugin-contract",
  "prisena-format-plugin-host",
  "prisena-format-worker-runtime",
+ "prisena-model",
  "prisena-plugin-sdk",
+ "serde",
  "serde_json",
+ "tempfile",
+ "tokio",
  "tokio-util",
 ]
 

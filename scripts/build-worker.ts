@@ -69,27 +69,34 @@ function hostTriple(): string {
   return host.slice("host: ".length).trim();
 }
 
-function main(): void {
-  let options: Options;
-  try {
-    options = parseArguments(process.argv.slice(2));
-  } catch (error) {
-    fail((error as Error).message);
-  }
+export function cargoTargetDirectory(): string {
+  const metadata = JSON.parse(run("cargo", ["metadata", "--locked", "--no-deps", "--format-version", "1"], true)) as {
+    target_directory: string;
+  };
+  return metadata.target_directory;
+}
+
+export function buildWorker(options: Options, native = false): {
+  binary: string;
+  targetDirectory: string;
+  developerDetail: boolean;
+} {
   const configured = options.config ?? process.env.PRISENA_BUILD_CONFIG ?? "build-configs/default.json";
   const configPath = isAbsolute(configured) ? configured : resolve(process.cwd(), configured);
   let features: string[];
+  let developerDetail: boolean;
   try {
     const manifests = loadManifests(repositoryRoot);
     const selection = parseBuildSelection(JSON.parse(readFileSync(configPath, "utf8")), manifests);
     features = workerFeatures(selection, manifests);
+    developerDetail = selection.developerDetail;
   } catch (error) {
     fail(`${display(configPath)}: ${(error as Error).message}`);
   }
 
   // Tauri exports the triple it builds for; build the Worker for the same one.
   const host = hostTriple();
-  const target = process.env.TAURI_ENV_TARGET_TRIPLE || host;
+  const target = native ? host : process.env.TAURI_ENV_TARGET_TRIPLE || host;
   const profile = options.release ? "release" : "debug";
   const cargoArgs = ["build", "--locked", "-p", WORKER, "--bin", WORKER, "--no-default-features",
     "--features", features.join(",")];
@@ -98,12 +105,10 @@ function main(): void {
   console.error(`build-worker: ${display(configPath)} -> ${profile} ${target} --features ${features.join(",")}`);
   run("cargo", cargoArgs);
 
-  const metadata = JSON.parse(run("cargo", ["metadata", "--locked", "--no-deps", "--format-version", "1"], true)) as {
-    target_directory: string;
-  };
+  const targetDirectory = cargoTargetDirectory();
   const binary = target === host
-    ? join(metadata.target_directory, profile, WORKER)
-    : join(metadata.target_directory, target, profile, WORKER);
+    ? join(targetDirectory, profile, WORKER)
+    : join(targetDirectory, target, profile, WORKER);
   if (!existsSync(binary)) fail(`cargo reported success but ${binary} is missing`);
   if (options.sidecar) {
     const binaries = join(repositoryRoot, "src-tauri/binaries");
@@ -114,6 +119,15 @@ function main(): void {
     console.error(`build-worker: sidecar ${display(sidecar)}`);
   } else {
     console.error(`build-worker: ${display(binary)}`);
+  }
+  return { binary, targetDirectory, developerDetail };
+}
+
+function main(): void {
+  try {
+    buildWorker(parseArguments(process.argv.slice(2)));
+  } catch (error) {
+    fail((error as Error).message);
   }
 }
 
