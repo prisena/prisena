@@ -12,6 +12,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Record the local Worker failure diagnostics decision and stage the plugin
+  authoring work in the
+  [delivery plan](docs/DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md).
+
 - Retire the old Workspace Root listing, recognition and entry Open path
   (WP-L), its native commands and the Explorer fallback selection. Local/S3
   always use Storage Browser. The original native Root descriptor and mounted

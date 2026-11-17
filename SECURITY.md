@@ -313,6 +313,14 @@ untranslated and is excluded from opt-in performance records. Invalid marked
 projection envelopes or Job diagnostics fence the actual connection; legitimate
 domain refusals do not. No structured SQL span is exposed.
 
+[ADR-0294](docs/decisions/0294-own-local-worker-failure-diagnostics.md) selects
+separate local failure evidence and a Host-owned Worker Log. The approved
+producer, operation's authority and application configuration govern
+Developer Detail. The plan records when those additions are implemented
+and verified. Product logs carry safe metadata, and exports use a native
+save action and the invoking Window's scope. The Worker's standard streams
+stay on `/dev/null`.
+
 The Host checks native Window ownership, exact epochs and bounded results. It
 does not independently audit Worker retention or enforce a cross-Worker
 structure-account ledger. Reported retained use is not RSS or verified total

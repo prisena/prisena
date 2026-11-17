@@ -5,6 +5,11 @@
 - **Extends:** ADR-0142 and ADR-0155 failure transport; preserves source
   authority, stable failure codes and the existing control-message ceiling
 
+> [ADR-0294](0294-own-local-worker-failure-diagnostics.md) selects a separate
+> local developer channel while preserving this record's public contract.
+> See the [delivery plan](../DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md)
+> for implementation status.
+
 Query planning discarded useful engine explanations, while retained projection
 failures lost their adapter code and subject when reduced to a transport status.
 Forwarding arbitrary error strings would also expose IO, provider context or

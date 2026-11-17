@@ -494,6 +494,18 @@ _Avoid_: CPU quota, process thread limit, DataFusion partitions
 Optional, bounded public evidence explaining a Worker operation's failure alongside its stable code and subject. Its classified stage and explicit truncation or omission distinguish available explanation from the failure outcome; it grants no source authority and does not expose an arbitrary underlying error chain.
 _Avoid_: raw engine exception, transport failure, performance log, SQL editor range
 
+**Failure Origin**:
+The source location where a first-party producer constructed or mapped a failure. It identifies a diagnostic observation point in the code.
+_Avoid_: root cause, source data offset, stack trace
+
+**Developer Detail**:
+Optional bounded failure text selected by a producer for local development, with its own truncation or omission information.
+_Avoid_: Operation Diagnostic, complete error chain, public failure message
+
+**Worker Log**:
+The Host's bounded local record of a Format Worker's lifecycle observations and associated failure reports, separated by launch attempt or Worker Epoch.
+_Avoid_: performance capture, telemetry, Job state, shared error history
+
 **Job Result**:
 The bounded immutable terminal payload of one Worker Job, whose available, claimed, discarded or expired delivery state is separate from execution outcome. A Query result retains only its declared window despite complete execution; an unclaimed Open result owns cleanup of its already-published orphan Session.
 _Avoid_: complete query dataset, Structure arena, progress history, latest mutable Run
