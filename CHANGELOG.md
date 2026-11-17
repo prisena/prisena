@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Attribute Avro failures to their native mapping sites and explain bounded
+  source I/O and out-of-scope Block requests.
+
 - Record ORC Open failures at the adapter's mapping site. Development
   diagnostics explain metadata I/O refusals and out-of-scope Stream reads.
 

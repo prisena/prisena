@@ -113,7 +113,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | A1 / D0 | Decision record, glossary, security text, delivery baseline | documents | — | decisions recorded |
 | A2 | Worker Log transport, ring, exit status | paired private launch | D0 | implemented and verified on macOS |
 | A3a | Failure Origin, approved causes, panic and terminal failure records for Parquet, CSV and shared Query | runtime only | A2 | implemented and verified on macOS |
-| A3b/c | Extend approved causes to the remaining plugins in small PRs | runtime only | A3a, A6 | ORC verified through the confined Worker, remaining producers planned |
+| A3b/c | Extend approved causes to the remaining plugins in small PRs | runtime only | A3a, A6 | ORC and Avro verified through confined Workers, remaining producers planned |
 | A4 | Origin and Developer Detail on the wire; Worker exit diagnostic; scoped log reads and export | yes: protobuf, Build Identity, generated wire types | A3a | implemented and verified on macOS |
 | A5 | Workbench: structured failures, shared details, Worker Log view, prose | generated frontend bindings for Job log links and exact-epoch lookup | A4 | implemented; scoped [native and Browser Mock verification](#a5-the-workbench) |
 | A6 | Check for new discarded causes and document diagnosis | none | A3a | implemented and verified |
@@ -229,6 +229,15 @@ An out-of-scope Stripe or Stream request keeps `unknownStream (orc)`
 and identifies the retained metadata boundary. The
 [ORC verification procedure](FORMAT_REINTRODUCTION_PLAN.md#orc-failure-diagnostics)
 exercises these producers through the compiled development Worker.
+
+### A3b: Avro failure evidence
+
+Avro records the native mapping for Open and read failures. Fixed
+explanations describe source read, seek and Header verification failures.
+A failed seek past a stored Block uses a fixed public diagnostic under
+its existing code. The [Avro verification procedure](FORMAT_REINTRODUCTION_PLAN.md#avro-failure-diagnostics)
+correlates a truncated Header and an out-of-scope Block with the
+confined Worker's Epoch and their owning Jobs.
 
 ### A4: the contract
 

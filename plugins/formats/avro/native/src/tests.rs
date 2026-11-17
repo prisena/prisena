@@ -301,6 +301,21 @@ fn unsupported_recursive_rows_keep_schema_and_structure_inspectable() {
     let io = format_failure("Cannot read Avro metadata: private backend path", "capture");
     assert_eq!(io.code, "sourceReadFailed");
     assert!(io.diagnostic().is_none());
+    if let Some(detail) = io.developer_detail() {
+        assert_eq!(detail.message(), "The Avro source read failed");
+    }
+    let skip = format_failure(
+        "Cannot skip Avro stored payload: private backend path",
+        "capture",
+    );
+    assert_eq!(
+        (skip.code.as_str(), skip.subject.as_str()),
+        ("avroReadFailed", "capture")
+    );
+    assert_eq!(
+        skip.diagnostic().unwrap().message,
+        "The source could not seek past the stored Avro Block payload",
+    );
 }
 
 #[test]
