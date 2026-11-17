@@ -1,0 +1,444 @@
+# Diagnosability and plugin autonomy plan
+
+Status: **implementation authorized 2026-11-17**. D0 records the decisions
+and this delivery baseline. The stage table distinguishes decisions from
+implemented behavior and verification.
+
+The plan answers the owner's review of 2026-11-17: an operation is too
+convoluted, its failure cannot be diagnosed from the frontend, and plugins
+are hard to develop independently. The original audit of `main` was
+`0c012f9c1`. Audit line numbers and size estimates refer to that source.
+
+[ADR-0294](decisions/0294-own-local-worker-failure-diagnostics.md) selects
+local failure diagnostics and preserves
+[ADR-0164](decisions/0164-preserve-bounded-operation-diagnostics.md)'s public
+diagnostic contract. [Issue #990](https://github.com/prisena/prisena/issues/990)
+holds the implementation tasks and their dependencies.
+
+Delivery uses small pull requests merged in prerequisite order. A task
+such as B1 can follow D0 before A reaches the Workbench. Each PR records the
+checks for its changes, updates its stage status, and can reclaim this
+checkout's Cargo build outputs after verification.
+
+## What the audit found
+
+| Finding | Evidence |
+| --- | --- |
+| A failure is a code and a subject; its cause is discarded before the failure is built | `AdapterFailure` (`crates/prisena-format-worker-runtime/src/job.rs:350`) holds `code`, `subject` (ASCII, at most 96 bytes, else `"invalid"`) and an optional whitelisted `diagnostic`. Non-test Rust has about 1,200 `map_err(\|_\| …)` sites (Hudi 202, Iceberg 199, Delta 144, Paimon 118, Host 100, runtime 89). Parquet builds 56 failures and attaches no text: a broken file is `parquetCaptureFailed (open)` (`plugins/formats/parquet/native/src/lib.rs:433`). The Query service drops DataFusion's execution text beside a `#[cfg(test)] eprintln!` that prints it (`crates/prisena-default-worker/src/query_engine.rs:1276`) |
+| Nothing records the cause anywhere | No crate depends on a logging framework. A Worker's standard streams are `/dev/null` and its environment is empty (`crates/prisena-format-plugin-host/src/supervision.rs:645`). An adapter panic's payload is dropped (`job/adapter_execution.rs:47`); there is no panic hook. A dead Worker's exit status is discarded (`supervision.rs:422`) and reported as `workerProtocolFailure`. A start failure's full message goes only to the Host's stderr (`availability.rs:1029`) |
+| The frontend reduces what remains to one sentence | `The Worker Job failed: ${code} (${subject})` (`src/api/formatOperation.ts:201`); 4 of more than 200 codes have prose. Open and Document failures become a string before the reducer (`src/workbench/useWorkspaceSources.ts:171`, `useInspectionSessionIO.ts:331`), losing `jobId` and `diagnostic`. Only Query has a details disclosure |
+| A plugin lacks its own Host-path operation test entry | `AdapterJob` has public fields. A literal does not provide a real `JobExecutionContext`, original source grants or the selected Worker assembly. The Worker accepts `--describe` and `--plugin` with Host-supplied descriptors. Host-path tests of every plugin live in `crates/prisena-default-worker/src/host_query_tests*` (about 57k lines in the original audit) |
+| Plugin changes leave the plugin directory | Of the 87 commits since 2026-09-29 that touch `plugins/formats/`, 10 touch no shared layer; 78% also touch `prisena-default-worker` (`operation_conformance.rs` 27 times, `host_query_tests.rs` 24), 33% the SDK, 14% the Worker runtime, 12% the contract |
+| The adapter carries the operation protocol by hand | Parquet's `open_session` orders request decoding, budgets, cancellation, progress, five timing stages, diagnostic scopes, read authorization, Revision checks, retention accounting and publication itself (`lib.rs:341`–`499`). Table plugins also prepay each allocation (`plugins/formats/delta/native/src/document_projection.rs:15`–`152`): CSV, Avro and ORC adapters are 1.5k–3.2k lines, Paimon, Hudi, Delta and Iceberg 14k–26k |
+| The guides bury the model | `docs/PLUGINS.md` is 4,552 lines; of the 630 lines of "What a plugin is" about 25 state the concept and the rest is per-format acceptance status |
+
+The performance capture of ADR-0170 and ADR-0171 answers how long a stage
+took. By rule it carries no path, SQL or error text, so it cannot answer why
+an operation failed.
+
+## What does not change
+
+- One confined Format Worker process per Format Plugin, the Host's
+  engine-free graph, the Build Identity, the Job Event order and the result
+  claim and acknowledgement.
+- The Operation Diagnostic: public, classified, bounded, shown in every
+  build. This plan adds beside it; it widens no whitelist.
+- Performance captures stay data-free. Nothing is uploaded; there is no
+  telemetry.
+- Parquet remains the only product format, and remote sources stay out of
+  `main` ([ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md)).
+
+## Decisions
+
+| # | Decision | Status |
+| --- | --- | --- |
+| D1 | Preserve the public Operation Diagnostic. Add an observed Failure Origin, separately gated Developer Detail, and a Host-owned Worker Log. Carry approved records over a best-effort diagnostic channel. The product gets safe metadata and the existing public whitelist. | Selected in D0, [ADR-0294](decisions/0294-own-local-worker-failure-diagnostics.md) |
+| D2 | Keep logs in bounded memory and provide an explicit native export. Automatic rotating files require a development opt-in. Bound log retention by attempt and the data visible to each Window. | Selected in D0, ADR-0294 |
+| D3 | Require known local or source-free provenance for Developer Detail. Withhold detail for remote and unknown sources from every local sink. | Selected in D0, ADR-0294 |
+| D4 | One unpublished harness receives the real validated catalog and runtime adapter, or starts the built artifact through supervision. The assembly and shared Query service stay in the Worker. This prevents duplicated protocol wiring and avoids a dependency on `prisena-default-worker` in the harness. | Selected in D0 for B1 |
+| D5 | Place format-owned Host-path tests in `plugins/formats/<id>/native/host_tests/`. The generated registration keeps composition tests as feature-gated Worker unit tests. The spawned harness also gives a plugin a way to exercise its built Worker from an independent test. | Selected in D0 for B3 |
+| D6 | Determine whether to retain, adopt or remove `host_query_tests/snapshot_candidate/`. It is still included by `local_live_read_context_tests.rs` and has a verification entry in [BUILD.md](BUILD.md#optional-local-context-snapshot-component). | Pending [#1007](https://github.com/prisena/prisena/issues/1007), before Delta test migration |
+| D7 | Determine whether a development profile may use coarser resource accounting. C2a must identify the guarantees the pilot would change. | Pending research in [#1013](https://github.com/prisena/prisena/issues/1013) |
+| D8 | Split the largest shared files once the paused branch has a reconciliation plan. | Deferred in [#1016](https://github.com/prisena/prisena/issues/1016) |
+
+## Target state
+
+### Three additions to a failure
+
+- **Failure Origin**: the `file:line:column` of the Rust source that built
+  the failure, taken with `#[track_caller]`. It is repository-relative static
+  text and costs no allocation to capture. It crosses the wire in every
+  build when an observed location is available.
+- **Developer Detail**: at most 2 KiB of UTF-8 selected by a known local
+  producer, labelled separately from Operation Diagnostic. The native Host
+  accepts it only when its application selection enables `developerDetail`
+  and the accepted operation has eligible source authority.
+- **Worker Log**: the Host's bounded record of safe lifecycle observations and
+  validated failures per Worker attempt or epoch. A development configuration
+  can additionally capture producer-approved detail.
+
+```text
+AdapterFailure ──▶ Worker runtime ──▶ JobFailure / projection status ──▶ Host
+                                                                     │    │
+Approved Worker observations ──▶ independent diagnostic channel ─────┘    │
+                                                                          ▼
+                                        Workbench failure details ◀── validated failure
+                                                                          │
+                                        Log window / native export ◀── Worker Log
+```
+
+### One plugin, developed alone
+
+- `bun run plugin -- open <path>` starts the built Worker through the Host's
+  own supervision, runs an Open and the requested reads or SQL, and prints
+  the Document, the rows or the failure with its origin, detail and Worker
+  Log lines.
+- A plugin's Host-path tests and conformance cases live in its own
+  directory. A new test edits no shared file.
+- A plugin change is checked by its own selections, and a rebuilt Worker is
+  picked up without restarting the application when the operation catalog is
+  unchanged.
+
+### A lighter adapter
+
+- The SDK owns the order of an operation's protocol steps; an adapter states
+  what it reads and what it publishes.
+- Development plugins may account for memory per operation instead of per
+  allocation, if D7 is accepted.
+
+## Stages
+
+| Stage | Scope | Contract change | Depends on | Status |
+| --- | --- | --- | --- | --- |
+| A1 / D0 | Decision record, glossary, security text, delivery baseline | documents | — | decisions recorded |
+| A2 | Worker Log transport, ring, exit status | paired private launch | D0 | planned |
+| A3a | Failure Origin, approved causes, panic and terminal failure records for Parquet, CSV and shared Query | runtime only | A2 | planned |
+| A3b/c | Extend approved causes to the remaining plugins in small PRs | runtime only | A3a, A6 | planned |
+| A4 | Origin and Developer Detail on the wire; Worker exit diagnostic; log commands | yes: protobuf, Build Identity, generated wire types | A3 | proposed |
+| A5 | Workbench: structured failures, shared details, Worker Log view, prose | none | A4 | proposed |
+| A6 | Ratchet against new discarded causes; "Diagnose a failing operation" | none | A3 | proposed |
+| B1 | `prisena-plugin-harness`, extracted from the Worker crate's tests | none | D0 | planned |
+| B2 | `prisena-plugin` command line and `bun run plugin` | none | B1, A4 | planned |
+| B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | planned |
+| B4a | Per-plugin gate | none | B3 pilot | planned |
+| B4b | Development Worker restart with the same admitted catalog | Host lifecycle | A5, B2 | planned |
+| C1 | SDK operation scopes, adopted by CSV and Parquet | SDK interface | A6, B3 through Parquet, B4a | planned |
+| C2a | Study the trade-offs of resource accounting tiers | documents | — | planned |
+| C2b | One Delta retained projection pilot | to be decided | C2a, D7 | deferred |
+| C3 | Author guide and contract links | documents | A6, B4b, C1 | planned |
+| C4 | Split `job.rs`, `prisena-core/src/host.rs` and `operation.rs` | none | D8 | deferred |
+
+The first end-to-end milestone is A2 through A5. A6 guards subsequent
+producer changes. B1 and the B3 pilot depend on the D0 decisions and their
+own prerequisites. The diagnostic CLI depends on A4.
+
+## Stage A: explainable failures
+
+### A1: decision record and vocabulary
+
+[#991](https://github.com/prisena/prisena/issues/991) records D1–D5 in this plan
+and ADR-0294. The ADR-0164 preface, glossary, Security and decision index
+point to the selected semantics and the outstanding implementation.
+
+### A2: Worker Log transport
+
+- Add the private optional diagnostic transport and a Host-owned ring.
+  Start it beside the existing inherited descriptors, move spawn sources
+  above the fixed child range and validate the private endpoint before
+  entering the unchanged Seatbelt profile. Standard streams stay isolated.
+- The Host records start failures, verified start and actual reaped exit
+  status or signal with the launch attempt. Distinguish unexpected exits
+  from Host cleanup and a lost lane with no exit status yet. Keep the
+  observed status after reaping.
+- The Worker sends a fixed readiness observation after confinement over
+  the independent log transport. Test saturation, disconnect, invalid or
+  oversized records, retired attempts and repeated restart. Neither reader
+  lifetime nor sink pressure changes business deadlines or result settlement.
+- Apply the ring and retention bounds in ADR-0294. Add the rotating
+  development file sink when A4 wires the application policy and exports.
+- An ignored `spawned_worker` check exercises readiness and actual process
+  exit over the paired native binary.
+
+Measured on macOS 27.0.1 with the profile text of
+`crates/prisena-format-worker-runtime/src/sandbox.rs`: a process that entered
+the profile still wrote to an inherited stderr pipe and to an inherited
+regular file, while creating a file and reading `/etc/hosts` were refused.
+That probe ran outside the application; the spawned test repeats it with the
+real Worker.
+
+### A3: Failure Origin and cause in the Worker
+
+- `job.rs`: `AdapterFailure` gains a private origin and an optional cause.
+  `new` and `canceled` become `#[track_caller]`; `caused(code, subject,
+  &error)` formats the error into at most 2 KiB with truncation stated;
+  `caused_static` takes static text and allocates nothing. Equality compares
+  code, subject and diagnostic only, so existing assertions hold. No code
+  builds the struct literally, so the private fields break nothing.
+- The about 170 helper functions that return an `AdapterFailure` get
+  `#[track_caller]`, so the origin names their caller.
+- Build bounded records from actual failures and coherently map a projection
+  to its operation and Session. A state lock may publish a finite,
+  nonwaiting handoff. Only an independent sender performs log I/O.
+- `native.rs` installs a panic hook for `--plugin` processes that writes the
+  observed location and eligible scoped context. The runtime sets the
+  current execution context on the adapter thread. The original panic
+  payload still dies before the escrow cleanup. Classify any eligible
+  message before it is visible to an output sink.
+- Causes are attached where they are most often lost and no allocation is
+  prepaid: Parquet (`lib.rs:433`, `456`, `520`, `571`, `619`, `source.rs:178`,
+  `235`), CSV (`lib.rs:227`, `242`, `838`, `848`, keeping `contract_subject`),
+  the Query service (`query_engine.rs:255`, `1187`, `1262`, `1276`, removing
+  the `#[cfg(test)]` print), the SDK's source and request decoding, ORC, Avro
+  and DuckDB. Table plugins get origins now and causes later, one plugin at
+  a time, with `caused_static` on prepaid paths.
+- Tests: the origin is the call site; a cause is cut at a character
+  boundary; the record's text is fixed by a golden test; the existing
+  `-panic` Job yields a record naming its Job; a corrupt Parquet and a
+  malformed CSV fixture yield the leaf's message as the cause.
+
+After A3 a failed operation under `bun run dev` prints its Job, code,
+origin and cause in the terminal. The WebView still shows only what it shows
+today.
+
+### A4: the contract
+
+One pull request carries every contract change of this plan, so the paired
+rebuild and the regenerated files are paid once.
+
+- `format_worker.proto`: `JobFailure` gains `origin` and `developer_detail`
+  (`message`, `truncated`); regenerate with the pinned protoc and update the
+  descriptor hash as [BUILD.md](BUILD.md#build-identity) states.
+- `failure.rs`: `OperationFailureV1` gains `origin` (printable ASCII, at
+  most 160 bytes) and `developer_detail`. A snapshot over 64 KiB loses its
+  Developer Detail first and marks that omission independently. The
+  existing `detailOmitted` continues to describe the Operation Diagnostic.
+  Test the widest encoded marked projection status through the real lane.
+- The runtime states the origin always, and the Developer Detail only when
+  compiled with `developer-detail` and only for a local or source-free
+  operation (D3). The Host independently verifies the application's
+  selection and accepted operation provenance before exposing detail.
+- `scripts/build-selection.ts` accepts an optional `developerDetail`
+  (default false) that every `*-development.json` sets;
+  `tests/build-selection.test.ts` asserts the product default never does.
+  The Worker feature joins the allowed list and the development selection of
+  `scripts/check-default-worker.sh`.
+- `StartupAdmissionDiagnosticCode` gains `WorkerExited`, with the subject
+  `status-<n>` or `signal-<n>`, published beside the existing diagnostic.
+- `host_api.rs` and `job_events.rs` forward both fields. Two commands,
+  `read_worker_log` (one bounded window after a sequence number) and
+  `export_worker_log` (a save panel, as the performance capture uses), with
+  their types in `prisena-schemas`. Neither adds a Tauri permission.
+- `bun run wire:write`; the Browser Mock recordings stay valid because the
+  fields are optional.
+
+### A5: the Workbench
+
+- One frontend failure type replaces `QueryFailure` and the strings: message,
+  code, subject, Job, origin, diagnostic, Developer Detail and omission.
+  `queryFailureFromError` becomes the one normalizer.
+- The Opening Tab, Document page, rows, Preview, outline and Generation
+  failure states and their actions carry it (`workspaceState.ts:200`,
+  `documentState.ts`, `workspaceActions.ts`).
+- A shared `FailureDetails`, extracted from `QueryFailureAlert.tsx`, is used
+  by `OpenAttemptProgress.tsx`, `DocumentRenderer.tsx`, `PreviewToolView.tsx`
+  and `GenerationTabPage.tsx`: code and subject, Job, origin, diagnostic,
+  Developer Detail under its own label, a Copy action and a link to the
+  Worker Log.
+- `WorkerAvailabilitySummary.tsx` lists a Worker's recent log lines in
+  bounded windows and offers the export.
+- Prose for the shared codes a reader can meet, in `src/i18n/en.ts`; a
+  plugin's own codes in its `i18n/en.ts` under `failure.<pluginId>.<code>`,
+  which keeps catalogs disjoint. An unknown code shows as it does today.
+- A recorded failed Open joins the Browser Mock. System, light, dark and
+  minimum-window checks apply; the Editor Window projection is checked to
+  carry the failure object.
+
+### A6: keeping it
+
+- `bun run failure-causes:check` compares each discarded-cause site it
+  recognizes with an individual reviewed exception. Removing an old site
+  cannot offset adding a new site. `verify-local.sh` runs the check.
+- [Diagnose authoring failures](PLUGINS.md#diagnose-authoring-failures)
+  becomes "Diagnose a failing operation": where the Worker Log is, how to
+  read a record, what an origin is and how to attach a cause.
+
+## Stage B: one plugin, developed alone
+
+### B1: the harness crate
+
+`crates/prisena-plugin-harness` (unpublished, never bundled) takes the wiring
+of `HostedPlugin` (`host_query_tests.rs:126`, about 450 lines) and of
+`spawned_worker.rs`:
+
+- in process: a Worker runtime adapter and its catalog served over connected
+  streams and registered with a `prisena-core` Workbench;
+- spawned: a built Worker binary described and started through
+  `FormatCapabilitySupervisor`;
+- for both: Open of a file or a table root, retained projections, rows,
+  Preview, Query and Generate, each returning its decoded result or its
+  terminal failure.
+
+The harness depends on `prisena-core`, the Host crate, the Worker runtime,
+the contract and the SDK. Callers give in-process mode the real catalog
+and runtime adapter. The Worker crate uses the harness through a
+development dependency and remains responsible for its own assembly.
+Acceptance compares the test coverage and features in every applicable
+selection and checks the production dependency graphs.
+
+### B2: the command line
+
+`prisena-plugin`, a binary of the harness crate, and `bun run plugin`, which
+builds the Worker for the selected configuration first. One invocation is one
+Session: `open <path>` followed by any of `--page <function>`, `--rows`,
+`--sql`. It recognizes the format as the Host does unless `--plugin` names
+one, prints a summary or `--json`, and on failure prints the code, subject,
+origin, Developer Detail and that Job's Worker Log lines with a nonzero exit
+status. It uses the spawned mode, so it exercises confinement, descriptor
+delivery and the Worker Log as the application does. The application bundle
+declares only the Worker sidecar, so the tool cannot ship.
+
+### B3: plugin-owned tests
+
+- `scripts/format-plugins.ts` renders one generated include in the Worker
+  crate's test tree: for each plugin with
+  `plugins/formats/<id>/native/host_tests/mod.rs`, a module behind
+  `plugin-<id>` and its conformance driver. `format-plugins:check` fails on
+  drift.
+- The format-named files of `host_query_tests/`, the inline `csv_documents`
+  and `parquet_documents` modules and each `Driver` of
+  `operation_conformance.rs` move to their plugin, with history kept. They
+  may use the harness and one documented support module. Tests that reach
+  Worker internals stay.
+- Order: CSV, Avro, ORC, Parquet, DuckDB, Paimon, Hudi, Delta, Iceberg, one
+  pull request each or in small groups. Match the pre/post test IDs,
+  fixtures, feature/target gates and ignored status. The Snapshot candidate
+  has its own disposition task before Delta.
+
+### B4: the development loop
+
+- `scripts/check-default-worker.sh --plugin <id>` runs the SDK's tests, that
+  plugin's native crate and its four selections; the default stays every
+  selection.
+- First record what works today: rebuild the Worker, end the plugin's
+  process and Retry. The Build Identity covers only the contract crate, so
+  an adapter-only rebuild should pass the Hello when the catalog is
+  unchanged. This is not verified.
+- If needed after measuring existing Retry, offer "Restart Format Worker"
+  in the development configuration. End that plugin's process group,
+  invalidate the old epoch's Jobs and Sessions, and start a fresh epoch
+  with the same validated catalog and Build Identity. Catalog changes
+  require restarting the application.
+
+## Stage C: a lighter operation
+
+### C1: SDK operation scopes
+
+A proposed shape, settled by its first two adopters: an Open scope that owns
+owner and deadline resolution, cancellation checkpoints, progress, the timing
+and diagnostic scope of each stage, the source's Revision check, the
+retention check and publication, and a read scope that owns read
+authorization and completion. CSV and Parquet adopt it; ORC and Avro follow.
+Acceptance: conformance and Host-path tests are unchanged, re-recorded
+Browser Mock payloads differ only in timings, and the adapters' direct
+`JobExecutionContext` calls fall.
+
+### C2: resource accounting tiers
+
+- C2a, documents only: what the runtime bounds for a Job without the
+  adapter's help (result payload, Session retention, the owned-payload
+  ledger, the Query memory pool, deadlines) against what only per-allocation
+  prepayment bounds; the size of each table plugin's accounting modules; the
+  records a coarser tier would supersede. Describe each guarantee a change
+  would remove. Seatbelt restricts access, and the Worker process has no
+  hard heap, RSS or native call limit under that profile.
+- C2b, if D7 is accepted: a pilot on one retained projection, Delta's
+  `document_projection.rs`, measuring the lines removed and proving its
+  bounds by test.
+- C2c: one plugin at a time. The Parquet plugin is not a candidate.
+
+This stage is not designed yet; C2a is the design work.
+
+### C3: guides
+
+- `docs/PLUGIN_AUTHORING.md`, at most 400 lines: what a plugin is, the five
+  Function classes, CSV read end to end, running it with the command line,
+  testing it, diagnosing a failure, and the checks by kind of change.
+- `docs/PLUGINS.md` keeps the contracts. The per-format status under "What a
+  plugin is" moves to each format's plan or adapter guide.
+  `docs/ARCHITECTURE.md` opens "Composition and ownership" with its diagram
+  and component table.
+- `AGENTS.md` and `CONTRIBUTING.md` point at the new guide.
+
+### C4: the largest shared files (deferred)
+
+`job.rs` (about 5,700 production lines), `prisena-core/src/host.rs` (about
+4,900) and `operation.rs` (about 2,600) split along the stages of a Job, one
+behavior-neutral pull request per file. Moving code in these files makes
+reconciling `remote-storage-development` expensive, hence D8.
+
+## Verification at every boundary
+
+From the repository root, by what the stage touches
+([AGENTS.md](../AGENTS.md#verification-matrix)):
+
+```sh
+cargo fmt --all -- --check
+cargo test --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+bun run build && bun test tests
+bun run wire:check && bun run format-plugins:check
+bun run format-host:check && bun run default-worker:check
+bun run worker:build && cargo test -p prisena-default-worker --lib spawned_worker -- --ignored
+```
+
+The last line follows every change to the Host, the Worker runtime or the
+protocol (A2, A3, A4, B1). A4 and A5 change a Tauri payload and need the
+native workflow of [Local Acceptance](LOCAL_ACCEPTANCE.md); the Browser Mock
+proves A5's presentation only. Each stage updates the documents that own its
+behavior and `CHANGELOG.md`.
+
+## Measures
+
+| Measure | Today | Target |
+| --- | --- | --- |
+| A corrupt Parquet file's Open | `parquetCaptureFailed (open)` | code and origin in every build, plus approved cause in development failure details and logs |
+| An adapter panic | `adapterPanic (operation)`; message lost | message, location and Job in the Worker Log |
+| A Worker that dies | `workerProtocolFailure`; status lost | exit status or signal in the Worker status |
+| One operation without the application | not possible | `bun run plugin -- open <path>` |
+| Shared files a new Host-path test edits | 2 to 3 | 0 |
+| Plugin commits that touch no shared layer | 10 of 87 | at least half of the next 30, by the same count |
+| Selections checked for one plugin's change | 38 | 4, plus the SDK's tests |
+
+## Risks and traps
+
+- **No subscriber.** Delta's constructor admission refuses unless
+  `NoSubscriber` is current
+  (`plugins/formats/delta/native/src/constructor_diagnostics.rs:28`). Stage A
+  installs none.
+- **Prepaid paths.** Formatting an error is an allocation nobody paid for.
+  The origin is static; prepaid paths use `caused_static`.
+- **Panic payloads.** A panic may carry a payment whose drop order matters
+  (`adapter_execution.rs:47`). The message is read by reference before the
+  existing drop.
+- **A slow or disconnected sink.** The Worker's logging producers and
+  shutdown paths never wait. Bound and report loss independently of Jobs.
+- **Status size.** A retained projection's failure travels in gRPC status
+  details. A4 keeps the widest failure inside the transport's header budget
+  and tests it.
+- **Text at rest.** Approved Developer Detail can name a local path.
+  D2 limits development file output to an explicit opt-in. D3 withholds
+  Developer Detail for remote and unknown sources.
+- **Paired builds.** A4 changes the Build Identity. A Host and Worker from
+  either side of it refuse each other, as designed.
+- **The paused branch.** A4's protobuf fields and B3's file moves will
+  conflict with `remote-storage-development`. The fields are additive; the
+  moves are the reason B3 goes one plugin at a time.
+- **Not verified here.** The Retry of a rebuilt Worker (B4) and every native
+  check. WKWebView acceptance stays with the owner.
+
+## Out of scope
+
+Removing process isolation or the Seatbelt profile; plugins loaded at run
+time; a logging framework or tracing subscriber in the Worker; telemetry or
+upload of any kind; structured SQL error ranges; changes to the Inspection
+Document, Query or Generate contracts; remote sources.

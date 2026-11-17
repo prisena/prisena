@@ -4,6 +4,10 @@
 current local filesystem scope on `main`. Remote decisions below retain their
 historical scope on `remote-storage-development`.
 
+[ADR-0294](docs/decisions/0294-own-local-worker-failure-diagnostics.md) selects
+local Worker failure diagnostics. Track delivery and evidence in the
+[diagnosability and plugin autonomy plan](docs/DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md).
+
 Start with the current contract for the area being changed, then read the
 retained decisions that explain its constraints. Historical implementation
 progress, test totals and acceptance statements inside an ADR describe its
