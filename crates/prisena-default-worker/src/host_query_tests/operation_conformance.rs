@@ -24,24 +24,28 @@ use serde_json::json;
 
 use super::*;
 
-type Exercise = fn(&HostedPlugin, &str, &OperationDeclarationV1, &Driver);
+pub(crate) type Exercise = fn(&HostedPlugin, &str, &OperationDeclarationV1, &Driver);
 
-struct OperationFixture {
+pub(crate) struct OperationFixture {
     key: &'static str,
     class: OperationClassV1,
     exercise: Exercise,
 }
 
-struct Driver {
-    source: &'static str,
-    rows: i64,
-    open: &'static str,
+pub(crate) struct Driver {
+    pub(crate) source: &'static str,
+    pub(crate) rows: i64,
+    pub(crate) open: &'static str,
     /// The tables the Open states beside `data`, each read by the Query case.
-    query_tables: &'static [&'static str],
-    cases: Vec<OperationFixture>,
+    pub(crate) query_tables: &'static [&'static str],
+    pub(crate) cases: Vec<OperationFixture>,
 }
 
-fn case(key: &'static str, class: OperationClassV1, exercise: Exercise) -> OperationFixture {
+pub(crate) fn case(
+    key: &'static str,
+    class: OperationClassV1,
+    exercise: Exercise,
+) -> OperationFixture {
     OperationFixture {
         key,
         class,
@@ -50,6 +54,9 @@ fn case(key: &'static str, class: OperationClassV1, exercise: Exercise) -> Opera
 }
 
 fn driver(plugin: &str) -> Driver {
+    if let Some(driver) = crate::plugin_host_tests::driver(plugin) {
+        return driver;
+    }
     use OperationClassV1::{LiveRead, RetainedProjection};
     match plugin {
         #[cfg(all(feature = "plugin-duckdb", target_os = "macos"))]
@@ -200,22 +207,6 @@ fn driver(plugin: &str) -> Driver {
                 case("orc.query.v1", OperationClassV1::EngineExecution, orc_query),
             ],
         },
-        "csv" => Driver {
-            source: "csv-standard-v1.csv",
-            rows: 2,
-            open: "csv.open.v1",
-            query_tables: &[],
-            cases: vec![
-                case("csv.schema.v1", RetainedProjection, csv_schema),
-                case("csv.preview.v1", LiveRead, csv_rows),
-                #[cfg(feature = "query")]
-                case(
-                    "csv.query.v1",
-                    OperationClassV1::EngineExecution,
-                    query_count,
-                ),
-            ],
-        },
         "parquet" => Driver {
             source: "prisena-demo.parquet",
             rows: 6_000,
@@ -304,7 +295,7 @@ fn claim<T>(
     (decoded, receipt)
 }
 
-fn read<T>(
+pub(crate) fn read<T>(
     hosted: &HostedPlugin,
     session: &str,
     operation: &OperationDeclarationV1,
@@ -335,7 +326,7 @@ fn read<T>(
     }
 }
 
-fn page(
+pub(crate) fn page(
     hosted: &HostedPlugin,
     session: &str,
     operation: &OperationDeclarationV1,
@@ -2061,79 +2052,6 @@ fn orc_query(
     );
 }
 
-fn csv_schema(
-    hosted: &HostedPlugin,
-    session: &str,
-    operation: &OperationDeclarationV1,
-    _: &Driver,
-) {
-    let schema = page(hosted, session, operation, json!({}), "schema");
-    let rows = schema
-        .blocks
-        .iter()
-        .find_map(|block| match block {
-            Block::TreeTable { rows, .. } => Some(rows),
-            _ => None,
-        })
-        .unwrap();
-    assert_eq!(rows.len(), 3);
-    let names = rows
-        .iter()
-        .map(|row| match &row.cells[0] {
-            Value::Text { value, .. } => value.as_str(),
-            _ => panic!("column name is text"),
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(names, ["id", "name", "note"]);
-}
-
-fn csv_rows(hosted: &HostedPlugin, session: &str, operation: &OperationDeclarationV1, _: &Driver) {
-    read(
-        hosted,
-        session,
-        operation,
-        json!({"request":{},"offset":0,"limit":2}),
-        |bytes| {
-            let (header, schema, batches) = decode_frame(bytes);
-            let header: DocumentRowsHeaderV1 = serde_json::from_value(header).unwrap();
-            header.validate().unwrap();
-            assert_eq!(
-                (
-                    header.offset,
-                    header.limit,
-                    header.total,
-                    header.retained_rows
-                ),
-                (0, 2, Some(2), 2)
-            );
-            assert_eq!(schema.fields().len(), 3);
-            assert_eq!(rows(&batches), 2);
-            assert_eq!(
-                batches[0]
-                    .column(0)
-                    .as_any()
-                    .downcast_ref::<Int64Array>()
-                    .unwrap()
-                    .values(),
-                &[1, 2]
-            );
-            let names = batches[0]
-                .column(1)
-                .as_any()
-                .downcast_ref::<StringArray>()
-                .unwrap();
-            assert_eq!(names.value(0), "Ada");
-            assert!(names.is_null(1));
-            let notes = batches[0]
-                .column(2)
-                .as_any()
-                .downcast_ref::<StringArray>()
-                .unwrap();
-            assert_eq!(notes.value(1), "two\nlines");
-        },
-    );
-}
-
 fn parquet_schema(
     hosted: &HostedPlugin,
     session: &str,
@@ -2354,7 +2272,7 @@ fn parquet_bytes(
     assert_eq!(held.len() as u64, window.length.min(BYTE_WINDOW_BYTES));
 }
 
-fn query_count(
+pub(crate) fn query_count(
     hosted: &HostedPlugin,
     session: &str,
     operation: &OperationDeclarationV1,

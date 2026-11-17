@@ -120,7 +120,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | A6 | Check for new discarded causes and document diagnosis | none | A3a | implemented and verified |
 | B1 | `prisena-plugin-harness`, extracted from the Worker crate's tests | none | D0 | implemented and verified in all 38 Worker selections |
 | B2 | `prisena-plugin` command line and `bun run plugin` | none | B1, A4 | implemented and verified through confined Workers |
-| B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | planned |
+| B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | CSV pilot implemented and verified on macOS |
 | B4a | Per-plugin gate | none | B3 pilot | planned |
 | B4b | Development Worker restart with the same admitted catalog | Host lifecycle | A5, B2 | planned |
 | C1 | SDK operation scopes, adopted by CSV and Parquet | SDK interface | A6, B3 through Parquet, B4a | planned |
@@ -469,6 +469,47 @@ tests, frontend build, A6, registration and Host graph checks also passed.
   pull request each or in small groups. Match the pre/post test IDs,
   fixtures, feature/target gates and ignored status. The Snapshot candidate
   has its own disposition task before Delta.
+
+#### B3a: CSV pilot
+
+[#1001](https://github.com/prisena/prisena/issues/1001) adds the
+[plugin-owned Worker test registration](PLUGINS.md#host-path-tests-in-a-plugin).
+The generated test module consumes the declared plugins'
+`native/host_tests/mod.rs` entries. It uses the same Cargo feature as the
+compiled adapter and supplies each registered conformance driver to the
+existing catalog comparison.
+
+The six Document tests moved from `host_query_tests::csv_documents` to
+`plugin_host_tests::plugin_csv::document`. Their normalized IDs are the
+function names below. Each is a regular Worker unit test.
+
+| Normalized ID | Worker gate | Fixture and assertion |
+| --- | --- | --- |
+| `csv_open_returns_a_validated_document_with_its_revision` | `plugin-csv` | `csv-standard-v1.csv`, validated overview and pages, counts and source Revision |
+| `csv_schema_page_projects_the_inferred_columns` | `plugin-csv` | Standard CSV, retained Schema column types and nullability |
+| `csv_preview_returns_a_rows_frame_of_typed_values` | `plugin-csv` | Standard CSV, Arrow values, null cell and EOF window |
+| `csv_query_counts_rows_through_the_host_api` | `plugin-csv,query` | Standard CSV, count and filtered Arrow values |
+| `csv_open_refuses_a_table_member` | `plugin-csv` | Standard CSV with a table-member request, typed source refusal |
+| `csv_reads_refuse_a_changed_file` | `plugin-csv` | Temporary CSV appended after Open, Preview refuses the Revision change. Query does the same with `query` |
+
+The old `operation_conformance` CSV driver maps to
+`plugin_host_tests::plugin_csv::conformance::driver`. It retains the
+standard CSV Open, `csv.schema.v1` column assertions,
+`csv.preview.v1` Arrow value assertions and the `query`-gated
+`csv.query.v1` count. The assembled catalog comparison still checks for
+missing cases. The two generated local callback probes keep their IDs
+under `generated_local_callback_tests` and exercise the Worker's private
+assembly.
+
+On macOS 27.0.1, source `a1029501c` passed the full
+`bun run default-worker:check` matrix, including tests and strict Clippy.
+All 38 Worker test selections matched the B2 baseline by normalized ID,
+result and ignored status, with 3,607 passing observations across selections.
+The four CSV Worker selections cover Query and Generate independently and
+together. The confined CSV CLI opened the standard fixture, projected its
+Schema, returned two Preview rows and reported a SQL count of two.
+The plugin generator check and its 20 tests, all 2,518 Bun tests, the
+frontend build, the engine-free Host graph and the A6 gate also passed.
 
 ### B4: the development loop
 

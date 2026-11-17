@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Generate Worker test registration from plugin-owned Host test entries.
+  CSV owns its Document tests and operation conformance cases.
+
 - Run a selected Format Worker from the terminal through the Host with
   `bun run plugin`, with bounded results and correlated failure evidence.
 
