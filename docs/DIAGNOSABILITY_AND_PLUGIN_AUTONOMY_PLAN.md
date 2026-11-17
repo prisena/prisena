@@ -111,7 +111,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | Stage | Scope | Contract change | Depends on | Status |
 | --- | --- | --- | --- | --- |
 | A1 / D0 | Decision record, glossary, security text, delivery baseline | documents | — | decisions recorded |
-| A2 | Worker Log transport, ring, exit status | paired private launch | D0 | planned |
+| A2 | Worker Log transport, ring, exit status | paired private launch | D0 | implemented and verified on macOS |
 | A3a | Failure Origin, approved causes, panic and terminal failure records for Parquet, CSV and shared Query | runtime only | A2 | planned |
 | A3b/c | Extend approved causes to the remaining plugins in small PRs | runtime only | A3a, A6 | planned |
 | A4 | Origin and Developer Detail on the wire; Worker exit diagnostic; log commands | yes: protobuf, Build Identity, generated wire types | A3 | proposed |
@@ -141,6 +141,18 @@ and ADR-0294. The ADR-0164 preface, glossary, Security and decision index
 point to the selected semantics and the outstanding implementation.
 
 ### A2: Worker Log transport
+
+[#992](https://github.com/prisena/prisena/issues/992) implements the optional
+private nonblocking FD 204 pipe and the Host's typed lifecycle ring. In this
+version the pipe carries the one confinement marker. The Host retains the
+actual wait status separately from any cleanup signal it sent.
+
+Verification on macOS 27.0.1 with the product Parquet selection: 153 Host
+and 215 runtime unit tests passed. All eight paired `spawned_worker` checks
+passed, including the confinement marker, signal 9, new epoch after Retry
+and original epoch log retention. The spill check used a disposable Parquet
+fixture with 2,097,152 rows and a 128-character payload. This evidence is for
+the native Host/Worker path.
 
 - Add the private optional diagnostic transport and a Host-owned ring.
   Start it beside the existing inherited descriptors, move spawn sources

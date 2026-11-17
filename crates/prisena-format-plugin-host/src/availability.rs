@@ -26,6 +26,7 @@ use crate::description::{DescribedPlugin, DescriptionOutcome, PluginEntry, Worke
 use crate::diagnostic::diagnostic;
 use crate::recognition::RecognitionCatalog;
 use crate::supervision::{StartFailure, StartedWorker, start_worker};
+use crate::worker_log::{WorkerLog, WorkerLogEvent, WorkerLogSnapshot};
 
 const MAX_PENDING_START_REQUESTS: usize = 4_096;
 const PROCESS_LOSS_MONITOR_MILLIS: u64 = 20;
@@ -181,6 +182,8 @@ struct EntryState {
     operations: Vec<SelectedOperation>,
     started: Option<StartedWorker>,
     attempt: u64,
+    log: Option<Arc<WorkerLog>>,
+    previous_log: Option<Arc<WorkerLog>>,
 }
 
 impl EntryState {
@@ -200,6 +203,8 @@ impl EntryState {
             operations: Vec::new(),
             started: None,
             attempt: 0,
+            log: None,
+            previous_log: None,
         };
         match entry {
             PluginEntry::Described(plugin) => {
@@ -237,6 +242,19 @@ impl EntryState {
         self.epoch_reference = None;
         self.started = None;
         self.diagnostics = vec![diagnostic(code, subject)];
+        self.state_revision = self.state_revision.saturating_add(1);
+    }
+
+    fn begin_attempt(&mut self) {
+        self.attempt = self.attempt.saturating_add(1);
+        self.previous_log = self
+            .log
+            .replace(Arc::new(WorkerLog::new(self.attempt)))
+            .filter(|log| !log.expired());
+        self.status = WorkerAvailabilityStatusV1::Starting;
+        self.recovery = WorkerRecoveryStateV1::None;
+        self.epoch_reference = None;
+        self.diagnostics.clear();
         self.state_revision = self.state_revision.saturating_add(1);
     }
 }
@@ -307,6 +325,40 @@ impl FormatCapabilitySupervisor {
             ));
         }
         Ok(directory)
+    }
+
+    /// Read safe native lifecycle evidence from the current or previous attempt.
+    /// An explicit attempt number never resolves to its replacement's records.
+    pub fn worker_log_snapshot(
+        &self,
+        entry_reference: &str,
+        attempt: Option<u64>,
+    ) -> Result<Option<WorkerLogSnapshot>, AvailabilityError> {
+        let log = {
+            let mut state = lock(&self.inner.state);
+            let entry = state
+                .entries
+                .iter_mut()
+                .find(|entry| entry.entry_reference == entry_reference)
+                .ok_or_else(|| {
+                    AvailabilityError::new(AvailabilityErrorCode::UnknownEntry, "entry")
+                })?;
+            for retained in [&mut entry.log, &mut entry.previous_log] {
+                if retained.as_ref().is_some_and(|log| log.expired()) {
+                    *retained = None;
+                }
+            }
+            if let Some(attempt) = attempt {
+                [&entry.log, &entry.previous_log]
+                    .into_iter()
+                    .flatten()
+                    .find(|log| log.attempt == attempt)
+                    .cloned()
+            } else {
+                entry.log.clone()
+            }
+        };
+        Ok(log.map(|log| log.snapshot()))
     }
 
     /// Offline recognition from every admitted plugin, usable while its
@@ -701,11 +753,7 @@ impl FormatCapabilitySupervisor {
             let mut event = None;
             if state.entries[entry_index].status == WorkerAvailabilityStatusV1::NotStarted {
                 let entry = &mut state.entries[entry_index];
-                entry.attempt = entry.attempt.saturating_add(1);
-                entry.status = WorkerAvailabilityStatusV1::Starting;
-                entry.recovery = WorkerRecoveryStateV1::None;
-                entry.diagnostics.clear();
-                entry.state_revision = entry.state_revision.saturating_add(1);
+                entry.begin_attempt();
                 launch = Some((entry_index, entry.attempt));
                 state.active_tasks = state.active_tasks.saturating_add(1);
                 event = Some(commit(&mut state));
@@ -872,12 +920,7 @@ impl FormatCapabilitySupervisor {
                     "entry",
                 ));
             }
-            entry.attempt = entry.attempt.saturating_add(1);
-            entry.status = WorkerAvailabilityStatusV1::Starting;
-            entry.recovery = WorkerRecoveryStateV1::None;
-            entry.epoch_reference = None;
-            entry.diagnostics.clear();
-            entry.state_revision = entry.state_revision.saturating_add(1);
+            entry.begin_attempt();
             let attempt = entry.attempt;
             state.active_tasks = state.active_tasks.saturating_add(1);
             (index, attempt, commit(&mut state))
@@ -958,11 +1001,12 @@ fn spawn_launch(inner: Arc<SupervisorInner>, index: usize, attempt: u64) {
                 (
                     state.executable.clone(),
                     state.entries[index].plugin.clone(),
+                    state.entries[index].log.clone(),
                 )
             })
         };
         let result = inputs.map(|inputs| match inputs {
-            (Some(executable), Some(plugin)) => start_worker(&executable, &plugin),
+            (Some(executable), Some(plugin), Some(log)) => start_worker(&executable, &plugin, &log),
             _ => Err(StartFailure {
                 code: StartupAdmissionDiagnosticCode::WorkerLaunchFailed,
                 subject: "worker".into(),
@@ -1006,6 +1050,10 @@ fn complete_launch(
                     ));
                     if let Some(epoch) = &entry.epoch_reference {
                         started.canonicalize_diagnostic_epoch(epoch);
+                        if let Some(log) = &entry.log {
+                            let _ = log.epoch_reference.set(epoch.clone());
+                            log.record(WorkerLogEvent::Started);
+                        }
                     }
                     entry.started = Some(started);
                     entry.status = WorkerAvailabilityStatusV1::Ready;
@@ -1015,6 +1063,10 @@ fn complete_launch(
                     monitor = true;
                 }
                 Err(failure) => {
+                    if let Some(log) = &entry.log {
+                        log.record(WorkerLogEvent::StartFailed(failure.code));
+                        log.end();
+                    }
                     entry.fail(failure.code, &failure.subject);
                     failure_log = Some(failure.message);
                 }
@@ -1062,6 +1114,9 @@ fn spawn_monitor(inner: Arc<SupervisorInner>, index: usize, attempt: u64) {
                 } else {
                     let entry = &mut state.entries[index];
                     let started = entry.started.take();
+                    if let Some(log) = &entry.log {
+                        log.record(WorkerLogEvent::ConnectionLost);
+                    }
                     entry.status = WorkerAvailabilityStatusV1::Failed;
                     entry.recovery = WorkerRecoveryStateV1::CleanupPending;
                     entry.epoch_reference = None;
@@ -1683,6 +1738,13 @@ mod tests {
             failed.diagnostics[0].code,
             StartupAdmissionDiagnosticCode::WorkerLaunchFailed
         );
+        let first_log = supervisor
+            .worker_log_snapshot(&failed.entry_reference, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(first_log.epoch_reference, None);
+        assert!(first_log.records.iter().any(|line| line.event
+            == WorkerLogEvent::StartFailed(StartupAdmissionDiagnosticCode::WorkerLaunchFailed)));
         // State is committed before its invalidation is emitted outside the
         // state lock. Wait for actual delivery, not merely the Failed state.
         let starting = events
@@ -1717,6 +1779,16 @@ mod tests {
                 && entry.state_revision.parse::<u64>().unwrap() > revision
         });
         assert_eq!(retried.recovery, WorkerRecoveryStateV1::Retryable);
+        let second_log = supervisor
+            .worker_log_snapshot(&failed.entry_reference, None)
+            .unwrap()
+            .unwrap();
+        assert_ne!(second_log.attempt, first_log.attempt);
+        let retained = supervisor
+            .worker_log_snapshot(&failed.entry_reference, Some(first_log.attempt))
+            .unwrap()
+            .unwrap();
+        assert_eq!(retained.records, first_log.records);
         supervisor.shutdown();
     }
 
