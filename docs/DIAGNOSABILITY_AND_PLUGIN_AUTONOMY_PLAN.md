@@ -120,7 +120,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | A6 | Check for new discarded causes and document diagnosis | none | A3a | implemented and verified |
 | B1 | `prisena-plugin-harness`, extracted from the Worker crate's tests | none | D0 | implemented and verified in all 38 Worker selections |
 | B2 | `prisena-plugin` command line and `bun run plugin` | none | B1, A4 | implemented and verified through confined Workers |
-| B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | CSV, Avro, ORC, Parquet, DuckDB, Paimon, Hudi and Delta migrated and verified on macOS |
+| B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | all nine plugins migrated and verified on macOS |
 | B4a | Per-plugin gate | none | B3 pilot | implemented and verified on macOS |
 | B4b | Development Worker restart with the same admitted catalog | Host lifecycle | A5, B2 | planned |
 | C1 | SDK operation scopes, adopted by CSV and Parquet | SDK interface | A6, B3 through Parquet, B4a | planned |
@@ -999,6 +999,16 @@ confined Supervisor tests. The ordinary tests and the retained probes
 share the same writer fixtures and footer observer lock. The Browser Mock
 recorder uses the same explicit metadata selection.
 
+At source `83999c743`, the Iceberg-only Worker selections passed 94 tests
+without Query and 127 with Query, with or without Generate. Both native
+Iceberg feature modes passed 159 tests and kept two original ignored
+cases each. The SDK passed 189 tests.
+
+The full Worker matrix passed all 38 selections and strict Clippy. Each
+normalized ID, outcome, ignored reason and expected panic matched the B3h
+baseline, with 3,607 passing observations. Both combined selections
+passed the full conformance catalog and both shared allocator probes.
+
 All three original confined tests passed on macOS 27.0.1 arm64 at source
 `83999c743` with the selected development Worker. The artifact's SHA-256
 was `5df4a157737a2e877bd6673b5e93dc9cd3e116067ed3861958d65547314a8c96`.
@@ -1015,6 +1025,10 @@ PRISENA_SMOKE_WORKER="$iceberg_worker" \
   iceberg_spawned_worker_preserves_literal_del_and_c1_bytes_across_raw_windows \
   spawned_iceberg_ordinary_rows_sql_profile_footer_revision_and_reap
 ```
+
+The opt-in ordinary writer export passed with all five member checksums
+matching its manifest. Generated registration, 2,530 Bun tests, frontend
+build, Host graph and A6 gate passed.
 
 ### B4: the development loop
 
