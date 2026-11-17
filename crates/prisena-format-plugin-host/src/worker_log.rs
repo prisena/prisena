@@ -1,0 +1,238 @@
+//! Host observations for one launch attempt, independent of the business lanes.
+
+use std::collections::VecDeque;
+use std::io::{self, PipeReader, PipeWriter, Read};
+use std::os::fd::AsRawFd;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use prisena_format_plugin_contract::StartupAdmissionDiagnosticCode;
+
+const MAX_RECORDS: usize = 512;
+const RETENTION: Duration = Duration::from_secs(15 * 60);
+const READY: &[u8; 6] = b"ready\n";
+
+/// A status actually observed by the Host's process reaper.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WorkerExit {
+    Status(i32),
+    Signal(i32),
+}
+
+impl WorkerExit {
+    pub(crate) fn from_wait_status(status: libc::c_int) -> Option<Self> {
+        if libc::WIFEXITED(status) {
+            Some(Self::Status(libc::WEXITSTATUS(status)))
+        } else if libc::WIFSIGNALED(status) {
+            Some(Self::Signal(libc::WTERMSIG(status)))
+        } else {
+            None
+        }
+    }
+}
+
+/// A finite lifecycle observation. No raw process output is stored.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WorkerLogEvent {
+    Confined,
+    Started,
+    StartFailed(StartupAdmissionDiagnosticCode),
+    ConnectionLost,
+    Exited {
+        exit: WorkerExit,
+        /// The Host successfully requested SIGKILL before reaping the child.
+        /// This cannot establish which sender caused the exit in a race.
+        host_kill_requested: bool,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WorkerLogRecord {
+    pub sequence: u64,
+    pub event: WorkerLogEvent,
+}
+
+/// Internal Host snapshot for tooling. The WebView has no log command yet.
+#[derive(Debug)]
+pub struct WorkerLogSnapshot {
+    pub attempt: u64,
+    pub epoch_reference: Option<String>,
+    pub records: Vec<WorkerLogRecord>,
+    pub lost_records: u64,
+    pub transport_unavailable: bool,
+}
+
+#[derive(Default)]
+struct Ring {
+    last_sequence: u64,
+    records: VecDeque<WorkerLogRecord>,
+}
+
+/// The reader and reaper hold the exact attempt's log, even during cleanup.
+pub(crate) struct WorkerLog {
+    pub(crate) attempt: u64,
+    pub(crate) epoch_reference: OnceLock<String>,
+    ended: OnceLock<Instant>,
+    ring: Mutex<Ring>,
+    lost: AtomicU64,
+    transport_unavailable: AtomicBool,
+}
+
+impl WorkerLog {
+    pub(crate) fn new(attempt: u64) -> Self {
+        Self {
+            attempt,
+            epoch_reference: OnceLock::new(),
+            ended: OnceLock::new(),
+            ring: Mutex::default(),
+            lost: AtomicU64::new(0),
+            transport_unavailable: AtomicBool::new(false),
+        }
+    }
+
+    pub(crate) fn record(&self, event: WorkerLogEvent) {
+        // A reader snapshot must never stall supervision or a log producer.
+        let Ok(mut ring) = self.ring.try_lock() else {
+            self.count_loss();
+            return;
+        };
+        let Some(sequence) = ring.last_sequence.checked_add(1) else {
+            self.count_loss();
+            return;
+        };
+        if ring.records.len() == MAX_RECORDS {
+            ring.records.pop_front();
+            self.count_loss();
+        }
+        ring.records.push_back(WorkerLogRecord { sequence, event });
+        ring.last_sequence = sequence;
+    }
+
+    fn count_loss(&self) {
+        let _ = self
+            .lost
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
+                count.checked_add(1)
+            });
+    }
+
+    pub(crate) fn end(&self) {
+        let _ = self.ended.set(Instant::now());
+    }
+
+    pub(crate) fn expired(&self) -> bool {
+        self.ended
+            .get()
+            .is_some_and(|ended| ended.elapsed() >= RETENTION)
+    }
+
+    pub(crate) fn snapshot(&self) -> WorkerLogSnapshot {
+        let ring = self
+            .ring
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        WorkerLogSnapshot {
+            attempt: self.attempt,
+            epoch_reference: self.epoch_reference.get().cloned(),
+            records: ring.records.iter().copied().collect(),
+            lost_records: self.lost.load(Ordering::Relaxed),
+            transport_unavailable: self.transport_unavailable.load(Ordering::Relaxed),
+        }
+    }
+
+    pub(crate) fn start_reader(self: &Arc<Self>) -> Option<PipeWriter> {
+        let writer = self.try_start_reader();
+        if writer.is_err() {
+            self.transport_unavailable.store(true, Ordering::Relaxed);
+        }
+        writer.ok()
+    }
+
+    fn try_start_reader(self: &Arc<Self>) -> io::Result<PipeWriter> {
+        let (reader, writer) = io::pipe()?;
+        let fd = writer.as_raw_fd();
+        let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+        if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let log = Arc::clone(self);
+        std::thread::Builder::new()
+            .name("prisena-worker-log".into())
+            .spawn(move || log.read_ready(reader))?;
+        Ok(writer)
+    }
+
+    fn read_ready(&self, mut reader: PipeReader) {
+        let mut marker = [0; READY.len()];
+        if reader.read_exact(&mut marker).is_err() || &marker != READY {
+            self.transport_unavailable.store(true, Ordering::Relaxed);
+            return;
+        }
+        self.record(WorkerLogEvent::Confined);
+        // This version accepts one observation. Any additional byte retires
+        // the optional pipe without allocating or affecting the Worker.
+        let mut extra = [0; 1];
+        if !reader
+            .read_exact(&mut extra)
+            .is_err_and(|error| error.kind() == io::ErrorKind::UnexpectedEof)
+        {
+            self.transport_unavailable.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+
+    use super::*;
+
+    #[test]
+    fn ring_bounds_and_never_waits_for_a_reader() {
+        let log = WorkerLog::new(1);
+        {
+            let _reader = log.ring.lock().unwrap();
+            // This would deadlock on a blocking producer.
+            log.record(WorkerLogEvent::Confined);
+        }
+        for _ in 0..MAX_RECORDS + 9 {
+            log.record(WorkerLogEvent::Started);
+        }
+        let result = log.snapshot();
+        assert_eq!(result.records.len(), MAX_RECORDS);
+        assert_eq!(result.records.first().unwrap().sequence, 10);
+        assert_eq!(result.records.last().unwrap().sequence, 521);
+        assert_eq!(result.lost_records, 10);
+    }
+
+    #[test]
+    fn reader_observes_only_the_fixed_marker_and_never_stores_extra_bytes() {
+        for (data, observed, unavailable) in [
+            (b"ready\n".as_slice(), true, false),
+            (b"ready\n\x1b\xff", true, true),
+            (b"\xff\xff\xff\xff\xff\xff", false, true),
+            (b"read", false, true),
+        ] {
+            let log = WorkerLog::new(4);
+            let (reader, mut writer) = io::pipe().unwrap();
+            writer.write_all(data).unwrap();
+            drop(writer);
+            log.read_ready(reader);
+            let snapshot = log.snapshot();
+            assert_eq!(snapshot.attempt, 4);
+            assert_eq!(snapshot.records.len(), usize::from(observed));
+            assert_eq!(snapshot.transport_unavailable, unavailable);
+        }
+    }
+
+    #[test]
+    fn retired_attempts_expire_from_their_actual_end() {
+        let log = WorkerLog::new(2);
+        assert!(!log.expired());
+        let old = Instant::now() - RETENTION - Duration::from_secs(1);
+        log.ended.set(old).unwrap();
+        log.end();
+        assert!(log.expired());
+    }
+}

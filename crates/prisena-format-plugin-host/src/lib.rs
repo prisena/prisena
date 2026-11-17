@@ -33,6 +33,9 @@ pub use streaming_diagnostics::{
     set_worker_diagnostic_capture,
 };
 mod validation;
+mod worker_log;
+
+pub use worker_log::{WorkerExit, WorkerLogEvent, WorkerLogRecord, WorkerLogSnapshot};
 
 pub use availability::{
     AvailabilityError, AvailabilityErrorCode, FormatCapabilitySupervisor, PluginOpener,

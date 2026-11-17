@@ -35,7 +35,7 @@ use prisena_format_plugin_contract::{
 };
 use prisena_format_plugin_host::{
     FormatCapabilitySupervisor, HostJobRequest, ReadyWorker, RecognitionOutcome, RecognitionRoot,
-    describe_worker_binary,
+    WorkerExit, WorkerLogEvent, describe_worker_binary,
 };
 
 use super::*;
@@ -792,6 +792,31 @@ fn spawned_worker_loss_fences_its_epoch_and_retry_rebinds_nothing() {
     let children = worker_children(&worker_binary());
     assert_eq!(children.len(), 1, "one process per started plugin");
     let lost_scratch = scratch_of(children[0]);
+    let spawned = hosted.spawned();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let opened_log = loop {
+        let log = spawned
+            .supervisor
+            .worker_log_snapshot(&spawned.entry_reference, None)
+            .unwrap()
+            .unwrap();
+        if log
+            .records
+            .iter()
+            .any(|record| record.event == WorkerLogEvent::Confined)
+        {
+            break log;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the paired confined Worker must write its readiness record"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(
+        opened_log.epoch_reference.as_deref(),
+        Some(spawned.epoch_reference.as_str())
+    );
 
     // An abrupt exit, as a crash would end it.
     assert_eq!(unsafe { libc::kill(children[0], libc::SIGKILL) }, 0);
@@ -801,6 +826,19 @@ fn spawned_worker_loss_fences_its_epoch_and_retry_rebinds_nothing() {
     });
     assert!(failed.epoch_reference.is_none());
     assert!(!hosted.connection.is_live());
+    let lost_log = hosted
+        .spawned()
+        .supervisor
+        .worker_log_snapshot(&failed.entry_reference, Some(opened_log.attempt))
+        .unwrap()
+        .unwrap();
+    assert!(lost_log.records.iter().any(|record| matches!(
+        record.event,
+        WorkerLogEvent::Exited {
+            exit: WorkerExit::Signal(libc::SIGKILL),
+            ..
+        }
+    )));
     assert!(
         !hosted
             .connection
@@ -846,6 +884,18 @@ fn spawned_worker_loss_fences_its_epoch_and_retry_rebinds_nothing() {
     let ready = acquire(&spawned.supervisor, &spawned.open_operation);
     assert_eq!(ready.entry_reference, spawned.entry_reference);
     assert_ne!(ready.epoch_reference, spawned.epoch_reference);
+    let replacement_log = spawned
+        .supervisor
+        .worker_log_snapshot(&ready.entry_reference, None)
+        .unwrap()
+        .unwrap();
+    assert_ne!(replacement_log.attempt, opened_log.attempt);
+    let previous_log = spawned
+        .supervisor
+        .worker_log_snapshot(&ready.entry_reference, Some(opened_log.attempt))
+        .unwrap()
+        .unwrap();
+    assert_eq!(previous_log.epoch_reference, opened_log.epoch_reference);
     register(&hosted._process, &ready);
     hosted.connection = Arc::clone(&ready.connection);
     let replacement = worker_children(&worker_binary());

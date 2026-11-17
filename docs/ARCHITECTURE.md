@@ -615,6 +615,10 @@ is no TCP listener, socket-path discovery or runtime reconnect. Beside the
 startup stream and those two lanes the Worker inherits a Unix datagram
 socket, which carries the source descriptors the Host opens for local Opens
 ([ADR-0165](decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md)).
+The supervisor also owns the native Worker Log for each launch attempt and
+retains the process reaper's observed exit. The optional one-way startup log
+pipe is separate from the Worker control, bulk, source and performance lanes.
+See [the native lifecycle](PLUGINS.md#start-hello-and-epochs).
 
 Prepared Jobs hold their source/output descriptors locally and bind to the
 original connection. One Submit takes the rights, finishes local/staged/channel

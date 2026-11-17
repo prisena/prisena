@@ -12,7 +12,7 @@
 
 use std::collections::BTreeSet;
 use std::ffi::CString;
-use std::io::{self, Read, Write};
+use std::io::{self, PipeWriter, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::{UnixDatagram, UnixStream};
@@ -31,6 +31,7 @@ use prisena_format_plugin_contract::{
 
 use crate::description::{BuildMismatch, DescribedPlugin};
 use crate::scratch_directory::ScratchDirectory;
+use crate::worker_log::{WorkerExit, WorkerLog, WorkerLogEvent};
 use crate::{WorkerConnection, WorkerConnectionConfig, WorkerConnectionError};
 
 static NEXT_PROCESS_EPOCH: AtomicU64 = AtomicU64::new(1);
@@ -42,6 +43,7 @@ const CHILD_OPERATION_DATA_FD: libc::c_int = 200;
 const CHILD_DESCRIPTOR_LANE_FD: libc::c_int = 201;
 const CHILD_DIAGNOSTIC_FD: libc::c_int = 202;
 const CHILD_SCRATCH_FD: libc::c_int = 203;
+const CHILD_WORKER_LOG_FD: libc::c_int = 204;
 
 /// Why one start attempt failed: a bounded diagnostic for the capability
 /// directory and a human-readable line for the Host's log.
@@ -182,6 +184,7 @@ impl Drop for StartedWorker {
 pub(crate) fn start_worker(
     executable: &Path,
     plugin: &DescribedPlugin,
+    log: &Arc<WorkerLog>,
 ) -> Result<StartedWorker, StartFailure> {
     let launch = |detail: &str| {
         StartFailure::new(
@@ -225,7 +228,8 @@ pub(crate) fn start_worker(
     let diagnostic_generation = crate::streaming_diagnostics::bootstrap_generation();
     let mut diagnostic_startup = Vec::with_capacity(2);
     let spawn_start = (diagnostic_generation != 0).then(prisena_worker_diagnostics::monotonic_ns);
-    let process = spawn_worker(
+    let child_log = log.start_reader();
+    let mut process = spawn_worker(
         executable,
         &plugin.plugin_id,
         [
@@ -235,13 +239,17 @@ pub(crate) fn start_worker(
         ],
         &child_descriptor_lane,
         scratch,
-        diagnostic_pair
-            .as_ref()
-            .filter(|_| diagnostic_endpoint.is_some())
-            .map(|(_, child)| (child, diagnostic_generation)),
+        OptionalLanes {
+            diagnostics: diagnostic_pair
+                .as_ref()
+                .filter(|_| diagnostic_endpoint.is_some())
+                .map(|(_, child)| (child, diagnostic_generation)),
+            log: child_log.as_ref(),
+        },
         connection_epoch,
     )
     .map_err(|error| launch(&error.to_string()))?;
+    process.log = Some(Arc::clone(log));
     if let Some(start) = spawn_start {
         diagnostic_startup.push((
             crate::streaming_diagnostics::NativeStartupStage::PosixSpawn,
@@ -254,8 +262,8 @@ pub(crate) fn start_worker(
         child_operation_control,
         child_operation_data,
         child_descriptor_lane,
+        child_log,
     ));
-    let mut process = process;
     let mut control = control;
     if let Err(failure) = exchange_hello(&mut control, &request, plugin, deadline) {
         process.kill_group_and_reap();
@@ -416,6 +424,9 @@ struct ProcessHandle {
     pid: Option<libc::pid_t>,
     process_group: Option<libc::pid_t>,
     scratch: Option<ScratchDirectory>,
+    wait_status: Option<libc::c_int>,
+    log: Option<Arc<WorkerLog>>,
+    host_kill_requested: bool,
 }
 
 impl ProcessHandle {
@@ -428,16 +439,15 @@ impl ProcessHandle {
 
     fn try_wait(&mut self) -> io::Result<Option<libc::c_int>> {
         let Some(pid) = self.pid else {
-            return Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                "worker was already reaped",
-            ));
+            return self.wait_status.map(Some).ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, "worker exit was not observed")
+            });
         };
         let mut status = 0;
         loop {
             let result = unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) };
             if result == pid {
-                self.pid = None;
+                self.observe_exit(status);
                 return Ok(Some(status));
             }
             if result == 0 {
@@ -473,22 +483,23 @@ impl ProcessHandle {
     }
 
     fn kill_group_and_reap(&mut self) {
-        if let Some(process_group) = self.process_group
-            && unsafe { libc::kill(-process_group, libc::SIGKILL) } < 0
-        {
-            let error = io::Error::last_os_error();
-            if error.raw_os_error() != Some(libc::ESRCH) {
-                let _ = error;
-            }
+        if self.pid.is_some() {
+            // Prefer an exit already observable before the cleanup signal.
+            let _ = self.try_wait();
+        }
+        if let Some(process_group) = self.process_group {
+            let requested = unsafe { libc::kill(-process_group, libc::SIGKILL) } == 0;
+            self.host_kill_requested |= self.pid.is_some() && requested;
         }
         if let Some(pid) = self.pid {
             let mut status = 0;
             loop {
                 let result = unsafe { libc::waitpid(pid, &mut status, 0) };
-                if result == pid
-                    || (result < 0
-                        && io::Error::last_os_error().raw_os_error() == Some(libc::ECHILD))
-                {
+                if result == pid {
+                    self.observe_exit(status);
+                    break;
+                }
+                if result < 0 && io::Error::last_os_error().raw_os_error() == Some(libc::ECHILD) {
                     self.pid = None;
                     break;
                 }
@@ -499,6 +510,17 @@ impl ProcessHandle {
         }
         if let Err(error) = self.cleanup_scratch() {
             eprintln!("prisena format worker: reaped scratch cleanup incomplete ({error})");
+        }
+    }
+
+    fn observe_exit(&mut self, status: libc::c_int) {
+        self.pid = None;
+        self.wait_status = Some(status);
+        if let (Some(log), Some(exit)) = (&self.log, WorkerExit::from_wait_status(status)) {
+            log.record(WorkerLogEvent::Exited {
+                exit,
+                host_kill_requested: self.host_kill_requested,
+            });
         }
     }
 
@@ -532,6 +554,9 @@ impl ProcessHandle {
 impl Drop for ProcessHandle {
     fn drop(&mut self) {
         self.kill_group_and_reap();
+        if let Some(log) = &self.log {
+            log.end();
+        }
     }
 }
 
@@ -550,6 +575,13 @@ impl SpawnFileActions {
         Ok(Self {
             value: unsafe { value.assume_init() },
         })
+    }
+
+    fn inherit(&mut self, source: libc::c_int, target: libc::c_int) -> io::Result<()> {
+        spawn_result(unsafe {
+            libc::posix_spawn_file_actions_adddup2(&mut self.value, source, target)
+        })?;
+        spawn_result(unsafe { libc::posix_spawn_file_actions_addclose(&mut self.value, source) })
     }
 }
 
@@ -579,22 +611,27 @@ impl Drop for SpawnAttributes {
     }
 }
 
-/// Spawn `<executable> --plugin <id>` in its own process group with an empty
-/// environment, `/` as working directory, `/dev/null` standard streams and
-/// the three inherited Unix streams, descriptor lane and exact Host-owned
-/// scratch directory at fixed descriptor numbers.
+#[derive(Clone, Copy, Default)]
+struct OptionalLanes<'a> {
+    diagnostics: Option<(&'a UnixDatagram, u64)>,
+    log: Option<&'a PipeWriter>,
+}
+
+/// Spawn a plugin in its own process group with an empty environment, `/` as
+/// working directory and `/dev/null` standard streams. Give it the mandatory
+/// Host-owned lanes and scratch directory at fixed descriptor numbers.
 fn spawn_worker(
     path: &Path,
     plugin_id: &str,
     child_streams: [&UnixStream; 3],
     child_descriptor_lane: &UnixDatagram,
     mut scratch: ScratchDirectory,
-    child_diagnostics: Option<(&UnixDatagram, u64)>,
+    optional: OptionalLanes<'_>,
     connection_epoch: u64,
 ) -> io::Result<ProcessHandle> {
     let [child_control, child_operation_control, child_operation_data] = child_streams;
     // All sources live above every fixed target before actions overwrite any FD.
-    // Otherwise a parent source at 198..203 can alias a different authority lane.
+    // Otherwise a parent source in that range can alias another child lane.
     let sources = [
         child_control.as_raw_fd(),
         child_operation_control.as_raw_fd(),
@@ -604,10 +641,13 @@ fn spawn_worker(
     ]
     .map(duplicate_spawn_source);
     let sources = sources.into_iter().collect::<io::Result<Vec<_>>>()?;
-    let diagnostic_generation = child_diagnostics.map_or(0, |(_, generation)| generation);
-    let diagnostic_source =
-        child_diagnostics.and_then(|(socket, _)| duplicate_spawn_source(socket.as_raw_fd()).ok());
-    let child_diagnostics = diagnostic_source.as_ref();
+    let diagnostic_generation = optional.diagnostics.map_or(0, |(_, generation)| generation);
+    let diagnostic_source = optional
+        .diagnostics
+        .and_then(|(socket, _)| duplicate_spawn_source(socket.as_raw_fd()).ok());
+    let log_source = optional
+        .log
+        .and_then(|pipe| duplicate_spawn_source(pipe.as_raw_fd()).ok());
     let executable = CString::new(path.as_os_str().as_bytes())
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "worker path contains NUL"))?;
     let mut arguments = [
@@ -630,12 +670,18 @@ fn spawn_worker(
     ]
     .into_iter()
     .collect::<Vec<_>>();
-    if child_diagnostics.is_some() {
+    if diagnostic_source.is_some() {
         arguments.extend([
             CString::new("--diagnostic-fd"),
             CString::new(CHILD_DIAGNOSTIC_FD.to_string()),
             CString::new("--diagnostic-generation"),
             CString::new(diagnostic_generation.to_string()),
+        ]);
+    }
+    if log_source.is_some() {
+        arguments.extend([
+            CString::new("--worker-log-fd"),
+            CString::new(CHILD_WORKER_LOG_FD.to_string()),
         ]);
     }
     let arguments = arguments
@@ -667,38 +713,37 @@ fn spawn_worker(
         (sources[3].as_raw_fd(), CHILD_DESCRIPTOR_LANE_FD),
         (sources[4].as_raw_fd(), CHILD_SCRATCH_FD),
     ] {
-        spawn_result(unsafe {
-            libc::posix_spawn_file_actions_adddup2(&mut actions.value, socket, target)
-        })?;
-        if socket != target {
-            spawn_result(unsafe {
-                libc::posix_spawn_file_actions_addclose(&mut actions.value, socket)
-            })?;
-        }
+        actions.inherit(socket, target)?;
     }
-    if let Some(socket) = child_diagnostics {
-        // Failure rebuilding the spawn without optional diagnostics cannot
-        // affect the five mandatory descriptor actions.
-        let mut result = unsafe {
-            libc::posix_spawn_file_actions_adddup2(
-                &mut actions.value,
-                socket.as_raw_fd(),
-                CHILD_DIAGNOSTIC_FD,
-            )
-        };
-        if result == 0 {
-            result = unsafe {
-                libc::posix_spawn_file_actions_addclose(&mut actions.value, socket.as_raw_fd())
-            };
-        }
-        if result != 0 {
+    for (source, target, fallback) in [
+        (
+            diagnostic_source.as_ref(),
+            CHILD_DIAGNOSTIC_FD,
+            OptionalLanes {
+                diagnostics: None,
+                ..optional
+            },
+        ),
+        (
+            log_source.as_ref(),
+            CHILD_WORKER_LOG_FD,
+            OptionalLanes {
+                log: None,
+                ..optional
+            },
+        ),
+    ] {
+        if let Some(source) = source
+            && actions.inherit(source.as_raw_fd(), target).is_err()
+        {
+            // Rebuild the actions without the failed optional lane.
             return spawn_worker(
                 path,
                 plugin_id,
                 child_streams,
                 child_descriptor_lane,
                 scratch,
-                None,
+                fallback,
                 connection_epoch,
             );
         }
@@ -737,11 +782,14 @@ fn spawn_worker(
         pid: Some(pid),
         process_group: Some(pid),
         scratch: Some(scratch),
+        wait_status: None,
+        log: None,
+        host_kill_requested: false,
     })
 }
 
 fn duplicate_spawn_source(fd: libc::c_int) -> io::Result<OwnedFd> {
-    let fd = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, CHILD_SCRATCH_FD + 1) };
+    let fd = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, CHILD_WORKER_LOG_FD + 1) };
     if fd < 0 {
         Err(io::Error::last_os_error())
     } else {
@@ -1153,7 +1201,8 @@ mod tests {
     fn a_missing_executable_is_a_retryable_launch_failure_naming_the_path() {
         let tree = tempfile::tempdir().unwrap();
         let executable = tree.path().join("prisena-default-worker");
-        let Err(failure) = start_worker(&executable, &described_plugin("parquet")) else {
+        let log = Arc::new(WorkerLog::new(1));
+        let Err(failure) = start_worker(&executable, &described_plugin("parquet"), &log) else {
             panic!("a missing executable cannot start");
         };
         assert_eq!(
@@ -1208,6 +1257,9 @@ mod tests {
             pid: Some(pid),
             process_group: Some(pid),
             scratch: Some(scratch),
+            wait_status: None,
+            log: None,
+            host_kill_requested: false,
         }
     }
 
@@ -1224,6 +1276,8 @@ mod tests {
             }
             assert!(process.cleanup_scratch().is_err());
             assert!(path.join("nested/private-data").exists());
+            let log = Arc::new(WorkerLog::new(1));
+            process.log = Some(Arc::clone(&log));
             if wait {
                 process.kill_group_and_reap();
             } else {
@@ -1232,6 +1286,20 @@ mod tests {
             }
             assert!(!path.exists());
             assert!(process.scratch.is_none());
+            let exited = process.try_wait().unwrap().unwrap();
+            assert_eq!(process.try_wait().unwrap(), Some(exited));
+            assert_eq!(log.snapshot().records.len(), 1);
+            assert_eq!(
+                log.snapshot().records[0].event,
+                WorkerLogEvent::Exited {
+                    exit: if wait {
+                        WorkerExit::Signal(libc::SIGKILL)
+                    } else {
+                        WorkerExit::Status(0)
+                    },
+                    host_kill_requested: wait,
+                }
+            );
         }
     }
 
@@ -1251,7 +1319,7 @@ mod tests {
                 [&startup, &control, &data],
                 &descriptors,
                 scratch,
-                None,
+                OptionalLanes::default(),
                 1,
             ) {
                 Ok(mut process) => {

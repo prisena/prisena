@@ -822,6 +822,10 @@ and copies every declared sidecar on every Cargo build; a base declaration
 would break `cargo check`/`test` on a fresh checkout and overwrite the debug
 Worker. The PATH, a plugin directory and renderer input are never searched.
 
+Rebuild both executables after changing the private launch arguments.
+The Host passes optional Worker Log FD 204 to the paired Worker. Older
+Workers that lack this argument reject that launch before Hello.
+
 ## Build identity
 
 `crates/prisena-format-plugin-contract/build.rs` computes `PRISENA_BUILD_ID`:

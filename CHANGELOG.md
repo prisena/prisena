@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Record confinement, launch failures and observed exits in a Host-owned
+  Worker Log. A full or disconnected log pipe cannot block Worker startup.
+
 - Record the local Worker failure diagnostics decision and stage the plugin
   authoring work in the
   [delivery plan](docs/DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md).

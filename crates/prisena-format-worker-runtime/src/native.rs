@@ -4,6 +4,7 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::FileTypeExt;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::{UnixDatagram, UnixStream};
 use std::path::{Component, Path, PathBuf};
@@ -24,6 +25,7 @@ use crate::{FormatWorkerAdapter, GrpcWorkerRuntime, GrpcWorkerRuntimeConfig, Job
 use prisena_format_plugin_contract::OperationAuthorityKindV1;
 
 const MIN_INHERITED_FD: i32 = 3;
+const WORKER_LOG_FD: i32 = 204;
 
 /// The one plugin a Worker process serves, selected by `--plugin <id>` among
 /// the plugins compiled into the binary (ADR-0155).
@@ -78,6 +80,7 @@ pub fn run_native_worker_process(
     validate_config(&config)?;
     validate_process_envelope()?;
     let descriptors = parse_descriptors(descriptor_arguments)?;
+    let log = descriptors.worker_log.and_then(prepare_log_writer);
     let diagnostics = descriptors.diagnostics.and_then(|fd| {
         let socket = unsafe { UnixDatagram::from_raw_fd(fd) };
         (set_close_on_exec(fd).is_ok()
@@ -107,6 +110,9 @@ pub fn run_native_worker_process(
     if let Some(socket) = &diagnostics {
         inherited.push(socket.as_raw_fd());
     }
+    if let Some(pipe) = &log {
+        inherited.push(pipe.as_raw_fd());
+    }
     reject_unexpected_inherited_fds(&inherited)?;
     // From here the process reaches nothing but its descriptors, its own
     // scratch directory and the system's base services (ADR-0167).
@@ -118,6 +124,11 @@ pub fn run_native_worker_process(
         scratch: Some(scratch.clone()),
     })
     .map_err(|_| NativeWorkerProcessError::new("confinementUnavailable", "sandbox"))?;
+    if let Some(mut log) = log {
+        // One short atomic nonblocking write on the dedicated pipe.
+        // An unavailable Host reader cannot affect Hello or business lanes.
+        let _ = log.write(b"ready\n");
+    }
     let sandbox_end = sandbox_start.map(|_| prisena_worker_diagnostics::monotonic_ns());
     // Starting the private thread after confinement proves all replies are
     // from the confined Worker. Optional failure is diagnostic-only.
@@ -247,6 +258,7 @@ struct Descriptors {
     connection_epoch: u64,
     diagnostics: Option<i32>,
     diagnostic_generation: u64,
+    worker_log: Option<i32>,
 }
 
 fn parse_descriptors(
@@ -267,7 +279,7 @@ fn parse_descriptors(
         })
         .collect::<Option<Vec<_>>>()
         .ok_or_else(|| NativeWorkerProcessError::new("invalidArguments", "encoding"))?;
-    if !matches!(text.len(), 14 | 18)
+    if text.len() < 14
         || text[0] != "--startup-fd"
         || text[2] != "--operation-control-fd"
         || text[4] != "--operation-data-fd"
@@ -286,6 +298,34 @@ fn parse_descriptors(
             .filter(|value| (MIN_INHERITED_FD..descriptor_limit).contains(value))
             .ok_or_else(|| NativeWorkerProcessError::new("invalidArguments", "descriptor"))
     };
+    let (diagnostics, diagnostic_generation, tail) = match &text[14..] {
+        [
+            "--diagnostic-fd",
+            "202",
+            "--diagnostic-generation",
+            generation,
+            tail @ ..,
+        ] => (
+            Some(descriptor(15)?),
+            generation.parse().map_err(|_| {
+                NativeWorkerProcessError::new("invalidArguments", "diagnostic-generation")
+            })?,
+            tail,
+        ),
+        tail => (None, 0, tail),
+    };
+    let worker_log = match tail {
+        [] => None,
+        ["--worker-log-fd", _] if descriptor(text.len() - 1)? == WORKER_LOG_FD => {
+            Some(WORKER_LOG_FD)
+        }
+        _ => {
+            return Err(NativeWorkerProcessError::new(
+                "invalidArguments",
+                "optional-lanes",
+            ));
+        }
+    };
     let parsed = Descriptors {
         startup: descriptor(1)?,
         operation_control: descriptor(3)?,
@@ -293,27 +333,9 @@ fn parse_descriptors(
         descriptor_lane: descriptor(7)?,
         scratch: descriptor(11)?,
         scratch_path: PathBuf::from(&arguments[13]),
-        diagnostics: if text.len() == 18 {
-            if text[14] != "--diagnostic-fd"
-                || text[15] != "202"
-                || text[16] != "--diagnostic-generation"
-            {
-                return Err(NativeWorkerProcessError::new(
-                    "invalidArguments",
-                    "diagnostic",
-                ));
-            }
-            Some(descriptor(15)?)
-        } else {
-            None
-        },
-        diagnostic_generation: if text.len() == 18 {
-            text[17].parse::<u64>().map_err(|_| {
-                NativeWorkerProcessError::new("invalidArguments", "diagnostic-generation")
-            })?
-        } else {
-            0
-        },
+        diagnostics,
+        diagnostic_generation,
+        worker_log,
         connection_epoch: text[9]
             .parse::<u64>()
             .ok()
@@ -330,6 +352,9 @@ fn parse_descriptors(
     if let Some(fd) = parsed.diagnostics {
         unique.push(fd);
     }
+    if let Some(fd) = parsed.worker_log {
+        unique.push(fd);
+    }
     let expected = unique.len();
     if unique.into_iter().collect::<BTreeSet<_>>().len() != expected {
         return Err(NativeWorkerProcessError::new(
@@ -338,6 +363,31 @@ fn parse_descriptors(
         ));
     }
     Ok(parsed)
+}
+
+fn prepare_log_writer(fd: i32) -> Option<File> {
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    if flags < 0 {
+        return None;
+    }
+    // Only the exact distinct optional launch descriptor can reach this call.
+    let file = unsafe { File::from_raw_fd(fd) };
+    if flags & libc::O_ACCMODE != libc::O_WRONLY
+        || flags & libc::O_NONBLOCK == 0
+        || set_close_on_exec(fd).is_err()
+        || !file.metadata().ok()?.file_type().is_fifo()
+    {
+        return None;
+    }
+    #[cfg(target_vendor = "apple")]
+    {
+        // macOS sys/fcntl.h: suppress SIGPIPE on this descriptor's EPIPE.
+        const F_SETNOSIGPIPE: libc::c_int = 73;
+        if unsafe { libc::fcntl(fd, F_SETNOSIGPIPE, 1) } < 0 {
+            return None;
+        }
+    }
+    Some(file)
 }
 
 fn validate_process_envelope() -> Result<(), NativeWorkerProcessError> {
@@ -712,7 +762,77 @@ mod tests {
                 connection_epoch: 7,
                 diagnostics: None,
                 diagnostic_generation: 0,
+                worker_log: None,
             }
+        );
+    }
+
+    #[test]
+    fn log_descriptor_is_optional_and_disjoint_from_performance() {
+        let required = [
+            "--startup-fd",
+            "198",
+            "--operation-control-fd",
+            "199",
+            "--operation-data-fd",
+            "200",
+            "--descriptor-fd",
+            "201",
+            "--connection-epoch",
+            "1",
+            "--scratch-fd",
+            "203",
+            "--scratch-path",
+            "/private/tmp/prisena-worker-test",
+        ];
+        let parse = |suffix: &[&str]| {
+            parse_descriptors(
+                required
+                    .into_iter()
+                    .chain(suffix.iter().copied())
+                    .map(Into::into)
+                    .collect(),
+            )
+        };
+        let performance = ["--diagnostic-fd", "202", "--diagnostic-generation", "5"];
+        let log = ["--worker-log-fd", "204"];
+        assert_eq!(parse(&log).unwrap().worker_log, Some(204));
+        assert_eq!(parse(&performance).unwrap().worker_log, None);
+        let both = parse(&[performance.as_slice(), log.as_slice()].concat()).unwrap();
+        assert_eq!(both.diagnostics, Some(202));
+        assert_eq!(both.diagnostic_generation, 5);
+        assert_eq!(both.worker_log, Some(204));
+        for invalid in [
+            vec!["--worker-log-fd"],
+            vec!["--worker-log-fd", "203"],
+            vec!["--worker-log-fd", "204", "--worker-log-fd", "204"],
+        ] {
+            assert!(parse(&invalid).is_err());
+        }
+    }
+
+    #[cfg(target_vendor = "apple")]
+    #[test]
+    fn log_writer_does_not_wait_for_capacity_or_raise_sigpipe() {
+        use std::os::fd::IntoRawFd;
+        let (reader, writer) = io::pipe().unwrap();
+        let fd = writer.as_raw_fd();
+        let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+        assert!(flags >= 0);
+        assert_eq!(
+            unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) },
+            0
+        );
+        let mut writer = prepare_log_writer(writer.into_raw_fd()).unwrap();
+        let bytes = [0; 512];
+        let error = (0..4096)
+            .find_map(|_| writer.write(&bytes).err())
+            .expect("bounded pipe must fill without a reader");
+        assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+        drop(reader);
+        assert_eq!(
+            writer.write(b"ready\n").unwrap_err().kind(),
+            io::ErrorKind::BrokenPipe
         );
     }
 

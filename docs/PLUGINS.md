@@ -3074,7 +3074,12 @@ process group, an empty environment, `/` as working directory and `/dev/null`
 standard streams; the Worker refuses any other environment, working directory
 or inherited descriptor. Enabled diagnostics additionally supplies
 `--diagnostic-fd 202 --diagnostic-generation <n>`; FD 202 remains optional and
-distinct from mandatory scratch FD 203. On the startup stream the Host sends its build
+distinct from mandatory scratch FD 203. Worker Log startup evidence uses the
+optional `--worker-log-fd 204`. FD 204 is the nonblocking write end of an
+anonymous pipe. The Worker confirms confinement with one fixed `ready`
+record and closes its end. The Host accepts only that record on this version
+of the log pipe. FD 202 remains the separate data-free performance lane.
+On the startup stream the Host sends its build
 identity, protocol version, plugin id, a fresh 32-byte nonce and a process
 epoch; the Worker always answers with its own identity, protocol, plugin,
 provider, operation catalog and the echoed nonce and epoch, and exits without
@@ -3624,8 +3629,20 @@ Application exit enters `stopping` and fences new start, Job and Retry work.
 Each started Worker's lane shutdown cancels every unfinished Job and waits up
 to the largest frozen cancel-drain budget; the Host then sends Shutdown on
 the startup stream, and a Worker that has not stopped cleanly within a 2 s
-grace has its process group killed and the child reaped. With the developer
-opt-in `PRISENA_TRACE_PLUGIN_PERF`, bounded timing records (no values, SQL or
+grace has its process group killed and the child reaped.
+
+The Host keeps bounded Worker Log lifecycle records by launch attempt
+([ADR-0294](decisions/0294-own-local-worker-failure-diagnostics.md)). A
+verified start attaches the exact Worker Epoch to that attempt. The log
+records launch failures, loss of process or lane, and the exit code or
+signal actually reaped. It records when the Host requested a cleanup signal
+before reaping. A missing status remains missing. The current and previous
+attempt each retain at most 512 fixed-form records. Ended attempts are
+inaccessible after 15 minutes and are released when next consulted or
+replaced. Reading the log cannot delay supervision. The log has a native
+snapshot interface at this stage.
+
+With the developer opt-in `PRISENA_TRACE_PLUGIN_PERF`, bounded timing records (no values, SQL or
 paths) cover the WebView stages
 (`dispatch`, `jobEvents`, `firstJobReading`, `terminalObserved`,
 `resultBridge`, decode, `ack`, cancellation, render), the native ones
