@@ -12,6 +12,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Check one plugin's native sources and Host tests with
+  `bun run default-worker:check --plugin <id>`. Changes outside the plugin's
+  native code and Host tests select the full Worker matrix.
+
 - Generate Worker test registration from plugin-owned Host test entries.
   CSV owns its Document tests and operation conformance cases.
 

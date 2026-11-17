@@ -312,11 +312,28 @@ check) and an OSV query of every added or changed package.
 | `bun run plugin -- open <path>` | Build the selected Worker and run a local Session through the Host from the terminal. See the [plugin CLI](PLUGINS.md#run-a-plugin-from-the-terminal) |
 | `bun run format-host:check` | `cargo tree` proof that the Host reaches no engine, format, Worker runtime or helper on both macOS targets, and the schema export nothing beyond the Host's packages and the plugins' wire crates |
 | `bun run default-worker:check` | Worker feature surface, leaf closures and feature-selection tests/Clippy, alongside the standard workspace checks |
+| `bun run default-worker:check --plugin <id>` | Four Query/Generate combinations for a single plugin's native source and Host-path tests, including the SDK and native crate checks |
 | `bun run failure-causes:check` | Parse first-party plugin and Worker-boundary Rust and compare recognized dropped causes with individual reviewed exceptions |
 | `bun run orc-source:check` | Read-only verification of the maintained ORC snapshot, immutable published archive, complete inventory and exact patch; requires Python 3 and the original Cargo archive (cached or passed with `--archive`) |
 | `bun run avro-source:check` | Read-only verification of the inventoried Arrow Avro source against its immutable published archive and exact patch |
 | `bun run wire:write` | Export `schemas/*.schema.json` from the Rust wire types (`cargo run -p prisena-schemas -- write`), then render `src/generated/wire/` (`scripts/generate-types.ts write`) |
 | `bun run wire:check` | Render both steps in memory and fail on any drift from the checked-in files |
+
+### Worker checks for one plugin
+
+Use `bun run default-worker:check --plugin csv` while changing a single
+plugin's `native/src/` or `native/host_tests/`. The gate checks branch commits
+since the merge base with local `origin/main`, staged and unstaged edits and
+untracked files Git includes. A change outside those directories, a Cargo
+manifest or lockfile, generated Rust, or an unavailable comparison base
+selects the full matrix. The scoped graph check requires the selected native
+crate and excludes unselected native crates from production dependency edges.
+
+For final integration, run `bun run default-worker:check`. The full matrix
+adds the all-plugin production and development compositions. The latter
+exercises `developer-detail` with `query-test-controls`, Query and Generate.
+Format leaf tests, source and cohort checks, and native workflow verification
+remain governed by the [plugin guide](PLUGINS.md#checks) and each format's plan.
 
 ### Local unwind payment controls
 

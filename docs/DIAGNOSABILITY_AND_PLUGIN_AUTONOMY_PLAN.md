@@ -513,9 +513,20 @@ frontend build, the engine-free Host graph and the A6 gate also passed.
 
 ### B4: the development loop
 
-- `scripts/check-default-worker.sh --plugin <id>` runs the SDK's tests, that
-  plugin's native crate and its four selections; the default stays every
-  selection.
+#### B4a: checks for one plugin
+
+[#1010](https://github.com/prisena/prisena/issues/1010) adds the
+[single-plugin Worker gate](BUILD.md#worker-checks-for-one-plugin). Its
+normal dependency graphs preserve the generator and format leaf closures.
+The scoped production graph also checks the selected native crate's
+presence and rejects adapters for other declared plugins. The gate runs
+the SDK, the selected native crate's feature modes and the plugin's four
+Query/Generate combinations with tests and strict Clippy. Full integration
+retains all plugin selections and both combined configurations, including
+Developer Detail and Query test controls in the development configuration.
+
+#### B4b: development Worker restart
+
 - First record what works today: rebuild the Worker, end the plugin's
   process and Retry. The Build Identity covers only the contract crate, so
   an adapter-only rebuild should pass the Hello when the catalog is

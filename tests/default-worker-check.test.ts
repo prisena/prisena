@@ -1,0 +1,191 @@
+import { expect, test } from "bun:test";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
+const csvSelections = ["plugin-csv", "plugin-csv,query", "plugin-csv,generate", "plugin-csv,query,generate"];
+const tableSelections = csvSelections.map((features) => features.replace("plugin-csv", "plugin-table-probe"));
+const composed = "plugin-csv,plugin-table-probe,query,generate";
+const fullSelections = [...csvSelections, ...tableSelections, composed, `${composed},query-test-controls,developer-detail`];
+
+const cargoFixture = `#!/bin/bash
+set -eu
+printf '%s\\n' "$*" >> "$PRISENA_TEST_CARGO_LOG"
+case "$1" in
+  metadata) cat metadata.json ;;
+  tree)
+    shift
+    while [[ "$1" != --features ]]; do shift; done
+    case ",$2," in
+      *,plugin-csv,*) printf '%s\\n' 'prisena-plugin-csv v0.1.0' 'prisena-csv v0.1.0' ;;
+    esac
+    case ",$2," in
+      *,plugin-table-probe,*) printf '%s\\n' 'prisena-plugin-table-probe v0.1.0' 'prisena-table v0.1.0' ;;
+    esac
+    if [[ "$4" == normal,build && "\${PRISENA_TEST_GRAPH_LEAK:-}" == 1 ]]; then
+      printf '%s\\n' 'prisena-plugin-table-probe v0.1.0'
+    fi
+    ;;
+esac
+`;
+
+function workerSelections(commands: string[], verb: "test" | "clippy") {
+  return commands
+    .filter((command) => command.startsWith(`${verb} --locked -p prisena-default-worker `))
+    .map((command) => command.split("--features ")[1]!.split(" ")[0]);
+}
+
+function expectMatrix(commands: string[], selections: string[]) {
+  expect(workerSelections(commands, "test")).toEqual(selections);
+  expect(workerSelections(commands, "clippy")).toEqual(selections);
+}
+
+type Fixture = {
+  write: (path: string, value: string) => void;
+  git: (...args: string[]) => void;
+  run: (args: string[], env?: Record<string, string>) => { exitCode: number; stderr: string; commands: string[] };
+};
+
+function withFixture(check: (fixture: Fixture) => void) {
+  const directory = mkdtempSync(join(tmpdir(), "prisena worker check-"));
+  const root = join(directory, "repo");
+  const commandLog = join(directory, "cargo.log");
+  const fixtureEnv = { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
+
+  function git(...args: string[]) {
+    const result = Bun.spawnSync(["git", "-c", "user.name=Prisena Test", "-c", "user.email=test@example.invalid",
+      "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], { cwd: root, env: fixtureEnv });
+    if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+  }
+
+  function write(path: string, value: string) {
+    const output = join(root, path);
+    mkdirSync(dirname(output), { recursive: true });
+    writeFileSync(output, value);
+  }
+
+  function run(args: string[], env?: Record<string, string>) {
+    writeFileSync(commandLog, "");
+    const result = Bun.spawnSync(["/bin/bash", join(root, "scripts/check-default-worker.sh"), ...args], {
+      cwd: directory,
+      env: { ...fixtureEnv, ...env, PATH: `${join(root, "bin")}:/usr/bin:/bin`, PRISENA_TEST_CARGO_LOG: commandLog },
+    });
+    return {
+      exitCode: result.exitCode,
+      stderr: result.stderr.toString(),
+      commands: readFileSync(commandLog, "utf8").trim().split("\n").filter(Boolean),
+    };
+  }
+
+  try {
+    write("plugins/formats/csv/plugin.json", '{"id":"csv","formatId":"csv"}');
+    write("plugins/formats/table-probe/plugin.json", '{"id":"table-probe","formatId":"table"}');
+    write("plugins/formats/csv/native/src/lib.rs", "// CSV\n");
+    write("plugins/formats/csv/native/src/declaration.generated.rs", "// generated\n");
+    write("crates/prisena-plugin-sdk/src/lib.rs", "// shared SDK\n");
+    write("Cargo.lock", "# locked\n");
+    write(".gitignore", "/target/\n");
+    write("metadata.json", JSON.stringify({ packages: [
+      { name: "prisena-default-worker", features: {
+        default: ["lifecycle-test-adapter"], "lifecycle-test-adapter": [], "query-test-controls": [],
+        "developer-detail": ["prisena-format-worker-runtime/developer-detail"], query: [], generate: [],
+        "plugin-csv": ["dep:prisena-plugin-csv"], "plugin-table-probe": ["dep:prisena-plugin-table-probe"],
+      } },
+      { name: "prisena-plugin-csv", features: {} },
+      { name: "prisena-plugin-table-probe", features: { "test-support": [] } },
+      { name: "prisena-csv" },
+      { name: "prisena-table" },
+    ] }));
+    mkdirSync(join(root, "bin"));
+    writeFileSync(join(root, "bin/cargo"), cargoFixture, { mode: 0o755 });
+    mkdirSync(join(root, "scripts"));
+    copyFileSync(new URL("../scripts/check-default-worker.sh", import.meta.url), join(root, "scripts/check-default-worker.sh"));
+    git("init", "-q");
+    git("add", ".");
+    git("commit", "-qm", "fixture baseline");
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    check({ write, git, run });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+test("the default gate keeps every selection and the combined development coverage", () => withFixture(({ git, run }) => {
+  git("update-ref", "-d", "refs/remotes/origin/main");
+  const { exitCode, commands } = run([]);
+  expect(exitCode).toBe(0);
+  expectMatrix(commands, fullSelections);
+  expect(commands).toContain("test --locked -p prisena-generator --lib --no-default-features --features parquet-writer");
+}));
+
+test("plugin-owned Host tests and native edits use four Worker selections and their isolated libraries", () => withFixture(({ run, write }) => {
+  write("plugins/formats/csv/native/src/lib.rs", "// changed CSV\n");
+  write("plugins/formats/csv/native/host_tests/more cases.rs", "// untracked plugin test\n");
+  write("target/dependency.cache", "ignored\n");
+  const { exitCode, commands } = run(["--plugin", "csv"]);
+  expect(exitCode).toBe(0);
+  expectMatrix(commands, csvSelections);
+  expect(commands.filter((command) => command.includes("-p prisena-plugin-") && !command.startsWith("tree"))).toEqual([
+    "test --locked -p prisena-plugin-sdk --all-features",
+    "test --locked -p prisena-plugin-csv --no-default-features",
+    "clippy --locked -p prisena-plugin-csv --all-targets --no-default-features -- -D warnings",
+    "clippy --locked -p prisena-plugin-sdk --all-targets --all-features -- -D warnings",
+  ]);
+  expect(commands.some((command) => command.includes("-p prisena-generator"))).toBe(false);
+}));
+
+test("another declared plugin gets its native feature modes and four Worker selections", () => withFixture(({ run, git, write }) => {
+  write("plugins/formats/table-probe/native/src/lib.rs", "// table plugin\n");
+  git("add", "plugins/formats/table-probe/native/src/lib.rs");
+  git("commit", "-qm", "change table plugin only");
+  const { exitCode, commands } = run(["--plugin", "table-probe"]);
+  expect(exitCode).toBe(0);
+  expectMatrix(commands, tableSelections);
+  expect(commands.filter((command) => command.startsWith("test --locked -p prisena-plugin-table-probe "))).toEqual([
+    "test --locked -p prisena-plugin-table-probe --no-default-features",
+    "test --locked -p prisena-plugin-table-probe --all-features",
+  ]);
+  expect(commands).toContain("clippy --locked -p prisena-plugin-table-probe --all-targets --all-features -- -D warnings");
+}));
+
+test.each([
+  { path: "crates/prisena-plugin-sdk/src/lib.rs", state: "committed" },
+  { path: "Cargo.lock", state: "staged" },
+  { path: "plugins/formats/csv/native/src/declaration.generated.rs", state: "unstaged" },
+  { path: "build-configs/csv-development.json", state: "untracked" },
+  { path: "plugins/formats/table-probe/native/src/lib.rs", state: "untracked" },
+])("a $state change to $path uses the full gate", ({ path, state }) => withFixture(({ run, write, git }) => {
+  write(path, "changed\n");
+  if (state === "committed" || state === "staged") git("add", path);
+  if (state === "committed") git("commit", "-qm", "change shared SDK");
+  const { exitCode, commands, stderr } = run(["--plugin", "csv"]);
+  expect(exitCode).toBe(0);
+  expect(stderr).toContain(path);
+  expectMatrix(commands, fullSelections);
+}));
+
+test("a missing comparison base uses the full gate", () => withFixture(({ run, git }) => {
+  git("update-ref", "-d", "refs/remotes/origin/main");
+  const { exitCode, commands, stderr } = run(["--plugin", "csv"]);
+  expect(exitCode).toBe(0);
+  expect(stderr).toContain("Cannot determine the merge base");
+  expectMatrix(commands, fullSelections);
+}));
+
+test("an unknown plugin and an incomplete flag fail before Cargo", () => withFixture(({ run }) => {
+  const unknown = run(["--plugin", "other"]);
+  expect(unknown.exitCode).toBe(2);
+  expect(unknown.stderr).toContain("Unknown format plugin other");
+  expect(unknown.commands).toEqual([]);
+  const missing = run(["--plugin"]);
+  expect(missing.exitCode).toBe(2);
+  expect(missing.stderr).toContain("Usage:");
+  expect(missing.commands).toEqual([]);
+}));
+
+test("an unselected native crate in the scoped production graph fails the gate", () => withFixture(({ run }) => {
+  const { exitCode, stderr, commands } = run(["--plugin", "csv"], { PRISENA_TEST_GRAPH_LEAK: "1" });
+  expect(exitCode).toBe(1);
+  expect(stderr).toContain("unselected native crate prisena-plugin-table-probe");
+  expect(workerSelections(commands, "test")).toEqual([]);
+}));
