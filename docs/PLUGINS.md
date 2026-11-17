@@ -4002,12 +4002,12 @@ Channel-emulating host fake. On the Rust side, the host, runtime and contract
 crates unit-test description admission, Hello refusals, launch and Retry
 rules; `src-tauri/src/job_events.rs` drives the watch over the lifecycle test
 Worker (event order, a refused dispatch, forgetting each settled Job in a long
-session, unacknowledged results held); and `host_query_tests.rs` drives the
-real Parquet and CSV adapters through the Host API over an in-process gRPC
-runtime, from Open to a Page's detail read, rows windows and Query frames, and with
-`query-test-controls` the test controls (`default-worker:check` runs both
-feature sets). Each native crate's own tests (its Document pages, budgets and
-guards) and the SDK's run per crate; `default-worker:check` runs them with
+session, unacknowledged results held); and `host_query_tests.rs` and the
+registered plugin test modules drive compiled adapters through the Host API
+over an in-process gRPC runtime. They exercise Open, Page detail reads, rows
+windows and Query frames. `default-worker:check` exercises Query test controls
+in the combined development selection. Each native crate's Document pages,
+budgets and guards, and the SDK, have their own tests. The gate runs them with
 and without each crate's features (one pass for a crate with no features).
 These feature checks supplement the standard workspace tests and Clippy in
 [Local Acceptance](LOCAL_ACCEPTANCE.md#automated-gate); the Host graph gate

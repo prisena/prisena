@@ -12,6 +12,8 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Move Avro's Host-path tests and operation conformance cases into the plugin.
+
 - Check one plugin's native sources and Host tests with
   `bun run default-worker:check --plugin <id>`. Changes outside the plugin's
   native code and Host tests select the full Worker matrix.

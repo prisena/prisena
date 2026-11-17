@@ -42,10 +42,11 @@ pass, then start its dependent slice from the merged main branch.
 ## Interfaces and page design
 
 - Each declaration lives in `plugins/formats/<id>/plugin.json`; its native
-  crate uses `prisena-plugin-sdk`. Shared handwritten wiring is the Worker's
-  feature/dependency and operation-conformance fixtures. Registration is
-  generated. Add format-owned marks/copy and generated wire roots only when
-  the implementation actually needs them.
+  crate uses `prisena-plugin-sdk`. The Worker's feature and dependency entries
+  are handwritten. Avro owns its in-process Host tests and conformance fixtures
+  in [its native test directory](../plugins/formats/avro/native/host_tests/).
+  The generated Worker test entry registers them with the compiled adapter.
+  Add format-owned marks, copy and generated wire roots as needed.
 - Open publishes a complete admitted capture under explicit bounds or fails;
   retained projections read that capture without source I/O. Detail, Bytes
   and Preview are declared live reads. Large inventories use deferred pages,

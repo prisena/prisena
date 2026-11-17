@@ -68,10 +68,6 @@ mod generated_local_callback_tests;
 #[cfg(feature = "plugin-csv")]
 pub(crate) use generated_local_callback_tests::DefaultFunctions as GeneratedDefaultFunctions;
 
-#[cfg(feature = "plugin-avro")]
-#[path = "host_query_tests/avro_host_tests.rs"]
-mod avro_documents;
-
 #[cfg(feature = "plugin-delta")]
 #[path = "host_query_tests/delta_host_tests.rs"]
 mod delta_documents;
