@@ -40,6 +40,9 @@ use prisena_format_plugin_host::{
 
 use super::*;
 
+#[cfg(feature = "plugin-orc")]
+mod orc_failure_smoke;
+
 /// The Host supervision behind one spawned [`HostedPlugin`].
 pub(super) struct SpawnedWorker {
     pub(super) supervisor: FormatCapabilitySupervisor,

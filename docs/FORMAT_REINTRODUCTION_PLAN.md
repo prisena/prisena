@@ -310,6 +310,32 @@ the next PR. Do not treat the absence of GitHub checks as passing evidence.
   These are local development checks, not signing/distribution, remote access
   or default-product promotion.
 
+## ORC failure diagnostics
+
+The ORC adapter records the origin where Open maps the capture failure.
+The existing public metadata diagnostic explains malformed ORC content.
+For metadata source read or seek errors and out-of-scope Stream reads,
+the local development selection can carry a fixed Developer Detail.
+
+```sh
+PRISENA_BUILD_CONFIG=build-configs/orc-development.json bun run worker:build
+PRISENA_SMOKE_WORKER="$PWD/target/debug/prisena-default-worker" \
+  cargo test --locked -p prisena-default-worker --lib --no-default-features \
+  --features plugin-orc,query,developer-detail \
+  host_query_tests::spawned_worker::orc_failure_smoke::orc_reports_corrupt_open_and_out_of_scope_stream_reads \
+  -- --ignored --exact
+```
+
+The confined test opens a disposable four-byte ORC fixture with an invalid
+postscript length, then opens the tracked inspection fixture and requests
+a Stream outside its retained inventory. It checks each failure's code,
+subject, explanation and origin, and correlates both Worker Log records
+through their actual Epoch and owning Window Job.
+
+Verification on 2026-11-17 passed this paired ORC development test,
+27 ORC adapter unit tests, 50 ORC-selected Worker unit tests and both
+strict Clippy checks. The original ORC source inventory check passed.
+
 ## Completion on 2026-10-21
 
 P5/P6 merged in [PR #691](https://github.com/prisena/prisena/pull/691) as

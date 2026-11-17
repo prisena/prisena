@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Record ORC Open failures at the adapter's mapping site. Development
+  diagnostics explain metadata I/O refusals and out-of-scope Stream reads.
+
 - Check new cause-discarding sites during local verification and document
   tracing a failing operation from the Workbench to its Worker and Rust producer.
 

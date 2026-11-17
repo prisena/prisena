@@ -108,20 +108,23 @@ fn result(private_result: Vec<u8>) -> AdapterResult {
     }
 }
 
-fn parser_failure(message: String) -> AdapterFailure {
-    match message.as_str() {
+#[track_caller]
+fn parser_failure(message: &str) -> AdapterFailure {
+    match message {
         CANCELED => AdapterFailure::canceled(),
         DEADLINE => AdapterFailure::new("openDeadlineExceeded", "orc"),
-        message
-            if message.starts_with("Cannot read ORC metadata:")
-                || message.starts_with("Cannot seek ORC metadata:") =>
-        {
+        message if message.starts_with("Cannot read ORC metadata:") => {
             AdapterFailure::new("sourceReadFailed", "orc-metadata")
+                .with_static_developer_detail("The ORC metadata source read failed")
+        }
+        message if message.starts_with("Cannot seek ORC metadata:") => {
+            AdapterFailure::new("sourceReadFailed", "orc-metadata")
+                .with_static_developer_detail("The ORC metadata source seek failed")
         }
         // Leaf failures are public format-policy descriptions, never raw
         // filesystem, engine, path or credential diagnostics.
         _ => AdapterFailure::new("orcInspectionFailed", "metadata").with_diagnostic(
-            OperationDiagnosticV1::public_message(OperationFailureStage::Execution, &message),
+            OperationDiagnosticV1::public_message(OperationFailureStage::Execution, message),
         ),
     }
 }
@@ -132,7 +135,11 @@ impl OrcSession {
             .stripes
             .get(request.stripe as usize)
             .and_then(|stripe| stripe.streams.get(request.stream as usize))
-            .ok_or_else(|| AdapterFailure::new("unknownStream", "orc"))
+            .ok_or_else(|| {
+                AdapterFailure::new("unknownStream", "orc").with_static_developer_detail(
+                    "The requested Stripe or Stream is outside the retained ORC metadata",
+                )
+            })
     }
 
     /// Count owned capacities once, including the SDK descriptor/path
@@ -268,7 +275,7 @@ impl OrcFunctions for OrcAdapter {
         let OrcReadCapture {
             inspection,
             binding,
-        } = inspection.map_err(parser_failure)?;
+        } = inspection.map_err(|message| parser_failure(&message))?;
         context.admit_read_completion()?;
         context.report_timing(WorkerTimingStage::OpenRead, read_started.elapsed());
         let document_started = Instant::now();
