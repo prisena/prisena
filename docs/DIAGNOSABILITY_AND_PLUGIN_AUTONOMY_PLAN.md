@@ -567,6 +567,36 @@ The confined Avro diagnostic test, Arrow Avro source inventory, generated
 registration, all 2,529 Bun tests, frontend build, Host graph and A6 gate
 also passed.
 
+##### ORC
+
+The generated `plugin-orc` entry supplies
+`plugin_host_tests::plugin_orc::conformance::driver` to the shared
+`every_compiled_operation_has_a_successful_semantic_fixture` test in
+`host_query_tests::operation_conformance`. The missing-case probe
+`coverage_rejects_a_catalog_operation_without_a_fixture` checks the same
+driver against the compiled ORC catalog in ORC-only selections. Its expected
+panic remains the fixture-coverage assertion.
+
+The driver opens `orc-inspection-v1.orc` using `orc.open.v1`. Each case
+retains its operation key, execution class and Worker feature conditions.
+
+| Operation | Class and additional gate | Fixture and assertion |
+| --- | --- | --- |
+| `orc.schema.v1` | Retained projection | Basic fixture. The validated Schema has tree rows. |
+| `orc.stripes.v1` | Retained projection | Basic fixture. Two inventory rows, first Outline item and a nonempty Stripe detail. |
+| `orc.columns.v1` | Retained projection | Basic fixture. The Stripe 0 Column 1 page has one table row. |
+| `orc.streams.v1` | Retained projection | Basic fixture. Stripe 0 Stream 0 offers one three-byte view at file offset 3. |
+| `orc.stream-bytes.v1` | Live read | Basic fixture. Window 0 validates and contains the three bytes `fe0204`. |
+| `orc.stream-detail.v1` | Live read | Opens `orc-index-v1.orc` in its own Session. Checks two decoded entries, position values, word and UTF-8 Bloom bitmaps, and completed detail. |
+| `orc.preview.v1` | Live read | Basic fixture. Offset 1 and limit 2 return IDs 2 and 3 across the Stripe boundary, with total 4. |
+| `orc.query.v1` | Engine execution, `query` | Basic fixture. Count 4, ID sum 10 and self-join sum 20. |
+
+The ignored `orc_reports_corrupt_open_and_out_of_scope_stream_reads` test
+uses the private Supervisor and Window Job lookup in
+`host_query_tests::spawned_worker::orc_failure_smoke`. The multi-plugin
+recorder owns the ORC recording case. The ORC move edits the shared driver
+lookup and regenerates the test entry using the existing support interface.
+
 ### B4: the development loop
 
 #### B4a: checks for one plugin
