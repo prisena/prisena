@@ -14,6 +14,10 @@ owns this scope. [PLUGINS.md](PLUGINS.md) owns the implementation contract.
 This plan distinguishes planned work, implemented source, automated results
 and native acceptance. A metadata-only plugin does not complete the request.
 
+The development Worker reports classified local failures with static
+Developer Detail. Raw Properties evidence stays inline in the Open Document.
+[Hudi failure evidence](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#a3c-hudi-failure-evidence)
+
 ## Outcome and scope
 
 Deliver a local read-only `hudi` development plugin with bounded Inspection

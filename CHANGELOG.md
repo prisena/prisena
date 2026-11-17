@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add static development failure details to classified Hudi Open,
+  held-footer, Preview and Query refusals.
+
 - Add static development failure details to classified Paimon Open, Raw,
   held-footer, Preview and Query refusals.
 

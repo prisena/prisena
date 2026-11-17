@@ -114,7 +114,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | A2 | Worker Log transport, ring, exit status | paired private launch | D0 | implemented and verified on macOS |
 | A3a | Failure Origin, approved causes, panic and terminal failure records for Parquet, CSV and shared Query | runtime only | A2 | implemented and verified on macOS |
 | A3b | Extend approved causes to ORC, Avro and DuckDB | runtime only | A3a, A6 | implemented and verified through confined Workers |
-| A3c | Extend approved causes to the table formats | runtime only | A3a, A6 | Delta, Iceberg and Paimon verified through confined Workers. Hudi planned |
+| A3c | Extend approved causes to the table formats | runtime only | A3a, A6 | Delta, Iceberg, Paimon and Hudi verified through confined Workers |
 | A4 | Origin and Developer Detail on the wire; Worker exit diagnostic; scoped log reads and export | yes: protobuf, Build Identity, generated wire types | A3a | implemented and verified on macOS |
 | A5 | Workbench: structured failures, shared details, Worker Log view, prose | generated frontend bindings for Job log links and exact-epoch lookup | A4 | implemented; scoped [native and Browser Mock verification](#a5-the-workbench) |
 | A6 | Check for new discarded causes and document diagnosis | none | A3a | implemented and verified |
@@ -424,6 +424,54 @@ the Iceberg diagnostics baseline by ID, outcome, ignored reason and
 expected panic marker. The added opt-in case ran in the confined check.
 The Host graph, 98 current wire schemas, generated registration, 2,530
 Bun tests and frontend build passed.
+
+### A3c Hudi failure evidence
+
+Hudi selects static Developer Detail for a non-object Open request, a
+held footer Revision mismatch, a missing COW file slice and a
+metadata-only row Session. The held-read paths also describe the SDK's
+typed short-read refusal. The original adapter failure keeps priority
+in both the footer and the row binder. [#998](https://github.com/prisena/prisena/issues/998)
+
+| Surface | Observed behavior |
+| --- | --- |
+| Open | A non-object request keeps `privateSchemaMismatch (hudi-open)`. A valid request opens a finite v6 COW fixture. |
+| Raw | The Open Document carries the Properties bytes inline. The test reconstructs those exact bytes after releasing the metadata Session. |
+| Held footer | A mismatched Revision keeps `sourceChanged (hudi-physical-revision)`. The same Session reads the footer with its current Revision. |
+| Preview | An absent slice in the captured COW recipe keeps `hudiPreviewRefused (slice-ordinal)`. A metadata-only Session keeps `hudiCowRecipeUnavailable (captured-metadata-only)`. |
+| Query | The metadata-only Session keeps `hudiCowRecipeUnavailable (captured-metadata-only)` at the shared binder. |
+
+The five failed Jobs match their owned log observations under both Host
+detail selections. The confined tests observe Query account zero, held
+source descriptor retirement and a clean Worker shutdown. The SDK
+short-read description follows its typed producer. Unclassified engine
+and I/O failures keep their existing classifications. A6 still matches
+1,123 exceptions. The `native-policy` budget mapping keeps its
+classification and its enclosing expression has an updated fingerprint.
+
+At source `ce6e10b56` on macOS 27.0.1 arm64, three confined tests passed
+with Worker SHA-256
+`c472fedd99697e0ef15807f0df11eb396ad609084b1da0055d3b8719fd690066`.
+
+```sh
+PRISENA_BUILD_CONFIG=build-configs/hudi-development.json bun run worker:build
+hudi_worker="$PWD/target/debug/prisena-default-worker"
+PRISENA_SMOKE_WORKER="$hudi_worker" \
+  PRISENA_SMOKE_WORKER_SHA256="$(shasum -a 256 "$hudi_worker" | cut -d ' ' -f 1)" \
+  cargo test --locked -p prisena-default-worker --lib --no-default-features \
+  --features plugin-parquet,plugin-hudi,query,generate,query-test-controls,developer-detail -- \
+  --ignored --test-threads=1 \
+  hudi_reports_local_failure_boundaries_with_the_original_owners \
+  hudi_spawned_confined_worker_reads_the_held_base_file_footer_and_recovers \
+  hudi_spawned_worker_captures_active_metadata_refuses_unsafe_members_and_recovers
+```
+
+Both Hudi native test selections passed 236 tests each. All 38 Worker
+selections and strict Clippy passed. The 3,607 passing observations
+match the Paimon diagnostics baseline by ID, outcome, ignored reason
+and expected panic marker. The added opt-in case ran in the confined
+check. The Host graph, current wire schemas, generated registration,
+2,530 Bun tests and frontend build passed.
 
 ### A4: the contract
 
