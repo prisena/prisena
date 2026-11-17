@@ -1,17 +1,18 @@
 //! Host observations for one launch attempt, independent of the business lanes.
 
 use std::collections::VecDeque;
-use std::io::{self, PipeReader, PipeWriter, Read};
+use std::io::{self, BufRead, BufReader, PipeReader, PipeWriter, Read};
 use std::os::fd::AsRawFd;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use prisena_format_plugin_contract::StartupAdmissionDiagnosticCode;
+use prisena_worker_diagnostics::failure_log::{FailureScope, LogFrame, MAX_FRAME_BYTES, READY};
 
 const MAX_RECORDS: usize = 512;
 const RETENTION: Duration = Duration::from_secs(15 * 60);
-const READY: &[u8; 6] = b"ready\n";
+const RECORDS_PER_SECOND: usize = 500;
 
 /// A status actually observed by the Host's process reaper.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -33,7 +34,7 @@ impl WorkerExit {
 }
 
 /// A finite lifecycle observation. No raw process output is stored.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorkerLogEvent {
     Confined,
     Started,
@@ -45,9 +46,29 @@ pub enum WorkerLogEvent {
         /// This cannot establish which sender caused the exit in a race.
         host_kill_requested: bool,
     },
+    Failure(Arc<WorkerFailureObservation>),
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// These are Worker-local references. Only the Host can associate them with
+/// an authorized Window or a particular retained projection invocation.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum WorkerFailureScope {
+    Job(String),
+    Projection(String),
+    Worker,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WorkerFailureObservation {
+    pub scope: WorkerFailureScope,
+    pub operation: String,
+    pub code: String,
+    pub subject: String,
+    pub origin: Option<String>,
+    pub panic: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorkerLogRecord {
     pub sequence: u64,
     pub event: WorkerLogEvent,
@@ -94,26 +115,26 @@ impl WorkerLog {
     pub(crate) fn record(&self, event: WorkerLogEvent) {
         // A reader snapshot must never stall supervision or a log producer.
         let Ok(mut ring) = self.ring.try_lock() else {
-            self.count_loss();
+            self.count_loss(1);
             return;
         };
         let Some(sequence) = ring.last_sequence.checked_add(1) else {
-            self.count_loss();
+            self.count_loss(1);
             return;
         };
         if ring.records.len() == MAX_RECORDS {
             ring.records.pop_front();
-            self.count_loss();
+            self.count_loss(1);
         }
         ring.records.push_back(WorkerLogRecord { sequence, event });
         ring.last_sequence = sequence;
     }
 
-    fn count_loss(&self) {
+    fn count_loss(&self, count: u64) {
         let _ = self
             .lost
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
-                count.checked_add(1)
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |lost| {
+                Some(lost.saturating_add(count))
             });
     }
 
@@ -135,7 +156,7 @@ impl WorkerLog {
         WorkerLogSnapshot {
             attempt: self.attempt,
             epoch_reference: self.epoch_reference.get().cloned(),
-            records: ring.records.iter().copied().collect(),
+            records: ring.records.iter().cloned().collect(),
             lost_records: self.lost.load(Ordering::Relaxed),
             transport_unavailable: self.transport_unavailable.load(Ordering::Relaxed),
         }
@@ -159,26 +180,63 @@ impl WorkerLog {
         let log = Arc::clone(self);
         std::thread::Builder::new()
             .name("prisena-worker-log".into())
-            .spawn(move || log.read_ready(reader))?;
+            .spawn(move || log.read_pipe(reader))?;
         Ok(writer)
     }
 
-    fn read_ready(&self, mut reader: PipeReader) {
+    fn read_pipe(&self, mut reader: PipeReader) {
         let mut marker = [0; READY.len()];
         if reader.read_exact(&mut marker).is_err() || &marker != READY {
             self.transport_unavailable.store(true, Ordering::Relaxed);
             return;
         }
         self.record(WorkerLogEvent::Confined);
-        // This version accepts one observation. Any additional byte retires
-        // the optional pipe without allocating or affecting the Worker.
-        let mut extra = [0; 1];
-        if !reader
-            .read_exact(&mut extra)
-            .is_err_and(|error| error.kind() == io::ErrorKind::UnexpectedEof)
-        {
-            self.transport_unavailable.store(true, Ordering::Relaxed);
+        let mut reader = BufReader::with_capacity(MAX_FRAME_BYTES, reader);
+        let bound = MAX_FRAME_BYTES + 1;
+        let mut frame = Vec::with_capacity(bound);
+        let mut interval = Instant::now();
+        let mut admitted = 0;
+        loop {
+            frame.clear();
+            match (&mut reader)
+                .take(bound as u64)
+                .read_until(b'\n', &mut frame)
+            {
+                Ok(0) => return,
+                Ok(_)
+                    if admitted < RECORDS_PER_SECOND
+                        || interval.elapsed() >= Duration::from_secs(1) => {}
+                _ => break,
+            }
+            if interval.elapsed() >= Duration::from_secs(1) {
+                interval = Instant::now();
+                admitted = 0;
+            }
+            admitted += 1;
+            match LogFrame::decode(&frame) {
+                Some(LogFrame::Lost(count)) => self.count_loss(count),
+                Some(LogFrame::Failure(record)) => {
+                    self.record(WorkerLogEvent::Failure(Arc::new(
+                        WorkerFailureObservation {
+                            scope: match record.scope {
+                                FailureScope::Job(job) => WorkerFailureScope::Job(job.to_owned()),
+                                FailureScope::Projection(session) => {
+                                    WorkerFailureScope::Projection(session.to_owned())
+                                }
+                                FailureScope::Worker => WorkerFailureScope::Worker,
+                            },
+                            operation: record.operation.to_owned(),
+                            code: record.code.to_owned(),
+                            subject: record.subject.to_owned(),
+                            origin: record.origin.map(|origin| origin.to_string()),
+                            panic: record.panic,
+                        },
+                    )));
+                }
+                None => break,
+            }
         }
+        self.transport_unavailable.store(true, Ordering::Relaxed);
     }
 }
 
@@ -218,12 +276,33 @@ mod tests {
             let (reader, mut writer) = io::pipe().unwrap();
             writer.write_all(data).unwrap();
             drop(writer);
-            log.read_ready(reader);
+            log.read_pipe(reader);
             let snapshot = log.snapshot();
             assert_eq!(snapshot.attempt, 4);
             assert_eq!(snapshot.records.len(), usize::from(observed));
             assert_eq!(snapshot.transport_unavailable, unavailable);
         }
+    }
+
+    #[test]
+    fn valid_failure_and_sender_loss_stay_in_the_attempt_that_received_them() {
+        let log = WorkerLog::new(7);
+        let (reader, mut writer) = io::pipe().unwrap();
+        writer.write_all(b"ready\nL1\t3\nF1\tj\tjob-1\tparquet.open.v1\tparquetCaptureFailed\topen\t0\tcrates/example/src/lib.rs:11:7\n").unwrap();
+        drop(writer);
+        log.read_pipe(reader);
+        let snapshot = log.snapshot();
+        assert_eq!(snapshot.lost_records, 3);
+        assert_eq!(snapshot.records.len(), 2);
+        let WorkerLogEvent::Failure(failure) = &snapshot.records[1].event else {
+            panic!("lost the actual failure observation");
+        };
+        assert_eq!(failure.scope, WorkerFailureScope::Job("job-1".into()));
+        assert_eq!(
+            failure.origin.as_deref(),
+            Some("crates/example/src/lib.rs:11:7")
+        );
+        assert!(!snapshot.transport_unavailable);
     }
 
     #[test]

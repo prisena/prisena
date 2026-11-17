@@ -346,27 +346,174 @@ enum Interruption {
     Canceled,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone)]
 pub struct AdapterFailure {
     pub code: String,
     pub subject: String,
-    pub diagnostic: Option<prisena_format_plugin_contract::OperationDiagnosticV1>,
+    origin: &'static std::panic::Location<'static>,
+    detail: AdapterDetail,
 }
 
+// Owning failure paths already budget the original inline layout. Keep the
+// call site to one pointer and distinguish public/selected development text
+// in the same 24-byte slot instead of widening that original owner.
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(std::mem::size_of::<AdapterFailure>() <= 80);
+
+#[derive(Clone)]
+enum AdapterDetail {
+    None,
+    Public {
+        stage: prisena_format_plugin_contract::OperationFailureStage,
+        message: Box<str>,
+        truncated: bool,
+    },
+    DeveloperStatic {
+        message: &'static str,
+        truncated: bool,
+    },
+    DeveloperOwned {
+        message: Box<str>,
+        truncated: bool,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AdapterOperationDiagnostic<'a> {
+    pub stage: prisena_format_plugin_contract::OperationFailureStage,
+    pub message: &'a str,
+    pub truncated: bool,
+}
+
+/// Selected diagnostic text. Debug output for the owning failure never prints it.
+#[derive(Clone, Copy)]
+pub struct AdapterDeveloperDetail<'a> {
+    message: &'a str,
+    truncated: bool,
+}
+
+impl<'a> AdapterDeveloperDetail<'a> {
+    pub fn message(&self) -> &'a str {
+        self.message
+    }
+
+    pub fn truncated(&self) -> bool {
+        self.truncated
+    }
+}
+
+impl std::fmt::Debug for AdapterFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("AdapterFailure")
+            .field("code", &self.code)
+            .field("subject", &self.subject)
+            .field("diagnostic", &self.diagnostic())
+            .field("origin", &self.origin())
+            .finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for AdapterFailure {
+    fn eq(&self, other: &Self) -> bool {
+        self.code == other.code
+            && self.subject == other.subject
+            && self.diagnostic() == other.diagnostic()
+    }
+}
+
+impl Eq for AdapterFailure {}
+
 impl AdapterFailure {
+    #[track_caller]
     pub fn new(code: &str, subject: &str) -> Self {
         Self {
             code: safe_value(code, MAX_FAILURE_VALUE_BYTES),
             subject: safe_value(subject, MAX_FAILURE_VALUE_BYTES),
-            diagnostic: None,
+            origin: std::panic::Location::caller(),
+            detail: AdapterDetail::None,
         }
+    }
+
+    pub fn origin(
+        &self,
+    ) -> Option<prisena_worker_diagnostics::failure_log::FailureOrigin<'static>> {
+        prisena_worker_diagnostics::failure_log::FailureOrigin::from_location(self.origin)
+    }
+
+    pub fn diagnostic(&self) -> Option<AdapterOperationDiagnostic<'_>> {
+        match &self.detail {
+            AdapterDetail::Public {
+                stage,
+                message,
+                truncated,
+            } => Some(AdapterOperationDiagnostic {
+                stage: *stage,
+                message,
+                truncated: *truncated,
+            }),
+            _ => None,
+        }
+    }
+
+    pub fn developer_detail(&self) -> Option<AdapterDeveloperDetail<'_>> {
+        let (message, truncated) = match &self.detail {
+            AdapterDetail::DeveloperStatic { message, truncated } => (*message, *truncated),
+            AdapterDetail::DeveloperOwned { message, truncated } => (message.as_ref(), *truncated),
+            _ => return None,
+        };
+        Some(AdapterDeveloperDetail { message, truncated })
+    }
+
+    /// Whether the developer explanation adds a separate heap owner.
+    pub fn owns_developer_detail(&self) -> bool {
+        matches!(self.detail, AdapterDetail::DeveloperOwned { .. })
+    }
+
+    /// Save selected text that already exists. The caller classifies the
+    /// producer and uses a prepaid or static representation on funded paths.
+    pub fn with_developer_detail(mut self, message: &str) -> Self {
+        if cfg!(feature = "developer-detail")
+            && self.diagnostic().is_none()
+            && let Some((prefix, truncated)) = developer_detail_prefix(message)
+        {
+            self.detail = AdapterDetail::DeveloperOwned {
+                message: prefix.into(),
+                truncated,
+            };
+        }
+        self
+    }
+
+    /// Select an approved static explanation without allocating a message.
+    pub fn with_static_developer_detail(mut self, message: &'static str) -> Self {
+        if cfg!(feature = "developer-detail")
+            && self.diagnostic().is_none()
+            && let Some((prefix, truncated)) = developer_detail_prefix(message)
+        {
+            self.detail = AdapterDetail::DeveloperStatic {
+                message: prefix,
+                truncated,
+            };
+        }
+        self
     }
 
     pub fn with_diagnostic(
         mut self,
         diagnostic: Option<prisena_format_plugin_contract::OperationDiagnosticV1>,
     ) -> Self {
-        self.diagnostic = diagnostic.filter(|value| value.is_valid());
+        // The public diagnostic wins if both helpers are used. Producers
+        // retain one explanation inline with the existing failure owner.
+        if let Some(diagnostic) = diagnostic.filter(|value| value.is_valid()) {
+            self.detail = AdapterDetail::Public {
+                stage: diagnostic.stage,
+                message: diagnostic.message.into_boxed_str(),
+                truncated: diagnostic.truncated,
+            };
+        } else if self.diagnostic().is_some() {
+            self.detail = AdapterDetail::None;
+        }
         self
     }
 
@@ -374,16 +521,39 @@ impl AdapterFailure {
         prisena_format_plugin_contract::OperationFailureV1 {
             code: self.code,
             subject: self.subject,
-            diagnostic: self.diagnostic,
+            diagnostic: match self.detail {
+                AdapterDetail::Public {
+                    stage,
+                    message,
+                    truncated,
+                } => Some(prisena_format_plugin_contract::OperationDiagnosticV1 {
+                    stage,
+                    message: message.into(),
+                    truncated,
+                }),
+                _ => None,
+            },
             detail_omitted: false,
         }
     }
 
+    #[track_caller]
     pub fn canceled() -> Self {
         Self::new("canceled", "job")
     }
 }
 
+fn developer_detail_prefix(message: &str) -> Option<(&str, bool)> {
+    let end = message.floor_char_boundary(2 * 1024);
+    let prefix = &message[..end];
+    (!prefix.is_empty()
+        && prefix
+            .chars()
+            .all(|ch| !ch.is_control() || matches!(ch, '\t' | '\n' | '\r')))
+    .then_some((prefix, end != message.len()))
+}
+
+#[track_caller]
 fn source_failure(error: AdapterSourceAccessError) -> AdapterFailure {
     match error {
         AdapterSourceAccessError::Revoked => {
@@ -2885,6 +3055,10 @@ impl JobRuntime {
             state.retained_projection_active += 1;
             (private_request, memory_owner)
         };
+        let log_scope = crate::failure_reporter::enter_callback(
+            prisena_worker_diagnostics::failure_log::FailureScope::Projection(&session_id),
+            &operation_key,
+        );
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.adapter.project_retained(RetainedProjectionRequest {
                 operation_key,
@@ -2901,7 +3075,12 @@ impl JobRuntime {
         state.retained_projection_active = state.retained_projection_active.saturating_sub(1);
         drop(state);
         self.state_changed.notify_waiters();
-        let result = outcome.map_err(adapter_status)?;
+        let result = outcome.map_err(|failure| {
+            crate::failure_reporter::report_projection_failure(&failure);
+            adapter_status(failure)
+        });
+        drop(log_scope);
+        let result = result?;
         if result.published_session_id.is_some() {
             self.worker_shutdown.cancel();
             return Err(Status::failed_precondition(
@@ -3554,6 +3733,10 @@ impl JobRuntime {
         let reported_duration = Arc::clone(&execution_duration);
         tokio::spawn(async move {
             let mut task = tokio::task::spawn_blocking(move || {
+                let _log_context = crate::failure_reporter::enter_callback(
+                    prisena_worker_diagnostics::failure_log::FailureScope::Job(&launch.job.job_id),
+                    &launch.job.operation_key,
+                );
                 let started = Instant::now();
                 let scope = context.diagnostic_scope(
                     prisena_format_plugin_contract::worker_diagnostics::Stage::Job,
@@ -4508,6 +4691,11 @@ impl JobRuntime {
         }
         flush_pending_progress(job, Instant::now());
         job.state = JobState::Failed;
+        crate::failure_reporter::report_failure(
+            prisena_worker_diagnostics::failure_log::FailureScope::Job(&job.id),
+            &job.declaration.operation_key,
+            &failure,
+        );
         job.failure = Some(failure.into_operation_failure().to_wire());
         job.terminal_at = Some(Instant::now());
         state.result_reserved_bytes = state
@@ -5710,6 +5898,39 @@ mod tests {
     mod local_live_read_tests;
 
     use super::*;
+
+    #[test]
+    fn failure_origin_is_the_first_party_construction_site() {
+        let expected = line!() + 1;
+        let failure = AdapterFailure::new("example", "operation");
+        let origin = failure.origin().unwrap().to_string();
+        assert!(
+            origin.starts_with(&format!("{}:{expected}:", file!())),
+            "{origin}"
+        );
+    }
+
+    #[test]
+    fn developer_detail_is_bounded_and_separate_from_debug_output() {
+        let original = "界".repeat(800);
+        let failure = AdapterFailure::new("example", "operation").with_developer_detail(&original);
+        assert_eq!(failure, AdapterFailure::new("example", "operation"));
+        if cfg!(feature = "developer-detail") {
+            let detail = failure.developer_detail().unwrap();
+            assert!(detail.truncated());
+            assert_eq!(detail.message(), &original[..2046]);
+            assert!(!format!("{failure:?}").contains("界"));
+            assert!(
+                AdapterFailure::new("example", "operation")
+                    .with_developer_detail("escape\x1b")
+                    .developer_detail()
+                    .is_none()
+            );
+        } else {
+            assert!(failure.developer_detail().is_none());
+        }
+    }
+
     use crate::{
         EvidenceSegmentParts, GenerationExecution, GenerationOutputIdentity, GenerationPlan,
         GenerationStaging, GenerationWrittenOutput, execute_generation_job,

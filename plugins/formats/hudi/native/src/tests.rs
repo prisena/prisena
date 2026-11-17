@@ -485,7 +485,7 @@ fn prior_error_quote_covers_actual_native_and_cached_first_failure_requests() {
             assert_eq!(reallocations, 0, "source-error formatting must not grow");
             assert!(
                 error
-                    .diagnostic
+                    .diagnostic()
                     .as_ref()
                     .unwrap()
                     .message

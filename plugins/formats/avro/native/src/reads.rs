@@ -113,9 +113,9 @@ pub(super) fn block_bytes(
                     first: bytes[..bytes.len().min(BYTE_WINDOW_BYTES as usize)].to_vec(),
                 }),
                 Err(failure) if failure.code == "avroReadFailed" => Err(failure
-                    .diagnostic
+                    .diagnostic()
                     .as_ref()
-                    .map(|d| bounded_utf8(&d.message, 4096))
+                    .map(|d| bounded_utf8(d.message, 4096))
                     .unwrap_or_else(|| {
                         "The payload is invalid or exceeds its decoded/workspace byte budget."
                             .into()

@@ -92,6 +92,28 @@ impl ParquetAdapter {
     }
 }
 
+#[track_caller]
+fn parquet_open_failure(message: &str) -> AdapterFailure {
+    let failure = AdapterFailure::new("parquetCaptureFailed", "open");
+    match message {
+        // This exact leaf refusal carries neither a path nor decoded values.
+        "The selected file is too short to contain a Parquet footer" => failure
+            .with_static_developer_detail(
+                "The selected file is too short to contain a Parquet footer",
+            ),
+        "The opened Parquet subject is not a regular file" => {
+            failure.with_static_developer_detail("The opened Parquet subject is not a regular file")
+        }
+        _ if message.starts_with("Could not read Parquet footer: ") => {
+            failure.with_static_developer_detail("Could not read the Parquet footer trailer")
+        }
+        _ if message.starts_with("Could not seek to Parquet footer: ") => {
+            failure.with_static_developer_detail("Could not seek to the Parquet footer trailer")
+        }
+        _ => failure,
+    }
+}
+
 struct ParquetSession {
     source_reference: String,
     subject: ParquetSubject,
@@ -430,11 +452,11 @@ impl ParquetAdapter {
             capture.clone(),
             Some(&observe_open),
         );
-        let (subject, mut overview) = captured.map_err(|_| {
+        let (subject, mut overview) = captured.map_err(|message| {
             if context.is_cancelled() {
                 AdapterFailure::canceled()
             } else {
-                capture.failure_or("parquetCaptureFailed", "open")
+                capture.failure_or_else(|| parquet_open_failure(&message))
             }
         })?;
         context.authorize_read_attempt()?;

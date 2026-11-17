@@ -35,7 +35,7 @@ use prisena_format_plugin_contract::{
 };
 use prisena_format_plugin_host::{
     FormatCapabilitySupervisor, HostJobRequest, ReadyWorker, RecognitionOutcome, RecognitionRoot,
-    WorkerExit, WorkerLogEvent, describe_worker_binary,
+    WorkerExit, WorkerFailureScope, WorkerLogEvent, describe_worker_binary,
 };
 
 use super::*;
@@ -781,6 +781,131 @@ fn spawned_worker_generates_into_the_directory_the_host_delivered() {
     );
     assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 1);
     std::fs::remove_dir_all(&directory).unwrap();
+}
+
+#[test]
+#[ignore = "spawns the built Worker binary; run bun run worker:build first"]
+fn spawned_worker_logs_failed_jobs_and_projections_with_real_origins() {
+    use std::io::Write;
+
+    let _serial = one_spawned_worker_at_a_time();
+    let hosted = HostedPlugin::spawn("parquet");
+    let path = std::env::temp_dir().join(format!(
+        "prisena-short-footer-{}.parquet",
+        std::process::id()
+    ));
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .unwrap();
+    file.write_all(b"PAR1").unwrap();
+    drop(file);
+    let failed_open = open_in(
+        &hosted.workbench,
+        "parquet.open.v1",
+        "open-short-footer",
+        &path,
+        b"{}",
+    )
+    .unwrap_err();
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(state(&failed_open), JobState::Failed);
+    assert_eq!(
+        failed_open.failure.as_ref().unwrap().code.as_deref(),
+        Some("parquetCaptureFailed")
+    );
+
+    let session = hosted.open_demo();
+    assert!(
+        hosted
+            .workbench
+            .project_retained(
+                "parquet.schema.v1",
+                &session,
+                PrivateFormatPayload::new(br#"{"limit":"bad"}"#.to_vec()).unwrap(),
+            )
+            .is_err()
+    );
+
+    let job = hosted.submit_query(&session, "SELECT CAST(note AS BIGINT) FROM data");
+    let failed_query = hosted.wait_terminal(&job);
+    assert_eq!(state(&failed_query), JobState::Failed);
+    assert_eq!(
+        failed_query.failure.as_ref().unwrap().code.as_deref(),
+        Some("queryExecutionFailed")
+    );
+
+    let spawned = hosted.spawned();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        let snapshot = spawned
+            .supervisor
+            .worker_log_snapshot(&spawned.entry_reference, None)
+            .unwrap()
+            .unwrap();
+        let failures: Vec<_> = snapshot
+            .records
+            .iter()
+            .filter_map(|record| match &record.event {
+                WorkerLogEvent::Failure(failure) => Some(failure),
+                _ => None,
+            })
+            .collect();
+        if failures.len() >= 3 {
+            assert_eq!(
+                snapshot.epoch_reference.as_deref(),
+                Some(spawned.epoch_reference.as_str())
+            );
+            for (expected, filename) in [
+                (
+                    "parquetCaptureFailed",
+                    "plugins/formats/parquet/native/src/lib.rs",
+                ),
+                (
+                    "privateSchemaMismatch",
+                    "crates/prisena-plugin-sdk/src/plugin_support.rs",
+                ),
+                ("queryExecutionFailed", ""),
+            ] {
+                let records: Vec<_> = failures
+                    .iter()
+                    .filter(|record| record.code == expected)
+                    .collect();
+                assert_eq!(records.len(), 1, "{failures:?}");
+                assert!(
+                    records[0]
+                        .origin
+                        .as_ref()
+                        .is_some_and(|origin| origin.starts_with(filename))
+                );
+            }
+            let callback_job = |operation| {
+                failures
+                    .iter()
+                    .find_map(|failure| match &failure.scope {
+                        WorkerFailureScope::Job(job) if failure.operation == operation => Some(job),
+                        _ => None,
+                    })
+                    .expect("failed operation retains its Worker-local Job reference")
+            };
+            assert_ne!(
+                callback_job("parquet.open.v1"),
+                callback_job("parquet.query.v1")
+            );
+            assert!(failures.iter().any(|failure| {
+                matches!(failure.scope, WorkerFailureScope::Projection(_))
+                    && failure.operation == "parquet.schema.v1"
+            }));
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "missing observations: {failures:?}"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(hosted.connection.is_live());
 }
 
 #[test]

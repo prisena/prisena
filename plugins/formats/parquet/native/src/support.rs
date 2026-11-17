@@ -83,12 +83,15 @@ impl WorkerCaptureControl {
         result.map_err(|failure| format!("{}:{}", failure.code, failure.subject))
     }
 
-    pub(crate) fn failure_or(&self, code: &str, subject: &str) -> AdapterFailure {
+    pub(crate) fn failure_or_else(
+        &self,
+        fallback: impl FnOnce() -> AdapterFailure,
+    ) -> AdapterFailure {
         self.failure
             .lock()
             .ok()
             .and_then(|failure| failure.clone())
-            .unwrap_or_else(|| AdapterFailure::new(code, subject))
+            .unwrap_or_else(fallback)
     }
 }
 

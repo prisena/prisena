@@ -846,7 +846,7 @@ mod tests {
             let failure = refusal_failure(TableReadRefusal::ByteLimit(axis));
             assert_eq!(failure.code, "hudiSourceByteLimit");
             assert_eq!(failure.subject, subject);
-            assert!(failure.diagnostic.is_none());
+            assert!(failure.diagnostic().is_none());
         }
         for (error, code, axis) in [
             (
@@ -868,7 +868,7 @@ mod tests {
             let failure = physical_failure(error);
             assert_eq!(failure.code, code);
             assert_eq!(failure.subject, axis);
-            assert!(failure.diagnostic.is_none());
+            assert!(failure.diagnostic().is_none());
             assert!(failure.code.capacity() <= 96 && failure.subject.capacity() <= 96);
         }
     }

@@ -145,7 +145,7 @@ fn physical_and_footer_failures_keep_typed_public_categories() {
         });
         assert_eq!(failure.code, code);
         assert_eq!(failure.subject, "checkpoint-physical");
-        assert!(failure.diagnostic.is_some());
+        assert!(failure.diagnostic().is_some());
     }
     for (error, code) in [
         (
@@ -172,6 +172,6 @@ fn physical_and_footer_failures_keep_typed_public_categories() {
         let failure = super::super::leaf_failure(DeltaError::CheckpointFooter(error));
         assert_eq!(failure.code, code);
         assert_eq!(failure.subject, "checkpoint-footer");
-        assert!(failure.diagnostic.is_some());
+        assert!(failure.diagnostic().is_some());
     }
 }

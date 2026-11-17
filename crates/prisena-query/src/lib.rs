@@ -376,6 +376,7 @@ pub struct ExecutionRunError {
     pub resources_exhausted: bool,
     stage: ExecutionRunErrorStage,
     detail: String,
+    developer_explanation: Option<&'static str>,
 }
 
 /// Which leaf phase failed. The stage does not change existing Worker error
@@ -392,19 +393,39 @@ impl ExecutionRunError {
         self.stage
     }
 
+    /// A classified leaf explanation suitable for an explicitly local
+    /// development operation. The engine's complete display chain is private.
+    pub fn developer_explanation(&self) -> Option<&'static str> {
+        self.developer_explanation
+    }
+
     fn at_stage(mut self, stage: ExecutionRunErrorStage) -> Self {
         self.stage = stage;
         self
     }
 
     fn datafusion(error: datafusion::error::DataFusionError, stage: &str) -> Self {
+        use datafusion::arrow::error::ArrowError;
+        use datafusion::error::DataFusionError;
+        let root = error.find_root();
+        let developer_explanation = match root {
+            DataFusionError::ArrowError(arrow, _) => match arrow.as_ref() {
+                ArrowError::DivideByZero => Some("Arrow could not evaluate a division by zero"),
+                ArrowError::ArithmeticOverflow(_) => {
+                    Some("An Arrow arithmetic operation overflowed")
+                }
+                ArrowError::CastError(_) => {
+                    Some("Arrow could not cast a value to the requested type")
+                }
+                _ => None,
+            },
+            _ => None,
+        };
         Self {
             stage: ExecutionRunErrorStage::Execution,
-            resources_exhausted: matches!(
-                error.find_root(),
-                datafusion::error::DataFusionError::ResourcesExhausted(_)
-            ),
+            resources_exhausted: matches!(root, DataFusionError::ResourcesExhausted(_)),
             detail: format!("{stage}: {error}"),
+            developer_explanation,
         }
     }
 }
@@ -414,6 +435,7 @@ impl From<String> for ExecutionRunError {
             resources_exhausted: false,
             stage: ExecutionRunErrorStage::Execution,
             detail,
+            developer_explanation: None,
         }
     }
 }
@@ -1088,6 +1110,30 @@ mod tests {
     use datafusion::prelude::ParquetReadOptions;
 
     use super::*;
+
+    #[test]
+    fn selected_execution_explanation_comes_from_the_typed_arrow_leaf() {
+        use datafusion::arrow::error::ArrowError;
+        use datafusion::error::DataFusionError;
+
+        let leaf = DataFusionError::ArrowError(
+            Box::new(ArrowError::CastError("private-value".into())),
+            Some("backtrace-sentinel".into()),
+        );
+        let error = ExecutionRunError::datafusion(
+            DataFusionError::Context("private-wrapper".into(), Box::new(leaf)),
+            "execute",
+        );
+        assert_eq!(
+            error.developer_explanation(),
+            Some("Arrow could not cast a value to the requested type"),
+        );
+        let io = ExecutionRunError::datafusion(
+            DataFusionError::IoError(std::io::Error::other("private-value")),
+            "execute",
+        );
+        assert_eq!(io.developer_explanation(), None);
+    }
 
     #[test]
     fn resource_failure_is_the_final_typed_cause_not_text_or_an_earlier_refusal() {

@@ -101,25 +101,25 @@ fn bounded_syntax_resource_and_unsupported_errors_have_contextual_public_categor
     let error = prisena_delta::inspect(&mut syntax, &DeltaOpenBudget::default()).unwrap_err();
     let failure = leaf_failure(error);
     assert_eq!(failure.code, "deltaInvalidMetadata");
-    assert!(failure.diagnostic.is_some());
+    assert!(failure.diagnostic().is_some());
     let failure = leaf_failure(DeltaError::Limit {
         axis: DeltaLimit::CommitBytes,
         limit: 1,
         attempted: 2,
     });
     assert_eq!(failure.code, "deltaBudgetExceeded");
-    assert!(failure.diagnostic.is_some());
+    assert!(failure.diagnostic().is_some());
     let failure = leaf_failure(DeltaError::CheckpointRequired {
         selected: 2,
         missing: 0,
     });
     assert_eq!(failure.code, "deltaUnsupported");
-    assert!(failure.diagnostic.is_some());
+    assert!(failure.diagnostic().is_some());
     let failure = leaf_failure(DeltaError::UnsupportedAction {
         name: "\u{0}untrusted action".into(),
     });
     assert_eq!(failure.code, "deltaUnsupported");
-    assert!(failure.diagnostic.is_some());
+    assert!(failure.diagnostic().is_some());
     assert_eq!(
         leaf_failure(DeltaError::SourceChanged).code,
         "sourceChanged"

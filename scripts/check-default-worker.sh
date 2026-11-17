@@ -9,7 +9,7 @@ cd "$repository_root"
 # plugins/formats/*/plugin.json and adds `query` and `generate`. Keep the
 # feature surface and the declared plugins in exact agreement: besides the
 # plugin features only `default`, `lifecycle-test-adapter`, `query`,
-# `query-test-controls`, `generate` and support features enabled by some
+# `query-test-controls`, `developer-detail`, `generate` and support features enabled by some
 # plugin feature may exist.
 metadata_json="$(cargo metadata --locked --no-deps --format-version 1)"
 features_json="$(jq -c '.packages[] | select(.name == "prisena-default-worker") | .features' <<<"$metadata_json")"
@@ -24,9 +24,10 @@ if ! jq -e --argjson plugins "$declared_plugins" '
     and (.default == ["lifecycle-test-adapter"])
     and has("query") and has("generate") and has("lifecycle-test-adapter")
     and has("query-test-controls") and (."query-test-controls" == [])
+    and (."developer-detail" == ["prisena-format-worker-runtime/developer-detail"])
     and ([keys[]
           | select(. as $name
-              | (["default", "lifecycle-test-adapter", "query", "query-test-controls", "generate"] | index($name)) == null
+              | (["default", "lifecycle-test-adapter", "query", "query-test-controls", "developer-detail", "generate"] | index($name)) == null
                 and ($name | startswith("plugin-") | not))
           | . as $support
           | [$plugins[] | $features[.][]] | index($support) != null]
