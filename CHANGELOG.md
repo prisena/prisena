@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Move DuckDB's catalog, source lease, selected-table Preview and
+  operation conformance tests into the plugin.
+
 - Move Parquet's Document, Page Bytes, metadata Query and operation
   conformance tests into the plugin.
 

@@ -4032,8 +4032,10 @@ including the combined Developer Detail configuration.
 ### Host-path tests in a plugin
 
 Put Worker-assembled tests in the plugin's `native/host_tests/` directory.
-An entry at `native/host_tests/mod.rs` exposes `driver() -> Driver` for
-conformance and owns its test modules. Run `bun run format-plugins:write`
+An entry at `native/host_tests/mod.rs` exposes `driver() -> Option<Driver>`
+for conformance and owns its test modules. A target-gated entry can return
+`None` and apply the same target condition to its fixture modules.
+Run `bun run format-plugins:write`
 after adding or removing an entry. Adding cases inside the module only
 changes the plugin's test sources. The Worker test target compares every
 compiled callable operation with its fixture and fails for a missing or
@@ -4051,6 +4053,11 @@ Parquet's Document, Page Bytes, metadata Query and operation conformance
 cases use its generated Worker test entry. The shared Worker suite owns the
 Query preparation, resource, shutdown and result transport probes.
 [Parquet Host-path tests](../plugins/formats/parquet/native/host_tests/)
+
+DuckDB's entry owns the macOS fixtures, catalog, lease, Preview and
+conformance cases. Its native-capacity test mutex also serializes the Worker
+row probes that inject or inspect runtime behavior.
+[DuckDB Host-path tests](../plugins/formats/duckdb/native/host_tests/)
 
 `prisena-plugin-harness` serves the assembled runtime adapter over real
 control, bulk and descriptor lanes in-process. The default Worker composes

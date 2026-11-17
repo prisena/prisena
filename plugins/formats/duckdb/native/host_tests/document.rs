@@ -3,167 +3,36 @@
 //! the production typed lease route or constructs a JobExecutionContext.
 //! These original metadata/lease regressions remain alongside the separately
 //! scoped P5 row tests; Hosted execution still omits spawning and Seatbelt.
-use super::*;
-use std::fs::{File, OpenOptions};
-use std::io;
-use std::os::fd::AsRawFd;
+use std::fs::File;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::DirBuilderExt;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Condvar, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
-use prisena_core::{SelectedHostErrorCode, SessionReferenceKind};
-use prisena_format_plugin_contract::grpc_wire::{
-    LocalSourceAuthority, LocalSourceForm, OwnerKind, OwnerReference, SourceAuthority,
-    source_authority,
+use prisena_core::SelectedHostErrorCode;
+use prisena_format_plugin_contract::{
+    WorkerJobSettingsV1, WorkerOpenReadPolicyV1,
+    grpc_wire::{
+        JobState, LocalSourceAuthority, LocalSourceForm, OwnerKind, OwnerReference,
+        SourceAuthority, source_authority,
+    },
 };
-use prisena_format_plugin_host::{HostJobRequest, WorkerConnectionError};
+use prisena_format_plugin_host::{FrozenHostJobPolicy, HostJobRequest, WorkerConnectionError};
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, RetainedProjectionRequest,
 };
-use prisena_model::document::{Block, DocumentPageResultV1, OpenDocumentResultV1, Page, Value};
+use prisena_model::document::{DocumentPageResultV1, Value};
+use prisena_plugin_harness::state;
 use prisena_plugin_sdk::adapter::DefaultFormatAdapter;
 use prisena_plugin_sdk::catalog::AdapterContribution;
 
-const INPUT: &[u8] = include_bytes!("../../../../test-data/duckdb-metadata-small.duckdb");
-const OPEN: &str = "duckdb.open.v1";
-const CATALOG: &str = "duckdb.catalog.v1";
-const SUFFIXES: [&str; 3] = [".wal", ".wal.checkpoint", ".wal.recovery"];
-static NEXT_SOURCE: AtomicU64 = AtomicU64::new(1);
-pub(super) static NATIVE: Mutex<()> = Mutex::new(());
+use crate::host_query_tests::plugin_test_support::{HostedPlugin, failure_code};
 
-struct Source {
-    root: PathBuf,
-    path: PathBuf,
-}
-impl Source {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "prisena-duckdb-host-{}-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos(),
-            NEXT_SOURCE.fetch_add(1, Ordering::Relaxed),
-        ));
-        std::fs::DirBuilder::new()
-            .mode(0o700)
-            .create(&root)
-            .unwrap();
-        let root = root.canonicalize().unwrap();
-        let path = root.join("metadata.duckdb");
-        std::fs::write(&path, INPUT).unwrap();
-        Self { root, path }
-    }
-    fn sibling(&self, suffix: &str) -> PathBuf {
-        self.root.join(format!("metadata.duckdb{suffix}"))
-    }
-    fn writer(&self) -> File {
-        OpenOptions::new().write(true).open(&self.path).unwrap()
-    }
-}
-impl Drop for Source {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
-fn ofd(file: &File, kind: libc::c_short) -> io::Result<()> {
-    let mut lock: libc::flock = unsafe { std::mem::zeroed() };
-    lock.l_type = kind;
-    lock.l_whence = libc::SEEK_SET as libc::c_short;
-    // Darwin F_OFD_SETLK, the same admitted nonblocking whole-file primitive.
-    if unsafe { libc::fcntl(file.as_raw_fd(), 90, &mut lock) } == 0 {
-        Ok(())
-    } else {
-        Err(io::Error::last_os_error())
-    }
-}
-fn excluded(writer: &File) {
-    let error = ofd(writer, libc::F_WRLCK).expect_err("the delivered original OFD is still leased");
-    assert!(matches!(
-        error.raw_os_error(),
-        Some(libc::EAGAIN | libc::EACCES)
-    ));
-}
-fn writer_available(writer: &File) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        match ofd(writer, libc::F_WRLCK) {
-            Ok(()) => return,
-            Err(error) if matches!(error.raw_os_error(), Some(libc::EAGAIN | libc::EACCES)) => {
-                assert!(
-                    Instant::now() < deadline,
-                    "a source owner still excludes the writer"
-                );
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            Err(error) => panic!("writer probe failed: {error}"),
-        }
-    }
-}
-fn submit(
-    hosted: &HostedPlugin,
-    source: &Source,
-    id: &str,
-    policy: FrozenHostJobPolicy,
-) -> Result<String, prisena_core::SelectedHostError> {
-    hosted.workbench.accept_local_source(
-        OPEN,
-        id,
-        LocalSourceSelection::StandaloneFile(&source.path),
-    )?;
-    hosted.workbench.submit_job(
-        OPEN,
-        &FormatJobTarget::Opening {
-            open_request_id: id.into(),
-        },
-        PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
-        policy,
-    )
-}
-fn claim(hosted: &HostedPlugin, job: &str) -> (String, OpenDocumentResultV1) {
-    let terminal = hosted.wait_terminal(job);
-    assert_eq!(state(&terminal), JobState::Succeeded, "{terminal:?}");
-    let result = hosted.workbench.fetch_result(job).unwrap().unwrap();
-    assert!(result.query_run.is_none());
-    assert!(result.generation_result.is_none());
-    let document: OpenDocumentResultV1 = serde_json::from_slice(&result.private_result).unwrap();
-    document.validate().unwrap();
-    let session = hosted
-        .workbench
-        .accept_decoded_result(job, terminal.result.unwrap())
-        .unwrap()
-        .attachment
-        .unwrap()
-        .session_handle;
-    (session, document)
-}
-fn project(hosted: &HostedPlugin, session: &str, request: serde_json::Value) -> Page {
-    let value = hosted.project(CATALOG, session, &serde_json::to_vec(&request).unwrap());
-    let result: DocumentPageResultV1 = serde_json::from_value(value).unwrap();
-    result.validate().unwrap();
-    result.page
-}
-fn rows(page: &Page) -> &[Vec<Value>] {
-    page.blocks
-        .iter()
-        .find_map(|block| match block {
-            Block::Table { rows, .. } => Some(rows.as_slice()),
-            _ => None,
-        })
-        .unwrap()
-}
-fn release(hosted: &HostedPlugin, session: &str) {
-    assert!(
-        hosted
-            .workbench
-            .release_session_reference(session, SessionReferenceKind::File)
-            .unwrap()
-    );
-    assert!(hosted.workbench.session_presentation(session).is_err());
-}
+use super::fixtures::{
+    NATIVE, OPEN, Source, claim, excluded, ofd, project, release, rows, submit, writer_available,
+};
+
+const SUFFIXES: [&str; 3] = [".wal", ".wal.checkpoint", ".wal.recovery"];
 
 #[derive(Default)]
 struct PauseState {
@@ -520,8 +389,3 @@ fn canceled_real_job_reaches_the_actual_open_source_fence_and_publishes_no_sessi
     writer_available(&source.writer());
     // This is pre-native source-fence cancellation, not an interrupt during a C++ call.
 }
-
-// Real adapter row Jobs are compiled only after the P5 activation patch.
-#[cfg(feature = "query")]
-#[path = "duckdb_rows_tests.rs"]
-mod row_jobs;

@@ -133,14 +133,70 @@ test("discovers plugin-owned Host tests in a separate feature-gated output", () 
     expect(after.filter((file) => file.content !== before.get(file.path)).map((file) => file.path))
       .toEqual([OUTPUTS.workerHostTests]);
     const registration = after.find((file) => file.path === OUTPUTS.workerHostTests)!;
-    expect(registration.content).toContain('#[cfg(feature = "plugin-csv-probe")]\n#[path = "../../../' + entry + '"]\nmod plugin_csv_probe;');
-    expect(registration.content).toContain('#[cfg(feature = "plugin-csv-probe")]\n        "csv-probe" => Some(plugin_csv_probe::driver())');
+    expect(registration.content).toContain('#[cfg(feature = "plugin-csv-probe")]\n#[path = "../../../' + entry + '"]\npub(crate) mod plugin_csv_probe;');
+    expect(registration.content).toContain('#[cfg(feature = "plugin-csv-probe")]\n        "csv-probe" => plugin_csv_probe::driver()');
     repository.write(OUTPUTS.workerHostTests, previous);
     expect(staleOutputs(repository.root, [registration])).toEqual([OUTPUTS.workerHostTests]);
 
     repository.write(entry, "#[test]\nfn another_case() {}\n");
     expect(renderOutputs(repository.root).find((file) => file.path === OUTPUTS.workerHostTests)?.content)
       .toBe(registration.content);
+  } finally {
+    repository.close();
+  }
+});
+
+test("the generated Host test registry permits a target-gated driver to decline registration", () => {
+  const repository = fixture([manifest()]);
+  const entry = "plugins/formats/csv-probe/native/host_tests/mod.rs";
+  const source = "crates/prisena-default-worker/src/test_registry.rs";
+  try {
+    repository.write(entry, `
+use crate::host_query_tests::plugin_test_support::Driver;
+
+#[cfg(supported_test_target)]
+pub(crate) mod fixtures {
+    pub(crate) const SENTINEL: u8 = 17;
+}
+
+pub(crate) fn driver() -> Option<Driver> {
+    #[cfg(supported_test_target)]
+    { Some(Driver(fixtures::SENTINEL)) }
+    #[cfg(not(supported_test_target))]
+    { None }
+}
+`);
+    const registration = renderOutputs(repository.root).find((file) => file.path === OUTPUTS.workerHostTests)!;
+    repository.write(registration.path, registration.content);
+    repository.write(source, `
+mod host_query_tests {
+    pub(crate) mod plugin_test_support {
+        #[derive(Debug, PartialEq)]
+        pub(crate) struct Driver(pub(crate) u8);
+    }
+}
+#[path = "host_tests.generated.rs"]
+mod plugin_host_tests;
+
+fn main() {
+    use host_query_tests::plugin_test_support::Driver;
+    #[cfg(supported_test_target)]
+    assert_eq!(plugin_host_tests::plugin_csv_probe::fixtures::SENTINEL, 17);
+    assert_eq!(
+        plugin_host_tests::driver("csv-probe"),
+        cfg!(supported_test_target).then_some(Driver(17)),
+    );
+}
+`);
+    const binary = join(repository.root, "test_registry.exe");
+    for (const targetFlags of [[], ["--cfg", "supported_test_target"]]) {
+      const compiled = Bun.spawnSync([
+        "rustc", "--edition", "2024", "--cfg", 'feature="plugin-csv-probe"', ...targetFlags,
+        join(repository.root, source), "-o", binary,
+      ]);
+      if (compiled.exitCode !== 0) throw new Error(compiled.stderr.toString());
+      expect(Bun.spawnSync([binary]).exitCode).toBe(0);
+    }
   } finally {
     repository.close();
   }

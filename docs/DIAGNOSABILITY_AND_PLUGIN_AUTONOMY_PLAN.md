@@ -670,6 +670,54 @@ without that input stopped in the spill probe's fixture lookup. Generated
 registration, 2,529 Bun tests, frontend build, the Host graph and the A6 gate
 also passed.
 
+#### B3d: DuckDB
+
+[#1004](https://github.com/prisena/prisena/issues/1004) registers the
+`plugin-duckdb` test entry. The entry compiles its fixture and test modules
+on macOS and returns no driver on other targets. The normalized identifiers
+retain the function names below. Five Open tests move from
+`host_query_tests::duckdb_documents` to
+`plugin_host_tests::plugin_duckdb::document`. The selected-table Preview moves
+from `host_query_tests::duckdb_documents::row_jobs` to
+`plugin_host_tests::plugin_duckdb::preview` under its existing `query` gate.
+
+| Normalized ID | Additional gate | Fixture and assertion |
+| --- | --- | --- |
+| `declared_some_open_rejects_a_plain_fd_then_real_workbench_lease_publishes_original_metadata` | — | Disposable copy of `duckdb-metadata-small.duckdb`. A plain FD with a read lock fails typed delivery. Real Open publishes the delivered Revision, quoted catalog names and a valid table route. Releasing the Session permits a writer while the copied metadata stays readable. |
+| `each_exact_wal_sibling_and_a_real_writer_refuse_before_adapter_then_recover` | — | Same fixture. Each named recovery sibling and an active writer refuse before the adapter. A clean Open recovers and releases the source. |
+| `issued_real_source_alias_keeps_the_ofd_after_session_owner_release_until_its_last_drop` | — | Same fixture. Actual issued descriptor aliases keep the original lease after Session release until the last alias drops. |
+| `actual_open_publication_budget_refusal_drops_only_the_new_native_source_and_recovers` | — | Two fixture copies and one allowed process Session. The refused second Open releases its lease, preserves the first catalog and recovers after the first Session releases. |
+| `canceled_real_job_reaches_the_actual_open_source_fence_and_publishes_no_session` | — | Pauses an actual Open at the adapter fence. Cancellation leaves no result or Session and permits a writer. |
+| `actual_selected_preview_observes_offsets_empty_eof_and_rejects_invalid_windows` | `query` | Resolves the actual table ordinal, returns ID 2 at offset 1, checks EOF and the frame bound, refuses bad windows and a view, then verifies FD and writer retirement. Its ordinary Host setup uses the same compiled factory and assembly as the former observers for this Open and Preview path. |
+
+The generated conformance driver opens `duckdb-metadata-small.duckdb` with
+`duckdb.open.v1`. The shared runner checks Recognition as the Control
+operation, then checks the Job fixture map against the compiled catalog.
+
+| Operation | Class and additional gate | Assertion |
+| --- | --- | --- |
+| `duckdb.catalog.v1` | Retained projection | Two schema names, four qualified relations with complete quoted identifiers, one view and unavailable row counts. |
+| `duckdb.preview.v1` | Live read | A retained ordinal selects the parent table. Offset 1 and limit 2 return IDs 2 and 3 with an unknown total. |
+| `duckdb.query.v1` | Engine execution, `query` | A three-relation join with quoted schema and table names returns a count of three and names the bound relations. |
+
+Five private probes keep their source file in the Worker. Their prefix
+becomes `host_query_tests::duckdb_rows_tests` with the original
+`plugin-duckdb`, macOS and `query` gates. They wrap Worker assembly and the
+runtime to observe the Query account and injected lifetime events.
+
+| Normalized ID | Private evidence |
+| --- | --- |
+| `actual_query_job_witness_rejects_missing_foreign_task_window_and_session_then_recovers` | Injected Job witness, TaskContext, Window and Session faults, real binding and account observations. |
+| `actual_native_queries_join_quoted_schemas_defaults_nulls_and_detach_run_bytes` | Native join semantics, actual binding retirement and detached Run bytes after source release. |
+| `actual_shared_query_refuses_writes_and_keeps_frozen_result_cell_row_and_frame_bounds` | Shared read-only planning, frozen result limits and the observed Query ledger. |
+| `actual_final_source_guard_cancellation_and_mutation_refuse_publication_then_recover` | Pauses the actual final source guard, observes terminal refusal and recovers. |
+| `escaped_real_native_buffer_keeps_original_payment_until_actual_runtime_faults_epoch` | Escapes a real native Arrow buffer and observes the original account and Epoch fault. |
+
+The document tests, conformance runner and private row probes share one
+process-local native-capacity mutex. The ignored `duckdb_failure_smoke`
+stays in the supervisor tests for its Epoch and Window Job evidence. The
+multi-plugin recorder still owns the DuckDB recording case.
+
 ### B4: the development loop
 
 #### B4a: checks for one plugin

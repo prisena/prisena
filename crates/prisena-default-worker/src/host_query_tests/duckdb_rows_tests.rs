@@ -2,7 +2,12 @@
 //! In-process Hosted only: no confinement, GUI/Tab Run lifecycle, native heap
 //! bound, or in-flight C++ interrupt claim. Wrapper/observer allocations are
 //! trusted test machinery and are excluded from production P/W evidence.
-use super::*;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
 use datafusion::arrow::array::{Float64Array, Int64Array, StringArray};
 use datafusion::arrow::buffer::Buffer;
 use datafusion::arrow::datatypes::SchemaRef;
@@ -15,17 +20,31 @@ use datafusion::physical_plan::{
     DisplayAs, DisplayFormatType, ExecutionPlan, PlanProperties, SendableRecordBatchStream,
 };
 use futures_util::StreamExt;
-use prisena_format_worker_runtime::{FormatWorkerAdapter, QueryMemoryLedger};
-use prisena_plugin_sdk::adapter::{
-    GuardFuture, QueryBinding, QueryTableGuard, QueryTableRequest, RetainedValueOwner,
+use prisena_core::{PrivateFormatPayload, SelectedHostErrorCode};
+use prisena_format_plugin_contract::{
+    WorkerJobSettingsV1, WorkerOpenReadPolicyV1,
+    grpc_wire::{JobState, OwnerReference},
 };
+use prisena_format_plugin_host::FrozenHostJobPolicy;
+use prisena_format_worker_runtime::{
+    AdapterFailure, AdapterJob, AdapterResult, FormatWorkerAdapter, JobExecutionContext,
+    QueryMemoryLedger, RetainedProjectionRequest,
+};
+use prisena_plugin_harness::{decode_frame, segment_records, state};
+use prisena_plugin_sdk::adapter::{
+    DefaultFormatAdapter, GuardFuture, QueryBinding, QueryTableGuard, QueryTableRequest,
+    RetainedValueOwner,
+};
+use prisena_plugin_sdk::catalog::AdapterContribution;
 use prisena_plugin_sdk::session_admission::SessionAdmission;
-use std::future::Future;
-use std::os::unix::fs::MetadataExt;
-use std::pin::Pin;
 
-const QUERY: &str = "duckdb.query";
-const PREVIEW: &str = "duckdb.preview.v1";
+use crate::host_query_tests::plugin_test_support::{HostedPlugin, failure_code, rows};
+use crate::plugin_host_tests::plugin_duckdb::fixtures::{
+    INPUT, NATIVE, QUERY, Source, opened, release, source_fds, source_retired,
+};
+
+use super::native_platform;
+
 const MIB: usize = 1024 * 1024;
 
 #[derive(Clone, Copy)]
@@ -348,50 +367,6 @@ fn hosted(probe: &Arc<RowProbe>) -> HostedPlugin {
         runtime,
     )
 }
-fn opened(hosted: &HostedPlugin, source: &Source, id: &str) -> (String, OpenDocumentResultV1) {
-    let job = submit(hosted, source, id, HostedPlugin::policy()).unwrap();
-    let (session, open) = claim(hosted, &job);
-    let catalog = open
-        .overview
-        .query_catalog
-        .as_ref()
-        .expect("activated real Open hints");
-    catalog.validate().unwrap();
-    assert_eq!(catalog.tables.len(), 3, "three stored tables, not the view");
-    assert!(hosted.describes_function(QUERY) && hosted.describes_function("duckdb.preview"));
-    (session, open)
-}
-fn table_ordinal(hosted: &HostedPlugin, session: &str, schema: &str, name: &str) -> u32 {
-    let page = project(hosted, session, serde_json::json!({"section":"tables"}));
-    let row = rows(&page)
-        .iter()
-        .find(|r| {
-            matches!(&r[1], Value::Code { value, .. } if value == schema)
-                && matches!(&r[2], Value::Code { value, .. } if value == name)
-        })
-        .unwrap();
-    let Value::Link {
-        target: prisena_model::document::LinkTarget::DeferredPage { page },
-        ..
-    } = &row[0]
-    else {
-        panic!("real native ordinal route")
-    };
-    u32::try_from(page.load.request["table"].as_u64().unwrap()).unwrap()
-}
-fn preview(
-    hosted: &HostedPlugin,
-    session: &str,
-    table: u32,
-    offset: u64,
-    limit: u64,
-) -> Result<Vec<u8>, Box<JobSnapshot>> {
-    hosted.live_read(
-        PREVIEW,
-        session,
-        serde_json::json!({"request":{"table":table},"offset":offset,"limit":limit}),
-    )
-}
 fn counts(frame: &[u8]) -> Vec<i64> {
     decode_frame(frame)
         .2
@@ -407,59 +382,6 @@ fn counts(frame: &[u8]) -> Vec<i64> {
         })
         .collect()
 }
-fn source_fds(source: &Source) -> usize {
-    let witness = std::fs::metadata(&source.path).unwrap();
-    let mut entries = [libc::proc_fdinfo {
-        proc_fd: -1,
-        proc_fdtype: 0,
-    }; 4096];
-    let capacity = std::mem::size_of_val(&entries);
-    let bytes = unsafe {
-        libc::proc_pidinfo(
-            std::process::id() as i32,
-            libc::PROC_PIDLISTFDS,
-            0,
-            entries.as_mut_ptr().cast(),
-            capacity as i32,
-        )
-    };
-    assert!(
-        bytes > 0 && (bytes as usize) < capacity,
-        "complete bounded actual FD inventory"
-    );
-    assert_eq!(
-        bytes as usize % std::mem::size_of::<libc::proc_fdinfo>(),
-        0,
-        "complete FD records"
-    );
-    entries
-        .iter()
-        .take(bytes as usize / std::mem::size_of::<libc::proc_fdinfo>())
-        .filter(|entry| {
-            if entry.proc_fdtype != libc::PROX_FDTYPE_VNODE as u32 {
-                return false;
-            }
-            let mut stat: libc::stat = unsafe { std::mem::zeroed() };
-            (unsafe { libc::fstat(entry.proc_fd, &mut stat) }) == 0
-                && stat.st_dev as u64 == witness.dev()
-                && stat.st_ino == witness.ino()
-        })
-        .count()
-}
-fn source_retired(source: &Source) {
-    let end = Instant::now() + Duration::from_secs(10);
-    while source_fds(source) != 0 && Instant::now() < end {
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    assert_eq!(
-        source_fds(source),
-        0,
-        "native/source/receipt FD aliases retired"
-    );
-    let writer = source.writer();
-    writer_available(&writer);
-}
-
 // Only an adversarial test wraps the real native stream. No MemTable, fake
 // RecordBatch, new TaskContext or replacement original P/W is introduced.
 struct EscapeTable {
@@ -667,7 +589,7 @@ fn actual_native_queries_join_quoted_schemas_defaults_nulls_and_detach_run_bytes
         actual_tables, expected_tables,
         "actual resolved native relation components"
     );
-    assert_eq!(super::super::rows(&batches), 3);
+    assert_eq!(rows(&batches), 3);
     let notes: Vec<_> = batches
         .iter()
         .flat_map(|b| {
@@ -718,50 +640,6 @@ fn actual_native_queries_join_quoted_schemas_defaults_nulls_and_detach_run_bytes
         "claimed Run bytes survive source release"
     );
     // This proves detached bytes, not an invented native UI Run reference.
-}
-
-#[test]
-fn actual_selected_preview_observes_offsets_empty_eof_and_rejects_invalid_windows() {
-    let _serial = NATIVE.lock().unwrap();
-    let source = Source::new();
-    let probe = Arc::new(RowProbe::default());
-    let hosted = hosted(&probe);
-    let (session, _) = opened(&hosted, &source, "rows-preview");
-    let table = table_ordinal(&hosted, &session, "main", "parent");
-    let frame = preview(&hosted, &session, table, 1, 1).unwrap();
-    assert!(frame.len() <= 2 * MIB);
-    let (header, _, batches) = decode_frame(&frame);
-    assert_eq!(header["offset"], 1);
-    assert_eq!(header["limit"], 1);
-    assert_eq!(header["retainedRows"], 1);
-    assert_eq!(
-        batches[0]
-            .column(0)
-            .as_any()
-            .downcast_ref::<Int64Array>()
-            .unwrap()
-            .values()
-            .as_ref(),
-        &[2]
-    );
-    let empty = preview(&hosted, &session, table, 999, 10).unwrap();
-    let (header, _, batches) = decode_frame(&empty);
-    assert_eq!(header["offset"], 3);
-    assert_eq!(header["total"], 3);
-    assert_eq!(super::super::rows(&batches), 0);
-    for (table, offset, limit) in [(table, 0, 0), (table, 0, 101), (u32::MAX, 0, 1)] {
-        let failed = preview(&hosted, &session, table, offset, limit).unwrap_err();
-        assert_eq!(state(&failed), JobState::Failed);
-        assert!(failed.result.is_none());
-    }
-    let view = table_ordinal(&hosted, &session, "main", "parent_view");
-    assert!(
-        preview(&hosted, &session, view, 0, 1).is_err(),
-        "views never become executable SQL"
-    );
-    assert!(hosted.connection.is_live());
-    release(&hosted, &session);
-    source_retired(&source);
 }
 
 #[test]
@@ -929,7 +807,7 @@ fn actual_final_source_guard_cancellation_and_mutation_refuse_publication_then_r
             bytes.extend(chunk.bytes);
         }
         assert_eq!(bytes.len() as u64, segment.bytes);
-        let records = super::super::segment_records(&bytes);
+        let records = segment_records(&bytes);
         assert_eq!(records.first().unwrap()["record"], "head");
         assert_eq!(records.last().unwrap()["record"], "end");
         assert!(records.iter().any(|record| record["record"] == "planPhase"));

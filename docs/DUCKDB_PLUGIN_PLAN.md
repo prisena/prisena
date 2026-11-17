@@ -226,6 +226,12 @@ qualify an application feature or a native path.
   duplicate table names, quoted identifiers, empty tables, NULL and supported
   scalar/nested types; document excluded types without coercing them silently.
 
+The generated macOS test entry places the catalog, Host lease, selected-table
+Preview and operation conformance cases beside the adapter. The shared Worker
+row probes use the same fixture and native-capacity test mutex while they
+observe the real runtime and its Query ledger.
+[B3d test mapping](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#b3d-duckdb)
+
 The chronological entries below preserve their original source and stage. Their
 then-pending statements do not override the current closeout scope above.
 
