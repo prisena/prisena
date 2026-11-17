@@ -182,6 +182,10 @@ disposable test-only happy-dom DOM with the exact dependency pin in
 restores the prior DOM globals when disposed. SSR tests keep
 `renderToStaticMarkup`; fixtures for a real browser stay under `tests/browser/`.
 
+The full Bun suite includes plugin generator tests. They use `rustfmt` for
+generated Rust and `rustc` for a standalone test of Host test registration.
+Use the repository's pinned Rust toolchain for those tests.
+
 | Change | Required checks |
 | --- | --- |
 | Documentation only | Validate facts and relative links; run `git diff --check` |

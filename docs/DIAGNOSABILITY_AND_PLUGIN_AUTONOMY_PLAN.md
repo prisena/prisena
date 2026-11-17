@@ -120,7 +120,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | A6 | Check for new discarded causes and document diagnosis | none | A3a | implemented and verified |
 | B1 | `prisena-plugin-harness`, extracted from the Worker crate's tests | none | D0 | implemented and verified in all 38 Worker selections |
 | B2 | `prisena-plugin` command line and `bun run plugin` | none | B1, A4 | implemented and verified through confined Workers |
-| B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | CSV, Avro, ORC and Parquet migrated and verified on macOS |
+| B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | CSV, Avro, ORC, Parquet and DuckDB migrated and verified on macOS |
 | B4a | Per-plugin gate | none | B3 pilot | implemented and verified on macOS |
 | B4b | Development Worker restart with the same admitted catalog | Host lifecycle | A5, B2 | planned |
 | C1 | SDK operation scopes, adopted by CSV and Parquet | SDK interface | A6, B3 through Parquet, B4a | planned |
@@ -717,6 +717,19 @@ The document tests, conformance runner and private row probes share one
 process-local native-capacity mutex. The ignored `duckdb_failure_smoke`
 stays in the supervisor tests for its Epoch and Window Job evidence. The
 multi-plugin recorder still owns the DuckDB recording case.
+
+On macOS 27.0.1, source `3ae99967d` passed 34 DuckDB adapter tests, the SDK
+tests, all 38 `bun run default-worker:check` selections and strict Clippy.
+The four DuckDB selections passed 54 tests without Query and 60 with Query.
+Normalized Worker test IDs, outcomes, ignored reasons and expected-panic
+markers matched the B3c baseline, with 3,607 passing observations.
+
+The confined DuckDB diagnostics test passed with the development build.
+The native source inventory and locked graph verified `libduckdb-sys 1.20000.0`,
+DataFusion 55.1.0 and Arrow 59.3.0. A standalone Rust generator regression
+exercised both branches of the optional driver contract using a synthetic
+target flag. Generated registration, all 2,530 Bun tests, frontend build,
+Host graph and A6 gate passed.
 
 ### B4: the development loop
 
