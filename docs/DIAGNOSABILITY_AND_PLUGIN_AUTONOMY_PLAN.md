@@ -120,7 +120,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | A6 | Check for new discarded causes and document diagnosis | none | A3a | implemented and verified |
 | B1 | `prisena-plugin-harness`, extracted from the Worker crate's tests | none | D0 | implemented and verified in all 38 Worker selections |
 | B2 | `prisena-plugin` command line and `bun run plugin` | none | B1, A4 | implemented and verified through confined Workers |
-| B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | CSV, Avro, ORC, Parquet and DuckDB migrated and verified on macOS |
+| B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | CSV, Avro, ORC, Parquet, DuckDB and Paimon migrated and verified on macOS |
 | B4a | Per-plugin gate | none | B3 pilot | implemented and verified on macOS |
 | B4b | Development Worker restart with the same admitted catalog | Host lifecycle | A5, B2 | planned |
 | C1 | SDK operation scopes, adopted by CSV and Parquet | SDK interface | A6, B3 through Parquet, B4a | planned |
@@ -751,7 +751,7 @@ module names. `query_tests::metadata_table_tests` becomes
 | `paimon_append_rows_name_their_files_and_each_files_page_reads_its_own` | `file_preview_tests` | Partitioned append. Whole-table rows name their four files. Each file window matches the selected rows and annotation. An unknown entry refuses and the same Session recovers. |
 | `paimon_primary_key_rows_stay_whole_table` | `file_preview_tests` | Standard PK MOR. The merged Preview has no file annotations; a file page offers no rows and a file request refuses. |
 | `paimon_file_preview_follows_its_source` | `file_preview_tests` | Append. A changed held data file refuses the file window; fresh Open reads it again. |
-| `paimon_held_footers_read_only_metadata_of_every_held_file_and_lead_back_to_it` | `footer_host_tests` | Standard append, MOR and DV. Reads each held footer's metadata without data bytes and checks navigation, real Task/account retirement and FD bounds. |
+| `paimon_held_footers_read_only_metadata_of_every_held_file_and_lead_back_to_it` | `footer_host_tests` | Standard append, MOR and DV. Reads each held footer's metadata without data bytes and checks navigation and actual Task/account retirement. The FD observation runs on macOS. |
 | `paimon_held_footer_refusals_fail_alone_and_the_same_session_recovers` | `footer_host_tests` | Append. Bad selectors, a foreign Revision, schema mismatches and a released Session refuse. Valid reads recover after each active-Session failure. |
 | `paimon_held_footer_refuses_a_changed_file_or_required_member_and_a_new_open_recovers` | `footer_host_tests` | Append. Changed held data and metadata Required members refuse; fresh Open reads a valid footer. |
 | `paimon_held_footer_cancel_has_no_result_and_the_same_session_recovers` | `footer_host_tests` | Append. A paused actual footer Job cancels without output and releases its funded observations before another read. |
@@ -781,14 +781,33 @@ ignore gates. They include the isolated resource/runtime cases below.
 | Worker cases | Count and gate | Evidence they own |
 | --- | --- | --- |
 | Confined metadata navigation | 1, ignored | Real Supervisor, descriptor admission and the process surviving recovery. |
-| Query module root | 6, `query`, including one ignored | Injected actual Task, cancellation, final Required fence, native result encoding, shared read-only guard and confined Query lifecycle. |
+| Query module root | 6, `query`, including one ignored | Runtime probes observe the actual Task, cancellation, final Required fence and native result encoding. The same module owns the shared read-only guard and confined Query lifecycle checks. |
 | FD probes | 2, `query`, macOS | Actual kernel descriptor peaks, source-gate cancellation, unwind and recovery. |
 | PK Query and its boundary modules | 24, `query` | Instrumented merge with original P/W and actual Task, literal rows, DV and logical/empty boundaries, terminal failures and alias retirement. |
 | Instrumented Preview | 4, `query` | Actual Preview profile, source Job observations, cancellation and Required fences. |
 
-The ordinary Query tests inspect the existing assembled Query ledger. They
-share fixture and receipt helpers with the private observers. The
-multi-plugin Browser Mock recorder owns the recording path.
+The ordinary Query tests inspect the existing assembled Query ledger. The
+Open fence observer uses Paimon's existing test-support hook, and the
+held-footer observer reads its original account and Task at the SDK
+adapter callback. The private probes use direct Worker assembly, runtime
+injection or Supervisor access. The read-only guard test uses the ordinary
+harness and checks shared Worker Query policy. Both suites share fixture
+and receipt helpers. The multi-plugin Browser Mock recorder owns the
+recording path.
+
+On macOS 27.0.1, source `950aa215b` passed 120 Paimon adapter tests without
+default features, 121 with all features, 189 SDK tests and all 38
+`bun run default-worker:check` selections with strict Clippy. The four
+Paimon selections passed 62 Worker tests without Query and 105 with Query.
+The full matrix matched B3d by normalized ID, outcome, ignored reason and
+expected-panic marker, with 3,607 passing observations.
+
+Both original confined Paimon tests passed on a freshly built development
+Worker. Those tests cover metadata and held-footer navigation, native
+Preview and Query, Required-source refusal and recovery in the same
+process. Generated registration, 2,530 Bun tests, frontend build, Host graph
+and A6 gate passed. The native App acceptance cohorts retain their verified
+source and artifact bindings.
 
 ### B4: the development loop
 

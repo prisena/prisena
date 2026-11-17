@@ -110,7 +110,7 @@ The first cause decides the failure:
 - Plugin unit tests: the closed request and its refused earlier names, the
   longest request within its bound, distinct page ids, and every page of a
   real official append data file prepared from memory.
-- Worker Host tests (`paimon_footer_host_tests.rs`):
+- [Plugin-owned Worker Host tests](host_tests/footer_host_tests.rs):
   - every held file of the append, MOR and DV tables, metadata only and with
     no new source FD;
   - the schema, Row Groups, Row Group and Column Chunk pages, each leading
