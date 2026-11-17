@@ -12,7 +12,7 @@ interfaces are still experimental.
 
 ## Unreleased
 
-- Move Avro's Host-path tests and operation conformance cases into the plugin.
+- Move Avro and ORC Host-path coverage into their plugins.
 
 - Check one plugin's native sources and Host tests with
   `bun run default-worker:check --plugin <id>`. Changes outside the plugin's

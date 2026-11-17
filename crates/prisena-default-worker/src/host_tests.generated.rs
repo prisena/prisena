@@ -8,6 +8,9 @@ mod plugin_avro;
 #[cfg(feature = "plugin-csv")]
 #[path = "../../../plugins/formats/csv/native/host_tests/mod.rs"]
 mod plugin_csv;
+#[cfg(feature = "plugin-orc")]
+#[path = "../../../plugins/formats/orc/native/host_tests/mod.rs"]
+mod plugin_orc;
 
 use crate::host_query_tests::plugin_test_support::Driver;
 
@@ -17,6 +20,8 @@ pub(crate) fn driver(plugin: &str) -> Option<Driver> {
         "avro" => Some(plugin_avro::driver()),
         #[cfg(feature = "plugin-csv")]
         "csv" => Some(plugin_csv::driver()),
+        #[cfg(feature = "plugin-orc")]
+        "orc" => Some(plugin_orc::driver()),
         _ => None,
     }
 }
