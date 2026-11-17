@@ -43,8 +43,8 @@ pass, then start its dependent slice from the merged main branch.
 
 - Each declaration lives in `plugins/formats/<id>/plugin.json`; its native
   crate uses `prisena-plugin-sdk`. The Worker's feature and dependency entries
-  are handwritten. Generated Worker test entries register each format's
-  Host-path coverage with its compiled adapter. Add format-owned marks, copy
+  are handwritten. Generated Worker test entries register plugin-owned
+  Host-path coverage with the compiled adapter. Add format-owned marks, copy
   and generated wire roots as needed.
   [Avro tests](../plugins/formats/avro/native/host_tests/), [ORC tests](../plugins/formats/orc/native/host_tests/).
 - Open publishes a complete admitted capture under explicit bounds or fails;

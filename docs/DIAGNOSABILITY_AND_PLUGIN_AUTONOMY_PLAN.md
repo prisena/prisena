@@ -120,7 +120,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | A6 | Check for new discarded causes and document diagnosis | none | A3a | implemented and verified |
 | B1 | `prisena-plugin-harness`, extracted from the Worker crate's tests | none | D0 | implemented and verified in all 38 Worker selections |
 | B2 | `prisena-plugin` command line and `bun run plugin` | none | B1, A4 | implemented and verified through confined Workers |
-| B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | CSV and Avro migrated and verified on macOS |
+| B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | CSV, Avro and ORC migrated and verified on macOS |
 | B4a | Per-plugin gate | none | B3 pilot | implemented and verified on macOS |
 | B4b | Development Worker restart with the same admitted catalog | Host lifecycle | A5, B2 | planned |
 | C1 | SDK operation scopes, adopted by CSV and Parquet | SDK interface | A6, B3 through Parquet, B4a | planned |
@@ -583,7 +583,7 @@ retains its operation key, execution class and Worker feature conditions.
 | Operation | Class and additional gate | Fixture and assertion |
 | --- | --- | --- |
 | `orc.schema.v1` | Retained projection | Basic fixture. The validated Schema has tree rows. |
-| `orc.stripes.v1` | Retained projection | Basic fixture. Two inventory rows, first Outline item and a nonempty Stripe detail. |
+| `orc.stripes.v1` | Retained projection | Basic fixture. Two inventory rows, first Outline item and a nonempty Stripe page. |
 | `orc.columns.v1` | Retained projection | Basic fixture. The Stripe 0 Column 1 page has one table row. |
 | `orc.streams.v1` | Retained projection | Basic fixture. Stripe 0 Stream 0 offers one three-byte view at file offset 3. |
 | `orc.stream-bytes.v1` | Live read | Basic fixture. Window 0 validates and contains the three bytes `fe0204`. |
@@ -596,6 +596,15 @@ uses the private Supervisor and Window Job lookup in
 `host_query_tests::spawned_worker::orc_failure_smoke`. The multi-plugin
 recorder owns the ORC recording case. The ORC move edits the shared driver
 lookup and regenerates the test entry using the existing support interface.
+
+On macOS 27.0.1, source `2dcef58ca` passed the ORC native and SDK tests,
+strict Clippy and all 38 selections of `bun run default-worker:check`.
+All four ORC Worker selections passed the successful conformance case and
+the expected-panic missing-case probe. Comparing the full matrix to the
+Avro migration baseline matched every test ID, outcome, ignored reason and
+expected panic, with 3,607 passing observations. The confined ORC diagnostics
+test, ORC source inventory, generated registration, all 2,529 Bun tests,
+frontend build, Host graph and A6 gate passed.
 
 ### B4: the development loop
 
