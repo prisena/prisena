@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Preserve DuckDB's native diagnostic truncation marker and explain an
+  out-of-scope Preview table request in development builds.
+
 - Attribute Avro failures to their native mapping sites and explain bounded
   source I/O and out-of-scope Block requests.
 
