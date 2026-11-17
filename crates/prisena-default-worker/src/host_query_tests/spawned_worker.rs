@@ -40,6 +40,10 @@ use prisena_format_plugin_host::{
 
 use super::*;
 
+#[cfg(feature = "plugin-avro")]
+mod avro_failure_smoke;
+#[cfg(any(feature = "plugin-avro", feature = "plugin-orc"))]
+mod failure_smoke_support;
 #[cfg(feature = "plugin-orc")]
 mod orc_failure_smoke;
 

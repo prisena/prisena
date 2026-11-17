@@ -336,6 +336,29 @@ Verification on 2026-11-17 passed this paired ORC development test,
 27 ORC adapter unit tests, 50 ORC-selected Worker unit tests and both
 strict Clippy checks. The original ORC source inventory check passed.
 
+## Avro failure diagnostics
+
+The Avro adapter records the origin at the Open and read mappings.
+Source read, seek and Header verification failures use fixed Developer
+Detail text. A seek past a stored Block uses a fixed public diagnostic.
+An out-of-scope Block read keeps `unknownBlock (avro)` and identifies the
+retained framing boundary.
+
+```sh
+PRISENA_BUILD_CONFIG=build-configs/format-development.json bun run worker:build
+PRISENA_SMOKE_WORKER="$PWD/target/debug/prisena-default-worker" \
+  cargo test --locked -p prisena-default-worker --lib --no-default-features \
+  --features plugin-avro,plugin-orc,query,developer-detail failure_smoke:: \
+  -- --ignored
+```
+
+The paired tests check an OCF Header truncated after its magic and an
+out-of-scope Block request on the tracked Avro fixture. Both failed Jobs
+carried their expected explanations and correlated Worker Log records.
+The ORC failure test also passed on the same paired build. On 2026-11-17
+the 15 Avro adapter tests, 57 Avro-selected Worker unit tests, strict
+Clippy and the Arrow Avro source inventory check passed.
+
 ## Completion on 2026-10-21
 
 P5/P6 merged in [PR #691](https://github.com/prisena/prisena/pull/691) as
