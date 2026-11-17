@@ -140,6 +140,7 @@
         "workerLaunchFailed",
         "workerHelloTimeout",
         "workerProtocolFailure",
+        "workerExited",
         "workerIdentityMismatch",
         "workerShutdownFailure"
       ],

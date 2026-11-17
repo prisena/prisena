@@ -383,6 +383,14 @@ message JobFailure {
   optional string subject = 2;
   optional OperationDiagnostic diagnostic = 3;
   bool detail_omitted = 4;
+  optional string origin = 5;
+  optional DeveloperDetail developer_detail = 6;
+  bool developer_detail_omitted = 7;
+}
+
+message DeveloperDetail {
+  string message = 1;
+  bool truncated = 2;
 }
 
 message ResultReference {

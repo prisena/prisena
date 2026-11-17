@@ -383,7 +383,7 @@ pub enum WorkerConnectionError {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RetainedProjectionError {
     Transport(WorkerConnectionError),
-    Operation(prisena_format_plugin_contract::OperationFailureV1),
+    Operation(Box<prisena_format_plugin_contract::OperationFailureV1>),
 }
 impl From<WorkerConnectionError> for RetainedProjectionError {
     fn from(error: WorkerConnectionError) -> Self {
@@ -392,7 +392,7 @@ impl From<WorkerConnectionError> for RetainedProjectionError {
 }
 fn map_projection_status(status: Status) -> RetainedProjectionError {
     match prisena_format_plugin_contract::OperationFailureV1::from_status(&status) {
-        Some(Ok(failure)) => RetainedProjectionError::Operation(failure),
+        Some(Ok(failure)) => RetainedProjectionError::Operation(Box::new(failure)),
         Some(Err(_)) => WorkerConnectionError::ProtocolFailure.into(),
         None => map_bulk_status(status).into(),
     }
@@ -436,6 +436,7 @@ struct ConnectionInner {
     declarations: BTreeMap<String, OperationDeclarationV1>,
     inspection_target_kinds: Vec<InspectionTargetKindV1>,
     live: AtomicBool,
+    developer_detail: AtomicBool,
     closing: AtomicBool,
     control_connector: Arc<ConnectorCounts>,
     bulk_connector: Arc<ConnectorCounts>,
@@ -859,6 +860,7 @@ impl WorkerConnection {
             descriptors: Mutex::new(None),
             prepared_rights: Arc::new(AtomicUsize::new(0)),
             diagnostics: std::sync::OnceLock::new(),
+            developer_detail: AtomicBool::new(false),
             job_channel: Mutex::new(None),
             job_changes: Arc::new(tokio::sync::watch::Sender::new(0)),
         });
@@ -872,6 +874,22 @@ impl WorkerConnection {
     pub fn attach_descriptor_lane(&self, lane: StdUnixDatagram) {
         if let Ok(mut descriptors) = self.inner.descriptors.lock() {
             *descriptors = Some(lane);
+        }
+    }
+
+    /// Selected by native supervision before exposing this connection.
+    /// An unknown or remote-capable catalog gets the product policy.
+    pub(crate) fn enable_local_developer_detail(&self) {
+        use prisena_format_plugin_contract::OperationAuthorityKindV1::{
+            CapturedCopyRead, RemoteRead,
+        };
+        if self.inner.declarations.values().all(|declaration| {
+            !declaration
+                .required_authority
+                .iter()
+                .any(|source| matches!(source, RemoteRead | CapturedCopyRead))
+        }) {
+            self.inner.developer_detail.store(true, Ordering::Release);
         }
     }
 
@@ -1918,7 +1936,12 @@ impl WorkerConnection {
     }
 
     fn projection_status(&self, status: Status) -> RetainedProjectionError {
-        let error = map_projection_status(status);
+        let mut error = map_projection_status(status);
+        if !self.inner.developer_detail.load(Ordering::Acquire)
+            && let RetainedProjectionError::Operation(failure) = &mut error
+        {
+            failure.clear_developer_detail();
+        }
         if matches!(
             error,
             RetainedProjectionError::Transport(WorkerConnectionError::ProtocolFailure)
@@ -2947,6 +2970,7 @@ mod tests {
                 descriptors: Mutex::new(None),
                 prepared_rights: Arc::new(AtomicUsize::new(0)),
                 diagnostics: std::sync::OnceLock::new(),
+                developer_detail: AtomicBool::new(false),
                 job_channel: Mutex::new(None),
                 job_changes: Arc::new(tokio::sync::watch::Sender::new(0)),
             }),
@@ -2993,6 +3017,63 @@ mod tests {
     }
 
     #[test]
+    fn widest_projection_failure_preserves_the_public_detail_and_host_policy() {
+        use prisena_format_plugin_contract::{
+            DeveloperDetailV1, OperationDiagnosticV1, OperationFailureStage, OperationFailureV1,
+        };
+        for (trailing, expose) in [(false, false), (true, false), (false, true), (true, true)] {
+            let (mut connection, server) = fake_worker_connection();
+            let declaration = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
+                operating_system: std::env::consts::OS.into(),
+                architecture: std::env::consts::ARCH.into(),
+            })
+            .operations
+            .into_iter()
+            .find(|declaration| declaration.class == OperationClassV1::RetainedProjection)
+            .unwrap();
+            let operation = declaration.operation_key.clone();
+            Arc::get_mut(&mut connection.inner)
+                .unwrap()
+                .declarations
+                .insert(operation.clone(), declaration);
+            if expose {
+                connection.enable_local_developer_detail();
+            }
+            server
+                .projection_failure_in_stream
+                .store(trailing, Ordering::SeqCst);
+            let failure = OperationFailureV1 {
+                code: "f".repeat(96),
+                subject: "s".repeat(96),
+                diagnostic: OperationDiagnosticV1::public_message(
+                    OperationFailureStage::Projection,
+                    &"d".repeat(2048),
+                ),
+                developer_detail: Some(DeveloperDetailV1 {
+                    message: "c".repeat(2048),
+                    truncated: false,
+                }),
+                origin: Some(format!(
+                    "crates/{}/{}.rs:100:100",
+                    "a".repeat(75),
+                    "b".repeat(66)
+                )),
+                ..Default::default()
+            };
+            *server.projection_failure.lock().unwrap() = Some(failure.clone().into_status());
+            let mut expected = failure;
+            if !expose {
+                expected.clear_developer_detail();
+            }
+            assert_eq!(
+                connection.project_retained(&operation, "session-1".into(), b"{}".to_vec()),
+                Err(RetainedProjectionError::Operation(Box::new(expected)))
+            );
+            assert!(connection.is_live());
+        }
+    }
+
+    #[test]
     fn job_snapshot_diagnostics_are_validated() {
         use prisena_format_plugin_contract::{
             OperationDiagnosticV1, OperationFailureStage, OperationFailureV1,
@@ -3005,6 +3086,7 @@ mod tests {
                 "No field named missing.",
             ),
             detail_omitted: false,
+            ..Default::default()
         }
         .to_wire();
         let snapshot = JobSnapshot {

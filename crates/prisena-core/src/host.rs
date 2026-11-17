@@ -66,7 +66,7 @@ pub struct SelectedHostError {
     pub code: SelectedHostErrorCode,
     pub subject: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub operation_failure: Option<prisena_format_plugin_contract::OperationFailureV1>,
+    pub operation_failure: Option<Box<prisena_format_plugin_contract::OperationFailureV1>>,
 }
 
 impl SelectedHostError {
@@ -110,12 +110,15 @@ impl From<WorkerConnectionError> for SelectedHostError {
                 SelectedHostErrorCode::CapacityExceeded,
                 "query-resource-policy",
             );
-            result.operation_failure = Some(prisena_format_plugin_contract::OperationFailureV1 {
-                code: code.into(),
-                subject: "query-resource-policy".into(),
-                diagnostic: None,
-                detail_omitted: false,
-            });
+            result.operation_failure = Some(Box::new(
+                prisena_format_plugin_contract::OperationFailureV1 {
+                    code: code.into(),
+                    subject: "query-resource-policy".into(),
+                    diagnostic: None,
+                    detail_omitted: false,
+                    ..Default::default()
+                },
+            ));
             return result;
         }
         let (code, subject) = match error {
@@ -130,13 +133,15 @@ impl From<WorkerConnectionError> for SelectedHostError {
                     }
                     _ => kind.code(),
                 };
-                result.operation_failure =
-                    Some(prisena_format_plugin_contract::OperationFailureV1 {
+                result.operation_failure = Some(Box::new(
+                    prisena_format_plugin_contract::OperationFailureV1 {
                         code: code.into(),
                         subject: "source".into(),
                         diagnostic: None,
                         detail_omitted: false,
-                    });
+                        ..Default::default()
+                    },
+                ));
                 return result;
             }
             WorkerConnectionError::InvalidConfiguration
@@ -1536,6 +1541,8 @@ struct WorkbenchState {
     prepared: BTreeMap<u64, PreparedRecord>,
     jobs: BTreeMap<String, JobRecord>,
     sessions: BTreeMap<String, SessionRecord>,
+    failed_job_logs: VecDeque<OwnedJobLog>,
+    failed_job_log_bytes: usize,
     settlement_receipts: SettlementReceipts,
     openings: BTreeMap<String, OpeningRecord>,
     pending_publications: BTreeMap<String, Vec<PendingPublication>>,
@@ -1543,6 +1550,43 @@ struct WorkbenchState {
     generation_request_sequence: u64,
     unfinished_generation: Option<String>,
     published_generation: Option<PublishedGenerationRecord>,
+}
+
+#[derive(Clone)]
+struct OwnedJobLog {
+    worker: WorkerPresentationBinding,
+    worker_job_id: String,
+    evidence: OwnedJobLogEvidence,
+}
+
+/// Host-validated correlation for failure diagnostics only. This can outlive
+/// Job settlement and cannot authorize another operation.
+#[derive(Clone)]
+pub struct OwnedJobLogEvidence {
+    pub job_id: String,
+    pub developer_detail: Option<prisena_format_plugin_contract::DeveloperDetailV1>,
+}
+
+impl WorkbenchState {
+    fn remember_job_failure(&mut self, failure: OwnedJobLog) {
+        let bytes = |failure: &OwnedJobLog| {
+            failure
+                .evidence
+                .developer_detail
+                .as_ref()
+                .map_or(0, |detail| detail.message.len())
+        };
+        let required = bytes(&failure);
+        while self.failed_job_logs.len() >= 512 || self.failed_job_log_bytes + required > 256 * 1024
+        {
+            let Some(removed) = self.failed_job_logs.pop_front() else {
+                return;
+            };
+            self.failed_job_log_bytes -= bytes(&removed);
+        }
+        self.failed_job_log_bytes += required;
+        self.failed_job_logs.push_back(failure);
+    }
 }
 
 pub struct Workbench {
@@ -2808,10 +2852,33 @@ impl Workbench {
                 "source-fenced",
             ));
         }
-        if let Some(snapshot) = &snapshot
+        let failure = if let Some(snapshot) = &snapshot
             && let Some(job) = state.jobs.get_mut(job_id)
         {
+            let failure = (job.terminal_observed_at.is_none()
+                && snapshot.state == JobState::Failed as i32)
+                .then(|| OwnedJobLog {
+                    worker: job.route.worker.clone(),
+                    worker_job_id: job.worker_job_id.clone(),
+                    evidence: OwnedJobLogEvidence {
+                        job_id: job_id.to_owned(),
+                        developer_detail: snapshot
+                            .failure
+                            .as_ref()
+                            .and_then(|failure| failure.developer_detail.as_ref())
+                            .map(|detail| prisena_format_plugin_contract::DeveloperDetailV1 {
+                                message: detail.message.clone(),
+                                truncated: detail.truncated,
+                            }),
+                    },
+                });
             job.observe(snapshot);
+            failure
+        } else {
+            None
+        };
+        if let Some(failure) = failure {
+            state.remember_job_failure(failure);
         }
         if snapshot.as_ref().is_some_and(snapshot_is_terminal)
             && record.generation.as_ref().is_some_and(|generation| {
@@ -2834,6 +2901,57 @@ impl Workbench {
     pub fn job_worker(&self, job_id: &str) -> Option<WorkerPresentationBinding> {
         let state = self.state.lock().ok()?;
         state.jobs.get(job_id).map(|job| job.route.worker.clone())
+    }
+
+    /// A diagnostic read may name a Job only when this owning Window
+    /// accepted the Job on this exact entry and epoch.
+    pub fn owned_worker_log_job(
+        &self,
+        entry: &str,
+        epoch: &str,
+        worker_job_id: &str,
+    ) -> Option<OwnedJobLogEvidence> {
+        if self.closed.load(Ordering::Acquire) {
+            return None;
+        }
+        let state = self.state.lock().ok()?;
+        let matches = |worker: &WorkerPresentationBinding| {
+            worker.entry_reference == entry && worker.epoch_reference == epoch
+        };
+        if let Some(retained) = state
+            .failed_job_logs
+            .iter()
+            .rev()
+            .find(|failure| failure.worker_job_id == worker_job_id && matches(&failure.worker))
+        {
+            return Some(retained.evidence.clone());
+        }
+        state
+            .jobs
+            .iter()
+            .find(|(_, job)| job.worker_job_id == worker_job_id && matches(&job.route.worker))
+            .map(|(job_id, _)| OwnedJobLogEvidence {
+                job_id: job_id.clone(),
+                developer_detail: None,
+            })
+    }
+
+    /// A projection observation names its Session. It is visible only to
+    /// the Window currently owning that Session on the original epoch.
+    pub fn owns_worker_log_session(
+        &self,
+        entry: &str,
+        epoch: &str,
+        worker_session_id: &str,
+    ) -> bool {
+        !self.closed.load(Ordering::Acquire)
+            && self.state.lock().is_ok_and(|state| {
+                state.sessions.values().any(|session| {
+                    session.worker_session_id == worker_session_id
+                        && session.route.worker.entry_reference == entry
+                        && session.route.worker.epoch_reference == epoch
+                })
+            })
     }
 
     /// What wakes a watch of this Window's Jobs on `worker`: the count of
@@ -4095,6 +4213,8 @@ impl Workbench {
         if let Ok(mut state) = self.state.lock() {
             state.prepared.clear();
             state.jobs.clear();
+            state.failed_job_logs.clear();
+            state.failed_job_log_bytes = 0;
             state.sessions.clear();
             state.settlement_receipts = SettlementReceipts::default();
             state.openings.clear();

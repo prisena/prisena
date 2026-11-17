@@ -25,6 +25,7 @@ mod test_worker;
 #[cfg(target_os = "macos")]
 mod webview_frame_policy;
 mod workbench_state;
+mod worker_log;
 mod workspace_webview;
 
 pub(crate) use host::SelectedHostState;

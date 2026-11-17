@@ -31,7 +31,9 @@ use prisena_format_plugin_contract::{
 
 use crate::description::{BuildMismatch, DescribedPlugin};
 use crate::scratch_directory::ScratchDirectory;
-use crate::worker_log::{WorkerExit, WorkerLog, WorkerLogEvent};
+#[cfg(test)]
+use crate::worker_log::WorkerLogEvent;
+use crate::worker_log::{WorkerExit, WorkerLog};
 use crate::{WorkerConnection, WorkerConnectionConfig, WorkerConnectionError};
 
 static NEXT_PROCESS_EPOCH: AtomicU64 = AtomicU64::new(1);
@@ -185,6 +187,7 @@ pub(crate) fn start_worker(
     executable: &Path,
     plugin: &DescribedPlugin,
     log: &Arc<WorkerLog>,
+    developer_detail: bool,
 ) -> Result<StartedWorker, StartFailure> {
     let launch = |detail: &str| {
         StartFailure::new(
@@ -314,6 +317,9 @@ pub(crate) fn start_worker(
             ));
         }
     };
+    if developer_detail {
+        connection.enable_local_developer_detail();
+    }
     if let Some(start) = lanes_start {
         diagnostic_startup.push((
             crate::streaming_diagnostics::NativeStartupStage::LaneConnect,
@@ -517,10 +523,7 @@ impl ProcessHandle {
         self.pid = None;
         self.wait_status = Some(status);
         if let (Some(log), Some(exit)) = (&self.log, WorkerExit::from_wait_status(status)) {
-            log.record(WorkerLogEvent::Exited {
-                exit,
-                host_kill_requested: self.host_kill_requested,
-            });
+            log.observe_exit(exit, self.host_kill_requested);
         }
     }
 
@@ -1202,7 +1205,8 @@ mod tests {
         let tree = tempfile::tempdir().unwrap();
         let executable = tree.path().join("prisena-default-worker");
         let log = Arc::new(WorkerLog::new(1));
-        let Err(failure) = start_worker(&executable, &described_plugin("parquet"), &log) else {
+        let Err(failure) = start_worker(&executable, &described_plugin("parquet"), &log, false)
+        else {
             panic!("a missing executable cannot start");
         };
         assert_eq!(

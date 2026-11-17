@@ -1604,7 +1604,12 @@ async fn reopen_session_source<R: Runtime>(
     .map_err(|_| "formatPluginSourceAcceptanceFailed".to_owned())?
 }
 
-pub(crate) fn command_error(error: SelectedHostError) -> String {
+pub(crate) fn command_error(mut error: SelectedHostError) -> String {
+    if !crate::format_plugin_runtime::developer_detail_enabled()
+        && let Some(failure) = &mut error.operation_failure
+    {
+        failure.clear_developer_detail();
+    }
     serde_json::to_string(&error).unwrap_or_else(|_| "selectedHostFailure".into())
 }
 
@@ -1805,6 +1810,8 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
         crate::performance_capture::submit_performance_segment,
         crate::performance_capture::preview_performance_capture,
         crate::performance_capture::export_performance_capture,
+        crate::worker_log::read_worker_log,
+        crate::worker_log::export_worker_log,
         crate::native_hover::update_native_hover,
         format_plugin_runtime::read_format_capability_directory,
         format_plugin_runtime::retry_format_capability_entry,

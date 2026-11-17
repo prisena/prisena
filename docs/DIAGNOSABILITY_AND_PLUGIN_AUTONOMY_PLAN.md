@@ -114,7 +114,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | A2 | Worker Log transport, ring, exit status | paired private launch | D0 | implemented and verified on macOS |
 | A3a | Failure Origin, approved causes, panic and terminal failure records for Parquet, CSV and shared Query | runtime only | A2 | implemented and verified on macOS |
 | A3b/c | Extend approved causes to the remaining plugins in small PRs | runtime only | A3a, A6 | planned |
-| A4 | Origin and Developer Detail on the wire; Worker exit diagnostic; log commands | yes: protobuf, Build Identity, generated wire types | A3a | proposed |
+| A4 | Origin and Developer Detail on the wire; Worker exit diagnostic; scoped log reads and export | yes: protobuf, Build Identity, generated wire types | A3a | implemented and verified on macOS |
 | A5 | Workbench: structured failures, shared details, Worker Log view, prose | none | A4 | proposed |
 | A6 | Ratchet against new discarded causes; "Diagnose a failing operation" | none | A3a | proposed |
 | B1 | `prisena-plugin-harness`, extracted from the Worker crate's tests | none | D0 | planned |
@@ -166,8 +166,8 @@ the native Host/Worker path.
   the independent log transport. Test saturation, disconnect, invalid or
   oversized records, retired attempts and repeated restart. Neither reader
   lifetime nor sink pressure changes business deadlines or result settlement.
-- Apply the ring and retention bounds in ADR-0294. Add the rotating
-  development file sink when A4 wires the application policy and exports.
+- Apply the ring and retention bounds in ADR-0294. A4 provides explicit
+  native export. Automatic development file rotation remains optional.
 - An ignored `spawned_worker` check exercises readiness and actual process
   exit over the paired native binary.
 
@@ -221,6 +221,23 @@ unit run excludes four Captured Copy cases whose
 Copy belongs to the paused branch's verification.
 
 ### A4: the contract
+
+[#994](https://github.com/prisena/prisena/issues/994) ships the private
+failure fields, the generated WebView contracts and the native log
+commands. The product Host strips Developer Detail before caching a
+Job snapshot or returning a retained projection failure. The Worker uses
+the accepted local source or source-free generation authority to decide
+whether to send it. This also applies to the four combinations of product
+and development Host and Worker. Log reads and manual export use the
+invoking Window's native Job or Session ownership and its exact epoch.
+
+Verification on macOS 27.0.1: 1,178 Rust unit tests, 2,514 Bun tests,
+10 paired product Worker checks and the paired development policy check
+passed. The maximum marked failure passed both retained projection reply
+paths. The development WKWebView smoke opened the canonical Parquet fixture,
+returned 6,000 rows through the default Query, and showed a genuine failed
+cast Run with partial metrics and the stable failure code. The Workbench
+details and log view are part of A5.
 
 One pull request carries every contract change of this plan, so the paired
 rebuild and the regenerated files are paid once.

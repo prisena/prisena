@@ -1,0 +1,131 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "DeveloperDetailV1": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "pattern": "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f]+$",
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "message",
+        "truncated"
+      ],
+      "type": "object"
+    },
+    "WorkerLogKindV1": {
+      "enum": [
+        "confined",
+        "started",
+        "startFailed",
+        "connectionLost",
+        "exited",
+        "failure",
+        "panic"
+      ],
+      "type": "string"
+    },
+    "WorkerLogRowV1": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 96,
+          "type": "string"
+        },
+        "developerDetail": {
+          "$ref": "#/definitions/DeveloperDetailV1"
+        },
+        "hostKillRequested": {
+          "type": "boolean"
+        },
+        "jobId": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/definitions/WorkerLogKindV1"
+        },
+        "operation": {
+          "maxLength": 128,
+          "type": "string"
+        },
+        "origin": {
+          "maxLength": 160,
+          "pattern": "^(crates/|plugins/formats/)([A-Za-z0-9][A-Za-z0-9._+-]*/)*[A-Za-z0-9][A-Za-z0-9._+-]*\\.rs:[1-9][0-9]*:[1-9][0-9]*$",
+          "type": "string"
+        },
+        "sequence": {
+          "maxLength": 20,
+          "pattern": "^(0|[1-9][0-9]{0,19})$",
+          "type": "string"
+        },
+        "subject": {
+          "maxLength": 96,
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "sequence"
+      ],
+      "type": "object"
+    }
+  },
+  "properties": {
+    "attempt": {
+      "maxLength": 20,
+      "pattern": "^(0|[1-9][0-9]{0,19})$",
+      "type": "string"
+    },
+    "coverageGap": {
+      "type": "boolean"
+    },
+    "epochReference": {
+      "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._:+-]{0,95}$",
+      "type": "string"
+    },
+    "hasMore": {
+      "type": "boolean"
+    },
+    "lostRecords": {
+      "maxLength": 20,
+      "pattern": "^(0|[1-9][0-9]{0,19})$",
+      "type": "string"
+    },
+    "nextSequence": {
+      "maxLength": 20,
+      "pattern": "^(0|[1-9][0-9]{0,19})$",
+      "type": "string"
+    },
+    "records": {
+      "items": {
+        "$ref": "#/definitions/WorkerLogRowV1"
+      },
+      "maxItems": 64,
+      "type": "array"
+    },
+    "transportUnavailable": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "attempt",
+    "coverageGap",
+    "hasMore",
+    "lostRecords",
+    "nextSequence",
+    "records",
+    "transportUnavailable"
+  ],
+  "title": "WorkerLogWindowV1",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

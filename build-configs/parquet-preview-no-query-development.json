@@ -4,5 +4,6 @@
   "formats": [],
   "query": false,
   "generate": [],
-  "testControls": true
+  "testControls": true,
+  "developerDetail": true
 }

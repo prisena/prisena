@@ -6,6 +6,7 @@
 //! timeout does too, since every later request waits behind it.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -105,6 +106,7 @@ impl JobChannel {
         let reader = Arc::clone(&channel);
         let runtime = Arc::clone(&inner.runtime);
         let context = inner.call_context.clone();
+        let developer_detail = inner.developer_detail.load(Ordering::Acquire);
         let stop = inner.monitor_stop.clone();
         let changes = Arc::clone(&inner.job_changes);
         let connection = Arc::downgrade(inner);
@@ -118,11 +120,13 @@ impl JobChannel {
                         event = stream.message() => event,
                     };
                     match event {
-                        Ok(Some(event)) => match reader.deliver(event, &context) {
-                            Ok(true) => changes.send_modify(|count| *count += 1),
-                            Ok(false) => {}
-                            Err(error) => return Some(error),
-                        },
+                        Ok(Some(event)) => {
+                            match reader.deliver(event, &context, developer_detail) {
+                                Ok(true) => changes.send_modify(|count| *count += 1),
+                                Ok(false) => {}
+                                Err(error) => return Some(error),
+                            }
+                        }
                         Ok(None) | Err(_) => return Some(WorkerConnectionError::WorkerLost),
                     }
                 }
@@ -218,6 +222,7 @@ impl JobChannel {
         &self,
         event: JobEvent,
         context: &CallContext,
+        developer_detail: bool,
     ) -> Result<bool, WorkerConnectionError> {
         let failure = WorkerConnectionError::ProtocolFailure;
         let mut state = self.state.lock().map_err(|_| failure)?;
@@ -280,7 +285,7 @@ impl JobChannel {
                 }
                 Ok(false)
             }
-            job_event::Event::Snapshot(snapshot) => {
+            job_event::Event::Snapshot(mut snapshot) => {
                 let job_id = snapshot
                     .job
                     .as_ref()
@@ -289,6 +294,10 @@ impl JobChannel {
                 let view = state.jobs.get(&job_id).ok_or(failure)?;
                 if !valid_job_snapshot(&snapshot, context) {
                     return Err(failure);
+                }
+                if !developer_detail && let Some(failure) = &mut snapshot.failure {
+                    failure.developer_detail = None;
+                    failure.developer_detail_omitted = false;
                 }
                 let settled = settled(&snapshot);
                 view.send_replace(JobView {

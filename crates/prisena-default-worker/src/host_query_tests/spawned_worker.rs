@@ -92,9 +92,14 @@ impl HostedPlugin {
     /// Describe the built binary, then start `plugin_id` through the Host's
     /// supervision and register its connection as the application does.
     pub(super) fn spawn(plugin_id: &str) -> Self {
+        Self::spawn_with_detail(plugin_id, false)
+    }
+
+    fn spawn_with_detail(plugin_id: &str, developer_detail: bool) -> Self {
         let description = describe_worker_binary(&worker_binary(), &native_platform());
         assert!(description.is_usable(), "{}", description.message());
-        let supervisor = FormatCapabilitySupervisor::new(description);
+        let supervisor =
+            FormatCapabilitySupervisor::with_developer_detail(description, developer_detail);
         let provider = plugin_provider_id(plugin_id);
         let directory = supervisor.read_directory().unwrap();
         let implementations = directory
@@ -906,6 +911,81 @@ fn spawned_worker_logs_failed_jobs_and_projections_with_real_origins() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(hosted.connection.is_live());
+}
+
+#[test]
+#[ignore = "real paired Worker, set PRISENA_SMOKE_EXPECT_DEVELOPER_DETAIL=1 for the development build"]
+fn spawned_worker_detail_requires_the_worker_feature_and_host_selection() {
+    use std::io::Write;
+
+    let _serial = one_spawned_worker_at_a_time();
+    let worker_detail =
+        std::env::var("PRISENA_SMOKE_EXPECT_DEVELOPER_DETAIL").as_deref() == Ok("1");
+    for host_detail in [false, true] {
+        let hosted = HostedPlugin::spawn_with_detail("parquet", host_detail);
+        let path = std::env::temp_dir().join(format!(
+            "prisena-detail-test-{}.parquet",
+            std::process::id()
+        ));
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .unwrap();
+        file.write_all(b"PAR1").unwrap();
+        drop(file);
+        let failed = open_in(
+            &hosted.workbench,
+            "parquet.open.v1",
+            "open-detail",
+            &path,
+            b"{}",
+        );
+        std::fs::remove_file(path).unwrap();
+        let failed = failed.unwrap_err();
+        let failure = failed.failure.as_ref().unwrap();
+        assert!(
+            failure
+                .origin
+                .as_deref()
+                .unwrap()
+                .starts_with("plugins/formats/parquet/")
+        );
+        let allowed = worker_detail && host_detail;
+        assert_eq!(failure.developer_detail.is_some(), allowed);
+        if let Some(detail) = &failure.developer_detail {
+            assert_eq!(
+                detail.message,
+                "The selected file is too short to contain a Parquet footer"
+            );
+        }
+
+        let session = hosted.open_demo();
+        let error = hosted
+            .workbench
+            .project_retained(
+                "parquet.schema.v1",
+                &session,
+                PrivateFormatPayload::new(br#"{"limit":"bad"}"#.to_vec()).unwrap(),
+            )
+            .unwrap_err();
+        let failure = error.operation_failure.unwrap();
+        assert!(
+            failure
+                .origin
+                .as_deref()
+                .unwrap()
+                .starts_with("crates/prisena-plugin-sdk/")
+        );
+        assert_eq!(failure.developer_detail.is_some(), allowed);
+        if let Some(detail) = &failure.developer_detail {
+            assert_eq!(
+                detail.message,
+                "A private request value violates its schema"
+            );
+        }
+        assert!(hosted.connection.is_live());
+    }
 }
 
 #[test]

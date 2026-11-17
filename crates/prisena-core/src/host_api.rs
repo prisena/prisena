@@ -360,6 +360,19 @@ pub enum FormatJobEvent {
         diagnostic: Option<prisena_format_plugin_host::contract::OperationDiagnosticV1>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         detail_omitted: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(
+            regex = "prisena_format_plugin_contract::FAILURE_ORIGIN_PATTERN",
+            length(
+                min = 1,
+                max = "prisena_format_plugin_contract::MAX_FAILURE_ORIGIN_BYTES"
+            )
+        )]
+        origin: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        developer_detail: Option<prisena_format_plugin_contract::DeveloperDetailV1>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        developer_detail_omitted: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         worker_timing: Option<FormatJobWorkerTiming>,
         /// A failed Query that kept partial Run Evidence leaves it claimable
@@ -838,6 +851,87 @@ pub struct SessionSourceReopenRequest {
 pub struct RetryFormatCapabilityEntryRequest {
     pub entry_reference: String,
     pub state_revision: String,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkerLogReadRequest {
+    #[schemars(regex = "HOST_REFERENCE_PATTERN", length(max = 160))]
+    pub entry_reference: String,
+    #[schemars(regex = "EXACT_DECIMAL_PATTERN", length(max = 20))]
+    pub attempt: Option<String>,
+    #[schemars(regex = "EXACT_DECIMAL_PATTERN", length(max = 20))]
+    pub after_sequence: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkerLogRowV1 {
+    #[schemars(regex = "EXACT_DECIMAL_PATTERN", length(max = 20))]
+    pub sequence: String,
+    pub kind: WorkerLogKindV1,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(regex = "HOST_ID_PATTERN")]
+    pub job_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 128))]
+    pub operation: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 96))]
+    pub code: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 96))]
+    pub subject: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        regex = "prisena_format_plugin_contract::FAILURE_ORIGIN_PATTERN",
+        length(max = "prisena_format_plugin_contract::MAX_FAILURE_ORIGIN_BYTES")
+    )]
+    pub origin: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub developer_detail: Option<prisena_format_plugin_contract::DeveloperDetailV1>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub host_kill_requested: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum WorkerLogKindV1 {
+    Confined,
+    Started,
+    StartFailed,
+    ConnectionLost,
+    Exited,
+    Failure,
+    Panic,
+}
+
+#[derive(Clone, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkerLogWindowV1 {
+    #[schemars(regex = "EXACT_DECIMAL_PATTERN", length(max = 20))]
+    pub attempt: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(regex = "HOST_REFERENCE_PATTERN")]
+    pub epoch_reference: Option<String>,
+    #[schemars(regex = "EXACT_DECIMAL_PATTERN", length(max = 20))]
+    pub next_sequence: String,
+    #[schemars(regex = "EXACT_DECIMAL_PATTERN", length(max = 20))]
+    pub lost_records: String,
+    pub coverage_gap: bool,
+    pub transport_unavailable: bool,
+    pub has_more: bool,
+    #[schemars(length(max = 64))]
+    pub records: Vec<WorkerLogRowV1>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum WorkerLogExportOutcomeV1 {
+    Saved,
+    Canceled,
+    Unavailable,
+    Failed,
 }
 
 /// The payload of a native menu event: the Editor Window that asked, when an
@@ -2120,6 +2214,9 @@ mod tests {
                 subject: None,
                 diagnostic: None,
                 detail_omitted: false,
+                origin: None,
+                developer_detail: None,
+                developer_detail_omitted: false,
                 worker_timing: None,
                 result_available: false,
             },
@@ -2133,6 +2230,9 @@ mod tests {
                 subject: None,
                 diagnostic: None,
                 detail_omitted: false,
+                origin: None,
+                developer_detail: None,
+                developer_detail_omitted: false,
                 worker_timing: None,
                 result_available: true,
             },

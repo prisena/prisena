@@ -14,18 +14,18 @@ describe("build selection and the Query test controls", () => {
     const selection = parseBuildSelection(config("duckdb-development.json"), PLUGIN_MANIFESTS);
     expect(selection.plugins).toEqual(["parquet", "duckdb"]);
     expect(workerFeatures(selection, PLUGIN_MANIFESTS))
-      .toEqual(["generate", "plugin-duckdb", "plugin-parquet", "query", "query-test-controls"]);
+      .toEqual(["developer-detail", "generate", "plugin-duckdb", "plugin-parquet", "query", "query-test-controls"]);
     const duckdb = PLUGIN_MANIFESTS.find((plugin) => plugin.id === "duckdb");
     expect(duckdb?.capabilities).toEqual(["open", "metadataPreview", "dataPreview", "query"]);
     expect(duckdb?.functions).toEqual(["duckdb.catalog", "duckdb.open", "duckdb.preview", "duckdb.query", "duckdb.recognize"]);
     expect(duckdb?.sources).toEqual(["localFile"]);
     expect(duckdb?.generator).toBeNull();
     const onlyDuckdb = parseBuildSelection({ ...config("duckdb-development.json"), plugins: ["duckdb"], generate: [] }, PLUGIN_MANIFESTS);
-    expect(workerFeatures(onlyDuckdb, PLUGIN_MANIFESTS)).toEqual(["plugin-duckdb", "query", "query-test-controls"]);
+    expect(workerFeatures(onlyDuckdb, PLUGIN_MANIFESTS)).toEqual(["developer-detail", "plugin-duckdb", "query", "query-test-controls"]);
     expect(frontendDefines(onlyDuckdb, PLUGIN_MANIFESTS).__PRISENA_QUERY__).toBe("true");
     expect(frontendDefines(onlyDuckdb, PLUGIN_MANIFESTS).__PRISENA_GENERATE__).toBe("false");
     const noQuery = { ...onlyDuckdb, query: false };
-    expect(workerFeatures(noQuery, PLUGIN_MANIFESTS)).toEqual(["plugin-duckdb"]);
+    expect(workerFeatures(noQuery, PLUGIN_MANIFESTS)).toEqual(["developer-detail", "plugin-duckdb"]);
     expect(frontendDefines(noQuery, PLUGIN_MANIFESTS).__PRISENA_QUERY__).toBe("false");
     expect(() => parseBuildSelection({ ...config("duckdb-development.json"), generate: ["duckdb"] }, PLUGIN_MANIFESTS))
       .toThrow("plugin duckdb declares no generate capability");
@@ -54,12 +54,13 @@ describe("build selection and the Query test controls", () => {
   });
 
   test("the Parquet development configuration is the default selection plus the test controls", () => {
-    const { testControls, ...selection } = config("parquet-development.json");
+    const { testControls, developerDetail, ...selection } = config("parquet-development.json");
     expect(testControls).toBe(true);
+    expect(developerDetail).toBe(true);
     expect(selection).toEqual(config("default.json"));
     const parsed = parseBuildSelection(config("parquet-development.json"), PLUGIN_MANIFESTS);
     expect(workerFeatures(parsed, PLUGIN_MANIFESTS))
-      .toEqual(["generate", "plugin-parquet", "query", "query-test-controls"]);
+      .toEqual(["developer-detail", "generate", "plugin-parquet", "query", "query-test-controls"]);
     expect(frontendDefines(parsed, PLUGIN_MANIFESTS))
       .toEqual(frontendDefines(parseBuildSelection(config("default.json"), PLUGIN_MANIFESTS), PLUGIN_MANIFESTS));
   });
@@ -68,7 +69,7 @@ describe("build selection and the Query test controls", () => {
     const selection = parseBuildSelection(config("avro-development.json"), PLUGIN_MANIFESTS);
     expect(selection.plugins).toEqual(["parquet", "avro"]);
     expect(workerFeatures(selection, PLUGIN_MANIFESTS))
-      .toEqual(["generate", "plugin-avro", "plugin-parquet", "query", "query-test-controls"]);
+      .toEqual(["developer-detail", "generate", "plugin-avro", "plugin-parquet", "query", "query-test-controls"]);
     const defaults = parseBuildSelection(config("default.json"), PLUGIN_MANIFESTS);
     expect(defaults.plugins).toEqual(["parquet"]);
     expect(workerFeatures(defaults, PLUGIN_MANIFESTS)).not.toContain("plugin-avro");
@@ -78,7 +79,7 @@ describe("build selection and the Query test controls", () => {
     const selection = parseBuildSelection(config("delta-development.json"), PLUGIN_MANIFESTS);
     expect(selection.plugins).toEqual(["parquet", "delta"]);
     expect(workerFeatures(selection, PLUGIN_MANIFESTS))
-      .toEqual(["generate", "plugin-delta", "plugin-parquet", "query", "query-test-controls"]);
+      .toEqual(["developer-detail", "generate", "plugin-delta", "plugin-parquet", "query", "query-test-controls"]);
     expect(selection.generate).toEqual(["parquet"]);
     const delta = PLUGIN_MANIFESTS.find((plugin) => plugin.id === "delta");
     expect(delta?.capabilities).toEqual(["open", "metadataPreview", "dataPreview", "query"]);
@@ -93,7 +94,7 @@ describe("build selection and the Query test controls", () => {
     const selection = parseBuildSelection(config("iceberg-development.json"), PLUGIN_MANIFESTS);
     expect(selection.plugins).toEqual(["parquet", "iceberg"]);
     expect(workerFeatures(selection, PLUGIN_MANIFESTS))
-      .toEqual(["generate", "plugin-iceberg", "plugin-parquet", "query", "query-test-controls"]);
+      .toEqual(["developer-detail", "generate", "plugin-iceberg", "plugin-parquet", "query", "query-test-controls"]);
     expect(selection.generate).toEqual(["parquet"]);
     const iceberg = PLUGIN_MANIFESTS.find((plugin) => plugin.id === "iceberg");
     expect(iceberg?.capabilities).toEqual(["open", "metadataPreview", "dataPreview", "query"]);
@@ -108,7 +109,7 @@ describe("build selection and the Query test controls", () => {
     const selection = parseBuildSelection(config("hudi-development.json"), PLUGIN_MANIFESTS);
     expect(selection.plugins).toEqual(["parquet", "hudi"]);
     expect(workerFeatures(selection, PLUGIN_MANIFESTS))
-      .toEqual(["generate", "plugin-hudi", "plugin-parquet", "query", "query-test-controls"]);
+      .toEqual(["developer-detail", "generate", "plugin-hudi", "plugin-parquet", "query", "query-test-controls"]);
     const hudi = PLUGIN_MANIFESTS.find((plugin) => plugin.id === "hudi");
     expect(hudi?.capabilities).toEqual(["open", "metadataPreview", "dataPreview", "query"]);
     expect(hudi?.open.picker).toBe("directory");
@@ -117,12 +118,12 @@ describe("build selection and the Query test controls", () => {
       ...config("hudi-development.json"), plugins: ["hudi"], generate: [],
     }, PLUGIN_MANIFESTS);
     expect(workerFeatures(onlyHudi, PLUGIN_MANIFESTS))
-      .toEqual(["plugin-hudi", "query", "query-test-controls"]);
+      .toEqual(["developer-detail", "plugin-hudi", "query", "query-test-controls"]);
     expect(frontendDefines(onlyHudi, PLUGIN_MANIFESTS).__PRISENA_QUERY__).toBe("true");
     const previewOnly = parseBuildSelection({
       ...config("hudi-development.json"), plugins: ["hudi"], query: false, generate: [],
     }, PLUGIN_MANIFESTS);
-    expect(workerFeatures(previewOnly, PLUGIN_MANIFESTS)).toEqual(["plugin-hudi"]);
+    expect(workerFeatures(previewOnly, PLUGIN_MANIFESTS)).toEqual(["developer-detail", "plugin-hudi"]);
     expect(frontendDefines(previewOnly, PLUGIN_MANIFESTS).__PRISENA_QUERY__).toBe("false");
     expect(PLUGIN_MANIFESTS.find((plugin) => plugin.id === "hudi")?.functions).toContain("hudi.preview");
     expect(frontendDefines(onlyHudi, PLUGIN_MANIFESTS).__PRISENA_GENERATE__).toBe("false");
@@ -133,14 +134,14 @@ describe("build selection and the Query test controls", () => {
     const selection = parseBuildSelection(config("format-development.json"), PLUGIN_MANIFESTS);
     expect(selection.plugins).toEqual(["parquet", "orc", "avro"]);
     expect(workerFeatures(selection, PLUGIN_MANIFESTS))
-      .toEqual(["generate", "plugin-avro", "plugin-orc", "plugin-parquet", "query", "query-test-controls"]);
+      .toEqual(["developer-detail", "generate", "plugin-avro", "plugin-orc", "plugin-parquet", "query", "query-test-controls"]);
     expect(selection.generate).toEqual(["parquet"]);
   });
 
   test("Paimon declares finite Preview, Query and held footer pages with a directory picker and no Generate", () => {
     const selection = parseBuildSelection(config("paimon-development.json"), PLUGIN_MANIFESTS);
     expect(workerFeatures(selection, PLUGIN_MANIFESTS))
-      .toEqual(["generate", "plugin-paimon", "plugin-parquet", "query", "query-test-controls"]);
+      .toEqual(["developer-detail", "generate", "plugin-paimon", "plugin-parquet", "query", "query-test-controls"]);
     const paimon = PLUGIN_MANIFESTS.find((plugin) => plugin.id === "paimon");
     expect(paimon?.capabilities).toEqual(["open", "metadataPreview", "dataPreview", "query"]);
     expect(paimon?.open.picker).toBe("directory");
@@ -149,7 +150,7 @@ describe("build selection and the Query test controls", () => {
     ]);
     expect(paimon?.functions.some((id) => /\.generate$/.test(id))).toBe(false);
     const alone = parseBuildSelection({ ...config("paimon-development.json"), plugins: ["paimon"], generate: [] }, PLUGIN_MANIFESTS);
-    expect(workerFeatures(alone, PLUGIN_MANIFESTS)).toEqual(["plugin-paimon", "query", "query-test-controls"]);
+    expect(workerFeatures(alone, PLUGIN_MANIFESTS)).toEqual(["developer-detail", "plugin-paimon", "query", "query-test-controls"]);
     expect(frontendDefines(alone, PLUGIN_MANIFESTS).__PRISENA_QUERY__).toBe("true");
     expect(frontendDefines(alone, PLUGIN_MANIFESTS).__PRISENA_GENERATE__).toBe("false");
     expect(parseBuildSelection(config("default.json"), PLUGIN_MANIFESTS).plugins).toEqual(["parquet"]);

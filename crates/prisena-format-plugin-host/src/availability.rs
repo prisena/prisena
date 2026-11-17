@@ -26,7 +26,7 @@ use crate::description::{DescribedPlugin, DescriptionOutcome, PluginEntry, Worke
 use crate::diagnostic::diagnostic;
 use crate::recognition::RecognitionCatalog;
 use crate::supervision::{StartFailure, StartedWorker, start_worker};
-use crate::worker_log::{WorkerLog, WorkerLogEvent, WorkerLogSnapshot};
+use crate::worker_log::{WorkerExit, WorkerLog, WorkerLogEvent, WorkerLogSnapshot};
 
 const MAX_PENDING_START_REQUESTS: usize = 4_096;
 const PROCESS_LOSS_MONITOR_MILLIS: u64 = 20;
@@ -146,6 +146,7 @@ struct SupervisorInner {
     state: Mutex<SupervisorState>,
     changed: Condvar,
     listener: Mutex<Option<DirectoryListener>>,
+    developer_detail: bool,
 }
 
 struct SupervisorState {
@@ -269,6 +270,12 @@ impl FormatCapabilitySupervisor {
     /// Publish one entry per described plugin. A binary that could not be
     /// described leaves no entry and fails the directory root instead.
     pub fn new(description: WorkerDescription) -> Self {
+        Self::with_developer_detail(description, false)
+    }
+
+    /// The installed application's explicit selection controls native detail
+    /// admission. The policy never comes from a renderer or a Worker binary.
+    pub fn with_developer_detail(description: WorkerDescription, developer_detail: bool) -> Self {
         let mut state = SupervisorState {
             stream_id: random_reference("availability"),
             revision: 1,
@@ -300,6 +307,7 @@ impl FormatCapabilitySupervisor {
                 state: Mutex::new(state),
                 changed: Condvar::new(),
                 listener: Mutex::new(None),
+                developer_detail,
             }),
         }
     }
@@ -1006,7 +1014,9 @@ fn spawn_launch(inner: Arc<SupervisorInner>, index: usize, attempt: u64) {
             })
         };
         let result = inputs.map(|inputs| match inputs {
-            (Some(executable), Some(plugin), Some(log)) => start_worker(&executable, &plugin, &log),
+            (Some(executable), Some(plugin), Some(log)) => {
+                start_worker(&executable, &plugin, &log, inner.developer_detail)
+            }
             _ => Err(StartFailure {
                 code: StartupAdmissionDiagnosticCode::WorkerLaunchFailed,
                 subject: "worker".into(),
@@ -1068,6 +1078,7 @@ fn complete_launch(
                         log.end();
                     }
                     entry.fail(failure.code, &failure.subject);
+                    append_observed_exit(entry);
                     failure_log = Some(failure.message);
                 }
             }
@@ -1124,6 +1135,7 @@ fn spawn_monitor(inner: Arc<SupervisorInner>, index: usize, attempt: u64) {
                         StartupAdmissionDiagnosticCode::WorkerProtocolFailure,
                         entry.plugin_id.clone(),
                     )];
+                    append_observed_exit(entry);
                     entry.state_revision = entry.state_revision.saturating_add(1);
                     let plugin = entry.plugin_id.clone();
                     state.active_tasks = state.active_tasks.saturating_add(1);
@@ -1164,6 +1176,7 @@ fn spawn_cleanup(
                 None
             } else {
                 let entry = &mut state.entries[index];
+                append_observed_exit(entry);
                 entry.recovery = WorkerRecoveryStateV1::Retryable;
                 entry.state_revision = entry.state_revision.saturating_add(1);
                 Some(commit(&mut state))
@@ -1243,10 +1256,32 @@ fn project_directory(state: &SupervisorState) -> FormatCapabilityDirectoryV1 {
 
 /// A launch that did not produce a Hello can be retried after cleanup; a
 /// Worker from another build or with another catalog requires a rebuild.
+fn append_observed_exit(entry: &mut EntryState) {
+    let Some(exit) = entry.log.as_ref().and_then(|log| log.unexpected_exit()) else {
+        return;
+    };
+    if entry
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.code == StartupAdmissionDiagnosticCode::WorkerExited)
+    {
+        return;
+    }
+    let subject = match exit {
+        WorkerExit::Status(status) => format!("status-{status}"),
+        WorkerExit::Signal(signal) => format!("signal-{signal}"),
+    };
+    entry.diagnostics.push(diagnostic(
+        StartupAdmissionDiagnosticCode::WorkerExited,
+        subject,
+    ));
+}
+
 fn recovery_for(code: StartupAdmissionDiagnosticCode) -> WorkerRecoveryStateV1 {
     match code {
         StartupAdmissionDiagnosticCode::WorkerLaunchFailed
         | StartupAdmissionDiagnosticCode::WorkerHelloTimeout
+        | StartupAdmissionDiagnosticCode::WorkerExited
         | StartupAdmissionDiagnosticCode::WorkerShutdownFailure => WorkerRecoveryStateV1::Retryable,
         _ => WorkerRecoveryStateV1::RepairRequired,
     }

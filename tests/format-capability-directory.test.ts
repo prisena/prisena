@@ -57,7 +57,7 @@ describe("format capability directory vocabulary", () => {
       "invalidIdentifier", "descriptionBoundsExceeded", "missingWorkerArtifact", "platformMismatch",
       "functionOwnerMismatch", "functionNotProvided", "incompleteFunctionClosure", "invalidRecognitionRule",
       "recognitionBoundsExceeded", "missingRecognitionRule", "workerLaunchFailed", "workerHelloTimeout",
-      "workerProtocolFailure", "workerIdentityMismatch", "workerShutdownFailure",
+      "workerProtocolFailure", "workerExited", "workerIdentityMismatch", "workerShutdownFailure",
     ]);
   });
 });
