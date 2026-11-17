@@ -1,3 +1,4 @@
+import { operationFailureFromError } from "../src/api/operationFailure";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act } from "react";
 import { InspectionSessionOutline } from "../src/components/workbench/InspectionSessionOutline";
@@ -311,7 +312,7 @@ describe("the Outline follows the active editor", () => {
         nodes: rowGroups.nodes.slice(0, 3),
         more: operation("parquet.row-groups", { offset: 3, limit: 3, outline: true }),
         truncated: outcome === "truncated",
-        error: outcome === "failed" ? "Listing failed" : null,
+        error: outcome === "failed" ? operationFailureFromError("Listing failed") : null,
       };
       await render(directTab(page, { "row-groups": stopped }, requested));
       await render(directTab(page, { "row-groups": { ...stopped } }, requested));

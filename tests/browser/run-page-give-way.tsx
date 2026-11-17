@@ -23,7 +23,7 @@ import type {
   InspectionSessionBinding,
   InspectionTabBinding,
   QueryCaptureOutcomeV1,
-  QueryFailure,
+  WorkbenchFailure,
   QueryRun,
   QueryRunExecution,
   RunEvidence,
@@ -53,7 +53,7 @@ await preloadDeferredPresentations();
 const store = createFixedFormatCapabilityStore(createCompleteFormatFrontendsForTest());
 const producer = overview.worker ?? null;
 
-const PLANNING: QueryFailure = {
+const PLANNING: WorkbenchFailure = {
   message: "The Worker Job failed: queryPlanningFailed (sql)", code: "queryPlanningFailed", subject: "sql",
   detailOmitted: false,
   diagnostic: { stage: "planning", message: "Error during planning: table 'datum' not found", truncated: false },

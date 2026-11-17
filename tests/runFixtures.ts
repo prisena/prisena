@@ -1,4 +1,4 @@
-import type { QueryFailure, QueryRun, RuntimeMetricsCapture } from "../src/types";
+import type { WorkbenchFailure, QueryRun, RuntimeMetricsCapture } from "../src/types";
 import { inspectorWorkspaceReducer } from "../src/workbench/workspaceReducer";
 import type { InspectionTabState, InspectorWorkspaceState } from "../src/workbench/workspaceState";
 
@@ -67,7 +67,7 @@ export function succeedRun(
 export function failRun(
   state: InspectorWorkspaceState,
   sessionId: string,
-  error: QueryFailure,
+  error: WorkbenchFailure,
   options: RunStep & { readonly endedAtMillis?: number | null } = {},
 ): InspectorWorkspaceState {
   return inspectorWorkspaceReducer(state, {
@@ -114,7 +114,7 @@ export function runTabOf(state: InspectorWorkspaceState, runId: string): Extract
   ) ?? null;
 }
 
-export const PLANNING_FAILURE: QueryFailure = {
+export const PLANNING_FAILURE: WorkbenchFailure = {
   message: "The Worker Job failed: queryPlanningFailed (sql)",
   code: "queryPlanningFailed",
   subject: "sql",

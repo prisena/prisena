@@ -17,16 +17,25 @@ import {
 export interface WorkerAvailabilityPanelRequest {
   readonly serial: number;
   readonly entryReference: string | null;
+  readonly log?: WorkerLogTarget;
+}
+
+export interface WorkerLogTarget {
+  readonly entryReference: string;
+  readonly epochReference?: string;
+  readonly jobId?: string;
 }
 
 export interface WorkerAvailabilityPanelController {
   readonly request: WorkerAvailabilityPanelRequest | null;
   open(entryReference?: string | null): void;
+  openLog(entryReference: string, epochReference?: string, jobId?: string): void;
 }
 
 const NO_PANEL: WorkerAvailabilityPanelController = Object.freeze({
   request: null,
   open: () => {},
+  openLog: () => {},
 });
 
 const WorkerAvailabilityPanelContext = createContext<WorkerAvailabilityPanelController>(NO_PANEL);
@@ -38,7 +47,11 @@ export function WorkerAvailabilityPanelProvider({ children }: { children: ReactN
     serial.current += 1;
     setRequest({ serial: serial.current, entryReference: entryReference ?? null });
   }, []);
-  const value = useMemo(() => ({ request, open }), [open, request]);
+  const openLog = useCallback((entryReference: string, epochReference?: string, jobId?: string) => {
+    serial.current += 1;
+    setRequest({ serial: serial.current, entryReference, log: { entryReference, epochReference, jobId } });
+  }, []);
+  const value = useMemo(() => ({ request, open, openLog }), [open, openLog, request]);
   return (
     <WorkerAvailabilityPanelContext.Provider value={value}>
       {children}

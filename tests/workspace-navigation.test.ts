@@ -1,4 +1,4 @@
-import { queryFailureFromError } from "../src/workbench/queryFailure";
+import { operationFailureFromError } from "../src/api/operationFailure";
 import { describe, expect, test } from "bun:test";
 import type { DocumentPageDescriptor, InspectionRoute, NavigationLocation } from "../src/types";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
@@ -232,7 +232,7 @@ describe("Opening identity resolution", () => {
 
   test("Retry retains Opening identity, records no retry visit, and rejects the old completion", () => {
     let state = reduce(files("A"), { type: "workspace/open-started", openRequestId: "old" });
-    state = reduce(state, { type: "workspace/open-failed", openRequestId: "old", error: "failed" });
+    state = reduce(state, { type: "workspace/open-failed", openRequestId: "old", error: operationFailureFromError("failed") });
     const history = state.navigation.history;
     state = reduce(state, { type: "workspace/open-started", openRequestId: "new", replaceTabId: "opening-old" });
     expect(state.navigation.history).toBe(history);
@@ -305,7 +305,7 @@ describe("latest presentation intent", () => {
     state = navigate(state, "A", schema);
     const history = state.navigation.history;
     state = terminal === "failed"
-      ? reduce(state, { type: "run/failed", sessionId: "A", attemptId: "attempt", error: queryFailureFromError("failed"), endedAtMillis: null })
+      ? reduce(state, { type: "run/failed", sessionId: "A", attemptId: "attempt", error: operationFailureFromError("failed"), endedAtMillis: null })
       : reduce(state, { type: "run/canceled", sessionId: "A", attemptId: "attempt", endedAtMillis: null });
     expect(workspaceNavigationLocation(state, "A")).toMatchObject({ route: schema });
     expect(state.navigation.history).toBe(history);

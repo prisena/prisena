@@ -16,7 +16,7 @@ import {
 import type { FormatJobEvent, FormatJobResultEnvelope } from "../src/generated/wire/types";
 import { I18nProvider } from "../src/i18n";
 import type { QueryCaptureProfileV1, QueryRun, RunEvidence, RunRoute } from "../src/types";
-import { queryFailureFromError } from "../src/workbench/queryFailure";
+import { operationFailureFromError } from "../src/api/operationFailure";
 import { offeredRunAddresses } from "../src/workbench/runPages";
 import { seededRunOf } from "../src/workbench/useWorkspaceReducer";
 import { createInspectorWorkspaceState } from "../src/workbench/workspaceReducer";
@@ -137,7 +137,7 @@ function page(route: RunRoute, outcome: { run: QueryRun } | { error: QueryFailed
   const evidence: RunEvidence = failed ? outcome.error.evidence : outcome.run.evidence;
   const execution = runExecution({
     runId: "run-outcome", displayOrdinal: 3, state: failed ? "failed" : "succeeded",
-    failure: failed ? queryFailureFromError(outcome.error) : null,
+    failure: failed ? operationFailureFromError(outcome.error) : null,
     input: { sql: failed ? partial.sql : notKept.sql, captureProfile: COLLECT },
   });
   const session = sessionBinding({

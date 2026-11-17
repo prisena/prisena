@@ -1,3 +1,4 @@
+import { operationFailureFromError } from "../src/api/operationFailure";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { ReactNode } from "react";
@@ -835,7 +836,7 @@ describe("the Document renderer", () => {
     expect(loading).toContain(escaped(en["document.pageLoading"]));
 
     const failedView = view({
-      pages: { schema: { status: "failed", requestId: "page-1", error: "The Worker refused the projection", page: null } },
+      pages: { schema: { status: "failed", requestId: "page-1", error: operationFailureFromError("The Worker refused the projection"), page: null } },
     });
     const live = readActions();
     const failed = renderPage({ pageId: "schema", documentView: failedView, actions: live });
@@ -982,7 +983,7 @@ describe("the Document renderer", () => {
     expect(loaded).not.toContain(`>${en["document.rowsRead"]}</span></button>`);
 
     const failed = renderPage({
-      pageId: "sample", actions: live, documentView: view({ rows: rowsState({ error: "The source changed" }) }),
+      pageId: "sample", actions: live, documentView: view({ rows: rowsState({ error: operationFailureFromError("The source changed") }) }),
     });
     expect(failed).toContain('role="alert"');
     expect(failed).toContain("The source changed");
@@ -991,7 +992,7 @@ describe("the Document renderer", () => {
 
     const keptWindow = renderPage({
       pageId: "sample",
-      documentView: view({ rows: rowsState({ data: recordedRowsWindow(), error: "The next window failed" }) }),
+      documentView: view({ rows: rowsState({ data: recordedRowsWindow(), error: operationFailureFromError("The next window failed") }) }),
     });
     expect(keptWindow).toContain("Ada");
     expect(keptWindow).toContain("The next window failed");
@@ -1014,7 +1015,7 @@ describe("the Document renderer", () => {
 
     // A read refused while the Query ran says it was refused, never as a
     // failure of the source; once the Query ends it is simply not read.
-    const refusedView = view({ rows: rowsState({ error: "This read waits for the running Query on this Session", refusal: "queryRunning" }) });
+    const refusedView = view({ rows: rowsState({ error: operationFailureFromError("This read waits for the running Query on this Session"), refusal: "queryRunning" }) });
     const refused = renderPage({ pageId: "sample", documentView: refusedView, actions: waiting });
     expect(refused).toContain(escaped(en["document.readRefused"]));
     expect(refused).not.toContain('role="alert"');
@@ -1030,7 +1031,7 @@ describe("the Document renderer", () => {
     expect(buttonNamed(page, en["document.pageRead"])).toContain('disabled=""');
     // A delivered page asked to read again meanwhile keeps its blocks and says it was not read.
     const rereadView = view({ pages: { schema: {
-      status: "failed", requestId: "page-2", error: "This read waits for the running Query on this Session",
+      status: "failed", requestId: "page-2", error: operationFailureFromError("This read waits for the running Query on this Session"),
       page: decodeDocumentPage(recordedSchemaPage, "schema"), refusal: "queryRunning",
     } } });
     const reread = renderPage({ pageId: "schema", documentView: rereadView, actions: { ...readActions(), waitFor: () => "queryRunning" } });
@@ -1274,7 +1275,7 @@ describe("the Document renderer", () => {
     // Failed: its error and its own Retry, never a table window's failure.
     const failed = renderPage({
       pageId: "schema", actions: asking,
-      documentView: at({ status: "failed", requestId: "d1", error: "The source changed", page: projected, detail: true }),
+      documentView: at({ status: "failed", requestId: "d1", error: operationFailureFromError("The source changed"), page: projected, detail: true }),
     });
     expect(failed).toContain("The source changed");
     expect(failed).toContain(en["document.detailFailed"]);
@@ -1295,7 +1296,7 @@ describe("the Document renderer", () => {
 
     // Refused while the Query runs: says so, its Read disabled with the reason.
     const refusedState: DocumentPageState = {
-      status: "failed", requestId: "d1", error: "This read waits for the running Query on this Session",
+      status: "failed", requestId: "d1", error: operationFailureFromError("This read waits for the running Query on this Session"),
       page: projected, refusal: "queryRunning", detail: true,
     };
     const waiting = renderPage({ pageId: "schema", actions: { ...asking, waitFor: () => "queryRunning" }, documentView: at(refusedState) });
@@ -1345,12 +1346,12 @@ describe("the Workbench's Document state transitions", () => {
     expect(finishPage(started, "schema", "p0", page)).toBe(started);
     const loaded = finishPage(started, "schema", "p1", page);
     expect(loaded.pages.schema).toEqual({ status: "loaded", page });
-    expect(failPage(loaded, "schema", "p1", "late")).toBe(loaded);
+    expect(failPage(loaded, "schema", "p1", operationFailureFromError("late"))).toBe(loaded);
     // The next window keeps the page it pages on screen until it lands.
     const paging = startPage(loaded, "schema", "p2");
     expect(paging.pages.schema).toEqual({ status: "loading", requestId: "p2", page });
-    const failed = failPage(paging, "schema", "p2", "refused");
-    expect(failed.pages.schema).toEqual({ status: "failed", requestId: "p2", error: "refused", page });
+    const failed = failPage(paging, "schema", "p2", operationFailureFromError("refused"));
+    expect(failed.pages.schema).toEqual({ status: "failed", requestId: "p2", error: operationFailureFromError("refused"), page });
   });
 
   test("run a detail read over the page drawn now, which stays drawn while it reads and if it fails", () => {
@@ -1360,8 +1361,8 @@ describe("the Workbench's Document state transitions", () => {
     const loaded = finishPage(startPage(EMPTY_DOCUMENT_SESSION, "schema", "p1"), "schema", "p1", page);
     const reading = startPage(loaded, "schema", "d1", page);
     expect(reading.pages.schema).toEqual({ status: "loading", requestId: "d1", page, detail: true });
-    const failed = failPage(reading, "schema", "d1", "The source changed");
-    expect(failed.pages.schema).toEqual({ status: "failed", requestId: "d1", error: "The source changed", page, detail: true });
+    const failed = failPage(reading, "schema", "d1", operationFailureFromError("The source changed"));
+    expect(failed.pages.schema).toEqual({ status: "failed", requestId: "d1", error: operationFailureFromError("The source changed"), page, detail: true });
     // The page it returns replaces the projection whole.
     const completed = finishPage(startPage(failed, "schema", "d2", page), "schema", "d2", page);
     expect(completed.pages.schema).toEqual({ status: "loaded", page });
@@ -1376,8 +1377,8 @@ describe("the Workbench's Document state transitions", () => {
     const next = startRows(loaded, key, "r2", 50, DOCUMENT_ROWS_WINDOW);
     expect(next[key]).toMatchObject({ requestId: "r2", offset: 50, loading: true, data: window });
     expect(finishRows(next, key, "r1", window)).toBe(next);
-    const failed = failRows(next, key, "r2", "gone");
-    expect(failed[key]).toMatchObject({ loading: false, data: window, error: "gone" });
+    const failed = failRows(next, key, "r2", operationFailureFromError("gone"));
+    expect(failed[key]).toMatchObject({ loading: false, data: window, error: { message: "gone" } });
     let many: Readonly<Record<string, DocumentRowsState>> = {};
     for (let index = 0; index < MAX_TAB_ROWS_WINDOWS + 3; index += 1) {
       many = finishRows(startRows(many, `page/${index}`, `r${index}`, 0, DOCUMENT_ROWS_WINDOW), `page/${index}`, `r${index}`, window);

@@ -2,7 +2,7 @@ import { Fragment, useId, useRef, useState, type FocusEvent, type RefObject } fr
 import { useI18n, type MessageKey } from "../../i18n";
 import type {
   InspectorErrorCategory,
-  QueryFailure,
+  WorkbenchFailure,
   RunRecord,
   RunTabCloseCandidate,
   RuntimeMetricsCapture,
@@ -12,6 +12,7 @@ import { runStateIsPending, sqlDiffersBeyondWhitespace } from "../../workbench/r
 import { runTabCloseScope, runTabCloseTargets, type RunTabCloseSelection } from "../../workbench/runTabActions";
 import { runTabsKeptDescription } from "../run/runTabMenuPresentation";
 import { QueryFailureAlert } from "./QueryFailureAlert";
+import { failureHeadline } from "../workbench/FailureDetails";
 import { Panel } from "../primitives/Panel";
 import { DataActionButton } from "../primitives/DataActionButton";
 import { SqlEditor, SqlHighlightedCode } from "../sql-editor/SqlEditor";
@@ -219,9 +220,9 @@ function QueryBinding({ sourceLabel, completion }: { sourceLabel: string; comple
 }
 
 /** A refusal's whole reason: its headline and, when there is one, the native diagnostic. */
-function refusalReason(failure: QueryFailure, t: ReturnType<typeof useI18n>["t"]): string {
+function refusalReason(failure: WorkbenchFailure, t: ReturnType<typeof useI18n>["t"]): string {
   const headline = failure.code === "queryPlanningFailed" ? t("query.failurePlanningHeadline")
-    : failure.code === "workerLost" ? t("query.refusedWorkerLostHeadline") : failure.message;
+    : failure.code === "workerLost" ? t("query.refusedWorkerLostHeadline") : failureHeadline(failure, t);
   return failure.diagnostic ? `${headline}\n${failure.diagnostic.message}` : headline;
 }
 
@@ -245,7 +246,7 @@ interface RefusalPresentation {
 
 function useRefusalPresentation(
   pageRef: RefObject<HTMLDivElement | null>,
-  failure: QueryFailure | null,
+  failure: WorkbenchFailure | null,
   error: string | null,
 ): RefusalPresentation {
   const [form, setForm] = useState<RefusalForm>("full");
@@ -277,7 +278,7 @@ function useRefusalPresentation(
       || (dropped && focused.current === "compact");
     if (openRef.current) setOpen(false);
     if (held) {
-      (alert?.querySelector<HTMLElement>(".query-error__detail > summary") ?? alert)?.focus({ preventScroll: true });
+      (alert?.querySelector<HTMLElement>(".failure-details > summary") ?? alert)?.focus({ preventScroll: true });
     }
   });
   return {
@@ -296,7 +297,7 @@ function useRefusalPresentation(
 }
 
 function QueryRefusal({ failure, tables, presentation }: {
-  failure: QueryFailure;
+  failure: WorkbenchFailure;
   tables: readonly string[];
   presentation: RefusalPresentation;
 }) {
@@ -319,7 +320,7 @@ function QueryRefusal({ failure, tables, presentation }: {
 }
 
 function QueryRefusalDetails({ failure, tables, presentation }: {
-  failure: QueryFailure;
+  failure: WorkbenchFailure;
   tables: readonly string[];
   presentation: RefusalPresentation;
 }) {

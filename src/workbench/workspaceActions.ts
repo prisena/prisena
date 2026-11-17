@@ -13,7 +13,7 @@ import type {
   PaneId,
   QueryExecutionReading,
   QueryRun,
-  QueryFailure,
+  WorkbenchFailure,
   OpeningTarget,
   RunEvidence,
   RunInput,
@@ -75,7 +75,7 @@ export type InspectorWorkspaceAction =
    */
   | { type: "workspace/open-resolved-run-only"; openRequestId: string; sessionId: string; route: InspectionRoute }
   | { type: "workspace/open-cancelled"; openRequestId: string }
-  | { type: "workspace/open-failed"; error: string; openRequestId: string }
+  | { type: "workspace/open-failed"; error: WorkbenchFailure; openRequestId: string }
   | { type: "workspace-root/selection-started" }
   | { type: "workspace-root/selection-cancelled" }
   | { type: "workspace-root/selection-failed"; error: string }
@@ -235,7 +235,7 @@ export type InspectorWorkspaceAction =
       type: "run/failed";
       sessionId: string;
       attemptId: string;
-      error: QueryFailure;
+      error: WorkbenchFailure;
       endedAtMillis: number | null;
       evidence?: RunEvidence | null;
     }
@@ -293,7 +293,7 @@ export type DocumentAction =
       sessionId: string;
       pageId: string;
       requestId: string;
-      error: string;
+      error: WorkbenchFailure;
       /** The read was refused before it reached the Worker. */
       refusal?: DocumentReadRefusal;
     }
@@ -307,7 +307,7 @@ export type DocumentAction =
       requestId: string;
       listing: DocumentOutlineListing;
     }
-  | { type: "document/outline-failed"; sessionId: string; nodeId: string; requestId: string; error: string }
+  | { type: "document/outline-failed"; sessionId: string; nodeId: string; requestId: string; error: WorkbenchFailure }
   | {
       type: "document/rows-started";
       sessionId: string;
@@ -331,7 +331,7 @@ export type DocumentAction =
       tabId: string;
       key: string;
       requestId: string;
-      error: string;
+      error: WorkbenchFailure;
       refusal?: DocumentReadRefusal;
     }
   | {
@@ -351,6 +351,6 @@ export type DocumentAction =
       sessionId: string;
       tabId: string;
       requestId: string;
-      error: string;
+      error: WorkbenchFailure;
       refusal?: DocumentReadRefusal;
     };

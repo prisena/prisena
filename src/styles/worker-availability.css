@@ -42,6 +42,16 @@
 .worker-availability__toggle { padding: 0; font: inherit; font-size: 11px; color: var(--text-link, var(--text-primary)); background: none; border: none; cursor: default; text-decoration: underline; }
 .worker-availability__toggle:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: 1px; }
 
+.worker-availability__frame.worker-log { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-block-size: 0; overflow-wrap: anywhere; }
+.worker-log .worker-availability__header > button { justify-self: start; }
+.worker-log p { margin: 0; }
+.worker-log__attempt { color: var(--text-muted); }
+.worker-log__epoch { font-size: var(--font-size-xs); }
+.worker-log__records { list-style: none; display: grid; gap: 6px; margin: 0; padding: 0; }
+.worker-log__records li { min-inline-size: 0; display: grid; gap: 4px; padding: 6px 8px; border: 1px solid var(--border-subtle); border-radius: var(--radius-control); }
+.worker-log__records li[data-related-job] { border-color: var(--focus-ring); }
+.worker-log__controls { padding: 6px 12px; border-top: 1px solid var(--border-subtle); }
+
 .format-function-unavailable { display: grid; gap: 8px; justify-items: center; text-align: center; }
 .format-function-unavailable p { margin: 0; }
 .format-function-unavailable__status, .session-lost__status, .session-lost__reopen { padding: 3px 12px; font: inherit; font-size: var(--font-size-md); color: var(--text-primary); background: var(--surface-hover); border: 1px solid var(--border-widget); border-radius: 3px; cursor: default; }

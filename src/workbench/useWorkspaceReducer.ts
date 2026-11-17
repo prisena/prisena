@@ -3,7 +3,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import type { BrowserMockSeededRun } from "../api/browserFixtures";
 import { QueryFailedWithEvidence } from "../api/queryOperation";
 import type { DocumentOverview, QueryRun } from "../types";
-import { queryFailureFromError } from "./queryFailure";
+import { operationFailureFromError } from "../api/operationFailure";
 import {
   createInspectorWorkspaceState,
   inspectorWorkspaceReducer,
@@ -18,7 +18,7 @@ export type WorkspaceDispatch = (action: InspectorWorkspaceAction) => boolean;
 /** A Run the Browser Mock seeds, settled as `executeSessionQuery` settles a Query. */
 export function seededRunOf({ input, runId, settled }: BrowserMockSeededRun): SeededRun {
   return settled instanceof QueryFailedWithEvidence
-    ? { input, runId, failure: queryFailureFromError(settled), evidence: settled.evidence }
+    ? { input, runId, failure: operationFailureFromError(settled), evidence: settled.evidence }
     : { input, runId, query: settled };
 }
 

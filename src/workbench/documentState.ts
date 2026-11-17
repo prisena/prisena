@@ -8,6 +8,7 @@ import type {
   DocumentPreviewSlot,
   DocumentReadRefusal,
   DocumentRowsState,
+  WorkbenchFailure,
   DocumentRowsWindow,
 } from "../types";
 
@@ -108,7 +109,7 @@ export function failPage(
   state: DocumentSessionState,
   pageId: string,
   requestId: string,
-  error: string,
+  error: WorkbenchFailure,
   refusal?: DocumentReadRefusal,
 ): DocumentSessionState {
   const current = state.pages[pageId];
@@ -262,7 +263,7 @@ export function failOutline(
   state: DocumentSessionState,
   nodeId: string,
   requestId: string,
-  error: string,
+  error: WorkbenchFailure,
 ): DocumentSessionState {
   const current = state.outline[nodeId];
   if (current?.status !== "loading" || current.requestId !== requestId) return state;
@@ -357,7 +358,7 @@ export function failRows(
   rows: Readonly<Record<string, DocumentRowsState>>,
   key: string,
   requestId: string,
-  error: string,
+  error: WorkbenchFailure,
   refusal?: DocumentReadRefusal,
 ): Readonly<Record<string, DocumentRowsState>> {
   const current = rows[key];
@@ -403,7 +404,7 @@ export function finishPreview(
 export function failPreview(
   slot: DocumentPreviewSlot | null,
   requestId: string,
-  error: string,
+  error: WorkbenchFailure,
   refusal?: DocumentReadRefusal,
 ): DocumentPreviewSlot | null {
   if (slot?.rows.requestId !== requestId) return slot;

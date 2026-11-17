@@ -9,6 +9,7 @@ import {
 import { pluginRenderPerformance } from "../api/pluginRenderPerformance";
 import { useI18n } from "../i18n";
 import { errorMessage } from "../shared/errors";
+import { operationFailureFromError } from "../api/operationFailure";
 import { MAX_WINDOW_PENDING_OPENS } from "../shared/openPolicy";
 import type {
   DocumentOverview,
@@ -160,15 +161,19 @@ export function useWorkspaceSources({
     return openRequestId;
   }, [dispatch, formats, t]);
 
-  const finishTrackedOpenFailure = useCallback(async (openRequestId: string, error: unknown) => {
+  const finishTrackedOpenFailure = useCallback(async (openRequestId: string, error: unknown, message?: string) => {
     const accepted = await pendingOpenCancellationRef.current.get(openRequestId);
     const attempt = workspaceRef.current.openAttempts[openRequestId];
     if (!attempt) return;
     const canceled = accepted || attempt.cancelRequest === "accepted" || attempt.snapshot?.status === "canceled";
     pluginRenderPerformance.expire(`feedback:${openRequestId}`,
       canceled ? "requestCanceled" : "requestFailed", canceled ? "canceled" : "failed");
-    dispatch(canceled ? { type: "workspace/open-cancelled", openRequestId }
-      : { type: "workspace/open-failed", openRequestId, error: errorMessage(error) });
+    if (canceled) dispatch({ type: "workspace/open-cancelled", openRequestId });
+    else {
+      const failure = operationFailureFromError(error);
+      dispatch({ type: "workspace/open-failed", openRequestId,
+        error: message === undefined ? failure : { ...failure, message } });
+    }
     pendingOpenCancellationRef.current.delete(openRequestId);
     unregisteredOpenCancellationRef.current.delete(openRequestId);
   }, [dispatch, workspaceRef]);
@@ -348,7 +353,7 @@ export function useWorkspaceSources({
       const code = options.copy ? openCopyFailureCode(error) : error instanceof FormatJobFailure ? error.code ?? ""
         : hostRefusalCode(error) ?? errorMessage(error);
       const key = options.copy ? openCopyFailureKey(code) : browserOpenFailureKey(code);
-      await finishTrackedOpenFailure(openRequestId, new Error(t(key)));
+      await finishTrackedOpenFailure(openRequestId, error, t(key));
     }
   }, [finishTrackedOpenFailure, initializeSession, publishOpened, resolveFocusedOpen, startTrackedOpen, t, workspaceRef]);
 
@@ -498,7 +503,8 @@ export function useWorkspaceSources({
       })) return;
       void initializeSession(overview.sessionId, route);
     } catch (error) {
-      await finishTrackedOpenFailure(openRequestId, copy ? new Error(t(openCopyFailureKey(openCopyFailureCode(error)))) : error);
+      await finishTrackedOpenFailure(openRequestId, error,
+        copy ? t(openCopyFailureKey(openCopyFailureCode(error))) : undefined);
     }
   }, [
     dispatch,

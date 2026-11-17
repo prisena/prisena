@@ -1,3 +1,4 @@
+import { operationFailureFromError } from "../src/api/operationFailure";
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -130,7 +131,7 @@ describe("the document Outline", () => {
       [outlineRowId("file"), outlineRowId("row-groups")]);
     expect(loading.find((row) => row.kind === "status")).toMatchObject({ label: "Listing…", placeholder: true });
     const failed = rows(session({ document: { outline: { "row-groups": {
-      ...base, status: "failed", requestId: null, error: "boom",
+      ...base, status: "failed", requestId: null, error: operationFailureFromError("boom"),
     } } } }), [outlineRowId("file"), outlineRowId("row-groups")]);
     expect(failed.find((row) => row.kind === "status")).toMatchObject({
       label: "Could not list Row Groups: boom", listMore: "row-groups",
@@ -236,7 +237,7 @@ describe("the document Outline", () => {
     const base = loaded({ nodes: [], more: PARQUET_PAGES.rowGroupsOutline });
     const states: DocumentOutlineChildren[] = [
       { ...base, status: "loading", requestId: "in-flight" },
-      { ...base, status: "failed", error: "failed" },
+      { ...base, status: "failed", error: operationFailureFromError("failed") },
       { ...base, truncated: true },
       { ...base, more: null },
       { ...base, nodes: Array.from({ length: MAX_SESSION_OUTLINE_NODES }, (_, index) => ({

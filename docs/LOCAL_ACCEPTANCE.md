@@ -31,6 +31,31 @@ contracts are the [plugin guide](PLUGINS.md) (composition, frontend
 availability, native authority/lifetime and startup) and the
 [credential vault](CREDENTIAL_VAULT.md).
 
+## Workbench failure details and Worker log
+
+In the repository root, build and run the paired Parquet development
+selection. Use a disposable file distinct from the tracked demo fixture:
+
+```sh
+smoke_dir="$(mktemp -d "${TMPDIR:-/tmp}/prisena-failure-smoke.XXXXXX")"
+printf 'PAR1' > "$smoke_dir/short-footer.parquet"
+printf '%s\n' "$smoke_dir/short-footer.parquet"
+PRISENA_BUILD_CONFIG=build-configs/parquet-development.json bun run dev
+```
+
+1. Open that file and expand **Failure details**. Verify
+   `parquetCaptureFailed (open)`, the Job, Failure origin and Developer
+   Detail. Use **Copy failure details** and check those fields in the copied text.
+2. Move the failed Tab into an Editor Window. Check the same Job and origin
+   there. Select **Open Worker log** and check that the Epoch is the one
+   that served the failed Open and the failure record is for the same Job.
+3. Select **Export log…**, save to the temporary directory, and open the
+   JSON. Verify `schemaVersion` is `prisena-worker-log-v1` and the Epoch and
+   Job match the on-screen log. Quit the app and remove the disposable files.
+
+The [diagnosability plan](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#a5-the-workbench)
+records the scoped A5 run and the separate Browser Mock presentation check.
+
 ## Storage Browser first-window native capture — 2026-11-04
 
 The [fixed native capture](research/storage-browser-first-window-native-20261104.md)

@@ -1,4 +1,4 @@
-import { queryFailureFromError } from "../src/workbench/queryFailure";
+import { operationFailureFromError } from "../src/api/operationFailure";
 import { describe, expect, test } from "bun:test";
 import { mockParquetPluginRun } from "./pluginRunFixtures";
 import type {
@@ -349,7 +349,7 @@ describe("Inspector Workspace state", () => {
       },
       pageStarted("session-b", "schema", "schema-b"),
       { type: "document/page-failed", sessionId: "session-b", pageId: "schema", requestId: "schema-b",
-        error: "Could not project the Schema" },
+        error: operationFailureFromError("Could not project the Schema") },
     );
 
     expect(getSessionState(state, "session-a")?.document.pages["row-groups"]?.status).toBe("loaded");
@@ -368,7 +368,7 @@ describe("Inspector Workspace state", () => {
     });
     // A page's failure is the page's, stated where it is shown.
     expect(getSessionState(state, "session-b")?.document.pages.schema).toMatchObject({
-      status: "failed", error: "Could not project the Schema",
+      status: "failed", error: { message: "Could not project the Schema" },
     });
     expect(getSessionState(state, "session-a")?.document.pages.schema).toBeUndefined();
 
@@ -425,7 +425,7 @@ describe("Inspector Workspace state", () => {
       // A late reply to a request the page no longer waits on changes nothing.
       pageLoaded("session-a", "row-groups", "rows-first", PARQUET_PAGES.rowGroups),
       { type: "document/page-failed", sessionId: "session-a", pageId: "row-groups", requestId: "rows-first",
-        error: "stale failure" },
+        error: operationFailureFromError("stale failure") },
     );
     const held = getSessionState(state, "session-a")?.document.pages["row-groups"];
     expect(held).toMatchObject({ status: "loading", requestId: "rows-second" });
@@ -473,9 +473,9 @@ describe("Inspector Workspace state", () => {
       sessionId: "session-a",
       tabId: "session-a",
       requestId: "preview-new",
-      error: "current failure",
+      error: operationFailureFromError("current failure"),
     });
-    expect(preview()?.rows.error).toBe("current failure");
+    expect(preview()?.rows.error?.message).toBe("current failure");
     expect(projectSessionState(state, "session-a")?.ui.busy).toBeNull();
   });
 
@@ -573,7 +573,7 @@ describe("Inspector Workspace state", () => {
         type: "run/failed",
         sessionId: "session-a",
         attemptId: "attempt-failing",
-        error: queryFailureFromError("SQL planning failed"),
+        error: operationFailureFromError("SQL planning failed"),
         endedAtMillis: null,
       },
     );
@@ -596,7 +596,7 @@ describe("Inspector Workspace state", () => {
       { type: "run/submitted", sessionId: "session-a", tabId: "session-a", attemptId: "attempt-refused",
         input: { sql: "SELECT 1", captureProfile: { runtimeMetrics: "collect" } }, submittedAtMillis: null },
       { type: "run/failed", sessionId: "session-a", attemptId: "attempt-refused",
-        error: queryFailureFromError("The Worker queue is full"), endedAtMillis: null },
+        error: operationFailureFromError("The Worker queue is full"), endedAtMillis: null },
     );
     expect(getSessionState(state, "session-a")?.refusal?.message).toBe("The Worker queue is full");
     expect(projectSessionState(state, "session-a")?.tab.hasError).toBe(true);

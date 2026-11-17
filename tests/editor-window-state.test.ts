@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import { PARQUET_PAGES, mockOverview, parquetDocument, recordedPage, recordedRows } from "./documentFixtures";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
-import { findTabPaneId, sessionTabReferenceCount, findWorkspaceActivationSession } from "../src/workbench/workspaceSelectors";
+import { findTabPaneId, sessionTabReferenceCount, findWorkspaceActivationSession, projectWorkspacePanes } from "../src/workbench/workspaceSelectors";
+import { FormatJobFailure } from "../src/api/formatOperation";
+import { operationFailureFromError } from "../src/api/operationFailure";
 import { editorTabPlacement, projectEditorWindowState, workspacePaneIds } from "../src/workbench/editorWindowState";
 import { getLeafPaneIds } from "../src/workbench/layoutTree";
 import { mockQueryRun } from "./tabularFixtures";
@@ -14,6 +16,28 @@ function initial() {
   } });
   return completeRun(state, "file", mockQueryRun, { attemptId: "attempt-initial" });
 }
+
+test("an Opening Tab's failure keeps its Job and Worker Epoch when projected to its Editor Window", () => {
+  let state = reduce(createInspectorWorkspaceState(), { type: "workspace/open-started", openRequestId: "open-failed" });
+  state = reduce(state, { type: "editor-window/detach", tabId: "opening-open-failed", windowId: "editor-1" });
+  const failure = operationFailureFromError(new FormatJobFailure("job-editor-open", "failed", "parquetCaptureFailed",
+    "open", undefined, false, false, {
+      origin: "plugins/formats/parquet/native/src/lib.rs:459:44",
+      developerDetail: { message: "Invalid footer", truncated: false },
+      worker: {
+        workerGroupId: "prisena.plugin.parquet.v1",
+        entryReference: "worker-entry-editor",
+        epochReference: "worker-entry-editor:epoch-1",
+      },
+    }));
+  state = reduce(state, { type: "workspace/open-failed", openRequestId: "open-failed", error: failure });
+  const owner = projectWorkspacePanes(projectEditorWindowState(state, null));
+  expect(owner.flatMap((pane) => pane.tabs)).toHaveLength(0);
+  const editor = projectWorkspacePanes(projectEditorWindowState(state, "editor-1"));
+  const tab = structuredClone(editor[0]?.tabs[0]);
+  expect(tab).toMatchObject({ kind: "opening", failure });
+  expect(tab?.kind === "opening" && tab.failure?.jobId).toBe("job-editor-open");
+});
 
 test("detaching the last File Tab retains the exact Session and Tab and keeps a main group", () => {
   const before = initial();

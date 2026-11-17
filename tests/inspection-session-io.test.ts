@@ -1,4 +1,4 @@
-import { queryFailureFromError } from "../src/workbench/queryFailure";
+import { operationFailureFromError } from "../src/api/operationFailure";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { inspectorApi } from "../src/api";
 import { DOCUMENT_PAGE_SCHEMA, landingPageId } from "../src/formats/frontend/documentModel";
@@ -404,7 +404,7 @@ describe("live reads while the Session's own Query runs", () => {
     expect(calls.at(-1)?.[1]).toBe("parquet.row-groups");
 
     // Once the Query ends the same reads run, and replace the refusal.
-    expect(h.dispatch({ type: "run/failed", sessionId: h.sessionId, attemptId: "attempt-io", error: queryFailureFromError("canceled in this test"), endedAtMillis: null })).toBe(true);
+    expect(h.dispatch({ type: "run/failed", sessionId: h.sessionId, attemptId: "attempt-io", error: operationFailureFromError("canceled in this test"), endedAtMillis: null })).toBe(true);
     await h.io.readPreview(h.sessionId, h.tabId, "page:0:0:1", { kind: "block", blockIndex: rowsIndex }, 0);
     expect(calls.at(-1)?.[0]).toBe("rows");
     expect(h.tab().preview?.rows.refusal).toBeUndefined();
@@ -631,7 +631,7 @@ describe("the read the Preview Tool makes while the reader sees it (ADR-0179)", 
     expect(calls).toEqual([]);
     expect(h.tab().preview).toBeNull();
     // Once the Query ends the Tab stays where it was, and the Tool reads.
-    expect(h.dispatch({ type: "run/failed", sessionId: h.sessionId, attemptId: "attempt-io", error: queryFailureFromError("done"), endedAtMillis: null })).toBe(true);
+    expect(h.dispatch({ type: "run/failed", sessionId: h.sessionId, attemptId: "attempt-io", error: operationFailureFromError("done"), endedAtMillis: null })).toBe(true);
     await h.io.ensurePreview(h.sessionId, h.tabId);
     expect(readIds()).toEqual(["parquet.preview"]);
   });
@@ -648,7 +648,7 @@ describe("the read the Preview Tool makes while the reader sees it (ADR-0179)", 
       operation: link.operation, offset: 0, limit: 50,
     })).toBe(true);
     expect(h.dispatch({
-      type: "document/preview-failed", ...request, error: "This read waits for the running Query on this Session",
+      type: "document/preview-failed", ...request, error: operationFailureFromError("This read waits for the running Query on this Session"),
       refusal: "queryRunning",
     })).toBe(true);
     await h.io.ensurePreview(h.sessionId, h.tabId);
@@ -665,7 +665,7 @@ describe("the read the Preview Tool makes while the reader sees it (ADR-0179)", 
       type: "document/preview-started", ...request, pageId: "overview", title: "Logical rows of the file",
       operation: PARQUET_PAGES.filePreview, offset: 0, limit: 50,
     })).toBe(true);
-    expect(h.dispatch({ type: "document/preview-failed", ...request, error: "The source changed" })).toBe(true);
+    expect(h.dispatch({ type: "document/preview-failed", ...request, error: operationFailureFromError("The source changed") })).toBe(true);
     await h.io.ensurePreview(h.sessionId, h.tabId);
     expect(calls).toEqual([]);
   });
@@ -726,7 +726,7 @@ describe("a page's detail read (ADR-0160)", () => {
     openPage(h);
     await settle();
     const failed = h.session().document.pages["page:0:0:1"];
-    expect(failed).toMatchObject({ status: "failed", detail: true, error: "parquet.page-introspect failed in this test" });
+    expect(failed).toMatchObject({ status: "failed", detail: true, error: { message: "parquet.page-introspect failed in this test" } });
     expect(failed?.page?.detail).toEqual(DETAIL);
     // Shown again, it does not retry by itself.
     revisit(h);
@@ -745,7 +745,7 @@ describe("a page's detail read (ADR-0160)", () => {
     expect(readIds()).toEqual(["parquet.pages"]);
     expect(h.session().document.pages["page:0:0:1"])
       .toMatchObject({ status: "failed", detail: true, refusal: "queryRunning" });
-    expect(h.dispatch({ type: "run/failed", sessionId: h.sessionId, attemptId: "attempt-io", error: queryFailureFromError("done"), endedAtMillis: null })).toBe(true);
+    expect(h.dispatch({ type: "run/failed", sessionId: h.sessionId, attemptId: "attempt-io", error: operationFailureFromError("done"), endedAtMillis: null })).toBe(true);
     revisit(h);
     await settle();
     expect(readIds()).toEqual(["parquet.pages", "parquet.page-introspect"]);
@@ -791,7 +791,7 @@ describe("a page's detail read (ADR-0160)", () => {
     await settle();
     const failed = h.session().document.pages["page:0:0:1"];
     expect(failed).toMatchObject({ status: "failed", detail: true });
-    expect(failed?.status === "failed" ? failed.error : "").toContain("names another");
+    expect(failed?.status === "failed" ? failed.error.message : "").toContain("names another");
     expect(failed?.page?.blocks).toHaveLength(retained.page.blocks.length);
     expect(readIds()).toEqual(["parquet.pages", "parquet.page-introspect"]);
   });

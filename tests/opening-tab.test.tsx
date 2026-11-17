@@ -1,3 +1,4 @@
+import { operationFailureFromError } from "../src/api/operationFailure";
 import { describe, expect, spyOn, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nProvider } from "../src/i18n";
@@ -187,8 +188,9 @@ describe("the Open Copy Tab (ADR-0242 item 9)", () => {
       expect(open.mock.calls[0]?.[2]).toEqual({ limitBytes: 4096 });
       const tab = binding(state());
       expect(tab.target.copyServer).toBe("sftp.example.test:22");
-      expect(tab.failure).toBe("The server file changed during copying. Refresh the folder and try Open Copy again.");
-      expect(tab.failure).not.toContain("sourceChangedDuringCapture");
+      expect(tab.failure?.message).toBe("The server file changed during copying. Refresh the folder and try Open Copy again.");
+      expect(tab.failure?.message).not.toContain("sourceChangedDuringCapture");
+      expect(tab.failure?.code).toBe("sourceChangedDuringCapture");
     } finally { open.mockRestore(); }
   });
 });
@@ -257,7 +259,7 @@ describe("source Open Tab ownership", () => {
   });
 
   test("failed opens retain a closeable source-owned error without a Session", () => {
-    let state = reduce(start(createInspectorWorkspaceState()), { type: "workspace/open-failed", openRequestId: "read-1", error: "The source changed." });
+    let state = reduce(start(createInspectorWorkspaceState()), { type: "workspace/open-failed", openRequestId: "read-1", error: operationFailureFromError("The source changed.") });
     expect(state.rootSelectionInFlight).toBe(false);
     expect(state.error).toBeNull();
     expect(markup(binding(state))).toContain("The source changed.");
@@ -431,12 +433,12 @@ describe("source Open readings", () => {
 
   test("a failed Open offers Retry only when its origin can be replayed", () => {
     const replayable = reduce(start(createInspectorWorkspaceState()), {
-      type: "workspace/open-failed", openRequestId: "read-1", error: "The source changed.",
+      type: "workspace/open-failed", openRequestId: "read-1", error: operationFailureFromError("The source changed."),
     });
     expect(buttonsNamed(markup(binding(replayable)), "Retry")).toHaveLength(1);
     const picked = reduce(
       reduce(createInspectorWorkspaceState(), { type: "workspace/open-started", openRequestId: "read-1" }),
-      { type: "workspace/open-failed", openRequestId: "read-1", error: "The picker failed." },
+      { type: "workspace/open-failed", openRequestId: "read-1", error: operationFailureFromError("The picker failed.") },
     );
     expect(buttonsNamed(markup(binding(picked)), "Retry")).toHaveLength(0);
     // A picker's request is its dialog; a Retry would reopen a different one.

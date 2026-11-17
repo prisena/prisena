@@ -221,7 +221,13 @@ impl JobEventHub {
                 };
                 let job = &mut watch.jobs[position];
                 job.readings += 1;
-                let events = job.observe(reading);
+                let mut events = job.observe(reading);
+                if let Some(FormatJobEvent::Failed {
+                    worker: binding, ..
+                }) = events.last_mut()
+                {
+                    *binding = Some(Box::new(worker.clone()));
+                }
                 let terminal = events.last().is_some_and(FormatJobEvent::is_terminal);
                 if terminal {
                     let job = watch.jobs.remove(position);
@@ -423,6 +429,7 @@ fn reading_event(job_id: &str, snapshot: &JobSnapshot) -> FormatJobEvent {
                 origin: evidence.origin,
                 developer_detail: evidence.developer_detail,
                 developer_detail_omitted: evidence.developer_detail_omitted,
+                worker: None,
                 worker_timing: worker_timing(snapshot),
                 result_available,
             };
@@ -476,6 +483,7 @@ fn host_failure(job_id: String, error: &SelectedHostError) -> FormatJobEvent {
         origin: None,
         developer_detail: None,
         developer_detail_omitted: false,
+        worker: None,
         worker_timing: None,
         // The Host lost the Job: nothing it can claim is left.
         result_available: false,
@@ -913,6 +921,7 @@ mod tests {
         let sequence = prepare_open(&workbench, "open-failed", r#"{"fail":"sourceChanged"}"#);
         let dispatched = submit(&workbench, sequence);
         let job_id = dispatched.job_id.clone();
+        let binding = workbench.job_worker(&job_id).unwrap();
         crate::performance_capture::recorder().job_started(workbench.window_id(), &job_id);
         let events = wait_until(&watch(&hub, &workbench, &dispatched), terminal);
         assert_eq!(events[0]["kind"], "submitted");
@@ -921,6 +930,7 @@ mod tests {
             failed,
             serde_json::json!({
                 "kind": "failed", "jobId": job_id, "code": "sourceChanged", "subject": "source",
+                "worker": binding,
             })
         );
         assert_progress_between(&events, &job_id);

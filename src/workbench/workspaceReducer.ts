@@ -7,7 +7,7 @@ import type {
   OpenAttemptSnapshot,
   OpeningPhaseUnits,
   PaneId,
-  QueryFailure,
+  WorkbenchFailure,
   QueryRun,
   RunEvidence,
   QueryRunExecution,
@@ -124,7 +124,7 @@ export type { InspectorWorkspaceAction } from "./workspaceActions";
  */
 export type SeededRun = { readonly input: RunInput; readonly runId: string } & (
   | { readonly query: QueryRun }
-  | { readonly failure: QueryFailure; readonly evidence: RunEvidence | null }
+  | { readonly failure: WorkbenchFailure; readonly evidence: RunEvidence | null }
 );
 
 export function createInspectorWorkspaceState(
@@ -935,7 +935,7 @@ function endRun(
   sessionId: string,
   runState: Exclude<RunState, "queued" | "running">,
   durationMs: number | null,
-  failure: QueryFailure | null,
+  failure: WorkbenchFailure | null,
   result: QueryRun | null,
   evidence: RunEvidence | null,
 ): InspectorWorkspaceState {
@@ -983,7 +983,7 @@ function updateSessionRunRecord(
 function refuseSubmission(
   state: InspectorWorkspaceState,
   sessionId: string,
-  refusal: QueryFailure,
+  refusal: WorkbenchFailure,
 ): InspectorWorkspaceState {
   return withoutRunningQuery(updateSession(state, sessionId, (current) => ({
     ...current, inFlight: null, refusal,
@@ -1837,9 +1837,11 @@ function applyWorkerDirectory(
     const inFlight = session.inFlight;
     if (inFlight?.delivering !== true) {
       if (inFlight?.runId) {
-        next = endRun(next, session.id, "failed", null, WORKER_LOST_FAILURE, null, null);
+        next = endRun(next, session.id, "failed", null, {
+          ...WORKER_LOST_FAILURE, worker: session.worker, jobId: inFlight.runId,
+        }, null, null);
       } else if (inFlight) {
-        next = refuseSubmission(next, session.id, WORKER_LOST_FAILURE);
+        next = refuseSubmission(next, session.id, { ...WORKER_LOST_FAILURE, worker: session.worker });
       }
       next = withoutRunningQuery(next, session.id);
     }
@@ -1860,7 +1862,7 @@ function applyWorkerDirectory(
  * not the statement's (ADR-0180 decision 7). The page states it in the
  * catalog's words; this message is the evidence's own.
  */
-export const WORKER_LOST_FAILURE: QueryFailure = Object.freeze({
+export const WORKER_LOST_FAILURE: WorkbenchFailure = Object.freeze({
   message: "The Worker stopped before this Run finished.",
   code: "workerLost",
   subject: null,

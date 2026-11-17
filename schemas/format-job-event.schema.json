@@ -158,6 +158,30 @@
         "projection"
       ],
       "type": "string"
+    },
+    "WorkerPresentationBinding": {
+      "additionalProperties": false,
+      "description": "Safe presentation correlation for one exact admitted Worker epoch.\n\nThese references can be shown to the renderer, but they are not routing authority. Native dispatch still resolves a Window-owned Host Session Handle and its private Worker Session identity.",
+      "properties": {
+        "entryReference": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._:+-]{0,95}$",
+          "type": "string"
+        },
+        "epochReference": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._:+-]{0,95}$",
+          "type": "string"
+        },
+        "workerGroupId": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._:+-]{0,95}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "entryReference",
+        "epochReference",
+        "workerGroupId"
+      ],
+      "type": "object"
     }
   },
   "description": "One event of a dispatched Job, pushed by the Host on the dispatch command's Channel (`onEvent`) until the Job is terminal: `submitted` once the Host knows the Job, `progress` whenever a newer nonterminal reading differs from the last one sent, then exactly one terminal event — `completed` (the result is ready to fetch), `failed` or `canceled`; the latter two state `resultAvailable` when a Query left its partial Run Evidence to claim. Every event names the dispatched Job. Progress counters are exact decimals. `completed` and `failed` may carry the Worker's diagnostic timing.",
@@ -316,6 +340,9 @@
           "maxLength": 256,
           "pattern": "^[^\\u0000]+$",
           "type": "string"
+        },
+        "worker": {
+          "$ref": "#/definitions/WorkerPresentationBinding"
         },
         "workerTiming": {
           "$ref": "#/definitions/FormatJobWorkerTiming"

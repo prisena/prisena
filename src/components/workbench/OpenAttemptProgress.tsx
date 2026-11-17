@@ -1,5 +1,6 @@
 import { measureUiAction } from "../../performance/uiActionPerformance";
 import { isMessageKey, useI18n, type MessageKey } from "../../i18n";
+import { FailureDetails, failureHeadline } from "./FailureDetails";
 import { selectedManifestForPlugin, selectedManifestForTargetKind } from "../../formats/frontend/catalog";
 import { useLayoutEffect, useRef } from "react";
 import { pluginRenderPerformance } from "../../api/pluginRenderPerformance";
@@ -141,7 +142,8 @@ export function OpenAttemptProgress({ tab, onCancel, onClose, onRetry }: {
           }),
     },
   ];
-  const message = tab.failure ?? (canceling ? t("workspace.openCancelDraining")
+  const message = tab.failure ? failureHeadline(tab.failure, t, snapshot?.plugin?.pluginId)
+    : (canceling ? t("workspace.openCancelDraining")
     : tab.attempt?.cancelRequest === "rejected" ? t("workspace.openCancelRejected")
     : openingCopy ? t("storageBrowser.copy.help")
     : queued ? t(snapshot?.waitReason === "query" ? "workspace.openQueuedQuery" : "workspace.openQueuedReaders")
@@ -166,6 +168,7 @@ export function OpenAttemptProgress({ tab, onCancel, onClose, onRetry }: {
       </div>
       {!failed && !queued && <div className="opening-page__activity" aria-hidden="true"><span /></div>}
       <p className={failed ? "opening-page__failure" : undefined}>{message}</p>
+      {tab.failure && <FailureDetails failure={tab.failure} />}
     </>
   );
 

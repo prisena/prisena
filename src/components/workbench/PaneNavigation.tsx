@@ -549,7 +549,7 @@ function WorkbenchTab({
     value,
   });
   const tooltip = tab.kind === "opening"
-    ? [title, tab.target.sourcePath, t(tab.failure !== null ? "workspace.openFailed" : "workspace.openingTab"), tab.failure].filter(Boolean).join("\n")
+    ? [title, tab.target.sourcePath, t(tab.failure !== null ? "workspace.openFailed" : "workspace.openingTab"), tab.failure?.message].filter(Boolean).join("\n")
     : tab.kind === "generation"
     ? [
         title,

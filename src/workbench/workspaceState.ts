@@ -12,7 +12,7 @@ import type {
   QueryRun,
   RunEvidence,
   RunEvidenceViews,
-  QueryFailure,
+  WorkbenchFailure,
   QueryExecutionReading,
   QueryRunExecution,
   RunInput,
@@ -51,7 +51,7 @@ export interface InspectionSessionState {
   /** The Session's one unfinished Query: a submission, then its accepted Run until it ends. */
   inFlight: SessionQueryInFlight | null;
   /** Why the last submission was refused; it never became a Run. */
-  refusal: QueryFailure | null;
+  refusal: WorkbenchFailure | null;
   /** The latest accepted Run, independent of the bounded Runs menu (ADR-0180 decision 3). */
   currentRun: RunRecord | null;
   /** Run Records in acceptance order (ADR-0180 decision 6). */
@@ -197,7 +197,7 @@ export interface OpeningTabState {
   target: OpeningTarget;
   deadlineSeconds: number | null;
   heldPhaseUnits: OpeningPhaseUnits | null;
-  failure: string | null;
+  failure: WorkbenchFailure | null;
 }
 
 /**

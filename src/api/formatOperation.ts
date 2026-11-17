@@ -196,11 +196,13 @@ export class FormatJobFailure extends Error {
   readonly origin: OperationFailureV1["origin"];
   readonly developerDetail: OperationFailureV1["developerDetail"];
   readonly developerDetailOmitted: boolean;
+  readonly worker: Extract<FormatJobEvent, { kind: "failed" }>["worker"];
   /** A failed or canceled Query left its partial Run Evidence to claim or discard (ADR-0181). */
   readonly resultAvailable: boolean;
   constructor(jobId: string, state: FormatJobState, code: string | null, subject: string | null = null,
     diagnostic?: OperationDiagnosticV1, detailOmitted = false, resultAvailable = false,
-    evidence: Pick<OperationFailureV1, "origin" | "developerDetail" | "developerDetailOmitted"> = {}) {
+    evidence: Pick<Extract<FormatJobEvent, { kind: "failed" }>,
+      "origin" | "developerDetail" | "developerDetailOmitted" | "worker"> = {}) {
     const summary = state === "canceled" ? "The Worker Job was canceled"
       : code === null ? "The Worker Job failed"
       : RESOURCE_FAILURE_MESSAGES.get(code) ?? `The Worker Job failed: ${code}${subject === null ? "" : ` (${subject})`}`;
@@ -216,6 +218,7 @@ export class FormatJobFailure extends Error {
     this.origin = evidence.origin;
     this.developerDetail = evidence.developerDetail;
     this.developerDetailOmitted = evidence.developerDetailOmitted === true;
+    this.worker = evidence.worker;
     this.resultAvailable = resultAvailable;
   }
 }
@@ -254,6 +257,16 @@ function failureMessage(summary: string, diagnostic?: OperationDiagnosticV1, omi
     : omitted ? `${summary}\n${en["operationFailure.detailOmitted"]}` : summary;
 }
 
+function decodeHostError(text: string) {
+  return validateWire(JSON.parse(text), validateSelectedHostError, "Host error", {
+    check: (value) => { if (value.operationFailure) checkFailureEvidence(value.operationFailure); },
+  });
+}
+
+export function formatFailureIdentity(code: string, subject: string | null): string {
+  return RESOURCE_FAILURE_MESSAGES.get(code) ?? (subject === null ? code : `${code} (${subject})`);
+}
+
 /**
  * Turn a host rejection into a sentence. Host errors arrive as JSON
  * `{"code","subject"}` strings or bare fixed codes; anything else is kept as
@@ -268,12 +281,10 @@ export function formatHostErrorMessage(error: unknown): string {
   if (text === null) return "The native command failed";
   if (text.trimStart().startsWith("{")) {
     try {
-      const parsed = validateWire(JSON.parse(text), validateSelectedHostError, "Host error", {
-        check: (value) => { if (value.operationFailure) checkFailureEvidence(value.operationFailure); },
-      });
+      const parsed = decodeHostError(text);
       const failure = parsed.operationFailure;
       return failure
-        ? failureMessage(RESOURCE_FAILURE_MESSAGES.get(failure.code) ?? `${failure.code} (${failure.subject})`, failure.diagnostic, failure.detailOmitted)
+        ? failureMessage(formatFailureIdentity(failure.code, failure.subject), failure.diagnostic, failure.detailOmitted)
         : `${parsed.code} (${parsed.subject})`;
     } catch {
       // An invalid structured failure is not evidence; do not echo arbitrary
@@ -829,7 +840,7 @@ async function followFormatJob(
     follow.eventStartedAt = pluginPerformanceNow(context);
     try {
       follow.events += 1;
-      apply(jobEvent(message));
+      apply(decodeFormatJobEvent(message));
     } catch (error) {
       if (!follow.settled) finish(null, error);
     } finally {
@@ -1182,15 +1193,18 @@ async function settleQuietly(jobId: string, command: ResultSettlementCommand, tr
  * `{"code","subject"}` refusal, thrown as it is or as the cause of the Error
  * a command wrapped it in; `null` for anything else.
  */
-export function hostRefusal(error: unknown): { readonly code: string; readonly subject: string | null } | null {
+export function hostRefusal(error: unknown): {
+  readonly code: string;
+  readonly subject: string | null;
+  readonly operationFailure?: OperationFailureV1;
+} | null {
   const raw = error instanceof Error && error.cause !== undefined ? error.cause : error;
   const text = typeof raw === "string" ? raw : raw instanceof Error ? raw.message : null;
   if (text === null) return null;
   if (/^[A-Za-z][A-Za-z0-9]*$/.test(text)) return { code: text, subject: null };
   if (!text.trimStart().startsWith("{")) return null;
   try {
-    const parsed = validateWire(JSON.parse(text), validateSelectedHostError, "Host error");
-    return { code: parsed.code, subject: parsed.subject };
+    return decodeHostError(text);
   } catch {
     return null;
   }
@@ -1209,7 +1223,7 @@ function dispatchResponse(raw: unknown): FormatDispatchResponse {
   return validateWire(raw, validateFormatDispatchResponse, "Job dispatch");
 }
 
-function jobEvent(raw: unknown): FormatJobEvent {
+export function decodeFormatJobEvent(raw: unknown): FormatJobEvent {
   return validateWire(raw, validateFormatJobEvent, "Job event", {
     check: (event) => { if (event.kind === "failed") checkFailureEvidence(event); },
   });

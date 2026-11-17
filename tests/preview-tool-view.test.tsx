@@ -1,3 +1,4 @@
+import { operationFailureFromError } from "../src/api/operationFailure";
 import { describe, expect, test } from "bun:test";
 import { act } from "react";
 import {
@@ -83,7 +84,7 @@ function slot(rows: Partial<DocumentPreviewSlot["rows"]>): DocumentPreviewSlot {
 const buttonNamed = (html: string, label: string) => html.match(new RegExp(`<button[^>]*>(?:<span[^>]*workbench-icon[^>]*></span>|<svg[^>]*workbench-icon[\\s\\S]*?</svg>)?${label}(?:<span class="document-link__drill"[^>]*><span[^>]*></span></span>)?</button>`))?.[0] ?? "";
 
 const readLabel = en["preview.readBlock"].replace("{title}", "Logical rows of the file");
-const refusedSlot = () => slot({ error: "This read waits for the running Query on this Session", refusal: "queryRunning" });
+const refusedSlot = () => slot({ error: operationFailureFromError("This read waits for the running Query on this Session"), refusal: "queryRunning" });
 
 describe("the Preview Tool while the Session's Query runs", () => {
   test("on a local source, says its read waits and offers nothing to press; once the Query ends it reads", () => {
@@ -244,9 +245,9 @@ describe("the read the Preview Tool asks for while the reader sees it (ADR-0179)
   test("asks again for a window the Query refused, never for one delivered or failed", async () => {
     const data = recordedRows(parquetDocument, PARQUET_PAGES.filePreview, 0, 50);
     for (const [rows, expected] of [
-      [{ error: "This read waits for the running Query on this Session", refusal: "queryRunning" as const }, 1],
+      [{ error: operationFailureFromError("This read waits for the running Query on this Session"), refusal: "queryRunning" as const }, 1],
       [{ data }, 0],
-      [{ error: "The source changed" }, 0],
+      [{ error: operationFailureFromError("The source changed") }, 0],
       [{ loading: true }, 0],
     ] as const) {
       const { session, asks } = asking(null, slot(rows));

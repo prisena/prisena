@@ -12,6 +12,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Show structured operation failures across the Workbench. Copy recorded
+  failure details or open the log for the operation's original Worker Epoch.
+  The Format Workers panel can browse retained attempts and export a log.
+
 - Carry Failure Origin and separately gated Developer Detail through the
   Job and retained projection protocol. Add Window-scoped Worker log reads
   and explicit native export.

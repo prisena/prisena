@@ -15,7 +15,7 @@ import {
   documentPageIdOfRoute,
   landingPageId,
 } from "../formats/frontend/documentModel";
-import { errorMessage } from "../shared/errors";
+import { operationFailureFromError } from "../api/operationFailure";
 import type {
   DocumentBlock,
   DocumentByteView,
@@ -29,6 +29,7 @@ import type {
   DocumentRowsWindow,
   DocumentValue,
   InspectionRoute,
+  WorkbenchFailure,
 } from "../types";
 import { documentRowsKey, sameOperation } from "./documentState";
 import { documentFileRoute } from "./inspectionRoute";
@@ -168,8 +169,8 @@ function findOutlineNode(session: InspectionSessionState, nodeId: string): Docum
 }
 
 /** The failure fields of a refused read: its typed reason and the words it logs. */
-function refused(refusal: DocumentReadRefusal): { readonly error: string; readonly refusal: DocumentReadRefusal } {
-  return { error: REFUSAL_MESSAGES[refusal], refusal };
+function refused(refusal: DocumentReadRefusal): { readonly error: WorkbenchFailure; readonly refusal: DocumentReadRefusal } {
+  return { error: operationFailureFromError(REFUSAL_MESSAGES[refusal]), refusal };
 }
 
 /**
@@ -328,7 +329,8 @@ export function createInspectionSessionIO({
         return lease.current() && dispatch({ type: "document/page-loaded", sessionId, pageId, requestId, page });
       } catch (error) {
         if (lease.current()) {
-          dispatch({ type: "document/page-failed", sessionId, pageId, requestId, error: errorMessage(error) });
+          dispatch({ type: "document/page-failed", sessionId, pageId, requestId,
+            error: operationFailureFromError(error, scope.session.overview.worker) });
         }
         return false;
       }
@@ -443,7 +445,8 @@ export function createInspectionSessionIO({
         const data = await inspectorApi.readDocumentRows(sessionId, block.operation, offset, DOCUMENT_ROWS_WINDOW);
         if (lease.current()) dispatch({ type: "document/rows-loaded", ...request, data });
       } catch (error) {
-        if (lease.current()) dispatch({ type: "document/rows-failed", ...request, error: errorMessage(error) });
+        if (lease.current()) dispatch({ type: "document/rows-failed", ...request,
+          error: operationFailureFromError(error, scope.session.overview.worker) });
       }
     } finally {
       lease.release();
@@ -513,7 +516,8 @@ export function createInspectionSessionIO({
         if (lease.current()) dispatch({ type: "document/preview-loaded", sessionId, tabId, requestId, data });
       } catch (error) {
         if (lease.current()) {
-          dispatch({ type: "document/preview-failed", sessionId, tabId, requestId, error: errorMessage(error) });
+          dispatch({ type: "document/preview-failed", sessionId, tabId, requestId,
+            error: operationFailureFromError(error, scope.session.overview.worker) });
         }
       }
     } finally {
@@ -579,7 +583,8 @@ export function createInspectionSessionIO({
         if (lease.current()) dispatch({ type: "document/outline-loaded", sessionId, nodeId, requestId, listing });
       } catch (error) {
         if (lease.current()) {
-          dispatch({ type: "document/outline-failed", sessionId, nodeId, requestId, error: errorMessage(error) });
+          dispatch({ type: "document/outline-failed", sessionId, nodeId, requestId,
+            error: operationFailureFromError(error, scope.session.overview.worker) });
         }
       }
     } finally {

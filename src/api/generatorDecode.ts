@@ -1,4 +1,4 @@
-import type { GeneratedOutput, GenerationDirectory, GenerationFailure, GenerationRequest, GenerationSnapshot } from "../types";
+import type { GeneratedOutput, GenerationDirectory, GenerationRequest, GenerationSnapshot, WorkbenchFailure } from "../types";
 import { GENERATION_FORMATS, GENERATION_SCALES, GENERATION_TABLES, generationTargetKind, isValidGenerationDirectoryName } from "../generator/generationModel";
 import { decodeGenerationFormatOptions } from "./generatorOptionsDecode";
 
@@ -36,7 +36,7 @@ export function decodeGenerationDirectory(value: unknown): GenerationDirectory |
   return { directoryId: text(raw.directoryId, "directory ID", 256), displayPath: text(raw.displayPath, "directory path") };
 }
 
-export function decodeGenerationFailure(value: unknown): GenerationFailure {
+export function decodeGenerationFailure(value: unknown): WorkbenchFailure {
   const raw = object(value, ["code", "message"], "generation failure");
   return { code: member(raw.code, errorCodes, "generation error code"), message: text(raw.message, "generation error message") };
 }

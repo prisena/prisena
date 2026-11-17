@@ -1,6 +1,7 @@
 import { measureUiAction } from "../../performance/uiActionPerformance";
 import { useMemo, type ComponentType } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
+import { FailureDetails, failureHeadline } from "../workbench/FailureDetails";
 import type { GeneratedOutput, GenerationFormat, GenerationSnapshot, GenerationTabBinding } from "../../types";
 import type { GeneratorController } from "../../generator/useGenerator";
 import { generationIsActive } from "../../generator/generationModel";
@@ -109,10 +110,7 @@ export function GenerationTabPage({
     { term: t("generator.boundaryJob"), value: { kind: "code", value: snapshot.jobId }, rank: "trace" },
     { term: t("generator.boundaryRuntime"), value: { kind: "text", value: t("generator.boundaryRuntimeValue") } },
   ];
-  const warnings = [
-    ...(live ? [] : [t("generator.replacedByLater")]),
-    ...(snapshot.error ? [snapshot.error.message] : []),
-  ];
+  const warnings = live ? [] : [t("generator.replacedByLater")];
 
   // The batch's controls are the page's actions, drawn as every page's actions
   // are: one row of buttons of one width at the bar's end.
@@ -320,8 +318,9 @@ function ProgressCard({ snapshot, LoadingContent }: {
 
 function OutcomeCard({ snapshot }: { snapshot: GenerationSnapshot }) {
   const { t } = useI18n();
+  const failure = snapshot.phase === "failed" ? snapshot.error : null;
   const coverage: AccountCoverage = snapshot.phase === "failed"
-    ? { kind: "unavailable", reason: snapshot.error?.message ?? t("generator.failed") }
+    ? { kind: "unavailable", reason: failure ? failureHeadline(failure, t, snapshot.plugin?.pluginId) : t("generator.failed") }
     : { kind: "notApplicable", reason: t("generator.nothingPublished") };
   const rows: EvidenceRow[] = [
     {
@@ -329,9 +328,9 @@ function OutcomeCard({ snapshot }: { snapshot: GenerationSnapshot }) {
       value: { kind: "status", label: t(generationPhaseLabelKey(snapshot.phase)), tone: "warning" },
       rank: "lead",
     },
-    ...(snapshot.error
-      ? [{ term: snapshot.error.code, value: { kind: "text" as const, value: snapshot.error.message } }]
-      : [{ term: t("generator.canceled"), value: { kind: "text" as const, value: t("generator.canceledDetail") } }]),
+    ...(snapshot.phase === "canceled"
+      ? [{ term: t("generator.canceled"), value: { kind: "text" as const, value: t("generator.canceledDetail") } }]
+      : []),
     { term: t("generator.outputsFinished"), value: { kind: "text", value: t("generator.nothingPublished") }, rank: "trace" },
   ];
   return (
@@ -346,6 +345,7 @@ function OutcomeCard({ snapshot }: { snapshot: GenerationSnapshot }) {
       provenance="observedRead"
     >
       <AccountFacts rows={rows} label={t(generationPhaseLabelKey(snapshot.phase))} />
+      {failure && <FailureDetails failure={failure} />}
     </AccountCard>
   );
 }

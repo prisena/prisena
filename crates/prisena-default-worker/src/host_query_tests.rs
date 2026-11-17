@@ -1811,6 +1811,11 @@ struct OutcomeStatements {
 #[test]
 #[ignore = "writes test-data/mock; run explicitly to re-record the Browser Mock fixtures"]
 fn record_browser_mock_payloads() {
+    #[cfg(feature = "plugin-parquet")]
+    if std::env::var("PRISENA_RECORD_FAILED_OPEN_ONLY").as_deref() == Ok("1") {
+        spawned_worker::record_failed_open();
+        return;
+    }
     // Refresh the supplemental captured-copy Document without rewriting the
     // existing local-source crawl or its timing-dependent Query recordings.
     #[cfg(feature = "plugin-parquet")]
@@ -2812,8 +2817,13 @@ fn failed_job_event(
             .and_then(|failure| failure.diagnostic),
         detail_omitted: failure.is_some_and(|failure| failure.detail_omitted),
         origin: failure.and_then(|failure| failure.origin.clone()),
-        developer_detail: None,
-        developer_detail_omitted: false,
+        developer_detail: failure
+            .and_then(|failure| {
+                prisena_format_plugin_contract::OperationFailureV1::from_wire(failure).ok()
+            })
+            .and_then(|failure| failure.developer_detail),
+        developer_detail_omitted: failure.is_some_and(|failure| failure.developer_detail_omitted),
+        worker: None,
         worker_timing: None,
         result_available: snapshot.result.is_some()
             && snapshot.result_disposition == ResultDisposition::Available as i32,

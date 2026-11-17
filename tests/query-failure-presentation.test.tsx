@@ -1,4 +1,4 @@
-import type { QueryFailure } from "../src/types";
+import type { WorkbenchFailure } from "../src/types";
 import { beforeAll, expect, spyOn, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryEditor } from "../src/components/query/QueryViews";
@@ -18,13 +18,13 @@ import { elements, textOf } from "./markupQueries";
 import { preloadDeferredPresentations } from "../src/components/workbench/deferredPresentations";
 
 beforeAll(preloadDeferredPresentations);
-const failure: QueryFailure = {
+const failure: WorkbenchFailure = {
   message: "The Worker Job failed: queryPlanningFailed (sql)",
   code: "queryPlanningFailed",
   subject: "sql",
   detailOmitted: false,
 };
-const render = (value: QueryFailure = failure) => renderToStaticMarkup(
+const render = (value: WorkbenchFailure = failure) => renderToStaticMarkup(
   <I18nProvider>
     <QueryEditor
       sessionId="source" query={sessionQuery({ refusal: value })} sql="SELECT * FROM missing"
@@ -39,7 +39,8 @@ test("planning failure leads with actionable copy and the retained Session table
   expect(markup).toContain("This SQL could not be planned.");
   expect(markup).toContain("Check table and column names.");
   expect(markup).toContain("Tables in this Session:</span><code>data</code><code>retained_meta</code>");
-  expect(markup).toContain("queryPlanningFailed (sql)");
+  expect(markup).toContain("<code>queryPlanningFailed</code>");
+  expect(markup).toContain("<code>sql</code>");
   expect(markup).not.toContain("The Worker Job failed:");
 });
 
@@ -112,7 +113,8 @@ test("unknown codes keep today's sentence and raw code/subject", () => {
     message: "The Worker Job failed: futureQueryCode (rawSubject)",
   });
   expect(markup).toContain("The Worker Job failed: futureQueryCode (rawSubject)");
-  expect(markup).toContain("<code>futureQueryCode (rawSubject)</code>");
+  expect(markup).toContain("<code>futureQueryCode</code>");
+  expect(markup).toContain("<code>rawSubject</code>");
   expect(markup).not.toContain("This SQL could not be planned.");
 });
 

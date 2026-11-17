@@ -1,3 +1,4 @@
+import { operationFailureFromError } from "../src/api/operationFailure";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { inspectorApi } from "../src/api";
 import { createFormatCapabilitiesFromDirectory, type FormatCapabilities } from "../src/formats/frontend";
@@ -298,7 +299,7 @@ describe("awaited replay", () => {
     expect(h.ref.current.sessions.A.document.pages["live:0:0:1"]).toBeUndefined();
     // A failed live page stays failed on return; replay does not press Read/Retry.
     h.dispatch({ type: "document/page-started", sessionId: "A", pageId: "live:0:0:1", requestId: "failed-read" });
-    h.dispatch({ type: "document/page-failed", sessionId: "A", pageId: "live:0:0:1", requestId: "failed-read", error: "failed" });
+    h.dispatch({ type: "document/page-failed", sessionId: "A", pageId: "live:0:0:1", requestId: "failed-read", error: operationFailureFromError("failed") });
     await controller("forward", "pointer", null);
     await controller("back", "pointer", null);
     expect(read).toHaveBeenCalledTimes(1);

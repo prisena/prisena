@@ -2,7 +2,7 @@ import { requiredNonNegativeInteger } from "./decode";
 import type { BrowserOpenSelection, BrowserSourceCopy, LocalPickKind } from "../generated/wire/types";
 import { browserOpen, browserOpenSnapshots, cancelBrowserRequest, setBrowserQueryRunning } from "./browserOpenRequests";
 import { BUILD_GENERATOR, isBuiltFormatId } from "../buildSelection";
-import { formatIdOfTargetKind, targetKindOfFormat } from "../formats/frontend/catalog";
+import { selectedManifestForTargetKind, targetKindOfFormat, type PluginManifest } from "../formats/frontend/catalog";
 import { openableFormatManifests, opensLocalFile } from "../formats/frontend/targetPresentation";
 /**
  * The command surface the frontend calls, and the module every consumer
@@ -25,6 +25,7 @@ import {
 import { startNativePluginPerformance } from "./pluginPerformanceNative";
 import { QueryCanceledError, type QueryCancelDisposition, type QueryOperationObserver } from "./queryOperation";
 import { FormatJobFailure } from "./formatOperation";
+import { BROWSER_MOCK_RECORDINGS_SERVED, replayRecordedFailedOpen } from "./browserMockRecordings";
 import {
   browserOpenStorageSelection, setBrowserWindowWorkspaceRoot, forgetBrowserWindowWorkspaceRoot,
   browserSession, browserSessions, cancelBrowserOpen, discardBrowserOpenResult, mockPick,
@@ -101,6 +102,17 @@ const disabledGeneratorApi: GeneratorApi = {
   revealGenerationDirectory: async () => { throw new Error("Generate is not in this application build"); },
 };
 
+function pickBrowserDocument(openRequestId: string, manifest: PluginManifest, picker: LocalPickKind): Promise<PickResult> {
+  if (BROWSER_MOCK_RECORDINGS_SERVED && picker === "file" && typeof window !== "undefined"
+    && new URLSearchParams(window.location.search).get("mockOpen") === "failed") {
+    return mockPick(openRequestId, () => replayRecordedFailedOpen(manifest.id), 340);
+  }
+  return mockPick(openRequestId, async (): Promise<PickResult> => ({
+    canceled: false,
+    file: freshMockOverview(await browserMockDocumentOverview(manifest.targetKind), null),
+  }), 340);
+}
+
 export const inspectorApi = {
   ...(BUILD_GENERATOR ? createGeneratorApi(isTauri, native.generator) : disabledGeneratorApi),
   async pickWorkspaceRoot(): Promise<WorkspaceRootPickResult> {
@@ -143,10 +155,7 @@ export const inspectorApi = {
     // Browser presentation has no native picker; retain one recorded local-file replay.
     const manifest = manifests.find(opensLocalFile);
     if (!manifest) throw new Error("No selected plugin opens a local file in this application build");
-    return mockPick(openRequestId, async (): Promise<PickResult> => ({
-      canceled: false,
-      file: freshMockOverview(await browserMockDocumentOverview(manifest.targetKind), null),
-    }), 340);
+    return pickBrowserDocument(openRequestId, manifest, "file");
   },
 
   /**
@@ -160,16 +169,13 @@ export const inspectorApi = {
     picker: LocalPickKind,
     presentingWindow?: string,
   ): Promise<PickResult> {
-    const formatId = formatIdOfTargetKind(targetKind);
-    if (formatId === undefined) throw new Error(`${targetKind} is not in this application build`);
+    const manifest = selectedManifestForTargetKind(targetKind);
+    if (manifest === undefined) throw new Error(`${targetKind} is not in this application build`);
     if (!isTauri()) {
       // The Browser Mock replays the recorded Open of the target's producer.
-      return mockPick(openRequestId, async (): Promise<PickResult> => ({
-        canceled: false,
-        file: freshMockOverview(await browserMockDocumentOverview(targetKind), null),
-      }), 340);
+      return pickBrowserDocument(openRequestId, manifest, picker);
     }
-    return native.pickSource(openRequestId, picker, [formatId], presentingWindow);
+    return native.pickSource(openRequestId, picker, [manifest.formatId], presentingWindow);
   },
 
   /**

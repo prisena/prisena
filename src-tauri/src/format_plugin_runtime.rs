@@ -233,14 +233,15 @@ impl FormatPluginRuntime {
         self.inner.supervisor.as_ref()
     }
 
-    pub(crate) fn worker_log_snapshot(
+    pub(crate) fn select_worker_log(
         &self,
         entry: &str,
         attempt: Option<u64>,
-    ) -> Result<Option<prisena_format_plugin_host::WorkerLogSnapshot>, String> {
+        epoch_reference: Option<&str>,
+    ) -> Result<Option<prisena_format_plugin_host::WorkerLogSelection>, String> {
         self.supervisor()
             .ok_or_else(|| "workerLogUnavailable".to_owned())?
-            .worker_log_snapshot(entry, attempt)
+            .select_worker_log(entry, attempt, epoch_reference)
             .map_err(|_| "workerLogUnavailable".to_owned())
     }
 

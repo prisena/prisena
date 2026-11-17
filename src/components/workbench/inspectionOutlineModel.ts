@@ -68,6 +68,7 @@ export interface InspectionOutlineRow {
   readonly placeholder: boolean;
   /** Its accessible name, when the visible label alone does not say what it does. */
   readonly ariaLabel?: string;
+  readonly failure?: import("../../types").WorkbenchFailure;
   /**
    * The Workbench icon its document names for it: the node's own, else the
    * icon of the page it opens. The Outline resolves it and falls back to its
@@ -173,15 +174,18 @@ export function projectInspectionOutline(
     for (const child of node.children ?? []) appendNode(child, depth + 1);
     for (const child of listing?.nodes ?? []) appendNode(child, depth + 1);
     if (!listing) return;
-    const status = (suffix: string, text: string, listMore: string | null = null, ariaLabel?: string) => rows.push({
+    const status = (suffix: string, text: string, listMore: string | null = null, ariaLabel?: string,
+      failure?: InspectionOutlineRow["failure"]) => rows.push({
       ...plainRow(`${id}:${suffix}`, text, depth + 1, "status", null, false, false, false),
       listMore,
       placeholder: listMore === null,
       ...(ariaLabel === undefined ? {} : { ariaLabel }),
+      ...(failure === undefined ? {} : { failure }),
     });
     if (listing.status === "loading") status("loading", labels.loading);
     else if (listing.status === "failed") {
-      status("failed", labels.listFailed(node.label, listing.error ?? ""), readable ? node.id : null);
+      status("failed", labels.listFailed(node.label, listing.error?.message ?? ""), readable ? node.id : null,
+        undefined, listing.error ?? undefined);
     } else if (listing.truncated) status("truncated", labels.truncated);
     else if (listing.more !== null && readable) status("more", labels.loadMore, node.id, labels.loadMoreAria(node.label));
   };
