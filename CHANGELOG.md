@@ -12,6 +12,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Verify that the local Parquet catalog refuses Captured Copy before a
+  descriptor can be delivered. The remote development branch owns the
+  positive Captured Copy tests and recording workflow.
+
 - Preserve DuckDB's native diagnostic truncation marker and explain an
   out-of-scope Preview table request in development builds.
 

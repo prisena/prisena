@@ -221,6 +221,11 @@ unit run excludes four Captured Copy cases whose
 `PermissionDenied` also occurs at the A2 baseline `b2cafe69b`. Captured
 Copy belongs to the paused branch's verification.
 
+The main matrix now checks the local catalog's Captured Copy refusal and
+a subsequent local Open. The four captured-source cases and the dedicated
+recording command are owned by the remote branch under
+[ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md).
+
 ### A3b: ORC failure evidence
 
 The ORC adapter attributes failed Open to the mapping of the admitted
