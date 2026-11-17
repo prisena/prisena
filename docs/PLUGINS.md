@@ -4245,6 +4245,11 @@ verification exercises the actual Worker and shows which events correlate
 in the log.
 [Delta failure evidence](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#a3c-delta-failure-evidence)
 
+Iceberg's development Worker describes classified Open, Raw and held
+footer failures. Preview and Query retain the existing public diagnostic
+with the origin of the row-admission decision.
+[Iceberg failure evidence](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#a3c-iceberg-failure-evidence)
+
 ### Preserve the cause at the mapping site
 
 Carry the typed error into the adapter's classifier. Keep an existing

@@ -314,6 +314,35 @@ selections and strict Clippy passed. The 3,607 passing observations match
 the B3i baseline by ID, outcome, ignored reason and expected panic marker.
 The new paired case is opt-in and passed with the two original Delta probes.
 
+### A3c Iceberg failure evidence
+
+Iceberg selects static Developer Detail for a non-object request, an
+invalid Raw window in an explicit JSON or Complete capture, and a held
+footer Revision mismatch. The held-read paths also select static text
+for the SDK's typed short-read refusal. Preview and Query retain the
+public row-admission diagnostic with an origin at the shared Session
+check. The original source and paid failures keep their priority.
+[#998](https://github.com/prisena/prisena/issues/998)
+
+The paired Worker checks an explicit JSON Session and an ordinary
+Complete Session.
+
+| Surface | Observed failure |
+| --- | --- |
+| Open | A non-object request keeps `privateSchemaMismatch (iceberg-open)`. A valid request opens the selected JSON. |
+| Retained Raw, selected JSON | An offset outside the capture keeps `invalidWindow (iceberg-raw)` with an origin in `document.rs`. |
+| Retained Raw, Complete | The same request on a Complete Session keeps `invalidWindow (iceberg-metadata)` with an origin in `metadata_adapter.rs`. |
+| Held footer | A different Revision keeps `sourceChanged (iceberg-footer-revision)`. The same Session accepts its real footer request. |
+| Preview | An explicit metadata-only Session keeps `icebergRowsUnavailable (iceberg-metadata)` and the public explanation from `ordinary_rows.rs`. |
+| Query | The same metadata-only Session keeps its row-admission classification and public explanation at the same origin. |
+
+The SDK short-read description follows its typed producer. The confined
+smoke exercises the table's cases. Job records match the owned Jobs
+and both Raw observations match their actual Worker Session IDs in the
+same Epoch. The two Host detail selections retain the same public
+diagnostic. Query account readings return to zero and the source
+descriptors and process retire.
+
 ### A4: the contract
 
 [#994](https://github.com/prisena/prisena/issues/994) ships the private
