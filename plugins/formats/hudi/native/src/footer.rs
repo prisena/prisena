@@ -143,7 +143,9 @@ fn failure(cause: Cause) -> AdapterFailure {
         Cause::Table(error) => match (error.adapter_failure(), error.refusal()) {
             (Some(original), _) => original.clone(),
             (_, Some(TableReadRefusal::SourceChanged)) => {
-                AdapterFailure::new("sourceChanged", SUBJECT)
+                AdapterFailure::new("sourceChanged", SUBJECT).with_static_developer_detail(
+                    "The held Hudi member ended before its witnessed length",
+                )
             }
             (_, Some(TableReadRefusal::Funding(error))) => failure(Cause::Funding(error)),
             _ if error.io_error().is_some() => AdapterFailure::new("sourceReadFailed", SUBJECT),
@@ -746,10 +748,12 @@ pub(super) fn execute(
         .map_err(|error| failure(Cause::Funding(error)))?;
     let request = request(&job.private_request)?;
     if request.revision != session.source_revision || request.revision.len() > MAX_REVISION_BYTES {
-        return Err(AdapterFailure::new(
-            "sourceChanged",
-            "hudi-physical-revision",
-        ));
+        return Err(
+            AdapterFailure::new("sourceChanged", "hudi-physical-revision")
+                .with_static_developer_detail(
+                    "The requested footer revision differs from the Hudi Session revision",
+                ),
+        );
     }
     let selected = FooterPage::from_parts(
         request.section,

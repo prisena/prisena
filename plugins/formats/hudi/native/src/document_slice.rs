@@ -102,7 +102,11 @@ pub(crate) fn window(
         .selection
         .selected()
         .get(request.ordinal)
-        .ok_or_else(|| AdapterFailure::new("hudiPreviewRefused", "slice-ordinal"))?;
+        .ok_or_else(|| {
+            AdapterFailure::new("hudiPreviewRefused", "slice-ordinal").with_static_developer_detail(
+                "The requested Hudi file slice is outside the Session's captured COW recipe",
+            )
+        })?;
     if !(1..=MAX_ROWS_WINDOW as usize).contains(&request.rows) {
         return Err(AdapterFailure::new("hudiPreviewRefused", "slice-window"));
     }
