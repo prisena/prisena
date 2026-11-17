@@ -120,7 +120,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | A6 | Check for new discarded causes and document diagnosis | none | A3a | implemented and verified |
 | B1 | `prisena-plugin-harness`, extracted from the Worker crate's tests | none | D0 | implemented and verified in all 38 Worker selections |
 | B2 | `prisena-plugin` command line and `bun run plugin` | none | B1, A4 | implemented and verified through confined Workers |
-| B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | CSV, Avro, ORC, Parquet, DuckDB and Paimon migrated and verified on macOS |
+| B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | CSV, Avro, ORC, Parquet, DuckDB, Paimon and Hudi migrated and verified on macOS |
 | B4a | Per-plugin gate | none | B3 pilot | implemented and verified on macOS |
 | B4b | Development Worker restart with the same admitted catalog | Host lifecycle | A5, B2 | planned |
 | C1 | SDK operation scopes, adopted by CSV and Parquet | SDK interface | A6, B3 through Parquet, B4a | planned |
@@ -871,6 +871,29 @@ confined metadata and footer tests use the shared Supervisor and process
 oracles. The three original-ZIP COW/MOR spawned tests retain their archive
 and applicable Query/test-control gates. The multi-plugin recorder still
 owns the Browser Mock recording path.
+
+On macOS 27.0.1, source `c512b341e` passed 236 Hudi adapter tests in each
+feature mode, 189 SDK tests and all 38 `bun run default-worker:check`
+selections with strict Clippy. The Hudi-only selections passed 79 Worker
+tests without Query and 81 with Query. Comparing normalized test IDs,
+outcomes, ignored reasons and expected panics with B3e matched all 3,607
+passing observations.
+
+Both repository-fixture confined checks passed on the same source with
+this pair:
+
+```sh
+PRISENA_BUILD_CONFIG=build-configs/hudi-development.json bun run worker:build
+PRISENA_SMOKE_WORKER="$PWD/target/debug/prisena-default-worker" \
+  cargo test --locked -p prisena-default-worker --lib --no-default-features \
+  --features plugin-hudi,query,query-test-controls,developer-detail hudi_spawned_ -- --ignored
+```
+
+The pair covers active metadata capture, held footers, slice Preview,
+metadata Query and same-process recovery. The original ZIP gates retain
+their existing prerequisites and source-bound records. Generated
+registration, 2,530 Bun tests, frontend build, Host graph and A6 gate
+passed.
 
 ### B4: the development loop
 
