@@ -114,7 +114,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | A2 | Worker Log transport, ring, exit status | paired private launch | D0 | implemented and verified on macOS |
 | A3a | Failure Origin, approved causes, panic and terminal failure records for Parquet, CSV and shared Query | runtime only | A2 | implemented and verified on macOS |
 | A3b | Extend approved causes to ORC, Avro and DuckDB | runtime only | A3a, A6 | implemented and verified through confined Workers |
-| A3c | Extend approved causes to the table formats | runtime only | A3a, A6 | planned |
+| A3c | Extend approved causes to the table formats | runtime only | A3a, A6 | Delta verified through a confined Worker. Iceberg, Paimon and Hudi planned |
 | A4 | Origin and Developer Detail on the wire; Worker exit diagnostic; scoped log reads and export | yes: protobuf, Build Identity, generated wire types | A3a | implemented and verified on macOS |
 | A5 | Workbench: structured failures, shared details, Worker Log view, prose | generated frontend bindings for Job log links and exact-epoch lookup | A4 | implemented; scoped [native and Browser Mock verification](#a5-the-workbench) |
 | A6 | Check for new discarded causes and document diagnosis | none | A3a | implemented and verified |
@@ -286,9 +286,9 @@ detail policies on the same artifact verifies that Developer Detail
 follows the selection. The query-account reading returns to zero,
 descriptors retire with the File references, and the process reaps cleanly.
 
-On macOS 27.0.1 arm64 at source `1aa884dfa`, the three confined tests
+On macOS 27.0.1 arm64 at source `b7a73f9d0`, the three confined tests
 passed with Worker SHA-256
-`4761f51be966ff339ea8be7e86094eed36099657289b8950e42c91772122c7fc`.
+`8c3d8d265d01248c6ea6f7720a7ae6f94b2fd71de866158d4876089722a4f270`.
 
 ```sh
 PRISENA_BUILD_CONFIG=build-configs/delta-development.json bun run worker:build
@@ -302,6 +302,17 @@ PRISENA_SMOKE_WORKER="$delta_worker" \
   delta_checkpoint_spawned_worker_captures_sidecars_retains_bytes_and_releases_owner \
   spawned_delta_ordinary_rows_sql_profile_footer_revision_and_reap
 ```
+
+The A6 gate matches 1,124 reviewed exceptions. The retained Raw UTF-8
+conversion keeps its existing policy. The adjacent missing-version branch
+updates that conversion's expression fingerprint. The Host graph, current
+wire schemas, generated registration, 2,530 Bun tests and frontend build
+passed.
+
+Both Delta native feature modes passed 112 tests each. All 38 Worker test
+selections and strict Clippy passed. The 3,607 passing observations match
+the B3i baseline by ID, outcome, ignored reason and expected panic marker.
+The new paired case is opt-in and passed with the two original Delta probes.
 
 ### A4: the contract
 
