@@ -6,7 +6,9 @@
 //! Job result after its decoder succeeds.
 #![allow(unused_imports)] // A feature selection may have no registered plugin tests.
 
+#[cfg(any(feature = "query", feature = "generate"))]
+pub(crate) use super::operation_conformance::claim;
 pub(crate) use super::operation_conformance::{Driver, case, outline, page, read};
 #[cfg(feature = "query")]
-pub(crate) use super::operation_conformance::{claim, query_count, query_value};
-pub(crate) use super::{HostedPlugin, failure_code, fixture, rows};
+pub(crate) use super::operation_conformance::{query_count, query_value, single_count};
+pub(crate) use super::{HostedPlugin, demo_fixture, failure_code, fixture, rows};

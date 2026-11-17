@@ -1874,8 +1874,8 @@ native crate's `projected_metadata_tables_read_what_whole_tables_read` runs a
 SQL corpus over projected and whole tables; the SDK's
 `a_projected_table_builds_only_what_a_scan_projects` and
 `a_projected_table_keeps_the_projection_semantics_of_a_whole_one` hold the
-provider; and `parquet_metadata_queries_count_from_the_retained_rows_and_keep_the_revision`
-in `host_query_tests.rs` checks the plan and `sourceChanged` through the Host.
+provider. The Parquet metadata Query test checks the plan and `sourceChanged`
+through the Host. [Parquet metadata Query test](../plugins/formats/parquet/native/host_tests/metadata_query.rs)
 The SDK has no column-list type: one plugin has such tables.
 
 A build configuration with `testControls: true` that compiles Query also
@@ -4046,6 +4046,11 @@ The explicit support imports are under
 `feature = "generate"` for cases that require those Worker features.
 Probes that need private Worker assembly or callback internals live with
 the Worker's tests.
+
+Parquet's Document, Page Bytes, metadata Query and operation conformance
+cases use its generated Worker test entry. The shared Worker suite owns the
+Query preparation, resource, shutdown and result transport probes.
+[Parquet Host-path tests](../plugins/formats/parquet/native/host_tests/)
 
 `prisena-plugin-harness` serves the assembled runtime adapter over real
 control, bulk and descriptor lanes in-process. The default Worker composes

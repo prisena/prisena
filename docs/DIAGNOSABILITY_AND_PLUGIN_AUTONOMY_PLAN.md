@@ -606,6 +606,51 @@ expected panic, with 3,607 passing observations. The confined ORC diagnostics
 test, ORC source inventory, generated registration, all 2,529 Bun tests,
 frontend build, Host graph and A6 gate passed.
 
+#### B3c: Parquet
+
+[#1003](https://github.com/prisena/prisena/issues/1003) registers
+`plugins/formats/parquet/native/host_tests/mod.rs` with `plugin-parquet`.
+The normalized IDs use the function names below. Each module moves from
+`host_query_tests` to `plugin_host_tests::plugin_parquet`: `parquet_documents`
+becomes `document`, `parquet_page_bytes` becomes `page_bytes`, and the root
+metadata Query test joins `metadata_query` under the existing `query` gate.
+
+| Normalized ID | Module | Additional gate | Fixture and assertion |
+| --- | --- | --- | --- |
+| `parquet_document_walk_reaches_page_detail_and_row_group_rows_through_the_host_api` | `document` | — | `prisena-demo.parquet`. Validated landing, Row Group, Column Chunk and Page links lead to live Page detail and three rows in a 500-row Group. |
+| `parquet_schema_catalog_and_field_pages_project_through_the_host_api` | `document` | — | Demo fixture. Schema has 19 tree rows, nested field evidence and links to its Row Group and Column Chunk. Checks the field's final page window and a refused Schema window. |
+| `parquet_rows_windows_annotate_row_and_page_ownership` | `document` | — | Demo fixture. A file window crosses Row Groups, a Column Chunk adds Page and row-position annotations, and the Dictionary Page check validates the typed reason for an unavailable window. |
+| `parquet_outline_lists_row_groups_column_chunks_and_pages_lazily` | `document` | — | Demo fixture. Deferred Outline reads walk the 12 Row Groups to Chunk and Page entries and load Schema children separately. |
+| `parquet_quick_look_accounts_project_from_the_retained_session` | `document` | — | Demo fixture. A Quick Look block opens the target account with complete coverage and rows. |
+| `parquet_projections_refuse_conflicting_requests` | `document` | — | Demo fixture. A request combining a physical Page selection with Outline and an unknown Row Group request both fail. |
+| `every_window_of_a_page_reads_the_files_own_bytes` | `page_bytes` | — | Generated 12,000-row SNAPPY file. Joins stored windows against the original file and checks the decoded view's length and first window. Invalid grid, view and Page requests fail. |
+| `a_failed_or_canceled_read_leaves_the_session_readable` | `page_bytes` | — | Same generated file. Insufficient decode budget returns `readByteLimit`; stored window reads continue after the failure and canceled Jobs. A late cancel preserves its completed result. |
+| `a_file_changed_after_open_is_not_read` | `page_bytes` | — | Appends to the generated file after Open. The next stored-byte window returns `sourceChanged`. |
+| `parquet_metadata_queries_count_from_the_retained_rows_and_keep_the_revision` | `metadata_query` | `query` | Disposable copy of the demo fixture. Counts 888 Pages using `PlaceholderRowExec`, projects Page and compressed-byte columns, then refuses the changed Revision. |
+
+The conformance driver opens `prisena-demo.parquet` with `parquet.open.v1`.
+The compiled-catalog runner uses the same fixture, routes and decoder
+assertions through the generated `plugin-parquet` entry.
+
+| Operation | Class and additional gate | Assertion |
+| --- | --- | --- |
+| `parquet.schema.v1` | Retained projection | The Schema tree contains 19 rows including the borough field. |
+| `parquet.row-groups.v1` | Retained projection | First three Groups of 12, the next window and first Outline item. |
+| `parquet.column-chunks.v1` | Retained projection | Three of the first Group's 15 Chunks and its first Outline item. |
+| `parquet.pages.v1` | Retained projection | The vendor ID Chunk and the first Page's deferred detail and Outline references. |
+| `parquet.quick-look.v1` | Retained projection | Target account with 12 rows, 15 columns, cells and a layout. |
+| `parquet.preview.v1` | Live read | Offset 1, limit 2, total 6,000 and vendor IDs 2 and 3. |
+| `parquet.page-bytes.v1` | Live read | First stored window matches the file starting at the Chunk's dictionary or data Page offset from the footer. |
+| `parquet.page-introspect.v1` | Live read | Completed Page detail contains a Bytes block. |
+| `parquet.query.v1` | Engine execution, `query` | Counts data and metadata tables, checks the Row Group row sum and joins Pages to Column Chunks. |
+| `parquet.generate.v1` | Generation, `generate` | Claims the result for a disposable destination and reads the five rows and schema of the published `region.parquet`. |
+
+The Worker suite owns transport, Query controls and read-only planning,
+resource and preparation fences, process supervision, and the Captured Copy
+authority probe. Its multi-plugin recorder still exercises the Parquet
+recording case. The format-owned `spawned_host::open_through_confined_worker`
+test runs in the Parquet native crate against a built Worker.
+
 ### B4: the development loop
 
 #### B4a: checks for one plugin
