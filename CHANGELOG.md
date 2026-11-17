@@ -12,6 +12,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Move Iceberg's Complete capture, ordinary metadata, Rows, held-footer and
+  conformance tests into the plugin. Resolve every plugin's operation
+  conformance driver through generated registration.
+
 - Move Delta's Document, checkpoints, strict source, held-footer, ordinary
   Rows and operation conformance tests into the plugin.
 
