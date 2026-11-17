@@ -37,6 +37,7 @@ const COMMIT: &str = "tableCommit";
 const TOMBSTONE: &str = "tombstone";
 const SCHEMA: &str = "schema";
 
+#[track_caller]
 fn failure(subject: &'static str) -> AdapterFailure {
     AdapterFailure::new("invalidWindow", subject)
 }
@@ -1514,7 +1515,11 @@ pub(super) fn raw(
                 &i.captured_logs
                     .iter()
                     .find(|log| log.version == version)
-                    .ok_or_else(|| failure("delta-raw-log"))?
+                    .ok_or_else(|| {
+                        failure("delta-raw-log").with_static_developer_detail(
+                            "This Session has no captured Delta log entry for the requested version",
+                        )
+                    })?
                     .bytes,
             )
             .map_err(|_| failure("delta-raw-utf8"))?,

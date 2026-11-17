@@ -56,7 +56,8 @@ pub(crate) fn bind(
         .sessions
         .owned(id, Some(&request.window_id), "delta-query")?;
     if let Some(reason) = session.row_sources.refusal() {
-        return Err(AdapterFailure::new("deltaRowsUnsupported", reason));
+        return Err(AdapterFailure::new("deltaRowsUnsupported", reason)
+            .with_static_developer_detail(crate::row_source::UNADMITTED_DETAIL));
     }
     let authority = request
         .source
@@ -209,7 +210,10 @@ pub(super) fn binding_failure(
                     prisena_plugin_sdk::local_table::query_reads::TableReadRefusal::SourceChanged,
                 )
             {
-                return AdapterFailure::new("sourceChanged", "delta-query");
+                return AdapterFailure::new("sourceChanged", "delta-query")
+                    .with_static_developer_detail(
+                        "A held Delta member ended before its captured extent",
+                    );
             }
         }
         let Some(next) = cause.source() else { break };

@@ -255,7 +255,8 @@ fn request<T: for<'de> Deserialize<'de>>(bytes: &[u8], subject: &str) -> Result<
         .find(|byte| !matches!(byte, b' ' | b'\r' | b'\n' | b'\t'))
         != Some(&b'{')
     {
-        return Err(AdapterFailure::new("privateSchemaMismatch", subject));
+        return Err(AdapterFailure::new("privateSchemaMismatch", subject)
+            .with_static_developer_detail("Delta operation requests must be JSON objects"));
     }
     decode(bytes, subject)
 }
@@ -267,12 +268,14 @@ fn result(private_result: Vec<u8>) -> AdapterResult {
         generation_result: None,
     }
 }
+#[track_caller]
 fn diagnostic(code: &str, subject: &str, message: &str) -> AdapterFailure {
     AdapterFailure::new(code, subject).with_diagnostic(OperationDiagnosticV1::public_message(
         OperationFailureStage::Execution,
         message,
     ))
 }
+#[track_caller]
 fn budget_failure(subject: &str, message: &str) -> AdapterFailure {
     diagnostic("deltaBudgetExceeded", subject, message)
 }
@@ -313,7 +316,11 @@ fn leaf_failure(error: DeltaError<input::InputError>) -> AdapterFailure {
             };
             (code, *scope, error.to_string())
         }
-        DeltaError::SourceChanged => return AdapterFailure::new("sourceChanged", "revision"),
+        DeltaError::SourceChanged => {
+            return AdapterFailure::new("sourceChanged", "revision").with_static_developer_detail(
+                "Delta metadata changed during revision verification",
+            );
+        }
         DeltaError::CheckpointRequired { .. } => {
             ("deltaUnsupported", "checkpoint", error.to_string())
         }
