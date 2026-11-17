@@ -124,10 +124,8 @@ pub fn run_native_worker_process(
         scratch: Some(scratch.clone()),
     })
     .map_err(|_| NativeWorkerProcessError::new("confinementUnavailable", "sandbox"))?;
-    if let Some(mut log) = log {
-        // One short atomic nonblocking write on the dedicated pipe.
-        // An unavailable Host reader cannot affect Hello or business lanes.
-        let _ = log.write(b"ready\n");
+    if let Some(log) = log {
+        crate::failure_reporter::install(log);
     }
     let sandbox_end = sandbox_start.map(|_| prisena_worker_diagnostics::monotonic_ns());
     // Starting the private thread after confinement proves all replies are

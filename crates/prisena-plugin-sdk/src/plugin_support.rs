@@ -26,7 +26,16 @@ pub fn decode<T: for<'de> Deserialize<'de>>(
     bytes: &[u8],
     subject: &str,
 ) -> Result<T, AdapterFailure> {
-    serde_json::from_slice(bytes).map_err(|_| AdapterFailure::new("privateSchemaMismatch", subject))
+    serde_json::from_slice(bytes).map_err(|error| {
+        let explanation = match error.classify() {
+            serde_json::error::Category::Io => "The private request could not be read",
+            serde_json::error::Category::Syntax => "The private request is not valid JSON",
+            serde_json::error::Category::Data => "A private request value violates its schema",
+            serde_json::error::Category::Eof => "The private request ended inside JSON",
+        };
+        AdapterFailure::new("privateSchemaMismatch", subject)
+            .with_static_developer_detail(explanation)
+    })
 }
 
 pub fn encode(value: &impl Serialize) -> Result<Vec<u8>, AdapterFailure> {
@@ -69,6 +78,7 @@ fn query_runtime_builder(threads: u64) -> Result<tokio::runtime::Builder, Adapte
     Ok(builder)
 }
 
+#[track_caller]
 pub fn source_access_failure(error: AdapterSourceAccessError) -> AdapterFailure {
     match error {
         AdapterSourceAccessError::Revoked => {

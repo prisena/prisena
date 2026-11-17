@@ -112,6 +112,29 @@ fn contract_subject(message: &str) -> &'static str {
     }
 }
 
+#[track_caller]
+fn csv_validation_failure(message: &str) -> AdapterFailure {
+    let failure = AdapterFailure::new("csvContractViolation", contract_subject(message));
+    let explanation = match message {
+        "csv-standard-v1 requires unique Header names"
+        | "csv-standard-v1 requires a non-empty Header and names"
+        | "CSV source ends inside a quoted field"
+        | "csv-standard-v1 accepts UTF-8 only"
+        | "CSV record count exceeds Open policy"
+        | "CSV field exceeds Open byte policy" => message,
+        // The in-memory leaf reports CSV record positions, parser rules and
+        // width differences. Keep the shape without relaying parser prose.
+        _ if message.starts_with("CSV Header is malformed: ") => {
+            return failure.with_static_developer_detail("The CSV Header could not be parsed");
+        }
+        _ if message.starts_with("CSV record is malformed: ") => {
+            return failure.with_static_developer_detail("A CSV record could not be parsed");
+        }
+        _ => return failure,
+    };
+    failure.with_developer_detail(explanation)
+}
+
 pub(crate) struct CsvAdapter {
     sessions: SessionStore<CsvSession>,
 }
@@ -223,8 +246,10 @@ fn parse_csv(
     budget: &CsvOpenBudget,
     checkpoint: &mut dyn FnMut() -> Result<(), &'static str>,
 ) -> Result<ParsedCsv, AdapterFailure> {
-    let (offset, bom) = csv_bom(bytes.get(..4).unwrap_or(bytes))
-        .map_err(|_| AdapterFailure::new("csvContractViolation", "encoding"))?;
+    let (offset, bom) = csv_bom(bytes.get(..4).unwrap_or(bytes)).map_err(|_| {
+        AdapterFailure::new("csvContractViolation", "encoding")
+            .with_static_developer_detail("csv-standard-v1 accepts UTF-8 only")
+    })?;
     let body = &bytes[offset as usize..];
     let dialect = detect_csv_dialect(body, preferred);
     // The Header names the inference's columns; a malformed one fails the
@@ -242,7 +267,7 @@ fn parse_csv(
         .map_err(|message| match message.as_str() {
             CANCELED => AdapterFailure::canceled(),
             DEADLINE => AdapterFailure::new("openDeadlineExceeded", "open"),
-            message => AdapterFailure::new("csvContractViolation", contract_subject(message)),
+            message => csv_validation_failure(message),
         })?;
     Ok(ParsedCsv {
         dialect,
@@ -1054,6 +1079,30 @@ impl PluginSessions for CsvAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn malformed_csv_preserves_the_selected_leaf_explanation() {
+        let failure = parse_csv(
+            b"name,name\n1,2\n",
+            None,
+            &CsvOpenBudget::default(),
+            &mut || Ok(()),
+        )
+        .err()
+        .expect("duplicate Header names refuse Open");
+        assert_eq!(failure.code, "csvContractViolation");
+        assert_eq!(failure.subject, "header");
+        let control =
+            AdapterFailure::new("test", "operation").with_static_developer_detail("enabled");
+        if control.developer_detail().is_some() {
+            assert_eq!(
+                failure.developer_detail().unwrap().message(),
+                "csv-standard-v1 requires unique Header names"
+            );
+        } else {
+            assert!(failure.developer_detail().is_none());
+        }
+    }
 
     /// Exercise the real generated Functions -> Plugin -> adapter seam. This
     /// test-only core does not opt the repository CSV adapter into a new policy.

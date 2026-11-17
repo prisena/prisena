@@ -3076,9 +3076,12 @@ or inherited descriptor. Enabled diagnostics additionally supplies
 `--diagnostic-fd 202 --diagnostic-generation <n>`; FD 202 remains optional and
 distinct from mandatory scratch FD 203. Worker Log startup evidence uses the
 optional `--worker-log-fd 204`. FD 204 is the nonblocking write end of an
-anonymous pipe. The Worker confirms confinement with one fixed `ready`
-record and closes its end. The Host accepts only that record on this version
-of the log pipe. FD 202 remains the separate data-free performance lane.
+anonymous pipe. A dedicated sender confirms confinement with a fixed
+`ready` record, then publishes failure and panic metadata in bounded
+512-byte frames. Producer queue capacity is 32 records. The Host stops the
+log reader on malformed frames, oversize records or more than 500 frames in
+its one-second receive window. Loss affects log coverage. FD 202 remains
+the separate data-free performance lane.
 On the startup stream the Host sends its build
 identity, protocol version, plugin id, a fresh 32-byte nonce and a process
 epoch; the Worker always answers with its own identity, protocol, plugin,
@@ -3641,6 +3644,15 @@ attempt each retain at most 512 fixed-form records. Ended attempts are
 inaccessible after 15 minutes and are released when next consulted or
 replaced. Reading the log cannot delay supervision. The log has a native
 snapshot interface at this stage.
+
+Failure records preserve operation, stable code and subject, and the
+observed Failure Origin. The native panic hook also reports a location and
+the callback's scope when available. The log carries neither the original
+panic payload nor an error chain. Worker-local Job and Session references are
+observations under the Host's launch attempt. A projection record names the
+Session and operation. Its exact invocation is not identified by the pipe.
+The Worker reports observed sender loss when another frame can be sent and can
+lose queued records at process exit.
 
 With the developer opt-in `PRISENA_TRACE_PLUGIN_PERF`, bounded timing records (no values, SQL or
 paths) cover the WebView stages

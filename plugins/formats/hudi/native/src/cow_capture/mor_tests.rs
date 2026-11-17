@@ -137,7 +137,7 @@ fn each_native_allocation_failure_drops_partial_arrays_before_original_c() {
         };
         assert_eq!(error.code, expected.code);
         assert_eq!(error.subject, expected.subject);
-        assert_eq!(error.diagnostic, expected.diagnostic);
+        assert_eq!(error.diagnostic(), expected.diagnostic());
         // The observer fails once. The original fixed ASCII code/subject use
         // two Strings, plus one public diagnostic String for shared reserve().
         // No later native constructor, recovery buffer or SDK control occurs.

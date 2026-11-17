@@ -5,6 +5,7 @@
 
 mod descriptor_lane;
 mod evidence;
+mod failure_reporter;
 mod generation;
 mod grpc;
 mod job;
@@ -40,9 +41,9 @@ pub use generation::{
 };
 pub use grpc::{GrpcRuntimeError, GrpcWorkerRuntime, GrpcWorkerRuntimeConfig};
 pub use job::{
-    AdapterCredential, AdapterFailure, AdapterJob, AdapterReadPolicy, AdapterResult,
-    AdapterResultPolicy, FormatWorkerAdapter, JobExecutionContext, JobRuntimePolicy,
-    RetainedProjectionRequest,
+    AdapterCredential, AdapterDeveloperDetail, AdapterFailure, AdapterJob,
+    AdapterOperationDiagnostic, AdapterReadPolicy, AdapterResult, AdapterResultPolicy,
+    FormatWorkerAdapter, JobExecutionContext, JobRuntimePolicy, RetainedProjectionRequest,
 };
 pub use local_tree::{
     LOCAL_TABLE_LISTING_SCRATCH_BYTES, LocalSourceDirectory, LocalSourceDirectoryEntry,

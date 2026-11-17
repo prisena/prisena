@@ -1,4 +1,6 @@
 //! Optional engine-free diagnostics. No business transport or Worker authority.
+pub mod failure_log;
+
 pub use prisena_format_plugin_contract::worker_diagnostics::{
     Edge, Kind, MAX_LEASE_MS, MAX_PACKET, MAX_RECORDS, Packet, Record, Stage,
 };

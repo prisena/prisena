@@ -12,6 +12,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Preserve first-party failure locations and record terminal failures and
+  panic observations through a separate Worker log sender. The Worker
+  retains selected developer explanations behind its development feature.
+
 - Record confinement, launch failures and observed exits in a Host-owned
   Worker Log. A full or disconnected log pipe cannot block Worker startup.
 

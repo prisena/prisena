@@ -7,6 +7,9 @@ edition = "2024"
 rust-version = "1.94"
 publish = false
 
+[features]
+developer-detail = []
+
 [dependencies]
 prisena-worker-diagnostics = { path = "../prisena-worker-diagnostics" }
 futures-util.workspace = true

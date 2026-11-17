@@ -484,7 +484,7 @@ fn parser_checkpoint_failures_keep_cancellation_and_deadline_identity() {
     assert_eq!(failure.code, "orcInspectionFailed");
     assert!(
         failure
-            .diagnostic
+            .diagnostic()
             .unwrap()
             .message
             .contains("Footer extent")
@@ -497,5 +497,5 @@ fn parser_checkpoint_failures_keep_cancellation_and_deadline_identity() {
     }
     let io = parser_failure("Cannot read ORC metadata: private backend text".into());
     assert_eq!(io.code, "sourceReadFailed");
-    assert!(io.diagnostic.is_none());
+    assert!(io.diagnostic().is_none());
 }

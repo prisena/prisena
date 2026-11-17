@@ -112,11 +112,11 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | --- | --- | --- | --- | --- |
 | A1 / D0 | Decision record, glossary, security text, delivery baseline | documents | — | decisions recorded |
 | A2 | Worker Log transport, ring, exit status | paired private launch | D0 | implemented and verified on macOS |
-| A3a | Failure Origin, approved causes, panic and terminal failure records for Parquet, CSV and shared Query | runtime only | A2 | planned |
+| A3a | Failure Origin, approved causes, panic and terminal failure records for Parquet, CSV and shared Query | runtime only | A2 | implemented and verified on macOS |
 | A3b/c | Extend approved causes to the remaining plugins in small PRs | runtime only | A3a, A6 | planned |
-| A4 | Origin and Developer Detail on the wire; Worker exit diagnostic; log commands | yes: protobuf, Build Identity, generated wire types | A3 | proposed |
+| A4 | Origin and Developer Detail on the wire; Worker exit diagnostic; log commands | yes: protobuf, Build Identity, generated wire types | A3a | proposed |
 | A5 | Workbench: structured failures, shared details, Worker Log view, prose | none | A4 | proposed |
-| A6 | Ratchet against new discarded causes; "Diagnose a failing operation" | none | A3 | proposed |
+| A6 | Ratchet against new discarded causes; "Diagnose a failing operation" | none | A3a | proposed |
 | B1 | `prisena-plugin-harness`, extracted from the Worker crate's tests | none | D0 | planned |
 | B2 | `prisena-plugin` command line and `bun run plugin` | none | B1, A4 | planned |
 | B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | planned |
@@ -180,37 +180,45 @@ real Worker.
 
 ### A3: Failure Origin and cause in the Worker
 
-- `job.rs`: `AdapterFailure` gains a private origin and an optional cause.
-  `new` and `canceled` become `#[track_caller]`; `caused(code, subject,
-  &error)` formats the error into at most 2 KiB with truncation stated;
-  `caused_static` takes static text and allocates nothing. Equality compares
-  code, subject and diagnostic only, so existing assertions hold. No code
-  builds the struct literally, so the private fields break nothing.
-- The about 170 helper functions that return an `AdapterFailure` get
-  `#[track_caller]`, so the origin names their caller.
-- Build bounded records from actual failures and coherently map a projection
-  to its operation and Session. A state lock may publish a finite,
-  nonwaiting handoff. Only an independent sender performs log I/O.
-- `native.rs` installs a panic hook for `--plugin` processes that writes the
-  observed location and eligible scoped context. The runtime sets the
-  current execution context on the adapter thread. The original panic
-  payload still dies before the escrow cleanup. Classify any eligible
-  message before it is visible to an output sink.
-- Causes are attached where they are most often lost and no allocation is
-  prepaid: Parquet (`lib.rs:433`, `456`, `520`, `571`, `619`, `source.rs:178`,
-  `235`), CSV (`lib.rs:227`, `242`, `838`, `848`, keeping `contract_subject`),
-  the Query service (`query_engine.rs:255`, `1187`, `1262`, `1276`, removing
-  the `#[cfg(test)]` print), the SDK's source and request decoding, ORC, Avro
-  and DuckDB. Table plugins get origins now and causes later, one plugin at
-  a time, with `caused_static` on prepaid paths.
-- Tests: the origin is the call site; a cause is cut at a character
-  boundary; the record's text is fixed by a golden test; the existing
-  `-panic` Job yields a record naming its Job; a corrupt Parquet and a
-  malformed CSV fixture yield the leaf's message as the cause.
+[#993](https://github.com/prisena/prisena/issues/993) gives `AdapterFailure`
+the caller's validated first-party location. The `developer-detail` Worker
+feature retains selected causes. A producer can use approved static text
+or copy at most 2 KiB of already constructed UTF-8, cut at a character
+boundary. The first producers cover selected Parquet Open and CSV contract
+failures, the shared Query executor's typed Arrow failures and SDK request
+decoding. Observed source, cancellation and resource refusals keep their
+existing priority. More producer families follow in A3b/c.
 
-After A3 a failed operation under `bun run dev` prints its Job, code,
-origin and cause in the terminal. The WebView still shows only what it shows
-today.
+The owning `AdapterFailure` stays within its original 80-byte inline
+layout on 64-bit targets. Its single diagnostic slot prefers public
+diagnostic evidence, and the funded SDK source-error profile rejects
+unpaid heap-backed detail. Iceberg's original 160-byte bound on an owning
+Open handoff failure is still checked by the compiler.
+
+The native Worker publishes bounded metadata for terminal failures and adapter
+panics to a 32-record queue. A dedicated sender writes at most 512 bytes per
+record to FD 204. The Host associates the pipe with the actual attempt. A Job
+record includes its Worker-local Job reference and operation. A projection
+observation includes its Session and operation. The panic hook observes the
+location and current callback scope without serializing the panic payload.
+Failure formatting and transport leave the original payload's Drop order
+intact.
+
+At this stage Developer Detail stays in the Worker. A4 adds the Host's
+policy and the business wire fields. That is also where correlation can be
+bound to an authorized Window for log reads.
+
+The product Parquet Worker passed all nine paired native checks. The new
+case exercises a short Parquet footer, a retained schema request with an
+invalid limit and an actual SQL cast failure. It verifies one record for
+each failure, the attempt's Worker Epoch and distinct Worker-local Job
+references. Runtime tests separately exercise the isolated panic hook,
+native callback correlation and the original payment and Drop order.
+The selected 12 Rust suites passed 1,216 unit tests. The existing
+Snapshot cold/warm probe passes with the default thread stack. The local
+unit run excludes four Captured Copy cases whose
+`PermissionDenied` also occurs at the A2 baseline `b2cafe69b`. Captured
+Copy belongs to the paused branch's verification.
 
 ### A4: the contract
 

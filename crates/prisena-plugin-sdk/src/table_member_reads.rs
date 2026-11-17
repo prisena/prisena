@@ -197,7 +197,8 @@ fn own_adapter_failure(
 ) -> TableReadError {
     // Both held reads and Required verification use this exact closed profile.
     // Arbitrary diagnostics/callback errors need their own original owner.
-    if failure.diagnostic.is_some()
+    if failure.diagnostic().is_some()
+        || failure.owns_developer_detail()
         || failure.code.capacity() > 96
         || failure.subject.capacity() > 96
     {

@@ -300,7 +300,7 @@ fn unsupported_recursive_rows_keep_schema_and_structure_inspectable() {
     assert!(format_failure(DEADLINE, "capture").code == "openDeadlineExceeded");
     let io = format_failure("Cannot read Avro metadata: private backend path", "capture");
     assert_eq!(io.code, "sourceReadFailed");
-    assert!(io.diagnostic.is_none());
+    assert!(io.diagnostic().is_none());
 }
 
 #[test]

@@ -186,6 +186,7 @@ pub(crate) enum QueryFailure {
     /// Parsing, analysis, planning or the read-only admission guard refused it.
     Planning(Option<prisena_format_plugin_contract::OperationDiagnosticV1>),
     Execution(String),
+    ClassifiedExecution(&'static str),
     ResourceExhaustion,
 }
 
@@ -1273,9 +1274,8 @@ async fn query_cancelled(context: Option<&JobExecutionContext>) {
     }
 }
 
+#[track_caller]
 fn table_query_failure(table: &BoundQueryBinding, error: QueryFailure) -> AdapterFailure {
-    #[cfg(test)]
-    eprintln!("actual table Query failure: {error:?}");
     match error {
         QueryFailure::Planning(diagnostic) => {
             AdapterFailure::new("queryPlanningFailed", "sql").with_diagnostic(diagnostic)
@@ -1283,9 +1283,23 @@ fn table_query_failure(table: &BoundQueryBinding, error: QueryFailure) -> Adapte
         QueryFailure::ResourceExhaustion => table
             .guard
             .explain_failure("queryMemoryExhausted", "query-memory"),
-        QueryFailure::Execution(_) => table
-            .guard
-            .explain_failure("queryExecutionFailed", "datafusion"),
+        QueryFailure::Execution(unclassified) => {
+            // Arbitrary provider and engine prose stays private.
+            drop(unclassified);
+            table
+                .guard
+                .explain_failure("queryExecutionFailed", "datafusion")
+        }
+        QueryFailure::ClassifiedExecution(explanation) => {
+            let failure = table
+                .guard
+                .explain_failure("queryExecutionFailed", "datafusion");
+            if failure.code == "queryExecutionFailed" {
+                failure.with_static_developer_detail(explanation)
+            } else {
+                failure
+            }
+        }
     }
 }
 
@@ -1376,6 +1390,8 @@ fn query_execution_failure(error: prisena_query::ExecutionRunError) -> QueryFail
     // failure leaves no owner; an execution failure's owner is settled.
     if error.resources_exhausted {
         QueryFailure::ResourceExhaustion
+    } else if let Some(explanation) = error.developer_explanation() {
+        QueryFailure::ClassifiedExecution(explanation)
     } else {
         QueryFailure::Execution(error.to_string())
     }
@@ -3271,7 +3287,13 @@ mod tests {
             Ok(_) => panic!("an invalid cast of every row must fail"),
             Err(failure) => failure,
         };
-        assert!(matches!(failure, QueryFailure::Execution(_)), "{failure:?}");
+        assert!(
+            matches!(
+                failure,
+                QueryFailure::Execution(_) | QueryFailure::ClassifiedExecution(_)
+            ),
+            "{failure:?}"
+        );
         let refused = match execute(
             numbers(3),
             "select missing_column from data",
