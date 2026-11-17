@@ -42,7 +42,13 @@ use super::*;
 
 #[cfg(feature = "plugin-avro")]
 mod avro_failure_smoke;
-#[cfg(any(feature = "plugin-avro", feature = "plugin-orc"))]
+#[cfg(all(feature = "plugin-duckdb", target_os = "macos"))]
+mod duckdb_failure_smoke;
+#[cfg(any(
+    feature = "plugin-avro",
+    feature = "plugin-orc",
+    all(feature = "plugin-duckdb", target_os = "macos")
+))]
 mod failure_smoke_support;
 #[cfg(feature = "plugin-orc")]
 mod orc_failure_smoke;

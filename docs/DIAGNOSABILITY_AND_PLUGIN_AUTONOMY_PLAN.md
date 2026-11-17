@@ -113,7 +113,8 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | A1 / D0 | Decision record, glossary, security text, delivery baseline | documents | — | decisions recorded |
 | A2 | Worker Log transport, ring, exit status | paired private launch | D0 | implemented and verified on macOS |
 | A3a | Failure Origin, approved causes, panic and terminal failure records for Parquet, CSV and shared Query | runtime only | A2 | implemented and verified on macOS |
-| A3b/c | Extend approved causes to the remaining plugins in small PRs | runtime only | A3a, A6 | ORC and Avro verified through confined Workers, remaining producers planned |
+| A3b | Extend approved causes to ORC, Avro and DuckDB | runtime only | A3a, A6 | implemented and verified through confined Workers |
+| A3c | Extend approved causes to the table formats | runtime only | A3a, A6 | planned |
 | A4 | Origin and Developer Detail on the wire; Worker exit diagnostic; scoped log reads and export | yes: protobuf, Build Identity, generated wire types | A3a | implemented and verified on macOS |
 | A5 | Workbench: structured failures, shared details, Worker Log view, prose | generated frontend bindings for Job log links and exact-epoch lookup | A4 | implemented; scoped [native and Browser Mock verification](#a5-the-workbench) |
 | A6 | Check for new discarded causes and document diagnosis | none | A3a | implemented and verified |
@@ -238,6 +239,15 @@ A failed seek past a stored Block uses a fixed public diagnostic under
 its existing code. The [Avro verification procedure](FORMAT_REINTRODUCTION_PLAN.md#avro-failure-diagnostics)
 correlates a truncated Header and an out-of-scope Block with the
 confined Worker's Epoch and their owning Jobs.
+
+### A3b: DuckDB failure evidence
+
+DuckDB records the native Open mapping and carries the leaf's original
+truncation marker into the public Operation Diagnostic. Preview explains
+a requested table beyond the retained catalog with fixed Developer Detail.
+The [DuckDB verification](DUCKDB_PLUGIN_PLAN.md#a3b-failure-diagnostics)
+correlates corrupt Open and out-of-scope Preview with the real Host Jobs
+and Worker Epoch.
 
 ### A4: the contract
 

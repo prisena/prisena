@@ -111,12 +111,22 @@ fn failure(code: &str, message: &str) -> AdapterFailure {
         message,
     ))
 }
+#[track_caller]
 fn leaf_failure(error: Error) -> AdapterFailure {
     match error.code {
         ErrorCode::Cancelled => AdapterFailure::canceled(),
         ErrorCode::DeadlineExceeded => AdapterFailure::new("openDeadlineExceeded", "duckdb"),
         ErrorCode::SourceChanged => AdapterFailure::new("sourceChanged", "duckdb"),
-        _ => failure(error.code.as_str(), &error.to_string()),
+        _ => {
+            let mut diagnostic = OperationDiagnosticV1::public_message(
+                OperationFailureStage::Execution,
+                &error.to_string(),
+            );
+            if let Some(diagnostic) = &mut diagnostic {
+                diagnostic.truncated |= error.diagnostic_truncated;
+            }
+            AdapterFailure::new(error.code.as_str(), "duckdb").with_diagnostic(diagnostic)
+        }
     }
 }
 fn capture_failure(error: CaptureFailure) -> AdapterFailure {
