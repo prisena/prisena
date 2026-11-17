@@ -87,7 +87,11 @@ pub(super) fn read_window(
     let table = catalog
         .tables()
         .nth(request.table as usize)
-        .ok_or_else(|| AdapterFailure::new("invalidRequest", "duckdb-table"))?;
+        .ok_or_else(|| {
+            AdapterFailure::new("invalidRequest", "duckdb-table").with_static_developer_detail(
+                "The requested Preview table is outside the retained DuckDB catalog",
+            )
+        })?;
     // Allocation-free whole-table policy also refuses views and generated SQL.
     table.scan_schema_bytes().map_err(row_failure)?;
     let columns = table.columns().len();

@@ -42,6 +42,19 @@ use prisena_plugin_harness::SpawnedWorker;
 
 use super::*;
 
+#[cfg(feature = "plugin-avro")]
+mod avro_failure_smoke;
+#[cfg(all(feature = "plugin-duckdb", target_os = "macos"))]
+mod duckdb_failure_smoke;
+#[cfg(any(
+    feature = "plugin-avro",
+    feature = "plugin-orc",
+    all(feature = "plugin-duckdb", target_os = "macos")
+))]
+mod failure_smoke_support;
+#[cfg(feature = "plugin-orc")]
+mod orc_failure_smoke;
+
 /// Tests that spawn a Worker run one at a time: the loss test kills the one
 /// Worker child of this test process.
 static SPAWNED: Mutex<()> = Mutex::new(());

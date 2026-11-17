@@ -113,11 +113,12 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | A1 / D0 | Decision record, glossary, security text, delivery baseline | documents | — | decisions recorded |
 | A2 | Worker Log transport, ring, exit status | paired private launch | D0 | implemented and verified on macOS |
 | A3a | Failure Origin, approved causes, panic and terminal failure records for Parquet, CSV and shared Query | runtime only | A2 | implemented and verified on macOS |
-| A3b/c | Extend approved causes to the remaining plugins in small PRs | runtime only | A3a, A6 | planned |
+| A3b | Extend approved causes to ORC, Avro and DuckDB | runtime only | A3a, A6 | implemented and verified through confined Workers |
+| A3c | Extend approved causes to the table formats | runtime only | A3a, A6 | planned |
 | A4 | Origin and Developer Detail on the wire; Worker exit diagnostic; scoped log reads and export | yes: protobuf, Build Identity, generated wire types | A3a | implemented and verified on macOS |
 | A5 | Workbench: structured failures, shared details, Worker Log view, prose | generated frontend bindings for Job log links and exact-epoch lookup | A4 | implemented; scoped [native and Browser Mock verification](#a5-the-workbench) |
 | A6 | Check for new discarded causes and document diagnosis | none | A3a | implemented and verified |
-| B1 | `prisena-plugin-harness`, extracted from the Worker crate's tests | none | D0 | scoped verification complete, unfiltered matrix fails on four Captured Copy cases |
+| B1 | `prisena-plugin-harness`, extracted from the Worker crate's tests | none | D0 | revalidating after the main catalog test correction |
 | B2 | `prisena-plugin` command line and `bun run plugin` | none | B1, A4 | planned |
 | B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | planned |
 | B4a | Per-plugin gate | none | B3 pilot | planned |
@@ -219,6 +220,39 @@ Snapshot cold/warm probe passes with the default thread stack. The local
 unit run excludes four Captured Copy cases whose
 `PermissionDenied` also occurs at the A2 baseline `b2cafe69b`. Captured
 Copy belongs to the paused branch's verification.
+
+The main matrix now checks the local catalog's Captured Copy refusal and
+a subsequent local Open. The four captured-source cases and the dedicated
+recording command are owned by the remote branch under
+[ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md).
+
+### A3b: ORC failure evidence
+
+The ORC adapter attributes failed Open to the mapping of the admitted
+metadata read. It keeps the established public metadata diagnostic.
+Metadata read and seek errors select fixed Developer Detail text.
+An out-of-scope Stripe or Stream request keeps `unknownStream (orc)`
+and identifies the retained metadata boundary. The
+[ORC verification procedure](FORMAT_REINTRODUCTION_PLAN.md#orc-failure-diagnostics)
+exercises these producers through the compiled development Worker.
+
+### A3b: Avro failure evidence
+
+Avro records the native mapping for Open and read failures. Fixed
+explanations describe source read, seek and Header verification failures.
+A failed seek past a stored Block uses a fixed public diagnostic under
+its existing code. The [Avro verification procedure](FORMAT_REINTRODUCTION_PLAN.md#avro-failure-diagnostics)
+correlates a truncated Header and an out-of-scope Block with the
+confined Worker's Epoch and their owning Jobs.
+
+### A3b: DuckDB failure evidence
+
+DuckDB records the native Open mapping and carries the leaf's original
+truncation marker into the public Operation Diagnostic. Preview explains
+a requested table beyond the retained catalog with fixed Developer Detail.
+The [DuckDB verification](DUCKDB_PLUGIN_PLAN.md#a3b-failure-diagnostics)
+correlates corrupt Open and out-of-scope Preview with the real Host Jobs
+and Worker Epoch.
 
 ### A4: the contract
 
@@ -366,16 +400,14 @@ plugin selections and the two combined selections. The existing Worker
 test registrations and fixture routes keep their test identities and
 feature gates.
 
-The macOS Parquet development run passed the two harness shutdown tests,
-the independent confined Open and all ten paired Worker tests. The scoped
-Worker unit run passed 128 cases. The unfiltered `default-worker:check`
-stops on the same four Captured Copy refusals recorded under
-[A3a](#a3-failure-origin-and-cause-in-the-worker). The Host refuses that
-undeclared authority before any descriptor is sent. A temporary local
-runner excluded those four tests in the six selections containing
-Parquet. It completed all 38 Worker test and strict Clippy selections
-(3,601 passing test observations). The normal gate retains the four
-tests. The unfiltered gate remains open for B1.
+The first B1 draft passed the harness shutdown tests, independent confined
+Open and ten paired Parquet development Worker tests. Its scoped matrix
+recorded 3,601 passing observations across all 38 test and strict Clippy
+selections after excluding the four Captured Copy cases described under
+[A3a](#a3-failure-origin-and-cause-in-the-worker).
+[#1027](https://github.com/prisena/prisena/pull/1027) updated main's tests to
+exercise the actual local catalog. The 38-selection gate runs again on
+the integration with that correction.
 
 ### B2: the command line
 

@@ -478,9 +478,9 @@ fn source_replacement_keeps_the_descriptor_and_mutation_fences_live_reads_only()
 
 #[test]
 fn parser_checkpoint_failures_keep_cancellation_and_deadline_identity() {
-    assert_eq!(parser_failure(CANCELED.into()).code, "canceled");
-    assert_eq!(parser_failure(DEADLINE.into()).code, "openDeadlineExceeded");
-    let failure = parser_failure("ORC Footer extent is outside its containing range".into());
+    assert_eq!(parser_failure(CANCELED).code, "canceled");
+    assert_eq!(parser_failure(DEADLINE).code, "openDeadlineExceeded");
+    let failure = parser_failure("ORC Footer extent is outside its containing range");
     assert_eq!(failure.code, "orcInspectionFailed");
     assert!(
         failure
@@ -495,7 +495,21 @@ fn parser_checkpoint_failures_keep_cancellation_and_deadline_identity() {
     ] {
         assert!(decode::<OpenRequest>(bytes, "open").is_err());
     }
-    let io = parser_failure("Cannot read ORC metadata: private backend text".into());
-    assert_eq!(io.code, "sourceReadFailed");
-    assert!(io.diagnostic().is_none());
+    for (message, expected) in [
+        (
+            "Cannot read ORC metadata: private backend text",
+            "The ORC metadata source read failed",
+        ),
+        (
+            "Cannot seek ORC metadata: private backend text",
+            "The ORC metadata source seek failed",
+        ),
+    ] {
+        let failure = parser_failure(message);
+        assert_eq!(failure.code, "sourceReadFailed");
+        assert!(failure.diagnostic().is_none());
+        if let Some(detail) = failure.developer_detail() {
+            assert_eq!(detail.message(), expected);
+        }
+    }
 }

@@ -687,7 +687,7 @@ nothing else but its native crate, `native/`, its optional wire crate,
 | `targetShape` | `file` or `directory`: whether a target, and a generated output, is one file or one directory tree |
 | `capabilities` | Unique subset of `open`, `metadataPreview`, `dataPreview`, `query`, `generate`; `open` is mandatory |
 | `functions` | An object from each Function id to its class, at most 128 entries in sorted order. Ids are `<formatId>.<kebab-name>` of at most 96 bytes whose snake-case form is not a Rust keyword or a `PluginSessions` method |
-| `sources` | What the plugin's Open, live reads and Query may read, in this order: `localFile`, `localDirectory`, `remote`, `capturedCopy`; at least one. `capturedCopy` is a Host-captured copy of one SFTP or FTPS file, read through its delivered read-only descriptor ([ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md)); it requires a `file` target and excludes `native.fileReadLease`. Parquet alone declares it |
+| `sources` | What the plugin's Open, live reads and Query may read, in this order: `localFile`, `localDirectory`, `remote`, `capturedCopy`; at least one. `capturedCopy` is a Host-captured copy of one SFTP or FTPS file, read through its delivered read-only descriptor ([ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md)); it requires a `file` target and excludes `native.fileReadLease`. Parquet declares this source on the paused remote branch |
 | `recognition` | File: `extensions` (1–16 unique lowercase extensions, at most 24 bytes each) plus optional `magic.start`/`magic.end` (printable ASCII or lowercase hex, 1–64 bytes) and `magic.extensionless`. Directory: only `directory.markers`, 1–4 literal `{path, kind: "file" \| "directory"}` predicates, all required; see Recognition below |
 | `open` | `label` and `hint` (keys of `src/i18n/en.ts`), `icon` (a Workbench icon name), `order` (unique, 0–65535), `picker` (`file`, `directory` or `tableWithMetadata`), optional `start` (`label`, `help`), optional `progress` (`label`, `detail`, `icon`): what one unit of a local Open's metadata capture is, which the Open page names that count by, such as Parquet's Row Groups |
 | `frontend` | Optional `{entry, moduleExport}`: a `.ts`/`.tsx` file under the plugin's `frontend/`, named relative to the plugin directory (`frontend/parquet.ts`), that exports it |
@@ -4059,6 +4059,17 @@ Host and Worker production dependency graphs exclude the harness.
 `default-worker:check` does not run a format leaf crate's own tests
 (`prisena-parquet`, `prisena-csv`, `prisena-capture`), where a format's
 parsing, inventory and retained tables live; `cargo test --workspace` does.
+
+Under [ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md), the
+main Parquet selection verifies that valid SFTP and FTPS Captured Copy
+provenance is refused before descriptor delivery, then opens a local Parquet
+file on the same Host connection. The positive copy tests for nested
+Preview, the operation matrix, table-member refusal and byte-limited
+Preview retain their implementation on
+[`remote-storage-development` at `4b1d1a6a`](https://github.com/prisena/prisena/blob/4b1d1a6a83dc261de9bb3ba12e7dfae8b081e07b/crates/prisena-default-worker/src/host_query_tests.rs).
+That branch owns `PRISENA_RECORD_CAPTURED_COPY_ONLY=1`. The supplemental
+Captured Copy recording still exercises schema validation on main.
+
 By what a change touches:
 
 | Change | Run |

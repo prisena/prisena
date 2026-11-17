@@ -96,15 +96,29 @@ fn result(private_result: Vec<u8>) -> AdapterResult {
     }
 }
 
+#[track_caller]
 fn format_failure(message: &str, subject: &'static str) -> AdapterFailure {
     match message {
         DEADLINE => AdapterFailure::new("openDeadlineExceeded", "avro"),
-        message
-            if message.starts_with("Cannot read Avro")
-                || message.starts_with("Cannot seek Avro")
-                || message.starts_with("Cannot verify Avro row Header:") =>
-        {
+        message if message.starts_with("Cannot read Avro") => {
             AdapterFailure::new("sourceReadFailed", "avro")
+                .with_static_developer_detail("The Avro source read failed")
+        }
+        message if message.starts_with("Cannot seek Avro") => {
+            AdapterFailure::new("sourceReadFailed", "avro")
+                .with_static_developer_detail("The Avro source seek failed")
+        }
+        message if message.starts_with("Cannot verify Avro row Header:") => {
+            AdapterFailure::new("sourceReadFailed", "avro")
+                .with_static_developer_detail("The Avro row reader could not verify its Header")
+        }
+        message if message.starts_with("Cannot skip Avro stored payload:") => {
+            AdapterFailure::new("avroReadFailed", subject).with_diagnostic(
+                OperationDiagnosticV1::public_message(
+                    OperationFailureStage::Execution,
+                    "The source could not seek past the stored Avro Block payload",
+                ),
+            )
         }
         _ => AdapterFailure::new("avroReadFailed", subject).with_diagnostic(
             OperationDiagnosticV1::public_message(OperationFailureStage::Execution, message),
@@ -151,10 +165,11 @@ impl AvroSession {
     }
 
     fn block(&self, ordinal: u32) -> Result<&prisena_avro::AvroBlock, AdapterFailure> {
-        self.inspection
-            .blocks
-            .get(ordinal as usize)
-            .ok_or_else(|| AdapterFailure::new("unknownBlock", "avro"))
+        self.inspection.blocks.get(ordinal as usize).ok_or_else(|| {
+            AdapterFailure::new("unknownBlock", "avro").with_static_developer_detail(
+                "The requested Block is outside the retained Avro framing inventory",
+            )
+        })
     }
 }
 

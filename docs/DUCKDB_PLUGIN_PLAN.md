@@ -22,6 +22,31 @@ P/W, source/FD/Job/alias/drain/account-zero requirements remain intact. P6 PR
 carries no additional production behavior or native qualification. Its 29
 recording assets are presentation evidence, never substitutes for native tests.
 
+## A3b failure diagnostics
+
+The failure mapper preserves DuckDB's bounded native diagnostic and its
+original truncation marker. The origin identifies the Open mapping site.
+A Preview table outside the retained catalog keeps
+`invalidRequest (duckdb-table)` and carries a fixed Developer Detail in
+the development selection.
+
+```sh
+PRISENA_BUILD_CONFIG=build-configs/duckdb-development.json bun run worker:build
+PRISENA_SMOKE_WORKER="$PWD/target/debug/prisena-default-worker" \
+  cargo test --locked -p prisena-default-worker --lib --no-default-features \
+  --features plugin-duckdb,query,developer-detail \
+  host_query_tests::spawned_worker::duckdb_failure_smoke::duckdb_reports_corrupt_open_and_out_of_scope_preview \
+  -- --ignored --exact
+```
+
+On 2026-11-17 the paired confined Worker reported the failure on a
+disposable malformed database, then opened the tracked metadata fixture
+and refused an out-of-scope Preview. The test matched code, subject,
+explanation and origin to both owning Jobs and the same Worker Epoch.
+The 34 adapter unit tests, 60 DuckDB-selected Worker unit tests and both
+strict Clippy checks passed. The dependency tree selected the existing
+`libduckdb-sys 1.20000.0`, DataFusion `55.1.0` and Arrow `59.3.0` cohort.
+
 ## Outcome and limits
 
 Open a local DuckDB database, browse its schemas, base tables, columns and

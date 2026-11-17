@@ -38,6 +38,18 @@ static NATIVE_FIXTURE: Mutex<()> = Mutex::new(());
 const SUCCESS: ffi::duckdb_state = ffi::duckdb_state_DuckDBSuccess;
 const WAL_SUFFIXES: [&str; 3] = [".wal", ".wal.checkpoint", ".wal.recovery"];
 
+#[test]
+fn native_prefix_truncation_reaches_the_public_operation_diagnostic() {
+    let error =
+        Error::new(ErrorCode::NativeOpen, "read-only-descriptor").with_diagnostic(&"x".repeat(81));
+    let failure = leaf_failure(error);
+    assert_eq!(failure.code, "duckdbNativeOpen");
+    assert_eq!(failure.subject, "duckdb");
+    let diagnostic = failure.diagnostic().unwrap();
+    assert!(diagnostic.truncated);
+    assert!(diagnostic.message.ends_with(&"x".repeat(80)));
+}
+
 // Reproducible logical contents for the one checked-in Hosted metadata input.
 // Its generated artifact hash is recorded beside the fixture. The reader never
 // receives this writer or SQL entry point in a non-test build.
