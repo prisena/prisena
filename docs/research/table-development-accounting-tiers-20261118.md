@@ -197,4 +197,6 @@ PRISENA_BUILD_CONFIG=build-configs/delta-development.json bun run worker:build
    candidate. Confirm that the default Parquet product selection still
    exercises only its existing path. Publish candidate limits and
    evidence for review before proposing any wider scope.
-   [Resource probe procedure](../../scripts/probe-plugin-runtime.py) · [Development and checking commands](../BUILD.md) · [Native acceptance](../LOCAL_ACCEPTANCE.md)
+   Use the existing Parquet probe's Darwin sampling method in a
+   Delta-specific runner for this experiment.
+   [Parquet resource probe](../../scripts/probe-plugin-runtime.py) · [Development and checking commands](../BUILD.md) · [Native acceptance](../LOCAL_ACCEPTANCE.md)
