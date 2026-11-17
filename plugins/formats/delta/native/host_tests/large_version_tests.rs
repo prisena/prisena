@@ -1,7 +1,14 @@
 //! The actual JavaScript JSON boundary must preserve Worker-minted log identity.
+
+use prisena_model::document::{
+    Block, DocumentBytesWindowV1, DocumentPageResultV1, LinkTarget, MAX_EXACT_INTEGER,
+    OperationRef, Value,
+};
+use serde_json::{Value as Json, json};
+
 use super::checkpoint_fixtures::{JSON_ROOT, TAIL};
-use super::*;
-use prisena_model::document::{DocumentBytesWindowV1, LinkTarget, MAX_EXACT_INTEGER, OperationRef};
+use super::fixtures::{Source, ndjson};
+use crate::host_query_tests::plugin_test_support::HostedPlugin;
 
 fn javascript_json(value: &impl serde::Serialize) -> Json {
     let text = serde_json::to_string(value).unwrap();

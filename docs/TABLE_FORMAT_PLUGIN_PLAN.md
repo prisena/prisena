@@ -5,6 +5,10 @@ incremental PRs, merging each after verification and independent review.
 [ADR-0188](decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md)
 owns scope; [PLUGINS.md](PLUGINS.md) owns the current plugin contracts.
 
+The [Delta Host test inventory](../plugins/formats/delta/native/host_tests/README.md)
+maps current test ownership and feature gates. The source-bound records
+below retain the artifacts and test paths of their original verifications.
+
 ## Current integration status — 2026-10-27
 
 Finite ordinary local Delta Lake and Iceberg inspection, Document Rows,

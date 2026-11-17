@@ -1,9 +1,22 @@
 //! The SQL metadata tables beside a row-admitted Delta Session's `data`
 //! (ADR-0234): read from the retained inspection with no source read, paid
 //! from the Query's original P, stated by Open and named by the Run.
-use super::*;
-use datafusion::arrow::array::{TimestampMillisecondArray, UInt64Array};
-use datafusion::arrow::datatypes::TimeUnit;
+
+use std::fs::File;
+use std::time::Duration;
+
+use datafusion::arrow::array::{
+    Array, BooleanArray, StringArray, TimestampMillisecondArray, UInt64Array,
+};
+use datafusion::arrow::datatypes::{DataType, TimeUnit};
+use datafusion::arrow::record_batch::RecordBatch;
+use prisena_format_plugin_contract::grpc_wire::JobState;
+use prisena_plugin_harness::{decode_frame, state};
+use serde_json::json;
+
+use super::super::fixtures::COMMIT_TIME;
+use super::{hosted, open_normal, parent, release, values, zero};
+use crate::host_query_tests::plugin_test_support::failure_code;
 
 fn column<'a, T: 'static>(batches: &'a [RecordBatch], name: &str) -> Vec<&'a T> {
     batches

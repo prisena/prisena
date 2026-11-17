@@ -6,9 +6,13 @@
 //! Job result after its decoder succeeds.
 #![allow(unused_imports)] // A feature selection may have no registered plugin tests.
 
+#[cfg(any(feature = "plugin-delta", feature = "plugin-iceberg"))]
+pub(crate) use super::fixture_export::export as export_fixture;
 pub(crate) use super::operation_conformance::{Driver, case, claim, outline, page, read};
 #[cfg(feature = "query")]
 pub(crate) use super::operation_conformance::{query_count, query_value, single_count};
 #[cfg(feature = "query")]
 pub(crate) use super::run_evidence_segment;
-pub(crate) use super::{HostedPlugin, demo_fixture, failure_code, fixture, rows};
+pub(crate) use super::{
+    HostedPlugin, RECORDED_MODIFIED_MILLIS, demo_fixture, failure_code, fixture, rows,
+};

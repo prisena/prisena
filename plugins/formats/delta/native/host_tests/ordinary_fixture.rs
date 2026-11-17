@@ -1,8 +1,18 @@
 //! Existing ordinary-success writer-only fixture; no adapter, policy or account.
-use super::*;
-use datafusion::arrow::array::{BinaryArray, BooleanArray, Int32Array};
 
-pub(super) fn fixture(root: &Path, case: &str) {
+use std::path::Path;
+use std::sync::Arc;
+
+use datafusion::arrow::array::{BinaryArray, BooleanArray, Int32Array, Int64Array, StringArray};
+use datafusion::arrow::datatypes::{DataType, Field, Schema};
+use datafusion::arrow::record_batch::RecordBatch;
+use datafusion::parquet::arrow::ArrowWriter;
+use datafusion::parquet::file::properties::WriterProperties;
+use serde_json::{Value as Json, json};
+
+use super::fixtures::{COMMIT_TIME, ndjson};
+
+pub(crate) fn fixture(root: &Path, case: &str) {
     std::fs::create_dir_all(root.join("_delta_log")).unwrap();
     let schema = Arc::new(Schema::new(vec![
         Field::new("id", DataType::Int64, false),

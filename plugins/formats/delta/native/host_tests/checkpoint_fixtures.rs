@@ -2,16 +2,31 @@
 //! used: every generated source is decoded only by the application's checked
 //! metadata path when a real Host test opens it.
 
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
 use datafusion::arrow::array::builder::{ListBuilder, MapBuilder, MapFieldNames, StringBuilder};
-use datafusion::arrow::array::{Array, BooleanArray, Int32Array, StructArray};
+use datafusion::arrow::array::{
+    Array, ArrayRef, BooleanArray, Int32Array, Int64Array, StringArray, StructArray,
+};
 use datafusion::arrow::buffer::NullBuffer;
-use datafusion::arrow::datatypes::Fields;
+use datafusion::arrow::datatypes::{DataType, Field, Fields, Schema};
+use datafusion::arrow::record_batch::RecordBatch;
+use datafusion::parquet::arrow::ArrowWriter;
 use datafusion::parquet::basic::{Compression, Encoding};
-use datafusion::parquet::file::properties::WriterVersion;
+use datafusion::parquet::file::properties::{WriterProperties, WriterVersion};
+use serde_json::{Value as Json, json};
 
-use super::*;
+use super::fixtures::{
+    CHECKPOINT_FIXTURE_NAME, COMMIT_TIME, NEXT_SOURCE, Source, add, metadata, ndjson, parquet,
+};
+use crate::host_query_tests::plugin_test_support::RECORDED_MODIFIED_MILLIS;
 
-pub(super) const UUID: &str = "11111111-2222-4333-8444-555555555555";
 pub(super) const CLASSIC: &str = "_delta_log/00000000000000000008.checkpoint.parquet";
 pub(super) const JSON_ROOT: &str =
     "_delta_log/00000000000000000008.checkpoint.11111111-2222-4333-8444-555555555555.json";
@@ -26,7 +41,7 @@ pub(super) const TAIL: &str = "_delta_log/00000000000000000009.json";
 pub(super) const LONG_TAG_FRAGMENT: &str = "checkpoint·证据";
 
 #[derive(Clone, Copy, Debug)]
-pub(super) enum Topology {
+pub(crate) enum Topology {
     Classic,
     Multipart,
     JsonSidecar,
@@ -246,10 +261,7 @@ fn json_lines(actions: &[Json]) -> Vec<u8> {
             .collect::<Vec<_>>(),
     )
 }
-pub(in crate::host_query_tests) fn checkpoint_bytes(
-    actions: &[Json],
-    compression: Compression,
-) -> Vec<u8> {
+pub(crate) fn checkpoint_bytes(actions: &[Json], compression: Compression) -> Vec<u8> {
     let actions = actions
         .iter()
         .cloned()
@@ -425,13 +437,11 @@ pub(super) fn write_files(root: &Path, expected: &BTreeMap<String, Vec<u8>>) {
             .open(path)
             .unwrap();
         file.write_all(bytes).unwrap();
-        file.set_modified(
-            UNIX_EPOCH + Duration::from_millis(super::super::RECORDED_MODIFIED_MILLIS),
-        )
-        .unwrap();
+        file.set_modified(UNIX_EPOCH + Duration::from_millis(RECORDED_MODIFIED_MILLIS))
+            .unwrap();
     }
 }
-pub(super) fn source(topology: Topology, tail: bool) -> Source {
+pub(crate) fn source(topology: Topology, tail: bool) -> Source {
     let parent = std::env::temp_dir().join(format!(
         "prisena-delta-checkpoint-host-{}-{}-{}",
         std::process::id(),

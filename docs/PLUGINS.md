@@ -4069,6 +4069,13 @@ callback observations for Preview and held footers. The Worker suite keeps
 the compiled-factory probe and the supervised process tests.
 [Hudi Host-path tests](../plugins/formats/hudi/native/host_tests/)
 
+Delta's generated entry owns its Document, Checkpoint, strict source,
+held-footer, ordinary Rows and conformance tests. The Worker owns the
+post-seal cancellation probe, the confined Supervisor tests and the shared
+Snapshot tree. The two suites use the same disposable writers and Host
+helpers.
+[Delta Host-path tests](../plugins/formats/delta/native/host_tests/README.md)
+
 `prisena-plugin-harness` serves the assembled runtime adapter over real
 control, bulk and descriptor lanes in-process. The default Worker composes
 the catalog, shared Query service and funded callbacks before handing the

@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Move Delta's Document, checkpoints, strict source, held-footer, ordinary
+  Rows and operation conformance tests into the plugin.
+
 - Record the shared Worker ownership, active feature gates and inventory of
   the Snapshot tests and their cross-format allocation tracer.
 

@@ -935,6 +935,21 @@ passed for both Snapshot selections and the five-format selection above.
 Rust format, generated plugin registration, local links and diff checks
 passed. The Rust edits affect only test comments.
 
+#### B3h Delta
+
+[#1008](https://github.com/prisena/prisena/issues/1008) moves 53 Delta Host
+tests and the semantic fixtures for every Delta operation into the generated
+plugin test entry. The [Delta test inventory](../plugins/formats/delta/native/host_tests/README.md)
+maps each old ID to its new home, gate and assertion. The six ordinary Rows
+and metadata Query tests still re-execute the exact test in a fresh child
+and require its body to pass.
+
+The shared Worker retains three private probes. Covered Open cancellation
+uses the compiled factory with an original Session admission ledger.
+Checkpoint and ordinary Rows smoke tests use the process Supervisor. The
+multi-plugin recorder and the D6 Snapshot tree continue to use the same
+fixture writers and Host helpers.
+
 ### B4: the development loop
 
 #### B4a: checks for one plugin
