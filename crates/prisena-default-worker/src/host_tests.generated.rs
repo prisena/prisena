@@ -11,6 +11,9 @@ pub(crate) mod plugin_csv;
 #[cfg(feature = "plugin-duckdb")]
 #[path = "../../../plugins/formats/duckdb/native/host_tests/mod.rs"]
 pub(crate) mod plugin_duckdb;
+#[cfg(feature = "plugin-hudi")]
+#[path = "../../../plugins/formats/hudi/native/host_tests/mod.rs"]
+pub(crate) mod plugin_hudi;
 #[cfg(feature = "plugin-orc")]
 #[path = "../../../plugins/formats/orc/native/host_tests/mod.rs"]
 pub(crate) mod plugin_orc;
@@ -31,6 +34,8 @@ pub(crate) fn driver(plugin: &str) -> Option<Driver> {
         "csv" => plugin_csv::driver(),
         #[cfg(feature = "plugin-duckdb")]
         "duckdb" => plugin_duckdb::driver(),
+        #[cfg(feature = "plugin-hudi")]
+        "hudi" => plugin_hudi::driver(),
         #[cfg(feature = "plugin-orc")]
         "orc" => plugin_orc::driver(),
         #[cfg(feature = "plugin-paimon")]

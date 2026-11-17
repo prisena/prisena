@@ -284,7 +284,9 @@ before qualification. Local source pins, root lock and frozen leaf remain exact.
 ```sh
 cargo test -p prisena-plugin-hudi --all-features --locked --offline -j 1
 cargo clippy -p prisena-plugin-hudi --all-targets --all-features --locked --offline -j 1 -- -D warnings
-cargo test -p prisena-default-worker --no-default-features --features plugin-hudi --locked --offline -j 1 hudi_documents -- --test-threads=1
+cargo test -p prisena-default-worker --lib --no-default-features \
+  --features plugin-hudi --locked --offline -j 1 -- \
+  plugin_host_tests::plugin_hudi:: host_query_tests::hudi_documents:: --test-threads=1
 # Real table-root Host tests need actual macOS extension issuance.
 PRISENA_HUDI_UPSTREAM_ROOT=<inventoried-hudi-rs> cargo test -p prisena-default-worker --no-default-features --features plugin-hudi --locked --offline -j 1 hudi_cow_official_archive_held_recipes -- --ignored --test-threads=1
 ```
@@ -341,9 +343,9 @@ qualified the prior main66f checkpoint; broader semantics stay refused/deferred.
 
 Capture, ownership/document/revision/eligibility and P/W/identity/row-slice
 components have the source213 and94 finite observations above; final qualification
-is recorded for source752c runtime and83 frontend/BrowserMock appearance. Both real generated-factory raw-compatibility
-functions are registered in the existing DefaultWorker Hudi Host module; see
-checks/mor_raw_compatibility. Registration/source/hash checks are not execution.
+is recorded for source752c runtime and83 frontend/BrowserMock appearance. The
+generated Hudi Worker test entry registers both ordinary raw-compatibility
+checks. [MOR raw compatibility tests](checks/mor_raw_compatibility/README.md)
 [MOR_CANDIDATE.md](MOR_CANDIDATE.md) maps existing private evidence; no SDK
 constructor, authorization getter or caller-supplied row permission is added.
 

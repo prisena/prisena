@@ -1,9 +1,15 @@
-//! REGISTERED / UNRUN: child of the EXISTING real Worker
-//! host_query_tests::hudi_host_tests module. Do not compile under the native
-//! crate or substitute synthetic sources/Jobs for those original Host helpers.
-use super::*;
-use prisena_plugin_hudi::CowCaptureStage;
+//! Compatibility checks through the generated Worker test entry and actual Host.
 use std::sync::{Arc, Mutex};
+
+use prisena_model::document::{OpenDocumentResultV1, Value};
+use prisena_plugin_hudi::CowCaptureStage;
+
+use crate::host_query_tests::plugin_test_support::HostedPlugin;
+
+use super::fixtures::{
+    SOURCE, Source, active_timeline, hudi_preview_links, metadata_row_operations_refuse,
+    no_timeline_row_authority, open, raw_bytes, release, timeline_payload, timeline_rows,
+};
 
 fn actual_observed_factory() -> (HostedPlugin, Arc<Mutex<Vec<CowCaptureStage>>>) {
     let stages = Arc::new(Mutex::new(Vec::new()));
