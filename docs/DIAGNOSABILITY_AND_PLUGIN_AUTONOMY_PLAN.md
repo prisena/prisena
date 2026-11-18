@@ -122,7 +122,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | B2 | `prisena-plugin` command line and `bun run plugin` | none | B1, A4 | implemented and verified through confined Workers |
 | B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | all nine plugins migrated and verified on macOS |
 | B4a | Per-plugin gate | none | B3 pilot | implemented and verified on macOS |
-| B4b | Development Worker restart with the same admitted catalog | Host lifecycle | A5, B2 | confined Retry verified. Private schema and native window checks in progress |
+| B4b | Development Worker restart with the same admitted catalog | Host lifecycle | A5, B2 | confined Retry and all four compatibility refusals verified. Native window checks in progress |
 | C1 | SDK operation scopes, adopted by CSV and Parquet | SDK interface | A6, B3 through Parquet, B4a | planned |
 | C2a | Study the trade-offs of resource accounting tiers | documents | — | audit and pilot criteria recorded |
 | C2b | One Delta retained projection pilot | to be decided | C2a, D7 | deferred |
@@ -1304,10 +1304,55 @@ own epoch. The existing Parquet process, Session and schema operation
 keep serving. The two rejected replacements publish no new epoch.
 [Confined Retry tests](../crates/prisena-default-worker/src/host_query_tests/spawned_worker/worker_retry.rs)
 
-The baseline catalog carries the managed contract identity. The Host
-passes plugin private payload JSON through to the plugin. Verification
-of changed private payload schemas and the native App window, appearance
-and minimum-size checks remain part of #1011.
+At source `ad735e74e` the same-build startup Hello also compares a
+private payload fingerprint. The current confined test passed on macOS
+27.0.1 arm64 with the following binaries. The baseline and warning-only
+rebuild have identical descriptions and Build Identity `6245bb5a3358502f`.
+Each private schema change altered only the serving plugin's fingerprint
+in the description. The other mismatch cases changed the catalog or Build
+Identity respectively.
+
+| File | Exact variant | Worker SHA-256 |
+| --- | --- | --- |
+| `worker-baseline` | `build-configs/csv-development.json` | `94996babd1fb3555dff3bff283cc647c359526578e3746a60d4573f128377d94` |
+| `worker-rebuilt` | Prefix the single-column warning in `plugins/formats/csv/native/src/lib.rs` with `Retry probe rebuilt. ` | `5ad1b2de4de59d33ff526ec984d83a6801b02c104ca889d67cc530fbc44d8bf0` |
+| `worker-catalog-change` | Copy the selection to a temporary file and set `query` and `testControls` to false | `1619477af7458d69bb7c7c255f29e39d64257f263f8b23c3806e3ef8577ecbab` |
+| `worker-wire-schema-change` | Add `#[serde(rename = "probeSubject")]` to `QuickLookRequest.subject` in `plugins/formats/parquet/wire/src/quick_look.rs` | `ba67267f3c084af8fc14fc23d1f6646a55cbe445ced6f1bc86a8c80547bf3c12` |
+| `worker-native-schema-change` | Rename the wire key of `CsvOpenRequest.table_member` to `probeTableMember` with Serde and set `native.privatePayloadRevision` to 2 in the CSV declaration | `a2f3b6a38be074b4143fd4c3e93d1995bad96d03cea3ba50862c1c5e1d6468bf` |
+| `worker-build-id-change` | Append the comment `// Retry probe: vary the contract Build Identity only.` to the contract crate's `build.rs`, yielding Build Identity `9d0a87639271bbb0` | `83798690ad5f1cd6c06e94a1c7c3dc84e3935cf0d8ab0a889d8e00b8c27775c0` |
+
+Use `bun run worker:build --config build-configs/csv-development.json`
+in a disposable checkout and copy `target/debug/prisena-default-worker`
+to a temporary artifact directory after each build. Use the modified
+selection for the catalog variant. Run `bun run format-plugins:write`
+for the native CSV revision variant. Restore each variant's inputs and
+generated output before building the next one. The confined tests use the
+six file names above.
+
+```sh
+PRISENA_RETRY_PROBE_DIRECTORY=/absolute/path/to/artifacts \
+  cargo test --locked -p prisena-default-worker --lib --no-default-features \
+  --features plugin-csv,plugin-parquet,query,generate,query-test-controls,developer-detail \
+  spawned_retry_ -- --ignored --test-threads=1
+```
+
+The retry test checks both old Sessions, then closes the peer Window after
+dispatching Retry and before waiting for Ready. Once the new epoch is
+registered, both polling and cancelling the original Query still return
+`WorkerEpochFailed`. The fresh CSV Open carries the rebuilt warning. The
+original Parquet Worker remains callable. The four incompatible replacements
+publish `repairRequired` and never acquire a new epoch. The compatibility
+fingerprint covers the typed wire sources and the declared native revision.
+An incompatible native request or reply change outside those sources
+requires the producer to increase its revision.
+
+The isolated, ad hoc signed debug App started on the same Mac and admitted
+CSV and Parquet. The paired Host SHA-256 was
+`4ecb1fa240cea8ce56879cb3655fa409ab4ca63fd9951d620c10cfed80306c41`
+and the signed Worker SHA-256 was
+`7ff9036255c2a1ae23ae08f2defc28c3173de5ddc5793dc7c1af7864bae68c1d`.
+That startup confirms discovery. #1011 still requires the paired App's
+multi-Window Retry, appearance and minimum-size checks.
 
 ## Stage C: a lighter operation
 
