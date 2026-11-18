@@ -1,6 +1,7 @@
 //! CSV operations exercised through the compiled Worker and Host harness.
 mod conformance;
 mod document;
+mod scopes;
 
 use crate::host_query_tests::plugin_test_support::Driver;
 
