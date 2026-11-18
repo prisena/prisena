@@ -1014,7 +1014,10 @@ their per-range reader and final Revision check.
 
 ORC uses the Open scope for Session identity, Document timing and
 publication. Its checked reader owns capture, and the adapter checks
-cancellation, Revision and the ORC deadline before publishing.
+cancellation, Revision and the ORC deadline before publishing. Avro uses
+the same scope for those Session and Document steps. Its adapter handles
+OCF framing and checks read completion, Revision and its own deadline
+after Document encoding.
 
 `plugin_support::declared_contribution` turns the declaration into the
 catalog contribution: one operation per Function with its class, the
