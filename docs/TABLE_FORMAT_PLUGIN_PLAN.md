@@ -3777,3 +3777,287 @@ Chunks, and each Column Chunk, 32 records to a window.
 
 Checks are recorded in the
 [alignment plan](TABLE_DOCUMENT_ALIGNMENT_PLAN.md#ledger) ledger.
+
+## Plugin guide migration checkpoints
+
+This checkpoint preserves the source and acceptance notes from the shared plugin guide. Dated records describe their named revisions and cohorts.
+
+Delta/Iceberg normal factories opt Preview and physical callbacks into Some local
+profiles; ordinary SQL uses the common current-Task/source-funded binding.
+The [native workflow](research/delta-iceberg-local-read-only-native-verification-20261027.md) binds the finite supported flows to the
+Saved f985 pair. The feature matrix passes by explicit source composition;
+final review/publication remains pending. Dated source-only/None
+checkpoints below retain their original source status. The approved goal remains full local
+read-only inspection, Preview and SQL through the generic path.
+
+Delta/Iceberg local detail has a finite contract: historical Delta CDF rows,
+table-member Page detail, stored Bytes, physical Preview, ORC/Avro child detail
+are unavailable. `delta.cdf` remains retained
+configuration/declaration inspection; `delta.bytes` remains captured metadata
+byte windows, not a data-member read. Held-Parquet footer declarations use only
+an already held member and do not grant physical rows or Page/Bytes access.
+Their pages come from the shared `prisena-parquet-footer-document` leaf
+([ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)):
+the data file, its physical schema, its Row Groups, each Row Group and each
+Column Chunk, in the Parquet page grammar, every request paid from the
+plugin's own original P. Every held data file opens its footer from the
+listing that names it and from its own page, and the footer's data file page
+leads back through the navigator's `member_links`: Delta's to the Add's file
+page, Paimon's to the file's rows and its manifest entry's page, Hudi's to a
+COW slice's rows and page or a MOR member's associations window.
+Logical table Preview/read-only SQL and independent standalone plugins retain
+their separate contracts. These limits require catalog/refusal/recovery and
+native qualification; no new acceptance is implied by the source change.
+
+Local read-only Delta Lake and Iceberg development plugins are approved under
+[ADR-0188](decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md).
+Delta has a bounded JSON/checkpoint metadata implementation; Iceberg has a
+normal Complete metadata factory source with labelled JSON compatibility,
+implemented but uncompiled/unverified. Historical native acceptance remains
+selected-JSON only. Row execution and broader Iceberg
+manifest/delete interpretation remain incomplete. The [migration plan](TABLE_FORMAT_PLUGIN_PLAN.md)
+separates dependency/source-authority prerequisites, adapter delivery and
+source-bound native acceptance.
+
+The `delta` plugin accepts one native local table-root grant and recognizes
+only a literal `_delta_log` directory. A complete bounded immediate listing
+selects the fixed latest Version and a complete checkpoint instance at or
+below it, followed by every contiguous JSON tail commit. Without a base,
+every JSON commit from 0 through V is required. Classic Parquet V1/V2,
+complete multipart V1 and UUID V2 JSON/Parquet roots are supported within
+the checked physical subset. V2 uses complete inline file state or exact
+sidecars, never a mixture. No missing, malformed or incomplete selected
+recipe silently falls back to an older Version or another checkpoint.
+`_last_checkpoint` remains bounded Discovery evidence, not source authority.
+
+The pure `prisena-delta` leaf shares typed constructors and one reducer
+between JSON and checked Parquet actions. It retains active Add/Remove/DV
+identities, tombstones, signed application transactions and latest domain
+actions. Checkpoint state does not invent prior commits or the original Add
+Version. History contains only actual JSON tail commits. Protocol/features,
+mapping, DV/CDF declarations and non-Parquet providers remain visible metadata
+with explicit row-admission limitations; data-file, DV and CDF payloads are
+not read. Unknown non-null actions are refused. Unprojected known checkpoint
+fields remain explicitly named as unread rather than fabricated evidence.
+
+Delta's shared JSON source parser additionally refuses the exact decoded object
+keys `$serde_json::private::RawValue` and `$serde_json::private::Number` before
+Value construction, even when escaped, nested or after another member. Both
+names are legal JSON; this is a Delta admission restriction against downstream
+serde representation changes, independent of the selected feature mode. String
+values containing a name and keys with a suffix are unaffected. The neutral
+preflight has no serde-specific rule; its optional borrowed rejection list is
+work-metered and an empty list preserves the original API behavior. Refusal is
+`KeyRejected`, separate from JSON syntax failure, with the original quote offset
+and no source excerpt. Original interruption causes and memory ceilings remain.
+The [leaf/source proof](research/delta-json-key-policy-proof-20261024.md) records
+six actual serde test units, aligned checkpoint/OCF/helper regressions and actual
+Complete cohorts. All13 standard gates and eight paired Worker tests pass at
+2f33c38e. Its new native pair rejects both keys, retains prior checkpoint Bytes,
+recovers after restoration and passes ORC/Avro/Parquet regression, retained Run
+evidence, source-handle release and normal retirement. These results establish
+neither an enabled native vulnerability nor complete native budget/row admission.
+
+Its generic Document offers Overview, Schema, History, Files/file detail,
+Metadata, checkpoint/member facts and captured Bytes, retained state and
+bounded original JSON/decoded-string windows. Tables use 100-entry windows;
+Schema retains ancestor context. Text windows are at most 16 KiB; original
+binary members use the standard fixed 16 KiB Bytes grid under ADR-0193.
+Declared sizes/statistics/timestamps remain declarations; absent commit
+timestamps and original checkpoint Add versions stay absent. Raw Parquet is
+never serialized into purported source JSON. Long map names/values and domain
+configuration have full decoded-value windows. The common overview omits
+file size/source modification time and retains its own publication time.
+All projection functions read only retained bytes/evidence, including after
+source changes. Worker-minted log identities in private raw/Bytes requests use
+canonical decimal strings, preserving every admitted Version across WebView
+JSON. Rust also accepts legacy safe numeric identities but refuses unsafe
+numeric requests rather than resolving a potentially rounded log. Decoded or
+escaped value Code is decoder-native evidence; original log/member text and
+bytes keep source-artifact provenance. State catalogs and complete values
+preserve null/string types, including a literal string named null. The plugin has no Data Preview, Query, Generate or frontend
+module; `delta-development.json` also selects ordinary Parquet capabilities.
+
+Open permits at most 1,024 immediate log entries (1,026 raw including dots),
+64 actual JSON tail commits, 32 checkpoint parts, 32 sidecars and 128 captured
+metadata members. Each commit/checkpoint member is at most 1 MiB; all captured
+source bytes total 8 MiB. JSON actions are at most 64 KiB; the shared action
+count is 16,384. JSON admission permits 262,144 nodes, depth 32, 8 MiB aggregate
+source string bytes and 64 Mi work steps. Embedded schema is at most 32 KiB,
+512 nodes/depth 16; stats JSON is at most 32 KiB; distinct references at most
+256. Normal relative UTF-8 paths are at most 4,096 bytes/32 components, each
+at most 255 bytes. URLs, traversal, aliases and foreign/absolute references
+are refused before corresponding member I/O. Sidecar paths resolve only
+below `_delta_log/_sidecars`; declared size is checked against the held input.
+The [physical guide](../crates/prisena-parquet-admission/README.md) owns supported
+codecs/types/encodings and complete footer/Page/Arrow admission limits.
+
+Immutable admitted JSON preserves fresh-deserialization capacity bounds for
+the engine-unified IndexMap graph; the default BTreeMap graph is also checked.
+One leaf ledger joins retained source/semantic ownership and live physical/
+lexical permits, with 64 MiB retained/working policy ceilings. Native input
+scratch and Document encoding use separate lifetimes inside the existing
+8 MiB transient allowance; there is one 64 MiB semantic working reservation.
+These are conservative component accounts, not RSS measurements. Independent
+SDK raw/final semantic/Session audits combine at one capture seal within the
+tighter of 64 MiB and Job/Worker retention headroom.
+
+The SDK freezes descriptor-backed inputs. The log listing and checkpoint hint
+are discovery observations: all must still match at Open publication, but
+future commits/hint changes do not move a published Version. Selected JSON/checkpoint/sidecar
+members are required observations, retained by descriptor and exact bytes.
+Source Revision hashes root label/log-directory identity, selected Version,
+recipe topology/order/roles/part/encoding, member witnesses and bytes; it uses neither an acquisition ID nor a clock.
+No permanent Open Job context/deadline is retained. Retained projections do
+no I/O; later source operations must use their own Job runtime and verify the
+frozen required members. These input facilities alone do not admit row scans.
+
+The private checked Delta constructor has a source-only contiguous JSON path:
+1..64 logs0..Version,32KiB aggregate original JSON,8KiB schema and0..16 final
+active Adds, with the same flat schema/one nullable String partition/NoDV
+profile. Each active Add's actual version and physical line select its own
+original tags declaration; None/null and Some(empty) remain distinct. Every
+held log contributes its real witness to the official recipe/current Version,
+including Remove-only logs. Original Task/P/C/W, per-log URL/clone and per-Add
+parser/error payments remain explicit. Required verification fences all recipe
+logs and final active data; removed files acquire no row source role. Normal
+metadata-only/None declarations, NoPredicate/core filter refusal and engine
+residual behavior stay unchanged. New tests and C/artifact/native acceptance
+are pending; the [source ledger](research/delta-json-tail-source-binding-20261026.md)
+distinguishes this slice from full checkpoint/DV/mapping/evolution/read-only work.
+
+The gated active-data source strategy implements proposed
+[ADR-0205](decisions/0205-bind-gated-delta-active-data-source-closure-at-open.md).
+The [scoped acceptance](research/delta-held-data-native-acceptance-20261024.md)
+records strict in-process source tests separately from normal-factory native
+metadata regression and completed File/Run release/normal Quit at `fa33a003`.
+That earlier generated factory remained metadata-only. An explicit native
+`test-support` factory exercised the same Open body in strict candidate mode
+through submitted TableRoot Jobs; it is not a WebView option or row Function.
+Known unsupported metadata declines before data binding. A candidate uses the
+same joint128-member/133-descriptor inventory for hint, metadata and active
+Adds; any failure after strict binding begins aborts that Open with its original
+cause. Data payload bytes remain unread. Reserved log directory case aliases
+and held device/inode aliases of selected metadata/hint are refused as data
+roles. Shallow Add/recipe IDs are prepaid and audited in the original capture,
+retained by the same covered Session; strict revisions have their own fixed
+held-source domain. This gated source mechanism is separate from official
+normalization, physical/partition admission, provider/Preview/SQL and actual
+strict confined/native row acceptance. The
+[migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) records those distinct gates.
+
+The inventoried excluded core also has a process-only typed reconciled-seed
+route under [ADR-0207](decisions/0207-import-reconciled-delta-seed-through-official-core.md).
+It imports genuine fixed-Version protocol/metadata and the complete active Add
+inventory through official schema/configuration construction, with NoDV and
+NoStats execution. Predicates retain full residuals before limits; actual
+metadata queue activity and original owning errors retain the caller's scope.
+The [source guide](../third_party/deltalake-core/README.prisena.md) and
+[finite proof](research/delta-typed-seed-proof-20261024.md) distinguish historical
+verification from the main-based99f539a5 gates (43/72, both strict modes and
+source/cohort/format pass). This independent
+source mechanism uses existing merged APIs; runtime/source-closure and actual-
+context mechanisms remain separate and supply no native authority here. Production
+constructor/physical P/W, application dependency adoption and native rows remain
+required. The accepted application evidence covers metadata only; the later ordinary Delta row source remains unqualified.
+
+The later [excluded execution-controls proof](research/delta-execution-controls-proof-20261024.md)
+at f4724337 on actual main6fa21acf validates and lends the actual execution Arc
+before child work, retains it through lazy opening/cleanup, and admits format
+rebuilds before cloning or delegation. Existing contexts keep no-op defaults;
+metadata failures preserve their original owning causes. Pure layout getters
+reflect actual controls without constructing work. Fresh43/82 tests and nine
+source gates pass, but the global Scalar/layout gate remains false. These
+excluded-core mechanisms are not adopted plugin/SDK contracts, a complete native
+P/W allowance, ADR-0209 approval or application row authority. No new app native
+smoke is supplied or required by this excluded-only source change.
+
+P3a local native acceptance and exact tested source/executable hashes are
+recorded in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) and its
+[native record](research/delta-json-native-acceptance-20261022.md). This is
+metadata acceptance only; remaining table stages stay required.
+
+The `iceberg` plugin uses the existing `tableWithMetadata` picker and generic
+TableRoot grant. Recognition checks the literal `metadata` directory; Open
+captures the exact explicitly selected regular JSON member. It performs no
+listing, latest-file discovery or catalog lookup. The same once-captured JSON
+and paid leaf tree choose the mode before referenced I/O: the supported V1/V2
+source-quote profiles select current-Snapshot Complete metadata, while
+unqualified V1/V2 families retain labelled JSON declarations. Once Complete is selected,
+missing/corrupt/unsupported references and admission/publication errors fail
+without JSON fallback. Only its local list/manifest references are followed, using explicit
+`NativeZlibRsDeflateV1` permission for Null and strict raw Deflate from the
+captured Header. Compiled Snappy/Zstandard/Bzip2/XZ features grant no admission;
+unsupported codecs fail without fallback. The original Open control funds
+codec prepass and independent checked-reader working state before construction,
+then original Schema/Value/official/retained owners keep their payments. This
+new policy still requires actual this-round source/artifact/backend/C gates.
+The finite ordinary path now captures admitted data/delete descriptors for
+logical Preview/SQL. Historical selection and out-of-profile rows remain
+unavailable. This implemented ordinary-Open path has compiled components and
+has the recorded component/App/closed-Worker bindings and scoped native verification at f985; the feature matrix passes by explicit source composition and final
+review/publication remains open. Its shell-free
+[leaf](../crates/prisena-iceberg/README.md) checks one bounded v1/v2 declaration
+tree, with original covered Session admission and final source verification.
+Complete Documents page eight retained evidence records with512-byte cells;
+legacy JSON pages retain32 declarations and their original renderer rules. Captured raw windows keep at most
+8 KiB of original source at UTF-8 boundaries, displayed as original JSON or
+explicitly labelled continuous lowercase hex when legal DEL/C1 bytes cannot be
+represented as Code text. The same original byte offsets apply; hex uses two
+digits per byte and at most 16 KiB. This changes no capability, wire type,
+source I/O, permission, Session or Open account. Admitted optional collections remain unknown when absent; explicit
+empty collections count retained declarations only. An absent current snapshot
+is unknown; explicit null and -1 preserve distinct no-current declarations.
+None establishes an empty table, active files/deletes or rows. Recognized
+IDs/counters follow the leaf's i32/i64 domains; opaque unknown JSON integers
+retain their existing policy. Any declaration containing a parsed float is
+unavailable as a parsed projection, with original raw bytes still accessible.
+The leaf guide owns the 64 KiB source, syntax/semantic bounds and prior quotes.
+The initial normal inventory has130 metadata members/133 descriptor slots,
+8MiB aggregate source bytes and the same64KiB selected-JSON ceiling. Referenced
+OCF members have their existing1MiB per-file bound. Native retained/working
+ceilings remain16/32MiB under the frozen user policy. Inventory bookkeeping
+also increases for JSON-only Sessions. There is no Data Preview, Query or
+Generate capability. Historical private-parent real-Host and browser checks
+remain distinct from completed public-main automated checks at267f430b and
+main6fa21acf checks at984db983. Confined/functional native checks pass at paired
+source305cd0f5; a separate third cohort at that same pair passes native400×270
+presentation and normal cleanup, as recorded in the migration ledger. That JSON-only slice did not adopt the separate official core/provider.
+[ADR-0212](decisions/0212-adopt-inventoried-iceberg-core-and-provider.md) now
+authorizes their exact application dependency selection. Normal factory source
+now invokes finite Complete metadata capture; source/C and native qualification
+remain required, and ordinary row authority remains unadmitted.
+Corrected automated raw verification passes all 23 listed commands with
+workspace at 8dc8fbb6 and the equivalent test-only a9ec61e9 follow-up explicitly
+separated. The completed 267f430b gates and f96ae523 documentation retain their
+past source binding. The [scoped native record](research/iceberg-json-native-verification-20261024.md)
+records real selected-member paging, all three hex themes, mutation/refusal/
+restoration, Parquet regression and File/Run/FD/normal-Quit cleanup. A separate
+third cohort at the same305cd0f5 pair completes the native400×270 check.
+Properties remain temporarily unavailable at that size; this does not change
+capabilities or complete Iceberg rows. A separate fresh37454827/main638 pair
+passes confined Parquet7/Iceberg2 and scoped explicit-member/raw/Parquet/
+retained-Run/same-cohort-FD/normal-Quit smoke; older full/minimum observations
+retain their original305 identity.
+
+The inventoried Iceberg core/provider source mechanism under
+[ADR-0208](decisions/0208-normalize-checked-iceberg-records-through-inventoried-sources.md)
+contains a restricted checked Value normalizer and actual per-execution metadata
+reader injection. This source proof adds no plugin declaration or native
+capability. Its [source guide](../third_party/iceberg-rust/README.prisena.md) and
+[source-bound record](research/iceberg-checked-normalization-proof-20261024.md)
+separate historical compiled results from fresh main-based source 7f647ac4 on
+merged #716: all 22 tests and strict/source/cohort/format/actual-artifact gates
+pass with unchanged source. Normalization merged in
+[#717](https://github.com/prisena/prisena/pull/717) as 752d24d5.
+The separate [private Complete OCF bridge proof](research/iceberg-complete-ocf-bridge-proof-20261024.md)
+retains writer representation through physical EOF and original finite-fixture
+ownership. Main-based bridge source 62c497aa preserves all 13 final private
+source paths. Fresh verification at 9205ed81 on this actual parent passes 40/41,
+strict/source/cohort/format and actual 54/60-artifact gates with warm reuse
+explicitly recorded. Independent Standards and Spec reviews at 0fb5c684 each
+report 0 actionable findings; PR #718 publication remains pending.
+Production constructor/cold-bootstrap admission,
+original Query alias/error payment, actual source/task drain, physical/delete
+admission and native P5/P6 remain required. This excluded proof adds no native
+plugin, application SDK/dependency adoption or row authority.

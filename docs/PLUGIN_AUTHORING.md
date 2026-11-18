@@ -1,0 +1,193 @@
+# Authoring a Format Plugin
+
+The build selection controls which Format Plugins the app and Worker
+compile. On `main`, the Workbench opens native local filesystem targets.
+The Parquet selection is the product build. CSV is a small development example
+with a native adapter and a generic Inspection Document.
+[Build selection](BUILD.md#selection)
+
+Each plugin has one declaration in `plugins/formats/<id>/plugin.json` and one
+native crate in `plugins/formats/<id>/native/`. The generated registration lets
+the selected adapters compile into one Worker executable. The Host describes
+that executable at startup and starts one process per plugin on first use.
+Owning Windows share the process. The adapter's Inspection Document gives
+the Workbench its pages, retained projections, links and live read requests.
+An optional frontend module provides renderers for the plugin's own custom
+blocks and SQL defaults. [Composition and ownership](ARCHITECTURE.md#composition-and-ownership)
+
+[PLUGINS.md](PLUGINS.md) owns the declaration, adapter, source and lifetime
+contracts. [Local Acceptance](LOCAL_ACCEPTANCE.md) owns the native App
+verification workflow.
+
+## Function classes
+
+| Class | Implement it when | Outcome |
+| --- | --- | --- |
+| `open` | An authorized target needs an initial bounded capture | The Worker publishes an Inspection Document and a Session under the Job's frozen policy. |
+| `retainedProjection` | A page, list or custom block can be built from captured evidence | The adapter reads the owner's retained Session. This operation has zero source I/O. |
+| `liveRead` | Preview, detail or Bytes need part of the held source | A bounded Job reads from the Session's authorized source and verifies its Revision. |
+| `engineExecution` | The Session exposes a read-only SQL table or catalog | The adapter binds the source and schema. The shared Query runtime executes and publishes the Run. |
+| `generation` | The format can create an admitted test-data artifact | A Job writes through the selected format's writer inside the Host's output scope. |
+
+Recognition is a `control` Function. The Host uses the declaration's local
+recognition rules to identify candidates for Open. Recognition creates no
+Session. [Declaration](PLUGINS.md#the-declaration)
+
+## Follow a CSV Open
+
+Prepare the macOS toolchain and locked dependencies, then run these
+commands from the repository root.
+[Development environment](../CONTRIBUTING.md#development-environment)
+
+```sh
+bun run plugin -- --config build-configs/csv-development.json \
+  open test-data/csv-standard-v1.csv --plugin csv \
+  --page csv.schema '{}' --rows csv.preview '{}' 0 2 --json
+```
+
+The command builds the selected Worker and the native CLI. It uses the
+Host's description, startup Hello, confinement and local source admission.
+Its report shows a Worker epoch, a Session and three operations. Open
+returns the Document, `csv.schema` projects the inferred columns from the
+Session, and `csv.preview` reads two rows from the held descriptor.
+
+Find those pieces in this order.
+
+1. `plugins/formats/csv/plugin.json` declares the file target, extension rules,
+   Functions and native adapter. The development selection enables Query.
+2. `plugins/formats/csv/native/src/declaration.generated.rs` gives the adapter
+   its Functions trait, Worker factory and catalog contribution.
+3. `plugins/formats/csv/native/src/lib.rs` resolves the local authority and Open
+   policy. The SDK's `OpenScope` binds the Window and Session, sets the
+   deadline, checks cancellation and the observed Revision, and publishes the
+   completed Session. CSV supplies dialect, inference, accepted bytes, the
+   Document and the retained-byte estimate.
+4. `SessionStore` owns publication under the frozen policy. Schema reads its
+   retained facts. Preview binds the Session's source and uses the SDK's
+   `LiveReadScope` to authorize and complete its one read. CSV supplies the
+   row decoder and final Revision check.
+5. Query binds the Session's table and Revision guard to the shared executor.
+   The actual Run keeps the executor's Results and Plan evidence.
+   [Worker adapter](PLUGINS.md#the-worker-adapter)
+
+## Change a declaration or a payload
+
+Edit the declaration and native adapter together. Give each Function its
+class and keep its private request and result bounds with the operation.
+Add the native crate and its Worker feature as described in the contract.
+Use the generated registration to select the adapter.
+[Adding a format](PLUGINS.md#how-to-add-a-format)
+
+```sh
+bun run format-plugins:write
+bun run format-plugins:check
+```
+
+A payload decoded by the WebView has a Rust type and a schema. Keep a typed
+private plugin payload in its wire crate and register the root with
+`prisena-schemas`. For incompatible private shapes authored outside the
+fingerprinted wire sources, advance `native.privatePayloadRevision` in the
+declaration. Rebuild the paired frontend and Worker for a private shape
+change. [Payload contracts](PLUGINS.md#payloads-across-the-boundary)
+
+```sh
+bun run wire:write
+bun run wire:check
+```
+
+## Add a plugin-owned Host test
+
+The Worker compiles each selected plugin's `native/host_tests/mod.rs`.
+Its existing harness exercises the actual catalog, source handles,
+Sessions, Jobs and result claim. Decode each completed reply before
+acknowledging it. Reuse fixture helpers in the owning plugin.
+
+For example, add this case to CSV's `native/host_tests/document.rs`.
+
+```rust
+#[test]
+fn csv_authoring_example_opens_the_expected_fixture() {
+    let hosted = HostedPlugin::start("csv");
+    let (session, result) = HostedWorker::open_file(
+        &hosted,
+        "csv.open.v1",
+        "csv-authoring-example",
+        &fixture("csv-standard-v1.csv"),
+        b"{}",
+        decode_open_document,
+    )
+    .unwrap();
+    assert_eq!(result.overview.source_name, "csv-standard-v1.csv");
+    assert!(hosted.release_file(&session).unwrap());
+}
+```
+
+```sh
+cargo test --locked -p prisena-default-worker --lib --no-default-features \
+  --features plugin-csv,query csv_authoring_example_opens_the_expected_fixture
+```
+
+The in-process harness exercises Host routing and the Worker adapter with
+runtime-issued Jobs and descriptors. The confined harness starts the
+compiled Worker, checks its real Hello and exercises process supervision,
+Seatbelt, descriptor delivery, execution and retirement on macOS. Use the
+native App for picker, WebView, multi-Window and appearance acceptance.
+[Host-path tests](PLUGINS.md#host-path-tests-in-a-plugin)
+
+```sh
+bun run worker:build --config build-configs/csv-development.json
+PRISENA_CSV_PROBE_WORKER="$PWD/target/debug/prisena-default-worker" \
+  cargo test --locked -p prisena-default-worker --lib --no-default-features \
+  --features plugin-csv,query,query-test-controls confined_csv_ -- \
+  --ignored --test-threads=1
+```
+
+A single-plugin change uses the scoped Worker gate. It checks the diff from
+`origin/main` and runs the full matrix when another surface has changed.
+
+```sh
+bun run default-worker:check --plugin csv
+```
+
+## Trace a failed Open
+
+Create a disposable CSV with duplicate Header names and save the CLI report.
+The command exits nonzero for this fixture.
+
+```sh
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/prisena-authoring.XXXXXX")"
+printf 'name,name\nAda,Lovelace\n' > "$scratch/duplicate-header.csv"
+bun run plugin -- --config build-configs/csv-development.json \
+  open "$scratch/duplicate-header.csv" --plugin csv --json \
+  > "$scratch/open-failure.json"
+jq '.failure | {code, subject, origin, workerLog}' "$scratch/open-failure.json"
+```
+
+The failure code is `csvContractViolation`, with subject `header`.
+Use its origin to find the adapter's classification in the native crate.
+The local development selection can include the approved Header explanation.
+The log correlates the Worker epoch and failed operation. In the Workbench,
+open **Failure details** on the failed File or Run. Its **Open Worker log**
+action uses the failure's epoch and includes the Job when present.
+Open **Format Workers**, then choose **Open Worker log** on the plugin's
+row to see its latest attempt.
+[Operation failures](PLUGINS.md#operation-failures)
+
+**Retry Worker** starts a fresh epoch for a retryable failure. Reopen the
+File explicitly. Adapter-only development rebuilds can use that path with
+the same Build Identity, operation catalog and admitted private payload
+fingerprint. Rebuild the paired App for Build Identity or private schema
+changes. [Start, Hello and epochs](PLUGINS.md#start-hello-and-epochs)
+
+## Verify the change
+
+| Change | Checks |
+| --- | --- |
+| One plugin's native code or Host tests | Run the scoped Worker gate, then the relevant native or confined smoke workflow. |
+| Shared SDK, Host, runtime or contract | Run the full Worker matrix and affected Rust tests and strict Clippy. Check the engine-free graph with `bun run format-host:check`. |
+| Declaration and generated wire | Run the write/check commands above. Check the chosen frontend bundle with `bun run frontend-selection:check`. |
+| Failure mapping | Reproduce on the owning operation. Run `bun run failure-causes:check` and verify any approved local Developer Detail through the native CLI or App. |
+| Document or frontend | Run `bun test tests` and `bun run build`. Use Browser Mock for presentation and the paired App for native, keyboard and appearance checks. |
+
+Record the tested commit, selection, commands and results. Keep fixture and
+source evidence tied to the produced artifact. [Verification matrix](../AGENTS.md#verification-matrix)

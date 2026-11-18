@@ -557,3 +557,45 @@ S6e of the [table Document alignment](TABLE_DOCUMENT_ALIGNMENT_PLAN.md)
   confined Query gate (now reading each file's rows) on a branch-built
   `paimon-development` Worker, Bun and the Browser Mock recording. Native
   acceptance is outstanding; the 4719 record predates this.
+
+## Plugin guide development checkpoints
+
+This checkpoint preserves the source and acceptance notes from the shared plugin guide. Dated records describe their named revisions and cohorts.
+
+The `paimon-development.json` configuration selects the intermediate `paimon`
+declaration. Its retained `paimon.page` Function serves section/member/field
+windows; requests come from the engine-free `prisena-plugin-paimon-wire` crate.
+Finite append and the implemented normal-entry PK classifier use the existing
+`paimon.query` EngineExecution declaration and held-member source path. The
+ordinary Preview declaration exposes `paimon.preview` as the fifth Function
+and selects `paimon.preview.v1` with 512 MiB/K1, thread 1, partition 1 and
+batch 256. For an append table, its rows name their data files and each held
+file's page reads that file alone (`{ "entry": n }`); a primary-key merge
+stays whole-table (S6e). The sixth, `paimon.physical`, shares that profile: a held data
+file's Parquet footer pages through the shared footer leaf (ADR-0233), with
+its funding in the [footer ledger](../plugins/formats/paimon/native/FOOTER_INSPECTION.md).
+No frontend module is introduced. Unsupported row profiles retain
+inspectable metadata and refuse row execution. The [adapter guide](../plugins/formats/paimon/native/README.md)
+states limits and component/actual Host evidence. The
+[exact `ed2a1203` native record](research/paimon-append-query-native-acceptance-20261027.md)
+passes confined Worker and paired native Query for this finite profile, including
+source refusal, cancellation/recovery and FD/shutdown cleanup. The normal PK
+route has a [current shared-source integration record](research/paimon-production-pk-query-verification-20261027.md#current-shared-source-integration--2026-10-27):
+the latest [verification](research/paimon-production-pk-query-verification-20261027.md#ordinary-preview-and-current-main-verification--2026-10-27)
+composes14 Rust gates at `78af00ae`/`ade0edb7`, current wire checks and a fresh
+ordinary Worker with2 Paimon/7 shared confined checks. The later
+[4719 finite native record](research/paimon-finite-local-read-only-native-acceptance-20261027.md)
+closes the listed Preview/Query/profile and lifecycle scope. The changed route is not covered by
+the append acceptance or by private Native89/Worker24 components. Its
+MOR partition/user-sequence/field-ID subset and narrower unpartitioned,
+internal-sequence, same-Schema DV subset are owned by the adapter guide.
+Shared #798/#802 sources and the Paimon caller updates are integrated in the
+current main integration. Paimon converts its existing payloads to the shared carrier,
+keeps the optional QueryCatalog absent and rejects unaudited populated catalogs,
+and calls `bind_current_source` before Query binding. The ordinary Query caller checks its borrowed actual Job witness before
+Session/source binding, while Local Preview explicitly supplies no Query
+witness to the shared funded binder. This source integration adds no Paimon
+catalog. Its Rust/ordinary-child and finite paired-native results are recorded
+separately, without inferring process/RSS or other-profile qualification.
+The [Paimon plan](PAIMON_PLUGIN_PLAN.md) tracks admitted profiles, source-bound
+acceptance and remaining limits.

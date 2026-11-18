@@ -126,7 +126,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | C1 | SDK operation scopes, adopted by CSV and Parquet | SDK interface | A6, B3 through Parquet, B4a | Complete. Four Open adopters and scoped fence checks |
 | C2a | Study the trade-offs of resource accounting tiers | documents | — | audit and pilot criteria recorded |
 | C2b | One Delta retained projection pilot | to be decided | C2a, D7 | deferred |
-| C3 | Author guide and contract links | documents | A6, B4b, C1 | planned |
+| C3 | Author guide and contract links | documents | A6, B4b, C1 | Complete. Guide and clean-checkout examples verified |
 | C4 | Split `job.rs`, `prisena-core/src/host.rs` and `operation.rs` | none | D8 | deferred |
 
 The first end-to-end milestone is A2 through A5. A6 guards subsequent
@@ -1546,6 +1546,22 @@ checks, and rollback criteria. D7 remains pending.
   `docs/ARCHITECTURE.md` opens "Composition and ownership" with its diagram
   and component table.
 - `AGENTS.md` and `CONTRIBUTING.md` point at the new guide.
+
+The authoring guide presents the CSV example, the five operation classes,
+Recognition, both Host test modes, diagnostics and the verification loop.
+The architecture entry maps the live runtime ownership. The format plans
+own the relocated source and acceptance notes, and the paused Reader
+closure lives in its historical record. [Plugin authoring](PLUGIN_AUTHORING.md)
+
+The guide's Open, Schema and Preview commands passed on a clean checkout
+at `f9fd1564f`, with production code identical to merged B4b
+`2edcb0f5a`. The CLI returned both Preview rows. The duplicate Header
+case returned `csvContractViolation (header)` with a CSV adapter Origin
+and Worker epoch. Adding the example CSV-owned test produced one passing
+Host test, and both confined CSV examples passed. The clean scoped gate
+at `2edcb0f5a` checked four Worker selections. Plugin and wire generation
+matched all tracked outputs, and the added relative links and existing
+contract headings were verified.
 
 ### C4: the largest shared files (deferred)
 

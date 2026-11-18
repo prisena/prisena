@@ -4,7 +4,7 @@
 > local filesystem scope of `main`. Sections describing remote sources, stages,
 > build selections or acceptance are historical records of the paused branch.
 
-This is the one guide to Prisena's format plugins: what a plugin is, the Rust
+This guide owns the contracts for Prisena's format plugins: what a plugin is, the Rust
 adapter contract, the Inspection Document it publishes, its optional frontend
 contribution, the native lifecycle it runs under, recognition, and how to add
 a format. [ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
@@ -14,31 +14,13 @@ lifetime rules; [Application Settings](APPLICATION_SETTINGS.md) owns the
 configurable Job policy. It replaces the five `FORMAT_PLUGIN_*` guides, archived
 under [research](research/) on 2026-09-28.
 
+Start with the walkthrough when authoring or diagnosing a plugin.
+[Plugin authoring](PLUGIN_AUTHORING.md)
+
 Everything below describes the implemented source tree unless it says
 **deferred** or **not verified**. Browser Mock evidence proves presentation
 only; native behavior needs the native checks in
 [Local Acceptance](LOCAL_ACCEPTANCE.md).
-
-**Local DuckDB development:** [ADR-0218](decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md)
-accepts the exact dependency/private bridges and native C++ coverage exception
-only for the final qualified `duckdb-development` cohort `cf2f1997b94702d893e80ba73150305c37620d65`.
-The [verification record](research/duckdb-local-readonly-development-verification-20261027.md) separates signed ARM rows at `5f7b5c47`,
-current integrated automation at `cf2f1997`, final gates and older metadata.
-User SQL stays in DataFusion; Open publishes the complete bounded eligible
-catalog, including present-empty, and selected-table Preview shares the same
-admitted base-table identities. Views/generated or unsupported whole tables
-remain metadata. Source drain, runtime/provider Drop before encoding, the
-canonical original `retained_value_owner`, actual managed payments and Job zero
-checks remain mandatory; escaped controlled values retain their original debit
-and fault the real account. No second retirement hook or invented allowance is
-introduced. The native C++ decoder/catalog/execution/errors/chunks are outside
-P/W under this explicit exception, not funded by a guessed scan allowance.
-Native heap/RSS/read volume and hard native-call deadlines stay unmeasured.
-All other readers keep their full funding requirements. Parquet remains the
-default; no DuckDB writes, Generate, remote sources or arbitrary native SQL.
-Recording/consumer publication is a separate presentation slice.
-
-**HDFS role: internal foundations, application integration pending:** [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](HDFS_READER.md) add a Host-supervised single-Job Reader role in the same selected Worker binary, without another Format Plugin, sidecar package or per-plugin receipt. Existing Format Workers retain one process per plugin, catalog admission, four lanes, Sessions, Query and results. They receive a typed bounded range channel and Host completion receipt, never HDFS tickets/keys/block tokens. The Reader owns the exact credentials, HDFS observations/ranges and native drain under original source/Job/Binding/Generation plus both epochs/readiness. Success requires final NN validation and actual Host-confirmed Reader exit/reap before the receipt/publication; returned aliases remain paid afterwards. The shared HDFS controller includes Host preparation and Format Worker aliases rather than multiplying allowances by Reader count. Role/Host/source/GSS and native application qualification remain pending; current remote transport is S3.
 
 ## What a plugin is
 
@@ -62,596 +44,23 @@ Host runs one application-wide, lazily started process per plugin
 (`--plugin <id>`), shared by every owner Window. The Workbench presents every
 plugin the same way: from the Inspection Document its Worker returns. An
 optional frontend module adds only renderers for its own `custom` blocks and
-its SQL defaults. Changing a plugin means rebuilding the application.
+its SQL defaults. Build selection and startup admission govern adapter-only
+Retry and paired rebuilds. [Start, Hello and epochs](#start-hello-and-epochs)
 
-| Plugin | Capabilities | Selection |
-| --- | --- | --- |
-| `parquet` | Open, Metadata Preview, Data Preview, Query, Generate; frontend module (Quick Look block, SQL defaults) and Generator options | Default product (`build-configs/default.json`) |
-| `csv` | Open, Metadata Preview, Data Preview, Query; no frontend module | Development only (`build-configs/csv-development.json`) |
-| `orc` | Open, Metadata Preview, Data Preview, Query, Stream Bytes; no frontend module | Development only (`build-configs/orc-development.json`) |
-| `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes; no frontend module | Development only (`build-configs/avro-development.json`) |
-| `paimon` | Open, Metadata Preview, finite logical Data Preview/Query, held Parquet footer pages; no frontend module | Local development (`build-configs/paimon-development.json`); five Functions and the 512 MiB/K1 Preview operational profile have [finite native acceptance at4719](research/paimon-finite-local-read-only-native-acceptance-20261027.md). The sixth, `paimon.physical` (held data-file footer pages, ADR-0233, 2026-10-28), shares that profile and has Rust, Host and spawned confined checks only. Source-labelled Rust/wire/confined results remain separate. Query-disabled selection keeps five Functions including Preview; unlisted profiles retain explicit shortfalls. |
-| `delta` | Open, Metadata Preview, finite logical Preview/Query and held Parquet footer inspection; no frontend module | Local development (`build-configs/delta-development.json`); finite local read-only workflow natively verified at f985; matrix passes by explicit source composition; final review/publication pending |
-| `iceberg` | Open, Metadata Preview, finite logical Preview/Query and held Parquet footer inspection; no frontend module | Local development (`iceberg-development.json`); finite Complete/ordinary local workflows have scoped native verification at f985. Labelled JSON compatibility remains. [Current migration gates](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) precede adoption |
-| `hudi` | Open, held base-file Parquet footer pages, finite local v6 COW/MOR Preview and Query; no frontend module | Development (`hudi-development.json`); [currentc0/f7 qualification](research/hudi-mainf7-integration-verification-20261028.md) has passed current checks and scoped final review. The later footer read (`hudi.physical`, ADR-0233, with the `metadataPreview` capability) has Rust, Host and confined COW checks only. Prior main66f acceptance stays source-labelled; writes/Generate unavailable |
-| `duckdb` | Open, retained Metadata Preview, selected-table Data Preview and schema-qualified shared Query; no frontend module | Explicit local-development scope at `cf2f1997b94702d893e80ba73150305c37620d65` under ADR-0218; [separate source/artifact records](research/duckdb-local-readonly-development-verification-20261027.md). Native C++ funding exception only; managed/source/Job rules preserved. No writes/Generate/remote/native SQL; no RSS or Intel runtime/release claim. |
+The default product selects Parquet. Build configurations also select
+development plugins. The build configuration and plugin declarations own
+selection and compile-time capabilities.
+[Build selection](BUILD.md#selection)
 
-Delta/Iceberg normal factories opt Preview and physical callbacks into Some local
-profiles; ordinary SQL uses the common current-Task/source-funded binding.
-The [native workflow](research/delta-iceberg-local-read-only-native-verification-20261027.md) binds the finite supported flows to the
-Saved f985 pair. The feature matrix passes by explicit source composition;
-final review/publication remains pending. Dated source-only/None
-checkpoints below retain their original source status. The approved goal remains full local
-read-only inspection, Preview and SQL through the generic path.
+Source profiles and their dated acceptance live with the relevant format
+plans. [ORC and Avro](FORMAT_REINTRODUCTION_PLAN.md), [Delta and Iceberg](TABLE_FORMAT_PLUGIN_PLAN.md),
+[Paimon](PAIMON_PLUGIN_PLAN.md), [Hudi](HUDI_PLUGIN_PLAN.md), [DuckDB](DUCKDB_PLUGIN_PLAN.md)
 
-Delta/Iceberg local detail has a finite contract: historical Delta CDF rows,
-table-member Page detail, stored Bytes, physical Preview, ORC/Avro child detail
-are unavailable. `delta.cdf` remains retained
-configuration/declaration inspection; `delta.bytes` remains captured metadata
-byte windows, not a data-member read. Held-Parquet footer declarations use only
-an already held member and do not grant physical rows or Page/Bytes access.
-Their pages come from the shared `prisena-parquet-footer-document` leaf
-([ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)):
-the data file, its physical schema, its Row Groups, each Row Group and each
-Column Chunk, in the Parquet page grammar, every request paid from the
-plugin's own original P. Every held data file opens its footer from the
-listing that names it and from its own page, and the footer's data file page
-leads back through the navigator's `member_links`: Delta's to the Add's file
-page, Paimon's to the file's rows and its manifest entry's page, Hudi's to a
-COW slice's rows and page or a MOR member's associations window.
-Logical table Preview/read-only SQL and independent standalone plugins retain
-their separate contracts. These limits require catalog/refusal/recovery and
-native qualification; no new acceptance is implied by the source change.
+The historical Reader role belongs to the paused remote-storage branch.
+[HDFS Reader record](HDFS_READER.md)
 
-The `paimon-development.json` configuration selects the intermediate `paimon`
-declaration. Its retained `paimon.page` Function serves section/member/field
-windows; requests come from the engine-free `prisena-plugin-paimon-wire` crate.
-Finite append and the implemented normal-entry PK classifier use the existing
-`paimon.query` EngineExecution declaration and held-member source path. The
-ordinary Preview declaration exposes `paimon.preview` as the fifth Function
-and selects `paimon.preview.v1` with 512 MiB/K1, thread 1, partition 1 and
-batch 256. For an append table, its rows name their data files and each held
-file's page reads that file alone (`{ "entry": n }`); a primary-key merge
-stays whole-table (S6e). The sixth, `paimon.physical`, shares that profile: a held data
-file's Parquet footer pages through the shared footer leaf (ADR-0233), with
-its funding in the [footer ledger](../plugins/formats/paimon/native/FOOTER_INSPECTION.md).
-No frontend module is introduced. Unsupported row profiles retain
-inspectable metadata and refuse row execution. The [adapter guide](../plugins/formats/paimon/native/README.md)
-states limits and component/actual Host evidence. The
-[exact `ed2a1203` native record](research/paimon-append-query-native-acceptance-20261027.md)
-passes confined Worker and paired native Query for this finite profile, including
-source refusal, cancellation/recovery and FD/shutdown cleanup. The normal PK
-route has a [current shared-source integration record](research/paimon-production-pk-query-verification-20261027.md#current-shared-source-integration--2026-10-27):
-the latest [verification](research/paimon-production-pk-query-verification-20261027.md#ordinary-preview-and-current-main-verification--2026-10-27)
-composes14 Rust gates at `78af00ae`/`ade0edb7`, current wire checks and a fresh
-ordinary Worker with2 Paimon/7 shared confined checks. The later
-[4719 finite native record](research/paimon-finite-local-read-only-native-acceptance-20261027.md)
-closes the listed Preview/Query/profile and lifecycle scope. The changed route is not covered by
-the append acceptance or by private Native89/Worker24 components. Its
-MOR partition/user-sequence/field-ID subset and narrower unpartitioned,
-internal-sequence, same-Schema DV subset are owned by the adapter guide.
-Shared #798/#802 sources and the Paimon caller updates are integrated in the
-current main integration. Paimon converts its existing payloads to the shared carrier,
-keeps the optional QueryCatalog absent and rejects unaudited populated catalogs,
-and calls `bind_current_source` before Query binding. The ordinary Query caller checks its borrowed actual Job witness before
-Session/source binding, while Local Preview explicitly supplies no Query
-witness to the shared funded binder. This source integration adds no Paimon
-catalog. Its Rust/ordinary-child and finite paired-native results are recorded
-separately, without inferring process/RSS or other-profile qualification.
-The [Paimon plan](PAIMON_PLUGIN_PLAN.md) tracks admitted profiles, source-bound
-acceptance and remaining limits.
-
-These are the only declarations. Capability subsets and several plugins of one
-format are unit-tested with synthetic declarations (`tests/sourceOnlyPlugin.ts`,
-the Worker's catalog tests), not with extra repository plugins.
-
-Hudi has an approved local read-only development scope under
-[ADR-0213](decisions/0213-reintroduce-local-read-only-hudi-plugin.md).
-Its [plan](HUDI_PLUGIN_PLAN.md) separates implemented source, qualification and
-remaining COW/MOR acceptance. Current development source declares `open`,
-`dataPreview` and `query`. Open captures literal `.hoodie/hoodie.properties`;
-fixed declared profiles 6/1, 8/2 and 9/2 also capture bounded active names and raw
-payloads. Property paths never direct I/O. Completed canonical metadata is
-Required; pending payloads and namespaces are Discovery. Inline properties,
-catalog and original-byte pages need no metadata callback. Open reads no Parquet
-rows and derives no row schema/count from declarations.
-
-The narrow v6/1 COW path additionally captures a complete bounded Discovery
-tree, a Required empty `.hoodie/archived` directory and selected Required held
-base members. The owned reduction freezes an actual completed instant and
-recipe; unsupported semantics remain labelled raw metadata, while actual unsafe,
-failed or limited source operations refuse Open. Later ordinary commits do not
-advance that Session. Required changes fail subsequent verification; Open Latest
-captures a new recipe/Revision. The [native guide](../plugins/formats/hudi/native/README.md)
-owns its exact capture bounds and source/quote contracts. The raw 8/2 and 9/2
-profiles remain metadata-only for row operations.
-
-Candidate Preview/Query use the same private held-source binder, original
-planning P and actual producer W. Before table binding, every selected physical
-schema must agree and satisfy the original latest commit's bounded logical
-declaration, including ordered user names/types/nullability. An absent or true
-`hoodie.populate.meta.fields` requires the exact five stored metadata fields;
-false permits either that complete observed prefix or data-only fields. The flag
-controls value population, not whether the writer stored the prefix. No prefix
-is fabricated and user-field comparison stays strict. There is no missing-field
-fill, virtual column,
-cast or schema evolution. Binding admits complete topology; executed scans check
-full rows before projection. The StreamingTable supplies no admitted row statistics. Empty
-recipes lack an admitted physical schema and refuse rows. The helper's explicit
-[v6 physical subset](../crates/prisena-parquet-admission/README.md#explicit-inventoried-hudi-v6-physical-option-source-implementation-unbuilt)
-and [logical subset](../crates/prisena-hudi/COW_SCHEMA.md) bound compatibility.
-
-The combined H4 source also captures a narrow v6/1 MOR candidate through the
-same original Open C/input. Open admits no merged Snapshot. The common binder
-chooses the full MOR path, preparing metadata/profile/latest/writer/physical
-schemas under original P, then complete checked records, typed Delete-v3 and one
-input-wide legacy overwrite merge under actual W before output. Every failure
-aborts without base-only fallback. A separate Rows operation has no inferred
-columns/count. [The native planning and producer guides](../plugins/formats/hudi/native/MOR_CANDIDATE.md)
-own source, work, shared read and alias limits. Combined MOR source is not yet qualified; earlier pure/native metadata
-results do not qualify its original P/W, Some or row behavior.
-
-Candidate H5 inspection adds generic paged COW partition/group/slice/inventory/
-transition catalogs and a strict latest declared logical-schema TreeTable.
-Every value remains labelled as a declaration, selection or observed source
-fact; original Raw links retain source-member/token offsets. Unsupported schema
-syntax remains inspectable as unavailable plus Raw, while source, cancellation,
-allocation and budget failures fail Open. The same original Open C pays the
-projection and one whole-result count-before-encode pass within the existing
-2 MiB/256-page/1,024-outline ceilings. Source213 has 375 real Worker recording
-files with independent audit0 and scoped native presentation/lifecycle evidence.
-The source94 Properties route repair has its own matched-pair native delta.
-
-`hudi.preview.v1` selects a candidate local Some profile: 512 MiB, one active
-Job, one thread/partition and batch size 1,024. The held footer read
-`hudi.physical.v1` shares it; its [footer ledger](../plugins/formats/hudi/native/FOOTER_INSPECTION.md)
-states its own funding. It uses the actual context/Task/runtime
-and ordinary read_table Snapshot. Rows windows accept limit 1–100 within the Job
-allowance, with offset+limit at most 2,097,152 and total None; the actual reader,
-work or result bound can refuse earlier. A nonempty recipe page offers the Rows
-operation without fabricated columns/counts. Each COW file slice page offers its
-own rows (S6d2): the request names the slice (`{ "slice": n }`), the scan reads
-that one base file, and the rows header states the slice as its scope and
-annotates each row with the base file whose footer page it opens. Query uses
-the shared read-only SQL/Run path and `data` binding. The private Preview
-binding returns the same
-original P. Two once-only W scopes on that P/task/account separately prepay the
-bounded staging Vec (at most 100 rows/nonempty batches) and new encoder scratch.
-The latter invoice borrows the actual staged typed graph before constructors;
-physical buffers retain their original source W. The actual prior-paid receiver
-writer receives the existing Rows/IPC frame directly and mints the nominal
-result; no legacy result Vec is returned. Ordinary success/error paths drop
-execution aliases and await source cleanup/final Required verification before
-minting. Panic requests stop and follows central owning-error/runtime cleanup;
-it claims no successful final fence. Original schema/buffer last-Drop and central
-account-zero remain separate obligations.
-
-Current c0/f7 qualification is recorded in [the source record](research/hudi-mainf7-integration-verification-20261028.md); the finite local v6 COW/MOR scope has passed automated checks, native acceptance and final scoped review.
-The [prior main66f checkpoint](research/hudi-cow-mor-integration-verification-20261028.md) retains its752c/83 execution, source and artifact labels.
-
-Declared capabilities and source conformance cases are not runtime acceptance. Scoped active-metadata native qualification at
-`4fc02769` ([record](research/hudi-active-metadata-native-verification-20261027.md))
-and properties-only `c64fb874`
-([record](research/hudi-properties-native-verification-20261026.md)) remain
-historical, separately scoped evidence. They qualify neither this frozen recipe
-nor Preview/SQL. H3/H4/H6 were incomplete at those historical metadata-only
-checkpoints; current finite qualification is recorded separately above.
-Generate and writes remain absent.
-
-Local read-only Delta Lake and Iceberg development plugins are approved under
-[ADR-0188](decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md).
-Delta has a bounded JSON/checkpoint metadata implementation; Iceberg has a
-normal Complete metadata factory source with labelled JSON compatibility,
-implemented but uncompiled/unverified. Historical native acceptance remains
-selected-JSON only. Row execution and broader Iceberg
-manifest/delete interpretation remain incomplete. The [migration plan](TABLE_FORMAT_PLUGIN_PLAN.md)
-separates dependency/source-authority prerequisites, adapter delivery and
-source-bound native acceptance.
-
-The `delta` plugin accepts one native local table-root grant and recognizes
-only a literal `_delta_log` directory. A complete bounded immediate listing
-selects the fixed latest Version and a complete checkpoint instance at or
-below it, followed by every contiguous JSON tail commit. Without a base,
-every JSON commit from 0 through V is required. Classic Parquet V1/V2,
-complete multipart V1 and UUID V2 JSON/Parquet roots are supported within
-the checked physical subset. V2 uses complete inline file state or exact
-sidecars, never a mixture. No missing, malformed or incomplete selected
-recipe silently falls back to an older Version or another checkpoint.
-`_last_checkpoint` remains bounded Discovery evidence, not source authority.
-
-The pure `prisena-delta` leaf shares typed constructors and one reducer
-between JSON and checked Parquet actions. It retains active Add/Remove/DV
-identities, tombstones, signed application transactions and latest domain
-actions. Checkpoint state does not invent prior commits or the original Add
-Version. History contains only actual JSON tail commits. Protocol/features,
-mapping, DV/CDF declarations and non-Parquet providers remain visible metadata
-with explicit row-admission limitations; data-file, DV and CDF payloads are
-not read. Unknown non-null actions are refused. Unprojected known checkpoint
-fields remain explicitly named as unread rather than fabricated evidence.
-
-Delta's shared JSON source parser additionally refuses the exact decoded object
-keys `$serde_json::private::RawValue` and `$serde_json::private::Number` before
-Value construction, even when escaped, nested or after another member. Both
-names are legal JSON; this is a Delta admission restriction against downstream
-serde representation changes, independent of the selected feature mode. String
-values containing a name and keys with a suffix are unaffected. The neutral
-preflight has no serde-specific rule; its optional borrowed rejection list is
-work-metered and an empty list preserves the original API behavior. Refusal is
-`KeyRejected`, separate from JSON syntax failure, with the original quote offset
-and no source excerpt. Original interruption causes and memory ceilings remain.
-The [leaf/source proof](research/delta-json-key-policy-proof-20261024.md) records
-six actual serde test units, aligned checkpoint/OCF/helper regressions and actual
-Complete cohorts. All13 standard gates and eight paired Worker tests pass at
-2f33c38e. Its new native pair rejects both keys, retains prior checkpoint Bytes,
-recovers after restoration and passes ORC/Avro/Parquet regression, retained Run
-evidence, source-handle release and normal retirement. These results establish
-neither an enabled native vulnerability nor complete native budget/row admission.
-
-Its generic Document offers Overview, Schema, History, Files/file detail,
-Metadata, checkpoint/member facts and captured Bytes, retained state and
-bounded original JSON/decoded-string windows. Tables use 100-entry windows;
-Schema retains ancestor context. Text windows are at most 16 KiB; original
-binary members use the standard fixed 16 KiB Bytes grid under ADR-0193.
-Declared sizes/statistics/timestamps remain declarations; absent commit
-timestamps and original checkpoint Add versions stay absent. Raw Parquet is
-never serialized into purported source JSON. Long map names/values and domain
-configuration have full decoded-value windows. The common overview omits
-file size/source modification time and retains its own publication time.
-All projection functions read only retained bytes/evidence, including after
-source changes. Worker-minted log identities in private raw/Bytes requests use
-canonical decimal strings, preserving every admitted Version across WebView
-JSON. Rust also accepts legacy safe numeric identities but refuses unsafe
-numeric requests rather than resolving a potentially rounded log. Decoded or
-escaped value Code is decoder-native evidence; original log/member text and
-bytes keep source-artifact provenance. State catalogs and complete values
-preserve null/string types, including a literal string named null. The plugin has no Data Preview, Query, Generate or frontend
-module; `delta-development.json` also selects ordinary Parquet capabilities.
-
-Open permits at most 1,024 immediate log entries (1,026 raw including dots),
-64 actual JSON tail commits, 32 checkpoint parts, 32 sidecars and 128 captured
-metadata members. Each commit/checkpoint member is at most 1 MiB; all captured
-source bytes total 8 MiB. JSON actions are at most 64 KiB; the shared action
-count is 16,384. JSON admission permits 262,144 nodes, depth 32, 8 MiB aggregate
-source string bytes and 64 Mi work steps. Embedded schema is at most 32 KiB,
-512 nodes/depth 16; stats JSON is at most 32 KiB; distinct references at most
-256. Normal relative UTF-8 paths are at most 4,096 bytes/32 components, each
-at most 255 bytes. URLs, traversal, aliases and foreign/absolute references
-are refused before corresponding member I/O. Sidecar paths resolve only
-below `_delta_log/_sidecars`; declared size is checked against the held input.
-The [physical guide](../crates/prisena-parquet-admission/README.md) owns supported
-codecs/types/encodings and complete footer/Page/Arrow admission limits.
-
-Immutable admitted JSON preserves fresh-deserialization capacity bounds for
-the engine-unified IndexMap graph; the default BTreeMap graph is also checked.
-One leaf ledger joins retained source/semantic ownership and live physical/
-lexical permits, with 64 MiB retained/working policy ceilings. Native input
-scratch and Document encoding use separate lifetimes inside the existing
-8 MiB transient allowance; there is one 64 MiB semantic working reservation.
-These are conservative component accounts, not RSS measurements. Independent
-SDK raw/final semantic/Session audits combine at one capture seal within the
-tighter of 64 MiB and Job/Worker retention headroom.
-
-The SDK freezes descriptor-backed inputs. The log listing and checkpoint hint
-are discovery observations: all must still match at Open publication, but
-future commits/hint changes do not move a published Version. Selected JSON/checkpoint/sidecar
-members are required observations, retained by descriptor and exact bytes.
-Source Revision hashes root label/log-directory identity, selected Version,
-recipe topology/order/roles/part/encoding, member witnesses and bytes; it uses neither an acquisition ID nor a clock.
-No permanent Open Job context/deadline is retained. Retained projections do
-no I/O; later source operations must use their own Job runtime and verify the
-frozen required members. These input facilities alone do not admit row scans.
-
-The private checked Delta constructor has a source-only contiguous JSON path:
-1..64 logs0..Version,32KiB aggregate original JSON,8KiB schema and0..16 final
-active Adds, with the same flat schema/one nullable String partition/NoDV
-profile. Each active Add's actual version and physical line select its own
-original tags declaration; None/null and Some(empty) remain distinct. Every
-held log contributes its real witness to the official recipe/current Version,
-including Remove-only logs. Original Task/P/C/W, per-log URL/clone and per-Add
-parser/error payments remain explicit. Required verification fences all recipe
-logs and final active data; removed files acquire no row source role. Normal
-metadata-only/None declarations, NoPredicate/core filter refusal and engine
-residual behavior stay unchanged. New tests and C/artifact/native acceptance
-are pending; the [source ledger](research/delta-json-tail-source-binding-20261026.md)
-distinguishes this slice from full checkpoint/DV/mapping/evolution/read-only work.
-
-The gated active-data source strategy implements proposed
-[ADR-0205](decisions/0205-bind-gated-delta-active-data-source-closure-at-open.md).
-The [scoped acceptance](research/delta-held-data-native-acceptance-20261024.md)
-records strict in-process source tests separately from normal-factory native
-metadata regression and completed File/Run release/normal Quit at `fa33a003`.
-That earlier generated factory remained metadata-only. An explicit native
-`test-support` factory exercised the same Open body in strict candidate mode
-through submitted TableRoot Jobs; it is not a WebView option or row Function.
-Known unsupported metadata declines before data binding. A candidate uses the
-same joint128-member/133-descriptor inventory for hint, metadata and active
-Adds; any failure after strict binding begins aborts that Open with its original
-cause. Data payload bytes remain unread. Reserved log directory case aliases
-and held device/inode aliases of selected metadata/hint are refused as data
-roles. Shallow Add/recipe IDs are prepaid and audited in the original capture,
-retained by the same covered Session; strict revisions have their own fixed
-held-source domain. This gated source mechanism is separate from official
-normalization, physical/partition admission, provider/Preview/SQL and actual
-strict confined/native row acceptance. The
-[migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) records those distinct gates.
-
-The inventoried excluded core also has a process-only typed reconciled-seed
-route under [ADR-0207](decisions/0207-import-reconciled-delta-seed-through-official-core.md).
-It imports genuine fixed-Version protocol/metadata and the complete active Add
-inventory through official schema/configuration construction, with NoDV and
-NoStats execution. Predicates retain full residuals before limits; actual
-metadata queue activity and original owning errors retain the caller's scope.
-The [source guide](../third_party/deltalake-core/README.prisena.md) and
-[finite proof](research/delta-typed-seed-proof-20261024.md) distinguish historical
-verification from the main-based99f539a5 gates (43/72, both strict modes and
-source/cohort/format pass). This independent
-source mechanism uses existing merged APIs; runtime/source-closure and actual-
-context mechanisms remain separate and supply no native authority here. Production
-constructor/physical P/W, application dependency adoption and native rows remain
-required. The accepted application evidence covers metadata only; the later ordinary Delta row source remains unqualified.
-
-The later [excluded execution-controls proof](research/delta-execution-controls-proof-20261024.md)
-at f4724337 on actual main6fa21acf validates and lends the actual execution Arc
-before child work, retains it through lazy opening/cleanup, and admits format
-rebuilds before cloning or delegation. Existing contexts keep no-op defaults;
-metadata failures preserve their original owning causes. Pure layout getters
-reflect actual controls without constructing work. Fresh43/82 tests and nine
-source gates pass, but the global Scalar/layout gate remains false. These
-excluded-core mechanisms are not adopted plugin/SDK contracts, a complete native
-P/W allowance, ADR-0209 approval or application row authority. No new app native
-smoke is supplied or required by this excluded-only source change.
-
-P3a local native acceptance and exact tested source/executable hashes are
-recorded in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) and its
-[native record](research/delta-json-native-acceptance-20261022.md). This is
-metadata acceptance only; remaining table stages stay required.
-
-The `iceberg` plugin uses the existing `tableWithMetadata` picker and generic
-TableRoot grant. Recognition checks the literal `metadata` directory; Open
-captures the exact explicitly selected regular JSON member. It performs no
-listing, latest-file discovery or catalog lookup. The same once-captured JSON
-and paid leaf tree choose the mode before referenced I/O: the supported V1/V2
-source-quote profiles select current-Snapshot Complete metadata, while
-unqualified V1/V2 families retain labelled JSON declarations. Once Complete is selected,
-missing/corrupt/unsupported references and admission/publication errors fail
-without JSON fallback. Only its local list/manifest references are followed, using explicit
-`NativeZlibRsDeflateV1` permission for Null and strict raw Deflate from the
-captured Header. Compiled Snappy/Zstandard/Bzip2/XZ features grant no admission;
-unsupported codecs fail without fallback. The original Open control funds
-codec prepass and independent checked-reader working state before construction,
-then original Schema/Value/official/retained owners keep their payments. This
-new policy still requires actual this-round source/artifact/backend/C gates.
-The finite ordinary path now captures admitted data/delete descriptors for
-logical Preview/SQL. Historical selection and out-of-profile rows remain
-unavailable. This implemented ordinary-Open path has compiled components and
-has the recorded component/App/closed-Worker bindings and scoped native verification at f985; the feature matrix passes by explicit source composition and final
-review/publication remains open. Its shell-free
-[leaf](../crates/prisena-iceberg/README.md) checks one bounded v1/v2 declaration
-tree, with original covered Session admission and final source verification.
-Complete Documents page eight retained evidence records with512-byte cells;
-legacy JSON pages retain32 declarations and their original renderer rules. Captured raw windows keep at most
-8 KiB of original source at UTF-8 boundaries, displayed as original JSON or
-explicitly labelled continuous lowercase hex when legal DEL/C1 bytes cannot be
-represented as Code text. The same original byte offsets apply; hex uses two
-digits per byte and at most 16 KiB. This changes no capability, wire type,
-source I/O, permission, Session or Open account. Admitted optional collections remain unknown when absent; explicit
-empty collections count retained declarations only. An absent current snapshot
-is unknown; explicit null and -1 preserve distinct no-current declarations.
-None establishes an empty table, active files/deletes or rows. Recognized
-IDs/counters follow the leaf's i32/i64 domains; opaque unknown JSON integers
-retain their existing policy. Any declaration containing a parsed float is
-unavailable as a parsed projection, with original raw bytes still accessible.
-The leaf guide owns the 64 KiB source, syntax/semantic bounds and prior quotes.
-The initial normal inventory has130 metadata members/133 descriptor slots,
-8MiB aggregate source bytes and the same64KiB selected-JSON ceiling. Referenced
-OCF members have their existing1MiB per-file bound. Native retained/working
-ceilings remain16/32MiB under the frozen user policy. Inventory bookkeeping
-also increases for JSON-only Sessions. There is no Data Preview, Query or
-Generate capability. Historical private-parent real-Host and browser checks
-remain distinct from completed public-main automated checks at267f430b and
-main6fa21acf checks at984db983. Confined/functional native checks pass at paired
-source305cd0f5; a separate third cohort at that same pair passes native400×270
-presentation and normal cleanup, as recorded in the migration ledger. That JSON-only slice did not adopt the separate official core/provider.
-[ADR-0212](decisions/0212-adopt-inventoried-iceberg-core-and-provider.md) now
-authorizes their exact application dependency selection. Normal factory source
-now invokes finite Complete metadata capture; source/C and native qualification
-remain required, and ordinary row authority remains unadmitted.
-Corrected automated raw verification passes all 23 listed commands with
-workspace at 8dc8fbb6 and the equivalent test-only a9ec61e9 follow-up explicitly
-separated. The completed 267f430b gates and f96ae523 documentation retain their
-past source binding. The [scoped native record](research/iceberg-json-native-verification-20261024.md)
-records real selected-member paging, all three hex themes, mutation/refusal/
-restoration, Parquet regression and File/Run/FD/normal-Quit cleanup. A separate
-third cohort at the same305cd0f5 pair completes the native400×270 check.
-Properties remain temporarily unavailable at that size; this does not change
-capabilities or complete Iceberg rows. A separate fresh37454827/main638 pair
-passes confined Parquet7/Iceberg2 and scoped explicit-member/raw/Parquet/
-retained-Run/same-cohort-FD/normal-Quit smoke; older full/minimum observations
-retain their original305 identity.
-
-The inventoried Iceberg core/provider source mechanism under
-[ADR-0208](decisions/0208-normalize-checked-iceberg-records-through-inventoried-sources.md)
-contains a restricted checked Value normalizer and actual per-execution metadata
-reader injection. This source proof adds no plugin declaration or native
-capability. Its [source guide](../third_party/iceberg-rust/README.prisena.md) and
-[source-bound record](research/iceberg-checked-normalization-proof-20261024.md)
-separate historical compiled results from fresh main-based source 7f647ac4 on
-merged #716: all 22 tests and strict/source/cohort/format/actual-artifact gates
-pass with unchanged source. Normalization merged in
-[#717](https://github.com/prisena/prisena/pull/717) as 752d24d5.
-The separate [private Complete OCF bridge proof](research/iceberg-complete-ocf-bridge-proof-20261024.md)
-retains writer representation through physical EOF and original finite-fixture
-ownership. Main-based bridge source 62c497aa preserves all 13 final private
-source paths. Fresh verification at 9205ed81 on this actual parent passes 40/41,
-strict/source/cohort/format and actual 54/60-artifact gates with warm reuse
-explicitly recorded. Independent Standards and Spec reviews at 0fb5c684 each
-report 0 actionable findings; PR #718 publication remains pending.
-Production constructor/cold-bootstrap admission,
-original Query alias/error payment, actual source/task drain, physical/delete
-admission and native P5/P6 remain required. This excluded proof adds no native
-plugin, application SDK/dependency adoption or row authority.
-
-Local read-only ORC and Avro OCF development plugins are approved scope under
-[ADR-0184](decisions/0184-reintroduce-orc-and-avro-through-generic-plugins.md).
-ORC and Avro inspection, bounded Preview and guarded Query are implemented. The [execution plan](FORMAT_REINTRODUCTION_PLAN.md) records acceptance
-and later slices, using this same path.
-
-The ORC adapter uses `prisena-orc` over the public protobuf declarations
-of the inventoried `orc-rust =0.9.0` snapshot
-([ADR-0186](decisions/0186-adopt-an-inventoried-checked-orc-reader.md)),
-never its legacy unbounded reader/schema/decompressor constructors. It accepts local
-unencrypted ORC v0.11/v0.12, captures the full admitted Schema and Stripe/Stream
-directory and publishes Overview, Schema, Stripes, Stripe, Column and Stream
-pages. Inventories use 100-row windows and deferred pages. Schema windows
-hold 100 new types plus at most 31 ancestors, with each value bounded to the
-Document text limit and the window's scope stated explicitly. Stream Bytes
-is a live read of the Host-delivered file in
-the shared 16 KiB window protocol; a retained Stream page performs no read.
-The file's Revision is checked before and after Open and every Bytes read.
-
-Opening a ROW_INDEX, BLOOM_FILTER or BLOOM_FILTER_UTF8 Stream completes its
-fixed page with a live `orc.stream-detail` read. Separate entries, entry and
-raw positions/bitmap pages use 100-row table windows. These pages show raw
-ordinals, exact stored integers, known optional statistics fields, hash counts
-and bit population counts. Positions include encoder state; they establish
-no row mapping. Bloom bitmaps establish no membership, false-positive rate or
-index usability. Missing and unknown-only statistics stay distinct; non-finite
-numbers, large integers and unrepresentable signed fields are never silently
-rounded or narrowed. Timestamp nanos require exact int32 values before Prost;
-Date's sint32 fields use the full u32 ZigZag domain. Native displays preserve
-stored timestamp units, without calendar/timezone interpretation.
-
-Per index read, stored and decoded bytes are each capped at 8 MiB, protobuf
-materialization and retained detail at 16 MiB each, entries at 4,096, positions
-at 1,024 per entry/262,144 total, aggregate bitmap bytes at 4 MiB, statistics
-strings at 16 KiB and boolean bucket values at 64. Codec windows/chunks remain
-at most 8 MiB and actual source deliveries at most 64 KiB. Before any read,
-the adapter validates the fixed 72 MiB sum of reader component allowances.
-This is no RSS, aggregate memory or Query-pool reservation; LiveRead uses its
-existing concurrency/authority gates and frozen result payload. Parsed details
-are not cached in Sessions. Paging makes another bounded, revision-fenced read.
-The [leaf guide](../crates/prisena-orc/README.md) states hard ceilings and the
-deterministic index fixture generator.
-
-ORC Open defaults to separate cumulative ceilings of 64 MiB for metadata
-source delivery, decoded metadata, protobuf allocation admission and retained
-evidence, with at most 16,384 Stripes, 4,096 schema types, 262,144 Streams,
-depth 32 and 64 KiB strings/paths. The adapter further narrows retained bytes
-to the frozen Session policy and current admission headroom. These are
-component allowances, not an RSS or aggregate Open working-memory promise;
-bounded input/output, materialization and retained evidence can coexist.
-Compression chunks and ZSTD windows are capped at 8 MiB. NONE, ZLIB, SNAPPY,
-LZ4 and ZSTD metadata are supported; LZO, encryption and v2 are rejected.
-No row count is used as an allocation authorization. The deterministic
-`test-data/orc-inspection-v1.orc` fixture is generated by
-`cargo run -p prisena-orc --locked --features test-support --example generate_demo_orc -- <path>`;
-the helper is test scaffolding, not a Generate capability.
-
-The file's declared row count must be at most 9,007,199,254,740,991 so every
-Stripe/Outline/Preview count remains an exact wire integer. Larger counts fail
-capture with a contextual limit error, including otherwise valid zero-data
-empty Struct files.
-
-ORC rows use only the snapshot's checked synchronous reader. Open retains the
-exact preflighted messages, measured tail framing and cached Arrow schema,
-within the same combined Session retention account. A row-mapping refusal
-leaves metadata inspectable with a contextual warning; it does not manufacture
-null rows or invoke an unchecked fallback. Each Preview/Query scans the
-Host-delivered descriptor afresh, in at most 64 KiB source-read quanta, with
-Revision and Job fences. Preview retains incrementally: at most 100 rows,
-1,024 columns, 4,096 characters per cell and the smaller of 2 MiB or the Job's
-payload allowance. It stops requesting batches once retention is full.
-
-The row policy separately bounds stored/decoded bytes to 32/64 MiB per Stream
-and 128/128 MiB per Stripe, array/child values to 262,144, per-batch allocation
-admission to 64 MiB, one string/binary value to 1 MiB, dictionary entries/bytes
-to 65,536/16 MiB and aggregate persistent decoder/dictionary admission to
-64 MiB. Scans use at most 1,024-row batches. Actual metadata narrows limits
-where safe; Query reserves their conservative working bound before reader
-construction and closes/drains producers before its final Revision fence.
-The untightened bound is 884 MiB; tested tiny scalar/string/dictionary sources
-reserve less than 64 MiB, while nested sources retain worst-case allowances.
-These are component accounts, not RSS. The
-[reader source guide](../third_party/orc-rust/README.prisena.md) gives the full
-type/codec matrix and exact bounds: scalar, Unicode/binary, Decimal128,
-Date32/nanosecond timestamps, Struct/List/Map and sparse Union; five codecs.
-Ancient dates require explicit proleptic Gregorian evidence, wall-time
-timestamps require a known writer timezone, and out-of-range/inexact values
-fail explicitly. Index/Bloom extents remain separate from decoded evidence.
-
-The shared OCF leaf also has an explicit `complete-records` path under
-[ADR-0199](decisions/0199-admit-complete-ocf-records-through-a-neutral-guarded-path.md).
-It validates the entire immutable body through the same checked reader, all
-writer columns and actual EOF, under the named neutral acyclic/nullable family
-and one current prior-admission control. `complete-native-deflate` separately
-selects an exact audited backend/cohort; merely selecting Avro codecs grants no
-Complete policy. Its source/artifact gates and finite profile are owned by
-[the leaf guide](../crates/prisena-ocf/README.md). Success or owning failure must
-outlive every retained raw Arrow alias; callbacks pay their own copies/domain
-constructors/errors. A later official parser needs fresh admission. Current
-Avro/native behavior stays on its existing path; Iceberg semantics/provider and
-native table rows remain separate required work. Selected-source acceptance is
-tracked in [the table plan](TABLE_FORMAT_PLUGIN_PLAN.md).
-
-The Avro adapter retains the `prisena-avro` public surface, whose existing
-framing/schema/checked-record implementation is shared through shell-free
-`prisena-ocf` ([ADR-0196](decisions/0196-share-bounded-ocf-reader.md)). The neutral
-module owns no source grant, Job/Session, format declaration or scheduling;
-its default surface has JSON-only dependencies, with optional checked records
-and the same five codec features. Avro selects every existing codec. Source
-policy and per-caller Header/working admission remain explicit. It uses the
-inventoried checked synchronous Arrow Avro 59.3.0 reader of
-[ADR-0187](decisions/0187-adopt-an-inventoried-checked-avro-reader.md).
-It accepts local OCF files only and publishes Overview, Header, Writer Schema,
-Data Blocks and Data Block pages. Open captures the complete admitted Header,
-writer-schema graph and Block framing/sync directory while seeking past stored
-payload; its row counts are declared evidence, not decoded validity. Recursive
-schemas stay inspectable but cannot supply rows. Unknown attributes and binary
-Header values remain evidence. No remote source, Generator or frontend module
-is added. The combined `format-development.json` selects both returning formats
-beside Parquet; the default selection stays unchanged.
-
-Open defaults cap delivered metadata/framing and retained storage at 64 MiB
-each, Header at 4 MiB, metadata entries at 1,024, schema nodes at 4,096,
-depth at 32, strings at 64 KiB, Blocks at 16,384, stored payload at 64 MiB
-per Block, records at one million per Block and 100 million total. Session
-retention and Document depth can narrow those limits. Arrow schema expansion
-separately caps nodes at 4,096, depth at 32 and expanded metadata at 4 MiB,
-with conservative 16× intermediate admission. Oversized or recursive row
-mappings leave a metadata-only Session with a reason.
-
-Complete row scans cap actual source bytes at 64 MiB and records at one million;
-they fail rather than silently returning a prefix. Preview explicitly requests
-a prefix and retains incrementally through the shared bounded Rows encoder.
-Each Block caps stored/decoded bytes at 64 MiB, collection items at one million,
-values at two million and individual values at 1 MiB. Accounted Arrow batch
-storage is capped at 64 MiB across Blocks, with at most 1,024 rows per batch.
-The null, Deflate, Snappy, Zstandard, Bzip2 and XZ codecs use checked output
-and workspace limits. Header/sync fragmentation, first-error termination,
-negative collection extents, Boolean/decimal/duration mappings and dense-Union
-batch offsets are covered by the checked source tests. This selected contract
-does not claim every Avro schema-resolution/logical-type semantic.
-
-Query uses fresh delivered readers through SDK blocking producers, reserves
-its conservative schema/codec/buffer/batch working allowance before reader
-construction and drains every producer before the final Revision fence.
-A small Query memory pool can refuse a nested source before I/O. Preview and
-Block detail have bounded components under LiveRead admission, without a
-Query-pool or aggregate RSS claim. Cancellation and source authority fence
-source/CPU checkpoints and final publication. Retained pages perform no I/O.
-
-`avro.schema` projects Header/type tables in 100-entry windows; exact writer
-JSON uses canonical UTF-8 windows with distinct page IDs. `avro.blocks` pages
-the captured directory and Outline, with Block ordinals as identities. A Block
-page completes once through `avro.block-bytes` (`{block,detail:true}`), then
-states **On disk** (actual count/length framing, stored payload and sync) and,
-when compressed, **Decompressed** (measured decoded payload) independently.
-Further windows use the shared 16 KiB byte protocol and minted requests;
-no source offset, decoded length or record-byte mapping is invented. Decoding
-failure leaves the stored evidence and a reason for unavailable decoded bytes.
-Decoded views have no file-coordinate mapping and are not retained as a Session
-cache. See the [leaf guide](../crates/prisena-avro/README.md) for exact limits
-and deterministic fixtures.
+Capability subsets and several plugins of one format are covered by synthetic
+declarations in the frontend and Worker catalog tests.
 
 | Owner | Owns |
 | --- | --- |
@@ -659,7 +68,7 @@ and deterministic fixtures.
 | `scripts/format-plugins.ts` | Validation of every declaration and the generated frontend facts, registration, selection constants, Generator registration, Worker factory table and each native crate's declaration |
 | Build configuration | Which plugins, Query and Generate are compiled, as Vite defines and Cargo features ([Building Prisena](BUILD.md#selection)) |
 | Native adapter (`plugins/formats/<id>/native`) | Parsing, bounded evidence and live reads, the Inspection Document, the Session's DataFusion table, generation |
-| Plugin SDK (`prisena-plugin-sdk`) | Declared facts and the operation catalog they imply, Session retention, Document and `rows` encoding, the S3 transport (`remote`) |
+| Plugin SDK (`prisena-plugin-sdk`) | Declared facts and the operation catalog they imply, Session retention, source helpers, Document and `rows` encoding |
 | Worker runtime | Jobs, scheduling, authority gates, cancellation and drain, result transfer, the one Query executor |
 | Host (`prisena-core`, `prisena-format-plugin-host`, `src-tauri`) | Description and admission, recognition, source and output authority, supervision, epochs, Job events, result delivery; engine-free (`bun run format-host:check`) |
 | Workbench | Windows, Tabs, layout, one typed Document state, one Document renderer, one Arrow grid, the shared Run page |
@@ -909,9 +318,9 @@ encoded aliases retain the same pure ledger charge until their last Drop.
 Source stop/drain/final Required, Arrow/model last Drop, engine join and actual
 local account-zero/seal still precede terminal success. The Rows/IPC writer variants
 encode directly into the prior-funded sink; legacy Vec APIs and Open/Query remain.
-This source has the recorded compiler components and scoped f985 native
-verification; normal table Preview/physical callbacks use Some. The passing
-feature-matrix composition and pending final PR review/publication remain separate.
+Normal table Preview and physical callbacks use Some. The table plan
+records the f985 native cohort, passing compiler composition and published
+integration separately. [Current integration status](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27)
 
 Iceberg `Encoded<CaptureReservation>::into_open_payload` transfers ownership of
 already paid encoding without copying its bytes. Original Open W first covers
@@ -946,9 +355,9 @@ compiler components; the finite ordinary local path has scoped f985 native verif
 The test-support capture probe can explicitly return an actually encoded paid
 Document through unchanged publication and the real AdapterResult/framing path;
 the normal generated factory source now has its own Complete metadata path.
-That finite ordinary-Open path has the recorded component/App/closed-Worker
-bindings and scoped f985 native verification; the feature matrix passes by
-explicit source composition, while final review/publication remains pending.
+The finite ordinary-Open path has component, App and confined Worker
+evidence at f985. The table plan owns the feature-matrix and publication
+records. [Current integration status](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27)
 Shutdown discards the runtime's own terminal results, which cannot be fetched
 after shutdown admission closes. Active transfers and escaped original aliases
 keep their original receiver payments until last Drop. It does not refund or

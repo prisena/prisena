@@ -1,7 +1,7 @@
 # Contributing
 
 Thank you for improving Prisena. The repository is a macOS data engineering
-application under development. Parquet is the only supported format. There is
+application under development. Parquet is the product format. There is
 no supported public release yet, and changes should still be reproducible,
 reviewable, and explicit about evidence.
 
@@ -21,6 +21,9 @@ points and relevant retained ADRs. [ADR-0155](docs/decisions/0155-simplify-to-on
 governs the current plugin architecture; [the plugin guide](docs/PLUGINS.md)
 owns its implemented contract. The completed [simplification ledger](docs/SIMPLIFICATION_PLAN.md)
 records what P0–P8 changed and verified for migration reviews.
+
+For plugin authoring, testing or diagnosis, start with the CSV walkthrough.
+[Plugin authoring](docs/PLUGIN_AUTHORING.md)
 
 ## Development environment
 

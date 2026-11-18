@@ -632,6 +632,9 @@ after changing the checkout's dependencies as shown in the quick start.
 
 ## Selection
 
+Use the authoring walkthrough for a small local plugin and its test loop.
+[Plugin authoring](PLUGIN_AUTHORING.md)
+
 A build configuration is `build-configs/<name>.json` (`prisena-build-selection-v2`):
 `plugins` (nonempty, each declared by `plugins/formats/<id>/plugin.json`),
 `formats: []`, `query`, `generate` (a subset of `plugins` whose manifests
@@ -871,11 +874,14 @@ Workers that lack this argument reject that launch before Hello.
 
 ## Build identity
 
-`crates/prisena-format-plugin-contract/build.rs` computes `PRISENA_BUILD_ID`:
-the first 16 hex digits of a SHA-256 over the relative paths and contents of
-that crate's `Cargo.toml`, `build.rs`, `src/` and `proto/` in sorted order,
-never times, build selection flags or absolute paths. Host and Worker both compile it as `BUILD_ID`,
-beside `WORKER_PROTOCOL_VERSION`.
+`crates/prisena-format-plugin-contract/build.rs` sets `PRISENA_BUILD_ID`
+to the first 16 hex digits of a SHA-256 digest. The inputs are a v1 domain
+tag, that crate's `Cargo.toml` and `build.rs`, and its regular, non-hidden
+files under `src/` and `proto/`. The script sorts by relative path and
+frames each path and file by length. Host and Worker compile the result
+as `BUILD_ID` alongside `WORKER_PROTOCOL_VERSION`. The startup Hello also
+compares the plugin's private payload fingerprint.
+[Native lifecycle](PLUGINS.md#description-and-admission)
 
 Operation diagnostics ([ADR-0164](decisions/0164-preserve-bounded-operation-diagnostics.md))
 extend the protobuf failure message and generated WebView error types. A proto
@@ -884,21 +890,11 @@ the reference protoc 33.4, review its updated `EXPECTED_DESCRIPTOR_SHA256`, then
 run `bun run wire:write`. ADR-0294's failure fields require a paired rebuild.
 Build Identity alone does not authorize Developer Detail.
 
-The remote branch's native-only Reader range grant/supply adds no
-WebView DTO or secret field: its private protobuf descriptor is regenerated
-through that same pinned procedure, and both processes require rebuilding.
-The Reader quote closure is enumerated in the build script: non-secret HDFS
-configuration, NN, file-observation and mapped-storage sources/manifests, and the
-Reader startup/serve/funding sources (including source tests), and the auth
-leaf's private Reader-supply payment contract. It binds the
-actual measured payment/NN-controller/result/partition layouts to the same
-selected source/pin interpretation on Host and Reader, without adding a Host
-Cargo dependency on the Worker runtime, mapped-storage or DN. It does not attest
-an executable or an executing compiler override. Runtime internals/allocator
-residual and native source/artifact qualification remain separate. The Proto
-file and its expected descriptor hash are unchanged by HD-12.
+The paused remote branch has a separate historical Reader quote closure.
+[HDFS Reader build record](HDFS_READER.md#plugin-and-build-guide-branch-checkpoints)
 
-Contract-source changes update `BUILD_ID`; rebuild the Host and Worker together. The additive diagnostic fields retained protocol v2.
+Rebuild the Host and Worker together after a contract-source change.
+The original additive diagnostic fields retained protocol v2.
 The descriptor lane ([ADR-0165](decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md))
 changed what a local grant means, so it is `prisena-worker-protocol-v3`; the
 output grant's descriptor ticket ([ADR-0166](decisions/0166-deliver-generation-output-parents-as-opened-descriptors.md))
