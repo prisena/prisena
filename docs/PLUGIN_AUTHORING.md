@@ -169,7 +169,8 @@ The local development selection can include the approved Header explanation.
 The log correlates the Worker epoch and failed operation. In the Workbench,
 open **Failure details** on the failed File or Run. Its **Open Worker log**
 action uses the failure's epoch and includes the Job when present.
-The **Format Workers** status opens the selected plugin's latest attempt.
+Open **Format Workers**, then choose **Open Worker log** on the plugin's
+row to see its latest attempt.
 [Operation failures](PLUGINS.md#operation-failures)
 
 **Retry Worker** starts a fresh epoch for a retryable failure. Reopen the
