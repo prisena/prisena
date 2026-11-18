@@ -123,7 +123,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | all nine plugins migrated and verified on macOS |
 | B4a | Per-plugin gate | none | B3 pilot | implemented and verified on macOS |
 | B4b | Development Worker restart with the same admitted catalog | Host lifecycle | A5, B2 | planned |
-| C1 | SDK operation scopes, adopted by CSV and Parquet | SDK interface | A6, B3 through Parquet, B4a | CSV and Parquet Open adopted. ORC and Avro pending |
+| C1 | SDK operation scopes, adopted by CSV and Parquet | SDK interface | A6, B3 through Parquet, B4a | CSV, Parquet and ORC Open adopted. Avro pending |
 | C2a | Study the trade-offs of resource accounting tiers | documents | — | audit and pilot criteria recorded |
 | C2b | One Delta retained projection pilot | to be decided | C2a, D7 | deferred |
 | C3 | Author guide and contract links | documents | A6, B4b, C1 | planned |
@@ -1354,6 +1354,22 @@ recorder and selection. Of 100 files, 94 matched byte for byte. The six
 remaining files differed in sample timings, rendered plan timing, the
 associated byte lengths and a generated partial-Job handle. The two
 relocated failure sites retain their reviewed classifications.
+
+ORC uses the Open scope for Session identity, Document timing and
+publication. The Session id is assigned with the owner before capture.
+The ORC adapter checks Revision before interpreting the capture outcome
+and checks cancellation, Revision and deadline again after Document
+encoding. The checked capture and format-specific read gates keep that
+order.
+
+At `be67d2351` the four ORC Worker selections and strict checks passed.
+The macOS Worker `89c65d65aa497be5f784dcb2dc5ac5ddac07b9985111c8eaa5a452c944498afb`
+passed the confined corrupt Open and out-of-scope Stream checks. The
+matching CLI opened the inspection fixture, projected Schema, read two
+Preview rows and counted four rows in SQL. Fresh recordings from
+`67c0c7318` and the candidate matched 42 of 43 files byte for byte.
+The remaining Query evidence differences were timing and the resulting
+printed plan byte lengths.
 
 ### C2: resource accounting tiers
 

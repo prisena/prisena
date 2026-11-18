@@ -12,6 +12,8 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Share ORC Open Session publication and Document timing through the SDK.
+
 - Use the SDK Open scope for Parquet capture and Session publication.
 
 - Share CSV Open and Preview lifecycle steps through the plugin SDK.
