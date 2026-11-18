@@ -460,7 +460,7 @@ impl ParquetAdapter {
         context.check_cancelled()?;
         let document_scope =
             context.diagnostic_scope(prisena_format_worker_runtime::DiagnosticStage::OpenDocument);
-        let (private_result, retained_bytes, file_fields) =
+        let (private_result, retained_bytes, arrow_schema) =
             open.measure(WorkerTimingStage::OpenDocument, Instant::now(), || {
                 overview.session_id = open.session_id().to_owned();
                 let overview_bytes = serde_json::to_vec(&overview)
@@ -483,11 +483,7 @@ impl ParquetAdapter {
                         },
                     ),
                 )?;
-                Ok((
-                    private_result,
-                    retained_bytes,
-                    arrow_schema.fields().len() as u64,
-                ))
+                Ok((private_result, retained_bytes, arrow_schema))
             })?;
         if let Some(scope) = document_scope {
             scope.finish(false);
@@ -497,7 +493,7 @@ impl ParquetAdapter {
             source_reference: source.source_reference().to_owned(),
             subject,
             overview,
-            file_fields,
+            file_fields: arrow_schema.fields().len() as u64,
             query_revision,
             projection_limit: usize::try_from(job.read_policy.evidence_window_rows)
                 .unwrap_or(usize::MAX)
