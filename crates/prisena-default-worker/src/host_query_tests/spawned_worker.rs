@@ -106,6 +106,14 @@ mod orc_failure_smoke;
     target_os = "macos"
 ))]
 mod paimon_failure_smoke;
+#[cfg(all(
+    target_os = "macos",
+    feature = "plugin-csv",
+    feature = "plugin-parquet",
+    feature = "query",
+    feature = "query-test-controls"
+))]
+mod worker_retry;
 
 /// Tests that spawn a Worker run one at a time: the loss test kills the one
 /// Worker child of this test process.

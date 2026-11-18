@@ -122,7 +122,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | B2 | `prisena-plugin` command line and `bun run plugin` | none | B1, A4 | implemented and verified through confined Workers |
 | B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | all nine plugins migrated and verified on macOS |
 | B4a | Per-plugin gate | none | B3 pilot | implemented and verified on macOS |
-| B4b | Development Worker restart with the same admitted catalog | Host lifecycle | A5, B2 | planned |
+| B4b | Development Worker restart with the same admitted catalog | Host lifecycle | A5, B2 | confined Retry verified. Private schema and native window checks in progress |
 | C1 | SDK operation scopes, adopted by CSV and Parquet | SDK interface | A6, B3 through Parquet, B4a | planned |
 | C2a | Study the trade-offs of resource accounting tiers | documents | — | audit and pilot criteria recorded |
 | C2b | One Delta retained projection pilot | to be decided | C2a, D7 | deferred |
@@ -1283,15 +1283,31 @@ generated plugin registration, the engine-free Host graph and the A6 gate passed
 
 #### B4b: development Worker restart
 
-- First record what works today: rebuild the Worker, end the plugin's
-  process and Retry. The Build Identity covers only the contract crate, so
-  an adapter-only rebuild should pass the Hello when the catalog is
-  unchanged. This is not verified.
-- If needed after measuring existing Retry, offer "Restart Format Worker"
-  in the development configuration. End that plugin's process group,
-  invalidate the old epoch's Jobs and Sessions, and start a fresh epoch
-  with the same validated catalog and Build Identity. Catalog changes
-  require restarting the application.
+At source `facef1a4d` on macOS 27.0.1 arm64, the existing Retry path
+accepted an adapter-only CSV rebuild with the original catalog and Build
+Identity `3e060a0d15016f8e`. The two Worker descriptions matched byte for
+byte. The rebuild changed the text of the single-column CSV warning.
+
+| Worker used in the confined test | SHA-256 | Result |
+| --- | --- | --- |
+| CSV/Parquet development baseline | `e4ed51b3a2c3dd9a15e262b1f8f9485a9d7995b2f61af740060d3db5fe7c7baf` | Admitted with CSV Query and Parquet |
+| Adapter-only rebuild | `f7d88018340143600b1e572d13459b3c706a2b9c572e93d95372c6e68c049eb5` | A fresh CSV Open returned the rebuilt warning |
+| Same build with Query omitted | `e22ef61a7b4d9e3806aca0c0e9da61079a0948d75a54394dc33913ba068fdb52` | Retry failed with `workerIdentityMismatch` and required application restart |
+| Same catalog with contract build identity `05ab3c23bc8ba4bf` | `a1df0c54df874c6b32a0d91c9fda63703e96ef5a31e2b0a2d10f2331a9fc8fde` | Retry failed with `workerIdentityMismatch` and required paired rebuild |
+
+Two confined tests start actual Workers. They hold a running Query in a
+second CSV Window, replace the executable at its existing path, end the
+original CSV process and call Retry. Both CSV Sessions become lost, the
+running Query loses access to its old Worker, and the other Window can
+close while Retry starts. The previous attempt remains readable by its
+own epoch. The existing Parquet process, Session and schema operation
+keep serving. The two rejected replacements publish no new epoch.
+[Confined Retry tests](../crates/prisena-default-worker/src/host_query_tests/spawned_worker/worker_retry.rs)
+
+The baseline catalog carries the managed contract identity. The Host
+passes plugin private payload JSON through to the plugin. Verification
+of changed private payload schemas and the native App window, appearance
+and minimum-size checks remain part of #1011.
 
 ## Stage C: a lighter operation
 
