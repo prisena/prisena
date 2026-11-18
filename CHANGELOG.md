@@ -12,6 +12,8 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Share CSV Open and Preview lifecycle steps through the plugin SDK.
+
 - Document the resource accounting guarantees of the four local table
   plugins and the criteria for a possible Delta retained projection pilot.
 
