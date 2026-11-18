@@ -17,7 +17,7 @@ use crate::host_query_tests::plugin_test_support::one_spawned_worker_at_a_time;
 use crate::host_query_tests::plugin_test_support::rows;
 use crate::host_query_tests::plugin_test_support::{HostedPlugin, failure_code, fixture};
 
-fn decode_open_document(bytes: Vec<u8>) -> Result<OpenDocumentResultV1, HarnessError> {
+pub(super) fn decode_open_document(bytes: Vec<u8>) -> Result<OpenDocumentResultV1, HarnessError> {
     let result: OpenDocumentResultV1 = serde_json::from_slice(&bytes)?;
     result
         .validate()
