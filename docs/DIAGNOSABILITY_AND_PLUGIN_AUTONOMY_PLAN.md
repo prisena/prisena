@@ -1385,7 +1385,7 @@ rows and counted three rows in SQL. Fresh recordings from `40f007896` and
 the candidate matched 20 of 21 files byte for byte. The remaining Query
 evidence differed in timing and its printed plan lengths.
 
-The final scope regression at `09d88c9d2` uses Jobs and real bound
+The final scope regression at `cfaf6a8a9` uses Jobs and real bound
 descriptors issued by the Worker runtime. A test adapter pauses after source
 I/O and observes each SDK scope's return before the runtime settles the Job.
 Cancelling Open during validation prevents publication. Cancelling a
