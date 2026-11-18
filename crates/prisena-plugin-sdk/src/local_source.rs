@@ -26,7 +26,7 @@ use std::os::unix::fs::FileExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -152,17 +152,10 @@ impl LocalSource {
     pub fn capture(
         &self,
         context: &JobExecutionContext,
-        deadline: Instant,
+        deadline: crate::operation_scope::OpenDeadline,
     ) -> Result<Vec<u8>, AdapterFailure> {
         context.authorize_read_attempt()?;
-        let bytes = self.read_whole(&mut || {
-            context.check_cancelled()?;
-            if Instant::now() >= deadline {
-                Err(AdapterFailure::new("openDeadlineExceeded", "open"))
-            } else {
-                Ok(())
-            }
-        })?;
+        let bytes = self.read_whole(&mut || deadline.check(context))?;
         context.admit_read_completion()?;
         Ok(bytes)
     }

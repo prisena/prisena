@@ -1,8 +1,11 @@
 use datafusion::arrow::array::{Array, Int64Array, StringArray};
 use prisena_model::document::{Block, DocumentPageResultV1, OpenDocumentResultV1, Value};
 
+use prisena_core::{FormatJobTarget, LocalSourceSelection, PrivateFormatPayload};
 use prisena_format_plugin_contract::grpc_wire::JobState;
-use prisena_plugin_harness::{decode_frame, state};
+use prisena_format_plugin_contract::{WorkerJobSettingsV1, WorkerOpenReadPolicyV1};
+use prisena_format_plugin_host::FrozenHostJobPolicy;
+use prisena_plugin_harness::{HostedWorker, decode_frame, is_terminal, state, wait_for};
 #[cfg(feature = "query")]
 use prisena_plugin_sdk::tabular_frame::QUERY_RUN_RESULT_SCHEMA;
 
@@ -196,7 +199,151 @@ fn csv_open_refuses_a_table_member() {
 }
 
 #[test]
+fn csv_publication_refusal_leaves_capacity_for_the_next_open() {
+    let hosted = HostedPlugin::start("csv");
+    let workbench = &hosted.workbench;
+    let fixture = fixture("csv-standard-v1.csv");
+    let policy = FrozenHostJobPolicy::new(
+        0,
+        WorkerJobSettingsV1::default(),
+        WorkerOpenReadPolicyV1 {
+            process_sessions: 1,
+            ..WorkerOpenReadPolicyV1::default()
+        },
+    )
+    .unwrap();
+
+    let submit = |request_id: &str| {
+        workbench
+            .accept_local_source(
+                "csv.open.v1",
+                request_id,
+                LocalSourceSelection::StandaloneFile(&fixture),
+            )
+            .unwrap();
+        workbench
+            .submit_job(
+                "csv.open.v1",
+                &FormatJobTarget::Opening {
+                    open_request_id: request_id.into(),
+                },
+                PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
+                policy.clone(),
+            )
+            .unwrap()
+    };
+    let claim = |job: &str| {
+        let succeeded = hosted.wait_terminal(job);
+        assert_eq!(state(&succeeded), JobState::Succeeded);
+        hosted
+            .claim_terminal(job, |_| Ok(()))
+            .unwrap()
+            .receipt
+            .attachment
+            .unwrap()
+            .session_handle
+    };
+
+    let first = claim(&submit("csv-publication-first"));
+    let refused = hosted.wait_terminal(&submit("csv-publication-refused"));
+    assert_eq!(state(&refused), JobState::Failed);
+    assert_eq!(
+        failure_code(&refused).as_deref(),
+        Some("workerSessionLimit")
+    );
+    assert_eq!(workbench.ownership_snapshot().sessions, 1);
+    hosted.project("csv.schema.v1", &first, b"{}");
+
+    assert!(hosted.release_file(&first).unwrap());
+    assert_eq!(workbench.ownership_snapshot().sessions, 0);
+    let recovered = claim(&submit("csv-publication-recovered"));
+    assert_ne!(first, recovered);
+    assert!(hosted.release_file(&recovered).unwrap());
+    assert_eq!(workbench.ownership_snapshot().sessions, 0);
+}
+
+#[test]
 fn csv_reads_refuse_a_changed_file() {
+    assert_changed_csv_is_refused(&HostedPlugin::start("csv"));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "requires a paired local CSV development Worker in PRISENA_CSV_PROBE_WORKER"]
+fn confined_csv_reads_refuse_a_changed_file() {
+    assert_changed_csv_is_refused(&start_confined_csv());
+}
+
+#[cfg(target_os = "macos")]
+fn start_confined_csv() -> HostedWorker {
+    let binary = std::env::var_os("PRISENA_CSV_PROBE_WORKER")
+        .expect("set PRISENA_CSV_PROBE_WORKER to the paired Worker executable");
+    HostedWorker::spawn(
+        std::path::Path::new(&binary),
+        &crate::native_platform(),
+        "csv",
+        false,
+    )
+    .unwrap()
+}
+
+#[cfg(all(
+    target_os = "macos",
+    feature = "query",
+    feature = "query-test-controls"
+))]
+#[test]
+#[ignore = "requires a paired CSV development Worker with Query test controls"]
+fn confined_csv_cancel_preserves_the_open_session() {
+    let hosted = start_confined_csv();
+    let (session, _) = hosted
+        .open_file(
+            "csv.open.v1",
+            "csv-cancel-open",
+            &fixture("csv-standard-v1.csv"),
+            b"{}",
+            Ok,
+        )
+        .unwrap();
+    let job = hosted
+        .submit_query(
+            "csv.query",
+            &session,
+            "/* prisena-test:hold */ SELECT COUNT(*) FROM data",
+            "off",
+        )
+        .unwrap();
+    wait_for(&hosted.workbench, &job, |snapshot| {
+        state(snapshot) == JobState::Running
+            && snapshot
+                .progress
+                .as_ref()
+                .and_then(|progress| progress.phase.as_deref())
+                == Some("hold")
+    })
+    .unwrap();
+    hosted.workbench.cancel_job(&job).unwrap();
+    let terminal = wait_for(&hosted.workbench, &job, is_terminal).unwrap();
+    assert_eq!(state(&terminal), JobState::Canceled);
+
+    let preview = hosted
+        .live_read(
+            "csv.preview.v1",
+            &session,
+            br#"{"request":{},"offset":0,"limit":10}"#,
+            Ok,
+        )
+        .unwrap();
+    let (_, _, decoded) = decode_frame(&preview);
+    assert_eq!(
+        decoded.iter().map(|batch| batch.num_rows()).sum::<usize>(),
+        2
+    );
+    assert!(hosted.release_file(&session).unwrap());
+    assert_eq!(hosted.workbench.ownership_snapshot().sessions, 0);
+}
+
+fn assert_changed_csv_is_refused(hosted: &HostedWorker) {
     let directory = std::env::temp_dir().join(format!(
         "prisena-csv-changed-{}-{:?}",
         std::process::id(),
@@ -206,24 +353,36 @@ fn csv_reads_refuse_a_changed_file() {
     let path = directory.join("changing.csv");
     std::fs::write(&path, "id,name\n1,Ada\n").unwrap();
     let path = path.canonicalize().unwrap();
-    let hosted = HostedPlugin::start("csv");
-    let (session, _) = hosted.open_file("csv.open.v1", &path, b"{}").unwrap();
+    let (session, _) = hosted
+        .open_file("csv.open.v1", "csv-changing", &path, b"{}", Ok)
+        .unwrap();
+    let request = br#"{"request":{},"offset":0,"limit":10}"#;
+    let frame = hosted
+        .live_read("csv.preview.v1", &session, request, Ok)
+        .unwrap();
+    let (_, _, decoded) = decode_frame(&frame);
+    assert_eq!(
+        decoded.iter().map(|batch| batch.num_rows()).sum::<usize>(),
+        1
+    );
+
     std::fs::write(&path, "id,name\n1,Ada\n2,Grace\n").unwrap();
     let preview = hosted
-        .live_read(
-            "csv.preview.v1",
-            &session,
-            serde_json::json!({ "request": {}, "offset": 0, "limit": 10 }),
-        )
-        .unwrap_err();
+        .submit_live_read("csv.preview.v1", &session, request)
+        .unwrap();
+    let preview = wait_for(&hosted.workbench, &preview, is_terminal).unwrap();
+    assert_eq!(state(&preview), JobState::Failed);
     assert_eq!(failure_code(&preview).as_deref(), Some("sourceChanged"));
     #[cfg(feature = "query")]
     {
-        let query = hosted.submit_function_query("csv.query", &session, "SELECT * FROM data");
-        let snapshot = hosted.wait_terminal(&query);
+        let query = hosted
+            .submit_query("csv.query", &session, "SELECT * FROM data", "off")
+            .unwrap();
+        let snapshot = wait_for(&hosted.workbench, &query, is_terminal).unwrap();
         assert_eq!(state(&snapshot), JobState::Failed);
         assert_eq!(failure_code(&snapshot).as_deref(), Some("sourceChanged"));
     }
-    drop(hosted);
+    assert!(hosted.release_file(&session).unwrap());
+    assert_eq!(hosted.workbench.ownership_snapshot().sessions, 0);
     std::fs::remove_dir_all(&directory).unwrap();
 }

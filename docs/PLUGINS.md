@@ -994,6 +994,17 @@ Legacy release returns admission immediately; optional covered publication
 retains the one original bill through actual last Session cleanup (below). A Worker
 process serves one adapter, so nothing routes Sessions between adapters.
 
+CSV uses the SDK's `OpenScope` and `LiveReadScope` in `operation_scope.rs`.
+The Open scope derives the Window and Session identifier from the Job,
+resolves its deadline at capture start, reports progress and timing, and
+publishes the completed Session under the frozen read policy. The adapter
+selects the source, parses the bytes, builds the Document and sets the
+per-source retention limit. After CSV validation, the scope checks
+cancellation and the observed file Revision before Document construction.
+For Preview, the LiveRead scope authorizes the bound source and admits
+completion around the adapter's final Revision check. Retained projections
+serve an existing Session without a LiveRead scope.
+
 `plugin_support::declared_contribution` turns the declaration into the
 catalog contribution: one operation per Function with its class, the
 authority it requires, request and response bounds, cancellation and its
