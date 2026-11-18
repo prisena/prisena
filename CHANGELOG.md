@@ -12,6 +12,8 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Share Avro Open Session publication and Document timing through the SDK.
+
 - Share ORC Open Session publication and Document timing through the SDK.
 
 - Use the SDK Open scope for Parquet capture and Session publication.

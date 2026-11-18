@@ -123,7 +123,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | all nine plugins migrated and verified on macOS |
 | B4a | Per-plugin gate | none | B3 pilot | implemented and verified on macOS |
 | B4b | Development Worker restart with the same admitted catalog | Host lifecycle | A5, B2 | planned |
-| C1 | SDK operation scopes, adopted by CSV and Parquet | SDK interface | A6, B3 through Parquet, B4a | CSV, Parquet and ORC Open adopted. Avro pending |
+| C1 | SDK operation scopes, adopted by CSV and Parquet | SDK interface | A6, B3 through Parquet, B4a | Four Open adopters. Scope boundary regression pending |
 | C2a | Study the trade-offs of resource accounting tiers | documents | — | audit and pilot criteria recorded |
 | C2b | One Delta retained projection pilot | to be decided | C2a, D7 | deferred |
 | C3 | Author guide and contract links | documents | A6, B4b, C1 | planned |
@@ -1370,6 +1370,20 @@ Preview rows and counted four rows in SQL. Fresh recordings from
 `67c0c7318` and the candidate matched 42 of 43 files byte for byte.
 The remaining Query evidence differences were timing and the resulting
 printed plan byte lengths.
+
+Avro shares the Open scope for Session identity, Document timing and
+publication. It derives the Session id with the owner. OCF capture and
+checked Arrow schema construction still precede Document encoding.
+Read-completion admission, final Revision and the Avro deadline follow
+encoding in that order.
+
+At `04a225fe3` the four Avro Worker selections and strict checks passed.
+The macOS Worker `14ceab4985752b0ed9d219c5d9a8c890a3fd2416b752233b44196a63ca716979`
+passed the confined truncated Header and out-of-scope Block cases. The
+matching CLI opened the OCF sample, projected the Header, read two Preview
+rows and counted three rows in SQL. Fresh recordings from `40f007896` and
+the candidate matched 20 of 21 files byte for byte. The remaining Query
+evidence differed in timing and its printed plan lengths.
 
 ### C2: resource accounting tiers
 
