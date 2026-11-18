@@ -1316,12 +1316,13 @@ of the Preview read. The adapter binds it to the Session and supplies the
 final Revision check. Query and retained projections keep their existing
 entry points.
 
-The CSV Host tests check cancellation and deadline failures at a validation
-checkpoint, and a publication refusal at the Worker Session limit.
-Releasing the one admitted Session allows a new Open. Two opt-in Host tests
-with a real confined CSV Worker verify that a changed file refuses Preview
-and Query, and that cancelling a running Query leaves the Session callable.
-To run them after building the CSV development Worker:
+CSV parser tests exercise cancellation and deadline failures at a validation
+checkpoint. The Host checks publication refusal at the Worker Session limit
+and recovery after releasing the one admitted Session. Two opt-in tests
+start a real confined CSV Worker. One changes the source after an initial
+Open and Preview, then checks that Session binding refuses new Preview and
+Query requests. The other cancels a running Query and checks that Preview
+remains callable. Run them after building the CSV development Worker.
 
 ```sh
 PRISENA_CSV_PROBE_WORKER=/absolute/path/to/prisena-default-worker \

@@ -5,13 +5,30 @@ use prisena_core::{FormatJobTarget, LocalSourceSelection, PrivateFormatPayload};
 use prisena_format_plugin_contract::grpc_wire::JobState;
 use prisena_format_plugin_contract::{WorkerJobSettingsV1, WorkerOpenReadPolicyV1};
 use prisena_format_plugin_host::FrozenHostJobPolicy;
-use prisena_plugin_harness::{HostedWorker, decode_frame, is_terminal, state, wait_for};
+use prisena_plugin_harness::{
+    HarnessError, HostedWorker, decode_frame, is_terminal, state, wait_for,
+};
 #[cfg(feature = "query")]
 use prisena_plugin_sdk::tabular_frame::QUERY_RUN_RESULT_SCHEMA;
 
+#[cfg(target_os = "macos")]
+use crate::host_query_tests::plugin_test_support::one_spawned_worker_at_a_time;
 #[cfg(feature = "query")]
 use crate::host_query_tests::plugin_test_support::rows;
 use crate::host_query_tests::plugin_test_support::{HostedPlugin, failure_code, fixture};
+
+fn decode_open_document(bytes: Vec<u8>) -> Result<OpenDocumentResultV1, HarnessError> {
+    let result: OpenDocumentResultV1 = serde_json::from_slice(&bytes)?;
+    result
+        .validate()
+        .map_err(|_| HarnessError::InvalidReply("CSV Open Document"))?;
+    Ok(result)
+}
+
+fn count_preview_rows(frame: Vec<u8>) -> Result<usize, HarnessError> {
+    let (_, _, decoded) = decode_frame(&frame);
+    Ok(decoded.iter().map(|batch| batch.num_rows()).sum())
+}
 
 fn open_sample(hosted: &HostedPlugin) -> (String, OpenDocumentResultV1) {
     let (session, open) = hosted
@@ -236,7 +253,7 @@ fn csv_publication_refusal_leaves_capacity_for_the_next_open() {
         let succeeded = hosted.wait_terminal(job);
         assert_eq!(state(&succeeded), JobState::Succeeded);
         hosted
-            .claim_terminal(job, |_| Ok(()))
+            .claim_terminal(job, |result| decode_open_document(result.private_result))
             .unwrap()
             .receipt
             .attachment
@@ -271,6 +288,7 @@ fn csv_reads_refuse_a_changed_file() {
 #[test]
 #[ignore = "requires a paired local CSV development Worker in PRISENA_CSV_PROBE_WORKER"]
 fn confined_csv_reads_refuse_a_changed_file() {
+    let _serial = one_spawned_worker_at_a_time();
     assert_changed_csv_is_refused(&start_confined_csv());
 }
 
@@ -295,6 +313,7 @@ fn start_confined_csv() -> HostedWorker {
 #[test]
 #[ignore = "requires a paired CSV development Worker with Query test controls"]
 fn confined_csv_cancel_preserves_the_open_session() {
+    let _serial = one_spawned_worker_at_a_time();
     let hosted = start_confined_csv();
     let (session, _) = hosted
         .open_file(
@@ -302,7 +321,7 @@ fn confined_csv_cancel_preserves_the_open_session() {
             "csv-cancel-open",
             &fixture("csv-standard-v1.csv"),
             b"{}",
-            Ok,
+            decode_open_document,
         )
         .unwrap();
     let job = hosted
@@ -331,14 +350,10 @@ fn confined_csv_cancel_preserves_the_open_session() {
             "csv.preview.v1",
             &session,
             br#"{"request":{},"offset":0,"limit":10}"#,
-            Ok,
+            count_preview_rows,
         )
         .unwrap();
-    let (_, _, decoded) = decode_frame(&preview);
-    assert_eq!(
-        decoded.iter().map(|batch| batch.num_rows()).sum::<usize>(),
-        2
-    );
+    assert_eq!(preview, 2);
     assert!(hosted.release_file(&session).unwrap());
     assert_eq!(hosted.workbench.ownership_snapshot().sessions, 0);
 }
@@ -354,17 +369,19 @@ fn assert_changed_csv_is_refused(hosted: &HostedWorker) {
     std::fs::write(&path, "id,name\n1,Ada\n").unwrap();
     let path = path.canonicalize().unwrap();
     let (session, _) = hosted
-        .open_file("csv.open.v1", "csv-changing", &path, b"{}", Ok)
+        .open_file(
+            "csv.open.v1",
+            "csv-changing",
+            &path,
+            b"{}",
+            decode_open_document,
+        )
         .unwrap();
     let request = br#"{"request":{},"offset":0,"limit":10}"#;
-    let frame = hosted
-        .live_read("csv.preview.v1", &session, request, Ok)
+    let rows = hosted
+        .live_read("csv.preview.v1", &session, request, count_preview_rows)
         .unwrap();
-    let (_, _, decoded) = decode_frame(&frame);
-    assert_eq!(
-        decoded.iter().map(|batch| batch.num_rows()).sum::<usize>(),
-        1
-    );
+    assert_eq!(rows, 1);
 
     std::fs::write(&path, "id,name\n1,Ada\n2,Grace\n").unwrap();
     let preview = hosted

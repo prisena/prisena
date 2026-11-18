@@ -13,6 +13,8 @@ pub(crate) use super::operation_conformance::{Driver, case, claim, outline, page
 pub(crate) use super::operation_conformance::{query_count, query_value, single_count};
 #[cfg(feature = "query")]
 pub(crate) use super::run_evidence_segment;
+#[cfg(all(target_os = "macos", feature = "plugin-csv"))]
+pub(crate) use super::spawned_worker::one_spawned_worker_at_a_time;
 pub(crate) use super::{
     HostedPlugin, RECORDED_MODIFIED_MILLIS, demo_fixture, failure_code, fixture, rows,
 };
