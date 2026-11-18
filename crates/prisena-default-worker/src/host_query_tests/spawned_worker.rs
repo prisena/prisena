@@ -130,7 +130,7 @@ pub(super) fn set_diagnostic_capture(
     prisena_format_plugin_host::set_worker_diagnostic_capture(owner, generation, revision)
 }
 
-pub(super) fn one_spawned_worker_at_a_time() -> MutexGuard<'static, ()> {
+pub(crate) fn one_spawned_worker_at_a_time() -> MutexGuard<'static, ()> {
     SPAWNED.lock().unwrap_or_else(PoisonError::into_inner)
 }
 

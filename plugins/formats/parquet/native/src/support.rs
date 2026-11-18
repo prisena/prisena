@@ -8,7 +8,6 @@
 //! the SDK's; the pages themselves are built in `document.rs`.
 
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
 
 #[cfg(feature = "generate")]
 use prisena_format_plugin_contract::InspectionTargetKindV1;
@@ -25,6 +24,8 @@ use prisena_parquet::{
 };
 use prisena_plugin_sdk::document_support::{RowsWindow, encode_rows_frame};
 
+use prisena_plugin_sdk::operation_scope::OpenDeadline;
+
 use crate::document::row_group_descriptor;
 
 const MIB: u64 = 1024 * 1024;
@@ -37,8 +38,7 @@ pub(crate) const PARQUET_FILE: InspectionTargetKindV1 =
 
 pub(crate) struct WorkerCaptureControl {
     context: JobExecutionContext,
-    started: Instant,
-    deadline: Duration,
+    deadline: OpenDeadline,
     maximum_source_bytes: u64,
     retained_headroom: u64,
     admitted: std::sync::atomic::AtomicU64,
@@ -49,13 +49,12 @@ pub(crate) struct WorkerCaptureControl {
 impl WorkerCaptureControl {
     pub(crate) fn new(
         context: JobExecutionContext,
-        deadline: Duration,
+        deadline: OpenDeadline,
         maximum_source_bytes: u64,
         retained_headroom: u64,
     ) -> Self {
         Self {
             context,
-            started: Instant::now(),
             deadline,
             maximum_source_bytes,
             retained_headroom,
@@ -66,12 +65,7 @@ impl WorkerCaptureControl {
     }
 
     fn check(&self) -> Result<(), AdapterFailure> {
-        self.context.check_cancelled()?;
-        if self.started.elapsed() >= self.deadline {
-            Err(AdapterFailure::new("openDeadlineExceeded", "open"))
-        } else {
-            Ok(())
-        }
+        self.deadline.check(&self.context)
     }
 
     fn retain_failure(&self, result: Result<(), AdapterFailure>) -> Result<(), String> {

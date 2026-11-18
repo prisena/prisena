@@ -34,6 +34,7 @@ pub mod local_context;
 pub mod local_source;
 pub mod local_table;
 pub mod metadata_table;
+pub mod operation_scope;
 pub mod plugin;
 pub mod plugin_support;
 pub mod query_funding;

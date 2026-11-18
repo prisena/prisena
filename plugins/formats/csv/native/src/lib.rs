@@ -34,7 +34,7 @@
 use std::fmt;
 use std::io::BufReader;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use async_trait::async_trait;
 use datafusion::arrow::datatypes::{DataType, Field, Schema, SchemaRef};
@@ -71,6 +71,7 @@ use prisena_plugin_sdk::document_support::{
     encode_open_document, encode_rows_frame, operation_of, query_columns,
 };
 use prisena_plugin_sdk::local_source::LocalSource;
+use prisena_plugin_sdk::operation_scope::{LiveReadScope, OpenScope};
 use prisena_plugin_sdk::plugin::PluginSessions;
 use prisena_plugin_sdk::plugin_support::{decode, query_revision, source_access_failure};
 use prisena_plugin_sdk::session_admission::SessionAdmission;
@@ -89,9 +90,6 @@ const FORMAT: &str = "csv";
 const MIB: u64 = 1024 * 1024;
 /// Rows the Arrow CSV reader decodes per batch.
 const READ_BATCH_ROWS: usize = 1_024;
-/// Visitor outcomes that end the validating scan early.
-const CANCELED: &str = "canceled";
-const DEADLINE: &str = "deadline";
 
 /// Which `csv-standard-v1` rule a validation message names, as a bounded
 /// failure subject; the message itself is not a wire identifier.
@@ -238,13 +236,13 @@ struct ParsedCsv {
 }
 
 /// Validate the captured bytes under `csv-standard-v1` and infer every
-/// column's type. `checkpoint` runs every 4,096 records and may stop the
-/// scan with [`CANCELED`] or [`DEADLINE`].
+/// column's type. `checkpoint` checks cancellation and the Open deadline
+/// every 4,096 records.
 fn parse_csv(
     bytes: &[u8],
     preferred: Option<u8>,
     budget: &CsvOpenBudget,
-    checkpoint: &mut dyn FnMut() -> Result<(), &'static str>,
+    checkpoint: &mut dyn FnMut() -> Result<(), AdapterFailure>,
 ) -> Result<ParsedCsv, AdapterFailure> {
     let (offset, bom) = csv_bom(bytes.get(..4).unwrap_or(bytes)).map_err(|_| {
         AdapterFailure::new("csvContractViolation", "encoding")
@@ -256,19 +254,19 @@ fn parse_csv(
     // validating scan below, which reports it.
     let header = read_header(body, dialect).unwrap_or_default();
     let mut inference = CsvTypeInference::new(&header);
+    let mut interruption = None;
     let staged =
         inspect_csv_reader_with(body, bytes.len() as u64, bom, budget, dialect, |record| {
-            if inference.records() % 4_096 == 4_095 {
-                checkpoint().map_err(str::to_owned)?;
+            if inference.records() % 4_096 == 4_095
+                && let Err(failure) = checkpoint()
+            {
+                interruption = Some(failure);
+                return Err("CSV validation interrupted".into());
             }
             inference.observe(record.iter());
             Ok(())
         })
-        .map_err(|message| match message.as_str() {
-            CANCELED => AdapterFailure::canceled(),
-            DEADLINE => AdapterFailure::new("openDeadlineExceeded", "open"),
-            message => csv_validation_failure(message),
-        })?;
+        .map_err(|message| interruption.unwrap_or_else(|| csv_validation_failure(&message)))?;
     Ok(ParsedCsv {
         dialect,
         overview: staged.subject.overview().clone(),
@@ -727,109 +725,80 @@ impl CsvFunctions for CsvAdapter {
             .map_err(source_access_failure)?;
         let budget =
             resolve_open_budget(request.open_budget, job.read_policy.session_retained_mib)?;
-        let session_id = format!("session-{}", job.job_id);
-        let window_id = job
-            .owner
-            .window_id
-            .clone()
-            .ok_or_else(|| AdapterFailure::new("missingOwner", "window"))?;
-        let started = Instant::now();
-        let deadline = Duration::from_secs(job.read_policy.open_deadline_seconds);
-        let deadline_at = started
-            .checked_add(deadline)
-            .ok_or_else(|| AdapterFailure::new("invalidReadPolicy", "deadline"))?;
-        context.check_cancelled()?;
-        context.report_progress("capture", 0, None);
-        let local = LocalSource::observe(&file)?;
-        context.report_timing(WorkerTimingStage::OpenSource, source_started.elapsed());
+        let open = OpenScope::for_job(&job, &context)?;
+        let deadline = open.deadline()?;
+        open.begin_capture()?;
+        let local = open.measure(WorkerTimingStage::OpenSource, source_started, || {
+            LocalSource::observe(&file)
+        })?;
         if local.stamp().bytes > budget.source_bytes {
             return Err(AdapterFailure::new("openSourceByteLimit", "csv"));
         }
-        let read_started = Instant::now();
-        let bytes = local.capture(&context, deadline_at)?;
-        context.report_timing(WorkerTimingStage::OpenRead, read_started.elapsed());
-        context.report_progress("validate", 0, None);
-        let preferred = local
-            .path()
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("tsv"))
-            .then_some(b'\t');
+        let bytes = open.capture_local(&local, deadline)?;
         let ParsedCsv {
             dialect,
             overview,
             columns,
-        } = parse_csv(&bytes, preferred, &budget, &mut || {
-            if context.is_cancelled() {
-                Err(CANCELED)
-            } else if started.elapsed() >= deadline {
-                Err(DEADLINE)
-            } else {
-                Ok(())
-            }
+        } = open.validate_capture(&local, || {
+            let preferred = local
+                .path()
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("tsv"))
+                .then_some(b'\t');
+            parse_csv(&bytes, preferred, &budget, &mut || {
+                open.checkpoint(deadline)
+            })
         })?;
-        context.check_cancelled()?;
-        local.ensure_unchanged()?;
         // CSV has no Parquet metadata decode or Page structure capture phase.
-        let document_started = Instant::now();
-        let revision = local.source_revision();
-        let path = local.path();
-        let source_name = path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| path.display().to_string());
-        let warnings = open_warnings(&overview, dialect, &columns);
-        let schema = inferred_schema(&columns);
-        let document_overview = DocumentOverviewV1 {
-            session_id: session_id.clone(),
-            source_name,
-            source_path: path.display().to_string(),
-            source_revision: revision.clone(),
-            file_size: Some(local.stamp().bytes),
-            modified_at: Some(modified_at(&local)),
-            warnings: warnings.clone(),
-            query_columns: query_columns(&schema),
-            query_tables: Vec::new(),
-            query_catalog: None,
-        };
-        let session = CsvSession {
-            source_reference: source.source_reference().to_owned(),
-            schema,
-            query_revision: query_revision(&revision),
-            source_revision: revision,
-            source: local,
-            dialect,
-            rows: overview.row_count,
-            columns,
-        };
-        let private_result = encode_open_document(
-            document_overview.clone(),
-            open_document(OpenFacts {
-                overview: &document_overview,
-                session: &session,
-                bom: overview.bom,
-                record_ending: overview.record_ending,
-                warnings: &warnings,
-            }),
-        )?;
-        context.report_timing(WorkerTimingStage::OpenDocument, document_started.elapsed());
+        let (session, private_result) =
+            open.measure(WorkerTimingStage::OpenDocument, Instant::now(), || {
+                let revision = local.source_revision();
+                let path = local.path();
+                let source_name = path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| path.display().to_string());
+                let warnings = open_warnings(&overview, dialect, &columns);
+                let schema = inferred_schema(&columns);
+                let document_overview = DocumentOverviewV1 {
+                    session_id: open.session_id().to_owned(),
+                    source_name,
+                    source_path: path.display().to_string(),
+                    source_revision: revision.clone(),
+                    file_size: Some(local.stamp().bytes),
+                    modified_at: Some(modified_at(&local)),
+                    warnings: warnings.clone(),
+                    query_columns: query_columns(&schema),
+                    query_tables: Vec::new(),
+                    query_catalog: None,
+                };
+                let session = CsvSession {
+                    source_reference: source.source_reference().to_owned(),
+                    schema,
+                    query_revision: query_revision(&revision),
+                    source_revision: revision,
+                    source: local,
+                    dialect,
+                    rows: overview.row_count,
+                    columns,
+                };
+                let private_result = encode_open_document(
+                    document_overview.clone(),
+                    open_document(OpenFacts {
+                        overview: &document_overview,
+                        session: &session,
+                        bom: overview.bom,
+                        record_ending: overview.record_ending,
+                        warnings: &warnings,
+                    }),
+                )?;
+                Ok((session, private_result))
+            })?;
         let retained_bytes = retained_bytes(&session);
         if retained_bytes > budget.subject_retained_bytes {
             return Err(AdapterFailure::new("sessionRetentionLimit", "csv"));
         }
-        self.sessions.publish(
-            &session_id,
-            &window_id,
-            retained_bytes,
-            job.read_policy,
-            session,
-        )?;
-        context.report_progress("publish", 1, Some(1));
-        Ok(AdapterResult {
-            private_result: private_result.into(),
-            published_session_id: Some(session_id),
-            query_run: None,
-            generation_result: None,
-        })
+        open.publish(&self.sessions, retained_bytes, session, private_result)
     }
 
     /// `csv.preview`: one bounded window of the file's rows, decoded by the
@@ -850,7 +819,7 @@ impl CsvFunctions for CsvAdapter {
             job.source.as_ref(),
             "csv-preview",
         )?;
-        context.authorize_read_attempt()?;
+        let read = LiveReadScope::start(&context)?;
         let (schema, projection) = session.window_schema();
         let offset = window.offset.min(session.rows);
         let reader = datafusion::arrow::csv::ReaderBuilder::new(Arc::clone(&session.schema))
@@ -868,7 +837,7 @@ impl CsvFunctions for CsvAdapter {
             if remaining == 0 {
                 break;
             }
-            context.check_cancelled()?;
+            read.checkpoint()?;
             // A decode failure over a changed object is the change.
             let batch = batch.map_err(|_| {
                 session
@@ -887,9 +856,7 @@ impl CsvFunctions for CsvAdapter {
             remaining -= take;
             skip = 0;
         }
-        context.admit_read_completion()?;
-        session.source.ensure_unchanged()?;
-        context.check_cancelled()?;
+        read.complete(|| session.source.ensure_unchanged())?;
         let warnings = if session.columns.len() > MAX_ROWS_COLUMNS {
             vec![format!(
                 "This window carries the first {MAX_ROWS_COLUMNS} of {} columns.",
@@ -1079,6 +1046,26 @@ impl PluginSessions for CsvAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn csv_validation_preserves_the_open_checkpoint_failure() {
+        let mut content = b"key\n".to_vec();
+        content.extend_from_slice(&b"value\n".repeat(4096));
+        for expected in [
+            AdapterFailure::canceled(),
+            AdapterFailure::new("openDeadlineExceeded", "open"),
+        ] {
+            let failure = parse_csv(&content, None, &CsvOpenBudget::default(), &mut || {
+                Err(expected.clone())
+            })
+            .err()
+            .expect("the validation checkpoint must stop the scan");
+            assert_eq!(
+                (failure.code, failure.subject),
+                (expected.code, expected.subject)
+            );
+        }
+    }
 
     #[test]
     fn malformed_csv_preserves_the_selected_leaf_explanation() {

@@ -16,6 +16,14 @@ interfaces are still experimental.
   startup and Retry. Adapter-only rebuilds can recover a failed development
   Worker with the same build identity and catalog.
 
+- Share Avro Open Session publication and Document timing through the SDK.
+
+- Share ORC Open Session publication and Document timing through the SDK.
+
+- Use the SDK Open scope for Parquet capture and Session publication.
+
+- Share CSV Open and Preview lifecycle steps through the plugin SDK.
+
 - Document the resource accounting guarantees of the four local table
   plugins and the criteria for a possible Delta retained projection pilot.
 

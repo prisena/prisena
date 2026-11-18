@@ -123,7 +123,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | all nine plugins migrated and verified on macOS |
 | B4a | Per-plugin gate | none | B3 pilot | implemented and verified on macOS |
 | B4b | Development Worker restart with the same admitted catalog | Host lifecycle | A5, B2 | confined and paired App Retry verified. Integration in progress |
-| C1 | SDK operation scopes, adopted by CSV and Parquet | SDK interface | A6, B3 through Parquet, B4a | planned |
+| C1 | SDK operation scopes, adopted by CSV and Parquet | SDK interface | A6, B3 through Parquet, B4a | Complete. Four Open adopters and scoped fence checks |
 | C2a | Study the trade-offs of resource accounting tiers | documents | — | audit and pilot criteria recorded |
 | C2b | One Delta retained projection pilot | to be decided | C2a, D7 | deferred |
 | C3 | Author guide and contract links | documents | A6, B4b, C1 | planned |
@@ -1397,6 +1397,95 @@ authorization and completion. CSV and Parquet adopt it; ORC and Avro follow.
 Acceptance: conformance and Host-path tests are unchanged, re-recorded
 Browser Mock payloads differ only in timings, and the adapters' direct
 `JobExecutionContext` calls fall.
+
+
+CSV is the first adopter. `OpenScope` owns the Window and Session id, the
+deadline, timing, the capture and validation progress events, the final
+cancellation and Revision check, and publication under the frozen Session
+policy. The adapter still resolves the source, chooses its parser and budgets,
+and builds the Document. `LiveReadScope` owns authorization and completion
+of the Preview read. The adapter binds it to the Session and supplies the
+final Revision check. Query and retained projections keep their existing
+entry points.
+
+CSV parser tests exercise cancellation and deadline failures at a validation
+checkpoint. The Host checks publication refusal at the Worker Session limit
+and recovery after releasing the one admitted Session. Two opt-in tests
+start a real confined CSV Worker. One changes the source after an initial
+Open and Preview, then checks that Session binding refuses new Preview and
+Query requests. The other cancels a running Query and checks that Preview
+remains callable. Run them after building the CSV development Worker.
+
+```sh
+PRISENA_CSV_PROBE_WORKER=/absolute/path/to/prisena-default-worker \
+  cargo test --locked -p prisena-default-worker --lib --no-default-features \
+  --features plugin-csv,query,query-test-controls confined_csv_ -- \
+  --ignored --test-threads=1
+```
+
+At `69f6eafb9` the matching native CLI also opened the CSV fixture, projected
+its Schema and sampled both rows. Re-recording the Browser Mock yielded
+eight byte-identical files. The collected Query evidence and envelope
+differed in timing values, their rendered text and derived byte counts.
+The diff retained the original recordings. The other adopters and their
+checks follow in their own changes.
+
+Parquet is the second Open adopter. It shares the owner, Session id,
+capture start, deadline, Document timing and publication with CSV.
+Parquet's capture keeps its own descriptor witness, per-read authorization,
+byte accounting and Row Group progress. It verifies the final Revision
+before the Document stage. Parquet's range-based Preview and page reads
+continue through its bounded reader.
+
+At `c92b5d44d`, the scoped gate passed all four Parquet Worker selections,
+the native crate's feature modes and SDK checks. The paired macOS Worker
+`8782ee05d8c3adb3ff6c9b446f2b6fe836ddf0f48434533b5e793f424547761e`
+passed the confined Document/Preview/Query and Open/Query timing probes.
+Fresh recaptures from the base `7afb2c26e` and the candidate used the same
+recorder and selection. Of 100 files, 94 matched byte for byte. The six
+remaining files differed in sample timings, rendered plan timing, the
+associated byte lengths and a generated partial-Job handle. The two
+relocated failure sites retain their reviewed classifications.
+
+ORC uses the Open scope for Session identity, Document timing and
+publication. The Session id is assigned with the owner before capture.
+The ORC adapter checks Revision before interpreting the capture outcome
+and checks cancellation, Revision and deadline again after Document
+encoding. The checked capture and format-specific read gates keep that
+order.
+
+At `be67d2351` the four ORC Worker selections and strict checks passed.
+The macOS Worker `89c65d65aa497be5f784dcb2dc5ac5ddac07b9985111c8eaa5a452c944498afb`
+passed the confined corrupt Open and out-of-scope Stream checks. The
+matching CLI opened the inspection fixture, projected Schema, read two
+Preview rows and counted four rows in SQL. Fresh recordings from
+`67c0c7318` and the candidate matched 42 of 43 files byte for byte.
+The remaining Query evidence differences were timing and the resulting
+printed plan byte lengths.
+
+Avro shares the Open scope for Session identity, Document timing and
+publication. It derives the Session id with the owner. OCF capture and
+checked Arrow schema construction still precede Document encoding.
+Read-completion admission, final Revision and the Avro deadline follow
+encoding in that order.
+
+At `04a225fe3` the four Avro Worker selections and strict checks passed.
+The macOS Worker `14ceab4985752b0ed9d219c5d9a8c890a3fd2416b752233b44196a63ca716979`
+passed the confined truncated Header and out-of-scope Block cases. The
+matching CLI opened the OCF sample, projected the Header, read two Preview
+rows and counted three rows in SQL. Fresh recordings from `40f007896` and
+the candidate matched 20 of 21 files byte for byte. The remaining Query
+evidence differed in timing and its printed plan lengths.
+
+The final scope regression at `cfaf6a8a9` uses Jobs and real bound
+descriptors issued by the Worker runtime. A test adapter pauses after source
+I/O and observes each SDK scope's return before the runtime settles the Job.
+Cancelling Open during validation prevents publication. Cancelling a
+LiveRead after its read prevents completion before the Revision callback.
+Changing the file after the same read lets the callback run and returns
+`sourceChanged`. Each case is terminal with no attached Session or fetched
+result after cleanup. The regression passed all four CSV Worker selections.
+[Scope boundary regression](../plugins/formats/csv/native/host_tests/scopes.rs)
 
 ### C2: resource accounting tiers
 
