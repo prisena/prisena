@@ -122,7 +122,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | B2 | `prisena-plugin` command line and `bun run plugin` | none | B1, A4 | implemented and verified through confined Workers |
 | B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | all nine plugins migrated and verified on macOS |
 | B4a | Per-plugin gate | none | B3 pilot | implemented and verified on macOS |
-| B4b | Development Worker restart with the same admitted catalog | Host lifecycle | A5, B2 | confined Retry and all four compatibility refusals verified. Native window checks in progress |
+| B4b | Development Worker restart with the same admitted catalog | Host lifecycle | A5, B2 | confined and paired App Retry verified. Integration in progress |
 | C1 | SDK operation scopes, adopted by CSV and Parquet | SDK interface | A6, B3 through Parquet, B4a | planned |
 | C2a | Study the trade-offs of resource accounting tiers | documents | — | audit and pilot criteria recorded |
 | C2b | One Delta retained projection pilot | to be decided | C2a, D7 | deferred |
@@ -1351,10 +1351,39 @@ CSV and Parquet. The paired Host SHA-256 was
 `4ecb1fa240cea8ce56879cb3655fa409ab4ca63fd9951d620c10cfed80306c41`
 and the signed Worker SHA-256 was
 `7ff9036255c2a1ae23ae08f2defc28c3173de5ddc5793dc7c1af7864bae68c1d`.
-That startup confirms discovery. The 38-selection Worker matrix, Host and
-Runtime tests and strict checks, 119 Tauri tests, 2,531 frontend tests, wire
-generation and frontend selection gates also passed. #1011 still requires
-the paired App's multi-Window Retry, appearance and minimum-size checks.
+The 38-selection Worker matrix, Host and Runtime tests and strict checks,
+119 Tauri tests, 2,531 frontend tests, wire generation and frontend
+selection gates also passed.
+
+On the same Mac, the paired App opened the single-column CSV in two
+owning Windows and held a Query in the first. The second Window also
+retained the Parquet demo. After replacing the local executable and
+ending CSV PID 95165, both CSV Files displayed the lost Session banner
+and the running Query failed with the Worker-stopped explanation.
+Retry moved CSV from epoch 1 to epoch 3, PID 97230. The old Files
+required explicit Reopen and the old Run stayed failed. The pinned
+Worker Log still displayed Attempt 1 and signal 9. Reopening CSV in the
+first Window returned the rebuilt warning. The second Window fetched
+all 12 Parquet Row Groups from its original Session, epoch 2 and PID 95926.
+
+A subsequent Retry with the Build Identity variant refused it in the
+same App. Workbench displayed `workerIdentityMismatch` with worker
+`9d0a87639271bbb0` and host `6245bb5a3358502f`, required repair and
+showed no current CSV epoch. Parquet remained Ready on epoch 2.
+The normal paired App also displayed the original Parquet Document
+under Light, Dark and System appearance.
+
+The minimum-size fixture used source `e032316d5` and one temporary
+change to the native window's initial size in `editor_windows.rs`,
+reusing the production 400×270 point minimum. The source was restored
+after building. The signed Host SHA-256 was
+`38e169884f03664c71d93679566161e75b8f605e3d29197d702143f1589cd65d`
+and the Worker matched the signed baseline above. Each appearance
+produced an 800×540 Retina screenshot with the real Workbench. Tab
+scrolled the offscreen Retry action into view in System, Light and Dark.
+The smallest Dark window opened the failed epoch's Worker Log, showed
+Attempt 1 and signal 9, then successfully ran Retry and showed the
+new Ready epoch and Reopen.
 
 ## Stage C: a lighter operation
 
