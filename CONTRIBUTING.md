@@ -1,7 +1,7 @@
 # Contributing
 
 Thank you for improving Prisena. The repository is a macOS data engineering
-application under development. Parquet is the only supported format. There is
+application under development. Parquet is the product format. There is
 no supported public release yet, and changes should still be reproducible,
 reviewable, and explicit about evidence.
 
@@ -12,6 +12,8 @@ Before making a change, read:
 - [Architecture](docs/ARCHITECTURE.md) for runtime contracts;
 - [Building Prisena](docs/BUILD.md) for commands, selection, and the build
   identity;
+- [Plugin authoring](docs/PLUGIN_AUTHORING.md) for the CSV walkthrough,
+  native CLI and test loop.
 - [Local Acceptance](docs/LOCAL_ACCEPTANCE.md) for the native smoke workflow;
 - [Agent Guide](AGENTS.md) when using a coding agent;
 - [Security Policy](SECURITY.md) for capability and release constraints.

@@ -949,3 +949,26 @@ extra native dependency is introduced. The crate introduction now describes
 the local development selection without its obsolete metadata-only wording.
 Native-free test/strict and the affected integrated checks must pass on the new
 source; no result is inferred from the feature annotations.
+
+## Plugin guide qualification checkpoint
+
+This checkpoint preserves the source and acceptance notes from the shared plugin guide. Dated records describe their named revisions and cohorts.
+
+**Local DuckDB development:** [ADR-0218](decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md)
+accepts the exact dependency/private bridges and native C++ coverage exception
+only for the final qualified `duckdb-development` cohort `cf2f1997b94702d893e80ba73150305c37620d65`.
+The [verification record](research/duckdb-local-readonly-development-verification-20261027.md) separates signed ARM rows at `5f7b5c47`,
+current integrated automation at `cf2f1997`, final gates and older metadata.
+User SQL stays in DataFusion; Open publishes the complete bounded eligible
+catalog, including present-empty, and selected-table Preview shares the same
+admitted base-table identities. Views/generated or unsupported whole tables
+remain metadata. Source drain, runtime/provider Drop before encoding, the
+canonical original `retained_value_owner`, actual managed payments and Job zero
+checks remain mandatory; escaped controlled values retain their original debit
+and fault the real account. No second retirement hook or invented allowance is
+introduced. The native C++ decoder/catalog/execution/errors/chunks are outside
+P/W under this explicit exception, not funded by a guessed scan allowance.
+Native heap/RSS/read volume and hard native-call deadlines stay unmeasured.
+All other readers keep their full funding requirements. Parquet remains the
+default; no DuckDB writes, Generate, remote sources or arbitrary native SQL.
+Recording/consumer publication is a separate presentation slice.

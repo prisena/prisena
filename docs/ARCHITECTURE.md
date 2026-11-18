@@ -4,15 +4,14 @@
 > local filesystem scope of `main`. Sections describing remote sources, stages,
 > build selections or acceptance are historical records of the paused branch.
 
-This page describes the current architecture as of 2026-09-28. Prisena is a
-macOS data engineering application under development. The
+Prisena is a macOS data engineering application under development. This
+page maps the current local filesystem architecture. The
 [default build](../build-configs/default.json) selects the full `parquet`
 plugin for inspection, read-only SQL and Parquet test-data generation.
 [ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 replaced the earlier multi-format V1/V2 plugin split, receipts and per-plugin
 packages with one format-generic plugin path, a single Worker binary and
-build-identity admission; `docs/SIMPLIFICATION_PLAN.md` is the execution plan
-and status ledger (P0–P7 merged; P8, governance, is the final phase).
+build-identity admission; the [simplification ledger](SIMPLIFICATION_PLAN.md) records the P0–P8 migration.
 [Product Map](PRODUCT_MAP.md) defines the supported workflow.
 
 Earlier redirects, superseded static-kernel diagrams, the V1/V2 plugin split
@@ -21,19 +20,47 @@ in the [pre-consolidation archive](research/architecture-pre-sdk-consolidation-2
 and the archive branch `archive/v1-formats-20260926`. They are not an
 alternative execution path.
 
-## Current table implementation and evidence
-
-The finite ordinary Delta/Iceberg local read-only source has scoped native
-verification at f985, including actual Some Preview/physical callbacks.
-Original Task/P/C/W, held-source/final fences and source-free encoded-result
-ownership remain distinct. The [current table ledger](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27)
-records the explicit cross-source compiler checks, original 661 component reuse,
-new f985 App/Worker and confined tests, and the [native workflow](research/delta-iceberg-local-read-only-native-verification-20261027.md).
-The full feature matrix passes by explicit 4d6/0bf source composition; final
-PR review/publication remains pending. Dated source checkpoints
-below retain their original uncompiled/metadata-only status as history.
-
 ## Composition and ownership
+
+```mermaid
+flowchart TB
+  Workbench["React Workbench"] -->|"commands, Job Channel and checked replies"| Shell["Tauri shell"]
+  Shell --> Core["Core Workbench and Format Plugin Host"]
+  Core -->|"source authority, startup Hello, Job transport"| Runtime["Worker process and runtime"]
+  Runtime -->|"declared operation, Job and policy"| Adapter["Selected native adapter"]
+  Adapter -->|"Sessions, payloads and common scopes"| SDK["Plugin SDK"]
+  Adapter -->|"checked parsing and reads"| Leaf["Format leaf crates"]
+```
+
+Every selected plugin is compiled into the single `prisena-default-worker`
+binary behind its own `plugin-<id>` Cargo feature; the Host spawns one
+application-wide, lazily started process per plugin with `--plugin <id>`. All
+owning Windows share that plugin's process; a plugin's scheduling, retained
+native state and resource limits remain its own. There is no per-plugin
+package or artifact tree, no application-wide task scheduler, and no runtime
+plugin installation.
+
+| Component | Owns | Boundary |
+| --- | --- | --- |
+| Tauri shell (`src-tauri`) | Native Windows, local pickers, Finder actions and application lifecycle | No format parser, Query engine, writer or format-specific command surface |
+| Native Workbench Host (`prisena-core`) | Window and Workspace registries, Settings, local discovery and opaque Session, Job and output bindings | Engine-free; does not hold format arenas or decode private evidence into a universal structure model |
+| Format Plugin contract and host | Common messages, the build identity, process supervision, epochs, routing and failure fences | No per-plugin package or in-process format fallback |
+| Worker runtime | Bounded scheduling, authority checks, cancellation/drain, result transfer and Session release | Common lifecycle without format semantics |
+| Plugin SDK | Session stores, Open and LiveRead scopes, bounded payload helpers | Libraries called by adapters inside the Worker |
+| Format leaf crates | Format parsing, checked readers and bounded evidence | Receive their inputs from the adapter |
+| Plugin native adapter | Format arena, source/revision checks, the Inspection Document it publishes, Query provider and selected writer behavior | Private implementation inside that plugin's Worker process |
+| Workbench frontend | Tabs, layout, focus, Tools, request correlation, the one typed Document state and renderer, and the shared Run page | One owner Workspace reducer; Editor Windows project the same owner; no shared file names a plugin's page, scope or evidence type |
+| Plugin frontend (optional) | Renderers of the plugin's own `custom` block kinds and its SQL defaults | Renderers keep React state and read only through the Session's scoped `project`/`rows`/`openLink`; no Workbench state, action, route or Run page |
+
+The common frontend renders in a shared environment. Independent backend
+processes do not imply frontend process isolation or hostile-code isolation;
+each Worker process confines itself with a Seatbelt profile (ADR-0167), the
+frontend does not. Local presentation error boundaries contain File/Tool/Run
+failures.
+The [plugin guide](PLUGINS.md) states the exact declaration, adapter,
+Document, frontend and native lifecycle contracts.
+
+### Format-specific implementations and evidence
 
 The intermediate Paimon development plugin uses its bounded leaf, the SDK's
 descriptor-relative `TableInputCapture` and covered Session publication. Open
@@ -155,47 +182,17 @@ are tracked in [#724](https://github.com/prisena/prisena/pull/724). The release 
 is distinct from the earlier test-unit allocator witnesses and grants no rows.
 Registration, wire, default-product selection and source/network permissions stay unchanged.
 
-```mermaid
-flowchart TB
-  Manifests["plugins/formats/*/plugin.json"] --> Generator["scripts/format-plugins.ts"]
-  Config["build-configs/<name>.json"] --> Selection["Vite defines + Cargo features"]
-  Generator --> UI["React Workbench + selected plugin frontends"]
-  Selection --> UI
-  Generator --> WorkerBin["prisena-default-worker (one binary, every selected plugin)"]
-  Selection --> WorkerBin
-  UI -->|"Window-owned commands and safe projections"| Host["Tauri shell + engine-free native Host"]
-  Host -->|"--describe once, build-identity Hello per process"| WorkerBin
-  WorkerBin -->|"--plugin parquet"| A["parquet plugin Worker process"]
-  WorkerBin -.->|"development selection"| B["csv plugin Worker process"]
-  A --> Reads["Authorized source reads / read-only Query"]
-  A --> Writes["Create-only generated output"]
-```
+## Current table implementation and evidence
 
-Every selected plugin is compiled into the single `prisena-default-worker`
-binary behind its own `plugin-<id>` Cargo feature; the Host spawns one
-application-wide, lazily started process per plugin with `--plugin <id>`. All
-owning Windows share that plugin's process; a plugin's scheduling, retained
-native state and resource limits remain its own. There is no per-plugin
-package or artifact tree, no application-wide task scheduler, and no runtime
-plugin installation.
-
-| Component | Owns | Boundary |
-| --- | --- | --- |
-| Tauri shell (`src-tauri`) | Native Windows, pickers, secure credential sheets, Finder actions and application lifecycle | No format parser, Query engine, writer or format-specific command surface |
-| Native Workbench Host (`prisena-core`) | Window/Workspace registries, Connections, Settings, discovery and opaque Session/Job/output bindings | Engine-free; does not hold format arenas or decode private evidence into a universal structure model |
-| Format Plugin contract and host | Common messages, the build identity, process supervision, epochs, routing and failure fences | No per-plugin package or in-process format fallback |
-| Worker runtime | Bounded scheduling, authority checks, cancellation/drain, result transfer and Session release | Common lifecycle without format semantics |
-| Plugin native adapter | Format arena, source/revision checks, the Inspection Document it publishes, Query provider and selected writer behavior | Private implementation inside that plugin's Worker process |
-| Workbench frontend | Tabs, layout, focus, Tools, request correlation, the one typed Document state and renderer, and the shared Run page | One owner Workspace reducer; Editor Windows project the same owner; no shared file names a plugin's page, scope or evidence type |
-| Plugin frontend (optional) | Renderers of the plugin's own `custom` block kinds and its SQL defaults | Renderers keep React state and read only through the Session's scoped `project`/`rows`/`openLink`; no Workbench state, action, route or Run page |
-
-The common frontend renders in a shared environment. Independent backend
-processes do not imply frontend process isolation or hostile-code isolation;
-each Worker process confines itself with a Seatbelt profile (ADR-0167), the
-frontend does not. Local presentation error boundaries contain File/Tool/Run
-failures.
-The [plugin guide](PLUGINS.md) states the exact declaration, adapter,
-Document, frontend and native lifecycle contracts.
+The finite ordinary Delta/Iceberg local read-only source has scoped native
+verification at f985, including actual Some Preview/physical callbacks.
+Original Task/P/C/W, held-source/final fences and source-free encoded-result
+ownership remain distinct. The [current table ledger](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27)
+records the explicit cross-source compiler checks, original 661 component reuse,
+new f985 App/Worker and confined tests, and the [native workflow](research/delta-iceberg-local-read-only-native-verification-20261027.md).
+The full feature matrix passes by explicit 4d6/0bf source composition; final
+PR review/publication remains pending. Dated source checkpoints
+below retain their original uncompiled/metadata-only status as history.
 
 ## Plugins and the authoring SDK
 
@@ -319,7 +316,7 @@ legacy reader/schema/decompressor constructors are outside its production
 path. Exact messages and measured tail facts form the checked row binding;
 its cached schema and source-neutral reader supply incremental Preview and
 fresh DataFusion scans. The SDK closes and drains each Query's blocking
-producers before the final Revision fence. [The plugin guide](PLUGINS.md#what-a-plugin-is)
+producers before the final Revision fence. [The ORC and Avro adapter record](FORMAT_REINTRODUCTION_PLAN.md#plugin-guide-adapter-and-reader-checkpoints)
 states the separate capture/scan allowances and supported mappings. A retained
 source hold uses `LocalSource::retained_bytes` for inline/path/descriptor-Arc
 storage; this conservative count may overcount shared descriptors and excludes
@@ -363,7 +360,7 @@ fails on the scan ceiling. Both use delivered readers with source/authority
 fences. SDK blocking producers reserve Query working components and drain before
 the final Revision check. Block detail reads bounded stored/decoded components
 and publishes 16 KiB byte windows in separate coordinate spaces, without record
-positions or Session decoded caches. [The plugin guide](PLUGINS.md#what-a-plugin-is)
+positions or Session decoded caches. [The ORC and Avro adapter record](FORMAT_REINTRODUCTION_PLAN.md#plugin-guide-adapter-and-reader-checkpoints)
 owns its exact source, schema, codec, batch and result ceilings.
 
 The shared `prisena-json` primitive preflights complete JSON syntax and bounded

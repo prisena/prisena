@@ -49,7 +49,7 @@ build contracts; consult the ledger when reviewing that migration.
   compiles every selected plugin into one binary. `spikes/` stays outside the
   workspace.
 - **Format plugins (ADR-0155, ADR-0153):** read `docs/PLUGINS.md`,
-  the one plugin guide, before changing plugin composition, Worker ownership,
+  the plugin contract guide, before changing plugin composition, Worker ownership,
   Inspection Document presentation, or Run presentation. Every plugin is
   presented through its
   Inspection Document. Nine `plugins/formats/<id>/plugin.json` documents
@@ -448,7 +448,9 @@ does not create a new native acceptance.
 - `docs/ARCHITECTURE.md` owns module interfaces, command contracts, state
   lifetime, collection/length limits, and security assumptions.
 - `docs/BUILD.md` owns build/dev commands, selection, and the build identity.
-- `docs/PLUGINS.md` owns plugin authoring, the declaration schema, the
+- Read [Plugin authoring](docs/PLUGIN_AUTHORING.md) when adding, testing or
+  diagnosing a Format Plugin.
+- `docs/PLUGINS.md` owns the declaration schema, the
   adapter contract, the Inspection Document, generated outputs, the frontend
   contribution and the native lifecycle (admission, the Hello, Jobs, results
   and retirement, Sessions, recognition). It replaced the five
