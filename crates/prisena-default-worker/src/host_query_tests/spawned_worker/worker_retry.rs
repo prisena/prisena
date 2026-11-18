@@ -170,15 +170,16 @@ fn spawned_retry_admits_only_the_new_csv_epoch_and_keeps_parquet_live() {
         .try_into()
         .unwrap();
 
-    let holding = second_window
+    let holding = hosted
+        .workbench
         .submit_session_query(
             "csv.query",
-            &peer_session,
+            &old_session,
             query_request("/* prisena-test:hold */ SELECT COUNT(*) FROM data"),
             HostedPlugin::policy(),
         )
         .unwrap();
-    wait_for_in(&second_window, &holding, |snapshot| {
+    wait_for_in(&hosted.workbench, &holding, |snapshot| {
         state(snapshot) == JobState::Running
             && snapshot
                 .progress
@@ -200,11 +201,11 @@ fn spawned_retry_admits_only_the_new_csv_epoch_and_keeps_parquet_live() {
         );
     }
     assert_eq!(
-        second_window.poll_job(&holding).unwrap_err().code,
+        hosted.workbench.poll_job(&holding).unwrap_err().code,
         SelectedHostErrorCode::WorkerEpochFailed
     );
     assert_eq!(
-        second_window.cancel_job(&holding).unwrap_err().code,
+        hosted.workbench.cancel_job(&holding).unwrap_err().code,
         SelectedHostErrorCode::WorkerEpochFailed
     );
     assert!(parquet.connection.is_live());
@@ -219,6 +220,14 @@ fn spawned_retry_admits_only_the_new_csv_epoch_and_keeps_parquet_live() {
         initial.epoch_reference.as_deref()
     );
     prisena_plugin_harness::register(&hosted.process, &ready).unwrap();
+    assert_eq!(
+        hosted.workbench.poll_job(&holding).unwrap_err().code,
+        SelectedHostErrorCode::WorkerEpochFailed
+    );
+    assert_eq!(
+        hosted.workbench.cancel_job(&holding).unwrap_err().code,
+        SelectedHostErrorCode::WorkerEpochFailed
+    );
     let old_call = hosted
         .workbench
         .submit_session_query(
@@ -290,15 +299,18 @@ fn spawned_retry_refuses_changed_startup_contracts() {
     for (replacement, plugin_id) in [
         ("worker-catalog-change", "csv"),
         ("worker-build-id-change", "csv"),
-        ("worker-private-schema-change", "parquet"),
+        ("worker-wire-schema-change", "parquet"),
+        ("worker-native-schema-change", "csv"),
     ] {
         let probe = RetryProbe::new();
         let baseline = probe.describe("worker-baseline");
         let changed = probe.describe(replacement);
         let build_changed = replacement == "worker-build-id-change";
+        let catalog_changed = replacement == "worker-catalog-change";
         assert_eq!(baseline.build_id != changed.build_id, build_changed);
-        let hosted = probe.spawn(plugin_id);
-        let old_session = if plugin_id == "parquet" {
+        if build_changed || catalog_changed {
+            assert_eq!(baseline.plugins == changed.plugins, build_changed);
+        } else {
             let index = baseline
                 .plugins
                 .iter()
@@ -312,6 +324,9 @@ fn spawned_retry_refuses_changed_startup_contracts() {
             expected.plugins[index].private_payload_schema_sha256 =
                 changed.plugins[index].private_payload_schema_sha256.clone();
             assert_eq!(expected, changed);
+        }
+        let hosted = probe.spawn(plugin_id);
+        let old_session = if plugin_id == "parquet" {
             open_in(
                 &hosted.workbench,
                 "parquet.open.v1",
@@ -322,7 +337,6 @@ fn spawned_retry_refuses_changed_startup_contracts() {
             .unwrap()
             .0
         } else {
-            assert_eq!(baseline.plugins == changed.plugins, build_changed);
             probe
                 .open_csv(&hosted.workbench, "retry-csv-incompatible")
                 .0

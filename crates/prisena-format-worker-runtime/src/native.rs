@@ -428,13 +428,18 @@ fn hello_for_request(
     request: &WorkerStartupRequestV2,
     config: &NativeWorkerProcessConfig,
 ) -> WorkerStartupHelloV2 {
+    // Keep mismatch Hellos readable by an earlier Host so it can report
+    // both build identities.
+    let private_payload_schema_sha256 = (request.build_id == BUILD_ID
+        && request.protocol_version == WORKER_PROTOCOL_VERSION)
+        .then(|| config.private_payload_schema_sha256.clone());
     WorkerStartupHelloV2 {
         build_id: BUILD_ID.into(),
         protocol_version: WORKER_PROTOCOL_VERSION.into(),
         plugin_id: config.plugin_id.clone(),
         provider_id: config.worker_group_id.clone(),
         operation_catalog: config.operation_catalog.clone(),
-        private_payload_schema_sha256: Some(config.private_payload_schema_sha256.clone()),
+        private_payload_schema_sha256,
         launch_nonce: request.launch_nonce.clone(),
         process_epoch: request.process_epoch.clone(),
     }
@@ -710,6 +715,10 @@ mod tests {
     fn hello_reports_this_binary_even_for_a_mismatched_request() {
         let config = config();
         let mut request = startup_request(&config);
+        assert_eq!(
+            hello_for_request(&request, &config).private_payload_schema_sha256,
+            Some(config.private_payload_schema_sha256.clone())
+        );
         request.build_id = "ffffffffffffffff".into();
         let hello = hello_for_request(&request, &config);
         assert_eq!(hello.build_id, BUILD_ID);
@@ -718,6 +727,7 @@ mod tests {
         assert_eq!(hello.provider_id, "test.worker.v1");
         assert_eq!(hello.operation_catalog, config.operation_catalog);
         assert_eq!(hello.launch_nonce, request.launch_nonce);
+        assert!(hello.private_payload_schema_sha256.is_none());
     }
 
     #[test]
