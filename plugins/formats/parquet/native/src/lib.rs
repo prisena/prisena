@@ -11,7 +11,7 @@
 //! validation, generation progress and the Preview window framing.
 
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 #[cfg(feature = "generate")]
 use prisena_format_plugin_contract::InspectionTargetShapeV1;
@@ -47,6 +47,7 @@ use prisena_plugin_sdk::document_support::{
     decode_bytes_request, decode_rows_request, encode_bytes_window, encode_document_page,
     encode_open_document, encode_outline_children,
 };
+use prisena_plugin_sdk::operation_scope::OpenScope;
 use prisena_plugin_sdk::plugin::PluginSessions;
 use prisena_plugin_sdk::plugin_support::{current_thread_runtime, decode, encode, query_revision};
 use prisena_plugin_sdk::session_admission::SessionAdmission;
@@ -381,15 +382,9 @@ impl ParquetAdapter {
         let open_budget = resolve_open_budget(request.open_budget, job.read_policy)?;
         let remote_read_budget = resolve_remote_read_budget(request.remote_read_budget)?;
         let table_member = request.table_member.as_deref();
-        let session_id = format!("session-{}", job.job_id);
-        let window_id = job
-            .owner
-            .window_id
-            .clone()
-            .ok_or_else(|| AdapterFailure::new("missingOwner", "window"))?;
+        let open = OpenScope::for_job(job, &context)?;
         let process_headroom = self.sessions.retained_headroom(job.read_policy)?;
-        context.check_cancelled()?;
-        context.report_progress("capture", 0, None);
+        open.begin_capture()?;
         let timing_context = context.clone();
         let observe_open = move |stage, elapsed| {
             if stage == ParquetOpenTimingStage::CaptureBegin {
@@ -436,7 +431,7 @@ impl ParquetAdapter {
         let file = local_open_file(&source, table_member)?;
         let capture = Arc::new(WorkerCaptureControl::new(
             context.clone(),
-            Duration::from_secs(job.read_policy.open_deadline_seconds),
+            open.deadline()?,
             OpenBudgetPolicy::default()
                 .common
                 .metadata_source_read_bytes,
@@ -465,29 +460,31 @@ impl ParquetAdapter {
         context.check_cancelled()?;
         let document_scope =
             context.diagnostic_scope(prisena_format_worker_runtime::DiagnosticStage::OpenDocument);
-        let document_started = Instant::now();
-        overview.session_id = session_id.clone();
-        let overview_bytes = serde_json::to_vec(&overview)
-            .map_err(|_| AdapterFailure::new("privateResult", "overview"))?
-            .len() as u64;
-        let retained_bytes = subject
-            .retained_bytes()
-            .checked_add(overview_bytes)
-            .ok_or_else(|| AdapterFailure::new("retainedAccountOverflow", "session"))?;
-        let arrow_schema = parquet_arrow_schema(&subject)
-            .map_err(|_| AdapterFailure::new("parquetCaptureFailed", "arrow-schema"))?;
-        let private_result = encode_open_document(
-            document_overview(&overview, &arrow_schema, &metadata_tables(&subject)),
-            open_document(
-                &overview,
-                &arrow_schema,
-                &OpenAccount {
-                    retained_bytes,
-                    counts: subject.structure_counts(),
-                },
-            ),
-        )?;
-        context.report_timing(WorkerTimingStage::OpenDocument, document_started.elapsed());
+        let (private_result, retained_bytes, arrow_schema) =
+            open.measure(WorkerTimingStage::OpenDocument, Instant::now(), || {
+                overview.session_id = open.session_id().to_owned();
+                let overview_bytes = serde_json::to_vec(&overview)
+                    .map_err(|_| AdapterFailure::new("privateResult", "overview"))?
+                    .len() as u64;
+                let retained_bytes = subject
+                    .retained_bytes()
+                    .checked_add(overview_bytes)
+                    .ok_or_else(|| AdapterFailure::new("retainedAccountOverflow", "session"))?;
+                let arrow_schema = parquet_arrow_schema(&subject)
+                    .map_err(|_| AdapterFailure::new("parquetCaptureFailed", "arrow-schema"))?;
+                let private_result = encode_open_document(
+                    document_overview(&overview, &arrow_schema, &metadata_tables(&subject)),
+                    open_document(
+                        &overview,
+                        &arrow_schema,
+                        &OpenAccount {
+                            retained_bytes,
+                            counts: subject.structure_counts(),
+                        },
+                    ),
+                )?;
+                Ok((private_result, retained_bytes, arrow_schema))
+            })?;
         if let Some(scope) = document_scope {
             scope.finish(false);
         }
@@ -504,20 +501,7 @@ impl ParquetAdapter {
             remote_read_budget,
             column_storage: Arc::new(OnceLock::new()),
         };
-        self.sessions.publish(
-            &session_id,
-            &window_id,
-            retained_bytes,
-            job.read_policy,
-            session,
-        )?;
-        context.report_progress("publish", 1, Some(1));
-        Ok(AdapterResult {
-            private_result: private_result.into(),
-            published_session_id: Some(session_id),
-            query_run: None,
-            generation_result: None,
-        })
+        open.publish(&self.sessions, retained_bytes, session, private_result)
     }
 
     fn read_preview(
