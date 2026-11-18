@@ -12,6 +12,8 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Use the SDK Open scope for Parquet capture and Session publication.
+
 - Share CSV Open and Preview lifecycle steps through the plugin SDK.
 
 - Document the resource accounting guarantees of the four local table

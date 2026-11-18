@@ -1005,6 +1005,13 @@ For Preview, the LiveRead scope authorizes the bound source and admits
 completion around the adapter's final Revision check. Retained projections
 serve an existing Session without a LiveRead scope.
 
+Parquet uses the same Open scope for the Session identity, capture start
+and deadline, Document timing and publication. Its leaf capture still owns
+Row Group progress, each admitted metadata read and delivered-byte counts.
+After capture the adapter checks its descriptor Revision and read completion
+before building the Document. Parquet's Preview, Page Detail and Bytes share
+their per-range reader and final Revision check.
+
 `plugin_support::declared_contribution` turns the declaration into the
 catalog contribution: one operation per Function with its class, the
 authority it requires, request and response bounds, cancellation and its
