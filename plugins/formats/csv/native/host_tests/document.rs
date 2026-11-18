@@ -228,7 +228,7 @@ fn csv_publication_refusal_leaves_capacity_for_the_next_open() {
                     open_request_id: request_id.into(),
                 },
                 PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
-                policy.clone(),
+                policy,
             )
             .unwrap()
     };

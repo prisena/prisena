@@ -1306,6 +1306,37 @@ Acceptance: conformance and Host-path tests are unchanged, re-recorded
 Browser Mock payloads differ only in timings, and the adapters' direct
 `JobExecutionContext` calls fall.
 
+
+CSV is the first adopter. `OpenScope` owns the Window and Session id, the
+deadline, timing, the capture and validation progress events, the final
+cancellation and Revision check, and publication under the frozen Session
+policy. The adapter still resolves the source, chooses its parser and budgets,
+and builds the Document. `LiveReadScope` owns authorization and completion
+of the Preview read. The adapter binds it to the Session and supplies the
+final Revision check. Query and retained projections keep their existing
+entry points.
+
+The CSV Host tests check cancellation and deadline failures at a validation
+checkpoint, and a publication refusal at the Worker Session limit.
+Releasing the one admitted Session allows a new Open. Two opt-in Host tests
+with a real confined CSV Worker verify that a changed file refuses Preview
+and Query, and that cancelling a running Query leaves the Session callable.
+To run them after building the CSV development Worker:
+
+```sh
+PRISENA_CSV_PROBE_WORKER=/absolute/path/to/prisena-default-worker \
+  cargo test --locked -p prisena-default-worker --lib --no-default-features \
+  --features plugin-csv,query,query-test-controls confined_csv_ -- \
+  --ignored --test-threads=1
+```
+
+At `69f6eafb9` the matching native CLI also opened the CSV fixture, projected
+its Schema and sampled both rows. Re-recording the Browser Mock yielded
+eight byte-identical files. The collected Query evidence and envelope
+differed in timing values, their rendered text and derived byte counts.
+The diff retained the original recordings. The other adopters and their
+checks follow in their own changes.
+
 ### C2: resource accounting tiers
 
 - C2a, documents only: what the runtime bounds for a Job without the
