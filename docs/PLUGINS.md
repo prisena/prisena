@@ -3097,9 +3097,11 @@ its one-second receive window. Loss affects log coverage. FD 202 remains
 the separate data-free performance lane.
 On the startup stream the Host sends its build
 identity, protocol version, plugin id, a fresh 32-byte nonce and a process
-epoch; the Worker always answers with its own identity, protocol, plugin,
-provider, operation catalog, private payload fingerprint and the echoed
-nonce and epoch. It exits when the request's identity or protocol differs.
+epoch. The Worker answers with its own identity, protocol, plugin, provider
+and operation catalog and echoes the nonce and epoch. A matching build and
+protocol add the private payload fingerprint to the Hello. When the request
+names a different build or protocol, the Worker reports its own identity in
+a Hello the earlier Host can read, then exits.
 The Host compares those values against the launch request and the admitted
 description. A mismatch publishes `workerIdentityMismatch` and requires
 repair. Changes to the build identity or private payload contract require a
