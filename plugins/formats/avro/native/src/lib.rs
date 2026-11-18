@@ -18,6 +18,7 @@ use prisena_plugin_sdk::document_support::{
     query_columns,
 };
 use prisena_plugin_sdk::local_source::LocalSource;
+use prisena_plugin_sdk::operation_scope::OpenScope;
 use prisena_plugin_sdk::plugin::PluginSessions;
 use prisena_plugin_sdk::plugin_support::{decode, source_access_failure};
 use prisena_plugin_sdk::session_admission::SessionAdmission;
@@ -226,11 +227,7 @@ impl AvroFunctions for AvroAdapter {
         if local.stamp().bytes > prisena_model::document::MAX_EXACT_INTEGER {
             return Err(AdapterFailure::new("sourceExtentLimit", "avro-document"));
         }
-        let owner = job
-            .owner
-            .window_id
-            .as_deref()
-            .ok_or_else(|| AdapterFailure::new("missingOwner", "window"))?;
+        let open = OpenScope::for_job(&job, &context)?;
         let mut budget = AvroOpenBudget::default();
         budget.max_schema_depth = budget
             .max_schema_depth
@@ -282,9 +279,8 @@ impl AvroFunctions for AvroAdapter {
                 prisena_model::document::MAX_TEXT_BYTES,
             ));
         }
-        let id = format!("session-{}", job.job_id);
         let overview = DocumentOverviewV1 {
-            session_id: id.clone(),
+            session_id: open.session_id().to_owned(),
             source_name: local
                 .path()
                 .file_name()
@@ -304,33 +300,28 @@ impl AvroFunctions for AvroAdapter {
             query_catalog: None,
             warnings,
         };
-        let session = AvroSession {
-            source_reference: authority.source_reference().to_owned(),
-            source: local,
-            inspection: Arc::new(inspection),
-            row_schema,
-        };
-        let retained = session.retained_bytes();
-        if retained > budget.max_retained_bytes {
-            return Err(AdapterFailure::new("sessionRetentionLimit", "avro"));
-        }
-        let private_result =
-            encode_open_document(overview.clone(), document::open(&session, &overview))?;
-        context.admit_read_completion()?;
-        session.source.ensure_unchanged()?;
-        if Instant::now() >= deadline {
-            return Err(AdapterFailure::new("openDeadlineExceeded", "avro"));
-        }
-        context.report_timing(WorkerTimingStage::OpenDocument, document_started.elapsed());
-        self.sessions
-            .publish(&id, owner, retained, job.read_policy, session)?;
-        context.report_progress("publish", 1, Some(1));
-        Ok(AdapterResult {
-            private_result: private_result.into(),
-            published_session_id: Some(id),
-            query_run: None,
-            generation_result: None,
-        })
+        let (session, retained, private_result) =
+            open.measure(WorkerTimingStage::OpenDocument, document_started, || {
+                let session = AvroSession {
+                    source_reference: authority.source_reference().to_owned(),
+                    source: local,
+                    inspection: Arc::new(inspection),
+                    row_schema,
+                };
+                let retained = session.retained_bytes();
+                if retained > budget.max_retained_bytes {
+                    return Err(AdapterFailure::new("sessionRetentionLimit", "avro"));
+                }
+                let private_result =
+                    encode_open_document(overview.clone(), document::open(&session, &overview))?;
+                context.admit_read_completion()?;
+                session.source.ensure_unchanged()?;
+                if Instant::now() >= deadline {
+                    return Err(AdapterFailure::new("openDeadlineExceeded", "avro"));
+                }
+                Ok((session, retained, private_result))
+            })?;
+        open.publish(&self.sessions, retained, session, private_result)
     }
 
     fn schema(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure> {
