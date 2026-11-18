@@ -567,6 +567,14 @@ the export encoder and file writer, read back the JSON and checked the
 attempt and Epoch and the absence of another Window's Job. See the
 [native smoke procedure](LOCAL_ACCEPTANCE.md#workbench-failure-details-and-worker-log).
 
+The 400×270 paired B4b test App completed the native Save workflow on
+2026-11-18. A two-line CSV with duplicate Header names produced
+`csvContractViolation (header)` in the Workbench. Failure details opened
+the related Job's log at attempt 2 and epoch 2. **Export log…** saved
+`prisena-worker-log-v1` JSON with the same Job, code, subject and epoch.
+The file SHA-256 was
+`9aafb8996f430bf1021fed68160750c4da71d555767592a744065350a52e61a1`.
+
 ### A6: keeping it
 
 [#996](https://github.com/prisena/prisena/issues/996) adds
