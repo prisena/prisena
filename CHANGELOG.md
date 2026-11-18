@@ -12,6 +12,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Match the private payload schema fingerprint from Worker discovery during
+  startup and Retry. Adapter-only rebuilds can recover a failed development
+  Worker with the same build identity and catalog.
+
 - Share Avro Open Session publication and Document timing through the SDK.
 
 - Share ORC Open Session publication and Document timing through the SDK.

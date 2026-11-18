@@ -2,12 +2,13 @@
 //!
 //! The Worker lives beside the Host executable: `target/<profile>/` during
 //! `tauri dev` and `Contents/MacOS/` in the bundle. `--describe` prints a
-//! [`WorkerDescriptionV1`]; nothing is hashed. The Host accepts the answer only
+//! [`WorkerDescriptionV1`]. The Host accepts the answer only
 //! from a binary built from the same contract sources ([`BUILD_ID`]) and the
 //! same [`WORKER_PROTOCOL_VERSION`], then validates every plugin independently:
 //! its identities, its Functions against its own format, its operation catalog
-//! against the compiled operation contract and its declared recognition. The
-//! Host compiles no plugin list or per-format table of its own.
+//! against the compiled operation contract, its private payload fingerprint
+//! grammar and its declared recognition. The Host compiles no plugin list or
+//! per-format table of its own.
 
 use std::collections::BTreeSet;
 use std::io::Read;
@@ -19,9 +20,10 @@ use tokio_util::sync::CancellationToken;
 use prisena_format_plugin_contract::{
     BUILD_ID, BUILD_ID_HEX_LENGTH, InspectionTargetShapeV1, MAX_FUNCTION_IMPLEMENTATIONS,
     MAX_FUNCTIONS_PER_PLUGIN, MAX_WORKER_DESCRIPTION_BYTES, MAX_WORKER_PLUGINS,
-    OperationAuthorityKindV1, OperationCatalogV1, OperationClassV1, PlatformIdentity, SourceMode,
-    StartupAdmissionDiagnosticCode, WORKER_DESCRIBE_TIMEOUT_MILLIS, WORKER_EXECUTABLE_NAME,
-    WORKER_PROTOCOL_VERSION, WorkerDescriptionV1, WorkerPluginDescriptionV1, function_format,
+    OperationAuthorityKindV1, OperationCatalogV1, OperationClassV1, PlatformIdentity, Sha256Digest,
+    SourceMode, StartupAdmissionDiagnosticCode, WORKER_DESCRIBE_TIMEOUT_MILLIS,
+    WORKER_EXECUTABLE_NAME, WORKER_PROTOCOL_VERSION, WorkerDescriptionV1,
+    WorkerPluginDescriptionV1, function_format, grpc::valid_sha256_hex,
     managed_operation_contract_identity_v1, managed_operation_protocol_policy_v1,
     plugin_provider_id, valid_format_identifier, valid_plugin_id, validate_operation_catalog_v1,
 };
@@ -49,6 +51,7 @@ pub(crate) struct DescribedPlugin {
     pub open_order: u16,
     pub functions: Vec<String>,
     pub operation_catalog: OperationCatalogV1,
+    pub private_payload_schema_sha256: Sha256Digest,
     pub recognition: CompiledFormatRecognition,
 }
 
@@ -361,6 +364,11 @@ fn admit_plugin(
     {
         return Err(StartupAdmissionDiagnosticCode::InvalidIdentifier);
     }
+    let private_payload_schema_sha256 = plugin
+        .private_payload_schema_sha256
+        .as_ref()
+        .filter(|digest| valid_sha256_hex(&digest.0))
+        .ok_or(StartupAdmissionDiagnosticCode::WorkerProtocolFailure)?;
     if plugin.functions.is_empty()
         || plugin.functions.len() > MAX_FUNCTIONS_PER_PLUGIN
         || plugin.functions.windows(2).any(|pair| pair[0] >= pair[1])
@@ -443,6 +451,7 @@ fn admit_plugin(
         open_order: plugin.open_order,
         functions: plugin.functions.clone(),
         operation_catalog: plugin.operation_catalog.clone(),
+        private_payload_schema_sha256: private_payload_schema_sha256.clone(),
         recognition,
     })
 }
@@ -688,6 +697,7 @@ pub(crate) mod tests {
             },
             functions,
             operation_catalog,
+            private_payload_schema_sha256: Some(Sha256Digest("a".repeat(64))),
         }
     }
 
@@ -702,6 +712,18 @@ pub(crate) mod tests {
     /// One admitted plugin, as the supervisor receives it.
     pub(crate) fn described_plugin(id: &str) -> DescribedPlugin {
         admit_plugin(&plugin_description(id), &platform()).unwrap()
+    }
+
+    #[test]
+    fn same_build_description_requires_a_valid_private_schema_digest() {
+        let mut description = plugin_description("parquet");
+        for invalid in [None, Some(Sha256Digest("A".repeat(64)))] {
+            description.private_payload_schema_sha256 = invalid;
+            assert_eq!(
+                admit_plugin(&description, &platform()).unwrap_err(),
+                StartupAdmissionDiagnosticCode::WorkerProtocolFailure
+            );
+        }
     }
 
     pub(crate) fn fake_worker(directory: &Path, output: &str, exit: i32) -> PathBuf {

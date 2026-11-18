@@ -12,6 +12,8 @@ use prisena_plugin_sdk::session_admission::SessionAdmission;
 /// One plugin compiled behind its `plugin-<id>` Cargo feature.
 pub(crate) struct CompiledPlugin {
     pub manifest: PluginManifest,
+    pub private_payload_revision: u32,
+    pub private_payload_source_digest: &'static str,
     pub create: fn(Arc<SessionAdmission>) -> Arc<dyn DefaultFormatAdapter>,
 }
 

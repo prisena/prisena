@@ -674,19 +674,18 @@ this implementation candidate and its independent acceptance gates.
 
 At application start the Host runs `prisena-default-worker --describe` once
 and admits the result only against its own compiled `BUILD_ID` and protocol
-version; each spawned process repeats that check, plus the plugin id, a fresh
-nonce and epoch, and exactly the described operation catalog, in its startup
-Hello. A mismatch fences the affected Worker(s) with an actionable error
-instead of running mixed code; the Host logs one line naming the binary, the
-build and the admitted plugins. See [Building Prisena](BUILD.md) and the plugin
-guide's [native lifecycle](PLUGINS.md#native-lifecycle) for the exact sequence,
-Worker Availability states and Retry semantics.
+version. Each spawned process repeats that check in its startup Hello,
+including the plugin id, a fresh nonce and epoch, and the operation catalog
+and private payload fingerprint from discovery. A mismatch fences the
+affected Workers with a diagnostic. The Host logs the binary, build and
+admitted plugins.
+[Building Prisena](BUILD.md) and [native lifecycle](PLUGINS.md#native-lifecycle)
 
 The live capability directory projects availability and source applicability
 separately. Recognition and UI capability queries do not start Workers. The
-first operation can start a selected Worker lazily; explicit Retry re-describes
-nothing (the replacement must produce the same Hello) and starts a fresh epoch
-after the old process group is reaped. It never replays Jobs or Sessions.
+first operation can start a selected Worker lazily. Explicit Retry reuses its
+admitted description and starts a fresh epoch after the old process group is
+reaped. Jobs and Sessions stay bound to their original epoch.
 
 Open, live Preview/Introspect, Query and Generate execute as Worker Jobs.
 Retained projections are synchronous, bounded reads of already-captured

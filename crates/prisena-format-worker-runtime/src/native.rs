@@ -12,8 +12,8 @@ use std::sync::Arc;
 
 use prisena_format_plugin_contract::{
     BUILD_ID, MAX_ID_BYTES, MAX_SOURCE_PATH_BYTES, MAX_STARTUP_FRAME_BYTES, OperationCatalogV1,
-    PlatformIdentity, WORKER_PROTOCOL_VERSION, WorkerStartupHelloV2, WorkerStartupRequestV2,
-    WorkerStartupShutdownV1, WorkerStartupStoppedV1,
+    PlatformIdentity, Sha256Digest, WORKER_PROTOCOL_VERSION, WorkerStartupHelloV2,
+    WorkerStartupRequestV2, WorkerStartupShutdownV1, WorkerStartupStoppedV1,
     grpc::{valid_sha256_hex, valid_wire_id},
     managed_operation_contract_identity_v1, managed_operation_protocol_policy_v1,
     validate_operation_catalog_v1,
@@ -36,6 +36,7 @@ pub struct NativeWorkerProcessConfig {
     /// The plugin's provider (Worker group) routing identity.
     pub worker_group_id: String,
     pub operation_catalog: OperationCatalogV1,
+    pub private_payload_schema_sha256: Sha256Digest,
     pub job_policy: JobRuntimePolicy,
 }
 
@@ -217,6 +218,7 @@ pub fn run_native_worker_process(
 fn validate_config(config: &NativeWorkerProcessConfig) -> Result<(), NativeWorkerProcessError> {
     if !valid_wire_id(&config.plugin_id, MAX_ID_BYTES)
         || !valid_wire_id(&config.worker_group_id, MAX_ID_BYTES)
+        || !valid_sha256_hex(&config.private_payload_schema_sha256.0)
         || config.operation_catalog.operation_contract
             != managed_operation_contract_identity_v1(&config.platform)
         || validate_operation_catalog_v1(
@@ -426,12 +428,18 @@ fn hello_for_request(
     request: &WorkerStartupRequestV2,
     config: &NativeWorkerProcessConfig,
 ) -> WorkerStartupHelloV2 {
+    // Keep mismatch Hellos readable by an earlier Host so it can report
+    // both build identities.
+    let private_payload_schema_sha256 = (request.build_id == BUILD_ID
+        && request.protocol_version == WORKER_PROTOCOL_VERSION)
+        .then(|| config.private_payload_schema_sha256.clone());
     WorkerStartupHelloV2 {
         build_id: BUILD_ID.into(),
         protocol_version: WORKER_PROTOCOL_VERSION.into(),
         plugin_id: config.plugin_id.clone(),
         provider_id: config.worker_group_id.clone(),
         operation_catalog: config.operation_catalog.clone(),
+        private_payload_schema_sha256,
         launch_nonce: request.launch_nonce.clone(),
         process_epoch: request.process_epoch.clone(),
     }
@@ -637,6 +645,7 @@ mod tests {
             platform: platform.clone(),
             plugin_id: "parquet".into(),
             worker_group_id: "test.worker.v1".into(),
+            private_payload_schema_sha256: Sha256Digest("a".repeat(64)),
             operation_catalog: OperationCatalogV1 {
                 schema_version: OPERATION_CATALOG_SCHEMA_V1.into(),
                 operation_contract,
@@ -706,6 +715,10 @@ mod tests {
     fn hello_reports_this_binary_even_for_a_mismatched_request() {
         let config = config();
         let mut request = startup_request(&config);
+        assert_eq!(
+            hello_for_request(&request, &config).private_payload_schema_sha256,
+            Some(config.private_payload_schema_sha256.clone())
+        );
         request.build_id = "ffffffffffffffff".into();
         let hello = hello_for_request(&request, &config);
         assert_eq!(hello.build_id, BUILD_ID);
@@ -714,6 +727,7 @@ mod tests {
         assert_eq!(hello.provider_id, "test.worker.v1");
         assert_eq!(hello.operation_catalog, config.operation_catalog);
         assert_eq!(hello.launch_nonce, request.launch_nonce);
+        assert!(hello.private_payload_schema_sha256.is_none());
     }
 
     #[test]

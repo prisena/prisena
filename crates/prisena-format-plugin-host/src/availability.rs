@@ -1904,6 +1904,7 @@ mod tests {
             plugin_id: plugin.id.clone(),
             provider_id: plugin.provider_id.clone(),
             operation_catalog: plugin.operation_catalog.clone(),
+            private_payload_schema_sha256: None,
             launch_nonce: "0".repeat(64),
             process_epoch: "epoch-0".into(),
         };

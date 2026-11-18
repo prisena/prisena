@@ -122,7 +122,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | B2 | `prisena-plugin` command line and `bun run plugin` | none | B1, A4 | implemented and verified through confined Workers |
 | B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | all nine plugins migrated and verified on macOS |
 | B4a | Per-plugin gate | none | B3 pilot | implemented and verified on macOS |
-| B4b | Development Worker restart with the same admitted catalog | Host lifecycle | A5, B2 | planned |
+| B4b | Development Worker restart with the same admitted catalog | Host lifecycle | A5, B2 | Complete. Confined and paired App Retry verified |
 | C1 | SDK operation scopes, adopted by CSV and Parquet | SDK interface | A6, B3 through Parquet, B4a | Complete. Four Open adopters and scoped fence checks |
 | C2a | Study the trade-offs of resource accounting tiers | documents | — | audit and pilot criteria recorded |
 | C2b | One Delta retained projection pilot | to be decided | C2a, D7 | deferred |
@@ -566,6 +566,14 @@ before the save selection completed. A native regression passed through
 the export encoder and file writer, read back the JSON and checked the
 attempt and Epoch and the absence of another Window's Job. See the
 [native smoke procedure](LOCAL_ACCEPTANCE.md#workbench-failure-details-and-worker-log).
+
+The 400×270 paired B4b test App completed the native Save workflow on
+2026-11-18. A two-line CSV with duplicate Header names produced
+`csvContractViolation (header)` in the Workbench. Failure details opened
+the related Job's log at attempt 2 and epoch 2. **Export log…** saved
+`prisena-worker-log-v1` JSON with the same Job, code, subject and epoch.
+The file SHA-256 was
+`9aafb8996f430bf1021fed68160750c4da71d555767592a744065350a52e61a1`.
 
 ### A6: keeping it
 
@@ -1283,15 +1291,125 @@ generated plugin registration, the engine-free Host graph and the A6 gate passed
 
 #### B4b: development Worker restart
 
-- First record what works today: rebuild the Worker, end the plugin's
-  process and Retry. The Build Identity covers only the contract crate, so
-  an adapter-only rebuild should pass the Hello when the catalog is
-  unchanged. This is not verified.
-- If needed after measuring existing Retry, offer "Restart Format Worker"
-  in the development configuration. End that plugin's process group,
-  invalidate the old epoch's Jobs and Sessions, and start a fresh epoch
-  with the same validated catalog and Build Identity. Catalog changes
-  require restarting the application.
+At source `facef1a4d` on macOS 27.0.1 arm64, the existing Retry path
+accepted an adapter-only CSV rebuild with the original catalog and Build
+Identity `3e060a0d15016f8e`. The two Worker descriptions matched byte for
+byte. The rebuild changed the text of the single-column CSV warning.
+
+| Worker used in the confined test | SHA-256 | Result |
+| --- | --- | --- |
+| CSV/Parquet development baseline | `e4ed51b3a2c3dd9a15e262b1f8f9485a9d7995b2f61af740060d3db5fe7c7baf` | Admitted with CSV Query and Parquet |
+| Adapter-only rebuild | `f7d88018340143600b1e572d13459b3c706a2b9c572e93d95372c6e68c049eb5` | A fresh CSV Open returned the rebuilt warning |
+| Same build with Query omitted | `e22ef61a7b4d9e3806aca0c0e9da61079a0948d75a54394dc33913ba068fdb52` | Retry failed with `workerIdentityMismatch` and required application restart |
+| Same catalog with contract build identity `05ab3c23bc8ba4bf` | `a1df0c54df874c6b32a0d91c9fda63703e96ef5a31e2b0a2d10f2331a9fc8fde` | Retry failed with `workerIdentityMismatch` and required paired rebuild |
+
+Two confined tests start actual Workers. They hold a running Query in a
+second CSV Window, replace the executable at its existing path, end the
+original CSV process and call Retry. Both CSV Sessions become lost, the
+running Query loses access to its old Worker, and the other Window can
+close while Retry starts. The previous attempt remains readable by its
+own epoch. The existing Parquet process, Session and schema operation
+keep serving. The two rejected replacements publish no new epoch.
+[Confined Retry tests](../crates/prisena-default-worker/src/host_query_tests/spawned_worker/worker_retry.rs)
+
+At source `ad735e74e` the same-build startup Hello also compares a
+private payload fingerprint. The current confined test passed on macOS
+27.0.1 arm64 with the following binaries. The baseline and warning-only
+rebuild have identical descriptions and Build Identity `6245bb5a3358502f`.
+Each private schema change altered only the serving plugin's fingerprint
+in the description. The other mismatch cases changed the catalog or Build
+Identity respectively.
+
+| File | Exact variant | Worker SHA-256 |
+| --- | --- | --- |
+| `worker-baseline` | `build-configs/csv-development.json` | `94996babd1fb3555dff3bff283cc647c359526578e3746a60d4573f128377d94` |
+| `worker-rebuilt` | Prefix the single-column warning in `plugins/formats/csv/native/src/lib.rs` with `Retry probe rebuilt. ` | `5ad1b2de4de59d33ff526ec984d83a6801b02c104ca889d67cc530fbc44d8bf0` |
+| `worker-catalog-change` | Copy the selection to a temporary file and set `query` and `testControls` to false | `1619477af7458d69bb7c7c255f29e39d64257f263f8b23c3806e3ef8577ecbab` |
+| `worker-wire-schema-change` | Add `#[serde(rename = "probeSubject")]` to `QuickLookRequest.subject` in `plugins/formats/parquet/wire/src/quick_look.rs` | `ba67267f3c084af8fc14fc23d1f6646a55cbe445ced6f1bc86a8c80547bf3c12` |
+| `worker-native-schema-change` | Rename the wire key of `CsvOpenRequest.table_member` to `probeTableMember` with Serde and set `native.privatePayloadRevision` to 2 in the CSV declaration | `a2f3b6a38be074b4143fd4c3e93d1995bad96d03cea3ba50862c1c5e1d6468bf` |
+| `worker-build-id-change` | Append the comment `// Retry probe: vary the contract Build Identity only.` to the contract crate's `build.rs`, yielding Build Identity `9d0a87639271bbb0` | `83798690ad5f1cd6c06e94a1c7c3dc84e3935cf0d8ab0a889d8e00b8c27775c0` |
+
+Use `bun run worker:build --config build-configs/csv-development.json`
+in a disposable checkout and copy `target/debug/prisena-default-worker`
+to a temporary artifact directory after each build. Use the modified
+selection for the catalog variant. Run `bun run format-plugins:write`
+for the native CSV revision variant. Restore each variant's inputs and
+generated output before building the next one. The confined tests use the
+six file names above.
+
+```sh
+PRISENA_RETRY_PROBE_DIRECTORY=/absolute/path/to/artifacts \
+  cargo test --locked -p prisena-default-worker --lib --no-default-features \
+  --features plugin-csv,plugin-parquet,query,generate,query-test-controls,developer-detail \
+  spawned_retry_ -- --ignored --test-threads=1
+```
+
+The retry test checks both old Sessions, then closes the peer Window after
+dispatching Retry and before waiting for Ready. Once the new epoch is
+registered, both polling and cancelling the original Query still return
+`WorkerEpochFailed`. The fresh CSV Open carries the rebuilt warning. The
+original Parquet Worker remains callable. The four incompatible replacements
+publish `repairRequired` and never acquire a new epoch. The compatibility
+fingerprint covers the typed wire sources and the declared native revision.
+An incompatible native request or reply change outside those sources
+requires the producer to increase its revision.
+
+The isolated, ad hoc signed debug App started on the same Mac and admitted
+CSV and Parquet. The paired Host SHA-256 was
+`4ecb1fa240cea8ce56879cb3655fa409ab4ca63fd9951d620c10cfed80306c41`
+and the signed Worker SHA-256 was
+`7ff9036255c2a1ae23ae08f2defc28c3173de5ddc5793dc7c1af7864bae68c1d`.
+The 38-selection Worker matrix, Host and Runtime tests and strict checks,
+119 Tauri tests, 2,531 frontend tests, wire generation and frontend
+selection gates also passed.
+
+On the same Mac, the paired App opened the single-column CSV in two
+owning Windows and held a Query in the first. The second Window also
+retained the Parquet demo. After replacing the local executable and
+ending CSV PID 95165, both CSV Files displayed the lost Session banner
+and the running Query failed with the Worker-stopped explanation.
+Retry moved CSV from epoch 1 to epoch 3, PID 97230. The old Files
+required explicit Reopen and the old Run stayed failed. The pinned
+Worker Log still displayed Attempt 1 and signal 9. Reopening CSV in the
+first Window returned the rebuilt warning. The second Window fetched
+all 12 Parquet Row Groups from its original Session, epoch 2 and PID 95926.
+
+A subsequent Retry with the Build Identity variant refused it in the
+same App. Workbench displayed `workerIdentityMismatch` with worker
+`9d0a87639271bbb0` and host `6245bb5a3358502f`, required repair and
+showed no current CSV epoch. Parquet remained Ready on epoch 2.
+The normal paired App also displayed the original Parquet Document
+under Light, Dark and System appearance.
+
+The minimum-size fixture used source `e032316d5` and one temporary
+change to the native window's initial size in `editor_windows.rs`,
+reusing the production 400×270 point minimum. The source was restored
+after building. The signed Host SHA-256 was
+`38e169884f03664c71d93679566161e75b8f605e3d29197d702143f1589cd65d`
+and the Worker matched the signed baseline above. Each appearance
+produced an 800×540 Retina screenshot with the real Workbench. Tab
+scrolled the offscreen Retry action into view in System, Light and Dark.
+The smallest Dark window opened the failed epoch's Worker Log, showed
+Attempt 1 and signal 9, then successfully ran Retry and showed the
+new Ready epoch and Reopen.
+
+The integration at `f9fd1564f` includes the verified C1 adopters. Both
+confined Retry cases passed with rebuilt variants from this revision.
+The raw CSV/Parquet Worker SHA-256 was
+`221969a1085bcbd13283b6bc0936b55ac0831f040432b091f45363e14b2ef2bf`
+for the baseline and
+`f16869f8e607d0201660740ce4f46ec5d7aa7caf9b646ed09df8a07e68551214`
+for the compatible rebuild. The App and Host sources match the earlier
+paired candidate. The 400×270 test App also admitted this integrated
+Worker into its CSV epoch 3 and showed its rebuilt warning after Reopen.
+
+The integrated locked workspace test run passed 3,543 tests. Workspace
+all-target Clippy, 119 Tauri tests, 2,531 frontend tests, the 38-selection
+Worker matrix, wire, plugin generation, selected frontend and Host graph
+checks passed. The separately built signed integration App has Host
+SHA-256 `d51a05126844a7f5bbbbce9562b55239218bdd4491ac4c46224b6a413d5af9e5`
+and bundled Worker
+`59e59275fe87ff8e2fbca751c3acd1db29ac58767dcc256b2bc45fdf084e4447`.
 
 ## Stage C: a lighter operation
 

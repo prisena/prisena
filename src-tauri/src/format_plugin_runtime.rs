@@ -530,7 +530,7 @@ mod selected_tests {
     use super::*;
     use prisena_format_plugin_host::contract::{
         BUILD_ID, CapabilityDirectoryRootStatusV1, InspectionTargetShapeV1, PluginRecognitionV1,
-        WORKER_EXECUTABLE_NAME, WORKER_PROTOCOL_VERSION, WorkerDescriptionV1,
+        Sha256Digest, WORKER_EXECUTABLE_NAME, WORKER_PROTOCOL_VERSION, WorkerDescriptionV1,
         WorkerPluginDescriptionV1, lifecycle_test_operation_catalog_v1,
     };
     use std::os::unix::fs::PermissionsExt;
@@ -568,6 +568,7 @@ mod selected_tests {
             },
             functions,
             operation_catalog,
+            private_payload_schema_sha256: Some(Sha256Digest("a".repeat(64))),
         }
     }
 

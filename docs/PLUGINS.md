@@ -697,6 +697,7 @@ nothing else but its native crate, `native/`, its optional wire crate,
 | `queryTableLayout` | Optional closed native layout: `dataWithMetadata` (default) or `schemaQualified` (requires `query`). The latter generates a `QueryBinding` callback and disables the engine's virtual `information_schema` before constructing the actual Query context |
 | `levels` | Optional, 1–4 structural levels of the plugin's documents in palette-slot order, each `{id, icons}`: a lower-camel `id` a table column's `level` names, and 1–32 bound Workbench icons the level's pages, cards, crumbs and Outline rows name. The first level is drawn in the slot `level-1` (`--level-1`), and so on; the target's `open.icon` is the file and no level's. Across plugins an id or an icon takes one slot. Parquet declares `rowGroup`, `columnChunk` and `page`; the four table plugins declare the same three for a held data file's footer and `tableDataFile`, their table's data file, in slot 4 |
 | `native.adapter` | The adapter struct at the root of the native crate `native/` (package `prisena-plugin-<id>`), whose `src/lib.rs` defines it and includes the generated `declaration.generated.rs` |
+| `native.privatePayloadRevision` | Optional positive 32-bit revision, default `1`. Increase it when an incompatible private request or reply shape changes outside the plugin's wire crate. |
 
 Capabilities and Functions agree: `open` requires `<formatId>.open` and
 `<formatId>.recognize`; `dataPreview`, `query` and `generate` require
@@ -1960,6 +1961,15 @@ and `bun run format-host:check` refuses any path from the export to an engine,
 a format leaf or a native crate. The Host passes private payloads through
 without decoding them (it checks only that a JSON payload is JSON).
 
+The Worker reports each plugin's private payload compatibility fingerprint in
+its description and startup Hello. The fingerprint covers the plugin's
+`native.privatePayloadRevision`, shared `prisena-model` sources and the
+plugin's `wire/` crate when present. Both crates contribute `Cargo.toml` and
+their regular, non-hidden files under `src/`. Update the revision for an
+incompatible shape authored outside those crates, such as a JSON field
+written directly by a native adapter. Changes to the wire source require a
+matching frontend and Worker build, including regenerating the WebView types.
+
 | Payload | Produced by | Contract |
 | --- | --- | --- |
 | Open result | the plugin's `open` operation | JSON `prisena-open-document-v1`: `overview` (Session id, source name, path and Revision, size, modification time, warnings, and optional `queryColumns`: the Query table's column names as SQL reads them, a struct's members as `parent.member`, at most 4,096 labels listed once; `document_support::query_columns` derives them from an Arrow schema) and `document` |
@@ -3033,14 +3043,16 @@ executable (never on `PATH`) and runs `--describe` once: empty environment,
 `/` as working directory, at most 1 MiB of output, 10 s. The Worker prints its
 `BUILD_ID`, `WORKER_PROTOCOL_VERSION` and, per compiled plugin, its id,
 format, provider, target kind and shape, its declaration's `open.order`,
-recognition, Functions and exact operation catalog. The Host admits the
+recognition, Functions, exact operation catalog and private payload
+compatibility fingerprint. The Host admits the
 description only with its own build identity and protocol version, then admits
 each plugin on its own facts: a valid id with the derived provider, every
 Function owned by its format, Open and recognize present, a catalog that
 validates against the Host's compiled operation contract, owns exactly the
 declared target and whose Query and Generate classes match their Functions, a
 captured copy (`CapturedCopyRead`) declared only for a file target, and
-recognition within bounds. The described plugins that open a format, refused
+recognition within bounds. A matching-build description must provide a
+lowercase SHA-256 fingerprint for each plugin. The described plugins that open a format, refused
 ones included, are that format's whole-plugin default candidates: a new
 independent Open or Generate uses the Settings choice when it names one of
 them, else the one with the lowest `open.order`
@@ -3110,12 +3122,16 @@ its one-second receive window. Loss affects log coverage. FD 202 remains
 the separate data-free performance lane.
 On the startup stream the Host sends its build
 identity, protocol version, plugin id, a fresh 32-byte nonce and a process
-epoch; the Worker always answers with its own identity, protocol, plugin,
-provider, operation catalog and the echoed nonce and epoch, and exits without
-serving on a mismatch. The Host requires equal build identity and protocol
-version, the requested plugin, provider, nonce and epoch, and exactly the
-catalog admitted at startup; anything else is `workerIdentityMismatch`
-(rebuild, or restart after a rebuilt catalog). Five seconds cover spawn, Hello
+epoch. The Worker answers with its own identity, protocol, plugin, provider
+and operation catalog and echoes the nonce and epoch. A matching build and
+protocol add the private payload fingerprint to the Hello. When the request
+names a different build or protocol, the Worker reports its own identity in
+a Hello the earlier Host can read, then exits.
+The Host compares those values against the launch request and the admitted
+description. A mismatch publishes `workerIdentityMismatch` and requires
+repair. Changes to the build identity or private payload contract require a
+paired build. A changed operation catalog requires an application restart
+to read the new description. Five seconds cover spawn, Hello
 and both lane handshakes: a timeout is `workerHelloTimeout`, a spawn failure
 `workerLaunchFailed` (both retryable), a malformed Hello or early exit
 `workerProtocolFailure`; every failure kills and reaps the process group.

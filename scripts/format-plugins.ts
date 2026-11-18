@@ -128,7 +128,11 @@ export interface PluginManifest {
    * The native crate is `plugins/formats/<id>/native` (`prisena-plugin-<id>`);
    * `adapter` names the struct at its root that implements the declaration.
    */
-  readonly native: { readonly adapter: string; readonly fileReadLease: PluginFileReadLease | null };
+  readonly native: {
+    readonly adapter: string;
+    readonly privatePayloadRevision: number;
+    readonly fileReadLease: PluginFileReadLease | null;
+  };
 }
 
 export interface GeneratedFile {
@@ -489,7 +493,13 @@ export function parseManifest(value: unknown, label = "plugin.json"): PluginMani
   if (targetShape === "directory" && sources.includes("localFile") && !sources.includes("localDirectory")) {
     fail(`${id} directory recognition needs localDirectory for local access`);
   }
-  const nativeRaw = closedRecord(raw.native, `${id} native`, ["adapter"], ["fileReadLease"]);
+  const nativeRaw = closedRecord(raw.native, `${id} native`, ["adapter"], ["fileReadLease", "privatePayloadRevision"]);
+  const privatePayloadRevision = nativeRaw.privatePayloadRevision === undefined
+    ? 1 : nativeRaw.privatePayloadRevision;
+  if (typeof privatePayloadRevision !== "number" || !Number.isInteger(privatePayloadRevision)
+    || privatePayloadRevision < 1 || privatePayloadRevision > 0xFFFFFFFF) {
+    fail(`${id} native.privatePayloadRevision must be an integer in 1..4294967295`);
+  }
   let fileReadLease: PluginFileReadLease | null = null;
   if (nativeRaw.fileReadLease !== undefined) {
     const lease = closedRecord(nativeRaw.fileReadLease, `${id} native.fileReadLease`, ["mode", "maximumSourceBytes", "absentSuffixes"]);
@@ -531,7 +541,7 @@ export function parseManifest(value: unknown, label = "plugin.json"): PluginMani
     queryTableLayout: raw.queryTableLayout === undefined ? "dataWithMetadata"
       : oneOf(raw.queryTableLayout, QUERY_TABLE_LAYOUTS, `${id} queryTableLayout`),
     levels: levels(raw.levels, id, open.icon),
-    native: { adapter: text(nativeRaw.adapter, `${id} native.adapter`, RUST_TYPE), fileReadLease },
+    native: { adapter: text(nativeRaw.adapter, `${id} native.adapter`, RUST_TYPE), privatePayloadRevision, fileReadLease },
   };
   validateCapabilityRules(manifest);
   return manifest;
@@ -1191,7 +1201,10 @@ function renderWorkerFactories(manifests: readonly PluginManifest[]): string {
   for (const manifest of ordered) {
     const { crate } = rustNames(manifest);
     output += `#[cfg(feature = ${rustString(`plugin-${manifest.id}`)})]\ncrate::plugin::CompiledPlugin {\n`
-      + `manifest: ${crate}::MANIFEST,\ncreate: ${crate}::create,\n},\n`;
+      + `manifest: ${crate}::MANIFEST,\n`
+      + `private_payload_revision: ${manifest.native.privatePayloadRevision},\n`
+      + `private_payload_source_digest: env!(${rustString(`PRISENA_PRIVATE_PAYLOAD_SOURCES_${manifest.id}`)}),\n`
+      + `create: ${crate}::create,\n},\n`;
   }
   output += "];\n";
   return rustfmt(output, OUTPUTS.workerFactories);

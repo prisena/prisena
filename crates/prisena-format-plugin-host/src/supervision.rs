@@ -383,8 +383,8 @@ fn exchange_hello(
 }
 
 /// The Host requires its own build identity and protocol, the requested
-/// plugin and provider, the fresh nonce and epoch, and exactly the operation
-/// catalog admitted from `--describe` at application start.
+/// plugin and provider, the fresh nonce and epoch, and the operation
+/// catalog and private payload schema admitted from `--describe`.
 pub(crate) fn check_hello(
     hello: &WorkerStartupHelloV2,
     request: &WorkerStartupRequestV2,
@@ -419,6 +419,15 @@ pub(crate) fn check_hello(
             &plugin.plugin_id,
             format!(
                 "format Worker binary changed since it was described (plugin {} now declares another operation catalog); restart the application",
+                plugin.plugin_id
+            ),
+        ));
+    }
+    if hello.private_payload_schema_sha256.as_ref() != Some(&plugin.private_payload_schema_sha256) {
+        return Err(mismatch(
+            &plugin.plugin_id,
+            format!(
+                "format Worker binary changed since it was described (plugin {} now declares another private payload schema); rebuild the application",
                 plugin.plugin_id
             ),
         ));
@@ -1027,6 +1036,7 @@ mod tests {
             plugin_id: plugin.plugin_id.clone(),
             provider_id: plugin.provider_id.clone(),
             operation_catalog: plugin.operation_catalog.clone(),
+            private_payload_schema_sha256: Some(plugin.private_payload_schema_sha256.clone()),
             launch_nonce: request.launch_nonce.clone(),
             process_epoch: request.process_epoch.clone(),
         }
@@ -1096,6 +1106,7 @@ mod tests {
         let request = request(&plugin);
         let mut stale = hello(&plugin, &request);
         stale.build_id = "0123456789abcdef".into();
+        stale.private_payload_schema_sha256 = None;
         let failure = check_hello(&stale, &request, &plugin).unwrap_err();
         assert_eq!(
             failure.code,
@@ -1152,6 +1163,26 @@ mod tests {
                 StartupAdmissionDiagnosticCode::WorkerIdentityMismatch
             );
             assert!(failure.message.contains("parquet"));
+        }
+    }
+
+    #[test]
+    fn hello_must_match_the_described_private_payload_schema() {
+        let plugin = described_plugin("parquet");
+        let request = request(&plugin);
+        let mut changed = hello(&plugin, &request);
+        for digest in [
+            None,
+            Some(prisena_format_plugin_contract::Sha256Digest("b".repeat(64))),
+        ] {
+            changed.private_payload_schema_sha256 = digest;
+            let failure = check_hello(&changed, &request, &plugin).unwrap_err();
+            assert_eq!(
+                failure.code,
+                StartupAdmissionDiagnosticCode::WorkerIdentityMismatch
+            );
+            assert_eq!(failure.subject, "parquet");
+            assert!(failure.message.contains("private payload schema"));
         }
     }
 

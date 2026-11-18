@@ -604,6 +604,11 @@
         "operationCatalog": {
           "$ref": "#/definitions/OperationCatalogV1"
         },
+        "privatePayloadSchemaSha256": {
+          "description": "Compatibility fingerprint reported at discovery and again at startup. A missing value allows a stale binary to be refused by Build Identity.",
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
         "providerId": {
           "description": "The Worker group routing identity of this plugin's processes, [`plugin_provider_id`] of `id`.",
           "type": "string"

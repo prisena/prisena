@@ -9,46 +9,64 @@ pub(crate) const COMPILED: &[crate::plugin::CompiledPlugin] = &[
     #[cfg(feature = "plugin-avro")]
     crate::plugin::CompiledPlugin {
         manifest: prisena_plugin_avro::MANIFEST,
+        private_payload_revision: 1,
+        private_payload_source_digest: env!("PRISENA_PRIVATE_PAYLOAD_SOURCES_avro"),
         create: prisena_plugin_avro::create,
     },
     #[cfg(feature = "plugin-csv")]
     crate::plugin::CompiledPlugin {
         manifest: prisena_plugin_csv::MANIFEST,
+        private_payload_revision: 1,
+        private_payload_source_digest: env!("PRISENA_PRIVATE_PAYLOAD_SOURCES_csv"),
         create: prisena_plugin_csv::create,
     },
     #[cfg(feature = "plugin-delta")]
     crate::plugin::CompiledPlugin {
         manifest: prisena_plugin_delta::MANIFEST,
+        private_payload_revision: 1,
+        private_payload_source_digest: env!("PRISENA_PRIVATE_PAYLOAD_SOURCES_delta"),
         create: prisena_plugin_delta::create,
     },
     #[cfg(feature = "plugin-duckdb")]
     crate::plugin::CompiledPlugin {
         manifest: prisena_plugin_duckdb::MANIFEST,
+        private_payload_revision: 1,
+        private_payload_source_digest: env!("PRISENA_PRIVATE_PAYLOAD_SOURCES_duckdb"),
         create: prisena_plugin_duckdb::create,
     },
     #[cfg(feature = "plugin-hudi")]
     crate::plugin::CompiledPlugin {
         manifest: prisena_plugin_hudi::MANIFEST,
+        private_payload_revision: 1,
+        private_payload_source_digest: env!("PRISENA_PRIVATE_PAYLOAD_SOURCES_hudi"),
         create: prisena_plugin_hudi::create,
     },
     #[cfg(feature = "plugin-iceberg")]
     crate::plugin::CompiledPlugin {
         manifest: prisena_plugin_iceberg::MANIFEST,
+        private_payload_revision: 1,
+        private_payload_source_digest: env!("PRISENA_PRIVATE_PAYLOAD_SOURCES_iceberg"),
         create: prisena_plugin_iceberg::create,
     },
     #[cfg(feature = "plugin-orc")]
     crate::plugin::CompiledPlugin {
         manifest: prisena_plugin_orc::MANIFEST,
+        private_payload_revision: 1,
+        private_payload_source_digest: env!("PRISENA_PRIVATE_PAYLOAD_SOURCES_orc"),
         create: prisena_plugin_orc::create,
     },
     #[cfg(feature = "plugin-paimon")]
     crate::plugin::CompiledPlugin {
         manifest: prisena_plugin_paimon::MANIFEST,
+        private_payload_revision: 1,
+        private_payload_source_digest: env!("PRISENA_PRIVATE_PAYLOAD_SOURCES_paimon"),
         create: prisena_plugin_paimon::create,
     },
     #[cfg(feature = "plugin-parquet")]
     crate::plugin::CompiledPlugin {
         manifest: prisena_plugin_parquet::MANIFEST,
+        private_payload_revision: 1,
+        private_payload_source_digest: env!("PRISENA_PRIVATE_PAYLOAD_SOURCES_parquet"),
         create: prisena_plugin_parquet::create,
     },
 ];
