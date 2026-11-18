@@ -44,7 +44,8 @@ Host runs one application-wide, lazily started process per plugin
 (`--plugin <id>`), shared by every owner Window. The Workbench presents every
 plugin the same way: from the Inspection Document its Worker returns. An
 optional frontend module adds only renderers for its own `custom` blocks and
-its SQL defaults. Changing a plugin means rebuilding the application.
+its SQL defaults. Build selection and startup admission govern adapter-only
+Retry and paired rebuilds. [Start, Hello and epochs](#start-hello-and-epochs)
 
 The default product selects Parquet. Build configurations also select
 development plugins. The build configuration and plugin declarations own
@@ -317,9 +318,9 @@ encoded aliases retain the same pure ledger charge until their last Drop.
 Source stop/drain/final Required, Arrow/model last Drop, engine join and actual
 local account-zero/seal still precede terminal success. The Rows/IPC writer variants
 encode directly into the prior-funded sink; legacy Vec APIs and Open/Query remain.
-This source has the recorded compiler components and scoped f985 native
-verification; normal table Preview/physical callbacks use Some. The passing
-feature-matrix composition and pending final PR review/publication remain separate.
+Normal table Preview and physical callbacks use Some. The table plan
+records the f985 native cohort, passing compiler composition and published
+integration separately. [Current integration status](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27)
 
 Iceberg `Encoded<CaptureReservation>::into_open_payload` transfers ownership of
 already paid encoding without copying its bytes. Original Open W first covers
@@ -354,9 +355,9 @@ compiler components; the finite ordinary local path has scoped f985 native verif
 The test-support capture probe can explicitly return an actually encoded paid
 Document through unchanged publication and the real AdapterResult/framing path;
 the normal generated factory source now has its own Complete metadata path.
-That finite ordinary-Open path has the recorded component/App/closed-Worker
-bindings and scoped f985 native verification; the feature matrix passes by
-explicit source composition, while final review/publication remains pending.
+The finite ordinary-Open path has component, App and confined Worker
+evidence at f985. The table plan owns the feature-matrix and publication
+records. [Current integration status](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27)
 Shutdown discards the runtime's own terminal results, which cannot be fetched
 after shutdown admission closes. Active transfers and escaped original aliases
 keep their original receiver payments until last Drop. It does not refund or

@@ -298,6 +298,10 @@ This checkpoint preserves the source and acceptance notes from the shared plugin
 
 **HDFS role: internal foundations, application integration pending:** [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](HDFS_READER.md) add a Host-supervised single-Job Reader role in the same selected Worker binary, without another Format Plugin, sidecar package or per-plugin receipt. Existing Format Workers retain one process per plugin, catalog admission, four lanes, Sessions, Query and results. They receive a typed bounded range channel and Host completion receipt, never HDFS tickets/keys/block tokens. The Reader owns the exact credentials, HDFS observations/ranges and native drain under original source/Job/Binding/Generation plus both epochs/readiness. Success requires final NN validation and actual Host-confirmed Reader exit/reap before the receipt/publication; returned aliases remain paid afterwards. The shared HDFS controller includes Host preparation and Format Worker aliases rather than multiplying allowances by Reader count. Role/Host/source/GSS and native application qualification remain pending; current remote transport is S3.
 
+The Reader quote closure below belongs to `remote-storage-development`.
+The build guide describes the pinned protobuf descriptor procedure.
+[Build identity](BUILD.md#build-identity)
+
 The remote branch's native-only Reader range grant/supply adds no
 WebView DTO or secret field: its private protobuf descriptor is regenerated
 through that same pinned procedure, and both processes require rebuilding.

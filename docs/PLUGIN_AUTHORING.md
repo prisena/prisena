@@ -35,7 +35,9 @@ Session. [Declaration](PLUGINS.md#the-declaration)
 
 ## Follow a CSV Open
 
-Run this from the repository root.
+Prepare the macOS toolchain and locked dependencies, then run these
+commands from the repository root.
+[Development environment](../CONTRIBUTING.md#development-environment)
 
 ```sh
 bun run plugin -- --config build-configs/csv-development.json \
@@ -165,8 +167,9 @@ The failure code is `csvContractViolation`, with subject `header`.
 Use its origin to find the adapter's classification in the native crate.
 The local development selection can include the approved Header explanation.
 The log correlates the Worker epoch and failed operation. In the Workbench,
-open **Failure details** on the failed File or Run. **Open Worker log** in
-**Format Workers** shows the corresponding attempt when it is available.
+open **Failure details** on the failed File or Run. Its **Open Worker log**
+action uses the failure's epoch and includes the Job when present.
+The **Format Workers** status opens the selected plugin's latest attempt.
 [Operation failures](PLUGINS.md#operation-failures)
 
 **Retry Worker** starts a fresh epoch for a retryable failure. Reopen the

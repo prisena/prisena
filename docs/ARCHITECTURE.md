@@ -168,8 +168,8 @@ The earlier accepted metadata adapter did not invoke the provider. The ordinary
 Delta implementation invokes the checked binder and opts `delta.preview.v1` and
 `delta.physical.v1` into actual LocalLiveRead accounts; Iceberg similarly opts
 its Preview and physical callbacks. The finite local workflow has scoped
-f985 native verification; its passing feature-matrix composition and pending
-final review/publication remain separately source-bound.
+f985 native verification. The table plan owns the feature-matrix and
+publication records. [Current integration status](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27)
 Hudi's candidate Some Preview path has separate pending gates below.
 The SDK adds a pure source-declaration quote and admits only its two known
 Notify/Semaphore native-lock Layout branches; original P/W ownership and unknown-
@@ -190,9 +190,9 @@ Original Task/P/C/W, held-source/final fences and source-free encoded-result
 ownership remain distinct. The [current table ledger](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27)
 records the explicit cross-source compiler checks, original 661 component reuse,
 new f985 App/Worker and confined tests, and the [native workflow](research/delta-iceberg-local-read-only-native-verification-20261027.md).
-The full feature matrix passes by explicit 4d6/0bf source composition; final
-PR review/publication remains pending. Dated source checkpoints
-below retain their original uncompiled/metadata-only status as history.
+The table plan records the 4d6/0bf feature-matrix composition and the
+published integration. Dated source checkpoints retain their original
+scope. [Integration PR #738](https://github.com/prisena/prisena/pull/738)
 
 ## Plugins and the authoring SDK
 
@@ -4438,18 +4438,19 @@ retained audit independently measures the frozen input contribution.
 
 The normal Iceberg metadata factory source now selects a finite Complete path
 or labelled JSON compatibility from the same once-captured leaf inspection.
-This finite ordinary-Open path has the recorded component/App/closed-Worker
-bindings and scoped native verification at f985; the feature matrix passes by
-explicit source composition, while final review/publication remains pending. The admitted
-V2 flat/unpartitioned profile follows only the current Snapshot local list and
+This finite ordinary-Open path has component, App and confined Worker
+evidence at f985. The table plan records the tested feature composition
+and published integration. [Current integration status](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27)
+
+The admitted V2 flat/unpartitioned profile follows only the current Snapshot local list and
 manifest metadata under the explicit `NativeZlibRsDeflateV1` Complete policy.
 That policy admits Null and strict raw Deflate from the same captured Header;
 Snappy/Zstandard/Bzip2/XZ remain unsupported even when compiled. The original
 Open control prepays the existing codec prepass and independent checked-reader
 state before construction. Schema, Values, official normalization, owning
 failures and retained response aliases retain their original payments. The
-recorded component reuse and f985 App chain bind this finite profile; the
-feature matrix passes by explicit source composition, with final review/publication open. Other V1/V2 declarations retain the JSON path.
+recorded component reuse and f985 App chain bind this finite profile.
+Other V1/V2 declarations retain the JSON path.
 Complete selection never falls back after bad references, codec/constructor or
 publication failure. Open holds admitted data/delete descriptors; payload bodies
 are read only by their separately admitted logical Preview/Query. Both stores
