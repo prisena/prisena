@@ -122,7 +122,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | B2 | `prisena-plugin` command line and `bun run plugin` | none | B1, A4 | implemented and verified through confined Workers |
 | B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | all nine plugins migrated and verified on macOS |
 | B4a | Per-plugin gate | none | B3 pilot | implemented and verified on macOS |
-| B4b | Development Worker restart with the same admitted catalog | Host lifecycle | A5, B2 | confined and paired App Retry verified. Integration in progress |
+| B4b | Development Worker restart with the same admitted catalog | Host lifecycle | A5, B2 | Complete. Confined and paired App Retry verified |
 | C1 | SDK operation scopes, adopted by CSV and Parquet | SDK interface | A6, B3 through Parquet, B4a | Complete. Four Open adopters and scoped fence checks |
 | C2a | Study the trade-offs of resource accounting tiers | documents | — | audit and pilot criteria recorded |
 | C2b | One Delta retained projection pilot | to be decided | C2a, D7 | deferred |
@@ -1392,6 +1392,24 @@ scrolled the offscreen Retry action into view in System, Light and Dark.
 The smallest Dark window opened the failed epoch's Worker Log, showed
 Attempt 1 and signal 9, then successfully ran Retry and showed the
 new Ready epoch and Reopen.
+
+The integration at `f9fd1564f` includes the verified C1 adopters. Both
+confined Retry cases passed with rebuilt variants from this revision.
+The raw CSV/Parquet Worker SHA-256 was
+`221969a1085bcbd13283b6bc0936b55ac0831f040432b091f45363e14b2ef2bf`
+for the baseline and
+`f16869f8e607d0201660740ce4f46ec5d7aa7caf9b646ed09df8a07e68551214`
+for the compatible rebuild. The App and Host sources match the earlier
+paired candidate. The 400×270 test App also admitted this integrated
+Worker into its CSV epoch 3 and showed its rebuilt warning after Reopen.
+
+The integrated locked workspace test run passed 3,543 tests. Workspace
+all-target Clippy, 119 Tauri tests, 2,531 frontend tests, the 38-selection
+Worker matrix, wire, plugin generation, selected frontend and Host graph
+checks passed. The separately built signed integration App has Host
+SHA-256 `d51a05126844a7f5bbbbce9562b55239218bdd4491ac4c46224b6a413d5af9e5`
+and bundled Worker
+`59e59275fe87ff8e2fbca751c3acd1db29ac58767dcc256b2bc45fdf084e4447`.
 
 ## Stage C: a lighter operation
 
