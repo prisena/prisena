@@ -123,7 +123,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | B3 | Plugin-owned Host-path tests and conformance cases | none | B1, D6 before Delta | all nine plugins migrated and verified on macOS |
 | B4a | Per-plugin gate | none | B3 pilot | implemented and verified on macOS |
 | B4b | Development Worker restart with the same admitted catalog | Host lifecycle | A5, B2 | planned |
-| C1 | SDK operation scopes, adopted by CSV and Parquet | SDK interface | A6, B3 through Parquet, B4a | Four Open adopters. Scope boundary regression pending |
+| C1 | SDK operation scopes, adopted by CSV and Parquet | SDK interface | A6, B3 through Parquet, B4a | Complete. Four Open adopters and scoped fence checks |
 | C2a | Study the trade-offs of resource accounting tiers | documents | — | audit and pilot criteria recorded |
 | C2b | One Delta retained projection pilot | to be decided | C2a, D7 | deferred |
 | C3 | Author guide and contract links | documents | A6, B4b, C1 | planned |
@@ -1384,6 +1384,16 @@ matching CLI opened the OCF sample, projected the Header, read two Preview
 rows and counted three rows in SQL. Fresh recordings from `40f007896` and
 the candidate matched 20 of 21 files byte for byte. The remaining Query
 evidence differed in timing and its printed plan lengths.
+
+The final scope regression at `09d88c9d2` uses Jobs and real bound
+descriptors issued by the Worker runtime. A test adapter pauses after source
+I/O and observes each SDK scope's return before the runtime settles the Job.
+Cancelling Open during validation prevents publication. Cancelling a
+LiveRead after its read prevents completion before the Revision callback.
+Changing the file after the same read lets the callback run and returns
+`sourceChanged`. Each case is terminal with no attached Session or fetched
+result after cleanup. The regression passed all four CSV Worker selections.
+[Scope boundary regression](../plugins/formats/csv/native/host_tests/scopes.rs)
 
 ### C2: resource accounting tiers
 
