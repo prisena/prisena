@@ -1351,8 +1351,10 @@ CSV and Parquet. The paired Host SHA-256 was
 `4ecb1fa240cea8ce56879cb3655fa409ab4ca63fd9951d620c10cfed80306c41`
 and the signed Worker SHA-256 was
 `7ff9036255c2a1ae23ae08f2defc28c3173de5ddc5793dc7c1af7864bae68c1d`.
-That startup confirms discovery. #1011 still requires the paired App's
-multi-Window Retry, appearance and minimum-size checks.
+That startup confirms discovery. The 38-selection Worker matrix, Host and
+Runtime tests and strict checks, 119 Tauri tests, 2,531 frontend tests, wire
+generation and frontend selection gates also passed. #1011 still requires
+the paired App's multi-Window Retry, appearance and minimum-size checks.
 
 ## Stage C: a lighter operation
 
