@@ -12,6 +12,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Match the private payload schema fingerprint from Worker discovery during
+  startup and Retry. Adapter-only rebuilds can recover a failed development
+  Worker with the same build identity and catalog.
+
 - Document the resource accounting guarantees of the four local table
   plugins and the criteria for a possible Delta retained projection pilot.
 

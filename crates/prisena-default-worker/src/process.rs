@@ -5,23 +5,23 @@ use prisena_format_worker_runtime::{
     JobRuntimePolicy, NativeWorkerProcessConfig, run_native_worker_process,
 };
 
-use crate::NativeWorkerError;
 use crate::adapter::WorkerAssembly;
+use crate::{NativeWorkerError, ServedPlugin};
 
 /// Serve one assembled plugin over the three streams the Host passed with
 /// `descriptor_arguments` (everything after `--plugin <id>`).
-pub(crate) fn run(
+pub(super) fn run(
     assembly: WorkerAssembly,
     platform: &PlatformIdentity,
-    plugin_id: &str,
-    provider_id: &str,
+    plugin: ServedPlugin,
     descriptor_arguments: Vec<OsString>,
 ) -> Result<(), NativeWorkerError> {
     let config = NativeWorkerProcessConfig {
         platform: platform.clone(),
-        plugin_id: plugin_id.into(),
-        worker_group_id: provider_id.into(),
+        plugin_id: plugin.id().into(),
+        worker_group_id: plugin.provider_id(),
         operation_catalog: assembly.catalog().operation_catalog().clone(),
+        private_payload_schema_sha256: plugin.private_payload_schema_sha256(),
         job_policy: JobRuntimePolicy::default(),
     };
     // The process is confined before it reads a request (ADR-0167); load

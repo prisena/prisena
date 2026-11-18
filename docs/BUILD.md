@@ -975,7 +975,7 @@ guarantee merely because their contract identities match.
 At application start the Host runs `prisena-default-worker --describe` once
 (empty environment, `/` as working directory, 1 MiB output, 10 s). It prints
 `{buildId, protocolVersion, plugins: [{id, formatId, providerId, targetKind,
-targetShape, recognition, functions, operationCatalog}]}`; the Host logs one
+targetShape, recognition, functions, operationCatalog, privatePayloadSchemaSha256}]}`; the Host logs one
 `prisena format worker:` line naming
 the binary, the build and the admitted plugins. Outcomes:
 
@@ -986,14 +986,18 @@ the binary, the build and the admitted plugins. Outcomes:
   `failed`/`repairRequired` with `workerIdentityMismatch` and subject
   `worker-<worker id>-host-<host id>`; the log says to rebuild;
 - an invalid identity or derived provider, a Function outside the plugin's
-  format, a missing Open or recognition Function, an invalid operation catalog
-  or invalid recognition refuses only that plugin, also as `repairRequired`.
+  format, a missing Open or recognition Function, an invalid operation
+  catalog, a missing or malformed private payload fingerprint or invalid
+  recognition refuses only that plugin, also as `repairRequired`.
 
-Each process later proves the same identity, the plugin, the fresh nonce and
-epoch, and exactly the described catalog in its startup Hello; see
-[Start, Hello and epochs](PLUGINS.md#start-hello-and-epochs). The Host describes only
-once, so restart the application after rebuilding the Worker; a changed
-catalog is refused with a restart instruction instead of being adopted.
+Each process later proves the same identity, plugin, fresh nonce and epoch,
+operation catalog and private payload fingerprint in its startup Hello.
+The existing Retry can start an adapter-only rebuild with those same
+contracts after the original Worker exits. The Host describes the executable
+once per application launch. A catalog change requires an application
+restart. A build identity or private payload contract change requires a
+paired build before restarting.
+[Start, Hello and epochs](PLUGINS.md#start-hello-and-epochs)
 
 ## Not verified
 

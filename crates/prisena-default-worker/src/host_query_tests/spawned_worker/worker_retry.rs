@@ -64,9 +64,9 @@ impl RetryProbe {
         serde_json::from_slice(&output.stdout).unwrap()
     }
 
-    fn spawn_csv(&self) -> HostedPlugin {
+    fn spawn(&self, plugin: &str) -> HostedPlugin {
         HostedPlugin(
-            HostedWorker::spawn(&self.executable, &native_platform(), "csv", true).unwrap(),
+            HostedWorker::spawn(&self.executable, &native_platform(), plugin, true).unwrap(),
         )
     }
 
@@ -84,7 +84,7 @@ impl Drop for RetryProbe {
     }
 }
 
-fn stop_csv(hosted: &HostedPlugin, pid: libc::pid_t) -> WorkerCapabilityEntryV1 {
+fn stop_worker(hosted: &HostedPlugin, pid: libc::pid_t) -> WorkerCapabilityEntryV1 {
     // The caller obtained this PID from its own confined Workers before replacement.
     assert_eq!(unsafe { libc::kill(pid, libc::SIGKILL) }, 0);
     let failed = wait_for_entry(hosted.spawned(), |entry| {
@@ -124,7 +124,7 @@ fn spawned_retry_admits_only_the_new_csv_epoch_and_keeps_parquet_live() {
         probe.describe("worker-baseline"),
         probe.describe("worker-rebuilt")
     );
-    let hosted = probe.spawn_csv();
+    let hosted = probe.spawn("csv");
     let [csv_pid] = worker_children(&probe.executable).try_into().unwrap();
     let (old_session, before) = probe.open_csv(&hosted.workbench, "retry-csv-in-first-window");
     assert!(
@@ -188,7 +188,7 @@ fn spawned_retry_admits_only_the_new_csv_epoch_and_keeps_parquet_live() {
     });
 
     probe.install("worker-rebuilt");
-    let failed = stop_csv(&hosted, csv_pid);
+    let failed = stop_worker(&hosted, csv_pid);
     assert_eq!(worker_children(&probe.executable), [parquet_pid]);
     for (window, session) in [
         (&hosted.workbench, &old_session),
@@ -284,21 +284,52 @@ fn spawned_retry_admits_only_the_new_csv_epoch_and_keeps_parquet_live() {
 }
 
 #[test]
-#[ignore = "requires locally built catalog-change and Build Identity-change Worker artifacts"]
-fn spawned_retry_refuses_changed_catalog_and_build_identity() {
+#[ignore = "requires locally built catalog, private schema and Build Identity replacement artifacts"]
+fn spawned_retry_refuses_changed_startup_contracts() {
     let _serial = one_spawned_worker_at_a_time();
-    for replacement in ["worker-catalog-change", "worker-build-id-change"] {
+    for (replacement, plugin_id) in [
+        ("worker-catalog-change", "csv"),
+        ("worker-build-id-change", "csv"),
+        ("worker-private-schema-change", "parquet"),
+    ] {
         let probe = RetryProbe::new();
         let baseline = probe.describe("worker-baseline");
         let changed = probe.describe(replacement);
         let build_changed = replacement == "worker-build-id-change";
         assert_eq!(baseline.build_id != changed.build_id, build_changed);
-        assert_eq!(baseline.plugins == changed.plugins, build_changed);
-        let hosted = probe.spawn_csv();
-        let (old_session, _) = probe.open_csv(&hosted.workbench, "retry-csv-incompatible");
+        let hosted = probe.spawn(plugin_id);
+        let old_session = if plugin_id == "parquet" {
+            let index = baseline
+                .plugins
+                .iter()
+                .position(|p| p.id == plugin_id)
+                .unwrap();
+            let mut expected = baseline.clone();
+            assert_ne!(
+                expected.plugins[index].private_payload_schema_sha256,
+                changed.plugins[index].private_payload_schema_sha256
+            );
+            expected.plugins[index].private_payload_schema_sha256 =
+                changed.plugins[index].private_payload_schema_sha256.clone();
+            assert_eq!(expected, changed);
+            open_in(
+                &hosted.workbench,
+                "parquet.open.v1",
+                "retry-parquet-incompatible",
+                &demo_fixture(),
+                b"{}",
+            )
+            .unwrap()
+            .0
+        } else {
+            assert_eq!(baseline.plugins == changed.plugins, build_changed);
+            probe
+                .open_csv(&hosted.workbench, "retry-csv-incompatible")
+                .0
+        };
         let [pid] = worker_children(&probe.executable).try_into().unwrap();
         probe.install(replacement);
-        let failed = stop_csv(&hosted, pid);
+        let failed = stop_worker(&hosted, pid);
         retry(&hosted, &failed);
         let refused = wait_for_entry(hosted.spawned(), |entry| {
             entry.status == WorkerAvailabilityStatusV1::Failed
@@ -314,7 +345,7 @@ fn spawned_retry_refuses_changed_catalog_and_build_identity() {
             assert!(diagnostic.subject.contains(&baseline.build_id));
             assert!(diagnostic.subject.contains(&changed.build_id));
         } else {
-            assert_eq!(diagnostic.subject, "csv");
+            assert_eq!(diagnostic.subject, plugin_id);
         }
         assert!(worker_children(&probe.executable).is_empty());
         assert_eq!(

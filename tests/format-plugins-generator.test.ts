@@ -60,6 +60,22 @@ test("main accepts only local filesystem source declarations", () => {
   expect(rejection(manifest({ sources: ["capturedCopy"] }))).toContain("sources[0]");
 });
 
+test("native private payload revision is a positive u32 and reaches the Worker factory", () => {
+  expect(parseManifest(manifest()).native.privatePayloadRevision).toBe(1);
+  const adapter = "CsvProbeAdapter";
+  const repository = fixture([manifest({ native: { adapter, privatePayloadRevision: 2 } })]);
+  try {
+    const generated = renderOutputs(repository.root).find((file) => file.path === OUTPUTS.workerFactories)!.content;
+    expect(generated).toContain("private_payload_revision: 2");
+    expect(generated).toContain('env!("PRISENA_PRIVATE_PAYLOAD_SOURCES_csv-probe")');
+  } finally {
+    repository.close();
+  }
+  for (const privatePayloadRevision of [0, -1, 1.5, 0x100000000, "2", null]) {
+    expect(rejection(manifest({ native: { adapter, privatePayloadRevision } }))).toContain("privatePayloadRevision");
+  }
+});
+
 test("native file read lease is bounded, literal and generated only into native declarations", () => {
   const native = { adapter: "CsvProbeAdapter", fileReadLease: { mode: "sharedOfdWholeFile", maximumSourceBytes: 1024, absentSuffixes: [".wal", ".wal.checkpoint", ".wal.recovery"] } };
   const parsed = parseManifest(manifest({ native }));

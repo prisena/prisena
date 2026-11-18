@@ -50948,7 +50948,7 @@ return errors === 0;
 
 export const validateWorkerDescriptionV1 = validate919 as unknown as WireValidator<WorkerDescriptionV1>;
 const schema387 = {"additionalProperties":false,"properties":{"buildId":{"type":"string"},"plugins":{"items":{"$ref":"#/definitions/WorkerPluginDescriptionV1"},"type":"array"},"protocolVersion":{"type":"string"}},"required":["buildId","plugins","protocolVersion"],"type":"object"};
-const schema388 = {"additionalProperties":false,"properties":{"formatId":{"type":"string"},"functions":{"items":{"type":"string"},"type":"array"},"id":{"type":"string"},"openOrder":{"maximum":65535,"minimum":0,"type":"integer"},"operationCatalog":{"$ref":"#/definitions/OperationCatalogV1"},"providerId":{"type":"string"},"recognition":{"$ref":"#/definitions/PluginRecognitionV1"},"targetKind":{"type":"string"},"targetShape":{"$ref":"#/definitions/InspectionTargetShapeV1"}},"required":["formatId","functions","id","openOrder","operationCatalog","providerId","recognition","targetKind","targetShape"],"type":"object"};
+const schema388 = {"additionalProperties":false,"properties":{"formatId":{"type":"string"},"functions":{"items":{"type":"string"},"type":"array"},"id":{"type":"string"},"openOrder":{"maximum":65535,"minimum":0,"type":"integer"},"operationCatalog":{"$ref":"#/definitions/OperationCatalogV1"},"privatePayloadSchemaSha256":{"pattern":"^[0-9a-f]{64}$","type":"string"},"providerId":{"type":"string"},"recognition":{"$ref":"#/definitions/PluginRecognitionV1"},"targetKind":{"type":"string"},"targetShape":{"$ref":"#/definitions/InspectionTargetShapeV1"}},"required":["formatId","functions","id","openOrder","operationCatalog","providerId","recognition","targetKind","targetShape"],"type":"object"};
 const schema389 = {"additionalProperties":false,"properties":{"inspectionTargetKinds":{"items":{"type":"string"},"type":"array"},"operationContract":{"$ref":"#/definitions/OperationContractIdentity"},"operations":{"items":{"$ref":"#/definitions/OperationDeclarationV1"},"type":"array"},"schemaVersion":{"type":"string"}},"required":["inspectionTargetKinds","operationContract","operations","schemaVersion"],"type":"object"};
 const schema390 = {"additionalProperties":false,"properties":{"cancellable":{"type":"boolean"},"class":{"$ref":"#/definitions/OperationClassV1"},"functionId":{"type":"string"},"localFileReadLease":{"allOf":[{"$ref":"#/definitions/LocalFileReadLeasePolicyV1"}]},"maxRequestBytes":{"maximum":4294967295,"minimum":0,"type":"integer"},"maxResponseBytes":{"maximum":4294967295,"minimum":0,"type":"integer"},"openedTargetKind":{"type":["string","null"]},"operationKey":{"type":"string"},"query":{"anyOf":[{"$ref":"#/definitions/QueryImplementationDeclarationV1"},{"type":"null"}]},"requiredAuthority":{"items":{"$ref":"#/definitions/OperationAuthorityKindV1"},"type":"array"},"requiresExecutionPermit":{"type":"boolean"}},"required":["cancellable","class","functionId","maxRequestBytes","maxResponseBytes","openedTargetKind","operationKey","query","requiredAuthority","requiresExecutionPermit"],"type":"object"};
 const schema391 = {"additionalProperties":false,"properties":{"absentSuffixes":{"items":{"type":"string"},"maxItems":4,"type":"array"},"maximumSourceBytes":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"mode":{"$ref":"#/definitions/LocalFileReadLeaseModeV1"}},"required":["absentSuffixes","maximumSourceBytes","mode"],"type":"object"};
@@ -52782,11 +52782,20 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.providerId !== undefined){
+if(data.privatePayloadSchemaSha256 !== undefined){
+let data6 = data.privatePayloadSchemaSha256;
 const _errs13 = errors;
-if(typeof data.providerId !== "string"){
-validate920.errors = [wireIssue(instancePath+"/providerId","type",{type: "string"})];
+if(errors === _errs13){
+if(typeof data6 === "string"){
+if(!pattern113.test(data6)){
+validate920.errors = [wireIssue(instancePath+"/privatePayloadSchemaSha256","pattern",{pattern: "^[0-9a-f]{64}$"})];
 return false;
+}
+}
+else {
+validate920.errors = [wireIssue(instancePath+"/privatePayloadSchemaSha256","type",{type: "string"})];
+return false;
+}
 }
 var valid0 = _errs13 === errors;
 }
@@ -52794,11 +52803,11 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.recognition !== undefined){
+if(data.providerId !== undefined){
 const _errs15 = errors;
-if(!(validate949(data.recognition, {instancePath:instancePath+"/recognition",parentData:data,parentDataProperty:"recognition",rootData}))){
-vErrors = vErrors === null ? validate949.errors : vErrors.concat(validate949.errors);
-errors = vErrors.length;
+if(typeof data.providerId !== "string"){
+validate920.errors = [wireIssue(instancePath+"/providerId","type",{type: "string"})];
+return false;
 }
 var valid0 = _errs15 === errors;
 }
@@ -52806,28 +52815,41 @@ else {
 var valid0 = true;
 }
 if(valid0){
+if(data.recognition !== undefined){
+const _errs17 = errors;
+if(!(validate949(data.recognition, {instancePath:instancePath+"/recognition",parentData:data,parentDataProperty:"recognition",rootData}))){
+vErrors = vErrors === null ? validate949.errors : vErrors.concat(validate949.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs17 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
 if(data.targetKind !== undefined){
-const _errs16 = errors;
+const _errs18 = errors;
 if(typeof data.targetKind !== "string"){
 validate920.errors = [wireIssue(instancePath+"/targetKind","type",{type: "string"})];
 return false;
 }
-var valid0 = _errs16 === errors;
+var valid0 = _errs18 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.targetShape !== undefined){
-const _errs18 = errors;
+const _errs20 = errors;
 if(!(validate493(data.targetShape, {instancePath:instancePath+"/targetShape",parentData:data,parentDataProperty:"targetShape",rootData}))){
 vErrors = vErrors === null ? validate493.errors : vErrors.concat(validate493.errors);
 errors = vErrors.length;
 }
-var valid0 = _errs18 === errors;
+var valid0 = _errs20 === errors;
 }
 else {
 var valid0 = true;
+}
 }
 }
 }
@@ -53584,7 +53606,7 @@ return errors === 0;
 
 export const validateWorkspaceWindowEvent = validate969 as unknown as WireValidator<WorkspaceWindowEvent>;
 const schema408 = {"additionalProperties":false,"properties":{"focusRequestId":{"maxLength":64,"minLength":1,"pattern":"^[\\x21-\\x7E]{1,64}$","type":"string"},"kind":{"$ref":"#/definitions/WorkspaceWindowEventKind"},"nativeLabel":{"pattern":"^[\\s\\S]+$","type":"string"}},"required":["kind","nativeLabel"],"type":"object"};
-const pattern286 = new RegExp("^[\\x21-\\x7E]{1,64}$", "u");
+const pattern287 = new RegExp("^[\\x21-\\x7E]{1,64}$", "u");
 const schema409 = {"enum":["focused","closed"],"type":"string"};
 
 function validate970(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -53638,7 +53660,7 @@ validate969.errors = [wireIssue(instancePath+"/focusRequestId","minLength",{limi
 return false;
 }
 else {
-if(!pattern286.test(data0)){
+if(!pattern287.test(data0)){
 validate969.errors = [wireIssue(instancePath+"/focusRequestId","pattern",{pattern: "^[\\x21-\\x7E]{1,64}$"})];
 return false;
 }

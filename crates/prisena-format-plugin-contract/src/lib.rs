@@ -476,6 +476,10 @@ pub struct WorkerPluginDescriptionV1 {
     /// Sorted, unique public Functions this plugin provides in this binary.
     pub functions: Vec<String>,
     pub operation_catalog: OperationCatalogV1,
+    /// Compatibility fingerprint reported at discovery and again at startup.
+    /// A missing value allows a stale binary to be refused by Build Identity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private_payload_schema_sha256: Option<Sha256Digest>,
 }
 
 /// The Host's first startup frame to a process started with `--plugin <id>`.
@@ -493,7 +497,8 @@ pub struct WorkerStartupRequestV2 {
 /// mismatched binary is refused by the Host with both identities named instead
 /// of an opaque protocol failure. The Host requires equal build identity and
 /// protocol version, the requested plugin, the fresh nonce and epoch, and an
-/// operation catalog that validates against its compiled operation contract.
+/// operation catalog and private payload schema fingerprint that match the
+/// admitted description.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WorkerStartupHelloV2 {
@@ -502,6 +507,8 @@ pub struct WorkerStartupHelloV2 {
     pub plugin_id: String,
     pub provider_id: String,
     pub operation_catalog: OperationCatalogV1,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private_payload_schema_sha256: Option<Sha256Digest>,
     pub launch_nonce: String,
     pub process_epoch: String,
 }
@@ -597,6 +604,7 @@ mod tests {
             },
             functions: vec!["parquet.open".into(), "parquet.recognize".into()],
             operation_catalog: lifecycle_test_operation_catalog_v1(&platform()),
+            private_payload_schema_sha256: Some(Sha256Digest("a".repeat(64))),
         }
     }
 
@@ -701,13 +709,14 @@ mod tests {
     }
 
     #[test]
-    fn startup_frames_carry_build_identity_protocol_plugin_and_catalog() {
+    fn startup_frames_carry_build_identity_protocol_plugin_catalog_and_private_schema() {
         let hello = WorkerStartupHelloV2 {
             build_id: BUILD_ID.into(),
             protocol_version: WORKER_PROTOCOL_VERSION.into(),
             plugin_id: "parquet".into(),
             provider_id: plugin_provider_id("parquet"),
             operation_catalog: lifecycle_test_operation_catalog_v1(&platform()),
+            private_payload_schema_sha256: Some(Sha256Digest("a".repeat(64))),
             launch_nonce: "e".repeat(64),
             process_epoch: "epoch-1".into(),
         };
@@ -718,6 +727,7 @@ mod tests {
             "pluginId",
             "providerId",
             "operationCatalog",
+            "privatePayloadSchemaSha256",
             "launchNonce",
             "processEpoch",
         ] {

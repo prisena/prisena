@@ -568,6 +568,9 @@ mod selected_tests {
             },
             functions,
             operation_catalog,
+            private_payload_schema_sha256: Some(prisena_format_plugin_contract::Sha256Digest(
+                "a".repeat(64),
+            )),
         }
     }
 

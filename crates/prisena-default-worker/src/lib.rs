@@ -131,6 +131,23 @@ impl ServedPlugin {
         }
     }
 
+    fn private_payload_schema_sha256(self) -> prisena_format_plugin_contract::Sha256Digest {
+        use prisena_format_plugin_contract::Sha256Digest;
+        use sha2::{Digest, Sha256};
+
+        let mut hash = Sha256::new();
+        hash.update(b"prisena-private-payload-schema-v1\0");
+        match self {
+            Self::Declared(plugin) => {
+                hash.update(plugin.private_payload_source_digest.as_bytes());
+                hash.update(plugin.private_payload_revision.to_be_bytes());
+            }
+            #[cfg(feature = "lifecycle-test-adapter")]
+            Self::LifecycleTest => hash.update(LIFECYCLE_TEST_PLUGIN_ID.as_bytes()),
+        }
+        Sha256Digest(format!("{:x}", hash.finalize()))
+    }
+
     /// Assemble exactly this plugin's adapter and validate its catalog.
     fn assemble(self, platform: &PlatformIdentity) -> Result<WorkerAssembly, NativeWorkerError> {
         match self {
@@ -192,6 +209,7 @@ impl ServedPlugin {
             recognition,
             functions: catalog.function_ids().to_vec(),
             operation_catalog: catalog.operation_catalog().clone(),
+            private_payload_schema_sha256: Some(self.private_payload_schema_sha256()),
         })
     }
 }
@@ -282,13 +300,7 @@ pub fn run_native_plugin(
         .find(|plugin| plugin.id() == plugin_id)
         .ok_or_else(|| NativeWorkerError::new("unknownPlugin", plugin_id))?;
     let assembly = plugin.assemble(&platform)?;
-    process::run(
-        assembly,
-        &platform,
-        plugin.id(),
-        &plugin.provider_id(),
-        descriptor_arguments,
-    )
+    process::run(assembly, &platform, plugin, descriptor_arguments)
 }
 
 fn native_platform() -> PlatformIdentity {

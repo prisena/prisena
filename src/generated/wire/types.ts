@@ -5541,6 +5541,10 @@ export interface WorkerPluginDescriptionV1 {
     readonly openOrder: number;
     readonly operationCatalog: OperationCatalogV1;
     /**
+     * Compatibility fingerprint reported at discovery and again at startup. A missing value allows a stale binary to be refused by Build Identity.
+     */
+    readonly privatePayloadSchemaSha256?: string;
+    /**
      * The Worker group routing identity of this plugin's processes, [`plugin_provider_id`] of `id`.
      */
     readonly providerId: string;
