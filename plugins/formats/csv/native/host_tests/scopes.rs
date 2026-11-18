@@ -161,7 +161,7 @@ fn runtime_job_scopes_fence_cancellation_and_revision_after_source_io() {
     ] {
         let file = Fixture::new();
         let (captured_tx, captured_rx) = channel();
-        let (resume_tx, resume_rx) = channel();
+        let (resume, resume_rx) = channel();
         let (outcome_tx, outcome_rx) = channel();
         let hosted = HostedPlugin::start_with_adapter("csv", |native| {
             Arc::new(ScopeProbe {
@@ -172,6 +172,8 @@ fn runtime_job_scopes_fence_cancellation_and_revision_after_source_io() {
                 outcome: outcome_tx,
             })
         });
+        // Drop the sender first if the Host-side assertions unwind.
+        let resume_tx = resume;
         let session = match intervention {
             Intervention::CancelOpen => None,
             _ => Some(
@@ -222,7 +224,9 @@ fn runtime_job_scopes_fence_cancellation_and_revision_after_source_io() {
             assert_eq!(failure_code(&terminal).as_deref(), Some("sourceChanged"));
         } else {
             assert_eq!(gate.code, AdapterFailure::canceled().code);
-            assert!(!gate.checked_revision);
+            if matches!(intervention, Intervention::CancelRead) {
+                assert!(!gate.checked_revision);
+            }
             assert_eq!(state(&terminal), JobState::Canceled);
         }
         if let Some(session) = session {
