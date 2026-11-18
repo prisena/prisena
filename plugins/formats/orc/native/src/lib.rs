@@ -21,6 +21,7 @@ use prisena_plugin_sdk::document_support::{
     encode_open_document, encode_outline_children, query_columns,
 };
 use prisena_plugin_sdk::local_source::LocalSource;
+use prisena_plugin_sdk::operation_scope::OpenScope;
 use prisena_plugin_sdk::plugin::PluginSessions;
 use prisena_plugin_sdk::plugin_support::{decode, query_revision, source_access_failure};
 use prisena_plugin_sdk::session_admission::SessionAdmission;
@@ -228,11 +229,7 @@ impl OrcFunctions for OrcAdapter {
             .local_standalone_file()
             .map_err(source_access_failure)?;
         let local = LocalSource::observe(&file)?;
-        let owner = job
-            .owner
-            .window_id
-            .as_deref()
-            .ok_or_else(|| AdapterFailure::new("missingOwner", "window"))?;
+        let open = OpenScope::for_job(&job, &context)?;
         let mut budget = OrcOpenBudget::default();
         // A complete declared schema must fit the shared tree's depth.
         budget.max_depth = budget
@@ -278,64 +275,59 @@ impl OrcFunctions for OrcAdapter {
         } = inspection.map_err(|message| parser_failure(&message))?;
         context.admit_read_completion()?;
         context.report_timing(WorkerTimingStage::OpenRead, read_started.elapsed());
-        let document_started = Instant::now();
-        let id = format!("session-{}", job.job_id);
-        let overview = DocumentOverviewV1 {
-            session_id: id.clone(),
-            source_name: local
-                .path()
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "ORC file".into()),
-            source_path: local.path().display().to_string(),
-            source_revision: local.source_revision(),
-            file_size: Some(local.stamp().bytes),
-            modified_at: Some(
-                chrono::DateTime::<chrono::Utc>::from(local.modified())
-                    .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-            ),
-            warnings: binding
-                .as_ref()
-                .err()
-                .map(|message| {
-                    format!("Metadata is inspectable; row decoding is unavailable: {message}")
-                })
-                .into_iter()
-                .collect(),
-            query_columns: binding
-                .as_ref()
-                .map(|binding| query_columns(&binding.schema()))
-                .unwrap_or_default(),
-            query_tables: Vec::new(),
-            query_catalog: None,
-        };
-        let session = OrcSession {
-            source_reference: authority.source_reference().to_owned(),
-            source: local,
-            inspection,
-            binding,
-        };
-        let retained = session.retained_bytes();
-        if retained > budget.max_retained_bytes {
-            return Err(AdapterFailure::new("sessionRetentionLimit", "orc"));
-        }
-        let private_result =
-            encode_open_document(overview.clone(), document::open(&session, &overview))?;
-        context.check_cancelled()?;
-        session.source.ensure_unchanged()?;
-        if Instant::now() >= deadline {
-            return Err(AdapterFailure::new("openDeadlineExceeded", "orc"));
-        }
-        context.report_timing(WorkerTimingStage::OpenDocument, document_started.elapsed());
-        self.sessions
-            .publish(&id, owner, retained, job.read_policy, session)?;
-        context.report_progress("publish", 1, Some(1));
-        Ok(AdapterResult {
-            private_result: private_result.into(),
-            published_session_id: Some(id),
-            query_run: None,
-            generation_result: None,
-        })
+        let (session, retained, private_result) =
+            open.measure(WorkerTimingStage::OpenDocument, Instant::now(), || {
+                let overview = DocumentOverviewV1 {
+                    session_id: open.session_id().to_owned(),
+                    source_name: local
+                        .path()
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| "ORC file".into()),
+                    source_path: local.path().display().to_string(),
+                    source_revision: local.source_revision(),
+                    file_size: Some(local.stamp().bytes),
+                    modified_at: Some(
+                        chrono::DateTime::<chrono::Utc>::from(local.modified())
+                            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+                    ),
+                    warnings: binding
+                        .as_ref()
+                        .err()
+                        .map(|message| {
+                            format!(
+                                "Metadata is inspectable; row decoding is unavailable: {message}"
+                            )
+                        })
+                        .into_iter()
+                        .collect(),
+                    query_columns: binding
+                        .as_ref()
+                        .map(|binding| query_columns(&binding.schema()))
+                        .unwrap_or_default(),
+                    query_tables: Vec::new(),
+                    query_catalog: None,
+                };
+                let session = OrcSession {
+                    source_reference: authority.source_reference().to_owned(),
+                    source: local,
+                    inspection,
+                    binding,
+                };
+                let retained = session.retained_bytes();
+                if retained > budget.max_retained_bytes {
+                    return Err(AdapterFailure::new("sessionRetentionLimit", "orc"));
+                }
+                let private_result =
+                    encode_open_document(overview.clone(), document::open(&session, &overview))?;
+                context.check_cancelled()?;
+                session.source.ensure_unchanged()?;
+                if Instant::now() >= deadline {
+                    return Err(AdapterFailure::new("openDeadlineExceeded", "orc"));
+                }
+                Ok((session, retained, private_result))
+            })?;
+        open.publish(&self.sessions, retained, session, private_result)
     }
 
     fn preview(
