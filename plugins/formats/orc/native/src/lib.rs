@@ -275,39 +275,38 @@ impl OrcFunctions for OrcAdapter {
         } = inspection.map_err(|message| parser_failure(&message))?;
         context.admit_read_completion()?;
         context.report_timing(WorkerTimingStage::OpenRead, read_started.elapsed());
+        let document_started = Instant::now();
+        let overview = DocumentOverviewV1 {
+            session_id: open.session_id().to_owned(),
+            source_name: local
+                .path()
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "ORC file".into()),
+            source_path: local.path().display().to_string(),
+            source_revision: local.source_revision(),
+            file_size: Some(local.stamp().bytes),
+            modified_at: Some(
+                chrono::DateTime::<chrono::Utc>::from(local.modified())
+                    .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            ),
+            warnings: binding
+                .as_ref()
+                .err()
+                .map(|message| {
+                    format!("Metadata is inspectable; row decoding is unavailable: {message}")
+                })
+                .into_iter()
+                .collect(),
+            query_columns: binding
+                .as_ref()
+                .map(|binding| query_columns(&binding.schema()))
+                .unwrap_or_default(),
+            query_tables: Vec::new(),
+            query_catalog: None,
+        };
         let (session, retained, private_result) =
-            open.measure(WorkerTimingStage::OpenDocument, Instant::now(), || {
-                let overview = DocumentOverviewV1 {
-                    session_id: open.session_id().to_owned(),
-                    source_name: local
-                        .path()
-                        .file_name()
-                        .map(|name| name.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| "ORC file".into()),
-                    source_path: local.path().display().to_string(),
-                    source_revision: local.source_revision(),
-                    file_size: Some(local.stamp().bytes),
-                    modified_at: Some(
-                        chrono::DateTime::<chrono::Utc>::from(local.modified())
-                            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-                    ),
-                    warnings: binding
-                        .as_ref()
-                        .err()
-                        .map(|message| {
-                            format!(
-                                "Metadata is inspectable; row decoding is unavailable: {message}"
-                            )
-                        })
-                        .into_iter()
-                        .collect(),
-                    query_columns: binding
-                        .as_ref()
-                        .map(|binding| query_columns(&binding.schema()))
-                        .unwrap_or_default(),
-                    query_tables: Vec::new(),
-                    query_catalog: None,
-                };
+            open.measure(WorkerTimingStage::OpenDocument, document_started, || {
                 let session = OrcSession {
                     source_reference: authority.source_reference().to_owned(),
                     source: local,
