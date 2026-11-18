@@ -1012,6 +1012,10 @@ After capture the adapter checks its descriptor Revision and read completion
 before building the Document. Parquet's Preview, Page Detail and Bytes share
 their per-range reader and final Revision check.
 
+ORC uses the Open scope for Session identity, Document timing and
+publication. Its checked reader owns capture, and the adapter checks
+cancellation, Revision and the ORC deadline before publishing.
+
 `plugin_support::declared_contribution` turns the declaration into the
 catalog contribution: one operation per Function with its class, the
 authority it requires, request and response bounds, cancellation and its
