@@ -290,8 +290,11 @@ impl QueryTableGuard for Guard {
             .take()
             .expect("one actual fixture final validation")
     }
-    fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
-        self.inner.explain_failure(code, subject)
+    fn source_failure(&self) -> Option<AdapterFailure> {
+        self.inner.source_failure()
+    }
+    fn engine_failure_subject(&self) -> Option<&'static str> {
+        self.inner.engine_failure_subject()
     }
 }
 type Observation = (

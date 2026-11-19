@@ -1011,11 +1011,8 @@ impl QueryTableGuard for CsvRevisionGuard {
         })
     }
 
-    fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
-        self.source
-            .ensure_unchanged()
-            .err()
-            .unwrap_or_else(|| AdapterFailure::new(code, subject))
+    fn source_failure(&self) -> Option<AdapterFailure> {
+        self.source.ensure_unchanged().err()
     }
 }
 

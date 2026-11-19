@@ -490,8 +490,11 @@ impl QueryTableGuard for PreparationGuard {
             Ok(())
         })
     }
-    fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
-        self.inner.explain_failure(code, subject)
+    fn source_failure(&self) -> Option<AdapterFailure> {
+        self.inner.source_failure()
+    }
+    fn engine_failure_subject(&self) -> Option<&'static str> {
+        self.inner.engine_failure_subject()
     }
 }
 
@@ -512,9 +515,6 @@ fn preparation_guard_forwards_original_value_hold_without_keeping_its_binding() 
         }
         fn validate_after_execution(&self) -> GuardFuture<'_> {
             Box::pin(async { Ok(()) })
-        }
-        fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
-            AdapterFailure::new(code, subject)
         }
     }
     let context = SessionContext::new();

@@ -695,10 +695,7 @@ async fn actual_original_w_wrapper_shortfall_is_memory_exhaustion_not_a_value_ha
                 Fault::Funding,
                 "an actual original-W reservation refusal is a resource failure"
             );
-            assert_eq!(
-                fault_code(classified as u8, "queryExecutionFailed"),
-                "queryMemoryExhausted"
-            );
+            assert_eq!(fault_code(classified as u8), Some("queryMemoryExhausted"));
             Ok(Box::new(std::iter::empty()))
         },
     )

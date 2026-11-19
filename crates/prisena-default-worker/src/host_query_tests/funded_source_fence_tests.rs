@@ -708,15 +708,12 @@ fn actual_query_job_native_required_mutation_and_discovery_v_plus_one() {
         let receipt = probe.receipt.lock().unwrap();
         assert_eq!(receipt.finalized, required_change.is_none());
         if required_change.is_some() {
-            assert_eq!(
-                receipt
-                    .error
-                    .as_ref()
-                    .unwrap()
-                    .adapter_failure()
-                    .unwrap()
-                    .code,
-                "sourceChanged"
+            let failure = receipt.error.as_ref().unwrap().adapter_failure().unwrap();
+            assert_eq!(failure.code, "sourceChanged");
+            let origin = failure.origin().unwrap().to_string();
+            assert!(
+                origin.starts_with("crates/prisena-plugin-sdk/src/"),
+                "{origin}"
             );
         } else {
             assert!(receipt.error.is_none());

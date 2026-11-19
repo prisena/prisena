@@ -133,9 +133,6 @@ impl QueryTableGuard for Source {
     fn validate_after_execution(&self) -> GuardFuture<'_> {
         Box::pin(async { Ok(()) })
     }
-    fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
-        AdapterFailure::new(code, subject)
-    }
 }
 #[test]
 fn rejected_binding_stops_source_before_actual_runtime_and_drops_values_last() {

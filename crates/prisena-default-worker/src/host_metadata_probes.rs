@@ -260,8 +260,11 @@ impl QueryTableGuard for TimedGuard {
         })
     }
 
-    fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
-        self.inner.explain_failure(code, subject)
+    fn source_failure(&self) -> Option<AdapterFailure> {
+        self.inner.source_failure()
+    }
+    fn engine_failure_subject(&self) -> Option<&'static str> {
+        self.inner.engine_failure_subject()
     }
 }
 
@@ -698,9 +701,6 @@ fn timed_source_guard_forwards_all_outcome_stop() {
         }
         fn validate_after_execution(&self) -> GuardFuture<'_> {
             Box::pin(async { Ok(()) })
-        }
-        fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
-            AdapterFailure::new(code, subject)
         }
     }
     let inner = Arc::new(StopGuard(std::sync::atomic::AtomicUsize::new(0)));

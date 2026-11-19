@@ -151,12 +151,19 @@ impl WorkerParquetReader {
         self.clone()
     }
 
-    pub(crate) fn failure_or(&self, code: &str, subject: &str) -> AdapterFailure {
+    fn recorded_failure(&self) -> Option<AdapterFailure> {
         self.last_failure
             .lock()
             .ok()
             .and_then(|failure| failure.clone())
-            .unwrap_or_else(|| AdapterFailure::new(code, subject))
+    }
+
+    #[track_caller]
+    pub(crate) fn failure_or(&self, code: &str, subject: &str) -> AdapterFailure {
+        if let Some(failure) = self.recorded_failure() {
+            return failure;
+        }
+        AdapterFailure::new(code, subject)
     }
 
     pub(crate) async fn validate_final(&self) -> Result<(), AdapterFailure> {
@@ -209,8 +216,8 @@ impl QueryTableGuard for WorkerParquetReader {
         Box::pin(self.validate_final())
     }
 
-    fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
-        self.failure_or(code, subject)
+    fn source_failure(&self) -> Option<AdapterFailure> {
+        self.recorded_failure()
     }
 }
 

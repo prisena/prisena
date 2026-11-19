@@ -856,8 +856,11 @@ fn ordinary_sql_uses_original_datasource_fn4_count_and_result_schema_owner_throu
         fn validate_after_execution(&self) -> GuardFuture<'_> {
             self.inner.validate_after_execution()
         }
-        fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
-            self.inner.explain_failure(code, subject)
+        fn source_failure(&self) -> Option<AdapterFailure> {
+            self.inner.source_failure()
+        }
+        fn engine_failure_subject(&self) -> Option<&'static str> {
+            self.inner.engine_failure_subject()
         }
     }
     type Observed = (
@@ -1247,8 +1250,11 @@ fn ordinary_projected_null_empty_values_and_raw_alias_survive_final_source_fence
                 .take()
                 .expect("one fixture final validation")
         }
-        fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
-            self.inner.explain_failure(code, subject)
+        fn source_failure(&self) -> Option<AdapterFailure> {
+            self.inner.source_failure()
+        }
+        fn engine_failure_subject(&self) -> Option<&'static str> {
+            self.inner.engine_failure_subject()
         }
     }
     type Observation = (

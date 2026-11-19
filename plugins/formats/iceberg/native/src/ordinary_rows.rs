@@ -208,8 +208,8 @@ impl QueryTableGuard for Guard {
     fn validate_after_execution(&self) -> GuardFuture<'_> {
         self.inner.validate_after_execution()
     }
-    fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
-        self.inner.explain_failure(code, subject)
+    fn source_failure(&self) -> Option<AdapterFailure> {
+        self.inner.source_failure()
     }
 }
 impl Drop for Guard {

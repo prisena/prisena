@@ -134,7 +134,7 @@ pub(crate) fn execute(
         let frame = actual.session.read_table(query.0.provider()).map_err(|_| {
             query
                 .0
-                .explain_failure("deltaPreviewExecutionFailed", "read-table")
+                .failure_or("deltaPreviewExecutionFailed", "read-table")
         })?;
         // Preserve the actual ordinary frame Snapshot and authenticate the same
         // original rules/config/runtime before planning. No Session rebuild.
@@ -151,11 +151,7 @@ pub(crate) fn execute(
         let plan = actual
             .runtime
             .block_on(frame.create_physical_plan())
-            .map_err(|_| {
-                query
-                    .0
-                    .explain_failure("deltaPreviewExecutionFailed", "plan")
-            })?;
+            .map_err(|_| query.0.failure_or("deltaPreviewExecutionFailed", "plan"))?;
         let schema = plan.schema();
         let total_columns = schema.fields().len() as u64;
         let rows_window = RowsWindow {
@@ -183,22 +179,14 @@ pub(crate) fn execute(
         let encoding_working = encoding
             .enter(&planning, actual.task_context)
             .map_err(|_| refused("encoding-working"))?;
-        let mut stream =
-            execute_stream(plan.clone(), actual.task_context.clone()).map_err(|_| {
-                query
-                    .0
-                    .explain_failure("deltaPreviewExecutionFailed", "stream")
-            })?;
+        let mut stream = execute_stream(plan.clone(), actual.task_context.clone())
+            .map_err(|_| query.0.failure_or("deltaPreviewExecutionFailed", "stream"))?;
         let batches = std::iter::from_fn(|| {
             actual
                 .runtime
                 .block_on(std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)))
                 .map(|batch| {
-                    batch.map_err(|_| {
-                        query
-                            .0
-                            .explain_failure("deltaPreviewExecutionFailed", "batch")
-                    })
+                    batch.map_err(|_| query.0.failure_or("deltaPreviewExecutionFailed", "batch"))
                 })
         });
         encode_rows_frame_with_source_funding(

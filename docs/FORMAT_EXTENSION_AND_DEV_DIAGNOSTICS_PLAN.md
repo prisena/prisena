@@ -78,7 +78,7 @@ next branch from updated `main`.
 | E2c | [#1060](https://github.com/prisena/prisena/issues/1060) Add `bun run plugin:new` | P1 | E2a, E2b, E3a | Pending |
 | E2d | [#1061](https://github.com/prisena/prisena/issues/1061) Add the Extension Probe and gate for new plugins | P1 | E2c | Pending |
 | O1 | [#1062](https://github.com/prisena/prisena/issues/1062) Preserve eligible cause text and classify common planning failures | P0 | S0 | Pending |
-| O2 | [#1063](https://github.com/prisena/prisena/issues/1063) Move Query Failure Origin to the engine mapping site | P0 | — | Pending |
+| O2 | [#1063](https://github.com/prisena/prisena/issues/1063) Move Query Failure Origin to the engine mapping site | P0 | — | [Verified on macOS arm64](#o2-query-failure-origin-verification) |
 | O3 | [#1064](https://github.com/prisena/prisena/issues/1064) Add panic messages, Development Notes and CLI stderr inheritance | P1 | S0, O1 | Pending |
 | O4 | [#1065](https://github.com/prisena/prisena/issues/1065) Report CLI operation times and stages | P1 | — | Pending |
 | O5 | [#1066](https://github.com/prisena/prisena/issues/1066) Retire `legacy` discard sites in batches | P2 | O1 | Pending |
@@ -176,6 +176,46 @@ The locked workspace run passed 3,542 tests and all-target Clippy with
 warnings denied. Rust formatting, the Host graph, plugin registration,
 wire and failure-cause gates passed. The frontend build and 2,533 Bun
 tests passed on the same macOS host.
+
+## O2 Query Failure Origin verification
+
+[PR #1076](https://github.com/prisena/prisena/pull/1076) moves generic
+Query failure construction from the source guard to the engine. A paired
+CSV development Worker and CLI ran the same three statements against
+`test-data/csv-standard-v1.csv` at the `39d13741c` baseline and with the
+fix in `86112dc5b`.
+
+| SQL | Baseline origin | O2 origin |
+| --- | --- | --- |
+| `SELECT 1 / (id - id) FROM data` | `plugins/formats/csv/native/src/lib.rs:1018:32` | `crates/prisena-default-worker/src/query_engine.rs:996:34` |
+| `SELECT CAST(name AS BIGINT) FROM data` | same CSV guard | `crates/prisena-default-worker/src/query_engine.rs:996:34` |
+| `SELECT regexp_like(name, '(') FROM data` | same CSV guard | `crates/prisena-default-worker/src/query_engine.rs:979:24` |
+
+The three reports kept `queryExecutionFailed (datafusion)` and the same
+diagnostic, Developer Detail and omission fields. The confined Parquet
+log test failed on the baseline origin in `parquet/native/src/source.rs`
+and passed against the new engine origin. The CSV confined test verified
+`sourceChanged` at the SDK Revision check. The held-input test changed a
+Required source during an active Query Job and retained the SDK source
+failure and origin. Engine failures on Paimon keep its `paimon-query`
+subject. A confined cast of `text` to `BIGINT` on the append fixture
+reported `queryExecutionFailed (paimon-query)` at the engine call site.
+
+The cause scanner rejected a deliberately untracked label-forwarding
+function in a disposable checkout and passed with `#[track_caller]` on a
+direct call. Unit fixtures cover direct methods, default trait methods and
+closures whose enclosing function carries the attribute. The existing
+1,123 discarded-cause sites continue to match reviewed entries.
+
+The final implementation at `ce72a9d53` passed the 38 Worker test and
+Clippy selections, 3,543 locked workspace tests, all-target workspace
+Clippy, Rust formatting, the Host and plugin gates and `wire:check`.
+Eight shared and two CSV confined tests passed, along with all seven
+plugin failure smokes on the paired all-format development Worker. The
+table probes used its explicit path and SHA-256
+`ed0c9edb19bdc9ce97980cc1daaef2f339b0732cdb4c145377902333537dd9bc`.
+The contract inputs and generated schemas stayed identical to the base.
+The paired Worker reported Build Identity `6245bb5a3358502f`.
 
 ## Verification and risks
 

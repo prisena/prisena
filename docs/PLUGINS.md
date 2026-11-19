@@ -3696,6 +3696,12 @@ failure for the matching attempt, operation, and origin. The App separately
 shows these fields through the Workbench. The CLI is tracked in
 [Stage B2](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#b2-the-command-line).
 
+For `queryExecutionFailed` or `queryMemoryExhausted`, the shared engine
+maps a generic failure at its own call site. A source, admission or native
+read-budget failure takes precedence and carries the source-side origin.
+For `sourceChanged`, follow that location to the Revision check for the
+Session's held input.
+
 The Delta development Worker also exposes static detail for classified
 Open, retained Raw, held footer and row-source failures. The scoped
 verification exercises the actual Worker and shows which events correlate
@@ -3733,9 +3739,11 @@ Run `bun run failure-causes:check` after changing a mapper.
 plugin modules, shared Worker, Host, runtime and SDK. It recognizes
 `map_err`, `match` and `if let` error bindings and arguments forwarded to
 helpers it can resolve by Rust module or associated-function path. It counts
-lexical uses of a binding. Expanded macros, unresolved aliases, dynamic
-dispatch and complete data flow require code review. The scan excludes
-test-only items and generated source.
+lexical uses of a binding. A function that forwards two parameters directly
+to `AdapterFailure::new` needs `#[track_caller]` at that call boundary.
+Closures and async bodies introduce another call boundary. Expanded macros,
+unresolved aliases, dynamic dispatch and complete data flow require code
+review. The scan excludes test-only items and generated source.
 
 The [exception ledger](../tools/failure-causes/baseline.tsv) identifies
 one site per row by repository-relative file, qualified symbol and

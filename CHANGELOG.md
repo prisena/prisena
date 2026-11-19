@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Report generic Query execution and memory failures at the engine mapping
+  site while preserving the priority and origin of a source failure.
+
 - Record the owner's direction for restarting remote storage on `main`:
   unmodified HDFS clusters whose protection the client follows
   ([ADR-0297](docs/decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md)),

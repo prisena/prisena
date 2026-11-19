@@ -4,7 +4,9 @@ use quote::ToTokens;
 use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
-use syn::{Attribute, Block, Expr, FnArg, ImplItem, Item, Meta, Pat, Signature, Token, Type};
+use syn::{
+    Attribute, Block, Expr, FnArg, ImplItem, Item, Meta, Pat, Signature, Token, TraitItem, Type,
+};
 
 pub(super) struct Source {
     pub path: String,
@@ -18,6 +20,19 @@ pub(super) struct Finding {
     pub line: usize,
     pub input: String,
     pub mapping: String,
+}
+
+pub(super) struct MissingTrackCaller {
+    pub path: String,
+    pub line: usize,
+    pub symbol: String,
+    pub deferred_body: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Findings {
+    pub discarded_causes: Vec<Finding>,
+    pub missing_track_caller: Vec<MissingTrackCaller>,
 }
 
 impl Finding {
@@ -35,6 +50,8 @@ struct Body<'a> {
     module: Vec<String>,
     symbol: String,
     owner: Option<String>,
+    origin_only: bool,
+    attributes: &'a [Attribute],
     signature: &'a Signature,
     block: &'a Block,
 }
@@ -48,6 +65,38 @@ impl Body<'_> {
             .chain([self.signature.ident.to_string()])
             .collect()
     }
+
+    fn forwards_failure_labels(&self, call: &syn::ExprCall) -> bool {
+        let Some(path) = expr_path(&call.func) else {
+            return false;
+        };
+        let mut tail = path.segments.iter().rev();
+        let Some(constructor) = tail.next() else {
+            return false;
+        };
+        let Some(owner) = tail.next() else {
+            return false;
+        };
+        constructor.ident == "new"
+            && (owner.ident == "AdapterFailure"
+                || (owner.ident == "Self" && self.owner.as_deref() == Some("AdapterFailure")))
+            && call.args.len() == 2
+            && call.args.iter().all(|arg| self.direct_parameter(arg))
+    }
+
+    fn direct_parameter(&self, expr: &Expr) -> bool {
+        let expr = match expr {
+            Expr::Reference(reference) => &reference.expr,
+            other => other,
+        };
+        let Some(name) = expr_path(expr).and_then(syn::Path::get_ident) else {
+            return false;
+        };
+        self.signature.inputs.iter().any(|argument| {
+            matches!(argument, FnArg::Typed(parameter)
+                if matches!(parameter.pat.as_ref(), Pat::Ident(pattern) if pattern.ident == *name))
+        })
+    }
 }
 
 fn bodies<'a>(path: &'a str, module: &[String], items: &'a [Item], output: &mut Vec<Body<'a>>) {
@@ -59,6 +108,8 @@ fn bodies<'a>(path: &'a str, module: &[String], items: &'a [Item], output: &mut 
                 module: module.to_vec(),
                 symbol: symbol(&prefix, &function.sig.ident.to_string()),
                 owner: None,
+                origin_only: false,
+                attributes: &function.attrs,
                 signature: &function.sig,
                 block: &function.block,
             }),
@@ -88,8 +139,35 @@ fn bodies<'a>(path: &'a str, module: &[String], items: &'a [Item], output: &mut 
                                 &function.sig.ident.to_string(),
                             ),
                             owner: owner.clone(),
+                            origin_only: false,
+                            attributes: &function.attrs,
                             signature: &function.sig,
                             block: &function.block,
+                        });
+                    }
+                }
+            }
+            Item::Trait(definition) if production(&definition.attrs) => {
+                let owner = definition.ident.to_string();
+                for item in &definition.items {
+                    if let TraitItem::Fn(function) = item
+                        && let Some(block) = &function.default
+                        && production(&function.attrs)
+                    {
+                        output.push(Body {
+                            path,
+                            module: module.to_vec(),
+                            symbol: symbol(
+                                &symbol(&prefix, &owner),
+                                &function.sig.ident.to_string(),
+                            ),
+                            owner: Some(owner.clone()),
+                            // Trait defaults are part of the Origin rule. Keep
+                            // the existing discarded-cause ledger's scope.
+                            origin_only: true,
+                            attributes: &function.attrs,
+                            signature: &function.sig,
+                            block,
                         });
                     }
                 }
@@ -165,6 +243,7 @@ fn cfg_without_tests(condition: &Meta) -> Option<bool> {
 
 fn expression_is_production(expr: &Expr) -> bool {
     let attrs = match expr {
+        Expr::Async(node) => &node.attrs,
         Expr::Block(node) => &node.attrs,
         Expr::Call(node) => &node.attrs,
         Expr::Closure(node) => &node.attrs,
@@ -193,6 +272,9 @@ impl Helpers {
             receivers: BTreeSet::new(),
         };
         for (index, body) in bodies.iter().enumerate() {
+            if body.origin_only {
+                continue;
+            }
             helpers
                 .by_name
                 .entry(body.key())
@@ -207,7 +289,7 @@ impl Helpers {
         loop {
             let previous = helpers.discarded.len();
             for (index, body) in bodies.iter().enumerate() {
-                if body.signature.inputs.is_empty() {
+                if body.origin_only || body.signature.inputs.is_empty() {
                     continue;
                 }
                 let mut usage = Uses::new(body, &helpers);
@@ -444,25 +526,28 @@ fn macro_arguments(
     }
 }
 
-pub(super) fn findings(sources: &[Source]) -> Vec<Finding> {
+pub(super) fn findings(sources: &[Source]) -> Findings {
     let mut scans = Vec::new();
     for source in sources {
         bodies(&source.path, &source.module, &source.items, &mut scans);
     }
     let helpers = Helpers::new(&scans);
-    let mut findings = Vec::new();
+    let mut findings = Findings::default();
     let mut multiplicity = BTreeMap::new();
     for scope in &scans {
         let mut scanner = Scanner {
             scope,
             helpers: &helpers,
             container: Vec::new(),
+            deferred_body: scope.signature.asyncness.is_some(),
             multiplicity: &mut multiplicity,
             findings: &mut findings,
         };
         scanner.visit_block(scope.block);
     }
-    findings.sort_by(|left, right| left.key.cmp(&right.key));
+    findings
+        .discarded_causes
+        .sort_by(|left, right| left.key.cmp(&right.key));
     findings
 }
 
@@ -470,8 +555,9 @@ struct Scanner<'a, 'ast> {
     scope: &'a Body<'ast>,
     helpers: &'a Helpers,
     container: Vec<String>,
+    deferred_body: bool,
     multiplicity: &'a mut BTreeMap<String, usize>,
-    findings: &'a mut Vec<Finding>,
+    findings: &'a mut Findings,
 }
 
 impl Scanner<'_, '_> {
@@ -482,6 +568,9 @@ impl Scanner<'_, '_> {
         input: &Expr,
         mapping: &impl ToTokens,
     ) {
+        if self.scope.origin_only {
+            return;
+        }
         let input = input.to_token_stream().to_string();
         let mapping = mapping.to_token_stream().to_string();
         // Use a stable byte hash of the tokenized site, including its source
@@ -497,7 +586,7 @@ impl Scanner<'_, '_> {
         );
         let count = self.multiplicity.entry(key.clone()).or_default();
         *count += 1;
-        self.findings.push(Finding {
+        self.findings.discarded_causes.push(Finding {
             key: format!("{key}:{}", *count),
             line: location.start().line,
             input: preview(&input),
@@ -555,7 +644,10 @@ impl<'ast> Visit<'ast> for Scanner<'_, 'ast> {
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
         if expression_is_production(expr) {
+            let inherited = self.deferred_body;
+            self.deferred_body |= matches!(expr, Expr::Closure(_) | Expr::Async(_));
             visit::visit_expr(self, expr);
+            self.deferred_body = inherited;
         }
     }
 
@@ -565,6 +657,25 @@ impl<'ast> Visit<'ast> for Scanner<'_, 'ast> {
             visit::visit_local(self, local);
             self.container.pop();
         }
+    }
+
+    fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
+        if self.scope.forwards_failure_labels(call)
+            && (self.deferred_body
+                || !self
+                    .scope
+                    .attributes
+                    .iter()
+                    .any(|attr| attr.path().is_ident("track_caller")))
+        {
+            self.findings.missing_track_caller.push(MissingTrackCaller {
+                path: self.scope.path.to_owned(),
+                line: call.func.span().start().line,
+                symbol: self.scope.symbol.clone(),
+                deferred_body: self.deferred_body,
+            });
+        }
+        visit::visit_expr_call(self, call);
     }
 
     fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {

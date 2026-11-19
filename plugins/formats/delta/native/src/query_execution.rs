@@ -30,6 +30,7 @@ use deltalake_core::delta_datafusion::{
 use deltalake_core::kernel::DeletionVectorDescriptor;
 use deltalake_core::parquet::file::metadata::ParquetMetaData;
 use deltalake_core::{ObjectMeta, ObjectStore, Path};
+use prisena_format_worker_runtime::AdapterFailure;
 #[cfg(feature = "test-support")]
 use prisena_plugin_sdk::adapter::LocalLiveReadContext;
 use prisena_plugin_sdk::{
@@ -361,26 +362,27 @@ impl CheckedQuery {
     /// Its caller prepays the complete instantiated future before boxing it.
     pub(super) fn validation_future(
         &self,
-    ) -> impl Future<Output = std::result::Result<(), prisena_format_worker_runtime::AdapterFailure>>
-    + Send
-    + 'static
-    + use<> {
+    ) -> impl Future<Output = std::result::Result<(), AdapterFailure>> + Send + 'static + use<>
+    {
         let scope = self.scope.clone();
         async move {
-            scope
-                .finish()
-                .await
-                .map(|_| ())
-                .map_err(|_| scope.explain_failure("deltaSourceValidationFailed", "delta-query"))
+            scope.finish().await.map(|_| ()).map_err(|_| {
+                scope.source_failure().unwrap_or_else(|| {
+                    AdapterFailure::new("deltaSourceValidationFailed", "delta-query")
+                })
+            })
         }
     }
     /// Borrow the actual first SDK/native source cause before conversion.
-    pub fn explain_failure(
-        &self,
-        code: &str,
-        subject: &str,
-    ) -> prisena_format_worker_runtime::AdapterFailure {
-        self.scope.explain_failure(code, subject)
+    pub fn source_failure(&self) -> Option<AdapterFailure> {
+        self.scope.source_failure()
+    }
+    #[track_caller]
+    pub fn failure_or(&self, code: &str, subject: &str) -> AdapterFailure {
+        if let Some(failure) = self.source_failure() {
+            return failure;
+        }
+        AdapterFailure::new(code, subject)
     }
     pub fn request_stop(&self) {
         self.scope.request_stop();
@@ -394,18 +396,14 @@ impl CheckedQuery {
 impl Scope {
     /// Borrow the actual first SDK/native source cause before conversion to
     /// the runtime DTO. This preserves sourceChanged/canceled categories.
-    fn explain_failure(
-        &self,
-        code: &str,
-        subject: &str,
-    ) -> prisena_format_worker_runtime::AdapterFailure {
+    fn source_failure(&self) -> Option<AdapterFailure> {
         if let Some(error) = self.first_error.get() {
             let mut cause: &(dyn std::error::Error + 'static) = error.as_ref();
             loop {
                 if let Some(failure) = cause.downcast_ref::<Failure>()
                     && let Some(original) = &failure.original_job
                 {
-                    return original.clone();
+                    return Some(original.clone());
                 }
                 let Some(next) = cause.source() else { break };
                 cause = next;
@@ -413,23 +411,22 @@ impl Scope {
         }
         if let Some(error) = self.input.ranges().reads().first_failure() {
             if let Some(original) = error.adapter_failure() {
-                return original.clone();
+                return Some(original.clone());
             }
             if error.refusal()
                 == Some(
                     prisena_plugin_sdk::local_table::query_reads::TableReadRefusal::SourceChanged,
                 )
             {
-                return prisena_format_worker_runtime::AdapterFailure::new(
-                    "sourceChanged",
-                    "delta-query",
-                )
-                .with_static_developer_detail(
-                    "A held Delta member ended before its captured extent",
+                return Some(
+                    AdapterFailure::new("sourceChanged", "delta-query")
+                        .with_static_developer_detail(
+                            "A held Delta member ended before its captured extent",
+                        ),
                 );
             }
         }
-        prisena_format_worker_runtime::AdapterFailure::new(code, subject)
+        None
     }
     /// Nonblocking stop on every exit. Actual completion still joins each
     /// registered producer and runs the same Required final fence separately.

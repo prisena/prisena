@@ -61,6 +61,7 @@ pub(super) struct NativeInput<'a> {
     working_limit: u64,
     _working: CaptureReservation,
 }
+#[track_caller]
 fn input_failure(code: &str, subject: &str) -> InputError {
     InputError(AdapterFailure::new(code, subject))
 }

@@ -41,9 +41,6 @@ impl QueryTableGuard for Observations {
             }
         })
     }
-    fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
-        AdapterFailure::new(code, subject)
-    }
 }
 
 #[derive(Debug)]
