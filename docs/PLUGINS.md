@@ -1,8 +1,10 @@
 # Format plugins
 
 > [ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md) defines the
-> local filesystem scope of `main`. Sections describing remote sources, stages,
-> build selections or acceptance are historical records of the paused branch.
+> current local filesystem scope of `main`. Apart from the planned contract in
+> [remote range sources](#remote-range-sources-planned), sections describing
+> remote sources, stages, build selections or acceptance are historical
+> records of the paused branch.
 
 This guide owns the contracts for Prisena's format plugins: what a plugin is, the Rust
 adapter contract, the Inspection Document it publishes, its optional frontend
@@ -96,7 +98,7 @@ nothing else but its native crate, `native/`, its optional wire crate,
 | `targetShape` | `file` or `directory`: whether a target, and a generated output, is one file or one directory tree |
 | `capabilities` | Unique subset of `open`, `metadataPreview`, `dataPreview`, `query`, `generate`; `open` is mandatory |
 | `functions` | An object from each Function id to its class, at most 128 entries in sorted order. Ids are `<formatId>.<kebab-name>` of at most 96 bytes whose snake-case form is not a Rust keyword or a `PluginSessions` method |
-| `sources` | What the plugin's Open, live reads and Query may read, in this order: `localFile`, `localDirectory`, `remote`, `capturedCopy`; at least one. `capturedCopy` is a Host-captured copy of one SFTP or FTPS file, read through its delivered read-only descriptor ([ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md)); it requires a `file` target and excludes `native.fileReadLease`. Parquet declares this source on the paused remote branch |
+| `sources` | What the plugin's Open, live reads and Query may read, in this order: `localFile`, `localDirectory`; at least one. See [remote range sources](#remote-range-sources-planned) for planned v12. |
 | `recognition` | File: `extensions` (1–16 unique lowercase extensions, at most 24 bytes each) plus optional `magic.start`/`magic.end` (printable ASCII or lowercase hex, 1–64 bytes) and `magic.extensionless`. Directory: only `directory.markers`, 1–4 literal `{path, kind: "file" \| "directory"}` predicates, all required; see Recognition below |
 | `open` | `label` and `hint` (keys of `src/i18n/en.ts`), `icon` (a Workbench icon name), `order` (unique, 0–65535), `picker` (`file`, `directory` or `tableWithMetadata`), optional `start` (`label`, `help`), optional `progress` (`label`, `detail`, `icon`): what one unit of a local Open's metadata capture is, which the Open page names that count by, such as Parquet's Row Groups |
 | `frontend` | Optional `{entry, moduleExport}`: a `.ts`/`.tsx` file under the plugin's `frontend/`, named relative to the plugin directory (`frontend/parquet.ts`), that exports it |
@@ -2778,10 +2780,9 @@ bulk lane's `FetchResult`. Neither side keeps a submission ledger.
 - **Requests.** `JobRequest`s are numbered in increasing order: submit,
   credentials, native Reader range supply, cancel, acknowledge, discard and
   release. A request other than submit may name only a Job this channel
-  submitted. Reader range supply has its own typed fixed grant and physical
-  SCM_RIGHTS claim before rejection; it uses no AWS credential material or local
-  file source field. It currently always refuses source installation; genuine
-  native source/current-readiness/original-payment admission remains required.
+  submitted. The vestigial Reader range supply claims the SCM_RIGHTS right
+  before refusing source installation. The planned [Range Channel](#remote-range-sources-planned)
+  replaces this request.
 - **Answers.** The Worker answers each request with one `JobAck`, in request
   order: the accepted `ControlAck`, or a rejection with its gRPC status code
   and message. A submit's answer names its new Job.
@@ -2867,6 +2868,288 @@ channel:
 ```sh
 python3 scripts/probe-plugin-runtime.py --stages channel --output target/probes/channel.json
 ```
+
+### Remote range sources (planned)
+
+The v11 declaration and private Worker protocol v3 are current. The vestigial
+`JobRequest.reader_range` supply is refused. The current catalog also refuses
+Worker-side remote reading and captured copies. The plans below come from
+[ADR-0298](decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md),
+[ADR-0299](decisions/0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md)
+and [D1](https://github.com/prisena/prisena/issues/1079).
+
+ADR-0298 items 4 to 6 and ADR-0299 items 2 and 3 decide this much: one
+remote range kind, introduced by a new declaration schema version; one Range
+Channel per reading Job, with one end delivered over the existing descriptor
+lane; requests that name an offset and a length of at most 8 MiB, several of
+them in flight; a channel whose closing cancels the Job's reads; and Workers
+that hold no remote credential and need no network. Those are the restart
+plan's recommendations, which the owner accepted without reviewing them
+item by item and may correct. Everything else in this section is a D1
+recommendation: the version numbers, the names, the wire layout, the timing,
+the build-selection flag and every rule about supply, stops and limits. The
+owner has not reviewed these individually and may revise them.
+
+**Source declaration and admission.** A4 advances the declaration to
+`prisena-format-plugin-source-v12`. The v11 generator on `main` accepts
+`localFile` and `localDirectory`. v12 adds one kind, and the `sources` order
+becomes `localFile`, `localDirectory`, `remoteRange`.
+`capturedCopy` returns with the SFTP and FTPS stage under a later schema
+version, with ADR-0242's rules. Only Parquet declares `remoteRange` in A4.
+The other declarations change only their schema version. A `remoteRange`
+source requires a file target and derives
+`OperationAuthorityKindV1::RemoteRangeRead` (`remoteRangeRead` on the wire)
+and `SourceMode::RemoteRange` (`remoteRange`). It is an alternative to local
+file authority for the declared Open, LiveRead and Query operations.
+`native.fileReadLease` is unchanged: it still needs a file target whose only
+source is `localFile`, so a plugin that declares `remoteRange` cannot
+declare it.
+
+The remote-range authority enters a plugin's catalog only in a build
+selection that sets a new optional boolean, `remoteSources`, which defaults
+to false. The default product and the existing development selections leave
+it unset, so their catalogs stay local-only. `main` keeps offering local
+sources only (ADR-0293, ADR-0298 item 9), and Developer Detail keeps working
+there. A selection that sets it has a Parquet catalog that is not
+local-only. Condition 3 of
+[ADR-0295](decisions/0295-admit-unclassified-local-development-diagnostics.md)
+then withholds Developer Detail, Unclassified Detail, panic messages and
+Development Notes from that Worker, for its local Jobs too. Replacing that
+catalog condition with a per-Job one needs its own decision record.
+
+`remoteSources` is the one gate for remote surfaces in a build: the Worker's
+remote-range authority, the Connections surface and commands that H1
+restores, and the loopback entry of A5. Whichever of H1 and A4 lands first
+adds it to the build selection. A4 adds the Worker feature it enables, and
+A5 adds the remote development selection that sets it and uses the loopback
+backend.
+
+A4 leaves `OperationAuthorityKindV1::RemoteRead`, `SourceMode::RemoteProxy`,
+the wire value `remoteRead`, proto `RemoteSourceAuthority remote = 3` and the
+credentials request in place and refused, as they are on `main`. Their
+meaning was direct remote access in the Worker. The S3 stage removes them or
+keeps them for the exception of ADR-0298 item 5, once its measurement is
+known. The captured-copy authority, source mode and proto scope also stay
+refused until the SFTP and FTPS stage. A remote directory scope is deferred.
+Recognition still requires separate native admission. The sandbox uses the
+existing profile without network rules.
+
+**Source scope.** Core holds the locator, Connection authority and Revision
+Witness. In private protobuf `SourceAuthority.scope`, add
+`RemoteRangeSourceAuthority remote_range = 5`. It has no fields. It marks
+the source kind, and Open ships it with the existing
+`SourceAuthority.source_reference`. Every fact that needs an observation
+arrives with the supply below. A2 adds this scope, the two enum variants
+above with their wire values and the runtime's remote-range source, so that
+A3 can submit a Job before A4 lands. A4 adds the v12 declaration, the SDK's
+`RangeSource` and the Parquet backing. The SDK exposes the supplied length,
+the supplied provenance and async reads through `RangeSource`. The Parquet
+`WorkerParquetReader` backs `ParquetRandomAccess` with it, including for
+Open, and copies the supplied name, path, Revision and modification time
+into its Open result. A plugin never derives them. Join adjacent reads only
+within the range ceiling, in one place that the local and the range backing
+share, so that `JobReadBudget` counts the same on both paths. Keep the
+Worker's existing `JobReadBudget`. A random-access Open reads close to the
+whole data region in blocks of up to 1 MiB (ADR-0242 context item 4), so the
+Open envelope caps files with default page sizes near 512 MiB until A5
+measures it.
+
+**Supply.** A remote reading Job uses the Worker's readiness step, which
+today serves only the refused `remote` scope. Submit carries no descriptor,
+and Core makes no network call before it. When the Job takes its class slot
+it enters `awaitingCredentials`, the existing supply-wait state, and
+publishes a readiness request in `JobSnapshot.credential_request`. For a
+remote-range Job that request carries `job`, a fresh `readiness_nonce` and
+`source_reference`, and no `connection_revision`: the Worker holds no
+Connection Revision for such a source. A2 extends the step to the
+`remote_range` scope and makes that field optional there, in the Worker and
+in the Host's snapshot validation. The Worker's Revision fence of ADR-0140
+therefore does not cover a remote-range source, and the Host fences it (see
+Stops). The Host half of the step is gone from `main`; A3 restores the Job
+watch's answer task from `71f2d41a1`. That task starts the envelope clock
+and asks Core for the
+[start observation](ARCHITECTURE.md#revision-witness-and-result-publication).
+When that passes, the Format Plugin Host creates one Unix stream socketpair
+for the Job and sends the supply. H5 chooses the copy the Workbench shows
+for a remote-range source in that state.
+
+A2 removes `SupplyReaderRangeRequest`, reserves tag `8` and name
+`reader_range` in `JobRequest`, and adds
+`SupplyRangeChannelRequest range_channel = 9` to that request's body. The
+new message carries these fields, required by admission.
+
+| Tag | Protobuf field | Binding |
+| --- | --- | --- |
+| 1 | `CallContext context` | Current connected Worker and epoch. |
+| 2 | `JobReference job` | Exact Job submitted on this channel. |
+| 3 | `string descriptor_ticket` | One-use ticket using the existing 32 lowercase hexadecimal digits. |
+| 4 | `string source_reference` | Exact submitted or retained source reference. |
+| 5 | `uint64 deadline_ns` | Absolute Host deadline from `CLOCK_MONOTONIC`, in nanoseconds: the arrival of the readiness request plus the envelope's deadline. |
+| 6 | `string readiness_nonce` | The Job's current readiness request. |
+| 7 | `RangeSourceFacts source` | What the start observation established. |
+
+| Tag | `RangeSourceFacts` field | Content and bound |
+| --- | --- | --- |
+| 1 | `optional uint64 source_length` | Exact length in bytes. Zero is valid and still requires field presence. |
+| 2 | `string source_name` | File name for display, 1–1,024 bytes. |
+| 3 | `string source_path` | Display location, 1–8,192 bytes: the protocol scheme, the configured endpoint and the absolute path, with no user name. |
+| 4 | `string source_revision` | 1–1,024 bytes: the protocol name, a hyphen and the first 24 lowercase hexadecimal digits of the SHA-256 over the Connection Revision and the canonical witness encoding. Core derives it. The Worker treats it as opaque. |
+| 5 | `string modified_at` | The witness's modification time as RFC 3339 in UTC, at most 128 bytes. |
+
+These are the bounds the existing remote provenance check applies, with no
+control characters and no surrounding whitespace. A `RevisionWitness`
+exposes its canonical encoding: A1 defines it for the loopback backend and
+H3 for HDFS. The Worker runtime keeps an Open's supplied facts with its
+Session. For a later Job of that Session it requires the supplied length and
+Revision to equal them and otherwise fails the Job with `sourceChanged`,
+subject `revision`.
+
+Send the descriptor via SCM_RIGHTS on the existing descriptor lane before
+sending the request that names its ticket. The Host keeps its own copy of
+the Worker end open until the Worker has answered that request, accepted or
+rejected, or the connection is lost. Only then does it close the copy. On
+macOS a socket in transit whose sender already closed its copy can lose its
+receive side before the receiver claims it, and the Worker then reads EOF on
+a channel the Host believes is healthy. The lane's rule that a sender may
+close at once holds for files and directories only.
+
+Once the Worker end is on the lane the Host always sends the request that
+names it, even if the Job was canceled in between. The Worker claims the
+descriptor before any rejection, so a rejected request closes it. Only a
+transport failure of that request fails the connection epoch, as an unknown
+admission outcome does today. The Worker claims the descriptor once,
+requires a Unix stream socket and matches the request to the Job's readiness
+nonce and remote-range authority. A rejected supply fails the Job in the
+Worker with `sourceUnavailable`, subject `range-supply`. There is no second
+supply for a Job.
+
+The Worker bounds the supply wait with the Job policy's
+`credentialWaitSeconds` and fails a remote-range Job that outlives it with
+`sourceUnavailable`, subject `range-supply`. That timer is a backstop: the
+Host gives the phase before the supply one second less and then fails the
+Job itself (see
+[the envelope clock](ARCHITECTURE.md#operation-envelopes-and-process-limits)).
+The Job watch drops a start observation whose Job has left it, as the watch
+at `71f2d41a1` dropped a credential answer. Retained projections receive no
+range descriptor. The Range Channel carries file bytes and fixed protocol
+fields.
+
+A2 advances the paired control protocol to `prisena-worker-protocol-v4`.
+The codec lives in `prisena-format-plugin-contract::range_channel`. It also
+owns the failure code and limit axis numbers, and the Format Plugin Host's
+range service maps a `StorageError` to them. Both the codec source and the
+changed proto are inputs to [Build Identity](BUILD.md#build-identity). The
+verified Hello, exact Job and source reference bind this socketpair to the
+paired programs. Each range frame inherits that binding from its endpoint.
+
+#### Range frame v2
+
+Use a fixed 48-byte header, followed only by the data body for a successful
+response. All multibyte integers are unsigned and big-endian. Offsets in
+this table count from the start of the header.
+
+| Offset | Bytes | Field |
+| --- | --- | --- |
+| 0 | 4 | Bytes after this prefix, equal to 44 plus body length |
+| 4 | 8 | ASCII `PRRANGE2` |
+| 12 | 2 | Version `2` |
+| 14 | 1 | Kind `1` Read, `2` Data, `3` Failed |
+| 15 | 1 | Reserved, zero |
+| 16 | 8 | Nonzero request ID |
+| 24 | 8 | Offset in the bound file |
+| 32 | 4 | Requested length in bytes |
+| 36 | 8 | Frozen Job deadline from the channel supply |
+| 44 | 2 | Failure code, zero except in Failed frames |
+| 46 | 2 | Limit axis, nonzero only with failure code 5 |
+
+Validate the header, frame size and kind before allocating or consuming
+a body. A Read has no body. It requests 1 byte to 8 MiB at an overflow-free
+offset plus length within the bound file, and it carries the supplied
+deadline. The Worker's range client splits larger reads into requests and
+handles an empty read without a frame. Assign IDs in stream write order,
+strictly increasing without reuse. A response echoes the ID, offset, length
+and deadline of the outstanding request. Data has exactly `length` body
+bytes. Failed has no body, a nonzero failure code, and a limit axis that is
+nonzero exactly when the code is 5. The
+[Storage Access Layer](ARCHITECTURE.md#host-interface-and-dependencies)
+tables list the codes and axes. Provider text and credentials have no
+representation in the frame.
+
+Several reads can be active and replies may arrive out of order. Match
+by ID before admitting the response body. The Worker's range client keeps
+at most 8 unanswered Reads on the wire for a Job. Further callers wait in
+the client in arrival order until a slot frees, the Job is canceled or its
+deadline passes. The client never refuses them. The Host enforces the
+per-Job and process-wide
+[range limits](ARCHITECTURE.md#operation-envelopes-and-process-limits) and
+answers a request beyond them with a Failed frame that carries the limit.
+That refusal ends the read, and the SDK does not retry it.
+
+These are invalid framing and close the channel:
+
+- a wrong prefix, magic, version or reserved byte, or an unknown kind, code
+  or axis;
+- a Read of length 0 or above 8 MiB, one that reaches past the bound file,
+  one whose deadline differs from the supplied one, or one whose ID is not
+  larger than the previous Read's;
+- a duplicate or unmatched ID, or a response whose offset, length or
+  deadline differ from its request;
+- a failure code or limit axis on a Read or Data frame, or a Failed frame
+  whose code and axis break the rule above.
+
+A framing failure is a source protocol failure, and the side that detects
+it closes the channel. Detected by the Host it is a Host failure with
+`sourceProtocolError`. Detected by the Worker's range client it fails the
+pending reads with that code. Keep range dispatch and writes independently
+cancellable so a blocked response cannot prevent the Job from stopping.
+
+**Abandoned reads.** The frame has no per-request cancel. A request whose
+caller went away stays outstanding and keeps its slot until its reply
+arrives. The client reads and discards that reply, and a Failed reply to it
+has no effect. The Worker's drain before its terminal snapshot includes such
+requests. A5 measures what this costs a Query with a `LIMIT`. A cancel kind
+would be a later frame version.
+
+**Stops.** Core decides every stop, and the range service carries it out on
+the channel. A user cancel goes first on the Job channel, as the existing
+Cancel request. The Host stops range work for that Job only after the Worker
+has answered, and only when the answer shows the Job is canceling or already
+terminal. A cancel that arrives too late changes nothing. A read that the
+stop interrupts then ends as a cancellation, and the Job takes the existing
+canceled terminal. An owner release does not wait: the Host closes the
+channel as it releases the Job, and nobody observes the terminal.
+
+Every other stop is a Host failure:
+
+- the Job's deadline, including the bound on the phase before the supply;
+- a failed start or final observation, or an envelope that the final
+  observation exhausts;
+- revocation of the Binding, deletion of the Connection or a changed trust
+  epoch, which stop range service at once with reason 11 or 12;
+- a `read_range` refusal whose reason the frame cannot fully carry: 7, 15
+  or 16;
+- invalid framing that the Host detects.
+
+The Host answers every outstanding Read with a Failed frame that carries the
+reason and then closes the channel. It releases the Worker Job on the Job
+channel and reports the failed terminal itself, with that reason's Reading
+Job code and subject. A snapshot the Worker reports afterwards does not
+replace it, and no result of the Job survives the release. A read ended by a
+close that neither a Failed frame nor a cancel explains fails in the SDK
+with `sourceUnavailable`, subject `range-channel`.
+
+**Completion and the fence.** Worker exit or an unexpected EOF closes range
+admission and stops queued and active reads. On normal completion the Worker
+drains its reads before sending the terminal snapshot and releasing its
+endpoint. Range EOF alone conveys no terminal status. Since the two lanes
+can arrive in either order, an idle EOF leaves the decision to the matched
+Job snapshot and Core's
+[final observation](ARCHITECTURE.md#revision-witness-and-result-publication).
+A Failed reply ends only its read. The Worker decides whether that read was
+fatal; the Parquet Open already treats a failed Offset Index read as a
+warning. Publication is fenced by a Host failure as defined above and by the
+final observation, not by a Failed reply alone. The Range Channel never
+publishes a result.
 
 ### Operation failures
 
