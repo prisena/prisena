@@ -12,7 +12,8 @@
 //!
 //! ```sh
 //! bun run worker:build
-//! cargo test -p prisena-default-worker --lib spawned_worker -- --ignored
+//! cargo test --locked -p prisena-default-worker --lib --features test-support \
+//!   spawned_worker -- --ignored
 //! ```
 //!
 //! `PRISENA_SMOKE_WORKER` names another binary. No WebView, Tauri Channel or

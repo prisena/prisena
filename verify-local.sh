@@ -34,10 +34,10 @@ echo "== Rust format =="
 (cd "$repository_dir" && cargo fmt --all -- --check)
 
 echo "== Rust tests =="
-(cd "$repository_dir" && cargo test --workspace --locked)
+(cd "$repository_dir" && cargo test --workspace --locked --features prisena-default-worker/test-support)
 
 echo "== Rust Clippy =="
-(cd "$repository_dir" && cargo clippy --workspace --all-targets --locked -- -D warnings)
+(cd "$repository_dir" && cargo clippy --workspace --all-targets --locked --features prisena-default-worker/test-support -- -D warnings)
 
 echo "== Engine-free host graph =="
 (cd "$repository_dir" && bun run format-host:check)

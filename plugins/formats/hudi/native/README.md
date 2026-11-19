@@ -285,10 +285,10 @@ before qualification. Local source pins, root lock and frozen leaf remain exact.
 cargo test -p prisena-plugin-hudi --all-features --locked --offline -j 1
 cargo clippy -p prisena-plugin-hudi --all-targets --all-features --locked --offline -j 1 -- -D warnings
 cargo test -p prisena-default-worker --lib --no-default-features \
-  --features plugin-hudi --locked --offline -j 1 -- \
+  --features plugin-hudi,test-support --locked --offline -j 1 -- \
   plugin_host_tests::plugin_hudi:: host_query_tests::hudi_documents:: --test-threads=1
 # Real table-root Host tests need actual macOS extension issuance.
-PRISENA_HUDI_UPSTREAM_ROOT=<inventoried-hudi-rs> cargo test -p prisena-default-worker --no-default-features --features plugin-hudi --locked --offline -j 1 hudi_cow_official_archive_held_recipes -- --ignored --test-threads=1
+PRISENA_HUDI_UPSTREAM_ROOT=<inventoried-hudi-rs> cargo test -p prisena-default-worker --no-default-features --features plugin-hudi,test-support --locked --offline -j 1 hudi_cow_official_archive_held_recipes -- --ignored --test-threads=1
 ```
 
 A separate ignored `hudi_cow_spawned_worker` gate now has test source for the
@@ -402,7 +402,7 @@ assembles the official hudi-rs `v6_nonpartitioned` COW sample beneath
 two base files tracked under `crates/prisena-parquet-admission/checks/hudi_v6`.
 It writes canonical `test-data/mock/documents/hudi/`: the inline Open of the
 frozen recipe, the landing page's first Preview window and two Runs of one
-Query (record with `--features plugin-hudi,query`). It is a presentation
+Query (record with `--features plugin-hudi,query,test-support`). It is a presentation
 recording for the Browser Mock. It does not qualify H3–H5, whose acceptance
 stays source-bound in the [Hudi plan](../../../../docs/HUDI_PLUGIN_PLAN.md).
 

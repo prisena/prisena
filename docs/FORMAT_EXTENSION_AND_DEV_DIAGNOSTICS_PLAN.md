@@ -69,7 +69,7 @@ next branch from updated `main`.
 | Stage | Issue and deliverable | Priority | Prerequisites | Status |
 | --- | --- | --- | --- | --- |
 | S0 | [#1053](https://github.com/prisena/prisena/issues/1053) Record ADR-0295, the plan and review baseline | P0 | — | Decision and baseline recorded here |
-| E1 | [#1054](https://github.com/prisena/prisena/issues/1054) Isolate selected builds and unify engine features | P0 | — | Pending |
+| E1 | [#1054](https://github.com/prisena/prisena/issues/1054) Isolate selected builds and unify engine features | P0 | — | [Verified on macOS arm64](#e1-build-isolation-verification) |
 | E2a | [#1055](https://github.com/prisena/prisena/issues/1055) Generate or derive per-format registration | P1 | E1 | Pending |
 | E4 | [#1056](https://github.com/prisena/prisena/issues/1056) Add common conformance by operation class | P1 | E1 | Pending |
 | E2b | [#1057](https://github.com/prisena/prisena/issues/1057) Move Browser Mock recording to plugins and provide a default recorder | P1 | E2a, E4 | Pending |
@@ -107,6 +107,75 @@ next branch from updated `main`.
 | Failure-code copy | About 230 code literals overall, six codes with UI copy | 100% coverage of the inventory for the default product selection, with a drift check. |
 | Table resource limits | Per-allocation prepayment | Measured limits in ADR-0296 and a recorded go or no-go on the Delta pilot. Keep strict accounting when the pilot fails its criteria. |
 | Contract documentation | About 4,330 lines in Plugins and 5,110 in Architecture | At most 2,000 and 3,500 lines respectively. A new format requires zero changes to shared handwritten documentation. |
+
+## E1 build isolation verification
+
+[PR #1075](https://github.com/prisena/prisena/pull/1075) compares the
+implementation at `db29f248a` with `e52676d70`. The cold run used macOS
+27.0.1 arm64, Rust 1.98.1 and Bun 1.4.2. Cargo used the locked dependency
+cache and an initially empty `CARGO_TARGET_DIR` for the [authoring guide
+command](PLUGIN_AUTHORING.md#follow-a-csv-open). The test reused that same
+directory. Disk values below use `du -sk` converted to GiB.
+
+| Command | Review baseline | E1 | Target after command | Cargo compile units |
+| --- | --- | --- | --- | --- |
+| CSV Open, Schema and Preview through the CLI | 247 s, 7.0 GB as reported, 379 compile units | 149.55 s | 4.95 GiB | 310 for the Worker and 16 for the CLI |
+| First selected CSV Host-path test | 190 s extra, 13 GB as reported | 14.67 s | 5.65 GiB | 5 |
+
+The Worker compiled 31 DataFusion units. The CLI and Host test reused all
+of them. All three Cargo logs were free of Delta, Hudi, Iceberg, Paimon and
+their table engines. The real CLI returned a successful three-step report.
+The first Host-path check ran this existing case.
+
+```sh
+cargo test --locked -p prisena-default-worker --lib --no-default-features \
+  --features plugin-csv,query,test-support csv_open_returns_a_validated_document_with_its_revision
+```
+
+The production graph comparison covered the 38 Worker selections. The
+changes were Tokio `signal` and its `signal-hook-registry` and `errno`
+edges or features. The lockfile removed two obsolete direct leaf edges
+from `prisena-default-worker`. Cargo kept the locked package versions.
+The documented CSV selection includes Parquet. Its Worker and CLI graphs
+and the standalone CSV Host test resolve identical engine features.
+Adding an unconditional Hudi dev dependency to a disposable checkout
+made the Worker gate refuse the first unselected Hudi leaf before running
+tests. Selecting Hudi tests without `test-support` stopped compilation with
+the explicit missing-feature error. The CSV Host test also passed with `plugin-csv,query`
+alone.
+
+The paired CSV development artifacts passed eight shared confined Worker
+tests, two CSV confined tests and two native harness CLI tests. The CLI
+checks covered SIGINT cancellation, deadline, Worker loss and reap.
+
+The full Worker gate passed all 38 test and Clippy selections. The test
+passes totalled 3,619 across those selections. For each selection we
+compared the sorted test names from `--list --format terse` and its
+`--ignored` subset against the baseline binary. All names and ignored
+registrations matched. The table gives total registrations and the subset
+marked ignored in both revisions.
+
+| Plugin | Plugin only | With Query | With Generate | With both |
+| --- | --- | --- | --- | --- |
+| Avro | 66 / 10 | 67 / 10 | 66 / 10 | 67 / 10 |
+| CSV | 69 / 10 | 70 / 10 | 69 / 10 | 70 / 10 |
+| Delta | 105 / 14 | 117 / 15 | 105 / 14 | 117 / 15 |
+| DuckDB | 64 / 10 | 70 / 10 | 64 / 10 | 70 / 10 |
+| Hudi | 92 / 13 | 94 / 13 | 92 / 13 | 94 / 13 |
+| Iceberg | 108 / 14 | 142 / 15 | 108 / 14 | 142 / 15 |
+| ORC | 60 / 10 | 60 / 10 | 60 / 10 | 60 / 10 |
+| Paimon | 72 / 10 | 116 / 11 | 72 / 10 | 116 / 11 |
+| Parquet | 71 / 9 | 146 / 18 | 71 / 9 | 146 / 18 |
+
+The all-plugin Query and Generate test target held 472 registrations, 40
+ignored. Adding Query test controls and Developer Detail gave 482 with 49
+ignored. The workspace's default lifecycle test target held 67 with 8
+ignored. The two compositions and the default target also matched by name.
+
+The locked workspace run passed 3,542 tests and all-target Clippy with
+warnings denied. Rust formatting, the Host graph, plugin registration,
+wire and failure-cause gates passed. The frontend build and 2,533 Bun
+tests passed on the same macOS host.
 
 ## Verification and risks
 

@@ -322,7 +322,7 @@ the local development selection can carry a fixed Developer Detail.
 PRISENA_BUILD_CONFIG=build-configs/orc-development.json bun run worker:build
 PRISENA_SMOKE_WORKER="$PWD/target/debug/prisena-default-worker" \
   cargo test --locked -p prisena-default-worker --lib --no-default-features \
-  --features plugin-orc,query,developer-detail \
+  --features plugin-orc,query,developer-detail,test-support \
   host_query_tests::spawned_worker::orc_failure_smoke::orc_reports_corrupt_open_and_out_of_scope_stream_reads \
   -- --ignored --exact
 ```
@@ -349,7 +349,7 @@ retained framing boundary.
 PRISENA_BUILD_CONFIG=build-configs/format-development.json bun run worker:build
 PRISENA_SMOKE_WORKER="$PWD/target/debug/prisena-default-worker" \
   cargo test --locked -p prisena-default-worker --lib --no-default-features \
-  --features plugin-avro,plugin-orc,query,developer-detail failure_smoke:: \
+  --features plugin-avro,plugin-orc,query,developer-detail,test-support failure_smoke:: \
   -- --ignored
 ```
 

@@ -25,6 +25,17 @@ case "$1" in
     if [[ "$4" == normal,build && "\${PRISENA_TEST_GRAPH_LEAK:-}" == 1 ]]; then
       printf '%s\\n' 'prisena-plugin-table-probe v0.1.0'
     fi
+    if [[ "$4" == normal,build,dev && "\${PRISENA_TEST_DEV_GRAPH_LEAK:-}" == 1 ]]; then
+      printf '%s\\n' 'prisena-plugin-table-probe v0.1.0' 'deltalake-core v1.1.2'
+    fi
+    if [[ "\${7:-}" == --format ]]; then
+      printf '%s\\n' 'arrow v59.3.0|csv' 'datafusion v55.1.0|sql' 'parquet v59.3.0|arrow' 'tonic v0.14.6|transport'
+      if [[ ",$2," == *,prisena-plugin-harness/cli,* && "\${PRISENA_TEST_ENGINE_DRIFT:-}" == 1 ]]; then
+        printf '%s\\n' 'tokio v1.53.1|net'
+      else
+        printf '%s\\n' 'tokio v1.53.1|net,signal'
+      fi
+    fi
     ;;
 esac
 `;
@@ -36,8 +47,9 @@ function workerSelections(commands: string[], verb: "test" | "clippy") {
 }
 
 function expectMatrix(commands: string[], selections: string[]) {
-  expect(workerSelections(commands, "test")).toEqual(selections);
-  expect(workerSelections(commands, "clippy")).toEqual(selections);
+  const withSupport = selections.map((features) => `${features},test-support`);
+  expect(workerSelections(commands, "test")).toEqual(withSupport);
+  expect(workerSelections(commands, "clippy")).toEqual(withSupport);
 }
 
 type Fixture = {
@@ -89,6 +101,7 @@ function withFixture(check: (fixture: Fixture) => void) {
       { name: "prisena-default-worker", features: {
         default: ["lifecycle-test-adapter"], "lifecycle-test-adapter": [], "query-test-controls": [],
         "developer-detail": ["prisena-format-worker-runtime/developer-detail"], query: [], generate: [],
+        "test-support": ["prisena-plugin-table-probe?/test-support"],
         "plugin-csv": ["dep:prisena-plugin-csv"], "plugin-table-probe": ["dep:prisena-plugin-table-probe"],
       } },
       { name: "prisena-plugin-csv", features: {} },
@@ -187,5 +200,19 @@ test("an unselected native crate in the scoped production graph fails the gate",
   const { exitCode, stderr, commands } = run(["--plugin", "csv"], { PRISENA_TEST_GRAPH_LEAK: "1" });
   expect(exitCode).toBe(1);
   expect(stderr).toContain("unselected native crate prisena-plugin-table-probe");
+  expect(workerSelections(commands, "test")).toEqual([]);
+}));
+
+test("a table plugin in the CSV dev graph fails before running the matrix", () => withFixture(({ run }) => {
+  const { exitCode, stderr, commands } = run([], { PRISENA_TEST_DEV_GRAPH_LEAK: "1" });
+  expect(exitCode).toBe(1);
+  expect(stderr).toContain("plugin-csv tests unexpectedly reach unselected native crate prisena-plugin-table-probe");
+  expect(workerSelections(commands, "test")).toEqual([]);
+}));
+
+test("a different engine feature in the CLI fails the graph check", () => withFixture(({ run }) => {
+  const { exitCode, stderr, commands } = run([], { PRISENA_TEST_ENGINE_DRIFT: "1" });
+  expect(exitCode).toBe(1);
+  expect(stderr).toContain("Worker, CLI and Host tests must share engine features for plugin-csv,query,generate");
   expect(workerSelections(commands, "test")).toEqual([]);
 }));

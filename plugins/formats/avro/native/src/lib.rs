@@ -36,6 +36,13 @@ mod reads;
 mod tests;
 pub use declaration::{MANIFEST, create};
 
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub mod test_support {
+    pub use prisena_avro::test_support::{ocf, rich_avro_bytes};
+    pub use prisena_avro::{AvroInspection, AvroOpenBudget, inspect};
+}
+
 const MIB: u64 = 1024 * 1024;
 const DEADLINE: &str = "avro-checkpoint-deadline";
 

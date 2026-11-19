@@ -63,20 +63,27 @@ fi
 # plugins/formats/*/plugin.json and adds `query` and `generate`. Keep the
 # feature surface and the declared plugins in exact agreement: besides the
 # plugin features only `default`, `lifecycle-test-adapter`, `query`,
-# `query-test-controls`, `developer-detail`, `generate` and support features enabled by some
-# plugin feature may exist.
+# `query-test-controls`, `developer-detail`, `generate`, `test-support` and
+# support features enabled by some plugin feature may exist.
 metadata_json="$(cargo metadata --locked --no-deps --format-version 1)"
 features_json="$(jq -c '.packages[] | select(.name == "prisena-default-worker") | .features' <<<"$metadata_json")"
-if ! jq -e --argjson plugins "$declared_plugins" '
+test_support="$(jq -c --argjson plugins "$declared_plugins" '
+  [.packages[]
+   | select(.name as $name | any($plugins[]; "prisena-" + . == $name))
+   | select(.features | has("test-support"))
+   | .name + "?/test-support"] | sort
+' <<<"$metadata_json")"
+if ! jq -e --argjson plugins "$declared_plugins" --argjson test_support "$test_support" '
   . as $features
   | ([keys[] | select(startswith("plugin-"))] | sort) == ($plugins | sort)
     and (.default == ["lifecycle-test-adapter"])
     and has("query") and has("generate") and has("lifecycle-test-adapter")
     and has("query-test-controls") and (."query-test-controls" == [])
     and (."developer-detail" == ["prisena-format-worker-runtime/developer-detail"])
+    and (."test-support" | type == "array" and sort == $test_support)
     and ([keys[]
           | select(. as $name
-              | (["default", "lifecycle-test-adapter", "query", "query-test-controls", "developer-detail", "generate"] | index($name)) == null
+              | (["default", "lifecycle-test-adapter", "query", "query-test-controls", "developer-detail", "generate", "test-support"] | index($name)) == null
                 and ($name | startswith("plugin-") | not))
           | . as $support
           | [$plugins[] | $features[.][]] | index($support) != null]
@@ -119,36 +126,82 @@ for plugin in $selected_ids; do
   done
 done
 
-# A plugin reaches its own format leaf (`prisena-<formatId>`, when the
-# workspace has one) and no other declared format's leaf: format crates do not
-# call one another, and a selection compiles only its own formats.
+# Match how plugin-cli.ts resolves the CLI in the selected Worker's graph.
+engine_features() {
+  sed 's/ (\*)$//' | awk '/^(arrow(-[^ ]+)?|datafusion(-[^ ]+)?|parquet|tokio(-[^ ]+)?|tonic(-[^ ]+)?) v/' | LC_ALL=C sort -u
+}
+
+check_engine_features() {
+  local features="$1" worker_tree="$2" test_tree="$3"
+  local qualified="prisena-default-worker/${features//,/,prisena-default-worker/}"
+  local cli_tree worker_engine package
+  cli_tree="$(cargo tree --locked -p prisena-default-worker -p prisena-plugin-harness \
+    --no-default-features --features "$qualified,prisena-plugin-harness/cli" \
+    --edges normal,build --prefix none --format '{p}|{f}')"
+  worker_engine="$(engine_features <<<"$worker_tree")"
+  for package in arrow datafusion parquet tokio tonic; do
+    if ! grep -Eq "^$package v" <<<"$worker_engine"; then
+      printf 'Worker graph for %s is missing %s\n' "$features" "$package" >&2
+      exit 1
+    fi
+  done
+  if ! diff -u -L 'Worker' -L 'Plugin CLI' \
+      <(printf '%s\n' "$worker_engine") <(engine_features <<<"$cli_tree") ||
+     ! diff -u -L 'Worker' -L 'Host tests' \
+      <(printf '%s\n' "$worker_engine") <(engine_features <<<"$test_tree"); then
+    printf 'Worker, CLI and Host tests must share engine features for %s\n' "$features" >&2
+    exit 1
+  fi
+}
+
+# Each plugin reaches its own format leaf and preserves its engine features
+# across the three Cargo invocations for the same selection.
 workspace_packages="$(jq -r '.packages[].name' <<<"$metadata_json")"
 declared_formats="$(jq -r 'map(.formatId) | unique[]' <<<"$declarations_json")"
 for plugin in $selected_ids; do
-  feature="plugin-$plugin"
+  features="plugin-$plugin,query,generate"
   own_format="$(jq -r --arg id "$plugin" '.[] | select(.id == $id).formatId' <<<"$declarations_json")"
   plugin_tree="$(
     cargo tree --locked -p prisena-default-worker --no-default-features \
-      --features "$feature,query,generate" --edges normal --prefix none
+      --features "$features" --edges normal,build --prefix none --format '{p}|{f}'
   )"
+  test_tree="$(cargo tree --locked -p prisena-default-worker --no-default-features \
+    --features "$features,test-support" --edges normal,build,dev --prefix none --format '{p}|{f}')"
   for format in $declared_formats; do
     leaf="prisena-$format"
     grep -qx -- "$leaf" <<<"$workspace_packages" || continue
     if [[ "$format" == "$own_format" ]]; then
       if ! grep -Eq "^$leaf " <<<"$plugin_tree"; then
-        printf '%s\n' "$feature does not reach its own format leaf $leaf" >&2
+        printf '%s\n' "plugin-$plugin does not reach its own format leaf $leaf" >&2
         exit 1
       fi
     elif grep -Eq "^$leaf " <<<"$plugin_tree"; then
-      printf '%s\n' "$feature unexpectedly reaches another format's leaf $leaf" >&2
+      printf '%s\n' "plugin-$plugin unexpectedly reaches another format's leaf $leaf" >&2
+      exit 1
+    elif grep -Eq "^$leaf " <<<"$test_tree"; then
+      printf '%s\n' "plugin-$plugin tests unexpectedly reach another format's leaf $leaf" >&2
       exit 1
     fi
   done
+
+  for other in $plugin_ids; do
+    if [[ "$other" != "$plugin" ]] && grep -Eq "^prisena-plugin-$other " <<<"$test_tree"; then
+      printf '%s\n' "plugin-$plugin tests unexpectedly reach unselected native crate prisena-plugin-$other" >&2
+      exit 1
+    fi
+  done
+  for upstream in deltalake-core iceberg; do
+    if ! grep -Eq "^$upstream " <<<"$plugin_tree" && grep -Eq "^$upstream " <<<"$test_tree"; then
+      printf '%s\n' "plugin-$plugin tests unexpectedly reach $upstream" >&2
+      exit 1
+    fi
+  done
+  check_engine_features "$features" "$plugin_tree" "$test_tree"
 done
 
 worker_tree="$(
   cargo tree --locked -p prisena-default-worker --no-default-features \
-    --features "$composed_features" --edges normal,build --prefix none
+    --features "$composed_features" --edges normal,build --prefix none --format '{p}|{f}'
 )"
 forbidden='^(prisena-core|prisena-format-plugin-host|prisena-plugin-harness|tauri)( |$)'
 if grep -Eq "$forbidden" <<<"$worker_tree"; then
@@ -157,7 +210,11 @@ if grep -Eq "$forbidden" <<<"$worker_tree"; then
   exit 1
 fi
 
-if [[ -n "$scoped_plugin" ]]; then
+if [[ -z "$scoped_plugin" ]]; then
+  composed_test_tree="$(cargo tree --locked -p prisena-default-worker --no-default-features \
+    --features "$composed_features,test-support" --edges normal,build,dev --prefix none --format '{p}|{f}')"
+  check_engine_features "$composed_features" "$worker_tree" "$composed_test_tree"
+else
   if ! grep -Eq "^prisena-plugin-$scoped_plugin " <<<"$worker_tree"; then
     printf 'Scoped Worker does not reach its selected native crate prisena-plugin-%s\n' "$scoped_plugin" >&2
     exit 1
@@ -196,7 +253,7 @@ if [[ -z "$scoped_plugin" ]]; then
 fi
 for features in "${selections[@]}"; do
   cargo test --locked -p prisena-default-worker --lib \
-    --no-default-features --features "$features"
+    --no-default-features --features "$features,test-support"
 done
 cargo clippy --locked -p prisena-plugin-sdk --all-targets --all-features -- -D warnings
 if [[ -z "$scoped_plugin" ]]; then
@@ -205,7 +262,7 @@ if [[ -z "$scoped_plugin" ]]; then
 fi
 for features in "${selections[@]}"; do
   cargo clippy --locked -p prisena-default-worker --all-targets \
-    --no-default-features --features "$features" -- -D warnings
+    --no-default-features --features "$features,test-support" -- -D warnings
 done
 
 if [[ -n "$scoped_plugin" ]]; then

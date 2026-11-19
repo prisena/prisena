@@ -311,7 +311,7 @@ check) and an OSV query of every added or changed package.
 | `bun run worker:build` | `scripts/build-worker.ts`: the Worker alone (`--config <path>`, `--release`, `--sidecar`) |
 | `bun run plugin -- open <path>` | Build the selected Worker and run a local Session through the Host from the terminal. See the [plugin CLI](PLUGINS.md#run-a-plugin-from-the-terminal) |
 | `bun run format-host:check` | `cargo tree` proof that the Host reaches no engine, format, Worker runtime or helper on both macOS targets, and the schema export nothing beyond the Host's packages and the plugins' wire crates |
-| `bun run default-worker:check` | Worker feature surface, leaf closures and feature-selection tests/Clippy, alongside the standard workspace checks |
+| `bun run default-worker:check` | Worker feature surface, isolated production and test dependencies, engine feature parity and feature-selection tests/Clippy |
 | `bun run default-worker:check --plugin <id>` | Four Query/Generate combinations for a single plugin's native source and Host-path tests, including the SDK and native crate checks |
 | `bun run failure-causes:check` | Parse first-party plugin and Worker-boundary Rust and compare recognized dropped causes with individual reviewed exceptions |
 | `bun run orc-source:check` | Read-only verification of the maintained ORC snapshot, immutable published archive, complete inventory and exact patch; requires Python 3 and the original Cargo archive (cached or passed with `--archive`) |
@@ -326,10 +326,23 @@ plugin's `native/src/` or `native/host_tests/`. The gate checks branch commits
 since the merge base with local `origin/main`, staged and unstaged edits and
 untracked files Git includes. A change outside those directories, a Cargo
 manifest or lockfile, generated Rust, or an unavailable comparison base
-selects the full matrix. The scoped graph check requires the selected native
-crate and excludes unselected native crates from production dependency edges.
-Worker unit tests also compile the declared development dependencies for their
-fixtures.
+selects the full matrix. The graph checks require the selected leaf and
+exclude other format leaves from production and test dependencies. The test
+graph also excludes unselected native plugins and test-only edges to table
+engines outside the production selection.
+
+Use `test-support` on Worker library test and Clippy commands alongside
+the selected `plugin-<id>` features. It forwards fixture support only to
+selected adapters that declare it. Avro, Delta, Hudi, Iceberg and Paimon
+require it for their Worker tests. The gate and `verify-local.sh` supply it
+for test commands. Paired Worker binaries use the normal build selection.
+
+The workspace Tokio dependency includes `signal` for the CLI's existing
+SIGINT handling. For a given selection, the CLI build resolves the same
+engine features as the selected Worker. Cargo compiles only the CLI binary
+in that invocation. The gate compares Tokio, DataFusion, Arrow, Parquet and
+Tonic features across the Worker, CLI and Host test graphs for every
+single-plugin selection with Query and Generate and for the full composition.
 
 For final integration, run `bun run default-worker:check`. The full matrix
 adds the all-plugin production and development compositions. The latter
@@ -369,7 +382,7 @@ From the repository root, run the existing shared-cohort command.
 
 ```sh
 cargo +1.98.1 test -p prisena-default-worker --lib --locked --offline -j 1 \
-  --no-default-features --features plugin-parquet,query \
+  --no-default-features --features plugin-parquet,query,test-support \
   --message-format=json-render-diagnostics snapshot_clone_candidate \
   -- --test-threads=1 --nocapture
 ```
@@ -378,7 +391,7 @@ The second command enables the Delta branches.
 
 ```sh
 cargo +1.98.1 test -p prisena-default-worker --lib --locked --offline -j 6 \
-  --no-default-features --features plugin-parquet,plugin-delta,query \
+  --no-default-features --features plugin-parquet,plugin-delta,query,test-support \
   snapshot_clone_candidate -- --test-threads=1
 ```
 
@@ -1098,8 +1111,11 @@ The optional FD202 and real confined native clock proof are covered by ignored
 unit tests on the normal Worker binary (no integration target):
 
 ```bash
-cargo test -p prisena-default-worker --locked --lib spawned_worker_diagnostics_are_confined_and_optional -- --ignored --nocapture
-PRISENA_RESOURCE_PRESSURE_FIXTURE=/absolute/disposable/reservation-pressure.parquet cargo test -p prisena-default-worker --locked --lib spawned_worker_capture_maps_streams_resources_and_spill -- --ignored --nocapture
+cargo test -p prisena-default-worker --locked --lib --features test-support \
+  spawned_worker_diagnostics_are_confined_and_optional -- --ignored --nocapture
+PRISENA_RESOURCE_PRESSURE_FIXTURE=/absolute/disposable/reservation-pressure.parquet \
+  cargo test -p prisena-default-worker --locked --lib --features test-support \
+  spawned_worker_capture_maps_streams_resources_and_spill -- --ignored --nocapture
 ```
 
 Build the selected Worker first, or set `PRISENA_SMOKE_WORKER` to that exact binary.

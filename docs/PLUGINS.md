@@ -2437,10 +2437,10 @@ ignored `record_browser_mock_payloads` test re-records them from a copy under
 plugin adds one `record_document_payloads` call there:
 
 ```sh
-cargo test -p prisena-default-worker --lib --no-default-features \
-  --features plugin-parquet,query record_browser_mock_payloads -- --ignored
-cargo test -p prisena-default-worker --lib --no-default-features \
-  --features plugin-csv,query record_browser_mock_payloads -- --ignored
+cargo test --locked -p prisena-default-worker --lib --no-default-features \
+  --features plugin-parquet,query,test-support record_browser_mock_payloads -- --ignored
+cargo test --locked -p prisena-default-worker --lib --no-default-features \
+  --features plugin-csv,query,test-support record_browser_mock_payloads -- --ignored
 ```
 
 ## Native lifecycle
@@ -3460,10 +3460,10 @@ These feature checks supplement the standard workspace tests and Clippy in
 only inspects dependency graphs:
 
 ```sh
-cargo test -p prisena-default-worker --no-default-features \
-  --features plugin-parquet,plugin-csv,query,generate
-cargo test -p prisena-default-worker --no-default-features \
-  --features plugin-parquet,plugin-csv,query,generate,query-test-controls
+cargo test --locked -p prisena-default-worker --lib --no-default-features \
+  --features plugin-parquet,plugin-csv,query,generate,test-support
+cargo test --locked -p prisena-default-worker --lib --no-default-features \
+  --features plugin-parquet,plugin-csv,query,generate,query-test-controls,test-support
 cargo test -p prisena-plugin-sdk --all-features
 cargo test -p prisena-plugin-parquet --all-features
 cargo test -p prisena-plugin-csv
@@ -3496,6 +3496,12 @@ The explicit support imports are under
 `feature = "generate"` for cases that require those Worker features.
 Probes that need private Worker assembly or callback internals live with
 the Worker's tests.
+
+Select Worker `test-support` for Host-path tests and fixture recording.
+It forwards `test-support` to selected native crates with feature-gated
+fixtures. A native crate can re-export the needed leaf fixtures from that
+feature. The test target rejects a selection missing required fixture support.
+[Worker checks](BUILD.md#worker-checks-for-one-plugin)
 
 Parquet's Document, Page Bytes, metadata Query and operation conformance
 cases use its generated Worker test entry. The shared Worker suite owns the
@@ -3629,7 +3635,8 @@ another binary; it must compile `parquet` with Query and Generate):
 
 ```sh
 bun run worker:build
-cargo test -p prisena-default-worker --lib spawned_worker -- --ignored
+cargo test --locked -p prisena-default-worker --lib --features test-support \
+  spawned_worker -- --ignored
 ```
 
 The ignored runtime-policy probe (`host_query_tests::policy_probes`) uses the
@@ -3678,7 +3685,7 @@ Worker from the repository root:
 ```sh
 PRISENA_BUILD_CONFIG=build-configs/parquet-development.json bun run worker:build
 cargo test --locked -p prisena-default-worker --lib \
-  --no-default-features --features plugin-parquet,query,developer-detail \
+  --no-default-features --features plugin-parquet,query,developer-detail,test-support \
   host_query_tests::spawned_worker::spawned_worker_logs_failed_jobs_and_projections_with_real_origins \
   -- --ignored --exact
 ```
@@ -3747,7 +3754,8 @@ and the two expressions, use
 
 `bun run plugin` builds the host-architecture Worker and the unpublished
 `prisena-plugin` tool using locked Cargo inputs. A leading `--config`
-selects the same build file as `PRISENA_BUILD_CONFIG`. The command uses the
+selects the same build file as `PRISENA_BUILD_CONFIG`. The CLI build resolves
+its engine dependencies with that Worker selection. The command uses the
 Host's description, startup Hello, confinement, source admission and result
 acknowledgement. The bundle declaration contains the Worker sidecar.
 

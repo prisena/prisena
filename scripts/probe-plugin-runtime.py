@@ -75,6 +75,8 @@ def attach_summaries(value):
 def run_probe(package, test, env, features=None):
     command = ["cargo", "test", "-p", package, "--lib", "--locked"]
     if features:
+        if package == WORKER:
+            features += ",test-support"
         command += ["--no-default-features", "--features", features]
     command += [test, "--", "--ignored", "--exact", "--nocapture", "--test-threads=1"]
     print(f"Running {test}", flush=True)
@@ -180,7 +182,7 @@ def build_harness(env):
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     print("Building the test harness", flush=True)
     completed = subprocess.run(["cargo", "test", "-p", WORKER, "--lib", "--locked", "--no-default-features", "--features",
-                                FEATURES, "--no-run"], cwd=ROOT, env=verbose, text=True, stdout=subprocess.PIPE,
+                                FEATURES + ",test-support", "--no-run"], cwd=ROOT, env=verbose, text=True, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT)
     if clean.returncode or completed.returncode:
         raise RuntimeError((clean.stdout + completed.stdout)[-16000:])

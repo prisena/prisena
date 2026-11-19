@@ -3,7 +3,7 @@
 //! and existing admitted null OCF framing. It is neither an official writer
 //! replay nor a production encoder/source/bitmap issuer. No test has run here.
 use super::*;
-use prisena_paimon::{normalize, ocf};
+use prisena_plugin_paimon::test_support::{normalize, ocf};
 use std::path::PathBuf;
 #[cfg(target_os = "macos")]
 use std::time::{Duration, Instant};

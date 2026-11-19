@@ -15,6 +15,9 @@ use prisena_model::document::{
     BYTE_WINDOW_BYTES, Block, DocumentBytesWindowV1, DocumentPageResultV1, DocumentRowsHeaderV1,
     OpenDocumentResultV1,
 };
+use prisena_plugin_avro::test_support::{
+    AvroInspection, AvroOpenBudget, inspect, ocf, rich_avro_bytes,
+};
 use prisena_plugin_harness::decode_frame;
 use serde_json::json;
 
@@ -46,7 +49,7 @@ impl Source {
     }
 
     fn rich(rows: u32, per_block: u32) -> Self {
-        Self::new(prisena_avro::test_support::rich_avro_bytes(rows, per_block, "deflate").unwrap())
+        Self::new(rich_avro_bytes(rows, per_block, "deflate").unwrap())
     }
 
     fn open(&self, hosted: &HostedPlugin) -> (String, OpenDocumentResultV1) {
@@ -336,11 +339,11 @@ fn rich_row_assertions_reject_null_enum_symbol_after_key_remapping() {
     assert_rich_rows(&batches, &[1, 2, 3]);
 }
 
-fn inspection(bytes: &[u8]) -> prisena_avro::AvroInspection {
-    prisena_avro::inspect(
+fn inspection(bytes: &[u8]) -> AvroInspection {
+    inspect(
         &mut Cursor::new(bytes),
         bytes.len() as u64,
-        &prisena_avro::AvroOpenBudget::default(),
+        &AvroOpenBudget::default(),
         &mut || Ok(()),
     )
     .unwrap()
@@ -348,7 +351,7 @@ fn inspection(bytes: &[u8]) -> prisena_avro::AvroInspection {
 
 pub(super) fn assert_block_views(hosted: &HostedPlugin, session: &str, stored: &[u8]) {
     let captured = inspection(stored);
-    let plain = prisena_avro::test_support::rich_avro_bytes(3, 2, "null").unwrap();
+    let plain = rich_avro_bytes(3, 2, "null").unwrap();
     let decoded = inspection(&plain);
     assert_eq!(captured.blocks.len(), 2);
     for (block, raw) in captured.blocks.iter().zip(&decoded.blocks) {
@@ -504,7 +507,7 @@ fn avro_host_live_reads_refuse_change_but_retained_schema_survives() {
 
 #[test]
 fn avro_host_recursive_writer_keeps_open_and_retained_schema() {
-    let bytes = prisena_avro::test_support::ocf(
+    let bytes = ocf(
         r#"{"type":"record","name":"Node","fields":[{"name":"next","type":["null","Node"]}]}"#,
         "null",
         &[],

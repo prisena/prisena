@@ -1037,21 +1037,21 @@ struct OutcomeStatements {
 ///
 /// ```sh
 /// cargo test -p prisena-default-worker --lib --no-default-features \
-///   --features plugin-parquet,query record_browser_mock_payloads -- --ignored
+///   --features plugin-parquet,query,test-support record_browser_mock_payloads -- --ignored
 /// cargo test -p prisena-default-worker --lib --no-default-features \
-///   --features plugin-csv,query record_browser_mock_payloads -- --ignored
+///   --features plugin-csv,query,test-support record_browser_mock_payloads -- --ignored
 /// cargo test -p prisena-default-worker --lib --no-default-features \
-///   --features plugin-avro,query record_browser_mock_payloads -- --ignored
+///   --features plugin-avro,query,test-support record_browser_mock_payloads -- --ignored
 /// cargo test -p prisena-default-worker --lib --no-default-features \
-///   --features plugin-iceberg record_browser_mock_payloads -- --ignored
+///   --features plugin-iceberg,test-support record_browser_mock_payloads -- --ignored
 /// cargo test -p prisena-default-worker --lib --no-default-features \
-///   --features plugin-delta,query record_browser_mock_payloads -- --ignored
+///   --features plugin-delta,query,test-support record_browser_mock_payloads -- --ignored
 /// cargo test -p prisena-default-worker --lib --no-default-features \
-///   --features plugin-hudi,query record_browser_mock_payloads -- --ignored
+///   --features plugin-hudi,query,test-support record_browser_mock_payloads -- --ignored
 /// cargo test -p prisena-default-worker --lib --no-default-features \
-///   --features plugin-paimon,query record_browser_mock_payloads -- --ignored
+///   --features plugin-paimon,query,test-support record_browser_mock_payloads -- --ignored
 /// cargo test -p prisena-default-worker --lib --no-default-features \
-///   --features plugin-duckdb,query record_browser_mock_payloads -- --ignored
+///   --features plugin-duckdb,query,test-support record_browser_mock_payloads -- --ignored
 /// ```
 #[cfg(any(
     feature = "plugin-parquet",

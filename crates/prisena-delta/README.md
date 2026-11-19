@@ -113,8 +113,8 @@ versions stay unknown; the tail Add has Version 9. Data files are real,
 but metadata Open does not read their payloads.
 
 ~~~sh
-cargo test -p prisena-default-worker --locked --no-default-features --features plugin-delta --lib write_disposable_delta_checkpoint_fixture -- --ignored --nocapture
-cargo test -p prisena-default-worker --locked --no-default-features --features plugin-delta --lib record_browser_mock_payloads -- --ignored
+cargo test -p prisena-default-worker --locked --no-default-features --features plugin-delta,test-support --lib write_disposable_delta_checkpoint_fixture -- --ignored --nocapture
+cargo test -p prisena-default-worker --locked --no-default-features --features plugin-delta,test-support --lib record_browser_mock_payloads -- --ignored
 ~~~
 
 The first command writes/verifies the create-new checkpoint fixture and prints
@@ -128,7 +128,7 @@ on Worker-minted requests above JavaScript's safe-integer bound, then sends
 the resulting original-log and Bytes requests through the actual Host:
 
 ~~~sh
-cargo test -p prisena-default-worker --locked --no-default-features --features plugin-delta --lib delta_large_log_versions_survive_javascript -- --ignored
+cargo test -p prisena-default-worker --locked --no-default-features --features plugin-delta,test-support --lib delta_large_log_versions_survive_javascript -- --ignored
 ~~~
  Neither command changes the canonical
 Parquet fixture or other formats' recordings.

@@ -62,7 +62,8 @@ parquet = "59.3.0"
 futures-util = "=0.3.33"
 hyper-util = { version = "=0.1.20", features = ["tokio"] }
 prost = "=0.14.4"
-tokio = { version = "=1.53.1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+# Align the Worker and harness CLI graphs while preserving SIGINT cancellation.
+tokio = { version = "=1.53.1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-stream = "=0.1.19"
 tokio-util = { version = "=0.7.19", features = ["rt"] }
 tonic = "=0.14.6"

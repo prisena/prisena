@@ -106,14 +106,15 @@ export async function buildProof() {
   ];
   for (const [role, pkg, action] of builds) {
     const selected = pkg === "prisena-default-worker";
-    const argv = ["cargo", ...action, "-p", pkg, "--release", "--locked", "-vv", "--message-format=json", ...(selected ? ["--no-default-features", "--features", "plugin-parquet,query,generate"] : [])];
+    const workerFeatures = role === "spawnedHarness" ? "plugin-parquet,query,generate,test-support" : "plugin-parquet,query,generate";
+    const argv = ["cargo", ...action, "-p", pkg, "--release", "--locked", "-vv", "--message-format=json", ...(selected ? ["--no-default-features", "--features", workerFeatures] : [])];
     const result = await command(argv, environment);
     writeFileSync(resolve(directory, `${role}.log`), result.err, { mode: 0o600 });
     const crate = pkg === "prisena" ? "prisena_lib" : pkg.replaceAll("-", "_");
     const calls = result.err.split("\n").filter(l => l.includes("Running `") && l.includes(`--crate-name ${crate} `) && (role === "worker" ? l.includes("--crate-type bin") : l.includes("--test")));
     if (calls.length !== 1 || !calls[0].includes(`${compiler} --crate-name`)) throw new Error("Missing unique actual compiler invocation.");
     const cfg = compilerFacts(calls[0]).features;
-    if (selected && JSON.stringify(cfg) !== JSON.stringify(["generate", "plugin-parquet", "query"])) throw new Error("Actual Worker features do not match the normal product selection.");
+    if (selected && JSON.stringify(cfg) !== JSON.stringify(workerFeatures.split(",").sort())) throw new Error("Actual Worker features do not match the requested selection.");
     let executable: string | undefined;
     for (const line of result.out.split("\n")) {
       if (!line.startsWith("{")) continue;
