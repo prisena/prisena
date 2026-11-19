@@ -284,11 +284,18 @@ produced a private Session, cancels the running Job over the Job channel,
 and waits for the actual adapter release of that Session before reopening
 the source with one available slot. The canceled Open leaves no Host
 Session or result. Each standalone-file LiveRead case pauses before its
-native read, waits
-for the actual Job cancellation token, and returns the native callback's
-outcome to the Worker. The canceled Job has no result and the same Session
-still serves the original case. Both checks verify token delivery on the
-test thread.
+native read, waits for the actual Job cancellation token, and returns the
+native callback's outcome to the Worker. The canceled Job has no result
+and the same Session still serves the original case. Both checks verify
+token delivery on the test thread.
+
+At `8eb89b9b`, the combined conformance run exercised nine Opens and ten
+standalone LiveReads. Eight focused tests passed. All 38 Worker test and
+strict Clippy selections passed, with 5,521 test passes across 71 test
+processes. The matrix took 1,999.09 seconds using the target warmed by the
+combined conformance run. The held-base-file footer smoke passed with the
+Worker built from `build-configs/hudi-development.json` at the same source.
+[PR #1109](https://github.com/prisena/prisena/pull/1109)
 
 ## O2 Query Failure Origin verification
 
