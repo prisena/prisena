@@ -70,7 +70,7 @@ next branch from updated `main`.
 | --- | --- | --- | --- | --- |
 | S0 | [#1053](https://github.com/prisena/prisena/issues/1053) Record ADR-0295, the plan and review baseline | P0 | — | Decision and baseline recorded here |
 | E1 | [#1054](https://github.com/prisena/prisena/issues/1054) Isolate selected builds and unify engine features | P0 | — | [Verified on macOS arm64](#e1-build-isolation-verification) |
-| E2a | [#1055](https://github.com/prisena/prisena/issues/1055) Generate or derive per-format registration | P1 | E1 | Pending |
+| E2a | [#1055](https://github.com/prisena/prisena/issues/1055) Generate or derive per-format registration | P1 | E1 | [Native Cargo registration verified](#e2a-native-cargo-registration). Frontend profile derivation, temporary selections and CSV messages pending |
 | E4 | [#1056](https://github.com/prisena/prisena/issues/1056) Add common conformance by operation class | P1 | E1 | Pending |
 | E2b | [#1057](https://github.com/prisena/prisena/issues/1057) Move Browser Mock recording to plugins and provide a default recorder | P1 | E2a, E4 | Pending |
 | E3a | [#1058](https://github.com/prisena/prisena/issues/1058) Establish the SDK single-file defaults with CSV | P1 | E1 | Pending |
@@ -176,6 +176,29 @@ The locked workspace run passed 3,542 tests and all-target Clippy with
 warnings denied. Rust formatting, the Host graph, plugin registration,
 wire and failure-cause gates passed. The frontend build and 2,533 Bun
 tests passed on the same macOS host.
+
+## E2a native Cargo registration
+
+The generator derives Worker features, optional native dependencies, weak
+Generate and test-support forwarding, and the test-only support guard. The
+current manifests parse to the same Cargo data as `e539144c`. The tracked
+lockfile matches that revision byte for byte. Repeated generation produced
+zero changes. [PR #1104](https://github.com/prisena/prisena/pull/1104)
+
+A disposable Open-only plugin and its `leaf/` crate were added to a copy of
+`70647c143`. The generator registered them, and Cargo admitted the first
+plugin-owned leaf as a workspace member. The resolved lockfile added the
+two packages and the Worker's dependency edge. Every other changed shared
+file came from the generator. The corresponding locked Worker build
+described only `e2a-probe`, with Build Identity `42fbf5e6a9375ecf`. Its test
+build selected without `test-support` produced the generated diagnostic.
+The marker validation at `dda80078a` rendered those same inputs unchanged.
+
+All 38 Worker test and Clippy selections passed. The full Worker gate
+recorded 5,363 test passes including isolated crates. The frontend build,
+22 frontend profiles, 2,540 Bun tests and the 18-output generator check
+passed. The frontend profile count records the baseline for the next E2a
+slice.
 
 ## O2 Query Failure Origin verification
 
