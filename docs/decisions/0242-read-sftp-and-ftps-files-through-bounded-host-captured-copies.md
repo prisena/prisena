@@ -1,5 +1,7 @@
 # ADR-0242: Read SFTP and FTPS files through bounded Host-captured copies
 
+> **Range path becomes primary, 2026-11-19:** [ADR-0298](0298-read-remote-sources-through-a-host-storage-access-layer.md) reads remote sources through the Host's Storage Access Layer and a per-Job Range Channel, the alternative this record rejected for v1. The captured copy stays for formats and protocols that cannot read ranges and is produced by that layer; SFTP keeps the copy by default under this record's revisit conditions. Accepted by the owner on 2026-11-19; not implemented. The body below is unchanged.
+
 - **Date:** 2026-10-31
 - **Status:** Accepted (owner delegation 2026-10-31)
   - On 2026-10-31 the owner wrote to the Storage Browser coordinator on

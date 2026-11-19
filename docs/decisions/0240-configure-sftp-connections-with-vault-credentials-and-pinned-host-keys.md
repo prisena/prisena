@@ -1,5 +1,7 @@
 # ADR-0240: Configure SFTP Connections with vault credentials and pinned host keys
 
+> **Session reuse amendment, 2026-11-19:** [ADR-0298](0298-read-remote-sources-through-a-host-storage-access-layer.md) supersedes only per-operation acquisition and sign-in: the SFTP operations of one Connection Revision share a Storage Session, so the unchanged connection-attempt budget is spent per session, not per operation. Host-key pins, the trust sheet and vault-static material are unchanged. Accepted by the owner on 2026-11-19 through the reply "全部按推荐", without item-by-item review; not implemented. The body below is unchanged.
+
 > **WP-F implementation candidate, 2026-11-03:** [ADR-0253](0253-default-to-local-and-s3-storage-browser-with-explicit-protocol-opt-in.md) preserves SFTP behind explicit `PRISENA_STORAGE_BROWSER=1` when Local/S3 become default. Its merge/native gates remain open. The original decision body below is unchanged.
 
 - **Date:** 2026-10-31

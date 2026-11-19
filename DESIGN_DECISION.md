@@ -4,6 +4,18 @@
 current local filesystem scope on `main`. Remote decisions below retain their
 historical scope on `remote-storage-development`.
 
+[ADR-0297](docs/decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md),
+[ADR-0298](docs/decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md)
+and [ADR-0299](docs/decisions/0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md)
+record the owner's 2026-11-19 direction for restarting remote storage on
+`main`: unmodified HDFS clusters whose protection the client follows, one
+Storage Access Layer in the Host with a per-Job Range Channel to Format
+Workers, and operation envelopes with process limits. They supersede the
+controlled DataNode, Reader and per-allocation accounting records. Where an
+HDFS row or record below conflicts with them, they govern. Nothing is
+implemented; the [restart plan](docs/research/remote-storage-restart-plan-20261119.md)
+tracks the stages.
+
 [ADR-0294](docs/decisions/0294-own-local-worker-failure-diagnostics.md) selects
 local Worker failure diagnostics. Track delivery and evidence in the
 [diagnosability and plugin autonomy plan](docs/DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md).
@@ -40,15 +52,16 @@ NN application receive uses [ADR-0250](docs/decisions/0250-bound-namenode-applic
 
 | Area | Current contract | Governing decisions |
 | --- | --- | --- |
-| HDFS keytab ownership and exact service credentials (policy only) | [Credential Vault](docs/CREDENTIAL_VAULT.md), [Security](SECURITY.md#hdfs-keytab-input-and-planned-service-credential-boundary), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0224](docs/decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md) partially supersedes [ADR-0221](docs/decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md); keytab/vault, original Binding, fixed Generation and lock constraints survive; implementation and native acceptance remain gated |
-| HDFS Reader and private completion (selected; implementation pending) | [HDFS Reader](docs/HDFS_READER.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0228](docs/decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md); same-binary single-Job credential role, post-confinement supply, shared funding and actual exit/reap receipt; ordinary Format Worker contracts survive |
-| HDFS Connection, mount and activation (selected; implementation pending) | [HDFS Connections](docs/HDFS_CONNECTIONS.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0227](docs/decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md); protocol-qualified native configuration, keytab input, scoped checks, explicit Open As and fresh witness before focus reuse |
-| HDFS source authority and revision validation (selected; qualification pending) | [HDFS remote reading](docs/HDFS_REMOTE_READING.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0226](docs/decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md); ordinary closed-file observed witness, private range validation, finite funding and actual drain/final publication fences; no atomic-read claim |
-| HDFS cipher admission (selected; qualification pending) | [Security](SECURITY.md#hdfs-keytab-input-and-planned-service-credential-boundary), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0225](docs/decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md); 20-only standard Kerberos GSSAPI/auth-conf, phase-specific control/data checks and HmacSHA256 block-token policy; coherent native qualification remains required |
-| HDFS pure Rust client and controlled server cohort (staged implementation) | [Product Map](docs/PRODUCT_MAP.md), [Build](docs/BUILD.md), [HDFS decision map](https://github.com/prisena/prisena/issues/752) | [ADR-0232](docs/decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md), [ADR-0224](docs/decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md); handoff decision, Connection/source/cipher qualification, dependencies, shared-client compatibility and native acceptance remain gated |
-| HDFS role activation, finite gates and the browse/Open path (decided; not implemented) | [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md), [Execution plan](docs/research/storage-browser-execution-plan-20261029.md), [Design research](docs/research/hdfs-browse-and-open-path-20261031.md) | [ADR-0245](docs/decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md) (D-H1 to D-H16 under the owner's 2026-10-31 delegation: Stage C split into Host C1 and Reader C2 with activation by role, finite gate criteria, Host-only `getFileInfo`, token-free Host observations, one Host-level KDC budget per Binding, `readerRange` in declaration schema v12 via HD-14, and no file-source storage in the Host graph (decision 17); refines ADR-0225 to ADR-0228, applies ADR-0224's checklist per role, and cannot override ADR-0224, ADR-0230, ADR-0231, ADR-0232 or the #752 scope), [ADR-0224](docs/decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md), [ADR-0232](docs/decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md) |
-| HDFS ordinary/GSS DataNode coexistence (policy accepted; implementation pending) | [Controlled DataNode](docs/HDFS_CONTROLLED_DATANODE.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0230](docs/decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md); separate listeners, server-only ordinary legacy permission, GSS READ_BLOCK-only, explicit mapping and shared lifecycle; no Prisena downgrade |
-| HDFS controlled Java maintenance (policy accepted; implementation pending) | [Controlled DataNode](docs/HDFS_CONTROLLED_DATANODE.md), [Build](docs/BUILD.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0231](docs/decisions/0231-maintain-controlled-java-cohorts-for-hdfs.md); immutable Java base/paired module overlays/Hadoop unit, non-exporting metadata, operator updates/requalification and qualified whole-unit rollback; no shipping baseline or application activation |
+| Remote storage restart: stock HDFS clusters, the Storage Access Layer and read limits (decided 2026-11-19; not implemented) | [Restart plan](docs/research/remote-storage-restart-plan-20261119.md) | [ADR-0297](docs/decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md), [ADR-0298](docs/decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md), [ADR-0299](docs/decisions/0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md); supersede ADR-0225, ADR-0228, ADR-0230, ADR-0231 and parts of ADR-0220, ADR-0224, ADR-0226, ADR-0227, ADR-0232, ADR-0245 and ADR-0140; the HDFS rows below describe the paused design |
+| HDFS keytab ownership and exact service credentials (policy only; the service-credential set is superseded by ADR-0297) | [Credential Vault](docs/CREDENTIAL_VAULT.md), [Security](SECURITY.md#hdfs-keytab-input-and-planned-service-credential-boundary), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0224](docs/decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md) partially supersedes [ADR-0221](docs/decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md); keytab/vault, original Binding, fixed Generation and lock constraints survive; implementation and native acceptance remain gated |
+| HDFS Reader and private completion (superseded by ADR-0298) | [HDFS Reader](docs/HDFS_READER.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0228](docs/decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md); same-binary single-Job credential role, post-confinement supply, shared funding and actual exit/reap receipt; ordinary Format Worker contracts survive |
+| HDFS Connection, mount and activation (selected; DataNode mapping made optional by ADR-0297; implementation pending) | [HDFS Connections](docs/HDFS_CONNECTIONS.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0227](docs/decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md); protocol-qualified native configuration, keytab input, scoped checks, explicit Open As and fresh witness before focus reuse |
+| HDFS source authority and revision validation (selected; witness timing refined by ADR-0297; qualification pending) | [HDFS remote reading](docs/HDFS_REMOTE_READING.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0226](docs/decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md); ordinary closed-file observed witness, private range validation, finite funding and actual drain/final publication fences; no atomic-read claim |
+| HDFS cipher admission (superseded by ADR-0297) | [Security](SECURITY.md#hdfs-keytab-input-and-planned-service-credential-boundary), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0225](docs/decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md); 20-only standard Kerberos GSSAPI/auth-conf, phase-specific control/data checks and HmacSHA256 block-token policy; coherent native qualification remains required |
+| HDFS pure Rust client and controlled server cohort (pure Rust client kept; controlled server cohort retired by ADR-0297) | [Product Map](docs/PRODUCT_MAP.md), [Build](docs/BUILD.md), [HDFS decision map](https://github.com/prisena/prisena/issues/752) | [ADR-0232](docs/decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md), [ADR-0224](docs/decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md); handoff decision, Connection/source/cipher qualification, dependencies, shared-client compatibility and native acceptance remain gated |
+| HDFS role activation, finite gates and the browse/Open path (superseded in part by ADR-0297 to ADR-0299; not implemented) | [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md), [Execution plan](docs/research/storage-browser-execution-plan-20261029.md), [Design research](docs/research/hdfs-browse-and-open-path-20261031.md) | [ADR-0245](docs/decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md) (D-H1 to D-H16 under the owner's 2026-10-31 delegation: Stage C split into Host C1 and Reader C2 with activation by role, finite gate criteria, Host-only `getFileInfo`, token-free Host observations, one Host-level KDC budget per Binding, `readerRange` in declaration schema v12 via HD-14, and no file-source storage in the Host graph (decision 17); refines ADR-0225 to ADR-0228, applies ADR-0224's checklist per role, and cannot override ADR-0224, ADR-0230, ADR-0231, ADR-0232 or the #752 scope), [ADR-0224](docs/decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md), [ADR-0232](docs/decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md) |
+| HDFS ordinary/GSS DataNode coexistence (retired by ADR-0297) | [Controlled DataNode](docs/HDFS_CONTROLLED_DATANODE.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0230](docs/decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md); separate listeners, server-only ordinary legacy permission, GSS READ_BLOCK-only, explicit mapping and shared lifecycle; no Prisena downgrade |
+| HDFS controlled Java maintenance (retired by ADR-0297) | [Controlled DataNode](docs/HDFS_CONTROLLED_DATANODE.md), [Build](docs/BUILD.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0231](docs/decisions/0231-maintain-controlled-java-cohorts-for-hdfs.md); immutable Java base/paired module overlays/Hadoop unit, non-exporting metadata, operator updates/requalification and qualified whole-unit rollback; no shipping baseline or application activation |
 | Product, build selection and dependencies | [Product Map](docs/PRODUCT_MAP.md), [Build](docs/BUILD.md) | [ADR-0149](docs/decisions/0149-focus-the-default-product-on-parquet.md), [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md), [ADR-0161](docs/decisions/0161-upgrade-the-published-engine-and-toolchains.md), [ADR-0184](docs/decisions/0184-reintroduce-orc-and-avro-through-generic-plugins.md), [ADR-0188](docs/decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md), [ADR-0194](docs/decisions/0194-inventory-delta-provider-read-context-source.md) |
 | Plugin declaration, admission and generated wire types | [Plugin guide](docs/PLUGINS.md) | [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md), [ADR-0153](docs/decisions/0153-keep-frontend-plugin-state-in-workbench-owned-slots.md), [ADR-0190](docs/decisions/0190-recognize-directory-targets-and-select-explicit-metadata.md) |
 | Worker availability, authority and Sessions | [Plugin lifecycle](docs/PLUGINS.md), [Architecture](docs/ARCHITECTURE.md) | [ADR-0139](docs/decisions/0139-track-format-worker-availability-independently.md), [ADR-0140](docs/decisions/0140-delegate-session-source-authority-to-format-workers.md), [ADR-0165](docs/decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md), [ADR-0167](docs/decisions/0167-confine-each-worker-process-with-a-seatbelt-profile.md), [ADR-0189](docs/decisions/0189-grant-local-table-roots-read-only-worker-extensions.md), [ADR-0141](docs/decisions/0141-own-inspection-sessions-in-format-workers.md), [ADR-0145](docs/decisions/0145-derive-frontend-capability-availability-from-live-worker-state.md) |
@@ -103,6 +116,27 @@ preserves exact scopes and earlier failures. This accepts no DuckDB reader or
 row capability.
 
 ## Partially superseded records that still carry constraints
+
+- [ADR-0297](docs/decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md),
+  [ADR-0298](docs/decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md)
+  and [ADR-0299](docs/decisions/0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md)
+  (2026-11-19) supersede parts of the remote records. Still in force:
+  - ADR-0220's native protocol route and first-cohort platform, and
+    ADR-0232's pure Rust client and Kerberos provider; their items on privacy
+    on both links, enctype 20 and the controlled server cohort are superseded;
+  - ADR-0221 clauses 1 and 2 and ADR-0224's keytab, explicit principal and
+    original Binding;
+  - ADR-0226's closed-file observed witness, now compared at Job start and
+    end;
+  - ADR-0227 without the mandatory DataNode mapping, the 20-only preset and
+    the single-NameNode limit;
+  - ADR-0245 D-H3, D-H6, D-H7, D-H9, D-H15, D-H16 and D-H5's failure classes;
+  - ADR-0140 for local sources, and ADR-0242's captured copy;
+  - the clients, pins and trust rules of ADR-0236, ADR-0237, ADR-0240 and
+    ADR-0241.
+
+  Superseded or retired: ADR-0225, ADR-0228, ADR-0230, ADR-0231, ADR-0248,
+  ADR-0249 and ADR-0252.
 
 - [ADR-0214](docs/decisions/0214-reintroduce-local-read-only-paimon-plugin.md)
   authorizes a new local read-only Paimon development plugin through the generic
@@ -219,6 +253,15 @@ successor notes above and the owning contract before applying an older clause.
 
 ### Foundation, scope, dependencies and build
 
+- [ADR-0297: Target stock HDFS clusters and follow their protection](docs/decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md)
+  — owner decision of 2026-11-19: unmodified Hadoop 3.x; SIMPLE or Kerberos
+  with enctypes 17 to 20; NameNode and DataNode protection as the cluster
+  offers it; a per-Connection Minimum Protection Requirement; tickets reused
+  within a Storage Session; DataNode addresses from the NameNode; the witness
+  compared at Job start and end; NameNode high availability. Supersedes
+  ADR-0225, ADR-0230, ADR-0231 and parts of ADR-0220, ADR-0224, ADR-0226,
+  ADR-0227, ADR-0232 and ADR-0245; not implemented.
+
 - [ADR-0237: Adopt russh 0.65.0 as the SSH transport of the read-only SFTP Driver](docs/decisions/0237-adopt-russh-for-the-read-only-sftp-driver.md)
   — owner D6 route B (2026-10-29): exact `russh =0.65.0` with only `ring`,
   Prisena's bounded SFTP v3 codec, Ed25519/ECDSA keys or a password only,
@@ -254,17 +297,22 @@ successor notes above and the owning contract before applying an older clause.
   schema v12 (HD-14) and no file-source storage in the Host graph (decision
   17); cannot override ADR-0224/0230/0231/0232 or the #752 scope; status
   prefaces on ADR-0224 to ADR-0228; not implemented.
+  ADR-0297 to ADR-0299 (2026-11-19) supersede D-H1, D-H2, D-H4, D-H8, D-H12,
+  D-H13, D-H14, decision 17 and D-H5's acquisition counts.
 
 - [ADR-0232: Implement native HDFS with a controlled pure Rust client](docs/decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md)
   — owner-directed pure Rust client/authentication and staged application delivery;
   replaces the hdfs-native/MIT dependency direction while preserving scope,
   vault/Host/Reader/protection/source/funding/native gates.
+  ADR-0297 to ADR-0299 (2026-11-19) supersede items 5 and 6 and item 4's
+  Reader and funding rules; the pure Rust client and Kerberos provider stay.
 
 - [ADR-0230: Separate ordinary and GSS HDFS DataNode listeners](docs/decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md)
   — owner accepted independent ports and legacy algorithms only for ordinary
   Hadoop participants. Prisena keeps20-only dual privacy and no fallback; the
   GSS role is READ_BLOCK-only with immutable dispatch and shared resources.
   Implementation, source/cohort and native coexistence qualification remain open.
+  Retired by ADR-0297 (2026-11-19).
 
 - [ADR-0228: Isolate HDFS credentials in a Job Reader role](docs/decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md)
   — selected recommendation under standing delegation: a Host-supervised role
@@ -272,6 +320,7 @@ successor notes above and the owning contract before applying an older clause.
   supply, one shared aggregate and actual exit/reap receipt before publication.
   Partially refines ADR-0155/0167/0224/0226; implementation/native gates remain.
   ADR-0245 (2026-10-31) refines its activation and gates (D-H1, D-H2).
+  Superseded by ADR-0298 and ADR-0299 (2026-11-19).
 
 - [ADR-0227: Configure explicit HDFS Connections and file activation](docs/decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md)
   — selected recommendation under standing delegation: distinct configuration
@@ -279,13 +328,16 @@ successor notes above and the owning contract before applying an older clause.
   extensionless Open As and fresh witness before Session reuse. Implementation,
   native configuration/UI and actual confinement handoff remain unfinished.
   ADR-0245 (2026-10-31) refines its discovery, budget and Open choices.
+  ADR-0297 (2026-11-19) makes the DataNode mapping optional and replaces the
+  20-only preset and the single-NameNode limit.
 
 - [ADR-0226: Validate closed HDFS file witnesses before publication](docs/decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md)
   — selected recommendation under standing delegation: ordinary closed files,
   complete observed witnesses, private post-range validation and real drain/final
   fences under finite source authority. No atomic read/lease or all-mutation claim;
   source and native qualification remain unfinished. ADR-0245 (2026-10-31)
-  takes Host observations without block tokens (D-H12).
+  takes Host observations without block tokens (D-H12). ADR-0297 (2026-11-19)
+  compares the witness at Job start and end.
 
 - [ADR-0225: Require AES256-SHA2 GSSAPI for the first HDFS cohort](docs/decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md)
   — selected recommendation under standing owner delegation: 20-only on each
@@ -293,6 +345,7 @@ successor notes above and the owning contract before applying an older clause.
   phase-specific control/data checks and HmacSHA256/256-bit block-token keys.
   Exact implementation/cohort and native qualification remain unfinished.
   ADR-0245 (2026-10-31) defines the pure Rust protection evidence (D-H8).
+  Superseded by ADR-0297 (2026-11-19).
 
 - [ADR-0224: Use service-only GSSAPI for controlled HDFS](docs/decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md)
   — owner-accepted through the live 2026-10-27 reply for exact Host-acquired
@@ -300,6 +353,8 @@ successor notes above and the owning contract before applying an older clause.
   cohort. Current proof is GSS-only; shared-client/upgrade validation, exact
   handoff decision, Connection/source/cipher qualification and native adoption remain open.
   ADR-0245 (2026-10-31) applies its activation checklist per role, removing no item.
+  ADR-0297 (2026-11-19) supersedes the controlled DataNode cohort, the
+  service-credential set and clause 2's rule against credential reuse.
 
 - [ADR-0223: Admit explicit flat signed INT8 range reading](docs/decisions/0223-admit-explicit-flat-signed-int8-range-reading.md)
   — one named checked range-reader addition; ordinary/captured/borrowed policies
@@ -318,6 +373,8 @@ successor notes above and the owning contract before applying an older clause.
   dual privacy policy. Dependencies, credential sources, sandbox grants,
   cipher qualification and native support remain unadopted; ADR-0225 now selects
   the narrow first algorithm policy.
+  ADR-0297 (2026-11-19) supersedes item 4's privacy on both links and item 3's
+  single-NameNode limit.
 
 - [ADR-0215: Use bounded Paimon metadata protocols and caller-owned static Zstandard](docs/decisions/0215-use-bounded-paimon-metadata-protocols-and-static-zstd.md)
   — selects the pure metadata leaf and a direct optional edge to the existing
@@ -486,6 +543,20 @@ successor notes above and the owning contract before applying an older clause.
 
 ### Remote authority, settings and credentials
 
+- [ADR-0298: Read remote sources through a Host storage access layer](docs/decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md)
+  — owner decision of 2026-11-19: one engine-free layer in the Host with
+  list, stat and read-range per protocol; a Storage Session per Connection
+  Revision; a per-Job Range Channel to Format Workers, which hold no remote
+  credential and need no network; browsing and read authority kept apart;
+  remote work resumed on `main` from `71f2d41a1`. Supersedes ADR-0228 and,
+  for remote sources, ADR-0140's Worker reads; refines ADR-0242, ADR-0167 and
+  ADR-0293; not implemented.
+- [ADR-0299: Bound remote reads by operation envelopes and process limits](docs/decisions/0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md)
+  — owner decision of 2026-11-19: one Remote Read Budget Policy envelope per
+  operation plus process limits on concurrency, queues and in-flight buffers,
+  enforced by counters; no per-allocation prepayment, cross-process ledger or
+  patched transport. Supersedes ADR-0248, ADR-0249, ADR-0252 and ADR-0245
+  D-H2; not implemented.
 - [ADR-0053: Persist Connections and issue native access capabilities](docs/decisions/0053-persist-connections-and-issue-native-access-capabilities.md)
 - [ADR-0054: Guard remote objects at one native capability boundary](docs/decisions/0054-guard-remote-objects-at-one-native-capability-boundary.md)
 - [ADR-0055: Bind one path to each native Window](docs/decisions/0055-bind-one-path-to-each-native-window.md)
@@ -647,9 +718,11 @@ constructor.
 records WP-F's Local/S3 default, explicit legacy fallback and retained HDFS/SFTP/FTPS
 opt-in, refining ADR-0245 D-H11's HDFS activation timing. Its implementation
 candidate does not close its merge/native gates.
-The next provisional unreserved record is **ADR-0256**; ADR-0254/0255 are reserved
-by active Reader work. Coordinate against current main and active work before
-allocation. Archived numbers remain reserved.
+The next provisional unreserved record is **ADR-0300**. ADR-0296 is reserved by
+[#1068](https://github.com/prisena/prisena/issues/1068). ADR-0254 to ADR-0292
+exist only on `remote-storage-development`; ADR-0299 retires their accounting
+model and they are not brought to `main`. Coordinate against current main and
+active work before allocation. Archived numbers remain reserved.
 [ADR-0235](docs/decisions/0235-freeze-storage-browser-observation-contract.md)
 freezes Storage Browser's native/wire observation contract for downstream work
 (owner-accepted D1 of the storage browser execution plan). It enables no

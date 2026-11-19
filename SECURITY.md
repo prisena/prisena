@@ -101,6 +101,24 @@ Application distribution and signed-artifact acceptance remain separate.
 
 ### HDFS keytab input and planned service-credential boundary
 
+> **Direction changed, 2026-11-19 (decided; not implemented).**
+> [ADR-0297](docs/decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md)
+> targets unmodified HDFS clusters and follows their authentication and
+> protection. [ADR-0298](docs/decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md)
+> reads remote sources through a Storage Access Layer in the Host. When they
+> are implemented, this boundary changes as follows:
+>
+> - the Host connects to the DataNode addresses a NameNode returns and reads
+>   file bytes;
+> - a link may be authentication-only or cleartext where the cluster allows
+>   it, is shown as such, and can be refused per Connection;
+> - MD5 and 3DES appear only in the stock DataNode handshake;
+> - Kerberos tickets are reused in Host memory within a Storage Session and
+>   cleared by Vault Lock;
+> - Format Workers hold no remote credential and need no network.
+>
+> The text below describes the paused design.
+
 HD-6's opt-in Root Check and manual browsing are Host-only. Each finite operation
 uses fresh original-Binding Kerberos acquisition; browsing never opens an unlock
 sheet or reads a DataNode. Only basic location-free `getFileInfo` and bounded

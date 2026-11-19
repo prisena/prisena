@@ -1,5 +1,7 @@
 # ADR-0245: Activate HDFS roles separately and gate them on finite evidence
 
+> **Superseded in part, 2026-11-19:** [ADR-0297](0297-target-stock-hdfs-clusters-and-follow-their-protection.md), [ADR-0298](0298-read-remote-sources-through-a-host-storage-access-layer.md) and [ADR-0299](0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md) replace the role split and its gates: D-H1, D-H4, D-H12, D-H13, decision 17 and the acquisition counts of D-H5 (ADR-0298); D-H2 (ADR-0299); D-H8 and D-H14 (ADR-0297). D-H3, D-H6, D-H7, D-H9, D-H15, D-H16 and D-H5's failure classes survive. Accepted by the owner on 2026-11-19; not implemented. The original accepted body below remains verbatim.
+
 > **Partial activation-timing refinement, 2026-11-03:** [ADR-0253](0253-default-to-local-and-s3-storage-browser-with-explicit-protocol-opt-in.md) refines D-H11 under the owner's standing recommendation delegation: WP-F defaults Local/S3 only. HDFS keeps explicit `PRISENA_STORAGE_BROWSER=1` until C1/WP-H2 and its own default-path native gates are separately closed and a reviewed activation change admits it; the WP-F flip does not qualify HDFS automatically. Saved configuration/keytab administration and the existing source, credential, protection and role gates are unchanged. The original accepted body below remains verbatim.
 
 - **Date:** 2026-10-31

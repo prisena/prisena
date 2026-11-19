@@ -146,7 +146,8 @@ ADR-0230 records the owner-approved independent stock/GSS DataNode listener
 boundary; ordinary-server legacy permission never authorizes Prisena downgrade.
 ADR-0231 records the owner-accepted controlled Java runtime/module maintenance
 route for HDFS. ADR-0232 selects the owner-directed pure Rust HDFS client/authentication route.
-ADR-0233 builds held Parquet footer pages in one shared leaf. The next provisional unreserved ID is ADR-0234; coordinate against current main
+ADR-0233 builds held Parquet footer pages in one shared leaf. For the next unreserved ID, read the record policy in the
+[decision index](../../DESIGN_DECISION.md#record-policy); coordinate against current main
 and active work before allocation. These statuses add no current row capability.
 
 [Proposed ADR-0229](../decisions/0229-own-local-live-read-encoded-results.md)
@@ -189,3 +190,13 @@ dependency, production deployment authority or application/native capability.
 owner-accepted long-term controlled Java-base/paired-module/DataNode maintenance
 route. Its exact delivery baseline and startup/update/coexistence/runtime/native
 gates remain open; no experimental runtime or application capability is adopted.
+
+[ADR-0297](../decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md),
+[ADR-0298](../decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md)
+and [ADR-0299](../decisions/0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md)
+record the owner's 2026-11-19 direction for restarting remote storage. They
+supersede the controlled DataNode, Reader and per-allocation accounting records
+above: ADR-0225, ADR-0228, ADR-0230, ADR-0231 and parts of ADR-0220, ADR-0224,
+ADR-0226, ADR-0227, ADR-0232 and ADR-0245. Before any HDFS or remote storage work, read them and the
+[restart plan](../research/remote-storage-restart-plan-20261119.md). The HDFS
+guides describe the paused design until they are rewritten. Nothing is implemented.

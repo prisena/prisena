@@ -4,6 +4,15 @@
 paths. The remote implementation and its acceptance history belong to
 `remote-storage-development`. [ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md)
 
+**Remote storage restart (decided 2026-11-19; not implemented).** Remote storage
+will return to `main` in stages: unmodified HDFS clusters first, then S3, SFTP
+and FTPS, all read through one Storage Access Layer in the Host. See
+[ADR-0297](decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md),
+[ADR-0298](decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md),
+[ADR-0299](decisions/0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md)
+and the [restart plan](research/remote-storage-restart-plan-20261119.md). The
+remote entries under "Deferred work and limits" describe the paused design.
+
 Prisena is a macOS data engineering application under development. Its current
 supported workflow is local Parquet inspection, read-only SQL and Parquet
 test-data generation. This page describes the product as of 2026-09-27; the

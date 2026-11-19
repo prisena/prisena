@@ -1,5 +1,7 @@
 # ADR-0230: Separate ordinary and GSS HDFS DataNode listeners
 
+> **Retired, 2026-11-19:** [ADR-0297](0297-target-stock-hdfs-clusters-and-follow-their-protection.md) targets unmodified Hadoop clusters, so the separate GSS DataNode listener is no longer part of any planned path. This record is kept as history of the controlled-server route. Accepted by the owner on 2026-11-19; not implemented. The body below is unchanged.
+
 - **Date:** 2026-10-27
 - **Status:** Accepted policy through the owner's direct answer “允许独立双端口，旧算法仅限普通客户端（推荐）”, recorded in [the owner-answer record](https://github.com/prisena/prisena/issues/824#issuecomment-6435824727). This accepts the separate listener and ordinary-path legacy exception. The READ_BLOCK-only GSS operation boundary, immutable receiver and shared-resource/lifecycle details below are implementation choices under standing owner delegation, not additional literal human answers. No dual-listener implementation or coexistence/native acceptance is supplied by this record.
 - **Scope:** The operator-maintained controlled Hadoop3.5.0 DataNode cohort of [ADR-0224](0224-use-service-only-gssapi-for-controlled-hdfs.md), with an ordinary stock transfer endpoint and a separate Prisena GSS-only native transfer endpoint on the same DataNode/storage. [Controlled DataNode](../HDFS_CONTROLLED_DATANODE.md) owns the selected server contract and qualification requirements.

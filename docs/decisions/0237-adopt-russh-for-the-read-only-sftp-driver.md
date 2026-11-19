@@ -1,5 +1,7 @@
 # ADR-0237: Adopt russh 0.65.0 as the SSH transport of the read-only SFTP Driver
 
+> **Connection reuse amendment, 2026-11-19:** [ADR-0298](0298-read-remote-sources-through-a-host-storage-access-layer.md) lets the SFTP operations of one Connection Revision share a connection within a Storage Session, where the Driver opened one per operation. Item 5 stays: any key re-exchange ends the session, so a shared connection is replaced before russh's rekey thresholds. The transport pin, authentication methods and host-key rules are unchanged. Accepted by the owner on 2026-11-19 through the reply "全部按推荐", without item-by-item review; not implemented. The body below is unchanged.
+
 - **Date:** 2026-10-30
 - **Status:** Accepted. On 2026-10-29 the owner chose route B for the
   storage browser's D6 gate (comment on the
