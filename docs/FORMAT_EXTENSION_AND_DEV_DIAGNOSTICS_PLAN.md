@@ -71,7 +71,7 @@ next branch from updated `main`.
 | S0 | [#1053](https://github.com/prisena/prisena/issues/1053) Record ADR-0295, the plan and review baseline | P0 | — | Decision and baseline recorded here |
 | E1 | [#1054](https://github.com/prisena/prisena/issues/1054) Isolate selected builds and unify engine features | P0 | — | [Verified on macOS arm64](#e1-build-isolation-verification) |
 | E2a | [#1055](https://github.com/prisena/prisena/issues/1055) Generate or derive per-format registration | P1 | E1 | [Native Cargo registration](#e2a-native-cargo-registration) and [derived build selections](#e2a-derived-build-selections) verified |
-| E4 | [#1056](https://github.com/prisena/prisena/issues/1056) Add common conformance by operation class | P1 | E1 | [Request data and preflight](#e4-conformance-request-data) and [standalone-file revision checks](#e4-standalone-file-revisions). Directory, lifecycle and seeded mutation checks pending |
+| E4 | [#1056](https://github.com/prisena/prisena/issues/1056) Add common conformance by operation class | P1 | E1 | [Request data and preflight](#e4-conformance-request-data), [standalone-file revisions](#e4-standalone-file-revisions), [cancellation](#e4-open-and-standalone-liveread-cancellation). Further directory properties, ownership, windows and seeded mutation checks pending |
 | E2b | [#1057](https://github.com/prisena/prisena/issues/1057) Move Browser Mock recording to plugins and provide a default recorder | P1 | E2a, E4 | Pending |
 | E3a | [#1058](https://github.com/prisena/prisena/issues/1058) Establish the SDK single-file defaults with CSV | P1 | E1 | Pending |
 | E3b | [#1059](https://github.com/prisena/prisena/issues/1059) Adopt defaults in Avro and ORC, and applicable parts in Parquet and DuckDB | P1 | E3a | Pending |
@@ -276,6 +276,26 @@ At `2728a9303`, both Delta fixture-export checks passed and all 38 Worker
 test and strict Clippy selections passed, with 5,483 test passes across
 71 test processes. The matrix took 1,034.33 seconds using the target warmed
 by the earlier partial run. E4 remains in progress.
+
+## E4 Open and standalone LiveRead cancellation
+
+The shared Host harness pauses each compiled adapter's Open once it has
+produced a private Session, cancels the running Job over the Job channel,
+and waits for the actual adapter release of that Session before reopening
+the source with one available slot. The canceled Open leaves no Host
+Session or result. Each standalone-file LiveRead case pauses before its
+native read, waits for the actual Job cancellation token, and returns the
+native callback's outcome to the Worker. The canceled Job has no result
+and the same Session still serves the original case. Both checks verify
+token delivery on the test thread.
+
+At `8eb89b9b`, the combined conformance run exercised nine Opens and ten
+standalone LiveReads. Eight focused tests passed. All 38 Worker test and
+strict Clippy selections passed, with 5,521 test passes across 71 test
+processes. The matrix took 1,999.09 seconds using the target warmed by the
+combined conformance run. The held-base-file footer smoke passed with the
+Worker built from `build-configs/hudi-development.json` at the same source.
+[PR #1109](https://github.com/prisena/prisena/pull/1109)
 
 ## O2 Query Failure Origin verification
 
