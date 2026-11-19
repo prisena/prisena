@@ -3646,6 +3646,7 @@ export interface OperationDeclarationV1 {
 }
 export interface OperationDiagnosticV1 {
     readonly message: string;
+    readonly planningCategory?: ("unknownTable" | "readOnlyRequired");
     readonly stage: OperationFailureStage;
     readonly truncated: boolean;
 }

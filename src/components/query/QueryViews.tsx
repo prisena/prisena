@@ -11,8 +11,7 @@ import type {
 import { runStateIsPending, sqlDiffersBeyondWhitespace } from "../../workbench/runRecords";
 import { runTabCloseScope, runTabCloseTargets, type RunTabCloseSelection } from "../../workbench/runTabActions";
 import { runTabsKeptDescription } from "../run/runTabMenuPresentation";
-import { QueryFailureAlert } from "./QueryFailureAlert";
-import { failureHeadline } from "../workbench/FailureDetails";
+import { QueryFailureAlert, queryFailureHeadline } from "./QueryFailureAlert";
 import { Panel } from "../primitives/Panel";
 import { DataActionButton } from "../primitives/DataActionButton";
 import { SqlEditor, SqlHighlightedCode } from "../sql-editor/SqlEditor";
@@ -221,9 +220,9 @@ function QueryBinding({ sourceLabel, completion }: { sourceLabel: string; comple
 
 /** A refusal's whole reason: its headline and, when there is one, the native diagnostic. */
 function refusalReason(failure: WorkbenchFailure, t: ReturnType<typeof useI18n>["t"]): string {
-  const headline = failure.code === "queryPlanningFailed" ? t("query.failurePlanningHeadline")
-    : failure.code === "workerLost" ? t("query.refusedWorkerLostHeadline") : failureHeadline(failure, t);
-  return failure.diagnostic ? `${headline}\n${failure.diagnostic.message}` : headline;
+  const headline = queryFailureHeadline(failure, t, true);
+  const detail = failure.diagnostic?.message;
+  return detail && detail !== headline ? `${headline}\n${detail}` : headline;
 }
 
 /**

@@ -94,10 +94,20 @@ pub enum OperationFailureStage {
     Projection,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum QueryPlanningCategory {
+    UnknownTable,
+    ReadOnlyRequired,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OperationDiagnosticV1 {
     pub stage: OperationFailureStage,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "QueryPlanningCategory::json_schema")]
+    pub planning_category: Option<QueryPlanningCategory>,
     #[schemars(
         regex = "DETAIL_PATTERN",
         length(min = 1, max = "MAX_OPERATION_DIAGNOSTIC_BYTES")
@@ -123,13 +133,22 @@ impl OperationDiagnosticV1 {
         }
         Some(Self {
             stage,
+            planning_category: None,
             message: message[..end].to_owned(),
             truncated: end < message.len(),
         })
     }
+
+    pub fn public_planning_message(category: QueryPlanningCategory, message: &str) -> Option<Self> {
+        let mut diagnostic = Self::public_message(OperationFailureStage::Planning, message)?;
+        diagnostic.planning_category = Some(category);
+        Some(diagnostic)
+    }
+
     pub fn is_valid(&self) -> bool {
         !self.message.is_empty()
             && self.message.len() <= MAX_OPERATION_DIAGNOSTIC_BYTES
+            && (self.planning_category.is_none() || self.stage == OperationFailureStage::Planning)
             && !self
                 .message
                 .chars()
@@ -144,6 +163,11 @@ impl OperationDiagnosticV1 {
             },
             message: self.message.clone(),
             truncated: self.truncated,
+            planning_category: match self.planning_category {
+                None => 0,
+                Some(QueryPlanningCategory::UnknownTable) => 1,
+                Some(QueryPlanningCategory::ReadOnlyRequired) => 2,
+            },
         }
     }
     fn from_wire(value: &wire::OperationDiagnostic) -> Result<Self, &'static str> {
@@ -155,6 +179,12 @@ impl OperationDiagnosticV1 {
         };
         let result = Self {
             stage,
+            planning_category: match value.planning_category {
+                0 => None,
+                1 => Some(QueryPlanningCategory::UnknownTable),
+                2 => Some(QueryPlanningCategory::ReadOnlyRequired),
+                _ => return Err("invalidPlanningDiagnosticCategory"),
+            },
             message: value.message.clone(),
             truncated: value.truncated,
         };
@@ -345,6 +375,25 @@ mod tests {
             OperationDiagnosticV1::public_message(OperationFailureStage::Planning, "a\0b")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn planning_categories_round_trip_only_at_the_planning_stage() {
+        for category in [
+            QueryPlanningCategory::UnknownTable,
+            QueryPlanningCategory::ReadOnlyRequired,
+        ] {
+            let detail =
+                OperationDiagnosticV1::public_planning_message(category, "reason").unwrap();
+            let mut wire = detail.to_wire();
+            assert_eq!(OperationDiagnosticV1::from_wire(&wire), Ok(detail));
+            wire.stage = 2;
+            assert!(OperationDiagnosticV1::from_wire(&wire).is_err());
+            wire.stage = 1;
+            wire.planning_category = 99;
+            assert!(OperationDiagnosticV1::from_wire(&wire).is_err());
+        }
+        assert_eq!(failure().diagnostic.unwrap().planning_category, 0);
     }
 
     #[test]

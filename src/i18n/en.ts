@@ -1513,6 +1513,8 @@ export const en = {
   "run.identityTitle": "Run handle",
   "run.displayName": "Run {ordinal} · {sql}",
   "query.failurePlanningHeadline": "This SQL could not be planned.",
+  "query.failureUnknownTableHeadline": "This SQL refers to an unknown table.",
+  "query.failureReadOnlyHeadline": "Prisena accepts only read-only queries.",
   "query.failurePlanningGuidance": "Check table and column names.",
   "query.failureTables": "Tables in this Session:",
   "query.failureDetails": "Failure details",

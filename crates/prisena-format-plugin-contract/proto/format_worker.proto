@@ -373,9 +373,15 @@ enum GenerationOutputDisposition {
 
 message OperationDiagnostic {
   enum Stage { UNSPECIFIED = 0; PLANNING = 1; EXECUTION = 2; PROJECTION = 3; }
+  enum PlanningCategory {
+    PLANNING_CATEGORY_UNSPECIFIED = 0;
+    UNKNOWN_TABLE = 1;
+    READ_ONLY_REQUIRED = 2;
+  }
   Stage stage = 1;
   string message = 2;
   bool truncated = 3;
+  PlanningCategory planning_category = 4;
 }
 
 message JobFailure {

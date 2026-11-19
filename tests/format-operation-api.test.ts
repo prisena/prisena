@@ -99,6 +99,8 @@ describe("Worker Job protocol primitives", () => {
     { diagnostic: { stage: "planning", message: "bad\u0000detail", truncated: false } },
     { diagnostic: { stage: "planning", message: "detail", truncated: false }, detailOmitted: true },
     { diagnostic: { stage: "privateEngineStage", message: "detail", truncated: false } },
+    { diagnostic: { stage: "execution", planningCategory: "readOnlyRequired", message: "detail", truncated: false } },
+    { diagnostic: { stage: "planning", planningCategory: "engineSecret", message: "detail", truncated: false } },
   ])("rejects malformed structured diagnostics without echoing their payload", (extra) => {
     expect(formatHostErrorMessage(JSON.stringify({ code: "invalidState", subject: "worker-state",
       operationFailure: { code: "invalidProjection", subject: "page", detailOmitted: false, ...extra } })))

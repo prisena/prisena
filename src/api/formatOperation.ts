@@ -236,6 +236,9 @@ function checkDiagnostic(diagnostic: OperationDiagnosticV1 | undefined, omitted:
   if (diagnostic && (omitted || utf8ByteLength(diagnostic.message) > MAX_OPERATION_DIAGNOSTIC_BYTES)) {
     throw new WireValidationError("Operation failure", "diagnostic disagrees with its byte bound or omission");
   }
+  if (diagnostic?.planningCategory != null && diagnostic.stage !== "planning") {
+    throw new WireValidationError("Operation failure", "planning category requires a planning diagnostic");
+  }
 }
 function checkFailureEvidence(evidence: Partial<Pick<OperationFailureV1,
   "diagnostic" | "detailOmitted" | "origin" | "developerDetail" | "developerDetailOmitted">>): void {

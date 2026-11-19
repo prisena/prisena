@@ -232,6 +232,10 @@ fn register_one(
 }
 
 impl RegisteredTables {
+    pub fn labels(&self) -> impl Iterator<Item = &str> {
+        self.0.iter().map(|table| table.label.as_str())
+    }
+
     /// Inspect the actual resolved logical plan, including scalar subqueries.
     /// Aliases/CTEs/self-joins never create additional registration identities.
     pub fn tables_read(&self, context: &SessionContext, plan: &LogicalPlan) -> Vec<String> {
