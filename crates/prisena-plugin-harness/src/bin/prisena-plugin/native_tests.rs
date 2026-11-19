@@ -196,6 +196,92 @@ fn assert_log(failure: &Value, operation: &str) {
 }
 
 #[test]
+#[ignore = "requires paired CLI and Parquet development Worker with test controls"]
+fn cli_native_inherits_only_the_explicit_stderr_descriptor() {
+    let artifacts = Artifacts::paired();
+    let stderr = tempfile::NamedTempFile::new().unwrap();
+    let caller = stderr.path().canonicalize().unwrap();
+    for inherit in [false, true] {
+        let mut command = artifacts.command(&artifacts.fixture, &artifacts.worker);
+        command
+            .args(["--sql", HOLD, "--timeout-ms", "2500"])
+            .stderr(stderr.reopen().unwrap());
+        if inherit {
+            command.arg("--inherit-stderr");
+        }
+        let child = command.spawn().unwrap();
+        let (worker, scratch) =
+            spawned_worker(&child.id().to_string()).expect("observe this CLI's Worker");
+        let files = Command::new("/usr/sbin/lsof")
+            .args(["-a", "-p", &worker, "-d", "0,1,2", "-Ffn"])
+            .output()
+            .unwrap();
+        let value = report(child.wait_with_output().unwrap(), 124);
+        assert_eq!(value["failure"]["stage"], "query");
+        assert!(
+            value["failure"]["workerLog"]["records"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|record| record["kind"] == "confined")
+        );
+        assert!(!scratch.exists());
+
+        assert!(files.status.success());
+        let lines = String::from_utf8_lossy(&files.stdout);
+        let expected_stderr = if inherit {
+            caller.as_path()
+        } else {
+            Path::new("/dev/null")
+        };
+        for (fd, path) in [
+            (0, Path::new("/dev/null")),
+            (1, Path::new("/dev/null")),
+            (2, expected_stderr),
+        ] {
+            let fd = format!("f{fd}");
+            let name = format!("n{}", path.display());
+            assert!(
+                lines
+                    .lines()
+                    .zip(lines.lines().skip(1))
+                    .any(|(field, target)| field == fd && target == name),
+                "{lines}"
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires paired CLI and Parquet development Worker"]
+fn cli_native_refuses_read_only_stderr_with_an_operation_exit_status() {
+    let artifacts = Artifacts::paired();
+    let stderr = tempfile::NamedTempFile::new().unwrap();
+    let rejected = report(
+        artifacts
+            .command(&artifacts.fixture, &artifacts.worker)
+            .arg("--inherit-stderr")
+            .stderr(std::fs::File::open(stderr.path()).unwrap())
+            .output()
+            .unwrap(),
+        1,
+    );
+    assert_eq!(rejected["failure"]["stage"], "startup");
+    assert_eq!(rejected["failure"]["code"], "workerLaunchFailed");
+    assert_eq!(rejected["failure"]["subject"], "worker-stderr");
+    let text_status = Command::new(&artifacts.cli)
+        .arg("open")
+        .arg(&artifacts.fixture)
+        .arg("--worker")
+        .arg(&artifacts.worker)
+        .arg("--inherit-stderr")
+        .stderr(std::fs::File::open(stderr.path()).unwrap())
+        .status()
+        .unwrap();
+    assert_eq!(text_status.code(), Some(1));
+}
+
+#[test]
 #[ignore = "requires a built prisena-plugin and parquet-development Worker with test controls"]
 fn cli_native_deadline_interrupt_and_worker_loss_reap_the_attempt() {
     let artifacts = Artifacts::paired();

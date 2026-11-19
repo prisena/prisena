@@ -2520,8 +2520,9 @@ The first authorized action for an entry, or an explicit Retry, spawns
 --scratch-fd 203 --scratch-path <private-path>` with
 `posix_spawn`, its own
 process group, an empty environment, `/` as working directory and `/dev/null`
-standard streams; the Worker refuses any other environment, working directory
-or inherited descriptor. Enabled diagnostics additionally supplies
+standard streams by default. The confined Worker checks its environment,
+working directory and inherited descriptors. The [harness CLI](#run-a-plugin-from-the-terminal)
+can explicitly inherit its caller's blocking stderr. Enabled diagnostics additionally supplies
 `--diagnostic-fd 202 --diagnostic-generation <n>`; FD 202 remains optional and
 distinct from mandatory scratch FD 203. Worker Log startup evidence uses the
 optional `--worker-log-fd 204`. FD 204 is the nonblocking write end of an
@@ -3425,6 +3426,11 @@ Session and operation. Its exact invocation is not identified by the pipe.
 The Worker reports observed sender loss when another frame can be sent and can
 lose queued records at process exit.
 
+The harness CLI's inherited stderr goes straight to the caller's destination.
+The Worker Log and the performance lane use their own bounded records. The
+application opens all three standard streams on `/dev/null`.
+[ADR-0295](decisions/0295-admit-unclassified-local-development-diagnostics.md)
+
 `read_worker_log` returns at most 64 rows and 64 KiB of encoded JSON. A cursor
 is specific to the selected launch attempt. The initial read can name the
 exact Worker Epoch, including the retained previous attempt. A verified
@@ -4142,6 +4148,14 @@ The standalone tool looks for the Worker beside it unless
 `--worker <binary>` is given. Set `--developer-detail` on the standalone
 tool to allow the detail admitted by a paired development Worker. The
 Bun command derives this policy from the build selection.
+
+Pass `--inherit-stderr` to `bun run plugin` or the standalone CLI to send the
+confined Worker's raw stderr directly to the caller's fd 2. The supplied
+descriptor must be writable and blocking. The Host duplicates it without
+changing its flags. The Worker uses `/dev/null` for stdin and stdout, and
+the CLI writes its report on stdout. The caller controls the raw output's
+destination. The Host dependency gate checks that the app cannot reach
+the CLI-only inheritance feature.
 
 ### Build and startup symptoms
 

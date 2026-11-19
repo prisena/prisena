@@ -26,7 +26,7 @@ use crate::WorkerConnection;
 use crate::description::{DescribedPlugin, DescriptionOutcome, PluginEntry, WorkerDescription};
 use crate::diagnostic::diagnostic;
 use crate::recognition::RecognitionCatalog;
-use crate::supervision::{StartFailure, StartedWorker, start_worker};
+use crate::supervision::{StartFailure, StartedWorker, WorkerLaunchOptions, start_worker};
 use crate::worker_log::{
     WorkerExit, WorkerLog, WorkerLogEvent, WorkerLogSelection, WorkerLogSnapshot,
 };
@@ -149,7 +149,7 @@ struct SupervisorInner {
     state: Mutex<SupervisorState>,
     changed: Condvar,
     listener: Mutex<Option<DirectoryListener>>,
-    developer_detail: bool,
+    launch: WorkerLaunchOptions,
 }
 
 struct SupervisorState {
@@ -279,6 +279,33 @@ impl FormatCapabilitySupervisor {
     /// The installed application's explicit selection controls native detail
     /// admission. The policy never comes from a renderer or a Worker binary.
     pub fn with_developer_detail(description: WorkerDescription, developer_detail: bool) -> Self {
+        Self::with_launch_options(
+            description,
+            WorkerLaunchOptions {
+                developer_detail,
+                #[cfg(feature = "harness-inherit-stderr")]
+                caller_stderr: None,
+            },
+        )
+    }
+
+    /// Use the CLI caller's current blocking stderr for the supervised Worker.
+    #[cfg(feature = "harness-inherit-stderr")]
+    pub fn with_harness_stderr(
+        description: WorkerDescription,
+        developer_detail: bool,
+    ) -> std::io::Result<Self> {
+        let caller_stderr = crate::supervision::blocking_caller_stderr()?;
+        Ok(Self::with_launch_options(
+            description,
+            WorkerLaunchOptions {
+                developer_detail,
+                caller_stderr: Some(caller_stderr),
+            },
+        ))
+    }
+
+    fn with_launch_options(description: WorkerDescription, launch: WorkerLaunchOptions) -> Self {
         let mut state = SupervisorState {
             stream_id: random_reference("availability"),
             revision: 1,
@@ -310,7 +337,7 @@ impl FormatCapabilitySupervisor {
                 state: Mutex::new(state),
                 changed: Condvar::new(),
                 listener: Mutex::new(None),
-                developer_detail,
+                launch,
             }),
         }
     }
@@ -1082,7 +1109,7 @@ fn spawn_launch(inner: Arc<SupervisorInner>, index: usize, attempt: u64) {
         };
         let result = inputs.map(|inputs| match inputs {
             (Some(executable), Some(plugin), Some(log)) => {
-                start_worker(&executable, &plugin, &log, inner.developer_detail)
+                start_worker(&executable, &plugin, &log, &inner.launch)
             }
             _ => Err(StartFailure {
                 code: StartupAdmissionDiagnosticCode::WorkerLaunchFailed,

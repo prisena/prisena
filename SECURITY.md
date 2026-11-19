@@ -340,8 +340,8 @@ Developer Detail. The plan records when those additions are implemented
 and verified. The product Host removes Developer Detail even if a paired
 development Worker offers it. Worker logs use validated first-party
 metadata and the known Window's accepted Job or Session; the native
-save action exports a single bounded attempt. The Worker's standard streams
-stay on `/dev/null`.
+save action exports a single bounded attempt. Application supervision opens
+the Worker's standard streams on `/dev/null`.
 
 [ADR-0295](docs/decisions/0295-admit-unclassified-local-development-diagnostics.md)
 governs Unclassified Detail in local development Query failures and defines
@@ -356,12 +356,13 @@ explicit user export govern retention and disclosure. Provider and credential
 errors, product logs, automatic files and performance captures exclude this
 content.
 
-ADR-0295 also accepts explicit harness-only stderr inheritance. Raw stderr
+The standalone harness CLI implements explicit stderr inheritance. Raw stderr
 can carry source data and can block on the caller's destination. The CLI
-caller owns that destination and the launched Worker inherits blocking fd 2.
-Application launch keeps its closed standard streams and has no path to the
-inheritance option. See the [follow-up plan](docs/FORMAT_EXTENSION_AND_DEV_DIAGNOSTICS_PLAN.md)
-for implementation and verification status.
+requires an existing writable, blocking fd 2 and preserves its flags. Raw
+bytes go directly to the caller's destination. Application launch opens all
+standard streams on `/dev/null`. The Host graph gate rejects the harness-only
+feature on both macOS application targets.
+[ADR-0295](docs/decisions/0295-admit-unclassified-local-development-diagnostics.md)
 
 The Host checks native Window ownership, exact epochs and bounded results. It
 does not independently audit Worker retention or enforce a cross-Worker
