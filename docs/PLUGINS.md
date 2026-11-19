@@ -3758,8 +3758,10 @@ Worker (event order, a refused dispatch, forgetting each settled Job in a long
 session, unacknowledged results held); and `host_query_tests.rs` and the
 registered plugin test modules drive compiled adapters through the Host API
 over an in-process gRPC runtime. They exercise Open, Page detail reads, rows
-windows and Query frames. `default-worker:check` exercises Query test controls
-in the combined development selection. Each native crate's Document pages,
+windows and Query frames, with shared fixture request coverage, standalone
+file revision checks and cancellation checks. `default-worker:check`
+exercises Query test controls in the combined development selection.
+Each native crate's Document pages,
 budgets and guards, and the SDK, have their own tests. The gate runs them with
 and without each crate's features (one pass for a crate with no features).
 These feature checks supplement the standard workspace tests and Clippy in
@@ -3811,10 +3813,11 @@ The shared cancellation test pauses each compiled Open after the native
 adapter returns a private Session. It cancels the running Job through the
 Host, checks that no Session attaches or result becomes available, observes
 the Worker's release of the unpublished Session, and opens the same source
-again. For standalone files it also cancels each LiveRead before the adapter
-reads, checks that no result becomes available, and reruns the case on its
-owning Session. Companion files use the same driver selection as the
-semantic test.
+with a one-Session policy to verify that the slot was returned. For
+standalone files it also cancels each LiveRead before the adapter reads,
+checks that no result becomes available, and reruns the case on its owning
+Session. Both checks require the adapter to observe the Job's cancellation
+token. Companion files use the same driver selection as the semantic test.
 
 The explicit support imports are under
 `crate::host_query_tests::plugin_test_support`. They supply assembled

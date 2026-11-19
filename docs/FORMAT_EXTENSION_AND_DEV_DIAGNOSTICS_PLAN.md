@@ -282,11 +282,13 @@ by the earlier partial run. E4 remains in progress.
 The shared Host harness pauses each compiled adapter's Open once it has
 produced a private Session, cancels the running Job over the Job channel,
 and waits for the actual adapter release of that Session before reopening
-the source. The canceled Open leaves no Host Session or result. Each
-standalone-file LiveRead case pauses before entering its native read, waits
+the source with one available slot. The canceled Open leaves no Host
+Session or result. Each standalone-file LiveRead case pauses before its
+native read, waits
 for the actual Job cancellation token, and returns the native callback's
 outcome to the Worker. The canceled Job has no result and the same Session
-still serves the original case.
+still serves the original case. Both checks verify token delivery on the
+test thread.
 
 ## O2 Query Failure Origin verification
 

@@ -125,6 +125,23 @@ impl OperationFixture {
         self.file_fixture = Some(source);
         self
     }
+
+    fn with_session(
+        &self,
+        hosted: &HostedPlugin,
+        driver: &Driver,
+        session: &str,
+        open: &OpenDocumentResultV1,
+        exercise: impl FnOnce(&str, &OpenDocumentResultV1),
+    ) {
+        if let Some(source) = self.file_fixture {
+            let (session, open) = open_file_fixture(hosted, driver, &fixture(source));
+            exercise(&session, &open);
+            assert!(hosted.release_file(&session).unwrap());
+        } else {
+            exercise(session, open);
+        }
+    }
 }
 
 pub(crate) struct Driver {
@@ -497,21 +514,14 @@ fn submit_fixture_open(
     request_id: &str,
     selection: LocalSourceSelection<'_>,
 ) -> String {
-    hosted
-        .workbench
-        .accept_local_source(driver.open, request_id, selection)
-        .unwrap();
-    hosted
-        .workbench
-        .submit_job(
-            driver.open,
-            &FormatJobTarget::Opening {
-                open_request_id: request_id.into(),
-            },
-            PrivateFormatPayload::new(serde_json::to_vec(&driver.open_request).unwrap()).unwrap(),
-            HostedPlugin::policy(),
-        )
-        .unwrap()
+    prisena_plugin_harness::submit_open(
+        &hosted.workbench,
+        driver.open,
+        request_id,
+        selection,
+        &serde_json::to_vec(&driver.open_request).unwrap(),
+    )
+    .unwrap()
 }
 
 fn with_primary_source(
@@ -635,27 +645,18 @@ fn exercise_semantic_fixture(
             .iter()
             .find(|operation| operation.operation_key == case.key)
             .unwrap();
-        let companion = case
-            .file_fixture
-            .map(|source| open_file_fixture(&hosted, driver, &fixture(source)));
-        let (session, open) = companion
-            .as_ref()
-            .map_or((session.as_str(), &open), |(session, open)| {
-                (session.as_str(), open)
-            });
-        (case.exercise)(
-            &hosted,
-            session,
-            operation,
-            CaseContext {
-                driver,
-                request: case.request.as_ref().unwrap(),
-                open,
-            },
-        );
-        if companion.is_some() {
-            assert!(hosted.release_file(session).unwrap());
-        }
+        case.with_session(&hosted, driver, &session, &open, |session, open| {
+            (case.exercise)(
+                &hosted,
+                session,
+                operation,
+                CaseContext {
+                    driver,
+                    request: case.request.as_ref().unwrap(),
+                    open,
+                },
+            );
+        });
     }
 }
 
