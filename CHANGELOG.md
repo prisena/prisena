@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Explain unknown Query tables and rejected write statements with public
+  planning diagnostics. Show the matching guidance in the Workbench.
+
 - Report generic Query execution and memory failures at the engine mapping
   site while preserving the priority and origin of a source failure.
 

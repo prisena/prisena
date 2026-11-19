@@ -21590,7 +21590,7 @@ validate456.errors = vErrors;
 return errors === 0;
 }
 
-const schema167 = {"additionalProperties":false,"properties":{"message":{"maxLength":2048,"minLength":1,"pattern":"^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f]+$","type":"string"},"stage":{"$ref":"#/definitions/OperationFailureStage"},"truncated":{"type":"boolean"}},"required":["message","stage","truncated"],"type":"object"};
+const schema167 = {"additionalProperties":false,"properties":{"message":{"maxLength":2048,"minLength":1,"pattern":"^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f]+$","type":"string"},"planningCategory":{"enum":["unknownTable","readOnlyRequired"],"type":"string"},"stage":{"$ref":"#/definitions/OperationFailureStage"},"truncated":{"type":"boolean"}},"required":["message","stage","truncated"],"type":"object"};
 const schema168 = {"enum":["planning","execution","projection"],"type":"string"};
 
 function validate459(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -21622,7 +21622,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((key0 === "message") || (key0 === "stage")) || (key0 === "truncated"))){
+if(!((((key0 === "message") || (key0 === "planningCategory")) || (key0 === "stage")) || (key0 === "truncated"))){
 validate458.errors = [wireIssue(instancePath,"additionalProperties",{additionalProperty: key0})];
 return false;
 break;
@@ -21662,11 +21662,16 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.stage !== undefined){
+if(data.planningCategory !== undefined){
+let data1 = data.planningCategory;
 const _errs4 = errors;
-if(!(validate459(data.stage, {instancePath:instancePath+"/stage",parentData:data,parentDataProperty:"stage",rootData}))){
-vErrors = vErrors === null ? validate459.errors : vErrors.concat(validate459.errors);
-errors = vErrors.length;
+if(typeof data1 !== "string"){
+validate458.errors = [wireIssue(instancePath+"/planningCategory","type",{type: "string"})];
+return false;
+}
+if(!((data1 === "unknownTable") || (data1 === "readOnlyRequired"))){
+validate458.errors = [wireIssue(instancePath+"/planningCategory","enum",{allowedValues: schema167.properties.planningCategory.enum})];
+return false;
 }
 var valid0 = _errs4 === errors;
 }
@@ -21674,16 +21679,29 @@ else {
 var valid0 = true;
 }
 if(valid0){
+if(data.stage !== undefined){
+const _errs6 = errors;
+if(!(validate459(data.stage, {instancePath:instancePath+"/stage",parentData:data,parentDataProperty:"stage",rootData}))){
+vErrors = vErrors === null ? validate459.errors : vErrors.concat(validate459.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs6 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
 if(data.truncated !== undefined){
-const _errs5 = errors;
+const _errs7 = errors;
 if(typeof data.truncated !== "boolean"){
 validate458.errors = [wireIssue(instancePath+"/truncated","type",{type: "boolean"})];
 return false;
 }
-var valid0 = _errs5 === errors;
+var valid0 = _errs7 === errors;
 }
 else {
 var valid0 = true;
+}
 }
 }
 }

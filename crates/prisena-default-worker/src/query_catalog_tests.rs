@@ -330,6 +330,11 @@ fn native_identifier_components_and_information_schema_are_never_engine_aliases(
             "queryPlanningFailed"
         );
     }
+    let failure = run(vec![], &observations, "SHOW TABLES")
+        .err()
+        .expect("schema-qualified Query disables the virtual information schema");
+    assert_eq!(failure.code, "queryPlanningFailed");
+    assert!(failure.diagnostic().is_none(), "{failure:?}");
 }
 
 #[test]

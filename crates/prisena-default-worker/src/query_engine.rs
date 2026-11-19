@@ -16,6 +16,9 @@ use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::query_planning::plan_read_only_query;
+#[cfg(test)]
+use crate::query_planning::public_planning_diagnostic;
 use crate::query_registration::{BoundQueryBinding, RegisteredTables};
 #[cfg(test)]
 use crate::query_registration::{check_metadata_tables, register_legacy};
@@ -26,7 +29,7 @@ use datafusion::execution::TaskContext;
 use datafusion::execution::context::SessionContext;
 use datafusion::execution::disk_manager::{DiskManagerBuilder, DiskManagerMode};
 use datafusion::execution::runtime_env::RuntimeEnvBuilder;
-use datafusion::prelude::{SQLOptions, SessionConfig};
+use datafusion::prelude::SessionConfig;
 use futures_util::FutureExt;
 use prisena_format_plugin_contract::QueryTableLayoutV1;
 use prisena_format_plugin_contract::{
@@ -1488,23 +1491,17 @@ async fn prepare_query_with_resources_async<'a>(
     } = resources;
     let context = &prepared.context;
     let registered = register(context)?;
-    // DDL, DML and statements (SET, transactions) are refused before
-    // planning completes; DataFusion also accepts only one statement.
-    let options = SQLOptions::new()
-        .with_allow_ddl(false)
-        .with_allow_dml(false)
-        .with_allow_statements(false);
     let sql_scope = timing.and_then(|t| {
         t.diagnostic_scope(prisena_format_worker_runtime::DiagnosticStage::QueryPlan)
     });
     let sql_started = timing.map(|_| Instant::now());
-    let planned = context.sql_with_options(sql, options).await;
+    let planned = plan_read_only_query(context, &registered, sql).await;
     let sql_elapsed = sql_started.map(|started| started.elapsed());
-    let dataframe = planned.map_err(|error| {
+    let dataframe = planned.map_err(|diagnostic| {
         if let (Some(timing), Some(elapsed)) = (timing, sql_elapsed) {
             timing.report_timing(WorkerTimingStage::QueryPlan, elapsed);
         }
-        QueryFailure::Planning(public_planning_diagnostic(&error))
+        QueryFailure::Planning(diagnostic)
     })?;
     if let Some(scope) = sql_scope {
         scope.finish(false);
@@ -1547,39 +1544,6 @@ async fn prepare_query_with_resources_async<'a>(
         tables,
         runtime_metrics,
     })
-}
-
-/// Only parser/schema leaves describe SQL and schema already visible to the
-/// caller. Never forward arbitrary Plan strings, Context text, backtraces,
-/// IO, object-store or External errors. In particular a diagnostic wrapper's
-/// prose is not an authorization to expose its underlying failure.
-fn public_planning_diagnostic(
-    error: &datafusion::common::DataFusionError,
-) -> Option<prisena_format_plugin_contract::OperationDiagnosticV1> {
-    use datafusion::common::DataFusionError;
-    use prisena_format_plugin_contract::{OperationDiagnosticV1, OperationFailureStage};
-    let mut error = error;
-    for _ in 0..16 {
-        let message = match error {
-            DataFusionError::SQL(source, _) => source.to_string(),
-            DataFusionError::SchemaError(source, _) => source.to_string(),
-            DataFusionError::Context(_, source) | DataFusionError::Diagnostic(_, source) => {
-                error = source;
-                continue;
-            }
-            DataFusionError::Shared(source) => {
-                error = source;
-                continue;
-            }
-            DataFusionError::Collection(sources) if sources.len() == 1 => {
-                error = &sources[0];
-                continue;
-            }
-            _ => return None,
-        };
-        return OperationDiagnosticV1::public_message(OperationFailureStage::Planning, &message);
-    }
-    None
 }
 
 /// The facts one Query frame restates besides the execution itself.
@@ -3184,6 +3148,77 @@ mod tests {
         }
         // A refused statement never built the table it named.
         assert_eq!(builds.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn planning_classifies_unknown_tables_and_read_only_refusals() {
+        use prisena_format_plugin_contract::QueryPlanningCategory;
+
+        let (table, builds) = facts(1);
+        let tables = [table];
+        for (sql, category, expected) in [
+            (
+                "WITH accepted AS (SELECT * FROM data) SELECT * FROM accepted JOIN public.missing ON true",
+                QueryPlanningCategory::UnknownTable,
+                "Unknown table \"public\".\"missing\". Tables in this Session: data, facts",
+            ),
+            (
+                "DELETE FROM facts",
+                QueryPlanningCategory::ReadOnlyRequired,
+                "Prisena accepts only read-only queries.",
+            ),
+        ] {
+            let failure = execute_beside(
+                numbers(1),
+                &tables,
+                sql,
+                ExecutionRetentionLimits::managed_defaults(8),
+            );
+            let Err(QueryFailure::Planning(Some(detail))) = failure else {
+                panic!("{sql} must have a public planning diagnostic");
+            };
+            assert_eq!(detail.planning_category, Some(category));
+            assert_eq!(detail.message, expected);
+            assert!(!detail.truncated);
+        }
+        assert_eq!(builds.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn a_table_function_error_is_not_an_unknown_table() {
+        let outcome = execute(
+            numbers(1),
+            "SELECT * FROM range()",
+            ExecutionRetentionLimits::managed_defaults(8),
+        );
+        assert!(matches!(outcome, Err(QueryFailure::Planning(None))));
+    }
+
+    #[test]
+    fn a_long_unknown_identifier_leaves_room_for_the_registered_tables() {
+        use prisena_format_plugin_contract::{
+            MAX_OPERATION_DIAGNOSTIC_BYTES, QueryPlanningCategory,
+        };
+
+        let sql = format!(
+            "SELECT * FROM \"{}\"",
+            "é".repeat(MAX_OPERATION_DIAGNOSTIC_BYTES)
+        );
+        let failure = execute(
+            numbers(1),
+            &sql,
+            ExecutionRetentionLimits::managed_defaults(8),
+        );
+        let Err(QueryFailure::Planning(Some(detail))) = failure else {
+            panic!("the missing identifier must have a public planning diagnostic");
+        };
+        assert_eq!(
+            detail.planning_category,
+            Some(QueryPlanningCategory::UnknownTable)
+        );
+        assert!(detail.truncated);
+        assert!(detail.message.ends_with("Tables in this Session: data"));
+        assert!(detail.message.len() <= MAX_OPERATION_DIAGNOSTIC_BYTES);
     }
 
     #[test]

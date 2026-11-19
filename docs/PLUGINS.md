@@ -2881,10 +2881,17 @@ without a Worker observation. A diagnostic has a closed `stage` (`planning`, `ex
 truncation ends at a character boundary. Controls other than tab, CR and LF
 refuse detail. Omitted detail and present detail cannot coexist.
 
-Current Query detail comes only from typed DataFusion SQL-parser or SchemaError
-leaves. The producer unwraps at most 16 Context/Diagnostic/Shared wrappers or
-singleton collections, excluding wrapper prose and backtraces. It forwards no
-arbitrary Plan, Execution, Internal, IO, object-store or External error string.
+Query detail can come from typed DataFusion SQL-parser or SchemaError leaves.
+The producer unwraps at most 16 Context/Diagnostic/Shared wrappers or
+singleton collections, excluding wrapper prose and backtraces. The shared
+planner also supplies an optional `planningCategory` under
+[ADR-0295](decisions/0295-admit-unclassified-local-development-diagnostics.md).
+`unknownTable` identifies a submitted table reference absent from the
+actual Query context and lists the Session's registered tables.
+`readOnlyRequired` describes refusal by the read-only plan guard.
+Both categories require the `planning` stage and carry bounded first-party
+text. Arbitrary Plan, Execution, Internal, IO, object-store and External
+strings stay outside the public diagnostic.
 Unclassified planning errors and execution errors retain the existing fixed
 code; the source guard's recorded failure still takes precedence. Engine text
 is not translated. There is no structured SQL span or editor-range contract.

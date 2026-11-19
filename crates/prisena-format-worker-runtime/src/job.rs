@@ -365,6 +365,7 @@ enum AdapterDetail {
     None,
     Public {
         stage: prisena_format_plugin_contract::OperationFailureStage,
+        planning_category: Option<prisena_format_plugin_contract::QueryPlanningCategory>,
         message: Box<str>,
         truncated: bool,
     },
@@ -381,6 +382,7 @@ enum AdapterDetail {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AdapterOperationDiagnostic<'a> {
     pub stage: prisena_format_plugin_contract::OperationFailureStage,
+    pub planning_category: Option<prisena_format_plugin_contract::QueryPlanningCategory>,
     pub message: &'a str,
     pub truncated: bool,
 }
@@ -445,10 +447,12 @@ impl AdapterFailure {
         match &self.detail {
             AdapterDetail::Public {
                 stage,
+                planning_category,
                 message,
                 truncated,
             } => Some(AdapterOperationDiagnostic {
                 stage: *stage,
+                planning_category: *planning_category,
                 message,
                 truncated: *truncated,
             }),
@@ -508,6 +512,7 @@ impl AdapterFailure {
         if let Some(diagnostic) = diagnostic.filter(|value| value.is_valid()) {
             self.detail = AdapterDetail::Public {
                 stage: diagnostic.stage,
+                planning_category: diagnostic.planning_category,
                 message: diagnostic.message.into_boxed_str(),
                 truncated: diagnostic.truncated,
             };
@@ -527,11 +532,13 @@ impl AdapterFailure {
         let (diagnostic, developer_detail) = match self.detail {
             AdapterDetail::Public {
                 stage,
+                planning_category,
                 message,
                 truncated,
             } => (
                 Some(OperationDiagnosticV1 {
                     stage,
+                    planning_category,
                     message: message.into(),
                     truncated,
                 }),

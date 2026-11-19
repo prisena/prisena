@@ -18,6 +18,7 @@ mod process;
 mod local_live_read;
 mod query_engine;
 mod query_memory;
+mod query_planning;
 mod query_registration;
 mod query_values;
 
