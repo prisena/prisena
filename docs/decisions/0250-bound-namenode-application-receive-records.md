@@ -1,5 +1,7 @@
 # ADR-0250: Bound NameNode application receive records separately
 
+> **Superseded in part, 2026-11-19:** [ADR-0299](0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md) replaces items 3 and 4, the prepayment of receive frames and decoded records from the original Kerberos and Job accounts. [ADR-0297](0297-target-stock-hdfs-clusters-and-follow-their-protection.md) replaces the enctype 20 and auth-conf assumptions behind item 1's protected-token sizes, which follow the negotiated mechanism instead. The fixed 1 MiB plaintext receive profile and the 8 MiB logical reply ceiling stay. Decided on 2026-11-19: the owner set the direction and accepted the restart plan's listed items through the reply "全部按推荐" without item-by-item review. Not implemented. The body below is unchanged.
+
 - **Date:** 2026-11-02
 - **Status:** Accepted by the coordinator under the owner's standing completion delegation and the instruction “还差什么，都统一做完吧”. This selects a finite NN receive profile and original payments; source, component and paired native acceptance remain distinct.
 - **Refines:** [ADR-0225](0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md), [ADR-0245](0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md) D-H2/D-H4 and [ADR-0249](0249-bind-reader-service-only-source-and-predebited-private-supply.md). Their accepted bodies remain unchanged.

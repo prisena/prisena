@@ -175,7 +175,7 @@ The Host module through which every remote protocol lists a directory, stats an 
 _Avoid_: virtual filesystem, universal file interface, Reader, host proxy
 
 **Storage Session**:
-The Host-local, in-memory state of one Connection Revision and Credential Binding inside the Storage Access Layer: its connections, negotiated protection and credentials. It starts on first use, closes when idle, and is cleared by Vault Lock, revocation or a new Connection Revision. Nothing in it is persisted or exposed to a Worker or the WebView. Its operations and reading Jobs share one Credential Generation, which replaces per-Job resolution once ADR-0298 is implemented.
+The Host-local, in-memory state of one Connection Revision, Credential Binding and trust epoch inside the Storage Access Layer: its connections, the negotiated protection and, for HDFS only, the Kerberos tickets that its operations and reading Jobs share. It starts on first use, closes when idle, and is closed by Vault Lock, revocation or a new Connection Revision. Nothing in it is persisted or exposed to a Worker or the WebView.
 _Avoid_: Inspection Session, Access Lease, persisted credential cache, connection pool across Connections
 
 **Range Channel**:

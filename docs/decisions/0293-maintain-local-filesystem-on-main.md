@@ -1,6 +1,6 @@
 # ADR-0293 Maintain local filesystem support on main
 
-> **Remote work returns to `main` in stages, 2026-11-19:** [ADR-0298](0298-read-remote-sources-through-a-host-storage-access-layer.md) and the [restart plan](../research/remote-storage-restart-plan-20261119.md) resume remote storage on `main`, restoring modules selectively from commit `71f2d41a1`; `remote-storage-development` stays an archive and is not merged back. Until each stage lands, `main` offers local filesystem sources only, as this record states. Accepted by the owner on 2026-11-19 through the reply "全部按推荐", without item-by-item review; not implemented. The body below is unchanged.
+> **Superseded in part, 2026-11-19:** [ADR-0298](0298-read-remote-sources-through-a-host-storage-access-layer.md) item 9 replaces the rule that the remote implementations and their acceptance work stay on `remote-storage-development`: remote storage resumes on `main` in stages, restoring modules selectively from commit `71f2d41a1`, and that branch becomes an archive that is not merged back. Until each stage lands, `main` offers local filesystem sources only, as this record states. The stages are in the [restart plan](../research/remote-storage-restart-plan-20261119.md). Decided on 2026-11-19: the owner set the direction and accepted the restart plan's listed items through the reply "全部按推荐" without item-by-item review. Not implemented. The body below is unchanged.
 
 - Date 2026-11-16
 - Status Accepted by the owner

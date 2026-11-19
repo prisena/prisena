@@ -1,6 +1,6 @@
 # ADR-0236: Browse FTPS through a hand-written TLS-only client
 
-> **Connection reuse amendment, 2026-11-19:** [ADR-0298](0298-read-remote-sources-through-a-host-storage-access-layer.md) supersedes only the rule that every operation opens and closes its own control connection: the FTPS operations of one Connection Revision share a Storage Session. The TLS-only client, certificate pins and trust rules are unchanged. Accepted by the owner on 2026-11-19 through the reply "全部按推荐", without item-by-item review; not implemented. The body below is unchanged.
+> **Conditional connection reuse, 2026-11-19:** [ADR-0298](0298-read-remote-sources-through-a-host-storage-access-layer.md) lets the FTPS operations of one Connection Revision and trust epoch share a control connection within a Storage Session, but only after the FTPS stage supplies the proof this record asks for: every operation still passes the original Binding, trust and revocation checks. Until then every operation opens and closes its own control connection, as stated below. The TLS-only client, certificate pins and trust rules are unchanged. Decided on 2026-11-19: the owner set the direction and accepted the restart plan's listed items through the reply "全部按推荐" without item-by-item review. Not implemented. The body below is unchanged.
 
 - **Date:** 2026-10-29
 - **Status:** Accepted. The owner accepted the storage browser execution

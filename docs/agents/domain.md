@@ -196,7 +196,8 @@ gates remain open; no experimental runtime or application capability is adopted.
 and [ADR-0299](../decisions/0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md)
 record the owner's 2026-11-19 direction for restarting remote storage. They
 supersede the controlled DataNode, Reader and per-allocation accounting records
-above: ADR-0225, ADR-0228, ADR-0230, ADR-0231 and parts of ADR-0220, ADR-0224,
-ADR-0226, ADR-0227, ADR-0232 and ADR-0245. Before any HDFS or remote storage work, read them and the
+above: ADR-0225, ADR-0228, ADR-0230, ADR-0231, ADR-0248, ADR-0249 and ADR-0252,
+and parts of ADR-0140, ADR-0220, ADR-0224, ADR-0226, ADR-0227, ADR-0232,
+ADR-0235, ADR-0245, ADR-0250 and ADR-0293. Before any HDFS or remote storage work, read them and the
 [restart plan](../research/remote-storage-restart-plan-20261119.md). The HDFS
 guides describe the paused design until they are rewritten. Nothing is implemented.

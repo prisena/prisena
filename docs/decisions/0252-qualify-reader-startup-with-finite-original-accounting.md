@@ -1,6 +1,6 @@
 # ADR-0252: Qualify Reader startup with finite original accounting
 
-> **Superseded, 2026-11-19:** [ADR-0298](0298-read-remote-sources-through-a-host-storage-access-layer.md) replaces the Reader role whose startup this record qualifies, and [ADR-0299](0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md) replaces original accounting of remote reads with operation envelopes and process limits. Kept as history. Accepted by the owner on 2026-11-19; not implemented. The body below is unchanged.
+> **Superseded, 2026-11-19:** [ADR-0298](0298-read-remote-sources-through-a-host-storage-access-layer.md) replaces the Reader role whose startup this record qualifies, and [ADR-0299](0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md) replaces original accounting of remote reads with operation envelopes and process limits. Kept as history. Decided on 2026-11-19: the owner set the direction and accepted the restart plan's listed items through the reply "全部按推荐" without item-by-item review. Not implemented. The body below is unchanged.
 
 - **Date:** 2026-11-03
 - **Status:** Accepted for these criteria by the coordinator under the owner's

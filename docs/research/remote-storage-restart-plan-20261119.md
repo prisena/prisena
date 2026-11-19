@@ -96,7 +96,7 @@ Connection Check 和 Session 的来源信息如实显示协商结果。每个 Co
 | 取票 | 仅 keytab、仅 TCP、仅同域；每次操作重新取票（`connection_registry/hdfs_access.rs`） | 增加会话内复用 |
 | NameNode 认证 | 只有 Kerberos；连接前导永远带 SASL 字节（`prisena-hdfs-nn/src/transport.rs`） | 增加 SIMPLE 路径 |
 | NameNode 保护 | 只能跑加密档，拒绝不含加密的提议（`mechanism.rs`） | 增加只认证和完整性两档的收发路径；完整性封装的算法 provider 已有 |
-| NameNode 调用 | getListing、getFileInfo、getLocatedFileInfo | 增加 getServerDefaults、getBlockLocations；加密密钥模式还需要 getDataEncryptionKey |
+| NameNode 调用 | getListing、getFileInfo、getLocatedFileInfo | 增加 getServerDefaults；加密密钥模式还需要 getDataEncryptionKey。文件观察仍用 getLocatedFileInfo |
 | NameNode 高可用 | 单 NameNode，无重试，不识别 Standby | 增加多地址和 Standby 切换 |
 | DataNode 握手 | 只会定制的 GSS 握手（`prisena-hdfs-dn/src/transport.rs`） | 新写：无 SASL、block token 的 DIGEST-MD5、AES/CTR 协商、加密密钥模式 |
 | DataNode 读块 | 请求、响应校验、分包、CRC 校验、回执都已实现（`packet.rs`、`checksum.rs`） | 把底下的 GSS 记录层抽象出来，接到新的握手上 |
@@ -125,11 +125,19 @@ Host 进程                                   Format Worker 进程
                     远端服务
 ```
 
-- **会话。** 持有连接、票据和协商出的保护方式。首次使用时建立，空闲 10 分钟
-  后关闭。Vault 锁定时清除所有会话的凭据。连接只在上一个操作干净结束后复用；
-  失败、取消或协议状态存疑时关闭。协议自身的限制仍然提前结束连接：russh 在
-  密钥重协商时不会重新校验主机密钥，所以 SFTP 连接要在重协商阈值之前换掉
-  （ADR-0237 第 5 条）。
+- **会话。** 每个 Connection Revision、Credential Binding 和信任纪元一个，持有
+  连接和协商出的保护方式。首次使用时建立，空闲 10 分钟后关闭。
+  - 只有 HDFS 在会话里保留凭据（Kerberos 票据）。SFTP、FTPS 不保留任何密钥：
+    每条新连接从 Vault 读取登录材料，会话只保留已认证的连接（ADR-0240 第 7
+    条、ADR-0241 第 8 条不变）。S3 的取凭据方式留到它的阶段再定。
+  - 每个操作在使用共享连接之前，仍然检查原始 Binding、信任纪元和撤销状态。
+  - Vault 锁定会关闭所有会话：丢弃可复用的凭据，关闭空闲连接；正在服务已受理
+    Job 的连接随 Job 结束。之后的操作需要先解锁。
+  - 连接只在上一个操作干净结束后复用；失败、取消或协议状态存疑时关闭。
+  - **按协议启用。** HDFS 在第一段就复用连接。SFTP、FTPS 先保持每个操作一条
+    连接，到它们的阶段验证后再启用：SFTP 要确认 ADR-0237 第 8 条的 russh 缓解
+    措施仍然成立（每条连接一个通道、密钥重协商之前换连接、R1 的会话条目泄漏
+    有界）；FTPS 要给出 ADR-0236 要求的证明。
 - **绑定的源。** 一个文件加上它的 Revision Witness，在 Open 时确定。
 - **范围通道。** 每个读取 Job 一条，经描述符通道交给 Worker。请求是偏移和
   长度，单次最多 8 MiB，允许并发；关闭通道就是取消。
@@ -157,7 +165,11 @@ SFTP 默认仍用整份副本，范围读按 ADR-0242 的重访条件再启用�
 
 观察核心和契约不动。各 Driver 的准备步骤从“每次操作重新认证”改为“向访问层
 借用会话”。暂停时只有 S3 复用连接；SFTP、FTPS、HDFS 都是每次操作新建连接
-并登录。HDFS 列目录改用 NameNode 原生的续传位置跨批前进。
+并登录。
+
+HDFS 的“每个 Slice 一个目录”和目录上限（10,000 条检查、5,000 条可见）暂时不变。
+会话复用去掉了这条规则昂贵的原因，即每个 Slice 一次登录。跨批续传需要修订
+ADR-0235 的 HDFS 声明，留到 HDFS 浏览恢复后按测量决定；它不在已接受的 11 项里。
 
 预算见 ADR-0299。浏览核心自己的预算（`workspace_browser/policy.rs`）不变。
 
@@ -168,8 +180,8 @@ SFTP 默认仍用整份副本，范围读按 ADR-0242 的重访条件再启用�
 
 依据：`main` 的 Host 与 Worker 架构基本就是 #986 之前的样子。相对
 `71f2d41a1`，`workspace_browser` 的差异是 +119/−66,473 行（少掉的是远端
-Driver），`prisena-format-plugin-host`、`-contract`、`prisena-format-worker-runtime`
-只有小改动。为记账而修改的传输层已在暂停时移出 `main`。
+Driver）；`prisena-format-worker-runtime` 是 +778/−4,220 行，少掉的是远端与 Reader
+代码；`prisena-format-plugin-host` 和 `-contract` 只有小改动。为记账而修改的传输层已在暂停时移出 `main`。
 
 | 类别 | 内容 |
 | --- | --- |
@@ -197,7 +209,7 @@ Driver），`prisena-format-plugin-host`、`-contract`、`prisena-format-worker-
 | DataNode 保护 | 原版 SASL 握手、AES/CTR 协商、加密密钥模式；新增依赖的决策 | DataNode 各档保护下 Open、Preview、SQL 与本地一致；第二次原生验收 | 中到大 |
 | HA 与多节点 | 多 NameNode 与 Standby 切换；多 DataNode 与副本切换；主机名模式；导入 core-site.xml 和 hdfs-site.xml；纠删码和加密区的明确拒绝 | 双 NameNode、三 DataNode 的 fixture 上，切换 NameNode、停掉一个 DataNode 后读取仍成功；第三次原生验收 | 中 |
 | S3 恢复 | 浏览 Driver 与连接恢复；Host 侧按范围读取；Worker 不再持有 S3 凭据 | 现有 S3 fixture 上全流程通过；Query 吞吐与此前的记录对比，差距可接受 | 中 |
-| SFTP 与 FTPS | Driver 和信任界面恢复；整份副本改由访问层产生 | 现有容器 harness 通过 | 中 |
+| SFTP 与 FTPS | Driver 和信任界面恢复；整份副本改由访问层产生；验证连接复用是否安全，通过后才启用 | 现有容器 harness 通过；复用的验证结论记入记录 | 中 |
 | 远端表格式 | 远端目录源；表插件接入 | 届时另行设计 | 大 |
 
 规模是相对值。S3、SFTP 与 FTPS 在访问层贯通后可以与主线并行。
@@ -238,15 +250,18 @@ MIT KDC，单 NameNode 单 DataNode），新增配置档：
 所有者 2026-11-19 回复“全部按推荐”。下表每一项都是推荐值；所有者没有逐条
 看过，可以更正。
 
+写决策记录时，第 3 项比当时的推荐收紧了：SFTP、FTPS 的连接复用改为先验证
+再启用。原因见第 5 节。
+
 | # | 事项 | 推荐 | 涉及的既有规则 |
 | --- | --- | --- | --- |
 | 1 | 未启用 Kerberos 的集群 | 支持，并作为打通访问层的第一站 | 此前的范围只有 Kerberos |
 | 2 | 访问层放在哪个进程 | 先放 Host；独立的沙箱进程留作之后的加固 | ADR-0140 选的是 Worker 直读，ADR-0242 选的是整份副本 |
-| 3 | 会话内复用连接和凭据 | HDFS、SFTP、FTPS 都复用，空闲 10 分钟关闭 | 三者此前每次操作都重新连接并认证 |
+| 3 | 会话内复用连接和凭据 | 当时的推荐：HDFS、SFTP、FTPS 都复用，空闲 10 分钟关闭。记录里收紧为：HDFS 复用；SFTP、FTPS 验证后再启用，且不保留密钥 | 三者此前每次操作都重新连接并认证 |
 | 4 | Vault 锁定时的会话 | 清除会话里的票据和密钥；在跑的 Job 跑完 | 比 S3 的现状更严 |
 | 5 | S3 的读取位置 | 恢复时也走访问层；吞吐差距不可接受时保留 Worker 直读 | ADR-0140 |
 | 6 | DataNode 地址 | 跟随 NameNode 返回；地址白名单可选 | 此前要求逐个手工映射 |
-| 7 | 见证比对的时机 | 每个 Job 首尾各一次 | ADR-0226 是每次范围读之前都比对 |
+| 7 | 见证比对的时机 | 每个 Job 首尾各一次 | ADR-0226 在每个范围交付之前都重新观察并比对 |
 | 8 | 算法范围 | Kerberos 只支持四种 AES；握手所需的 MD5、3DES 作为新依赖引入 | ADR-0225；需要一次依赖决策 |
 | 9 | NameNode 高可用与导入集群配置文件 | 纳入范围，放在“HA 与多节点”一段 | 此前的范围是单 NameNode |
 | 10 | 分支与草稿 | 在 `main` 上做，从 `71f2d41a1` 恢复模块；关闭 #984、#989 | ADR-0293 |
@@ -273,3 +288,5 @@ MIT KDC，单 NameNode 单 DataNode），新增配置档：
 - **此前的相关选择。** ADR-0235 拒绝过统一的文件系统与读取接口，理由是会合并
   浏览与读取的授权；ADR-0242 把“Host 范围代理”列为 v1 不选的方案，并写了
   重访条件。ADR-0298 说明了为什么现在改选。
+- **取代清单的核对。** 三条决策记录里“取代、保留”的每一条说法，都由一次独立
+  评审对照旧记录原文核对过，发现的九处不完整或错误已并入记录。

@@ -1,6 +1,6 @@
 # ADR-0248: Borrow token-free Host observations under original requested-layout funding
 
-> **Superseded, 2026-11-19:** [ADR-0299](0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md) replaces prepaid per-allocation accounting of remote reads with operation envelopes and process limits, and [ADR-0298](0298-read-remote-sources-through-a-host-storage-access-layer.md) lets the Host's Storage Access Layer read file blocks, which ends the token-free Host observation. Kept as history. Accepted by the owner on 2026-11-19; not implemented. The body below is unchanged.
+> **Superseded, 2026-11-19:** [ADR-0299](0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md) replaces prepaid per-allocation accounting of remote reads with operation envelopes and process limits, and [ADR-0298](0298-read-remote-sources-through-a-host-storage-access-layer.md) lets the Host's Storage Access Layer read file blocks, which ends the token-free Host observation. Kept as history. Decided on 2026-11-19: the owner set the direction and accepted the restart plan's listed items through the reply "全部按推荐" without item-by-item review. Not implemented. The body below is unchanged.
 
 - **Date:** 2026-11-02
 - **Status:** Accepted by the coordinator under the owner's standing 2026-10-31
