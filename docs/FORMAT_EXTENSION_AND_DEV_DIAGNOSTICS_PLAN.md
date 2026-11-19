@@ -77,7 +77,7 @@ next branch from updated `main`.
 | E3b | [#1059](https://github.com/prisena/prisena/issues/1059) Adopt defaults in Avro and ORC, and applicable parts in Parquet and DuckDB | P1 | E3a | Pending |
 | E2c | [#1060](https://github.com/prisena/prisena/issues/1060) Add `bun run plugin:new` | P1 | E2a, E2b, E3a | Pending |
 | E2d | [#1061](https://github.com/prisena/prisena/issues/1061) Add the Extension Probe and gate for new plugins | P1 | E2c | Pending |
-| O1 | [#1062](https://github.com/prisena/prisena/issues/1062) Preserve eligible cause text and classify common planning failures | P0 | S0 | Pending |
+| O1 | [#1062](https://github.com/prisena/prisena/issues/1062) Preserve eligible cause text and classify common planning failures | P0 | S0 | [Public planning diagnostics](#o1-public-planning-diagnostics). Unclassified Detail pending |
 | O2 | [#1063](https://github.com/prisena/prisena/issues/1063) Move Query Failure Origin to the engine mapping site | P0 | — | [Verified on macOS arm64](#o2-query-failure-origin-verification) |
 | O3 | [#1064](https://github.com/prisena/prisena/issues/1064) Add panic messages, Development Notes and CLI stderr inheritance | P1 | S0, O1 | Pending |
 | O4 | [#1065](https://github.com/prisena/prisena/issues/1065) Report CLI operation times and stages | P1 | — | Pending |
@@ -216,6 +216,41 @@ table probes used its explicit path and SHA-256
 `ed0c9edb19bdc9ce97980cc1daaef2f339b0732cdb4c145377902333537dd9bc`.
 The contract inputs and generated schemas stayed identical to the base.
 The paired Worker reported Build Identity `6245bb5a3358502f`.
+
+## O1 public planning diagnostics
+
+[PR #1100](https://github.com/prisena/prisena/pull/1100) delivers the public
+portion of O1 under ADR-0295. The native planner classifies **unknown table**
+from the actual Session registrations and named table references in the
+submitted SQL. It uses the existing read-only plan verifier's verdict for
+**read-only required**. The optional `planningCategory` reaches the Workbench
+through the paired native contract and generated WebView validators.
+
+| SQL | Category in both paired CLI selections | Public evidence |
+| --- | --- | --- |
+| `SELECT * FROM nonexistent` | `unknownTable` | The submitted name and the registered tables. Parquet lists `data`, `row_groups`, `column_chunks`, `pages`. CSV lists `data`. |
+| `DELETE FROM data` | `readOnlyRequired` | `Prisena accepts only read-only queries.` |
+
+The CLI ran both cases against the default product Parquet and development
+CSV selections. The paired ignored test passed on both corresponding Worker
+artifacts. Every case kept `queryPlanningFailed (sql)`. Unit regressions
+cover a qualified missing table with a CTE, UTF-8 truncation with room for
+the table list, `SHOW TABLES` with the virtual information schema disabled,
+and a call to a table function that fails at planning.
+
+The macOS Workbench ran both cases from the repository's Parquet demo on the
+final development Worker. It displayed the unknown-table alert and the four
+registered tables, and displayed the read-only alert without table guidance.
+The read-only failure details showed the native code and subject. The paired
+Build Identity was `c41217ac2a3e1e35`. The ad hoc signed smoke Worker had
+SHA-256 `2d1e52a19104494702d6b3dbdb9c8b525a57768a214cde5328331aec670e8351`.
+The frontend build and 2,536 Bun tests passed, including the existing
+Browser Mock recording validators.
+
+The final code at `6cb68637c` passed all 38 Worker test and Clippy
+selections with 3,733 passing Worker test executions. The locked workspace
+passed 3,547 tests and all-target Clippy. Rust formatting, Host graph,
+plugin registration, wire generation and failure-cause checks passed.
 
 ## Verification and risks
 
