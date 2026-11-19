@@ -322,11 +322,13 @@ contain no secrets.
 
 Operation diagnostics follow an explicit producer whitelist
 ([ADR-0164](docs/decisions/0164-preserve-bounded-operation-diagnostics.md)).
-Only typed SQL-parser/schema planning leaves currently contribute text, which
-may name user SQL tokens or fields of the selected source. Context prose,
-backtraces and arbitrary Plan, Execution, Internal, IO, object-store or External
-strings are excluded. The 2 KiB UTF-8 bound is not a redactor or permission to
-forward another error family. Diagnostic text is displayed as text, remains
+Typed SQL-parser and schema leaves may name submitted SQL tokens or fields
+of the selected source. The public planning categories in
+[ADR-0295](docs/decisions/0295-admit-unclassified-local-development-diagnostics.md)
+use first-party text from submitted table references, the Session's registered
+tables or the read-only admission verdict. Context prose, backtraces and
+arbitrary Plan, Execution, Internal, IO, object-store and External strings
+are excluded. Diagnostic text meets the existing 2 KiB UTF-8 bound, remains
 untranslated and is excluded from opt-in performance records. Invalid marked
 projection envelopes or Job diagnostics fence the actual connection; legitimate
 domain refusals do not. No structured SQL span is exposed.
@@ -342,12 +344,14 @@ save action exports a single bounded attempt. The Worker's standard streams
 stay on `/dev/null`.
 
 [ADR-0295](docs/decisions/0295-admit-unclassified-local-development-diagnostics.md)
-accepts future local-development disclosure of Unclassified Detail and
-Development Notes. Error and panic text can contain source values, paths or
+governs Unclassified Detail in local development Query failures and defines
+the policy for panic detail and Development Notes. Error and panic text can contain source values, paths or
 SQL contributed by an inspected file or dependency. The Worker feature,
 development selection, local-only admitted catalog and positively known
-local or source-free operation must all authorize disclosure. Bounded
-escaping limits text size and control effects. Window/attempt ownership and
+local or source-free operation must all authorize disclosure. The Host permits
+production on the authenticated control lane after build identity admission.
+It verifies each Job's grant before retaining detail from its snapshots.
+Bounded escaping limits text size and control effects. Window/attempt ownership and
 explicit user export govern retention and disclosure. Provider and credential
 errors, product logs, automatic files and performance captures exclude this
 content.

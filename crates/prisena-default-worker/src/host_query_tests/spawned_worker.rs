@@ -845,6 +845,45 @@ fn spawned_worker_generates_into_the_directory_the_host_delivered() {
 }
 
 #[test]
+#[ignore = "requires the paired Worker with Parquet and Query"]
+fn spawned_worker_classifies_public_query_planning_failures() {
+    use prisena_format_plugin_contract::{
+        OperationFailureStage, OperationFailureV1, QueryPlanningCategory,
+    };
+
+    let _serial = one_spawned_worker_at_a_time();
+    let hosted = HostedPlugin::spawn("parquet");
+    let session = hosted.open_demo();
+    for (sql, category, message) in [
+        (
+            "SELECT * FROM nonexistent",
+            QueryPlanningCategory::UnknownTable,
+            "Unknown table \"nonexistent\". Tables in this Session: data, row_groups, column_chunks, pages",
+        ),
+        (
+            "DELETE FROM data",
+            QueryPlanningCategory::ReadOnlyRequired,
+            "Prisena accepts only read-only queries.",
+        ),
+    ] {
+        let job = hosted.submit_query(&session, sql);
+        let terminal = hosted.wait_terminal(&job);
+        assert_eq!(state(&terminal), JobState::Failed);
+        let failure = OperationFailureV1::from_wire(terminal.failure.as_ref().unwrap()).unwrap();
+        assert_eq!(
+            (failure.code.as_str(), failure.subject.as_str()),
+            ("queryPlanningFailed", "sql")
+        );
+        let detail = failure.diagnostic.unwrap();
+        assert_eq!(detail.stage, OperationFailureStage::Planning);
+        assert_eq!(detail.planning_category, Some(category));
+        assert_eq!(detail.message, message);
+        assert!(!detail.truncated);
+    }
+    assert!(hosted.connection.is_live());
+}
+
+#[test]
 #[ignore = "spawns the built Worker binary; run bun run worker:build first"]
 fn spawned_worker_logs_failed_jobs_and_projections_with_real_origins() {
     use std::io::Write;
@@ -971,6 +1010,57 @@ fn spawned_worker_logs_failed_jobs_and_projections_with_real_origins() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(hosted.connection.is_live());
+}
+
+#[test]
+#[ignore = "requires paired Parquet Worker; set PRISENA_SMOKE_EXPECT_DEVELOPER_DETAIL=1 for development"]
+fn spawned_worker_labels_only_eligible_developer_query_causes() {
+    let _serial = one_spawned_worker_at_a_time();
+    let compiled_detail =
+        std::env::var("PRISENA_SMOKE_EXPECT_DEVELOPER_DETAIL").as_deref() == Ok("1");
+    for host_detail in [false, true] {
+        let hosted = HostedPlugin::spawn_with_detail("parquet", host_detail);
+        let session = hosted.open_demo();
+        for (sql, code, subject, evidence) in [
+            (
+                "SELECT CAST(note AS BIGINT) FROM data",
+                "queryExecutionFailed",
+                "datafusion",
+                "cast",
+            ),
+            (
+                "SELECT regexp_like(note, '(') FROM data",
+                "queryExecutionFailed",
+                "datafusion",
+                "unclosed group",
+            ),
+            (
+                "SELECT nonexistent_function(note) FROM data",
+                "queryPlanningFailed",
+                "sql",
+                "nonexistent_function",
+            ),
+        ] {
+            let job = hosted.submit_query(&session, sql);
+            let terminal = hosted.wait_terminal(&job);
+            assert_eq!(state(&terminal), JobState::Failed, "{sql}");
+            let failure = terminal.failure.unwrap();
+            assert_eq!(failure.code.as_deref(), Some(code));
+            assert_eq!(failure.subject.as_deref(), Some(subject));
+            if compiled_detail && host_detail {
+                let detail = failure.developer_detail.expect("eligible local detail");
+                assert!(detail.unclassified, "{sql}");
+                assert!(
+                    detail.message.to_ascii_lowercase().contains(evidence),
+                    "{sql}"
+                );
+                assert!(!detail.message.chars().any(char::is_control));
+            } else {
+                assert!(failure.developer_detail.is_none(), "{sql}");
+            }
+        }
+        assert!(hosted.connection.is_live());
+    }
 }
 
 #[test]

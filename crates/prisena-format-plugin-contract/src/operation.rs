@@ -195,6 +195,19 @@ pub struct OperationDeclarationV1 {
     pub query: Option<QueryImplementationDeclarationV1>,
 }
 
+impl OperationDeclarationV1 {
+    pub fn uses_only_local_authority(&self) -> bool {
+        self.required_authority.iter().all(|authority| {
+            matches!(
+                authority,
+                OperationAuthorityKindV1::LocalFileRead
+                    | OperationAuthorityKindV1::LocalDirectoryRead
+                    | OperationAuthorityKindV1::OutputTransaction
+            )
+        })
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OperationCatalogV1 {

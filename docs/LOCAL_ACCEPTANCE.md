@@ -51,7 +51,18 @@ PRISENA_BUILD_CONFIG=build-configs/parquet-development.json bun run dev
    that served the failed Open and the failure record is for the same Job.
 3. Select **Export log…**, save to the temporary directory, and open the
    JSON. Verify `schemaVersion` is `prisena-worker-log-v1` and the Epoch and
-   Job match the on-screen log. Quit the app and remove the disposable files.
+   Job match the on-screen log.
+4. Open the valid local demo and run `SELECT * FROM nonexistent`. Check the
+   unknown-table alert, available tables and public diagnostic. Run
+   `DELETE FROM data` and check the read-only alert and public diagnostic.
+   Both failures keep `queryPlanningFailed (sql)` in **Failure details**.
+5. Run `SELECT CAST(note AS BIGINT) FROM data` on that same local demo.
+   Check the `queryExecutionFailed (datafusion)` Job for **Unclassified
+   developer detail** in **Failure details** and the matching Worker Log
+   record. **Copy failure details** and the explicitly exported log retain
+   the classification. The default product selection with its paired
+   Worker omits unclassified developer detail for the same Query.
+   Quit the app and remove the disposable files.
 
 The [diagnosability plan](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#a5-the-workbench)
 records the scoped A5 run and the separate Browser Mock presentation check.

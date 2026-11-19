@@ -16,6 +16,9 @@ use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::query_planning::plan_read_only_query;
+#[cfg(test)]
+use crate::query_planning::public_planning_diagnostic;
 use crate::query_registration::{BoundQueryBinding, RegisteredTables};
 #[cfg(test)]
 use crate::query_registration::{check_metadata_tables, register_legacy};
@@ -26,8 +29,9 @@ use datafusion::execution::TaskContext;
 use datafusion::execution::context::SessionContext;
 use datafusion::execution::disk_manager::{DiskManagerBuilder, DiskManagerMode};
 use datafusion::execution::runtime_env::RuntimeEnvBuilder;
-use datafusion::prelude::{SQLOptions, SessionConfig};
+use datafusion::prelude::SessionConfig;
 use futures_util::FutureExt;
+use prisena_format_plugin_contract::DeveloperDetailV1;
 use prisena_format_plugin_contract::QueryTableLayoutV1;
 use prisena_format_plugin_contract::{
     MAX_QUERY_EVIDENCE_PLAN_SECTION_BYTES, MAX_QUERY_EVIDENCE_PLAN_SECTION_MIB,
@@ -39,6 +43,7 @@ use prisena_format_plugin_contract::{
     QuerySettingValueV1, QuerySettingsSnapshotV1, QueryTargetBindingV1, QueryWorkerBindingV1,
     plan_evidence_availability_v1, runtime_evidence_availability_v1, validate_query_settings_v1,
 };
+use prisena_format_worker_runtime::UnclassifiedDetailScope;
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, EvidenceSegmentParts, EvidenceSegmentWriter,
     EvidenceWriteError, JobExecutionContext, QueryMemoryAccount, QueryRunEvidence,
@@ -60,6 +65,7 @@ use prisena_plugin_sdk::plugin::DeclaredQuerySetting;
 use prisena_plugin_sdk::plugin_support::current_thread_runtime;
 use prisena_plugin_sdk::plugin_support::{decode, query_profile_identity, query_runtime};
 use prisena_plugin_sdk::tabular_frame::{body_allowance, encode_frame, encode_header};
+use prisena_query::ExecutionErrorFormatting;
 use prisena_query::run_evidence::FrozenEvidenceCounts;
 use prisena_query::segment_plan::{RUN_PLAN_LIMITS, RUN_PLAN_PRODUCER, run_plan_phases};
 use prisena_query::terminal_capture::{
@@ -185,7 +191,9 @@ impl DataFusionSettings {
 pub(crate) enum QueryFailure {
     /// Parsing, analysis, planning or the read-only admission guard refused it.
     Planning(Option<prisena_format_plugin_contract::OperationDiagnosticV1>),
+    UnclassifiedPlanning(DeveloperDetailV1),
     Execution(String),
+    UnclassifiedExecution(DeveloperDetailV1),
     ClassifiedExecution(&'static str),
     ResourceExhaustion,
 }
@@ -953,6 +961,17 @@ async fn execute_table_query_with_lifecycle_owned<'a>(
     // The single early guard getter was captured by the caller. Its independent
     // outer hold spans this future plus complete source/runtime/encoding cleanup;
     // the retainer receives a clone before schema measurement.
+    let developer_detail = cancellation.and_then(|context| {
+        context.unclassified_detail_scope(table.guard.developer_detail_storage())
+    });
+    let formatter = |error: &datafusion::error::DataFusionError| {
+        execution_developer_text(error, developer_detail)
+    };
+    let error_formatting = if developer_detail.is_some() {
+        ExecutionErrorFormatting::Developer(&formatter)
+    } else {
+        ExecutionErrorFormatting::Omit
+    };
     let prepare = AssertUnwindSafe(prepare_query_with_resources_async(
         value_owner.clone(),
         prepared,
@@ -962,6 +981,8 @@ async fn execute_table_query_with_lifecycle_owned<'a>(
         settings,
         retention,
         resources,
+        developer_detail,
+        error_formatting,
     ))
     .catch_unwind();
     let prepared = tokio::select! {
@@ -976,11 +997,11 @@ async fn execute_table_query_with_lifecycle_owned<'a>(
         Ok(planned) => planned,
         Err(error) => {
             table.guard.request_stop();
-            return Err(table_query_failure(table, error));
+            return Err(table_query_failure(table, error, developer_detail));
         }
     };
     let execution = {
-        let drain = AssertUnwindSafe(planned.drain()).catch_unwind();
+        let drain = AssertUnwindSafe(planned.drain(error_formatting)).catch_unwind();
         tokio::select! {
             biased;
             _ = query_cancelled(cancellation) => None,
@@ -993,7 +1014,7 @@ async fn execute_table_query_with_lifecycle_owned<'a>(
             // Source diagnostics may need a gate held by another live producer.
             // Deliver its stop/interrupt before waiting for those diagnostics.
             table.guard.request_stop();
-            DrainVerdict::Failed(table_query_failure(table, error))
+            DrainVerdict::Failed(table_query_failure(table, error, developer_detail))
         }
         Some(Ok(_)) => {
             // The Results stand only once the source Revision is confirmed
@@ -1275,27 +1296,47 @@ async fn query_cancelled(context: Option<&JobExecutionContext>) {
 }
 
 #[track_caller]
-fn table_query_failure(table: &BoundQueryBinding, error: QueryFailure) -> AdapterFailure {
-    let (code, subject, detail) = match error {
+fn table_query_failure(
+    table: &BoundQueryBinding,
+    error: QueryFailure,
+    developer_detail: Option<UnclassifiedDetailScope<'_>>,
+) -> AdapterFailure {
+    let (code, subject, detail, unclassified) = match error {
         QueryFailure::Planning(diagnostic) => {
             return AdapterFailure::new("queryPlanningFailed", "sql").with_diagnostic(diagnostic);
         }
-        QueryFailure::ResourceExhaustion => ("queryMemoryExhausted", "query-memory", None),
+        QueryFailure::UnclassifiedPlanning(detail) => {
+            let failure = AdapterFailure::new("queryPlanningFailed", "sql");
+            return if let Some(scope) = developer_detail {
+                scope.attach(failure, detail)
+            } else {
+                failure
+            };
+        }
+        QueryFailure::ResourceExhaustion => ("queryMemoryExhausted", "query-memory", None, None),
         QueryFailure::Execution(unclassified) => {
             // Arbitrary provider and engine prose stays private.
             drop(unclassified);
-            ("queryExecutionFailed", "datafusion", None)
+            ("queryExecutionFailed", "datafusion", None, None)
         }
-        QueryFailure::ClassifiedExecution(explanation) => {
-            ("queryExecutionFailed", "datafusion", Some(explanation))
+        QueryFailure::UnclassifiedExecution(detail) => {
+            ("queryExecutionFailed", "datafusion", None, Some(detail))
         }
+        QueryFailure::ClassifiedExecution(explanation) => (
+            "queryExecutionFailed",
+            "datafusion",
+            Some(explanation),
+            None,
+        ),
     };
     if let Some(failure) = table.guard.source_failure() {
         return failure;
     }
     let subject = table.guard.engine_failure_subject().unwrap_or(subject);
     let failure = AdapterFailure::new(code, subject);
-    if let Some(explanation) = detail {
+    if let (Some(scope), Some(detail)) = (developer_detail, unclassified) {
+        scope.attach(failure, detail)
+    } else if let Some(explanation) = detail {
         failure.with_static_developer_detail(explanation)
     } else {
         failure
@@ -1341,9 +1382,11 @@ pub(crate) async fn execute_query_async(
         settings,
         retention,
         QueryExecutionResources::default(),
+        None,
+        ExecutionErrorFormatting::Omit,
     )
     .await?;
-    let verdict = match planned.drain().await {
+    let verdict = match planned.drain(ExecutionErrorFormatting::Omit).await {
         Ok(_) => DrainVerdict::Succeeded,
         Err(error) => {
             return Err(error);
@@ -1366,7 +1409,10 @@ struct PlannedTableQuery<'a> {
 }
 
 impl PlannedTableQuery<'_> {
-    async fn drain(&mut self) -> Result<DrainTotals, QueryFailure> {
+    async fn drain(
+        &mut self,
+        formatting: ExecutionErrorFormatting<'_>,
+    ) -> Result<DrainTotals, QueryFailure> {
         let observer = |stage, elapsed| self.diagnostics.observe(stage, elapsed);
         let observer: Option<&ExecutionTimingObserver<'_>> =
             self.diagnostics.timing.map(|_| &observer as _);
@@ -1374,10 +1420,11 @@ impl PlannedTableQuery<'_> {
         let boundaries: Option<&prisena_query::ExecutionBoundaryObserver> =
             self.diagnostics.timing.map(|_| &boundary as _);
         self.planned
-            .drain(
+            .drain_with_error_formatting(
                 Arc::clone(&self.prepared.task_context),
                 observer,
                 boundaries,
+                formatting,
             )
             .await
             .map_err(query_execution_failure)
@@ -1388,12 +1435,82 @@ fn query_execution_failure(error: prisena_query::ExecutionRunError) -> QueryFail
     // Preserve the current public diagnostic classification. A planning
     // failure leaves no owner; an execution failure's owner is settled.
     if error.resources_exhausted {
-        QueryFailure::ResourceExhaustion
-    } else if let Some(explanation) = error.developer_explanation() {
+        return QueryFailure::ResourceExhaustion;
+    }
+    let explanation = error.developer_explanation();
+    if let Some((message, truncated)) = error.into_unclassified_detail() {
+        QueryFailure::UnclassifiedExecution(DeveloperDetailV1 {
+            message,
+            truncated,
+            unclassified: true,
+        })
+    } else if let Some(explanation) = explanation {
         QueryFailure::ClassifiedExecution(explanation)
     } else {
-        QueryFailure::Execution(error.to_string())
+        QueryFailure::Execution(String::new())
     }
+}
+
+fn execution_developer_text(
+    error: &datafusion::error::DataFusionError,
+    scope: Option<UnclassifiedDetailScope<'_>>,
+) -> Option<(String, bool)> {
+    let scope = scope?;
+    let detail = match eligible_engine_developer_cause(error)? {
+        EngineDeveloperCause::Message(message) => scope.format_message(format_args!("{message}")),
+        // The parser's full Display builds spans for the entire pattern. Its
+        // typed reason and borrowed pattern can stream into the bounded writer.
+        #[cfg(feature = "developer-detail")]
+        EngineDeveloperCause::Regex(error) => match error {
+            regex_syntax::Error::Parse(error) => scope.format_message(format_args!(
+                "{} in pattern {}",
+                error.kind(),
+                error.pattern()
+            )),
+            regex_syntax::Error::Translate(error) => scope.format_message(format_args!(
+                "{} in pattern {}",
+                error.kind(),
+                error.pattern()
+            )),
+            _ => None,
+        },
+    }?;
+    Some((detail.message, detail.truncated))
+}
+
+enum EngineDeveloperCause<'a> {
+    Message(&'a str),
+    #[cfg(feature = "developer-detail")]
+    Regex(&'a regex_syntax::Error),
+}
+
+fn eligible_engine_developer_cause(
+    error: &datafusion::error::DataFusionError,
+) -> Option<EngineDeveloperCause<'_>> {
+    use datafusion::arrow::error::ArrowError;
+    use datafusion::error::DataFusionError;
+
+    let message = match crate::query_planning::engine_error_leaf(error)? {
+        DataFusionError::Execution(message) | DataFusionError::Plan(message) => {
+            crate::query_planning::engine_error_message(message)
+        }
+        // DataFusion's optimizer wraps regex syntax errors as External. Match
+        // the exact pinned parser type without formatting other providers.
+        #[cfg(feature = "developer-detail")]
+        DataFusionError::External(error) => {
+            return error.downcast_ref().map(EngineDeveloperCause::Regex);
+        }
+        DataFusionError::ArrowError(arrow, _) => match arrow.as_ref() {
+            ArrowError::CastError(message)
+            | ArrowError::ArithmeticOverflow(message)
+            | ArrowError::ComputeError(message)
+            | ArrowError::InvalidArgumentError(message) => message,
+            ArrowError::DivideByZero => "Divide by zero error",
+            _ => return None,
+        },
+        _ => return None,
+    };
+    Some(EngineDeveloperCause::Message(message))
 }
 
 struct QueryExecutionDiagnostics<'a> {
@@ -1481,6 +1598,8 @@ async fn prepare_query_with_resources_async<'a>(
     settings: DataFusionSettings,
     retention: ExecutionRetentionLimits,
     resources: QueryExecutionResources<'a>,
+    developer_detail: Option<UnclassifiedDetailScope<'_>>,
+    error_formatting: ExecutionErrorFormatting<'_>,
 ) -> Result<PlannedTableQuery<'a>, QueryFailure> {
     let QueryExecutionResources {
         timing,
@@ -1488,23 +1607,16 @@ async fn prepare_query_with_resources_async<'a>(
     } = resources;
     let context = &prepared.context;
     let registered = register(context)?;
-    // DDL, DML and statements (SET, transactions) are refused before
-    // planning completes; DataFusion also accepts only one statement.
-    let options = SQLOptions::new()
-        .with_allow_ddl(false)
-        .with_allow_dml(false)
-        .with_allow_statements(false);
     let sql_scope = timing.and_then(|t| {
         t.diagnostic_scope(prisena_format_worker_runtime::DiagnosticStage::QueryPlan)
     });
     let sql_started = timing.map(|_| Instant::now());
-    let planned = context.sql_with_options(sql, options).await;
+    let planned = plan_read_only_query(context, &registered, sql, developer_detail).await;
     let sql_elapsed = sql_started.map(|started| started.elapsed());
-    let dataframe = planned.map_err(|error| {
+    let dataframe = planned.inspect_err(|_| {
         if let (Some(timing), Some(elapsed)) = (timing, sql_elapsed) {
             timing.report_timing(WorkerTimingStage::QueryPlan, elapsed);
         }
-        QueryFailure::Planning(public_planning_diagnostic(&error))
     })?;
     if let Some(scope) = sql_scope {
         scope.finish(false);
@@ -1527,7 +1639,7 @@ async fn prepare_query_with_resources_async<'a>(
         let boundary = |event| diagnostics.boundary(event);
         let boundaries: Option<&prisena_query::ExecutionBoundaryObserver> =
             timing.map(|_| &boundary as _);
-        prisena_query::prepare_datafusion_run_with_value_owner(
+        prisena_query::prepare_datafusion_run_with_error_formatting(
             value_owner.clone(),
             dataframe,
             run_id,
@@ -1535,6 +1647,7 @@ async fn prepare_query_with_resources_async<'a>(
             cooperation,
             observer,
             boundaries,
+            error_formatting,
         )
         .await
         .map_err(query_execution_failure)?
@@ -1547,39 +1660,6 @@ async fn prepare_query_with_resources_async<'a>(
         tables,
         runtime_metrics,
     })
-}
-
-/// Only parser/schema leaves describe SQL and schema already visible to the
-/// caller. Never forward arbitrary Plan strings, Context text, backtraces,
-/// IO, object-store or External errors. In particular a diagnostic wrapper's
-/// prose is not an authorization to expose its underlying failure.
-fn public_planning_diagnostic(
-    error: &datafusion::common::DataFusionError,
-) -> Option<prisena_format_plugin_contract::OperationDiagnosticV1> {
-    use datafusion::common::DataFusionError;
-    use prisena_format_plugin_contract::{OperationDiagnosticV1, OperationFailureStage};
-    let mut error = error;
-    for _ in 0..16 {
-        let message = match error {
-            DataFusionError::SQL(source, _) => source.to_string(),
-            DataFusionError::SchemaError(source, _) => source.to_string(),
-            DataFusionError::Context(_, source) | DataFusionError::Diagnostic(_, source) => {
-                error = source;
-                continue;
-            }
-            DataFusionError::Shared(source) => {
-                error = source;
-                continue;
-            }
-            DataFusionError::Collection(sources) if sources.len() == 1 => {
-                error = &sources[0];
-                continue;
-            }
-            _ => return None,
-        };
-        return OperationDiagnosticV1::public_message(OperationFailureStage::Planning, &message);
-    }
-    None
 }
 
 /// The facts one Query frame restates besides the execution itself.
@@ -3127,6 +3207,39 @@ mod tests {
     }
 
     #[test]
+    fn eligible_developer_causes_exclude_provider_errors_and_wrapper_prose() {
+        use datafusion::arrow::error::ArrowError;
+        use datafusion::error::DataFusionError;
+
+        let private = "provider credential";
+        for error in [
+            DataFusionError::IoError(std::io::Error::other(private)),
+            DataFusionError::External(Box::new(std::io::Error::other(private))),
+        ] {
+            assert!(eligible_engine_developer_cause(&error).is_none());
+        }
+        let wrapped = DataFusionError::Context(
+            private.to_owned(),
+            Box::new(DataFusionError::ArrowError(
+                Box::new(ArrowError::CastError("value could not be cast".into())),
+                Some(private.to_owned()),
+            )),
+        );
+        assert!(matches!(
+            eligible_engine_developer_cause(&wrapped),
+            Some(EngineDeveloperCause::Message("value could not be cast")),
+        ));
+        let traced = DataFusionError::Execution(format!(
+            "engine reason{}{private}",
+            DataFusionError::BACK_TRACE_SEP
+        ));
+        assert!(matches!(
+            eligible_engine_developer_cause(&traced),
+            Some(EngineDeveloperCause::Message("engine reason")),
+        ));
+    }
+
+    #[test]
     fn executes_one_physical_plan_and_observes_the_complete_engine_configuration() {
         let output = execute(
             numbers(3),
@@ -3184,6 +3297,77 @@ mod tests {
         }
         // A refused statement never built the table it named.
         assert_eq!(builds.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn planning_classifies_unknown_tables_and_read_only_refusals() {
+        use prisena_format_plugin_contract::QueryPlanningCategory;
+
+        let (table, builds) = facts(1);
+        let tables = [table];
+        for (sql, category, expected) in [
+            (
+                "WITH accepted AS (SELECT * FROM data) SELECT * FROM accepted JOIN public.missing ON true",
+                QueryPlanningCategory::UnknownTable,
+                "Unknown table \"public\".\"missing\". Tables in this Session: data, facts",
+            ),
+            (
+                "DELETE FROM facts",
+                QueryPlanningCategory::ReadOnlyRequired,
+                "Prisena accepts only read-only queries.",
+            ),
+        ] {
+            let failure = execute_beside(
+                numbers(1),
+                &tables,
+                sql,
+                ExecutionRetentionLimits::managed_defaults(8),
+            );
+            let Err(QueryFailure::Planning(Some(detail))) = failure else {
+                panic!("{sql} must have a public planning diagnostic");
+            };
+            assert_eq!(detail.planning_category, Some(category));
+            assert_eq!(detail.message, expected);
+            assert!(!detail.truncated);
+        }
+        assert_eq!(builds.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn a_table_function_error_is_not_an_unknown_table() {
+        let outcome = execute(
+            numbers(1),
+            "SELECT * FROM range()",
+            ExecutionRetentionLimits::managed_defaults(8),
+        );
+        assert!(matches!(outcome, Err(QueryFailure::Planning(None))));
+    }
+
+    #[test]
+    fn a_long_unknown_identifier_leaves_room_for_the_registered_tables() {
+        use prisena_format_plugin_contract::{
+            MAX_OPERATION_DIAGNOSTIC_BYTES, QueryPlanningCategory,
+        };
+
+        let sql = format!(
+            "SELECT * FROM \"{}\"",
+            "é".repeat(MAX_OPERATION_DIAGNOSTIC_BYTES)
+        );
+        let failure = execute(
+            numbers(1),
+            &sql,
+            ExecutionRetentionLimits::managed_defaults(8),
+        );
+        let Err(QueryFailure::Planning(Some(detail))) = failure else {
+            panic!("the missing identifier must have a public planning diagnostic");
+        };
+        assert_eq!(
+            detail.planning_category,
+            Some(QueryPlanningCategory::UnknownTable)
+        );
+        assert!(detail.truncated);
+        assert!(detail.message.ends_with("Tables in this Session: data"));
+        assert!(detail.message.len() <= MAX_OPERATION_DIAGNOSTIC_BYTES);
     }
 
     #[test]

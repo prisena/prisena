@@ -107,7 +107,8 @@ export function WorkerLogPane({ target, name, onBack }: {
                       {record.origin && <code>{record.origin}</code>}
                       {record.hostKillRequested && <span>{t("workerLog.hostKill")}</span>}
                       {record.developerDetail && <div>
-                        <strong>{t("operationFailure.developerDetail")}</strong>
+                        <strong>{t(record.developerDetail.unclassified
+                          ? "operationFailure.unclassifiedDeveloperDetail" : "operationFailure.developerDetail")}</strong>
                         <pre>{record.developerDetail.message}</pre>
                         {record.developerDetail.truncated && <p>{t("operationFailure.developerDetailTruncated")}</p>}
                       </div>}

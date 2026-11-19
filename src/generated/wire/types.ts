@@ -2444,6 +2444,7 @@ export interface CodeThemeSetting {
 export interface DeveloperDetailV1 {
     readonly message: string;
     readonly truncated: boolean;
+    readonly unclassified?: boolean;
 }
 /**
  * Every marker must match; no wildcard, listing or payload read is implied.
@@ -3646,6 +3647,7 @@ export interface OperationDeclarationV1 {
 }
 export interface OperationDiagnosticV1 {
     readonly message: string;
+    readonly planningCategory?: ("unknownTable" | "readOnlyRequired");
     readonly stage: OperationFailureStage;
     readonly truncated: boolean;
 }

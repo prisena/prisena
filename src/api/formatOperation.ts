@@ -33,7 +33,7 @@ import {
   validateFormatJobResultEnvelope,
   validateRetainedProjectionEnvelope,
 } from "../generated/wire/validators";
-import { utf8ByteLength, validateWire, WireValidationError, type WireValidator } from "./wire";
+import { developerDetailWithinBounds, utf8ByteLength, validateWire, WireValidationError, type WireValidator } from "./wire";
 import {
   measurePluginPerformance,
   observePluginPerformance,
@@ -236,12 +236,15 @@ function checkDiagnostic(diagnostic: OperationDiagnosticV1 | undefined, omitted:
   if (diagnostic && (omitted || utf8ByteLength(diagnostic.message) > MAX_OPERATION_DIAGNOSTIC_BYTES)) {
     throw new WireValidationError("Operation failure", "diagnostic disagrees with its byte bound or omission");
   }
+  if (diagnostic?.planningCategory != null && diagnostic.stage !== "planning") {
+    throw new WireValidationError("Operation failure", "planning category requires a planning diagnostic");
+  }
 }
 function checkFailureEvidence(evidence: Partial<Pick<OperationFailureV1,
   "diagnostic" | "detailOmitted" | "origin" | "developerDetail" | "developerDetailOmitted">>): void {
   checkDiagnostic(evidence.diagnostic, evidence.detailOmitted);
   if (evidence.developerDetail &&
-    (evidence.developerDetailOmitted || utf8ByteLength(evidence.developerDetail.message) > MAX_OPERATION_DIAGNOSTIC_BYTES)) {
+    (evidence.developerDetailOmitted || !developerDetailWithinBounds(evidence.developerDetail))) {
     throw new WireValidationError("Operation failure", "developer detail disagrees with its byte bound or omission");
   }
   if (evidence.origin) {

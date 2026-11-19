@@ -1004,6 +1004,10 @@ struct CsvRevisionGuard {
 }
 
 impl QueryTableGuard for CsvRevisionGuard {
+    fn developer_detail_storage(&self) -> prisena_format_worker_runtime::DeveloperDetailStorage {
+        prisena_format_worker_runtime::DeveloperDetailStorage::Owned
+    }
+
     fn validate_after_execution(&self) -> GuardFuture<'_> {
         Box::pin(async move {
             self.context.admit_read_completion()?;

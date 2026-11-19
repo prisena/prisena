@@ -16,6 +16,12 @@ interfaces are still experimental.
   and HDFS Connection configuration V2 for the remote storage restart.
   [Architecture](docs/ARCHITECTURE.md#storage-access-layer)
 
+- Retain bounded, labelled unclassified causes in local development Query
+  failures and their Workbench and CLI details.
+
+- Explain unknown Query tables and rejected write statements with public
+  planning diagnostics. Show the matching guidance in the Workbench.
+
 - Report generic Query execution and memory failures at the engine mapping
   site while preserving the priority and origin of a source failure.
 

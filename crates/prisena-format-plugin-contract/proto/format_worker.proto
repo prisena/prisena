@@ -51,7 +51,11 @@ message LaneBinding {
   uint64 connection_epoch = 8;
 }
 
-message LaneHelloRequest { optional LaneBinding binding = 1; }
+message LaneHelloRequest {
+  optional LaneBinding binding = 1;
+  // The Host can permit unclassified diagnostics on the authenticated control lane.
+  bool permit_unclassified_detail = 2;
+}
 
 message LaneHelloReply {
   optional LaneBinding binding = 1;
@@ -373,9 +377,15 @@ enum GenerationOutputDisposition {
 
 message OperationDiagnostic {
   enum Stage { UNSPECIFIED = 0; PLANNING = 1; EXECUTION = 2; PROJECTION = 3; }
+  enum PlanningCategory {
+    PLANNING_CATEGORY_UNSPECIFIED = 0;
+    UNKNOWN_TABLE = 1;
+    READ_ONLY_REQUIRED = 2;
+  }
   Stage stage = 1;
   string message = 2;
   bool truncated = 3;
+  PlanningCategory planning_category = 4;
 }
 
 message JobFailure {
@@ -391,6 +401,7 @@ message JobFailure {
 message DeveloperDetail {
   string message = 1;
   bool truncated = 2;
+  bool unclassified = 3;
 }
 
 message ResultReference {

@@ -44,6 +44,35 @@ test("planning failure leads with actionable copy and the retained Session table
   expect(markup).not.toContain("The Worker Job failed:");
 });
 
+test("classified planning failures show the matching guidance", () => {
+  const unknown = render({
+    ...failure,
+    diagnostic: { stage: "planning", planningCategory: "unknownTable", message: "Unknown table missing.", truncated: false },
+  });
+  expect(unknown).toContain("This SQL refers to an unknown table.");
+  expect(unknown).toContain("Tables in this Session:");
+  expect(unknown).toContain("Unknown table missing.");
+
+  const readOnly = render({
+    ...failure,
+    diagnostic: { stage: "planning", planningCategory: "readOnlyRequired", message: "Only read-only queries are supported.", truncated: false },
+  });
+  expect(readOnly).toContain("Prisena accepts only read-only queries.");
+  expect(readOnly).not.toContain("Check table and column names.");
+  expect(readOnly).not.toContain("Tables in this Session:");
+});
+
+test("unclassified developer detail retains its label and escaped evidence", () => {
+  const markup = render({
+    ...failure,
+    code: "queryExecutionFailed",
+    subject: "datafusion",
+    developerDetail: { message: "Invalid expression\\nmissing group", truncated: false, unclassified: true },
+  });
+  expect(markup).toContain("Unclassified developer detail");
+  expect(markup).toContain("Invalid expression\\nmissing group");
+});
+
 test("a Query failure has one primary alert and no shell/Properties duplicate", () => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
   installWindowStub();

@@ -29,6 +29,8 @@ export function FailureDetails({ failure }: { failure: WorkbenchFailure }) {
     : failure.detailOmitted ? t("operationFailure.detailOmitted") : null;
   const developerNotice = failure.developerDetail?.truncated ? t("operationFailure.developerDetailTruncated")
     : failure.developerDetailOmitted ? t("operationFailure.developerDetailOmitted") : null;
+  const developerLabel = t(failure.developerDetail?.unclassified
+    ? "operationFailure.unclassifiedDeveloperDetail" : "operationFailure.developerDetail");
   const worker = failure.worker;
   const log = worker !== undefined && isTauri();
   if (fields.length === 0 && !failure.diagnostic && !failure.developerDetail && !diagnosticNotice && !developerNotice && !log) {
@@ -47,7 +49,7 @@ export function FailureDetails({ failure }: { failure: WorkbenchFailure }) {
       </div>}
       {diagnosticNotice && <p>{diagnosticNotice}</p>}
       {failure.developerDetail && <div>
-        <strong>{t("operationFailure.developerDetail")}</strong>
+        <strong>{developerLabel}</strong>
         <pre>{failure.developerDetail.message}</pre>
       </div>}
       {developerNotice && <p>{developerNotice}</p>}
@@ -57,7 +59,7 @@ export function FailureDetails({ failure }: { failure: WorkbenchFailure }) {
           ...fields.map(({ label, value }) => `${label}: ${value}`),
           ...(failure.diagnostic ? [t("operationFailure.diagnostic"), failure.diagnostic.message] : []),
           ...(diagnosticNotice ? [diagnosticNotice] : []),
-          ...(failure.developerDetail ? [t("operationFailure.developerDetail"), failure.developerDetail.message] : []),
+          ...(failure.developerDetail ? [developerLabel, failure.developerDetail.message] : []),
           ...(developerNotice ? [developerNotice] : []),
         ].join("\n"))}>{t("operationFailure.copy")}</button>
         {log && <button type="button" className="control-button"

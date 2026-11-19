@@ -54,6 +54,8 @@ pub struct DeveloperDetailV1 {
     )]
     pub message: String,
     pub truncated: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unclassified: bool,
 }
 
 impl std::fmt::Debug for DeveloperDetailV1 {
@@ -69,21 +71,28 @@ impl std::fmt::Debug for wire::DeveloperDetail {
 }
 
 impl DeveloperDetailV1 {
+    pub fn is_valid(&self) -> bool {
+        valid_developer_detail(&self.message, self.unclassified)
+    }
+
     fn from_wire(value: &wire::DeveloperDetail) -> Result<Self, &'static str> {
-        if value.message.is_empty()
-            || value.message.len() > MAX_DEVELOPER_DETAIL_BYTES
-            || value
-                .message
-                .chars()
-                .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\r' | '\t'))
-        {
+        if !valid_developer_detail(&value.message, value.unclassified) {
             return Err("invalidDeveloperDetail");
         }
         Ok(Self {
             message: value.message.clone(),
             truncated: value.truncated,
+            unclassified: value.unclassified,
         })
     }
+}
+
+fn valid_developer_detail(message: &str, unclassified: bool) -> bool {
+    !message.is_empty()
+        && message.len() <= MAX_DEVELOPER_DETAIL_BYTES
+        && message
+            .chars()
+            .all(|ch| !ch.is_control() || (!unclassified && matches!(ch, '\n' | '\r' | '\t')))
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -94,10 +103,20 @@ pub enum OperationFailureStage {
     Projection,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum QueryPlanningCategory {
+    UnknownTable,
+    ReadOnlyRequired,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OperationDiagnosticV1 {
     pub stage: OperationFailureStage,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "QueryPlanningCategory::json_schema")]
+    pub planning_category: Option<QueryPlanningCategory>,
     #[schemars(
         regex = "DETAIL_PATTERN",
         length(min = 1, max = "MAX_OPERATION_DIAGNOSTIC_BYTES")
@@ -123,13 +142,22 @@ impl OperationDiagnosticV1 {
         }
         Some(Self {
             stage,
+            planning_category: None,
             message: message[..end].to_owned(),
             truncated: end < message.len(),
         })
     }
+
+    pub fn public_planning_message(category: QueryPlanningCategory, message: &str) -> Option<Self> {
+        let mut diagnostic = Self::public_message(OperationFailureStage::Planning, message)?;
+        diagnostic.planning_category = Some(category);
+        Some(diagnostic)
+    }
+
     pub fn is_valid(&self) -> bool {
         !self.message.is_empty()
             && self.message.len() <= MAX_OPERATION_DIAGNOSTIC_BYTES
+            && (self.planning_category.is_none() || self.stage == OperationFailureStage::Planning)
             && !self
                 .message
                 .chars()
@@ -144,6 +172,11 @@ impl OperationDiagnosticV1 {
             },
             message: self.message.clone(),
             truncated: self.truncated,
+            planning_category: match self.planning_category {
+                None => 0,
+                Some(QueryPlanningCategory::UnknownTable) => 1,
+                Some(QueryPlanningCategory::ReadOnlyRequired) => 2,
+            },
         }
     }
     fn from_wire(value: &wire::OperationDiagnostic) -> Result<Self, &'static str> {
@@ -155,6 +188,12 @@ impl OperationDiagnosticV1 {
         };
         let result = Self {
             stage,
+            planning_category: match value.planning_category {
+                0 => None,
+                1 => Some(QueryPlanningCategory::UnknownTable),
+                2 => Some(QueryPlanningCategory::ReadOnlyRequired),
+                _ => return Err("invalidPlanningDiagnosticCategory"),
+            },
             message: value.message.clone(),
             truncated: value.truncated,
         };
@@ -209,6 +248,7 @@ impl OperationFailureV1 {
                 .map(|detail| wire::DeveloperDetail {
                     message: detail.message.clone(),
                     truncated: detail.truncated,
+                    unclassified: detail.unclassified,
                 }),
             developer_detail_omitted: self.developer_detail_omitted,
         }
@@ -348,12 +388,49 @@ mod tests {
     }
 
     #[test]
+    fn planning_categories_round_trip_only_at_the_planning_stage() {
+        for category in [
+            QueryPlanningCategory::UnknownTable,
+            QueryPlanningCategory::ReadOnlyRequired,
+        ] {
+            let detail =
+                OperationDiagnosticV1::public_planning_message(category, "reason").unwrap();
+            let mut wire = detail.to_wire();
+            assert_eq!(OperationDiagnosticV1::from_wire(&wire), Ok(detail));
+            wire.stage = 2;
+            assert!(OperationDiagnosticV1::from_wire(&wire).is_err());
+            wire.stage = 1;
+            wire.planning_category = 99;
+            assert!(OperationDiagnosticV1::from_wire(&wire).is_err());
+        }
+        assert_eq!(failure().diagnostic.unwrap().planning_category, 0);
+    }
+
+    #[test]
+    fn unclassified_detail_requires_escaped_controls() {
+        let mut detail = wire::DeveloperDetail {
+            message: "cause\nline".into(),
+            truncated: false,
+            unclassified: true,
+        };
+        assert!(DeveloperDetailV1::from_wire(&detail).is_err());
+        detail.unclassified = false;
+        assert!(DeveloperDetailV1::from_wire(&detail).is_ok());
+        detail.unclassified = true;
+        detail.message = "cause\\nline".into();
+        let decoded = DeveloperDetailV1::from_wire(&detail).unwrap();
+        assert!(decoded.unclassified);
+        assert_eq!(decoded.message, "cause\\nline");
+    }
+
+    #[test]
     fn development_omission_preserves_the_public_diagnostic() {
         let mut failure = failure();
         failure.origin = Some("crates/native/src/lib.rs:4:7".into());
         failure.developer_detail = Some(wire::DeveloperDetail {
             message: "y".repeat(MAX_DEVELOPER_DETAIL_BYTES),
             truncated: false,
+            unclassified: true,
         });
         let snapshot = wire::JobSnapshot {
             failure: Some(failure),
