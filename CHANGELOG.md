@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add `--inherit-stderr` to the standalone plugin harness for raw stderr from
+  a confined Worker.
+
 - Retain bounded, labelled unclassified causes in local development Query
   failures and their Workbench and CLI details.
 

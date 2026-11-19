@@ -7,7 +7,14 @@ rust-version = "1.95"
 publish = false
 
 [features]
-cli = ["dep:arrow-cast", "dep:arrow-ipc", "dep:prisena-model", "dep:serde", "dep:tokio"]
+cli = [
+    "dep:arrow-cast",
+    "dep:arrow-ipc",
+    "dep:prisena-model",
+    "dep:serde",
+    "dep:tokio",
+    "prisena-format-plugin-host/harness-inherit-stderr",
+]
 
 [[bin]]
 name = "prisena-plugin"

@@ -10,7 +10,8 @@ pub const USAGE: &str = "\
 Usage: prisena-plugin open <path> [--plugin <id>] [--metadata <file>]
        [--request <json>] [--page <function> <json>]
        [--rows <function> <json> <offset> <limit>] [--sql <statement>]
-       [--worker <binary>] [--developer-detail] [--timeout-ms <ms>] [--json]
+       [--worker <binary>] [--developer-detail] [--inherit-stderr]
+       [--timeout-ms <ms>] [--json]
 
 Page, rows and SQL steps execute in argument order on one Session.
 A function can be its declared Function ID or its versioned operation key.
@@ -29,6 +30,7 @@ pub struct Arguments {
     pub steps: Vec<Action>,
     pub timeout: Duration,
     pub developer_detail: bool,
+    pub inherit_stderr: bool,
     pub json: bool,
 }
 
@@ -54,6 +56,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, Stri
         steps: Vec::new(),
         timeout: Duration::from_secs(60),
         developer_detail: false,
+        inherit_stderr: false,
         json: false,
     };
     let mut request_set = false;
@@ -88,6 +91,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, Stri
             Some("--developer-detail") if !options.developer_detail => {
                 options.developer_detail = true;
             }
+            Some("--inherit-stderr") if !options.inherit_stderr => options.inherit_stderr = true,
             Some("--json") if !options.json => options.json = true,
             Some("--page" | "--rows" | "--sql") => {
                 if options.steps.len() == MAX_STEPS {
@@ -199,6 +203,17 @@ mod tests {
             matches!(&parsed.steps[1], Action::Rows(_, window) if window.offset == 5 && window.limit == 3)
         );
         assert!(matches!(&parsed.steps[2], Action::Sql(sql) if sql == "SELECT 1"));
+    }
+
+    #[test]
+    fn inherits_stderr_only_when_explicitly_requested() {
+        assert!(!arguments(&["open", "x"]).unwrap().inherit_stderr);
+        assert!(
+            arguments(&["open", "x", "--inherit-stderr"])
+                .unwrap()
+                .inherit_stderr
+        );
+        assert!(arguments(&["open", "x", "--inherit-stderr", "--inherit-stderr"]).is_err());
     }
 
     #[test]

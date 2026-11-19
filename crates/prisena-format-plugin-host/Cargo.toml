@@ -8,6 +8,8 @@ rust-version = "1.94"
 publish = false
 
 [features]
+# Available to the standalone CLI's native launch path only.
+harness-inherit-stderr = []
 # Opt-in call counters for the isolated Storage Browser benchmark.
 storage-browser-measurements = []
 

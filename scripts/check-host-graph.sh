@@ -23,16 +23,23 @@ targets=(aarch64-apple-darwin x86_64-apple-darwin)
 violations=0
 # check_graph <package> <features> <allowed workspace packages>
 check_graph() {
-  local package="$1" features="$2" allowed="^($3)\$" arguments target names name
+  local package="$1" features="$2" allowed="^($3)\$" arguments target graph names name
   for target in "${targets[@]}"; do
-    arguments=(tree --locked -p "$package" --no-default-features --edges normal,build --target "$target")
+    arguments=(tree --locked -p "$package" --edges normal,build --target "$target")
     if [[ -n "$features" ]]; then
       arguments+=(--features "$features")
     fi
-    names="$(cargo "${arguments[@]}" --prefix none --format '{p}' | awk '{ print $1 }' | sort -u)"
+    graph="$(cargo "${arguments[@]}" --prefix none --format '{p}|{f}' | sed 's/ (\*)$//')"
+    names="$(awk -F '|' '{ split($1, fields, " "); print fields[1] }' <<<"$graph" | sort -u)"
     if [[ -z "$names" ]]; then
       printf '%s\n' "cargo tree resolved no packages for $package ($target)" >&2
       exit 1
+    fi
+    if awk -F '|' '$1 ~ /^prisena-format-plugin-host / && $2 ~ /(^|,)harness-inherit-stderr(,|$)/ { enabled=1 } END { exit !enabled }' <<<"$graph"; then
+      violations=$((violations + 1))
+      printf 'Worker stderr inheritance is reachable from %s%s on %s:\n' \
+        "$package" "${features:+ [$features]}" "$target" >&2
+      cargo "${arguments[@]}" --format '{p} [{f}]' --invert prisena-format-plugin-host >&2 || true
     fi
     while IFS= read -r name; do
       [[ -z "$name" ]] && continue
@@ -55,4 +62,4 @@ if ((violations > 0)); then
   exit 1
 fi
 
-printf '%s\n' "host and schema-export graphs are engine-free on both macOS targets"
+printf '%s\n' "host and schema-export graphs exclude engines and harness stderr inheritance on both macOS targets"

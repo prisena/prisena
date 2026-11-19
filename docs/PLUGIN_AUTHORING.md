@@ -173,6 +173,12 @@ Open **Format Workers**, then choose **Open Worker log** on the plugin's
 row to see its latest attempt.
 [Operation failures](PLUGINS.md#operation-failures)
 
+Add `--inherit-stderr` to the command when inspecting `eprintln!`, `dbg!`
+or library output from the confined Worker. The raw stream goes to the
+caller's blocking stderr, and the JSON report stays on stdout. The Workbench
+uses the bounded records in the Worker Log.
+[Run a plugin from the terminal](PLUGINS.md#run-a-plugin-from-the-terminal)
+
 **Retry Worker** starts a fresh epoch for a retryable failure. Reopen the
 File explicitly. Adapter-only development rebuilds can use that path with
 the same Build Identity, operation catalog and admitted private payload
