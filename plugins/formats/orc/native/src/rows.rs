@@ -75,13 +75,16 @@ impl Source {
         self.remember((self.gate.complete)().and_then(|()| self.local.ensure_unchanged()))
     }
 
-    fn explain(&self, fallback: AdapterFailure) -> AdapterFailure {
+    fn source_failure(&self) -> Option<AdapterFailure> {
         self.failure
             .lock()
             .ok()
             .and_then(|failure| failure.clone())
             .or_else(|| self.local.ensure_unchanged().err())
-            .unwrap_or(fallback)
+    }
+
+    fn explain(&self, fallback: AdapterFailure) -> AdapterFailure {
+        self.source_failure().unwrap_or(fallback)
     }
 
     fn checkpoint(&self) -> OrcReaderCheckpoint {
@@ -314,8 +317,8 @@ impl QueryTableGuard for RevisionGuard {
         })
     }
 
-    fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
-        self.source.explain(AdapterFailure::new(code, subject))
+    fn source_failure(&self) -> Option<AdapterFailure> {
+        self.source.source_failure()
     }
 }
 
@@ -603,13 +606,7 @@ mod tests {
                 .await
                 .is_err()
         );
-        assert_eq!(
-            bound
-                .guard
-                .explain_failure("queryExecutionFailed", "query")
-                .code,
-            "sourceChanged"
-        );
+        assert_eq!(bound.guard.source_failure().unwrap().code, "sourceChanged");
         assert_eq!(
             bound
                 .guard
@@ -681,13 +678,7 @@ mod tests {
                 .await
                 .is_err()
         );
-        assert_eq!(
-            bound
-                .guard
-                .explain_failure("queryExecutionFailed", "query")
-                .code,
-            "canceled"
-        );
+        assert_eq!(bound.guard.source_failure().unwrap().code, "canceled");
         assert_eq!(
             bound
                 .guard

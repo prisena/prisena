@@ -706,7 +706,10 @@ pub(super) async fn collect(
             } else {
                 "queryExecutionFailed"
             };
-            guard.explain_failure(code, "paimon-preview")
+            guard.source_failure().unwrap_or_else(|| {
+                let subject = guard.engine_failure_subject().unwrap_or("paimon-preview");
+                AdapterFailure::new(code, subject)
+            })
         })?;
         collector.offer(batch).map_err(Error::adapter)?;
     }

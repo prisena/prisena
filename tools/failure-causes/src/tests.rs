@@ -9,7 +9,7 @@ fn source(path: &str, module: &[&str], rust: &str) -> Source {
 }
 
 fn analyze(rust: &str) -> Vec<Finding> {
-    scan::findings(&[source("worker.rs", &["worker"], rust)])
+    scan::findings(&[source("worker.rs", &["worker"], rust)]).discarded_causes
 }
 
 fn keys(rust: &str) -> Vec<String> {
@@ -91,9 +91,59 @@ fn traces_resolved_mapper_paths_and_nested_helper_arguments() {
         }
         "#,
     );
-    let sites = scan::findings(&[mappings, worker]);
+    let sites = scan::findings(&[mappings, worker]).discarded_causes;
     assert_eq!(sites.len(), 3);
     assert!(sites.iter().all(|site| site.symbol() == "Worker::run"));
+}
+
+#[test]
+fn failure_label_forwarders_need_track_caller() {
+    let result = scan::findings(&[source(
+        "worker.rs",
+        &["worker"],
+        r#"
+        fn forwards(code: &str, subject: &str) -> AdapterFailure {
+            AdapterFailure::new(code, subject)
+        }
+        impl Guard {
+            fn forwards(&self, code: String, axis: String) -> AdapterFailure {
+                runtime::AdapterFailure::new(&code, &axis).with_static_developer_detail("fixed")
+            }
+            #[track_caller]
+            fn preserves_caller(&self, code: &str, subject: &str) -> AdapterFailure {
+                AdapterFailure::new(code, subject)
+            }
+        }
+        impl AdapterFailure {
+            fn forwards_to_self(code: &str, subject: &str) -> Self {
+                Self::new(code, subject)
+            }
+        }
+        fn classifies(code: &str, subject: &str) -> AdapterFailure {
+            AdapterFailure::new("fixedClassification", subject)
+        }
+        fn unrelated(code: &str, subject: &str) -> HostError {
+            HostError::new(code, subject)
+        }
+        #[cfg(test)]
+        fn test_only(code: &str, subject: &str) -> AdapterFailure {
+            AdapterFailure::new(code, subject)
+        }
+        "#,
+    )]);
+    assert!(result.discarded_causes.is_empty());
+    assert_eq!(
+        result
+            .missing_track_caller
+            .iter()
+            .map(|site| (site.path.as_str(), site.symbol.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("worker.rs", "forwards"),
+            ("worker.rs", "Guard::forwards"),
+            ("worker.rs", "AdapterFailure::forwards_to_self"),
+        ]
+    );
 }
 
 #[test]

@@ -178,8 +178,8 @@ impl QueryTableGuard for Guard {
         // No late allocation/payment or replacement success/error result.
         take_validation(&self.validation)
     }
-    fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
-        self.query.explain_failure(code, subject)
+    fn source_failure(&self) -> Option<AdapterFailure> {
+        self.query.source_failure()
     }
 }
 impl Drop for Guard {

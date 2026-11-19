@@ -127,17 +127,22 @@ impl Attempt {
         drop(self.plan.take());
     }
     fn engine_failure(&self) -> AdapterFailure {
-        // Preserve the original SDK/Job/native cause, never format owning engine
-        // errors into an unbounded new native message.
-        self.table
-            .guard
-            .explain_failure("hudiPreviewExecutionFailed", "datafusion")
+        preview_execution_failure(self.table.guard.as_ref())
     }
 }
 impl Drop for Attempt {
     fn drop(&mut self) {
         self.table.guard.request_stop();
     }
+}
+
+#[track_caller]
+fn preview_execution_failure(guard: &dyn QueryTableGuard) -> AdapterFailure {
+    // Prefer the original SDK, Job or native cause.
+    if let Some(failure) = guard.source_failure() {
+        return failure;
+    }
+    AdapterFailure::new("hudiPreviewExecutionFailed", "datafusion")
 }
 
 struct Batches<'a> {
@@ -160,7 +165,7 @@ impl Iterator for Batches<'_> {
                 next = poll_fn(|cx| self.stream.as_mut().poll_next(cx)) => {
                     next.map(|result| result.map_err(|error| {
                         drop(error);
-                        self.guard.explain_failure("hudiPreviewExecutionFailed", "datafusion")
+                        preview_execution_failure(self.guard)
                     }))
                 },
             }

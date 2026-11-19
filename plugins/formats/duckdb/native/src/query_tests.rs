@@ -148,7 +148,7 @@ fn native_provider_projects_before_decode_and_zero_columns_count_real_rows() {
         .unwrap();
     let error = collect(plan, Arc::clone(&task)).await.unwrap_err();
     assert!(error.to_string().contains("duckdb"), "{error}");
-    assert_eq!(catalog.guard.explain_failure("queryExecutionFailed", "datafusion").code, "duckdbManagedCapacityExceeded");
+    assert_eq!(catalog.guard.source_failure().unwrap().code, "duckdbManagedCapacityExceeded");
         let owner = catalog.guard.retained_value_owner().unwrap();
         catalog.guard.request_stop();
         catalog.guard.validate_after_execution().await.unwrap();

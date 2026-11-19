@@ -927,7 +927,10 @@ fn spawned_worker_logs_failed_jobs_and_projections_with_real_origins() {
                     "privateSchemaMismatch",
                     "crates/prisena-plugin-sdk/src/plugin_support.rs",
                 ),
-                ("queryExecutionFailed", ""),
+                (
+                    "queryExecutionFailed",
+                    "crates/prisena-default-worker/src/query_engine.rs:",
+                ),
             ] {
                 let records: Vec<_> = failures
                     .iter()
@@ -938,7 +941,8 @@ fn spawned_worker_logs_failed_jobs_and_projections_with_real_origins() {
                     records[0]
                         .origin
                         .as_ref()
-                        .is_some_and(|origin| origin.starts_with(filename))
+                        .is_some_and(|origin| origin.starts_with(filename)),
+                    "{records:?}"
                 );
             }
             let callback_job = |operation| {

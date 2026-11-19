@@ -75,9 +75,6 @@ impl QueryTableGuard for Guard {
     fn validate_after_execution(&self) -> GuardFuture<'_> {
         Box::pin(async { Ok(()) })
     }
-    fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
-        AdapterFailure::new(code, subject)
-    }
 }
 impl Drop for Guard {
     fn drop(&mut self) {

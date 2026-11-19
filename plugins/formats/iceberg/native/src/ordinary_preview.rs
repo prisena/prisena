@@ -111,12 +111,10 @@ where
     }
 }
 fn first(guard: &dyn QueryTableGuard, original: AdapterFailure) -> AdapterFailure {
-    let explained = guard.explain_failure(&original.code, &original.subject);
-    if explained.code == original.code && explained.subject == original.subject {
-        original
-    } else {
-        explained
-    }
+    guard
+        .source_failure()
+        .filter(|failure| failure.code != original.code || failure.subject != original.subject)
+        .unwrap_or(original)
 }
 /// Called only by the generated adapter's actual compiled local entrance.
 /// Failure always stops the original Query; success requires the same guard's

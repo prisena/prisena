@@ -20,6 +20,18 @@ pub(super) struct Finding {
     pub mapping: String,
 }
 
+pub(super) struct MissingTrackCaller {
+    pub path: String,
+    pub line: usize,
+    pub symbol: String,
+}
+
+#[derive(Default)]
+pub(super) struct Findings {
+    pub discarded_causes: Vec<Finding>,
+    pub missing_track_caller: Vec<MissingTrackCaller>,
+}
+
 impl Finding {
     pub fn path(&self) -> &str {
         self.key.split('\t').next().unwrap()
@@ -35,6 +47,7 @@ struct Body<'a> {
     module: Vec<String>,
     symbol: String,
     owner: Option<String>,
+    attributes: &'a [Attribute],
     signature: &'a Signature,
     block: &'a Block,
 }
@@ -48,6 +61,38 @@ impl Body<'_> {
             .chain([self.signature.ident.to_string()])
             .collect()
     }
+
+    fn forwards_failure_labels(&self, call: &syn::ExprCall) -> bool {
+        let Some(path) = expr_path(&call.func) else {
+            return false;
+        };
+        let mut tail = path.segments.iter().rev();
+        let Some(constructor) = tail.next() else {
+            return false;
+        };
+        let Some(owner) = tail.next() else {
+            return false;
+        };
+        constructor.ident == "new"
+            && (owner.ident == "AdapterFailure"
+                || (owner.ident == "Self" && self.owner.as_deref() == Some("AdapterFailure")))
+            && call.args.len() == 2
+            && call.args.iter().all(|arg| self.direct_parameter(arg))
+    }
+
+    fn direct_parameter(&self, expr: &Expr) -> bool {
+        let expr = match expr {
+            Expr::Reference(reference) => &reference.expr,
+            other => other,
+        };
+        let Some(name) = expr_path(expr).and_then(syn::Path::get_ident) else {
+            return false;
+        };
+        self.signature.inputs.iter().any(|argument| {
+            matches!(argument, FnArg::Typed(parameter)
+                if matches!(parameter.pat.as_ref(), Pat::Ident(pattern) if pattern.ident == *name))
+        })
+    }
 }
 
 fn bodies<'a>(path: &'a str, module: &[String], items: &'a [Item], output: &mut Vec<Body<'a>>) {
@@ -59,6 +104,7 @@ fn bodies<'a>(path: &'a str, module: &[String], items: &'a [Item], output: &mut 
                 module: module.to_vec(),
                 symbol: symbol(&prefix, &function.sig.ident.to_string()),
                 owner: None,
+                attributes: &function.attrs,
                 signature: &function.sig,
                 block: &function.block,
             }),
@@ -88,6 +134,7 @@ fn bodies<'a>(path: &'a str, module: &[String], items: &'a [Item], output: &mut 
                                 &function.sig.ident.to_string(),
                             ),
                             owner: owner.clone(),
+                            attributes: &function.attrs,
                             signature: &function.sig,
                             block: &function.block,
                         });
@@ -444,13 +491,13 @@ fn macro_arguments(
     }
 }
 
-pub(super) fn findings(sources: &[Source]) -> Vec<Finding> {
+pub(super) fn findings(sources: &[Source]) -> Findings {
     let mut scans = Vec::new();
     for source in sources {
         bodies(&source.path, &source.module, &source.items, &mut scans);
     }
     let helpers = Helpers::new(&scans);
-    let mut findings = Vec::new();
+    let mut findings = Findings::default();
     let mut multiplicity = BTreeMap::new();
     for scope in &scans {
         let mut scanner = Scanner {
@@ -462,7 +509,9 @@ pub(super) fn findings(sources: &[Source]) -> Vec<Finding> {
         };
         scanner.visit_block(scope.block);
     }
-    findings.sort_by(|left, right| left.key.cmp(&right.key));
+    findings
+        .discarded_causes
+        .sort_by(|left, right| left.key.cmp(&right.key));
     findings
 }
 
@@ -471,7 +520,7 @@ struct Scanner<'a, 'ast> {
     helpers: &'a Helpers,
     container: Vec<String>,
     multiplicity: &'a mut BTreeMap<String, usize>,
-    findings: &'a mut Vec<Finding>,
+    findings: &'a mut Findings,
 }
 
 impl Scanner<'_, '_> {
@@ -497,7 +546,7 @@ impl Scanner<'_, '_> {
         );
         let count = self.multiplicity.entry(key.clone()).or_default();
         *count += 1;
-        self.findings.push(Finding {
+        self.findings.discarded_causes.push(Finding {
             key: format!("{key}:{}", *count),
             line: location.start().line,
             input: preview(&input),
@@ -565,6 +614,23 @@ impl<'ast> Visit<'ast> for Scanner<'_, 'ast> {
             visit::visit_local(self, local);
             self.container.pop();
         }
+    }
+
+    fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
+        if self.scope.forwards_failure_labels(call)
+            && !self
+                .scope
+                .attributes
+                .iter()
+                .any(|attr| attr.path().is_ident("track_caller"))
+        {
+            self.findings.missing_track_caller.push(MissingTrackCaller {
+                path: self.scope.path.to_owned(),
+                line: call.func.span().start().line,
+                symbol: self.scope.symbol.clone(),
+            });
+        }
+        visit::visit_expr_call(self, call);
     }
 
     fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {

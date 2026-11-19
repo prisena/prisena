@@ -121,22 +121,18 @@ fn record_source_failure(
         *first = Some(failure);
     }
 }
-fn explain_source_failure(
+fn source_failure(
     final_failure: Option<AdapterFailure>,
     first: &Mutex<Option<SourceFailure>>,
-    code: &str,
-    subject: &str,
-) -> AdapterFailure {
-    final_failure
-        .or_else(|| {
-            first.lock().ok().and_then(|first| {
-                first.as_ref().map(|failure| match failure {
-                    SourceFailure::Admission(failure) => failure.clone(),
-                    SourceFailure::Native(error) => row_failure(*error),
-                })
+) -> Option<AdapterFailure> {
+    final_failure.or_else(|| {
+        first.lock().ok().and_then(|first| {
+            first.as_ref().map(|failure| match failure {
+                SourceFailure::Admission(failure) => failure.clone(),
+                SourceFailure::Native(error) => row_failure(*error),
             })
         })
-        .unwrap_or_else(|| AdapterFailure::new(code, subject))
+    })
 }
 struct SourceState {
     session: Arc<CoveredSession<DuckDbSession>>,
@@ -314,13 +310,8 @@ impl QueryTableGuard for Guard {
     fn validate_after_execution(&self) -> GuardFuture<'_> {
         Box::pin(self.source.drain())
     }
-    fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
-        explain_source_failure(
-            self.source.final_witness().err(),
-            &self.source.failure,
-            code,
-            subject,
-        )
+    fn source_failure(&self) -> Option<AdapterFailure> {
+        source_failure(self.source.final_witness().err(), &self.source.failure)
     }
 }
 
@@ -834,10 +825,7 @@ mod tests {
         let first = Mutex::new(None);
         late_stop_failures(&stopped, &first);
         assert!(first.lock().unwrap().is_none());
-        assert_eq!(
-            explain_source_failure(None, &first, "queryMemoryExhausted", "query-memory"),
-            AdapterFailure::new("queryMemoryExhausted", "query-memory")
-        );
+        assert!(source_failure(None, &first).is_none());
     }
 
     #[test]
@@ -859,10 +847,7 @@ mod tests {
             let first = Mutex::new(None);
             record_source_failure(&stopped, &first, original);
             late_stop_failures(&stopped, &first);
-            assert_eq!(
-                explain_source_failure(None, &first, "queryExecutionFailed", "datafusion"),
-                expected
-            );
+            assert_eq!(source_failure(None, &first), Some(expected));
         }
     }
 
@@ -888,13 +873,8 @@ mod tests {
             AdapterFailure::new("sourceChanged", "revision"),
         ] {
             assert_eq!(
-                explain_source_failure(
-                    Some(final_failure.clone()),
-                    &first,
-                    "queryExecutionFailed",
-                    "datafusion"
-                ),
-                final_failure
+                source_failure(Some(final_failure.clone()), &first),
+                Some(final_failure)
             );
         }
     }
@@ -909,8 +889,8 @@ mod tests {
             SourceFailure::Native(LeafError::new(ErrorCode::Cancelled, "native-operation")),
         );
         assert_eq!(
-            explain_source_failure(None, &first, "queryExecutionFailed", "datafusion"),
-            AdapterFailure::canceled()
+            source_failure(None, &first),
+            Some(AdapterFailure::canceled())
         );
     }
 

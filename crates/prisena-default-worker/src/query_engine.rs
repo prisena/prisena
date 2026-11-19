@@ -1276,30 +1276,29 @@ async fn query_cancelled(context: Option<&JobExecutionContext>) {
 
 #[track_caller]
 fn table_query_failure(table: &BoundQueryBinding, error: QueryFailure) -> AdapterFailure {
-    match error {
+    let (code, subject, detail) = match error {
         QueryFailure::Planning(diagnostic) => {
-            AdapterFailure::new("queryPlanningFailed", "sql").with_diagnostic(diagnostic)
+            return AdapterFailure::new("queryPlanningFailed", "sql").with_diagnostic(diagnostic);
         }
-        QueryFailure::ResourceExhaustion => table
-            .guard
-            .explain_failure("queryMemoryExhausted", "query-memory"),
+        QueryFailure::ResourceExhaustion => ("queryMemoryExhausted", "query-memory", None),
         QueryFailure::Execution(unclassified) => {
             // Arbitrary provider and engine prose stays private.
             drop(unclassified);
-            table
-                .guard
-                .explain_failure("queryExecutionFailed", "datafusion")
+            ("queryExecutionFailed", "datafusion", None)
         }
         QueryFailure::ClassifiedExecution(explanation) => {
-            let failure = table
-                .guard
-                .explain_failure("queryExecutionFailed", "datafusion");
-            if failure.code == "queryExecutionFailed" {
-                failure.with_static_developer_detail(explanation)
-            } else {
-                failure
-            }
+            ("queryExecutionFailed", "datafusion", Some(explanation))
         }
+    };
+    if let Some(failure) = table.guard.source_failure() {
+        return failure;
+    }
+    let subject = table.guard.engine_failure_subject().unwrap_or(subject);
+    let failure = AdapterFailure::new(code, subject);
+    if let Some(explanation) = detail {
+        failure.with_static_developer_detail(explanation)
+    } else {
+        failure
     }
 }
 
@@ -2193,12 +2192,9 @@ mod tests {
             fn validate_after_execution(&self) -> prisena_plugin_sdk::adapter::GuardFuture<'_> {
                 Box::pin(async { Ok(()) })
             }
-            fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
-                if self.0 {
-                    AdapterFailure::new("sourceChanged", "source")
-                } else {
-                    AdapterFailure::new(code, subject)
-                }
+            fn source_failure(&self) -> Option<AdapterFailure> {
+                self.0
+                    .then(|| AdapterFailure::new("sourceChanged", "source"))
             }
         }
         for source_changed in [false, true] {
@@ -2290,9 +2286,6 @@ mod tests {
                         Ok(())
                     }
                 })
-            }
-            fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
-                AdapterFailure::new(code, subject)
             }
         }
         impl Drop for Guard {
@@ -3320,11 +3313,11 @@ mod tests {
             fn validate_after_execution(&self) -> prisena_plugin_sdk::adapter::GuardFuture<'_> {
                 Box::pin(async { Ok(()) })
             }
-            fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
+            fn source_failure(&self) -> Option<AdapterFailure> {
                 self.explained_after_stop
                     .store(self.stops.load(Ordering::SeqCst) > 0, Ordering::SeqCst);
                 self.explanations.fetch_add(1, Ordering::SeqCst);
-                AdapterFailure::new(code, subject)
+                None
             }
         }
         let stops = Arc::new(AtomicUsize::new(0));
@@ -3442,9 +3435,6 @@ mod tests {
                 }
                 Ok(())
             })
-        }
-        fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
-            AdapterFailure::new(code, subject)
         }
     }
     fn encoding_owned_output(
@@ -3731,8 +3721,11 @@ mod tests {
         fn validate_after_execution(&self) -> prisena_plugin_sdk::adapter::GuardFuture<'_> {
             self.inner.validate_after_execution()
         }
-        fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
-            self.inner.explain_failure(code, subject)
+        fn source_failure(&self) -> Option<AdapterFailure> {
+            self.inner.source_failure()
+        }
+        fn engine_failure_subject(&self) -> Option<&'static str> {
+            self.inner.engine_failure_subject()
         }
     }
     fn check_settlement_first_stop_unwind(runtime_metrics: RuntimeMetricsCapture) {

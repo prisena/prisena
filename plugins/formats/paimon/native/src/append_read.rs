@@ -77,6 +77,7 @@ const PARTITION_TEMP_BYTES: usize = 16 * 1024;
 const PARTITION_COLUMN: usize = usize::MAX;
 const REVISION_ID_BYTES: usize = "revision-".len() + 24;
 const PROFILE: &str = "target.paimon.append-held.v1";
+const QUERY_SUBJECT: &str = "paimon-query";
 
 type Cursor = RangeBatches<Source, Control, WorkingLease, ()>;
 type PhysicalLease = RangeBatchLease<Source, WorkingLease, WorkingLease, ()>;
@@ -87,7 +88,7 @@ struct OutputLease<L> {
 
 #[track_caller]
 fn framework(code: &'static str) -> AdapterFailure {
-    AdapterFailure::new(code, "paimon-query")
+    AdapterFailure::new(code, QUERY_SUBJECT)
 }
 fn overflow() -> AdapterFailure {
     framework("paimonQueryBudget")
@@ -271,11 +272,16 @@ impl ReadScope {
             let _ = drain.request_close();
         }
     }
-    fn explain(&self, fallback: &'static str) -> AdapterFailure {
+    fn source_failure(&self) -> Option<AdapterFailure> {
         if let Some(error) = self.reads.first_failure() {
-            return read_failure(&error);
+            return Some(read_failure(&error));
         }
-        framework(fault_code(self.fault.load(Ordering::Acquire), fallback))
+        let code = fault_code(self.fault.load(Ordering::Acquire))?;
+        Some(framework(code))
+    }
+
+    fn explain(&self, fallback: &'static str) -> AdapterFailure {
+        self.source_failure().unwrap_or_else(|| framework(fallback))
     }
 }
 impl Drop for ReadScope {
@@ -283,16 +289,16 @@ impl Drop for ReadScope {
         self.stop();
     }
 }
-fn fault_code(value: u8, fallback: &'static str) -> &'static str {
+fn fault_code(value: u8) -> Option<&'static str> {
     match value {
-        x if x == Fault::Physical as u8 => "paimonPhysicalReadFailed",
-        x if x == Fault::Schema as u8 => "paimonPhysicalSchemaMismatch",
-        x if x == Fault::Rows as u8 => "paimonPhysicalRowCountMismatch",
-        x if x == Fault::Funding as u8 => "queryMemoryExhausted",
-        x if x == Fault::Canceled as u8 => "canceled",
-        x if x == Fault::Task as u8 => "paimonQueryTaskMismatch",
-        x if x == Fault::Forward as u8 => "paimonValueHandoffFailed",
-        _ => fallback,
+        x if x == Fault::Physical as u8 => Some("paimonPhysicalReadFailed"),
+        x if x == Fault::Schema as u8 => Some("paimonPhysicalSchemaMismatch"),
+        x if x == Fault::Rows as u8 => Some("paimonPhysicalRowCountMismatch"),
+        x if x == Fault::Funding as u8 => Some("queryMemoryExhausted"),
+        x if x == Fault::Canceled as u8 => Some("canceled"),
+        x if x == Fault::Task as u8 => Some("paimonQueryTaskMismatch"),
+        x if x == Fault::Forward as u8 => Some("paimonValueHandoffFailed"),
+        _ => None,
     }
 }
 fn read_failure(error: &TableReadError) -> AdapterFailure {
@@ -338,12 +344,11 @@ impl QueryTableGuard for Guard {
     fn validate_after_execution(&self) -> GuardFuture<'_> {
         Box::pin(final_fence(Arc::clone(&self.scope)))
     }
-    fn explain_failure(&self, code: &str, _subject: &str) -> AdapterFailure {
-        self.scope.explain(if code == "queryMemoryExhausted" {
-            "queryMemoryExhausted"
-        } else {
-            "queryExecutionFailed"
-        })
+    fn source_failure(&self) -> Option<AdapterFailure> {
+        self.scope.source_failure()
+    }
+    fn engine_failure_subject(&self) -> Option<&'static str> {
+        Some(QUERY_SUBJECT)
     }
 }
 impl Drop for Guard {
@@ -557,8 +562,11 @@ impl QueryTableGuard for MetadataGuard {
     fn validate_after_execution(&self) -> GuardFuture<'_> {
         self.inner.validate_after_execution()
     }
-    fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
-        self.inner.explain_failure(code, subject)
+    fn source_failure(&self) -> Option<AdapterFailure> {
+        self.inner.source_failure()
+    }
+    fn engine_failure_subject(&self) -> Option<&'static str> {
+        self.inner.engine_failure_subject()
     }
 }
 

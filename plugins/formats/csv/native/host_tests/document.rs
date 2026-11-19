@@ -398,6 +398,13 @@ fn assert_changed_csv_is_refused(hosted: &HostedWorker) {
         let snapshot = wait_for(&hosted.workbench, &query, is_terminal).unwrap();
         assert_eq!(state(&snapshot), JobState::Failed);
         assert_eq!(failure_code(&snapshot).as_deref(), Some("sourceChanged"));
+        let origin = snapshot.failure.as_ref().unwrap().origin.as_deref();
+        assert!(
+            origin.is_some_and(
+                |site| site.starts_with("crates/prisena-plugin-sdk/src/local_source.rs:")
+            ),
+            "{origin:?}"
+        );
     }
     assert!(hosted.release_file(&session).unwrap());
     assert_eq!(hosted.workbench.ownership_snapshot().sessions, 0);

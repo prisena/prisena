@@ -51,7 +51,7 @@ impl QueryTableGuard for RevisionGuard {
             self.session.source.ensure_unchanged()
         })
     }
-    fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
+    fn source_failure(&self) -> Option<AdapterFailure> {
         self.session
             .source
             .ensure_unchanged()
@@ -64,7 +64,6 @@ impl QueryTableGuard for RevisionGuard {
                     .unwrap_or_else(|p| p.into_inner())
                     .clone()
             })
-            .unwrap_or_else(|| AdapterFailure::new(code, subject))
     }
 }
 

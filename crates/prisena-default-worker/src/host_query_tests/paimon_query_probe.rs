@@ -671,8 +671,11 @@ impl QueryTableGuard for Guard {
             self.inner.validate_after_execution().await
         })
     }
-    fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
-        self.inner.explain_failure(code, subject)
+    fn source_failure(&self) -> Option<AdapterFailure> {
+        self.inner.source_failure()
+    }
+    fn engine_failure_subject(&self) -> Option<&'static str> {
+        self.inner.engine_failure_subject()
     }
 }
 struct Runtime {

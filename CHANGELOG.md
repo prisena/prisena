@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Report generic Query execution and memory failures at the engine mapping
+  site while preserving the priority and origin of a source failure.
+
 - Isolate selected Worker Host-test dependencies and share the CSV engine
   build across the Worker, CLI and Host tests.
 

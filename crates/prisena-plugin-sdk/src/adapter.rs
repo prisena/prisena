@@ -179,9 +179,18 @@ pub trait QueryTableGuard: Send + Sync {
     /// Final format-native Revision validation after the plan fully drained.
     fn validate_after_execution(&self) -> GuardFuture<'_>;
 
-    /// The source failure that explains an engine error, when the plugin
-    /// recorded one; otherwise the given failure.
-    fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure;
+    /// A source, admission or read-budget failure that takes precedence over
+    /// an engine failure. Preserve the native failure or consult the existing
+    /// Revision witness where the guard needs it.
+    fn source_failure(&self) -> Option<AdapterFailure> {
+        None
+    }
+
+    /// A format's established subject for generic engine failures, if it
+    /// uses one in place of the shared execution and memory subjects.
+    fn engine_failure_subject(&self) -> Option<&'static str> {
+        None
+    }
 }
 
 /// A table whose rows come from retained memory and need no source guard.
@@ -190,10 +199,6 @@ pub struct UnguardedTable;
 impl QueryTableGuard for UnguardedTable {
     fn validate_after_execution(&self) -> GuardFuture<'_> {
         Box::pin(async { Ok(()) })
-    }
-
-    fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
-        AdapterFailure::new(code, subject)
     }
 }
 

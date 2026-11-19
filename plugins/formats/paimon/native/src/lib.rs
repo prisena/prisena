@@ -402,6 +402,7 @@ fn result(private_result: Vec<u8>) -> AdapterResult {
         generation_result: None,
     }
 }
+#[track_caller]
 pub(crate) fn diagnostic(code: &str, subject: &str, message: &str) -> AdapterFailure {
     AdapterFailure::new(code, subject).with_diagnostic(OperationDiagnosticV1::public_message(
         OperationFailureStage::Execution,

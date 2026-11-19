@@ -223,22 +223,18 @@ impl QueryTableGuard for Guard {
         // it is deliberately NOT labelled as an original-P-funded source frame.
         Box::pin(async { Err(AdapterFailure::new("hudiValidationAlreadyClaimed", "query")) })
     }
-    fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
+    fn source_failure(&self) -> Option<AdapterFailure> {
         if let Some(original) = self.scope.get().reads.first_failure() {
-            return source_failure(original);
+            return Some(source_failure(original));
         }
         if self.scope.get().current_job.is_cancelled() {
-            return AdapterFailure::canceled();
+            return Some(AdapterFailure::canceled());
         }
         if let Some(first) = self.scope.get().native_failure() {
             let (code, axis) = first.labels();
-            return AdapterFailure::new(code, axis);
+            return Some(AdapterFailure::new(code, axis));
         }
-        if code.len() <= 96 && subject.len() <= 96 {
-            AdapterFailure::new(code, subject)
-        } else {
-            refusal()
-        }
+        None
     }
 }
 impl Drop for Guard {

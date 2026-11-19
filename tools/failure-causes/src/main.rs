@@ -27,7 +27,7 @@ fn run() -> Result<(), String> {
     let findings = scan::findings(&sources);
     match std::env::args().nth(1).as_deref() {
         Some("inspect") => {
-            for finding in findings {
+            for finding in findings.discarded_causes {
                 println!(
                     "{}\t{}\t{}\t{}",
                     finding.key, finding.line, finding.input, finding.mapping
@@ -35,7 +35,26 @@ fn run() -> Result<(), String> {
             }
             Ok(())
         }
-        Some("check") => check(&findings, &read(&root, Path::new(BASELINE))?),
+        Some("check") => {
+            for site in &findings.missing_track_caller {
+                eprintln!(
+                    "{}:{}: {} forwards AdapterFailure labels without #[track_caller]",
+                    site.path, site.line, site.symbol
+                );
+            }
+            check(
+                &findings.discarded_causes,
+                &read(&root, Path::new(BASELINE))?,
+            )?;
+            if findings.missing_track_caller.is_empty() {
+                Ok(())
+            } else {
+                Err(format!(
+                    "{} failure label forwarding sites need #[track_caller]",
+                    findings.missing_track_caller.len()
+                ))
+            }
+        }
         _ => Err("expected check or inspect".into()),
     }
 }

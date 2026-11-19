@@ -113,26 +113,31 @@ impl Common {
         }
         self.source.check_job().map_err(|_| self.origin())
     }
-    fn explain(&self, code: &str, subject: &str) -> AdapterFailure {
+    fn source_failure(&self) -> Option<AdapterFailure> {
         if let Some(first) = self.source.reads().first_failure() {
             if let Some(original) = first.adapter_failure() {
-                return original.clone();
+                return Some(original.clone());
             }
             if first.refusal()
                 == Some(
                     prisena_plugin_sdk::local_table::query_reads::TableReadRefusal::SourceChanged,
                 )
             {
-                return AdapterFailure::new("sourceChanged", "iceberg-query")
-                    .with_static_developer_detail(
-                        "A held Iceberg member ended before its captured extent",
-                    );
+                return Some(
+                    AdapterFailure::new("sourceChanged", "iceberg-query")
+                        .with_static_developer_detail(
+                            "A held Iceberg member ended before its captured extent",
+                        ),
+                );
             }
         }
         if self.first_scan_funding.first().is_some() {
-            return AdapterFailure::new("queryMemoryExhausted", "iceberg-scan-return");
+            return Some(AdapterFailure::new(
+                "queryMemoryExhausted",
+                "iceberg-scan-return",
+            ));
         }
-        AdapterFailure::new(code, subject)
+        None
     }
 }
 
@@ -783,8 +788,8 @@ impl QueryTableGuard for CheckedGuard {
         // the one actual future prepared by CheckedQuery::new before SQL.
         take_validation(&self.query.validation)
     }
-    fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
-        self.query.common.explain(code, subject)
+    fn source_failure(&self) -> Option<AdapterFailure> {
+        self.query.common.source_failure()
     }
 }
 impl Drop for CheckedGuard {
