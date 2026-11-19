@@ -228,6 +228,14 @@ test("checks Cargo marker placement and preserves hand-written edits on a stale 
     repository.write(OUTPUTS.workspaceCargo, workspace);
 
     const output = renderOutputs(repository.root).filter(({ path }) => path === OUTPUTS.workerCargo);
+    for (const block of ["PLUGIN FEATURES", "PLUGIN DEPENDENCIES"]) {
+      const begin = `# BEGIN GENERATED ${block}`;
+      const end = `# END GENERATED ${block}`;
+      const moved = output[0]!.content.replace(begin, "").replace(end, "")
+        + `\n[package.metadata.registration]\n${begin}\n${end}\n`;
+      repository.write(OUTPUTS.workerCargo, moved);
+      expect(() => renderOutputs(repository.root)).toThrow("Worker Cargo markers must be inside their features and dependencies tables");
+    }
     const edited = worker.replace("manual = []", 'manual = ["default"]');
     repository.write(OUTPUTS.workerCargo, edited);
     expect(() => writeOutputs(repository.root, output)).toThrow("changed while generating plugin registration");

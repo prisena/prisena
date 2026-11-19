@@ -1339,15 +1339,21 @@ function renderWorkerCargo(root: string, plugins: readonly PluginCargoFacts[]): 
   ];
   const dependencies = plugins.map(({ id }) =>
     `${nativePackage(id)} = { path = ${JSON.stringify(posix.relative(WORKER_ROOT, nativeCrate(id)))}, optional = true }`);
-  const withFeatures = renderCargoBlock(source, "PLUGIN FEATURES", features, (lines) => hasOnlyCargoEntries(lines, ownsWorkerFeature));
-  const content = renderCargoBlock(withFeatures, "PLUGIN DEPENDENCIES", dependencies, (lines) => hasOnlyCargoEntries(lines, ownsWorkerDependency));
-  const manifest = cargoToml(content, OUTPUTS.workerCargo);
+  const withFeatures = (entries: readonly string[]) =>
+    renderCargoBlock(source, "PLUGIN FEATURES", entries, (lines) => hasOnlyCargoEntries(lines, ownsWorkerFeature));
+  const withDependencies = (text: string, entries: readonly string[]) =>
+    renderCargoBlock(text, "PLUGIN DEPENDENCIES", entries, (lines) => hasOnlyCargoEntries(lines, ownsWorkerDependency));
+  const featureSentinel = "__prisena_generated_feature_block__";
+  const dependencySentinel = "__prisena_generated_dependency_block__";
+  const probe = withDependencies(withFeatures([`${featureSentinel} = []`]), [`${dependencySentinel} = {}`]);
+  const manifest = cargoToml(probe, OUTPUTS.workerCargo);
   const featureTable = objectRecord(manifest.features, "Worker Cargo features");
   const dependencyTable = objectRecord(manifest.dependencies, "Worker Cargo dependencies");
-  const ids = plugins.map(({ id }) => id);
-  if (ids.some((id) => !Object.hasOwn(featureTable, `plugin-${id}`) || !Object.hasOwn(dependencyTable, nativePackage(id)))) {
+  if (!Object.hasOwn(featureTable, featureSentinel) || !Object.hasOwn(dependencyTable, dependencySentinel)) {
     fail("Worker Cargo markers must be inside their features and dependencies tables");
   }
+  const content = withDependencies(withFeatures(features), dependencies);
+  cargoToml(content, OUTPUTS.workerCargo);
   return { path: OUTPUTS.workerCargo, content, original: source };
 }
 
