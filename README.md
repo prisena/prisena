@@ -352,7 +352,7 @@ bun run build
 bun run test:frontend
 bun run wire:check
 bun run frontend-selection:check
-cargo test --workspace --locked
+cargo test --workspace --locked --features prisena-default-worker/test-support
 ```
 
 Follow [Contributing](CONTRIBUTING.md) for the full Rust, frontend, and

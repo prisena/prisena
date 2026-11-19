@@ -377,7 +377,7 @@ Run commands from the repository root unless the command changes directory.
 | `bun run icon` | Compile the tracked Icon Composer document |
 | `bun test tests` | Bun frontend test suite |
 | `bun run typecheck` | TypeScript check only |
-| `cargo fmt --all -- --check` / `cargo test --workspace --locked` / `cargo clippy --workspace --all-targets --locked -- -D warnings` | Rust format, unit tests, Clippy (warnings denied) |
+| `cargo fmt --all -- --check` / `cargo test --workspace --locked --features prisena-default-worker/test-support` / `cargo clippy --workspace --all-targets --locked --features prisena-default-worker/test-support -- -D warnings` | Rust format, unit tests, Clippy (warnings denied) |
 
 Generate a disposable fixture without overwriting the tracked file:
 

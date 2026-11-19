@@ -194,7 +194,7 @@ Use the repository's pinned Rust toolchain for those tests.
 | Documentation only | Validate facts and relative links; run `git diff --check` |
 | TypeScript or React | `bun run build` |
 | Theme, CSS, or layout | `bun run build` plus visual checks in light and dark |
-| Rust implementation | `cargo fmt`, `cargo test --workspace --locked`, and Clippy below |
+| Rust implementation | The format, locked workspace tests and Clippy commands below |
 | Tauri command or payload | Frontend build, `bun run wire:check`, all Rust checks, and native smoke workflow |
 | Tauri capability/security config | All automated checks, native smoke workflow, and Security review |
 | S3 transport, Connection, or remote Session | All Rust/frontend checks. No automated real S3-compatible lane exists; a remote release claim first needs one (see [Security](SECURITY.md)) |
@@ -205,8 +205,8 @@ Rust checks, run from the repository root:
 
 ```bash
 cargo fmt --all -- --check
-cargo test --workspace --locked
-cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked --features prisena-default-worker/test-support
+cargo clippy --workspace --all-targets --locked --features prisena-default-worker/test-support -- -D warnings
 ```
 
 `prisena-core` and `prisena` declare no Cargo features, so `cargo fmt --all`
