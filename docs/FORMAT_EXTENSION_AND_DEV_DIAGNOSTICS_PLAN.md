@@ -330,14 +330,16 @@ directory LiveRead and four Query cases. A fresh disposable table and
 Session are used for each check. The first expects `sourceChanged` after
 the held inode changes. The second accepts only identical evidence or a
 refusal without result rows after a different inode is renamed over the
-member. The replacement in this check is a byte sentinel. Paimon resolves
-the held footer member from the first active file's typed detail page.
+member. The replacement is a valid Parquet file with the same schema
+and fewer rows. Paimon resolves the held footer member from the first
+active file's typed detail page.
 
 The nine Rows cases use their typed request data and the independent
 fixture population, including the ordinary Delta and Iceberg companions.
-They check a limit of one, Arrow and header row counts, and empty windows
-at and past the fixture's end. Each reported total agrees with the
-fixture. DuckDB can report a total after it reaches the end of the scan.
+They check a limit of one, offset echoes, Arrow and header row counts,
+and empty windows at and past the fixture's end. Each reported total
+agrees with the fixture. DuckDB's case also requires an exact total when
+the scan reaches the end.
 
 ## O2 Query Failure Origin verification
 

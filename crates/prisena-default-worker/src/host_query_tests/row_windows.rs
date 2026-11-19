@@ -4,37 +4,69 @@ use prisena_model::document::{DocumentRowsHeaderV1, DocumentRowsRequestV1};
 
 use super::*;
 
+fn read_live_reply(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    body: &serde_json::Value,
+    window: Option<&DocumentRowsRequestV1>,
+) -> Option<DocumentRowsHeaderV1> {
+    if let Some(window) = window {
+        window.validate().unwrap();
+    }
+    assert_valid_json(body, operation);
+    let bytes = serde_json::to_vec(body).unwrap();
+    HostedWorker::live_read(hosted, &operation.operation_key, session, &bytes, |frame| {
+        let json = serde_json::from_slice::<serde_json::Value>(&frame).is_ok();
+        let window = match (window, json) {
+            (None, true) => return Ok(None),
+            (Some(window), false) => window,
+            _ => {
+                return Err(HarnessError::InvalidReply(
+                    "conformance LiveRead request and result shapes",
+                ));
+            }
+        };
+        let (header, _, batches) = decode_frame(&frame);
+        let header: DocumentRowsHeaderV1 = serde_json::from_value(header)?;
+        header
+            .validate()
+            .map_err(|_| HarnessError::InvalidReply("conformance Rows header"))?;
+        let offset = header
+            .total
+            .map_or(window.offset, |total| window.offset.min(total));
+        if header.unavailable.is_some()
+            || header.offset != offset
+            || header.limit != window.limit
+            || header.retained_rows > window.limit
+            || header.retained_rows != rows(&batches) as u64
+        {
+            return Err(HarnessError::InvalidReply("conformance Rows window"));
+        }
+        Ok(Some(header))
+    })
+    .unwrap_or_else(|error| {
+        panic!(
+            "{} rejected request {body}: {error:?}",
+            operation.operation_key
+        )
+    })
+}
+
 fn read_window(
     hosted: &HostedPlugin,
     session: &str,
     operation: &OperationDeclarationV1,
     request: &DocumentRowsRequestV1,
 ) -> DocumentRowsHeaderV1 {
-    request.validate().unwrap();
-    let body = serde_json::to_value(request).unwrap();
-    assert_valid_json(&body, operation);
-    let bytes = serde_json::to_vec(&body).unwrap();
-    HostedWorker::live_read(hosted, &operation.operation_key, session, &bytes, |frame| {
-        let (header, _, batches) = decode_frame(&frame);
-        let header: DocumentRowsHeaderV1 = serde_json::from_value(header)?;
-        header
-            .validate()
-            .map_err(|_| HarnessError::InvalidReply("conformance Rows header"))?;
-        if header.unavailable.is_some()
-            || header.limit != request.limit
-            || header.retained_rows > request.limit
-            || header.retained_rows != rows(&batches) as u64
-        {
-            return Err(HarnessError::InvalidReply("conformance Rows window"));
-        }
-        Ok(header)
-    })
-    .unwrap_or_else(|error| {
-        panic!(
-            "{} rejected window {request:?}: {error:?}",
-            operation.operation_key
-        )
-    })
+    read_live_reply(
+        hosted,
+        session,
+        operation,
+        &serde_json::to_value(request).unwrap(),
+        Some(request),
+    )
+    .unwrap()
 }
 
 fn check_windows(
@@ -43,6 +75,7 @@ fn check_windows(
     operation: &OperationDeclarationV1,
     mut request: DocumentRowsRequestV1,
     population: u64,
+    reports_end_total: bool,
 ) {
     let key = &operation.operation_key;
     request.offset = 0;
@@ -58,14 +91,13 @@ fn check_windows(
         request.offset = offset;
         let boundary = read_window(hosted, session, operation, &request);
         assert_eq!(boundary.retained_rows, 0, "{key} at offset {offset}");
-        if let Some(known) = first.total {
-            assert_eq!(boundary.total, Some(known), "{key} at offset {offset}");
+        if reports_end_total {
+            assert_eq!(boundary.total, Some(population), "{key} at offset {offset}");
         }
         // A bounded read can omit the total until it sees the end of the
         // source. Any reported count still has to match the fixture.
         if let Some(total) = boundary.total {
             assert_eq!(total, population, "{key} at offset {offset}");
-            assert_eq!(boundary.offset, total, "{key} at offset {offset}");
         }
     }
 }
@@ -103,15 +135,34 @@ fn document_rows_windows_preserve_population_and_empty_boundaries() {
                             context
                                 .request
                                 .resolve_json(&hosted, session, context.open, operation);
-                        let Ok(window) =
-                            serde_json::from_value::<DocumentRowsRequestV1>(input.body)
-                        else {
-                            return;
-                        };
-                        let population = case
-                            .expected_rows
-                            .unwrap_or_else(|| driver.rows.try_into().unwrap());
-                        check_windows(&hosted, session, operation, window, population);
+                        let window =
+                            serde_json::from_value::<DocumentRowsRequestV1>(input.body.clone())
+                                .ok();
+                        // The real fixture reply must agree with its request
+                        // shape before this case can be treated as non-Rows.
+                        if let Some(header) = read_live_reply(
+                            &hosted,
+                            session,
+                            operation,
+                            &input.body,
+                            window.as_ref(),
+                        ) {
+                            let population = case
+                                .rows
+                                .population
+                                .unwrap_or_else(|| driver.rows.try_into().unwrap());
+                            if let Some(total) = header.total {
+                                assert_eq!(total, population, "{}", operation.operation_key);
+                            }
+                            check_windows(
+                                &hosted,
+                                session,
+                                operation,
+                                window.unwrap(),
+                                population,
+                                case.rows.reports_end_total,
+                            );
+                        }
                     },
                 );
             }

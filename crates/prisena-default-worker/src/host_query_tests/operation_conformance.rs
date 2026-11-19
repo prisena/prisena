@@ -120,8 +120,8 @@ pub(crate) struct OperationFixture {
     class: OperationClassV1,
     request: Option<FixtureRequest>,
     companion: Option<CompanionFixture>,
-    expected_rows: Option<u64>,
-    revision_member: Option<RevisionMember>,
+    rows: RowsFixture,
+    table_revision: Option<TableRevision>,
     exercise: Exercise,
 }
 
@@ -137,6 +137,18 @@ enum CompanionFixture {
 enum RevisionMember {
     Path(&'static str),
     Resolve(fn(&HostedPlugin, &str, &OpenDocumentResultV1) -> PathBuf),
+}
+
+#[derive(Clone, Copy)]
+struct TableRevision {
+    member: RevisionMember,
+    write_replacement: fn(&std::path::Path, &mut std::fs::File),
+}
+
+#[derive(Default)]
+struct RowsFixture {
+    population: Option<u64>,
+    reports_end_total: bool,
 }
 
 impl OperationFixture {
@@ -155,21 +167,32 @@ impl OperationFixture {
 
     /// Exact row population of a case whose companion differs from the primary source.
     pub(crate) fn with_expected_rows(mut self, rows: u64) -> Self {
-        self.expected_rows = Some(rows);
+        self.rows.population = Some(rows);
         self
     }
 
-    /// Name a table member used by this fixture request.
-    pub(crate) fn with_revision_member(mut self, relative: &'static str) -> Self {
-        self.revision_member = Some(RevisionMember::Path(relative));
+    pub(crate) fn with_end_row_total(mut self) -> Self {
+        self.rows.reports_end_total = true;
         self
     }
 
-    pub(crate) fn with_resolved_revision_member(
-        mut self,
+    /// Name a held Parquet member and use a smaller, valid Parquet replacement.
+    pub(crate) fn with_parquet_revision_member(self, relative: &'static str) -> Self {
+        self.with_parquet_revision(RevisionMember::Path(relative))
+    }
+
+    pub(crate) fn with_resolved_parquet_revision_member(
+        self,
         resolve: fn(&HostedPlugin, &str, &OpenDocumentResultV1) -> PathBuf,
     ) -> Self {
-        self.revision_member = Some(RevisionMember::Resolve(resolve));
+        self.with_parquet_revision(RevisionMember::Resolve(resolve))
+    }
+
+    fn with_parquet_revision(mut self, member: RevisionMember) -> Self {
+        self.table_revision = Some(TableRevision {
+            member,
+            write_replacement: file_revision::write_smaller_parquet,
+        });
         self
     }
 
@@ -257,8 +280,8 @@ pub(crate) fn case(
         class,
         request: Some(request.into()),
         companion: None,
-        expected_rows: None,
-        revision_member: None,
+        rows: RowsFixture::default(),
+        table_revision: None,
         exercise,
     }
 }
@@ -870,8 +893,8 @@ fn coverage_rejects_a_case_without_request_data_before_dispatch() {
             class: OperationClassV1::RetainedProjection,
             request: None,
             companion: None,
-            expected_rows: None,
-            revision_member: None,
+            rows: RowsFixture::default(),
+            table_revision: None,
             exercise: |_, _, _, _| panic!("coverage must precede dispatch"),
         }],
     };

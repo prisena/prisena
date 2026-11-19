@@ -1,12 +1,13 @@
 //! Revision properties of standalone files and held table members.
 
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
 use datafusion::arrow::datatypes::SchemaRef;
 use datafusion::arrow::record_batch::RecordBatch;
+use datafusion::parquet::arrow::{ArrowWriter, arrow_reader::ParquetRecordBatchReaderBuilder};
 use prisena_format_plugin_contract::InspectionTargetShapeV1;
 
 use super::*;
@@ -163,16 +164,18 @@ fn change_in_place(path: &Path) {
     assert_eq!(original.len() + 1, modified.len());
 }
 
-fn replace_file(path: &Path, alternate: Option<&Path>) {
+fn replace_file(path: &Path, write: impl FnOnce(&mut File)) {
     let original = fs::metadata(path).unwrap();
     let mut replacement_name = path.file_name().unwrap().to_os_string();
     replacement_name.push(".replacement");
     let replacement = path.with_file_name(replacement_name);
-    if let Some(alternate) = alternate {
-        fs::copy(alternate, &replacement).unwrap();
-    } else {
-        fs::write(&replacement, b"replacement object").unwrap();
-    }
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&replacement)
+        .unwrap();
+    write(&mut file);
+    drop(file);
     fs::rename(replacement, path).unwrap();
     assert_ne!(fs::metadata(path).unwrap().ino(), original.ino());
 }
@@ -229,7 +232,13 @@ fn file_reads_refuse_in_place_changes_and_keep_the_opened_object_after_replaceme
             let (session, open) = open_file_fixture(&hosted, &driver, &renamed);
             let read = resolve_read_case(&hosted, &session, &open, &declarations, case);
             read.assert_rename(&hosted, &session, || {
-                replace_file(&renamed, alternate_file(&driver, source).as_deref());
+                replace_file(&renamed, |file| {
+                    if let Some(alternate) = alternate_file(&driver, source) {
+                        io::copy(&mut File::open(alternate).unwrap(), file).unwrap();
+                    } else {
+                        file.write_all(b"replacement object").unwrap();
+                    }
+                });
             });
             assert!(hosted.release_file(&session).unwrap());
         }
@@ -326,6 +335,27 @@ fn mutable_member(root: &Path, relative: &Path) -> PathBuf {
     member
 }
 
+pub(super) fn write_smaller_parquet(original: &Path, replacement: &mut File) {
+    // A reader that reopens the name must encounter valid data with a
+    // different population. A malformed sentinel would hide that error.
+    let input = ParquetRecordBatchReaderBuilder::try_new(File::open(original).unwrap()).unwrap();
+    let original_rows = input.metadata().file_metadata().num_rows();
+    assert!(original_rows > 0, "revision fixture has data rows");
+    let mut writer = ArrowWriter::try_new(replacement, input.schema().clone(), None).unwrap();
+    if original_rows > 1 {
+        let first = input
+            .with_batch_size(1)
+            .build()
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap();
+        writer.write(&first).unwrap();
+    }
+    let written = writer.close().unwrap();
+    assert!(written.file_metadata().num_rows() < original_rows);
+}
+
 #[test]
 fn table_reads_check_in_place_changes_and_replaced_members() {
     for PreparedDriver {
@@ -345,30 +375,34 @@ fn table_reads_check_in_place_changes_and_replaced_members() {
                 )
             })
             .map(|case| {
-                let member = case.revision_member.unwrap_or_else(|| {
+                let revision = case.table_revision.unwrap_or_else(|| {
                     panic!(
                         "{} must identify the held fixture member read by the case",
                         case.key
                     )
                 });
-                (case, member)
+                (case, revision)
             })
             .collect::<Vec<_>>();
         with_primary_source(plugin, &driver, |primary| {
             let hosted = HostedPlugin::start(plugin.manifest.id);
-            for (case, member) in cases {
+            for (case, revision) in cases {
                 for rename in [false, true] {
                     with_mutable_table(case, primary, |source| {
                         let (session, open) =
                             open_fixture(&hosted, &driver, "conformance-member", source);
-                        let relative = match member {
+                        let relative = match revision.member {
                             RevisionMember::Path(path) => PathBuf::from(path),
                             RevisionMember::Resolve(resolve) => resolve(&hosted, &session, &open),
                         };
                         let path = mutable_member(table_root(source), &relative);
                         let read = resolve_read_case(&hosted, &session, &open, &declarations, case);
                         if rename {
-                            read.assert_rename(&hosted, &session, || replace_file(&path, None));
+                            read.assert_rename(&hosted, &session, || {
+                                replace_file(&path, |file| {
+                                    (revision.write_replacement)(&path, file)
+                                });
+                            });
                         } else {
                             change_in_place(&path);
                             read.assert_changed(&hosted, &session);

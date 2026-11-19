@@ -32,14 +32,14 @@ pub(crate) fn driver() -> Driver {
                 FixtureRequest::SessionJson(paimon_footer_request),
                 paimon_held_footer,
             )
-            .with_resolved_revision_member(paimon_revision_member),
+            .with_resolved_parquet_revision_member(paimon_revision_member),
             case(
                 "paimon.preview.v1",
                 LiveRead,
                 json!({"request":{},"offset":0,"limit":100}),
                 paimon_rows,
             )
-            .with_resolved_revision_member(paimon_revision_member),
+            .with_resolved_parquet_revision_member(paimon_revision_member),
             #[cfg(feature = "query")]
             case(
                 "paimon.query.v1",
@@ -47,7 +47,7 @@ pub(crate) fn driver() -> Driver {
                 COUNT_DATA_SQL,
                 query_count,
             )
-            .with_resolved_revision_member(paimon_revision_member),
+            .with_resolved_parquet_revision_member(paimon_revision_member),
         ],
     }
 }

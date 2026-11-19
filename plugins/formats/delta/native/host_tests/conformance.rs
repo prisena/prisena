@@ -90,7 +90,7 @@ pub(super) fn driver() -> Driver {
                 delta_held_footer,
             )
             .with_table_fixture(delta_ordinary_fixture)
-            .with_revision_member("part.parquet"),
+            .with_parquet_revision_member("part.parquet"),
             case(
                 "delta.preview.v1",
                 LiveRead,
@@ -98,7 +98,7 @@ pub(super) fn driver() -> Driver {
                 delta_ordinary_rows,
             )
             .with_table_fixture(delta_ordinary_fixture)
-            .with_revision_member("part.parquet")
+            .with_parquet_revision_member("part.parquet")
             .with_expected_rows(601),
             #[cfg(feature = "query")]
             case(
@@ -108,7 +108,7 @@ pub(super) fn driver() -> Driver {
                 delta_ordinary_rows,
             )
             .with_table_fixture(delta_ordinary_fixture)
-            .with_revision_member("part.parquet"),
+            .with_parquet_revision_member("part.parquet"),
         ],
     }
 }

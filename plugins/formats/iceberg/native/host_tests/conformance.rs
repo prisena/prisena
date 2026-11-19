@@ -52,7 +52,7 @@ pub(super) fn driver() -> Driver {
                 ordinary_conformance,
             )
             .with_table_fixture(ordinary_conformance_fixture)
-            .with_revision_member("data/part-0.parquet")
+            .with_parquet_revision_member("data/part-0.parquet")
             .with_expected_rows(514),
             case(
                 "iceberg.physical.v1",
@@ -61,7 +61,7 @@ pub(super) fn driver() -> Driver {
                 ordinary_conformance,
             )
             .with_table_fixture(ordinary_conformance_fixture)
-            .with_revision_member("data/part-0.parquet"),
+            .with_parquet_revision_member("data/part-0.parquet"),
             #[cfg(feature = "query")]
             case(
                 "iceberg.query.v1",
@@ -70,7 +70,7 @@ pub(super) fn driver() -> Driver {
                 ordinary_conformance,
             )
             .with_table_fixture(ordinary_conformance_fixture)
-            .with_revision_member("data/part-0.parquet"),
+            .with_parquet_revision_member("data/part-0.parquet"),
         ],
     }
 }
