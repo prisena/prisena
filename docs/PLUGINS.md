@@ -31,16 +31,16 @@ A plugin is repository-owned and statically compiled. Its own sources are:
 ```text
 plugins/formats/<id>/plugin.json                  the declaration
 plugins/formats/<id>/native/                      the native crate (`prisena-plugin-<id>`): the Rust adapter
+plugins/formats/<id>/leaf/                        optional format leaf crate
 plugins/formats/<id>/wire/                        optional engine-free crate of its payload types (`prisena-plugin-<id>-wire`)
 plugins/formats/<id>/frontend/                    optional frontend module, its components and stylesheets
 plugins/formats/<id>/generator/                   Generator options, exactly when it declares Generate
 plugins/formats/<id>/i18n/en.ts                   optional catalog of its own messages
 ```
 
-plus one `plugin-<id> = ["dep:prisena-plugin-<id>"]` feature line, with its
-optional dependency, in `crates/prisena-default-worker/Cargo.toml`. A native
-crate builds on `crates/prisena-plugin-sdk` and its own leaf crates, never on
-the Worker. Every selected plugin is compiled
+The generator registers each native crate and its `plugin-<id>` feature in
+`crates/prisena-default-worker/Cargo.toml`. A native crate builds on
+`crates/prisena-plugin-sdk` and its own leaf crates. Every selected plugin is compiled
 into the one Worker binary, `prisena-default-worker`, behind that feature; the
 Host runs one application-wide, lazily started process per plugin
 (`--plugin <id>`), shared by every owner Window. The Workbench presents every
@@ -84,10 +84,9 @@ and the frontend is not.
 ## The declaration
 
 `plugins/formats/<id>/plugin.json` is a closed `prisena-format-plugin-source-v11`
-document of at most 1 MiB; unknown fields fail and the plugin directory holds
-nothing else but its native crate, `native/`, its optional wire crate,
-`wire/` (package `prisena-plugin-<id>-wire`), and its optional `frontend/`,
-`generator/` and `i18n/` sources.
+document of at most 1 MiB with a closed set of fields. The plugin directory
+holds its native crate, its optional `leaf/` and `wire/` crates, and its
+optional `frontend/`, `generator/` and `i18n/` sources.
 
 | Field | Rule |
 | --- | --- |
@@ -195,18 +194,20 @@ facts they name: entry files exist, are not symlinks and literally export
 their symbol, the native crate is the package `prisena-plugin-<id>` whose
 `src/lib.rs` defines the adapter struct and includes its declaration, a wire
 crate, when there is one, is the package `prisena-plugin-<id>-wire`, the
-message keys and the icon name exist, and the Worker `Cargo.toml` declares
-`plugin-<id>` enabling `dep:prisena-plugin-<id>`. It then renders:
+message keys and the icon name exist. A declared Generate capability requires
+the native Cargo `generate` feature. The generator produces these outputs.
 
 | Output | Content |
 | --- | --- |
+| Marked block in `Cargo.toml` | The `plugins/formats/*/leaf` workspace member glob when a plugin supplies a leaf crate. Cargo treats an unmatched member glob as a literal path. |
+| Marked blocks in `crates/prisena-default-worker/Cargo.toml` | Sorted `plugin-<id>` features and optional native dependencies, plus weak forwarding for declared Generate and native `test-support` features |
 | `src/formats/frontend/manifests.generated.ts` | One frozen fact object per plugin (`PLUGIN_MANIFEST_<ID>`), `PLUGIN_MANIFESTS` and the derived types `PluginManifest`, `PluginId`, `FormatId`, `TargetKind`, `TargetShape`, `FormatFunctionId` |
 | `src/buildSelection.ts` | `PLUGIN_SELECTED_<ID>`, `BUILD_QUERY`, `BUILD_GENERATE`, `BUILD_GENERATOR`, `SELECTED_PLUGIN_MANIFESTS` and the built plugin ids, formats and target kinds (`BUILT_PLUGIN_IDS`, `BUILT_FORMAT_IDS`, `BUILT_TARGET_KINDS`) |
 | `src/formats/frontend/plugins.generated.ts` | `BUNDLED_PLUGINS`: `defineDocumentPlugin(pluginDeclaration(manifest, BUILD_QUERY, BUILD_GENERATE), frontend?, generator?)` per selected plugin |
 | `src/formats/generator/bundled.generated.ts` | `BUNDLED_FORMAT_GENERATOR_CONTRIBUTIONS`: one Generator contribution per format with a selected Generate plugin |
 | `src/i18n/plugins.generated.ts` | `PluginMessages`, every declared plugin's keys for `MessageKey`; `PluginMessagesAreDisjoint`, which fails to compile when two catalogs (the application's included) share a key; `SELECTED_PLUGIN_MESSAGES`, the selected plugins' messages the catalog merges |
 | `crates/prisena-default-worker/src/plugin_factories.generated.rs` | `COMPILED`: each plugin behind `#[cfg(feature = "plugin-<id>")]` with its native crate's `MANIFEST` and `create` |
-| `crates/prisena-default-worker/src/host_tests.generated.rs` | Worker test modules and conformance drivers from declared plugins with a `native/host_tests/mod.rs` entry, gated by the corresponding plugin feature |
+| `crates/prisena-default-worker/src/host_tests.generated.rs` | Worker test modules and conformance drivers from `native/host_tests/mod.rs` entries, plus the guard requiring `test-support` for the native crates that declare it |
 | `plugins/formats/<id>/native/src/declaration.generated.rs` | The plugin's manifest facts (`MANIFEST`), the trait of its declared Functions (`<Plugin>Functions`), the wrapper that serves an implementation as its operations (`<Plugin>Plugin`) and `create`, the adapter the Worker serves |
 
 It evaluates no plugin code and reads no build configuration: selection enters
@@ -3639,35 +3640,24 @@ that magic; CSV declares `.csv`/`.tsv`.
 
 ## How to add a format
 
-The disposable `csv-probe` extension proof (P3 of
-[the simplification plan](SIMPLIFICATION_PLAN.md)) added an Open-only plugin
-with a new format and target through exactly one hand-written shared edit to
-what the Worker compiles (step 3). The operation conformance gate (#559)
-requires a fixture driver. The generated Worker test registry discovers the
-plugin's entry (step 6).
-A plugin touches:
+Add the following sources and generate their registration.
 
-1. **`plugins/formats/<id>/plugin.json`** (new): the declaration above.
-2. **`plugins/formats/<id>/native/`** (new): the native crate
+1. **`plugins/formats/<id>/plugin.json`** holds the declaration above.
+2. **`plugins/formats/<id>/native/`** holds the native crate
    `prisena-plugin-<id>` (a workspace member by its path), depending on
    `prisena-plugin-sdk` and its own leaf crates. Its `src/lib.rs` includes
    `declaration.generated.rs` (`#[path = "declaration.generated.rs"] mod
    declaration;`, re-exporting `MANIFEST` and `create`) and defines the
-   adapter struct, implementing the `<Plugin>Functions` trait step 4 renders
+   adapter struct, implementing the `<Plugin>Functions` trait step 3 renders
    (Open and metadata reads encode the Document with the SDK's
    `document_support.rs`) and `PluginSessions` over a `SessionStore`. A new
-   leaf crate is a workspace member with locked dependencies under the
-   dependency policy.
-3. **`crates/prisena-default-worker/Cargo.toml`**: one
-   `plugin-<id> = ["dep:prisena-plugin-<id>"]` feature line and its optional
-   dependency entry, plus `prisena-plugin-<id>?/generate` in `generate` when
-   the plugin declares Generate. This is the one shared edit to what the
-   Worker compiles.
-4. **Generated outputs**: run `bun run format-plugins:write` and commit the
-   files it renders; never edit them.
-5. **A build configuration** to compile it, such as
+   leaf crate can live at `plugins/formats/<id>/leaf/` with locked
+   dependencies under the dependency policy.
+3. **Generated outputs** come from `bun run format-plugins:write`. Commit the
+   rendered registration and the resolved lockfile when adding a crate.
+4. **A build configuration** selects it, such as
    `build-configs/<id>-development.json` (`prisena-build-selection-v2`).
-6. **Its conformance fixtures** in `plugins/formats/<id>/native/host_tests/`.
+5. **Conformance fixtures** live in `plugins/formats/<id>/native/host_tests/`.
    The entry's `driver()` names a fixture under `test-data/`, its row count,
    the Open operation, the tables beside `data` and a case for each other
    callable operation using its declared class. An Open-only plugin supplies

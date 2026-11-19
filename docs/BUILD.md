@@ -738,12 +738,11 @@ The Worker's `default` feature is the non-shipping lifecycle adapter used by
 workspace unit tests. Each plugin feature enables only what its adapter needs
 (`plugin-parquet` also adds the Parquet writer when `generate` is on).
 `bun run format-plugins:write` (`scripts/format-plugins.ts`)
-generates `crates/prisena-default-worker/src/plugin_factories.generated.rs`,
-which compiles each adapter behind its `plugin-<id>` feature with the manifest
-facts it describes and the trait of its declared Functions it implements; the
-generator refuses a declaration without its feature
-line, and `default-worker:check` keeps the feature set equal to the declared
-plugins.
+generates the Worker's Cargo feature and dependency blocks, the factory
+table behind those features and each adapter's declaration. It sets the
+workspace leaf glob when a plugin provides a `leaf/` crate.
+`default-worker:check` verifies the resolved feature set and graph for each
+declared plugin.
 
 ## Generated wire types
 

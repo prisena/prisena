@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import {
@@ -13,6 +13,7 @@ import {
   renderOutputs,
   staleOutputs,
   validateManifests,
+  writeOutputs,
 } from "../scripts/format-plugins";
 
 const repositoryRoot = resolve(import.meta.dir, "..");
@@ -110,17 +111,34 @@ test("native file read lease is bounded, literal and generated only into native 
 });
 
 /**
- * A minimal repository holding only what validation reads: each plugin's
- * declaration and native crate, and a Worker feature enabling that crate.
+ * A minimal repository with plugin sources and empty Cargo registration blocks.
  */
-function fixture(manifests: readonly Record<string, unknown>[], features = ["plugin-csv-probe"]) {
+function fixture(manifests: readonly Record<string, unknown>[]) {
   const root = mkdtempSync(join(tmpdir(), "prisena-format-plugins-"));
   const write = (path: string, content: string) => {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), content);
   };
-  write("crates/prisena-default-worker/Cargo.toml", `[package]\nname = "w"\n\n[features]\ndefault = []\n${features
-    .map((name) => `${name} = ["dep:prisena-${name}"]`).join("\n")}\n\n[dependencies]\n`);
+  write(OUTPUTS.workspaceCargo, `[workspace]
+members = [
+    "plugins/formats/*/native",
+    # BEGIN GENERATED PLUGIN LEAF MEMBERS
+    # END GENERATED PLUGIN LEAF MEMBERS
+]
+`);
+  write(OUTPUTS.workerCargo, `[package]
+name = "w"
+
+[features]
+default = []
+manual = []
+# BEGIN GENERATED PLUGIN FEATURES
+# END GENERATED PLUGIN FEATURES
+
+[dependencies]
+# BEGIN GENERATED PLUGIN DEPENDENCIES
+# END GENERATED PLUGIN DEPENDENCIES
+`);
   write("src/i18n/en.ts", '"workspace.openFile": "Open",\n"workspace.openFileHelp": "Help",\n');
   write("src/generated/semanticMarks.ts", 'export const WORKBENCH_ICON_BINDINGS = {\n  "dataFile": {},\n};\n');
   for (const value of manifests) {
@@ -132,6 +150,100 @@ function fixture(manifests: readonly Record<string, unknown>[], features = ["plu
   }
   return { root, write, close: () => rmSync(root, { recursive: true, force: true }) };
 }
+
+test("generates stable Cargo registration and admits the first plugin-owned leaf", () => {
+  const generator = manifest({
+    id: "csv-probe-two",
+    capabilities: ["open", "generate"],
+    functions: { "csvprobe.generate": "generation", ...OPEN_FUNCTIONS },
+    generator: { entry: "generator/options.ts", moduleExport: "options" },
+    open: { ...manifest().open as object, order: 201 },
+  });
+  const repository = fixture([manifest(), generator]);
+  try {
+    const generatorDirectory = "plugins/formats/csv-probe-two";
+    const native = `${generatorDirectory}/native/Cargo.toml`;
+    const packageTable = '[package]\nname = "prisena-plugin-csv-probe-two"\n';
+    repository.write(`${generatorDirectory}/generator/options.ts`, "export const options = {};\n");
+    expect(() => renderOutputs(repository.root)).toThrow("must define the generate feature");
+    repository.write(native, `${packageTable}\n[features]\ngenerate = []\ntest-support = 1\n`);
+    expect(() => renderOutputs(repository.root)).toThrow("feature test-support must be an array of strings");
+    repository.write(native, `${packageTable}\n[features]\ngenerate = []\ntest-support = []\n`);
+
+    const manifests = loadManifests(repository.root);
+    const cargoOutputs = (plugins = manifests) => renderOutputs(repository.root, plugins)
+      .filter(({ path }) => path === OUTPUTS.workspaceCargo || path === OUTPUTS.workerCargo);
+    const [workspace, worker] = cargoOutputs();
+    expect(workspace?.content).not.toContain('"plugins/formats/*/leaf"');
+    expect(worker?.content).toContain('generate = ["prisena-plugin-csv-probe-two?/generate"]');
+    expect(worker?.content).toContain('test-support = ["prisena-plugin-csv-probe-two?/test-support"]');
+    expect(worker?.content).toContain('plugin-csv-probe = ["dep:prisena-plugin-csv-probe"]');
+    expect(worker?.content).toContain('prisena-plugin-csv-probe-two = { path = "../../plugins/formats/csv-probe-two/native", optional = true }');
+    expect(worker?.content).toContain("manual = []");
+    expect(cargoOutputs([...manifests].reverse())).toEqual(cargoOutputs());
+    const hostTests = renderOutputs(repository.root).find(({ path }) => path === OUTPUTS.workerHostTests);
+    expect(hostTests?.content).toContain('any(feature = "plugin-csv-probe-two")');
+    expect(hostTests?.content).toContain("The selected Worker Host tests require `--features test-support`.");
+
+    expect(staleOutputs(repository.root, cargoOutputs())).toEqual([OUTPUTS.workerCargo]);
+    expect(writeOutputs(repository.root, cargoOutputs())).toEqual([OUTPUTS.workerCargo]);
+    expect(writeOutputs(repository.root, cargoOutputs())).toEqual([]);
+    repository.write(OUTPUTS.workerCargo, worker!.content.replace('plugin-csv-probe = ["dep:prisena-plugin-csv-probe"]', "plugin-csv-probe = []"));
+    expect(staleOutputs(repository.root, cargoOutputs())).toEqual([OUTPUTS.workerCargo]);
+    expect(writeOutputs(repository.root, cargoOutputs())).toEqual([OUTPUTS.workerCargo]);
+
+    const leaf = `${generatorDirectory}/leaf`;
+    symlinkSync("missing-leaf", join(repository.root, leaf));
+    expect(() => cargoOutputs()).toThrow(`leaf crate ${leaf}/Cargo.toml does not exist`);
+    rmSync(join(repository.root, leaf));
+    repository.write(`${leaf}/Cargo.toml`, "[workspace]\n");
+    expect(() => cargoOutputs()).toThrow(`${leaf}/Cargo.toml package must be an object`);
+    repository.write(`${leaf}/Cargo.toml`, '[package]\nname = "prisena-csvprobe"\n');
+    expect(cargoOutputs()[0]?.content).toContain('"plugins/formats/*/leaf",');
+    expect(writeOutputs(repository.root, cargoOutputs())).toEqual([OUTPUTS.workspaceCargo]);
+    expect(writeOutputs(repository.root, cargoOutputs())).toEqual([]);
+  } finally {
+    repository.close();
+  }
+});
+
+test("checks Cargo marker placement and preserves hand-written edits on a stale render", () => {
+  const repository = fixture([manifest()]);
+  const workerPath = join(repository.root, OUTPUTS.workerCargo);
+  const workspacePath = join(repository.root, OUTPUTS.workspaceCargo);
+  try {
+    const worker = readFileSync(workerPath, "utf8");
+    const workspace = readFileSync(workspacePath, "utf8");
+    const placedEnd = "# END GENERATED PLUGIN FEATURES";
+    const misplacedEnd = worker.replace("manual = []\n", "").replace(placedEnd, `manual = []\n${placedEnd}`);
+    repository.write(OUTPUTS.workerCargo, misplacedEnd);
+    expect(() => writeOutputs(repository.root, renderOutputs(repository.root)))
+      .toThrow("PLUGIN FEATURES contains a hand-written entry or table");
+    expect(readFileSync(workerPath, "utf8")).toBe(misplacedEnd);
+    repository.write(OUTPUTS.workerCargo, worker);
+
+    const misplacedLeaf = workspace.replace('    "plugins/formats/*/native",\n', '    "plugins/formats/*/native",\n]\ndefault-members = [\n');
+    repository.write(OUTPUTS.workspaceCargo, misplacedLeaf);
+    expect(() => renderOutputs(repository.root)).toThrow("Cargo leaf markers must be inside workspace.members");
+    repository.write(OUTPUTS.workspaceCargo, workspace);
+
+    const output = renderOutputs(repository.root).filter(({ path }) => path === OUTPUTS.workerCargo);
+    for (const block of ["PLUGIN FEATURES", "PLUGIN DEPENDENCIES"]) {
+      const begin = `# BEGIN GENERATED ${block}`;
+      const end = `# END GENERATED ${block}`;
+      const moved = output[0]!.content.replace(begin, "").replace(end, "")
+        + `\n[package.metadata.registration]\n${begin}\n${end}\n`;
+      repository.write(OUTPUTS.workerCargo, moved);
+      expect(() => renderOutputs(repository.root)).toThrow("Worker Cargo markers must be inside their features and dependencies tables");
+    }
+    const edited = worker.replace("manual = []", 'manual = ["default"]');
+    repository.write(OUTPUTS.workerCargo, edited);
+    expect(() => writeOutputs(repository.root, output)).toThrow("changed while generating plugin registration");
+    expect(readFileSync(workerPath, "utf8")).toBe(edited);
+  } finally {
+    repository.close();
+  }
+});
 
 test("discovers plugin-owned Host tests in a separate feature-gated output", () => {
   const repository = fixture([manifest()]);
@@ -397,14 +509,13 @@ describe("format-plugin generator", () => {
     } finally {
       valid.close();
     }
-    const cases: [readonly Record<string, unknown>[], string, string[]?][] = [
+    const cases: [readonly Record<string, unknown>[], string][] = [
       [[manifest(), manifest({ id: "csv-probe-two", open: { ...manifest().open as object, order: 200 } })],
-        "repeats open.order", ["plugin-csv-probe", "plugin-csv-probe-two"]],
+        "repeats open.order"],
       [[manifest(), manifest({ id: "csv-probe-two", targetKind: "csvProbeTable", open: { ...manifest().open as object, order: 201 } })],
-        "disagrees", ["plugin-csv-probe", "plugin-csv-probe-two"]],
+        "disagrees"],
       [[manifest(), manifest({ id: "other", formatId: "other", functions: { "other.open": "open", "other.recognize": "control" }, open: { ...manifest().open as object, order: 201 } })],
-        "reuses target kind", ["plugin-csv-probe", "plugin-other"]],
-      [[manifest()], "declares no plugin-csv-probe feature", []],
+        "reuses target kind"],
       [[manifest({ open: { ...manifest().open as object, label: "app.unknownLabel" } })], "unknown message app.unknownLabel"],
       [[manifest({ open: { ...manifest().open as object, icon: "noSuchIcon" } })], "unknown icon noSuchIcon"],
       [[manifest({ open: { ...manifest().open as object,
@@ -461,15 +572,8 @@ describe("format-plugin generator", () => {
     } finally {
       entries.close();
     }
-    const unbound = fixture([manifest()]);
-    try {
-      unbound.write("crates/prisena-default-worker/Cargo.toml", '[package]\nname = "w"\n\n[features]\nplugin-csv-probe = []\n');
-      expect(() => validateManifests(unbound.root, loadManifests(unbound.root))).toThrow("must enable dep:prisena-plugin-csv-probe");
-    } finally {
-      unbound.close();
-    }
-    for (const [manifests, message, features] of cases) {
-      const repository = fixture(manifests, features);
+    for (const [manifests, message] of cases) {
+      const repository = fixture(manifests);
       try {
         expect(() => validateManifests(repository.root, loadManifests(repository.root))).toThrow(message);
       } finally {
@@ -579,7 +683,7 @@ describe("format-plugin generator", () => {
         ...query, id: "csv-probe-two", open: { ...manifest().open as object, order: 201 },
         querySettings: [{ ...setting, default: false }],
       }),
-    ], ["plugin-csv-probe", "plugin-csv-probe-two"]);
+    ]);
     const rendered = fixture([manifest({ ...query, querySettings: [setting] })]);
     try {
       expect(() => validateManifests(unknownWords.root, loadManifests(unknownWords.root))).toThrow("unknown message app.noSuchNote");
@@ -616,11 +720,11 @@ describe("format-plugin generator", () => {
     const moved = fixture([
       manifest({ levels }),
       manifest({ id: "csv-probe-two", open: { ...manifest().open as object, order: 201 }, levels: [levels[1]] }),
-    ], ["plugin-csv-probe", "plugin-csv-probe-two"]);
+    ]);
     const target = fixture([
       manifest({ levels }),
       manifest({ id: "csv-probe-two", open: { ...manifest().open as object, order: 201, icon: "rowGroup" } }),
-    ], ["plugin-csv-probe", "plugin-csv-probe-two"]);
+    ]);
     const rendered = fixture([manifest({ levels })]);
     try {
       for (const repository of [unbound, moved, target, rendered]) write(repository);

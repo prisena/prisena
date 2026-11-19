@@ -95,8 +95,8 @@ Find those pieces in this order.
 
 Edit the declaration and native adapter together. Give each Function its
 class and keep its private request and result bounds with the operation.
-Add the native crate and its Worker feature as described in the contract.
-Use the generated registration to select the adapter.
+Add the native crate and generate its Worker feature and dependency. The
+build configuration selects the adapter through that registration.
 [Adding a format](PLUGINS.md#how-to-add-a-format)
 
 ```sh

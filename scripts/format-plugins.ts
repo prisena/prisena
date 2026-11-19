@@ -7,7 +7,7 @@
  * `plugins/formats/<id>/plugin.json` (`prisena-format-plugin-source-v11`) is the
  * only declaration of a plugin. This script validates every declaration and
  * renders the frontend manifest facts and registration, the build-selection
- * constants, the Generator registration, the Worker factory table and, into
+ * constants, the Generator registration, Cargo registration, the Worker factory table and, into
  * each plugin's native crate (`plugins/formats/<id>/native`), the declaration
  * its adapter implements: the Rust trait of its declared Functions and the
  * wrapper that serves them.
@@ -17,7 +17,7 @@
 import { spawnSync } from "node:child_process";
 import { Buffer } from "node:buffer";
 import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, posix, relative, resolve } from "node:path";
 
 export const PLUGIN_SOURCE_SCHEMA = "prisena-format-plugin-source-v11";
 export const PLUGIN_CAPABILITIES = ["open", "metadataPreview", "dataPreview", "query", "generate"] as const;
@@ -138,12 +138,15 @@ export interface PluginManifest {
 export interface GeneratedFile {
   readonly path: string;
   readonly content: string;
+  /** Mixed-ownership files preserve concurrent edits to their source text. */
+  readonly original?: string;
 }
 
 const PLUGIN_ROOT = "plugins/formats";
 const WORKER_ROOT = "crates/prisena-default-worker";
 /** A plugin's native crate, relative to its directory. */
 const NATIVE_CRATE = "native";
+const LEAF_CRATE = "leaf";
 const DECLARATION_FILE = "declaration.generated.rs";
 /**
  * A plugin's optional crate of payload types, relative to its directory: the
@@ -158,6 +161,7 @@ const MESSAGES_DIRECTORY = "i18n";
 /** What a plugin directory holds besides its `plugin.json`. */
 const PLUGIN_PARTS = new Set([
   NATIVE_CRATE,
+  LEAF_CRATE,
   WIRE_CRATE,
   FRONTEND_DIRECTORY,
   GENERATOR_DIRECTORY,
@@ -176,6 +180,8 @@ export const OUTPUTS = {
   buildSelection: "src/buildSelection.ts",
   generators: "src/formats/generator/bundled.generated.ts",
   messages: "src/i18n/plugins.generated.ts",
+  workspaceCargo: "Cargo.toml",
+  workerCargo: `${WORKER_ROOT}/Cargo.toml`,
   workerFactories: `${WORKER_ROOT}/src/plugin_factories.generated.rs`,
   workerHostTests: `${WORKER_ROOT}/src/host_tests.generated.rs`,
 } as const;
@@ -240,9 +246,13 @@ function fail(message: string): never {
 
 type JsonRecord = Readonly<Record<string, unknown>>;
 
-function closedRecord(value: unknown, label: string, required: readonly string[], optional: readonly string[] = []): JsonRecord {
+function objectRecord(value: unknown, label: string): JsonRecord {
   if (typeof value !== "object" || value === null || Array.isArray(value)) fail(`${label} must be an object`);
-  const record = value as JsonRecord;
+  return value as JsonRecord;
+}
+
+function closedRecord(value: unknown, label: string, required: readonly string[], optional: readonly string[] = []): JsonRecord {
+  const record = objectRecord(value, label);
   const allowed = new Set([...required, ...optional]);
   for (const key of Object.keys(record)) {
     if (!allowed.has(key)) fail(`${label} has unknown field ${key}`);
@@ -649,8 +659,7 @@ export function loadManifests(root: string): PluginManifest[] {
     if (file === null || !file.isFile() || file.isSymbolicLink() || file.size > MAX_MANIFEST_BYTES) {
       fail(`${PLUGIN_ROOT}/${name}/plugin.json must be a regular file of at most 1 MiB`);
     }
-    // A plugin directory holds its declaration, its native crate and its
-    // frontend sources, nothing else.
+    // A plugin directory holds its declaration and its permitted source parts.
     const others = readdirSync(pluginDirectory)
       .filter((child) => child !== "plugin.json" && !PLUGIN_PARTS.has(child) && !child.startsWith("."));
     if (others.length > 0) fail(`${PLUGIN_ROOT}/${name} contains undeclared files: ${others.join(", ")}`);
@@ -679,16 +688,57 @@ function repositoryFile(root: string, path: string, label: string): string {
   return readFileSync(current, "utf8");
 }
 
-/** Each Worker feature with the text of its value list. */
-function declaredWorkerFeatures(root: string): Map<string, string> {
-  const manifest = repositoryFile(root, `${WORKER_ROOT}/Cargo.toml`, "Worker manifest");
-  const section = manifest.match(/^\[features\]\n([\s\S]*?)(?:^\[|(?![\s\S]))/m)?.[1] ?? "";
-  return new Map([...section.matchAll(/^([A-Za-z0-9_-]+)\s*=\s*(\[[\s\S]*?\])/gm)]
-    .map((match) => [match[1]!, match[2]!]));
+interface PluginCargoFacts {
+  readonly id: string;
+  readonly generate: boolean;
+  readonly testSupport: boolean;
+  readonly leaf: boolean;
 }
 
-/** Cross-declaration rules and the source facts each declaration names. */
-export function validateManifests(root: string, manifests: readonly PluginManifest[]): void {
+function cargoToml(source: string, label: string): JsonRecord {
+  let decoded: unknown;
+  try {
+    decoded = Bun.TOML.parse(source);
+  } catch (error) {
+    fail(`${label} is not TOML: ${(error as Error).message}`);
+  }
+  return objectRecord(decoded, label);
+}
+
+function hasCargoFeature(features: JsonRecord, feature: string, cargoPath: string): boolean {
+  if (!Object.hasOwn(features, feature)) return false;
+  const value = features[feature];
+  if (!Array.isArray(value) || value.some((member) => typeof member !== "string")) {
+    fail(`${cargoPath} feature ${feature} must be an array of strings`);
+  }
+  return true;
+}
+
+function pluginCargoFacts(root: string, manifest: PluginManifest): PluginCargoFacts {
+  const crate = nativeCrate(manifest.id);
+  const cargoPath = `${crate}/Cargo.toml`;
+  const cargo = cargoToml(repositoryFile(root, cargoPath, `${manifest.id} native crate`), cargoPath);
+  if (objectRecord(cargo.package, `${cargoPath} package`).name !== nativePackage(manifest.id)) {
+    fail(`${manifest.id} native crate ${crate} must be the package ${nativePackage(manifest.id)}`);
+  }
+  const features = cargo.features === undefined ? {} : objectRecord(cargo.features, `${cargoPath} features`);
+  const generate = manifest.capabilities.includes("generate");
+  if (!hasCargoFeature(features, "generate", cargoPath) && generate) fail(`${cargoPath} must define the generate feature declared by ${manifest.id}`);
+  const testSupport = hasCargoFeature(features, "test-support", cargoPath);
+
+  const leafPath = `${PLUGIN_ROOT}/${manifest.id}/${LEAF_CRATE}`;
+  const leaf = readdirSync(join(root, PLUGIN_ROOT, manifest.id)).includes(LEAF_CRATE);
+  if (leaf) {
+    const leafCargoPath = `${leafPath}/Cargo.toml`;
+    const leafCargo = cargoToml(repositoryFile(root, leafCargoPath, `${manifest.id} leaf crate`), leafCargoPath);
+    const name = objectRecord(leafCargo.package, `${leafCargoPath} package`).name;
+    if (typeof name !== "string" || name.length === 0) fail(`${leafCargoPath} must name its package`);
+  }
+  return { id: manifest.id, generate, testSupport, leaf };
+}
+
+/** Validate declaration sources and return their native Cargo facts in plugin order. */
+export function validateManifests(root: string, manifests: readonly PluginManifest[]): PluginCargoFacts[] {
   const orders = new Map<number, string>();
   const formats = new Map<string, PluginManifest>();
   const targets = new Map<string, string>();
@@ -700,7 +750,7 @@ export function validateManifests(root: string, manifests: readonly PluginManife
   // target's icon, which is drawn as the file, names a level.
   const levelSlots = new Map<string, { owner: string; slot: number }>();
   const targetIcons = new Map<string, string>();
-  const features = declaredWorkerFeatures(root);
+  const cargoFacts: PluginCargoFacts[] = [];
   const messages = repositoryFile(root, MESSAGE_CATALOG, "message catalog");
   const icons = repositoryFile(root, ICON_BINDINGS, "icon bindings");
   const iconBindings = icons.slice(icons.indexOf("WORKBENCH_ICON_BINDINGS"));
@@ -725,11 +775,6 @@ export function validateManifests(root: string, manifests: readonly PluginManife
         fail(`${manifest.id} declares another ${manifest.formatId} Generator than its format peers`);
       }
       generators.set(manifest.formatId, identity);
-    }
-    const feature = features.get(`plugin-${manifest.id}`);
-    if (feature === undefined) fail(`${WORKER_ROOT}/Cargo.toml declares no plugin-${manifest.id} feature`);
-    if (!feature.includes(`"dep:${nativePackage(manifest.id)}"`)) {
-      fail(`${WORKER_ROOT}/Cargo.toml feature plugin-${manifest.id} must enable dep:${nativePackage(manifest.id)}`);
     }
     for (const icon of [manifest.open.icon, manifest.open.progress?.icon]) {
       if (icon !== undefined && !iconBindings.includes(`"${icon}":`)) fail(`${manifest.id} names unknown icon ${icon}`);
@@ -776,10 +821,7 @@ export function validateManifests(root: string, manifests: readonly PluginManife
       }
     }
     const crate = nativeCrate(manifest.id);
-    const cargo = repositoryFile(root, `${crate}/Cargo.toml`, `${manifest.id} native crate`);
-    if (!new RegExp(`^name = "${nativePackage(manifest.id)}"$`, "m").test(cargo)) {
-      fail(`${manifest.id} native crate ${crate} must be the package ${nativePackage(manifest.id)}`);
-    }
+    cargoFacts.push(pluginCargoFacts(root, manifest));
     const library = repositoryFile(root, `${crate}/src/lib.rs`, `${manifest.id} native crate`);
     if (!new RegExp(`\\bstruct ${manifest.native.adapter}\\b`).test(library)) {
       fail(`${manifest.id} native crate ${crate}/src/lib.rs defines no struct ${manifest.native.adapter}`);
@@ -800,6 +842,7 @@ export function validateManifests(root: string, manifests: readonly PluginManife
     const target = icon === null ? undefined : targetIcons.get(icon);
     if (target !== undefined) fail(`${owner} draws ${name} as a level, but it is ${target}'s target icon`);
   }
+  return cargoFacts.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
 export function providerId(pluginId: string): string {
@@ -1217,7 +1260,7 @@ function rustfmt(source: string, path: string): string {
   return result.stdout;
 }
 
-function renderWorkerHostTests(root: string, manifests: readonly PluginManifest[]): string {
+function renderWorkerHostTests(root: string, manifests: readonly PluginManifest[], cargo: readonly PluginCargoFacts[]): string {
   const modules: string[] = [];
   const drivers: string[] = [];
   for (const manifest of [...manifests].sort((left, right) => left.id.localeCompare(right.id))) {
@@ -1229,9 +1272,14 @@ function renderWorkerHostTests(root: string, manifests: readonly PluginManifest[
     modules.push(feature + `#[path = ${rustString(path)}]\npub(crate) mod ${module};\n`);
     drivers.push(feature + `${rustString(manifest.id)} => ${module}::driver(),\n`);
   }
+  const support = cargo.filter((plugin) => plugin.testSupport).map(({ id }) => `feature = ${rustString(`plugin-${id}`)}`);
+  const supportGuard = support.length === 0 ? "" :
+    `#[cfg(all(not(feature = "test-support"), any(${support.join(", ")})))]\n`
+    + 'compile_error!("The selected Worker Host tests require `--features test-support`.");\n\n';
   const source = "// @generated by scripts/format-plugins.ts; do not edit.\n"
-    + "// Run `bun run format-plugins:write` after adding or removing a declared plugin's host_tests/mod.rs.\n"
+    + "// Run `bun run format-plugins:write` after changing a Host test entry or native Cargo feature.\n"
     + "// Plugin-owned Host tests are compiled only by the Worker test target.\n\n"
+    + supportGuard
     + modules.join("") + "\n"
     + "use crate::host_query_tests::plugin_test_support::Driver;\n\n"
     + "pub(crate) fn driver(plugin: &str) -> Option<Driver> {\nmatch plugin {\n"
@@ -1239,17 +1287,104 @@ function renderWorkerHostTests(root: string, manifests: readonly PluginManifest[
   return rustfmt(source, OUTPUTS.workerHostTests);
 }
 
+function renderCargoBlock(
+  source: string,
+  label: string,
+  generated: readonly string[],
+  owns: (lines: readonly string[]) => boolean,
+): string {
+  const lines = source.split("\n");
+  const markers = lines.map((line) => line.trim());
+  const begin = `# BEGIN GENERATED ${label}`;
+  const end = `# END GENERATED ${label}`;
+  const beginAt = markers.indexOf(begin);
+  const endAt = markers.indexOf(end);
+  if (beginAt < 0 || endAt <= beginAt || beginAt !== markers.lastIndexOf(begin) || endAt !== markers.lastIndexOf(end)) {
+    fail(`expected one ordered pair of Cargo markers for ${label}`);
+  }
+  if (!owns(markers.slice(beginAt + 1, endAt))) fail(`Cargo block ${label} contains a hand-written entry or table`);
+  lines.splice(beginAt + 1, endAt - beginAt - 1, ...generated);
+  return lines.join("\n");
+}
+
+function hasOnlyCargoEntries(lines: readonly string[], owns: (name: string, value: unknown) => boolean): boolean {
+  return !lines.some((line) => line.startsWith("#"))
+    && Object.entries(cargoToml(lines.join("\n"), "generated Worker Cargo block")).every(([name, value]) => owns(name, value));
+}
+
+function ownsWorkerFeature(name: string): boolean {
+  return name === "generate" || name === "test-support"
+    || (name.startsWith("plugin-") && PLUGIN_ID.test(name.slice("plugin-".length)));
+}
+
+function ownsWorkerDependency(name: string, value: unknown): boolean {
+  const prefix = "prisena-plugin-";
+  const id = name.slice(prefix.length);
+  return name.startsWith(prefix) && PLUGIN_ID.test(id) && value !== null && typeof value === "object"
+    && "path" in value && value.path === posix.relative(WORKER_ROOT, nativeCrate(id));
+}
+
+function cargoFeature(name: string, members: readonly string[]): string[] {
+  const quoted = members.map((member) => JSON.stringify(member));
+  if (quoted.length <= 1) return [`${name} = [${quoted.join("")}]`];
+  return [`${name} = [`, ...quoted.map((member) => `    ${member},`), "]"];
+}
+
+function renderWorkerCargo(root: string, plugins: readonly PluginCargoFacts[]): GeneratedFile {
+  const source = repositoryFile(root, OUTPUTS.workerCargo, "Worker manifest");
+  const features = [
+    ...cargoFeature("generate", plugins.filter((plugin) => plugin.generate).map(({ id }) => `${nativePackage(id)}?/generate`)),
+    ...cargoFeature("test-support", plugins.filter((plugin) => plugin.testSupport).map(({ id }) => `${nativePackage(id)}?/test-support`)),
+    ...plugins.flatMap(({ id }) => cargoFeature(`plugin-${id}`, [`dep:${nativePackage(id)}`])),
+  ];
+  const dependencies = plugins.map(({ id }) =>
+    `${nativePackage(id)} = { path = ${JSON.stringify(posix.relative(WORKER_ROOT, nativeCrate(id)))}, optional = true }`);
+  const withFeatures = (entries: readonly string[]) =>
+    renderCargoBlock(source, "PLUGIN FEATURES", entries, (lines) => hasOnlyCargoEntries(lines, ownsWorkerFeature));
+  const withDependencies = (text: string, entries: readonly string[]) =>
+    renderCargoBlock(text, "PLUGIN DEPENDENCIES", entries, (lines) => hasOnlyCargoEntries(lines, ownsWorkerDependency));
+  const featureSentinel = "__prisena_generated_feature_block__";
+  const dependencySentinel = "__prisena_generated_dependency_block__";
+  const probe = withDependencies(withFeatures([`${featureSentinel} = []`]), [`${dependencySentinel} = {}`]);
+  const manifest = cargoToml(probe, OUTPUTS.workerCargo);
+  const featureTable = objectRecord(manifest.features, "Worker Cargo features");
+  const dependencyTable = objectRecord(manifest.dependencies, "Worker Cargo dependencies");
+  if (!Object.hasOwn(featureTable, featureSentinel) || !Object.hasOwn(dependencyTable, dependencySentinel)) {
+    fail("Worker Cargo markers must be inside their features and dependencies tables");
+  }
+  const content = withDependencies(withFeatures(features), dependencies);
+  cargoToml(content, OUTPUTS.workerCargo);
+  return { path: OUTPUTS.workerCargo, content, original: source };
+}
+
+function renderWorkspaceCargo(root: string, plugins: readonly PluginCargoFacts[]): GeneratedFile {
+  const source = repositoryFile(root, OUTPUTS.workspaceCargo, "workspace manifest");
+  const leafMember = `"${PLUGIN_ROOT}/*/${LEAF_CRATE}",`;
+  const owns = (lines: readonly string[]) => lines.every((line) => line === "" || line === leafMember);
+  // Probe placement even when Cargo would reject an empty leaf glob.
+  const sentinel = "__prisena_generated_leaf_member__";
+  const withSentinel = renderCargoBlock(source, "PLUGIN LEAF MEMBERS", [`    "${sentinel}",`], owns);
+  const workspace = objectRecord(cargoToml(withSentinel, OUTPUTS.workspaceCargo).workspace, "Cargo workspace");
+  if (!Array.isArray(workspace.members) || !workspace.members.includes(sentinel)) {
+    fail("Cargo leaf markers must be inside workspace.members");
+  }
+  const members = plugins.some((plugin) => plugin.leaf) ? [`    ${leafMember}`] : [];
+  return { path: OUTPUTS.workspaceCargo, content: renderCargoBlock(source, "PLUGIN LEAF MEMBERS", members, owns), original: source };
+}
+
 /** Validate every declaration, then render every owned output in memory. */
 export function renderOutputs(root: string, manifests: readonly PluginManifest[] = loadManifests(root)): GeneratedFile[] {
-  validateManifests(root, manifests);
+  const cargo = validateManifests(root, manifests);
   return [
+    renderWorkspaceCargo(root, cargo),
+    renderWorkerCargo(root, cargo),
     { path: OUTPUTS.manifests, content: renderManifests(manifests) },
     { path: OUTPUTS.buildSelection, content: renderBuildSelection(manifests) },
     { path: OUTPUTS.plugins, content: renderPlugins(manifests) },
     { path: OUTPUTS.generators, content: renderGenerators(manifests) },
     { path: OUTPUTS.messages, content: renderMessages(manifests) },
     { path: OUTPUTS.workerFactories, content: renderWorkerFactories(manifests) },
-    { path: OUTPUTS.workerHostTests, content: renderWorkerHostTests(root, manifests) },
+    { path: OUTPUTS.workerHostTests, content: renderWorkerHostTests(root, manifests, cargo) },
     ...manifests.map((manifest) => ({ path: declarationOutput(manifest.id), content: renderDeclaration(manifest) })),
   ];
 }
@@ -1271,6 +1406,9 @@ export function writeOutputs(root: string, files: readonly GeneratedFile[]): str
     const temporary = join(dirname(destination), `.${file.path.split("/").pop()}.${process.pid}.tmp`);
     try {
       writeFileSync(temporary, file.content);
+      if (file.original !== undefined && repositoryFile(root, file.path, "Cargo manifest") !== file.original) {
+        fail(`${file.path} changed while generating plugin registration; rerun format-plugins:write`);
+      }
       renameSync(temporary, destination);
     } catch (error) {
       rmSync(temporary, { force: true });

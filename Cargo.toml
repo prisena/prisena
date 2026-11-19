@@ -31,6 +31,9 @@ members = [
     # Rust types, its engine-free wire crate.
     "plugins/formats/*/native",
     "plugins/formats/*/wire",
+    # Cargo treats an unmatched member glob as a literal path.
+    # BEGIN GENERATED PLUGIN LEAF MEMBERS
+    # END GENERATED PLUGIN LEAF MEMBERS
     "src-tauri",
     "tools/failure-causes",
 ]
