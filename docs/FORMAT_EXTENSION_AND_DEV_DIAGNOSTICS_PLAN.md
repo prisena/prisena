@@ -311,6 +311,18 @@ with `ownerMismatch` before dispatch. For Open, a frozen policy with a
 single Session slot checks `workerSessionLimit` on the second request and
 a successful reopen after adapter release.
 
+At `67c8fa85`, the combined nine-format selection passed ten focused
+tests. It exercised 18 LiveReads, including eight directory cases, and
+checked ownership for 57 Session-bound operations. The four paired
+development Workers passed their confined probes. Delta and Iceberg ran
+the ordinary rows, SQL, held footer, Revision and reaping checks. Hudi
+ran the held-footer check. Paimon ran rows, required-data refusal and
+same-process recovery. [PR #1110](https://github.com/prisena/prisena/pull/1110)
+
+All 38 Worker test and strict Clippy selections passed, with 5,597 test
+passes across 71 test processes. The matrix took 1,553.20 seconds on the
+target warmed by the combined run and the four paired development builds.
+
 ## O2 Query Failure Origin verification
 
 [PR #1076](https://github.com/prisena/prisena/pull/1076) moves generic
