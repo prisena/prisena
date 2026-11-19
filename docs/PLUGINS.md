@@ -3740,9 +3740,10 @@ plugin modules, shared Worker, Host, runtime and SDK. It recognizes
 `map_err`, `match` and `if let` error bindings and arguments forwarded to
 helpers it can resolve by Rust module or associated-function path. It counts
 lexical uses of a binding. A function that forwards two parameters directly
-to `AdapterFailure::new` needs `#[track_caller]`. Expanded macros, unresolved
-aliases, dynamic dispatch and complete data flow require code review. The
-scan excludes test-only items and generated source.
+to `AdapterFailure::new` needs `#[track_caller]` at that call boundary.
+Closures and async bodies introduce another call boundary. Expanded macros,
+unresolved aliases, dynamic dispatch and complete data flow require code
+review. The scan excludes test-only items and generated source.
 
 The [exception ledger](../tools/failure-causes/baseline.tsv) identifies
 one site per row by repository-relative file, qualified symbol and

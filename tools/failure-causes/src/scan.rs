@@ -4,7 +4,9 @@ use quote::ToTokens;
 use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
-use syn::{Attribute, Block, Expr, FnArg, ImplItem, Item, Meta, Pat, Signature, Token, Type};
+use syn::{
+    Attribute, Block, Expr, FnArg, ImplItem, Item, Meta, Pat, Signature, Token, TraitItem, Type,
+};
 
 pub(super) struct Source {
     pub path: String,
@@ -24,6 +26,7 @@ pub(super) struct MissingTrackCaller {
     pub path: String,
     pub line: usize,
     pub symbol: String,
+    pub deferred_body: bool,
 }
 
 #[derive(Default)]
@@ -47,6 +50,7 @@ struct Body<'a> {
     module: Vec<String>,
     symbol: String,
     owner: Option<String>,
+    origin_only: bool,
     attributes: &'a [Attribute],
     signature: &'a Signature,
     block: &'a Block,
@@ -104,6 +108,7 @@ fn bodies<'a>(path: &'a str, module: &[String], items: &'a [Item], output: &mut 
                 module: module.to_vec(),
                 symbol: symbol(&prefix, &function.sig.ident.to_string()),
                 owner: None,
+                origin_only: false,
                 attributes: &function.attrs,
                 signature: &function.sig,
                 block: &function.block,
@@ -134,9 +139,35 @@ fn bodies<'a>(path: &'a str, module: &[String], items: &'a [Item], output: &mut 
                                 &function.sig.ident.to_string(),
                             ),
                             owner: owner.clone(),
+                            origin_only: false,
                             attributes: &function.attrs,
                             signature: &function.sig,
                             block: &function.block,
+                        });
+                    }
+                }
+            }
+            Item::Trait(definition) if production(&definition.attrs) => {
+                let owner = definition.ident.to_string();
+                for item in &definition.items {
+                    if let TraitItem::Fn(function) = item
+                        && let Some(block) = &function.default
+                        && production(&function.attrs)
+                    {
+                        output.push(Body {
+                            path,
+                            module: module.to_vec(),
+                            symbol: symbol(
+                                &symbol(&prefix, &owner),
+                                &function.sig.ident.to_string(),
+                            ),
+                            owner: Some(owner.clone()),
+                            // Trait defaults are part of the Origin rule. Keep
+                            // the existing discarded-cause ledger's scope.
+                            origin_only: true,
+                            attributes: &function.attrs,
+                            signature: &function.sig,
+                            block,
                         });
                     }
                 }
@@ -212,6 +243,7 @@ fn cfg_without_tests(condition: &Meta) -> Option<bool> {
 
 fn expression_is_production(expr: &Expr) -> bool {
     let attrs = match expr {
+        Expr::Async(node) => &node.attrs,
         Expr::Block(node) => &node.attrs,
         Expr::Call(node) => &node.attrs,
         Expr::Closure(node) => &node.attrs,
@@ -240,6 +272,9 @@ impl Helpers {
             receivers: BTreeSet::new(),
         };
         for (index, body) in bodies.iter().enumerate() {
+            if body.origin_only {
+                continue;
+            }
             helpers
                 .by_name
                 .entry(body.key())
@@ -254,7 +289,7 @@ impl Helpers {
         loop {
             let previous = helpers.discarded.len();
             for (index, body) in bodies.iter().enumerate() {
-                if body.signature.inputs.is_empty() {
+                if body.origin_only || body.signature.inputs.is_empty() {
                     continue;
                 }
                 let mut usage = Uses::new(body, &helpers);
@@ -504,6 +539,7 @@ pub(super) fn findings(sources: &[Source]) -> Findings {
             scope,
             helpers: &helpers,
             container: Vec::new(),
+            deferred_body: scope.signature.asyncness.is_some(),
             multiplicity: &mut multiplicity,
             findings: &mut findings,
         };
@@ -519,6 +555,7 @@ struct Scanner<'a, 'ast> {
     scope: &'a Body<'ast>,
     helpers: &'a Helpers,
     container: Vec<String>,
+    deferred_body: bool,
     multiplicity: &'a mut BTreeMap<String, usize>,
     findings: &'a mut Findings,
 }
@@ -531,6 +568,9 @@ impl Scanner<'_, '_> {
         input: &Expr,
         mapping: &impl ToTokens,
     ) {
+        if self.scope.origin_only {
+            return;
+        }
         let input = input.to_token_stream().to_string();
         let mapping = mapping.to_token_stream().to_string();
         // Use a stable byte hash of the tokenized site, including its source
@@ -604,7 +644,10 @@ impl<'ast> Visit<'ast> for Scanner<'_, 'ast> {
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
         if expression_is_production(expr) {
+            let inherited = self.deferred_body;
+            self.deferred_body |= matches!(expr, Expr::Closure(_) | Expr::Async(_));
             visit::visit_expr(self, expr);
+            self.deferred_body = inherited;
         }
     }
 
@@ -618,16 +661,18 @@ impl<'ast> Visit<'ast> for Scanner<'_, 'ast> {
 
     fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
         if self.scope.forwards_failure_labels(call)
-            && !self
-                .scope
-                .attributes
-                .iter()
-                .any(|attr| attr.path().is_ident("track_caller"))
+            && (self.deferred_body
+                || !self
+                    .scope
+                    .attributes
+                    .iter()
+                    .any(|attr| attr.path().is_ident("track_caller")))
         {
             self.findings.missing_track_caller.push(MissingTrackCaller {
                 path: self.scope.path.to_owned(),
                 line: call.func.span().start().line,
                 symbol: self.scope.symbol.clone(),
+                deferred_body: self.deferred_body,
             });
         }
         visit::visit_expr_call(self, call);

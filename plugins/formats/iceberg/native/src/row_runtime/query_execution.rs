@@ -671,7 +671,9 @@ impl CheckedQuery {
                 .await
                 .map(|_| ())
                 .map_err(|_| {
-                    future_common.explain("icebergSourceValidationFailed", "iceberg-query")
+                    future_common.source_failure().unwrap_or_else(|| {
+                        AdapterFailure::new("icebergSourceValidationFailed", "iceberg-query")
+                    })
                 })
         })?;
         let validation = Mutex::new(Some(validation));

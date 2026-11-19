@@ -119,6 +119,15 @@ fn failure_label_forwarders_need_track_caller() {
                 Self::new(code, subject)
             }
         }
+        trait DefaultGuard {
+            fn forwards_default(code: &str, subject: &str) -> AdapterFailure {
+                AdapterFailure::new(code, subject)
+            }
+        }
+        #[track_caller]
+        fn loses_caller(code: &str, subject: &str) -> AdapterFailure {
+            previous().unwrap_or_else(|| AdapterFailure::new(code, subject))
+        }
         fn classifies(code: &str, subject: &str) -> AdapterFailure {
             AdapterFailure::new("fixedClassification", subject)
         }
@@ -136,12 +145,14 @@ fn failure_label_forwarders_need_track_caller() {
         result
             .missing_track_caller
             .iter()
-            .map(|site| (site.path.as_str(), site.symbol.as_str()))
+            .map(|site| (site.path.as_str(), site.symbol.as_str(), site.deferred_body))
             .collect::<Vec<_>>(),
         [
-            ("worker.rs", "forwards"),
-            ("worker.rs", "Guard::forwards"),
-            ("worker.rs", "AdapterFailure::forwards_to_self"),
+            ("worker.rs", "forwards", false),
+            ("worker.rs", "Guard::forwards", false),
+            ("worker.rs", "AdapterFailure::forwards_to_self", false),
+            ("worker.rs", "DefaultGuard::forwards_default", false),
+            ("worker.rs", "loses_caller", true),
         ]
     );
 }

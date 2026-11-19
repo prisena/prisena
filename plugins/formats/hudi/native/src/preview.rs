@@ -126,6 +126,7 @@ impl Attempt {
         drop(self.stream.take());
         drop(self.plan.take());
     }
+    #[track_caller]
     fn engine_failure(&self) -> AdapterFailure {
         preview_execution_failure(self.table.guard.as_ref())
     }

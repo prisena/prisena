@@ -37,10 +37,12 @@ fn run() -> Result<(), String> {
         }
         Some("check") => {
             for site in &findings.missing_track_caller {
-                eprintln!(
-                    "{}:{}: {} forwards AdapterFailure labels without #[track_caller]",
-                    site.path, site.line, site.symbol
-                );
+                let problem = if site.deferred_body {
+                    "forwards AdapterFailure labels from a closure or async body. Construct the failure directly in a #[track_caller] function"
+                } else {
+                    "forwards AdapterFailure labels without #[track_caller]"
+                };
+                eprintln!("{}:{}: {} {problem}", site.path, site.line, site.symbol,);
             }
             check(
                 &findings.discarded_causes,
