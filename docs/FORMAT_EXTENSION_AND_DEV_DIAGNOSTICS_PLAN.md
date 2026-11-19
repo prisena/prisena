@@ -71,7 +71,7 @@ next branch from updated `main`.
 | S0 | [#1053](https://github.com/prisena/prisena/issues/1053) Record ADR-0295, the plan and review baseline | P0 | — | Decision and baseline recorded here |
 | E1 | [#1054](https://github.com/prisena/prisena/issues/1054) Isolate selected builds and unify engine features | P0 | — | [Verified on macOS arm64](#e1-build-isolation-verification) |
 | E2a | [#1055](https://github.com/prisena/prisena/issues/1055) Generate or derive per-format registration | P1 | E1 | [Native Cargo registration](#e2a-native-cargo-registration) and [derived build selections](#e2a-derived-build-selections) verified |
-| E4 | [#1056](https://github.com/prisena/prisena/issues/1056) Add common conformance by operation class | P1 | E1 | Pending |
+| E4 | [#1056](https://github.com/prisena/prisena/issues/1056) Add common conformance by operation class | P1 | E1 | [Request data and preflight](#e4-conformance-request-data). Shared property and mutation checks pending |
 | E2b | [#1057](https://github.com/prisena/prisena/issues/1057) Move Browser Mock recording to plugins and provide a default recorder | P1 | E2a, E4 | Pending |
 | E3a | [#1058](https://github.com/prisena/prisena/issues/1058) Establish the SDK single-file defaults with CSV | P1 | E1 | Pending |
 | E3b | [#1059](https://github.com/prisena/prisena/issues/1059) Adopt defaults in Avro and ORC, and applicable parts in Parquet and DuckDB | P1 | E3a | Pending |
@@ -222,6 +222,37 @@ bundle audit confirmed that other selections omit its catalog module.
 At `0db2e6c81`, the paired Build Identity was `42fbf5e6a9375ecf`. All
 38 Worker test and Clippy selections, the frontend build, 33 bundle
 profiles, 2,537 Bun tests and the 19-output generator check passed.
+
+## E4 conformance request data
+
+At `ac2562fb1`, every compiled callable operation has a request recipe in
+its driver. The harness checks all compiled catalogs before opening a
+fixture. Static payloads and the encoded Query inputs are checked against
+their declared bounds. Session-derived requests are resolved from the
+owning Session or Open document and checked before dispatch. Format-specific
+checks still open the companion sources they need. The shared runner's
+companion-source acquisition and additional properties follow in E4.
+[PR #1106](https://github.com/prisena/prisena/pull/1106)
+
+The combined nine-plugin conformance run passed five tests and left the
+confined Hudi test for its paired Worker. Negative tests refused a missing
+request and a Query whose SQL fit its text length but whose encoded input
+exceeded the operation's byte limit. The CSV/Parquet and ORC/Avro selections
+also passed their focused conformance runs.
+
+All 38 Worker test and Clippy selections passed, with 5,439 test passes
+including isolated crates. The matrix took 1,992.35 seconds on macOS arm64
+after the focused reader selections and combined conformance had warmed
+the target. The preceding E2a matrix took about 2,340 seconds after the
+temporary Worker and CLI builds. Both runs used ten Cargo build jobs and
+disabled incremental compilation and debug symbols.
+
+Five paired confined checks also passed. Delta and Iceberg exercised
+ordinary rows, SQL, held footers, revision refusal and reaping. Hudi
+exercised the held footer and same-Session recovery. The Paimon and DuckDB
+checks exercised their local failure boundaries. Each named development
+Worker had Build Identity `42fbf5e6a9375ecf`. The Delta and Iceberg tests
+verified the SHA-256 of their immutable Worker copies.
 
 ## O2 Query Failure Origin verification
 
