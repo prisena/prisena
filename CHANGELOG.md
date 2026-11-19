@@ -12,6 +12,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Specify the planned Host Storage Access Layer, private Range Channel v2
+  and HDFS Connection configuration V2 for the remote storage restart.
+  [Architecture](docs/ARCHITECTURE.md#storage-access-layer)
+
 - Add `--inherit-stderr` to the standalone plugin harness for raw stderr from
   a confined Worker.
 
