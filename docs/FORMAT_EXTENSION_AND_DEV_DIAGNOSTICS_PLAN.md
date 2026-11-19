@@ -79,7 +79,7 @@ next branch from updated `main`.
 | E2d | [#1061](https://github.com/prisena/prisena/issues/1061) Add the Extension Probe and gate for new plugins | P1 | E2c | Pending |
 | O1 | [#1062](https://github.com/prisena/prisena/issues/1062) Preserve eligible cause text and classify common planning failures | P0 | S0 | [Public planning diagnostics](#o1-public-planning-diagnostics) and [local Unclassified Detail](#o1-local-unclassified-query-detail) verified |
 | O2 | [#1063](https://github.com/prisena/prisena/issues/1063) Move Query Failure Origin to the engine mapping site | P0 | — | [Verified on macOS arm64](#o2-query-failure-origin-verification) |
-| O3 | [#1064](https://github.com/prisena/prisena/issues/1064) Add panic messages, Development Notes and CLI stderr inheritance | P1 | S0, O1 | Pending |
+| O3 | [#1064](https://github.com/prisena/prisena/issues/1064) Add panic messages, Development Notes and CLI stderr inheritance | P1 | S0, O1 | [CLI stderr inheritance verified](#o3-cli-worker-stderr). Panic messages and Development Notes pending |
 | O4 | [#1065](https://github.com/prisena/prisena/issues/1065) Report CLI operation times and stages | P1 | — | Pending |
 | O5 | [#1066](https://github.com/prisena/prisena/issues/1066) Retire `legacy` discard sites in batches | P2 | O1 | Pending |
 | O6 | [#1067](https://github.com/prisena/prisena/issues/1067) Generate a failure-code inventory and check product copy | P1 | — | Pending |
@@ -294,6 +294,40 @@ selected frontend bundle checks, wire generation, the engine-free Host
 gate and all 1,123 cause checks. Each paired Worker passed eleven shared
 confined tests. The CSV development Worker also passed two CSV confined
 tests.
+
+## O3 CLI Worker stderr
+
+The standalone harness and `bun run plugin` accept `--inherit-stderr`.
+Native supervision duplicates the caller's writable, blocking fd 2 onto the
+confined Worker. The CLI's JSON report uses stdout and the Worker Log uses
+its own bounded transport. The app dependency graph gate checks both macOS
+targets using Cargo's defaults, with and without the embedded frontend.
+[PR #1102](https://github.com/prisena/prisena/pull/1102)
+
+On macOS 27.0.1 arm64, the paired tests at `e824692de` observed the held
+Worker's descriptors. File descriptors 0 and 1 pointed to `/dev/null`.
+Descriptor 2 went to the caller's file with the flag and to `/dev/null` by
+default. A read-only descriptor produced exit status 1 in text and JSON
+modes. A separate full nonblocking pipe check also observed status 1 and
+preserved its file-status flags. The paired Build Identity was
+`42fbf5e6a9375ecf`.
+
+A disposable copy of that source added `eprintln!` and `println!` markers
+at entry to the real Parquet Open adapter. The paired CLI opened the demo
+through Seatbelt and then ran `DELETE FROM data`. With the flag, the stderr
+marker reached the caller's terminal and file in separate runs. The default
+run emitted no stderr. Both cases produced valid JSON with the bounded log
+and `queryPlanningFailed (sql)`. The raw markers were absent from the JSON.
+The instrumented Worker had SHA-256
+`a56dc46e6d2a33a85d4c2ced4e63e4d31c49ddd952b440b5f9eda44fb1ed0125`.
+
+In a separate graph check on the disposable copy, activating the inheritance
+feature through the app's default feature list failed all four application
+graph checks as expected. The unmodified app graph passed. The paired CLI's
+four native tests and the shared Worker's eleven confined tests passed.
+All 38 Worker test and Clippy selections, 3,553 workspace tests, the
+Host and CLI Clippy check with inheritance enabled, 2,538 Bun tests, the
+frontend build, wire check and cause checker also passed.
 
 ## Verification and risks
 
