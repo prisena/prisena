@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Check held table member revisions and Document Rows window boundaries
+  through the shared Host conformance harness.
+
 - Extend shared conformance to directory LiveRead cancellation, Session
   ownership across Windows, and recovery after reaching the Session limit.
 

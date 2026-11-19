@@ -35,7 +35,8 @@ pub(crate) fn driver() -> Driver {
                 LiveRead,
                 FixtureRequest::SessionJson(duckdb_preview_request),
                 duckdb_rows,
-            ),
+            )
+            .with_end_row_total(),
             #[cfg(feature = "query")]
             case(
                 "duckdb.query.v1",

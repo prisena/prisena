@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use prisena_format_plugin_contract::{OperationClassV1, OperationDeclarationV1};
 use prisena_model::document::{Block, DocumentPageResultV1, OpenDocumentResultV1, Value};
 use prisena_plugin_harness::decode_frame;
@@ -29,20 +31,23 @@ pub(crate) fn driver() -> Driver {
                 LiveRead,
                 FixtureRequest::SessionJson(paimon_footer_request),
                 paimon_held_footer,
-            ),
+            )
+            .with_resolved_parquet_revision_member(paimon_revision_member),
             case(
                 "paimon.preview.v1",
                 LiveRead,
                 json!({"request":{},"offset":0,"limit":100}),
                 paimon_rows,
-            ),
+            )
+            .with_resolved_parquet_revision_member(paimon_revision_member),
             #[cfg(feature = "query")]
             case(
                 "paimon.query.v1",
                 OperationClassV1::EngineExecution,
                 COUNT_DATA_SQL,
                 query_count,
-            ),
+            )
+            .with_resolved_parquet_revision_member(paimon_revision_member),
         ],
     }
 }
@@ -101,12 +106,7 @@ fn paimon_rows(
     });
 }
 
-/// A held data file's footer, from the link on its Data file page.
-fn paimon_footer_request(
-    hosted: &HostedPlugin,
-    session: &str,
-    _: &OpenDocumentResultV1,
-) -> ResolvedJson {
+fn paimon_first_file(hosted: &HostedPlugin, session: &str) -> DocumentPageResultV1 {
     use prisena_model::document::LinkTarget;
     let files: DocumentPageResultV1 = serde_json::from_value(hosted.project(
         "paimon.page.v1",
@@ -135,6 +135,28 @@ fn paimon_footer_request(
         &serde_json::to_vec(&record).unwrap(),
     ))
     .unwrap();
+    detail.validate().unwrap();
+    detail
+}
+
+fn paimon_revision_member(
+    hosted: &HostedPlugin,
+    session: &str,
+    _: &OpenDocumentResultV1,
+) -> PathBuf {
+    // Both files of the unpartitioned fixture are in bucket zero. Select the
+    // same actual held-file page used by the footer case.
+    PathBuf::from("bucket-0").join(paimon_first_file(hosted, session).page.title)
+}
+
+/// A held data file's footer, from the link on its Data file page.
+fn paimon_footer_request(
+    hosted: &HostedPlugin,
+    session: &str,
+    _: &OpenDocumentResultV1,
+) -> ResolvedJson {
+    use prisena_model::document::LinkTarget;
+    let detail = paimon_first_file(hosted, session);
     let footer = detail
         .page
         .actions

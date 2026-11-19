@@ -31,20 +31,23 @@ pub(crate) fn driver() -> Driver {
                 LiveRead,
                 FixtureRequest::SessionJson(hudi_footer_request),
                 hudi_held_footer,
-            ),
+            )
+            .with_parquet_revision_member(HUDI_SELECTED),
             case(
                 "hudi.preview.v1",
                 LiveRead,
                 json!({"request":{},"offset":1,"limit":2}),
                 hudi_rows,
-            ),
+            )
+            .with_parquet_revision_member(HUDI_SELECTED),
             #[cfg(feature = "query")]
             case(
                 "hudi.query.v1",
                 OperationClassV1::EngineExecution,
                 COUNT_DATA_SQL,
                 query_count,
-            ),
+            )
+            .with_parquet_revision_member(HUDI_SELECTED),
         ],
     }
 }

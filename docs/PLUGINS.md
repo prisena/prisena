@@ -3761,8 +3761,8 @@ Worker (event order, a refused dispatch, forgetting each settled Job in a long
 session, unacknowledged results held); and `host_query_tests.rs` and the
 registered plugin test modules drive compiled adapters through the Host API
 over an in-process gRPC runtime. They exercise Open, Page detail reads, rows
-windows and Query frames, with shared fixture request coverage, standalone
-file revision checks, cancellation, Session ownership and Session limits.
+windows and Query frames, with shared fixture request coverage, source
+revisions, Rows window bounds, cancellation, ownership and Session limits.
 `default-worker:check` exercises Query test controls in the combined
 development selection. Each native crate's Document pages,
 budgets and guards, and the SDK, have their own tests. The gate runs them with
@@ -3811,6 +3811,24 @@ or a byte sentinel. It compares successful evidence with the original
 read and checks that a refusal carries no result rows. Use
 `with_file_fixture` when a case needs a companion file. Both checks open
 that file through the driver's Open operation.
+
+Directory LiveRead and Query cases use the same assertions on a held
+member of a disposable table. Use `with_parquet_revision_member` to name
+its relative path, or `with_resolved_parquet_revision_member` to resolve it
+from the actual Session. The test appends one byte to the held inode in
+one Open. In another Open it renames a valid Parquet file with the same
+schema and fewer rows over the member. It checks `sourceChanged` for the
+in-place change and identical evidence or a refusal without rows after
+the rename.
+
+The shared LiveRead test checks that the actual reply agrees with its
+fixture request shape. For `DocumentRowsRequestV1` it requests a one-row
+first window and empty windows at the fixture's exact end and one row
+beyond it. The header must give the expected offset and limit, the Arrow
+row count must match the header, and every reported total must agree
+with the fixture. Use `with_expected_rows` when a case has a different
+population from its primary fixture. Use `with_end_row_total` when a case
+reports an exact count after reaching the end, as DuckDB does.
 
 The shared cancellation test pauses each compiled Open after the native
 adapter returns a private Session. It cancels the running Job through the

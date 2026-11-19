@@ -89,14 +89,17 @@ pub(super) fn driver() -> Driver {
                 FixtureRequest::SessionJson(delta_footer_request),
                 delta_held_footer,
             )
-            .with_table_fixture(delta_ordinary_fixture),
+            .with_table_fixture(delta_ordinary_fixture)
+            .with_parquet_revision_member("part.parquet"),
             case(
                 "delta.preview.v1",
                 LiveRead,
                 json!({"request":{},"offset":1,"limit":3}),
                 delta_ordinary_rows,
             )
-            .with_table_fixture(delta_ordinary_fixture),
+            .with_table_fixture(delta_ordinary_fixture)
+            .with_parquet_revision_member("part.parquet")
+            .with_expected_rows(601),
             #[cfg(feature = "query")]
             case(
                 "delta.query.v1",
@@ -104,7 +107,8 @@ pub(super) fn driver() -> Driver {
                 "SELECT COUNT(*) AS n, SUM(id) AS total_id FROM data",
                 delta_ordinary_rows,
             )
-            .with_table_fixture(delta_ordinary_fixture),
+            .with_table_fixture(delta_ordinary_fixture)
+            .with_parquet_revision_member("part.parquet"),
         ],
     }
 }

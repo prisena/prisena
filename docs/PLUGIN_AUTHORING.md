@@ -144,6 +144,13 @@ the fixture outlive that callback, which opens and releases its Session.
 Each compiled plugin also gets Open cancellation and Session limit checks
 with its primary fixture.
 
+For directory LiveRead and Query cases, name the held Parquet member with
+`with_parquet_revision_member` or `with_resolved_parquet_revision_member`.
+A Rows case uses its fixture's exact population for boundary checks.
+Supply it with `with_expected_rows` when the case uses a companion with a
+different population. Use `with_end_row_total` when reaching the end of
+that fixture yields an exact total.
+
 For example, add this case to CSV's `native/host_tests/document.rs`.
 
 ```rust
