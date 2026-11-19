@@ -1,11 +1,15 @@
 //! Read-only admission and the public explanations owned by the Query planner.
 
+use std::collections::BTreeSet;
 use std::fmt::{self, Write as _};
+use std::ops::ControlFlow;
 
 use datafusion::common::{DataFusionError, TableReference};
 use datafusion::dataframe::DataFrame;
 use datafusion::execution::SessionState;
 use datafusion::prelude::{SQLOptions, SessionContext};
+use datafusion::sql::sqlparser::ast::{TableFactor, Visit, Visitor};
+use datafusion::sql::{parser::Statement, planner::object_name_to_table_reference};
 use prisena_format_plugin_contract::{
     MAX_OPERATION_DIAGNOSTIC_BYTES, OperationDiagnosticV1, OperationFailureStage,
     QueryPlanningCategory,
@@ -53,17 +57,35 @@ fn unknown_table_diagnostic(
 ) -> Option<OperationDiagnosticV1> {
     // Resolve only on a failed plan. The engine's resolver handles the actual
     // dialect, qualification, CTE scope and identifier normalization.
-    let statement = state
-        .sql_to_statement(sql, &state.config_options().sql_parser.dialect)
-        .ok()?;
+    let parser = &state.config_options().sql_parser;
+    let statement = state.sql_to_statement(sql, &parser.dialect).ok()?;
+    let mut inner = &statement;
+    while let Statement::Explain(explain) = inner {
+        inner = &explain.statement;
+    }
+    let Statement::Statement(ast) = inner else {
+        return None;
+    };
+    let mut submitted = SubmittedTables {
+        normalize: parser.enable_ident_normalization,
+        tables: BTreeSet::new(),
+        functions: BTreeSet::new(),
+    };
+    if ast.visit(&mut submitted).is_break() || submitted.tables.is_empty() {
+        return None;
+    }
     let missing = state
         .resolve_table_references(&statement)
         .ok()?
         .into_iter()
         .filter(|reference| {
-            !state
-                .schema_for_ref(reference.clone())
-                .is_ok_and(|schema| schema.table_exist(reference.table()))
+            // The resolver also reports synthetic SHOW relations and table
+            // functions. A name used in both roles is ambiguous here.
+            submitted.tables.contains(reference)
+                && !submitted.functions.contains(reference)
+                && !state
+                    .schema_for_ref(reference.clone())
+                    .is_ok_and(|schema| schema.table_exist(reference.table()))
         })
         .min_by(|left, right| table_parts(left).cmp(&table_parts(right)))?;
 
@@ -81,6 +103,30 @@ fn unknown_table_diagnostic(
     )?;
     diagnostic.truncated |= name_truncated || tables_truncated;
     Some(diagnostic)
+}
+
+struct SubmittedTables {
+    normalize: bool,
+    tables: BTreeSet<TableReference>,
+    functions: BTreeSet<TableReference>,
+}
+
+impl Visitor for SubmittedTables {
+    type Break = ();
+
+    fn pre_visit_table_factor(&mut self, factor: &TableFactor) -> ControlFlow<()> {
+        if let TableFactor::Table { name, args, .. } = factor {
+            let Ok(reference) = object_name_to_table_reference(name.clone(), self.normalize) else {
+                return ControlFlow::Break(());
+            };
+            if args.is_some() {
+                self.functions.insert(reference);
+            } else {
+                self.tables.insert(reference);
+            }
+        }
+        ControlFlow::Continue(())
+    }
 }
 
 fn table_parts(reference: &TableReference) -> [Option<&str>; 3] {

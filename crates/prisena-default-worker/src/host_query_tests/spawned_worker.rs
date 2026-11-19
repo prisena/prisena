@@ -845,6 +845,45 @@ fn spawned_worker_generates_into_the_directory_the_host_delivered() {
 }
 
 #[test]
+#[ignore = "requires the paired Worker with Parquet and Query"]
+fn spawned_worker_classifies_public_query_planning_failures() {
+    use prisena_format_plugin_contract::{
+        OperationFailureStage, OperationFailureV1, QueryPlanningCategory,
+    };
+
+    let _serial = one_spawned_worker_at_a_time();
+    let hosted = HostedPlugin::spawn("parquet");
+    let session = hosted.open_demo();
+    for (sql, category, message) in [
+        (
+            "SELECT * FROM nonexistent",
+            QueryPlanningCategory::UnknownTable,
+            "Unknown table \"nonexistent\". Tables in this Session: data, row_groups, column_chunks, pages",
+        ),
+        (
+            "DELETE FROM data",
+            QueryPlanningCategory::ReadOnlyRequired,
+            "Prisena accepts only read-only queries.",
+        ),
+    ] {
+        let job = hosted.submit_query(&session, sql);
+        let terminal = hosted.wait_terminal(&job);
+        assert_eq!(state(&terminal), JobState::Failed);
+        let failure = OperationFailureV1::from_wire(terminal.failure.as_ref().unwrap()).unwrap();
+        assert_eq!(
+            (failure.code.as_str(), failure.subject.as_str()),
+            ("queryPlanningFailed", "sql")
+        );
+        let detail = failure.diagnostic.unwrap();
+        assert_eq!(detail.stage, OperationFailureStage::Planning);
+        assert_eq!(detail.planning_category, Some(category));
+        assert_eq!(detail.message, message);
+        assert!(!detail.truncated);
+    }
+    assert!(hosted.connection.is_live());
+}
+
+#[test]
 #[ignore = "spawns the built Worker binary; run bun run worker:build first"]
 fn spawned_worker_logs_failed_jobs_and_projections_with_real_origins() {
     use std::io::Write;

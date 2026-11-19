@@ -262,9 +262,10 @@ registry, or detached window.
   repeat either. Planning guidance names only the Session's real tables
   (`data` first, followed by the overview's retained metadata tables). Raw
   diagnostics and truncation/omission markers remain secondary, verbatim
-  evidence; ADR-0164's diagnostic whitelist stays unchanged. The next
-  submission, or dismissing the alert, clears a refusal; earlier Run Tabs
-  stay retained.
+  evidence. [ADR-0295](../decisions/0295-admit-unclassified-local-development-diagnostics.md)
+  adds the unknown-table and read-only planning categories under ADR-0164.
+  The next submission or dismissal clears a refusal. Earlier Run Tabs stay
+  retained.
 - The shared Outline is a presentation-only projection of the document's
   outline within its bounds. It is collapsed by default, lists a node's
   children lazily through the node's own retained listing (at most 4,096

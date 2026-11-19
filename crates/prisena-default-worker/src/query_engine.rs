@@ -3185,6 +3185,16 @@ mod tests {
     }
 
     #[test]
+    fn a_table_function_error_is_not_an_unknown_table() {
+        let outcome = execute(
+            numbers(1),
+            "SELECT * FROM range()",
+            ExecutionRetentionLimits::managed_defaults(8),
+        );
+        assert!(matches!(outcome, Err(QueryFailure::Planning(None))));
+    }
+
+    #[test]
     fn a_long_unknown_identifier_leaves_room_for_the_registered_tables() {
         use prisena_format_plugin_contract::{
             MAX_OPERATION_DIAGNOSTIC_BYTES, QueryPlanningCategory,
