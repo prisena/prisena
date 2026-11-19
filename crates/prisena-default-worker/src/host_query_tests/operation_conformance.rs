@@ -35,6 +35,8 @@ mod cancellation;
 mod file_revision;
 #[path = "row_windows.rs"]
 mod row_windows;
+#[path = "seeded_mutation.rs"]
+mod seeded_mutation;
 #[path = "session_ownership.rs"]
 mod session_ownership;
 

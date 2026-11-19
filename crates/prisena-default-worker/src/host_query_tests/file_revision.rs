@@ -18,13 +18,13 @@ enum SessionRequest {
     Query(&'static str),
 }
 
-struct ReadCase<'a> {
+pub(super) struct ReadCase<'a> {
     operation: &'a OperationDeclarationV1,
     request: SessionRequest,
 }
 
 #[derive(Debug, PartialEq)]
-enum ReadEvidence {
+pub(super) enum ReadEvidence {
     Json(serde_json::Value),
     Arrow {
         header: serde_json::Value,
@@ -50,7 +50,11 @@ fn arrow_evidence(frame: &[u8], query: bool) -> ReadEvidence {
 }
 
 impl ReadCase<'_> {
-    fn read(&self, hosted: &HostedPlugin, session: &str) -> Result<ReadEvidence, String> {
+    pub(super) fn read(
+        &self,
+        hosted: &HostedPlugin,
+        session: &str,
+    ) -> Result<ReadEvidence, String> {
         let job = match &self.request {
             SessionRequest::LiveRead(bytes) => hosted
                 .submit_live_read(&self.operation.operation_key, session, bytes)
@@ -118,7 +122,7 @@ impl ReadCase<'_> {
     }
 }
 
-fn resolve_read_case<'a>(
+pub(super) fn resolve_read_case<'a>(
     hosted: &HostedPlugin,
     session: &str,
     open: &OpenDocumentResultV1,

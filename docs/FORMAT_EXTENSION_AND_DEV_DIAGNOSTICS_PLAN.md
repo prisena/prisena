@@ -352,6 +352,22 @@ passes across 71 test processes. The matrix took 1,561.61 seconds on the
 target warmed by the combined conformance run and the four paired
 development builds.
 
+## E4 seeded file fixtures
+
+The Host harness applies 256 deterministic append, bit-flip, truncation
+and range changes to each standalone fixture and companion. A mutant
+that opens successfully runs each of its retained projection, LiveRead
+and compiled Query cases on the attached Session. Session-dependent
+requests are resolved on the original before replay. The runner waits
+for actual Session release after settling the Jobs and checks both
+adapter completion and a deadline for every seed.
+
+No plugin waives an applicable shared check. The operation declarations
+identify the mutation boundaries. A `Directory` target is a table recipe
+and uses held-member revisions. `Control` is recognition before Open.
+`Generation` has an output destination and does not read the fixture.
+Their existing conformance checks remain.
+
 ## O2 Query Failure Origin verification
 
 [PR #1076](https://github.com/prisena/prisena/pull/1076) moves generic

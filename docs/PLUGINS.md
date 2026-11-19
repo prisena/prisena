@@ -3762,7 +3762,8 @@ session, unacknowledged results held); and `host_query_tests.rs` and the
 registered plugin test modules drive compiled adapters through the Host API
 over an in-process gRPC runtime. They exercise Open, Page detail reads, rows
 windows and Query frames, with shared fixture request coverage, source
-revisions, Rows window bounds, cancellation, ownership and Session limits.
+revisions, Rows window bounds, cancellation, Session ownership and limits,
+and standalone-file fixture mutations.
 `default-worker:check` exercises Query test controls in the combined
 development selection. Each native crate's Document pages,
 budgets and guards, and the SDK, have their own tests. The gate runs them with
@@ -3977,6 +3978,22 @@ mutant when one aborts the process:
 PRISENA_MUTATION_CASES=10000 cargo test -p prisena-parquet --lib mutation_tests
 PRISENA_MUTATION_CASES=20000 cargo test -p prisena-plugin-csv --lib mutation_tests
 ```
+
+The shared Host mutation test uses 256 seeds per standalone driver fixture,
+including any companion file. It opens each private mutant through the
+Host. Each accepted Open exercises that fixture's retained projections,
+LiveReads and compiled SQL with the bounded driver requests. A request
+that needs identifiers from an Open is resolved on the original fixture
+before replay. Successful replies are decoded and settled, and refusals
+must carry an operation failure. A watchdog gives each seed 20 seconds.
+An adapter panic, connection loss or missed deadline fails the test with
+the fixture and seed.
+
+The catalog identifies where mutation applies. A `Directory` target needs
+its consistent table recipe and has the separate held-member revision tests.
+`Control` recognition operates before a Session. `Generation` receives an
+output destination and does not read the source fixture. These operations
+keep their own conformance tests.
 
 parquet-rs and arrow-rs assert some facts of the bytes they decode instead of
 returning an error: a bit width that fits its value type, an embedded Arrow

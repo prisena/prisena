@@ -63,7 +63,7 @@ fn assert_rejects(
     assert_eq!(after.sessions, before.sessions, "{key}");
 }
 
-fn release_session(
+pub(super) fn release_session(
     hosted: &HostedPlugin,
     adapter: &PausingAdapter,
     session: &str,
@@ -74,7 +74,7 @@ fn release_session(
     released
 }
 
-fn wait_for_release(released: Receiver<()>, operation: &str) {
+pub(super) fn wait_for_release(released: Receiver<()>, operation: &str) {
     released
         .recv_timeout(Duration::from_secs(20))
         .unwrap_or_else(|error| panic!("{operation} did not release the actual Session: {error}"));
