@@ -80,7 +80,7 @@ next branch from updated `main`.
 | O1 | [#1062](https://github.com/prisena/prisena/issues/1062) Preserve eligible cause text and classify common planning failures | P0 | S0 | [Public planning diagnostics](#o1-public-planning-diagnostics) and [local Unclassified Detail](#o1-local-unclassified-query-detail) verified |
 | O2 | [#1063](https://github.com/prisena/prisena/issues/1063) Move Query Failure Origin to the engine mapping site | P0 | — | [Verified on macOS arm64](#o2-query-failure-origin-verification) |
 | O3 | [#1064](https://github.com/prisena/prisena/issues/1064) Add panic messages, Development Notes and CLI stderr inheritance | P1 | S0, O1 | [CLI stderr inheritance verified](#o3-cli-worker-stderr). Panic messages and Development Notes pending |
-| O4 | [#1065](https://github.com/prisena/prisena/issues/1065) Report CLI operation times and stages | P1 | — | Pending |
+| O4 | [#1065](https://github.com/prisena/prisena/issues/1065) Report CLI operation times and stages | P1 | — | [CLI step timing verified](#o4-cli-step-timing) |
 | O5 | [#1066](https://github.com/prisena/prisena/issues/1066) Retire `legacy` discard sites in batches | P2 | O1 | Pending |
 | O6 | [#1067](https://github.com/prisena/prisena/issues/1067) Generate a failure-code inventory and check product copy | P1 | — | Pending |
 | M0 | [#1068](https://github.com/prisena/prisena/issues/1068) Measure process memory and write ADR-0296 | P2 | — | Pending |
@@ -328,6 +328,23 @@ four native tests and the shared Worker's eleven confined tests passed.
 All 38 Worker test and Clippy selections, 3,553 workspace tests, the
 Host and CLI Clippy check with inheritance enabled, 2,538 Bun tests, the
 frontend build, wire check and cause checker also passed.
+
+## O4 CLI step timing
+
+The authoring guide's CSV command reported three timed steps on macOS arm64
+at `e0f05c770`. Open, Schema and Preview took 93,800, 1,311 and 7,585 µs in
+one run. They received 3,290, 1,825 and 1,510 private result bytes. Open
+reported Worker source, read and document times of 98, 9 and 791 µs. The
+formatter printed one line per step and indented the available Worker
+phases. The Schema projection carried its wall time and result bytes.
+[PR #1103](https://github.com/prisena/prisena/pull/1103)
+
+The duplicate-header fixture reported `csvContractViolation (header)` and
+83,036 µs of wall time, with source and read timings from the failed Job.
+A format selection refusal also carried wall time. The paired Build Identity
+was `42fbf5e6a9375ecf`. Eight CLI unit tests, five paired native tests,
+including the existing v1 assertions, and strict CLI Clippy passed. The CLI
+retains the report's 1 MiB JSON limit and observes the existing Job channel.
 
 ## Verification and risks
 

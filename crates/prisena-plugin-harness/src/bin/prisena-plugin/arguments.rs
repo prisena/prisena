@@ -11,7 +11,7 @@ Usage: prisena-plugin open <path> [--plugin <id>] [--metadata <file>]
        [--request <json>] [--page <function> <json>]
        [--rows <function> <json> <offset> <limit>] [--sql <statement>]
        [--worker <binary>] [--developer-detail] [--inherit-stderr]
-       [--timeout-ms <ms>] [--json]
+       [--timeout-ms <ms>] [--json] [--timeline]
 
 Page, rows and SQL steps execute in argument order on one Session.
 A function can be its declared Function ID or its versioned operation key.
@@ -32,6 +32,7 @@ pub struct Arguments {
     pub developer_detail: bool,
     pub inherit_stderr: bool,
     pub json: bool,
+    pub timeline: bool,
 }
 
 #[derive(Debug)]
@@ -58,6 +59,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, Stri
         developer_detail: false,
         inherit_stderr: false,
         json: false,
+        timeline: false,
     };
     let mut request_set = false;
     let mut timeout_set = false;
@@ -93,6 +95,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, Stri
             }
             Some("--inherit-stderr") if !options.inherit_stderr => options.inherit_stderr = true,
             Some("--json") if !options.json => options.json = true,
+            Some("--timeline") if !options.timeline => options.timeline = true,
             Some("--page" | "--rows" | "--sql") => {
                 if options.steps.len() == MAX_STEPS {
                     return Err(format!("at most {MAX_STEPS} Session steps are allowed"));
@@ -243,5 +246,7 @@ mod tests {
         assert!(arguments(&["open", "x", "--plugin", "Parquet"]).is_err());
         assert!(arguments(&["open", "x", "--page", "parquet.schema"]).is_err());
         assert!(arguments(&["open", "x", "--json", "--json"]).is_err());
+        assert!(arguments(&["open", "x", "--timeline", "--timeline"]).is_err());
+        assert!(arguments(&["open", "x", "--timeline"]).unwrap().timeline);
     }
 }

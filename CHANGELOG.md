@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Report each plugin CLI step's wall time, Worker timing, observed progress
+  and result bytes. Add a compact `--timeline` text report.
+
 - Specify the planned Host Storage Access Layer, private Range Channel v2
   and HDFS Connection configuration V2 for the remote storage restart.
   [Architecture](docs/ARCHITECTURE.md#storage-access-layer)

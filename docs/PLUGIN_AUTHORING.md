@@ -51,6 +51,27 @@ Its report shows a Worker epoch, a Session and three operations. Open
 returns the Document, `csv.schema` projects the inferred columns from the
 Session, and `csv.preview` reads two rows from the held descriptor.
 
+Inspect `steps[].wallMicros` for each step's CLI elapsed time and
+`steps[].encodedResultBytes` for the received private payload size. Open's
+`workerTiming` includes the Worker's source, read and document times. For
+one step per line with indented Worker phases, replace `--json` with
+`--timeline`.
+
+One macOS arm64 run reported the following timeline, in microseconds.
+
+```text
+open 86008 us  3290 result bytes  2 progress updates, 1/1
+  execution 941 us
+  open source 24 us
+  open read 9 us
+  open document 288 us
+  finalization 141 us
+page 1000 us  1825 result bytes
+rows 3822 us  1510 result bytes
+  execution 620 us
+  finalization 75 us
+```
+
 Find those pieces in this order.
 
 1. `plugins/formats/csv/plugin.json` declares the file target, extension rules,
@@ -160,7 +181,7 @@ printf 'name,name\nAda,Lovelace\n' > "$scratch/duplicate-header.csv"
 bun run plugin -- --config build-configs/csv-development.json \
   open "$scratch/duplicate-header.csv" --plugin csv --json \
   > "$scratch/open-failure.json"
-jq '.failure | {code, subject, origin, workerLog}' "$scratch/open-failure.json"
+jq '.failure | {code, subject, origin, wallMicros, workerTiming, workerLog}' "$scratch/open-failure.json"
 ```
 
 The failure code is `csvContractViolation`, with subject `header`.
