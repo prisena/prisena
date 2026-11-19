@@ -164,7 +164,7 @@ fn exported_writer_bytes_survive_source_drop_and_existing_roots_or_manifests_are
 
 #[test]
 fn non_absolute_target_is_refused_before_any_export() {
-    let original = TestDirectory::new();
+    let original = TestDirectory::new("row-export-test");
     assert_eq!(
         export_to(
             original.path(),
