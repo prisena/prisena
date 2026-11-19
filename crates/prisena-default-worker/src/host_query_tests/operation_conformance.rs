@@ -33,6 +33,8 @@ use super::*;
 mod cancellation;
 #[path = "file_revision.rs"]
 mod file_revision;
+#[path = "session_ownership.rs"]
+mod session_ownership;
 
 pub(crate) type Exercise = fn(&HostedPlugin, &str, &OperationDeclarationV1, CaseContext<'_>);
 
@@ -114,30 +116,77 @@ pub(crate) struct OperationFixture {
     key: &'static str,
     class: OperationClassV1,
     request: Option<FixtureRequest>,
-    file_fixture: Option<&'static str>,
+    companion: Option<CompanionFixture>,
     exercise: Exercise,
+}
+
+pub(crate) type WithTableFixture = fn(&mut dyn FnMut(LocalSourceSelection<'_>));
+
+#[derive(Clone, Copy)]
+enum CompanionFixture {
+    File(&'static str),
+    Table(WithTableFixture),
 }
 
 impl OperationFixture {
     /// Replay this case on a companion file when its operation needs evidence
     /// absent from the driver's primary fixture.
     pub(crate) fn with_file_fixture(mut self, source: &'static str) -> Self {
-        self.file_fixture = Some(source);
+        self.companion = Some(CompanionFixture::File(source));
         self
+    }
+
+    /// Replay this case on an owned table prepared by its existing test writer.
+    pub(crate) fn with_table_fixture(mut self, prepare: WithTableFixture) -> Self {
+        self.companion = Some(CompanionFixture::Table(prepare));
+        self
+    }
+
+    fn file_fixture(&self) -> Option<&'static str> {
+        match self.companion {
+            Some(CompanionFixture::File(source)) => Some(source),
+            _ => None,
+        }
+    }
+
+    fn with_source(
+        &self,
+        primary: LocalSourceSelection<'_>,
+        exercise: impl FnOnce(LocalSourceSelection<'_>),
+    ) {
+        match self.companion {
+            Some(CompanionFixture::File(source)) => {
+                exercise(LocalSourceSelection::StandaloneFile(&fixture(source)));
+            }
+            Some(CompanionFixture::Table(prepare)) => {
+                let mut exercise = Some(exercise);
+                prepare(&mut |source| exercise.take().expect("one table fixture")(source));
+                assert!(
+                    exercise.is_none(),
+                    "{} did not supply its table fixture",
+                    self.key
+                );
+            }
+            None => exercise(primary),
+        }
     }
 
     fn with_session(
         &self,
         hosted: &HostedPlugin,
         driver: &Driver,
+        primary: LocalSourceSelection<'_>,
         session: &str,
         open: &OpenDocumentResultV1,
         exercise: impl FnOnce(&str, &OpenDocumentResultV1),
     ) {
-        if let Some(source) = self.file_fixture {
-            let (session, open) = open_file_fixture(hosted, driver, &fixture(source));
-            exercise(&session, &open);
-            assert!(hosted.release_file(&session).unwrap());
+        if self.companion.is_some() {
+            self.with_source(primary, |source| {
+                let (session, open) = open_fixture(hosted, driver, "conformance-companion", source);
+                exercise(&session, &open);
+                assert!(hosted.release_file(&session).unwrap());
+            });
+            assert!(hosted.connection.is_live());
         } else {
             exercise(session, open);
         }
@@ -164,7 +213,7 @@ pub(crate) fn case(
         key,
         class,
         request: Some(request.into()),
-        file_fixture: None,
+        companion: None,
         exercise,
     }
 }
@@ -490,13 +539,39 @@ fn open_file_fixture(
     driver: &Driver,
     path: &std::path::Path,
 ) -> (String, OpenDocumentResultV1) {
-    HostedWorker::open_file(
+    open_fixture(
         hosted,
-        driver.open,
+        driver,
         "conformance-file-open",
-        path,
+        LocalSourceSelection::StandaloneFile(path),
+    )
+}
+
+fn open_fixture(
+    hosted: &HostedPlugin,
+    driver: &Driver,
+    request_id: &str,
+    source: LocalSourceSelection<'_>,
+) -> (String, OpenDocumentResultV1) {
+    prisena_plugin_harness::open(
+        &hosted.workbench,
+        driver.open,
+        request_id,
+        source,
         &serde_json::to_vec(&driver.open_request).unwrap(),
-        |payload| decode_fixture_open(&payload),
+        |payload| {
+            let open = decode_fixture_open(&payload)?;
+            let path = match source {
+                LocalSourceSelection::StandaloneFile(path)
+                | LocalSourceSelection::TableRoot(path)
+                | LocalSourceSelection::TableRootWithMetadata { root: path, .. } => path,
+            };
+            assert_eq!(
+                std::path::Path::new(&open.overview.source_path),
+                path.canonicalize().unwrap()
+            );
+            Ok(open)
+        },
     )
     .unwrap()
 }
@@ -522,6 +597,52 @@ fn submit_fixture_open(
         &serde_json::to_vec(&driver.open_request).unwrap(),
     )
     .unwrap()
+}
+
+fn submit_open_with_one_slot(
+    hosted: &HostedPlugin,
+    driver: &Driver,
+    request_id: &str,
+    source: LocalSourceSelection<'_>,
+) -> String {
+    let policy = FrozenHostJobPolicy::new(
+        0,
+        WorkerJobSettingsV1::default(),
+        WorkerOpenReadPolicyV1 {
+            process_sessions: 1,
+            ..WorkerOpenReadPolicyV1::default()
+        },
+    )
+    .unwrap();
+    hosted
+        .workbench
+        .accept_local_source(driver.open, request_id, source)
+        .unwrap();
+    hosted
+        .workbench
+        .submit_job(
+            driver.open,
+            &FormatJobTarget::Opening {
+                open_request_id: request_id.into(),
+            },
+            PrivateFormatPayload::new(serde_json::to_vec(&driver.open_request).unwrap()).unwrap(),
+            policy,
+        )
+        .unwrap()
+}
+
+fn claim_fixture_open(
+    hosted: &HostedPlugin,
+    driver: &Driver,
+    job: &str,
+) -> (String, OpenDocumentResultV1) {
+    let claimed = hosted
+        .claim(job, |result| decode_fixture_open(&result.private_result))
+        .unwrap_or_else(|error| panic!("{} failed to publish its fixture: {error:?}", driver.open));
+    (
+        claimed.receipt.attachment.unwrap().session_handle,
+        claimed.payload,
+    )
 }
 
 fn with_primary_source(
@@ -645,18 +766,25 @@ fn exercise_semantic_fixture(
             .iter()
             .find(|operation| operation.operation_key == case.key)
             .unwrap();
-        case.with_session(&hosted, driver, &session, &open, |session, open| {
-            (case.exercise)(
-                &hosted,
-                session,
-                operation,
-                CaseContext {
-                    driver,
-                    request: case.request.as_ref().unwrap(),
-                    open,
-                },
-            );
-        });
+        case.with_session(
+            &hosted,
+            driver,
+            selection,
+            &session,
+            &open,
+            |session, open| {
+                (case.exercise)(
+                    &hosted,
+                    session,
+                    operation,
+                    CaseContext {
+                        driver,
+                        request: case.request.as_ref().unwrap(),
+                        open,
+                    },
+                );
+            },
+        );
     }
 }
 
@@ -704,7 +832,7 @@ fn coverage_rejects_a_case_without_request_data_before_dispatch() {
             key: "lifecycle.project",
             class: OperationClassV1::RetainedProjection,
             request: None,
-            file_fixture: None,
+            companion: None,
             exercise: |_, _, _, _| panic!("coverage must precede dispatch"),
         }],
     };

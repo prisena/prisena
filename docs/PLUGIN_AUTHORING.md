@@ -137,8 +137,12 @@ against the operation's limit before calling that operation.
 
 Use `with_file_fixture` for an operation that needs a companion file, such
 as ORC's index detail fixture. The shared runner uses the case's request and
-file for semantic, revision and LiveRead cancellation checks. Each compiled
-plugin also gets an Open cancellation check with its primary fixture.
+file for semantic, revision, cancellation and ownership checks. Use
+`with_table_fixture` if an operation needs a table other than the driver's
+primary fixture. Pass the real selection to the harness callback and let
+the fixture outlive that callback, which opens and releases its Session.
+Each compiled plugin also gets Open cancellation and Session limit checks
+with its primary fixture.
 
 For example, add this case to CSV's `native/host_tests/document.rs`.
 

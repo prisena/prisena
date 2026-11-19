@@ -3393,8 +3393,11 @@ Session. Session-derived work always resolves through the Session's producer
 and epoch, never the new-request default. The Workbench releases a Session
 once, when the last File or Run Tab referencing it closes
 (`close_format_session`); the Host drops the handle and releases in the
-background, and slow release never kills a shared Worker. Epoch loss marks
-every matching Session lost: pending reads are rejected, delivered pages,
+background, and slow release never kills a shared Worker. A read, Query or
+retained projection using a released handle or a handle owned by another
+Window fails at the Host with `ownerMismatch` and subject `session-handle`.
+An Open that cannot admit another Session fails with `workerSessionLimit`.
+Epoch loss marks every matching Session lost: pending reads are rejected, delivered pages,
 windows and Runs stay as labelled last-delivered evidence, reports become
 `lastReported`. Explicit Reopen and Open Latest install the retained source
 under a new Opening (`reopen_session_source`) and create a fresh Session in
@@ -3813,11 +3816,22 @@ The shared cancellation test pauses each compiled Open after the native
 adapter returns a private Session. It cancels the running Job through the
 Host, checks that no Session attaches or result becomes available, observes
 the Worker's release of the unpublished Session, and opens the same source
-with a one-Session policy to verify that the slot was returned. For
-standalone files it also cancels each LiveRead before the adapter reads,
-checks that no result becomes available, and reruns the case on its owning
-Session. Both checks require the adapter to observe the Job's cancellation
-token. Companion files use the same driver selection as the semantic test.
+with a one-Session policy to verify that the slot was returned. It cancels
+each compiled LiveRead before the adapter reads, checks that no result
+becomes available, and reruns the case on its owning Session. Both checks
+require the adapter to observe the Job's cancellation token.
+
+The shared ownership test resolves each LiveRead, Query and retained
+projection using its actual Open, then tries the request from another
+Window and from the original Window after the Session is released. Both
+calls must fail before dispatch. A separate Open test fills a one-Session
+policy, checks refusal of the next Open, and reopens after the real Worker
+release.
+
+Use `with_table_fixture` when a table's primary Open lacks the evidence a
+case needs. Supply the existing fixture writer and keep its directory alive
+until the harness has released the Session. This lets the semantic,
+cancellation and ownership tests use the same valid table and request.
 
 The explicit support imports are under
 `crate::host_query_tests::plugin_test_support`. They supply assembled

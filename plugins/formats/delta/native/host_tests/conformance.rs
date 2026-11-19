@@ -4,12 +4,13 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use datafusion::arrow::array::Int64Array;
+use prisena_core::LocalSourceSelection;
 use prisena_format_plugin_contract::{OperationClassV1, OperationDeclarationV1};
 use prisena_model::document::{Block, OpenDocumentResultV1, Value};
 use prisena_plugin_harness::decode_frame;
 use serde_json::json;
 
-use super::fixtures::{FIXTURE_NAME, Source, open_table};
+use super::fixtures::{FIXTURE_NAME, Source};
 use super::{ordinary_fixture, row_source_tests};
 #[cfg(feature = "query")]
 use crate::host_query_tests::plugin_test_support::rows;
@@ -87,59 +88,61 @@ pub(super) fn driver() -> Driver {
                 LiveRead,
                 FixtureRequest::SessionJson(delta_footer_request),
                 delta_held_footer,
-            ),
+            )
+            .with_table_fixture(delta_ordinary_fixture),
             case(
                 "delta.preview.v1",
                 LiveRead,
                 json!({"request":{},"offset":1,"limit":3}),
                 delta_ordinary_rows,
-            ),
+            )
+            .with_table_fixture(delta_ordinary_fixture),
             #[cfg(feature = "query")]
             case(
                 "delta.query.v1",
                 OperationClassV1::EngineExecution,
                 "SELECT COUNT(*) AS n, SUM(id) AS total_id FROM data",
                 delta_ordinary_rows,
-            ),
+            )
+            .with_table_fixture(delta_ordinary_fixture),
         ],
     }
-}
-
-fn write_ordinary_conformance(root: &Path) {
-    ordinary_fixture::fixture(root, "normal");
 }
 
 fn ordinary_source_descriptors(root: &Path) -> usize {
     row_source_tests::source_descriptor_count::<64>(root)
 }
 
+fn delta_ordinary_fixture(exercise: &mut dyn FnMut(LocalSourceSelection<'_>)) {
+    // The driver's initial metadata fixture intentionally refuses rows.
+    let source = Source::new();
+    let root = source.root.join("ordinary-conformance");
+    ordinary_fixture::fixture(&root, "normal");
+    let root = root.canonicalize().unwrap();
+    exercise(LocalSourceSelection::TableRoot(&root));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while ordinary_source_descriptors(&root) != 0 && Instant::now() < deadline {
+        std::thread::yield_now();
+    }
+    assert_eq!(ordinary_source_descriptors(&root), 0);
+}
+
 fn delta_ordinary_rows(
     hosted: &HostedPlugin,
-    _: &str,
+    session: &str,
     operation: &OperationDeclarationV1,
     case: CaseContext<'_>,
 ) {
     use datafusion::arrow::array::StringArray;
 
-    // Existing metadata fixture intentionally refuses rows. Reuse the exact
-    // ordinary-success writer fixture through a fresh real Open on this Host.
-    let source = Source::new();
-    let root = source.root.join("ordinary-conformance");
-    write_ordinary_conformance(&root);
-    let root = root.canonicalize().unwrap();
-    let request = format!("conformance-{}", operation.function_id.replace('.', "-"));
-    let (session, bytes) = open_table(hosted, &root, &request, b"{}").unwrap();
-    let open: OpenDocumentResultV1 = serde_json::from_slice(&bytes).unwrap();
-    open.validate().unwrap();
-    assert_eq!(open.overview.source_path, root.display().to_string());
     assert_eq!(
-        open.overview.query_columns,
+        case.open.overview.query_columns,
         ["id", "label", "payload", "enabled", "narrow", "region"]
     );
     match operation.function_id.as_str() {
         "delta.preview" => {
             let frame = hosted
-                .live_read(&operation.operation_key, &session, case.request.json())
+                .live_read(&operation.operation_key, session, case.request.json())
                 .unwrap();
             let (header, schema, batches) = decode_frame(&frame);
             assert_eq!(header["schemaVersion"], "prisena-document-rows-v1");
@@ -169,7 +172,7 @@ fn delta_ordinary_rows(
         #[cfg(feature = "query")]
         "delta.query" => {
             let result =
-                hosted.claim_function_query(&operation.function_id, &session, case.request.sql());
+                hosted.claim_function_query(&operation.function_id, session, case.request.sql());
             let (header, _, batches) = decode_frame(&result.frame);
             assert_eq!(header["tables"], json!(["data"]));
             assert_eq!(rows(&batches), 1);
@@ -188,18 +191,6 @@ fn delta_ordinary_rows(
         }
         other => panic!("unexpected ordinary Delta conformance {other}"),
     }
-    assert!(
-        hosted
-            .workbench
-            .release_session_reference(&session, prisena_core::SessionReferenceKind::File)
-            .unwrap()
-    );
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while ordinary_source_descriptors(&root) != 0 && Instant::now() < deadline {
-        std::thread::yield_now();
-    }
-    assert_eq!(ordinary_source_descriptors(&root), 0);
-    assert!(hosted.connection.is_live());
 }
 fn delta_footer_request(_: &HostedPlugin, _: &str, open: &OpenDocumentResultV1) -> ResolvedJson {
     json!({"activeFile":0,"section":"file","offset":0,
@@ -209,22 +200,12 @@ fn delta_footer_request(_: &HostedPlugin, _: &str, open: &OpenDocumentResultV1) 
 
 fn delta_held_footer(
     hosted: &HostedPlugin,
-    _: &str,
+    session: &str,
     operation: &OperationDeclarationV1,
     case: CaseContext<'_>,
 ) {
-    // The original metadata fixture intentionally does not hold a row member.
-    // Reuse the same real ordinary writer, not a new source or provider facade.
-    let source = Source::new();
-    let root = source.root.join("held-footer-conformance");
-    write_ordinary_conformance(&root);
-    let root = root.canonicalize().unwrap();
-    let (session, bytes) =
-        open_table(hosted, &root, "conformance-delta-held-footer", b"{}").unwrap();
-    let open: OpenDocumentResultV1 = serde_json::from_slice(&bytes).unwrap();
-    open.validate().unwrap();
     // Admitted rows are the landing page's first read and its Rows block.
-    let landing = &open.document.pages[0];
+    let landing = &case.open.document.pages[0];
     assert!(
         landing
             .actions
@@ -240,10 +221,10 @@ fn delta_held_footer(
     );
     let result = page(
         hosted,
-        &session,
+        session,
         operation,
         case.request
-            .resolve_json(hosted, &session, &open, operation)
+            .resolve_json(hosted, session, case.open, operation)
             .body,
         "delta-held-data-0-file-rg-4294967295-col-4294967295-window-0",
     );
@@ -267,18 +248,6 @@ fn delta_held_footer(
     assert!(matches!(value("Statistics"), Value::Absent { .. }));
     assert!(matches!(value("Metadata bytes read"), Value::Bytes { value, .. } if *value > 0));
     assert_eq!(value("Data bytes read"), &Value::bytes(0));
-    assert!(
-        hosted
-            .workbench
-            .release_session_reference(&session, prisena_core::SessionReferenceKind::File,)
-            .unwrap()
-    );
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while ordinary_source_descriptors(&root) != 0 && Instant::now() < deadline {
-        std::thread::yield_now();
-    }
-    assert_eq!(ordinary_source_descriptors(&root), 0);
-    assert!(hosted.connection.is_live());
 }
 fn delta_actions(
     hosted: &HostedPlugin,

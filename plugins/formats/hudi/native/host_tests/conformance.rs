@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use datafusion::arrow::array::{Array, StringArray};
 use prisena_format_plugin_contract::{OperationClassV1, OperationDeclarationV1};
 use prisena_model::document::{Block, DocumentRowsHeaderV1, OpenDocumentResultV1, Value};
@@ -10,7 +12,7 @@ use crate::host_query_tests::plugin_test_support::{
     CaseContext, Driver, FixtureRequest, HostedPlugin, ResolvedJson, case, page, read, rows,
 };
 
-use super::cow_fixture::{HUDI_SELECTED, HudiFixture, hudi_footers, hudi_open, hudi_selected_rows};
+use super::cow_fixture::{HUDI_SELECTED, hudi_footers, hudi_selected_rows_at};
 
 pub(crate) fn driver() -> Driver {
     use OperationClassV1::LiveRead;
@@ -59,22 +61,19 @@ fn hudi_footer_request(_: &HostedPlugin, _: &str, open: &OpenDocumentResultV1) -
     }
 }
 
-/// A held base file's footer, from the recipe's link. The Document is the
-/// Open's own, so a fresh Open of the same composed table supplies it.
+/// A held base file's footer from the owning Open's recipe link.
 fn hudi_held_footer(
     hosted: &HostedPlugin,
-    _: &str,
+    session: &str,
     operation: &OperationDeclarationV1,
     case: CaseContext<'_>,
 ) {
-    let fixture = HudiFixture::new();
-    let (session, open) = hudi_open(hosted, &fixture, "conformance-hudi-held-footer");
     let request = case
         .request
-        .resolve_json(hosted, &session, &open, operation);
+        .resolve_json(hosted, session, case.open, operation);
     let result = page(
         hosted,
-        &session,
+        session,
         operation,
         request.body,
         request.page_id.as_deref().unwrap(),
@@ -93,15 +92,14 @@ fn hudi_held_footer(
             })
             .unwrap()
     };
-    assert_eq!(value("Rows"), &Value::count(hudi_selected_rows(&fixture)));
+    assert_eq!(
+        value("Rows"),
+        &Value::count(hudi_selected_rows_at(Path::new(
+            &case.open.overview.source_path
+        )))
+    );
     assert!(matches!(value("Metadata bytes read"), Value::Bytes { value, .. } if *value > 0));
     assert_eq!(value("Data bytes read"), &Value::bytes(0));
-    assert!(
-        hosted
-            .workbench
-            .release_session_reference(&session, prisena_core::SessionReferenceKind::File)
-            .unwrap()
-    );
 }
 
 fn hudi_rows(

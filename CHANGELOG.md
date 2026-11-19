@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Extend shared conformance to directory LiveRead cancellation, Session
+  ownership across Windows, and recovery after reaching the Session limit.
+
 - Check canceled Open publication and standalone-file LiveRead through the
   shared Host conformance harness.
 
