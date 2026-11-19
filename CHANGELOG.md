@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Record the format extension plan, review baseline and development
+  diagnostics policy in [ADR-0295](docs/decisions/0295-admit-unclassified-local-development-diagnostics.md).
+
 - Add a Format Plugin authoring walkthrough and route format evidence to
   the owning plans.
 

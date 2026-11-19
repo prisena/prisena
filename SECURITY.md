@@ -323,6 +323,24 @@ metadata and the known Window's accepted Job or Session; the native
 save action exports a single bounded attempt. The Worker's standard streams
 stay on `/dev/null`.
 
+[ADR-0295](docs/decisions/0295-admit-unclassified-local-development-diagnostics.md)
+accepts future local-development disclosure of Unclassified Detail and
+Development Notes. Error and panic text can contain source values, paths or
+SQL contributed by an inspected file or dependency. The Worker feature,
+development selection, local-only admitted catalog and positively known
+local or source-free operation must all authorize disclosure. Bounded
+escaping limits text size and control effects. Window/attempt ownership and
+explicit user export govern retention and disclosure. Provider and credential
+errors, product logs, automatic files and performance captures exclude this
+content.
+
+ADR-0295 also accepts explicit harness-only stderr inheritance. Raw stderr
+can carry source data and can block on the caller's destination. The CLI
+caller owns that destination and the launched Worker inherits blocking fd 2.
+Application launch keeps its closed standard streams and has no path to the
+inheritance option. See the [follow-up plan](docs/FORMAT_EXTENSION_AND_DEV_DIAGNOSTICS_PLAN.md)
+for implementation and verification status.
+
 The Host checks native Window ownership, exact epochs and bounded results. It
 does not independently audit Worker retention or enforce a cross-Worker
 structure-account ledger. Reported retained use is not RSS or verified total

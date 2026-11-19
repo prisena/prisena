@@ -470,6 +470,14 @@ _Avoid_: data-source Connection, Inspection Target, Credential Generation, clust
 The native execution owner of a Format Plugin's Inspection Sessions and declared operations across the application's Windows. Its current epoch scopes its Sessions, jobs and handles; sharing this owner does not merge the Windows' separate Session ownership or source authority.
 _Avoid_: Per-Window worker, Per-Session process, plugin sandbox, host-owned Session arena
 
+**Plugin Scaffold**:
+The minimal runnable Format Plugin and development selection produced from a format identifier.
+_Avoid_: starter template alone, runtime plugin loader
+
+**Extension Probe**:
+The build gate that adds a scaffolded Format Plugin in isolation and verifies that it works without handwritten changes to shared files.
+_Avoid_: format recognition probe, test-only plugin declaration
+
 **Worker Job**:
 One epoch-scoped operation accepted by a Format Worker for a Window owner and, where applicable, an Inspection Session, with a frozen Job Policy Snapshot and an execution lifetime independent of its RPCs. Open, Query, Generate, Preview and Introspect use queued, credential-wait, running, canceling and immutable terminal states; retained zero-I/O projections are separate.
 _Avoid_: RPC lifetime, host request, Execution Run, synchronous structure page
@@ -486,6 +494,10 @@ _Avoid_: Credential Generation, mutable settings lookup, whole application setti
 A group of accepted Queries sharing one effective per-plugin Worker resource policy, distinct from later target policies and retained completed results.
 _Avoid_: process RSS budget, shared executor, settings revision, result pool
 
+**Worker Memory Ceiling**:
+A process-scoped memory policy for a development Format Worker. Its hard stop ends the Worker Epoch and all Sessions it owns.
+_Avoid_: per-Job budget, result pool, single native allocation limit
+
 **Query Execution Units**:
 The per-plugin Worker scheduling measure assigned to a Query from its frozen executor setting. It expresses scheduling occupancy rather than CPU time or total process threads.
 _Avoid_: CPU quota, process thread limit, DataFusion partitions
@@ -501,6 +513,14 @@ _Avoid_: root cause, source data offset, stack trace
 **Developer Detail**:
 Optional bounded failure text selected by a producer for local development, with its own truncation or omission information.
 _Avoid_: Operation Diagnostic, complete error chain, public failure message
+
+**Unclassified Detail**:
+Labelled Developer Detail derived from an underlying error or panic message under positively known local development authority.
+_Avoid_: public diagnostic, classified cause, raw panic payload
+
+**Development Note**:
+A bounded first-party Worker Log observation for a known local development scope, with best-effort delivery.
+_Avoid_: stderr, telemetry, Job Event, performance record
 
 **Worker Log**:
 The Host's bounded local record of a Format Worker's lifecycle observations and associated failure reports, separated by launch attempt or Worker Epoch.

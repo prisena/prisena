@@ -7,6 +7,10 @@ historical scope on `remote-storage-development`.
 [ADR-0294](docs/decisions/0294-own-local-worker-failure-diagnostics.md) selects
 local Worker failure diagnostics. Track delivery and evidence in the
 [diagnosability and plugin autonomy plan](docs/DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md).
+[ADR-0295](docs/decisions/0295-admit-unclassified-local-development-diagnostics.md)
+refines local development disclosure and adds two public Query planning
+diagnostics. See the [format extension and development diagnostics
+plan](docs/FORMAT_EXTENSION_AND_DEV_DIAGNOSTICS_PLAN.md) for delivery status.
 
 Start with the current contract for the area being changed, then read the
 retained decisions that explain its constraints. Historical implementation

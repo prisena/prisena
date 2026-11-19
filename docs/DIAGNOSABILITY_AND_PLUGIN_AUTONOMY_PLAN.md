@@ -58,7 +58,7 @@ an operation failed.
 | D4 | One unpublished harness receives the real validated catalog and runtime adapter, or starts the built artifact through supervision. The assembly and shared Query service stay in the Worker. This prevents duplicated protocol wiring and avoids a dependency on `prisena-default-worker` in the harness. | Selected in D0 for B1 |
 | D5 | Place format-owned Host-path tests in `plugins/formats/<id>/native/host_tests/`. The generated registration keeps composition tests as feature-gated Worker unit tests. The spawned harness also gives a plugin a way to exercise its built Worker from an independent test. | Selected in D0 for B3 |
 | D6 | Retain `host_query_tests/snapshot_candidate/` in place as shared Worker tests. Preserve the actual Host context, source and account probes and the cross-format allocation tracer. | Retained for [#1007](https://github.com/prisena/prisena/issues/1007). [B3g](#b3g-snapshot-test-ownership) |
-| D7 | Determine whether a development profile may use coarser resource accounting. C2a identifies the guarantees the pilot would change. | Pending. The [C2a audit](research/table-development-accounting-tiers-20261118.md) recommends keeping current guarantees |
+| D7 | Determine whether a development profile may use coarser resource accounting. C2a identifies the guarantees the pilot would change. | Direction accepted in the [follow-up plan](FORMAT_EXTENSION_AND_DEV_DIAGNOSTICS_PLAN.md#decisions). ADR-0296 and the pilot evidence are pending |
 | D8 | Split the largest shared files once the paused branch has a reconciliation plan. | Deferred in [#1016](https://github.com/prisena/prisena/issues/1016) |
 
 ## Target state
@@ -125,7 +125,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | B4b | Development Worker restart with the same admitted catalog | Host lifecycle | A5, B2 | Complete. Confined and paired App Retry verified |
 | C1 | SDK operation scopes, adopted by CSV and Parquet | SDK interface | A6, B3 through Parquet, B4a | Complete. Four Open adopters and scoped fence checks |
 | C2a | Study the trade-offs of resource accounting tiers | documents | — | audit and pilot criteria recorded |
-| C2b | One Delta retained projection pilot | to be decided | C2a, D7 | deferred |
+| C2b | One Delta retained projection pilot | to be decided | C2a, D7 | Superseded by M3 in the [follow-up plan](FORMAT_EXTENSION_AND_DEV_DIAGNOSTICS_PLAN.md#delivery-stages) |
 | C3 | Author guide and contract links | documents | A6, B4b, C1 | Complete. Guide and clean-checkout examples verified |
 | C4 | Split `job.rs`, `prisena-core/src/host.rs` and `operation.rs` | none | D8 | deferred |
 
@@ -1533,7 +1533,8 @@ per-allocation guarantee and moving equivalent mechanics into the SDK
 where their ownership and failure order can be proved. The proposed
 `delta.cdf.v1` experiment has a separate model and encoded-output budget,
 allocation-refusal, cancellation, concurrent admission and last-Drop
-checks, and rollback criteria. D7 remains pending.
+checks, and rollback criteria. The [follow-up plan](FORMAT_EXTENSION_AND_DEV_DIAGNOSTICS_PLAN.md#delivery-stages)
+owns the successor experiment and limits.
 [Resource accounting audit](research/table-development-accounting-tiers-20261118.md)
 
 ### C3: guides

@@ -1,0 +1,156 @@
+# Format extension and development diagnostics plan
+
+The owner accepted this direction on 2026-11-19. The [decision map and its
+child issues](https://github.com/prisena/prisena/issues/1052) define the work
+packages, dependencies and acceptance criteria. This ledger records their
+delivery and verification on `main`. It follows the [diagnosability and
+plugin autonomy plan](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md).
+
+## Review baseline
+
+The review ran on macOS 27 at [01d6a9f8b](https://github.com/prisena/prisena/commit/01d6a9f8b3e3fdde82921953fe0ac9d3983a7e42).
+It started with an empty Cargo `target/` and used the [authoring guide's
+CSV example](PLUGIN_AUTHORING.md#follow-a-csv-open). The figures below are
+historical measurements of that checkout. Native Workbench acceptance is a
+separate step governed by [Local Acceptance](LOCAL_ACCEPTANCE.md).
+
+| Check | Observation |
+| --- | --- |
+| Cold CSV Open, Schema and Preview through the CLI | Passed in 247 s. Cargo ran 379 crate compilations and `target/` reached 7.0 GB. |
+| First CSV Host-path test | Took another 190 s. `target/` reached 13 GB. Cargo compiled the four table plugins, `deltalake-core` and `iceberg`. |
+| DataFusion artifacts | Three builds across the Worker, CLI and test invocations. The CLI added Tokio `signal`. The test graph added `signal`, `process` and `parking_lot`, and enabled Parquet `encryption`. |
+| Adapter rerun after touching the file | 5.5–7.6 s for the CLI or Host test. |
+| Duplicate CSV header | `csvContractViolation` with subject `header`, an observed origin, cause text and three Worker Log records. |
+| SQL syntax error or unknown column | Public diagnostic text from the typed producer. |
+| Unknown table or write statement | `queryPlanningFailed` with subject `sql` and no explanation. |
+| Invalid regular expression | `queryExecutionFailed` with subject `datafusion` and no explanation. |
+| Invalid cast or division by zero | Fixed text. The Failure Origin pointed to the plugin guard's forwarding site. |
+| CLI report | Operation results with no timings. |
+
+Six shared locations have per-format lists or registration: the Worker
+manifest, workspace leaf membership, build configs, frontend bundle checks,
+Browser Mock recording and icon/token bindings. A new format also touched
+eleven shared documents in the DuckDB change. The scoped gate rejects
+manifest, declaration and generated-file changes. Adding a tenth plugin
+requires 42 Worker selections under the full gate.
+
+CSV, the smallest real plugin, has 1,046 lines of production adapter code,
+1,082 lines in its leaf and 758 lines of Host tests. All nine plugins handwrite
+Query guards and Session stores. Four use the SDK Open scope and one uses
+the LiveRead scope. Host-level source-mutation rejection is missing for
+Avro, ORC and DuckDB, and cancellation coverage is missing for Avro and ORC.
+
+Around 55 of roughly 960 failure construction sites attached text. The
+separate [cause ledger](../tools/failure-causes/baseline.tsv) contained 1,092
+`legacy` discard sites, with 708 in table plugins. The four table plugins
+span about 25,000–39,000 lines each including tests. The [C2a
+audit](research/table-development-accounting-tiers-20261118.md) distinguishes
+their per-allocation guarantees from process heap, footprint and thread use.
+
+## Decisions
+
+| Decision | Direction | Status |
+| --- | --- | --- |
+| D7 | Pilot a development-only Worker Memory Ceiling. Combine a Worker allocator hard limit, Host footprint watchdog and SDK soft checkpoints. Test Delta `delta.cdf.v1` before deciding whether to migrate other table profiles. | Direction accepted. M0 measures limits and records failure semantics and superseded clauses in ADR-0296. Retain all prepayment until that ADR is accepted. |
+| D8 | Split the largest shared files. | Deferred in [#1016](https://github.com/prisena/prisena/issues/1016). |
+| D9 | Admit bounded, labelled Unclassified Detail for eligible local development failures and panics. | Accepted in [ADR-0295](decisions/0295-admit-unclassified-local-development-diagnostics.md). O1 and O3 deliver it. |
+| D10 | Carry first-party Development Notes on the diagnostic channel. Allow explicit stderr inheritance in the harness CLI. | Accepted in ADR-0295. O3 delivers it. |
+| D11 | Add first-party public planning diagnostics for unknown tables and rejected statement types. | Accepted in ADR-0295 under the revisit clause of [ADR-0164](decisions/0164-preserve-bounded-operation-diagnostics.md). O1 delivers it. |
+| D12 | Generate or derive per-format registration from declarations. Allow a format's leaf code in its own directory. | Tooling convention. E2a records the resulting workflow in Build and Plugins. |
+| D13 | Generate the failure-code inventory and check product copy coverage. Use the existing string codes on the wire. | Tooling convention. O6 delivers it. |
+
+## Delivery stages
+
+Land one PR at a time in prerequisite order. Update the delivery row with
+the scope and evidence from each PR. Split multi-plugin work by plugin.
+Clear the merged branch and its disposable Cargo output before taking the
+next branch from updated `main`.
+
+| Stage | Issue and deliverable | Priority | Prerequisites | Status |
+| --- | --- | --- | --- | --- |
+| S0 | [#1053](https://github.com/prisena/prisena/issues/1053) Record ADR-0295, the plan and review baseline | P0 | — | Decision and baseline recorded here |
+| E1 | [#1054](https://github.com/prisena/prisena/issues/1054) Isolate selected builds and unify engine features | P0 | — | Pending |
+| E2a | [#1055](https://github.com/prisena/prisena/issues/1055) Generate or derive per-format registration | P1 | E1 | Pending |
+| E4 | [#1056](https://github.com/prisena/prisena/issues/1056) Add common conformance by operation class | P1 | E1 | Pending |
+| E2b | [#1057](https://github.com/prisena/prisena/issues/1057) Move Browser Mock recording to plugins and provide a default recorder | P1 | E2a, E4 | Pending |
+| E3a | [#1058](https://github.com/prisena/prisena/issues/1058) Establish the SDK single-file defaults with CSV | P1 | E1 | Pending |
+| E3b | [#1059](https://github.com/prisena/prisena/issues/1059) Adopt defaults in Avro and ORC, and applicable parts in Parquet and DuckDB | P1 | E3a | Pending |
+| E2c | [#1060](https://github.com/prisena/prisena/issues/1060) Add `bun run plugin:new` | P1 | E2a, E2b, E3a | Pending |
+| E2d | [#1061](https://github.com/prisena/prisena/issues/1061) Add the Extension Probe and gate for new plugins | P1 | E2c | Pending |
+| O1 | [#1062](https://github.com/prisena/prisena/issues/1062) Preserve eligible cause text and classify common planning failures | P0 | S0 | Pending |
+| O2 | [#1063](https://github.com/prisena/prisena/issues/1063) Move Query Failure Origin to the engine mapping site | P0 | — | Pending |
+| O3 | [#1064](https://github.com/prisena/prisena/issues/1064) Add panic messages, Development Notes and CLI stderr inheritance | P1 | S0, O1 | Pending |
+| O4 | [#1065](https://github.com/prisena/prisena/issues/1065) Report CLI operation times and stages | P1 | — | Pending |
+| O5 | [#1066](https://github.com/prisena/prisena/issues/1066) Retire `legacy` discard sites in batches | P2 | O1 | Pending |
+| O6 | [#1067](https://github.com/prisena/prisena/issues/1067) Generate a failure-code inventory and check product copy | P1 | — | Pending |
+| M0 | [#1068](https://github.com/prisena/prisena/issues/1068) Measure process memory and write ADR-0296 | P2 | — | Pending |
+| M1 | [#1069](https://github.com/prisena/prisena/issues/1069) Add the hard limit, Host watchdog and `workerMemoryLimit` failure | P2 | M0 | Pending ADR acceptance |
+| M2 | [#1070](https://github.com/prisena/prisena/issues/1070) Add the SDK soft checkpoint | P2 | M1 | Pending |
+| M3 | [#1071](https://github.com/prisena/prisena/issues/1071) Pilot the ceiling on Delta `delta.cdf.v1` | P2 | M1, M2 | Pending |
+| M4 | [#1072](https://github.com/prisena/prisena/issues/1072) Migrate eligible table profiles one plugin at a time | P3 | M3 go decision | Pending |
+| K1 | [#1073](https://github.com/prisena/prisena/issues/1073) Move acceptance ledgers to format guides and generate the format list | P2 | E2a | Pending |
+
+## Measures
+
+| Measure | Review baseline | Target |
+| --- | --- | --- |
+| Handwritten shared changes for one new format | Six kinds of registration/build changes plus shared docs | Zero. The Extension Probe checks generated outputs and permits the resolved lockfile update. |
+| First Open from a scaffold | No scaffold | Three commands from a clean checkout. |
+| CSV production adapter | 1,046 lines | At most 600 lines. Preserve Browser Mock payload bytes for CSV, Avro and ORC apart from timing fields. |
+| Cold CSV guide command | 247 s and 7.0 GB | One engine build across the Worker, CLI and Host test. E1 records the new time, size and crate counts. |
+| First CSV Host test | 190 s extra and four table plugins compiled | No table plugin compilation or engine rebuild. |
+| New plugin's first gate | 42 selections at ten plugins | At most five selections. |
+| Common mutation and cancellation checks | Gaps in Avro, ORC and DuckDB | Nine plugins covered by operation class. Give each exception a name and reason. |
+| `legacy` causes | 1,092 | Roughly 700 table-format sites after the second batch, then zero. Use `classification`, `cancellation` and `funded-static` for permitted discards. |
+| Query and panic evidence | Missing common planning/execution causes, forwarded Origin and location-only panic | First-party planning messages in every selection. Correctly attributed failures and labelled engine/panic text in eligible CLI and Workbench development runs. |
+| Worker development output | No Notes or inherited stderr | Development Notes in CLI and Workbench, explicit stderr inheritance in the CLI, per-operation and stage timings in the CLI. |
+| Failure-code copy | About 230 code literals overall, six codes with UI copy | 100% coverage of the inventory for the default product selection, with a drift check. |
+| Table resource limits | Per-allocation prepayment | Measured limits in ADR-0296 and a recorded go or no-go on the Delta pilot. Keep strict accounting when the pilot fails its criteria. |
+| Contract documentation | About 4,330 lines in Plugins and 5,110 in Architecture | At most 2,000 and 3,500 lines respectively. A new format requires zero changes to shared handwritten documentation. |
+
+## Verification and risks
+
+- Compare the test inventory across E1 for each selection. Require an explicit
+  compile error when a selected plugin's Host tests need test support.
+  Exercise the graph check with an unconditional table dev dependency and
+  record the cold run in a disposable `CARGO_TARGET_DIR`.
+- Run format, applicable unit tests and Clippy for Rust changes. Run the
+  locked workspace tests and all-target Clippy at stage integration as
+  applicable. Shared plugin composition changes use `bun run
+  default-worker:check`, `bun run format-host:check`, `bun run
+  format-plugins:check` and affected source/cohort checks. Run `bun run
+  failure-causes:check` when changing failure producers and ledgers.
+- Run `bun run build`, `bun test tests` and `bun run wire:check` on bridge and
+  frontend changes. Verify matching Host and Worker artifacts in the
+  `spawned_worker` tests for lifecycle or protocol changes. Record native App
+  acceptance for bridge and cross-stack behavior and Browser Mock evidence
+  for presentation.
+- Preserve original payments and allocation checks in O1 and O5. Keep
+  Development Notes on a finite nonwaiting channel and inherited CLI stderr
+  blocking. An application launch uses closed standard streams. The Worker
+  uses first-party producers and keeps Delta constructor diagnostics free of
+  tracing subscribers.
+- A Worker hard stop invalidates all its Window-owned Sessions. The Rust
+  allocator cannot account for C/C++ memory. M0 must measure native
+  footprint and assess the limits of watchdog sampling. Scope the production
+  allocator to the Worker binary and retain the existing test allocators.
+- Each accounting change needs source-bound confined and native verification
+  in the affected format's plan. Require the Delta go decision before M4.
+- Generated registration and shared recorder changes can affect the paused
+  branch's eventual reconciliation. Keep each diff focused. Run the Extension
+  Probe in an isolated checkout with a disposable target directory it owns.
+
+## Scope boundaries
+
+Keep the [local filesystem scope of `main`](decisions/0293-maintain-local-filesystem-on-main.md)
+and [single-binary plugin composition](decisions/0155-simplify-to-one-format-generic-plugin-path.md).
+Each plugin's confined Worker process keeps its source and Revision fences,
+ordered Job channel, claim and acknowledgement, and account and Drop order.
+The Host stays engine-free and admits a paired Build Identity. Performance
+capture stays data-free. Parquet remains the only product format and keeps
+its existing accounting guarantees.
+
+Out of scope are runtime or third-party plugin loading, declarative binary
+format descriptions, changes to the Inspection Document, Query or Generate
+contracts beyond the diagnostic additions, expanded Tauri or SQL authority,
+remote sources, telemetry or uploads, and the deferred shared file split.
