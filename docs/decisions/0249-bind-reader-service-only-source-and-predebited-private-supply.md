@@ -1,5 +1,7 @@
 # ADR-0249: Bind Reader service-only source and predebited private supply
 
+> **Superseded, 2026-11-19:** [ADR-0298](0298-read-remote-sources-through-a-host-storage-access-layer.md) replaces the Reader role this record serves, and [ADR-0299](0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md) replaces its predebited accounting with operation envelopes and process limits. Kept as history. Decided on 2026-11-19: the owner set the direction and accepted the restart plan's listed items through the reply "全部按推荐" without item-by-item review. Not implemented. The body below is unchanged.
+
 - **Date:** 2026-11-02
 - **Status:** Accepted by the coordinator under the owner's 2026-10-31 standing delegation and 2026-11-02 instruction “还差什么，都统一做完吧”. This selects the cross-module HD-12 implementation boundary; it is not native acceptance or completed HD-13 Host orchestration.
 - **Refines:** [ADR-0228](0228-isolate-hdfs-credentials-in-a-job-reader-role.md), [ADR-0245](0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md) D-H2. Existing bodies remain unchanged. [HDFS Reader](../HDFS_READER.md) owns current implementation and remaining gates.

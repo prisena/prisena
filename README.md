@@ -321,6 +321,8 @@ cargo run -p prisena-parquet --locked --example generate_demo_parquet -- \
 The Explorer uses the bounded Storage Browser for directories selected through
 the macOS filesystem picker. The paused S3, HDFS, SFTP and FTPS implementations
 live on `remote-storage-development`. [ADR-0293](docs/decisions/0293-maintain-local-filesystem-on-main.md)
+Their restart on `main` is decided and not implemented; see the
+[restart plan](docs/research/remote-storage-restart-plan-20261119.md).
 
 ## Current limitations
 

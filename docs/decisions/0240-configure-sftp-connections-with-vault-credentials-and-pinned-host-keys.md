@@ -1,5 +1,7 @@
 # ADR-0240: Configure SFTP Connections with vault credentials and pinned host keys
 
+> **Conditional session reuse, 2026-11-19:** [ADR-0298](0298-read-remote-sources-through-a-host-storage-access-layer.md) lets the SFTP operations of one Connection Revision and trust epoch share a connection once the condition in ADR-0237's preface is met. Item 7's rule that no secret is retained survives: each new connection reads its material from the vault, and the session keeps only the authenticated connection. Vault Lock closes the session, so later operations still need the vault unlocked. The unchanged connection-attempt budget is then spent per connection, not per operation. Host-key pins and the trust sheet are unchanged. Decided on 2026-11-19: the owner set the direction and accepted the restart plan's listed items through the reply "全部按推荐" without item-by-item review. Not implemented. The body below is unchanged.
+
 > **WP-F implementation candidate, 2026-11-03:** [ADR-0253](0253-default-to-local-and-s3-storage-browser-with-explicit-protocol-opt-in.md) preserves SFTP behind explicit `PRISENA_STORAGE_BROWSER=1` when Local/S3 become default. Its merge/native gates remain open. The original decision body below is unchanged.
 
 - **Date:** 2026-10-31

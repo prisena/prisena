@@ -170,6 +170,22 @@ _Avoid_: Connection security policy, Target Revision, process RSS guarantee, tel
 The bounded evidence derived from one remote operation's exact request ledger: completed request and retry counts, admitted source and received HTTP body bytes, cache use, list progress, limiting outcome, and policy version. It is neither process-wide telemetry nor a request log and contains no URL, header, continuation token, credential, or raw provider error.
 _Avoid_: access log, performance trace, monitoring dashboard, credential diagnostic
 
+**Storage Access Layer**:
+The Host module through which every remote protocol lists a directory, stats an entry and reads a byte range, with one Storage Session per Connection Revision. It grants no read by itself: browsing a Workspace Root and an Inspection Session's source authority stay separate.
+_Avoid_: virtual filesystem, universal file interface, Reader, host proxy
+
+**Storage Session**:
+The Host-local, in-memory state of one Connection Revision, Credential Binding and trust epoch inside the Storage Access Layer: its connections, the negotiated protection and, for HDFS only, the Kerberos tickets that its operations and reading Jobs share. It starts on first use, closes when idle, and is closed by Vault Lock, revocation or a new Connection Revision. Nothing in it is persisted or exposed to a Worker or the WebView.
+_Avoid_: Inspection Session, Access Lease, persisted credential cache, connection pool across Connections
+
+**Range Channel**:
+The private per-Job channel on which a Format Worker requests byte ranges of the one remote source its Inspection Session bound, and the Storage Access Layer returns them. It carries no path, credential or endpoint, and closing it cancels the Job's reads.
+_Avoid_: Reader range lane, Delegated Source Authority, object-store client, remote proxy
+
+**Minimum Protection Requirement**:
+The access-affecting choice on one HDFS Connection Revision of the weakest negotiated protection an operation may proceed with: follow the cluster, at least integrity, or privacy required. It never strengthens what a cluster offers and never permits a retry at weaker protection than the server offered.
+_Avoid_: cipher policy, Transport Security Policy, encryption setting
+
 **Connection Check**:
 An explicit, process-local check of one exact Connection Revision's configuration, Credential Source resolution, signer construction, and transport construction. It makes no claim that the remote service accepted the credential and never substitutes Bucket Discovery for a generic authentication probe.
 _Avoid_: remote credential validation, Bucket Discovery, persisted health

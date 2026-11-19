@@ -1,5 +1,7 @@
 # HDFS Reader role and private handoff
 
+> **Superseded direction, 2026-11-19.** [ADR-0298](decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md) replaces the per-Job Reader role with a Storage Access Layer in the Host and a per-Job Range Channel. This guide is history; see the [restart plan](research/remote-storage-restart-plan-20261119.md).
+
 > Historical record of `remote-storage-development`. [ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md) sets the current source scope.
 
 

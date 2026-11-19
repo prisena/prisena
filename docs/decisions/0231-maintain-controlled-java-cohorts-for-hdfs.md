@@ -1,5 +1,7 @@
 # ADR-0231: Maintain a controlled Java runtime and paired module overlays for HDFS
 
+> **Retired, 2026-11-19:** [ADR-0297](0297-target-stock-hdfs-clusters-and-follow-their-protection.md) targets unmodified Hadoop clusters, so the controlled Java runtime and its paired modules are no longer part of any planned path. This record is kept as history of the controlled-server route. Decided on 2026-11-19: the owner set the direction and accepted the restart plan's listed items through the reply "全部按推荐" without item-by-item review. Not implemented. The body below is unchanged.
+
 - **Date:** 2026-10-27
 - **Status:** Accepted conditional implementation direction through the owner's explicit acceptance of [PR #842](https://github.com/prisena/prisena/pull/842), recorded in [the owner-answer record](https://github.com/prisena/prisena/issues/839#issuecomment-6444335025). This accepts the long-term runtime/module maintenance responsibility. Shipping artifacts, startup/update machinery and complete runtime/application qualification remain unimplemented or unqualified.
 - **Scope:** The operator-maintained controlled DataNode cohort of [ADR-0224](0224-use-service-only-gssapi-for-controlled-hdfs.md) and [ADR-0230](0230-separate-legacy-and-gss-hdfs-datanode-listeners.md). Select one immutable Java-base, paired-module-overlay and Hadoop server bundle as the initial delivery and maintenance unit; select no shipping Java vendor, version or binary here.

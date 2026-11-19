@@ -8,9 +8,24 @@ source repository.
 ## Current direction
 
 [ADR-0293](docs/decisions/0293-maintain-local-filesystem-on-main.md) keeps
-`main` focused on native local filesystem work. Use
-`remote-storage-development` for the paused remote storage implementation.
+`main` on native local filesystem sources until a remote stage lands.
+`remote-storage-development` is the archive of the paused remote storage
+implementation; do not merge it back.
 The shared settings document retains saved Connection data for branch compatibility.
+
+Remote storage restarts on `main` under three owner decisions of 2026-11-19.
+Nothing is implemented yet.
+[ADR-0297](docs/decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md)
+targets unmodified HDFS clusters and follows their authentication and
+protection. [ADR-0298](docs/decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md)
+reads remote sources through one Storage Access Layer in the Host; a Format
+Worker gets a per-Job Range Channel and no remote credential.
+[ADR-0299](docs/decisions/0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md)
+bounds remote reads by operation envelopes and process limits. Before any
+remote storage work, read the
+[restart plan](docs/research/remote-storage-restart-plan-20261119.md). Restore
+modules from commit `71f2d41a1`. Do not revive the Reader role, the funding
+ledgers, the patched transport crates or the controlled DataNode route.
 
 [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 (2026-09-26) replaced the multi-format V1/V2 plugin split, receipts, staging and

@@ -1,5 +1,7 @@
 # Controlled HDFS DataNode coexistence
 
+> **Retired direction, 2026-11-19.** [ADR-0297](decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md) targets unmodified Hadoop clusters, so the controlled DataNode and Java runtime are no longer planned. This guide is history; see the [restart plan](research/remote-storage-restart-plan-20261119.md).
+
 **Selected server contract; excluded sources compile and finite normal
 shared-storage/TCP-reuse cases pass. Full coexistence/native qualification remains pending.** The owner explicitly allowed independent
 ordinary/GSS ports with legacy algorithms restricted to ordinary clients in
