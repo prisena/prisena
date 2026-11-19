@@ -1,5 +1,7 @@
 # ADR-0140: Delegate Session source authority to Format Workers
 
+> **Remote reads move to the Host, 2026-11-19:** [ADR-0298](0298-read-remote-sources-through-a-host-storage-access-layer.md) supersedes, for remote sources only, the rule that the Format Worker executes Session reads with per-Job credential material: the Host's Storage Access Layer reads remote bytes and the Worker receives them over a per-Job Range Channel. S3 may keep Worker-side reads as a recorded exception if the layer's measured throughput is unacceptable. Local delegation and ADR-0165 are unaffected. Decided on 2026-11-19: the owner set the direction and accepted the restart plan's listed items through the reply "全部按推荐" without item-by-item review. Not implemented. The body below is unchanged.
+
 > **Partial refinement for SFTP/FTPS captured copies, 2026-10-31:** [ADR-0242](0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md) refines this record's rule that the Worker executes Session reads, for the SFTP/FTPS captured-copy profile only: the Host transfers one file into a Session-bound local copy and the Worker reads only that copy's descriptor. ADR-0242 was decided under the owner's 2026-10-31 delegation; WP12 implemented it on the opt-in Storage Browser path on 2026-11-01 (through [#960](https://github.com/prisena/prisena/pull/960)), and its owner native acceptance is pending. The body below is unchanged.
 
 > [!WARNING]

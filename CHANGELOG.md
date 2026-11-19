@@ -12,6 +12,16 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Record the owner's direction for restarting remote storage on `main`:
+  unmodified HDFS clusters whose protection the client follows
+  ([ADR-0297](docs/decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md)),
+  one Storage Access Layer in the Host with a per-Job Range Channel to Format
+  Workers ([ADR-0298](docs/decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md)),
+  and operation envelopes with process limits
+  ([ADR-0299](docs/decisions/0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md)).
+  Decisions and the [restart plan](docs/research/remote-storage-restart-plan-20261119.md)
+  only; no remote capability is implemented.
+
 - Isolate selected Worker Host-test dependencies and share the CSV engine
   build across the Worker, CLI and Host tests.
 

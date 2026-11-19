@@ -1,5 +1,7 @@
 # Native Host HDFS resource account
 
+> **Superseded direction, 2026-11-19.** [ADR-0299](decisions/0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md) replaces this prepaid account for remote reads with operation envelopes and process limits. This guide is history; see the [restart plan](research/remote-storage-restart-plan-20261119.md).
+
 `prisena_core::hdfs_account` is the original in-process Host resource/spending
 foundation. Its only aggregate constructor is `HdfsAggregate::global()`. The
 module performs no network, credential/vault, registry, renderer, process or file

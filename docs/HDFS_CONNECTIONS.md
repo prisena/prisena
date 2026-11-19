@@ -1,5 +1,7 @@
 # HDFS Connections, mounts and activation
 
+> **To be rewritten, 2026-11-19.** [ADR-0297](decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md) adds SIMPLE authentication, a NameNode list, a Minimum Protection Requirement and NameNode-provided DataNode addresses; [ADR-0298](decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md) replaces per-operation acquisition with a Storage Session. Where this guide conflicts with those records, they govern. Nothing is implemented; see the [restart plan](research/remote-storage-restart-plan-20261119.md).
+
 > Historical record of `remote-storage-development`. [ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md) sets the current source scope.
 
 

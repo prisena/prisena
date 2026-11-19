@@ -1,5 +1,7 @@
 # ADR-0235: Freeze the Storage Browser observation contract
 
+> **Driver preparation amendment, 2026-11-19:** [ADR-0298](0298-read-remote-sources-through-a-host-storage-access-layer.md) gives each Connection Revision a Storage Session that browsing and reading share. It replaces decision 2's fresh per-operation HDFS service credentials in preparation and, for the connections of one Connection Revision, the exclusion of cross-owner network pooling. The observation contract, its wire protocol, the HDFS listing rule and limits, S3's acquisition mode under D2 and the separation of browsing from read authority are unchanged. Decided on 2026-11-19: the owner set the direction and accepted the restart plan's listed items through the reply "全部按推荐" without item-by-item review. Not implemented. The original body below is unchanged.
+
 > **Wire supplement, 2026-11-02:** [ADR-0247](0247-carry-passive-layout-hints-in-browser-status.md) (CR-5) adds ADR-0244's optional passive layout hint to view status. Current producers omit it; matching and presentation remain separate work. The original body below is unchanged.
 
 > **Partial lifecycle amendment, 2026-11-02:** [ADR-0246](0246-retain-prepared-work-through-storage-browser-rejection.md) (CR-4) replaces decision 2's assumption that every Ready preparation releases synchronously. Explicit rejection transfers actual unfinished actor ownership and its original payment to Scheduler quarantine; raw Drop alone is not that handoff. The original body below is unchanged.

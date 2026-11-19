@@ -1,5 +1,7 @@
 # ADR-0237: Adopt russh 0.65.0 as the SSH transport of the read-only SFTP Driver
 
+> **Conditional connection reuse, 2026-11-19:** [ADR-0298](0298-read-remote-sources-through-a-host-storage-access-layer.md) lets the SFTP operations of one Connection Revision and trust epoch share a connection within a Storage Session, but only after the SFTP stage shows that item 8's russh mitigations still hold: one channel per connection (R2, R3), a replacement before any key re-exchange (R4), and a bounded answer to the leaked session entry that R1 handles by ending each connection with its operation. Until then R1 stays as written. The transport pin, authentication methods and host-key rules are unchanged. Decided on 2026-11-19: the owner set the direction and accepted the restart plan's listed items through the reply "全部按推荐" without item-by-item review. Not implemented. The body below is unchanged.
+
 - **Date:** 2026-10-30
 - **Status:** Accepted. On 2026-10-29 the owner chose route B for the
   storage browser's D6 gate (comment on the

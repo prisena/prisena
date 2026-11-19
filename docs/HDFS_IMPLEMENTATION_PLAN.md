@@ -1,5 +1,7 @@
 # Native HDFS implementation and verification plan
 
+> **Superseded plan, 2026-11-19.** The [restart plan](research/remote-storage-restart-plan-20261119.md) replaces Stages A to I under [ADR-0297](decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md), [ADR-0298](decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md) and [ADR-0299](decisions/0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md). This document is history.
+
 > Historical record of `remote-storage-development`. [ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md) sets the current source scope.
 
 
