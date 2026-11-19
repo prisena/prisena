@@ -11,27 +11,32 @@ use datafusion::prelude::{SQLOptions, SessionContext};
 use datafusion::sql::sqlparser::ast::{TableFactor, Visit, Visitor};
 use datafusion::sql::{parser::Statement, planner::object_name_to_table_reference};
 use prisena_format_plugin_contract::{
-    MAX_OPERATION_DIAGNOSTIC_BYTES, OperationDiagnosticV1, OperationFailureStage,
-    QueryPlanningCategory,
+    MAX_DEVELOPER_DETAIL_BYTES, MAX_OPERATION_DIAGNOSTIC_BYTES, OperationDiagnosticV1,
+    OperationFailureStage, QueryPlanningCategory,
 };
+use prisena_format_worker_runtime::UnclassifiedDetailScope;
 
+use crate::query_engine::QueryFailure;
 use crate::query_registration::RegisteredTables;
 
 pub(super) async fn plan_read_only_query(
     context: &SessionContext,
     registered: &RegisteredTables,
     sql: &str,
-) -> Result<DataFrame, Option<OperationDiagnosticV1>> {
+    developer_detail: Option<UnclassifiedDetailScope<'_>>,
+) -> Result<DataFrame, QueryFailure> {
     // Use the same plan, admission and execution sequence as sql_with_options
     // so that the read-only verdict itself owns the public category.
     let plan = {
         let state = context.state();
         state.create_logical_plan(sql).await.map_err(|error| {
-            if matches!(planning_error_leaf(&error), Some(DataFusionError::Plan(_))) {
+            let classified = if matches!(engine_error_leaf(&error), Some(DataFusionError::Plan(_)))
+            {
                 unknown_table_diagnostic(&state, registered, sql)
             } else {
-                public_planning_diagnostic(&error)
-            }
+                None
+            };
+            planning_failure(&error, classified, developer_detail)
         })?
     };
     let options = SQLOptions::new()
@@ -39,15 +44,41 @@ pub(super) async fn plan_read_only_query(
         .with_allow_dml(false)
         .with_allow_statements(false);
     if options.verify_plan(&plan).is_err() {
-        return Err(OperationDiagnosticV1::public_planning_message(
-            QueryPlanningCategory::ReadOnlyRequired,
-            "Prisena accepts only read-only queries.",
+        return Err(QueryFailure::Planning(
+            OperationDiagnosticV1::public_planning_message(
+                QueryPlanningCategory::ReadOnlyRequired,
+                "Prisena accepts only read-only queries.",
+            ),
         ));
     }
     context
         .execute_logical_plan(plan)
         .await
-        .map_err(|error| public_planning_diagnostic(&error))
+        .map_err(|error| planning_failure(&error, None, developer_detail))
+}
+
+fn planning_failure(
+    error: &DataFusionError,
+    classified: Option<OperationDiagnosticV1>,
+    developer_detail: Option<UnclassifiedDetailScope<'_>>,
+) -> QueryFailure {
+    let public = classified.or_else(|| public_planning_diagnostic(error));
+    if public.is_none()
+        && let Some(scope) = developer_detail
+        && let Some(DataFusionError::Plan(cause)) = engine_error_leaf(error)
+        && let Some(detail) = scope.format_message(format_args!("{}", engine_error_message(cause)))
+    {
+        return QueryFailure::UnclassifiedPlanning(detail);
+    }
+    QueryFailure::Planning(public)
+}
+
+pub(super) fn engine_error_message(message: &str) -> &str {
+    let separator = DataFusionError::BACK_TRACE_SEP;
+    let prefix_end = message.floor_char_boundary(MAX_DEVELOPER_DETAIL_BYTES + separator.len());
+    message[..prefix_end]
+        .split_once(separator)
+        .map_or(message, |(reason, _)| reason)
 }
 
 fn unknown_table_diagnostic(
@@ -180,7 +211,7 @@ impl BoundedMessage {
 /// Only parser/schema leaves describe SQL and schema already visible to the
 /// caller. Other kinds can supply a first-party category, never their prose.
 pub(super) fn public_planning_diagnostic(error: &DataFusionError) -> Option<OperationDiagnosticV1> {
-    let message = match planning_error_leaf(error)? {
+    let message = match engine_error_leaf(error)? {
         DataFusionError::SQL(source, _) => source.to_string(),
         DataFusionError::SchemaError(source, _) => source.to_string(),
         _ => return None,
@@ -188,7 +219,7 @@ pub(super) fn public_planning_diagnostic(error: &DataFusionError) -> Option<Oper
     OperationDiagnosticV1::public_message(OperationFailureStage::Planning, &message)
 }
 
-fn planning_error_leaf(error: &DataFusionError) -> Option<&DataFusionError> {
+pub(super) fn engine_error_leaf(error: &DataFusionError) -> Option<&DataFusionError> {
     let mut error = error;
     for _ in 0..16 {
         error = match error {

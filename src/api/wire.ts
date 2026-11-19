@@ -9,10 +9,16 @@
  * (UTF-8 byte lengths, cross-field and cross-reference rules, request
  * correlation), and only then used. Nothing here performs I/O.
  */
+import type { DeveloperDetailV1 } from "../generated/wire/types";
 import type { WireValidationIssue, WireValidator } from "../generated/wire/validators";
 import { measurePluginPerformance, type PluginPayloadPerformance } from "./pluginPerformance";
 
 export type { WireValidationIssue, WireValidator } from "../generated/wire/validators";
+
+export function developerDetailWithinBounds(detail: DeveloperDetailV1): boolean {
+  return utf8ByteLength(detail.message) <= 2 * 1024
+    && (!detail.unclassified || !/[\t\r\n]/u.test(detail.message));
+}
 
 /** A reply that does not match its Rust type, or one of its explicit bounds. */
 export class WireValidationError extends Error {

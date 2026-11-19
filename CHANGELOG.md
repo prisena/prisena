@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Retain bounded, labelled unclassified causes in local development Query
+  failures and their Workbench and CLI details.
+
 - Explain unknown Query tables and rejected write statements with public
   planning diagnostics. Show the matching guidance in the Workbench.
 

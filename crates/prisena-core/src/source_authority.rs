@@ -76,6 +76,10 @@ impl fmt::Debug for PreparedLocalGrant {
 }
 
 impl DelegatedSource {
+    pub(crate) fn is_native_local(&self) -> bool {
+        matches!(self.wire.scope, Some(source_authority::Scope::Local(_)))
+    }
+
     pub(crate) fn with_browser_owner(mut self, owner: Arc<dyn Send + Sync>) -> Self {
         self.browser_owner = Some(owner);
         self

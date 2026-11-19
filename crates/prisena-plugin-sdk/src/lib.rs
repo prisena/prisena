@@ -28,6 +28,7 @@ pub mod blocking_source;
 pub mod catalog;
 pub mod document_support;
 pub mod encoding_scope;
+pub mod failure;
 #[cfg(test)]
 mod funding_test_alloc;
 pub mod local_context;

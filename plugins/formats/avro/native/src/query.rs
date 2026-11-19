@@ -33,6 +33,10 @@ struct RevisionGuard {
     drain: SourceDrain,
 }
 impl QueryTableGuard for RevisionGuard {
+    fn developer_detail_storage(&self) -> prisena_format_worker_runtime::DeveloperDetailStorage {
+        prisena_format_worker_runtime::DeveloperDetailStorage::Owned
+    }
+
     fn request_stop(&self) {
         // Stop always closes/wakes. A poisoned drain is reported by the
         // awaited final validation; error/cancel still joins the runtime.

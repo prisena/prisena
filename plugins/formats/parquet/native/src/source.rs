@@ -212,6 +212,10 @@ impl WorkerParquetReader {
 /// re-checks the file Revision after the plan drained,
 /// and a recorded read failure explains an engine error.
 impl QueryTableGuard for WorkerParquetReader {
+    fn developer_detail_storage(&self) -> prisena_format_worker_runtime::DeveloperDetailStorage {
+        prisena_format_worker_runtime::DeveloperDetailStorage::Owned
+    }
+
     fn validate_after_execution(&self) -> GuardFuture<'_> {
         Box::pin(self.validate_final())
     }

@@ -5,6 +5,7 @@
 
 mod descriptor_lane;
 mod evidence;
+mod failure_detail;
 mod failure_reporter;
 mod generation;
 mod grpc;
@@ -34,6 +35,7 @@ pub use evidence::{
     DEFAULT_RUN_METRICS_BUDGET_BYTES, DEFAULT_STAGED_EVIDENCE_LIMIT_BYTES, EvidenceSegmentParts,
     EvidenceSegmentWriter, EvidenceWriteError, QueryRunEvidence, SealedEvidenceSegment,
 };
+pub use failure_detail::DeveloperDetailStorage;
 pub use generation::{
     AdapterOutputAuthority, GenerationExecution, GenerationExecutor, GenerationOutputIdentity,
     GenerationPlan, GenerationPublicationControl, GenerationStaging, GenerationWrittenOutput,
@@ -44,6 +46,7 @@ pub use job::{
     AdapterCredential, AdapterDeveloperDetail, AdapterFailure, AdapterJob,
     AdapterOperationDiagnostic, AdapterReadPolicy, AdapterResult, AdapterResultPolicy,
     FormatWorkerAdapter, JobExecutionContext, JobRuntimePolicy, RetainedProjectionRequest,
+    UnclassifiedDetailScope,
 };
 pub use local_tree::{
     LOCAL_TABLE_LISTING_SCRATCH_BYTES, LocalSourceDirectory, LocalSourceDirectoryEntry,

@@ -47,6 +47,7 @@ export const en = {
   "operationFailure.origin": "Failure origin",
   "operationFailure.diagnostic": "Operation diagnostic",
   "operationFailure.developerDetail": "Developer detail",
+  "operationFailure.unclassifiedDeveloperDetail": "Unclassified developer detail",
   "operationFailure.developerDetailTruncated": "[Developer detail truncated]",
   "operationFailure.developerDetailOmitted": "[Developer detail omitted to fit the response limit]",
   "operationFailure.copy": "Copy failure details",

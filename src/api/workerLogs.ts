@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { WorkerLogReadRequest } from "../generated/wire/types";
 import { validateWorkerLogExportOutcomeV1, validateWorkerLogWindowV1 } from "../generated/wire/validators";
-import { utf8ByteLength, validateWire, WireValidationError } from "./wire";
+import { developerDetailWithinBounds, validateWire, WireValidationError } from "./wire";
 import type { FormatOperationTransport } from "./formatOperation";
 
 const MAX_LOG_COUNTER = (1n << 64n) - 1n;
@@ -28,7 +28,7 @@ export async function readWorkerLog(request: WorkerLogReadRequest, transport: Fo
       for (const row of page.records) {
         const sequence = BigInt(row.sequence);
         if (sequence <= last || sequence > next
-          || (row.developerDetail && utf8ByteLength(row.developerDetail.message) > 2 * 1024)) {
+          || (row.developerDetail && !developerDetailWithinBounds(row.developerDetail))) {
           throw new WireValidationError("Worker log", "invalid record order or detail bound");
         }
         last = sequence;

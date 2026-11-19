@@ -56,6 +56,12 @@ PRISENA_BUILD_CONFIG=build-configs/parquet-development.json bun run dev
    unknown-table alert, available tables and public diagnostic. Run
    `DELETE FROM data` and check the read-only alert and public diagnostic.
    Both failures keep `queryPlanningFailed (sql)` in **Failure details**.
+5. Run `SELECT CAST(note AS BIGINT) FROM data` on that same local demo.
+   Check the `queryExecutionFailed (datafusion)` Job for **Unclassified
+   developer detail** in **Failure details** and the matching Worker Log
+   record. **Copy failure details** and the explicitly exported log retain
+   the classification. The default product selection with its paired
+   Worker omits unclassified developer detail for the same Query.
    Quit the app and remove the disposable files.
 
 The [diagnosability plan](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#a5-the-workbench)

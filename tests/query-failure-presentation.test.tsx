@@ -62,6 +62,17 @@ test("classified planning failures show the matching guidance", () => {
   expect(readOnly).not.toContain("Tables in this Session:");
 });
 
+test("unclassified developer detail retains its label and escaped evidence", () => {
+  const markup = render({
+    ...failure,
+    code: "queryExecutionFailed",
+    subject: "datafusion",
+    developerDetail: { message: "Invalid expression\\nmissing group", truncated: false, unclassified: true },
+  });
+  expect(markup).toContain("Unclassified developer detail");
+  expect(markup).toContain("Invalid expression\\nmissing group");
+});
+
 test("a Query failure has one primary alert and no shell/Properties duplicate", () => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
   installWindowStub();

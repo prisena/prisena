@@ -100,7 +100,7 @@ function withFixture(check: (fixture: Fixture) => void) {
     write("metadata.json", JSON.stringify({ packages: [
       { name: "prisena-default-worker", features: {
         default: ["lifecycle-test-adapter"], "lifecycle-test-adapter": [], "query-test-controls": [],
-        "developer-detail": ["prisena-format-worker-runtime/developer-detail"], query: [], generate: [],
+        "developer-detail": ["prisena-format-worker-runtime/developer-detail", "dep:regex-syntax"], query: [], generate: [],
         "test-support": ["prisena-plugin-table-probe?/test-support"],
         "plugin-csv": ["dep:prisena-plugin-csv"], "plugin-table-probe": ["dep:prisena-plugin-table-probe"],
       } },

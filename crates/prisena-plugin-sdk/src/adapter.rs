@@ -191,6 +191,12 @@ pub trait QueryTableGuard: Send + Sync {
     fn engine_failure_subject(&self) -> Option<&'static str> {
         None
     }
+
+    /// Ordinary source readers can admit owned developer text. A guard that
+    /// holds an original prepaid source or failure owner keeps static storage.
+    fn developer_detail_storage(&self) -> prisena_format_worker_runtime::DeveloperDetailStorage {
+        prisena_format_worker_runtime::DeveloperDetailStorage::StaticOnly
+    }
 }
 
 /// A table whose rows come from retained memory and need no source guard.

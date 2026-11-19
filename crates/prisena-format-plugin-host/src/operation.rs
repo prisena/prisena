@@ -114,6 +114,7 @@ pub struct PreparedHostJob {
     source_admission_deadline: Instant,
     sequence: u64,
     request: SubmitJobRequest,
+    retains_unclassified: bool,
     retryable_staged_input: Option<Arc<RetryableStagedInput>>,
     /// Local rights remain Host-owned until this one-shot Submit takes them.
     descriptors: Mutex<Option<PreparedDescriptors>>,
@@ -235,6 +236,15 @@ pub struct HostJobResult {
 }
 
 impl PreparedHostJob {
+    /// The owning Host has verified the attached Session's local grant.
+    pub fn with_local_session_diagnostics(mut self) -> Self {
+        self.retains_unclassified |= self.request.session.is_some()
+            && self.request.source_reference.is_some()
+            && self.request.source_authority.is_none()
+            && self.request.connection_revision.is_none();
+        self
+    }
+
     /// Attach the exact locally opened source without sending it to the Worker.
     /// A prepared local Open cannot be submitted without this original owner.
     /// A captured copy (ADR-0242) attaches its read-only twin the same way;
@@ -436,7 +446,7 @@ struct ConnectionInner {
     declarations: BTreeMap<String, OperationDeclarationV1>,
     inspection_target_kinds: Vec<InspectionTargetKindV1>,
     live: AtomicBool,
-    developer_detail: AtomicBool,
+    developer_detail: bool,
     closing: AtomicBool,
     control_connector: Arc<ConnectorCounts>,
     bulk_connector: Arc<ConnectorCounts>,
@@ -683,6 +693,7 @@ impl WorkerConnection {
             control,
             bulk,
             config,
+            false,
             Instant::now() + Duration::from_millis(HANDSHAKE_TIMEOUT_MILLIS),
         )
     }
@@ -691,6 +702,7 @@ impl WorkerConnection {
         control: StdUnixStream,
         bulk: StdUnixStream,
         config: WorkerConnectionConfig,
+        development_selection: bool,
         deadline: Instant,
     ) -> Result<Self, WorkerConnectionError> {
         if config.connection_epoch == 0
@@ -757,6 +769,12 @@ impl WorkerConnection {
         let bootstrap_nonce =
             random_nonce().map_err(|_| WorkerConnectionError::InvalidConfiguration)?;
         let catalog_sha256 = operation_catalog_sha256(&config.operation_catalog);
+        let developer_detail = development_selection
+            && config
+                .operation_catalog
+                .operations
+                .iter()
+                .all(OperationDeclarationV1::uses_only_local_authority);
         let control_binding = binding(&config, &catalog_sha256.0, &bootstrap_nonce, Lane::Control);
         let bulk_binding = binding(&config, &catalog_sha256.0, &bootstrap_nonce, Lane::Bulk);
         let call_context = CallContext {
@@ -770,9 +788,11 @@ impl WorkerConnection {
                     tokio::try_join!(
                         control_client.hello(LaneHelloRequest {
                             binding: Some(control_binding.clone()),
+                            permit_unclassified_detail: developer_detail,
                         }),
                         bulk_client.hello(LaneHelloRequest {
                             binding: Some(bulk_binding.clone()),
+                            permit_unclassified_detail: false,
                         }),
                     )
                 })
@@ -860,7 +880,7 @@ impl WorkerConnection {
             descriptors: Mutex::new(None),
             prepared_rights: Arc::new(AtomicUsize::new(0)),
             diagnostics: std::sync::OnceLock::new(),
-            developer_detail: AtomicBool::new(false),
+            developer_detail,
             job_channel: Mutex::new(None),
             job_changes: Arc::new(tokio::sync::watch::Sender::new(0)),
         });
@@ -874,22 +894,6 @@ impl WorkerConnection {
     pub fn attach_descriptor_lane(&self, lane: StdUnixDatagram) {
         if let Ok(mut descriptors) = self.inner.descriptors.lock() {
             *descriptors = Some(lane);
-        }
-    }
-
-    /// Selected by native supervision before exposing this connection.
-    /// An unknown or remote-capable catalog gets the product policy.
-    pub(crate) fn enable_local_developer_detail(&self) {
-        use prisena_format_plugin_contract::OperationAuthorityKindV1::{
-            CapturedCopyRead, RemoteRead,
-        };
-        if self.inner.declarations.values().all(|declaration| {
-            !declaration
-                .required_authority
-                .iter()
-                .any(|source| matches!(source, RemoteRead | CapturedCopyRead))
-        }) {
-            self.inner.developer_detail.store(true, Ordering::Release);
         }
     }
 
@@ -1174,6 +1178,23 @@ impl WorkerConnection {
         policy.maximum_accepted_cancel_drain_seconds = policy
             .maximum_accepted_cancel_drain_seconds
             .max(frozen.values.cancel_drain_seconds);
+        let retains_unclassified = wire.connection_revision.is_none()
+            && match declaration.class {
+                OperationClassV1::Open => matches!(
+                    wire.source_authority
+                        .as_ref()
+                        .and_then(|source| source.scope.as_ref()),
+                    Some(
+                        prisena_format_plugin_contract::grpc_wire::source_authority::Scope::Local(
+                            _
+                        )
+                    )
+                ),
+                OperationClassV1::Generation => {
+                    wire.output_authority.is_some() && wire.source_authority.is_none()
+                }
+                _ => false,
+            };
         Ok(PreparedHostJob {
             connection: Arc::downgrade(&self.inner),
             rights_budget: Arc::clone(&self.inner.prepared_rights),
@@ -1181,6 +1202,7 @@ impl WorkerConnection {
             source_admission_deadline,
             sequence,
             request: wire,
+            retains_unclassified,
             retryable_staged_input,
             descriptors: Mutex::new(Some(PreparedDescriptors::default())),
         })
@@ -1265,6 +1287,7 @@ impl WorkerConnection {
                         request,
                     )),
                     None,
+                    prepared.retains_unclassified,
                     timeout,
                 )
                 .map(|answer| (channel, answer))
@@ -1937,10 +1960,17 @@ impl WorkerConnection {
 
     fn projection_status(&self, status: Status) -> RetainedProjectionError {
         let mut error = map_projection_status(status);
-        if !self.inner.developer_detail.load(Ordering::Acquire)
-            && let RetainedProjectionError::Operation(failure) = &mut error
-        {
-            failure.clear_developer_detail();
+        if let RetainedProjectionError::Operation(failure) = &mut error {
+            if !self.inner.developer_detail {
+                failure.clear_developer_detail();
+            } else if failure
+                .developer_detail
+                .as_ref()
+                .is_some_and(|detail| detail.unclassified)
+            {
+                // The projection reply has no independently verified grant here.
+                failure.developer_detail = None;
+            }
         }
         if matches!(
             error,
@@ -2616,6 +2646,7 @@ mod tests {
                 source_authority: request.source_authority.clone(),
                 ..Default::default()
             },
+            retains_unclassified: false,
             retryable_staged_input: None,
             descriptors: Mutex::new(Some(PreparedDescriptors::default())),
         };
@@ -2970,7 +3001,7 @@ mod tests {
                 descriptors: Mutex::new(None),
                 prepared_rights: Arc::new(AtomicUsize::new(0)),
                 diagnostics: std::sync::OnceLock::new(),
-                developer_detail: AtomicBool::new(false),
+                developer_detail: false,
                 job_channel: Mutex::new(None),
                 job_changes: Arc::new(tokio::sync::watch::Sender::new(0)),
             }),
@@ -3021,7 +3052,14 @@ mod tests {
         use prisena_format_plugin_contract::{
             DeveloperDetailV1, OperationDiagnosticV1, OperationFailureStage, OperationFailureV1,
         };
-        for (trailing, expose) in [(false, false), (true, false), (false, true), (true, true)] {
+        for (trailing, expose, unclassified) in [
+            (false, false, false),
+            (true, false, false),
+            (false, true, false),
+            (true, true, false),
+            (false, true, true),
+            (true, true, true),
+        ] {
             let (mut connection, server) = fake_worker_connection();
             let declaration = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
                 operating_system: std::env::consts::OS.into(),
@@ -3032,13 +3070,9 @@ mod tests {
             .find(|declaration| declaration.class == OperationClassV1::RetainedProjection)
             .unwrap();
             let operation = declaration.operation_key.clone();
-            Arc::get_mut(&mut connection.inner)
-                .unwrap()
-                .declarations
-                .insert(operation.clone(), declaration);
-            if expose {
-                connection.enable_local_developer_detail();
-            }
+            let inner = Arc::get_mut(&mut connection.inner).unwrap();
+            inner.declarations.insert(operation.clone(), declaration);
+            inner.developer_detail = expose;
             server
                 .projection_failure_in_stream
                 .store(trailing, Ordering::SeqCst);
@@ -3052,6 +3086,7 @@ mod tests {
                 developer_detail: Some(DeveloperDetailV1 {
                     message: "c".repeat(2048),
                     truncated: false,
+                    unclassified,
                 }),
                 origin: Some(format!(
                     "crates/{}/{}.rs:100:100",
@@ -3062,7 +3097,7 @@ mod tests {
             };
             *server.projection_failure.lock().unwrap() = Some(failure.clone().into_status());
             let mut expected = failure;
-            if !expose {
+            if !expose || unclassified {
                 expected.clear_developer_detail();
             }
             assert_eq!(
@@ -4513,6 +4548,73 @@ mod tests {
     }
 
     #[test]
+    fn job_channel_discards_unclassified_detail_without_a_verified_grant() {
+        use prisena_format_plugin_contract::{DeveloperDetailV1, OperationFailureV1};
+
+        for unclassified in [false, true] {
+            let (mut connection, server) = fake_worker_connection();
+            let query = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
+                operating_system: std::env::consts::OS.into(),
+                architecture: std::env::consts::ARCH.into(),
+            })
+            .operations
+            .into_iter()
+            .find(|operation| operation.class == OperationClassV1::EngineExecution)
+            .unwrap();
+            let operation_key = query.operation_key.clone();
+            let inner = Arc::get_mut(&mut connection.inner).unwrap();
+            inner.declarations.insert(operation_key.clone(), query);
+            inner.developer_detail = true;
+            *server.job_script.lock().unwrap() = Some(Arc::new(move |request| {
+                let failure = OperationFailureV1 {
+                    code: "queryExecutionFailed".into(),
+                    subject: "datafusion".into(),
+                    developer_detail: Some(DeveloperDetailV1 {
+                        message: "worker detail".into(),
+                        truncated: false,
+                        unclassified,
+                    }),
+                    ..Default::default()
+                };
+                vec![
+                    channel_answer(request.request, Some("job-1")),
+                    JobEvent {
+                        event: Some(job_event::Event::Snapshot(Box::new(JobSnapshot {
+                            job: Some(JobReference {
+                                job_id: Some("job-1".into()),
+                            }),
+                            state: JobState::Failed as i32,
+                            failure: Some(failure.to_wire()),
+                            ..Default::default()
+                        }))),
+                    },
+                ]
+            }));
+            let prepared = connection
+                .prepare_job(HostJobRequest {
+                    operation_key,
+                    owner: OwnerReference {
+                        kind: OwnerKind::Session as i32,
+                        window_id: Some("window-1".into()),
+                        owner_id: Some("session-1".into()),
+                    },
+                    session_id: Some("session-1".into()),
+                    private_request: b"{}".to_vec(),
+                    source_reference: Some("unverified-source".into()),
+                    connection_revision: None,
+                    source_authority: None,
+                    output_authority: None,
+                })
+                .unwrap();
+            let job = connection.submit_on_channel(&prepared).unwrap();
+            let failure = job.snapshot().unwrap().failure.unwrap();
+            assert_eq!(failure.code.as_deref(), Some("queryExecutionFailed"));
+            assert_eq!(failure.developer_detail.is_some(), !unclassified);
+            assert!(connection.is_live());
+        }
+    }
+
+    #[test]
     fn a_job_channel_that_breaks_its_protocol_fails_the_connection() {
         let scripts: Vec<(&str, JobScript)> = vec![
             (
@@ -4654,6 +4756,7 @@ mod tests {
             host_control,
             host_bulk,
             config,
+            false,
             started + Duration::from_millis(100),
         );
         assert!(matches!(

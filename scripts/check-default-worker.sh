@@ -79,7 +79,7 @@ if ! jq -e --argjson plugins "$declared_plugins" --argjson test_support "$test_s
     and (.default == ["lifecycle-test-adapter"])
     and has("query") and has("generate") and has("lifecycle-test-adapter")
     and has("query-test-controls") and (."query-test-controls" == [])
-    and (."developer-detail" == ["prisena-format-worker-runtime/developer-detail"])
+    and (."developer-detail" == ["prisena-format-worker-runtime/developer-detail", "dep:regex-syntax"])
     and (."test-support" | type == "array" and sort == $test_support)
     and ([keys[]
           | select(. as $name

@@ -6,7 +6,6 @@
 //! timeout does too, since every later request waits behind it.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -47,6 +46,7 @@ struct ChannelState {
 struct Pending {
     /// The Job the request names; a submit names none.
     job: Option<String>,
+    retains_unclassified: bool,
     reply: oneshot::Sender<Answer>,
 }
 
@@ -61,6 +61,7 @@ pub(super) struct Answer {
 #[derive(Clone, Debug, Default)]
 pub(super) struct JobView {
     snapshot: Option<JobSnapshot>,
+    retains_unclassified: bool,
     /// The channel ended before the Job settled.
     lost: Option<WorkerConnectionError>,
 }
@@ -106,7 +107,7 @@ impl JobChannel {
         let reader = Arc::clone(&channel);
         let runtime = Arc::clone(&inner.runtime);
         let context = inner.call_context.clone();
-        let developer_detail = inner.developer_detail.load(Ordering::Acquire);
+        let developer_detail = inner.developer_detail;
         let stop = inner.monitor_stop.clone();
         let changes = Arc::clone(&inner.job_changes);
         let connection = Arc::downgrade(inner);
@@ -160,9 +161,10 @@ impl JobChannel {
         &self,
         body: job_request::Body,
         job: Option<String>,
+        retains_unclassified: bool,
         timeout: Duration,
     ) -> Result<Answer, WorkerConnectionError> {
-        let answer = self.request(body, job)?;
+        let answer = self.request(body, job, retains_unclassified)?;
         match self
             .runtime
             .block_on(async { tokio::time::timeout(timeout, answer).await })
@@ -181,12 +183,13 @@ impl JobChannel {
         &self,
         body: job_request::Body,
         job: Option<String>,
+        retains_unclassified: bool,
     ) -> Result<oneshot::Receiver<Answer>, WorkerConnectionError> {
         let mut state = self
             .state
             .lock()
             .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
-        self.request_locked(&mut state, body, job)
+        self.request_locked(&mut state, body, job, retains_unclassified)
     }
 
     /// Number and send a request under the state lock, so request numbers
@@ -196,6 +199,7 @@ impl JobChannel {
         state: &mut ChannelState,
         body: job_request::Body,
         job: Option<String>,
+        retains_unclassified: bool,
     ) -> Result<oneshot::Receiver<Answer>, WorkerConnectionError> {
         if let Some(error) = state.ended {
             return Err(error);
@@ -212,7 +216,14 @@ impl JobChannel {
             .map_err(|_| WorkerConnectionError::WorkerLost)?;
         state.next_request = request;
         let (reply, answer) = oneshot::channel();
-        state.pending.insert(request, Pending { job, reply });
+        state.pending.insert(
+            request,
+            Pending {
+                job,
+                retains_unclassified,
+                reply,
+            },
+        );
         Ok(answer)
     }
 
@@ -269,7 +280,10 @@ impl JobChannel {
                     state.jobs.remove(named);
                 }
                 let submitted = submitted.map(|job_id| {
-                    let (view, receiver) = watch::channel(JobView::default());
+                    let (view, receiver) = watch::channel(JobView {
+                        retains_unclassified: pending.retains_unclassified,
+                        ..JobView::default()
+                    });
                     state.jobs.insert(job_id.clone(), view);
                     (job_id, receiver)
                 });
@@ -281,7 +295,7 @@ impl JobChannel {
                     let release = job_request::Body::Release(JobReference {
                         job_id: Some(job_id.clone()),
                     });
-                    self.request_locked(&mut state, release, Some(job_id))?;
+                    self.request_locked(&mut state, release, Some(job_id), false)?;
                 }
                 Ok(false)
             }
@@ -295,13 +309,24 @@ impl JobChannel {
                 if !valid_job_snapshot(&snapshot, context) {
                     return Err(failure);
                 }
-                if !developer_detail && let Some(failure) = &mut snapshot.failure {
-                    failure.developer_detail = None;
-                    failure.developer_detail_omitted = false;
+                let retains_unclassified = view.borrow().retains_unclassified;
+                if let Some(failure) = &mut snapshot.failure {
+                    if !developer_detail {
+                        failure.developer_detail = None;
+                        failure.developer_detail_omitted = false;
+                    } else if !retains_unclassified
+                        && failure
+                            .developer_detail
+                            .as_ref()
+                            .is_some_and(|detail| detail.unclassified)
+                    {
+                        failure.developer_detail = None;
+                    }
                 }
                 let settled = settled(&snapshot);
                 view.send_replace(JobView {
                     snapshot: Some(*snapshot),
+                    retains_unclassified,
                     lost: None,
                 });
                 if settled {
@@ -499,7 +524,10 @@ impl HostChannelJob {
         body: job_request::Body,
         timeout: Duration,
     ) -> Result<Result<ControlAck, Status>, WorkerConnectionError> {
-        match self.channel.call(body, Some(self.job_id.clone()), timeout) {
+        match self
+            .channel
+            .call(body, Some(self.job_id.clone()), false, timeout)
+        {
             Ok(answer) => Ok(answer.outcome),
             Err(error @ WorkerConnectionError::ControlTimeout) => {
                 self.connection.fail_protocol();
@@ -524,7 +552,9 @@ impl Drop for HostChannelJob {
         if !self.released && unsettled {
             // Without waiting: a handle may be dropped anywhere.
             let release = job_request::Body::Release(self.job.clone());
-            let _ = self.channel.request(release, Some(self.job_id.clone()));
+            let _ = self
+                .channel
+                .request(release, Some(self.job_id.clone()), false);
         }
     }
 }

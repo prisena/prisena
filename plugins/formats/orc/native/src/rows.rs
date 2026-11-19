@@ -320,6 +320,10 @@ impl QueryTableGuard for RevisionGuard {
     fn source_failure(&self) -> Option<AdapterFailure> {
         self.source.source_failure()
     }
+
+    fn developer_detail_storage(&self) -> prisena_format_worker_runtime::DeveloperDetailStorage {
+        prisena_format_worker_runtime::DeveloperDetailStorage::Owned
+    }
 }
 
 #[cfg(test)]

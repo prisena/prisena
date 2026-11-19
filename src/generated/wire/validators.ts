@@ -21510,7 +21510,7 @@ validate454.errors = vErrors;
 return errors === 0;
 }
 
-const schema166 = {"additionalProperties":false,"properties":{"message":{"maxLength":2048,"minLength":1,"pattern":"^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f]+$","type":"string"},"truncated":{"type":"boolean"}},"required":["message","truncated"],"type":"object"};
+const schema166 = {"additionalProperties":false,"properties":{"message":{"maxLength":2048,"minLength":1,"pattern":"^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f]+$","type":"string"},"truncated":{"type":"boolean"},"unclassified":{"type":"boolean"}},"required":["message","truncated"],"type":"object"};
 const pattern141 = new RegExp("^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f]+$", "u");
 
 function validate456(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -21526,7 +21526,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((key0 === "message") || (key0 === "truncated"))){
+if(!(((key0 === "message") || (key0 === "truncated")) || (key0 === "unclassified"))){
 validate456.errors = [wireIssue(instancePath,"additionalProperties",{additionalProperty: key0})];
 return false;
 break;
@@ -21576,6 +21576,19 @@ var valid0 = _errs4 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.unclassified !== undefined){
+const _errs6 = errors;
+if(typeof data.unclassified !== "boolean"){
+validate456.errors = [wireIssue(instancePath+"/unclassified","type",{type: "boolean"})];
+return false;
+}
+var valid0 = _errs6 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

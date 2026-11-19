@@ -23,7 +23,7 @@ query = []
 # default never compiles the controls.
 query-test-controls = []
 # Preserve approved local failure detail for the paired development Host.
-developer-detail = ["prisena-format-worker-runtime/developer-detail"]
+developer-detail = ["prisena-format-worker-runtime/developer-detail", "dep:regex-syntax"]
 # Generate compiles each selected plugin's generation (`<crate>?/generate`).
 generate = ["prisena-plugin-parquet?/generate"]
 # Worker unit tests forward fixture support to the selected adapters.
@@ -51,6 +51,7 @@ test = false
 bench = false
 
 [dependencies]
+regex-syntax = { version = "=0.8.11", default-features = false, optional = true }
 prisena-worker-diagnostics = { path = "../prisena-worker-diagnostics" }
 datafusion.workspace = true
 futures-util.workspace = true

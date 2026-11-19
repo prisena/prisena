@@ -19,7 +19,7 @@ mod terminal_capture_tests;
 pub use execution_lifecycle::{
     DrainTotals, ExecutedCapture, ExecutedCaptureRequest, ExecutionRunStage,
     PLAN_INCOMPLETE_WARNING, PendingFreeze, PlannedRun, RunOutput, prepare_datafusion_run,
-    prepare_datafusion_run_with_value_owner,
+    prepare_datafusion_run_with_error_formatting, prepare_datafusion_run_with_value_owner,
 };
 /// Exact execution-root ownership and complete runtime freezing: the
 /// operator, observation and summary records of a Run Evidence segment.
@@ -375,8 +375,37 @@ pub async fn execute_datafusion_run_with_limits(
 pub struct ExecutionRunError {
     pub resources_exhausted: bool,
     stage: ExecutionRunErrorStage,
-    detail: String,
+    detail: ExecutionErrorText,
     developer_explanation: Option<&'static str>,
+}
+
+/// A caller decides whether to preserve display text while the typed engine
+/// error is still alive. The leaf drops the error at its existing boundary.
+pub type ExecutionErrorFormatter<'a> =
+    dyn Fn(&datafusion::error::DataFusionError) -> Option<(String, bool)> + Sync + 'a;
+
+#[derive(Clone, Copy)]
+pub enum ExecutionErrorFormatting<'a> {
+    Original,
+    Omit,
+    Developer(&'a ExecutionErrorFormatter<'a>),
+}
+
+#[derive(Clone, Eq, PartialEq)]
+enum ExecutionErrorText {
+    Original(String),
+    Unclassified(String, bool),
+    Omitted,
+}
+
+impl std::fmt::Debug for ExecutionErrorText {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Original(text) => std::fmt::Debug::fmt(text, formatter),
+            Self::Unclassified(..) => formatter.write_str("Unclassified([REDACTED])"),
+            Self::Omitted => formatter.write_str("Omitted"),
+        }
+    }
 }
 
 /// Which leaf phase failed. The stage does not change existing Worker error
@@ -399,12 +428,28 @@ impl ExecutionRunError {
         self.developer_explanation
     }
 
+    pub fn into_unclassified_detail(self) -> Option<(String, bool)> {
+        match self.detail {
+            ExecutionErrorText::Unclassified(message, truncated) => Some((message, truncated)),
+            _ => None,
+        }
+    }
+
     fn at_stage(mut self, stage: ExecutionRunErrorStage) -> Self {
         self.stage = stage;
         self
     }
 
+    #[cfg(test)]
     fn datafusion(error: datafusion::error::DataFusionError, stage: &str) -> Self {
+        Self::format_datafusion(error, stage, ExecutionErrorFormatting::Original)
+    }
+
+    fn format_datafusion(
+        error: datafusion::error::DataFusionError,
+        stage: &str,
+        formatting: ExecutionErrorFormatting<'_>,
+    ) -> Self {
         use datafusion::arrow::error::ArrowError;
         use datafusion::error::DataFusionError;
         let root = error.find_root();
@@ -421,10 +466,21 @@ impl ExecutionRunError {
             },
             _ => None,
         };
+        let resources_exhausted = matches!(root, DataFusionError::ResourcesExhausted(_));
+        let detail = match formatting {
+            ExecutionErrorFormatting::Original => {
+                ExecutionErrorText::Original(format!("{stage}: {error}"))
+            }
+            ExecutionErrorFormatting::Developer(format) if !resources_exhausted => format(&error)
+                .map_or(ExecutionErrorText::Omitted, |(message, truncated)| {
+                    ExecutionErrorText::Unclassified(message, truncated)
+                }),
+            _ => ExecutionErrorText::Omitted,
+        };
         Self {
             stage: ExecutionRunErrorStage::Execution,
-            resources_exhausted: matches!(root, DataFusionError::ResourcesExhausted(_)),
-            detail: format!("{stage}: {error}"),
+            resources_exhausted,
+            detail,
             developer_explanation,
         }
     }
@@ -434,14 +490,17 @@ impl From<String> for ExecutionRunError {
         Self {
             resources_exhausted: false,
             stage: ExecutionRunErrorStage::Execution,
-            detail,
+            detail: ExecutionErrorText::Original(detail),
             developer_explanation: None,
         }
     }
 }
 impl std::fmt::Display for ExecutionRunError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.detail)
+        match &self.detail {
+            ExecutionErrorText::Original(detail) => f.write_str(detail),
+            _ => f.write_str("Query engine failed"),
+        }
     }
 }
 
