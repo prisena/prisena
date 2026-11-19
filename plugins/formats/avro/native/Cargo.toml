@@ -7,6 +7,9 @@ edition = "2024"
 rust-version = "1.95"
 publish = false
 
+[features]
+test-support = ["prisena-avro/test-support"]
+
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 datafusion.workspace = true

@@ -27,6 +27,19 @@ mod plugin_factories;
 #[cfg(feature = "lifecycle-test-adapter")]
 mod test_adapter;
 
+#[cfg(all(
+    test,
+    not(feature = "test-support"),
+    any(
+        feature = "plugin-avro",
+        feature = "plugin-delta",
+        feature = "plugin-hudi",
+        feature = "plugin-iceberg",
+        feature = "plugin-paimon"
+    )
+))]
+compile_error!("The selected Worker Host tests require `--features test-support`.");
+
 // End-to-end tests of every compiled plugin through the Host API; each test
 // is gated on the plugin it drives.
 #[cfg(test)]

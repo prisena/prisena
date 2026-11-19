@@ -2044,7 +2044,7 @@ Version and refuses missing required input.
 For checkpoint acceptance, generate/verify a disposable canonical source:
 
 ~~~sh
-cargo test -p prisena-default-worker --locked --no-default-features --features plugin-delta --lib write_disposable_delta_checkpoint_fixture -- --ignored --nocapture
+cargo test -p prisena-default-worker --locked --no-default-features --features plugin-delta,test-support --lib write_disposable_delta_checkpoint_fixture -- --ignored --nocapture
 ~~~
 
 The helper prints a create-new native root; canonical `test-data/delta-checkpoint-v2`
@@ -2457,8 +2457,8 @@ From the repository root:
 
 ```sh
 cargo fmt --all -- --check
-cargo test --workspace --locked
-cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked --features prisena-default-worker/test-support
+cargo clippy --workspace --all-targets --locked --features prisena-default-worker/test-support -- -D warnings
 bun test tests
 bun run build
 bun run format-plugins:check
@@ -2488,7 +2488,8 @@ not a WKWebView pass and do not replace the native smoke below.
 
 ```sh
 bun run worker:build
-cargo test -p prisena-default-worker --lib spawned_worker -- --ignored
+cargo test --locked -p prisena-default-worker --lib --features test-support \
+  spawned_worker -- --ignored
 ```
 
 The table-source prerequisite of ADR-0189 additionally has an ignored native

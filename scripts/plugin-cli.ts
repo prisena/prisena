@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { join, resolve } from "node:path";
-import { buildWorker, cargoTargetDirectory } from "./build-worker";
+import { buildWorker, cargoTargetDirectory, WORKER } from "./build-worker";
 
 const root = resolve(import.meta.dir, "..");
 const args = process.argv.slice(2);
@@ -18,7 +18,17 @@ if (args[0] === "--config") {
 
 const help = args.length === 1 && (args[0] === "--help" || args[0] === "-h");
 const worker = help ? null : buildWorker({ config, release: false, sidecar: false }, true);
-const build = spawnSync("cargo", ["build", "--locked", "-p", "prisena-plugin-harness", "--features", "cli", "--bin", "prisena-plugin"], {
+const harness = "prisena-plugin-harness";
+const cargoArgs = ["build", "--locked", "-p", harness, "--bin", "prisena-plugin"];
+if (worker === null) {
+  cargoArgs.push("--features", "cli");
+} else {
+  // Resolve the CLI with the selected Worker's engine features. --bin keeps
+  // the CLI as the only build target in this invocation.
+  const features = [`${harness}/cli`, ...worker.features.map((feature) => `${WORKER}/${feature}`)];
+  cargoArgs.push("-p", WORKER, "--no-default-features", "--features", features.join(","));
+}
+const build = spawnSync("cargo", cargoArgs, {
   cwd: root,
   stdio: "inherit",
 });

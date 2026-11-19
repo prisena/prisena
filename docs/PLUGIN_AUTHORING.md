@@ -124,7 +124,7 @@ fn csv_authoring_example_opens_the_expected_fixture() {
 
 ```sh
 cargo test --locked -p prisena-default-worker --lib --no-default-features \
-  --features plugin-csv,query csv_authoring_example_opens_the_expected_fixture
+  --features plugin-csv,query,test-support csv_authoring_example_opens_the_expected_fixture
 ```
 
 The in-process harness exercises Host routing and the Worker adapter with
@@ -138,7 +138,7 @@ native App for picker, WebView, multi-Window and appearance acceptance.
 bun run worker:build --config build-configs/csv-development.json
 PRISENA_CSV_PROBE_WORKER="$PWD/target/debug/prisena-default-worker" \
   cargo test --locked -p prisena-default-worker --lib --no-default-features \
-  --features plugin-csv,query,query-test-controls confined_csv_ -- \
+  --features plugin-csv,query,query-test-controls,test-support confined_csv_ -- \
   --ignored --test-threads=1
 ```
 

@@ -56,6 +56,12 @@ pub use declaration::{MANIFEST, create};
 #[cfg(feature = "test-support")]
 pub use private_preview::{PrivatePreviewObservation, create_with_preview_observer_for_tests};
 
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub mod test_support {
+    pub use prisena_paimon::{normalize, ocf};
+}
+
 const MIB: u64 = 1024 * 1024;
 const SEMANTIC_WORKING: u64 = 64 * MIB;
 const TRANSIENT_WORKING: u64 = 8 * MIB;

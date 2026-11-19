@@ -34,7 +34,7 @@ the development selection.
 PRISENA_BUILD_CONFIG=build-configs/duckdb-development.json bun run worker:build
 PRISENA_SMOKE_WORKER="$PWD/target/debug/prisena-default-worker" \
   cargo test --locked -p prisena-default-worker --lib --no-default-features \
-  --features plugin-duckdb,query,developer-detail \
+  --features plugin-duckdb,query,developer-detail,test-support \
   host_query_tests::spawned_worker::duckdb_failure_smoke::duckdb_reports_corrupt_open_and_out_of_scope_preview \
   -- --ignored --exact
 ```

@@ -25,7 +25,7 @@ prisena-model = { path = "../prisena-model", optional = true }
 prisena-plugin-sdk = { path = "../prisena-plugin-sdk", features = ["test-support"] }
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = "1"
-tokio = { workspace = true, features = ["signal"], optional = true }
+tokio = { workspace = true, optional = true }
 tokio-util.workspace = true
 
 [dev-dependencies]

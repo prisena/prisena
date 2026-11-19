@@ -18,7 +18,7 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import { parseBuildSelection, workerFeatures } from "./build-selection";
 import { loadManifests } from "./format-plugins";
 
-const WORKER = "prisena-default-worker";
+export const WORKER = "prisena-default-worker";
 const repositoryRoot = resolve(import.meta.dir, "..");
 
 interface Options {
@@ -80,6 +80,7 @@ export function buildWorker(options: Options, native = false): {
   binary: string;
   targetDirectory: string;
   developerDetail: boolean;
+  features: string[];
 } {
   const configured = options.config ?? process.env.PRISENA_BUILD_CONFIG ?? "build-configs/default.json";
   const configPath = isAbsolute(configured) ? configured : resolve(process.cwd(), configured);
@@ -120,7 +121,7 @@ export function buildWorker(options: Options, native = false): {
   } else {
     console.error(`build-worker: ${display(binary)}`);
   }
-  return { binary, targetDirectory, developerDetail };
+  return { binary, targetDirectory, developerDetail, features };
 }
 
 function main(): void {

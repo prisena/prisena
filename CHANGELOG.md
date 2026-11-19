@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Isolate selected Worker Host-test dependencies and share the CSV engine
+  build across the Worker, CLI and Host tests.
+
 - Record the format extension plan, review baseline and development
   diagnostics policy in [ADR-0295](docs/decisions/0295-admit-unclassified-local-development-diagnostics.md).
 

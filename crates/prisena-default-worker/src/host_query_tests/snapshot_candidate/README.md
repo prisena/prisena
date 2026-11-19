@@ -26,7 +26,8 @@ and run without ignored tests in that cohort.
 | `plugin-delta,query` | 0 |
 | `plugin-parquet` or `plugin-parquet,generate` | 0 |
 
-The full Worker matrix also exercises both active cohorts with Generate.
+Add `test-support` to the Worker test features. The full Worker matrix also
+exercises both active cohorts with Generate.
 The build guide gives the current commands with the existing Snapshot
 filter. [Snapshot commands](../../../../../docs/BUILD.md#optional-local-context-snapshot-component)
 

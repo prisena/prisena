@@ -20,6 +20,10 @@ such as B1 can follow D0 before A reaches the Workbench. Each PR records the
 checks for its changes, updates its stage status, and can reclaim this
 checkout's Cargo build outputs after verification.
 
+To replay Worker test commands below on current `main`, include `test-support`
+in the test selection. The [build guide](BUILD.md#worker-checks-for-one-plugin)
+owns the current flag and fixture dependency policy.
+
 ## What the audit found
 
 | Finding | Evidence |
