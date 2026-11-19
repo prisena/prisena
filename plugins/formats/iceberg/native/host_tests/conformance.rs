@@ -4,8 +4,12 @@ use prisena_format_plugin_contract::{OperationClassV1, OperationDeclarationV1};
 use prisena_model::document::{Block, Value};
 use serde_json::json;
 
-use super::document::complete_capture::ordinary_rows::ordinary_conformance;
-use crate::host_query_tests::plugin_test_support::{Driver, HostedPlugin, case, fixture, page};
+use super::document::complete_capture::ordinary_rows::{
+    ordinary_conformance, ordinary_footer_request,
+};
+use crate::host_query_tests::plugin_test_support::{
+    CaseContext, Driver, FixtureRequest, HostedPlugin, case, fixture, page,
+};
 
 pub(super) fn driver() -> Driver {
     use OperationClassV1::{LiveRead, RetainedProjection};
@@ -13,27 +17,51 @@ pub(super) fn driver() -> Driver {
         source: "iceberg-json-v2",
         rows: 0, // This declaration is metadata-only, with no admitted rows.
         open: "iceberg.open.v1",
+        open_request: json!({}),
         query_tables: &[],
         cases: vec![
-            case("iceberg.schema.v1", RetainedProjection, iceberg_projection),
+            case(
+                "iceberg.schema.v1",
+                RetainedProjection,
+                json!({}),
+                iceberg_projection,
+            ),
             case(
                 "iceberg.snapshots.v1",
                 RetainedProjection,
+                json!({}),
                 iceberg_projection,
             ),
-            case("iceberg.history.v1", RetainedProjection, iceberg_projection),
+            case(
+                "iceberg.history.v1",
+                RetainedProjection,
+                json!({}),
+                iceberg_projection,
+            ),
             case(
                 "iceberg.metadata.v1",
                 RetainedProjection,
+                json!({}),
                 iceberg_projection,
             ),
-            case("iceberg.raw.v1", RetainedProjection, iceberg_raw),
-            case("iceberg.preview.v1", LiveRead, iceberg_ordinary_rows),
-            case("iceberg.physical.v1", LiveRead, iceberg_ordinary_rows),
+            case("iceberg.raw.v1", RetainedProjection, json!({}), iceberg_raw),
+            case(
+                "iceberg.preview.v1",
+                LiveRead,
+                json!({"request":{},"offset":0,"limit":100}),
+                iceberg_ordinary_rows,
+            ),
+            case(
+                "iceberg.physical.v1",
+                LiveRead,
+                FixtureRequest::SessionJson(ordinary_footer_request),
+                iceberg_ordinary_rows,
+            ),
             #[cfg(feature = "query")]
             case(
                 "iceberg.query.v1",
                 OperationClassV1::EngineExecution,
+                "SELECT COUNT(*) AS n, SUM(id) AS total_id, COUNT(region) AS nonnull FROM data",
                 iceberg_ordinary_rows,
             ),
         ],
@@ -44,7 +72,7 @@ fn iceberg_projection(
     hosted: &HostedPlugin,
     session: &str,
     operation: &OperationDeclarationV1,
-    _: &Driver,
+    case: CaseContext<'_>,
 ) {
     let (expected, total) = match operation.function_id.as_str() {
         "iceberg.schema" => ("schemas", 1),
@@ -53,7 +81,7 @@ fn iceberg_projection(
         "iceberg.metadata" => ("properties", 2),
         other => panic!("unexpected Iceberg projection {other}"),
     };
-    let result = page(hosted, session, operation, json!({}), expected);
+    let result = page(hosted, session, operation, case.request.json(), expected);
     assert!(result.blocks.iter().any(|block| matches!(block, Block::Table { total: Some(n), rows, .. } if *n == total && rows.len() == total as usize)));
     if operation.function_id == "iceberg.history" {
         let metadata = page(
@@ -71,9 +99,9 @@ fn iceberg_raw(
     hosted: &HostedPlugin,
     session: &str,
     operation: &OperationDeclarationV1,
-    _: &Driver,
+    case: CaseContext<'_>,
 ) {
-    let result = page(hosted, session, operation, json!({}), "raw-0");
+    let result = page(hosted, session, operation, case.request.json(), "raw-0");
     assert!(result.blocks.iter().any(|block| matches!(block, Block::Code { text, .. } if text.as_bytes() == std::fs::read(fixture("iceberg-json-v2").join("metadata/00001.metadata.json")).unwrap())));
 }
 
@@ -81,7 +109,7 @@ fn iceberg_ordinary_rows(
     hosted: &HostedPlugin,
     _: &str,
     operation: &OperationDeclarationV1,
-    _: &Driver,
+    case: CaseContext<'_>,
 ) {
-    ordinary_conformance(hosted, &operation.function_id);
+    ordinary_conformance(hosted, operation, case.request);
 }

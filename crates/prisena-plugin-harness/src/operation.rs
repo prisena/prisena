@@ -145,14 +145,10 @@ impl HostedWorker {
         sql: &str,
         runtime_metrics: &str,
     ) -> Result<String, HarnessError> {
-        let payload = serde_json::to_vec(&serde_json::json!({
-            "sql": sql,
-            "captureProfile": { "runtimeMetrics": runtime_metrics },
-        }))?;
         Ok(self.workbench.submit_session_query(
             function,
             session,
-            PrivateFormatPayload::new(payload)?,
+            query_payload(sql, runtime_metrics)?,
             Self::policy(),
         )?)
     }
@@ -231,6 +227,17 @@ impl HostedWorker {
             .workbench
             .release_session_reference(session, SessionReferenceKind::File)?)
     }
+}
+
+pub fn query_payload(
+    sql: &str,
+    runtime_metrics: &str,
+) -> Result<PrivateFormatPayload, HarnessError> {
+    let bytes = serde_json::to_vec(&serde_json::json!({
+        "sql": sql,
+        "captureProfile": { "runtimeMetrics": runtime_metrics },
+    }))?;
+    Ok(PrivateFormatPayload::new(bytes)?)
 }
 
 pub fn open<T>(

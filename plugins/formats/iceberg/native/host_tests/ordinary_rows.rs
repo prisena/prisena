@@ -1,9 +1,9 @@
 //! Existing Iceberg row fixtures and the ordinary production-factory conformance.
 
 use super::*;
-use crate::host_query_tests::plugin_test_support::export_fixture;
 #[cfg(feature = "query")]
 use crate::host_query_tests::plugin_test_support::rows;
+use crate::host_query_tests::plugin_test_support::{FixtureRequest, ResolvedJson, export_fixture};
 use datafusion::arrow::array::{Int64Array, StringArray};
 use datafusion::arrow::datatypes::{DataType, Field, Schema};
 use datafusion::parquet::arrow::{
@@ -85,13 +85,55 @@ pub(crate) fn ordinary_body(n: usize) -> CompleteSource {
     );
     fixture_regions(n, Arc::new(regions))
 }
+pub(crate) fn ordinary_footer_request(
+    hosted: &HostedPlugin,
+    session: &str,
+    _: &prisena_model::document::OpenDocumentResultV1,
+) -> ResolvedJson {
+    use prisena_model::document::{Block, DocumentPageResultV1, LinkTarget, Value};
+    let members = hosted.project(
+        "iceberg.metadata.v1",
+        session,
+        br#"{"completeSection":"members","offset":0}"#,
+    );
+    let members: DocumentPageResultV1 = serde_json::from_value(members).unwrap();
+    let descriptor = members
+        .page
+        .blocks
+        .into_iter()
+        .find_map(|b| match b {
+            Block::Table { rows, .. } => {
+                rows.into_iter()
+                    .flat_map(|r| r.into_iter())
+                    .find_map(|v| match v {
+                        Value::Link {
+                            target: LinkTarget::DeferredPage { page },
+                            ..
+                        } if page.load.function_id == "iceberg.physical" => Some(page),
+                        _ => None,
+                    })
+            }
+            _ => None,
+        })
+        .unwrap();
+    ResolvedJson {
+        body: descriptor.load.request,
+        page_id: Some(descriptor.id),
+    }
+}
+
 /// Ordinary generated-factory success fixture for the exhaustive catalog test.
 /// This receives the existing real Host; no probe/fixture profile/Task is injected.
-pub(crate) fn ordinary_conformance(hosted: &HostedPlugin, function: &str) {
+pub(crate) fn ordinary_conformance(
+    hosted: &HostedPlugin,
+    operation: &prisena_format_plugin_contract::OperationDeclarationV1,
+    request: &FixtureRequest,
+) {
     use datafusion::arrow::array::Array as _;
+    let function = operation.function_id.as_str();
     let source = ordinary_body(257);
-    let request = format!("conformance-{}", function.replace('.', "-"));
-    let (job, terminal) = submit(hosted, &source, &request);
+    let request_id = format!("conformance-{}", function.replace('.', "-"));
+    let (job, terminal) = submit(hosted, &source, &request_id);
     assert_eq!(state(&terminal), JobState::Succeeded, "{terminal:?}");
     let result = hosted.workbench.fetch_result(&job).unwrap().unwrap();
     let open: prisena_model::document::OpenDocumentResultV1 =
@@ -108,37 +150,14 @@ pub(crate) fn ordinary_conformance(hosted: &HostedPlugin, function: &str) {
         .session_handle;
     match function {
         "iceberg.physical" => {
-            use prisena_model::document::{Block, DocumentPageResultV1, LinkTarget, Value};
-            let members = hosted.project(
-                "iceberg.metadata.v1",
-                &session,
-                br#"{"completeSection":"members","offset":0}"#,
-            );
-            let members: DocumentPageResultV1 = serde_json::from_value(members).unwrap();
-            let descriptor = members
-                .page
-                .blocks
-                .into_iter()
-                .find_map(|b| match b {
-                    Block::Table { rows, .. } => rows
-                        .into_iter()
-                        .flat_map(|r| r.into_iter())
-                        .find_map(|v| match v {
-                            Value::Link {
-                                target: LinkTarget::DeferredPage { page },
-                                ..
-                            } if page.load.function_id == "iceberg.physical" => Some(page),
-                            _ => None,
-                        }),
-                    _ => None,
-                })
-                .unwrap();
+            use prisena_model::document::{Block, DocumentPageResultV1, Value};
+            let resolved = request.resolve_json(hosted, &session, &open, operation);
             let bytes = hosted
-                .live_read("iceberg.physical.v1", &session, descriptor.load.request)
+                .live_read("iceberg.physical.v1", &session, resolved.body)
                 .unwrap();
             let page: DocumentPageResultV1 = serde_json::from_slice(&bytes).unwrap();
             page.validate().unwrap();
-            assert_eq!(page.page.id, descriptor.id);
+            assert_eq!(page.page.id, resolved.page_id.unwrap());
             let rows = page
                 .page
                 .blocks
@@ -159,11 +178,7 @@ pub(crate) fn ordinary_conformance(hosted: &HostedPlugin, function: &str) {
         }
         "iceberg.preview" => {
             let frame = hosted
-                .live_read(
-                    "iceberg.preview.v1",
-                    &session,
-                    json!({"request":{},"offset":0,"limit":100}),
-                )
+                .live_read("iceberg.preview.v1", &session, request.json())
                 .unwrap();
             let (header, schema, batches) = decode_frame(&frame);
             assert_eq!(header["schemaVersion"], "prisena-document-rows-v1");
@@ -197,11 +212,7 @@ pub(crate) fn ordinary_conformance(hosted: &HostedPlugin, function: &str) {
         }
         #[cfg(feature = "query")]
         "iceberg.query" => {
-            let result = hosted.claim_function_query(
-                function,
-                &session,
-                "SELECT COUNT(*) AS n, SUM(id) AS total_id, COUNT(region) AS nonnull FROM data",
-            );
+            let result = hosted.claim_function_query(function, &session, request.sql());
             let (header, _, batches) = decode_frame(&result.frame);
             assert_eq!(header["tables"], json!(["data"]));
             assert_eq!(rows(&batches), 1);

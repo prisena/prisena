@@ -3662,14 +3662,14 @@ Add the following sources and generate their registration.
    builds.
 5. **Conformance fixtures** live in `plugins/formats/<id>/native/host_tests/`.
    The entry's `driver()` names a fixture under `test-data/`, its row count,
-   the Open operation, the tables beside `data` and a case for each other
-   callable operation using its declared class. An Open-only plugin supplies
+   the Open operation and request, the tables beside `data` and a case with
+   request data for each other callable operation. An Open-only plugin supplies
    the driver with an empty case list. `default-worker:check` checks each
    compiled catalog. [Host-path tests](#host-path-tests-in-a-plugin)
 
-The driver compares operation keys and classes with the actual compiled
-catalog before executing semantic assertions, so a new operation without its
-case fails this gate. It is test data, not another registration authority.
+Before the first request, the driver checks operation keys, classes, fixed
+requests and resolver declarations against the compiled catalogs. The same
+request data feeds each case's semantic assertions.
 Open, retained projections, live reads and selected Query/Generate capabilities
 run through the real adapter/runtime/Host path; recognition is checked
 separately as Control. Decode results before acknowledging them. A shared case
@@ -3792,14 +3792,21 @@ The coverage check still requires a driver for every plugin in the compiled
 catalog.
 Run `bun run format-plugins:write`
 after adding or removing an entry. Adding cases inside the module only
-changes the plugin's test sources. The Worker test target compares every
-compiled callable operation with its fixture and fails for a missing or
-duplicate case.
+changes the plugin's test sources. The Worker test target preflights all
+compiled catalogs before opening a fixture. Each callable operation needs
+one case of its declared class and request data of the corresponding kind.
+Preflight checks the encoded bounds of fixed inputs. Requests derived from
+retained evidence are bounded when resolved for their owning Session.
 
 The explicit support imports are under
 `crate::host_query_tests::plugin_test_support`. They supply assembled
 `HostedPlugin` operations, repository fixtures, result helpers and
-`Driver`/`case` declarations. Use `feature = "query"` or
+`Driver`/`case` declarations. Supply a JSON object for Open, projections,
+live reads and Generate, and SQL for engine execution. A projection or live
+read can supply a resolver for a request that needs the Session's retained
+identifiers or the Open's Revision. Run it against the case's actual Session
+and Open document.
+Use `feature = "query"` or
 `feature = "generate"` for cases that require those Worker features.
 Probes that need private Worker assembly or callback internals live with
 the Worker's tests.

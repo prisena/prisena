@@ -3,11 +3,13 @@ use prisena_model::document::{Block, DocumentRowsHeaderV1};
 use prisena_plugin_harness::decode_frame;
 use serde_json::json;
 
-use crate::host_query_tests::plugin_test_support::{
-    Driver, HostedPlugin, case, fixture, outline, page, read,
-};
 #[cfg(feature = "query")]
-use crate::host_query_tests::plugin_test_support::{claim, query_count, query_value};
+use crate::host_query_tests::plugin_test_support::{
+    COUNT_DATA_SQL, claim, query_count, query_value,
+};
+use crate::host_query_tests::plugin_test_support::{
+    CaseContext, Driver, HostedPlugin, case, fixture, outline, page, read,
+};
 
 use super::document::{assert_block_views, assert_rich_rows};
 
@@ -17,16 +19,28 @@ pub(crate) fn driver() -> Driver {
         source: "avro-demo-v1.avro",
         rows: 3,
         open: "avro.open.v1",
+        open_request: json!({}),
         query_tables: &[],
         cases: vec![
-            case("avro.schema.v1", RetainedProjection, avro_schema),
-            case("avro.blocks.v1", RetainedProjection, avro_blocks),
-            case("avro.block-bytes.v1", LiveRead, avro_bytes),
-            case("avro.preview.v1", LiveRead, avro_rows),
+            case("avro.schema.v1", RetainedProjection, json!({}), avro_schema),
+            case("avro.blocks.v1", RetainedProjection, json!({}), avro_blocks),
+            case(
+                "avro.block-bytes.v1",
+                LiveRead,
+                json!({"block":0,"detail":true}),
+                avro_bytes,
+            ),
+            case(
+                "avro.preview.v1",
+                LiveRead,
+                json!({"request":{},"offset":1,"limit":2}),
+                avro_rows,
+            ),
             #[cfg(feature = "query")]
             case(
                 "avro.query.v1",
                 OperationClassV1::EngineExecution,
+                COUNT_DATA_SQL,
                 avro_query,
             ),
         ],
@@ -37,10 +51,10 @@ fn avro_schema(
     hosted: &HostedPlugin,
     session: &str,
     operation: &OperationDeclarationV1,
-    _: &Driver,
+    case: CaseContext<'_>,
 ) {
     for (request, expected) in [
-        (json!({}), "schema"),
+        (case.request.json(), "schema"),
         (json!({"section":"header"}), "header"),
         (json!({"section":"writerJson"}), "schema-json-0"),
     ] {
@@ -53,9 +67,9 @@ fn avro_blocks(
     hosted: &HostedPlugin,
     session: &str,
     operation: &OperationDeclarationV1,
-    _: &Driver,
+    case: CaseContext<'_>,
 ) {
-    let inventory = page(hosted, session, operation, json!({}), "blocks");
+    let inventory = page(hosted, session, operation, case.request.json(), "blocks");
     assert!(inventory.blocks.iter().any(|block| matches!(block,
         Block::Table { rows, total:Some(2), .. } if rows.len()==2
     )));
@@ -78,37 +92,42 @@ fn avro_blocks(
     );
 }
 
-fn avro_bytes(hosted: &HostedPlugin, session: &str, _: &OperationDeclarationV1, driver: &Driver) {
+fn avro_bytes(
+    hosted: &HostedPlugin,
+    session: &str,
+    _: &OperationDeclarationV1,
+    case: CaseContext<'_>,
+) {
     assert_block_views(
         hosted,
         session,
-        &std::fs::read(fixture(driver.source)).unwrap(),
+        &std::fs::read(fixture(case.driver.source)).unwrap(),
+        case.request.json(),
     );
 }
 
-fn avro_rows(hosted: &HostedPlugin, session: &str, operation: &OperationDeclarationV1, _: &Driver) {
-    read(
-        hosted,
-        session,
-        operation,
-        json!({"request":{},"offset":1,"limit":2}),
-        |bytes| {
-            let (header, schema, batches) = decode_frame(bytes);
-            let header: DocumentRowsHeaderV1 = serde_json::from_value(header).unwrap();
-            header.validate().unwrap();
-            assert_eq!(
-                (
-                    header.offset,
-                    header.limit,
-                    header.total,
-                    header.retained_rows
-                ),
-                (1, 2, Some(3), 2)
-            );
-            assert_eq!(schema.fields().len(), 15);
-            assert_rich_rows(&batches, &[2, 3]);
-        },
-    );
+fn avro_rows(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    case: CaseContext<'_>,
+) {
+    read(hosted, session, operation, case.request.json(), |bytes| {
+        let (header, schema, batches) = decode_frame(bytes);
+        let header: DocumentRowsHeaderV1 = serde_json::from_value(header).unwrap();
+        header.validate().unwrap();
+        assert_eq!(
+            (
+                header.offset,
+                header.limit,
+                header.total,
+                header.retained_rows
+            ),
+            (1, 2, Some(3), 2)
+        );
+        assert_eq!(schema.fields().len(), 15);
+        assert_rich_rows(&batches, &[2, 3]);
+    });
 }
 
 #[cfg(feature = "query")]
@@ -116,9 +135,9 @@ fn avro_query(
     hosted: &HostedPlugin,
     session: &str,
     operation: &OperationDeclarationV1,
-    driver: &Driver,
+    case: CaseContext<'_>,
 ) {
-    query_count(hosted, session, operation, driver);
+    query_count(hosted, session, operation, case);
     for (sql, expected) in [
         ("SELECT SUM(id) AS n FROM data", 6),
         ("SELECT SUM(nested.n) AS n FROM data", -6),

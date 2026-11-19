@@ -14,7 +14,7 @@ use super::{ordinary_fixture, row_source_tests};
 #[cfg(feature = "query")]
 use crate::host_query_tests::plugin_test_support::rows;
 use crate::host_query_tests::plugin_test_support::{
-    Driver, HostedPlugin, case, outline, page, read,
+    CaseContext, Driver, FixtureRequest, HostedPlugin, ResolvedJson, case, outline, page, read,
 };
 
 pub(super) fn driver() -> Driver {
@@ -23,25 +23,82 @@ pub(super) fn driver() -> Driver {
         source: FIXTURE_NAME,
         rows: 0, // Metadata-only: this is not an admitted logical row total.
         open: "delta.open.v1",
+        open_request: json!({}),
         query_tables: &[],
         cases: vec![
-            case("delta.actions.v1", RetainedProjection, delta_actions),
-            case("delta.cdf.v1", RetainedProjection, delta_cdf),
-            case("delta.schema.v1", RetainedProjection, delta_schema),
-            case("delta.history.v1", RetainedProjection, delta_history),
-            case("delta.files.v1", RetainedProjection, delta_files),
-            case("delta.metadata.v1", RetainedProjection, delta_metadata),
-            case("delta.raw.v1", RetainedProjection, delta_raw),
-            case("delta.checkpoint.v1", RetainedProjection, delta_checkpoint),
-            case("delta.bytes.v1", RetainedProjection, delta_checkpoint_bytes),
-            case("delta.state.v1", RetainedProjection, delta_state),
-            case("delta.value.v1", RetainedProjection, delta_value),
-            case("delta.physical.v1", LiveRead, delta_held_footer),
-            case("delta.preview.v1", LiveRead, delta_ordinary_rows),
+            case(
+                "delta.actions.v1",
+                RetainedProjection,
+                json!({}),
+                delta_actions,
+            ),
+            case("delta.cdf.v1", RetainedProjection, json!({}), delta_cdf),
+            case(
+                "delta.schema.v1",
+                RetainedProjection,
+                json!({}),
+                delta_schema,
+            ),
+            case(
+                "delta.history.v1",
+                RetainedProjection,
+                json!({}),
+                delta_history,
+            ),
+            case("delta.files.v1", RetainedProjection, json!({}), delta_files),
+            case(
+                "delta.metadata.v1",
+                RetainedProjection,
+                json!({}),
+                delta_metadata,
+            ),
+            case(
+                "delta.raw.v1",
+                RetainedProjection,
+                json!({"section":"schema"}),
+                delta_raw,
+            ),
+            case(
+                "delta.checkpoint.v1",
+                RetainedProjection,
+                json!({}),
+                delta_checkpoint,
+            ),
+            case(
+                "delta.bytes.v1",
+                RetainedProjection,
+                json!({"request":{"subject":"checkpoint","member":0},"window":1}),
+                delta_checkpoint_bytes,
+            ),
+            case(
+                "delta.state.v1",
+                RetainedProjection,
+                json!({"section":"tombstones"}),
+                delta_state,
+            ),
+            case(
+                "delta.value.v1",
+                RetainedProjection,
+                json!({"subject":"metadata","entry":0}),
+                delta_value,
+            ),
+            case(
+                "delta.physical.v1",
+                LiveRead,
+                FixtureRequest::SessionJson(delta_footer_request),
+                delta_held_footer,
+            ),
+            case(
+                "delta.preview.v1",
+                LiveRead,
+                json!({"request":{},"offset":1,"limit":3}),
+                delta_ordinary_rows,
+            ),
             #[cfg(feature = "query")]
             case(
                 "delta.query.v1",
                 OperationClassV1::EngineExecution,
+                "SELECT COUNT(*) AS n, SUM(id) AS total_id FROM data",
                 delta_ordinary_rows,
             ),
         ],
@@ -60,7 +117,7 @@ fn delta_ordinary_rows(
     hosted: &HostedPlugin,
     _: &str,
     operation: &OperationDeclarationV1,
-    _: &Driver,
+    case: CaseContext<'_>,
 ) {
     use datafusion::arrow::array::StringArray;
 
@@ -82,11 +139,7 @@ fn delta_ordinary_rows(
     match operation.function_id.as_str() {
         "delta.preview" => {
             let frame = hosted
-                .live_read(
-                    &operation.operation_key,
-                    &session,
-                    json!({"request":{},"offset":1,"limit":3}),
-                )
+                .live_read(&operation.operation_key, &session, case.request.json())
                 .unwrap();
             let (header, schema, batches) = decode_frame(&frame);
             assert_eq!(header["schemaVersion"], "prisena-document-rows-v1");
@@ -115,11 +168,8 @@ fn delta_ordinary_rows(
         }
         #[cfg(feature = "query")]
         "delta.query" => {
-            let result = hosted.claim_function_query(
-                &operation.function_id,
-                &session,
-                "SELECT COUNT(*) AS n, SUM(id) AS total_id FROM data",
-            );
+            let result =
+                hosted.claim_function_query(&operation.function_id, &session, case.request.sql());
             let (header, _, batches) = decode_frame(&result.frame);
             assert_eq!(header["tables"], json!(["data"]));
             assert_eq!(rows(&batches), 1);
@@ -151,11 +201,17 @@ fn delta_ordinary_rows(
     assert_eq!(ordinary_source_descriptors(&root), 0);
     assert!(hosted.connection.is_live());
 }
+fn delta_footer_request(_: &HostedPlugin, _: &str, open: &OpenDocumentResultV1) -> ResolvedJson {
+    json!({"activeFile":0,"section":"file","offset":0,
+        "rowGroup":null,"revision":open.overview.source_revision})
+    .into()
+}
+
 fn delta_held_footer(
     hosted: &HostedPlugin,
     _: &str,
     operation: &OperationDeclarationV1,
-    _: &Driver,
+    case: CaseContext<'_>,
 ) {
     // The original metadata fixture intentionally does not hold a row member.
     // Reuse the same real ordinary writer, not a new source or provider facade.
@@ -186,8 +242,9 @@ fn delta_held_footer(
         hosted,
         &session,
         operation,
-        json!({"activeFile":0,"section":"file","offset":0,
-            "rowGroup":null,"revision":open.overview.source_revision}),
+        case.request
+            .resolve_json(hosted, &session, &open, operation)
+            .body,
         "delta-held-data-0-file-rg-4294967295-col-4294967295-window-0",
     );
     let value = |label: &str| {
@@ -227,15 +284,20 @@ fn delta_actions(
     hosted: &HostedPlugin,
     session: &str,
     operation: &OperationDeclarationV1,
-    _: &Driver,
+    case: CaseContext<'_>,
 ) {
-    let actions = page(hosted, session, operation, json!({}), "actions");
+    let actions = page(hosted, session, operation, case.request.json(), "actions");
     assert!(
         matches!(&actions.blocks[1],Block::Table{total:Some(8),rows,..}if rows.len()==8&&rows[0][0]==Value::text("0")&&rows[0][1]==Value::count(0)&&rows[0][2]==Value::text("protocol"))
     );
 }
-fn delta_cdf(hosted: &HostedPlugin, session: &str, operation: &OperationDeclarationV1, _: &Driver) {
-    let cdf = page(hosted, session, operation, json!({}), "cdf");
+fn delta_cdf(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    case: CaseContext<'_>,
+) {
+    let cdf = page(hosted, session, operation, case.request.json(), "cdf");
     // Its declarations are the Properties Tool's, after its figures (D26).
     let rows = cdf
         .blocks
@@ -259,9 +321,9 @@ fn delta_schema(
     hosted: &HostedPlugin,
     session: &str,
     operation: &OperationDeclarationV1,
-    _: &Driver,
+    case: CaseContext<'_>,
 ) {
-    let schema = page(hosted, session, operation, json!({}), "schema");
+    let schema = page(hosted, session, operation, case.request.json(), "schema");
     assert!(
         matches!(schema.blocks.iter().find(|b| matches!(b, Block::TreeTable { .. })).unwrap(), Block::TreeTable { total: Some(4), rows, .. }
         if rows.iter().any(|row| row.cells[0] == Value::text("score"))
@@ -272,9 +334,9 @@ fn delta_history(
     hosted: &HostedPlugin,
     session: &str,
     operation: &OperationDeclarationV1,
-    _: &Driver,
+    case: CaseContext<'_>,
 ) {
-    let history = page(hosted, session, operation, json!({}), "history");
+    let history = page(hosted, session, operation, case.request.json(), "history");
     let Some(Block::Table { total, rows, .. }) = history
         .blocks
         .iter()
@@ -291,9 +353,9 @@ fn delta_files(
     hosted: &HostedPlugin,
     session: &str,
     operation: &OperationDeclarationV1,
-    _: &Driver,
+    case: CaseContext<'_>,
 ) {
-    let inventory = page(hosted, session, operation, json!({}), "files");
+    let inventory = page(hosted, session, operation, case.request.json(), "files");
     assert!(
         matches!(inventory.blocks.iter().find(|b| matches!(b, Block::Table { .. })).unwrap(), Block::Table { total: Some(1), rows, .. }
         if rows[0][1] == Value::text("region=west/part-00001.parquet")
@@ -319,9 +381,9 @@ fn delta_metadata(
     hosted: &HostedPlugin,
     session: &str,
     operation: &OperationDeclarationV1,
-    _: &Driver,
+    case: CaseContext<'_>,
 ) {
-    let metadata = page(hosted, session, operation, json!({}), "metadata");
+    let metadata = page(hosted, session, operation, case.request.json(), "metadata");
     assert!(
         metadata
             .blocks
@@ -333,9 +395,14 @@ fn delta_metadata(
     // rather than becoming an empty or fabricated short value.
     assert!(!metadata.actions.is_empty());
 }
-fn delta_raw(hosted: &HostedPlugin, session: &str, operation: &OperationDeclarationV1, _: &Driver) {
+fn delta_raw(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    case: CaseContext<'_>,
+) {
     for (request, expected) in [
-        (json!({"section":"schema"}), "raw-schema-current-0"),
+        (case.request.json(), "raw-schema-current-0"),
         (json!({"section":"log", "version":0}), "raw-log-0-0"),
         (json!({"section":"log", "version":1}), "raw-log-1-0"),
         (json!({"section":"stats", "file":0}), "raw-stats-0-0"),
@@ -353,9 +420,15 @@ fn delta_checkpoint(
     hosted: &HostedPlugin,
     session: &str,
     operation: &OperationDeclarationV1,
-    _: &Driver,
+    case: CaseContext<'_>,
 ) {
-    let base = page(hosted, session, operation, json!({}), "checkpoint");
+    let base = page(
+        hosted,
+        session,
+        operation,
+        case.request.json(),
+        "checkpoint",
+    );
     assert!(base.blocks.iter().any(|block| matches!(block,
         Block::KeyValues { rows, .. }
         if rows.iter().any(|row| row.value == Value::absent("complete JSON history selected"))
@@ -366,7 +439,7 @@ fn delta_checkpoint_bytes(
     hosted: &HostedPlugin,
     _: &str,
     operation: &OperationDeclarationV1,
-    _: &Driver,
+    case: CaseContext<'_>,
 ) {
     use prisena_model::document::{BYTE_WINDOW_BYTES, DocumentBytesWindowV1};
 
@@ -380,37 +453,31 @@ fn delta_checkpoint_bytes(
     .unwrap();
     let start = BYTE_WINDOW_BYTES as usize;
     assert!(original.len() > start);
-    read(
-        hosted,
-        &session,
-        operation,
-        json!({"request":{"subject":"checkpoint","member":0},"window":1}),
-        |bytes| {
-            let result: DocumentBytesWindowV1 = serde_json::from_slice(bytes).unwrap();
-            result.validate().unwrap();
-            assert_eq!(
-                result,
-                DocumentBytesWindowV1::new(
-                    1,
-                    original.len() as u64,
-                    &original[start..original.len().min(start * 2)]
-                )
-            );
-        },
-    );
+    read(hosted, &session, operation, case.request.json(), |bytes| {
+        let result: DocumentBytesWindowV1 = serde_json::from_slice(bytes).unwrap();
+        result.validate().unwrap();
+        assert_eq!(
+            result,
+            DocumentBytesWindowV1::new(
+                1,
+                original.len() as u64,
+                &original[start..original.len().min(start * 2)]
+            )
+        );
+    });
 }
 
 fn delta_state(
     hosted: &HostedPlugin,
     session: &str,
     operation: &OperationDeclarationV1,
-    _: &Driver,
+    case: CaseContext<'_>,
 ) {
     let state = page(
         hosted,
         session,
         operation,
-        json!({"section":"tombstones"}),
+        case.request.json(),
         "tombstones",
     );
     assert!(
@@ -423,13 +490,13 @@ fn delta_value(
     hosted: &HostedPlugin,
     session: &str,
     operation: &OperationDeclarationV1,
-    _: &Driver,
+    case: CaseContext<'_>,
 ) {
     let value = page(
         hosted,
         session,
         operation,
-        json!({"subject":"metadata","entry":0}),
+        case.request.json(),
         "value-metadata-0-value-0",
     );
     assert!(value.blocks.iter().any(|block| matches!(block,

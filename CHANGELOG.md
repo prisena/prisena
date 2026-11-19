@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Give every operation conformance case reusable request data and preflight
+  it across the compiled catalogs before dispatch.
+
 - Derive frontend bundle profiles and support temporary `--plugins`
   development selections. Keep CSV's Open messages in its own catalog.
 
