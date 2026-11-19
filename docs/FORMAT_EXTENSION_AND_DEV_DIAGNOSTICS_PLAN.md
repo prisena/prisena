@@ -70,7 +70,7 @@ next branch from updated `main`.
 | --- | --- | --- | --- | --- |
 | S0 | [#1053](https://github.com/prisena/prisena/issues/1053) Record ADR-0295, the plan and review baseline | P0 | — | Decision and baseline recorded here |
 | E1 | [#1054](https://github.com/prisena/prisena/issues/1054) Isolate selected builds and unify engine features | P0 | — | [Verified on macOS arm64](#e1-build-isolation-verification) |
-| E2a | [#1055](https://github.com/prisena/prisena/issues/1055) Generate or derive per-format registration | P1 | E1 | [Native Cargo registration verified](#e2a-native-cargo-registration). Frontend profile derivation, temporary selections and CSV messages pending |
+| E2a | [#1055](https://github.com/prisena/prisena/issues/1055) Generate or derive per-format registration | P1 | E1 | [Native Cargo registration](#e2a-native-cargo-registration) and [derived build selections](#e2a-derived-build-selections) verified |
 | E4 | [#1056](https://github.com/prisena/prisena/issues/1056) Add common conformance by operation class | P1 | E1 | Pending |
 | E2b | [#1057](https://github.com/prisena/prisena/issues/1057) Move Browser Mock recording to plugins and provide a default recorder | P1 | E2a, E4 | Pending |
 | E3a | [#1058](https://github.com/prisena/prisena/issues/1058) Establish the SDK single-file defaults with CSV | P1 | E1 | Pending |
@@ -199,6 +199,29 @@ recorded 5,363 test passes including isolated crates. The frontend build,
 22 frontend profiles, 2,540 Bun tests and the 18-output generator check
 passed. The frontend profile count records the baseline for the next E2a
 slice.
+
+## E2a derived build selections
+
+The frontend audit derives 33 profiles from the declared plugins, the
+named configuration files and the default renderer variants. Comparing
+plugin set, Query, Generate, configuration path mode and React profiling
+at `d611bc51` accounted for all 22 previous checks. The established solo
+selectors retain their Query modes, and file-backed names have their own
+prefix. The generated all-formats development profile has the same JSON
+data as its previous hand-written version.
+[PR #1105](https://github.com/prisena/prisena/pull/1105)
+
+On macOS arm64, `worker:build --plugins csv` produced a Worker whose
+description listed only CSV. With `PRISENA_BUILD_CONFIG` pointing to an
+absent file, the plugin CLI used `--plugins parquet,csv` to run Open,
+Preview and Query. The checked result for `SELECT COUNT(*) AS n FROM data`
+was 2. The named app selection still supplies sidecar builds. CSV's two
+catalog strings appeared on the Start page in the Browser Mock and the
+bundle audit confirmed that other selections omit its catalog module.
+
+At `0db2e6c81`, the paired Build Identity was `42fbf5e6a9375ecf`. All
+38 Worker test and Clippy selections, the frontend build, 33 bundle
+profiles, 2,537 Bun tests and the 19-output generator check passed.
 
 ## O2 Query Failure Origin verification
 

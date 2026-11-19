@@ -1,9 +1,10 @@
 /**
  * Build the one Format Worker binary for a build configuration (ADR-0155).
  *
- *   bun run scripts/build-worker.ts [--config <path>] [--release] [--sidecar]
+ *   bun run scripts/build-worker.ts [--config <path> | --plugins <ids>] [--release] [--sidecar]
  *
- * The configuration is `--config`, else `PRISENA_BUILD_CONFIG`, else
+ * `--plugins` selects a temporary development profile. The file-backed
+ * selection is `--config`, else `PRISENA_BUILD_CONFIG`, else
  * `build-configs/default.json`. Every selected plugin maps to its
  * `plugin-<id>` Cargo feature, `query: true` adds `query` when a selected
  * plugin declares Query, and a nonempty `generate` adds `generate`; the
@@ -15,7 +16,7 @@
 import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { parseBuildSelection, workerFeatures } from "./build-selection";
+import { developmentSelectionDocument, parseBuildSelection, workerFeatures } from "./build-selection";
 import { loadManifests } from "./format-plugins";
 
 export const WORKER = "prisena-default-worker";
@@ -23,6 +24,7 @@ const repositoryRoot = resolve(import.meta.dir, "..");
 
 interface Options {
   config: string | null;
+  plugins: string[] | null;
   release: boolean;
   sidecar: boolean;
 }
@@ -33,17 +35,27 @@ function fail(message: string): never {
 }
 
 export function parseArguments(argv: readonly string[]): Options {
-  const options: Options = { config: null, release: false, sidecar: false };
+  const options: Options = { config: null, plugins: null, release: false, sidecar: false };
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === "--release") options.release = true;
     else if (argument === "--sidecar") options.sidecar = true;
-    else if (argument === "--config" && argv[index + 1] !== undefined && options.config === null) {
-      options.config = argv[index + 1]!;
+    else if (argument === "--config" || argument === "--plugins") {
+      if (options.config !== null || options.plugins !== null) throw new Error("choose one --config or --plugins option");
+      const value = argv[index + 1];
+      if (!value || value.startsWith("--")) throw new Error(argument === "--config" ? "--config requires a build selection file" : "--plugins requires comma-separated plugin IDs");
+      if (argument === "--config") options.config = value;
+      else {
+        options.plugins = value.split(",").map((id) => id.trim());
+        if (options.plugins.includes("")) throw new Error("--plugins requires comma-separated, nonempty plugin IDs");
+      }
       index += 1;
     } else {
-      throw new Error(`unknown or repeated argument ${argument ?? ""}; usage: build-worker.ts [--config <path>] [--release] [--sidecar]`);
+      throw new Error(`unknown or repeated argument ${argument ?? ""}; usage: build-worker.ts [--config <path> | --plugins <ids>] [--release] [--sidecar]`);
     }
+  }
+  if (options.sidecar && options.plugins !== null) {
+    throw new Error("--sidecar requires the app's shared build configuration; use --config or PRISENA_BUILD_CONFIG");
   }
   return options;
 }
@@ -84,15 +96,18 @@ export function buildWorker(options: Options, native = false): {
 } {
   const configured = options.config ?? process.env.PRISENA_BUILD_CONFIG ?? "build-configs/default.json";
   const configPath = isAbsolute(configured) ? configured : resolve(process.cwd(), configured);
+  const description = options.plugins === null ? display(configPath) : `--plugins ${options.plugins.join(",")}`;
   let features: string[];
   let developerDetail: boolean;
   try {
     const manifests = loadManifests(repositoryRoot);
-    const selection = parseBuildSelection(JSON.parse(readFileSync(configPath, "utf8")), manifests);
+    const selection = options.plugins === null
+      ? parseBuildSelection(JSON.parse(readFileSync(configPath, "utf8")), manifests)
+      : developmentSelectionDocument(options.plugins, manifests);
     features = workerFeatures(selection, manifests);
     developerDetail = selection.developerDetail;
   } catch (error) {
-    fail(`${display(configPath)}: ${(error as Error).message}`);
+    fail(`${description}: ${(error as Error).message}`);
   }
 
   // Tauri exports the triple it builds for; build the Worker for the same one.
@@ -103,7 +118,7 @@ export function buildWorker(options: Options, native = false): {
     "--features", features.join(",")];
   if (options.release) cargoArgs.push("--release");
   if (target !== host) cargoArgs.push("--target", target);
-  console.error(`build-worker: ${display(configPath)} -> ${profile} ${target} --features ${features.join(",")}`);
+  console.error(`build-worker: ${description} -> ${profile} ${target} --features ${features.join(",")}`);
   run("cargo", cargoArgs);
 
   const targetDirectory = cargoTargetDirectory();

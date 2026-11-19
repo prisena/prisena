@@ -51,6 +51,11 @@ Its report shows a Worker epoch, a Session and three operations. Open
 returns the Document, `csv.schema` projects the inferred columns from the
 Session, and `csv.preview` reads two rows from the held descriptor.
 
+Use `--plugins parquet,csv` in place of `--config build-configs/csv-development.json`
+to derive the same development selection from the plugin declarations.
+CSV's Open label and extension hint live beside its declaration.
+[CSV message catalog](../plugins/formats/csv/i18n/en.ts)
+
 Inspect `steps[].wallMicros` for each step's CLI elapsed time and
 `steps[].encodedResultBytes` for the received private payload size. Open's
 `workerTiming` includes the Worker's source, read and document times. For

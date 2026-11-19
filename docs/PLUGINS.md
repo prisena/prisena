@@ -99,7 +99,7 @@ optional `frontend/`, `generator/` and `i18n/` sources.
 | `functions` | An object from each Function id to its class, at most 128 entries in sorted order. Ids are `<formatId>.<kebab-name>` of at most 96 bytes whose snake-case form is not a Rust keyword or a `PluginSessions` method |
 | `sources` | What the plugin's Open, live reads and Query may read, in this order: `localFile`, `localDirectory`; at least one. See [remote range sources](#remote-range-sources-planned) for planned v12. |
 | `recognition` | File: `extensions` (1–16 unique lowercase extensions, at most 24 bytes each) plus optional `magic.start`/`magic.end` (printable ASCII or lowercase hex, 1–64 bytes) and `magic.extensionless`. Directory: only `directory.markers`, 1–4 literal `{path, kind: "file" \| "directory"}` predicates, all required; see Recognition below |
-| `open` | `label` and `hint` (keys of `src/i18n/en.ts`), `icon` (a Workbench icon name), `order` (unique, 0–65535), `picker` (`file`, `directory` or `tableWithMetadata`), optional `start` (`label`, `help`), optional `progress` (`label`, `detail`, `icon`): what one unit of a local Open's metadata capture is, which the Open page names that count by, such as Parquet's Row Groups |
+| `open` | `label` and `hint` use the application or declared plugin catalog. `icon` is a Workbench icon, `order` is unique (0–65535), and `picker` is `file`, `directory` or `tableWithMetadata`. Optional `start` gives a label and help. Optional `progress` names the metadata capture unit with a label, detail and icon. |
 | `frontend` | Optional `{entry, moduleExport}`: a `.ts`/`.tsx` file under the plugin's `frontend/`, named relative to the plugin directory (`frontend/parquet.ts`), that exports it |
 | `generator` | `{entry, moduleExport}`: a `.ts` file under the plugin's `generator/` (`generator/parquet.ts`), present exactly when `generate` is declared; one Generator per format |
 | `messages` | Optional `{entry, moduleExport}`: a `.ts` file under the plugin's `i18n/` (`i18n/en.ts`) exporting the plugin's own message catalog, merged into the application's when the plugin is selected; the declaration's own keys (`open.label` and the rest) may be in it |
@@ -171,6 +171,7 @@ The `csv` declaration needs no frontend module:
   "sources": ["localFile"],
   "recognition": { "extensions": [".csv", ".tsv"] },
   "open": { "label": "app.csvFile", "hint": "app.csvExtensions", "icon": "csvFile", "order": 20, "picker": "file" },
+  "messages": { "entry": "i18n/en.ts", "moduleExport": "csvMessages" },
   "native": { "adapter": "CsvAdapter" }
 }
 ```
@@ -199,6 +200,7 @@ the native Cargo `generate` feature. The generator produces these outputs.
 
 | Output | Content |
 | --- | --- |
+| `build-configs/all-formats-development.json` | Every declared plugin in Open order with capability-derived Query and Generate, test controls and Developer Detail |
 | Marked block in `Cargo.toml` | The `plugins/formats/*/leaf` workspace member glob when a plugin supplies a leaf crate. Cargo treats an unmatched member glob as a literal path. |
 | Marked blocks in `crates/prisena-default-worker/Cargo.toml` | Sorted `plugin-<id>` features and optional native dependencies, plus weak forwarding for declared Generate and native `test-support` features |
 | `src/formats/frontend/manifests.generated.ts` | One frozen fact object per plugin (`PLUGIN_MANIFEST_<ID>`), `PLUGIN_MANIFESTS` and the derived types `PluginManifest`, `PluginId`, `FormatId`, `TargetKind`, `TargetShape`, `FormatFunctionId` |
@@ -3655,8 +3657,9 @@ Add the following sources and generate their registration.
    dependencies under the dependency policy.
 3. **Generated outputs** come from `bun run format-plugins:write`. Commit the
    rendered registration and the resolved lockfile when adding a crate.
-4. **A build configuration** selects it, such as
-   `build-configs/<id>-development.json` (`prisena-build-selection-v2`).
+4. **A build selection** selects it. Use `--plugins <id>` for the Worker or
+   CLI, or a named `prisena-build-selection-v2` configuration for paired app
+   builds.
 5. **Conformance fixtures** live in `plugins/formats/<id>/native/host_tests/`.
    The entry's `driver()` names a fixture under `test-data/`, its row count,
    the Open operation, the tables beside `data` and a case for each other
@@ -3723,9 +3726,8 @@ the Worker assembly and the Query engine it drives.
 
 The `csv` plugin is the worked example: `plugins/formats/csv/plugin.json`,
 its native crate `plugins/formats/csv/native` over the `prisena-csv` leaf
-crate (which captures through `prisena-capture`), the `plugin-csv` feature
-line, two message keys
-(`app.csvFile`, `app.csvExtensions`), one icon (`csvFile` →
+crate (which captures through `prisena-capture`), its generated `plugin-csv`
+feature, two Open messages in `plugins/formats/csv/i18n/en.ts` and one icon (`csvFile` →
 `target.csv-file`, coloured by `.workbench-icon--csvFile` in
 `src/styles/tokens.css`), `build-configs/csv-development.json`,
 `test-data/csv-standard-v1.csv`, its `csv_documents` tests and
@@ -4076,7 +4078,9 @@ and the two expressions, use
 
 `bun run plugin` builds the host-architecture Worker and the unpublished
 `prisena-plugin` tool using locked Cargo inputs. A leading `--config`
-selects the same build file as `PRISENA_BUILD_CONFIG`. The CLI build resolves
+selects the same build file as `PRISENA_BUILD_CONFIG`. Use `--plugins` with a
+comma-separated ID list for a temporary development selection that derives
+Query and Generate from those declarations. The CLI build resolves
 its engine dependencies with that Worker selection. The command uses the
 Host's description, startup Hello, confinement, source admission and result
 acknowledgement. The bundle declaration contains the Worker sidecar.

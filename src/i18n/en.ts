@@ -1057,8 +1057,6 @@ export const en = {
   "commandCenter.layoutOnly": "Layout only · no native reread",
   "commandCenter.focusColumn": "Focus Column {column}",
   "commandCenter.equalizeColumns": "Equalize Columns",
-  "app.csvFile": "CSV file",
-  "app.csvExtensions": ".csv · .tsv",
   "document.pageKind": "Document page",
   "document.landingKind": "File",
   "document.pageLoading": "Projecting this page from the Session's retained evidence…",

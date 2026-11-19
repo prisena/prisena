@@ -304,11 +304,11 @@ check) and an OSV query of every added or changed package.
 
 | Command | What it does |
 | --- | --- |
-| `bun run dev` / `npm run dev` / `./run-dev.sh` | One launcher: defaults to all nine current format plugins unless `PRISENA_BUILD_CONFIG` is set, checks native prerequisites, selects the pinned Bun and Rust toolchain, synchronizes locked frontend dependencies, builds the Worker, then `tauri dev` (app icon, Vite dev server and debug Host) |
+| `bun run dev` / `npm run dev` / `./run-dev.sh` | One launcher. It defaults to the generated all-formats development selection, checks native prerequisites, selects the pinned toolchain, synchronizes dependencies, builds the Worker and runs `tauri dev`. |
 | `bun run dev:browser` | Vite only; the Browser Mock proves presentation, never native behavior, and replays the recordings under `test-data/mock/` that only this dev server serves |
 | `bun run build` | Frontend type check and Vite bundle into `dist/`, then `scripts/check-dist-assets.ts`: the bundle may hold no Browser Mock recording |
 | `bun run app:build` | `tauri build --config src-tauri/tauri.bundle.conf.json`: release Worker sidecar, frontend, release Host and `Prisena.app` |
-| `bun run worker:build` | `scripts/build-worker.ts`: the Worker alone (`--config <path>`, `--release`, `--sidecar`) |
+| `bun run worker:build` | Build the Worker with `--config <path>` or `--plugins <ids>`, plus optional `--release`. Sidecar builds use the app's shared configuration file. |
 | `bun run plugin -- open <path>` | Build the selected Worker and run a local Session through the Host from the terminal. See the [plugin CLI](PLUGINS.md#run-a-plugin-from-the-terminal) |
 | `bun run format-host:check` | `cargo tree` proof that the Host reaches no engine, format, Worker runtime or helper on both macOS targets, and the schema export nothing beyond the Host's packages and the plugins' wire crates |
 | `bun run default-worker:check` | Worker feature surface, isolated production and test dependencies, engine feature parity and feature-selection tests/Clippy |
@@ -661,14 +661,21 @@ does. The shared build tools fall back to `build-configs/default.json`:
 the full `parquet` plugin with Query and Generate. The native development
 launcher (`bun run dev`, `npm run dev` or `./run-dev.sh`) instead selects
 `build-configs/all-formats-development.json` when `PRISENA_BUILD_CONFIG` is
-unset: all nine current plugins, Query, Parquet Generate and `testControls`.
-This combines existing development profiles; each plugin retains its documented
-sources, limits and source-bound native acceptance. It does not qualify a new
-combined native profile or promote development formats into the product.
+unset. The generator lists every declared plugin in Open order and enables
+their declared Query and Generate capabilities, test controls and Developer
+Detail. Each plugin's guide owns its source-bound native acceptance.
 Choose another configuration with
 `PRISENA_BUILD_CONFIG=<path>`, which both Vite and `scripts/build-worker.ts`
 read; the script also accepts `--config`. Both parse it with the one
-`scripts/build-selection.ts`, so the halves cannot disagree.
+`scripts/build-selection.ts` decoder.
+
+For a temporary development selection, pass a comma-separated list to
+`worker:build --plugins` or to the plugin CLI's leading `--plugins` option.
+The selected declarations determine Query and Generate. The selection
+enables development detail and Query test controls, and the CLI uses the
+same compiled Worker features. Choose either `--plugins` or `--config`.
+For `--sidecar`, use the shared file-backed app selection so Vite, the Host
+and the Worker use the same configuration.
 
 The optional boolean `developerDetail` defaults to false. Development
 configurations set it to compile the Worker's `developer-detail` feature.
@@ -680,7 +687,7 @@ without Query.
 | Configuration | Selection |
 | --- | --- |
 | `default.json` | `parquet` with Query and Generate: the shipping product |
-| `all-formats-development.json` | Native development launcher's default: `parquet`, `csv`, `orc`, `avro`, `delta`, `iceberg`, `paimon`, `hudi` and `duckdb`, Query, Parquet Generate and `testControls`; existing per-plugin scope and acceptance apply |
+| `all-formats-development.json` | Generated native development default. It includes all declarations and their Query and Generate capabilities in Open order. |
 | `parquet-development.json` | The default selection plus `testControls` |
 | `parquet-preview-no-query-development.json` | `parquet` without Query or Generate, plus `testControls` (Query compiled out, so the controls are too) |
 | `csv-development.json` | `parquet` and the `csv` document plugin, Query, Parquet Generate and `testControls` |
@@ -716,6 +723,7 @@ keeps those identities and historical runs separate.
 bun run dev # all current format plugins
 PRISENA_BUILD_CONFIG=build-configs/parquet-development.json bun run dev
 bun run worker:build --config build-configs/csv-development.json
+bun run worker:build --plugins parquet,csv
 ```
 
 The two halves of one selection:
@@ -743,6 +751,11 @@ table behind those features and each adapter's declaration. It sets the
 workspace leaf glob when a plugin provides a `leaf/` crate.
 `default-worker:check` verifies the resolved feature set and graph for each
 declared plugin.
+
+`frontend-selection:check` builds every named configuration and derives solo
+capability and preview profiles from the plugin declarations. The default
+fallback is checked with both production and profiling React. To target a
+named configuration, set `PRISENA_FRONTEND_AUDIT_PROFILE=config/<stem>`.
 
 ## Generated wire types
 

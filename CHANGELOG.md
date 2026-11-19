@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Derive frontend bundle profiles and support temporary `--plugins`
+  development selections. Keep CSV's Open messages in its own catalog.
+
 - Generate Worker plugin features and optional native dependencies from
   plugin sources. Discover plugin-owned leaf crates in Cargo registration.
 

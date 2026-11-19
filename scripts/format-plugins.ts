@@ -18,6 +18,7 @@ import { spawnSync } from "node:child_process";
 import { Buffer } from "node:buffer";
 import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, relative, resolve } from "node:path";
+import { developmentSelectionDocument } from "./build-selection";
 
 export const PLUGIN_SOURCE_SCHEMA = "prisena-format-plugin-source-v11";
 export const PLUGIN_CAPABILITIES = ["open", "metadataPreview", "dataPreview", "query", "generate"] as const;
@@ -175,6 +176,7 @@ const MAX_MAGIC_BYTES = 64;
 const MAX_FUNCTIONS = 128;
 
 export const OUTPUTS = {
+  allFormatsDevelopment: "build-configs/all-formats-development.json",
   manifests: "src/formats/frontend/manifests.generated.ts",
   plugins: "src/formats/frontend/plugins.generated.ts",
   buildSelection: "src/buildSelection.ts",
@@ -1375,9 +1377,11 @@ function renderWorkspaceCargo(root: string, plugins: readonly PluginCargoFacts[]
 /** Validate every declaration, then render every owned output in memory. */
 export function renderOutputs(root: string, manifests: readonly PluginManifest[] = loadManifests(root)): GeneratedFile[] {
   const cargo = validateManifests(root, manifests);
+  const allFormats = developmentSelectionDocument(byOpenOrder(manifests).map(({ id }) => id), manifests);
   return [
     renderWorkspaceCargo(root, cargo),
     renderWorkerCargo(root, cargo),
+    { path: OUTPUTS.allFormatsDevelopment, content: JSON.stringify(allFormats, null, 2) + "\n" },
     { path: OUTPUTS.manifests, content: renderManifests(manifests) },
     { path: OUTPUTS.buildSelection, content: renderBuildSelection(manifests) },
     { path: OUTPUTS.plugins, content: renderPlugins(manifests) },

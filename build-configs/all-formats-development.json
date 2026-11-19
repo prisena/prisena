@@ -13,7 +13,9 @@
   ],
   "formats": [],
   "query": true,
-  "generate": ["parquet"],
+  "generate": [
+    "parquet"
+  ],
   "testControls": true,
   "developerDetail": true
 }
