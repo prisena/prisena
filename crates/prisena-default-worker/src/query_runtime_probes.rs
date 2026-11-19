@@ -13,6 +13,7 @@ use datafusion::datasource::listing::{
 };
 use datafusion::parquet::arrow::ArrowWriter;
 use datafusion::parquet::file::properties::WriterProperties;
+use datafusion::prelude::SQLOptions;
 use prisena_model::query_result::ExecutionBinding;
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
