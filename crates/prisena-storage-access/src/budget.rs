@@ -1,0 +1,481 @@
+use std::collections::{HashMap, VecDeque};
+use std::fmt;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
+
+use crate::session::Operation;
+use crate::{LimitAxis, OperationUsage, Reply, StorageFailure, lock};
+
+const MIB: u32 = 1024 * 1024;
+pub const MAX_RANGE_BYTES: u32 = 8 * MIB;
+pub const JOB_ACTIVE_RANGES: usize = 8;
+pub const PROCESS_ACTIVE_RANGES: usize = 32;
+pub const JOB_QUEUED_RANGES: usize = 16;
+pub const PROCESS_QUEUED_RANGES: usize = 64;
+pub const JOB_RANGE_BUFFER_BYTES: u32 = 64 * MIB;
+pub const PROCESS_RANGE_BUFFER_BYTES: u32 = 128 * MIB;
+pub const SIGN_INS_PER_CONNECTION: usize = 4;
+pub const SIGN_IN_WINDOW: Duration = Duration::from_secs(60);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct OperationEnvelope {
+    duration: Duration,
+    logical_requests: u64,
+    physical_attempts: u64,
+    source_bytes: u64,
+    wire_bytes: u64,
+}
+
+impl OperationEnvelope {
+    pub fn wall_time(self) -> Duration {
+        self.duration
+    }
+}
+
+const fn envelope(
+    seconds: u64,
+    logical_requests: u64,
+    physical_attempts: u64,
+    source_mib: u32,
+    wire_mib: u32,
+) -> OperationEnvelope {
+    OperationEnvelope {
+        duration: Duration::from_secs(seconds),
+        logical_requests,
+        physical_attempts,
+        source_bytes: source_mib as u64 * MIB as u64,
+        wire_bytes: wire_mib as u64 * MIB as u64,
+    }
+}
+
+pub const OPEN_ENVELOPE: OperationEnvelope = envelope(60, 8_192, 12_288, 512, 768);
+pub const LIVE_READ_ENVELOPE: OperationEnvelope = envelope(60, 2_048, 3_072, 256, 384);
+pub const QUERY_ENVELOPE: OperationEnvelope = envelope(300, 20_000, 30_000, 2_048, 3_072);
+pub const PHYSICAL_READ_ENVELOPE: OperationEnvelope = envelope(15, 64, 96, 4, 16);
+pub const LIST_DIRECTORY_ENVELOPE: OperationEnvelope = envelope(15, 64, 192, 0, 64);
+
+pub(crate) struct OperationBudget {
+    envelope: OperationEnvelope,
+    counters: Mutex<OperationCounters>,
+}
+
+#[derive(Default)]
+struct OperationCounters {
+    used: OperationUsage,
+    source_in_progress: u64,
+    wire_in_progress: u64,
+}
+
+impl OperationBudget {
+    /// Refuse a read whose required work cannot fit even if queued calls finish.
+    pub(crate) fn check_range(&self, bytes: u32) -> Result<(), StorageFailure> {
+        let counters = lock(&self.counters);
+        let used = counters.used;
+        if used.logical_requests >= self.envelope.logical_requests {
+            return Err(StorageFailure::Limit(LimitAxis::LogicalRequests));
+        }
+        if used.physical_attempts >= self.envelope.physical_attempts {
+            return Err(StorageFailure::Limit(LimitAxis::PhysicalAttempts));
+        }
+        if u64::from(bytes) > self.envelope.source_bytes - used.source_bytes {
+            return Err(StorageFailure::Limit(LimitAxis::SourceBytes));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn new(envelope: OperationEnvelope) -> Self {
+        Self {
+            envelope,
+            counters: Mutex::default(),
+        }
+    }
+}
+
+pub(crate) struct RangeCapacity {
+    active: Arc<Semaphore>,
+    buffers: Arc<Semaphore>,
+    queue: Semaphore,
+}
+
+impl RangeCapacity {
+    fn new(active: usize, buffers: u32, queue: usize) -> Self {
+        Self {
+            active: Arc::new(Semaphore::new(active)),
+            buffers: Arc::new(Semaphore::new(buffers as usize)),
+            queue: Semaphore::new(queue),
+        }
+    }
+
+    pub(crate) fn job() -> Self {
+        Self::new(JOB_ACTIVE_RANGES, JOB_RANGE_BUFFER_BYTES, JOB_QUEUED_RANGES)
+    }
+}
+
+pub(crate) struct RangeScheduler {
+    capacity: RangeCapacity,
+    admission: Mutex<()>,
+    changed: Notify,
+}
+
+impl Default for RangeScheduler {
+    fn default() -> Self {
+        Self {
+            capacity: RangeCapacity::new(
+                PROCESS_ACTIVE_RANGES,
+                PROCESS_RANGE_BUFFER_BYTES,
+                PROCESS_QUEUED_RANGES,
+            ),
+            admission: Mutex::new(()),
+            changed: Notify::new(),
+        }
+    }
+}
+
+impl RangeScheduler {
+    pub(crate) async fn take(
+        self: &Arc<Self>,
+        job: &RangeCapacity,
+        len: u32,
+    ) -> Result<RangeSlot, StorageFailure> {
+        let (job_queued, process_queued) = {
+            let _admission = lock(&self.admission);
+            if let Some(slot) = self.try_take(job, len) {
+                return Ok(slot);
+            }
+            let job_queued = job
+                .queue
+                .try_acquire()
+                .map_err(|_| StorageFailure::Limit(LimitAxis::JobQueue))?;
+            let process_queued = self
+                .capacity
+                .queue
+                .try_acquire()
+                .map_err(|_| StorageFailure::Limit(LimitAxis::ProcessQueue))?;
+            (job_queued, process_queued)
+        };
+        loop {
+            // Register before checking permits so the last release cannot be lost.
+            let changed = self.changed.notified();
+            {
+                let _admission = lock(&self.admission);
+                if let Some(slot) = self.try_take(job, len) {
+                    drop((job_queued, process_queued));
+                    return Ok(slot);
+                }
+            }
+            changed.await;
+        }
+    }
+
+    fn try_take(self: &Arc<Self>, job: &RangeCapacity, len: u32) -> Option<RangeSlot> {
+        let permits = [
+            job.active.clone().try_acquire_owned().ok()?,
+            self.capacity.active.clone().try_acquire_owned().ok()?,
+            job.buffers.clone().try_acquire_many_owned(len).ok()?,
+            self.capacity
+                .buffers
+                .clone()
+                .try_acquire_many_owned(len)
+                .ok()?,
+        ];
+        Some(RangeSlot {
+            permits: Some(permits),
+            scheduler: self.clone(),
+        })
+    }
+}
+
+pub(crate) struct RangeSlot {
+    permits: Option<[OwnedSemaphorePermit; 4]>,
+    scheduler: Arc<RangeScheduler>,
+}
+
+impl Drop for RangeSlot {
+    fn drop(&mut self) {
+        drop(self.permits.take());
+        self.scheduler.changed.notify_waiters();
+    }
+}
+
+/// Keeps a range slot and its buffer capacity through response delivery.
+pub struct RangeBytes {
+    bytes: Box<[u8]>,
+    _slot: RangeSlot,
+}
+
+impl RangeBytes {
+    pub(crate) fn new(bytes: Box<[u8]>, slot: RangeSlot) -> Self {
+        Self { bytes, _slot: slot }
+    }
+
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
+impl fmt::Debug for RangeBytes {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RangeBytes")
+            .field("len", &self.bytes.len())
+            .finish()
+    }
+}
+
+pub type RangeReply = Reply<RangeBytes>;
+
+#[derive(Default)]
+pub(crate) struct SignInLimiter(Mutex<HashMap<String, VecDeque<Instant>>>);
+
+impl SignInLimiter {
+    fn attempt(&self, connection: &str) -> Result<(), StorageFailure> {
+        let mut attempts = lock(&self.0);
+        let now = Instant::now();
+        attempts.retain(|_, times| {
+            while times
+                .front()
+                .is_some_and(|previous| now.duration_since(*previous) >= SIGN_IN_WINDOW)
+            {
+                times.pop_front();
+            }
+            !times.is_empty()
+        });
+        let history = attempts.entry(connection.to_owned()).or_default();
+        if history.len() >= SIGN_INS_PER_CONNECTION {
+            return Err(StorageFailure::Limit(LimitAxis::SignInAttempts));
+        }
+        history.push_back(now);
+        Ok(())
+    }
+}
+
+/// Hold through the sign-in exchange. The backend manages the connection and
+/// credential it acquired and decides whether the exchange ended cleanly.
+pub struct SignInPermit {
+    _permit: OwnedSemaphorePermit,
+}
+
+#[derive(Clone)]
+pub struct IoContext {
+    operation: Arc<Operation>,
+    canceled: CancellationToken,
+    sign_ins: Arc<SignInLimiter>,
+    usage: Arc<Mutex<OperationUsage>>,
+    blocking: TaskTracker,
+}
+
+impl IoContext {
+    pub(crate) fn new(
+        operation: Arc<Operation>,
+        canceled: CancellationToken,
+        sign_ins: Arc<SignInLimiter>,
+    ) -> Self {
+        Self {
+            operation,
+            canceled,
+            sign_ins,
+            usage: Arc::default(),
+            blocking: TaskTracker::new(),
+        }
+    }
+
+    pub fn deadline(&self) -> Instant {
+        self.operation.deadline
+    }
+
+    pub fn checkpoint(&self) -> Result<(), StorageFailure> {
+        if let Some(reason) = self.operation.stop_reason() {
+            return Err(reason);
+        }
+        if self.canceled.is_cancelled() {
+            return Err(StorageFailure::Canceled);
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn stopped(&self) -> StorageFailure {
+        tokio::select! {
+            _ = self.canceled.cancelled() => {}
+            _ = tokio::time::sleep_until(self.deadline().into()) => {}
+        }
+        self.checkpoint().err().unwrap_or(StorageFailure::Deadline)
+    }
+
+    /// Count a logical request immediately before dispatch.
+    pub fn request(&self) -> Result<(), StorageFailure> {
+        self.checkpoint()?;
+        let mut counts = lock(&self.operation.budget.counters);
+        increment(
+            &mut counts.used.logical_requests,
+            self.operation.budget.envelope.logical_requests,
+            LimitAxis::LogicalRequests,
+        )?;
+        lock(&self.usage).logical_requests += 1;
+        Ok(())
+    }
+
+    /// Count each physical attempt, including retries that later fail.
+    pub fn attempt(&self) -> Result<(), StorageFailure> {
+        self.checkpoint()?;
+        let mut counts = lock(&self.operation.budget.counters);
+        increment(
+            &mut counts.used.physical_attempts,
+            self.operation.budget.envelope.physical_attempts,
+            LimitAxis::PhysicalAttempts,
+        )?;
+        lock(&self.usage).physical_attempts += 1;
+        Ok(())
+    }
+
+    pub async fn sign_in(&self) -> Result<SignInPermit, StorageFailure> {
+        self.checkpoint()?;
+        let session = &self.operation.session;
+        let permit = tokio::select! {
+            biased;
+            reason = self.stopped() => return Err(reason),
+            permit = session.sign_in.clone().acquire_owned() => {
+                permit.map_err(|_| StorageFailure::Internal)?
+            }
+        };
+        self.checkpoint()?;
+        session.authorize_sign_in(|| {
+            self.sign_ins.attempt(&session.key.connection_id)?;
+            lock(&self.usage).sign_ins += 1;
+            Ok(SignInPermit { _permit: permit })
+        })
+    }
+
+    pub fn source_io(&self, maximum: u64) -> Result<ByteAllowance, StorageFailure> {
+        self.allow_bytes(ByteKind::Source, maximum)
+    }
+
+    pub fn wire_io(&self, maximum: u64) -> Result<ByteAllowance, StorageFailure> {
+        self.allow_bytes(ByteKind::Wire, maximum)
+    }
+
+    fn allow_bytes(&self, kind: ByteKind, maximum: u64) -> Result<ByteAllowance, StorageFailure> {
+        self.checkpoint()?;
+        let budget = &self.operation.budget;
+        let mut counters = lock(&budget.counters);
+        let (used, in_progress) = kind.counters(&mut counters);
+        let remaining = kind.limit(budget.envelope) - *used - *in_progress;
+        if maximum > remaining {
+            return Err(StorageFailure::Limit(kind.axis()));
+        }
+        *in_progress += maximum;
+        Ok(ByteAllowance {
+            context: self.clone(),
+            kind,
+            remaining: maximum,
+        })
+    }
+
+    /// Execute blocking I/O on the layer's bounded blocking pool. The layer
+    /// joins this work before releasing its call's range slot on cancellation.
+    pub async fn run_blocking<T, F>(&self, work: F) -> Result<T, StorageFailure>
+    where
+        T: Send + 'static,
+        F: FnOnce(IoContext) -> Result<T, StorageFailure> + Send + 'static,
+    {
+        self.checkpoint()?;
+        let context = self.clone();
+        let tracked = self.blocking.token();
+        tokio::task::spawn_blocking(move || {
+            let _tracked = tracked;
+            context.checkpoint()?;
+            work(context)
+        })
+        .await
+        .map_err(|_| StorageFailure::Internal)?
+    }
+
+    pub(crate) fn usage(&self) -> OperationUsage {
+        *lock(&self.usage)
+    }
+
+    pub(crate) async fn drain_blocking(&self) {
+        self.blocking.close();
+        self.blocking.wait().await;
+    }
+}
+
+fn increment(used: &mut u64, limit: u64, axis: LimitAxis) -> Result<(), StorageFailure> {
+    if *used >= limit {
+        return Err(StorageFailure::Limit(axis));
+    }
+    *used += 1;
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+enum ByteKind {
+    Source,
+    Wire,
+}
+
+impl ByteKind {
+    fn axis(self) -> LimitAxis {
+        match self {
+            Self::Source => LimitAxis::SourceBytes,
+            Self::Wire => LimitAxis::WireBytes,
+        }
+    }
+
+    fn limit(self, envelope: OperationEnvelope) -> u64 {
+        match self {
+            Self::Source => envelope.source_bytes,
+            Self::Wire => envelope.wire_bytes,
+        }
+    }
+
+    fn counters(self, counts: &mut OperationCounters) -> (&mut u64, &mut u64) {
+        match self {
+            Self::Source => (
+                &mut counts.used.source_bytes,
+                &mut counts.source_in_progress,
+            ),
+            Self::Wire => (&mut counts.used.wire_bytes, &mut counts.wire_in_progress),
+        }
+    }
+
+    fn call_bytes(self, usage: &mut OperationUsage) -> &mut u64 {
+        match self {
+            Self::Source => &mut usage.source_bytes,
+            Self::Wire => &mut usage.wire_bytes,
+        }
+    }
+}
+
+/// Caps one I/O's length against the shared operation counter before issuing
+/// it. Report the bytes actually consumed, including partial or failed I/O.
+pub struct ByteAllowance {
+    context: IoContext,
+    kind: ByteKind,
+    remaining: u64,
+}
+
+impl ByteAllowance {
+    pub fn consumed(&mut self, bytes: u64) -> Result<(), StorageFailure> {
+        if bytes > self.remaining {
+            return Err(StorageFailure::Limit(self.kind.axis()));
+        }
+        let mut counters = lock(&self.context.operation.budget.counters);
+        let (used, in_progress) = self.kind.counters(&mut counters);
+        *in_progress -= bytes;
+        *used += bytes;
+        *self.kind.call_bytes(&mut lock(&self.context.usage)) += bytes;
+        self.remaining -= bytes;
+        Ok(())
+    }
+}
+
+impl Drop for ByteAllowance {
+    fn drop(&mut self) {
+        let mut counters = lock(&self.context.operation.budget.counters);
+        let (_, in_progress) = self.kind.counters(&mut counters);
+        *in_progress -= self.remaining;
+    }
+}

@@ -1,8 +1,8 @@
 # 远端存储重启计划：普通 HDFS 集群与存储访问层（2026-11-19）
 
-> **状态：计划，未实现。** 本文记录所有者 2026-11-19 的决定和据此排出的阶段。
-> `main` 上没有任何远端协议、访问层或范围通道的实现；HDFS 的 Check、浏览、
-> Open、Preview、SQL 都不可用。决策本身见
+> 本文记录所有者 2026-11-19 的决定和据此排出的阶段。下文的现状以当天
+> 的决策基线为准。当前实现进度见[存储访问层](../ARCHITECTURE.md#storage-access-layer)。
+> 决策本身见
 > [ADR-0297](../decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md)、
 > [ADR-0298](../decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md)、
 > [ADR-0299](../decisions/0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md)。

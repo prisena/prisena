@@ -57,9 +57,11 @@ check_graph prisena-core "" "$host_packages"
 check_graph prisena "" "$host_packages"
 check_graph prisena tauri/custom-protocol "$host_packages"
 check_graph prisena-schemas "" "$schema_packages"
+check_graph prisena-storage-access "" "prisena-storage-access"
+check_graph prisena-storage-access loopback "prisena-storage-access"
 if ((violations > 0)); then
   printf '%s\n' "engine-free dependency graphs contain $violations forbidden implementation edge(s)" >&2
   exit 1
 fi
 
-printf '%s\n' "host and schema-export graphs exclude engines and harness stderr inheritance on both macOS targets"
+printf '%s\n' "Host, schema export and Storage Access Layer graphs exclude engines and harness stderr inheritance on both macOS targets"

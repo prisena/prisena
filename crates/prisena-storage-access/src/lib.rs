@@ -1,0 +1,262 @@
+//! The Host's engine-free interface for bounded remote storage operations.
+
+mod budget;
+mod contract;
+mod session;
+
+#[cfg(any(test, feature = "loopback"))]
+pub mod loopback;
+
+#[cfg(test)]
+mod tests;
+
+use std::future::Future;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use tokio::runtime::{Builder, Handle, Runtime};
+
+use budget::{RangeScheduler, SignInLimiter};
+use session::{Operation, Sessions};
+
+pub use budget::{
+    ByteAllowance, IoContext, JOB_ACTIVE_RANGES, JOB_QUEUED_RANGES, JOB_RANGE_BUFFER_BYTES,
+    LIST_DIRECTORY_ENVELOPE, LIVE_READ_ENVELOPE, MAX_RANGE_BYTES, OPEN_ENVELOPE, OperationEnvelope,
+    PHYSICAL_READ_ENVELOPE, PROCESS_ACTIVE_RANGES, PROCESS_QUEUED_RANGES,
+    PROCESS_RANGE_BUFFER_BYTES, QUERY_ENVELOPE, RangeBytes, RangeReply, SIGN_IN_WINDOW,
+    SIGN_INS_PER_CONNECTION, SignInPermit,
+};
+pub use contract::*;
+
+const IO_THREADS: usize = 2;
+const BLOCKING_IO_THREADS: usize = 4;
+pub const SESSION_IDLE_TIMEOUT: Duration = Duration::from_secs(600);
+
+static HANDLE_IDS: AtomicU64 = AtomicU64::new(0);
+
+/// Create one layer for the Host process. All access through it shares the
+/// process limits and its dedicated I/O runtime.
+pub struct StorageAccess {
+    runtime: Option<Runtime>,
+    handle: Handle,
+    sessions: Arc<Sessions>,
+    ranges: Arc<RangeScheduler>,
+    sign_ins: Arc<SignInLimiter>,
+    idle_timeout: Duration,
+}
+
+impl StorageAccess {
+    pub fn new() -> std::io::Result<Self> {
+        Self::with_idle_timeout(SESSION_IDLE_TIMEOUT)
+    }
+
+    fn with_idle_timeout(idle_timeout: Duration) -> std::io::Result<Self> {
+        let runtime = Builder::new_multi_thread()
+            .worker_threads(IO_THREADS)
+            .max_blocking_threads(BLOCKING_IO_THREADS)
+            .thread_name("prisena-storage-io")
+            .enable_all()
+            .build()?;
+        Ok(Self {
+            handle: runtime.handle().clone(),
+            runtime: Some(runtime),
+            sessions: Arc::default(),
+            ranges: Arc::default(),
+            sign_ins: Arc::default(),
+            idle_timeout,
+        })
+    }
+
+    /// Reuse an active instance for the caller's authorized Connection key or
+    /// create one on demand. The factory constructs only in-memory state.
+    pub fn session<B: Backend>(
+        &self,
+        key: StorageSessionKey,
+        make_backend: impl FnOnce() -> B,
+    ) -> Result<StorageSessionHandle, StorageError> {
+        Ok(self
+            .sessions
+            .get_or_create(&self.handle, key, make_backend, self.idle_timeout)?)
+    }
+
+    /// Start the frozen envelope's clock. All calls with this operation ID
+    /// share its counters and may only address this session instance.
+    pub fn begin_operation(
+        &self,
+        session: StorageSessionHandle,
+        envelope: OperationEnvelope,
+        caller_deadline: Option<Instant>,
+    ) -> Result<OperationId, StorageError> {
+        Ok(self.sessions.begin(
+            &self.handle,
+            session,
+            envelope,
+            caller_deadline,
+            self.idle_timeout,
+        )?)
+    }
+
+    /// Retire an operation once its work is complete. A racing call is canceled.
+    pub fn finish_operation(&self, operation: OperationId) {
+        self.cancel_operation(operation);
+    }
+
+    pub fn cancel_operation(&self, operation: OperationId) {
+        self.sessions.end(operation, StorageFailure::Canceled);
+    }
+
+    /// Fence new work and sign-ins on an existing session while admitted
+    /// operations drain. Core owns permission to reuse the Connection's key.
+    pub fn drain_session(&self, session: StorageSessionHandle) {
+        self.sessions.drain(session);
+    }
+
+    pub fn revoke_session(&self, session: StorageSessionHandle) {
+        self.sessions.close(session, StorageFailure::Revoked);
+    }
+
+    pub fn invalidate_trust(&self, session: StorageSessionHandle) {
+        self.sessions.close(session, StorageFailure::TrustChanged);
+    }
+
+    pub async fn list(&self, request: ListRequest) -> Result<ListReply, StorageError> {
+        if request.max_entries == 0 || request.max_entries > MAX_DIRECTORY_ENTRIES {
+            return Err(StorageFailure::Limit(LimitAxis::DirectoryEntries).into());
+        }
+        if request
+            .continuation
+            .as_ref()
+            .is_some_and(|cursor| !cursor.matches(&request))
+        {
+            return Err(StorageFailure::Protocol.into());
+        }
+        let operation = self.sessions.operation(request.scope)?;
+        self.dispatch(operation, move |operation, io| async move {
+            let max_entries = request.max_entries as usize;
+            let reply =
+                execute_call(&io, operation.session.backend.list(request, io.clone())).await?;
+            if reply.entries.len() > max_entries {
+                return Err(StorageFailure::Limit(LimitAxis::DirectoryEntries));
+            }
+            Ok(reply)
+        })
+        .await
+    }
+
+    pub async fn stat(&self, request: StatRequest) -> Result<StatReply, StorageError> {
+        let operation = self.sessions.operation(request.scope)?;
+        self.dispatch(operation, move |operation, io| async move {
+            let kind = request.kind;
+            let reply =
+                execute_call(&io, operation.session.backend.stat(request, io.clone())).await?;
+            if kind == StatKind::FileWitness
+                && (reply.kind != EntryKind::File || reply.witness.is_none())
+            {
+                return Err(StorageFailure::Protocol);
+            }
+            Ok(reply)
+        })
+        .await
+    }
+
+    pub async fn read_range(&self, request: ReadRangeRequest) -> Result<RangeReply, StorageError> {
+        let length = request.length;
+        if length == 0 || length > MAX_RANGE_BYTES {
+            return Err(StorageFailure::Limit(LimitAxis::RangeLength).into());
+        }
+        if request
+            .offset
+            .checked_add(u64::from(length))
+            .is_none_or(|end| end > request.file.witness.file_len())
+        {
+            return Err(StorageFailure::Protocol.into());
+        }
+        let operation = self.sessions.operation(request.scope)?;
+        operation.budget.check_range(length)?;
+        // Account for waiting reads before enqueuing backend tasks on the runtime.
+        let slot = tokio::select! {
+            biased;
+            _ = operation.stopped.cancelled() => {
+                return Err(operation.stop_reason().unwrap_or(StorageFailure::Canceled).into());
+            }
+            slot = self.ranges.take(&operation.ranges, length) => slot?,
+        };
+        self.dispatch(operation, move |operation, io| async move {
+            let reply = execute_call(
+                &io,
+                operation.session.backend.read_range(request, io.clone()),
+            )
+            .await?;
+            if reply.len() != length as usize {
+                return Err(StorageFailure::Protocol);
+            }
+            Ok(RangeBytes::new(reply, slot))
+        })
+        .await
+    }
+
+    async fn dispatch<T, F, Work>(
+        &self,
+        operation: Arc<Operation>,
+        run: F,
+    ) -> Result<Reply<T>, StorageError>
+    where
+        T: Send + 'static,
+        F: FnOnce(Arc<Operation>, IoContext) -> Work + Send + 'static,
+        Work: Future<Output = Result<T, StorageFailure>> + Send + 'static,
+    {
+        let canceled = operation.stopped.child_token();
+        let _cancel_on_drop = canceled.clone().drop_guard();
+        let io = IoContext::new(operation.clone(), canceled, self.sign_ins.clone());
+        self.handle
+            .spawn(async move {
+                io.checkpoint()?;
+                let result = run(operation, io.clone()).await;
+                let usage = io.usage();
+                result
+                    .map(|value| Reply { value, usage })
+                    .map_err(|reason| StorageError { reason, usage })
+            })
+            .await
+            .map_err(|_| StorageFailure::Internal)?
+    }
+}
+
+async fn execute_call<T>(
+    io: &IoContext,
+    work: impl Future<Output = Result<T, StorageFailure>>,
+) -> Result<T, StorageFailure> {
+    let result = tokio::select! {
+        biased;
+        reason = io.stopped() => Err(reason),
+        result = work => result,
+    };
+    io.drain_blocking().await;
+    io.checkpoint()?;
+    result
+}
+
+impl Drop for StorageAccess {
+    fn drop(&mut self) {
+        self.sessions.shutdown();
+        if let Some(runtime) = self.runtime.take() {
+            runtime.shutdown_background();
+        }
+    }
+}
+
+fn next_id() -> Result<u64, StorageFailure> {
+    HANDLE_IDS
+        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+            value.checked_add(1)
+        })
+        .map(|previous| previous + 1)
+        .map_err(|_| StorageFailure::Internal)
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}

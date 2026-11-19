@@ -1,0 +1,334 @@
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use tokio::runtime::Handle;
+use tokio::sync::{Notify, Semaphore};
+use tokio_util::sync::CancellationToken;
+
+use crate::budget::{OperationBudget, RangeCapacity};
+use crate::{
+    Backend, OperationEnvelope, OperationId, RequestScope, StorageFailure, StorageSessionHandle,
+    StorageSessionKey, lock, next_id,
+};
+
+#[derive(Default)]
+pub(crate) struct Sessions(Mutex<Registry>);
+
+#[derive(Default)]
+struct Registry {
+    active: HashMap<StorageSessionKey, StorageSessionHandle>,
+    sessions: HashMap<StorageSessionHandle, Arc<Session>>,
+    operations: HashMap<OperationId, Arc<Operation>>,
+}
+
+impl Sessions {
+    pub(crate) fn get_or_create<B: Backend>(
+        self: &Arc<Self>,
+        runtime: &Handle,
+        key: StorageSessionKey,
+        make_backend: impl FnOnce() -> B,
+        idle_timeout: Duration,
+    ) -> Result<StorageSessionHandle, StorageFailure> {
+        let mut entries = lock(&self.0);
+        if let Some(&handle) = entries.active.get(&key) {
+            let session = entries
+                .sessions
+                .get(&handle)
+                .ok_or(StorageFailure::Internal)?
+                .clone();
+            if !session.close_if_idle(idle_timeout) {
+                return Ok(handle);
+            }
+            entries.remove_active(&session);
+            entries.sessions.remove(&handle);
+        }
+        let handle = StorageSessionHandle(next_id()?);
+        let session = Arc::new(Session {
+            key: key.clone(),
+            handle,
+            backend: Box::new(make_backend()),
+            sign_in: Arc::new(Semaphore::new(1)),
+            state: Mutex::new(SessionState {
+                phase: Phase::Active,
+                operations: 0,
+                idle_since: Instant::now(),
+            }),
+            changed: Notify::new(),
+        });
+        entries.active.insert(key, handle);
+        entries.sessions.insert(handle, session.clone());
+        drop(entries);
+
+        let sessions = Arc::downgrade(self);
+        runtime.spawn(async move {
+            loop {
+                let changed = session.changed.notified();
+                match session.next_idle_action(idle_timeout) {
+                    IdleAction::Closed => break,
+                    IdleAction::Wait => changed.await,
+                    IdleAction::WaitUntil(deadline) => {
+                        tokio::select! {
+                            _ = changed => {}
+                            _ = tokio::time::sleep_until(deadline.into()) => {
+                                let Some(sessions) = sessions.upgrade() else { break };
+                                if sessions.retire_idle(&session, idle_timeout) {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        Ok(handle)
+    }
+
+    pub(crate) fn begin(
+        self: &Arc<Self>,
+        runtime: &Handle,
+        handle: StorageSessionHandle,
+        envelope: OperationEnvelope,
+        caller_deadline: Option<Instant>,
+        idle_timeout: Duration,
+    ) -> Result<OperationId, StorageFailure> {
+        let now = Instant::now();
+        let ceiling = now + envelope.wall_time();
+        let deadline = caller_deadline.map_or(ceiling, |deadline| ceiling.min(deadline));
+        if deadline <= now {
+            return Err(StorageFailure::Deadline);
+        }
+
+        let mut entries = lock(&self.0);
+        let session = entries
+            .sessions
+            .get(&handle)
+            .ok_or(StorageFailure::Revoked)?
+            .clone();
+        let id = OperationId(next_id()?);
+        session.begin(idle_timeout)?;
+        let operation = Arc::new(Operation {
+            session,
+            budget: OperationBudget::new(envelope),
+            ranges: RangeCapacity::job(),
+            deadline,
+            stopped: CancellationToken::new(),
+            failure: Mutex::new(None),
+        });
+        let stopped = operation.stopped.clone();
+        entries.operations.insert(id, operation);
+        drop(entries);
+
+        let sessions = Arc::downgrade(self);
+        runtime.spawn(async move {
+            tokio::select! {
+                _ = stopped.cancelled() => {}
+                _ = tokio::time::sleep_until(deadline.into()) => {
+                    if let Some(sessions) = sessions.upgrade() {
+                        sessions.end(id, StorageFailure::Deadline);
+                    }
+                }
+            }
+        });
+        Ok(id)
+    }
+
+    pub(crate) fn operation(&self, scope: RequestScope) -> Result<Arc<Operation>, StorageFailure> {
+        let entries = lock(&self.0);
+        let operation = entries
+            .operations
+            .get(&scope.operation)
+            .ok_or(StorageFailure::Canceled)?;
+        if operation.session.handle != scope.session {
+            return Err(StorageFailure::PermissionDenied);
+        }
+        if let Some(reason) = operation.stop_reason() {
+            return Err(reason);
+        }
+        Ok(operation.clone())
+    }
+
+    pub(crate) fn end(&self, id: OperationId, reason: StorageFailure) {
+        let mut entries = lock(&self.0);
+        if let Some(operation) = entries.operations.remove(&id) {
+            operation.stop(reason);
+        }
+    }
+
+    pub(crate) fn drain(&self, handle: StorageSessionHandle) {
+        let mut entries = lock(&self.0);
+        if let Some(session) = entries.sessions.get(&handle).cloned() {
+            entries.remove_active(&session);
+            session.set_phase(Phase::Draining);
+        }
+    }
+
+    pub(crate) fn close(&self, handle: StorageSessionHandle, reason: StorageFailure) {
+        let mut entries = lock(&self.0);
+        let Some(session) = entries.sessions.remove(&handle) else {
+            return;
+        };
+        entries.remove_active(&session);
+        session.set_phase(Phase::Closed);
+        entries.operations.retain(|_, operation| {
+            if operation.session.handle != handle {
+                return true;
+            }
+            operation.stop(reason.clone());
+            false
+        });
+        drop(entries);
+        // The backend owner may currently be in use by an admitted operation.
+        drop(session);
+    }
+
+    fn retire_idle(&self, session: &Session, idle_timeout: Duration) -> bool {
+        let mut entries = lock(&self.0);
+        if !session.close_if_idle(idle_timeout) {
+            return false;
+        }
+        entries.remove_active(session);
+        entries.sessions.remove(&session.handle);
+        true
+    }
+
+    pub(crate) fn shutdown(&self) {
+        let entries = std::mem::take(&mut *lock(&self.0));
+        for operation in entries.operations.values() {
+            operation.stop(StorageFailure::Canceled);
+        }
+        for session in entries.sessions.values() {
+            session.set_phase(Phase::Closed);
+        }
+    }
+}
+
+impl Registry {
+    fn remove_active(&mut self, session: &Session) {
+        if self.active.get(&session.key) == Some(&session.handle) {
+            self.active.remove(&session.key);
+        }
+    }
+}
+
+pub(crate) struct Session {
+    pub(crate) key: StorageSessionKey,
+    handle: StorageSessionHandle,
+    pub(crate) backend: Box<dyn Backend>,
+    pub(crate) sign_in: Arc<Semaphore>,
+    state: Mutex<SessionState>,
+    changed: Notify,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Phase {
+    Active,
+    Draining,
+    Closed,
+}
+
+struct SessionState {
+    phase: Phase,
+    operations: usize,
+    idle_since: Instant,
+}
+
+enum IdleAction {
+    Closed,
+    Wait,
+    WaitUntil(Instant),
+}
+
+impl Session {
+    fn begin(&self, idle_timeout: Duration) -> Result<(), StorageFailure> {
+        let mut state = lock(&self.state);
+        if state.phase != Phase::Active {
+            return Err(StorageFailure::CredentialUnavailable);
+        }
+        if state.operations == 0 && state.idle_since.elapsed() >= idle_timeout {
+            return Err(StorageFailure::Revoked);
+        }
+        state.operations += 1;
+        self.changed.notify_waiters();
+        Ok(())
+    }
+
+    fn end(&self) {
+        let mut state = lock(&self.state);
+        state.operations -= 1;
+        if state.operations == 0 {
+            state.idle_since = Instant::now();
+            self.changed.notify_waiters();
+        }
+    }
+
+    fn set_phase(&self, phase: Phase) {
+        lock(&self.state).phase = phase;
+        self.changed.notify_waiters();
+    }
+
+    fn next_idle_action(&self, idle_timeout: Duration) -> IdleAction {
+        let state = lock(&self.state);
+        match state.phase {
+            Phase::Closed => IdleAction::Closed,
+            _ if state.operations > 0 => IdleAction::Wait,
+            Phase::Active => IdleAction::WaitUntil(state.idle_since + idle_timeout),
+            Phase::Draining => IdleAction::WaitUntil(state.idle_since),
+        }
+    }
+
+    fn close_if_idle(&self, idle_timeout: Duration) -> bool {
+        let mut state = lock(&self.state);
+        if state.operations > 0 {
+            return false;
+        }
+        if state.phase == Phase::Active && state.idle_since.elapsed() < idle_timeout {
+            return false;
+        }
+        state.phase = Phase::Closed;
+        self.changed.notify_waiters();
+        true
+    }
+
+    pub(crate) fn authorize_sign_in<T>(
+        &self,
+        admit: impl FnOnce() -> Result<T, StorageFailure>,
+    ) -> Result<T, StorageFailure> {
+        let state = lock(&self.state);
+        if state.phase != Phase::Active {
+            return Err(StorageFailure::CredentialUnavailable);
+        }
+        admit()
+    }
+}
+
+pub(crate) struct Operation {
+    pub(crate) session: Arc<Session>,
+    pub(crate) budget: OperationBudget,
+    pub(crate) ranges: RangeCapacity,
+    pub(crate) deadline: Instant,
+    pub(crate) stopped: CancellationToken,
+    failure: Mutex<Option<StorageFailure>>,
+}
+
+impl Operation {
+    fn stop(&self, reason: StorageFailure) {
+        let mut failure = lock(&self.failure);
+        if failure.is_none() {
+            *failure = Some(reason);
+            self.stopped.cancel();
+        }
+    }
+
+    pub(crate) fn stop_reason(&self) -> Option<StorageFailure> {
+        lock(&self.failure)
+            .clone()
+            .or_else(|| (Instant::now() >= self.deadline).then_some(StorageFailure::Deadline))
+    }
+}
+
+impl Drop for Operation {
+    fn drop(&mut self) {
+        self.session.end();
+    }
+}

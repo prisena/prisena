@@ -27,6 +27,7 @@ members = [
     "crates/prisena-plugin-sdk",
     "crates/prisena-query",
     "crates/prisena-schemas",
+    "crates/prisena-storage-access",
     # Each format plugin's native crate (ADR-0155) and, when its payloads have
     # Rust types, its engine-free wire crate.
     "plugins/formats/*/native",
