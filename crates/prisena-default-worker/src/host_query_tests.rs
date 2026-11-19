@@ -61,6 +61,7 @@ mod query_preparation_tests;
 mod operation_conformance;
 pub(crate) mod plugin_test_support;
 mod spawned_worker;
+mod test_directory;
 
 #[cfg(any(feature = "plugin-delta", feature = "plugin-iceberg"))]
 mod fixture_export;

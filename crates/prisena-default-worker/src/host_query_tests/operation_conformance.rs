@@ -27,6 +27,9 @@ use crate::plugin_host_tests::plugin_hudi::cow_fixture::HudiFixture;
 
 use super::*;
 
+#[path = "file_revision.rs"]
+mod file_revision;
+
 pub(crate) type Exercise = fn(&HostedPlugin, &str, &OperationDeclarationV1, CaseContext<'_>);
 
 #[derive(Clone, Copy)]
@@ -107,7 +110,17 @@ pub(crate) struct OperationFixture {
     key: &'static str,
     class: OperationClassV1,
     request: Option<FixtureRequest>,
+    file_fixture: Option<&'static str>,
     exercise: Exercise,
+}
+
+impl OperationFixture {
+    /// Replay this case on a companion file when its operation needs evidence
+    /// absent from the driver's primary fixture.
+    pub(crate) fn with_file_fixture(mut self, source: &'static str) -> Self {
+        self.file_fixture = Some(source);
+        self
+    }
 }
 
 pub(crate) struct Driver {
@@ -130,6 +143,7 @@ pub(crate) fn case(
         key,
         class,
         request: Some(request.into()),
+        file_fixture: None,
         exercise,
     }
 }
@@ -415,10 +429,16 @@ fn table_local_limit_refusals_recover_same_session(
     }
 }
 
-#[test]
-fn every_compiled_operation_has_a_successful_semantic_fixture() {
-    let prepared = crate::plugin_factories::COMPILED
+struct PreparedDriver {
+    plugin: &'static crate::plugin::CompiledPlugin,
+    driver: Driver,
+    declarations: Vec<OperationDeclarationV1>,
+}
+
+fn prepare_drivers(select: impl Fn(&crate::plugin::CompiledPlugin) -> bool) -> Vec<PreparedDriver> {
+    crate::plugin_factories::COMPILED
         .iter()
+        .filter(|plugin| select(plugin))
         .map(|plugin| {
             let driver = driver(plugin.manifest.id);
             let assembly = crate::ServedPlugin::Declared(plugin)
@@ -426,18 +446,57 @@ fn every_compiled_operation_has_a_successful_semantic_fixture() {
                 .unwrap();
             let declarations = assembly.catalog().operation_catalog().operations.clone();
             check_coverage(&driver, &declarations);
-            (plugin, driver, declarations)
+            PreparedDriver {
+                plugin,
+                driver,
+                declarations,
+            }
         })
-        .collect::<Vec<_>>();
-    for (plugin, driver, declarations) in prepared {
+        .collect()
+}
+
+#[cfg(all(feature = "plugin-duckdb", target_os = "macos"))]
+fn lock_duckdb_capacity(plugin_id: &str) -> Option<std::sync::MutexGuard<'static, ()>> {
+    (plugin_id == "duckdb").then(|| {
+        crate::plugin_host_tests::plugin_duckdb::fixtures::NATIVE
+            .lock()
+            .unwrap()
+    })
+}
+
+fn open_file_fixture(
+    hosted: &HostedPlugin,
+    driver: &Driver,
+    path: &std::path::Path,
+) -> (String, OpenDocumentResultV1) {
+    HostedWorker::open_file(
+        hosted,
+        driver.open,
+        "conformance-file-open",
+        path,
+        &serde_json::to_vec(&driver.open_request).unwrap(),
+        |payload| {
+            let open: OpenDocumentResultV1 = serde_json::from_slice(&payload)?;
+            open.validate()
+                .map_err(|_| HarnessError::InvalidReply("conformance Open document"))?;
+            Ok(open)
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn every_compiled_operation_has_a_successful_semantic_fixture() {
+    for PreparedDriver {
+        plugin,
+        driver,
+        declarations,
+    } in prepare_drivers(|_| true)
+    {
         // The native process-wide four-database cap also applies to this
         // ordinary Host path; serialize with the real DuckDB ownership tests.
         #[cfg(all(feature = "plugin-duckdb", target_os = "macos"))]
-        let _duckdb_serial = (plugin.manifest.id == "duckdb").then(|| {
-            crate::plugin_host_tests::plugin_duckdb::fixtures::NATIVE
-                .lock()
-                .unwrap()
-        });
+        let _duckdb_serial = lock_duckdb_capacity(plugin.manifest.id);
         let controls = declarations
             .iter()
             .filter(|operation| operation.class == OperationClassV1::Control)
@@ -563,16 +622,27 @@ fn every_compiled_operation_has_a_successful_semantic_fixture() {
                 .iter()
                 .find(|operation| operation.operation_key == case.key)
                 .unwrap();
+            let companion = case
+                .file_fixture
+                .map(|source| open_file_fixture(&hosted, &driver, &fixture(source)));
+            let (session, open) = companion
+                .as_ref()
+                .map_or((session.as_str(), &open), |(session, open)| {
+                    (session.as_str(), open)
+                });
             (case.exercise)(
                 &hosted,
-                &session,
+                session,
                 operation,
                 CaseContext {
                     driver: &driver,
                     request: case.request.as_ref().unwrap(),
-                    open: &open,
+                    open,
                 },
             );
+            if companion.is_some() {
+                assert!(hosted.release_file(session).unwrap());
+            }
         }
     }
 }
@@ -621,6 +691,7 @@ fn coverage_rejects_a_case_without_request_data_before_dispatch() {
             key: "lifecycle.project",
             class: OperationClassV1::RetainedProjection,
             request: None,
+            file_fixture: None,
             exercise: |_, _, _, _| panic!("coverage must precede dispatch"),
         }],
     };

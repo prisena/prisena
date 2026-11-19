@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Check in-place changes and rename-over for standalone-file LiveRead and
+  Query cases through the shared conformance harness.
+
 - Give every operation conformance case reusable request data and preflight
   it across the compiled catalogs before dispatch.
 

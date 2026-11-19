@@ -135,6 +135,10 @@ Before the first Open, coverage checks fixed requests and resolver
 declarations for all compiled catalogs. The harness bounds resolved JSON
 against the operation's limit before calling that operation.
 
+Use `with_file_fixture` for an operation that needs a companion file, such
+as ORC's index detail fixture. The shared runner uses the case's request and
+file for its semantic and revision checks.
+
 For example, add this case to CSV's `native/host_tests/document.rs`.
 
 ```rust

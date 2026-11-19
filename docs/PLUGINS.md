@@ -3798,6 +3798,15 @@ one case of its declared class and request data of the corresponding kind.
 Preflight checks the encoded bounds of fixed inputs. Requests derived from
 retained evidence are bounded when resolved for their owning Session.
 
+The shared file revision test replays each compiled standalone-file
+LiveRead and Query case in a fresh Session on a disposable copy. An in-place
+change to the opened inode must fail with `sourceChanged`. A separate
+rename-over check swaps in a companion file when the driver supplies one,
+or a byte sentinel. It compares successful evidence with the original
+read and checks that a refusal carries no result rows. Use
+`with_file_fixture` when a case needs a companion file. Both checks open
+that file through the driver's Open operation.
+
 The explicit support imports are under
 `crate::host_query_tests::plugin_test_support`. They supply assembled
 `HostedPlugin` operations, repository fixtures, result helpers and
