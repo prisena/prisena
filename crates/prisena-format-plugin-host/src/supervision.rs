@@ -181,13 +181,27 @@ impl Drop for StartedWorker {
     }
 }
 
+#[derive(Default)]
+pub(crate) struct WorkerLaunchOptions {
+    pub(crate) developer_detail: bool,
+    #[cfg(feature = "harness-inherit-stderr")]
+    pub(crate) caller_stderr: Option<OwnedFd>,
+}
+
+#[cfg(feature = "harness-inherit-stderr")]
+pub(crate) fn blocking_caller_stderr() -> io::Result<OwnedFd> {
+    let descriptor = duplicate_spawn_source(libc::STDERR_FILENO)?;
+    check_blocking_stderr(descriptor.as_raw_fd())?;
+    Ok(descriptor)
+}
+
 /// Start `executable --plugin <id>` and require its exact Hello within one
 /// shared five-second deadline, then attach both gRPC lanes.
 pub(crate) fn start_worker(
     executable: &Path,
     plugin: &DescribedPlugin,
     log: &Arc<WorkerLog>,
-    developer_detail: bool,
+    options: &WorkerLaunchOptions,
 ) -> Result<StartedWorker, StartFailure> {
     let launch = |detail: &str| {
         StartFailure::new(
@@ -242,12 +256,14 @@ pub(crate) fn start_worker(
         ],
         &child_descriptor_lane,
         scratch,
-        OptionalLanes {
+        OptionalDescriptors {
             diagnostics: diagnostic_pair
                 .as_ref()
                 .filter(|_| diagnostic_endpoint.is_some())
                 .map(|(_, child)| (child, diagnostic_generation)),
             log: child_log.as_ref(),
+            #[cfg(feature = "harness-inherit-stderr")]
+            caller_stderr: options.caller_stderr.as_ref(),
         },
         connection_epoch,
     )
@@ -296,7 +312,7 @@ pub(crate) fn start_worker(
             selected_function_ids: plugin.functions.iter().cloned().collect::<BTreeSet<_>>(),
             policy: managed_operation_protocol_policy_v1(),
         },
-        developer_detail,
+        options.developer_detail,
         deadline,
     );
     let connection = match connection {
@@ -622,21 +638,24 @@ impl Drop for SpawnAttributes {
 }
 
 #[derive(Clone, Copy, Default)]
-struct OptionalLanes<'a> {
+struct OptionalDescriptors<'a> {
     diagnostics: Option<(&'a UnixDatagram, u64)>,
     log: Option<&'a PipeWriter>,
+    #[cfg(feature = "harness-inherit-stderr")]
+    caller_stderr: Option<&'a OwnedFd>,
 }
 
 /// Spawn a plugin in its own process group with an empty environment, `/` as
-/// working directory and `/dev/null` standard streams. Give it the mandatory
-/// Host-owned lanes and scratch directory at fixed descriptor numbers.
+/// working directory and `/dev/null` as the default for standard streams.
+/// Give it the mandatory Host-owned lanes and scratch directory at fixed
+/// descriptors.
 fn spawn_worker(
     path: &Path,
     plugin_id: &str,
     child_streams: [&UnixStream; 3],
     child_descriptor_lane: &UnixDatagram,
     mut scratch: ScratchDirectory,
-    optional: OptionalLanes<'_>,
+    optional: OptionalDescriptors<'_>,
     connection_epoch: u64,
 ) -> io::Result<ProcessHandle> {
     let [child_control, child_operation_control, child_operation_data] = child_streams;
@@ -706,6 +725,14 @@ fn spawn_worker(
         (libc::STDOUT_FILENO, libc::O_WRONLY),
         (libc::STDERR_FILENO, libc::O_WRONLY),
     ] {
+        #[cfg(feature = "harness-inherit-stderr")]
+        if fd == libc::STDERR_FILENO
+            && let Some(stderr) = optional.caller_stderr
+        {
+            check_blocking_stderr(stderr.as_raw_fd())?;
+            actions.inherit(stderr.as_raw_fd(), fd)?;
+            continue;
+        }
         spawn_result(unsafe {
             libc::posix_spawn_file_actions_addopen(
                 &mut actions.value,
@@ -729,7 +756,7 @@ fn spawn_worker(
         (
             diagnostic_source.as_ref(),
             CHILD_DIAGNOSTIC_FD,
-            OptionalLanes {
+            OptionalDescriptors {
                 diagnostics: None,
                 ..optional
             },
@@ -737,7 +764,7 @@ fn spawn_worker(
         (
             log_source.as_ref(),
             CHILD_WORKER_LOG_FD,
-            OptionalLanes {
+            OptionalDescriptors {
                 log: None,
                 ..optional
             },
@@ -806,6 +833,23 @@ fn duplicate_spawn_source(fd: libc::c_int) -> io::Result<OwnedFd> {
         // SAFETY: fcntl returned a new owned descriptor.
         Ok(unsafe { OwnedFd::from_raw_fd(fd) })
     }
+}
+
+#[cfg(feature = "harness-inherit-stderr")]
+fn check_blocking_stderr(fd: libc::c_int) -> io::Result<()> {
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    if flags < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if flags & libc::O_NONBLOCK != 0
+        || !matches!(flags & libc::O_ACCMODE, libc::O_WRONLY | libc::O_RDWR)
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Worker stderr requires a writable, blocking caller descriptor",
+        ));
+    }
+    Ok(())
 }
 
 fn spawn_attribute_flags() -> libc::c_short {
@@ -1230,12 +1274,45 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "harness-inherit-stderr")]
+    fn caller_stderr_must_be_writable_and_blocking() {
+        let (reader, writer) = std::io::pipe().unwrap();
+        assert_eq!(
+            check_blocking_stderr(reader.as_raw_fd())
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidInput
+        );
+        let fd = writer.as_raw_fd();
+        check_blocking_stderr(fd).unwrap();
+
+        let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+        assert!(flags >= 0);
+        assert_eq!(
+            unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) },
+            0
+        );
+        assert_eq!(
+            check_blocking_stderr(fd).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+        assert_ne!(
+            unsafe { libc::fcntl(fd, libc::F_GETFL) } & libc::O_NONBLOCK,
+            0
+        );
+    }
+
+    #[test]
     fn a_missing_executable_is_a_retryable_launch_failure_naming_the_path() {
         let tree = tempfile::tempdir().unwrap();
         let executable = tree.path().join("prisena-default-worker");
         let log = Arc::new(WorkerLog::new(1));
-        let Err(failure) = start_worker(&executable, &described_plugin("parquet"), &log, false)
-        else {
+        let Err(failure) = start_worker(
+            &executable,
+            &described_plugin("parquet"),
+            &log,
+            &WorkerLaunchOptions::default(),
+        ) else {
             panic!("a missing executable cannot start");
         };
         assert_eq!(
@@ -1352,7 +1429,7 @@ mod tests {
                 [&startup, &control, &data],
                 &descriptors,
                 scratch,
-                OptionalLanes::default(),
+                OptionalDescriptors::default(),
                 1,
             ) {
                 Ok(mut process) => {

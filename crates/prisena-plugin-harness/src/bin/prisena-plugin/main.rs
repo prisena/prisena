@@ -6,6 +6,7 @@ mod payload;
 mod report;
 mod source;
 
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -49,7 +50,10 @@ fn main() -> ExitCode {
     if let Err(error) = report.write(json) {
         // A pipe closed by the caller still lets the Session finish cleanup
         // before the CLI returns.
-        eprintln!("prisena-plugin could not write its report: {error}");
+        let _ = writeln!(
+            io::stderr().lock(),
+            "prisena-plugin could not write its report: {error}"
+        );
         return ExitCode::FAILURE;
     }
     ExitCode::from(report.exit_code)
@@ -84,8 +88,15 @@ fn run_with_report(
     let description =
         describe_worker_binary_cancellable(&worker, &platform, control.cancellation());
     control.check()?;
-    let supervisor =
-        FormatCapabilitySupervisor::with_developer_detail(description, options.developer_detail);
+    let supervisor = if options.inherit_stderr {
+        FormatCapabilitySupervisor::with_harness_stderr(description, options.developer_detail)
+            .map_err(|error| {
+                scope.stage = "startup";
+                CliError::message("workerLaunchFailed", "worker-stderr", error.to_string())
+            })?
+    } else {
+        FormatCapabilitySupervisor::with_developer_detail(description, options.developer_detail)
+    };
     let directory = supervisor.read_directory().map_err(|error| {
         CliError::message("workerUnavailable", "directory", format!("{error:?}"))
     })?;
