@@ -3807,6 +3807,15 @@ read and checks that a refusal carries no result rows. Use
 `with_file_fixture` when a case needs a companion file. Both checks open
 that file through the driver's Open operation.
 
+The shared cancellation test pauses each compiled Open after the native
+adapter returns a private Session. It cancels the running Job through the
+Host, checks that no Session attaches or result becomes available, observes
+the Worker's release of the unpublished Session, and opens the same source
+again. For standalone files it also cancels each LiveRead before the adapter
+reads, checks that no result becomes available, and reruns the case on its
+owning Session. Companion files use the same driver selection as the
+semantic test.
+
 The explicit support imports are under
 `crate::host_query_tests::plugin_test_support`. They supply assembled
 `HostedPlugin` operations, repository fixtures, result helpers and

@@ -13,7 +13,9 @@ use std::collections::BTreeMap;
 use datafusion::arrow::array::Int64Array;
 use prisena_core::FormatResultReceipt;
 use prisena_format_plugin_contract::grpc_wire::AckDisposition;
-use prisena_format_plugin_contract::{OperationClassV1, OperationDeclarationV1};
+use prisena_format_plugin_contract::{
+    InspectionTargetShapeV1, OperationClassV1, OperationDeclarationV1,
+};
 use prisena_format_plugin_host::HostJobResult;
 use prisena_model::document::{
     DocumentOutlineResultV1, DocumentPageResultV1, OpenDocumentResultV1, Page,
@@ -27,6 +29,8 @@ use crate::plugin_host_tests::plugin_hudi::cow_fixture::HudiFixture;
 
 use super::*;
 
+#[path = "cancellation.rs"]
+mod cancellation;
 #[path = "file_revision.rs"]
 mod file_revision;
 
@@ -475,14 +479,71 @@ fn open_file_fixture(
         "conformance-file-open",
         path,
         &serde_json::to_vec(&driver.open_request).unwrap(),
-        |payload| {
-            let open: OpenDocumentResultV1 = serde_json::from_slice(&payload)?;
-            open.validate()
-                .map_err(|_| HarnessError::InvalidReply("conformance Open document"))?;
-            Ok(open)
-        },
+        |payload| decode_fixture_open(&payload),
     )
     .unwrap()
+}
+
+fn decode_fixture_open(payload: &[u8]) -> Result<OpenDocumentResultV1, HarnessError> {
+    let open: OpenDocumentResultV1 = serde_json::from_slice(payload)?;
+    open.validate()
+        .map_err(|_| HarnessError::InvalidReply("conformance Open document"))?;
+    Ok(open)
+}
+
+fn submit_fixture_open(
+    hosted: &HostedPlugin,
+    driver: &Driver,
+    request_id: &str,
+    selection: LocalSourceSelection<'_>,
+) -> String {
+    hosted
+        .workbench
+        .accept_local_source(driver.open, request_id, selection)
+        .unwrap();
+    hosted
+        .workbench
+        .submit_job(
+            driver.open,
+            &FormatJobTarget::Opening {
+                open_request_id: request_id.into(),
+            },
+            PrivateFormatPayload::new(serde_json::to_vec(&driver.open_request).unwrap()).unwrap(),
+            HostedPlugin::policy(),
+        )
+        .unwrap()
+}
+
+fn with_primary_source(
+    plugin: &crate::plugin::CompiledPlugin,
+    driver: &Driver,
+    exercise: impl FnOnce(LocalSourceSelection<'_>),
+) {
+    #[cfg(feature = "plugin-delta")]
+    let delta_source = (plugin.manifest.id == "delta").then(DeltaFixture::new);
+    #[cfg(feature = "plugin-hudi")]
+    let hudi_source = (plugin.manifest.id == "hudi").then(HudiFixture::new);
+    // Keep generated fixture owners alive through the Host exercise. Their
+    // driver source labels are not paths into the tracked fixture directory.
+    let source = match plugin.manifest.id {
+        #[cfg(feature = "plugin-delta")]
+        "delta" => delta_source.as_ref().unwrap().root.clone(),
+        #[cfg(feature = "plugin-hudi")]
+        "hudi" => hudi_source.as_ref().unwrap().root.clone(),
+        _ => fixture(driver.source),
+    };
+    let selection = match plugin.manifest.target_shape {
+        InspectionTargetShapeV1::File => LocalSourceSelection::StandaloneFile(&source),
+        InspectionTargetShapeV1::Directory if plugin.manifest.id == "iceberg" => {
+            let metadata = source.join("metadata/00001.metadata.json");
+            return exercise(LocalSourceSelection::TableRootWithMetadata {
+                root: &source,
+                metadata: &metadata,
+            });
+        }
+        InspectionTargetShapeV1::Directory => LocalSourceSelection::TableRoot(&source),
+    };
+    exercise(selection);
 }
 
 #[test]
@@ -513,7 +574,6 @@ fn every_compiled_operation_has_a_successful_semantic_fixture() {
         );
         assert!(!recognition.cancellable && !recognition.requires_execution_permit);
         assert!(recognition.required_authority.is_empty());
-        use prisena_format_plugin_contract::InspectionTargetShapeV1;
         match plugin.manifest.target_shape {
             InspectionTargetShapeV1::File => {
                 assert!(!plugin.manifest.recognition.extensions.is_empty());
@@ -524,125 +584,77 @@ fn every_compiled_operation_has_a_successful_semantic_fixture() {
                 assert!(!plugin.manifest.recognition.directory_markers.is_empty());
             }
         }
-        #[cfg(feature = "plugin-delta")]
-        let delta_source = (plugin.manifest.id == "delta").then(DeltaFixture::new);
-        #[cfg(feature = "plugin-hudi")]
-        let hudi_source = (plugin.manifest.id == "hudi").then(HudiFixture::new);
-        // Generated table fixtures own their real source until HostedPlugin
-        // retires. Their driver source is a label, not a tracked fixture path;
-        // only the selected tracked-fixture branch may canonicalize it.
-        let source = match plugin.manifest.id {
-            #[cfg(feature = "plugin-delta")]
-            "delta" => delta_source
-                .as_ref()
-                .expect("selected Delta fixture")
-                .root
-                .clone(),
-            #[cfg(feature = "plugin-hudi")]
-            "hudi" => hudi_source
-                .as_ref()
-                .expect("selected Hudi fixture")
-                .root
-                .clone(),
-            _ => fixture(driver.source),
-        };
-        #[cfg(feature = "plugin-iceberg")]
-        let explicit_metadata = source.join("metadata/00001.metadata.json");
-        let selection = match plugin.manifest.target_shape {
-            InspectionTargetShapeV1::File => LocalSourceSelection::StandaloneFile(&source),
-            InspectionTargetShapeV1::Directory => {
-                #[cfg(feature = "plugin-iceberg")]
-                if plugin.manifest.id == "iceberg" {
-                    LocalSourceSelection::TableRootWithMetadata {
-                        root: &source,
-                        metadata: &explicit_metadata,
-                    }
-                } else {
-                    LocalSourceSelection::TableRoot(&source)
-                }
-                #[cfg(not(feature = "plugin-iceberg"))]
-                {
-                    LocalSourceSelection::TableRoot(&source)
-                }
-            }
-        };
-        let hosted = HostedPlugin::start(plugin.manifest.id);
-        hosted
-            .workbench
-            .accept_local_source(driver.open, "conformance-open", selection)
-            .unwrap();
-        let job = hosted
-            .workbench
-            .submit_job(
-                driver.open,
-                &FormatJobTarget::Opening {
-                    open_request_id: "conformance-open".into(),
-                },
-                PrivateFormatPayload::new(serde_json::to_vec(&driver.open_request).unwrap())
-                    .unwrap(),
-                HostedPlugin::policy(),
-            )
-            .unwrap();
-        let (open, receipt) = claim(&hosted, &job, |result| {
-            let open: OpenDocumentResultV1 =
-                serde_json::from_slice(&result.private_result).unwrap();
-            open.validate().unwrap();
-            assert_eq!(
-                open.overview.source_name,
-                std::path::Path::new(driver.source)
-                    .file_name()
-                    .unwrap()
-                    .to_str()
-                    .unwrap()
-            );
-            assert!(!open.overview.source_revision.is_empty());
-            let tables = open
-                .overview
+        with_primary_source(plugin, &driver, |source| {
+            exercise_semantic_fixture(plugin.manifest.id, &driver, &declarations, source);
+        });
+    }
+}
+
+fn exercise_semantic_fixture(
+    plugin_id: &str,
+    driver: &Driver,
+    declarations: &[OperationDeclarationV1],
+    selection: LocalSourceSelection<'_>,
+) {
+    let hosted = HostedPlugin::start(plugin_id);
+    let job = submit_fixture_open(&hosted, driver, "conformance-open", selection);
+    let (open, receipt) = claim(&hosted, &job, |result| {
+        let open = decode_fixture_open(&result.private_result).unwrap();
+        assert_eq!(
+            open.overview.source_name,
+            std::path::Path::new(driver.source)
+                .file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+        );
+        assert!(!open.overview.source_revision.is_empty());
+        let tables = open
+            .overview
+            .query_tables
+            .iter()
+            .map(|table| table.name.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(tables, driver.query_tables);
+        assert!(
+            open.overview
                 .query_tables
                 .iter()
-                .map(|table| table.name.as_str())
-                .collect::<Vec<_>>();
-            assert_eq!(tables, driver.query_tables);
-            assert!(
-                open.overview
-                    .query_tables
-                    .iter()
-                    .all(|table| !table.columns.is_empty())
-            );
-            assert!(open.document.pages.iter().any(|page| page.id == "overview"));
-            open
-        });
-        let session = receipt.attachment.unwrap().session_handle;
-        assert!(!open.overview.session_id.is_empty());
-        if matches!(plugin.manifest.id, "delta" | "iceberg") {
-            table_local_limit_refusals_recover_same_session(&hosted, &session, plugin.manifest.id);
-        }
-        for case in &driver.cases {
-            let operation = declarations
-                .iter()
-                .find(|operation| operation.operation_key == case.key)
-                .unwrap();
-            let companion = case
-                .file_fixture
-                .map(|source| open_file_fixture(&hosted, &driver, &fixture(source)));
-            let (session, open) = companion
-                .as_ref()
-                .map_or((session.as_str(), &open), |(session, open)| {
-                    (session.as_str(), open)
-                });
-            (case.exercise)(
-                &hosted,
-                session,
-                operation,
-                CaseContext {
-                    driver: &driver,
-                    request: case.request.as_ref().unwrap(),
-                    open,
-                },
-            );
-            if companion.is_some() {
-                assert!(hosted.release_file(session).unwrap());
-            }
+                .all(|table| !table.columns.is_empty())
+        );
+        assert!(open.document.pages.iter().any(|page| page.id == "overview"));
+        open
+    });
+    let session = receipt.attachment.unwrap().session_handle;
+    assert!(!open.overview.session_id.is_empty());
+    if matches!(plugin_id, "delta" | "iceberg") {
+        table_local_limit_refusals_recover_same_session(&hosted, &session, plugin_id);
+    }
+    for case in &driver.cases {
+        let operation = declarations
+            .iter()
+            .find(|operation| operation.operation_key == case.key)
+            .unwrap();
+        let companion = case
+            .file_fixture
+            .map(|source| open_file_fixture(&hosted, driver, &fixture(source)));
+        let (session, open) = companion
+            .as_ref()
+            .map_or((session.as_str(), &open), |(session, open)| {
+                (session.as_str(), open)
+            });
+        (case.exercise)(
+            &hosted,
+            session,
+            operation,
+            CaseContext {
+                driver,
+                request: case.request.as_ref().unwrap(),
+                open,
+            },
+        );
+        if companion.is_some() {
+            assert!(hosted.release_file(session).unwrap());
         }
     }
 }

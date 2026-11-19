@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Check canceled Open publication and standalone-file LiveRead through the
+  shared Host conformance harness.
+
 - Check in-place changes and rename-over for standalone-file LiveRead and
   Query cases through the shared conformance harness.
 
