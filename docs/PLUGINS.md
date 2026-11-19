@@ -3761,8 +3761,8 @@ Worker (event order, a refused dispatch, forgetting each settled Job in a long
 session, unacknowledged results held); and `host_query_tests.rs` and the
 registered plugin test modules drive compiled adapters through the Host API
 over an in-process gRPC runtime. They exercise Open, Page detail reads, rows
-windows and Query frames, with shared fixture request coverage, standalone
-file revision checks, cancellation, Session ownership and Session limits.
+windows and Query frames, with shared fixture request coverage, source
+revisions, Rows window bounds, cancellation, ownership and Session limits.
 `default-worker:check` exercises Query test controls in the combined
 development selection. Each native crate's Document pages,
 budgets and guards, and the SDK, have their own tests. The gate runs them with
@@ -3811,6 +3811,23 @@ or a byte sentinel. It compares successful evidence with the original
 read and checks that a refusal carries no result rows. Use
 `with_file_fixture` when a case needs a companion file. Both checks open
 that file through the driver's Open operation.
+
+Directory LiveRead and Query cases use the same assertions on a held
+member of a disposable table. Use `with_revision_member` to name the
+relative path, or `with_resolved_revision_member` when the case needs
+evidence of the member from its actual Session. The test appends one byte
+to the held inode in one Open, and installs a different inode containing
+a byte sentinel in another Open. It checks the exact `sourceChanged`
+refusal for the first change, and identical evidence or a refusal without
+rows after the rename.
+
+For a LiveRead with a `DocumentRowsRequestV1` fixture, the shared test
+requests a one-row window at the beginning and checks empty windows at the
+fixture's exact end and one row beyond it. The Arrow row count must match
+the bounded header and every reported total must agree with the fixture.
+A bounded scan can omit a total until it reaches the end, as DuckDB does.
+Use `with_expected_rows` for a Rows case whose companion source has a
+different population from the driver's primary fixture.
 
 The shared cancellation test pauses each compiled Open after the native
 adapter returns a private Session. It cancels the running Job through the

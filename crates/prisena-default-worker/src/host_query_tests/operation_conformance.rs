@@ -33,6 +33,8 @@ use super::*;
 mod cancellation;
 #[path = "file_revision.rs"]
 mod file_revision;
+#[path = "row_windows.rs"]
+mod row_windows;
 #[path = "session_ownership.rs"]
 mod session_ownership;
 
@@ -118,6 +120,8 @@ pub(crate) struct OperationFixture {
     class: OperationClassV1,
     request: Option<FixtureRequest>,
     companion: Option<CompanionFixture>,
+    expected_rows: Option<u64>,
+    revision_member: Option<RevisionMember>,
     exercise: Exercise,
 }
 
@@ -127,6 +131,12 @@ pub(crate) type WithTableFixture = fn(&mut dyn FnMut(LocalSourceSelection<'_>));
 enum CompanionFixture {
     File(&'static str),
     Table(WithTableFixture),
+}
+
+#[derive(Clone, Copy)]
+enum RevisionMember {
+    Path(&'static str),
+    Resolve(fn(&HostedPlugin, &str, &OpenDocumentResultV1) -> PathBuf),
 }
 
 impl OperationFixture {
@@ -140,6 +150,26 @@ impl OperationFixture {
     /// Replay this case on an owned table prepared by its existing test writer.
     pub(crate) fn with_table_fixture(mut self, prepare: WithTableFixture) -> Self {
         self.companion = Some(CompanionFixture::Table(prepare));
+        self
+    }
+
+    /// Exact row population of a case whose companion differs from the primary source.
+    pub(crate) fn with_expected_rows(mut self, rows: u64) -> Self {
+        self.expected_rows = Some(rows);
+        self
+    }
+
+    /// Name a table member used by this fixture request.
+    pub(crate) fn with_revision_member(mut self, relative: &'static str) -> Self {
+        self.revision_member = Some(RevisionMember::Path(relative));
+        self
+    }
+
+    pub(crate) fn with_resolved_revision_member(
+        mut self,
+        resolve: fn(&HostedPlugin, &str, &OpenDocumentResultV1) -> PathBuf,
+    ) -> Self {
+        self.revision_member = Some(RevisionMember::Resolve(resolve));
         self
     }
 
@@ -227,6 +257,8 @@ pub(crate) fn case(
         class,
         request: Some(request.into()),
         companion: None,
+        expected_rows: None,
+        revision_member: None,
         exercise,
     }
 }
@@ -838,6 +870,8 @@ fn coverage_rejects_a_case_without_request_data_before_dispatch() {
             class: OperationClassV1::RetainedProjection,
             request: None,
             companion: None,
+            expected_rows: None,
+            revision_member: None,
             exercise: |_, _, _, _| panic!("coverage must precede dispatch"),
         }],
     };

@@ -51,14 +51,17 @@ pub(super) fn driver() -> Driver {
                 json!({"request":{},"offset":0,"limit":100}),
                 ordinary_conformance,
             )
-            .with_table_fixture(ordinary_conformance_fixture),
+            .with_table_fixture(ordinary_conformance_fixture)
+            .with_revision_member("data/part-0.parquet")
+            .with_expected_rows(514),
             case(
                 "iceberg.physical.v1",
                 LiveRead,
                 FixtureRequest::SessionJson(ordinary_footer_request),
                 ordinary_conformance,
             )
-            .with_table_fixture(ordinary_conformance_fixture),
+            .with_table_fixture(ordinary_conformance_fixture)
+            .with_revision_member("data/part-0.parquet"),
             #[cfg(feature = "query")]
             case(
                 "iceberg.query.v1",
@@ -66,7 +69,8 @@ pub(super) fn driver() -> Driver {
                 "SELECT COUNT(*) AS n, SUM(id) AS total_id, COUNT(region) AS nonnull FROM data",
                 ordinary_conformance,
             )
-            .with_table_fixture(ordinary_conformance_fixture),
+            .with_table_fixture(ordinary_conformance_fixture)
+            .with_revision_member("data/part-0.parquet"),
         ],
     }
 }

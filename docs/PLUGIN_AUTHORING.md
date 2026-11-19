@@ -144,6 +144,12 @@ the fixture outlive that callback, which opens and releases its Session.
 Each compiled plugin also gets Open cancellation and Session limit checks
 with its primary fixture.
 
+For directory LiveRead and Query cases, supply the held member's relative
+path using `with_revision_member`, or a resolver using
+`with_resolved_revision_member`. A Rows case uses its fixture's exact row
+population for boundary checks. Supply it with `with_expected_rows` when
+the case uses a companion with a different population.
+
 For example, add this case to CSV's `native/host_tests/document.rs`.
 
 ```rust

@@ -71,7 +71,7 @@ next branch from updated `main`.
 | S0 | [#1053](https://github.com/prisena/prisena/issues/1053) Record ADR-0295, the plan and review baseline | P0 | — | Decision and baseline recorded here |
 | E1 | [#1054](https://github.com/prisena/prisena/issues/1054) Isolate selected builds and unify engine features | P0 | — | [Verified on macOS arm64](#e1-build-isolation-verification) |
 | E2a | [#1055](https://github.com/prisena/prisena/issues/1055) Generate or derive per-format registration | P1 | E1 | [Native Cargo registration](#e2a-native-cargo-registration) and [derived build selections](#e2a-derived-build-selections) verified |
-| E4 | [#1056](https://github.com/prisena/prisena/issues/1056) Add common conformance by operation class | P1 | E1 | [Request data and preflight](#e4-conformance-request-data), [standalone-file revisions](#e4-standalone-file-revisions), [Open and file cancellation](#e4-open-and-standalone-liveread-cancellation), [directory cancellation and Session ownership](#e4-directory-cancellation-and-session-ownership). Directory revisions, row windows and seeded mutation checks pending |
+| E4 | [#1056](https://github.com/prisena/prisena/issues/1056) Add common conformance by operation class | P1 | E1 | [Request data and preflight](#e4-conformance-request-data), [standalone-file revisions](#e4-standalone-file-revisions), [Open and file cancellation](#e4-open-and-standalone-liveread-cancellation), [directory cancellation and Session ownership](#e4-directory-cancellation-and-session-ownership), [held member revisions and row windows](#e4-held-member-revisions-and-row-windows). Seeded mutations and comparable matrix timings pending |
 | E2b | [#1057](https://github.com/prisena/prisena/issues/1057) Move Browser Mock recording to plugins and provide a default recorder | P1 | E2a, E4 | Pending |
 | E3a | [#1058](https://github.com/prisena/prisena/issues/1058) Establish the SDK single-file defaults with CSV | P1 | E1 | Pending |
 | E3b | [#1059](https://github.com/prisena/prisena/issues/1059) Adopt defaults in Avro and ORC, and applicable parts in Parquet and DuckDB | P1 | E3a | Pending |
@@ -322,6 +322,22 @@ same-process recovery. [PR #1110](https://github.com/prisena/prisena/pull/1110)
 All 38 Worker test and strict Clippy selections passed, with 5,597 test
 passes across 71 test processes. The matrix took 1,553.20 seconds on the
 target warmed by the combined run and the four paired development builds.
+
+## E4 held member revisions and row windows
+
+The harness applies the source revision checks to each of the eight
+directory LiveRead and four Query cases. A fresh disposable table and
+Session are used for each check. The first expects `sourceChanged` after
+the held inode changes. The second accepts only identical evidence or a
+refusal without result rows after a different inode is renamed over the
+member. The replacement in this check is a byte sentinel. Paimon resolves
+the held footer member from the first active file's typed detail page.
+
+The nine Rows cases use their typed request data and the independent
+fixture population, including the ordinary Delta and Iceberg companions.
+They check a limit of one, Arrow and header row counts, and empty windows
+at and past the fixture's end. Each reported total agrees with the
+fixture. DuckDB can report a total after it reaches the end of the scan.
 
 ## O2 Query Failure Origin verification
 
