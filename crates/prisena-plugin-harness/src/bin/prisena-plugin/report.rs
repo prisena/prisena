@@ -16,6 +16,7 @@ use serde_json::Value;
 use super::{
     control::Stop,
     payload::{OUTPUT_BYTES, text_prefix},
+    timing::StepTiming,
 };
 
 const SCHEMA: &str = "prisena-plugin-cli-v1";
@@ -150,6 +151,8 @@ pub struct Step {
     pub operation_key: String,
     pub job_id: Option<String>,
     pub result: Value,
+    #[serde(flatten)]
+    pub timing: StepTiming,
 }
 
 #[derive(Clone, Default, Serialize)]
@@ -160,6 +163,8 @@ pub struct Scope {
     pub job_id: Option<String>,
     #[serde(skip)]
     pub after_sequence: u64,
+    #[serde(flatten)]
+    pub timing: StepTiming,
 }
 
 #[derive(Serialize)]
@@ -186,7 +191,8 @@ pub struct Log {
 }
 
 impl Report {
-    pub fn fail(&mut self, scope: Scope, error: CliError) {
+    pub fn fail(&mut self, mut scope: Scope, error: CliError) {
+        scope.timing.finish();
         let (details, message, status) = error.details();
         self.exit_code = status;
         self.failure = Some(Failure {
@@ -197,7 +203,7 @@ impl Report {
         });
     }
 
-    pub fn write(&self, json_output: bool) -> io::Result<()> {
+    pub fn write(&self, json_output: bool, timeline: bool) -> io::Result<()> {
         if json_output {
             #[derive(Serialize)]
             #[serde(rename_all = "camelCase")]
@@ -228,30 +234,10 @@ impl Report {
             stdout.write_all(b"\n")
         } else {
             let mut stdout = io::stdout().lock();
-            if let Some(worker) = &self.worker {
-                writeln!(
-                    stdout,
-                    "{} on {}",
-                    worker.worker_group_id, worker.epoch_reference
-                )?;
-            }
-            for step in &self.steps {
-                write!(stdout, "{}", step.function_id)?;
-                if let Some(job) = &step.job_id {
-                    write!(stdout, " [{job}]")?;
-                }
-                if let Some(rows) = step.result["retainedRows"].as_u64() {
-                    writeln!(stdout, " retained {rows} rows")?;
-                    if let Some(sample) = step.result["sample"]["rows"].as_array() {
-                        for row in sample {
-                            writeln!(stdout, "{row}")?;
-                        }
-                    }
-                } else if step.kind == "open" {
-                    writeln!(stdout, " opened {}", step.result["sourceName"])?;
-                } else {
-                    writeln!(stdout, " returned {}", step.result["summary"])?;
-                }
+            if timeline {
+                self.write_timeline(&mut stdout)?;
+            } else {
+                self.write_step_summary(&mut stdout)?;
             }
             if let Some(failure) = &self.failure {
                 let mut stderr = io::stderr().lock();
@@ -288,6 +274,48 @@ impl Report {
             }
             Ok(())
         }
+    }
+
+    fn write_step_summary(&self, stdout: &mut impl Write) -> io::Result<()> {
+        if let Some(worker) = &self.worker {
+            writeln!(
+                stdout,
+                "{} on {}",
+                worker.worker_group_id, worker.epoch_reference
+            )?;
+        }
+        for step in &self.steps {
+            write!(stdout, "{}", step.function_id)?;
+            if let Some(job) = &step.job_id {
+                write!(stdout, " [{job}]")?;
+            }
+            if let Some(rows) = step.result["retainedRows"].as_u64() {
+                writeln!(stdout, " retained {rows} rows")?;
+                if let Some(sample) = step.result["sample"]["rows"].as_array() {
+                    for row in sample {
+                        writeln!(stdout, "{row}")?;
+                    }
+                }
+            } else if step.kind == "open" {
+                writeln!(stdout, " opened {}", step.result["sourceName"])?;
+            } else {
+                writeln!(stdout, " returned {}", step.result["summary"])?;
+            }
+        }
+        Ok(())
+    }
+
+    fn write_timeline(&self, stdout: &mut impl Write) -> io::Result<()> {
+        for step in &self.steps {
+            step.timing.write_timeline(stdout, step.kind, false)?;
+        }
+        if let Some(failure) = &self.failure {
+            failure
+                .scope
+                .timing
+                .write_timeline(stdout, failure.scope.stage, true)?;
+        }
+        Ok(())
     }
 }
 

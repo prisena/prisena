@@ -24,7 +24,7 @@ impl Artifacts {
             .unwrap_or_else(|| profile.join("prisena-default-worker"));
         assert!(
             cli.is_file() && worker.is_file(),
-            "build the CLI and the parquet-development Worker first"
+            "build the CLI and the csv-development Worker first"
         );
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../test-data/prisena-demo.parquet")
@@ -193,6 +193,106 @@ fn assert_log(failure: &Value, operation: &str) {
                     && row["jobId"] == failure["jobId"]
             })
     );
+}
+
+#[test]
+#[ignore = "requires paired CLI and CSV development Worker"]
+fn cli_native_reports_csv_step_timing_and_failed_open() {
+    let artifacts = Artifacts::paired();
+    let fixture = artifacts.fixture.with_file_name("csv-standard-v1.csv");
+    let options = [
+        "--plugin",
+        "csv",
+        "--page",
+        "csv.schema",
+        "{}",
+        "--rows",
+        "csv.preview",
+        "{}",
+        "0",
+        "2",
+    ];
+    let success = report(
+        artifacts
+            .command(&fixture, &artifacts.worker)
+            .args(options)
+            .output()
+            .unwrap(),
+        0,
+    );
+    let steps = success["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 3);
+    for (step, kind) in steps.iter().zip(["open", "page", "rows"]) {
+        assert_eq!(step["kind"], kind);
+        assert!(step["wallMicros"].is_u64());
+        assert!(
+            step["encodedResultBytes"]
+                .as_u64()
+                .is_some_and(|bytes| bytes > 0)
+        );
+    }
+    for phase in ["openSourceMicros", "openReadMicros", "openDocumentMicros"] {
+        assert!(
+            steps[0]["workerTiming"][phase].is_u64(),
+            "{phase}: {}",
+            steps[0]["workerTiming"]
+        );
+    }
+    assert!(steps[1].get("workerTiming").is_none());
+
+    let output = Command::new(&artifacts.cli)
+        .arg("open")
+        .arg(&fixture)
+        .arg("--worker")
+        .arg(&artifacts.worker)
+        .args(options)
+        .arg("--timeline")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let text = std::str::from_utf8(&output.stdout).unwrap();
+    assert_eq!(
+        text.lines()
+            .filter(|line| !line.starts_with(' '))
+            .map(|line| line.split_whitespace().next().unwrap())
+            .collect::<Vec<_>>(),
+        ["open", "page", "rows"]
+    );
+    assert!(text.contains("\n  open source ") && text.contains("\n  open document "));
+    assert!(!text.contains("csv-standard-v1.csv"));
+
+    let scratch = tempfile::tempdir().unwrap();
+    let duplicate = scratch.path().join("duplicate-header.csv");
+    std::fs::write(&duplicate, b"name,name\nAda,Lovelace\n").unwrap();
+    let failure = report(
+        artifacts
+            .command(&duplicate, &artifacts.worker)
+            .args(["--plugin", "csv"])
+            .output()
+            .unwrap(),
+        1,
+    );
+    let failure = &failure["failure"];
+    assert_eq!(failure["code"], "csvContractViolation");
+    assert_eq!(failure["stage"], "open");
+    assert!(failure["wallMicros"].is_u64());
+    assert!(failure["workerTiming"]["openSourceMicros"].is_u64());
+    assert!(failure["workerTiming"].get("openDocumentMicros").is_none());
+    assert!(failure.get("encodedResultBytes").is_none());
+
+    let refused = report(
+        artifacts
+            .command(&fixture, &artifacts.worker)
+            .args(["--plugin", "avro"])
+            .output()
+            .unwrap(),
+        1,
+    );
+    let failure = &refused["failure"];
+    assert_eq!(failure["stage"], "selection");
+    assert_eq!(failure["code"], "selectionMismatch");
+    assert!(failure["wallMicros"].is_u64());
+    assert!(failure.get("workerTiming").is_none());
 }
 
 #[test]

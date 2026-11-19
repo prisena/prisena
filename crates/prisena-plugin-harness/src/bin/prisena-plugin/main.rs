@@ -5,6 +5,7 @@ mod native_tests;
 mod payload;
 mod report;
 mod source;
+mod timing;
 
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
@@ -25,6 +26,7 @@ use serde_json::Value;
 use self::arguments::{Action, Arguments, USAGE};
 use self::control::Control;
 use self::report::{CliError, Report, Scope, Step, attach_log, log_sequence};
+use self::timing::StepTiming;
 
 fn main() -> ExitCode {
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
@@ -33,8 +35,8 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let json = args.iter().any(|arg| arg == "--json");
-    let report = match arguments::parse(args) {
-        Ok(options) => run(&options),
+    let (report, timeline) = match arguments::parse(args) {
+        Ok(options) => (run(&options), options.timeline),
         Err(message) => {
             let mut report = Report::default();
             report.fail(
@@ -44,10 +46,10 @@ fn main() -> ExitCode {
                 },
                 CliError::usage(message),
             );
-            report
+            (report, false)
         }
     };
-    if let Err(error) = report.write(json) {
+    if let Err(error) = report.write(json, timeline) {
         // A pipe closed by the caller still lets the Session finish cleanup
         // before the CLI returns.
         let _ = writeln!(
@@ -109,6 +111,7 @@ fn run_with_report(
             .unwrap_or_else(|| CliError::code("workerUnavailable", "describe")));
     }
     scope.stage = "selection";
+    scope.timing = StepTiming::start();
     let (source, open) = source::select(options, &supervisor, &directory)?;
     control.check()?;
     scope.stage = "startup";
@@ -227,8 +230,10 @@ fn run_session(
         submit_open(&hosted.workbench, operation, "open-cli", source, &bytes)
     })?;
     scope.job_id = Some(job.clone());
-    control.await_job(&hosted.workbench, &job)?;
-    let opened = control.claim(hosted, &job, |result| payload::open(&result))?;
+    control.await_job(&hosted.workbench, &job, &mut scope.timing)?;
+    let opened = control.claim(hosted, &job, &mut scope.timing, |result| {
+        payload::open(&result)
+    })?;
     let attachment = opened
         .receipt
         .attachment
@@ -236,12 +241,14 @@ fn run_session(
     if attachment.worker != worker {
         return Err(HarnessError::InvalidReply("Open Worker binding").into());
     }
+    scope.timing.finish();
     report.steps.push(Step {
         kind: "open",
         function_id: open_function.into(),
         operation_key: operation.to_owned(),
         job_id: scope.job_id.take(),
         result: opened.payload.summary,
+        timing: std::mem::take(&mut scope.timing),
     });
     let session = Session {
         hosted,
@@ -267,6 +274,7 @@ fn run_session(
 impl Session<'_> {
     fn step(&self, action: &Action, scope: &mut Scope) -> Result<Step, CliError> {
         scope.stage = "selection";
+        scope.timing = StepTiming::start();
         self.control.check()?;
         let selected = self
             .directory
@@ -305,12 +313,14 @@ impl Session<'_> {
                 ("query", operation, self.query(operation, sql, scope)?)
             }
         };
+        scope.timing.finish();
         Ok(Step {
             kind,
             function_id: implementation.function_id.clone(),
             operation_key: implementation.operation_key.clone(),
             job_id: scope.job_id.take(),
             result,
+            timing: std::mem::take(&mut scope.timing),
         })
     }
 
@@ -331,10 +341,13 @@ impl Session<'_> {
                     .submit_live_read(&operation.operation_key, &self.handle, &bytes)
             })?;
             scope.job_id = Some(job.clone());
-            self.control.await_job(&self.hosted.workbench, &job)?;
+            self.control
+                .await_job(&self.hosted.workbench, &job, &mut scope.timing)?;
             let result = self
                 .control
-                .claim(self.hosted, &job, |result| decode(result.private_result))?;
+                .claim(self.hosted, &job, &mut scope.timing, |result| {
+                    decode(result.private_result)
+                })?;
             Ok(result.payload)
         } else {
             scope.stage = "projection";
@@ -346,7 +359,9 @@ impl Session<'_> {
                     &self.handle,
                     payload,
                 )?;
-                decode(reply.into_bytes())
+                let bytes = reply.into_bytes();
+                scope.timing.record_result_bytes(bytes.len());
+                decode(bytes)
             })
         }
     }
@@ -365,22 +380,25 @@ impl Session<'_> {
                 .submit_query(&operation.function_id, &self.handle, sql, "collect")
         })?;
         scope.job_id = Some(job.clone());
-        self.control.await_job(&self.hosted.workbench, &job)?;
-        let result = self.control.claim(self.hosted, &job, |result| {
-            let summary = payload::query(&result, sql, &self.source_revision)?;
-            let segment = &result
-                .query_run
-                .as_ref()
-                .ok_or(HarnessError::InvalidReply("Run envelope"))?
-                .evidence_segment;
-            consume_evidence(&self.hosted.workbench, &job, segment, |_| {
-                if self.control.cancellation().is_cancelled() {
-                    return Err(HarnessError::InvalidReply("Run Evidence canceled"));
-                }
-                Ok(())
+        self.control
+            .await_job(&self.hosted.workbench, &job, &mut scope.timing)?;
+        let result = self
+            .control
+            .claim(self.hosted, &job, &mut scope.timing, |result| {
+                let summary = payload::query(&result, sql, &self.source_revision)?;
+                let segment = &result
+                    .query_run
+                    .as_ref()
+                    .ok_or(HarnessError::InvalidReply("Run envelope"))?
+                    .evidence_segment;
+                consume_evidence(&self.hosted.workbench, &job, segment, |_| {
+                    if self.control.cancellation().is_cancelled() {
+                        return Err(HarnessError::InvalidReply("Run Evidence canceled"));
+                    }
+                    Ok(())
+                })?;
+                Ok(summary)
             })?;
-            Ok(summary)
-        })?;
         Ok(result.payload)
     }
 }

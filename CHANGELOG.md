@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Report each plugin CLI step's wall time, Worker timing, observed progress
+  and result bytes. Add a compact `--timeline` text report.
+
 - Add `--inherit-stderr` to the standalone plugin harness for raw stderr from
   a confined Worker.
 

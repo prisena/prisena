@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant};
 
 use prisena_core::Workbench;
+use prisena_format_plugin_contract::grpc_wire::JobSnapshot;
 use prisena_format_plugin_host::{FormatCapabilitySupervisor, HostJobResult};
 use prisena_plugin_harness::{ClaimedResult, HarnessError, HostedWorker, is_terminal};
 use tokio::runtime::Runtime;
@@ -8,7 +9,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-use super::CliError;
+use super::{CliError, timing::StepTiming};
 
 #[derive(Clone, Copy, Debug)]
 pub enum Stop {
@@ -102,7 +103,12 @@ impl Control {
         Ok(reply?)
     }
 
-    pub fn await_job(&self, workbench: &Workbench, job: &str) -> Result<(), CliError> {
+    pub fn await_job(
+        &self,
+        workbench: &Workbench,
+        job: &str,
+        timing: &mut StepTiming,
+    ) -> Result<(), CliError> {
         let worker = workbench
             .job_worker(job)
             .ok_or(HarnessError::InvalidReply("Job Worker binding"))?;
@@ -113,7 +119,7 @@ impl Control {
             tokio::select! {
                 biased;
                 _ = self.stopped.cancelled() => self.check(),
-                result = terminal(workbench, job, &mut events) => result,
+                result = terminal(workbench, job, &mut events, |snapshot| timing.observe(snapshot)) => result,
             }
         });
         if matches!(result, Err(CliError::Stopped(_))) {
@@ -121,7 +127,7 @@ impl Control {
             let _ = self.runtime.block_on(async {
                 tokio::time::timeout(
                     Duration::from_secs(2),
-                    terminal(workbench, job, &mut events),
+                    terminal(workbench, job, &mut events, |_| {}),
                 )
                 .await
             });
@@ -133,6 +139,7 @@ impl Control {
         &self,
         hosted: &HostedWorker,
         job: &str,
+        timing: &mut StepTiming,
         decode: impl FnOnce(HostJobResult) -> Result<T, HarnessError>,
     ) -> Result<ClaimedResult<T>, CliError> {
         let supervisor = &hosted.spawned().expect("supervised Worker").supervisor;
@@ -145,6 +152,7 @@ impl Control {
                     Ok(())
                 };
                 check()?;
+                timing.record_result_bytes(result.private_result.len());
                 let decoded = decode(result)?;
                 check()?;
                 Ok(decoded)
@@ -157,6 +165,7 @@ async fn terminal(
     workbench: &Workbench,
     job: &str,
     events: &mut watch::Receiver<u64>,
+    mut observe: impl FnMut(&JobSnapshot),
 ) -> Result<(), CliError> {
     loop {
         events.borrow_and_update();
@@ -164,6 +173,7 @@ async fn terminal(
             .poll_job(job)
             .map_err(HarnessError::from)?
             .ok_or(HarnessError::InvalidReply("Job observation"))?;
+        observe(&snapshot);
         if is_terminal(&snapshot) {
             return Ok(());
         }

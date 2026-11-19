@@ -3844,6 +3844,24 @@ diagnostic and allowed Developer Detail. It includes up to 32 scoped
 Worker Log records and their loss and coverage facts. Without `--json`
 the CLI prints a text summary.
 
+Each attempted Open, page, rows or Query step can add `wallMicros`, measured
+by the CLI from the step's selection through its result or refusal. Open
+includes Worker startup after discovery. A stopped step includes any drain
+needed before it returns. A failed step puts the same observations on
+`failure`. `workerTiming` carries
+the bounded durations reported in the Job snapshot. `progress` counts
+changed readings the CLI observed on the existing Job channel and gives the
+last completed and optional total counts as exact decimal strings. The
+channel can coalesce intermediate readings. `encodedResultBytes` measures
+the received private result, with Run Evidence reported separately. A
+retained projection can report its wall time and result bytes. Missing
+observations are omitted. Worker phase timings can overlap.
+
+Use `--timeline` for a text report of steps in order, with Worker phase times
+indented below each step. The timeline shows names, durations and counts.
+Failure diagnostics still go to stderr. `--json` selects the structured
+report when both flags are present.
+
 The default invocation deadline is 60 seconds. Set `--timeout-ms` to
 change it. Ctrl-C and the deadline withdraw startup waits or cancel an
 active Job. A stopped synchronous Host call shuts down the invocation's
@@ -3855,7 +3873,7 @@ Ctrl-C.
 The native tests use the paired binaries produced by these commands.
 
 ```sh
-PRISENA_BUILD_CONFIG=build-configs/parquet-development.json bun run worker:build
+PRISENA_BUILD_CONFIG=build-configs/csv-development.json bun run worker:build
 cargo build --locked -p prisena-plugin-harness --features cli --bin prisena-plugin
 cargo test --locked -p prisena-plugin-harness --features cli --bin prisena-plugin \
   native_tests:: -- --ignored --test-threads=1
