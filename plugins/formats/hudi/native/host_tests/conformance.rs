@@ -1,12 +1,14 @@
 use datafusion::arrow::array::{Array, StringArray};
 use prisena_format_plugin_contract::{OperationClassV1, OperationDeclarationV1};
-use prisena_model::document::{Block, DocumentRowsHeaderV1, Value};
+use prisena_model::document::{Block, DocumentRowsHeaderV1, OpenDocumentResultV1, Value};
 use prisena_plugin_harness::decode_frame;
 use serde_json::json;
 
 #[cfg(feature = "query")]
-use crate::host_query_tests::plugin_test_support::query_count;
-use crate::host_query_tests::plugin_test_support::{Driver, HostedPlugin, case, page, read, rows};
+use crate::host_query_tests::plugin_test_support::{COUNT_DATA_SQL, query_count};
+use crate::host_query_tests::plugin_test_support::{
+    CaseContext, Driver, FixtureRequest, HostedPlugin, ResolvedJson, case, page, read, rows,
+};
 
 use super::cow_fixture::{HUDI_SELECTED, HudiFixture, hudi_footers, hudi_open, hudi_selected_rows};
 
@@ -18,17 +20,42 @@ pub(crate) fn driver() -> Driver {
         // the real provider; commit row declarations are not the result.
         rows: 4,
         open: "hudi.open.v1",
+        open_request: json!({}),
         query_tables: &["timeline", "properties", "files"],
         cases: vec![
-            case("hudi.physical.v1", LiveRead, hudi_held_footer),
-            case("hudi.preview.v1", LiveRead, hudi_rows),
+            case(
+                "hudi.physical.v1",
+                LiveRead,
+                FixtureRequest::SessionJson(hudi_footer_request),
+                hudi_held_footer,
+            ),
+            case(
+                "hudi.preview.v1",
+                LiveRead,
+                json!({"request":{},"offset":1,"limit":2}),
+                hudi_rows,
+            ),
             #[cfg(feature = "query")]
             case(
                 "hudi.query.v1",
                 OperationClassV1::EngineExecution,
+                COUNT_DATA_SQL,
                 query_count,
             ),
         ],
+    }
+}
+
+fn hudi_footer_request(_: &HostedPlugin, _: &str, open: &OpenDocumentResultV1) -> ResolvedJson {
+    let footers = hudi_footers(open);
+    assert_eq!(footers.len(), 1);
+    assert_eq!(
+        footers[0].load.request["revision"],
+        open.overview.source_revision
+    );
+    ResolvedJson {
+        body: footers[0].load.request.clone(),
+        page_id: Some(footers[0].id.clone()),
     }
 }
 
@@ -38,22 +65,19 @@ fn hudi_held_footer(
     hosted: &HostedPlugin,
     _: &str,
     operation: &OperationDeclarationV1,
-    _: &Driver,
+    case: CaseContext<'_>,
 ) {
     let fixture = HudiFixture::new();
     let (session, open) = hudi_open(hosted, &fixture, "conformance-hudi-held-footer");
-    let footers = hudi_footers(&open);
-    assert_eq!(footers.len(), 1);
-    assert_eq!(
-        footers[0].load.request["revision"],
-        open.overview.source_revision
-    );
+    let request = case
+        .request
+        .resolve_json(hosted, &session, &open, operation);
     let result = page(
         hosted,
         &session,
         operation,
-        footers[0].load.request.clone(),
-        &footers[0].id,
+        request.body,
+        request.page_id.as_deref().unwrap(),
     );
     assert_eq!(result.title, HUDI_SELECTED);
     let value = |label: &str| {
@@ -80,50 +104,49 @@ fn hudi_held_footer(
     );
 }
 
-fn hudi_rows(hosted: &HostedPlugin, session: &str, operation: &OperationDeclarationV1, _: &Driver) {
-    read(
-        hosted,
-        session,
-        operation,
-        json!({"request":{},"offset":1,"limit":2}),
-        |bytes| {
-            let (header, schema, batches) = decode_frame(bytes);
-            let header: DocumentRowsHeaderV1 = serde_json::from_value(header).unwrap();
-            header.validate().unwrap();
-            assert_eq!(
-                (
-                    header.offset,
-                    header.limit,
-                    header.total,
-                    header.retained_rows
-                ),
-                (1, 2, None, 2)
-            );
-            assert_eq!(header.captured_columns as usize, schema.fields().len());
-            assert_eq!(header.total_columns, header.captured_columns);
-            assert_eq!(rows(&batches), 2);
-            let column = schema.index_of("_hoodie_record_key").unwrap();
-            let keys = batches
-                .iter()
-                .flat_map(|batch| {
-                    let values = batch
-                        .column(column)
-                        .as_any()
-                        .downcast_ref::<StringArray>()
-                        .unwrap();
-                    assert_eq!(values.null_count(), 0);
-                    values
-                        .iter()
-                        .map(|value| value.unwrap().to_owned())
-                        .collect::<Vec<_>>()
-                })
-                .collect::<Vec<_>>();
-            assert_eq!(keys.len(), 2);
-            assert!(keys.iter().all(|value| !value.is_empty()));
-            assert_ne!(
-                keys[0], keys[1],
-                "real v6 COW fixture record identities are distinct"
-            );
-        },
-    );
+fn hudi_rows(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    case: CaseContext<'_>,
+) {
+    read(hosted, session, operation, case.request.json(), |bytes| {
+        let (header, schema, batches) = decode_frame(bytes);
+        let header: DocumentRowsHeaderV1 = serde_json::from_value(header).unwrap();
+        header.validate().unwrap();
+        assert_eq!(
+            (
+                header.offset,
+                header.limit,
+                header.total,
+                header.retained_rows
+            ),
+            (1, 2, None, 2)
+        );
+        assert_eq!(header.captured_columns as usize, schema.fields().len());
+        assert_eq!(header.total_columns, header.captured_columns);
+        assert_eq!(rows(&batches), 2);
+        let column = schema.index_of("_hoodie_record_key").unwrap();
+        let keys = batches
+            .iter()
+            .flat_map(|batch| {
+                let values = batch
+                    .column(column)
+                    .as_any()
+                    .downcast_ref::<StringArray>()
+                    .unwrap();
+                assert_eq!(values.null_count(), 0);
+                values
+                    .iter()
+                    .map(|value| value.unwrap().to_owned())
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(keys.len(), 2);
+        assert!(keys.iter().all(|value| !value.is_empty()));
+        assert_ne!(
+            keys[0], keys[1],
+            "real v6 COW fixture record identities are distinct"
+        );
+    });
 }

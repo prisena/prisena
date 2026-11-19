@@ -128,6 +128,13 @@ Its existing harness exercises the actual catalog, source handles,
 Sessions, Jobs and result claim. Decode each completed reply before
 acknowledging it. Reuse fixture helpers in the owning plugin.
 
+Give the driver its Open request and give each callable case the JSON payload
+or SQL that it exercises. For a request that includes a retained identity or
+Revision, provide a resolver that receives the actual Session and Open.
+Before the first Open, coverage checks fixed requests and resolver
+declarations for all compiled catalogs. The harness bounds resolved JSON
+against the operation's limit before calling that operation.
+
 For example, add this case to CSV's `native/host_tests/document.rs`.
 
 ```rust

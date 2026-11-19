@@ -12,7 +12,7 @@ use prisena_core::SelectedHostError;
 use prisena_format_plugin_contract::grpc_wire::JobSnapshot;
 
 pub use operation::{
-    ClaimedQuery, ClaimedResult, consume_evidence, is_terminal, open, read_evidence,
+    ClaimedQuery, ClaimedResult, consume_evidence, is_terminal, open, query_payload, read_evidence,
     segment_records, state, submit_open, wait_for,
 };
 pub use prisena_plugin_sdk::tabular_frame::decode_frame;

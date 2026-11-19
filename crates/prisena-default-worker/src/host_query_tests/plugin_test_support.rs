@@ -8,9 +8,13 @@
 
 #[cfg(any(feature = "plugin-delta", feature = "plugin-iceberg"))]
 pub(crate) use super::fixture_export::export as export_fixture;
-pub(crate) use super::operation_conformance::{Driver, case, claim, outline, page, read};
 #[cfg(feature = "query")]
-pub(crate) use super::operation_conformance::{query_count, query_value, single_count};
+pub(crate) use super::operation_conformance::{
+    COUNT_DATA_SQL, query_count, query_value, single_count,
+};
+pub(crate) use super::operation_conformance::{
+    CaseContext, Driver, FixtureRequest, ResolvedJson, case, claim, outline, page, read,
+};
 #[cfg(feature = "query")]
 pub(crate) use super::run_evidence_segment;
 #[cfg(all(target_os = "macos", feature = "plugin-csv"))]

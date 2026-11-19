@@ -4,11 +4,11 @@ use prisena_model::document::{Block, DocumentBytesWindowV1, DocumentRowsHeaderV1
 use prisena_plugin_harness::decode_frame;
 use serde_json::json;
 
-use crate::host_query_tests::plugin_test_support::{
-    Driver, HostedPlugin, case, fixture, outline, page, read, rows,
-};
 #[cfg(feature = "query")]
-use crate::host_query_tests::plugin_test_support::{query_count, query_value};
+use crate::host_query_tests::plugin_test_support::{COUNT_DATA_SQL, query_count, query_value};
+use crate::host_query_tests::plugin_test_support::{
+    CaseContext, Driver, HostedPlugin, case, fixture, outline, page, read, rows,
+};
 
 pub(crate) fn driver() -> Driver {
     use OperationClassV1::{LiveRead, RetainedProjection};
@@ -16,17 +16,48 @@ pub(crate) fn driver() -> Driver {
         source: "orc-inspection-v1.orc",
         rows: 4,
         open: "orc.open.v1",
+        open_request: json!({}),
         query_tables: &[],
         cases: vec![
-            case("orc.schema.v1", RetainedProjection, orc_schema),
-            case("orc.stripes.v1", RetainedProjection, orc_stripes),
-            case("orc.columns.v1", RetainedProjection, orc_columns),
-            case("orc.streams.v1", RetainedProjection, orc_streams),
-            case("orc.stream-bytes.v1", LiveRead, orc_bytes),
-            case("orc.stream-detail.v1", LiveRead, orc_index_detail),
-            case("orc.preview.v1", LiveRead, orc_rows),
+            case("orc.schema.v1", RetainedProjection, json!({}), orc_schema),
+            case("orc.stripes.v1", RetainedProjection, json!({}), orc_stripes),
+            case(
+                "orc.columns.v1",
+                RetainedProjection,
+                json!({"stripe":0,"column":1}),
+                orc_columns,
+            ),
+            case(
+                "orc.streams.v1",
+                RetainedProjection,
+                json!({"stripe":0,"stream":0}),
+                orc_streams,
+            ),
+            case(
+                "orc.stream-bytes.v1",
+                LiveRead,
+                json!({"request":{"stripe":0,"stream":0},"window":0}),
+                orc_bytes,
+            ),
+            case(
+                "orc.stream-detail.v1",
+                LiveRead,
+                json!({"stripe":0,"stream":0}),
+                orc_index_detail,
+            ),
+            case(
+                "orc.preview.v1",
+                LiveRead,
+                json!({"request":{},"offset":1,"limit":2}),
+                orc_rows,
+            ),
             #[cfg(feature = "query")]
-            case("orc.query.v1", OperationClassV1::EngineExecution, orc_query),
+            case(
+                "orc.query.v1",
+                OperationClassV1::EngineExecution,
+                COUNT_DATA_SQL,
+                orc_query,
+            ),
         ],
     }
 }
@@ -35,9 +66,9 @@ fn orc_schema(
     hosted: &HostedPlugin,
     session: &str,
     operation: &OperationDeclarationV1,
-    _: &Driver,
+    case: CaseContext<'_>,
 ) {
-    let schema = page(hosted, session, operation, json!({}), "schema");
+    let schema = page(hosted, session, operation, case.request.json(), "schema");
     assert!(schema.blocks.iter().any(|block| matches!(block,
         Block::TreeTable { rows, .. } if !rows.is_empty())));
 }
@@ -46,9 +77,9 @@ fn orc_stripes(
     hosted: &HostedPlugin,
     session: &str,
     operation: &OperationDeclarationV1,
-    _: &Driver,
+    case: CaseContext<'_>,
 ) {
-    let inventory = page(hosted, session, operation, json!({}), "stripes");
+    let inventory = page(hosted, session, operation, case.request.json(), "stripes");
     assert!(inventory.blocks.iter().any(|block| matches!(block,
         Block::Table { rows, .. } if rows.len() == 2)));
     outline(
@@ -71,13 +102,13 @@ fn orc_columns(
     hosted: &HostedPlugin,
     session: &str,
     operation: &OperationDeclarationV1,
-    _: &Driver,
+    case: CaseContext<'_>,
 ) {
     let column = page(
         hosted,
         session,
         operation,
-        json!({"stripe":0,"column":1}),
+        case.request.json(),
         "column-0-1",
     );
     assert!(
@@ -92,13 +123,13 @@ fn orc_streams(
     hosted: &HostedPlugin,
     session: &str,
     operation: &OperationDeclarationV1,
-    _: &Driver,
+    case: CaseContext<'_>,
 ) {
     let stream = page(
         hosted,
         session,
         operation,
-        json!({"stripe":0,"stream":0}),
+        case.request.json(),
         "stream-0-0",
     );
     assert!(
@@ -110,28 +141,27 @@ fn orc_streams(
     );
 }
 
-fn orc_bytes(hosted: &HostedPlugin, session: &str, operation: &OperationDeclarationV1, _: &Driver) {
-    read(
-        hosted,
-        session,
-        operation,
-        json!({"request":{"stripe":0,"stream":0},"window":0}),
-        |bytes| {
-            let window: DocumentBytesWindowV1 = serde_json::from_slice(bytes).unwrap();
-            window.validate().unwrap();
-            assert_eq!(
-                (window.window, window.length, window.hex.as_str()),
-                (0, 3, "fe0204")
-            );
-        },
-    );
+fn orc_bytes(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    case: CaseContext<'_>,
+) {
+    read(hosted, session, operation, case.request.json(), |bytes| {
+        let window: DocumentBytesWindowV1 = serde_json::from_slice(bytes).unwrap();
+        window.validate().unwrap();
+        assert_eq!(
+            (window.window, window.length, window.hex.as_str()),
+            (0, 3, "fe0204")
+        );
+    });
 }
 
 fn orc_index_detail(
     hosted: &HostedPlugin,
     _: &str,
     operation: &OperationDeclarationV1,
-    _: &Driver,
+    case: CaseContext<'_>,
 ) {
     // The basic four-row fixture stays unchanged. Index evidence gets its own
     // complete, reproducibly generated source and Session.
@@ -142,7 +172,7 @@ fn orc_index_detail(
         hosted,
         &session,
         operation,
-        json!({"stripe":0,"stream":0}),
+        case.request.json(),
         "stream-0-0",
     );
     assert!(summary.detail.is_none(), "a completed detail never loops");
@@ -200,43 +230,42 @@ fn orc_index_detail(
     }
 }
 
-fn orc_rows(hosted: &HostedPlugin, session: &str, operation: &OperationDeclarationV1, _: &Driver) {
-    read(
-        hosted,
-        session,
-        operation,
-        json!({"request":{},"offset":1,"limit":2}),
-        |bytes| {
-            let (header, schema, batches) = decode_frame(bytes);
-            let header: DocumentRowsHeaderV1 = serde_json::from_value(header).unwrap();
-            header.validate().unwrap();
-            assert_eq!(
-                (
-                    header.offset,
-                    header.limit,
-                    header.total,
-                    header.retained_rows
-                ),
-                (1, 2, Some(4), 2)
-            );
-            assert_eq!(schema.field(0).name(), "id");
-            assert_eq!(rows(&batches), 2);
-            let ids = batches
-                .iter()
-                .flat_map(|batch| {
-                    batch
-                        .column(0)
-                        .as_any()
-                        .downcast_ref::<Int64Array>()
-                        .unwrap()
-                        .values()
-                        .iter()
-                        .copied()
-                })
-                .collect::<Vec<_>>();
-            assert_eq!(ids, [2, 3], "Preview crosses the Stripe boundary");
-        },
-    );
+fn orc_rows(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    case: CaseContext<'_>,
+) {
+    read(hosted, session, operation, case.request.json(), |bytes| {
+        let (header, schema, batches) = decode_frame(bytes);
+        let header: DocumentRowsHeaderV1 = serde_json::from_value(header).unwrap();
+        header.validate().unwrap();
+        assert_eq!(
+            (
+                header.offset,
+                header.limit,
+                header.total,
+                header.retained_rows
+            ),
+            (1, 2, Some(4), 2)
+        );
+        assert_eq!(schema.field(0).name(), "id");
+        assert_eq!(rows(&batches), 2);
+        let ids = batches
+            .iter()
+            .flat_map(|batch| {
+                batch
+                    .column(0)
+                    .as_any()
+                    .downcast_ref::<Int64Array>()
+                    .unwrap()
+                    .values()
+                    .iter()
+                    .copied()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(ids, [2, 3], "Preview crosses the Stripe boundary");
+    });
 }
 
 #[cfg(feature = "query")]
@@ -244,9 +273,9 @@ fn orc_query(
     hosted: &HostedPlugin,
     session: &str,
     operation: &OperationDeclarationV1,
-    driver: &Driver,
+    case: CaseContext<'_>,
 ) {
-    query_count(hosted, session, operation, driver);
+    query_count(hosted, session, operation, case);
     assert_eq!(
         query_value(
             hosted,

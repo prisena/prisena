@@ -349,18 +349,24 @@ fn inspection(bytes: &[u8]) -> AvroInspection {
     .unwrap()
 }
 
-pub(super) fn assert_block_views(hosted: &HostedPlugin, session: &str, stored: &[u8]) {
+pub(super) fn assert_block_views(
+    hosted: &HostedPlugin,
+    session: &str,
+    stored: &[u8],
+    first_request: serde_json::Value,
+) {
     let captured = inspection(stored);
     let plain = rich_avro_bytes(3, 2, "null").unwrap();
     let decoded = inspection(&plain);
     assert_eq!(captured.blocks.len(), 2);
-    for (block, raw) in captured.blocks.iter().zip(&decoded.blocks) {
+    for (index, (block, raw)) in captured.blocks.iter().zip(&decoded.blocks).enumerate() {
+        let request = if index == 0 {
+            first_request.clone()
+        } else {
+            json!({"block":block.ordinal,"detail":true})
+        };
         let detail = hosted
-            .live_read(
-                "avro.block-bytes.v1",
-                session,
-                json!({"block":block.ordinal,"detail":true}),
-            )
+            .live_read("avro.block-bytes.v1", session, request)
             .unwrap();
         let detail: DocumentPageResultV1 = serde_json::from_slice(&detail).unwrap();
         detail.validate().unwrap();

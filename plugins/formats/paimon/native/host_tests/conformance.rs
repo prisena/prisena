@@ -1,11 +1,13 @@
 use prisena_format_plugin_contract::{OperationClassV1, OperationDeclarationV1};
-use prisena_model::document::{Block, DocumentPageResultV1, Value};
+use prisena_model::document::{Block, DocumentPageResultV1, OpenDocumentResultV1, Value};
 use prisena_plugin_harness::decode_frame;
 use serde_json::json;
 
 #[cfg(feature = "query")]
-use crate::host_query_tests::plugin_test_support::query_count;
-use crate::host_query_tests::plugin_test_support::{Driver, HostedPlugin, case, page, read};
+use crate::host_query_tests::plugin_test_support::{COUNT_DATA_SQL, query_count};
+use crate::host_query_tests::plugin_test_support::{
+    CaseContext, Driver, FixtureRequest, HostedPlugin, ResolvedJson, case, page, read,
+};
 
 pub(crate) fn driver() -> Driver {
     use OperationClassV1::{LiveRead, RetainedProjection};
@@ -13,15 +15,32 @@ pub(crate) fn driver() -> Driver {
         source: "paimon-standard-v1/append",
         rows: 4,
         open: "paimon.open.v1",
+        open_request: json!({}),
         query_tables: &["snapshots", "schemas", "manifests", "files"],
         cases: vec![
-            case("paimon.page.v1", RetainedProjection, paimon_page),
-            case("paimon.physical.v1", LiveRead, paimon_held_footer),
-            case("paimon.preview.v1", LiveRead, paimon_rows),
+            case(
+                "paimon.page.v1",
+                RetainedProjection,
+                json!({"section":"schema"}),
+                paimon_page,
+            ),
+            case(
+                "paimon.physical.v1",
+                LiveRead,
+                FixtureRequest::SessionJson(paimon_footer_request),
+                paimon_held_footer,
+            ),
+            case(
+                "paimon.preview.v1",
+                LiveRead,
+                json!({"request":{},"offset":0,"limit":100}),
+                paimon_rows,
+            ),
             #[cfg(feature = "query")]
             case(
                 "paimon.query.v1",
                 OperationClassV1::EngineExecution,
+                COUNT_DATA_SQL,
                 query_count,
             ),
         ],
@@ -32,69 +51,62 @@ fn paimon_rows(
     hosted: &HostedPlugin,
     session: &str,
     operation: &OperationDeclarationV1,
-    _: &Driver,
+    case: CaseContext<'_>,
 ) {
     use datafusion::arrow::array::{Int32Array, StringArray};
     use prisena_model::document::DocumentRowsHeaderV1;
 
-    read(
-        hosted,
-        session,
-        operation,
-        json!({"request":{},"offset":0,"limit":100}),
-        |bytes| {
-            let (header, schema, batches) = decode_frame(bytes);
-            let header: DocumentRowsHeaderV1 = serde_json::from_value(header).unwrap();
-            header.validate().unwrap();
-            assert_eq!(
-                (
-                    header.offset,
-                    header.limit,
-                    header.total,
-                    header.retained_rows
-                ),
-                (0, 100, Some(4), 4)
-            );
-            assert_eq!(schema.fields().len(), 2);
-            let mut actual: Vec<_> = batches
-                .iter()
-                .flat_map(|batch| {
-                    let ids = batch
-                        .column(0)
-                        .as_any()
-                        .downcast_ref::<Int32Array>()
-                        .unwrap();
-                    let values = batch
-                        .column(1)
-                        .as_any()
-                        .downcast_ref::<StringArray>()
-                        .unwrap();
-                    (0..batch.num_rows())
-                        .map(|n| (ids.value(n), values.value(n).to_owned()))
-                        .collect::<Vec<_>>()
-                })
-                .collect();
-            actual.sort();
-            assert_eq!(
-                actual,
-                vec![
-                    (1, "a".into()),
-                    (2, "b".into()),
-                    (2, "b".into()),
-                    (3, "c".into())
-                ]
-            );
-        },
-    );
+    read(hosted, session, operation, case.request.json(), |bytes| {
+        let (header, schema, batches) = decode_frame(bytes);
+        let header: DocumentRowsHeaderV1 = serde_json::from_value(header).unwrap();
+        header.validate().unwrap();
+        assert_eq!(
+            (
+                header.offset,
+                header.limit,
+                header.total,
+                header.retained_rows
+            ),
+            (0, 100, Some(4), 4)
+        );
+        assert_eq!(schema.fields().len(), 2);
+        let mut actual: Vec<_> = batches
+            .iter()
+            .flat_map(|batch| {
+                let ids = batch
+                    .column(0)
+                    .as_any()
+                    .downcast_ref::<Int32Array>()
+                    .unwrap();
+                let values = batch
+                    .column(1)
+                    .as_any()
+                    .downcast_ref::<StringArray>()
+                    .unwrap();
+                (0..batch.num_rows())
+                    .map(|n| (ids.value(n), values.value(n).to_owned()))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        actual.sort();
+        assert_eq!(
+            actual,
+            vec![
+                (1, "a".into()),
+                (2, "b".into()),
+                (2, "b".into()),
+                (3, "c".into())
+            ]
+        );
+    });
 }
 
 /// A held data file's footer, from the link on its Data file page.
-fn paimon_held_footer(
+fn paimon_footer_request(
     hosted: &HostedPlugin,
     session: &str,
-    operation: &OperationDeclarationV1,
-    _: &Driver,
-) {
+    _: &OpenDocumentResultV1,
+) -> ResolvedJson {
     use prisena_model::document::LinkTarget;
     let files: DocumentPageResultV1 = serde_json::from_value(hosted.project(
         "paimon.page.v1",
@@ -136,12 +148,27 @@ fn paimon_held_footer(
             _ => None,
         })
         .unwrap();
+    ResolvedJson {
+        body: footer.load.request,
+        page_id: Some(footer.id),
+    }
+}
+
+fn paimon_held_footer(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    case: CaseContext<'_>,
+) {
+    let request = case
+        .request
+        .resolve_json(hosted, session, case.open, operation);
     let result = page(
         hosted,
         session,
         operation,
-        footer.load.request.clone(),
-        &footer.id,
+        request.body,
+        request.page_id.as_deref().unwrap(),
     );
     let value = |label: &str| {
         result
@@ -167,13 +194,13 @@ fn paimon_page(
     hosted: &HostedPlugin,
     session: &str,
     operation: &OperationDeclarationV1,
-    _: &Driver,
+    case: CaseContext<'_>,
 ) {
     let schemas = page(
         hosted,
         session,
         operation,
-        json!({"section":"schema"}),
+        case.request.json(),
         "paimon-schema",
     );
     let declared = schemas

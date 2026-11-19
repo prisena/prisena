@@ -27,11 +27,86 @@ use crate::plugin_host_tests::plugin_hudi::cow_fixture::HudiFixture;
 
 use super::*;
 
-pub(crate) type Exercise = fn(&HostedPlugin, &str, &OperationDeclarationV1, &Driver);
+pub(crate) type Exercise = fn(&HostedPlugin, &str, &OperationDeclarationV1, CaseContext<'_>);
+
+#[derive(Clone, Copy)]
+pub(crate) struct CaseContext<'a> {
+    pub(crate) driver: &'a Driver,
+    pub(crate) request: &'a FixtureRequest,
+    pub(crate) open: &'a OpenDocumentResultV1,
+}
+
+pub(crate) type ResolveJson = fn(&HostedPlugin, &str, &OpenDocumentResultV1) -> ResolvedJson;
+
+pub(crate) struct ResolvedJson {
+    pub(crate) body: serde_json::Value,
+    pub(crate) page_id: Option<String>,
+}
+
+impl From<serde_json::Value> for ResolvedJson {
+    fn from(body: serde_json::Value) -> Self {
+        Self {
+            body,
+            page_id: None,
+        }
+    }
+}
+
+/// Input a test can replay on a Session of the case's fixture. Some requests
+/// derive identities or revisions from the actual Open or retained pages.
+pub(crate) enum FixtureRequest {
+    Json(serde_json::Value),
+    SessionJson(ResolveJson),
+    Query(&'static str),
+}
+
+impl From<serde_json::Value> for FixtureRequest {
+    fn from(value: serde_json::Value) -> Self {
+        Self::Json(value)
+    }
+}
+
+impl From<&'static str> for FixtureRequest {
+    fn from(sql: &'static str) -> Self {
+        Self::Query(sql)
+    }
+}
+
+impl FixtureRequest {
+    pub(crate) fn json(&self) -> serde_json::Value {
+        let Self::Json(value) = self else {
+            panic!("fixture request is not a fixed JSON payload");
+        };
+        value.clone()
+    }
+
+    pub(crate) fn resolve_json(
+        &self,
+        hosted: &HostedPlugin,
+        session: &str,
+        open: &OpenDocumentResultV1,
+        operation: &OperationDeclarationV1,
+    ) -> ResolvedJson {
+        let value = match self {
+            Self::SessionJson(resolve) => resolve(hosted, session, open),
+            _ => self.json().into(),
+        };
+        assert_valid_json(&value.body, operation);
+        value
+    }
+
+    pub(crate) fn sql(&self) -> &'static str {
+        let Self::Query(sql) = self else {
+            panic!("fixture request is not SQL");
+        };
+        sql
+    }
+}
 
 pub(crate) struct OperationFixture {
     key: &'static str,
     class: OperationClassV1,
+    request: Option<FixtureRequest>,
     exercise: Exercise,
 }
 
@@ -39,6 +114,7 @@ pub(crate) struct Driver {
     pub(crate) source: &'static str,
     pub(crate) rows: i64,
     pub(crate) open: &'static str,
+    pub(crate) open_request: serde_json::Value,
     /// The tables the Open states beside `data`, each read by the Query case.
     pub(crate) query_tables: &'static [&'static str],
     pub(crate) cases: Vec<OperationFixture>,
@@ -47,11 +123,13 @@ pub(crate) struct Driver {
 pub(crate) fn case(
     key: &'static str,
     class: OperationClassV1,
+    request: impl Into<FixtureRequest>,
     exercise: Exercise,
 ) -> OperationFixture {
     OperationFixture {
         key,
         class,
+        request: Some(request.into()),
         exercise,
     }
 }
@@ -78,6 +156,63 @@ fn check_coverage(driver: &Driver, declarations: &[OperationDeclarationV1]) {
     assert_eq!(
         declared, fixtures,
         "every callable operation needs a valid fixture of its declared class"
+    );
+    for operation in declarations {
+        match operation.class {
+            OperationClassV1::Control => continue,
+            OperationClassV1::Open => assert_valid_json(&driver.open_request, operation),
+            _ => {
+                let case = driver
+                    .cases
+                    .iter()
+                    .find(|case| case.key == operation.operation_key)
+                    .unwrap();
+                let request = case
+                    .request
+                    .as_ref()
+                    .unwrap_or_else(|| panic!("{} requires fixture request data", case.key));
+                match (case.class, request) {
+                    (OperationClassV1::EngineExecution, FixtureRequest::Query(sql)) => {
+                        assert_valid_sql(sql, operation)
+                    }
+                    (
+                        OperationClassV1::LiveRead | OperationClassV1::RetainedProjection,
+                        FixtureRequest::SessionJson(_),
+                    ) => {}
+                    (
+                        OperationClassV1::LiveRead
+                        | OperationClassV1::RetainedProjection
+                        | OperationClassV1::Generation,
+                        FixtureRequest::Json(value),
+                    ) => assert_valid_json(value, operation),
+                    _ => panic!(
+                        "{} has request data for a different operation class",
+                        case.key
+                    ),
+                }
+            }
+        }
+    }
+}
+
+fn assert_valid_json(value: &serde_json::Value, operation: &OperationDeclarationV1) {
+    assert!(
+        value.is_object()
+            && serde_json::to_vec(value).unwrap().len() <= operation.max_request_bytes as usize,
+        "{} requires a bounded JSON request object",
+        operation.operation_key,
+    );
+}
+
+fn assert_valid_sql(sql: &str, operation: &OperationDeclarationV1) {
+    assert!(
+        !sql.trim().is_empty()
+            && sql.chars().count() <= prisena_model::query_result::MAX_SQL_CHARS
+            && prisena_plugin_harness::query_payload(sql, "collect").is_ok_and(|payload| {
+                payload.as_bytes().len() <= operation.max_request_bytes as usize
+            }),
+        "{} requires bounded fixture SQL",
+        operation.operation_key,
     );
 }
 
@@ -282,7 +417,19 @@ fn table_local_limit_refusals_recover_same_session(
 
 #[test]
 fn every_compiled_operation_has_a_successful_semantic_fixture() {
-    for plugin in crate::plugin_factories::COMPILED {
+    let prepared = crate::plugin_factories::COMPILED
+        .iter()
+        .map(|plugin| {
+            let driver = driver(plugin.manifest.id);
+            let assembly = crate::ServedPlugin::Declared(plugin)
+                .assemble(&native_platform())
+                .unwrap();
+            let declarations = assembly.catalog().operation_catalog().operations.clone();
+            check_coverage(&driver, &declarations);
+            (plugin, driver, declarations)
+        })
+        .collect::<Vec<_>>();
+    for (plugin, driver, declarations) in prepared {
         // The native process-wide four-database cap also applies to this
         // ordinary Host path; serialize with the real DuckDB ownership tests.
         #[cfg(all(feature = "plugin-duckdb", target_os = "macos"))]
@@ -291,12 +438,6 @@ fn every_compiled_operation_has_a_successful_semantic_fixture() {
                 .lock()
                 .unwrap()
         });
-        let driver = driver(plugin.manifest.id);
-        let assembly = crate::ServedPlugin::Declared(plugin)
-            .assemble(&native_platform())
-            .unwrap();
-        let declarations = &assembly.catalog().operation_catalog().operations;
-        check_coverage(&driver, declarations);
         let controls = declarations
             .iter()
             .filter(|operation| operation.class == OperationClassV1::Control)
@@ -378,7 +519,8 @@ fn every_compiled_operation_has_a_successful_semantic_fixture() {
                 &FormatJobTarget::Opening {
                     open_request_id: "conformance-open".into(),
                 },
-                PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
+                PrivateFormatPayload::new(serde_json::to_vec(&driver.open_request).unwrap())
+                    .unwrap(),
                 HostedPlugin::policy(),
             )
             .unwrap();
@@ -421,7 +563,16 @@ fn every_compiled_operation_has_a_successful_semantic_fixture() {
                 .iter()
                 .find(|operation| operation.operation_key == case.key)
                 .unwrap();
-            (case.exercise)(&hosted, &session, operation, &driver);
+            (case.exercise)(
+                &hosted,
+                &session,
+                operation,
+                CaseContext {
+                    driver: &driver,
+                    request: case.request.as_ref().unwrap(),
+                    open: &open,
+                },
+            );
         }
     }
 }
@@ -446,21 +597,67 @@ fn coverage_rejects_a_catalog_operation_without_a_fixture() {
     check_coverage(&driver, &assembly.catalog().operation_catalog().operations);
 }
 
+#[test]
+#[should_panic(expected = "lifecycle.project requires fixture request data")]
+fn coverage_rejects_a_case_without_request_data_before_dispatch() {
+    let operations =
+        prisena_format_plugin_contract::lifecycle_test_operation_catalog_v1(&native_platform())
+            .operations
+            .into_iter()
+            .filter(|operation| {
+                matches!(
+                    operation.operation_key.as_str(),
+                    "lifecycle.open" | "lifecycle.project"
+                )
+            })
+            .collect::<Vec<_>>();
+    let driver = Driver {
+        source: "unused",
+        rows: 0,
+        open: "lifecycle.open",
+        open_request: json!({}),
+        query_tables: &[],
+        cases: vec![OperationFixture {
+            key: "lifecycle.project",
+            class: OperationClassV1::RetainedProjection,
+            request: None,
+            exercise: |_, _, _, _| panic!("coverage must precede dispatch"),
+        }],
+    };
+    check_coverage(&driver, &operations);
+}
+
+#[test]
+#[should_panic(expected = "lifecycle.query requires bounded fixture SQL")]
+fn fixture_sql_limit_includes_the_encoded_run_input() {
+    let mut operation =
+        prisena_format_plugin_contract::lifecycle_test_operation_catalog_v1(&native_platform())
+            .operations
+            .into_iter()
+            .find(|operation| operation.operation_key == "lifecycle.query")
+            .unwrap();
+    let sql = "SELECT 1";
+    operation.max_request_bytes = sql.len() as u32;
+    assert_valid_sql(sql, &operation);
+}
+
 pub(crate) fn query_count(
     hosted: &HostedPlugin,
     session: &str,
     operation: &OperationDeclarationV1,
-    driver: &Driver,
+    case: CaseContext<'_>,
 ) {
     assert_eq!(
-        single_count(hosted, session, operation, "data"),
-        driver.rows
+        query_value(hosted, session, operation, case.request.sql(), &["data"]),
+        case.driver.rows,
     );
     // Every table the Open stated is registered beside `data`.
-    for table in driver.query_tables {
+    for table in case.driver.query_tables {
         assert!(single_count(hosted, session, operation, table) > 0);
     }
 }
+
+pub(crate) const COUNT_DATA_SQL: &str = "SELECT COUNT(*) AS n FROM data";
 
 /// `COUNT(*)` of one Session table, whose Run names that table alone.
 pub(crate) fn single_count(
