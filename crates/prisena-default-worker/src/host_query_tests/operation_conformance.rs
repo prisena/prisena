@@ -43,6 +43,7 @@ pub(crate) struct CaseContext<'a> {
     pub(crate) driver: &'a Driver,
     pub(crate) request: &'a FixtureRequest,
     pub(crate) open: &'a OpenDocumentResultV1,
+    pub(crate) source: LocalSourceSelection<'a>,
 }
 
 pub(crate) type ResolveJson = fn(&HostedPlugin, &str, &OpenDocumentResultV1) -> ResolvedJson;
@@ -178,17 +179,29 @@ impl OperationFixture {
         primary: LocalSourceSelection<'_>,
         session: &str,
         open: &OpenDocumentResultV1,
-        exercise: impl FnOnce(&str, &OpenDocumentResultV1),
+        exercise: impl FnOnce(&str, CaseContext<'_>),
     ) {
+        let exercise =
+            |session: &str, open: &OpenDocumentResultV1, source: LocalSourceSelection<'_>| {
+                exercise(
+                    session,
+                    CaseContext {
+                        driver,
+                        request: self.request.as_ref().unwrap(),
+                        open,
+                        source,
+                    },
+                );
+            };
         if self.companion.is_some() {
             self.with_source(primary, |source| {
                 let (session, open) = open_fixture(hosted, driver, "conformance-companion", source);
-                exercise(&session, &open);
+                exercise(&session, &open, source);
                 assert!(hosted.release_file(&session).unwrap());
             });
             assert!(hosted.connection.is_live());
         } else {
-            exercise(session, open);
+            exercise(session, open, primary);
         }
     }
 }
@@ -553,6 +566,13 @@ fn open_fixture(
     request_id: &str,
     source: LocalSourceSelection<'_>,
 ) -> (String, OpenDocumentResultV1) {
+    let selected_path = match source {
+        LocalSourceSelection::StandaloneFile(path)
+        | LocalSourceSelection::TableRoot(path)
+        | LocalSourceSelection::TableRootWithMetadata { root: path, .. } => path,
+    }
+    .canonicalize()
+    .unwrap();
     prisena_plugin_harness::open(
         &hosted.workbench,
         driver.open,
@@ -561,15 +581,9 @@ fn open_fixture(
         &serde_json::to_vec(&driver.open_request).unwrap(),
         |payload| {
             let open = decode_fixture_open(&payload)?;
-            let path = match source {
-                LocalSourceSelection::StandaloneFile(path)
-                | LocalSourceSelection::TableRoot(path)
-                | LocalSourceSelection::TableRootWithMetadata { root: path, .. } => path,
-            };
-            assert_eq!(
-                std::path::Path::new(&open.overview.source_path),
-                path.canonicalize().unwrap()
-            );
+            if std::path::Path::new(&open.overview.source_path) != selected_path {
+                return Err(HarnessError::InvalidReply("conformance Open source path"));
+            }
             Ok(open)
         },
     )
@@ -772,17 +786,8 @@ fn exercise_semantic_fixture(
             selection,
             &session,
             &open,
-            |session, open| {
-                (case.exercise)(
-                    &hosted,
-                    session,
-                    operation,
-                    CaseContext {
-                        driver,
-                        request: case.request.as_ref().unwrap(),
-                        open,
-                    },
-                );
+            |session, context| {
+                (case.exercise)(&hosted, session, operation, context);
             },
         );
     }

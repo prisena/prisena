@@ -238,32 +238,31 @@ fn exercise_live_reads(
             .iter()
             .find(|op| op.operation_key == case.key)
             .unwrap();
-        case.with_session(hosted, driver, primary, session, open, |session, open| {
-            let request = case.request.as_ref().unwrap();
-            let input = request.resolve_json(hosted, session, open, operation);
-            let before_sessions = hosted.workbench.ownership_snapshot().sessions;
-            let events = adapter.arm(case.key, Pause::BeforeRead);
-            let job = hosted
-                .submit_live_read(case.key, session, &serde_json::to_vec(&input.body).unwrap())
-                .unwrap();
-            assert_canceled(hosted, case.key, &job, events);
-            assert_eq!(
-                hosted.workbench.ownership_snapshot().sessions,
-                before_sessions
-            );
+        case.with_session(
+            hosted,
+            driver,
+            primary,
+            session,
+            open,
+            |session, context| {
+                let input = context
+                    .request
+                    .resolve_json(hosted, session, context.open, operation);
+                let before_sessions = hosted.workbench.ownership_snapshot().sessions;
+                let events = adapter.arm(case.key, Pause::BeforeRead);
+                let job = hosted
+                    .submit_live_read(case.key, session, &serde_json::to_vec(&input.body).unwrap())
+                    .unwrap();
+                assert_canceled(hosted, case.key, &job, events);
+                assert_eq!(
+                    hosted.workbench.ownership_snapshot().sessions,
+                    before_sessions
+                );
 
-            // The owning Session still serves its original successful case.
-            (case.exercise)(
-                hosted,
-                session,
-                operation,
-                CaseContext {
-                    driver,
-                    request,
-                    open,
-                },
-            );
-        });
+                // The owning Session still serves its original successful case.
+                (case.exercise)(hosted, session, operation, context);
+            },
+        );
     }
 }
 

@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use datafusion::arrow::array::{Array, StringArray};
+use prisena_core::LocalSourceSelection;
 use prisena_format_plugin_contract::{OperationClassV1, OperationDeclarationV1};
 use prisena_model::document::{Block, DocumentRowsHeaderV1, OpenDocumentResultV1, Value};
 use prisena_plugin_harness::decode_frame;
@@ -92,12 +93,14 @@ fn hudi_held_footer(
             })
             .unwrap()
     };
+    let LocalSourceSelection::TableRoot(root) = case.source else {
+        panic!("Hudi's held footer uses the selected table root");
+    };
     assert_eq!(
-        value("Rows"),
-        &Value::count(hudi_selected_rows_at(Path::new(
-            &case.open.overview.source_path
-        )))
+        Path::new(&case.open.overview.source_path),
+        root.canonicalize().unwrap()
     );
+    assert_eq!(value("Rows"), &Value::count(hudi_selected_rows_at(root)));
     assert!(matches!(value("Metadata bytes read"), Value::Bytes { value, .. } if *value > 0));
     assert_eq!(value("Data bytes read"), &Value::bytes(0));
 }

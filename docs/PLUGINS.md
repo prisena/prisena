@@ -3397,8 +3397,8 @@ background, and slow release never kills a shared Worker. A read, Query or
 retained projection using a released handle or a handle owned by another
 Window fails at the Host with `ownerMismatch` and subject `session-handle`.
 An Open that cannot admit another Session fails with `workerSessionLimit`.
-Epoch loss marks every matching Session lost: pending reads are rejected, delivered pages,
-windows and Runs stay as labelled last-delivered evidence, reports become
+Epoch loss marks every matching Session lost: pending reads are rejected,
+delivered pages, windows and Runs stay as labelled last-delivered evidence, reports become
 `lastReported`. Explicit Reopen and Open Latest install the retained source
 under a new Opening (`reopen_session_source`) and create a fresh Session in
 the same slot, keeping only the SQL draft and validated route; Retry alone
@@ -3762,9 +3762,9 @@ session, unacknowledged results held); and `host_query_tests.rs` and the
 registered plugin test modules drive compiled adapters through the Host API
 over an in-process gRPC runtime. They exercise Open, Page detail reads, rows
 windows and Query frames, with shared fixture request coverage, standalone
-file revision checks and cancellation checks. `default-worker:check`
-exercises Query test controls in the combined development selection.
-Each native crate's Document pages,
+file revision checks, cancellation, Session ownership and Session limits.
+`default-worker:check` exercises Query test controls in the combined
+development selection. Each native crate's Document pages,
 budgets and guards, and the SDK, have their own tests. The gate runs them with
 and without each crate's features (one pass for a crate with no features).
 These feature checks supplement the standard workspace tests and Clippy in
