@@ -4,6 +4,8 @@ use sha2::{Digest, Sha256};
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 
+use super::test_directory::TestDirectory;
+
 pub(crate) fn export(
     source: &Path,
     key: &str,
@@ -97,37 +99,11 @@ fn export_to(
     Ok((root, manifest))
 }
 
-struct TestDirectory(PathBuf);
-impl TestDirectory {
-    fn new() -> Self {
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let root = std::env::temp_dir().join(format!(
-            "prisena-row-export-test-{}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        std::fs::create_dir(&root).unwrap();
-        Self(root)
-    }
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-impl Drop for TestDirectory {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 #[test]
 fn exported_writer_bytes_survive_source_drop_and_existing_roots_or_manifests_are_never_overwritten()
 {
-    let original = TestDirectory::new();
-    let destination = TestDirectory::new();
+    let original = TestDirectory::new("row-export-test");
+    let destination = TestDirectory::new("row-export-test");
     std::fs::create_dir(original.path().join("metadata")).unwrap();
     let bytes = b"original writer bytes\0\xff";
     std::fs::write(original.path().join("metadata/fixture.bin"), bytes).unwrap();
@@ -188,7 +164,7 @@ fn exported_writer_bytes_survive_source_drop_and_existing_roots_or_manifests_are
 
 #[test]
 fn non_absolute_target_is_refused_before_any_export() {
-    let original = TestDirectory::new();
+    let original = TestDirectory::new("row-export-test");
     assert_eq!(
         export_to(
             original.path(),

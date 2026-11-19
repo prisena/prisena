@@ -71,7 +71,7 @@ next branch from updated `main`.
 | S0 | [#1053](https://github.com/prisena/prisena/issues/1053) Record ADR-0295, the plan and review baseline | P0 | — | Decision and baseline recorded here |
 | E1 | [#1054](https://github.com/prisena/prisena/issues/1054) Isolate selected builds and unify engine features | P0 | — | [Verified on macOS arm64](#e1-build-isolation-verification) |
 | E2a | [#1055](https://github.com/prisena/prisena/issues/1055) Generate or derive per-format registration | P1 | E1 | [Native Cargo registration](#e2a-native-cargo-registration) and [derived build selections](#e2a-derived-build-selections) verified |
-| E4 | [#1056](https://github.com/prisena/prisena/issues/1056) Add common conformance by operation class | P1 | E1 | [Request data and preflight](#e4-conformance-request-data). Shared property and mutation checks pending |
+| E4 | [#1056](https://github.com/prisena/prisena/issues/1056) Add common conformance by operation class | P1 | E1 | [Request data and preflight](#e4-conformance-request-data) and [standalone-file revision checks](#e4-standalone-file-revisions). Directory, lifecycle and seeded mutation checks pending |
 | E2b | [#1057](https://github.com/prisena/prisena/issues/1057) Move Browser Mock recording to plugins and provide a default recorder | P1 | E2a, E4 | Pending |
 | E3a | [#1058](https://github.com/prisena/prisena/issues/1058) Establish the SDK single-file defaults with CSV | P1 | E1 | Pending |
 | E3b | [#1059](https://github.com/prisena/prisena/issues/1059) Adopt defaults in Avro and ORC, and applicable parts in Parquet and DuckDB | P1 | E3a | Pending |
@@ -253,6 +253,29 @@ exercised the held footer and same-Session recovery. The Paimon and DuckDB
 checks exercised their local failure boundaries. Each named development
 Worker had Build Identity `42fbf5e6a9375ecf`. The Delta and Iceberg tests
 verified the SHA-256 of their immutable Worker copies.
+
+## E4 standalone-file revisions
+
+At `20a2b6aa4`, the shared Host checks replayed the fifteen LiveRead and
+Query cases across CSV, Parquet, Avro, ORC and DuckDB in Query-enabled
+selections. Each case used its own Session and copy for each scenario. An
+in-place change of the opened inode returned `sourceChanged`. After
+rename-over, a successful read had to match the original evidence, including
+the Arrow schema and rows where applicable. A refusal carried no result
+rows. The runner substituted ORC's companion fixture where available and
+used a byte sentinel for drivers without one.
+[PR #1107](https://github.com/prisena/prisena/pull/1107)
+
+ORC's Stream Detail used its actual index fixture through the same
+companion-file selection in both test paths. The deliberate CSV replay
+adapter returned the Preview it captured before the change. The shared
+assertion caught that successful stale read. The focused CSV/Parquet
+selection passed seven tests and the Avro/ORC/DuckDB selection passed six.
+
+At `2728a9303`, both Delta fixture-export checks passed and all 38 Worker
+test and strict Clippy selections passed, with 5,483 test passes across
+71 test processes. The matrix took 1,034.33 seconds using the target warmed
+by the earlier partial run. E4 remains in progress.
 
 ## O2 Query Failure Origin verification
 

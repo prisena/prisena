@@ -7,7 +7,7 @@ use serde_json::json;
 #[cfg(feature = "query")]
 use crate::host_query_tests::plugin_test_support::{COUNT_DATA_SQL, query_count, query_value};
 use crate::host_query_tests::plugin_test_support::{
-    CaseContext, Driver, HostedPlugin, case, fixture, outline, page, read, rows,
+    CaseContext, Driver, HostedPlugin, case, outline, page, read, rows,
 };
 
 pub(crate) fn driver() -> Driver {
@@ -44,7 +44,8 @@ pub(crate) fn driver() -> Driver {
                 LiveRead,
                 json!({"stripe":0,"stream":0}),
                 orc_index_detail,
-            ),
+            )
+            .with_file_fixture("orc-index-v1.orc"),
             case(
                 "orc.preview.v1",
                 LiveRead,
@@ -159,18 +160,13 @@ fn orc_bytes(
 
 fn orc_index_detail(
     hosted: &HostedPlugin,
-    _: &str,
+    session: &str,
     operation: &OperationDeclarationV1,
     case: CaseContext<'_>,
 ) {
-    // The basic four-row fixture stays unchanged. Index evidence gets its own
-    // complete, reproducibly generated source and Session.
-    let (session, _) = hosted
-        .open_file("orc.open.v1", &fixture("orc-index-v1.orc"), b"{}")
-        .unwrap();
     let summary = page(
         hosted,
-        &session,
+        session,
         operation,
         case.request.json(),
         "stream-0-0",
@@ -183,7 +179,7 @@ fn orc_index_detail(
     )));
     let entries = page(
         hosted,
-        &session,
+        session,
         operation,
         json!({"stripe":0,"stream":0,"view":"entries"}),
         "stream-0-0-entries",
@@ -193,7 +189,7 @@ fn orc_index_detail(
     )));
     let positions = page(
         hosted,
-        &session,
+        session,
         operation,
         json!({"stripe":0,"stream":0,"view":"positions","entry":1}),
         "stream-0-0-positions-1",
@@ -211,7 +207,7 @@ fn orc_index_detail(
     for (stream, view, expected) in [(1, "words", "0000000000000081"), (2, "utf8", "81")] {
         let bitmap = page(
             hosted,
-            &session,
+            session,
             operation,
             json!({"stripe":0,"stream":stream,"view":view,"entry":0}),
             &format!("stream-0-{stream}-{view}-0"),
