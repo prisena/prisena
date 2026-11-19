@@ -51,7 +51,11 @@ message LaneBinding {
   uint64 connection_epoch = 8;
 }
 
-message LaneHelloRequest { optional LaneBinding binding = 1; }
+message LaneHelloRequest {
+  optional LaneBinding binding = 1;
+  // The Host can permit unclassified diagnostics on the authenticated control lane.
+  bool permit_unclassified_detail = 2;
+}
 
 message LaneHelloReply {
   optional LaneBinding binding = 1;
@@ -397,6 +401,7 @@ message JobFailure {
 message DeveloperDetail {
   string message = 1;
   bool truncated = 2;
+  bool unclassified = 3;
 }
 
 message ResultReference {

@@ -45,6 +45,7 @@ test("a log page rejects a replacement epoch, reversed rows and nonadvancing cur
     { ...page, records: [...page.records, { kind: "started", sequence: "9" }] },
     { ...page, nextSequence: "8", records: [] },
     { ...page, records: [{ ...page.records[0], developerDetail: { message: "界".repeat(700), truncated: false } }] },
+    { ...page, records: [{ ...page.records[0], developerDetail: { message: "bad\nline", truncated: false, unclassified: true } }] },
   ]) {
     await expect(readWorkerLog(request, returning(reply))).rejects.toThrow();
   }

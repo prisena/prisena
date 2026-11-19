@@ -490,13 +490,18 @@ fn final_source_failure_and_interrupted_join_release_every_provider_and_actual_a
             options,
             ExecutionRetentionLimits::managed_defaults(100),
             QueryExecutionResources::default(),
+            None,
+            ExecutionErrorFormatting::Omit,
         ))
         .unwrap();
     runtime.block_on(async {
         assert!(
-            tokio::time::timeout(Duration::from_millis(25), planned.drain())
-                .await
-                .is_err()
+            tokio::time::timeout(
+                Duration::from_millis(25),
+                planned.drain(ExecutionErrorFormatting::Omit),
+            )
+            .await
+            .is_err()
         );
     });
     assert!(!observations.tasks.lock().unwrap().is_empty());

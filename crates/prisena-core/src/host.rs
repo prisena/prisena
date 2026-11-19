@@ -2566,6 +2566,13 @@ impl Workbench {
             }
             None => route.connection.prepare_job_with_policy(request, policy),
         }?;
+        if !opening
+            && source
+                .as_ref()
+                .is_some_and(DelegatedSource::is_native_local)
+        {
+            prepared = prepared.with_local_session_diagnostics();
+        }
         if let Some(descriptor) = source_descriptor {
             prepared = match descriptor {
                 crate::source_authority::PreparedLocalDescriptor::Plain(file) => {
@@ -2869,6 +2876,7 @@ impl Workbench {
                             .map(|detail| prisena_format_plugin_contract::DeveloperDetailV1 {
                                 message: detail.message.clone(),
                                 truncated: detail.truncated,
+                                unclassified: detail.unclassified,
                             }),
                     },
                 });

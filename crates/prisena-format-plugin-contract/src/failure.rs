@@ -54,6 +54,8 @@ pub struct DeveloperDetailV1 {
     )]
     pub message: String,
     pub truncated: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unclassified: bool,
 }
 
 impl std::fmt::Debug for DeveloperDetailV1 {
@@ -69,21 +71,28 @@ impl std::fmt::Debug for wire::DeveloperDetail {
 }
 
 impl DeveloperDetailV1 {
+    pub fn is_valid(&self) -> bool {
+        valid_developer_detail(&self.message, self.unclassified)
+    }
+
     fn from_wire(value: &wire::DeveloperDetail) -> Result<Self, &'static str> {
-        if value.message.is_empty()
-            || value.message.len() > MAX_DEVELOPER_DETAIL_BYTES
-            || value
-                .message
-                .chars()
-                .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\r' | '\t'))
-        {
+        if !valid_developer_detail(&value.message, value.unclassified) {
             return Err("invalidDeveloperDetail");
         }
         Ok(Self {
             message: value.message.clone(),
             truncated: value.truncated,
+            unclassified: value.unclassified,
         })
     }
+}
+
+fn valid_developer_detail(message: &str, unclassified: bool) -> bool {
+    !message.is_empty()
+        && message.len() <= MAX_DEVELOPER_DETAIL_BYTES
+        && message
+            .chars()
+            .all(|ch| !ch.is_control() || (!unclassified && matches!(ch, '\n' | '\r' | '\t')))
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -239,6 +248,7 @@ impl OperationFailureV1 {
                 .map(|detail| wire::DeveloperDetail {
                     message: detail.message.clone(),
                     truncated: detail.truncated,
+                    unclassified: detail.unclassified,
                 }),
             developer_detail_omitted: self.developer_detail_omitted,
         }
@@ -397,12 +407,30 @@ mod tests {
     }
 
     #[test]
+    fn unclassified_detail_requires_escaped_controls() {
+        let mut detail = wire::DeveloperDetail {
+            message: "cause\nline".into(),
+            truncated: false,
+            unclassified: true,
+        };
+        assert!(DeveloperDetailV1::from_wire(&detail).is_err());
+        detail.unclassified = false;
+        assert!(DeveloperDetailV1::from_wire(&detail).is_ok());
+        detail.unclassified = true;
+        detail.message = "cause\\nline".into();
+        let decoded = DeveloperDetailV1::from_wire(&detail).unwrap();
+        assert!(decoded.unclassified);
+        assert_eq!(decoded.message, "cause\\nline");
+    }
+
+    #[test]
     fn development_omission_preserves_the_public_diagnostic() {
         let mut failure = failure();
         failure.origin = Some("crates/native/src/lib.rs:4:7".into());
         failure.developer_detail = Some(wire::DeveloperDetail {
             message: "y".repeat(MAX_DEVELOPER_DETAIL_BYTES),
             truncated: false,
+            unclassified: true,
         });
         let snapshot = wire::JobSnapshot {
             failure: Some(failure),

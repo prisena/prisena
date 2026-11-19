@@ -344,12 +344,14 @@ save action exports a single bounded attempt. The Worker's standard streams
 stay on `/dev/null`.
 
 [ADR-0295](docs/decisions/0295-admit-unclassified-local-development-diagnostics.md)
-accepts future local-development disclosure of Unclassified Detail and
-Development Notes. Error and panic text can contain source values, paths or
+governs Unclassified Detail in local development Query failures and defines
+the policy for panic detail and Development Notes. Error and panic text can contain source values, paths or
 SQL contributed by an inspected file or dependency. The Worker feature,
 development selection, local-only admitted catalog and positively known
-local or source-free operation must all authorize disclosure. Bounded
-escaping limits text size and control effects. Window/attempt ownership and
+local or source-free operation must all authorize disclosure. The Host permits
+production on the authenticated control lane after build identity admission.
+It verifies each Job's grant before retaining detail from its snapshots.
+Bounded escaping limits text size and control effects. Window/attempt ownership and
 explicit user export govern retention and disclosure. Provider and credential
 errors, product logs, automatic files and performance captures exclude this
 content.

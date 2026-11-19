@@ -1013,6 +1013,57 @@ fn spawned_worker_logs_failed_jobs_and_projections_with_real_origins() {
 }
 
 #[test]
+#[ignore = "requires paired Parquet Worker; set PRISENA_SMOKE_EXPECT_DEVELOPER_DETAIL=1 for development"]
+fn spawned_worker_labels_only_eligible_developer_query_causes() {
+    let _serial = one_spawned_worker_at_a_time();
+    let compiled_detail =
+        std::env::var("PRISENA_SMOKE_EXPECT_DEVELOPER_DETAIL").as_deref() == Ok("1");
+    for host_detail in [false, true] {
+        let hosted = HostedPlugin::spawn_with_detail("parquet", host_detail);
+        let session = hosted.open_demo();
+        for (sql, code, subject, evidence) in [
+            (
+                "SELECT CAST(note AS BIGINT) FROM data",
+                "queryExecutionFailed",
+                "datafusion",
+                "cast",
+            ),
+            (
+                "SELECT regexp_like(note, '(') FROM data",
+                "queryExecutionFailed",
+                "datafusion",
+                "unclosed group",
+            ),
+            (
+                "SELECT nonexistent_function(note) FROM data",
+                "queryPlanningFailed",
+                "sql",
+                "nonexistent_function",
+            ),
+        ] {
+            let job = hosted.submit_query(&session, sql);
+            let terminal = hosted.wait_terminal(&job);
+            assert_eq!(state(&terminal), JobState::Failed, "{sql}");
+            let failure = terminal.failure.unwrap();
+            assert_eq!(failure.code.as_deref(), Some(code));
+            assert_eq!(failure.subject.as_deref(), Some(subject));
+            if compiled_detail && host_detail {
+                let detail = failure.developer_detail.expect("eligible local detail");
+                assert!(detail.unclassified, "{sql}");
+                assert!(
+                    detail.message.to_ascii_lowercase().contains(evidence),
+                    "{sql}"
+                );
+                assert!(!detail.message.chars().any(char::is_control));
+            } else {
+                assert!(failure.developer_detail.is_none(), "{sql}");
+            }
+        }
+        assert!(hosted.connection.is_live());
+    }
+}
+
+#[test]
 #[ignore = "real paired Worker, set PRISENA_SMOKE_EXPECT_DEVELOPER_DETAIL=1 for the development build"]
 fn spawned_worker_detail_requires_the_worker_feature_and_host_selection() {
     use std::io::Write;

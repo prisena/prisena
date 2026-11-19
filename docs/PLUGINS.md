@@ -2921,6 +2921,25 @@ independently requires a development selection and a local-only admitted
 catalog, and strips the developer fields before retaining product snapshots
 or projection errors. Developer Detail is bounded to 2 KiB of UTF-8.
 
+Under [ADR-0295](decisions/0295-admit-unclassified-local-development-diagnostics.md),
+Developer Detail may carry `unclassified: true`. After the build identity
+matches, the Host permits this detail on the authenticated control lane
+only for a development selection with a local-only admitted catalog. The
+Worker also requires `developer-detail`, its own
+local-only catalog and an actual known local or source-free Job. On the Job
+channel the Host checks the grant it verified for that Job before retaining
+the text. The formatter uses a fixed 2 KiB buffer, escapes controls and stops
+at a whole UTF-8 character or escape.
+It follows up to 16 causes. The Workbench and CLI label the detail and keep
+its omission or truncation evidence. User-initiated export keeps that label.
+
+Query admits typed engine causes on ordinary local source guards. It retains
+public planning classifications and original source failures first. Opaque
+provider errors, context prose and backtraces stay outside Unclassified
+Detail. The native optimizer's regex parser errors are identified by their
+exact locked `regex-syntax` type. Prepaid paths keep their static or
+originally paid failure storage.
+
 ### Results and acknowledgement
 
 Query and Generation contract validators check typed values and their route.
@@ -3740,6 +3759,15 @@ well as classify an error variant. A wrapper that constructs a failure
 can use `#[track_caller]` to attribute it to the mapping site. Source
 authority, build selection, and the limits in
 [Operation failures](#operation-failures) govern both text fields.
+
+Use the SDK's `ResultFailureExt::map_failure_with_cause` for eligible typed
+local causes when an actual `JobExecutionContext` is available. Pass
+`DeveloperDetailStorage::StaticOnly` on prepaid paths. Use `Owned` on paths
+whose failure may own the bounded new text. The context checks source
+provenance and catalog eligibility before formatting. Review `Display` for
+every cause in the chain. It must stream to the formatter with bounded work
+and storage. For engine types that build intermediate strings, select the
+eligible borrowed reason and stream it through `UnclassifiedDetailScope::format_message`.
 
 Run `bun run failure-causes:check` after changing a mapper.
 `verify-local.sh` runs it before the build. It checks syntax in the native

@@ -7,7 +7,7 @@ use std::fs::File;
 use std::os::fd::OwnedFd;
 use std::sync::{
     Arc, Mutex, MutexGuard,
-    atomic::{AtomicU32, AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
 };
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -376,6 +376,7 @@ enum AdapterDetail {
     DeveloperOwned {
         message: Box<str>,
         truncated: bool,
+        unclassified: bool,
     },
 }
 
@@ -392,6 +393,7 @@ pub struct AdapterOperationDiagnostic<'a> {
 pub struct AdapterDeveloperDetail<'a> {
     message: &'a str,
     truncated: bool,
+    unclassified: bool,
 }
 
 impl<'a> AdapterDeveloperDetail<'a> {
@@ -401,6 +403,10 @@ impl<'a> AdapterDeveloperDetail<'a> {
 
     pub fn truncated(&self) -> bool {
         self.truncated
+    }
+
+    pub fn unclassified(&self) -> bool {
+        self.unclassified
     }
 }
 
@@ -437,6 +443,25 @@ impl AdapterFailure {
         }
     }
 
+    /// Preserve a cause from a known local, non-provider producer when the
+    /// actual execution and storage policy permit a new developer message.
+    #[track_caller]
+    pub fn from_cause(
+        code: &str,
+        subject: &str,
+        context: &JobExecutionContext,
+        storage: crate::DeveloperDetailStorage,
+        cause: &dyn std::error::Error,
+    ) -> Self {
+        let failure = Self::new(code, subject);
+        if let Some(scope) = context.unclassified_detail_scope(storage)
+            && let Some(detail) = scope.format(cause)
+        {
+            return scope.attach(failure, detail);
+        }
+        failure
+    }
+
     pub fn origin(
         &self,
     ) -> Option<prisena_worker_diagnostics::failure_log::FailureOrigin<'static>> {
@@ -461,12 +486,20 @@ impl AdapterFailure {
     }
 
     pub fn developer_detail(&self) -> Option<AdapterDeveloperDetail<'_>> {
-        let (message, truncated) = match &self.detail {
-            AdapterDetail::DeveloperStatic { message, truncated } => (*message, *truncated),
-            AdapterDetail::DeveloperOwned { message, truncated } => (message.as_ref(), *truncated),
+        let (message, truncated, unclassified) = match &self.detail {
+            AdapterDetail::DeveloperStatic { message, truncated } => (*message, *truncated, false),
+            AdapterDetail::DeveloperOwned {
+                message,
+                truncated,
+                unclassified,
+            } => (message.as_ref(), *truncated, *unclassified),
             _ => return None,
         };
-        Some(AdapterDeveloperDetail { message, truncated })
+        Some(AdapterDeveloperDetail {
+            message,
+            truncated,
+            unclassified,
+        })
     }
 
     /// Whether the developer explanation adds a separate heap owner.
@@ -484,6 +517,7 @@ impl AdapterFailure {
             self.detail = AdapterDetail::DeveloperOwned {
                 message: prefix.into(),
                 truncated,
+                unclassified: false,
             };
         }
         self
@@ -549,13 +583,19 @@ impl AdapterFailure {
                 Some(DeveloperDetailV1 {
                     message: message.to_owned(),
                     truncated,
+                    unclassified: false,
                 }),
             ),
-            AdapterDetail::DeveloperOwned { message, truncated } if allow_detail => (
+            AdapterDetail::DeveloperOwned {
+                message,
+                truncated,
+                unclassified,
+            } if allow_detail => (
                 None,
                 Some(DeveloperDetailV1 {
                     message: message.into(),
                     truncated,
+                    unclassified,
                 }),
             ),
             _ => (None, None),
@@ -586,6 +626,13 @@ fn developer_detail_prefix(message: &str) -> Option<(&str, bool)> {
             .chars()
             .all(|ch| !ch.is_control() || matches!(ch, '\t' | '\n' | '\r')))
     .then_some((prefix, end != message.len()))
+}
+
+fn local_diagnostic_authority(source: Option<&AdapterSourceAuthority>, source_free: bool) -> bool {
+    match source {
+        Some(source) => source.local_form().is_some(),
+        None => source_free,
+    }
 }
 
 #[track_caller]
@@ -693,9 +740,63 @@ pub struct JobExecutionContext {
     open_result_receiver: Option<OpenResultReceiver>,
     /// Distinct issuer only for this actual compiled local LiveRead callback.
     live_read_result_receiver: Option<crate::LiveReadResultReceiver>,
+    unclassified_detail_allowed: bool,
+}
+
+/// Permission to format and attach unclassified text for this actual Job.
+/// The Host independently checks its development selection and catalog before
+/// it retains or presents the result.
+#[derive(Clone, Copy)]
+pub struct UnclassifiedDetailScope<'a> {
+    _context: &'a JobExecutionContext,
+}
+
+impl UnclassifiedDetailScope<'_> {
+    /// The producer owns classification of the cause's provenance. Pass only
+    /// eligible errors from the known local operation.
+    pub fn format(
+        self,
+        cause: &dyn std::error::Error,
+    ) -> Option<prisena_format_plugin_contract::DeveloperDetailV1> {
+        crate::failure_detail::format_unclassified(cause)
+    }
+
+    /// Stream already selected borrowed cause text without the original
+    /// error type's own display-chain construction.
+    pub fn format_message(
+        self,
+        message: std::fmt::Arguments<'_>,
+    ) -> Option<prisena_format_plugin_contract::DeveloperDetailV1> {
+        crate::failure_detail::format_message(message)
+    }
+
+    pub fn attach(
+        self,
+        mut failure: AdapterFailure,
+        detail: prisena_format_plugin_contract::DeveloperDetailV1,
+    ) -> AdapterFailure {
+        if failure.diagnostic().is_none() && detail.unclassified && detail.is_valid() {
+            failure.detail = AdapterDetail::DeveloperOwned {
+                message: detail.message.into_boxed_str(),
+                truncated: detail.truncated,
+                unclassified: true,
+            };
+        }
+        failure
+    }
 }
 
 impl JobExecutionContext {
+    pub fn unclassified_detail_scope(
+        &self,
+        storage: crate::DeveloperDetailStorage,
+    ) -> Option<UnclassifiedDetailScope<'_>> {
+        (cfg!(feature = "developer-detail")
+            && self.unclassified_detail_allowed
+            && storage == crate::DeveloperDetailStorage::Owned)
+            .then_some(UnclassifiedDetailScope { _context: self })
+    }
+
     /// Allocation identity of this real execution and its borrowed/cloned
     /// contexts. The runtime creates one timing owner per dispatched Job;
     /// retaining either context prevents allocation-address reuse.
@@ -1360,6 +1461,8 @@ pub(crate) struct JobRuntime {
     /// Descriptors the Host delivered for the local grants of Opens.
     descriptors: DescriptorInbox,
     declarations: BTreeMap<String, ResolvedOperation>,
+    local_diagnostic_catalog: bool,
+    permit_unclassified_detail: AtomicBool,
     context: CallContext,
     worker_group_id: String,
     worker_shutdown: CancellationToken,
@@ -1434,6 +1537,11 @@ impl JobRuntime {
             state_changed.clone(),
         );
         let runtime = Arc::new(Self {
+            local_diagnostic_catalog: catalog
+                .operations
+                .iter()
+                .all(OperationDeclarationV1::uses_only_local_authority),
+            permit_unclassified_detail: AtomicBool::new(false),
             diagnostics: std::sync::OnceLock::new(),
             state: Mutex::new(RuntimeState {
                 policy,
@@ -1480,6 +1588,11 @@ impl JobRuntime {
 
     pub(crate) fn set_diagnostic_sampler(&self, sampler: prisena_worker_diagnostics::Sampler) {
         let _ = self.diagnostics.set(sampler);
+    }
+
+    pub(crate) fn enable_unclassified_detail(&self) {
+        self.permit_unclassified_detail
+            .store(self.local_diagnostic_catalog, Ordering::Release);
     }
 
     pub(crate) fn reserve_staged_input(
@@ -3720,6 +3833,13 @@ impl JobRuntime {
             ))
         });
         let context = JobExecutionContext {
+            unclassified_detail_allowed: self.permit_unclassified_detail.load(Ordering::Acquire)
+                && launch.job.local_execution.is_none()
+                && launch.job.credential.is_none()
+                && local_diagnostic_authority(
+                    launch.job.source.as_ref(),
+                    launch.publication.is_some(),
+                ),
             cancellation: launch.cancellation.clone(),
             progress: Arc::new(move |progress| {
                 if let Some(runtime) = weak.upgrade() {
@@ -4732,13 +4852,10 @@ impl JobRuntime {
             &job.declaration.operation_key,
             &failure,
         );
-        let local_or_source_free = job
-            .source
-            .as_ref()
-            .is_some_and(|source| source.local_form().is_some())
-            || (job.source.is_none()
-                && job.class == ScheduleClass::Generate
-                && job.output_authority.is_some());
+        let local_or_source_free = local_diagnostic_authority(
+            job.source.as_ref(),
+            job.class == ScheduleClass::Generate && job.output_authority.is_some(),
+        );
         job.failure = Some(
             failure
                 .into_operation_failure(local_or_source_free)
@@ -6272,6 +6389,15 @@ mod tests {
             context: JobExecutionContext,
         ) -> Result<AdapterResult, AdapterFailure> {
             self.executions.fetch_add(1, Ordering::Relaxed);
+            if job.private_request == b"unclassified-cause" {
+                return Err(AdapterFailure::from_cause(
+                    "controlledFailure",
+                    "source",
+                    &context,
+                    crate::DeveloperDetailStorage::Owned,
+                    &std::io::Error::other("local unclassified reason"),
+                ));
+            }
             if matches!(
                 job.private_request.as_slice(),
                 b"timing" | b"timing-failure"
@@ -10482,6 +10608,7 @@ mod tests {
         let (_host, socket) = prisena_worker_diagnostics::pair().unwrap();
         let worker = prisena_worker_diagnostics::Endpoint::worker(socket, 0).unwrap();
         let context = JobExecutionContext {
+            unclassified_detail_allowed: false,
             cancellation: CancellationToken::new(),
             progress: Arc::new(|_| {}),
             source: None,
@@ -10536,6 +10663,7 @@ mod tests {
     #[test]
     fn borrowed_execution_identity_distinguishes_clones_from_foreign_jobs() {
         let context = JobExecutionContext {
+            unclassified_detail_allowed: false,
             cancellation: CancellationToken::new(),
             progress: Arc::new(|_| {}),
             source: None,
@@ -10560,6 +10688,122 @@ mod tests {
     }
 
     #[test]
+    fn unclassified_detail_adds_no_allocation_for_unproven_sources_or_static_storage() {
+        use crate::DeveloperDetailStorage;
+        use crate::failure_detail::tests::count_allocations;
+
+        let mut context = JobExecutionContext {
+            unclassified_detail_allowed: local_diagnostic_authority(None, false),
+            cancellation: CancellationToken::new(),
+            progress: Arc::new(|_| {}),
+            source: None,
+            credential_expiry: None,
+            unix_clock: Arc::new(|| 0),
+            publication: None,
+            timing: Arc::new(WorkerStageTiming::default()),
+            diagnostics: None,
+            diagnostic_job: 0,
+            diagnostic_generation: 0,
+            run_evidence: None,
+            capture: None,
+            open_result_receiver: None,
+            live_read_result_receiver: None,
+        };
+        let cause = std::io::Error::other("local cause");
+        let (_, base) = count_allocations(|| AdapterFailure::new("failure", "source"));
+        let (unknown, allocations) = count_allocations(|| {
+            AdapterFailure::from_cause(
+                "failure",
+                "source",
+                &context,
+                DeveloperDetailStorage::Owned,
+                &cause,
+            )
+        });
+        assert_eq!(allocations, base);
+        assert!(
+            unknown
+                .into_operation_failure(false)
+                .developer_detail
+                .is_none()
+        );
+
+        let remote = AdapterSourceAuthority::decode(
+            remote_source("source-unc", "revision-unc"),
+            &DescriptorInbox::default(),
+        )
+        .unwrap();
+        assert!(!local_diagnostic_authority(Some(&remote), false));
+
+        // Once the source is positively admitted, paid storage still forbids
+        // an owned explanation. The two existing failure labels are unchanged.
+        context.unclassified_detail_allowed = local_diagnostic_authority(None, true);
+        assert_eq!(
+            context
+                .unclassified_detail_scope(DeveloperDetailStorage::Owned)
+                .is_some(),
+            cfg!(feature = "developer-detail")
+        );
+        let (paid, allocations) = count_allocations(|| {
+            AdapterFailure::from_cause(
+                "failure",
+                "source",
+                &context,
+                DeveloperDetailStorage::StaticOnly,
+                &cause,
+            )
+        });
+        assert_eq!(allocations, base);
+        assert!(!paid.owns_developer_detail());
+        assert!(paid.into_operation_failure(true).developer_detail.is_none());
+    }
+
+    #[tokio::test]
+    async fn worker_channel_detail_requires_control_permission_and_a_local_catalog() {
+        for (permit, local) in [(false, true), (true, false), (true, true)] {
+            let mut catalog = catalog();
+            if local {
+                catalog.operations.retain_mut(|operation| {
+                    if operation.class == OperationClassV1::Open {
+                        operation.required_authority.retain(|authority| {
+                            *authority == OperationAuthorityKindV1::LocalFileRead
+                        });
+                    }
+                    operation.uses_only_local_authority()
+                });
+            }
+            let (runtime, shutdown, catalog) =
+                runtime_with_catalog(JobRuntimePolicy::default(), TestAdapter::new(), catalog);
+            if permit {
+                runtime.enable_unclassified_detail();
+            }
+            let job = submit(
+                &runtime,
+                request(
+                    &catalog,
+                    1,
+                    "lifecycle.open",
+                    owner(OwnerKind::Open, "window-1", "open-1"),
+                    None,
+                    b"unclassified-cause",
+                ),
+            )
+            .unwrap();
+            wait_for_state(&runtime, &job, JobState::Failed).await;
+            let failure = snapshot(&runtime, &job).failure.unwrap();
+            assert_eq!(failure.code.as_deref(), Some("controlledFailure"));
+            if permit && local && cfg!(feature = "developer-detail") {
+                let detail = failure.developer_detail.unwrap();
+                assert!(detail.unclassified);
+                assert_eq!(detail.message, "local unclassified reason");
+            } else {
+                assert!(failure.developer_detail.is_none());
+            }
+            shutdown.cancel();
+        }
+    }
+
+    #[test]
     fn fake_clock_separates_attempt_expiry_from_late_completion_fences() {
         let source = AdapterSourceAuthority::decode(
             remote_source("source-clock", "revision-clock"),
@@ -10569,6 +10813,7 @@ mod tests {
         let clock = Arc::new(AtomicU64::new(9));
         let observed_clock = Arc::clone(&clock);
         let context = JobExecutionContext {
+            unclassified_detail_allowed: false,
             cancellation: CancellationToken::new(),
             progress: Arc::new(|_| {}),
             source: Some(source.clone()),

@@ -387,6 +387,11 @@ impl SharedState {
         request: LaneHelloRequest,
         expected_lane: Lane,
     ) -> Result<Response<LaneHelloReply>, Status> {
+        if request.permit_unclassified_detail && expected_lane != Lane::Control {
+            return Err(Status::invalid_argument(
+                "unclassified detail requires the control lane",
+            ));
+        }
         let binding = request
             .binding
             .ok_or_else(|| Status::invalid_argument("lane binding is required"))?;
@@ -416,6 +421,9 @@ impl SharedState {
         }
         *already_bound = true;
         state.bootstrap_nonce = Some(bootstrap_nonce.to_owned());
+        if request.permit_unclassified_detail {
+            self.jobs.enable_unclassified_detail();
+        }
         Ok(Response::new(LaneHelloReply {
             binding: Some(binding),
             worker_pid: std::process::id(),
@@ -1326,6 +1334,7 @@ mod tests {
             .hello(
                 LaneHelloRequest {
                     binding: Some(binding(Lane::Control, &bootstrap)),
+                    permit_unclassified_detail: false,
                 },
                 Lane::Control,
             )
@@ -1335,6 +1344,7 @@ mod tests {
             .hello(
                 LaneHelloRequest {
                     binding: Some(binding(Lane::Bulk, &bootstrap)),
+                    permit_unclassified_detail: false,
                 },
                 Lane::Bulk,
             )
@@ -1349,6 +1359,7 @@ mod tests {
             .hello(
                 LaneHelloRequest {
                     binding: Some(binding(Lane::Control, &"2".repeat(64))),
+                    permit_unclassified_detail: false,
                 },
                 Lane::Control,
             )
@@ -1358,12 +1369,30 @@ mod tests {
             .hello(
                 LaneHelloRequest {
                     binding: Some(binding(Lane::Bulk, &"3".repeat(64))),
+                    permit_unclassified_detail: false,
                 },
                 Lane::Bulk,
             )
             .await
             .unwrap_err();
         assert_eq!(error.code(), tonic::Code::FailedPrecondition);
+        assert!(state.shutdown.is_cancelled());
+    }
+
+    #[tokio::test]
+    async fn bulk_hello_cannot_permit_unclassified_detail() {
+        let state = new_state();
+        let error = state
+            .hello(
+                LaneHelloRequest {
+                    binding: Some(binding(Lane::Bulk, &"4".repeat(64))),
+                    permit_unclassified_detail: true,
+                },
+                Lane::Bulk,
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), tonic::Code::InvalidArgument);
         assert!(state.shutdown.is_cancelled());
     }
 
@@ -1384,6 +1413,7 @@ mod tests {
                 .hello(
                     LaneHelloRequest {
                         binding: Some(request),
+                        permit_unclassified_detail: true,
                     },
                     Lane::Control,
                 )
@@ -1399,7 +1429,7 @@ mod tests {
         for lane in [Lane::Control, Lane::Bulk] {
             let state = new_state();
             let error = state
-                .hello(LaneHelloRequest { binding: None }, lane)
+                .hello(LaneHelloRequest::default(), lane)
                 .await
                 .unwrap_err();
             assert_eq!(error.code(), tonic::Code::InvalidArgument);
@@ -1412,6 +1442,7 @@ mod tests {
                 .hello(
                     LaneHelloRequest {
                         binding: Some(missing_bootstrap),
+                        permit_unclassified_detail: false,
                     },
                     lane,
                 )

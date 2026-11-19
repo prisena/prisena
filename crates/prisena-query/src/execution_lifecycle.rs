@@ -22,11 +22,11 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use crate::terminal_capture::{Quiescence, RunEnd, TerminalCapture};
 use crate::{
     BoundaryScope, DataTypeFamily, ExecutionBoundaryObserver, ExecutionCooperation,
-    ExecutionRetentionLimits, ExecutionRunError, ExecutionRunErrorStage, ExecutionRunOutput,
-    ExecutionTimingObserver, ExecutionTimingStage, PlanArtifact, PlanEvidence, PlanEvidenceLimits,
-    PlanPhase, PlanPhaseFamily, PlanProducer, ResultColumn, RetainedValueOwner, RowRetainer,
-    RuntimeMetricsCapture, SpillObservation, TabularRetention, batch_summary, logical_artifact,
-    observe_timing, physical_artifact, run_evidence, spill_observation,
+    ExecutionErrorFormatting, ExecutionRetentionLimits, ExecutionRunError, ExecutionRunErrorStage,
+    ExecutionRunOutput, ExecutionTimingObserver, ExecutionTimingStage, PlanArtifact, PlanEvidence,
+    PlanEvidenceLimits, PlanPhase, PlanPhaseFamily, PlanProducer, ResultColumn, RetainedValueOwner,
+    RowRetainer, RuntimeMetricsCapture, SpillObservation, TabularRetention, batch_summary,
+    logical_artifact, observe_timing, physical_artifact, run_evidence, spill_observation,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -106,6 +106,29 @@ pub fn prepare_datafusion_run_with_value_owner<'a>(
     observer: Option<&'a ExecutionTimingObserver<'a>>,
     boundaries: Option<&'a ExecutionBoundaryObserver<'a>>,
 ) -> impl Future<Output = Result<PlannedRun, ExecutionRunError>> + 'a {
+    prepare_datafusion_run_with_error_formatting(
+        value_owner,
+        dataframe,
+        run_id,
+        retention,
+        cooperation,
+        observer,
+        boundaries,
+        ExecutionErrorFormatting::Original,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn prepare_datafusion_run_with_error_formatting<'a>(
+    value_owner: Option<RetainedValueOwner>,
+    dataframe: DataFrame,
+    run_id: &'a str,
+    retention: ExecutionRetentionLimits,
+    cooperation: ExecutionCooperation,
+    observer: Option<&'a ExecutionTimingObserver<'a>>,
+    boundaries: Option<&'a ExecutionBoundaryObserver<'a>>,
+    error_formatting: ExecutionErrorFormatting<'a>,
+) -> impl Future<Output = Result<PlannedRun, ExecutionRunError>> + 'a {
     prepare_owned_datafusion_run(
         OwnedPlanningInput {
             dataframe,
@@ -116,6 +139,7 @@ pub fn prepare_datafusion_run_with_value_owner<'a>(
         cooperation,
         observer,
         boundaries,
+        error_formatting,
     )
 }
 
@@ -126,6 +150,7 @@ async fn prepare_owned_datafusion_run(
     cooperation: ExecutionCooperation,
     observer: Option<&ExecutionTimingObserver<'_>>,
     boundaries: Option<&ExecutionBoundaryObserver<'_>>,
+    error_formatting: ExecutionErrorFormatting<'_>,
 ) -> Result<PlannedRun, ExecutionRunError> {
     // Once polled, locals drop in reverse declaration order: the DataFrame and
     // all subsequent planning temporaries precede this original hold's Drop.
@@ -135,7 +160,7 @@ async fn prepare_owned_datafusion_run(
     let limits = PlanEvidenceLimits::PRODUCTION;
     let unoptimized = dataframe.logical_plan().clone();
     let optimized = dataframe.clone().into_optimized_plan().map_err(|error| {
-        ExecutionRunError::datafusion(error, "Logical optimization failed")
+        ExecutionRunError::format_datafusion(error, "Logical optimization failed", error_formatting)
             .at_stage(ExecutionRunErrorStage::Planning)
     })?;
 
@@ -144,7 +169,7 @@ async fn prepare_owned_datafusion_run(
     let planning_scope = BoundaryScope::new(boundaries, ExecutionTimingStage::Planning);
     let planning_started = observer.map(|_| Instant::now());
     let planned = dataframe.create_physical_plan().await.map_err(|error| {
-        ExecutionRunError::datafusion(error, "Physical planning failed")
+        ExecutionRunError::format_datafusion(error, "Physical planning failed", error_formatting)
             .at_stage(ExecutionRunErrorStage::Planning)
     });
     observe_timing(observer, ExecutionTimingStage::Planning, planning_started);
@@ -162,8 +187,12 @@ async fn prepare_owned_datafusion_run(
                 }
             })
             .map_err(|error| {
-                ExecutionRunError::datafusion(error, "Cooperative Join planning failed")
-                    .at_stage(ExecutionRunErrorStage::Planning)
+                ExecutionRunError::format_datafusion(
+                    error,
+                    "Cooperative Join planning failed",
+                    error_formatting,
+                )
+                .at_stage(ExecutionRunErrorStage::Planning)
             })?
             .data
     } else {
@@ -174,8 +203,12 @@ async fn prepare_owned_datafusion_run(
     // 10, ADR-0181 decision 6).
     let (physical, wrappers) =
         run_evidence::coalesce_scalar_subquery_inputs(physical).map_err(|error| {
-            ExecutionRunError::datafusion(error, "Scalar subquery input planning failed")
-                .at_stage(ExecutionRunErrorStage::Planning)
+            ExecutionRunError::format_datafusion(
+                error,
+                "Scalar subquery input planning failed",
+                error_formatting,
+            )
+            .at_stage(ExecutionRunErrorStage::Planning)
         })?;
 
     let unoptimized_artifact = logical_artifact(
@@ -286,6 +319,21 @@ impl PlannedRun {
         observer: Option<&'a ExecutionTimingObserver<'a>>,
         boundaries: Option<&'a ExecutionBoundaryObserver<'a>>,
     ) -> impl Future<Output = Result<DrainTotals, ExecutionRunError>> + 'a {
+        self.drain_with_error_formatting(
+            task_context,
+            observer,
+            boundaries,
+            ExecutionErrorFormatting::Original,
+        )
+    }
+
+    pub fn drain_with_error_formatting<'a>(
+        &'a mut self,
+        task_context: Arc<TaskContext>,
+        observer: Option<&'a ExecutionTimingObserver<'a>>,
+        boundaries: Option<&'a ExecutionBoundaryObserver<'a>>,
+        error_formatting: ExecutionErrorFormatting<'a>,
+    ) -> impl Future<Output = Result<DrainTotals, ExecutionRunError>> + 'a {
         let Self {
             executed,
             retention,
@@ -326,9 +374,10 @@ impl PlannedRun {
                             ExecutionTimingStage::Execution,
                             execution_started,
                         );
-                        return Err(ExecutionRunError::datafusion(
+                        return Err(ExecutionRunError::format_datafusion(
                             error,
                             "Query execution could not start",
+                            error_formatting,
                         ));
                     }
                 };
@@ -336,7 +385,11 @@ impl PlannedRun {
                     // Drain every produced batch; only retained rows stop at a bound.
                     while let Some(batch) = stream.next().await {
                         let batch = batch.map_err(|error| {
-                            ExecutionRunError::datafusion(error, "Query execution failed")
+                            ExecutionRunError::format_datafusion(
+                                error,
+                                "Query execution failed",
+                                error_formatting,
+                            )
                         })?;
                         let sequence = *total_batches;
                         *total_rows = total_rows.saturating_add(batch.num_rows() as u64);

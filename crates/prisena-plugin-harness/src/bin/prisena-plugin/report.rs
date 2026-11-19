@@ -273,7 +273,12 @@ impl Report {
                     writeln!(stderr, "Diagnostic {:?}", diagnostic.message)?;
                 }
                 if let Some(detail) = &failure.details.developer_detail {
-                    writeln!(stderr, "Developer Detail {:?}", detail.message)?;
+                    let label = if detail.unclassified {
+                        "Unclassified Developer Detail"
+                    } else {
+                        "Developer Detail"
+                    };
+                    writeln!(stderr, "{label} {:?}", detail.message)?;
                 }
                 if let Some(log) = &failure.worker_log {
                     for row in &log.records {

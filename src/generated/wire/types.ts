@@ -2444,6 +2444,7 @@ export interface CodeThemeSetting {
 export interface DeveloperDetailV1 {
     readonly message: string;
     readonly truncated: boolean;
+    readonly unclassified?: boolean;
 }
 /**
  * Every marker must match; no wildcard, listing or payload read is implied.

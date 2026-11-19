@@ -77,7 +77,7 @@ next branch from updated `main`.
 | E3b | [#1059](https://github.com/prisena/prisena/issues/1059) Adopt defaults in Avro and ORC, and applicable parts in Parquet and DuckDB | P1 | E3a | Pending |
 | E2c | [#1060](https://github.com/prisena/prisena/issues/1060) Add `bun run plugin:new` | P1 | E2a, E2b, E3a | Pending |
 | E2d | [#1061](https://github.com/prisena/prisena/issues/1061) Add the Extension Probe and gate for new plugins | P1 | E2c | Pending |
-| O1 | [#1062](https://github.com/prisena/prisena/issues/1062) Preserve eligible cause text and classify common planning failures | P0 | S0 | [Public planning diagnostics](#o1-public-planning-diagnostics). Unclassified Detail pending |
+| O1 | [#1062](https://github.com/prisena/prisena/issues/1062) Preserve eligible cause text and classify common planning failures | P0 | S0 | [Public planning diagnostics](#o1-public-planning-diagnostics) and [local Unclassified Detail](#o1-local-unclassified-query-detail) verified |
 | O2 | [#1063](https://github.com/prisena/prisena/issues/1063) Move Query Failure Origin to the engine mapping site | P0 | — | [Verified on macOS arm64](#o2-query-failure-origin-verification) |
 | O3 | [#1064](https://github.com/prisena/prisena/issues/1064) Add panic messages, Development Notes and CLI stderr inheritance | P1 | S0, O1 | Pending |
 | O4 | [#1065](https://github.com/prisena/prisena/issues/1065) Report CLI operation times and stages | P1 | — | Pending |
@@ -251,6 +251,49 @@ The final code at `6cb68637c` passed all 38 Worker test and Clippy
 selections with 3,733 passing Worker test executions. The locked workspace
 passed 3,547 tests and all-target Clippy. Rust formatting, Host graph,
 plugin registration, wire generation and failure-cause checks passed.
+
+## O1 local Unclassified Query detail
+
+The paired CLI runs on macOS 27.0.1 arm64 at `263a20001` reported the following
+reasons with `unclassified: true` for local CSV development Jobs.
+[PR #1101](https://github.com/prisena/prisena/pull/1101)
+
+| SQL | Stable failure | Developer reason |
+| --- | --- | --- |
+| `SELECT regexp_like(name, '(') FROM data` | `queryExecutionFailed (datafusion)` | Unclosed group in the submitted pattern |
+| `SELECT CAST(name AS BIGINT) FROM data` | `queryExecutionFailed (datafusion)` | Cannot cast `Ada` to `Int64` |
+| `SELECT nonexistent_function(name) FROM data` | `queryPlanningFailed (sql)` | Invalid function, with the engine's suggestion |
+
+The default Parquet selection used the corresponding queries and omitted
+the engine text. The CLI also exercised a development Worker with the
+product Host policy and a product Worker with the development Host policy.
+Both combinations omitted the text. The unknown-table and read-only
+queries retained their public classifications in both paired selections.
+The Worker-side snapshot tests exercised the feature, control-lane permission
+and catalog independently. The Host regression withheld an injected labelled
+reason for a Job without a verified grant. The prepaid-path allocator test
+observed the original two failure-label allocations. A long borrowed engine
+reason used one allocation for its bounded result.
+
+The native Workbench opened the tracked Parquet demo with each paired App
+and ran `SELECT CAST(note AS BIGINT) FROM data`. The development App showed
+the cast reason in **Failure details** and the owning Worker Log under
+**Unclassified developer detail**. The explicitly saved
+`prisena-worker-log-v1` JSON retained the tag, Epoch and the matching Job
+ID. The product App showed `queryExecutionFailed (datafusion)` in **Failure
+details** and omitted the engine text. The paired Build Identity was
+`42fbf5e6a9375ecf`. The ad hoc signed development and product smoke Workers
+had SHA-256 `7062520aab3c66af40e50dda81bafd22006f8018e0760ce53f5ed34bb2d8039c`
+and `4913aab4f287c5ced3bf36a0ec1f98596fe0857f0aab8b2914ad8fb86c3f2449`,
+respectively.
+
+The automated checks passed all 38 Worker test and Clippy selections,
+3,553 locked workspace tests, workspace Clippy with warnings denied,
+2,538 Bun tests including Browser Mock validation, the frontend build, the
+selected frontend bundle checks, wire generation, the engine-free Host
+gate and all 1,123 cause checks. Each paired Worker passed eleven shared
+confined tests. The CSV development Worker also passed two CSV confined
+tests.
 
 ## Verification and risks
 

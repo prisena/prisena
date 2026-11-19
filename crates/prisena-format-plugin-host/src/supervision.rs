@@ -296,6 +296,7 @@ pub(crate) fn start_worker(
             selected_function_ids: plugin.functions.iter().cloned().collect::<BTreeSet<_>>(),
             policy: managed_operation_protocol_policy_v1(),
         },
+        developer_detail,
         deadline,
     );
     let connection = match connection {
@@ -317,9 +318,6 @@ pub(crate) fn start_worker(
             ));
         }
     };
-    if developer_detail {
-        connection.enable_local_developer_detail();
-    }
     if let Some(start) = lanes_start {
         diagnostic_startup.push((
             crate::streaming_diagnostics::NativeStartupStage::LaneConnect,
