@@ -155,7 +155,12 @@ fn replace_file(path: &Path, driver: &Driver, source: &str) {
     replacement_name.push(".replacement");
     let replacement = path.with_file_name(replacement_name);
     let alternate = std::iter::once(driver.source)
-        .chain(driver.cases.iter().filter_map(|case| case.file_fixture))
+        .chain(
+            driver
+                .cases
+                .iter()
+                .filter_map(OperationFixture::file_fixture),
+        )
         .find(|candidate| *candidate != source);
     if let Some(alternate) = alternate {
         fs::copy(fixture(alternate), &replacement).unwrap();
@@ -193,7 +198,7 @@ fn file_reads_refuse_in_place_changes_and_keep_the_opened_object_after_replaceme
         let hosted = HostedPlugin::start(plugin.manifest.id);
         for (index, case) in cases.into_iter().enumerate() {
             // Each operation is the first to observe the change on its Session.
-            let source = case.file_fixture.unwrap_or(driver.source);
+            let source = case.file_fixture().unwrap_or(driver.source);
             let original = fixture(source);
             let changed = copy_fixture(directory.path(), &format!("changed-{index}"), &original);
             let (session, open) = open_file_fixture(&hosted, &driver, &changed);

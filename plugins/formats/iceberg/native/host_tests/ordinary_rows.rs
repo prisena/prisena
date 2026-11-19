@@ -3,7 +3,7 @@
 use super::*;
 #[cfg(feature = "query")]
 use crate::host_query_tests::plugin_test_support::rows;
-use crate::host_query_tests::plugin_test_support::{FixtureRequest, ResolvedJson, export_fixture};
+use crate::host_query_tests::plugin_test_support::{CaseContext, ResolvedJson, export_fixture};
 use datafusion::arrow::array::{Int64Array, StringArray};
 use datafusion::arrow::datatypes::{DataType, Field, Schema};
 use datafusion::parquet::arrow::{
@@ -122,38 +122,40 @@ pub(crate) fn ordinary_footer_request(
     }
 }
 
-/// Ordinary generated-factory success fixture for the exhaustive catalog test.
-/// This receives the existing real Host; no probe/fixture profile/Task is injected.
+pub(crate) fn ordinary_conformance_fixture(exercise: &mut dyn FnMut(LocalSourceSelection<'_>)) {
+    let source = ordinary_body(257);
+    exercise(LocalSourceSelection::TableRootWithMetadata {
+        root: &source.root,
+        metadata: &source.selected(),
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while source.descriptors() != 0 && Instant::now() < deadline {
+        std::thread::yield_now();
+    }
+    assert_eq!(
+        source.descriptors(),
+        0,
+        "same real ordinary fixture descriptors retire"
+    );
+}
+
+/// Semantic assertions on the ordinary generated factory's Complete Session.
 pub(crate) fn ordinary_conformance(
     hosted: &HostedPlugin,
+    session: &str,
     operation: &prisena_format_plugin_contract::OperationDeclarationV1,
-    request: &FixtureRequest,
+    case: CaseContext<'_>,
 ) {
     use datafusion::arrow::array::Array as _;
     let function = operation.function_id.as_str();
-    let source = ordinary_body(257);
-    let request_id = format!("conformance-{}", function.replace('.', "-"));
-    let (job, terminal) = submit(hosted, &source, &request_id);
-    assert_eq!(state(&terminal), JobState::Succeeded, "{terminal:?}");
-    let result = hosted.workbench.fetch_result(&job).unwrap().unwrap();
-    let open: prisena_model::document::OpenDocumentResultV1 =
-        serde_json::from_slice(&result.private_result).unwrap();
-    open.validate().unwrap();
-    assert_eq!(open.overview.source_path, source.root.display().to_string());
-    assert_eq!(open.overview.query_columns, ["id", "region"]);
-    let session = hosted
-        .workbench
-        .accept_decoded_result(&job, terminal.result.unwrap())
-        .unwrap()
-        .attachment
-        .unwrap()
-        .session_handle;
+    assert_eq!(case.open.overview.query_columns, ["id", "region"]);
+    let request = case.request;
     match function {
         "iceberg.physical" => {
             use prisena_model::document::{Block, DocumentPageResultV1, Value};
-            let resolved = request.resolve_json(hosted, &session, &open, operation);
+            let resolved = request.resolve_json(hosted, session, case.open, operation);
             let bytes = hosted
-                .live_read("iceberg.physical.v1", &session, resolved.body)
+                .live_read("iceberg.physical.v1", session, resolved.body)
                 .unwrap();
             let page: DocumentPageResultV1 = serde_json::from_slice(&bytes).unwrap();
             page.validate().unwrap();
@@ -178,7 +180,7 @@ pub(crate) fn ordinary_conformance(
         }
         "iceberg.preview" => {
             let frame = hosted
-                .live_read("iceberg.preview.v1", &session, request.json())
+                .live_read("iceberg.preview.v1", session, request.json())
                 .unwrap();
             let (header, schema, batches) = decode_frame(&frame);
             assert_eq!(header["schemaVersion"], "prisena-document-rows-v1");
@@ -212,7 +214,7 @@ pub(crate) fn ordinary_conformance(
         }
         #[cfg(feature = "query")]
         "iceberg.query" => {
-            let result = hosted.claim_function_query(function, &session, request.sql());
+            let result = hosted.claim_function_query(function, session, request.sql());
             let (header, _, batches) = decode_frame(&result.frame);
             assert_eq!(header["tables"], json!(["data"]));
             assert_eq!(rows(&batches), 1);
@@ -231,22 +233,6 @@ pub(crate) fn ordinary_conformance(
         }
         other => panic!("unexpected ordinary Iceberg conformance {other}"),
     }
-    assert!(
-        hosted
-            .workbench
-            .release_session_reference(&session, SessionReferenceKind::File)
-            .unwrap()
-    );
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while source.descriptors() != 0 && Instant::now() < deadline {
-        std::thread::yield_now();
-    }
-    assert_eq!(
-        source.descriptors(),
-        0,
-        "same real ordinary fixture descriptors retire"
-    );
-    assert!(hosted.connection.is_live());
 }
 #[cfg(feature = "query")]
 pub(crate) fn fixture_positions(

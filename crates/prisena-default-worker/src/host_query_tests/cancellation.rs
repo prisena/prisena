@@ -32,13 +32,45 @@ struct Armed {
     events: SyncSender<CancellationEvent>,
 }
 
-struct PausingAdapter {
+pub(super) struct PausingAdapter {
     inner: Arc<dyn FormatWorkerAdapter>,
     next: Mutex<Option<Armed>>,
-    unpublished_session: Mutex<Option<(String, SyncSender<()>)>>,
+    release_observation: Mutex<Option<(String, SyncSender<()>)>>,
 }
 
 impl PausingAdapter {
+    pub(super) fn start(
+        plugin: &'static crate::plugin::CompiledPlugin,
+    ) -> (HostedPlugin, Arc<Self>) {
+        let assembly = crate::ServedPlugin::Declared(plugin)
+            .assemble(&native_platform())
+            .unwrap();
+        let adapter = Arc::new(Self {
+            inner: assembly.runtime_adapter(),
+            next: Mutex::new(None),
+            release_observation: Mutex::new(None),
+        });
+        let hosted = HostedPlugin::serve_runtime_adapter(
+            plugin.manifest.id,
+            plugin.manifest.provider_id(),
+            assembly,
+            None,
+            adapter.clone(),
+        );
+        (hosted, adapter)
+    }
+
+    pub(super) fn observe_release(&self, session: String) -> Receiver<()> {
+        let (released, observe) = sync_channel(1);
+        self.watch_release(session, released);
+        observe
+    }
+
+    fn watch_release(&self, session: String, released: SyncSender<()>) {
+        let mut observation = self.release_observation.lock().unwrap();
+        assert!(observation.replace((session, released)).is_none());
+    }
+
     fn arm(&self, operation: &'static str, point: Pause) -> Receiver<CancellationEvent> {
         let (events, observe) = sync_channel(2);
         let pause = Armed {
@@ -91,10 +123,7 @@ impl FormatWorkerAdapter for PausingAdapter {
                     .published_session_id
                     .clone()
                     .expect("successful private Open has a Session to release");
-                self.unpublished_session
-                    .lock()
-                    .unwrap()
-                    .replace((session, released));
+                self.watch_release(session, released);
                 let observed = wait_for_cancel(&events, &context);
                 let _ = events.send(observed);
                 Ok(result)
@@ -139,7 +168,7 @@ impl FormatWorkerAdapter for PausingAdapter {
     fn release_session(&self, session: &str) {
         self.inner.release_session(session);
         let release = self
-            .unpublished_session
+            .release_observation
             .lock()
             .unwrap()
             .take_if(|(id, _)| id == session);
@@ -191,11 +220,12 @@ fn assert_canceled(
     assert!(hosted.connection.is_live());
 }
 
-fn exercise_file_reads(
+fn exercise_live_reads(
     hosted: &HostedPlugin,
     adapter: &PausingAdapter,
     driver: &Driver,
     declarations: &[OperationDeclarationV1],
+    primary: LocalSourceSelection<'_>,
     session: &str,
     open: &OpenDocumentResultV1,
 ) {
@@ -208,81 +238,36 @@ fn exercise_file_reads(
             .iter()
             .find(|op| op.operation_key == case.key)
             .unwrap();
-        case.with_session(hosted, driver, session, open, |session, open| {
-            let request = case.request.as_ref().unwrap();
-            let input = request.resolve_json(hosted, session, open, operation);
-            let before_sessions = hosted.workbench.ownership_snapshot().sessions;
-            let events = adapter.arm(case.key, Pause::BeforeRead);
-            let job = hosted
-                .submit_live_read(case.key, session, &serde_json::to_vec(&input.body).unwrap())
-                .unwrap();
-            assert_canceled(hosted, case.key, &job, events);
-            assert_eq!(
-                hosted.workbench.ownership_snapshot().sessions,
-                before_sessions
-            );
+        case.with_session(
+            hosted,
+            driver,
+            primary,
+            session,
+            open,
+            |session, context| {
+                let input = context
+                    .request
+                    .resolve_json(hosted, session, context.open, operation);
+                let before_sessions = hosted.workbench.ownership_snapshot().sessions;
+                let events = adapter.arm(case.key, Pause::BeforeRead);
+                let job = hosted
+                    .submit_live_read(case.key, session, &serde_json::to_vec(&input.body).unwrap())
+                    .unwrap();
+                assert_canceled(hosted, case.key, &job, events);
+                assert_eq!(
+                    hosted.workbench.ownership_snapshot().sessions,
+                    before_sessions
+                );
 
-            // The owning Session still serves its original successful case.
-            (case.exercise)(
-                hosted,
-                session,
-                operation,
-                CaseContext {
-                    driver,
-                    request,
-                    open,
-                },
-            );
-        });
+                // The owning Session still serves its original successful case.
+                (case.exercise)(hosted, session, operation, context);
+            },
+        );
     }
 }
 
-fn reopen_with_one_slot(
-    hosted: &HostedPlugin,
-    driver: &Driver,
-    source: LocalSourceSelection<'_>,
-) -> (String, OpenDocumentResultV1) {
-    let policy = FrozenHostJobPolicy::new(
-        0,
-        WorkerJobSettingsV1::default(),
-        WorkerOpenReadPolicyV1 {
-            process_sessions: 1,
-            ..WorkerOpenReadPolicyV1::default()
-        },
-    )
-    .unwrap();
-    let id = "conformance-retry-open";
-    hosted
-        .workbench
-        .accept_local_source(driver.open, id, source)
-        .unwrap();
-    let job = hosted
-        .workbench
-        .submit_job(
-            driver.open,
-            &FormatJobTarget::Opening {
-                open_request_id: id.into(),
-            },
-            PrivateFormatPayload::new(serde_json::to_vec(&driver.open_request).unwrap()).unwrap(),
-            policy,
-        )
-        .unwrap();
-    let recovered = hosted
-        .claim(&job, |result| decode_fixture_open(&result.private_result))
-        .unwrap_or_else(|error| {
-            panic!(
-                "{} could not reuse the only Session slot: {error:?}",
-                driver.open
-            )
-        });
-    (
-        recovered.receipt.attachment.unwrap().session_handle,
-        recovered.payload,
-    )
-}
-
 #[test]
-fn compiled_opens_and_standalone_live_reads_cancel_through_the_host() {
+fn compiled_opens_and_live_reads_cancel_through_the_host() {
     for PreparedDriver {
         plugin,
         driver,
@@ -292,21 +277,7 @@ fn compiled_opens_and_standalone_live_reads_cancel_through_the_host() {
         #[cfg(all(feature = "plugin-duckdb", target_os = "macos"))]
         let _duckdb_serial = lock_duckdb_capacity(plugin.manifest.id);
         with_primary_source(plugin, &driver, |source| {
-            let assembly = crate::ServedPlugin::Declared(plugin)
-                .assemble(&native_platform())
-                .unwrap();
-            let adapter = Arc::new(PausingAdapter {
-                inner: assembly.runtime_adapter(),
-                next: Mutex::new(None),
-                unpublished_session: Mutex::new(None),
-            });
-            let hosted = HostedPlugin::serve_runtime_adapter(
-                plugin.manifest.id,
-                plugin.manifest.provider_id(),
-                assembly,
-                None,
-                adapter.clone(),
-            );
+            let (hosted, adapter) = PausingAdapter::start(plugin);
             let (released, observe_release) = sync_channel(1);
             let events = adapter.arm(driver.open, Pause::OpenBeforePublication(released));
             let job = submit_fixture_open(&hosted, &driver, "conformance-cancel-open", source);
@@ -321,10 +292,17 @@ fn compiled_opens_and_standalone_live_reads_cancel_through_the_host() {
 
             // A callback that quietly leaks its native Session cannot make
             // another Open fit when only one admission slot is allowed.
-            let (session, open) = reopen_with_one_slot(&hosted, &driver, source);
-            if matches!(source, LocalSourceSelection::StandaloneFile(_)) {
-                exercise_file_reads(&hosted, &adapter, &driver, &declarations, &session, &open);
-            }
+            let job = submit_open_with_one_slot(&hosted, &driver, "conformance-retry-open", source);
+            let (session, open) = claim_fixture_open(&hosted, &driver, &job);
+            exercise_live_reads(
+                &hosted,
+                &adapter,
+                &driver,
+                &declarations,
+                source,
+                &session,
+                &open,
+            );
             assert!(hosted.release_file(&session).unwrap());
         });
     }

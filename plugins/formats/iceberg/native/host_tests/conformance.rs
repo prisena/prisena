@@ -5,7 +5,7 @@ use prisena_model::document::{Block, Value};
 use serde_json::json;
 
 use super::document::complete_capture::ordinary_rows::{
-    ordinary_conformance, ordinary_footer_request,
+    ordinary_conformance, ordinary_conformance_fixture, ordinary_footer_request,
 };
 use crate::host_query_tests::plugin_test_support::{
     CaseContext, Driver, FixtureRequest, HostedPlugin, case, fixture, page,
@@ -49,21 +49,24 @@ pub(super) fn driver() -> Driver {
                 "iceberg.preview.v1",
                 LiveRead,
                 json!({"request":{},"offset":0,"limit":100}),
-                iceberg_ordinary_rows,
-            ),
+                ordinary_conformance,
+            )
+            .with_table_fixture(ordinary_conformance_fixture),
             case(
                 "iceberg.physical.v1",
                 LiveRead,
                 FixtureRequest::SessionJson(ordinary_footer_request),
-                iceberg_ordinary_rows,
-            ),
+                ordinary_conformance,
+            )
+            .with_table_fixture(ordinary_conformance_fixture),
             #[cfg(feature = "query")]
             case(
                 "iceberg.query.v1",
                 OperationClassV1::EngineExecution,
                 "SELECT COUNT(*) AS n, SUM(id) AS total_id, COUNT(region) AS nonnull FROM data",
-                iceberg_ordinary_rows,
-            ),
+                ordinary_conformance,
+            )
+            .with_table_fixture(ordinary_conformance_fixture),
         ],
     }
 }
@@ -103,13 +106,4 @@ fn iceberg_raw(
 ) {
     let result = page(hosted, session, operation, case.request.json(), "raw-0");
     assert!(result.blocks.iter().any(|block| matches!(block, Block::Code { text, .. } if text.as_bytes() == std::fs::read(fixture("iceberg-json-v2").join("metadata/00001.metadata.json")).unwrap())));
-}
-
-fn iceberg_ordinary_rows(
-    hosted: &HostedPlugin,
-    _: &str,
-    operation: &OperationDeclarationV1,
-    case: CaseContext<'_>,
-) {
-    ordinary_conformance(hosted, operation, case.request);
 }

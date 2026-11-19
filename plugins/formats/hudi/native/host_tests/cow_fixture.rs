@@ -1,6 +1,6 @@
 //! Hash-checked composed COW source shared by the Host tests and fixture runner.
 use std::fs::File;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use prisena_core::{FormatJobTarget, LocalSourceSelection, PrivateFormatPayload};
 use prisena_model::document::{Block, OpenDocumentResultV1, Value};
@@ -139,8 +139,12 @@ pub(crate) fn hudi_footers(
 
 /// The rows the composed table's selected base file declares in its footer.
 pub(crate) fn hudi_selected_rows(fixture: &HudiFixture) -> u64 {
+    hudi_selected_rows_at(&fixture.root)
+}
+
+pub(super) fn hudi_selected_rows_at(root: &Path) -> u64 {
     use datafusion::parquet::file::reader::{FileReader, SerializedFileReader};
-    let file = File::open(fixture.root.join(HUDI_SELECTED)).unwrap();
+    let file = File::open(root.join(HUDI_SELECTED)).unwrap();
     u64::try_from(
         SerializedFileReader::new(file)
             .unwrap()

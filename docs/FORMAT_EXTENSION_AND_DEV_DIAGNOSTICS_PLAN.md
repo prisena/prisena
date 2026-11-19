@@ -71,7 +71,7 @@ next branch from updated `main`.
 | S0 | [#1053](https://github.com/prisena/prisena/issues/1053) Record ADR-0295, the plan and review baseline | P0 | — | Decision and baseline recorded here |
 | E1 | [#1054](https://github.com/prisena/prisena/issues/1054) Isolate selected builds and unify engine features | P0 | — | [Verified on macOS arm64](#e1-build-isolation-verification) |
 | E2a | [#1055](https://github.com/prisena/prisena/issues/1055) Generate or derive per-format registration | P1 | E1 | [Native Cargo registration](#e2a-native-cargo-registration) and [derived build selections](#e2a-derived-build-selections) verified |
-| E4 | [#1056](https://github.com/prisena/prisena/issues/1056) Add common conformance by operation class | P1 | E1 | [Request data and preflight](#e4-conformance-request-data), [standalone-file revisions](#e4-standalone-file-revisions), [cancellation](#e4-open-and-standalone-liveread-cancellation). Further directory properties, ownership, windows and seeded mutation checks pending |
+| E4 | [#1056](https://github.com/prisena/prisena/issues/1056) Add common conformance by operation class | P1 | E1 | [Request data and preflight](#e4-conformance-request-data), [standalone-file revisions](#e4-standalone-file-revisions), [Open and file cancellation](#e4-open-and-standalone-liveread-cancellation), [directory cancellation and Session ownership](#e4-directory-cancellation-and-session-ownership). Directory revisions, row windows and seeded mutation checks pending |
 | E2b | [#1057](https://github.com/prisena/prisena/issues/1057) Move Browser Mock recording to plugins and provide a default recorder | P1 | E2a, E4 | Pending |
 | E3a | [#1058](https://github.com/prisena/prisena/issues/1058) Establish the SDK single-file defaults with CSV | P1 | E1 | Pending |
 | E3b | [#1059](https://github.com/prisena/prisena/issues/1059) Adopt defaults in Avro and ORC, and applicable parts in Parquet and DuckDB | P1 | E3a | Pending |
@@ -296,6 +296,32 @@ processes. The matrix took 1,999.09 seconds using the target warmed by the
 combined conformance run. The held-base-file footer smoke passed with the
 Worker built from `build-configs/hudi-development.json` at the same source.
 [PR #1109](https://github.com/prisena/prisena/pull/1109)
+
+## E4 directory cancellation and Session ownership
+
+The compiled LiveRead cases for Delta, Iceberg, Hudi and Paimon now use
+the same cancellation test as standalone files. Delta and Iceberg provide
+the ordinary table fixture for their row and footer cases, keeping each
+fixture alive through Session release and checking its descriptor drain.
+Hudi's footer assertion uses the Session opened from its primary fixture.
+
+The shared harness tries each Session-bound request from a different
+Window and after the owning Window has released the handle. Both refuse
+with `ownerMismatch` before dispatch. For Open, a frozen policy with a
+single Session slot checks `workerSessionLimit` on the second request and
+a successful reopen after adapter release.
+
+At `67c8fa85`, the combined nine-format selection passed ten focused
+tests. It exercised 18 LiveReads, including eight directory cases, and
+checked ownership for 57 Session-bound operations. The four paired
+development Workers passed their confined probes. Delta and Iceberg ran
+the ordinary rows, SQL, held footer, Revision and reaping checks. Hudi
+ran the held-footer check. Paimon ran rows, required-data refusal and
+same-process recovery. [PR #1110](https://github.com/prisena/prisena/pull/1110)
+
+All 38 Worker test and strict Clippy selections passed, with 5,597 test
+passes across 71 test processes. The matrix took 1,553.20 seconds on the
+target warmed by the combined run and the four paired development builds.
 
 ## O2 Query Failure Origin verification
 
