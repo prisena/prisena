@@ -12,8 +12,8 @@ publish = false
 # `scripts/build-worker.ts` maps a build configuration to one `plugin-<id>`
 # feature per selected plugin plus `query` and `generate`; every selected
 # plugin is compiled into this one binary (ADR-0155). A plugin feature adds
-# only its native crate (`plugins/formats/<id>/native`);
-# `scripts/format-plugins.ts` requires one per `plugins/formats/<id>/plugin.json`.
+# only its native crate (`plugins/formats/<id>/native`).
+# `scripts/format-plugins.ts` generates registration from plugin declarations.
 default = ["lifecycle-test-adapter"]
 lifecycle-test-adapter = ["dep:prisena-generator"]
 query = []
@@ -24,9 +24,9 @@ query = []
 query-test-controls = []
 # Preserve approved local failure detail for the paired development Host.
 developer-detail = ["prisena-format-worker-runtime/developer-detail", "dep:regex-syntax"]
-# Generate compiles each selected plugin's generation (`<crate>?/generate`).
+# Weak feature edges forward Generate and fixture support to selected native crates.
+# BEGIN GENERATED PLUGIN FEATURES
 generate = ["prisena-plugin-parquet?/generate"]
-# Worker unit tests forward fixture support to the selected adapters.
 test-support = [
     "prisena-plugin-avro?/test-support",
     "prisena-plugin-delta?/test-support",
@@ -34,15 +34,16 @@ test-support = [
     "prisena-plugin-iceberg?/test-support",
     "prisena-plugin-paimon?/test-support",
 ]
+plugin-avro = ["dep:prisena-plugin-avro"]
 plugin-csv = ["dep:prisena-plugin-csv"]
 plugin-delta = ["dep:prisena-plugin-delta"]
 plugin-duckdb = ["dep:prisena-plugin-duckdb"]
 plugin-hudi = ["dep:prisena-plugin-hudi"]
 plugin-iceberg = ["dep:prisena-plugin-iceberg"]
-plugin-avro = ["dep:prisena-plugin-avro"]
 plugin-orc = ["dep:prisena-plugin-orc"]
-plugin-parquet = ["dep:prisena-plugin-parquet"]
 plugin-paimon = ["dep:prisena-plugin-paimon"]
+plugin-parquet = ["dep:prisena-plugin-parquet"]
+# END GENERATED PLUGIN FEATURES
 
 [[bin]]
 name = "prisena-default-worker"
@@ -60,15 +61,17 @@ prisena-format-plugin-contract = { path = "../prisena-format-plugin-contract" }
 prisena-format-worker-runtime = { path = "../prisena-format-worker-runtime" }
 prisena-generator = { path = "../prisena-generator", optional = true, default-features = false }
 prisena-model = { path = "../prisena-model", features = ["arrow"] }
+# BEGIN GENERATED PLUGIN DEPENDENCIES
+prisena-plugin-avro = { path = "../../plugins/formats/avro/native", optional = true }
 prisena-plugin-csv = { path = "../../plugins/formats/csv/native", optional = true }
 prisena-plugin-delta = { path = "../../plugins/formats/delta/native", optional = true }
 prisena-plugin-duckdb = { path = "../../plugins/formats/duckdb/native", optional = true }
 prisena-plugin-hudi = { path = "../../plugins/formats/hudi/native", optional = true }
 prisena-plugin-iceberg = { path = "../../plugins/formats/iceberg/native", optional = true }
-prisena-plugin-avro = { path = "../../plugins/formats/avro/native", optional = true }
 prisena-plugin-orc = { path = "../../plugins/formats/orc/native", optional = true }
-prisena-plugin-parquet = { path = "../../plugins/formats/parquet/native", optional = true }
 prisena-plugin-paimon = { path = "../../plugins/formats/paimon/native", optional = true }
+prisena-plugin-parquet = { path = "../../plugins/formats/parquet/native", optional = true }
+# END GENERATED PLUGIN DEPENDENCIES
 prisena-plugin-sdk = { path = "../prisena-plugin-sdk" }
 prisena-query = { path = "../prisena-query" }
 serde = { version = "1", features = ["derive"] }

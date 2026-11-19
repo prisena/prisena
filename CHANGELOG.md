@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Generate Worker plugin features and optional native dependencies from
+  plugin sources. Discover plugin-owned leaf crates in Cargo registration.
+
 - Report each plugin CLI step's wall time, Worker timing, observed progress
   and result bytes. Add a compact `--timeline` text report.
 

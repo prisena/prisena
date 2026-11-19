@@ -95,11 +95,9 @@ For format extension tooling, development diagnostics and the table memory pilot
   `docs/DUCKDB_PLUGIN_PLAN.md` for ADR-0218's narrow native C++ funding exception
   and source-bound qualified cohorts; original managed/source/Job ownership
   remains mandatory.
-  Capability subsets and several plugins of one format are unit-tested with
-  synthetic declarations, not with extra repository plugins. Nothing else
-  enumerates formats; a new format is one declaration with its native crate
-  (`plugins/formats/<id>/native`, built on `crates/prisena-plugin-sdk`), one
-  `plugin-<id>` feature line and, optionally, a frontend module.
+  Unit tests use synthetic declarations for capability subsets and format peers.
+  A new format supplies `plugin.json` and its SDK-based `native/` crate.
+  Generate its Cargo registration with `bun run format-plugins:write`.
 - **DuckDB:** before changing its native dependency, descriptor locator,
   metadata/constraint bridge, adapters, rows or acceptance, read
   `docs/DUCKDB_PLUGIN_PLAN.md` and `crates/prisena-duckdb/README.md`.
@@ -433,14 +431,16 @@ does not create a new native acceptance.
 - Do not hand-edit generated Tauri schemas or build output. The application
   icon's tracked source is `src-tauri/AppIcon.icon/`, not compiled files under
   `src-tauri/icons/`.
-- `src/formats/frontend/manifests.generated.ts`,
+- The marked plugin blocks in `Cargo.toml` and
+  `crates/prisena-default-worker/Cargo.toml`,
+  `src/formats/frontend/manifests.generated.ts`,
   `src/formats/frontend/plugins.generated.ts`, `src/buildSelection.ts`,
-  `src/formats/generator/bundled.generated.ts`,
+  `src/formats/generator/bundled.generated.ts`, `src/i18n/plugins.generated.ts`,
   `crates/prisena-default-worker/src/plugin_factories.generated.rs`,
   `crates/prisena-default-worker/src/host_tests.generated.rs` and each
   `plugins/formats/<id>/native/src/declaration.generated.rs` come from
   `scripts/format-plugins.ts`. Run `bun run format-plugins:write` after
-  changing a plugin declaration or adding or removing a
+  changing a plugin declaration, native Cargo feature, `leaf/` crate or
   `native/host_tests/mod.rs` entry. Commit the affected outputs with it.
 - `src/generated/semanticMarks.{ts,css}`, `design/icon-system/audit.json` and
   `design/icon-system/specimens.html` come from
