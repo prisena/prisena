@@ -1,23 +1,25 @@
 import { spawnSync } from "node:child_process";
 import { join, resolve } from "node:path";
-import { buildWorker, cargoTargetDirectory, WORKER } from "./build-worker";
+import { buildWorker, cargoTargetDirectory, parseArguments, WORKER } from "./build-worker";
 
 const root = resolve(import.meta.dir, "..");
 const args = process.argv.slice(2);
 if (args[0] === "--") args.shift();
 
-let config: string | null = null;
-if (args[0] === "--config") {
-  args.shift();
-  config = args.shift() ?? null;
-  if (config === null) {
-    console.error("plugin: --config requires a build selection file");
-    process.exit(2);
-  }
+const selectionFlags: string[] = [];
+while (args[0] === "--config" || args[0] === "--plugins") {
+  selectionFlags.push(...args.splice(0, 2));
+}
+let workerOptions: ReturnType<typeof parseArguments>;
+try {
+  workerOptions = parseArguments(selectionFlags);
+} catch (error) {
+  console.error(`plugin: ${(error as Error).message}`);
+  process.exit(2);
 }
 
 const help = args.length === 1 && (args[0] === "--help" || args[0] === "-h");
-const worker = help ? null : buildWorker({ config, release: false, sidecar: false }, true);
+const worker = help ? null : buildWorker(workerOptions, true);
 const harness = "prisena-plugin-harness";
 const cargoArgs = ["build", "--locked", "-p", harness, "--bin", "prisena-plugin"];
 if (worker === null) {

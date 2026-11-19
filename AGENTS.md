@@ -431,7 +431,8 @@ does not create a new native acceptance.
 - Do not hand-edit generated Tauri schemas or build output. The application
   icon's tracked source is `src-tauri/AppIcon.icon/`, not compiled files under
   `src-tauri/icons/`.
-- The marked plugin blocks in `Cargo.toml` and
+- `build-configs/all-formats-development.json`, the marked plugin blocks in
+  `Cargo.toml` and
   `crates/prisena-default-worker/Cargo.toml`,
   `src/formats/frontend/manifests.generated.ts`,
   `src/formats/frontend/plugins.generated.ts`, `src/buildSelection.ts`,

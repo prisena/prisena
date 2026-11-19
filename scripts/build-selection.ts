@@ -1,6 +1,6 @@
 /**
- * One build configuration, `build-configs/<name>.json`, read by both halves of
- * a build (ADR-0155): `vite.config.ts` turns it into frontend constants and
+ * A file-backed or temporary build selection (ADR-0155).
+ * `vite.config.ts` turns it into frontend constants and
  * `scripts/build-worker.ts` into Worker Cargo features. Plugins are only the
  * ones `plugins/formats/*` declares; nothing here names a format.
  */
@@ -24,6 +24,11 @@ export interface BuildSelection {
   readonly testControls: boolean;
   /** Include producer-approved failure detail in this development selection. */
   readonly developerDetail: boolean;
+}
+
+export interface BuildSelectionDocument extends BuildSelection {
+  readonly schemaVersion: typeof BUILD_SELECTION_SCHEMA;
+  readonly formats: readonly [];
 }
 
 function identities(value: unknown, field: string): string[] {
@@ -81,6 +86,25 @@ export function parseBuildSelection(value: unknown, declared: readonly Selectabl
   }
   return { plugins, query: raw.query, generate, testControls: raw.testControls === true,
     developerDetail: raw.developerDetail === true };
+}
+
+/** A development selection enables the capabilities its chosen plugins declare. */
+export function developmentSelectionDocument(
+  plugins: readonly string[], declared: readonly SelectablePlugin[],
+): BuildSelectionDocument {
+  const chosen = declared.filter((plugin) => plugins.includes(plugin.id));
+  const writers = new Set(chosen.filter((plugin) => provides(plugin, "generate")).map((plugin) => plugin.id));
+  const document: BuildSelectionDocument = {
+    schemaVersion: BUILD_SELECTION_SCHEMA,
+    plugins: [...plugins],
+    formats: [],
+    query: chosen.some((plugin) => provides(plugin, "query")),
+    generate: plugins.filter((id) => writers.has(id)),
+    testControls: true,
+    developerDetail: true,
+  };
+  parseBuildSelection(document, declared);
+  return document;
 }
 
 /** The selection facts the frontend compiles; test controls are Worker-only. */

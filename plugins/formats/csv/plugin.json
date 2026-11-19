@@ -33,6 +33,10 @@
     "order": 20,
     "picker": "file"
   },
+  "messages": {
+    "entry": "i18n/en.ts",
+    "moduleExport": "csvMessages"
+  },
   "native": {
     "adapter": "CsvAdapter"
   }
