@@ -20,6 +20,8 @@ execution and verification ledger is `docs/SIMPLIFICATION_PLAN.md`. Read
 `docs/PLUGINS.md` and `docs/BUILD.md` for current plugin, Query, Document and
 build contracts; consult the ledger when reviewing that migration.
 
+For format extension tooling, development diagnostics and the table memory pilot, read the [stage plan](docs/FORMAT_EXTENSION_AND_DEV_DIAGNOSTICS_PLAN.md).
+
 ## Repository scope
 
 - This directory is an independent Git repository under `~/Source`. Run Git

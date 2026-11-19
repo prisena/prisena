@@ -1,5 +1,11 @@
 # ADR-0294: Own local Worker failure diagnostics
 
+> [ADR-0295](0295-admit-unclassified-local-development-diagnostics.md) refines
+> the rules below for Unclassified Detail, Development Notes and harness CLI
+> stderr. It also extends the public Query planning whitelist under ADR-0164.
+> The [follow-up plan](../FORMAT_EXTENSION_AND_DEV_DIAGNOSTICS_PLAN.md) records
+> implementation and verification status.
+
 - **Date:** 2026-11-17
 - **Status:** Accepted for the local implementation. See the
   [delivery plan](../DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md) for progress.
