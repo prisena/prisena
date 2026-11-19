@@ -341,6 +341,17 @@ and empty windows at and past the fixture's end. Each reported total
 agrees with the fixture. DuckDB's case also requires an exact total when
 the scan reaches the end.
 
+At `88a65469`, twelve focused tests passed in the combined nine-format
+selection. The paired development Workers for Delta, Iceberg, Hudi
+and Paimon passed their existing confined rows, footer or recovery
+probes. The tracked fixtures and Cargo lockfile were unchanged.
+[PR #1111](https://github.com/prisena/prisena/pull/1111)
+
+All 38 Worker test and strict Clippy selections passed, with 5,673 test
+passes across 71 test processes. The matrix took 1,561.61 seconds on the
+target warmed by the combined conformance run and the four paired
+development builds.
+
 ## O2 Query Failure Origin verification
 
 [PR #1076](https://github.com/prisena/prisena/pull/1076) moves generic
