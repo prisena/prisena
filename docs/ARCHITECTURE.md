@@ -1,8 +1,9 @@
 # Architecture
 
 > [ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md) defines the
-> local filesystem scope of `main`. Sections describing remote sources, stages,
-> build selections or acceptance are historical records of the paused branch.
+> current local filesystem scope of `main`. Remote implementation and
+> acceptance records refer to the paused branch.
+> See [Storage Access Layer](#storage-access-layer) for the restart contract.
 
 Prisena is a macOS data engineering application under development. This
 page maps the current local filesystem architecture. The
@@ -1174,6 +1175,256 @@ layout limit caps them. It merges nothing: every figure it shows is an
 engine summary or a real observation, beside each operator's share of the
 summed summaries and a cell's shade against its strip's highest (#655 Q1,
 Q2).
+
+## Storage Access Layer
+
+**Planned contract.** The Storage Browser on `main` has a Local Driver, and
+the settings parser preserves saved Connections. The Storage Access Layer
+and remote Jobs are pending. The owner chose stock HDFS, one Host access
+layer and operation envelopes with process limits in
+[ADR-0297](decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md),
+[ADR-0298](decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md)
+and [ADR-0299](decisions/0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md).
+References to §9 below name items accepted together in the
+[restart plan](research/remote-storage-restart-plan-20261119.md#9-按推荐接受的-11-项).
+The **D1 recommendations** in this section and the
+[plugin guide](PLUGINS.md#remote-range-sources-planned) are proposed
+implementation contracts from [#1079](https://github.com/prisena/prisena/issues/1079).
+The owner has not reviewed them individually and may revise them.
+
+### Host interface and dependencies
+
+**Owner decision and §9 items 1–2.** The Host runs protocol I/O on its own
+threads. Storage Browser Drivers borrow a Storage Session during preparation.
+A Workspace Root authorizes discovery of a scope. An explicit Open separately
+authorizes reading one file with a bound Revision Witness. The Local Driver
+and local descriptor delivery continue through their existing interfaces.
+
+**D1 recommendation.** `prisena-core` and `prisena-format-plugin-host` call
+`prisena-storage-access`. Its internal HDFS backend depends on
+`prisena-hdfs-contract`, `prisena-hdfs-nn` and `prisena-hdfs-dn` when restored,
+and `prisena-hdfs-auth` at the Kerberos stage. Allowed shared dependencies
+include the engine-free model. The Worker depends on the range
+codec in `prisena-format-plugin-contract`. The non-networked loopback backend
+uses the same interface in tests and the explicit development selection.
+
+Extend [the Host graph gate](../scripts/check-host-graph.sh) to check
+`prisena-storage-access` directly on both macOS targets. Add the layer and
+each protocol package to the applicable transitive Host allowlists when its
+edge lands. The access-layer check also excludes `prisena-core` and
+`prisena-format-plugin-host`. Keep the engine, Worker and format
+implementation exclusions for the Host and schema exporter.
+
+`StorageAccess` owns the session table, counters and dedicated fixed-size
+Tokio runtime. It dispatches owned request and response values to the
+`Backend` for the selected Storage Session. Requests share an opaque
+`StorageSessionHandle` and an `OperationId` bound to the frozen envelope.
+The Host closes a session or cancels an operation by handle. The layer
+tracks deadline and cancellation through its own I/O context. Sockets,
+provider cursors and credentials stay with the backend.
+
+| `Backend` method | Owned request and result |
+| --- | --- |
+| `list` | `ListRequest` names a scoped directory and the limits for one batch, with an optional opaque continuation of that operation. `ListReply` returns bounded child observations and an optional next continuation. |
+| `stat` | `StatRequest` names an authorized locator and either an entry observation or a file witness observation. `StatReply` returns typed entry facts and, for a successful file observation, the complete protocol-specific `RevisionWitness`. |
+| `read_range` | `ReadRangeRequest` names a Host-bound file (locator and original witness), offset and length. Success returns exactly the requested bytes. |
+
+`StorageError` carries a closed reason and, for a limit, its exact axis.
+Core maps it to the existing `BrowserFailure` codes at the Driver. The
+Format Plugin Host and SDK preserve the same reason in
+`OperationFailureV1`; the table specifies the proposed private Range Channel
+code numbers. A canceled Job uses the existing canceled terminal. Failure
+codes and subjects are fixed values. Diagnostics may include sanitized
+negotiated protection for Check, under the existing evidence rules.
+
+| Code and reason | `BrowserFailure` code or limiting axis | Reading Job code |
+| --- | --- | --- |
+| 1 `Canceled` | `Cancelled` | canceled terminal |
+| 2 `Deadline` | `OperationExpired` | `readDeadlineExceeded` |
+| 3 `EndpointUnavailable` | `EndpointUnavailable` | `sourceUnavailable` |
+| 4 `SourceChanged` | `ContinuationInvalid` for a stale observation | `sourceChanged` |
+| 5 `Limit` | `Limit` with the axis below | limit code below |
+| 6 `PermissionDenied` | `PermissionDenied` | `sourcePermissionDenied` |
+| 7 `Unauthorized` | `Unauthorized` | `sourceAuthenticationFailed` |
+| 8 `Protocol` | `Protocol` | `sourceProtocolError` |
+| 9 `Internal` | `UnknownCause` | `sourceUnavailable` |
+| 10 `CredentialUnavailable` | `CredentialUnavailable` | `credentialUnavailable` |
+| 11 `Revoked` | `Revoked` | `sourceRevoked` |
+| 12 `TrustChanged` | `TrustChanged` | `sourceTrustChanged` |
+| 13 `NotFound` | `NotFound` | `objectUnavailable` |
+| 14 `CredentialExpired` | `Expired` | `credentialExpired` |
+| 15 `UnsupportedSource` | `UnsupportedPath` | `unsupportedSource` |
+| 16 `ProtectionInsufficient` | `PermissionDenied` | `sourceProtectionInsufficient` |
+| 17 `Throttled` | `Throttled` | `sourceUnavailable`, subject `throttled` |
+
+| Limit axis | `BrowserLimitReason` | Reading Job code and subject |
+| --- | --- | --- |
+| 1 range length | `Bytes` | `readRangeLimit`, `range-length` |
+| 2 logical requests | `Requests` | `readRequestLimit`, `logical-requests` |
+| 3 physical attempts | `Requests` | `readRequestLimit`, `physical-attempts` |
+| 4 source bytes | `Bytes` | `readByteLimit`, `source-bytes` |
+| 5 wire bytes | `Bytes` | `readByteLimit`, `wire-bytes` |
+| 6 Job queue | `Backpressure` | `resourceLimit`, `job-range-queue` |
+| 7 process queue | `Backpressure` | `resourceLimit`, `process-range-queue` |
+| 8 sign-in attempts | `Authorization` | `readRequestLimit`, `sign-in-attempts` |
+| 9 directory entries | `Entries` | `resourceLimit`, `directory-entries` |
+| 10 protocol input | `ProtocolInput` | `resourceLimit`, `protocol-input` |
+
+### Storage Session lifecycle
+
+**ADR-0298 item 2 and §9 items 3–4.** A Storage Session is created on demand
+and closes after ten minutes idle. Each operation checks the original
+Credential Binding, trust epoch and revocation before using a connection.
+A connection returns to the session only after a clean operation. Failure,
+cancellation or uncertain protocol state retires the affected connection.
+HDFS reuses clean connections. SFTP and FTPS each keep a connection per
+operation until their reuse gates pass. HDFS holds its TGT and NameNode
+service ticket in Host memory. An operation keeps the Generation it started
+with through its expiry. Later operations can start on a new Generation.
+
+**D1 recommendation.** `StorageSessionKey` consists of Connection ID and
+Revision, Credential Binding ID, and the Host's current trust epoch for
+that Connection. Use the same binding identity for SIMPLE, whose Binding
+has no secret. A `StorageSessionHandle` also names the exact, non-reused
+session instance. A stale handle cannot access a later instance of the
+same key.
+
+| State | Admission and retirement |
+| --- | --- |
+| Active | At most one instance for a key admits new work. It can be idle with reusable connections. A queued or active operation keeps it out of the idle timer. |
+| Draining | Vault Lock stops new admission, drops reusable credentials and closes idle connections. Already admitted reading Jobs may finish with their own live connections and original credential validity. They cannot use this instance for new credential acquisition. Close each connection when its Job ends. |
+| Closed | Idle expiry, revocation, revision or trust-epoch replacement, and application exit invalidate the affected handles. Revocation and access changes also cancel affected in-flight work and fence late publication. The next authorized operation can open a new instance for the current key. |
+
+An explicit HDFS Connection Check signs in anew and replaces the reusable
+session for that Connection under ADR-0297 item 7. **D1 recommendation.**
+Stop lending the old instance when Check starts. Admit a replacement only
+after Check succeeds. A previously admitted Job can drain on its original
+connections while its authorization and credential validity still hold.
+A build without a Vault can perform SIMPLE operations using its credential-free
+Binding. Once Vault Lock is available, apply its application-wide session
+admission rule to every Storage Session.
+
+### Revision Witness and result publication
+
+**ADR-0297 item 10, ADR-0298 items 3–4 and §9 item 7.** The Host binds the
+file and its Revision Witness at Open. The HDFS witness includes file ID,
+length, modification time and ordered block identity and extent. Read
+requests use the admitted block IDs and generation stamps. Each Job compares
+the original witness to fresh start and end observations. A successful
+comparison describes observed agreement at those times. The file can change
+between observations.
+
+**D1 recommendation.** Core's remote-range `DelegatedSource` holds the
+original locator, Connection Revision, Binding, trust epoch and witness.
+Initial Open derives its witness from the authorized start stat. An
+Activation Observation used to focus a Tab cannot seed a reading Job.
+Later Jobs make a fresh start stat against the retained witness before
+serving bytes. On a candidate terminal result, the Host stops range admission,
+drains range work, then runs the final stat inside the same frozen envelope.
+The initial and final checks use the original authority. HDFS validates the
+complete ordinary closed-file observation under
+[ADR-0226](decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md)
+and compares ordered tuples of block pool, block ID, generation stamp, file
+offset and length. Replica addresses and block tokens can change between
+Jobs. Those fields stay in the Host's read plan and outside the content
+witness.
+
+The Host gates its terminal event, result references, fetch and Open
+attachment on verification and the current owner, source and Worker epoch.
+A mismatch is a failed Job with `sourceChanged`; release the withheld
+result and any unattached Open Session. A failed final stat uses its
+specific error and also withholds all result parts, including Run Evidence.
+Missing files and observed revision changes close the bound Session's
+later live reads. A timeout, per-operation refusal or cancellation leaves
+the original witness available for a later authorized Job. Existing
+retained evidence remains attributable to the Session's original Revision.
+A revised source requires a fresh Open.
+
+### Operation envelopes and process limits
+
+**Owner decision and ADR-0299.** One operation envelope caps the deadline,
+logical work, attempts, source bytes and wire bytes. Use the
+[ADR-0299 operation table](decisions/0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md#decision)
+for loopback and HDFS, including the 15 s physical-read deadline and 16 MiB
+wire limit.
+The Host layer enforces 8 active and 16 queued range requests per Job and
+32 active and 64 queued per process. In-flight range buffers are limited
+to 64 MiB per Job and 128 MiB per Host process. One range is at most 8 MiB.
+Cap sign-in attempts at four per Connection in any 60-second window,
+including Check. An active or buffer cap queues work while there is queue
+space. The limits describe the layer's work and buffers.
+
+**D1 recommendation.** `OperationEnvelope` is the Host's frozen selection
+from the Remote Read Budget Policy. Core freezes it at native reading-Job
+acceptance, and the Driver freezes one at browse operation preparation
+under the browser's own deadline. A standalone stat or Check uses the
+directory operation's control ceilings and no range reads. The effective
+deadline is the earlier of the operation ceiling and its caller's
+deadline. Queue delay, start/final stat, authentication and retries all
+consume it. Both witness checks draw from the same operation's counters
+as its range work. The layer refuses success if the final check runs out
+of budget. Each protocol counts logical I/O and actual attempts and bytes,
+including retries and consumed wire overhead, in that operation. HDFS
+counts logical NameNode calls and DataNode block segments, decoded data
+toward source bytes and transport bytes sent and received toward wire bytes.
+
+The layer owns process-wide counters and semaphores. It holds each active
+buffer slot through response delivery or cancellation cleanup. A full queue
+or an exhausted envelope refuses with the exact limit above. Storage
+Browser's `workspace_browser/policy.rs` still owns Slice scheduling,
+observation work, entry and resident limits. The Driver honors both
+budgets and translates layer failures to the current observation wire
+contract. HDFS keeps one directory per Slice, at most 10,000 inspected and
+5,000 visible entries, with continuation confined to that Slice
+(ADR-0298 item 7 and ADR-0245 D-H4).
+
+### HDFS Connection configuration V2
+
+**ADR-0297 and §9 items 1, 6, 8–9.** SIMPLE uses a configured user name and
+Kerberos uses an explicit principal and a Vault keytab. The client follows
+the cluster's offered protection subject to the Connection's Minimum
+Protection Requirement. An authentication mismatch refuses the configured
+Connection. DataNode addresses come from the NameNode with
+optional restrictions and mappings. HA uses explicit endpoints for one
+nameservice. The first development stage enables SIMPLE and one NameNode.
+The Kerberos, DataNode protection and HA stages enable their supported
+combinations separately.
+
+**D1 recommendation.** Put validation in `HdfsConnectionConfigV2` in
+`prisena-hdfs-contract`, and JSON in `HdfsConnectionSettingsV2` in Core.
+Retain `access.protocol: "hdfs"` and place these fields inside `access.config`.
+Use a closed object in camel case.
+
+| Field | Shape and admission |
+| --- | --- |
+| `schemaVersion` | Integer `2`. |
+| `authentication` | `{kind: "simple", userName}`, with 1–255 UTF-8 bytes and no control characters, or `{kind: "kerberos", realm, clientPrincipal, kdcEndpoints}`. Kerberos requires an explicit realm and principal in that realm and 1–8 ordered KDC endpoints. Use the existing bounded principal and endpoint validators. |
+| `nameNodes` | Ordered 1–8 entries `{endpoint, servicePrincipal?}` for one nameservice, with unique endpoints. Each `endpoint` has `host` and a nonzero `port`. For Kerberos each entry requires a literal service principal in the configured realm. For SIMPLE the principal is absent. Multiple entries become callable at the HA stage. |
+| `minimumProtection` | `followCluster` (default), `integrityRequired` or `privacyRequired`, applied to each link the operation uses. |
+| `dataNodeAddressMode` | `ip` (default) or `hostname` from the advertised block location. Use bounded Host resolution under ADR-0245 D-H6. |
+| `dataNodeAllowlist` | Omit for cluster-provided addresses. If present, 1–64 unique endpoint pairs restrict the effective connect endpoint before resolution. |
+| `dataNodeMappings` | Optional array of at most 64 `{advertisedEndpoint, connectEndpoint}` overrides with unique advertised keys. Match the advertised address in the selected mode, apply the override, then apply the allowlist. |
+
+Use the existing Host endpoint grammar (at most 255 bytes, explicit port).
+Freeze concrete permitted addresses for the operation, honor the original
+deadline, and use only those addresses for attempts. Config import can fill
+the explicit fields for confirmation at the HA stage.
+
+H1 advances the local Application Settings Document from schema 8 to 9.
+Preserve the existing readers for older document schemas. Migrate the
+document envelope while retaining Connection IDs, Revisions, Bindings,
+Mounts, trust records and tombstones. Keep each HDFS V1 config in its V1
+shape with an update-required, unavailable status. The user explicitly
+saves V2, minting a new Revision, and the same Mount IDs can then be
+rebound. The old V1 controlled DataNode mapping and preset have no
+automatic V2 conversion. In V2 SIMPLE, use a fresh credential-free
+Binding (`credentialBinding.source.kind: "none"`). The later Kerberos
+stage uses a Vault Binding. Settings loading and migration do not
+authenticate. A durable edit must succeed before replacing the old
+record or rebinding its Mounts. Older builds preserve an unsupported newer
+document. The separately versioned portable V7 format continues to carry
+legacy records. Export of a V2 record requires a portable format version
+that can represent it.
 
 ## Storage Browser
 
@@ -4390,9 +4641,9 @@ or WebView boundary, and this is no table-wide or process RSS allowance.
 
 Source paths enter through native pickers or authorized discovery. The frontend
 submits scoped references and structural intent, not replacement paths, object
-keys or byte offsets. The Host owns Connections and engine-free S3 discovery;
-Workers alone read object bodies under delegated, revision-bound source authority.
-Remote release acceptance remains separate. See [S3 remote reading](S3_REMOTE_READING.md).
+keys or byte offsets. The planned remote source uses the Host's
+[Storage Access Layer](#storage-access-layer).
+[S3 remote reading](S3_REMOTE_READING.md) records the paused implementation.
 
 Generate receives one native create-only local output grant, its parent
 delivered as the directory descriptor the Host holds (ADR-0166). The Worker

@@ -12,6 +12,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Specify the planned Host Storage Access Layer, private Range Channel v2
+  and HDFS Connection configuration V2 for the remote storage restart.
+  [Architecture](docs/ARCHITECTURE.md#storage-access-layer)
+
 - Report generic Query execution and memory failures at the engine mapping
   site while preserving the priority and origin of a source failure.
 
