@@ -86,6 +86,7 @@ export const en = {
   "workerLog.kind.exited": "Worker exited",
   "workerLog.kind.failure": "Operation failed",
   "workerLog.kind.panic": "Worker panic",
+  "workerLog.kind.developmentNote": "Development Note",
   "navigation.failed": "Could not finish navigation. The target may no longer be available.",
   "navigation.history": "Navigation history",
   "navigation.back": "Back (Control+-)",

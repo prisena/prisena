@@ -32,7 +32,8 @@
         "connectionLost",
         "exited",
         "failure",
-        "panic"
+        "panic",
+        "developmentNote"
       ],
       "type": "string"
     },

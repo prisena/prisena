@@ -308,6 +308,8 @@ pub(crate) fn execute_query_job(
         let stop_guard = source_stop;
         let table = BoundQueryBinding::admit(binding, query.table_layout)?;
         #[cfg(feature = "query-test-controls")]
+        test_controls::report_observations(&request.sql);
+        #[cfg(feature = "query-test-controls")]
         if let Some(control) = test_controls::TestControl::of(&request.sql) {
             table.guard.request_stop();
             let output = test_controls::run(control, &context, &runtime);
@@ -1963,12 +1965,13 @@ fn observe_engine_options(context: &SessionContext) -> Vec<ObservedEngineOption>
     options
 }
 
-/// Deterministic Query controls for cancellation and failure acceptance.
+/// Deterministic Query controls for cancellation, failure and log acceptance.
 /// They exist only in a Worker built with `query-test-controls`, which only
 /// development build configurations (`testControls: true`) enable; the
 /// shipping default never compiles them. A control is honoured only as the
 /// leading comment of an accepted statement, after the plugin bound its
-/// Session table and before any row is read; neither publishes a Run.
+/// Session table and before any row is read. Observation controls let the
+/// ordinary Query continue and the hold, failure and panic controls end it.
 #[cfg(feature = "query-test-controls")]
 mod test_controls {
     use std::time::Duration;
@@ -1977,6 +1980,9 @@ mod test_controls {
 
     pub(crate) const HOLD_DIRECTIVE: &str = "/* prisena-test:hold */";
     pub(crate) const FAIL_DIRECTIVE: &str = "/* prisena-test:fail */";
+    const PANIC_DIRECTIVE: &str = "/* prisena-test:panic */";
+    const NOTE_DIRECTIVE: &str = "/* prisena-test:note */";
+    const NOTE_BURST_DIRECTIVE: &str = "/* prisena-test:note-burst */";
     /// A forgotten hold ends on its own instead of pinning an execution slot.
     const MAXIMUM_HOLD: Duration = Duration::from_secs(120);
 
@@ -1984,6 +1990,7 @@ mod test_controls {
     pub(crate) enum TestControl {
         HoldUntilCanceled,
         Fail,
+        Panic,
     }
 
     impl TestControl {
@@ -1993,6 +2000,8 @@ mod test_controls {
                 Some(Self::HoldUntilCanceled)
             } else if sql.starts_with(FAIL_DIRECTIVE) {
                 Some(Self::Fail)
+            } else if sql.starts_with(PANIC_DIRECTIVE) {
+                Some(Self::Panic)
             } else {
                 None
             }
@@ -2022,6 +2031,18 @@ mod test_controls {
             TestControl::Fail => {
                 context.report_progress("fail", 0, None);
                 Err(AdapterFailure::new("queryInjectedFailure", "query"))
+            }
+            TestControl::Panic => panic!("Controlled Query panic (index 5, length 3)"),
+        }
+    }
+
+    pub(crate) fn report_observations(sql: &str) {
+        let sql = sql.trim_start();
+        if sql.starts_with(NOTE_DIRECTIVE) {
+            prisena_plugin_sdk::development_note!("Controlled Query note");
+        } else if sql.starts_with(NOTE_BURST_DIRECTIVE) {
+            for _ in 0..4096 {
+                prisena_plugin_sdk::development_note!("Controlled Query burst");
             }
         }
     }
@@ -3562,6 +3583,10 @@ mod tests {
         assert_eq!(
             TestControl::of("/* prisena-test:fail */select 1"),
             Some(TestControl::Fail)
+        );
+        assert_eq!(
+            TestControl::of("/* prisena-test:panic */ select 1"),
+            Some(TestControl::Panic)
         );
         assert_eq!(TestControl::of("select 1 /* prisena-test:hold */"), None);
         assert_eq!(TestControl::of("select count(*) from data"), None);

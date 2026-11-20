@@ -219,7 +219,12 @@ impl Channel {
                 let admitted = descriptors
                     .expect("an authenticated Submit claimed its descriptors")
                     .and_then(|descriptors| {
-                        jobs.submit_claimed_on_channel(self.channel, *submit, descriptors)
+                        jobs.submit_claimed_on_channel(
+                            self.channel,
+                            request.request,
+                            *submit,
+                            descriptors,
+                        )
                     });
                 match admitted {
                     Ok(job_id) => {

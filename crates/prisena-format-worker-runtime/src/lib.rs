@@ -36,6 +36,29 @@ pub use evidence::{
     EvidenceSegmentWriter, EvidenceWriteError, QueryRunEvidence, SealedEvidenceSegment,
 };
 pub use failure_detail::DeveloperDetailStorage;
+#[cfg(feature = "developer-detail")]
+#[doc(hidden)]
+pub use failure_reporter::development_note as __development_note;
+
+/// Write a bounded first-party observation to the current development Job or
+/// retained projection's Worker Log. Use literals or already funded values
+/// with allocation-free formatting. The arguments are evaluated only when
+/// the compiled Worker and the callback's grant permit developer diagnostics.
+#[cfg(feature = "developer-detail")]
+#[macro_export]
+macro_rules! development_note {
+    ($($argument:tt)+) => {
+        $crate::__development_note(|writer| writer.write_fmt(format_args!($($argument)+)))
+    };
+}
+
+/// Write a bounded first-party observation to a development Worker Log.
+#[cfg(not(feature = "developer-detail"))]
+#[macro_export]
+macro_rules! development_note {
+    ($($argument:tt)+) => {{}};
+}
+
 pub use generation::{
     AdapterOutputAuthority, GenerationExecution, GenerationExecutor, GenerationOutputIdentity,
     GenerationPlan, GenerationPublicationControl, GenerationStaging, GenerationWrittenOutput,

@@ -209,10 +209,30 @@ fn visible_record(
             row.subject = Some(failure.subject.clone());
             row.origin = failure.origin.clone();
             if failure.panic {
+                if developer_detail_enabled() {
+                    row.developer_detail = failure.developer_detail.clone();
+                }
                 Kind::Panic
             } else {
                 Kind::Failure
             }
+        }
+        WorkerLogEvent::DevelopmentNote(note) => {
+            if !developer_detail_enabled() {
+                return None;
+            }
+            match &note.scope {
+                WorkerFailureScope::Job(private_job) => {
+                    let job = owner.owned_worker_log_job(entry, epoch?, private_job)?;
+                    row.job_id = Some(job.job_id);
+                }
+                WorkerFailureScope::Projection(session)
+                    if owner.owns_worker_log_session(entry, epoch?, session) => {}
+                _ => return None,
+            }
+            row.operation = Some(note.operation.clone());
+            row.developer_detail = Some(note.detail.clone());
+            Kind::DevelopmentNote
         }
     };
     Some(row)
@@ -401,6 +421,7 @@ mod tests {
                         subject: "open".into(),
                         origin: Some("plugin.open".into()),
                         panic: false,
+                        developer_detail: None,
                     })),
                 },
             ],

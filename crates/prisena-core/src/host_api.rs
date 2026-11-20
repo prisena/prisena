@@ -908,6 +908,7 @@ pub enum WorkerLogKindV1 {
     Exited,
     Failure,
     Panic,
+    DevelopmentNote,
 }
 
 #[derive(Clone, Debug, Serialize, JsonSchema)]

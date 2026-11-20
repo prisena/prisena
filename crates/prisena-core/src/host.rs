@@ -1593,6 +1593,7 @@ struct WorkbenchState {
     sessions: BTreeMap<String, SessionRecord>,
     failed_job_logs: VecDeque<OwnedJobLog>,
     failed_job_log_bytes: usize,
+    development_job_logs: VecDeque<OwnedJobLog>,
     settlement_receipts: SettlementReceipts,
     openings: BTreeMap<String, OpeningRecord>,
     pending_publications: BTreeMap<String, Vec<PendingPublication>>,
@@ -1609,7 +1610,7 @@ struct OwnedJobLog {
     evidence: OwnedJobLogEvidence,
 }
 
-/// Host-validated correlation for failure diagnostics only. This can outlive
+/// Host-validated correlation for the Worker Log. This can outlive
 /// Job settlement and cannot authorize another operation.
 #[derive(Clone)]
 pub struct OwnedJobLogEvidence {
@@ -3082,6 +3083,7 @@ impl Workbench {
             .failed_job_logs
             .iter()
             .rev()
+            .chain(state.development_job_logs.iter().rev())
             .find(|failure| failure.worker_job_id == worker_job_id && matches(&failure.worker))
         {
             return Some(retained.evidence.clone());
@@ -4200,7 +4202,7 @@ impl Workbench {
         private_payload: PrivateFormatPayload,
     ) -> Result<PrivateFormatPayload, SelectedHostError> {
         self.ensure_open()?;
-        let (session_route, worker_session_id) = {
+        let (session_route, worker_session_id, local_session) = {
             let mut state = lock(&self.state)?;
             if self.closed.load(Ordering::Acquire) {
                 return Err(SelectedHostError::new(
@@ -4220,17 +4222,29 @@ impl Workbench {
                     "session-epoch",
                 ));
             }
-            (session.route.clone(), session.worker_session_id.clone())
+            (
+                session.route.clone(),
+                session.worker_session_id.clone(),
+                session.source.is_native_local(),
+            )
         };
         let route = self
             .process
             .workers
             .route_session_operation(&session_route, operation_key)?;
-        let bytes = route.connection.project_retained(
-            operation_key,
-            worker_session_id,
-            private_payload.into_bytes(),
-        )?;
+        let bytes = if local_session {
+            route.connection.project_retained_on_local_session(
+                operation_key,
+                worker_session_id,
+                private_payload.into_bytes(),
+            )
+        } else {
+            route.connection.project_retained(
+                operation_key,
+                worker_session_id,
+                private_payload.into_bytes(),
+            )
+        }?;
         if self.closed.load(Ordering::Acquire)
             || lock(&self.state)?
                 .sessions
@@ -4445,6 +4459,7 @@ impl Workbench {
             state.jobs.clear();
             state.failed_job_logs.clear();
             state.failed_job_log_bytes = 0;
+            state.development_job_logs.clear();
             state.sessions.clear();
             state.settlement_receipts = SettlementReceipts::default();
             state.openings.clear();
@@ -4498,6 +4513,19 @@ impl Workbench {
             })
         {
             return Err(worker_identity_failure(&record.route, "worker-job-reused"));
+        }
+        if channel_job.retains_development_diagnostics() {
+            if state.development_job_logs.len() == 512 {
+                state.development_job_logs.pop_front();
+            }
+            state.development_job_logs.push_back(OwnedJobLog {
+                worker: record.route.worker.clone(),
+                worker_job_id: worker_job_id.clone(),
+                evidence: OwnedJobLogEvidence {
+                    job_id: record.host_job_id.clone(),
+                    developer_detail: None,
+                },
+            });
         }
         state.jobs.insert(
             record.host_job_id.clone(),

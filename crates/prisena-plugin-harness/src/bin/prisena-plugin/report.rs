@@ -268,7 +268,14 @@ impl Report {
                 }
                 if let Some(log) = &failure.worker_log {
                     for row in &log.records {
-                        writeln!(stderr, "Worker log {}", serde_json::to_string(row)?)?;
+                        let label = match row.kind {
+                            WorkerLogKindV1::DevelopmentNote => "Worker log Development Note",
+                            WorkerLogKindV1::Panic if row.developer_detail.is_some() => {
+                                "Worker log Unclassified Developer Detail"
+                            }
+                            _ => "Worker log",
+                        };
+                        writeln!(stderr, "{label} {}", serde_json::to_string(row)?)?;
                     }
                 }
             }
@@ -380,6 +387,10 @@ pub fn attach_log(
             !records
                 .iter()
                 .any(|row| matches!(row.kind, WorkerLogKindV1::Exited))
+        } else if failure.details.code == "adapterPanic" {
+            !records.iter().any(|row| {
+                matches!(row.kind, WorkerLogKindV1::Panic) && row.job_id == failure.scope.job_id
+            })
         } else {
             failure.details.origin.is_some()
                 && !records.iter().any(|row| {
@@ -411,6 +422,18 @@ fn visible_row(
     scope: &Scope,
 ) -> Option<WorkerLogRowV1> {
     use WorkerLogKindV1 as Kind;
+    let owned_job = |private_job: &str| {
+        let job = owner?.owned_worker_log_job(entry, epoch?, private_job)?;
+        (scope.job_id.as_deref() == Some(job.job_id.as_str())).then_some(job.job_id)
+    };
+    let owned_projection = |session: &str, operation: &str| {
+        scope.stage == "projection"
+            && scope.operation_key.as_deref() == Some(operation)
+            && row.sequence > scope.after_sequence
+            && owner
+                .zip(epoch)
+                .is_some_and(|(owner, epoch)| owner.owns_worker_log_session(entry, epoch, session))
+    };
     let mut visible = WorkerLogRowV1 {
         sequence: row.sequence.to_string(),
         kind: Kind::Failure,
@@ -444,18 +467,10 @@ fn visible_row(
         WorkerLogEvent::Failure(observation) => {
             match &observation.scope {
                 WorkerFailureScope::Job(private_job) => {
-                    let job = owner?.owned_worker_log_job(entry, epoch?, private_job)?;
-                    if scope.job_id.as_deref() != Some(job.job_id.as_str()) {
-                        return None;
-                    }
-                    visible.job_id = Some(job.job_id);
+                    visible.job_id = Some(owned_job(private_job)?);
                 }
                 WorkerFailureScope::Projection(session) => {
-                    if scope.stage != "projection"
-                        || scope.operation_key.as_deref() != Some(observation.operation.as_str())
-                        || row.sequence <= scope.after_sequence
-                        || !owner?.owns_worker_log_session(entry, epoch?, session)
-                    {
+                    if !owned_projection(session, &observation.operation) {
                         return None;
                     }
                 }
@@ -467,10 +482,24 @@ fn visible_row(
             visible.subject = Some(observation.subject.clone());
             visible.origin = observation.origin.clone();
             if observation.panic {
+                visible.developer_detail = observation.developer_detail.clone();
                 Kind::Panic
             } else {
                 Kind::Failure
             }
+        }
+        WorkerLogEvent::DevelopmentNote(note) => {
+            match &note.scope {
+                WorkerFailureScope::Job(private_job) => {
+                    visible.job_id = Some(owned_job(private_job)?);
+                }
+                WorkerFailureScope::Projection(session)
+                    if owned_projection(session, &note.operation) => {}
+                _ => return None,
+            }
+            visible.operation = Some(note.operation.clone());
+            visible.developer_detail = Some(note.detail.clone());
+            Kind::DevelopmentNote
         }
     };
     Some(visible)

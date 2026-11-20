@@ -343,6 +343,7 @@ pub(crate) fn start_worker(
     }
     drop(diagnostic_pair);
     connection.attach_descriptor_lane(descriptor_lane);
+    connection.attach_development_log(log);
     let diagnostic_binding = diagnostic_endpoint.and_then(|endpoint| {
         let binding = crate::streaming_diagnostics::register(
             &endpoint,

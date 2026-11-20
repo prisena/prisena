@@ -38,8 +38,8 @@ mod validation;
 mod worker_log;
 
 pub use worker_log::{
-    WorkerExit, WorkerFailureObservation, WorkerFailureScope, WorkerLogEvent, WorkerLogRecord,
-    WorkerLogSelection, WorkerLogSnapshot,
+    WorkerDevelopmentNote, WorkerExit, WorkerFailureObservation, WorkerFailureScope,
+    WorkerLogEvent, WorkerLogRecord, WorkerLogSelection, WorkerLogSnapshot,
 };
 
 pub use availability::{

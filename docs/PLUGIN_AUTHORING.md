@@ -284,6 +284,16 @@ Open **Format Workers**, then choose **Open Worker log** on the plugin's
 row to see its latest attempt.
 [Operation failures](PLUGINS.md#operation-failures)
 
+Use the SDK's `prisena_plugin_sdk::development_note!("phase {}", phase)` to
+record a first-party observation during a native Job or retained projection.
+Use literals or already funded values and allocation-free formatting.
+An eligible local development selection shows the bounded, escaped Note
+under the owning Job or Session in **Worker Log**. A string panic can add
+**Unclassified developer detail** to its panic row. Notes have independent
+coverage and may be lost under load. A product Worker drops the macro and
+its arguments at compile time.
+[Shutdown and diagnostics](PLUGINS.md#shutdown-and-diagnostics)
+
 Add `--inherit-stderr` to the command when inspecting `eprintln!`, `dbg!`
 or library output from the confined Worker. The raw stream goes to the
 caller's blocking stderr, and the JSON report stays on stdout. The Workbench

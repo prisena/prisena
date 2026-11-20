@@ -14,6 +14,7 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 use crate::HostRangeService;
+use crate::worker_log::{PendingLogJob, WorkerLog};
 use prisena_format_plugin_contract::grpc::valid_wire_id;
 use prisena_format_plugin_contract::grpc_wire::{
     AckDisposition, CallContext, CancelJobRequest, ControlAck, CredentialRequest, JobEvent,
@@ -35,6 +36,7 @@ use super::{
 
 pub(super) struct JobChannel {
     runtime: Arc<Runtime>,
+    development_log: Option<Arc<WorkerLog>>,
     /// Unbounded: every request is a Host action, and each but a release
     /// waits for its answer.
     requests: mpsc::UnboundedSender<JobRequest>,
@@ -55,6 +57,7 @@ struct Pending {
     /// The Job the request names; a submit names none.
     job: Option<String>,
     retains_unclassified: bool,
+    log_job: Option<PendingLogJob>,
     reply: oneshot::Sender<Answer>,
 }
 
@@ -110,6 +113,7 @@ impl JobChannel {
             .into_inner();
         let channel = Arc::new(Self {
             runtime: Arc::clone(&inner.runtime),
+            development_log: inner.development_log.get().cloned(),
             requests,
             state: Mutex::default(),
         });
@@ -217,6 +221,15 @@ impl JobChannel {
             .next_request
             .checked_add(1)
             .ok_or(WorkerConnectionError::ProtocolFailure)?;
+        let log_job = if retains_unclassified
+            && let Some(log) = &self.development_log
+            && let job_request::Body::Submit(submit) = &body
+            && let Some(operation) = submit.operation_key.as_deref()
+        {
+            log.admit_local_job(request, operation)
+        } else {
+            None
+        };
         self.requests
             .send(JobRequest {
                 request,
@@ -230,6 +243,7 @@ impl JobChannel {
             Pending {
                 job,
                 retains_unclassified,
+                log_job,
                 reply,
             },
         );
@@ -280,6 +294,9 @@ impl JobChannel {
                     _ => None,
                 };
                 let pending = state.pending.remove(&oldest).ok_or(failure)?;
+                if let (Some(grant), Some(job_id)) = (&pending.log_job, &submitted) {
+                    grant.accept(job_id);
+                }
                 // A released Job sends no further snapshot.
                 if let Some(named) = &named
                     && outcome.as_ref().is_ok_and(|accepted| {
@@ -389,6 +406,12 @@ pub struct HostChannelJob {
 }
 
 impl HostChannelJob {
+    /// The owning Workbench may retain this Job's log correlation after
+    /// settlement because it submitted a verified local or source-free grant.
+    pub fn retains_development_diagnostics(&self) -> bool {
+        self.connection.inner.developer_detail && self.view.borrow().retains_unclassified
+    }
+
     pub fn job(&self) -> &JobReference {
         &self.job
     }

@@ -52,6 +52,8 @@ mod avro_failure_smoke;
     target_os = "macos"
 ))]
 mod delta_failure_smoke;
+#[cfg(feature = "query-test-controls")]
+pub(super) mod development_log;
 #[cfg(all(feature = "plugin-duckdb", target_os = "macos"))]
 mod duckdb_failure_smoke;
 #[cfg(any(
