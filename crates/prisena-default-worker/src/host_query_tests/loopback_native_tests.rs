@@ -170,9 +170,9 @@ fn bench_native_loopback_parquet() {
         });
         assert_eq!(open["overview"]["fileSize"], len);
         let (preview, preview_sample) =
-            measure(|| hosted.preview(&session, json!({"kind":"file"}), 0, 128));
+            measure(|| hosted.preview(&session, json!({"kind":"file"}), 0, 50));
         let preview_rows = rows(&decode_frame(&preview).2);
-        assert_eq!(preview_rows, 128);
+        assert_eq!(preview_rows, 50);
         let (query, query_sample) = measure(|| {
             hosted.claim_function_query_with(
                 "parquet.query",
