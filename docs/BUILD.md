@@ -687,9 +687,10 @@ without Query.
 The optional boolean `remoteSources` defaults to false. Setting it to true
 enables the Worker's `remote-sources` feature. A selected Parquet plugin then
 admits Range Channel operations. The loopback development configuration sets
-it. The default product configuration omits it. A catalog with range authority runs with Developer
-Detail, Unclassified Detail, panic messages and Development Notes disabled
-across its Worker. [Plugin source admission](PLUGINS.md#remote-range-sources-planned)
+it. The default product configuration omits it. A catalog with range
+authority runs with Developer Detail, Unclassified Detail, panic messages
+and Development Notes disabled across its Worker.
+[Plugin source admission](PLUGINS.md#remote-range-sources-planned)
 
 Start the loopback selection with
 `PRISENA_BUILD_CONFIG=build-configs/loopback-development.json bun run dev`.

@@ -3106,8 +3106,9 @@ cancellable so a blocked response cannot prevent the Job from stopping.
 caller went away stays outstanding and keeps its slot until its reply
 arrives. The client reads and discards that reply, and a Failed reply to it
 has no effect. The Worker's drain before its terminal snapshot includes such
-requests. A5 measures what this costs a Query with a `LIMIT`. A cancel kind
-would be a later frame version.
+requests. The [loopback baseline](research/loopback-parquet-range-baseline-20261120.md)
+includes a complete Query with a `LIMIT`. A cancel kind would be a later
+frame version.
 
 **Stops.** Core decides every stop, and the range service carries it out on
 the channel. A user cancel goes first on the Job channel, as the existing

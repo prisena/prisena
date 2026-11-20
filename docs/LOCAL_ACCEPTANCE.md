@@ -57,6 +57,27 @@ PRISENA_BUILD_CONFIG=build-configs/loopback-development.json bun run dev
    [Worker sandbox profile](PLUGINS.md#remote-range-sources-planned) has no
    network rule in either selection.
 
+The 2026-11-20 run used an isolated real WKWebView from the native
+implementation in `9f9446158`. It opened the loopback source, showed 50
+of 6,000 Preview rows, opened Data Page V2 detail and Hex Bytes, and
+returned 6,000 from a read-only aggregate. The held Query canceled with
+no Results. A fresh Query on an altered disposable copy showed the
+source-change refusal. The app exited normally.
+
+The confined `spawned_worker_loopback_reads_cancels_and_refuses_source_drift`
+test at `9ce9bd6b7` compared the descriptor and range results, canceled a
+Query and refused the changed witness. That revision also verified that
+the original Open refuses a replacement before its first observation.
+[Reproduce the timing and Host resource baseline](research/loopback-parquet-range-baseline-20261120.md).
+
+```sh
+PRISENA_BUILD_CONFIG=build-configs/loopback-development.json bun run worker:build
+PRISENA_SMOKE_WORKER="$PWD/target/debug/prisena-default-worker" \
+  cargo test --locked -p prisena-default-worker --lib --no-default-features \
+  --features plugin-parquet,query,generate,query-test-controls,remote-sources,test-support \
+  spawned_worker_loopback_reads_cancels_and_refuses_source_drift -- --ignored
+```
+
 ## Workbench failure details and Worker log
 
 In the repository root, build and run the paired Parquet development
