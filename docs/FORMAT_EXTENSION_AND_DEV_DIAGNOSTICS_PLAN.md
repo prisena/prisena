@@ -79,7 +79,7 @@ next branch from updated `main`.
 | E2d | [#1061](https://github.com/prisena/prisena/issues/1061) Add the Extension Probe and gate for new plugins | P1 | E2c | [Extension Probe verified](#e2d-extension-probe) |
 | O1 | [#1062](https://github.com/prisena/prisena/issues/1062) Preserve eligible cause text and classify common planning failures | P0 | S0 | [Public planning diagnostics](#o1-public-planning-diagnostics) and [local Unclassified Detail](#o1-local-unclassified-query-detail) verified |
 | O2 | [#1063](https://github.com/prisena/prisena/issues/1063) Move Query Failure Origin to the engine mapping site | P0 | — | [Verified on macOS arm64](#o2-query-failure-origin-verification) |
-| O3 | [#1064](https://github.com/prisena/prisena/issues/1064) Add panic messages, Development Notes and CLI stderr inheritance | P1 | S0, O1 | [CLI stderr inheritance verified](#o3-cli-worker-stderr). Panic messages and Development Notes pending |
+| O3 | [#1064](https://github.com/prisena/prisena/issues/1064) Add panic messages, Development Notes and CLI stderr inheritance | P1 | S0, O1 | [CLI stderr inheritance](#o3-cli-worker-stderr) and [confined development logging](#o3-development-notes-and-panic-messages) verified. Workbench click-through pending |
 | O4 | [#1065](https://github.com/prisena/prisena/issues/1065) Report CLI operation times and stages | P1 | — | [CLI step timing verified](#o4-cli-step-timing) |
 | O5 | [#1066](https://github.com/prisena/prisena/issues/1066) Retire `legacy` discard sites in batches | P2 | O1 | Pending |
 | O6 | [#1067](https://github.com/prisena/prisena/issues/1067) Generate a failure-code inventory and check product copy | P1 | — | Pending |
@@ -1077,6 +1077,51 @@ four native tests and the shared Worker's eleven confined tests passed.
 All 38 Worker test and Clippy selections, 3,553 workspace tests, the
 Host and CLI Clippy check with inheritance enabled, 2,538 Bun tests, the
 frontend build, wire check and cause checker also passed.
+
+## O3 Development Notes and panic messages
+
+The Worker borrows string panic payloads and the SDK accepts borrowed
+first-party Note text. Both share FD 204's nonwaiting sender and its atomic
+512-byte frames. The Host checks verified source authority and the admitted
+development selection independently. Early observations share the
+512-record attempt limit and become visible after the owning Window
+records the acknowledged Job. Log display and export repeat the Window
+and Epoch checks. [PR #1142](https://github.com/prisena/prisena/pull/1142)
+
+On macOS 27.0.1 arm64, the paired Parquet development Worker with Build
+Identity `e84406e8bde238b8` passed 12 confined tests at `44e9d9b6b`.
+The Job kept the real callback panic origin and payload text. Its
+successful Note stayed associated with the Job after result settlement,
+and an unrelated Window could not resolve the correlation. A 4,096-Note
+burst reported one known lost frame at the Host's receive limit while
+the Query and a following Query each returned a count of 6,000. The
+separate spill probe requiring `PRISENA_RESOURCE_PRESSURE_FIXTURE` was
+outside this scoped run.
+
+The confined CLI reported **Unclassified Developer Detail** for a panic
+and labelled Notes in JSON and timeline output. All 12 successful and
+12 mixed success/failure CLI invocations retained the completed Query's
+Note under its own Job. The test Worker compiled with Query test controls
+and without `developer-detail` reported a panic origin without its message.
+The default product Worker treated the same SQL comment as an ordinary
+comment and returned the count. A loopback Worker with both
+`remote-sources` and `developer-detail` withheld Notes and panic messages
+for its local and remote Jobs with a development Host.
+
+Five CLI native tests passed, including stderr inheritance, descriptor
+refusal and reaping. The focused protocol, Host and product/development
+Runtime tests passed (23, 171, 241 and 244 tests) with strict Clippy.
+The 2,561 Bun tests, frontend build, wire and registration drift checks,
+plugin imports, selected frontend bundle and engine-free Host graph
+checks passed. The 1,125 discarded-cause sites matched their reviewed
+exceptions. The full Worker matrix passed all 39 test and strict Clippy
+selections with 6,034 tests across 72 processes. The locked workspace
+suite passed 3,687 tests. Workspace and harness CLI all-target Clippy
+passed with warnings denied.
+
+The Workbench started with a disposable application identifier and the
+paired Worker. The on-screen check and export are pending access to the
+locked Mac.
 
 ## O4 CLI step timing
 
