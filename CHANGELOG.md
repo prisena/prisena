@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Move ORC's Browser Mock recorder and its extra Stream pages into its own
+  Host tests.
+
 - Move Avro’s Browser Mock recorder and lazy Bytes requests into its own
   Host tests.
 
