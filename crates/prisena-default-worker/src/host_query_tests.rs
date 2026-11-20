@@ -1982,7 +1982,16 @@ fn record_failed_run(
     let job_id = hosted.submit_function_query(query_function, session, sql);
     let snapshot = hosted.wait_terminal(&job_id);
     assert_eq!(state(&snapshot), JobState::Failed, "{snapshot:?}");
-    let event = failed_job_event(&job_id, &snapshot);
+    let result = hosted.workbench.fetch_result(&job_id).unwrap().unwrap();
+    assert!(result.private_result.is_empty());
+    let worker_job_id = result
+        .reference
+        .job
+        .as_ref()
+        .and_then(|job| job.job_id.clone())
+        .expect("a result names its Worker Job");
+    // Pair the replay event with the Worker Job in its recorded envelope.
+    let event = failed_job_event(&worker_job_id, &snapshot);
     assert!(
         matches!(
             event,
@@ -1993,14 +2002,6 @@ fn record_failed_run(
         ),
         "a Run that failed part way leaves its evidence to claim: {snapshot:?}"
     );
-    let result = hosted.workbench.fetch_result(&job_id).unwrap().unwrap();
-    assert!(result.private_result.is_empty());
-    let worker_job_id = result
-        .reference
-        .job
-        .as_ref()
-        .and_then(|job| job.job_id.clone())
-        .expect("a result names its Worker Job");
     let (envelope, segment) = run_evidence_segment(hosted, &job_id);
     assert_eq!(envelope.capture, QueryCaptureOutcomeV1::Partial);
     assert!(envelope.result_coverage.is_none());
