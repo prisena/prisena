@@ -4,6 +4,8 @@ mod budget;
 mod contract;
 mod session;
 
+#[cfg(feature = "hdfs")]
+pub mod hdfs;
 #[cfg(any(test, feature = "loopback"))]
 pub mod loopback;
 
@@ -235,7 +237,11 @@ impl StorageAccess {
                 let result = run(operation, task_io.clone()).await;
                 let usage = task_io.usage();
                 result
-                    .map(|value| Reply { value, usage })
+                    .map(|value| Reply {
+                        value,
+                        usage,
+                        negotiated_protection: task_io.negotiated_protection(),
+                    })
                     .map_err(|reason| StorageError { reason, usage })
             })
             .await

@@ -1,0 +1,659 @@
+use super::*;
+use crate::{
+    BoundFile, LIST_DIRECTORY_ENVELOPE, OPEN_ENVELOPE, OperationEnvelope, RequestScope,
+    StorageAccess, StorageSessionHandle, StorageSessionKey,
+};
+use prisena_hdfs_contract::{
+    DataNodeAddressModeV2, EndpointInput, HdfsAuthenticationInputV2, MinimumProtectionV2,
+    NameNodeInputV2,
+};
+use std::path::PathBuf;
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+};
+
+fn configuration(host: &str, port: u16, user: &str) -> HdfsConnectionConfigV2 {
+    HdfsConnectionConfigV2::new(
+        HdfsAuthenticationInputV2::Simple { user_name: user },
+        &[NameNodeInputV2 {
+            endpoint: EndpointInput { host, port },
+            service_principal: None,
+        }],
+        MinimumProtectionV2::FollowCluster,
+        DataNodeAddressModeV2::Ip,
+        None,
+        &[],
+    )
+    .unwrap()
+}
+
+fn session(
+    storage: &StorageAccess,
+    configuration: &HdfsConnectionConfigV2,
+) -> StorageSessionHandle {
+    let key = StorageSessionKey {
+        connection_id: "fixture-hdfs".to_owned(),
+        connection_revision: "revision-1".to_owned(),
+        credential_binding: "simple-user".to_owned(),
+        trust_epoch: 0,
+    };
+    let backend = HdfsBackend::new(configuration).unwrap();
+    storage.session(key, || backend).unwrap()
+}
+
+fn scope(
+    storage: &StorageAccess,
+    handle: StorageSessionHandle,
+    limits: OperationEnvelope,
+) -> RequestScope {
+    RequestScope {
+        session: handle,
+        operation: storage.begin_operation(handle, limits, None).unwrap(),
+    }
+}
+
+fn locator(relative: &str) -> RemoteLocator {
+    RemoteLocator::relative(PathBuf::from(relative)).unwrap()
+}
+
+fn varint(buffer: &mut Vec<u8>, mut value: u64) {
+    while value >= 128 {
+        buffer.push((value as u8 & 127) | 128);
+        value >>= 7;
+    }
+    buffer.push(value as u8);
+}
+
+fn number(buffer: &mut Vec<u8>, tag: u32, value: u64) {
+    varint(buffer, u64::from(tag) << 3);
+    varint(buffer, value);
+}
+
+fn blob(buffer: &mut Vec<u8>, tag: u32, bytes: &[u8]) {
+    varint(buffer, (u64::from(tag) << 3) | 2);
+    delimited(buffer, bytes);
+}
+
+fn delimited(buffer: &mut Vec<u8>, bytes: &[u8]) {
+    varint(buffer, bytes.len() as u64);
+    buffer.extend_from_slice(bytes);
+}
+
+fn message(build: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    build(&mut bytes);
+    bytes
+}
+
+fn status(name: &str, kind: u64, len: u64, mtime: u64, locations: Option<&[u8]>) -> Vec<u8> {
+    message(|out| {
+        number(out, 1, kind);
+        blob(out, 2, name.as_bytes());
+        number(out, 3, len);
+        blob(out, 4, &message(|mode| number(mode, 1, 0o644)));
+        blob(out, 5, b"reader");
+        blob(out, 6, b"group");
+        number(out, 7, mtime);
+        number(out, 8, mtime);
+        if let Some(locations) = locations {
+            number(out, 10, 1);
+            number(out, 11, 512);
+            blob(out, 12, locations);
+        }
+        number(out, 13, 42);
+    })
+}
+
+fn listing(names: &[&str]) -> Vec<u8> {
+    message(|out| {
+        blob(
+            out,
+            1,
+            &message(|batch| {
+                for name in names {
+                    blob(batch, 1, &status(name, 2, 1024, 23_456, None));
+                }
+                number(batch, 2, 0);
+            }),
+        )
+    })
+}
+
+fn file(replicas: &[u16], generation: u64) -> Vec<u8> {
+    let len = replicas.len() as u64 * 512;
+    let locations = message(|out| {
+        number(out, 1, len);
+        for (index, port) in replicas.iter().copied().enumerate() {
+            let node = message(|out| {
+                blob(
+                    out,
+                    1,
+                    &message(|id| {
+                        blob(id, 1, b"127.0.0.1");
+                        blob(id, 2, b"localhost");
+                        blob(id, 3, port.to_string().as_bytes());
+                        number(id, 4, u64::from(port));
+                        number(id, 5, 0);
+                        number(id, 6, 0);
+                    }),
+                )
+            });
+            let extended = message(|out| {
+                blob(out, 1, b"pool-fixture");
+                number(out, 2, 710 + index as u64);
+                number(out, 3, generation);
+                number(out, 4, 512);
+            });
+            let block = message(|out| {
+                blob(out, 1, &extended);
+                number(out, 2, index as u64 * 512);
+                blob(out, 3, &node);
+                number(out, 4, 0);
+                blob(out, 5, &[10, 0, 18, 0, 26, 0, 34, 0]);
+            });
+            blob(out, 2, &block);
+        }
+        number(out, 3, 0);
+        number(out, 5, 1);
+    });
+    message(|out| blob(out, 1, &status("", 2, len, 23_456, Some(&locations))))
+}
+
+fn server_defaults() -> Vec<u8> {
+    message(|out| {
+        blob(
+            out,
+            1,
+            &message(|defaults| {
+                for (tag, value) in [(1, 512), (2, 512), (3, 65536), (4, 1), (5, 4096)] {
+                    number(defaults, tag, value);
+                }
+            }),
+        )
+    })
+}
+
+fn take_varint(bytes: &mut &[u8]) -> u64 {
+    let mut value = 0;
+    for shift in (0..70).step_by(7) {
+        let byte = bytes[0];
+        *bytes = &bytes[1..];
+        value |= u64::from(byte & 127) << shift;
+        if byte < 128 {
+            return value;
+        }
+    }
+    panic!("overlong fixture varint")
+}
+
+fn take_blob<'a>(bytes: &mut &'a [u8]) -> &'a [u8] {
+    let length = take_varint(bytes) as usize;
+    let (chunk, rest) = bytes.split_at(length);
+    *bytes = rest;
+    chunk
+}
+
+fn field_bytes(mut data: &[u8], wanted: u64) -> &[u8] {
+    while !data.is_empty() {
+        let field = take_varint(&mut data);
+        match field & 7 {
+            0 => {
+                take_varint(&mut data);
+            }
+            2 => {
+                let value = take_blob(&mut data);
+                if field >> 3 == wanted {
+                    return value;
+                }
+            }
+            wire => panic!("unexpected fixture wire type {wire}"),
+        }
+    }
+    panic!("missing protobuf field {wanted}")
+}
+
+async fn rpc_frame(stream: &mut TcpStream) -> Vec<u8> {
+    let length = stream.read_u32().await.unwrap() as usize;
+    assert!(length <= 16 * 1024);
+    let mut contents = vec![0; length];
+    stream.read_exact(&mut contents).await.unwrap();
+    contents
+}
+
+async fn setup(stream: &mut TcpStream) -> [u8; 16] {
+    let mut preamble = [0; 7];
+    stream.read_exact(&mut preamble).await.unwrap();
+    assert_eq!(&preamble, b"hrpc\x09\x00\x00");
+    let context = rpc_frame(stream).await;
+    let mut fields = context.as_slice();
+    let rpc = take_blob(&mut fields);
+    let payload = take_blob(&mut fields);
+    assert!(fields.is_empty());
+    let user = field_bytes(field_bytes(payload, 2), 1);
+    assert_eq!(user, b"reader");
+    field_bytes(rpc, 4).try_into().unwrap()
+}
+
+async fn exchange(
+    stream: &mut TcpStream,
+    client: &[u8; 16],
+    expected_call: u64,
+    method: &str,
+    path: Option<&str>,
+    start_after: Option<&str>,
+    response: &[u8],
+) {
+    let request = rpc_frame(stream).await;
+    let mut fields = request.as_slice();
+    let mut rpc = take_blob(&mut fields);
+    for (field, expected) in [(8, 2), (16, 0), (24, expected_call * 2)] {
+        assert_eq!(take_varint(&mut rpc), field);
+        assert_eq!(take_varint(&mut rpc), expected);
+    }
+    assert_eq!(field_bytes(rpc, 4), client);
+    assert_eq!(field_bytes(take_blob(&mut fields), 1), method.as_bytes());
+    let body = take_blob(&mut fields);
+    assert!(fields.is_empty());
+    if let Some(path) = path {
+        assert_eq!(field_bytes(body, 1), path.as_bytes());
+    }
+    if let Some(after) = start_after {
+        assert_eq!(field_bytes(body, 2), after.as_bytes());
+    }
+    let header = message(|out| {
+        number(out, 1, expected_call);
+        number(out, 2, 0);
+        blob(out, 7, client);
+    });
+    let frame = message(|out| {
+        delimited(out, &header);
+        delimited(out, response);
+    });
+    stream.write_u32(frame.len() as u32).await.unwrap();
+    stream.write_all(&frame).await.unwrap();
+}
+
+async fn serve_namenode(listener: TcpListener, a: u16, b: u16) {
+    let (mut stream, _) = listener.accept().await.unwrap();
+    let first = setup(&mut stream).await;
+    let info = message(|out| blob(out, 1, &status("", 2, 1024, 23_456, None)));
+    let catalog = vec![
+        (
+            "getListing",
+            Some("/warehouse"),
+            Some(""),
+            listing(&["a.parquet", "events.parquet"]),
+        ),
+        (
+            "getListing",
+            Some("/warehouse"),
+            Some("a.parquet"),
+            listing(&["events.parquet"]),
+        ),
+        (
+            "getFileInfo",
+            Some("/warehouse/events.parquet"),
+            None,
+            info.clone(),
+        ),
+        (
+            "getLocatedFileInfo",
+            Some("/warehouse/events.parquet"),
+            None,
+            file(&[a, b], 12),
+        ),
+        ("getServerDefaults", None, None, server_defaults()),
+        (
+            "getLocatedFileInfo",
+            Some("/warehouse/events.parquet"),
+            None,
+            file(&[a, b, a], 12),
+        ),
+        (
+            "getLocatedFileInfo",
+            Some("/warehouse/events.parquet"),
+            None,
+            file(&[a, b], 13),
+        ),
+        (
+            "getFileInfo",
+            Some("/warehouse/events.parquet"),
+            None,
+            vec![0],
+        ),
+    ];
+    for (index, (method, path, after, response)) in catalog.into_iter().enumerate() {
+        exchange(
+            &mut stream,
+            &first,
+            index as u64 + 1,
+            method,
+            path,
+            after,
+            &response,
+        )
+        .await;
+    }
+    assert_eq!(stream.read(&mut [0]).await.unwrap(), 0);
+    let (mut rebuilt, _) = listener.accept().await.unwrap();
+    let new_client = setup(&mut rebuilt).await;
+    assert_ne!(first, new_client);
+    exchange(
+        &mut rebuilt,
+        &new_client,
+        1,
+        "getFileInfo",
+        Some("/warehouse/events.parquet"),
+        None,
+        &info,
+    )
+    .await;
+}
+
+fn packet(offset: u64, ordinal: u64, data: &[u8], checksum: u32, terminal: bool) -> Vec<u8> {
+    let header = message(|out| {
+        out.push(9);
+        out.extend(offset.to_le_bytes());
+        out.push(17);
+        out.extend(ordinal.to_le_bytes());
+        number(out, 3, u64::from(terminal));
+        out.push(37);
+        out.extend((data.len() as u32).to_le_bytes());
+    });
+    message(|out| {
+        out.extend((4 + if terminal { 0 } else { 4 + data.len() as u32 }).to_be_bytes());
+        out.extend((header.len() as u16).to_be_bytes());
+        out.extend_from_slice(&header);
+        if !terminal {
+            out.extend(checksum.to_be_bytes());
+        }
+        out.extend_from_slice(data);
+    })
+}
+
+async fn serve_datanode(
+    listener: TcpListener,
+    block: u64,
+    value: u8,
+    checksum: u32,
+    attempts: &[bool],
+) {
+    for partial in attempts.iter().copied() {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut preamble = [0; 3];
+        stream.read_exact(&mut preamble).await.unwrap();
+        assert_eq!(preamble, [0, 28, 81]);
+        let mut length = Vec::new();
+        loop {
+            let byte = stream.read_u8().await.unwrap();
+            length.push(byte);
+            assert!(length.len() <= 3);
+            if byte < 128 {
+                break;
+            }
+        }
+        let count = take_varint(&mut length.as_slice()) as usize;
+        assert!(count <= 8192);
+        let mut request = vec![0; count];
+        stream.read_exact(&mut request).await.unwrap();
+        let extended = field_bytes(field_bytes(field_bytes(&request, 1), 1), 1);
+        let mut encoded = extended;
+        assert_eq!(take_varint(&mut encoded), 10);
+        assert_eq!(take_blob(&mut encoded), b"pool-fixture");
+        assert_eq!(take_varint(&mut encoded), 16);
+        assert_eq!(take_varint(&mut encoded), block);
+        let response = message(|out| {
+            number(out, 1, 0);
+            blob(
+                out,
+                4,
+                &message(|checksum| {
+                    blob(
+                        checksum,
+                        1,
+                        &message(|kind| {
+                            number(kind, 1, 1);
+                            number(kind, 2, 512);
+                        }),
+                    );
+                    number(checksum, 2, 0);
+                }),
+            );
+        });
+        let framed = message(|out| delimited(out, &response));
+        stream.write_all(&framed).await.unwrap();
+        let full = packet(0, 0, &[value; 512], checksum, false);
+        if partial {
+            stream
+                .write_all(&full[..full.len() - 512 + 32])
+                .await
+                .unwrap();
+            continue;
+        }
+        stream.write_all(&full).await.unwrap();
+        stream
+            .write_all(&packet(512, 1, &[], checksum, true))
+            .await
+            .unwrap();
+        let mut ack = [0; 3];
+        stream.read_exact(&mut ack).await.unwrap();
+        assert_eq!(ack, [2, 8, 6]);
+    }
+}
+
+#[tokio::test]
+async fn the_backend_reuses_the_session_and_keeps_the_original_file_and_counters() {
+    let nn = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let a = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let b = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let configuration = configuration("127.0.0.1", nn.local_addr().unwrap().port(), "reader");
+    let namenode = tokio::spawn(serve_namenode(
+        nn,
+        a.local_addr().unwrap().port(),
+        b.local_addr().unwrap().port(),
+    ));
+    let first = tokio::spawn(serve_datanode(
+        a,
+        710,
+        b'a',
+        0xf9517051,
+        &[false, false, true],
+    ));
+    let second = tokio::spawn(serve_datanode(b, 711, b'b', 0xaa81a4d8, &[false]));
+    let storage = StorageAccess::new().unwrap();
+    let handle = session(&storage, &configuration);
+
+    let listing_scope = scope(&storage, handle, LIST_DIRECTORY_ENVELOPE);
+    let request = ListRequest {
+        scope: listing_scope,
+        directory: locator("warehouse"),
+        max_entries: 1,
+        continuation: None,
+    };
+    let listed = storage.list(request.clone()).await.unwrap();
+    assert_eq!(listed.value.entries[0].name, "a.parquet");
+    assert_eq!(listed.usage.logical_requests, 1);
+    assert_eq!(listed.usage.physical_attempts, 1);
+    assert_eq!(listed.negotiated_protection, Some(simple_protection(false)));
+    let next = storage
+        .list(ListRequest {
+            continuation: listed.value.continuation,
+            ..request.clone()
+        })
+        .await
+        .unwrap();
+    assert_eq!(next.value.entries[0].name, "events.parquet");
+    assert!(next.value.continuation.is_none());
+    assert_eq!(
+        storage
+            .list(ListRequest {
+                directory: locator("elsewhere"),
+                ..request
+            })
+            .await
+            .unwrap_err()
+            .reason,
+        StorageFailure::PermissionDenied,
+    );
+    storage.finish_operation(listing_scope.operation);
+
+    let path = locator("warehouse/events.parquet");
+    let entry_scope = scope(&storage, handle, LIST_DIRECTORY_ENVELOPE);
+    let entry = storage
+        .stat(StatRequest {
+            scope: entry_scope,
+            locator: path.clone(),
+            kind: StatKind::Entry,
+        })
+        .await
+        .unwrap();
+    assert_eq!(entry.value.kind, EntryKind::File);
+    assert!(entry.value.witness.is_none());
+    storage.finish_operation(entry_scope.operation);
+
+    let read_scope = scope(&storage, handle, OPEN_ENVELOPE);
+    let observe = StatRequest {
+        scope: read_scope,
+        locator: path.clone(),
+        kind: StatKind::FileWitness,
+    };
+    let admitted = storage.stat(observe.clone()).await.unwrap();
+    assert_eq!(admitted.usage.logical_requests, 2);
+    let witness = admitted.value.witness.unwrap();
+    let RevisionWitness::Hdfs(hdfs_witness) = &witness else {
+        panic!("expected a HDFS witness");
+    };
+    assert_eq!(hdfs_witness.file_id(), 42);
+    assert_eq!(hdfs_witness.blocks().len(), 2);
+    assert_eq!(witness.modified_unix_time(), (23, 456_000_000));
+    let bound = BoundFile {
+        locator: path.clone(),
+        witness: witness.clone(),
+    };
+    let request_range = ReadRangeRequest {
+        scope: read_scope,
+        file: bound,
+        offset: 500,
+        length: 32,
+    };
+    let range = storage.read_range(request_range.clone()).await.unwrap();
+    assert_eq!(
+        range.value.as_bytes(),
+        [&[b'a'; 12][..], &[b'b'; 20][..]].concat()
+    );
+    assert_eq!(range.usage.logical_requests, 2);
+    assert_eq!(range.usage.physical_attempts, 2);
+    assert_eq!(range.usage.source_bytes, 1024);
+    assert_eq!(range.negotiated_protection, Some(simple_protection(true)));
+    let small = ReadRangeRequest {
+        offset: 0,
+        length: 4,
+        ..request_range.clone()
+    };
+    assert_eq!(
+        storage
+            .read_range(small.clone())
+            .await
+            .unwrap()
+            .value
+            .as_bytes(),
+        b"aaaa"
+    );
+    let incomplete = storage.read_range(small.clone()).await.unwrap_err();
+    assert_eq!(incomplete.reason, StorageFailure::EndpointUnavailable);
+    assert_eq!(incomplete.usage.source_bytes, 32);
+    assert_eq!(incomplete.usage.physical_attempts, 1);
+
+    let appended = storage
+        .stat(observe.clone())
+        .await
+        .unwrap()
+        .value
+        .witness
+        .unwrap();
+    assert_eq!(appended.file_len(), 1536);
+    assert_ne!(appended, witness);
+    let rewritten = storage.stat(observe).await.unwrap().value.witness.unwrap();
+    assert_eq!(rewritten.file_len(), witness.file_len());
+    assert_ne!(rewritten.canonical_bytes(), witness.canonical_bytes());
+    let drift = storage
+        .read_range(ReadRangeRequest {
+            file: BoundFile {
+                locator: path.clone(),
+                witness: rewritten,
+            },
+            ..small
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(drift.reason, StorageFailure::SourceChanged);
+    assert_eq!(drift.usage.physical_attempts, 0);
+    storage.finish_operation(read_scope.operation);
+
+    let active = scope(&storage, handle, LIST_DIRECTORY_ENVELOPE);
+    let stat = StatRequest {
+        scope: active,
+        locator: path,
+        kind: StatKind::Entry,
+    };
+    assert_eq!(
+        storage.stat(stat.clone()).await.unwrap_err().reason,
+        StorageFailure::Protocol
+    );
+    assert_eq!(
+        storage.stat(stat).await.unwrap().value.kind,
+        EntryKind::File
+    );
+    storage.finish_operation(active.operation);
+    namenode.await.unwrap();
+    first.await.unwrap();
+    second.await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "run against the stock SIMPLE Hadoop fixture from #1090"]
+async fn stock_fixture_hdfs_backend_reads_parquet_magic() {
+    let host =
+        std::env::var("PRISENA_HDFS_FIXTURE_HOST").expect("set the stock fixture NameNode host");
+    let port = std::env::var("PRISENA_HDFS_FIXTURE_PORT")
+        .expect("set the stock fixture NameNode port")
+        .parse()
+        .unwrap();
+    let user =
+        std::env::var("PRISENA_HDFS_FIXTURE_USER").expect("set the stock fixture SIMPLE user");
+    let path =
+        std::env::var("PRISENA_HDFS_FIXTURE_PATH").expect("set an absolute fixture Parquet path");
+    let path = HdfsAbsolutePath::new(&path).unwrap();
+    let relative = path.as_str().strip_prefix('/').unwrap();
+    let file = locator(relative);
+    let storage = StorageAccess::new().unwrap();
+    let handle = session(&storage, &configuration(&host, port, &user));
+    let scope = scope(&storage, handle, OPEN_ENVELOPE);
+    let observed = storage
+        .stat(StatRequest {
+            scope,
+            locator: file.clone(),
+            kind: StatKind::FileWitness,
+        })
+        .await
+        .unwrap();
+    let bound = BoundFile {
+        locator: file,
+        witness: observed.value.witness.unwrap(),
+    };
+    let tail = bound.witness.file_len().checked_sub(4).unwrap();
+    for offset in [0, tail] {
+        let read = storage
+            .read_range(ReadRangeRequest {
+                scope,
+                file: bound.clone(),
+                offset,
+                length: 4,
+            })
+            .await
+            .unwrap();
+        assert_eq!(read.value.as_bytes(), b"PAR1");
+    }
+    storage.finish_operation(scope.operation);
+}

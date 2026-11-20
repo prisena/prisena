@@ -148,12 +148,16 @@ pub enum RevisionWitness {
         ctime_seconds: i64,
         ctime_nanoseconds: i64,
     },
+    #[cfg(feature = "hdfs")]
+    Hdfs(crate::hdfs::HdfsFileWitness),
 }
 
 impl RevisionWitness {
     pub fn file_len(&self) -> u64 {
         match self {
             Self::Loopback { len, .. } => *len,
+            #[cfg(feature = "hdfs")]
+            Self::Hdfs(witness) => witness.file_len(),
         }
     }
 
@@ -161,6 +165,8 @@ impl RevisionWitness {
     /// the tag distinguishes this backend's witness from other protocols.
     pub fn canonical_bytes(&self) -> Vec<u8> {
         match *self {
+            #[cfg(feature = "hdfs")]
+            Self::Hdfs(ref witness) => witness.canonical_bytes(),
             Self::Loopback {
                 device,
                 inode,
@@ -190,6 +196,8 @@ impl RevisionWitness {
 
     pub fn modified_unix_time(&self) -> (i64, i64) {
         match *self {
+            #[cfg(feature = "hdfs")]
+            Self::Hdfs(ref witness) => witness.modified_unix_time(),
             Self::Loopback {
                 mtime_seconds,
                 mtime_nanoseconds,
@@ -232,6 +240,7 @@ pub struct OperationUsage {
 pub struct Reply<T> {
     pub value: T,
     pub usage: OperationUsage,
+    pub negotiated_protection: Option<NegotiatedProtection>,
 }
 
 pub type ListReply = Reply<DirectoryBatch>;

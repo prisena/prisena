@@ -13,7 +13,10 @@ pub use metadata::{
     BlockToken, DataNodeAddress, DirectoryListing, Entry, EntryKind, LocatedBlock, LocatedFile,
     ServerDefaults,
 };
-pub use operation::{Cancellation, Operation, OperationLimits, OperationUsage};
+pub use operation::{
+    ByteReservation, Cancellation, Operation, OperationLimits, OperationScope, OperationUsage,
+    ProtocolBudget, ProtocolBytes,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LimitReason {

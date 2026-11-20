@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add the HDFS Storage Access backend with NameNode connection reuse,
+  complete file witnesses and bounded cross-block reads.
+
 - Restore the bounded HDFS NameNode and DataNode clients for SIMPLE
   authentication and unprotected block reads against stock Hadoop.
 

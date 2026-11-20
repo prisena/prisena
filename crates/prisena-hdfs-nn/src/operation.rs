@@ -9,7 +9,7 @@ use std::{
 use prisena_hdfs_contract::Endpoint;
 use tokio::{
     net::{TcpSocket, TcpStream},
-    sync::watch,
+    sync::{Mutex, watch},
     time,
 };
 
@@ -66,27 +66,93 @@ impl OperationUsage {
     }
 }
 
+/// Shared only by requests in one admitted storage operation.
+#[derive(Clone, Default)]
+pub struct OperationScope(Arc<FrozenEndpoints>);
+
+type ResolvedEndpoint = (Endpoint, Result<Vec<SocketAddr>>);
+
+#[derive(Default)]
+struct FrozenEndpoints {
+    entries: Mutex<Vec<ResolvedEndpoint>>,
+}
+
+impl OperationScope {
+    pub(crate) fn same_operation(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum ProtocolBytes {
+    Source,
+    Wire,
+}
+
+/// A length reserved from the Host's original operation for one I/O.
+pub trait ByteReservation: Send {
+    fn consumed(&mut self, bytes: u64) -> Result<()>;
+}
+
+/// The Storage Access Layer supplies the live original budget and per-call
+/// usage destination. Each read or write reports actual bytes before yielding.
+pub trait ProtocolBudget: Send + Sync {
+    fn checkpoint(&self) -> Result<()>;
+    fn request(&self) -> Result<()>;
+    fn attempt(&self) -> Result<()>;
+    fn reserve(&self, kind: ProtocolBytes, bytes: u64) -> Result<Box<dyn ByteReservation>>;
+}
+
+enum Budget {
+    Standalone(OperationLimits),
+    Host {
+        deadline: Instant,
+        budget: Box<dyn ProtocolBudget>,
+    },
+}
+
 /// A bounded operation including its actual usage on failure and cancellation.
 pub struct Operation {
-    identity: Arc<()>,
-    limits: OperationLimits,
+    scope: OperationScope,
+    budget: Budget,
     cancellation: Cancellation,
     usage: OperationUsage,
     request_deadline: Option<Instant>,
     request_attempts: u32,
-    resolved: Vec<(Endpoint, Result<Vec<SocketAddr>>)>,
 }
 
 impl Operation {
     pub fn new(limits: OperationLimits, cancellation: Cancellation) -> Self {
+        Self::with_budget(
+            OperationScope::default(),
+            Budget::Standalone(limits),
+            cancellation,
+        )
+    }
+
+    pub fn for_storage(
+        scope: OperationScope,
+        deadline: Instant,
+        budget: impl ProtocolBudget + 'static,
+    ) -> Self {
+        Self::with_budget(
+            scope,
+            Budget::Host {
+                deadline,
+                budget: Box::new(budget),
+            },
+            Cancellation::default(),
+        )
+    }
+
+    fn with_budget(scope: OperationScope, budget: Budget, cancellation: Cancellation) -> Self {
         Self {
-            identity: Arc::new(()),
-            limits,
+            scope,
+            budget,
             cancellation,
             usage: OperationUsage::default(),
             request_deadline: None,
             request_attempts: 0,
-            resolved: Vec::new(),
         }
     }
 
@@ -94,32 +160,52 @@ impl Operation {
         self.usage
     }
 
-    pub(crate) fn identity(&self) -> &Arc<()> {
-        &self.identity
+    pub(crate) fn scope(&self) -> &OperationScope {
+        &self.scope
+    }
+
+    fn deadline(&self) -> Instant {
+        match &self.budget {
+            Budget::Standalone(limits) => limits.deadline,
+            Budget::Host { deadline, .. } => *deadline,
+        }
     }
 
     pub fn checkpoint(&self) -> Result<()> {
-        check_live(self.limits.deadline, &self.cancellation)
+        if let Budget::Host { budget, .. } = &self.budget {
+            budget.checkpoint()?;
+        }
+        check_live(self.deadline(), &self.cancellation)
     }
 
     pub(crate) async fn wait<T>(&self, task: impl Future<Output = T>) -> Result<T> {
-        wait_live(self.io_deadline(), &self.cancellation, task).await
+        self.checkpoint_request()?;
+        let result = wait_live(self.io_deadline(), &self.cancellation, task).await?;
+        self.checkpoint_request()?;
+        Ok(result)
     }
 
     fn io_deadline(&self) -> Instant {
         self.request_deadline
-            .unwrap_or(self.limits.deadline)
-            .min(self.limits.deadline)
+            .unwrap_or(self.deadline())
+            .min(self.deadline())
     }
 
     pub(crate) fn checkpoint_request(&self) -> Result<()> {
+        self.checkpoint()?;
         check_live(self.io_deadline(), &self.cancellation)
     }
 
     pub fn begin_logical_request(&mut self) -> Result<()> {
         self.checkpoint()?;
-        if self.usage.logical_requests >= self.limits.logical_requests {
-            return Err(Failure::Limit(LimitReason::LogicalRequests));
+        match &self.budget {
+            Budget::Standalone(limits)
+                if self.usage.logical_requests >= limits.logical_requests =>
+            {
+                return Err(Failure::Limit(LimitReason::LogicalRequests));
+            }
+            Budget::Host { budget, .. } => budget.request()?,
+            Budget::Standalone(_) => {}
         }
         self.usage.logical_requests += 1;
         self.request_deadline = Some(Instant::now() + REQUEST_WINDOW);
@@ -128,60 +214,77 @@ impl Operation {
     }
 
     pub fn check_source_bytes(&self, bytes: u64) -> Result<()> {
-        self.checkpoint()?;
-        if bytes > self.limits.source_bytes - self.usage.source_bytes {
-            return Err(Failure::Limit(LimitReason::SourceBytes));
-        }
+        drop(self.reserve(ProtocolBytes::Source, bytes)?);
         Ok(())
     }
 
     pub fn check_wire_bytes(&self, bytes: usize) -> Result<()> {
-        self.checkpoint()?;
-        if bytes as u64 > self.limits.wire_bytes - self.usage.wire_bytes() {
-            return Err(Failure::Limit(LimitReason::WireBytes));
-        }
+        drop(self.reserve(ProtocolBytes::Wire, bytes as u64)?);
         Ok(())
+    }
+
+    fn reserve(&self, kind: ProtocolBytes, bytes: u64) -> Result<Option<Box<dyn ByteReservation>>> {
+        self.checkpoint()?;
+        if bytes == 0 {
+            return Ok(None);
+        }
+        match &self.budget {
+            Budget::Host { budget, .. } => budget.reserve(kind, bytes).map(Some),
+            Budget::Standalone(limits) => {
+                let (remaining, axis) = match kind {
+                    ProtocolBytes::Source => (
+                        limits.source_bytes - self.usage.source_bytes,
+                        LimitReason::SourceBytes,
+                    ),
+                    ProtocolBytes::Wire => (
+                        limits.wire_bytes - self.usage.wire_bytes(),
+                        LimitReason::WireBytes,
+                    ),
+                };
+                if bytes > remaining {
+                    Err(Failure::Limit(axis))
+                } else {
+                    Ok(None)
+                }
+            }
+        }
     }
 
     /// Wait for an authorized endpoint once and freeze its answer or refusal for this operation.
     pub async fn freeze_endpoint(&mut self, endpoint: &Endpoint) -> Result<Vec<SocketAddr>> {
         self.checkpoint()?;
-        if let Some((_, addresses)) = self
-            .resolved
-            .iter()
-            .find(|(previous, _)| previous == endpoint)
-        {
+        let mut frozen = self.wait(self.scope.0.entries.lock()).await?;
+        if let Some((_, addresses)) = frozen.iter().find(|(previous, _)| previous == endpoint) {
             return addresses.clone();
         }
-        if self.resolved.len() >= MAX_FROZEN_ENDPOINTS {
+        if frozen.len() >= MAX_FROZEN_ENDPOINTS {
             return Err(Failure::Limit(LimitReason::ProtocolInput));
         }
         let resolved = match endpoint.ip_addr() {
             Some(ip) => Ok(vec![SocketAddr::new(ip, endpoint.port())]),
             None => resolver::resolve(self, endpoint).await,
         };
-        self.resolved.push((endpoint.clone(), resolved.clone()));
+        if resolved.is_ok() || resolved == Err(Failure::Connect) {
+            frozen.push((endpoint.clone(), resolved.clone()));
+        }
         resolved
     }
 
     /// Count an actual TCP attempt against the same budget as every other segment or RPC.
     pub async fn connect(&mut self, address: SocketAddr) -> Result<TcpStream> {
+        self.check_attempt()?;
         let deadline = self.io_deadline();
-        check_live(deadline, &self.cancellation)?;
-        if self.request_deadline.is_none() {
-            return Err(Failure::InvalidRequest);
-        }
-        if !self.resolved.iter().any(|(_, resolved)| {
-            resolved
-                .as_ref()
-                .is_ok_and(|addresses| addresses.contains(&address))
-        }) {
-            return Err(Failure::InvalidRequest);
-        }
-        if self.usage.physical_attempts >= self.limits.physical_attempts
-            || self.request_attempts >= MAX_REQUEST_ATTEMPTS
+        if !self
+            .wait(self.scope.0.entries.lock())
+            .await?
+            .iter()
+            .any(|(_, resolved)| {
+                resolved
+                    .as_ref()
+                    .is_ok_and(|addresses| addresses.contains(&address))
+            })
         {
-            return Err(Failure::Limit(LimitReason::PhysicalAttempts));
+            return Err(Failure::InvalidRequest);
         }
         let socket = if address.is_ipv4() {
             TcpSocket::new_v4()
@@ -196,19 +299,47 @@ impl Operation {
             .set_send_buffer_size(IO_CHUNK_BYTES as u32)
             .map_err(|_| Failure::Io)?;
         let connected = wait_live(deadline, &self.cancellation, async {
+            if let Budget::Host { budget, .. } = &self.budget {
+                budget.attempt()?;
+            }
             self.usage.physical_attempts += 1;
             self.request_attempts += 1;
-            time::timeout(CONNECT_TIMEOUT, socket.connect(address)).await
+            time::timeout(CONNECT_TIMEOUT, socket.connect(address))
+                .await
+                .map_err(|_| Failure::Connect)?
+                .map_err(|_| Failure::Connect)
         })
         .await;
-        let stream = connected?
-            .map_err(|_| Failure::Connect)?
-            .map_err(|_| Failure::Connect)?;
+        let stream = connected??;
+        self.checkpoint_request()?;
         if stream.peer_addr().map_err(|_| Failure::Io)? != address {
             return Err(Failure::Protocol);
         }
         stream.set_nodelay(true).map_err(|_| Failure::Io)?;
         Ok(stream)
+    }
+
+    pub(crate) fn attempt_reused_connection(&mut self) -> Result<()> {
+        self.check_attempt()?;
+        if let Budget::Host { budget, .. } = &self.budget {
+            budget.attempt()?;
+        }
+        self.usage.physical_attempts += 1;
+        self.request_attempts += 1;
+        Ok(())
+    }
+
+    fn check_attempt(&self) -> Result<()> {
+        self.checkpoint_request()?;
+        if self.request_deadline.is_none() {
+            return Err(Failure::InvalidRequest);
+        }
+        if matches!(&self.budget, Budget::Standalone(limits) if self.usage.physical_attempts >= limits.physical_attempts)
+            || self.request_attempts >= MAX_REQUEST_ATTEMPTS
+        {
+            return Err(Failure::Limit(LimitReason::PhysicalAttempts));
+        }
+        Ok(())
     }
 
     pub async fn read_exact(&mut self, stream: &TcpStream, output: &mut [u8]) -> Result<()> {
@@ -228,8 +359,8 @@ impl Operation {
             .len()
             .checked_sub(source_start)
             .ok_or(Failure::InvalidRequest)?;
-        self.check_source_bytes(data_bytes as u64)?;
-        self.check_wire_bytes(output.len())?;
+        let mut source = self.reserve(ProtocolBytes::Source, data_bytes as u64)?;
+        let mut wire = self.reserve(ProtocolBytes::Wire, output.len() as u64)?;
         let mut position = 0;
         while position < output.len() {
             self.wait(stream.readable())
@@ -239,9 +370,15 @@ impl Operation {
             match stream.try_read(&mut output[position..end]) {
                 Ok(0) => return Err(Failure::Eof),
                 Ok(count) => {
+                    let data = (position + count).saturating_sub(position.max(source_start)) as u64;
                     self.usage.wire_bytes_received += count as u64;
-                    self.usage.source_bytes +=
-                        (position + count).saturating_sub(position.max(source_start)) as u64;
+                    self.usage.source_bytes += data;
+                    if let Some(wire) = &mut wire {
+                        wire.consumed(count as u64)?;
+                    }
+                    if let Some(source) = &mut source {
+                        source.consumed(data)?;
+                    }
                     position += count;
                 }
                 Err(error)
@@ -259,7 +396,7 @@ impl Operation {
     }
 
     pub async fn write_all(&mut self, stream: &TcpStream, input: &[u8]) -> Result<()> {
-        self.check_wire_bytes(input.len())?;
+        let mut wire = self.reserve(ProtocolBytes::Wire, input.len() as u64)?;
         let mut position = 0;
         while position < input.len() {
             self.wait(stream.writable())
@@ -270,6 +407,9 @@ impl Operation {
                 Ok(0) => return Err(Failure::Eof),
                 Ok(count) => {
                     self.usage.wire_bytes_sent += count as u64;
+                    if let Some(wire) = &mut wire {
+                        wire.consumed(count as u64)?;
+                    }
                     position += count;
                 }
                 Err(error)

@@ -13,6 +13,7 @@ kerberos = []
 
 [dependencies]
 prisena-hdfs-contract = { path = "../prisena-hdfs-contract" }
+prisena-hdfs-file-observation = { path = "../prisena-hdfs-file-observation" }
 getrandom = "0.3.4"
 tokio = { version = "=1.53.1", default-features = false, features = ["macros", "net", "sync", "time"] }
 

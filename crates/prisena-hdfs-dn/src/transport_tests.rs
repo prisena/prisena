@@ -77,7 +77,7 @@ fn located(offset: u64, id: u64, replicas: &[SocketAddr]) -> Vec<u8> {
         let mut node = Builder::new();
         node.bytes(1, endpoint.ip().to_string().as_bytes()).unwrap();
         node.bytes(2, b"localhost").unwrap();
-        node.bytes(3, b"synthetic-dn").unwrap();
+        node.bytes(3, endpoint.to_string().as_bytes()).unwrap();
         node.uint(4, u64::from(endpoint.port())).unwrap();
         node.uint(5, 0).unwrap();
         node.uint(6, 0).unwrap();

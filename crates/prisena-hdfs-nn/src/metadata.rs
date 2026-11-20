@@ -1,15 +1,17 @@
 //! Bounded metadata from stock ClientProtocol replies.
 use prisena_hdfs_contract::HdfsConnectionConfigV2;
-use std::{cmp::Ordering, collections::HashSet, net::IpAddr, sync::Arc};
+use prisena_hdfs_file_observation::{
+    BlockShapeSlot, LocatedFileShape, ShapeError, ShapeErrorKind, WireError, WireErrorKind,
+    closed_shape_scratch, observe_closed_file, preflight_located_file_body,
+};
+use std::{cmp::Ordering, net::IpAddr, sync::Arc};
 
 use crate::{
-    Failure, LimitReason, Operation, Result, UnsupportedSource,
+    Failure, LimitReason, Operation, OperationScope, Result, UnsupportedSource,
     proto::{self, Budget, Message},
 };
 
 const MAX_DIRECTORY_ENTRIES: usize = 10_000;
-const MAX_BLOCKS: usize = 4_096;
-const MAX_REPLICAS: usize = 8;
 const MAX_ENTRY_NAME: usize = 255;
 const MAX_TEXT: usize = 4_096;
 
@@ -80,8 +82,11 @@ impl LocatedFile {
         operation: &Operation,
     ) -> Result<&HdfsConnectionConfigV2> {
         if !Arc::ptr_eq(&self.origin.connection, &defaults.origin.connection)
-            || !Arc::ptr_eq(&self.origin.operation, &defaults.origin.operation)
-            || !Arc::ptr_eq(&self.origin.operation, operation.identity())
+            || !self
+                .origin
+                .operation
+                .same_operation(&defaults.origin.operation)
+            || !self.origin.operation.same_operation(operation.scope())
         {
             return Err(Failure::InvalidRequest);
         }
@@ -94,14 +99,14 @@ impl LocatedFile {
 
 pub(crate) struct ObservationOrigin {
     connection: Arc<HdfsConnectionConfigV2>,
-    operation: Arc<()>,
+    operation: OperationScope,
 }
 
 impl ObservationOrigin {
     pub(crate) fn new(connection: &Arc<HdfsConnectionConfigV2>, operation: &Operation) -> Self {
         Self {
             connection: Arc::clone(connection),
-            operation: Arc::clone(operation.identity()),
+            operation: operation.scope().clone(),
         }
     }
 }
@@ -365,46 +370,59 @@ pub(crate) fn located_file(
     if length != status.entry.length || status.entry.file_id.is_none() {
         return Err(Failure::Protocol);
     }
-    let mut blocks: Vec<LocatedBlock> = Vec::new();
-    let mut end = 0_u64;
-    for raw_block in repeated_bytes(located, 2) {
-        if blocks.len() >= MAX_BLOCKS {
-            return Err(Failure::Limit(LimitReason::ProtocolInput));
+    let checked = preflight_located_file_body(raw).map_err(wire_failure)?;
+    let requirements = closed_shape_scratch(&checked).map_err(shape_failure)?;
+    let mut slots = Vec::new();
+    slots
+        .try_reserve_exact(requirements.block_slots)
+        .map_err(|_| Failure::Allocation)?;
+    slots.resize(requirements.block_slots, BlockShapeSlot::EMPTY);
+    let mut order = Vec::new();
+    order
+        .try_reserve_exact(requirements.duplicate_order_slots)
+        .map_err(|_| Failure::Allocation)?;
+    order.resize(requirements.duplicate_order_slots, 0);
+    let LocatedFileShape::Closed(decoded) =
+        observe_closed_file(checked, &mut slots, &mut order, need_block_token)
+            .map_err(shape_failure)?
+    else {
+        return Err(Failure::NotFound);
+    };
+    let content = decoded.content();
+    let mut blocks = Vec::new();
+    blocks
+        .try_reserve_exact(content.block_count())
+        .map_err(|_| Failure::Allocation)?;
+    for ordinal in 0..content.block_count() {
+        let block = content.block(ordinal).ok_or(Failure::Protocol)?;
+        let access = decoded.access(ordinal).ok_or(Failure::Protocol)?;
+        let token = access.token();
+        let mut replicas = Vec::new();
+        replicas
+            .try_reserve_exact(access.replica_count())
+            .map_err(|_| Failure::Allocation)?;
+        for replica in 0..access.replica_count() {
+            let replica = access.replica(replica).ok_or(Failure::Protocol)?;
+            replicas.push(DataNodeAddress {
+                ip: replica.ip.parse().map_err(|_| Failure::Protocol)?,
+                hostname: replica.host.to_owned(),
+                port: replica.transfer_port,
+            });
         }
-        let block = parse_block(raw_block?, &mut budget, need_block_token)?;
-        if block.offset != end {
-            return Err(Failure::Protocol);
-        }
-        end = end
-            .checked_add(block.length)
-            .filter(|end| *end <= length)
-            .ok_or(Failure::Protocol)?;
-        blocks.push(block);
-    }
-    if end != length {
-        return Err(Failure::Protocol);
-    }
-    let mut identities = HashSet::with_capacity(blocks.len());
-    if blocks
-        .iter()
-        .any(|block| !identities.insert((block.pool.as_str(), block.id)))
-    {
-        return Err(Failure::Protocol);
-    }
-    if let Some(raw_last) = located.bytes(4)? {
-        if blocks.len() == MAX_BLOCKS {
-            return Err(Failure::Limit(LimitReason::ProtocolInput));
-        }
-        let last = parse_block(raw_last, &mut budget, need_block_token)?;
-        if blocks.last().is_none_or(|tail| {
-            tail.pool != last.pool
-                || tail.id != last.id
-                || tail.generation != last.generation
-                || tail.length != last.length
-                || tail.offset != last.offset
-        }) {
-            return Err(Failure::Protocol);
-        }
+        blocks.push(LocatedBlock {
+            pool: block.pool_id.to_owned(),
+            id: block.block_id,
+            generation: block.generation_stamp,
+            offset: block.offset,
+            length: block.length,
+            replicas,
+            token: BlockToken {
+                identifier: token.identifier().to_vec(),
+                password: token.password().to_vec(),
+                kind: token.kind().to_owned(),
+                service: token.service().to_owned(),
+            },
+        });
     }
     Ok(LocatedFile {
         origin,
@@ -413,106 +431,23 @@ pub(crate) fn located_file(
     })
 }
 
-fn parse_block(raw: &[u8], budget: &mut Budget, need_block_token: bool) -> Result<LocatedBlock> {
-    let block = Message(raw);
-    block.verify(
-        &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-        &[3, 6, 7, 8, 10],
-        true,
-        budget,
-    )?;
-    if block.bytes(9)?.is_some()
-        || block
-            .iter()
-            .any(|field| field.is_ok_and(|field| field.tag == 10))
-    {
-        return Err(Failure::UnsupportedSource(UnsupportedSource::ErasureCoded));
-    }
-    let extended = Message(block.need_bytes(1)?);
-    extended.verify(&[1, 2, 3, 4], &[], false, budget)?;
-    let pool = proto::text(extended.need_bytes(1)?, 255, budget)?;
-    let id = extended.need_uint(2)?;
-    let generation = extended.need_uint(3)?;
-    let length = extended.need_uint(4)?;
-    let offset = block.need_uint(2)?;
-    if pool.is_empty()
-        || id == 0
-        || !(1..=i64::MAX as u64).contains(&generation)
-        || !(1..=i64::MAX as u64).contains(&length)
-        || offset > i64::MAX as u64
-    {
-        return Err(Failure::Protocol);
-    }
-    let corrupt = boolean(block.need_uint(4)?)?;
-    let mut replicas = Vec::new();
-    for location in repeated_bytes(block, 3) {
-        if replicas.len() >= MAX_REPLICAS {
-            return Err(Failure::Limit(LimitReason::ProtocolInput));
+fn wire_failure(error: WireError) -> Failure {
+    match error.kind {
+        WireErrorKind::Limit | WireErrorKind::Length => Failure::Limit(LimitReason::ProtocolInput),
+        WireErrorKind::EncryptionZone => {
+            Failure::UnsupportedSource(UnsupportedSource::EncryptionZone)
         }
-        replicas.push(datanode(location?, budget)?);
+        WireErrorKind::ErasureCoded => Failure::UnsupportedSource(UnsupportedSource::ErasureCoded),
+        _ => Failure::Protocol,
     }
-    if corrupt || replicas.is_empty() {
-        return Err(Failure::Connect);
-    }
-
-    let token = Message(block.need_bytes(5)?);
-    token.verify(&[1, 2, 3, 4], &[], false, budget)?;
-    let identifier = token.need_bytes(1)?;
-    let password = token.need_bytes(2)?;
-    budget.leaf(identifier, MAX_TEXT)?;
-    budget.leaf(password, MAX_TEXT)?;
-    let kind = proto::text(token.need_bytes(3)?, MAX_TEXT, budget)?;
-    let service = proto::text(token.need_bytes(4)?, MAX_TEXT, budget)?;
-    if !need_block_token
-        && (!identifier.is_empty()
-            || !password.is_empty()
-            || !kind.is_empty()
-            || !service.is_empty())
-    {
-        return Err(Failure::Protocol);
-    }
-
-    Ok(LocatedBlock {
-        pool: pool.to_owned(),
-        id,
-        generation,
-        offset,
-        length,
-        replicas,
-        token: BlockToken {
-            identifier: identifier.to_vec(),
-            password: password.to_vec(),
-            kind: kind.to_owned(),
-            service: service.to_owned(),
-        },
-    })
 }
 
-fn datanode(raw: &[u8], budget: &mut Budget) -> Result<DataNodeAddress> {
-    let info = Message(raw);
-    info.verify(&[1], &[], true, budget)?;
-    let node = Message(info.need_bytes(1)?);
-    node.verify(&[1, 2, 3, 4, 5, 6, 7], &[], true, budget)?;
-    let ip = proto::text(node.need_bytes(1)?, 255, budget)?
-        .parse()
-        .map_err(|_| Failure::Protocol)?;
-    let hostname = proto::text(node.need_bytes(2)?, 255, budget)?;
-    proto::text(node.need_bytes(3)?, 255, budget)?;
-    let port = u16::try_from(node.need_uint(4)?)
-        .ok()
-        .filter(|value| *value != 0)
-        .ok_or(Failure::Protocol)?;
-    for tag in [5, 6] {
-        u16::try_from(node.need_uint(tag)?).map_err(|_| Failure::Protocol)?;
+fn shape_failure(error: ShapeError) -> Failure {
+    match error.kind {
+        ShapeErrorKind::Capacity => Failure::Limit(LimitReason::ProtocolInput),
+        ShapeErrorKind::UnavailableReplica => Failure::Connect,
+        _ => Failure::Protocol,
     }
-    if let Some(secure_port) = node.uint(7)? {
-        u16::try_from(secure_port).map_err(|_| Failure::Protocol)?;
-    }
-    Ok(DataNodeAddress {
-        ip,
-        hostname: hostname.to_owned(),
-        port,
-    })
 }
 
 fn repeated_bytes(message: Message<'_>, tag: u32) -> impl Iterator<Item = Result<&[u8]>> {

@@ -114,6 +114,8 @@ impl Sessions {
             id,
             stopped: CancellationToken::new(),
             failure: Mutex::new(None),
+            #[cfg(feature = "hdfs")]
+            hdfs: std::sync::OnceLock::new(),
         });
         let stopped = operation.stopped.clone();
         entries.operations.insert(id, operation);
@@ -363,6 +365,8 @@ pub(crate) struct Operation {
     pub(crate) id: OperationId,
     pub(crate) stopped: CancellationToken,
     failure: Mutex<Option<StorageFailure>>,
+    #[cfg(feature = "hdfs")]
+    pub(crate) hdfs: std::sync::OnceLock<crate::hdfs::OperationState>,
 }
 
 impl Operation {
