@@ -1,4 +1,4 @@
-import type { ConnectionRegistryRuntime } from "../generated/wire/types";
+import type { ConnectionRegistryRuntime, HdfsCheckOutcome, HdfsConnectionCheckRequest, HdfsConnectionCheckResponse, HdfsRootCheckRequest, HdfsRootCheckResponse } from "../generated/wire/types";
 
 /** Development presentation fixtures. No access to native settings or remote storage. */
 export const browserConnectionRegistry: ConnectionRegistryRuntime = {
@@ -62,3 +62,15 @@ export const browserConnectionRegistry: ConnectionRegistryRuntime = {
     }],
   },
 };
+
+const sampleCheck: HdfsCheckOutcome = {
+  kind: "verified", protection: { authentication: "simple", nameNode: "none" },
+};
+
+export function browserHdfsConnectionCheck({ connectionId, connectionRevision }: HdfsConnectionCheckRequest): HdfsConnectionCheckResponse {
+  return { connectionId, connectionRevision, outcome: sampleCheck };
+}
+
+export function browserHdfsRootCheck({ mountId, connectionRevision }: HdfsRootCheckRequest): HdfsRootCheckResponse {
+  return { mountId, connectionId: "connection.demo", absolutePath: "/data/imports", connectionRevision, outcome: sampleCheck };
+}

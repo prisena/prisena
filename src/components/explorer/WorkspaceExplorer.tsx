@@ -40,9 +40,9 @@ export interface WorkspaceExplorerPresentation {
   readonly setActiveRowKey: Dispatch<SetStateAction<string | null>>;
   readonly storageBrowser: StorageBrowserHandle | null;
 }
-export function useWorkspaceExplorerPresentation(rootId: string | null): WorkspaceExplorerPresentation {
+export function useWorkspaceExplorerPresentation(rootId: string | null, sourceIdentity?: string): WorkspaceExplorerPresentation {
   const [browserPort] = useState(() => isTauri() ? nativeStorageBrowserPort() : storageBrowserPreviewPort());
-  const storageBrowser = useStorageBrowser(browserPort, rootId);
+  const storageBrowser = useStorageBrowser(browserPort, rootId, sourceIdentity);
   const [rootExpanded, setRootExpanded] = useState(true);
   const [announcement, setAnnouncement] = useState("");
   const [scrollTop, setScrollTop] = useState(0);
@@ -51,7 +51,7 @@ export function useWorkspaceExplorerPresentation(rootId: string | null): Workspa
     setRootExpanded(true);
     setScrollTop(0);
     setActiveRowKey(null);
-  }, [rootId]);
+  }, [rootId, sourceIdentity]);
   return { rootExpanded, announcement, scrollTop, activeRowKey, setRootExpanded,
     setAnnouncement, setScrollTop, setActiveRowKey, storageBrowser };
 }

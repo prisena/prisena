@@ -34,6 +34,7 @@ pub struct NameNodeClient {
 impl NameNodeClient {
     pub fn new(config: &HdfsConnectionConfigV2) -> Result<Self> {
         simple_identity(config)?;
+        require_plaintext(config)?;
         Ok(Self {
             configuration: Arc::new(config.clone()),
             pool: None,
@@ -42,9 +43,18 @@ impl NameNodeClient {
 
     /// A NameNode client owned by one Host Storage Session.
     pub fn for_storage_session(config: &HdfsConnectionConfigV2) -> Result<Self> {
-        let mut client = Self::new(config)?;
-        client.pool = Some(Arc::new(ConnectionPool::default()));
-        Ok(client)
+        require_plaintext(config)?;
+        Self::for_storage_check(config)
+    }
+
+    /// Open a diagnostic client with the exact Connection configuration.
+    /// The higher minimum remains in force for ordinary RPCs.
+    pub fn for_storage_check(config: &HdfsConnectionConfigV2) -> Result<Self> {
+        simple_identity(config)?;
+        Ok(Self {
+            configuration: Arc::new(config.clone()),
+            pool: Some(Arc::new(ConnectionPool::default())),
+        })
     }
 
     /// Close idle connections and prevent a lent connection being returned.
@@ -127,7 +137,18 @@ impl NameNodeClient {
     }
 
     pub async fn get_server_defaults(&self, operation: &mut Operation) -> Result<ServerDefaults> {
-        self.call(
+        require_plaintext(&self.configuration)?;
+        self.observe_server_defaults(operation).await
+    }
+
+    /// The explicit Check observes the offered NameNode link. Its owner must
+    /// evaluate minimum protection before admitting the candidate session.
+    pub async fn check_server_defaults(&self, operation: &mut Operation) -> Result<ServerDefaults> {
+        self.observe_server_defaults(operation).await
+    }
+
+    async fn observe_server_defaults(&self, operation: &mut Operation) -> Result<ServerDefaults> {
+        self.exchange(
             operation,
             "getServerDefaults",
             Vec::new(),
@@ -140,6 +161,17 @@ impl NameNodeClient {
     }
 
     async fn call<T>(
+        &self,
+        operation: &mut Operation,
+        method: &str,
+        request: Vec<u8>,
+        decode: impl FnOnce(&[u8], &Operation) -> Result<T>,
+    ) -> Result<T> {
+        require_plaintext(&self.configuration)?;
+        self.exchange(operation, method, request, decode).await
+    }
+
+    async fn exchange<T>(
         &self,
         operation: &mut Operation,
         method: &str,
@@ -182,7 +214,8 @@ impl NameNodeClient {
                 getrandom::fill(&mut client_id).map_err(|_| Failure::Io)?;
                 let outgoing = encode_call(Some(user), &client_id, CALL_ID, method, &request)?;
                 operation.check_wire_bytes(outgoing.len())?;
-                let (stream, peer) = connect(operation, addresses).await?;
+                let (stream, peer) =
+                    connect(operation, &addresses, self.pool.as_ref().map(|_| loan)).await?;
                 (
                     Connection {
                         stream,
@@ -215,6 +248,12 @@ impl NameNodeClient {
             Ok(result)
         }
         .await;
+        if let Err(error) = exchange
+            && !error.is_transport_failure()
+            && self.pool.is_some()
+        {
+            loan.set_route(DialRoute::Failed(error));
+        }
         match exchange {
             Err(error)
                 if error.is_transport_failure()
@@ -257,7 +296,20 @@ pub(crate) struct NameNodeLoan {
 struct LoanState {
     pool: Option<Arc<ConnectionPool>>,
     connection: Option<Connection>,
+    route: DialRoute,
     retired: bool,
+}
+
+enum DialRoute {
+    Unconnected { next: usize },
+    Pinned(SocketAddr),
+    Failed(Failure),
+}
+
+impl Default for DialRoute {
+    fn default() -> Self {
+        Self::Unconnected { next: 0 }
+    }
 }
 
 impl NameNodeLoan {
@@ -277,17 +329,19 @@ impl NameNodeLoan {
             if !Arc::ptr_eq(original, pool) {
                 return Err(Failure::InvalidRequest);
             }
-            let connection = loan.connection.take().ok_or_else(|| {
-                if pool.draining() {
-                    Failure::CredentialUnavailable
-                } else {
-                    Failure::Connect
+            if let Some(connection) = loan.connection.take() {
+                if !addresses.contains(&connection.peer) {
+                    return Err(Failure::Protocol);
                 }
-            })?;
-            if !addresses.contains(&connection.peer) {
-                return Err(Failure::Protocol);
+                return Ok(Some(connection));
             }
-            return Ok(Some(connection));
+            return if pool.draining() {
+                Err(Failure::CredentialUnavailable)
+            } else if let DialRoute::Failed(error) = loan.route {
+                Err(error)
+            } else {
+                Ok(None)
+            };
         }
         let mut idle = pool
             .state
@@ -297,10 +351,38 @@ impl NameNodeLoan {
             return Err(Failure::CredentialUnavailable);
         }
         loan.pool = Some(Arc::clone(pool));
-        Ok(idle
+        let connection = idle
             .idle
             .take()
-            .filter(|connection| addresses.contains(&connection.peer)))
+            .filter(|connection| addresses.contains(&connection.peer));
+        if let Some(connection) = &connection {
+            loan.route = DialRoute::Pinned(connection.peer);
+        }
+        Ok(connection)
+    }
+
+    fn dial_target(&self, addresses: &[SocketAddr]) -> Result<(SocketAddr, bool)> {
+        let mut loan = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match &mut loan.route {
+            DialRoute::Unconnected { next } => {
+                let address = addresses.get(*next).copied().ok_or(Failure::Connect)?;
+                *next = (*next + 1) % addresses.len();
+                Ok((address, true))
+            }
+            DialRoute::Pinned(peer) if addresses.contains(peer) => Ok((*peer, false)),
+            DialRoute::Pinned(_) => Err(Failure::Protocol),
+            DialRoute::Failed(error) => Err(*error),
+        }
+    }
+
+    fn set_route(&self, route: DialRoute) {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .route = route;
     }
 
     fn put(&self, connection: Connection) {
@@ -345,13 +427,26 @@ struct Connection {
 
 async fn connect(
     operation: &mut Operation,
-    addresses: Vec<SocketAddr>,
+    addresses: &[SocketAddr],
+    loan: Option<&NameNodeLoan>,
 ) -> Result<(TcpStream, SocketAddr)> {
     let mut last_failure = Failure::Connect;
-    for address in addresses {
+    for &address in addresses
+        .iter()
+        .take(operation.remaining_request_attempts() as usize)
+    {
+        let (address, try_alternative) = match loan {
+            Some(loan) => loan.dial_target(addresses)?,
+            None => (address, true),
+        };
         match operation.connect(address).await {
-            Ok(stream) => return Ok((stream, address)),
-            Err(error) if error.is_transport_failure() => last_failure = error,
+            Ok(stream) => {
+                if let Some(loan) = loan {
+                    loan.set_route(DialRoute::Pinned(address));
+                }
+                return Ok((stream, address));
+            }
+            Err(error) if try_alternative && error.is_transport_failure() => last_failure = error,
             Err(error) => return Err(error),
         }
     }
@@ -364,10 +459,14 @@ fn simple_identity(config: &HdfsConnectionConfigV2) -> Result<(&str, &Endpoint)>
     else {
         return Err(Failure::UnsupportedConfiguration);
     };
+    Ok((user_name, node.endpoint()))
+}
+
+fn require_plaintext(config: &HdfsConnectionConfigV2) -> Result<()> {
     if config.minimum_protection() != MinimumProtectionV2::FollowCluster {
         return Err(Failure::ProtectionInsufficient);
     }
-    Ok((user_name, node.endpoint()))
+    Ok(())
 }
 
 fn encode_call(

@@ -6,7 +6,7 @@ mod tests;
 
 use std::{ffi::OsString, sync::Arc};
 
-use prisena_hdfs_contract::{HdfsAbsolutePath, HdfsConnectionConfigV2};
+use prisena_hdfs_contract::{HdfsAbsolutePath, HdfsConnectionConfigV2, MinimumProtectionV2};
 use prisena_hdfs_nn::{
     ByteReservation, Failure, LocatedFile, NameNodeClient, Operation, OperationScope,
     ProtocolBudget, ProtocolBytes, ServerDefaults,
@@ -14,9 +14,9 @@ use prisena_hdfs_nn::{
 
 use crate::{
     AuthenticationMethod, Backend, BackendFuture, ByteAllowance, DirectoryBatch, EntryKind,
-    EntryObservation, EntryStat, IoContext, LimitAxis, ListContinuation, ListRequest,
-    MAX_DIRECTORY_ENTRIES, NegotiatedProtection, Protection, ReadRangeRequest, RemoteLocator,
-    RevisionWitness, StatKind, StatRequest, StorageFailure, UnsupportedSource,
+    EntryObservation, EntryStat, HdfsEntryFacts, IoContext, LimitAxis, ListContinuation,
+    ListRequest, MAX_DIRECTORY_ENTRIES, NegotiatedProtection, Protection, ReadRangeRequest,
+    RemoteLocator, RevisionWitness, StatKind, StatRequest, StorageFailure, UnsupportedSource,
 };
 
 const MAX_VISIBLE_HDFS_ENTRIES: usize = 5_000;
@@ -24,6 +24,7 @@ const MAX_VISIBLE_HDFS_ENTRIES: usize = 5_000;
 /// Construct with the admitted Connection Revision's validated configuration.
 pub struct HdfsBackend {
     namenode: NameNodeClient,
+    minimum_protection: MinimumProtectionV2,
 }
 
 impl HdfsBackend {
@@ -31,7 +32,32 @@ impl HdfsBackend {
         Ok(Self {
             namenode: NameNodeClient::for_storage_session(configuration)
                 .map_err(storage_failure)?,
+            minimum_protection: configuration.minimum_protection(),
         })
+    }
+
+    pub fn for_check(configuration: &HdfsConnectionConfigV2) -> Result<Self, StorageFailure> {
+        Ok(Self {
+            namenode: NameNodeClient::for_storage_check(configuration).map_err(storage_failure)?,
+            minimum_protection: configuration.minimum_protection(),
+        })
+    }
+
+    async fn check_connection(
+        &self,
+        io: IoContext,
+    ) -> Result<NegotiatedProtection, StorageFailure> {
+        let mut operation = protocol_operation(&io, 1);
+        self.namenode
+            .check_server_defaults(&mut operation)
+            .await
+            .map_err(storage_failure)?;
+        let observed = simple_protection(false);
+        if self.minimum_protection != MinimumProtectionV2::FollowCluster {
+            return Err(StorageFailure::ProtectionInsufficient(observed));
+        }
+        io.observe_protection(observed.clone());
+        Ok(observed)
     }
 
     async fn list_directory(
@@ -62,13 +88,14 @@ impl HdfsBackend {
             .map(|cursor| std::str::from_utf8(cursor.cursor()))
             .transpose()
             .map_err(|_| StorageFailure::Protocol)?;
-        let mut operation = protocol_operation(&io);
+        let mut operation = protocol_operation(&io, 1);
         let listing = self
             .namenode
             .get_listing_bounded(&mut operation, &path, after, inspect)
             .await
             .map_err(storage_failure)?;
-        directory.inspected += listing.entries.len();
+        let inspected_entries = listing.entries.len();
+        directory.inspected += inspected_entries;
         let more = listing.entries.len() > visible || listing.remaining_entries > 0;
         let mut entries = listing.entries;
         entries.truncate(visible);
@@ -84,10 +111,12 @@ impl HdfsBackend {
         };
         io.observe_protection(simple_protection(false));
         Ok(DirectoryBatch {
+            inspected_entries: inspected_entries as u32,
             entries: entries
                 .into_iter()
                 .map(|entry| EntryObservation {
                     kind: entry_kind(entry.kind),
+                    hdfs: Some(hdfs_facts(&entry)),
                     name: OsString::from(entry.name),
                 })
                 .collect(),
@@ -101,7 +130,14 @@ impl HdfsBackend {
         io: IoContext,
     ) -> Result<EntryStat, StorageFailure> {
         let path = absolute_path(&request.locator)?;
-        let mut operation = protocol_operation(&io);
+        let mut operation = protocol_operation(
+            &io,
+            if request.kind == StatKind::Entry {
+                1
+            } else {
+                3
+            },
+        );
         let value = match request.kind {
             StatKind::Entry => {
                 let entry = self
@@ -112,6 +148,7 @@ impl HdfsBackend {
                 EntryStat {
                     kind: entry_kind(entry.kind),
                     witness: None,
+                    hdfs: Some(hdfs_facts(&entry)),
                 }
             }
             StatKind::FileWitness => {
@@ -141,6 +178,7 @@ impl HdfsBackend {
                 EntryStat {
                     kind: EntryKind::File,
                     witness: Some(witness),
+                    hdfs: None,
                 }
             }
         };
@@ -181,7 +219,7 @@ impl HdfsBackend {
         if !matches!(request.file.witness, RevisionWitness::Hdfs(_)) {
             return Err(StorageFailure::PermissionDenied);
         }
-        let mut operation = protocol_operation(&io);
+        let mut operation = protocol_operation(&io, 3);
         let original = {
             let mut retained = io.hdfs_state().file.lock().await;
             io.checkpoint()?;
@@ -230,6 +268,10 @@ impl Backend for HdfsBackend {
         Box::pin(self.read(request, io))
     }
 
+    fn check(&self, io: IoContext) -> BackendFuture<'_, NegotiatedProtection> {
+        Box::pin(self.check_connection(io))
+    }
+
     fn drain(&self) {
         self.namenode.drain();
     }
@@ -276,6 +318,14 @@ fn entry_kind(kind: prisena_hdfs_nn::EntryKind) -> EntryKind {
         HdfsKind::File => EntryKind::File,
         HdfsKind::Unsupported(prisena_hdfs_nn::UnsupportedSource::Symlink) => EntryKind::Symlink,
         HdfsKind::Unsupported(_) | HdfsKind::UnavailablePath => EntryKind::Other,
+    }
+}
+
+fn hdfs_facts(entry: &prisena_hdfs_nn::Entry) -> HdfsEntryFacts {
+    HdfsEntryFacts {
+        file_id: entry.file_id,
+        length: entry.length,
+        modified_ms: entry.modified_ms,
     }
 }
 
@@ -370,8 +420,13 @@ impl HdfsFileWitness {
     }
 }
 
-fn protocol_operation(io: &IoContext) -> Operation {
-    Operation::for_storage(io.hdfs_state().protocol.clone(), io.deadline(), io.clone())
+fn protocol_operation(io: &IoContext, maximum_attempts: u32) -> Operation {
+    Operation::for_storage(
+        io.hdfs_state().protocol.clone(),
+        io.deadline(),
+        io.clone(),
+        maximum_attempts,
+    )
 }
 
 impl ProtocolBudget for IoContext {

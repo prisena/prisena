@@ -153,13 +153,44 @@ impl RangeSources {
         }))
     }
 
+    #[cfg(feature = "hdfs")]
+    pub(crate) fn drain_session(&self, key: &StorageSessionKey) {
+        if let Some(storage) = &self.storage {
+            storage.drain_session_key(key);
+        }
+    }
+
     pub(crate) fn fence(&mut self, key: &StorageSessionKey, cause: RemoteRangeFence) {
-        let reason = cause.reason();
+        self.fence_sources(|candidate| candidate == key, cause.reason());
+        if let Some(storage) = &self.storage {
+            match cause {
+                RemoteRangeFence::Revoked => storage.revoke_session_key(key),
+                RemoteRangeFence::TrustChanged => storage.invalidate_trust_for_key(key),
+            }
+        }
+    }
+
+    #[cfg(feature = "hdfs")]
+    pub(crate) fn revoke_connection(&mut self, connection: &str) {
+        self.fence_sources(
+            |key| key.connection_id == connection,
+            StorageFailure::Revoked,
+        );
+        if let Some(storage) = &self.storage {
+            storage.revoke_connection(connection);
+        }
+    }
+
+    fn fence_sources(
+        &mut self,
+        matches: impl Fn(&StorageSessionKey) -> bool,
+        reason: StorageFailure,
+    ) {
         self.sources.retain(|source| {
             let Some(identity) = source.upgrade() else {
                 return false;
             };
-            if identity.selection.session_key == *key {
+            if matches(&identity.selection.session_key) {
                 identity.fence.send_if_modified(|current| {
                     if current.is_some() {
                         return false;
@@ -170,12 +201,6 @@ impl RangeSources {
             }
             true
         });
-        if let Some(storage) = &self.storage {
-            match cause {
-                RemoteRangeFence::Revoked => storage.revoke_session_key(key),
-                RemoteRangeFence::TrustChanged => storage.invalidate_trust_for_key(key),
-            }
-        }
     }
 }
 

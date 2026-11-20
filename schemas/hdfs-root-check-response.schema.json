@@ -1,0 +1,152 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "HdfsAuthenticationMethod": {
+      "enum": [
+        "simple",
+        "kerberos"
+      ],
+      "type": "string"
+    },
+    "HdfsCheckFailure": {
+      "enum": [
+        "canceled",
+        "deadline",
+        "endpointUnavailable",
+        "permissionDenied",
+        "authenticationMethod",
+        "unauthorized",
+        "notFound",
+        "notDirectory",
+        "checkRateLimit",
+        "limit",
+        "protectionInsufficient",
+        "unsupported",
+        "settingsChanged",
+        "protocol",
+        "unavailable"
+      ],
+      "type": "string"
+    },
+    "HdfsCheckOutcome": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "verified"
+              ],
+              "type": "string"
+            },
+            "protection": {
+              "$ref": "#/definitions/HdfsProtectionFacts"
+            }
+          },
+          "required": [
+            "kind",
+            "protection"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "refused"
+              ],
+              "type": "string"
+            },
+            "protection": {
+              "$ref": "#/definitions/HdfsProtectionFacts"
+            },
+            "reason": {
+              "$ref": "#/definitions/HdfsCheckFailure"
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "HdfsDataCipher": {
+      "enum": [
+        "tripleDes",
+        "aesCtr"
+      ],
+      "type": "string"
+    },
+    "HdfsLinkProtection": {
+      "enum": [
+        "none",
+        "authentication",
+        "integrity",
+        "privacy"
+      ],
+      "type": "string"
+    },
+    "HdfsProtectionFacts": {
+      "additionalProperties": false,
+      "properties": {
+        "authentication": {
+          "$ref": "#/definitions/HdfsAuthenticationMethod"
+        },
+        "dataNode": {
+          "$ref": "#/definitions/HdfsLinkProtection"
+        },
+        "dataNodeCipher": {
+          "$ref": "#/definitions/HdfsDataCipher"
+        },
+        "nameNode": {
+          "$ref": "#/definitions/HdfsLinkProtection"
+        },
+        "servicePrincipal": {
+          "type": "string"
+        },
+        "ticketEncryptionType": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "authentication",
+        "nameNode"
+      ],
+      "type": "object"
+    }
+  },
+  "properties": {
+    "absolutePath": {
+      "type": "string"
+    },
+    "connectionId": {
+      "type": "string"
+    },
+    "connectionRevision": {
+      "type": "string"
+    },
+    "mountId": {
+      "type": "string"
+    },
+    "outcome": {
+      "$ref": "#/definitions/HdfsCheckOutcome"
+    }
+  },
+  "required": [
+    "absolutePath",
+    "connectionId",
+    "connectionRevision",
+    "mountId",
+    "outcome"
+  ],
+  "title": "HdfsRootCheckResponse",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

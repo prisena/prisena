@@ -7,13 +7,13 @@ import { fileURLToPath } from "node:url";
 const launcher = fileURLToPath(new URL("../scripts/selected-tauri.ts", import.meta.url));
 const root = fileURLToPath(new URL("..", import.meta.url));
 
-test.each(["dev", "build"])("the %s command forwards the optional loopback Host feature", (command) => {
+test.each(["dev", "build"])("the %s command derives Host features from the build selection", (command) => {
   const directory = mkdtempSync(join(tmpdir(), "prisena-tauri-feature-"));
   try {
     writeFileSync(join(directory, "bun"), "#!/bin/sh\nprintf '%s\\n' \"$@\"\n", { mode: 0o755 });
     for (const [profile, features] of [
       ["default", []],
-      ["loopback-development", ["--features", "development-loopback"]],
+      ["loopback-development", ["--features", "remote-sources,development-loopback"]],
     ] as const) {
       const result = Bun.spawnSync([process.execPath, "run", launcher, command, "--config", "native config.json"], {
         cwd: root,

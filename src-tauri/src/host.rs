@@ -497,6 +497,116 @@ impl SelectedHostState {
         Ok(PickWorkspaceRootResponse::OpenedWindow { window_id, root })
     }
 
+    #[cfg(prisena_remote_sources)]
+    pub(crate) fn process(&self) -> &ProcessWorkbenchRuntime {
+        &self.inner.process
+    }
+
+    #[cfg(prisena_remote_sources)]
+    pub(crate) fn bind_hdfs_workspace<R: Runtime>(
+        &self,
+        window: &WebviewWindow<R>,
+        mount: prisena_core::workspace_root::HdfsWorkspaceMount,
+    ) -> Result<prisena_core::workspace_root::WorkspaceRootSummary, String> {
+        let workbench = self.source_workbench(window)?;
+        let (summary, previous) = {
+            let mut windows = self
+                .inner
+                .windows
+                .lock()
+                .map_err(|_| "selectedWorkspaceOwnerUnavailable".to_owned())?;
+            if !windows
+                .workbenches
+                .get(window.label())
+                .is_some_and(|owner| Arc::ptr_eq(owner, &workbench))
+            {
+                return Err("selectedWorkspaceOwnerUnavailable".to_owned());
+            }
+            let previous = workbench.workspace().current().map_err(command_error)?;
+            let summary = workbench
+                .workspace()
+                .bind_hdfs(mount)
+                .map_err(command_error)?;
+            windows
+                .workspace_paths
+                .retain(|_, owner| owner != window.label());
+            (summary, previous)
+        };
+        if let Some(previous) = previous
+            && let Some(browser) = workbench.existing_storage_browser()
+        {
+            browser.remove_root(&previous.root_id);
+        }
+        Ok(summary)
+    }
+
+    #[cfg(prisena_remote_sources)]
+    pub(crate) fn reconcile_hdfs_settings(
+        &self,
+        previous: &prisena_core::application_settings::SettingsSnapshot,
+        current: &prisena_core::application_settings::SettingsSnapshot,
+    ) {
+        use prisena_core::workspace_root::{HdfsConnectionBinding, HdfsWorkspaceMount};
+
+        let workbenches: Vec<_> = self
+            .inner
+            .windows
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .workbenches
+            .values()
+            .cloned()
+            .collect();
+        for workbench in workbenches {
+            let workspace = workbench.workspace();
+            let Ok(Some(root)) = workspace.current() else {
+                continue;
+            };
+            let Ok(Some(old)) = workspace.hdfs_source(&root.root_id) else {
+                continue;
+            };
+            match HdfsWorkspaceMount::select(current, &old.mount_id) {
+                Ok(next) => {
+                    let source_changed =
+                        next.connection.key != old.connection.key || next.path != old.path;
+                    if (source_changed
+                        || next.display_name != old.display_name
+                        || next.connection.display_name != old.connection.display_name)
+                        && workspace.rebind_hdfs(&root.root_id, &old, next).is_ok()
+                        && source_changed
+                        && let Some(browser) = workbench.existing_storage_browser()
+                    {
+                        browser.invalidate_hdfs_root(&root.root_id);
+                    }
+                }
+                Err(_) => {
+                    if workspace.remove(&root.root_id).unwrap_or(false)
+                        && let Some(browser) = workbench.existing_storage_browser()
+                    {
+                        browser.remove_root(&root.root_id);
+                    }
+                }
+            }
+        }
+        for record in previous.connections() {
+            let Ok(old) = HdfsConnectionBinding::select(previous, &record.connection_id) else {
+                continue;
+            };
+            match HdfsConnectionBinding::select(current, &record.connection_id) {
+                Ok(next) if old.key != next.key => {
+                    let _ = self.inner.process.drain_remote_storage_session(&old.key);
+                }
+                Err(_) => {
+                    let _ = self
+                        .inner
+                        .process
+                        .revoke_remote_storage_connection(&record.connection_id);
+                }
+                Ok(_) => {}
+            }
+        }
+    }
+
     fn next_window_label(&self) -> Result<String, String> {
         let sequence = self
             .inner
@@ -1240,7 +1350,24 @@ async fn observe_browser<R: Runtime>(
                 let deadline = browser.acquisition_timeout();
                 let source_browser = browser.clone();
                 let source_document = document.clone();
+                #[cfg(prisena_remote_sources)]
+                let process = Arc::clone(&state.inner.process);
                 let prepare = tauri::async_runtime::spawn(async move {
+                    #[cfg(prisena_remote_sources)]
+                    if workbench
+                        .workspace()
+                        .hdfs_source(&root)
+                        .ok()
+                        .flatten()
+                        .is_some()
+                    {
+                        let storage = process
+                            .storage_access()
+                            .map_err(|_| browser_unavailable(BrowserErrorCode::UnknownCause))?;
+                        return source_browser
+                            .prepare_hdfs_source(workbench, source_document, root, &permit, storage)
+                            .await;
+                    }
                     source_browser
                         .prepare_local_source(
                             workbench,
@@ -1911,6 +2038,14 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
         #[cfg(prisena_remote_sources)]
         application_settings_runtime::connections::recover_connection_registry,
         #[cfg(prisena_remote_sources)]
+        application_settings_runtime::connections::hdfs::open_hdfs_mounted_root,
+        #[cfg(prisena_remote_sources)]
+        application_settings_runtime::connections::hdfs::check_hdfs_connection,
+        #[cfg(prisena_remote_sources)]
+        application_settings_runtime::connections::hdfs::check_hdfs_mounted_root,
+        #[cfg(prisena_remote_sources)]
+        application_settings_runtime::connections::hdfs::cancel_hdfs_check,
+        #[cfg(prisena_remote_sources)]
         application_settings_runtime::connections::portable::export_connection_settings,
         #[cfg(prisena_remote_sources)]
         application_settings_runtime::connections::portable::import_connection_settings,
@@ -1981,6 +2116,12 @@ pub fn run() {
         .on_menu_event(|app, event| dispatch_menu(app, event.id().as_ref()))
         .on_page_load(|webview, payload| {
             if payload.event() == tauri::webview::PageLoadEvent::Started {
+                #[cfg(prisena_remote_sources)]
+                if let Some(settings) =
+                    webview.try_state::<application_settings_runtime::ApplicationSettingsState>()
+                {
+                    settings.hdfs_checks.retire_window(webview.label());
+                }
                 let state = webview.state::<SelectedHostState>();
                 if let Ok(workbench) = state.workbench(webview.label()) {
                     workbench.retire_browser_document();
@@ -1994,6 +2135,12 @@ pub fn run() {
             editor_windows::observe_window_event(app, &directory, window.label(), event);
             crate::query_menu::observe_window_event(app, window.label(), event);
             if matches!(event, tauri::WindowEvent::Destroyed) {
+                #[cfg(prisena_remote_sources)]
+                if let Some(settings) =
+                    app.try_state::<application_settings_runtime::ApplicationSettingsState>()
+                {
+                    settings.hdfs_checks.retire_window(window.label());
+                }
                 crate::performance_capture::retire_owner(window.label());
                 crate::performance_capture::refresh_gates();
                 if !editor_windows::is_editor_window_label(window.label()) {

@@ -9,6 +9,11 @@ use serde::{Deserialize, Serialize};
 use crate::application_settings::TransportSecurity;
 use crate::{SelectedHostError, SelectedHostErrorCode};
 
+#[cfg(feature = "hdfs")]
+mod hdfs;
+#[cfg(feature = "hdfs")]
+pub use hdfs::{HdfsConnectionBinding, HdfsWorkspaceMount};
+
 macro_rules! count_browser_io {
     ($op:ident) => {
         #[cfg(feature = "storage-browser-measurements")]
@@ -103,6 +108,8 @@ pub enum RemoteRootTransport {
     /// FTPS (TLS only) with the Connection's natively confirmed, pinned
     /// end-entity certificate (WP11b).
     FtpsPinnedCertificate,
+    /// HDFS SIMPLE without transport protection.
+    HdfsSimple,
     /// HDFS mutual GSSAPI with the configured enctype-20 privacy policy.
     HdfsGssapiPrivacy,
 }
@@ -179,9 +186,28 @@ struct RootBinding {
     recognizer: Arc<dyn BoundWorkspaceFormatRecognizer>,
 }
 
+enum SelectedRootSource {
+    Local(Arc<RootBinding>),
+    #[cfg(feature = "hdfs")]
+    Hdfs(Arc<HdfsWorkspaceMount>),
+}
+
 struct RootRecord {
-    source: Arc<RootBinding>,
+    source: SelectedRootSource,
     summary: WorkspaceRootSummary,
+}
+
+impl RootRecord {
+    fn local_source(&self) -> Result<&RootBinding, SelectedHostError> {
+        match &self.source {
+            SelectedRootSource::Local(source) => Ok(source),
+            #[cfg(feature = "hdfs")]
+            SelectedRootSource::Hdfs(_) => Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidAuthority,
+                "local-workspace-root",
+            )),
+        }
+    }
 }
 
 pub struct SelectedWorkspaceRegistry {
@@ -283,21 +309,13 @@ impl SelectedWorkspaceRegistry {
     ) -> Result<WorkspaceRootSummary, SelectedHostError> {
         let summary = WorkspaceRootSummary {
             kind: WorkspaceRootKind::LocalDirectory,
-            root_id: format!(
-                "root-{}",
-                NEXT_ROOT_ID
-                    .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
-                    .map_err(|_| SelectedHostError::new(
-                        SelectedHostErrorCode::CapacityExceeded,
-                        "workspace-root-id"
-                    ))?
-            ),
+            root_id: next_root_id()?,
             display_name: prepared.display_name,
             display_path: prepared.display_path,
             remote: None,
         };
         let record = RootRecord {
-            source: Arc::new(prepared.source),
+            source: SelectedRootSource::Local(Arc::new(prepared.source)),
             summary: summary.clone(),
         };
         let previous = {
@@ -325,10 +343,11 @@ impl SelectedWorkspaceRegistry {
             .ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-root")
             })?;
+        let local = root.local_source()?;
         Ok(BrowserRootSource {
-            handle: Arc::clone(&root.source.handle),
-            volume: root.source.volume,
-            recognizer: Arc::clone(&root.source.recognizer),
+            handle: Arc::clone(&local.handle),
+            volume: local.volume,
+            recognizer: Arc::clone(&local.recognizer),
         })
     }
 
@@ -363,7 +382,7 @@ impl SelectedWorkspaceRegistry {
             .ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-root")
             })?;
-        let path = root.source.path.clone();
+        let path = root.local_source()?.path.clone();
         drop(state);
         check(&path)?;
         // A discovery refresh changes entries/generation, not this root-path
@@ -402,6 +421,15 @@ impl SelectedWorkspaceRegistry {
             Ok(None)
         }
     }
+}
+
+fn next_root_id() -> Result<String, SelectedHostError> {
+    let id = NEXT_ROOT_ID
+        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+        .map_err(|_| {
+            SelectedHostError::new(SelectedHostErrorCode::CapacityExceeded, "workspace-root-id")
+        })?;
+    Ok(format!("root-{id}"))
 }
 
 fn lock<T>(value: &Mutex<T>) -> Result<MutexGuard<'_, T>, SelectedHostError> {

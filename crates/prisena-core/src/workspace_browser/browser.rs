@@ -525,9 +525,13 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         )
     }
     pub fn remove_root(&mut self, window: OwnerId, root: &BrowserRootId) {
+        self.remove_root_for(window, root, StopReason::OwnerReleased);
+    }
+
+    pub fn remove_root_for(&mut self, window: OwnerId, root: &BrowserRootId, reason: StopReason) {
         for i in 0..self.leases.len() {
             if self.leases[i].owner.window == window && self.leases[i].root == *root {
-                self.release_at(i, StopReason::OwnerReleased);
+                self.release_at(i, reason);
             }
         }
         self.roots

@@ -201,11 +201,13 @@ async fn loopback_lists_and_reads_exact_ranges_from_the_same_witness() {
         [
             EntryObservation {
                 name: "child".into(),
-                kind: EntryKind::Directory
+                kind: EntryKind::Directory,
+                hdfs: None,
             },
             EntryObservation {
                 name: "source".into(),
-                kind: EntryKind::File
+                kind: EntryKind::File,
+                hdfs: None,
             },
         ],
     );
@@ -353,6 +355,7 @@ fn directory_stat() -> EntryStat {
     EntryStat {
         kind: EntryKind::Directory,
         witness: None,
+        hdfs: None,
     }
 }
 

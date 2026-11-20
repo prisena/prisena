@@ -12,6 +12,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Restore directory browsing and Connection and Mounted Root Checks for SIMPLE
+  HDFS in the remote development build. Show observed protection and mark
+  unencrypted links.
+
 - Add the HDFS Storage Access backend with NameNode connection reuse,
   complete file witnesses and bounded cross-block reads.
 

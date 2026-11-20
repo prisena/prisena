@@ -1013,7 +1013,19 @@ export type FormatPayloadKind = ("json" | "binary");
  */
 export type FtpsModeV1 = ("explicit" | "implicit");
 export type GenerationOutputDispositionV1 = ("notPublished" | "published" | "unknown");
+export type HdfsAuthenticationMethod = ("simple" | "kerberos");
+export type HdfsCheckFailure = ("canceled" | "deadline" | "endpointUnavailable" | "permissionDenied" | "authenticationMethod" | "unauthorized" | "notFound" | "notDirectory" | "checkRateLimit" | "limit" | "protectionInsufficient" | "unsupported" | "settingsChanged" | "protocol" | "unavailable");
+export type HdfsCheckOutcome = ({
+    readonly kind: "verified";
+    readonly protection: HdfsProtectionFacts;
+} | {
+    readonly kind: "refused";
+    readonly protection?: HdfsProtectionFacts;
+    readonly reason: HdfsCheckFailure;
+});
 export type HdfsConnectionSettings = (HdfsConnectionSettingsV1 | HdfsConnectionSettingsV2);
+export type HdfsDataCipher = ("tripleDes" | "aesCtr");
+export type HdfsLinkProtection = ("none" | "authentication" | "integrity" | "privacy");
 /**
  * The native application's latest status of the saved WebView frame policy. This is a runtime observation, never a stored preference or proof of a particular callback or display refresh rate.
  *
@@ -1736,7 +1748,7 @@ export type RemoteRootFileOpen = ({
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "RemoteRootTransport".
  */
-export type RemoteRootTransport = (("httpsSystemTrust" | "httpCleartext") | "sshPinnedHostKey" | "ftpsPinnedCertificate" | "hdfsGssapiPrivacy");
+export type RemoteRootTransport = (("httpsSystemTrust" | "httpCleartext") | "sshPinnedHostKey" | "ftpsPinnedCertificate" | "hdfsSimple" | "hdfsGssapiPrivacy");
 /**
  * One line of the segment. Byte order in the segment: `head`, `planPhase` × 4, `operator` × …, `observation` × …, `summary` × …, `end`. Struct variants only: schemars renders internally tagged newtype variants as `allOf`, which a closed object cannot express.
  *
@@ -2080,6 +2092,10 @@ export interface WireRoots {
     readonly FormatJobResultEnvelope: FormatJobResultEnvelope;
     readonly FormatJobResultRequest: FormatJobResultRequest;
     readonly FormatQueryRequest: FormatQueryRequest;
+    readonly HdfsConnectionCheckRequest: HdfsConnectionCheckRequest;
+    readonly HdfsConnectionCheckResponse: HdfsConnectionCheckResponse;
+    readonly HdfsRootCheckRequest: HdfsRootCheckRequest;
+    readonly HdfsRootCheckResponse: HdfsRootCheckResponse;
     readonly LocalOpenSourceCancelRequest: LocalOpenSourceCancelRequest;
     readonly LocalOpenSourceCancelResponse: LocalOpenSourceCancelResponse;
     readonly LocalOpenSourceRequest: LocalOpenSourceRequest;
@@ -3611,6 +3627,16 @@ export interface GenerationWorkerBindingV1 {
     readonly processEpoch: string;
     readonly workerGroupId: string;
 }
+export interface HdfsConnectionCheckRequest {
+    readonly checkId: string;
+    readonly connectionId: string;
+    readonly connectionRevision: string;
+}
+export interface HdfsConnectionCheckResponse {
+    readonly connectionId: string;
+    readonly connectionRevision: string;
+    readonly outcome: HdfsCheckOutcome;
+}
 export interface HdfsConnectionSettingsV1 {
     readonly clientPrincipal: string;
     /**
@@ -3662,6 +3688,27 @@ export interface HdfsConnectionSettingsV2 {
 }
 export interface HdfsMountedRootSettingsV1 {
     readonly absolutePath: string;
+}
+export interface HdfsProtectionFacts {
+    readonly authentication: HdfsAuthenticationMethod;
+    readonly dataNode?: HdfsLinkProtection;
+    readonly dataNodeCipher?: HdfsDataCipher;
+    readonly nameNode: HdfsLinkProtection;
+    readonly servicePrincipal?: string;
+    readonly ticketEncryptionType?: number;
+}
+export interface HdfsRootCheckRequest {
+    readonly absolutePath: string;
+    readonly checkId: string;
+    readonly connectionRevision: string;
+    readonly mountId: string;
+}
+export interface HdfsRootCheckResponse {
+    readonly absolutePath: string;
+    readonly connectionId: string;
+    readonly connectionRevision: string;
+    readonly mountId: string;
+    readonly outcome: HdfsCheckOutcome;
 }
 export interface HostSessionAttachment {
     readonly sessionHandle: string;

@@ -1098,6 +1098,24 @@ impl ProcessWorkbenchRuntime {
         lock(&self.range_sources)?.storage()
     }
 
+    #[cfg(feature = "hdfs")]
+    pub fn drain_remote_storage_session(
+        &self,
+        key: &prisena_storage_access::StorageSessionKey,
+    ) -> Result<(), SelectedHostError> {
+        lock(&self.range_sources)?.drain_session(key);
+        Ok(())
+    }
+
+    #[cfg(feature = "hdfs")]
+    pub fn revoke_remote_storage_connection(
+        &self,
+        connection: &str,
+    ) -> Result<(), SelectedHostError> {
+        lock(&self.range_sources)?.revoke_connection(connection);
+        Ok(())
+    }
+
     pub fn fence_remote_range_session(
         &self,
         key: &prisena_storage_access::StorageSessionKey,

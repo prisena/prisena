@@ -73,7 +73,7 @@ async fn wp8_memory_child() {
         loop {
             let observed = {
                 let state = h.browser.state.lock().unwrap();
-                let Engine::Local(browser) = state.engine.as_ref().unwrap();
+                let browser = state.engine.as_ref().unwrap().local();
                 let feed = h.feed.lock().unwrap();
                 browser
                     .view(&h.document.0, feed.view.as_ref().unwrap())
@@ -93,7 +93,7 @@ async fn wp8_memory_child() {
     let peak = heap::peak();
     let calls = io::finish();
     let state = h.browser.state.lock().unwrap();
-    let Engine::Local(browser) = state.engine.as_ref().unwrap();
+    let browser = state.engine.as_ref().unwrap().local();
     let policy = browser.scheduler.policy();
     assert!(browser.stats().resident <= policy.projection.resident.count);
     assert!((peak - baseline) as u64 <= policy.scheduler.per_root.bytes);

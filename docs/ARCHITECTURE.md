@@ -1188,10 +1188,9 @@ Jobs. The loopback development selection fixes the picked file's parent
 directory by descriptor and reads the selected name through the access
 layer. The first observation checks the picked file's device and inode
 against a descriptor held from the picker. An explicit Open Latest
-observes the current file at that name. The Storage Browser Driver
-integrations follow.
-The Storage Browser on `main` runs the Local Driver and the settings parser
-preserves saved Connections.
+observes the current file at that name. The default Storage Browser uses the
+Local Driver. The remote development selection adds the SIMPLE HDFS Driver
+and Connection and Mounted Root Checks.
 
 On 2026-11-19 the owner decided to target stock
 HDFS clusters, to build one storage access layer before any remote protocol
@@ -1694,7 +1693,36 @@ V2 record requires a portable format version that can represent it.
 
 ## Storage Browser
 
-HD-10's separate Host file-preparation API uses a fresh original
+### SIMPLE HDFS on the remote development selection
+
+Selecting a saved HDFS Mount binds the owning Window's Root to its exact
+Connection Revision, anonymous Binding and literal path. The HDFS Engine uses
+the same observation contract and wire as the Local Engine. It registers a
+`NoCredential` Root with explicit and manual-only calibration. A Slice observes
+one directory and checks its HDFS File ID before listing. The Storage Access
+operation borrows the Connection's session and freezes the listing envelope
+with the earlier of its deadline and the Slice's own deadline. A cursor stays
+inside that operation. The traversal inspects at most 10,000 entries and
+projects at most 5,000.
+
+The Driver takes one dispatch ticket per `list` or `stat` attempt. The
+Storage Access backend makes at most one physical attempt per call and returns
+its actual logical requests, attempts, sign-ins and source bytes. The Driver
+records them in `WorkCost`. A transient connection loss can be retried with
+another ticket under the original envelope and Slice. Once connected, any
+redial in that operation uses the same numeric NameNode peer. Clean operations
+return the connection to the session for later directory expansions.
+
+A durable Connection Revision change retires the old observation and rebinds
+the Root. An in-flight NameNode call can finish before the original deadline
+while its Storage Session drains. Old observations cannot publish against the
+rebound Root. Deletion revokes the Connection's sessions. The Check path and
+protection outcomes are documented in [HDFS Connections](HDFS_CONNECTIONS.md#check-and-browse-hdfs).
+
+### Observation contract and earlier implementations
+
+On the paused remote branch, HD-10's separate Host file-preparation API uses a
+fresh original
 Connection/Binding operation for one `getLocatedFileInfo(false)` observation.
 The NN leaf retains the paid, correlated logical response; the engine-free
 file-observation leaf borrows caller-paid scratch and exposes only complete

@@ -1,6 +1,7 @@
 //! The Host's engine-free interface for bounded remote storage operations.
 
 mod budget;
+mod check;
 mod contract;
 mod session;
 
@@ -29,6 +30,7 @@ pub use budget::{
     PROCESS_RANGE_BUFFER_BYTES, QUERY_ENVELOPE, RangeBytes, RangeReply, SIGN_IN_WINDOW,
     SIGN_INS_PER_CONNECTION, SignInPermit,
 };
+pub use check::SessionCheck;
 pub use contract::*;
 
 const IO_THREADS: usize = 2;
@@ -105,6 +107,7 @@ impl StorageAccess {
             envelope,
             caller_deadline,
             self.idle_timeout,
+            false,
         )?)
     }
 
@@ -123,6 +126,10 @@ impl StorageAccess {
         self.sessions.drain(session);
     }
 
+    pub fn drain_session_key(&self, key: &StorageSessionKey) {
+        self.sessions.drain_key(key);
+    }
+
     pub fn revoke_session(&self, session: StorageSessionHandle) {
         self.sessions.close(session, StorageFailure::Revoked);
     }
@@ -134,6 +141,12 @@ impl StorageAccess {
     /// Retire every instance of this exact key, including draining instances.
     pub fn revoke_session_key(&self, key: &StorageSessionKey) {
         self.sessions.close_key(key, StorageFailure::Revoked);
+    }
+
+    /// Revoke a deleted Connection's sessions, including earlier revisions.
+    #[cfg(feature = "hdfs")]
+    pub fn revoke_connection(&self, connection: &str) {
+        self.sessions.revoke_connection(connection);
     }
 
     pub fn invalidate_trust_for_key(&self, key: &StorageSessionKey) {

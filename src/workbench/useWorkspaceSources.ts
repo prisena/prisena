@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { createOpenRequestId, inspectorApi } from "../api";
+import { connectConnectionRegistryChanges, openHdfsMountedRoot } from "../api/connections";
 import { subscribeNativeBrowserRoot } from "../api/nativeInspectorApi";
+import { BUILD_REMOTE_SOURCES } from "../buildSelection";
 import {
   enabledPluginPerformanceContext,
   observePluginPerformance,
@@ -281,18 +283,46 @@ export function useWorkspaceSources({
     }
   }, [dispatch]);
 
+  const openMountedWorkspaceRoot = useCallback(async (mountId: string, expectedDocumentRevision: number) => {
+    if (!BUILD_REMOTE_SOURCES || !dispatch({ type: "workspace-root/selection-started" })) return false;
+    nativeRootSyncSequenceRef.current += 1;
+    try {
+      const root = await openHdfsMountedRoot(mountId, expectedDocumentRevision);
+      dispatch({ type: "workspace-root/added", root });
+      void synchronizeWindowWorkspaceRoot();
+      return true;
+    } catch (error) {
+      const message = errorMessage(error);
+      dispatch({ type: "workspace-root/selection-failed", error: message === "staleSettingsDocumentRevision"
+        ? t("connections.staleSettingsDocument") : message });
+      return false;
+    }
+  }, [dispatch, synchronizeWindowWorkspaceRoot, t]);
+
   useEffect(() => {
     let admitted = true;
+    let disconnectRegistry: (() => void) | undefined;
     const disconnectBrowser = subscribeNativeBrowserRoot(() => {
       if (admitted) void synchronizeWindowWorkspaceRoot();
     });
+    if (BUILD_REMOTE_SOURCES) {
+      void connectConnectionRegistryChanges(() => {
+        if (admitted && workspaceRef.current.workspaceRoot?.root.remote !== undefined) {
+          void synchronizeWindowWorkspaceRoot();
+        }
+      }).then((dispose) => {
+        if (admitted) disconnectRegistry = dispose;
+        else dispose();
+      }).catch(() => {});
+    }
     void synchronizeWindowWorkspaceRoot();
     return () => {
       admitted = false;
       nativeRootSyncSequenceRef.current += 1;
       disconnectBrowser();
+      disconnectRegistry?.();
     };
-  }, [synchronizeWindowWorkspaceRoot]);
+  }, [synchronizeWindowWorkspaceRoot, workspaceRef]);
 
   const removeWorkspaceRoot = useCallback(async (rootId: string) => {
     nativeRootSyncSequenceRef.current += 1;
@@ -698,6 +728,7 @@ export function useWorkspaceSources({
 
   return {
     pickWorkspaceRoot,
+    openMountedWorkspaceRoot,
     cancelCurrentOpenAttempt,
     removeWorkspaceRoot,
     activateBrowserSelection,
