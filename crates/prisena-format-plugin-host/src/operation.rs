@@ -937,6 +937,26 @@ impl WorkerConnection {
         }
     }
 
+    fn deliver_range_descriptor(
+        &self,
+        ticket: &str,
+        socket: &StdUnixStream,
+    ) -> Result<(), WorkerConnectionError> {
+        if !self.is_live() {
+            return Err(WorkerConnectionError::WorkerLost);
+        }
+        let descriptors = self
+            .inner
+            .descriptors
+            .lock()
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
+        let lane = descriptors
+            .as_ref()
+            .ok_or(WorkerConnectionError::FailedPrecondition)?;
+        crate::descriptor_lane::send(lane, ticket, std::os::fd::AsFd::as_fd(socket))
+            .map_err(|_| WorkerConnectionError::ControlTimeout)
+    }
+
     pub fn prepare_job(
         &self,
         request: HostJobRequest,
@@ -1341,7 +1361,7 @@ impl WorkerConnection {
             },
             job_id,
             view,
-            released: false,
+            released: AtomicBool::new(false),
         })
     }
 

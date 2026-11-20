@@ -16,7 +16,7 @@ cd "$repository_root"
 # the inverted dependency path that reaches it.
 engines='^(datafusion|datafusion[-_].*|arrow|arrow[-_].*|parquet)$'
 # The HDFS contract leaf only decodes saved settings on main.
-host_packages='prisena|prisena-core|prisena-model|prisena-hdfs-contract|prisena-format-plugin-contract|prisena-format-plugin-host|prisena-worker-diagnostics'
+host_packages='prisena|prisena-core|prisena-model|prisena-hdfs-contract|prisena-format-plugin-contract|prisena-format-plugin-host|prisena-storage-access|prisena-worker-diagnostics'
 schema_packages="$host_packages|prisena-schemas|prisena-plugin-[a-z0-9-]+-wire"
 targets=(aarch64-apple-darwin x86_64-apple-darwin)
 
