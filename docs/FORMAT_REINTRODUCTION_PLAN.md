@@ -362,8 +362,9 @@ Clippy and the Arrow Avro source inventory check passed.
 
 ## ORC SDK defaults
 
-ORC binds the local source and its owning Session through the SDK and uses
-the common retention estimate, result constructors and generated release.
+[PR #1137](https://github.com/prisena/prisena/pull/1137) binds ORC's local
+source and its owning Session through the SDK and uses the common
+retention estimate, result constructors and generated release.
 Open reports its measured capture through the Open scope and supplies the
 existing checked capture, policy and format-specific refusals.
 
@@ -382,6 +383,36 @@ Measured across handwritten production code in `lib.rs`, `rows.rs`,
 `document.rs` and `stream_detail.rs`, the adapter goes from 2,770 physical
 lines to 2,675. Direct `JobExecutionContext` calls go from 20 to 9 including
 clones, and from 18 to 6 without clones.
+
+Both SDK feature modes passed 199 tests at `c9db44ea2`. A new regression
+requires admission before the descriptor read and again before delivering
+its bytes. The ORC leaf and adapter passed 40 and 27 tests. The ORC-only
+Host runs passed 67 without Query and 68 with Query.
+
+Real recordings at `e2b1ae55c` and `c9db44ea2` matched 42 of 43 ORC files
+byte for byte. The normal Query evidence kept its 9,146-byte length and
+changed only durations and timestamps. The Avro regression matched 20 of
+21 files with timing differences in one same-length evidence segment.
+CSV matched eight of ten files. The normal Query timing changed the
+evidence from 15,733 to 15,726 bytes and changed its derived count.
+
+The paired `orc-development.json` Worker had SHA-256
+`5552831180b7f33ee7ceb978085aa030a75386838a1996f0cabd22c7f2474c70`.
+The CLI opened the fixture, projected its schema, previewed two rows and
+returned count 4. The paired corrupt Open and out-of-scope Stream probes
+kept their classifications. Avro and CSV passed their paired CLI flows
+and confined probes. ORC Session source refusals now originate at the
+SDK binding. The prior drain and projection classifications may carry
+fixed Developer Detail, and the failure-cause gate passed with those
+two obsolete discard entries removed.
+
+The independent ORC source verifier checked 60 published files, 18
+patches and four added files. All 26 locked reader tests and both strict
+source and harness Clippy commands passed. The frontend build, 2,544
+Bun tests, plugin and frontend selection, Host graph and wire gates passed.
+`bun run default-worker:check --plugin orc` used the full matrix because
+the SDK changed. All 39 Worker selections and warnings-denied Clippy
+checks passed at `c9db44ea2`, with 6,034 tests across 72 test processes.
 
 ## Avro SDK defaults
 
