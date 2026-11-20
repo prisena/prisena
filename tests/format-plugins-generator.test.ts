@@ -307,7 +307,7 @@ test("the generated Host test registry permits target-gated drivers and recorder
   try {
     repository.write("plugins/formats/csv-probe/native/host_tests/recording.rs", "pub(super) fn record() {}\n");
     repository.write(entry, `
-use crate::host_query_tests::plugin_test_support::Driver;
+use crate::host_query_tests::plugin_test_support::{Driver, RecordingEntry};
 
 #[cfg(supported_test_target)]
 mod recording;
@@ -324,9 +324,9 @@ pub(crate) fn driver() -> Option<Driver> {
     { None }
 }
 
-pub(crate) fn recorder() -> Option<fn()> {
+pub(crate) fn recorder() -> Option<RecordingEntry> {
     #[cfg(supported_test_target)]
-    { Some(recording::record) }
+    { Some(RecordingEntry { run: recording::record, exclusive: false }) }
     #[cfg(not(supported_test_target))]
     { None }
 }
@@ -338,6 +338,10 @@ mod host_query_tests {
     pub(crate) mod plugin_test_support {
         #[derive(Debug, PartialEq)]
         pub(crate) struct Driver(pub(crate) u8);
+        pub(crate) struct RecordingEntry {
+            pub(crate) run: fn(),
+            pub(crate) exclusive: bool,
+        }
     }
 }
 #[path = "host_tests.generated.rs"]
@@ -353,8 +357,9 @@ fn main() {
     );
     let recorder = plugin_host_tests::recorder("csv-probe");
     assert_eq!(recorder.is_some(), cfg!(supported_test_target));
-    if let Some(record) = recorder {
-        record();
+    if let Some(entry) = recorder {
+        assert!(!entry.exclusive);
+        (entry.run)();
     }
 }
 `);

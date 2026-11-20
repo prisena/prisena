@@ -16,11 +16,16 @@ pub(crate) use super::operation_conformance::{
     CaseContext, ConformanceCheck, ConformanceException, Driver, FixtureRequest, ResolvedJson,
     case, claim, outline, page, read,
 };
-pub(crate) use super::record_document_payloads;
 #[cfg(feature = "query")]
 pub(crate) use super::run_evidence_segment;
-#[cfg(all(target_os = "macos", feature = "plugin-csv"))]
+#[cfg(any(
+    feature = "plugin-parquet",
+    all(target_os = "macos", feature = "plugin-csv")
+))]
 pub(crate) use super::spawned_worker::one_spawned_worker_at_a_time;
 pub(crate) use super::{
     HostedPlugin, RECORDED_MODIFIED_MILLIS, demo_fixture, failure_code, fixture, rows,
 };
+#[cfg(feature = "plugin-parquet")]
+pub(crate) use super::{OutcomeStatements, failed_job_event, open_in};
+pub(crate) use super::{RecordingEntry, record_document_payloads};
