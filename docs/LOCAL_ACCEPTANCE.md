@@ -143,6 +143,11 @@ paired in-process Host and Parquet Worker compare Open, Preview, Page
 detail, Page bytes and SQL against the local oracle. Append, rewrite and
 delete exercise the source witness and retention of read evidence.
 
+The 2026-11-20 run at `5878ae7cb` used Docker Engine 29.3.1 on ARM64.
+Fixture startup and oracle verification passed. Each of the three ignored
+Rust cases passed. The container exited with status 0 and the final Docker
+queries found no `simple` fixture containers or volumes.
+
 The controller also supports `up --profile simple`, `verify`, `mutate` and
 `down` for native smoke. The fixture guide gives the exact image, endpoints
 and commands. Paired native App qualification is tracked separately in
