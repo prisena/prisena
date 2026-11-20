@@ -243,10 +243,12 @@ impl<'job> LiveReadScope<'job> {
         source: &LocalSource,
         range: Range<u64>,
     ) -> Result<Bytes, AdapterFailure> {
-        self.context.authorize_read_attempt()?;
-        let bytes = source.read_range(range)?;
-        self.admit_completion()?;
-        Ok(bytes)
+        read_gated_range(
+            source,
+            range,
+            || self.context.authorize_read_attempt(),
+            || self.admit_completion(),
+        )
     }
 
     /// Admit the completion of a source delivery or a format-owned read.
@@ -334,6 +336,18 @@ impl<'job> LiveReadScope<'job> {
         validate_revision()?;
         self.context.check_cancelled()
     }
+}
+
+fn read_gated_range(
+    source: &LocalSource,
+    range: Range<u64>,
+    attempt: impl FnOnce() -> Result<(), AdapterFailure>,
+    completion: impl FnOnce() -> Result<(), AdapterFailure>,
+) -> Result<Bytes, AdapterFailure> {
+    attempt()?;
+    let bytes = source.read_range(range)?;
+    completion()?;
+    Ok(bytes)
 }
 
 fn read_batch_window(
