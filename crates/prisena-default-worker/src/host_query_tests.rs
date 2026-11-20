@@ -1021,7 +1021,7 @@ fn browser_mock_not_kept_query() -> String {
 /// The two other statements of a recording, each Run for a Capture Outcome
 /// the recorded statement's two Runs cannot show (`RecordedQuery::partial`
 /// and `not_kept`).
-struct OutcomeStatements {
+pub(crate) struct OutcomeStatements {
     /// Fails part way through its execution.
     partial: &'static str,
     /// Exceeds the smallest per-Run metrics budget at `partitions` target
@@ -1054,20 +1054,13 @@ struct OutcomeStatements {
 /// cargo test -p prisena-default-worker --lib --no-default-features \
 ///   --features plugin-duckdb,query,test-support record_browser_mock_payloads -- --ignored
 /// ```
-#[cfg(any(
-    feature = "plugin-parquet",
-    feature = "plugin-csv",
-    feature = "plugin-orc",
-    feature = "plugin-avro",
-    feature = "plugin-delta",
-    feature = "plugin-hudi",
-    feature = "plugin-iceberg",
-    feature = "plugin-paimon",
-    all(feature = "plugin-duckdb", target_os = "macos")
-))]
 #[test]
 #[ignore = "writes test-data/mock; run explicitly to re-record the Browser Mock fixtures"]
 fn record_browser_mock_payloads() {
+    assert!(
+        !crate::plugin_factories::COMPILED.is_empty(),
+        "select at least one plugin for Browser Mock recording"
+    );
     #[cfg(feature = "plugin-parquet")]
     if std::env::var("PRISENA_RECORD_FAILED_OPEN_ONLY").as_deref() == Ok("1") {
         spawned_worker::record_failed_open();
@@ -1464,15 +1457,11 @@ ORDER BY c."id";
             }
         },
     );
-    #[cfg(feature = "plugin-csv")]
-    record_document_payloads(
-        "csv",
-        "csv.open.v1",
-        "csv-standard-v1.csv",
-        "SELECT * FROM data LIMIT 100",
-        None,
-        |_| {},
-    );
+    for plugin in crate::plugin_factories::COMPILED {
+        if let Some(record) = crate::plugin_host_tests::recorder(plugin.manifest.id) {
+            record();
+        }
+    }
 }
 
 /// The modification time every recorded copy carries: 2026-08-08T03:35:04.240Z.
@@ -1485,7 +1474,7 @@ const RECORDED_ROWS_LINKS: usize = 4;
 /// A bounded crawl of one document plugin's Session through the Host API:
 /// every operation it records is written once, as the Worker returned it,
 /// and named in `index.json`.
-struct DocumentRecorder<'a> {
+pub(crate) struct DocumentRecorder<'a> {
     hosted: &'a HostedPlugin,
     session: String,
     directory: PathBuf,
@@ -1756,7 +1745,7 @@ impl DocumentRecorder<'_> {
 /// of each of the `outcomes` statements, each exactly as the Worker returned
 /// it, plus an `index.json` naming them. The Browser Mock replays them
 /// through the same decoders as native results.
-fn record_document_payloads(
+pub(crate) fn record_document_payloads(
     plugin_id: &str,
     open_operation: &str,
     source: &str,

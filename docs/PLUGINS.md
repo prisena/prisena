@@ -2438,8 +2438,15 @@ the `bun test` preload serve them (under `/__prisena-mock/`);
 ([Building Prisena](BUILD.md#browser-mock-recordings)). A plugin
 without a recording opens nothing in the Browser Mock. The Worker crate's
 ignored `record_browser_mock_payloads` test re-records them from a copy under
-`/tmp/prisena-browser-mock/`, so no checkout path enters a fixture; a new
-plugin adds one `record_document_payloads` call there:
+`/tmp/prisena-browser-mock/`, which gives the fixture a checkout-independent
+source path.
+
+A plugin owns its custom recording in `native/host_tests/recording.rs`.
+Its `native/host_tests/mod.rs` exposes `recorder() -> Option<fn()>`, with
+`None` for a target where that recorder cannot run. Run
+`bun run format-plugins:write` after adding or removing the entry. The
+generated Host test registry dispatches the compiled plugin's recorder.
+CSV uses this entry and the shared `record_document_payloads` helper.
 
 ```sh
 cargo test --locked -p prisena-default-worker --lib --no-default-features \
