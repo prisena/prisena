@@ -33,7 +33,7 @@ pub fn bind_local_file_session<S>(
         source,
         subject,
         binding,
-        |_| Ok(()),
+        |_, _| Ok(()),
     )
     .map(|(session, ())| session)
 }
@@ -46,7 +46,7 @@ pub(crate) fn with_local_file_session<S, T>(
     source: Option<&AdapterSourceAuthority>,
     subject: &str,
     binding: impl FnOnce(&S) -> (&str, &LocalSource),
-    prepare: impl FnOnce(&LocalSource) -> Result<T, AdapterFailure>,
+    prepare: impl FnOnce(&S, &LocalSource) -> Result<T, AdapterFailure>,
 ) -> Result<(Arc<S>, T), AdapterFailure> {
     let session = store.owned(session_id, window_id, subject)?;
     let source = source.ok_or_else(|| AdapterFailure::new("sourceUnavailable", subject))?;
@@ -57,7 +57,7 @@ pub(crate) fn with_local_file_session<S, T>(
         return Err(AdapterFailure::new("sessionSourceMismatch", subject));
     }
     local.ensure_unchanged()?;
-    let prepared = prepare(local)?;
+    let prepared = prepare(&session, local)?;
     Ok((session, prepared))
 }
 
@@ -106,6 +106,14 @@ impl<'job> OpenScope<'job> {
         self.context.check_cancelled()?;
         self.context.report_progress("capture", 0, None);
         Ok(())
+    }
+
+    /// Report source setup and begin a capture whose reader checks its grant.
+    pub fn begin_checked_capture(&self, source_started: Instant) -> Result<(), AdapterFailure> {
+        self.context
+            .report_timing(WorkerTimingStage::OpenSource, source_started.elapsed());
+        self.context.report_progress("capture", 0, None);
+        self.context.authorize_read_attempt()
     }
 
     /// Report a measured stage only after it completes successfully.
@@ -236,7 +244,7 @@ impl<'job> LiveReadScope<'job> {
         offset: u64,
         limit: u64,
         source: &LocalSource,
-        decode_failure: impl FnOnce(ArrowError) -> AdapterFailure,
+        decode_failure: impl FnMut(ArrowError) -> AdapterFailure,
     ) -> Result<Vec<RecordBatch>, AdapterFailure> {
         read_batch_window(
             reader,
@@ -246,6 +254,36 @@ impl<'job> LiveReadScope<'job> {
             source,
             decode_failure,
         )
+    }
+
+    /// Stream a checked reader's rows to a bounded consumer. Recheck grant
+    /// admission before each batch, and keep a live source failure ahead of
+    /// a decoder error. Unrequested batches remain with the reader.
+    pub fn read_checked_window<'a>(
+        &'a self,
+        mut reader: impl RecordBatchReader + 'a,
+        offset: u64,
+        limit: u64,
+        source: &'a LocalSource,
+        mut decode_failure: impl FnMut(ArrowError) -> AdapterFailure + 'a,
+    ) -> impl Iterator<Item = Result<RecordBatch, AdapterFailure>> + 'a {
+        let batches = std::iter::from_fn(move || {
+            if let Err(failure) = self.context.authorize_read_attempt() {
+                return Some(Err(failure));
+            }
+            reader.next().map(|batch| {
+                batch.map_err(|cause| {
+                    self.source_failure(source)
+                        .unwrap_or_else(|| decode_failure(cause))
+                })
+            })
+        });
+        batch_window(batches, offset, limit)
+    }
+
+    /// A Revision or live grant failure takes precedence over a decoder cause.
+    pub fn source_failure(&self, source: &LocalSource) -> Option<AdapterFailure> {
+        checked_read_failure(source, self.context)
     }
 
     /// Read and frame one window, admitting completion and rechecking the
@@ -258,7 +296,7 @@ impl<'job> LiveReadScope<'job> {
         mut window: RowsWindow<'_>,
         payload_limit_bytes: u64,
         source: &LocalSource,
-        decode_failure: impl FnOnce(ArrowError) -> AdapterFailure,
+        decode_failure: impl FnMut(ArrowError) -> AdapterFailure,
     ) -> Result<AdapterResult, AdapterFailure> {
         let limit = window.total.map_or(window.limit, |total| {
             window.offset = window.offset.min(total);
@@ -281,39 +319,70 @@ impl<'job> LiveReadScope<'job> {
 
 fn read_batch_window(
     mut reader: impl RecordBatchReader,
-    mut skip: u64,
-    mut remaining: u64,
+    offset: u64,
+    limit: u64,
     mut checkpoint: impl FnMut() -> Result<(), AdapterFailure>,
     source: &LocalSource,
-    decode_failure: impl FnOnce(ArrowError) -> AdapterFailure,
+    mut decode_failure: impl FnMut(ArrowError) -> AdapterFailure,
 ) -> Result<Vec<RecordBatch>, AdapterFailure> {
-    let mut batches = Vec::new();
-    while remaining > 0 {
-        checkpoint()?;
-        let Some(batch) = reader.next() else {
-            break;
-        };
-        checkpoint()?;
-        let batch = match batch {
-            Ok(batch) => batch,
-            Err(cause) => {
-                return Err(source
+    let batches = std::iter::from_fn(|| {
+        if let Err(failure) = checkpoint() {
+            return Some(Err(failure));
+        }
+        let batch = reader.next()?;
+        Some(checkpoint().and_then(|()| {
+            batch.map_err(|cause| {
+                source
                     .ensure_unchanged()
                     .err()
-                    .unwrap_or_else(|| decode_failure(cause)));
+                    .unwrap_or_else(|| decode_failure(cause))
+            })
+        }))
+    });
+    batch_window(batches, offset, limit).collect()
+}
+
+fn batch_window(
+    mut reader: impl Iterator<Item = Result<RecordBatch, AdapterFailure>>,
+    mut skip: u64,
+    mut remaining: u64,
+) -> impl Iterator<Item = Result<RecordBatch, AdapterFailure>> {
+    std::iter::from_fn(move || {
+        while remaining > 0 {
+            let batch = match reader.next() {
+                Some(Ok(batch)) => batch,
+                Some(Err(failure)) => {
+                    remaining = 0;
+                    return Some(Err(failure));
+                }
+                None => {
+                    remaining = 0;
+                    return None;
+                }
+            };
+            let rows = batch.num_rows() as u64;
+            if skip >= rows {
+                skip -= rows;
+                continue;
             }
-        };
-        let rows = batch.num_rows() as u64;
-        if skip >= rows {
-            skip -= rows;
-            continue;
+            let take = (rows - skip).min(remaining);
+            let batch = batch.slice(skip as usize, take as usize);
+            remaining -= take;
+            skip = 0;
+            return Some(Ok(batch));
         }
-        let take = (rows - skip).min(remaining);
-        batches.push(batch.slice(skip as usize, take as usize));
-        remaining -= take;
-        skip = 0;
-    }
-    Ok(batches)
+        None
+    })
+}
+
+pub(crate) fn checked_read_failure(
+    source: &LocalSource,
+    context: &JobExecutionContext,
+) -> Option<AdapterFailure> {
+    source
+        .ensure_unchanged()
+        .err()
+        .or_else(|| context.authorize_read_attempt().err())
 }
 
 #[cfg(test)]

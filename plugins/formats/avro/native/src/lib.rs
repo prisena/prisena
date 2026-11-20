@@ -6,23 +6,20 @@ use std::time::{Duration, Instant};
 
 use datafusion::arrow::datatypes::SchemaRef;
 use prisena_avro::{AvroInspection, AvroOpenBudget};
-use prisena_format_plugin_contract::grpc_wire::OwnerReference;
 use prisena_format_plugin_contract::{OperationDiagnosticV1, OperationFailureStage};
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, RetainedProjectionRequest,
 };
-use prisena_model::document::DocumentOverviewV1;
 use prisena_plugin_sdk::adapter::{QueryTable, QueryTableRequest, WorkerTimingStage};
 use prisena_plugin_sdk::document_support::{
-    bounded_utf8, encode_document_page, encode_open_document, encode_outline_children,
+    bounded_utf8, encode_open_document, encode_outline_children, local_file_overview, page_result,
     query_columns,
 };
 use prisena_plugin_sdk::local_source::LocalSource;
-use prisena_plugin_sdk::operation_scope::OpenScope;
-use prisena_plugin_sdk::plugin::PluginSessions;
+use prisena_plugin_sdk::operation_scope::{OpenScope, bind_local_file_session};
 use prisena_plugin_sdk::plugin_support::{decode, source_access_failure};
 use prisena_plugin_sdk::session_admission::SessionAdmission;
-use prisena_plugin_sdk::session_store::SessionStore;
+use prisena_plugin_sdk::session_store::{SessionStore, estimate_retained_session};
 use serde::Deserialize;
 
 use declaration::AvroFunctions;
@@ -49,6 +46,7 @@ const DEADLINE: &str = "avro-checkpoint-deadline";
 pub(crate) struct AvroAdapter {
     sessions: SessionStore<AvroSession>,
 }
+declaration::impl_session_store!(AvroAdapter);
 
 struct AvroSession {
     source_reference: String,
@@ -95,15 +93,6 @@ struct BlocksRequest {
     outline: bool,
 }
 
-fn result(private_result: Vec<u8>) -> AdapterResult {
-    AdapterResult {
-        private_result: private_result.into(),
-        published_session_id: None,
-        query_run: None,
-        generation_result: None,
-    }
-}
-
 #[track_caller]
 fn format_failure(message: &str, subject: &'static str) -> AdapterFailure {
     match message {
@@ -143,6 +132,10 @@ fn read_checkpoint(context: &JobExecutionContext) -> Result<(), String> {
 }
 
 impl AvroSession {
+    fn binding(&self) -> (&str, &LocalSource) {
+        (&self.source_reference, &self.source)
+    }
+
     fn retained_bytes(&self) -> u64 {
         let schema = match &self.row_schema {
             Ok(schema) => {
@@ -156,13 +149,13 @@ impl AvroSession {
             }
             Err(message) => message.capacity() as u64,
         };
-        std::mem::size_of::<Self>() as u64
-            + self.inspection.retained_bytes()
-            + 4 * std::mem::size_of::<usize>() as u64
-            + self.source.retained_bytes()
-            - std::mem::size_of::<LocalSource>() as u64
-            + self.source_reference.capacity() as u64
-            + schema
+        estimate_retained_session::<Self>([
+            self.inspection.retained_bytes(),
+            4 * std::mem::size_of::<usize>() as u64,
+            self.source.retained_bytes() - std::mem::size_of::<LocalSource>() as u64,
+            self.source_reference.capacity() as u64,
+            schema,
+        ])
     }
 
     fn schema(&self) -> Result<SchemaRef, AdapterFailure> {
@@ -194,13 +187,14 @@ impl AvroAdapter {
         owner: Option<&str>,
         source: Option<&prisena_format_worker_runtime::AdapterSourceAuthority>,
     ) -> Result<Arc<AvroSession>, AdapterFailure> {
-        let session = self.sessions.owned(id, owner, "avro")?;
-        let source = source.ok_or_else(|| AdapterFailure::new("sourceUnavailable", "avro"))?;
-        if source.is_remote() || source.source_reference() != session.source_reference {
-            return Err(AdapterFailure::new("sessionSourceMismatch", "avro"));
-        }
-        session.source.ensure_unchanged()?;
-        Ok(session)
+        bind_local_file_session(
+            &self.sessions,
+            id,
+            owner,
+            source,
+            "avro",
+            AvroSession::binding,
+        )
     }
 
     fn session_for_job(&self, job: &AdapterJob) -> Result<Arc<AvroSession>, AdapterFailure> {
@@ -254,28 +248,27 @@ impl AvroFunctions for AvroAdapter {
         let deadline = Instant::now()
             .checked_add(Duration::from_secs(job.read_policy.open_deadline_seconds))
             .ok_or_else(|| AdapterFailure::new("invalidReadPolicy", "deadline"))?;
-        context.report_timing(WorkerTimingStage::OpenSource, source_started.elapsed());
-        context.report_progress("capture", 0, None);
-        context.authorize_read_attempt()?;
-        let read_started = Instant::now();
-        let inspection = prisena_avro::inspect(
-            &mut local.reader(),
-            local.stamp().bytes,
-            &budget,
-            &mut || {
-                read_checkpoint(&context)?;
-                if Instant::now() >= deadline {
-                    Err(DEADLINE.into())
-                } else {
-                    Ok(())
-                }
-            },
-        );
-        local.ensure_unchanged()?;
-        context.authorize_read_attempt()?;
-        let inspection = inspection.map_err(|message| format_failure(&message, "metadata"))?;
-        context.admit_read_completion()?;
-        context.report_timing(WorkerTimingStage::OpenRead, read_started.elapsed());
+        open.begin_checked_capture(source_started)?;
+        let inspection = open.measure(WorkerTimingStage::OpenRead, Instant::now(), || {
+            let captured = prisena_avro::inspect(
+                &mut local.reader(),
+                local.stamp().bytes,
+                &budget,
+                &mut || {
+                    read_checkpoint(&context)?;
+                    if Instant::now() >= deadline {
+                        Err(DEADLINE.into())
+                    } else {
+                        Ok(())
+                    }
+                },
+            );
+            local.ensure_unchanged()?;
+            context.authorize_read_attempt()?;
+            let inspection = captured.map_err(|message| format_failure(&message, "metadata"))?;
+            context.admit_read_completion()?;
+            Ok(inspection)
+        })?;
         let document_started = Instant::now();
         let row_schema = prisena_avro::arrow_schema(&inspection);
         context.check_cancelled()?;
@@ -286,27 +279,15 @@ impl AvroFunctions for AvroAdapter {
                 prisena_model::document::MAX_TEXT_BYTES,
             ));
         }
-        let overview = DocumentOverviewV1 {
-            session_id: open.session_id().to_owned(),
-            source_name: local
-                .path()
-                .file_name()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "Avro file".into()),
-            source_path: local.path().display().to_string(),
-            source_revision: local.source_revision(),
-            file_size: Some(local.stamp().bytes),
-            modified_at: Some(
-                chrono::DateTime::<chrono::Utc>::from(local.modified())
-                    .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-            ),
-            query_columns: row_schema
+        let overview = local_file_overview(
+            open.session_id(),
+            &local,
+            Some("Avro file"),
+            warnings,
+            row_schema
                 .as_ref()
                 .map_or_else(|_| Vec::new(), |schema| query_columns(schema)),
-            query_tables: Vec::new(),
-            query_catalog: None,
-            warnings,
-        };
+        );
         let (session, retained, private_result) =
             open.measure(WorkerTimingStage::OpenDocument, document_started, || {
                 let session = AvroSession {
@@ -354,7 +335,7 @@ impl AvroFunctions for AvroAdapter {
                 document::schema_json(&session, own.json_offset)?
             }
         };
-        Ok(result(encode_document_page(page)?))
+        page_result(page)
     }
 
     fn blocks(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure> {
@@ -365,7 +346,7 @@ impl AvroFunctions for AvroAdapter {
                 return Err(AdapterFailure::new("invalidRequest", "avro-blocks"));
             }
             let (nodes, more) = document::block_outline(&session, own.offset)?;
-            Ok(result(encode_outline_children(nodes, more)?))
+            encode_outline_children(nodes, more).map(AdapterResult::payload)
         } else {
             let page = match own.block {
                 Some(ordinal) => {
@@ -376,7 +357,7 @@ impl AvroFunctions for AvroAdapter {
                 }
                 None => document::blocks(&session, own.offset)?,
             };
-            Ok(result(encode_document_page(page)?))
+            page_result(page)
         }
     }
 
@@ -400,14 +381,5 @@ impl AvroFunctions for AvroAdapter {
         request: QueryTableRequest<'_>,
     ) -> Result<QueryTable, AdapterFailure> {
         query::bind(self, session_id, request)
-    }
-}
-
-impl PluginSessions for AvroAdapter {
-    fn release_session(&self, session_id: &str) {
-        self.sessions.release_session(session_id);
-    }
-    fn release_owner(&self, owner: &OwnerReference) {
-        self.sessions.release_owner(owner);
     }
 }
