@@ -738,7 +738,8 @@ All 2,543 Bun tests passed, and the frontend build confirmed that
 
 ## E3a single-file SDK defaults
 
-CSV uses the ordinary single-file binding for Preview and Query, a bounded
+[PR #1135](https://github.com/prisena/prisena/pull/1135) applies the ordinary
+single-file binding to CSV Preview and Query, with a bounded
 batch window with a final Revision fence, the DataFusion file provider
 and local Query guard, validated Document results, a retained-byte estimate,
 and generated Session release. Its leaf owns the validated inference scan
@@ -750,11 +751,12 @@ from 1,046 physical lines to 597. Direct `JobExecutionContext` method calls
 go from two to zero. The retained estimate still uses the previous CSV
 allowances and multiplier.
 
-Two recordings from compiled Worker tests compared all ten CSV Browser Mock
-files. Nine were byte-identical, including Open, Schema, Rows and both
-Query Runs. Only elapsed durations and timestamps in the executed plan,
-observations and summaries differed in the other Query evidence file.
-Both evidence byte counts were identical in this pair.
+Real recordings from `952dbf01c` and `a6823d3e1` compared all ten CSV
+Browser Mock files. Eight were byte-identical, including Open, Schema, Rows
+and both Query Runs. The executed plan, observations and summaries in the
+normal Query evidence differed only in elapsed durations and timestamps.
+That segment went from 15,733 to 15,726 bytes. Its envelope changed only
+in the derived byte count.
 
 | Failure | CSV Origin before | Origin after |
 | --- | --- | --- |
@@ -776,6 +778,25 @@ the end. Query setup and its guard share the same checked descriptor. Each
 physical file scan gets a fresh DataFusion source and independent metrics.
 An SDK test runs two scans over the same table, observes them separately,
 and verifies their projected rows and row counts.
+
+On macOS arm64 at `a6823d3e1`, the CSV-only Host suites passed 77 tests
+without Query and 79 with Query. Both SDK feature modes passed 197 unit
+tests each, plus eight CSV leaf tests and ten adapter unit tests. Both
+`confined_csv_` probes passed against a Worker built with
+`build-configs/csv-development.json`, SHA-256
+`ae232fe53a43d5c9c010ea87e310bd322b3ac6b09062867aab1bdf2998103967`.
+The CLI round-trip returned the same Open, Schema and Preview and a Query
+count of 2. A Preview at offset 500 returned an empty window at offset 2.
+A self-join returned count 2. The duplicate Header, non-UTF-8 BOM, invalid
+Open budget, unknown table and cast execution refusals kept their codes,
+subjects and diagnostic text from the baseline.
+
+The generated declaration, Host graph, frontend selection, wire, build
+and failure-cause gates passed. The Bun suite passed 2,544 tests.
+`bun run default-worker:check --plugin csv` selected the full matrix for
+the shared SDK change. All 39 Worker selections and warnings-denied Clippy
+checks passed. The matrix ran 6,032 tests across 72 test processes in
+2,431 seconds with the stage's existing Cargo target.
 
 ## O2 Query Failure Origin verification
 
