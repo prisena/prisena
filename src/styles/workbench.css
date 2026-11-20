@@ -91,7 +91,16 @@
 .connections-sidebar__route-header > button:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover-neutral); }
 .connections-sidebar__header-actions .workbench-icon,
 .connections-sidebar__route-header > button > .workbench-icon { width: 15px; height: 15px; font-size: 15px; }
+@container connections-pane (max-width: 190px) {
+  .connections-sidebar__header { gap: 4px; padding-inline: 6px; }
+  .connections-sidebar__header-actions > button { width: 21px; }
+}
 .connections-sidebar__body { min-width: 0; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: var(--border-strong) transparent; scrollbar-width: thin; }
+.workbench-primary-activity__content.is-connections { container: connections-height / size; }
+@container connections-height (max-height: 112px) {
+  .connections-sidebar { display: block; overflow-y: auto; overscroll-behavior: contain; }
+  .connections-sidebar__body { overflow: visible; }
+}
 .connections-sidebar__footer { min-width: 0; min-height: 25px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px; color: var(--text-faint); border-top: 1px solid var(--border-tool); font-size: 11px; }
 .connections-sidebar__state { min-height: 180px; display: grid; place-content: center; justify-items: center; gap: 7px; padding: 18px; color: var(--text-muted); text-align: center; }
 .connections-sidebar__state > .workbench-icon { width: 26px; height: 26px; color: var(--text-faint); }
@@ -100,7 +109,7 @@
 .connections-sidebar__state > button { min-height: 27px; padding: 0 9px; color: var(--accent-fg); background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: var(--radius-control); font-size: 11px; font-weight: 650; }
 .connections-sidebar__state.is-error { color: var(--status-danger-fg); }
 .connections-sidebar__list { display: grid; padding: 4px; }
-.connections-sidebar__connection-row { width: 100%; min-width: 0; min-height: 62px; display: grid; grid-template-columns: 24px minmax(0, 1fr) auto 16px; align-items: center; gap: 7px; padding: 7px 6px; color: var(--text-secondary); background: transparent; border-radius: var(--radius-control); text-align: left; }
+.connections-sidebar__connection-row { width: 100%; min-width: 0; min-height: 62px; display: grid; grid-template-columns: 24px minmax(0, 1fr) 16px; align-items: center; gap: 7px; padding: 7px 6px; color: var(--text-secondary); background: transparent; border-radius: var(--radius-control); text-align: left; }
 .connections-sidebar__connection-row:hover { background: var(--surface-hover-neutral); }
 .connections-sidebar__connection-icon { width: 23px; height: 23px; display: grid; place-items: center; color: var(--accent-fg); background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: var(--radius-control); }
 .connections-sidebar__connection-icon .workbench-icon { width: 14px; height: 14px; }
@@ -119,6 +128,7 @@
 .connections-sidebar__route-header { min-width: 0; height: 34px; display: grid; grid-template-columns: 25px minmax(0, 1fr); align-items: center; gap: 5px; margin: -2px 0 1px; }
 .connections-sidebar__route-header h3 { margin: 0; overflow: hidden; color: var(--text-primary); font-size: 12px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
 .connections-sidebar__route-header.has-actions { grid-template-columns: 25px minmax(0, 1fr) 25px; }
+.connections-sidebar__inset-heading { margin: 4px 8px 0; }
 .connections-sidebar__more { flex: 0 0 25px; width: 25px; height: 25px; display: grid; place-items: center; padding: 0; color: var(--text-muted); background: transparent; border: 0; border-radius: var(--radius-control); }
 .connections-sidebar__more:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover-neutral); }
 .connections-sidebar__more .workbench-icon { width: 15px; height: 15px; font-size: 15px; }
@@ -178,12 +188,13 @@
 .connections-sidebar__section-heading > div { min-width: 0; display: grid; gap: 2px; }
 .connections-sidebar__section-heading > button { flex: 0 0 auto; white-space: nowrap; }
 .connections-sidebar__section-heading strong { color: var(--text-primary); font-size: 11px; }
+.connections-sidebar__mounted-heading { flex-wrap: wrap; }
 .connections-sidebar__section-heading span { color: var(--text-faint); font-size: 11px; line-height: 1.35; letter-spacing: normal; }
 .connections-sidebar__empty-copy { margin: 0; color: var(--text-faint); font-size: 11px; }
 .connections-sidebar__mount { min-width: 0; display: grid; gap: 6px; padding: 8px; background: var(--surface-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-control); }
 .connections-sidebar__mount > header { min-width: 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
 .connections-sidebar__mount > header > div { min-width: 0; display: grid; gap: 3px; }
-.connections-sidebar__mount strong { color: var(--text-primary); font-size: 11px; }
+.connections-sidebar__mount strong { color: var(--text-primary); font-size: 11px; overflow-wrap: anywhere; }
 .connections-sidebar__mount code { min-width: 0; overflow: hidden; color: var(--text-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .connections-sidebar__mount > header > span { padding: 1px 4px; color: var(--status-warning-fg); background: var(--status-warning-soft); border: 1px solid var(--status-warning-border); border-radius: var(--radius-control); font-size: 11px; font-weight: 760; }
 .connections-sidebar__mount > p { margin: 0; color: var(--status-success-fg, var(--text-secondary)); font-size: 11px; }

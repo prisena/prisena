@@ -21,10 +21,15 @@ fn main() {
         .get("developerDetail")
         .and_then(serde_json::Value::as_bool)
         == Some(true);
-    let loopback = selection
+    let remote_sources = selection
         .get("remoteSources")
         .and_then(serde_json::Value::as_bool)
-        == Some(true)
+        == Some(true);
+    println!("cargo:rustc-check-cfg=cfg(prisena_remote_sources)");
+    if remote_sources {
+        println!("cargo:rustc-cfg=prisena_remote_sources");
+    }
+    let loopback = remote_sources
         && selection["plugins"]
             .as_array()
             .is_some_and(|plugins| plugins.iter().any(|id| id == "parquet"));

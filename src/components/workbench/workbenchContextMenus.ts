@@ -19,7 +19,7 @@ import {
   type ContextMenuEntry,
 } from "../overlays/contextMenuModel";
 import type { WorkbenchActivity } from "./ActivityBar";
-import { BUILD_GENERATOR, BUILD_QUERY } from "../../buildSelection";
+import { BUILD_GENERATOR, BUILD_QUERY, BUILD_REMOTE_SOURCES } from "../../buildSelection";
 import { runTabCloseScope, runTabCloseTargets, type RunTabCloseSelection } from "../../workbench/runTabActions";
 import { runTabsKeptDescription } from "../run/runTabMenuPresentation";
 
@@ -339,6 +339,7 @@ export interface ActivityBarContextMenuInput {
 
 const ACTIVITIES: ReadonlyArray<{ readonly id: WorkbenchActivity; readonly label: MessageKey }> = [
   { id: "explorer", label: "shell.explorerActivity" },
+  ...(BUILD_REMOTE_SOURCES ? [{ id: "connections", label: "connections.ariaLabel" } as const] : []),
   { id: "generator", label: "shell.generatorActivity" },
 ];
 

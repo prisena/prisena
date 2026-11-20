@@ -5,8 +5,9 @@
 
 pub mod application_preferences;
 pub mod application_settings;
+pub mod connection_registry;
 mod ftps_settings;
-mod hdfs_settings;
+pub mod hdfs_settings;
 mod host;
 /// Every Tauri command and event payload (ADR-0155 decision 6).
 pub mod host_api;

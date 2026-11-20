@@ -7,7 +7,8 @@
 //! optimistic-concurrency and atomic current-mirror commit boundary. A V1
 //! document migrates through its legacy versions to V8 on read. Non-secret
 //! configuration survives while legacy credentials are retired; V8 is written
-//! at the next explicit commit. V7 added the SFTP access/root variants and the
+//! at the next explicit commit unless it contains HDFS V2, which requires V9.
+//! V7 added the SFTP access/root variants and the
 //! local-only SFTP host-key trust record (WP10b); V8 adds the FTPS variants
 //! and the local-only FTPS certificate trust record (WP11b). An older document
 //! cannot carry what a later version added and is read unchanged.
@@ -21,7 +22,9 @@ use crate::application_preferences::{
 use crate::ftps_settings::{
     FtpsCertificateTrustV1, FtpsConnectionSettingsV1, FtpsMountedRootSettingsV1,
 };
-use crate::hdfs_settings::{HdfsConnectionSettingsV1, HdfsMountedRootSettingsV1};
+use crate::hdfs_settings::{
+    HdfsConnectionSettings, HdfsConnectionSettingsV2, HdfsMountedRootSettingsV1,
+};
 use crate::sftp_settings::{
     SftpConnectionSettingsV1, SftpHostKeyTrustV1, SftpMountedRootSettingsV1,
 };
@@ -37,13 +40,19 @@ use std::os::unix::fs::DirBuilderExt;
 use std::path::Path;
 use url::Url;
 
+mod portable;
+pub use portable::{PORTABLE_SETTINGS_MAX_BYTES, PortableSettingsError};
+#[cfg(test)]
+mod connection_tests;
+
 const PRIMARY_FILE_NAME: &str = "application-settings.json";
 const BACKUP_FILE_NAME: &str = "application-settings.backup.json";
 const LOCK_FILE_NAME: &str = "application-settings.lock";
 const UNREADABLE_FILE_PREFIX: &str = "application-settings.unreadable.";
 const MAX_SETTINGS_BYTES: u64 = 8 * 1024 * 1024;
 const SETTINGS_FORMAT: &str = "prisena.application-settings";
-const CURRENT_SCHEMA_VERSION: u64 = 8;
+const V9_SCHEMA_VERSION: u64 = 9;
+const V8_SCHEMA_VERSION: u64 = 8;
 const V7_SCHEMA_VERSION: u64 = 7;
 const V6_SCHEMA_VERSION: u64 = 6;
 const V5_SCHEMA_VERSION: u64 = 5;
@@ -129,12 +138,14 @@ pub enum SettingsMutation {
         display_name: String,
         presentation_order: u32,
     },
-    /// Replaces access-affecting fields and creates one fresh Revision.
+    /// Replaces access-affecting fields and creates one fresh Revision. A
+    /// changed display name can be applied in the same commit.
     ReplaceConnectionAccess {
         connection_id: String,
         expected_connection_revision: String,
         connection_revision: String,
-        access: ConnectionAccessV1,
+        display_name: Option<String>,
+        access: ConnectionAccess,
         credential_binding: CredentialBinding,
     },
     /// Records one natively confirmed SFTP host key. It never changes the
@@ -247,7 +258,6 @@ pub enum SettingsRecoveryError {
     CommitIndeterminate(io::Error),
 }
 
-/// A credential-free portable desired-settings document was invalid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SettingsWriteState {
     Writable,
@@ -365,12 +375,11 @@ struct SettingsDocumentV4 {
 /// V6 stores protocol-qualified access/root records after the V5 plugin
 /// default; V7 adds the SFTP variants and the local SFTP host-key trust
 /// record; V8 (this shape) adds the FTPS variants and the local FTPS
-/// certificate trust record. V6 and V7 mirrors are read through this same
-/// shape and admitted only when they carry nothing a later version added
-/// (`migrate_v6`, `migrate_v7`).
+/// certificate trust record. V9 adds HDFS V2 configurations. Earlier versions
+/// are admitted only when they carry nothing a later version added.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct SettingsDocumentV8 {
+struct SettingsDocument {
     format: String,
     schema_version: u64,
     document_revision: u64,
@@ -496,7 +505,7 @@ struct LegacyCredentialCleanupTombstone {
 }
 
 impl SettingsDocumentV3 {
-    fn migrate(self) -> io::Result<Option<SettingsDocumentV8>> {
+    fn migrate(self) -> io::Result<Option<SettingsDocument>> {
         if self.schema_version != V3_SCHEMA_VERSION {
             return Ok(None);
         }
@@ -518,7 +527,7 @@ impl SettingsDocumentV3 {
                 display_name: connection.display_name,
                 presentation_order: connection.presentation_order,
                 connection_revision: connection.connection_revision,
-                access: ConnectionAccessV1::S3(S3ConnectionAccessV1 {
+                access: ConnectionAccess::S3(S3ConnectionAccess {
                     endpoint: connection.endpoint,
                     addressing: connection.addressing,
                     transport: connection.transport,
@@ -531,9 +540,9 @@ impl SettingsDocumentV3 {
                 certificate_trust: None,
             });
         }
-        let mut document = SettingsDocumentV8 {
+        let mut document = SettingsDocument {
             format: self.format,
-            schema_version: CURRENT_SCHEMA_VERSION,
+            schema_version: V8_SCHEMA_VERSION,
             document_revision: self.document_revision,
             connections,
             mounted_roots: self
@@ -582,10 +591,10 @@ impl SettingsDocumentV3 {
 }
 
 impl SettingsDocumentV4 {
-    fn migrate(self) -> SettingsDocumentV8 {
-        SettingsDocumentV8 {
+    fn migrate(self) -> SettingsDocument {
+        SettingsDocument {
             format: self.format,
-            schema_version: CURRENT_SCHEMA_VERSION,
+            schema_version: V8_SCHEMA_VERSION,
             document_revision: self.document_revision,
             connections: self
                 .connections
@@ -610,7 +619,7 @@ impl SettingsDocumentV4 {
 }
 
 impl SettingsDocumentV4Legacy {
-    fn migrate(self) -> io::Result<Option<SettingsDocumentV8>> {
+    fn migrate(self) -> io::Result<Option<SettingsDocument>> {
         if self.schema_version != V4_SCHEMA_VERSION {
             return Ok(None);
         }
@@ -659,7 +668,7 @@ pub struct ConnectionRecord {
     pub display_name: String,
     pub presentation_order: u32,
     pub connection_revision: String,
-    pub access: ConnectionAccessV1,
+    pub access: ConnectionAccess,
     pub credential_binding: CredentialBinding,
     /// V7, SFTP only: the natively confirmed host key of the current
     /// endpoint. Local state: portable export and import never carry it.
@@ -990,6 +999,7 @@ impl NativeSettings {
                 changed: false,
             });
         }
+        candidate.schema_version = minimum_schema_version(&candidate.connections);
         candidate.document_revision = actual_document_revision
             .checked_add(1)
             .ok_or(SettingsApplyError::DocumentRevisionExhausted)?;
@@ -1218,7 +1228,7 @@ fn quarantine_unreadable_primary(app_config_directory: &File) -> io::Result<()> 
 }
 
 fn apply_settings_mutation(
-    document: &mut SettingsDocumentV8,
+    document: &mut SettingsDocument,
     mutation: SettingsMutation,
 ) -> Result<bool, SettingsApplyError> {
     match mutation {
@@ -1265,6 +1275,7 @@ fn apply_settings_mutation(
             connection_id,
             expected_connection_revision,
             connection_revision,
+            display_name,
             access,
             credential_binding,
         } => {
@@ -1273,6 +1284,9 @@ fn apply_settings_mutation(
                 || !is_valid_registry_id(&connection_revision)
                 || !is_valid_registry_id(&credential_binding.binding_id)
                 || !is_valid_connection_access(&access, &credential_binding.source)
+                || display_name
+                    .as_deref()
+                    .is_some_and(|name| !is_valid_display_name(name))
             {
                 return Err(SettingsApplyError::InvalidMutation);
             }
@@ -1312,14 +1326,14 @@ fn apply_settings_mutation(
             }
             // A host key belongs to one endpoint: another host or port starts
             // untrusted. The same endpoint keeps its confirmed key and epoch.
-            if let (ConnectionAccessV1::Sftp(next), Some(trust)) =
+            if let (ConnectionAccess::Sftp(next), Some(trust)) =
                 (&access, connection.host_key_trust.as_ref())
                 && !next.same_endpoint(trust.host(), trust.port())
             {
                 connection.host_key_trust = None;
             }
             // A certificate pin belongs to one endpoint in the same way.
-            if let (ConnectionAccessV1::Ftps(next), Some(trust)) =
+            if let (ConnectionAccess::Ftps(next), Some(trust)) =
                 (&access, connection.certificate_trust.as_deref())
                 && !next.same_endpoint(trust.host(), trust.port())
             {
@@ -1328,6 +1342,9 @@ fn apply_settings_mutation(
             connection.connection_revision = connection_revision;
             connection.access = access;
             connection.credential_binding = credential_binding;
+            if let Some(name) = display_name {
+                connection.display_name = name;
+            }
             Ok(true)
         }
         SettingsMutation::SetSftpHostKeyTrust {
@@ -1422,19 +1439,7 @@ fn apply_settings_mutation(
             document
                 .mounted_roots
                 .retain(|mounted_root| mounted_root.connection_id != connection_id);
-            document
-                .connection_deletion_tombstones
-                .push(ConnectionDeletionTombstoneV1 {
-                    connection_id: connection_id.clone(),
-                });
-            if connection.credential_binding.source == (CredentialSource::VaultStatic {}) {
-                document
-                    .credential_cleanup_tombstones
-                    .push(CredentialCleanupTombstoneV4 {
-                        connection_id,
-                        vault_binding_id: connection.credential_binding.binding_id,
-                    });
-            }
+            document.retain_deletion_obligations(connection);
             Ok(true)
         }
         SettingsMutation::CreateMountedRoot { mounted_root } => {
@@ -1541,22 +1546,9 @@ fn apply_settings_mutation(
             }) {
                 return Err(SettingsApplyError::InvalidMutation);
             }
-            for connection in &document.connections {
-                document
-                    .connection_deletion_tombstones
-                    .push(ConnectionDeletionTombstoneV1 {
-                        connection_id: connection.connection_id.clone(),
-                    });
-                if connection.credential_binding.source == (CredentialSource::VaultStatic {}) {
-                    document
-                        .credential_cleanup_tombstones
-                        .push(CredentialCleanupTombstoneV4 {
-                            connection_id: connection.connection_id.clone(),
-                            vault_binding_id: connection.credential_binding.binding_id.clone(),
-                        });
-                }
+            for connection in std::mem::replace(&mut document.connections, connections) {
+                document.retain_deletion_obligations(connection);
             }
-            document.connections = connections;
             document.mounted_roots = mounted_roots;
             document.appearance = Some(appearance);
             document.query_engine = Some(query_engine);
@@ -1903,29 +1895,29 @@ fn classify_settings_mirror(mirror: &mut File) -> io::Result<SettingsMirrorClass
     if probe.format != SETTINGS_FORMAT {
         return Ok(SettingsMirrorClassification::Damaged);
     }
-    if probe.schema_version > CURRENT_SCHEMA_VERSION {
+    if probe.schema_version > V9_SCHEMA_VERSION {
         return Ok(SettingsMirrorClassification::Future(probe.schema_version));
     }
     let document = match probe.schema_version {
-        CURRENT_SCHEMA_VERSION => {
-            let Ok(document) = serde_json::from_slice::<SettingsDocumentV8>(&bytes) else {
+        V8_SCHEMA_VERSION | V9_SCHEMA_VERSION => {
+            let Ok(document) = serde_json::from_slice::<SettingsDocument>(&bytes) else {
                 return Ok(SettingsMirrorClassification::Damaged);
             };
             document
         }
         V7_SCHEMA_VERSION => {
-            let Some(document) = serde_json::from_slice::<SettingsDocumentV8>(&bytes)
+            let Some(document) = serde_json::from_slice::<SettingsDocument>(&bytes)
                 .ok()
-                .and_then(SettingsDocumentV8::migrate_v7)
+                .and_then(SettingsDocument::migrate_v7)
             else {
                 return Ok(SettingsMirrorClassification::Damaged);
             };
             document
         }
         V6_SCHEMA_VERSION => {
-            let Some(document) = serde_json::from_slice::<SettingsDocumentV8>(&bytes)
+            let Some(document) = serde_json::from_slice::<SettingsDocument>(&bytes)
                 .ok()
-                .and_then(SettingsDocumentV8::migrate_v6)
+                .and_then(SettingsDocument::migrate_v6)
             else {
                 return Ok(SettingsMirrorClassification::Damaged);
             };
@@ -1988,7 +1980,9 @@ fn classify_settings_mirror(mirror: &mut File) -> io::Result<SettingsMirrorClass
         }
         _ => return Ok(SettingsMirrorClassification::Damaged),
     };
-    if document.format != SETTINGS_FORMAT || document.schema_version != CURRENT_SCHEMA_VERSION {
+    if document.format != SETTINGS_FORMAT
+        || document.schema_version < minimum_schema_version(&document.connections)
+    {
         return Ok(SettingsMirrorClassification::Damaged);
     }
     if !is_valid_settings_document(&document) {
@@ -1999,7 +1993,7 @@ fn classify_settings_mirror(mirror: &mut File) -> io::Result<SettingsMirrorClass
     )))
 }
 
-fn is_valid_settings_document(document: &SettingsDocumentV8) -> bool {
+fn is_valid_settings_document(document: &SettingsDocument) -> bool {
     if !are_valid_preference_sections(document) {
         return false;
     }
@@ -2092,7 +2086,7 @@ fn is_valid_settings_document(document: &SettingsDocumentV8) -> bool {
 
 /// Rejects any preference section whose stored fields fall outside the
 /// registered schema. Absent sections are always valid.
-fn are_valid_preference_sections(document: &SettingsDocumentV8) -> bool {
+fn are_valid_preference_sections(document: &SettingsDocument) -> bool {
     if let Some(query_engine) = &document.query_engine
         && query_engine.validate().is_err()
     {
@@ -2121,7 +2115,7 @@ fn are_valid_preference_sections(document: &SettingsDocumentV8) -> bool {
 
 /// Drops a section that carries no field, so an emptied section never persists
 /// as a redundant empty object.
-fn prune_empty_preference_sections(document: &mut SettingsDocumentV8) {
+fn prune_empty_preference_sections(document: &mut SettingsDocument) {
     if document
         .appearance
         .as_ref()
@@ -2173,13 +2167,13 @@ fn is_valid_display_name(name: &str) -> bool {
 /// An SFTP Connection's name is shown in native sheets beside native facts:
 /// no line, paragraph, bidi or other format/control character (WP10b
 /// review). A local document or portable file carrying one is refused.
-fn is_valid_sftp_connection_name(access: &ConnectionAccessV1, name: &str) -> bool {
+fn is_valid_sftp_connection_name(access: &ConnectionAccess, name: &str) -> bool {
     access.sftp().is_none() || crate::sftp_settings::valid_sftp_display_name(name)
 }
 
 /// An FTPS Connection's name is shown in native sheets beside native facts,
 /// under the same rule as SFTP (WP11b). A document carrying one is refused.
-fn is_valid_ftps_connection_name(access: &ConnectionAccessV1, name: &str) -> bool {
+fn is_valid_ftps_connection_name(access: &ConnectionAccess, name: &str) -> bool {
     access.ftps().is_none() || crate::ftps_settings::valid_ftps_display_name(name)
 }
 
@@ -2383,7 +2377,7 @@ impl SettingsSnapshot {
         }
     }
 
-    fn from_document(document: SettingsDocumentV8) -> Self {
+    fn from_document(document: SettingsDocument) -> Self {
         Self {
             document_revision: document.document_revision,
             connections: document.connections,
@@ -2399,10 +2393,10 @@ impl SettingsSnapshot {
         }
     }
 
-    fn into_document(self) -> SettingsDocumentV8 {
-        SettingsDocumentV8 {
+    fn into_document(self) -> SettingsDocument {
+        SettingsDocument {
             format: SETTINGS_FORMAT.to_owned(),
-            schema_version: CURRENT_SCHEMA_VERSION,
+            schema_version: minimum_schema_version(&self.connections),
             document_revision: self.document_revision,
             connections: self.connections,
             mounted_roots: self.mounted_roots,
@@ -2502,9 +2496,9 @@ impl SettingsSnapshot {
     rename_all = "camelCase",
     deny_unknown_fields
 )]
-pub enum ConnectionAccessV1 {
-    S3(S3ConnectionAccessV1),
-    Hdfs(HdfsConnectionSettingsV1),
+pub enum ConnectionAccess {
+    S3(S3ConnectionAccess),
+    Hdfs(HdfsConnectionSettings),
     /// V7: SFTP over SSH (WP10b). Its credential is always vault-static.
     Sftp(SftpConnectionSettingsV1),
     /// V8: FTP over TLS only (WP11b, D7): explicit or implicit FTPS, never
@@ -2514,14 +2508,14 @@ pub enum ConnectionAccessV1 {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct S3ConnectionAccessV1 {
+pub struct S3ConnectionAccess {
     pub endpoint: ConnectionEndpoint,
     pub addressing: Addressing,
     pub transport: TransportSecurity,
 }
 
-impl ConnectionAccessV1 {
-    pub fn s3(&self) -> Option<&S3ConnectionAccessV1> {
+impl ConnectionAccess {
+    pub fn s3(&self) -> Option<&S3ConnectionAccess> {
         match self {
             Self::S3(access) => Some(access),
             Self::Hdfs(_) | Self::Sftp(_) | Self::Ftps(_) => None,
@@ -2539,6 +2533,13 @@ impl ConnectionAccessV1 {
         match self {
             Self::Ftps(access) => Some(access),
             Self::S3(_) | Self::Hdfs(_) | Self::Sftp(_) => None,
+        }
+    }
+
+    pub fn hdfs_v2(&self) -> Option<&HdfsConnectionSettingsV2> {
+        match self {
+            Self::Hdfs(HdfsConnectionSettings::V2(settings)) => Some(settings),
+            _ => None,
         }
     }
 
@@ -2608,7 +2609,7 @@ impl From<ConnectionRecordV5> for ConnectionRecord {
             display_name: old.display_name,
             presentation_order: old.presentation_order,
             connection_revision: old.connection_revision,
-            access: ConnectionAccessV1::S3(S3ConnectionAccessV1 {
+            access: ConnectionAccess::S3(S3ConnectionAccess {
                 endpoint: old.endpoint,
                 addressing: old.addressing,
                 transport: old.transport,
@@ -2659,10 +2660,10 @@ struct SettingsDocumentV5 {
     plugin_defaults: Option<PluginDefaultsSection>,
 }
 impl SettingsDocumentV5 {
-    fn migrate(self) -> SettingsDocumentV8 {
-        SettingsDocumentV8 {
+    fn migrate(self) -> SettingsDocument {
+        SettingsDocument {
             format: self.format,
-            schema_version: CURRENT_SCHEMA_VERSION,
+            schema_version: V8_SCHEMA_VERSION,
             document_revision: self.document_revision,
             connections: self
                 .connections
@@ -2686,7 +2687,30 @@ impl SettingsDocumentV5 {
     }
 }
 
-impl SettingsDocumentV8 {
+impl SettingsDocument {
+    fn retain_deletion_obligations(&mut self, connection: ConnectionRecord) {
+        let ConnectionRecord {
+            connection_id,
+            credential_binding,
+            ..
+        } = connection;
+        if matches!(credential_binding.source, CredentialSource::VaultStatic {}) {
+            self.credential_cleanup_tombstones
+                .push(CredentialCleanupTombstoneV4 {
+                    connection_id: connection_id.clone(),
+                    vault_binding_id: credential_binding.binding_id,
+                });
+        }
+        if self
+            .credential_cleanup_tombstones
+            .iter()
+            .any(|tombstone| tombstone.connection_id == connection_id)
+        {
+            self.connection_deletion_tombstones
+                .push(ConnectionDeletionTombstoneV1 { connection_id });
+        }
+    }
+
     /// Whether any record holds an SFTP shape or host-key trust (V7+).
     fn carries_sftp(&self) -> bool {
         self.connections.iter().any(|connection| {
@@ -2714,7 +2738,7 @@ impl SettingsDocumentV8 {
         if self.schema_version != V6_SCHEMA_VERSION || self.carries_sftp() || self.carries_ftps() {
             return None;
         }
-        self.schema_version = CURRENT_SCHEMA_VERSION;
+        self.schema_version = V8_SCHEMA_VERSION;
         Some(self)
     }
 
@@ -2725,18 +2749,41 @@ impl SettingsDocumentV8 {
         if self.schema_version != V7_SCHEMA_VERSION || self.carries_ftps() {
             return None;
         }
-        self.schema_version = CURRENT_SCHEMA_VERSION;
+        self.schema_version = V8_SCHEMA_VERSION;
         Some(self)
     }
 }
 
-fn is_valid_connection_access(access: &ConnectionAccessV1, source: &CredentialSource) -> bool {
+fn minimum_schema_version(connections: &[ConnectionRecord]) -> u64 {
+    if connections
+        .iter()
+        .any(|connection| connection.access.hdfs_v2().is_some())
+    {
+        V9_SCHEMA_VERSION
+    } else {
+        V8_SCHEMA_VERSION
+    }
+}
+
+fn is_valid_connection_access(access: &ConnectionAccess, source: &CredentialSource) -> bool {
     match access {
-        ConnectionAccessV1::S3(config) => {
+        ConnectionAccess::S3(config) => {
             is_valid_endpoint(&config.endpoint, config.transport)
                 && is_valid_credential_source(source)
         }
-        ConnectionAccessV1::Hdfs(_) | ConnectionAccessV1::Sftp(_) | ConnectionAccessV1::Ftps(_) => {
+        ConnectionAccess::Hdfs(HdfsConnectionSettings::V2(config)) => matches!(
+            (config.config().authentication(), source),
+            (
+                prisena_hdfs_contract::HdfsAuthenticationV2::Simple { .. },
+                CredentialSource::Anonymous {}
+            ) | (
+                prisena_hdfs_contract::HdfsAuthenticationV2::Kerberos { .. },
+                CredentialSource::VaultStatic {}
+            )
+        ),
+        ConnectionAccess::Hdfs(HdfsConnectionSettings::V1(_))
+        | ConnectionAccess::Sftp(_)
+        | ConnectionAccess::Ftps(_) => {
             matches!(source, CredentialSource::VaultStatic {})
         }
     }
@@ -2744,13 +2791,10 @@ fn is_valid_connection_access(access: &ConnectionAccessV1, source: &CredentialSo
 
 /// A trust record belongs to an SFTP Connection and pins its current
 /// endpoint; any other endpoint is untrusted, never matched.
-fn is_valid_host_key_trust(
-    access: &ConnectionAccessV1,
-    trust: Option<&SftpHostKeyTrustV1>,
-) -> bool {
+fn is_valid_host_key_trust(access: &ConnectionAccess, trust: Option<&SftpHostKeyTrustV1>) -> bool {
     match (access, trust) {
         (_, None) => true,
-        (ConnectionAccessV1::Sftp(access), Some(trust)) => {
+        (ConnectionAccess::Sftp(access), Some(trust)) => {
             access.same_endpoint(trust.host(), trust.port())
         }
         _ => false,
@@ -2760,28 +2804,28 @@ fn is_valid_host_key_trust(
 /// A certificate trust record belongs to an FTPS Connection and pins its
 /// current endpoint; any other endpoint is untrusted, never matched.
 fn is_valid_certificate_trust(
-    access: &ConnectionAccessV1,
+    access: &ConnectionAccess,
     trust: Option<&FtpsCertificateTrustV1>,
 ) -> bool {
     match (access, trust) {
         (_, None) => true,
-        (ConnectionAccessV1::Ftps(access), Some(trust)) => {
+        (ConnectionAccess::Ftps(access), Some(trust)) => {
             access.same_endpoint(trust.host(), trust.port())
         }
         _ => false,
     }
 }
 
-fn is_valid_mounted_scope(root: &MountedRootScopeV1, access: &ConnectionAccessV1) -> bool {
+fn is_valid_mounted_scope(root: &MountedRootScopeV1, access: &ConnectionAccess) -> bool {
     match (root, access) {
-        (MountedRootScopeV1::S3(root), ConnectionAccessV1::S3(access)) => {
+        (MountedRootScopeV1::S3(root), ConnectionAccess::S3(access)) => {
             is_valid_bucket(&root.bucket, access.addressing)
                 && is_valid_prefix(&root.prefix)
                 && is_valid_region_binding(&root.region_binding)
         }
-        (MountedRootScopeV1::Hdfs(_), ConnectionAccessV1::Hdfs(_))
-        | (MountedRootScopeV1::Sftp(_), ConnectionAccessV1::Sftp(_))
-        | (MountedRootScopeV1::Ftps(_), ConnectionAccessV1::Ftps(_)) => true,
+        (MountedRootScopeV1::Hdfs(_), ConnectionAccess::Hdfs(_))
+        | (MountedRootScopeV1::Sftp(_), ConnectionAccess::Sftp(_))
+        | (MountedRootScopeV1::Ftps(_), ConnectionAccess::Ftps(_)) => true,
         _ => false,
     }
 }
@@ -3330,13 +3374,13 @@ mod tests {
         let directory = tempfile::tempdir().expect("create isolated app config directory");
         std::fs::write(
             directory.path().join(PRIMARY_FILE_NAME),
-            LEGACY_DOCUMENT.replace("\"schemaVersion\": 1", "\"schemaVersion\": 9"),
+            LEGACY_DOCUMENT.replace("\"schemaVersion\": 1", "\"schemaVersion\": 10"),
         )
         .expect("commit a future document");
 
         match NativeSettings::open(directory.path()).expect("classify the mirror") {
             SettingsStartup::UnsupportedVersion(unsupported) => {
-                assert_eq!(unsupported.schema_version(), 9);
+                assert_eq!(unsupported.schema_version(), 10);
             }
             other => panic!("expected an unsupported version, got {other:?}"),
         }

@@ -94,8 +94,9 @@ import { ErrorBanner } from "./ErrorBanner";
 import { WorkspaceDivider } from "./WorkspaceDivider";
 import { ActivityBar } from "./ActivityBar";
 import type { WorkbenchActivity } from "./ActivityBar";
+import { ConnectionsSidebar } from "../connections/ConnectionsSidebar";
 import { GeneratorSidebar } from "../generator/GeneratorSidebar";
-import { BUILD_GENERATOR } from "../../buildSelection";
+import { BUILD_GENERATOR, BUILD_REMOTE_SOURCES } from "../../buildSelection";
 import { GenerationPluginPage } from "./GenerationPluginPage";
 import { GeneratorControllerProvider, useGeneratorController } from "../generator/generatorContext";
 import { generationIsActive } from "../../generator/generationModel";
@@ -360,7 +361,7 @@ function InspectorWorkbenchLayout({
   const activeDockViews = useMemo(
     () => {
       const shown = new Set(visibleWorkbenchViews(dockProjection));
-      // Generator replaces the Primary Tool stack.
+      // Connections and Generator replace the Primary Tool stack.
       if (capabilities.activityBar && activeActivity !== "explorer") {
         for (const view of dockProjection.regions.primarySidebar.views) shown.delete(view.id);
       }
@@ -537,11 +538,14 @@ function InspectorWorkbenchLayout({
             />
           )}
           primaryActivity={!capabilities.activityBar ? undefined : {
-            id: "generator",
+            id: activeActivity === "connections" ? "connections" : "generator",
             active: activeActivity !== "explorer",
-            label: t("generator.title"),
+            label: t(activeActivity === "connections" ? "connections.ariaLabel" : "generator.title"),
             content: (
               <>
+                {BUILD_REMOTE_SOURCES && <div className="workbench-primary-activity__content is-connections" hidden={activeActivity !== "connections"}>
+                  <ConnectionsSidebar visible={activeActivity === "connections" && !dockProjection.panelMaximized} />
+                </div>}
                 {BUILD_GENERATOR && <div className="workbench-primary-activity__content" hidden={activeActivity !== "generator"}>
                   <GeneratorSidebar
                     controller={generator}

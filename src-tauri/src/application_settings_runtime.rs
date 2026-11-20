@@ -15,6 +15,9 @@ use std::sync::Arc;
 use tauri::{App, AppHandle, Emitter, Manager, Runtime, State, WebviewWindow};
 use tokio::sync::Mutex;
 
+#[cfg(prisena_remote_sources)]
+pub(crate) mod connections;
+
 const APPLICATION_SETTINGS_CHANGED_EVENT: &str = "prisena://application-settings/changed";
 
 #[derive(Clone)]
@@ -361,6 +364,11 @@ pub(crate) async fn apply_application_settings_mutation<R: Runtime>(
     let _ = owner_window
         .app_handle()
         .emit(APPLICATION_SETTINGS_CHANGED_EVENT, &view);
+    #[cfg(prisena_remote_sources)]
+    connections::emit_connection_registry_changed(
+        owner_window.app_handle(),
+        view.document_revision,
+    );
     Ok(view)
 }
 

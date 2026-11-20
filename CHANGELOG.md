@@ -12,6 +12,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Restore Connections on the remote development selection. Save SIMPLE HDFS
+  Connections and mounted paths, preserve legacy records, and write settings
+  schema 9 only while an HDFS V2 Connection exists.
+
 - Move Parquet's Browser Mock recorder into its own Host tests, including
   its paired-Worker failed Open recording.
 

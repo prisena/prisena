@@ -1,0 +1,459 @@
+use super::*;
+use crate::connection_registry::{
+    ConnectionAvailability, ConnectionMutationError, ConnectionMutationRequest,
+    ConnectionMutationResponse, ConnectionRegistrySnapshot, PortableSettingsTransferResponse,
+    apply_connection_mutation, import_portable_settings,
+};
+use crate::ftps_settings::FtpsCertificateFactsV1;
+use serde_json::{Value, json};
+
+fn simple() -> Value {
+    json!({
+        "schemaVersion": 2,
+        "authentication": {"kind":"simple", "userName":"reader"},
+        "nameNodes": [{"endpoint":{"host":"nn.example.test", "port":8020}}]
+    })
+}
+
+fn kerberos() -> Value {
+    json!({
+        "schemaVersion": 2,
+        "authentication": {
+            "kind": "kerberos", "realm": "EXAMPLE.TEST", "clientPrincipal": "reader@EXAMPLE.TEST",
+            "kdcEndpoints": [{"host":"kdc.example.test", "port":88}]
+        },
+        "nameNodes": [{"endpoint":{"host":"nn.example.test", "port":8020}, "servicePrincipal":"hdfs/nn@EXAMPLE.TEST"}]
+    })
+}
+
+fn document_v8() -> Value {
+    let configurations = [
+        (
+            "s3",
+            json!({
+                "endpoint":{"kind":"awsRegional","region":"us-east-1"},
+                "addressing":"pathStyle", "transport":"httpsSystemTrust"
+            }),
+        ),
+        (
+            "hdfs",
+            json!({
+                "schemaVersion":1,"realm":"EXAMPLE.TEST","clientPrincipal":"reader@EXAMPLE.TEST",
+                "kdcEndpoints":[{"host":"kdc.example.test","port":88}],
+                "nameNode":{"endpoint":{"host":"nn.example.test","port":8020},"servicePrincipal":"hdfs/nn@EXAMPLE.TEST"},
+                "dataNodeMappings":[{
+                    "advertisedEndpoint":{"host":"dn.example.test","port":9866},
+                    "connectEndpoint":{"host":"127.0.0.1","port":19866},"servicePrincipal":"hdfs/dn@EXAMPLE.TEST"
+                }],
+                "protection":"aes256Sha2GssapiPrivacyV1"
+            }),
+        ),
+        (
+            "sftp",
+            json!({
+                "schemaVersion":1,"host":"sftp.example.test","port":22,"username":"browse","authentication":"password"
+            }),
+        ),
+        (
+            "ftps",
+            json!({
+                "schemaVersion":1,"host":"ftp.example.test","port":21,"username":"browse","mode":"explicit"
+            }),
+        ),
+    ];
+    let mut connections = Vec::new();
+    let mut mounted_roots = Vec::new();
+    for (order, (protocol, config)) in configurations.into_iter().enumerate() {
+        let connection_id = format!("connection.{protocol}");
+        connections.push(json!({
+            "connectionId": connection_id, "connectionRevision": format!("revision.{protocol}"),
+            "credentialBinding":{"bindingId":format!("binding.{protocol}"), "source":{"kind":"vaultStatic"}},
+            "displayName": protocol, "presentationOrder": order,
+            "access":{"protocol":protocol, "config":config}
+        }));
+        let root = if protocol == "s3" {
+            json!({"bucket":"samples", "prefix":"data", "regionBinding":{"kind":"connectionDefault"}})
+        } else {
+            json!({"absolutePath":"/data/%20"})
+        };
+        mounted_roots.push(json!({
+            "mountId":format!("mount.{protocol}"), "connectionId":connection_id,
+            "displayName":protocol, "root":{"protocol":protocol, "config":root}
+        }));
+    }
+    connections[2]["hostKeyTrust"] = json!(
+        SftpHostKeyTrustV1::new("sftp.example.test", 22, "ssh-ed25519", [7; 32], 1, 0).unwrap()
+    );
+    let certificate_facts: FtpsCertificateFactsV1 = serde_json::from_value(json!({
+        "subject": "CN=ftp.example.test", "subjectAlternativeNames": ["ftp.example.test"],
+        "unshownAlternativeNames": 0
+    }))
+    .unwrap();
+    connections[3]["certificateTrust"] = json!(
+        FtpsCertificateTrustV1::new("ftp.example.test", 21, [7; 32], certificate_facts, 1, 0)
+            .unwrap()
+    );
+    json!({
+        "format": SETTINGS_FORMAT, "schemaVersion": 8, "documentRevision": 20,
+        "connections": connections, "mountedRoots": mounted_roots,
+        "connectionDeletionTombstones": [{"connectionId":"connection.expired"}],
+        "credentialCleanupTombstones": [{"connectionId":"connection.expired","vaultBindingId":"binding.expired"}]
+    })
+}
+
+fn seed(path: &Path, source: &Value) {
+    std::fs::write(
+        path.join(PRIMARY_FILE_NAME),
+        serde_json::to_vec(source).unwrap(),
+    )
+    .unwrap();
+}
+
+fn open(path: &Path) -> NativeSettings {
+    match NativeSettings::open(path).unwrap() {
+        SettingsStartup::Ready(settings) | SettingsStartup::FirstRun(settings) => settings,
+        other => panic!("expected an available Settings owner, got {other:?}"),
+    }
+}
+
+fn committed(path: &Path) -> Value {
+    let primary = std::fs::read(path.join(PRIMARY_FILE_NAME)).unwrap();
+    assert_eq!(primary, std::fs::read(path.join(BACKUP_FILE_NAME)).unwrap());
+    serde_json::from_slice(&primary).unwrap()
+}
+
+fn change(
+    settings: &mut NativeSettings,
+    revision: u64,
+    mutation: Value,
+) -> Result<ConnectionMutationResponse, ConnectionMutationError> {
+    let request: ConnectionMutationRequest = serde_json::from_value(json!({
+        "expectedDocumentRevision": revision,
+        "mutation": mutation
+    }))
+    .unwrap();
+    apply_connection_mutation(settings, request)
+}
+
+#[test]
+fn hdfs_connection_and_mount_crud_survives_restart_and_returns_to_schema_eight() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path();
+    let legacy = document_v8();
+    seed(path, &legacy);
+    let mut settings = open(path);
+    let created = change(
+        &mut settings,
+        20,
+        json!({
+            "kind":"createHdfsConnection", "displayName":"Cluster", "config":simple()
+        }),
+    )
+    .unwrap();
+    assert!(created.changed);
+    let connection_id = created.connection_id;
+    let original = created.registry.connections.last().unwrap();
+    assert_eq!(original.connection_id, connection_id);
+    assert_eq!(original.credential_source, CredentialSource::Anonymous {});
+    assert_eq!(original.availability, ConnectionAvailability::Unchecked);
+    let original_revision = original.connection_revision.clone();
+    let binding = original.credential_binding_id.clone();
+    let created_document = committed(path);
+    assert_eq!(created_document["schemaVersion"], 9);
+    assert_eq!(
+        created_document["connections"].as_array().unwrap()[..4],
+        legacy["connections"].as_array().unwrap()[..]
+    );
+    assert_eq!(
+        settings.export_portable_settings().unwrap_err(),
+        PortableSettingsError::UnsupportedHdfsV2
+    );
+
+    let renamed = change(&mut settings, 21, json!({
+        "kind":"updateHdfsConnection", "connectionId":connection_id,
+        "expectedConnectionRevision":original_revision, "displayName":"Renamed", "config":simple()
+    })).unwrap();
+    let renamed = renamed.registry.connections.last().unwrap();
+    assert_eq!(renamed.connection_revision, original_revision);
+    assert_eq!(renamed.credential_binding_id, binding);
+
+    let mut edited_config = simple();
+    edited_config["nameNodes"][0]["endpoint"]["port"] = 9820.into();
+    let edited = change(&mut settings, 22, json!({
+        "kind":"updateHdfsConnection", "connectionId":connection_id,
+        "expectedConnectionRevision":original_revision, "displayName":"Edited", "config":edited_config
+    })).unwrap();
+    let edited = edited.registry.connections.last().unwrap();
+    let revised = edited.connection_revision.clone();
+    assert_ne!(revised, original_revision);
+    assert_eq!(edited.credential_binding_id, binding);
+    assert_eq!(edited.display_name, "Edited");
+
+    let created_mount = change(
+        &mut settings,
+        23,
+        json!({
+            "kind":"createHdfsMountedRoot", "connectionId":connection_id,
+            "displayName":"Samples", "root":{"absolutePath":"/data/first"}
+        }),
+    )
+    .unwrap();
+    let mount_id = created_mount
+        .registry
+        .mounted_roots
+        .iter()
+        .find(|mount| mount.connection_id == connection_id)
+        .unwrap()
+        .mount_id
+        .clone();
+    change(
+        &mut settings,
+        24,
+        json!({
+            "kind":"updateHdfsMountedRoot", "mountId":mount_id, "displayName":"Latest",
+            "root":{"absolutePath":"/data/%20/latest"}
+        }),
+    )
+    .unwrap();
+    drop(settings);
+
+    let mut settings = open(path);
+    let reloaded = ConnectionRegistrySnapshot::from_settings(settings.snapshot());
+    assert_eq!(reloaded.document_revision, 25);
+    let connection = reloaded.connections.last().unwrap();
+    assert_eq!(connection.connection_id, connection_id);
+    assert_eq!(connection.display_name, "Edited");
+    assert_eq!(connection.connection_revision, revised);
+    assert_eq!(connection.credential_binding_id, binding);
+    let mount = reloaded
+        .mounted_roots
+        .iter()
+        .find(|mount| mount.mount_id == mount_id)
+        .unwrap();
+    assert_eq!(mount.display_name, "Latest");
+    assert_eq!(
+        json!(mount.root)["config"]["absolutePath"],
+        "/data/%20/latest"
+    );
+
+    change(
+        &mut settings,
+        25,
+        json!({"kind":"forgetMountedRoot","mountId":mount_id}),
+    )
+    .unwrap();
+    assert_eq!(committed(path)["schemaVersion"], 9);
+    change(&mut settings, 26, json!({
+        "kind":"deleteConnection", "connectionId":connection_id,"expectedConnectionRevision":revised
+    })).unwrap();
+    let deleted = committed(path);
+    assert_eq!(deleted["schemaVersion"], 8);
+    for key in ["connections", "mountedRoots", "credentialCleanupTombstones"] {
+        assert_eq!(deleted[key], legacy[key]);
+    }
+    assert_eq!(
+        deleted["connectionDeletionTombstones"],
+        legacy["connectionDeletionTombstones"]
+    );
+    drop(settings);
+    assert_eq!(open(path).snapshot().document_revision(), 27);
+}
+
+#[test]
+fn legacy_upgrade_publishes_only_a_durable_revision_and_reuses_the_mount_identity() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path();
+    let legacy = document_v8();
+    seed(path, &legacy);
+    let saved_bytes = std::fs::read(path.join(PRIMARY_FILE_NAME)).unwrap();
+    let mut settings = open(path);
+    let snapshot = ConnectionRegistrySnapshot::from_settings(settings.snapshot());
+    assert_eq!(
+        snapshot.connections[1].availability,
+        ConnectionAvailability::UpdateRequired
+    );
+    assert_eq!(
+        snapshot.connections[2].availability,
+        ConnectionAvailability::Unsupported
+    );
+    assert_eq!(
+        std::fs::read(path.join(PRIMARY_FILE_NAME)).unwrap(),
+        saved_bytes
+    );
+    let mount = json!({"kind":"updateHdfsMountedRoot", "mountId":"mount.hdfs","displayName":"New path","root":{"absolutePath":"/east"}});
+    assert!(matches!(
+        change(&mut settings, 20, mount.clone()),
+        Err(ConnectionMutationError::UnsupportedProtocol)
+    ));
+
+    let upgrade = json!({
+        "kind":"updateHdfsConnection", "connectionId":"connection.hdfs",
+        "expectedConnectionRevision":"revision.hdfs","displayName":"Upgraded","config":simple()
+    });
+    assert!(matches!(
+        change(&mut settings, 19, upgrade.clone()),
+        Err(ConnectionMutationError::Settings(
+            SettingsApplyError::StaleDocumentRevision { .. }
+        ))
+    ));
+    settings.commit_failpoint = SettingsCommitFailpoint::AfterBackupSync;
+    assert!(matches!(
+        change(&mut settings, 20, upgrade.clone()),
+        Err(ConnectionMutationError::Settings(SettingsApplyError::Io(_)))
+    ));
+    assert_eq!(
+        ConnectionRegistrySnapshot::from_settings(settings.snapshot()),
+        snapshot
+    );
+    assert_eq!(
+        std::fs::read(path.join(PRIMARY_FILE_NAME)).unwrap(),
+        saved_bytes
+    );
+
+    let accepted = change(&mut settings, 20, upgrade).unwrap();
+    let revised = &accepted.registry.connections[1];
+    assert_eq!(revised.connection_id, "connection.hdfs");
+    assert_ne!(revised.connection_revision, "revision.hdfs");
+    assert_ne!(revised.credential_binding_id, "binding.hdfs");
+    assert_eq!(revised.credential_source, CredentialSource::Anonymous {});
+    assert!(
+        !json!(revised.access)["config"]
+            .as_object()
+            .unwrap()
+            .contains_key("dataNodeMappings")
+    );
+    let stored = committed(path);
+    assert_eq!(stored["mountedRoots"], legacy["mountedRoots"]);
+    assert_eq!(
+        stored["credentialCleanupTombstones"][1],
+        json!({"connectionId":"connection.hdfs","vaultBindingId":"binding.hdfs"})
+    );
+    let edited = change(&mut settings, 21, mount).unwrap();
+    let original_mount = edited
+        .registry
+        .mounted_roots
+        .iter()
+        .find(|mount| mount.mount_id == "mount.hdfs")
+        .unwrap();
+    assert_eq!(original_mount.connection_id, "connection.hdfs");
+    assert_eq!(
+        json!(original_mount.root)["config"]["absolutePath"],
+        "/east"
+    );
+    change(&mut settings, 22, json!({
+        "kind":"deleteConnection", "connectionId":"connection.hdfs", "expectedConnectionRevision":revised.connection_revision,
+    })).unwrap();
+    let deleted = committed(path);
+    assert_eq!(deleted["schemaVersion"], 8);
+    assert_eq!(
+        deleted["connectionDeletionTombstones"][1],
+        json!({"connectionId":"connection.hdfs"})
+    );
+    assert_eq!(
+        deleted["credentialCleanupTombstones"],
+        stored["credentialCleanupTombstones"]
+    );
+}
+
+#[test]
+fn older_schemas_and_wrong_bindings_cannot_carry_v2() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path();
+    for (schema, config, source, allowed) in [
+        (6, simple(), "anonymous", false),
+        (7, simple(), "anonymous", false),
+        (8, simple(), "anonymous", false),
+        (9, simple(), "vaultStatic", false),
+        (9, kerberos(), "anonymous", false),
+        (9, simple(), "anonymous", true),
+        (9, kerberos(), "vaultStatic", true),
+    ] {
+        let mut document = document_v8();
+        let mut record = document["connections"][1].take();
+        record["access"]["config"] = config;
+        record["credentialBinding"]["source"]["kind"] = source.into();
+        document["connections"] = json!([record]);
+        document["mountedRoots"] = json!([document["mountedRoots"][1].take()]);
+        document["schemaVersion"] = schema.into();
+        seed(path, &document);
+        let original = std::fs::read(path.join(PRIMARY_FILE_NAME)).unwrap();
+        let startup = NativeSettings::open(path).unwrap();
+        assert_eq!(
+            matches!(startup, SettingsStartup::Ready(_)),
+            allowed,
+            "{schema}/{source}"
+        );
+        assert_eq!(
+            std::fs::read(path.join(PRIMARY_FILE_NAME)).unwrap(),
+            original
+        );
+    }
+    let mut multiple = simple();
+    multiple["nameNodes"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"endpoint":{"host":"standby.example.test","port":8020}}));
+    let mut settings = open(path);
+    for config in [multiple, kerberos()] {
+        assert!(matches!(
+            change(
+                &mut settings,
+                20,
+                json!({"kind":"createHdfsConnection","displayName":"Later stage","config":config})
+            ),
+            Err(ConnectionMutationError::UnsupportedProtocol)
+        ));
+    }
+}
+
+#[test]
+fn portable_v7_round_trips_legacy_configuration_and_refuses_v2() {
+    let source = tempfile::tempdir().unwrap();
+    seed(source.path(), &document_v8());
+    let settings = open(source.path());
+    let bytes = settings.export_portable_settings().unwrap();
+    let mut portable: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(portable["schemaVersion"], 7);
+    let records = portable["connections"].as_array().unwrap();
+    assert_eq!(records.len(), 4);
+    assert!(
+        records
+            .iter()
+            .all(|record| !record.as_object().unwrap().keys().any(|name| {
+                matches!(
+                    name.as_str(),
+                    "connectionId"
+                        | "connectionRevision"
+                        | "credentialBinding"
+                        | "hostKeyTrust"
+                        | "certificateTrust"
+                )
+            }))
+    );
+    assert_eq!(records[1]["access"]["config"]["schemaVersion"], 1);
+
+    let target = tempfile::tempdir().unwrap();
+    let mut imported = open(target.path());
+    let response = import_portable_settings(&mut imported, 0, &bytes).unwrap();
+    assert!(matches!(
+        response,
+        PortableSettingsTransferResponse::Imported {
+            document_revision: 1,
+            connection_count: 4
+        }
+    ));
+    assert_eq!(committed(target.path())["schemaVersion"], 8);
+    assert_ne!(
+        imported.snapshot().connections()[1].connection_id,
+        "connection.hdfs"
+    );
+    assert_eq!(imported.export_portable_settings().unwrap(), bytes);
+    portable["connections"][1]["access"]["config"] = simple();
+    assert!(matches!(
+        import_portable_settings(&mut imported, 1, &serde_json::to_vec(&portable).unwrap()),
+        Err(ConnectionMutationError::PortableSettings(
+            PortableSettingsError::Invalid
+        ))
+    ));
+    assert_eq!(imported.snapshot().document_revision(), 1);
+}
