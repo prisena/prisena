@@ -1235,6 +1235,14 @@ releasing the slot. Source and wire
 allowances cap byte I/O against the shared operation counters and return
 unused capacity. The Host graph gate checks the crate on both macOS targets.
 
+**H2 implementation.** The standalone NameNode and DataNode clients use
+HDFS V2 for SIMPLE, one NameNode and stock plaintext block reads. One bounded
+operation tracks RPCs, block segments, TCP attempts, decoded source bytes and
+wire traffic across retry. The NameNode decoder identifies the four refused
+file families and a configured authentication-method mismatch. H3 adds the
+Host dependency edge and storage session adapter.
+[NameNode](../crates/prisena-hdfs-nn/README.md) · [DataNode](../crates/prisena-hdfs-dn/README.md)
+
 **ADR-0298 items 3 and 7, ADR-0299 item 6 and §9 item 2.** The layer runs in
 the Host, with protocol I/O on its own threads. Storage Browser Drivers
 obtain a Storage Session during preparation. A Workspace Root authorizes

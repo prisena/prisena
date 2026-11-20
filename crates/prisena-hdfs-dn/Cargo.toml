@@ -1,0 +1,20 @@
+[package]
+name = "prisena-hdfs-dn"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91"
+publish = false
+authors = ["Prisena contributors"]
+description = "Bounded HDFS DataNode block segment client"
+
+[features]
+default = []
+kerberos = ["prisena-hdfs-nn/kerberos"]
+
+[dependencies]
+prisena-hdfs-contract = { path = "../prisena-hdfs-contract" }
+prisena-hdfs-nn = { path = "../prisena-hdfs-nn" }
+tokio = { version = "=1.53.1", default-features = false, features = ["net"] }
+
+[dev-dependencies]
+tokio = { version = "=1.53.1", default-features = false, features = ["io-util", "macros", "net", "rt", "test-util", "time"] }

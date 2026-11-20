@@ -1,0 +1,108 @@
+//! Bounded stock Hadoop NameNode RPC and shared HDFS transport limits.
+
+mod client;
+mod metadata;
+mod operation;
+mod proto;
+mod resolver;
+#[cfg(feature = "kerberos")]
+pub mod sasl;
+
+pub use client::NameNodeClient;
+pub use metadata::{
+    BlockToken, DataNodeAddress, DirectoryListing, Entry, EntryKind, LocatedBlock, LocatedFile,
+    ServerDefaults,
+};
+pub use operation::{Cancellation, Operation, OperationLimits, OperationUsage};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LimitReason {
+    LogicalRequests,
+    PhysicalAttempts,
+    SourceBytes,
+    WireBytes,
+    ProtocolInput,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum UnsupportedSource {
+    ErasureCoded,
+    EncryptionZone,
+    Symlink,
+    UnderConstruction,
+}
+
+impl UnsupportedSource {
+    pub fn subject(self) -> &'static str {
+        match self {
+            Self::ErasureCoded => "erasure-coded",
+            Self::EncryptionZone => "encryption-zone",
+            Self::Symlink => "symlink",
+            Self::UnderConstruction => "under-construction",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Failure {
+    InvalidRequest,
+    UnsupportedConfiguration,
+    Canceled,
+    Deadline,
+    Connect,
+    Io,
+    Eof,
+    AuthenticationMethod,
+    PermissionDenied,
+    NotFound,
+    UnsupportedSource(UnsupportedSource),
+    ProtectionInsufficient,
+    AccessToken,
+    Remote,
+    Protocol,
+    Checksum,
+    Limit(LimitReason),
+    Allocation,
+}
+
+impl Failure {
+    /// A failed endpoint can be retried against an already frozen alternative.
+    pub fn is_transport_failure(self) -> bool {
+        matches!(self, Self::Connect | Self::Io | Self::Eof)
+    }
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidRequest => formatter.write_str("invalid HDFS request"),
+            Self::UnsupportedConfiguration => formatter
+                .write_str("HDFS requires SIMPLE and one configured NameNode in this stage"),
+            Self::Canceled => formatter.write_str("HDFS operation canceled"),
+            Self::Deadline => formatter.write_str("HDFS deadline exceeded"),
+            Self::Connect => formatter.write_str("HDFS endpoint unavailable"),
+            Self::Io => formatter.write_str("HDFS transport I/O failed"),
+            Self::Eof => formatter.write_str("HDFS connection ended before the complete response"),
+            Self::AuthenticationMethod => formatter.write_str(
+                "NameNode requires Kerberos instead of configured SIMPLE authentication",
+            ),
+            Self::PermissionDenied => formatter.write_str("HDFS permission denied"),
+            Self::NotFound => formatter.write_str("HDFS entry not found"),
+            Self::UnsupportedSource(family) => {
+                write!(formatter, "unsupported HDFS source ({})", family.subject())
+            }
+            Self::ProtectionInsufficient => {
+                formatter.write_str("unprotected HDFS transport is below the required protection")
+            }
+            Self::AccessToken => formatter.write_str("HDFS block token refused"),
+            Self::Remote => formatter.write_str("HDFS server refused the operation"),
+            Self::Protocol => formatter.write_str("invalid HDFS protocol response"),
+            Self::Checksum => formatter.write_str("HDFS block checksum mismatch"),
+            Self::Limit(axis) => write!(formatter, "HDFS operation exceeded {axis:?}"),
+            Self::Allocation => formatter.write_str("unable to allocate bounded HDFS response"),
+        }
+    }
+}
+
+impl std::error::Error for Failure {}
+pub type Result<T> = std::result::Result<T, Failure>;
