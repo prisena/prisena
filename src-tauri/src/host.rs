@@ -1571,14 +1571,18 @@ async fn accept_browser_entry_source<R: Runtime>(
         .map_err(|error| {
             prisena_core::workspace_browser::application::open_refusal_code(&error).to_owned()
         })?;
-    format_plugins.validate_local_source_shape(
-        &selected,
-        if source.is_directory() {
-            prisena_format_plugin_host::contract::InspectionTargetShapeV1::Directory
-        } else {
-            prisena_format_plugin_host::contract::InspectionTargetShapeV1::File
-        },
-    )?;
+    if source.is_remote_range() {
+        format_plugins.validate_range_file_source(&selected)?;
+    } else {
+        format_plugins.validate_local_source_shape(
+            &selected,
+            if source.is_directory() {
+                prisena_format_plugin_host::contract::InspectionTargetShapeV1::Directory
+            } else {
+                prisena_format_plugin_host::contract::InspectionTargetShapeV1::File
+            },
+        )?;
+    }
     tauri::async_runtime::spawn_blocking(move || {
         guard.accept_source(|| {
             workbench

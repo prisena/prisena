@@ -61,6 +61,7 @@ pub enum Failure {
     PermissionDenied,
     NotFound,
     NotDirectory,
+    NotFile,
     UnsupportedSource(UnsupportedSource),
     ProtectionInsufficient,
     UnsupportedDataProtection,
@@ -100,6 +101,7 @@ impl std::fmt::Display for Failure {
             ),
             Self::NotFound => formatter.write_str("HDFS entry not found"),
             Self::NotDirectory => formatter.write_str("HDFS entry is no longer a directory"),
+            Self::NotFile => formatter.write_str("HDFS entry is not a regular file"),
             Self::UnsupportedSource(family) => {
                 write!(formatter, "unsupported HDFS source ({})", family.subject())
             }

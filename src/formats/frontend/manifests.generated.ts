@@ -33,6 +33,10 @@ export const PLUGIN_MANIFEST_PARQUET = Object.freeze({
     "localDirectory",
     "remoteRange"
   ],
+  "fileExtensions": [
+    ".parquet",
+    ".pq"
+  ],
   "open": {
     "label": "app.parquetFile",
     "hint": "app.parquetExtensions",
@@ -124,6 +128,10 @@ export const PLUGIN_MANIFEST_CSV = Object.freeze({
   "sources": [
     "localFile"
   ],
+  "fileExtensions": [
+    ".csv",
+    ".tsv"
+  ],
   "open": {
     "label": "app.csvFile",
     "hint": "app.csvExtensions",
@@ -165,6 +173,9 @@ export const PLUGIN_MANIFEST_ORC = Object.freeze({
   ],
   "sources": [
     "localFile"
+  ],
+  "fileExtensions": [
+    ".orc"
   ],
   "open": {
     "label": "app.orcFile",
@@ -224,6 +235,9 @@ export const PLUGIN_MANIFEST_AVRO = Object.freeze({
   "sources": [
     "localFile"
   ],
+  "fileExtensions": [
+    ".avro"
+  ],
   "open": {
     "label": "app.avroFile",
     "hint": "app.avroExtensions",
@@ -279,6 +293,7 @@ export const PLUGIN_MANIFEST_DELTA = Object.freeze({
   "sources": [
     "localDirectory"
   ],
+  "fileExtensions": [],
   "open": {
     "label": "app.deltaTable",
     "hint": "app.deltaLocalHint",
@@ -346,6 +361,7 @@ export const PLUGIN_MANIFEST_ICEBERG = Object.freeze({
   "sources": [
     "localDirectory"
   ],
+  "fileExtensions": [],
   "open": {
     "label": "app.icebergTable",
     "hint": "app.icebergLocalHint",
@@ -408,6 +424,7 @@ export const PLUGIN_MANIFEST_HUDI = Object.freeze({
   "sources": [
     "localDirectory"
   ],
+  "fileExtensions": [],
   "open": {
     "label": "app.hudiTable",
     "hint": "app.hudiLocalHint",
@@ -471,6 +488,7 @@ export const PLUGIN_MANIFEST_PAIMON = Object.freeze({
   "sources": [
     "localDirectory"
   ],
+  "fileExtensions": [],
   "open": {
     "label": "app.paimonTable",
     "hint": "app.paimonLocalHint",
@@ -532,6 +550,10 @@ export const PLUGIN_MANIFEST_DUCKDB = Object.freeze({
   ],
   "sources": [
     "localFile"
+  ],
+  "fileExtensions": [
+    ".ddb",
+    ".duckdb"
   ],
   "open": {
     "label": "app.duckdbFile",

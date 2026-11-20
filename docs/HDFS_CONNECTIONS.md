@@ -29,8 +29,8 @@ directory. Use **Connect** to list it, then expand and refresh directories
 explicitly. Explorer shows NameNode-reported coverage and
 limits each traversal to 10,000 inspected and 5,000 visible entries. A minimum
 protection refusal pauses browsing with `TrustChanged`. A NameNode that requires
-Kerberos pauses browsing with `Unauthorized`. HDFS file opening is tracked in
-[#1089](https://github.com/prisena/prisena/issues/1089).
+Kerberos pauses browsing with `Unauthorized`. See the
+[HDFS file workflow](HDFS_REMOTE_READING.md#open-an-observed-hdfs-file).
 
 An access edit durably saves a new Connection Revision. Explorer retains the
 old rows until a browsing gesture binds the Root to the new Revision. A

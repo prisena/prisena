@@ -1,5 +1,5 @@
 import { useContextMenu } from "../overlays/ContextMenu";
-import { elementContextMenuAnchor, isContextMenuKey, pointerContextMenuAnchor, type ContextMenuAnchor } from "../overlays/contextMenuModel";
+import { elementContextMenuAnchor, isContextMenuKey, pointerContextMenuAnchor, type ContextMenuAnchor, type ContextMenuEntry } from "../overlays/contextMenuModel";
 import {
   useEffect,
   useId,
@@ -20,6 +20,7 @@ import { useObservedSize } from "../../shared/useObservedSize";
 import type { BrowserEntry, BrowserLayoutHint, BrowserOpenSelection } from "../../generated/wire/types";
 import type { StorageBrowserOpenOptions, WorkspaceRootBinding } from "../../types";
 import { targetKindOfFormat } from "../../formats/frontend/catalog";
+import { formatLabelKey, remoteRangeFileFormats } from "../../formats/frontend/targetPresentation";
 import { beginWorkspaceEntryDrag, type WorkspaceEntryDragPayload } from "../workbench/DocumentTabSplitDrag";
 import { storageBrowserEntryContextMenuEntries } from "./explorerContextMenu";
 import {
@@ -434,11 +435,12 @@ function StorageBrowserTree({
     } else if (!extend) selectRow(row, "replace");
   };
 
-  const openOptions = (entry: BrowserEntry, action: StorageBrowserFileAction): StorageBrowserOpenOptions => ({
-    sourceName: entry.name.display,
-    ...(entry.recognition.kind === "candidates" ? { targetKind: targetKindOfFormat(entry.recognition.candidates[0]?.formatId) } : {}),
-    ...(action.copy ? { copy: action.copy, copyServer: storageBrowserCopyServer(root) } : {}),
-  });
+  const openOptions = (entry: BrowserEntry, action: StorageBrowserFileAction): StorageBrowserOpenOptions => {
+    const formatId = action.formatId ?? (entry.recognition.kind === "candidates" ? entry.recognition.candidates[0]?.formatId : undefined);
+    return { sourceName: entry.name.display,
+      ...(formatId === undefined ? {} : { targetKind: targetKindOfFormat(formatId) }),
+      ...(action.copy ? { copy: action.copy, copyServer: storageBrowserCopyServer(root) } : {}) };
+  };
   const openRow = (row: StorageBrowserTreeRow) => {
     if (row.kind !== "entry" || !onOpenSelection || rootRemoving || halted) return;
     const action = storageBrowserFileAction(root, row.entry);
@@ -453,8 +455,21 @@ function StorageBrowserTree({
     const offered = storageBrowserFileAction(root, row.entry);
     const action = offered?.kind === "copy" && !copyActive ? null : offered;
     const description = actionDescription(action, t, formats);
-    const entries = storageBrowserEntryContextMenuEntries({ action, unavailable: rootRemoving || halted, description,
+    const entries: ContextMenuEntry[] = storageBrowserEntryContextMenuEntries({ action, unavailable: rootRemoving || halted, description,
       onOpen: () => openRow(row), t });
+    if (root.remote?.transport === "hdfsSimple" && storageBrowserOpensFiles(root) && row.entry.kind === "file") {
+      const choices: ContextMenuEntry[] = remoteRangeFileFormats().flatMap((manifest) => {
+        const label = formatLabelKey(manifest.formatId);
+        return label === null ? [] : [{ kind: "action", id: `storageBrowser.openAs.${manifest.formatId}`, label: t(label), run() {
+          if (rootRemoving || halted) return;
+          const selection = browser.openSelection(row.directoryKey, row.entry.displayId);
+          if (selection) onOpenSelection(selection, { sourceName: row.entry.name.display,
+            targetKind: manifest.targetKind, explicitFormatId: manifest.formatId });
+        } }];
+      });
+      if (choices.length > 0) entries.push({ kind: "submenu", id: "storageBrowser.openAs", label: t("contextMenu.openAs"),
+        enabled: !rootRemoving && !halted, entries: choices });
+    }
     if (entries.length === 0) return false;
     showContextMenu({ label: t("contextMenu.explorerAria", { name: row.entry.name.display }),
       anchor, selectFirst: keyboard, returnFocusTo: () => target, entries });

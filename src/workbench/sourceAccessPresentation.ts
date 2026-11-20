@@ -1,4 +1,4 @@
-import type { HostCopyLengthBasis, HostCopyProtocol } from "../generated/wire/types";
+import type { HdfsLinkProtection, HdfsProtectionFacts, HostCopyLengthBasis, HostCopyProtocol } from "../generated/wire/types";
 import type { MessageKey } from "../i18n";
 import type { SourceAccess } from "../types";
 
@@ -15,6 +15,21 @@ export const COPY_LENGTH_LABELS = {
 
 export function capturedCopyAccessKey(access: SourceAccess | undefined): MessageKey | null {
   return access?.kind === "capturedCopy" ? COPY_ACCESS_LABELS[access.protocol] : null;
+}
+
+export function isRemoteLiveSource(access: SourceAccess | undefined): boolean {
+  return access?.kind === "remote" || access?.kind === "hdfsRange";
+}
+
+export const HDFS_PROTECTION_LABELS = {
+  none: "connections.hdfs.check.noProtection",
+  authentication: "connections.hdfs.check.authenticationOnly",
+  integrity: "connections.hdfs.check.integrity",
+  privacy: "connections.hdfs.check.privacy",
+} satisfies Record<HdfsLinkProtection, MessageKey>;
+
+export function hasUnencryptedHdfsLink(facts: HdfsProtectionFacts): boolean {
+  return facts.nameNode !== "privacy" || (facts.dataNode !== undefined && facts.dataNode !== "privacy");
 }
 
 /** A display hint after typed copy admission; this cannot classify a Session. */

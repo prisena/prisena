@@ -2934,17 +2934,16 @@ declare it.
 The remote-range authority enters a plugin's catalog only in a build
 selection that sets the optional boolean `remoteSources`, which defaults
 to false. The default product and the existing development selections leave
-it unset, so their catalogs stay local-only. `main` keeps offering local
-sources only (ADR-0293, ADR-0298 item 9), and Developer Detail keeps working
-there. A selection that sets it has a Parquet catalog that is not
-local-only. Condition 3 of
+it unset, so their catalogs stay local-only (ADR-0293, ADR-0298 item 9) and
+Developer Detail remains available there. A selection that sets it can read
+Parquet through the Range Channel. Condition 3 of
 [ADR-0295](decisions/0295-admit-unclassified-local-development-diagnostics.md)
 then withholds Developer Detail, Unclassified Detail, panic messages and
 Development Notes from that Worker, for its local Jobs too. Replacing that
 catalog condition with a per-Job one needs its own decision record.
 
-`remoteSources` enables the `remote-sources` Worker feature. Future
-Connections commands and the A5 loopback entry share this build flag.
+`remoteSources` enables the `remote-sources` Worker and Host features.
+Connections, HDFS Open and the A5 loopback entry share this build flag.
 
 A4 leaves `OperationAuthorityKindV1::RemoteRead`, `SourceMode::RemoteProxy`,
 the wire value `remoteRead`, proto `RemoteSourceAuthority remote = 3` and the
@@ -2955,6 +2954,13 @@ known. The captured-copy authority, source mode and proto scope also stay
 refused until the SFTP and FTPS stage. A remote directory scope is deferred.
 Recognition still requires separate native admission. The sandbox uses the
 existing profile without network rules.
+
+The selected HDFS Browser offers declaration-owned extension hints and
+explicit Open As for retained regular-file entries. Both resolve the
+described native Open and require its `remoteRange` file mode. Core binds
+the entry's native locator and observed identity before the existing range
+Job starts. The Worker performs format admission through the supplied
+channel. See [HDFS file Open](HDFS_REMOTE_READING.md#open-an-observed-hdfs-file).
 
 **Source scope.** Core holds the locator, Connection authority and Revision
 Witness. Private protobuf `SourceAuthority.scope` includes
@@ -2984,7 +2990,10 @@ The Job watch claims this request once, starts the operation clock at receipt,
 and runs the [start observation](ARCHITECTURE.md#revision-witness-and-result-publication).
 It drops the observation if the Job left readiness. Only a matching witness
 allows the Format Plugin Host to create the socketpair and send supply.
-H5 owns the Workbench copy for remote-range readiness.
+After the HDFS Open's final source fence, its attachment carries the Host's
+observed protection projection. The Workbench requires an explicit gesture
+for live reads on this source. Retained projections use the existing Worker
+Session without range supply.
 
 `JobRequest` reserves tag `8` and name `reader_range`. Its body uses
 `SupplyRangeChannelRequest range_channel = 9`. The message carries these
@@ -3008,8 +3017,8 @@ fields, required by admission.
 | 4 | `string source_revision` | 1–1,024 bytes: the protocol name, a hyphen and the first 24 lowercase hexadecimal digits of the SHA-256 over the Connection Revision and the canonical witness encoding. Core derives it. The Worker treats it as opaque. |
 | 5 | `string modified_at` | The witness's modification time as RFC 3339 in UTC, at most 128 bytes. |
 
-These are the bounds the existing remote provenance check applies, with no
-control characters and no surrounding whitespace. A `RevisionWitness`
+These are the bounds the remote provenance check applies. All fields exclude
+control characters. HDFS file names preserve literal whitespace. A `RevisionWitness`
 exposes its canonical encoding: A1 defines it for the loopback backend and
 H3 for HDFS. The Worker runtime keeps an Open's supplied facts with its
 Session. For a later Job of that Session it requires the supplied length and

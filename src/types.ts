@@ -159,7 +159,7 @@ export type RemoteGuardStrength = "versionQualified" | "etagConditioned";
 
 export type SourceAccess =
   | { kind: "local" }
-  | Extract<HostSessionSourceAccess, { kind: "capturedCopy" }>
+  | Exclude<HostSessionSourceAccess, { kind: "direct" }>
   | {
       kind: "remote";
       connectionId: string;
@@ -470,9 +470,10 @@ export interface OpeningTarget {
   replay: OpeningReplay | null;
 }
 
-/** Explorer display hints and placement; only `copy` crosses to native. */
+/** Explorer display hints, a format choice, and placement. */
 export interface StorageBrowserOpenOptions {
   copy?: BrowserSourceCopy;
+  explicitFormatId?: FormatId;
   sourceName?: string;
   copyServer?: string;
   targetKind?: TargetKind;

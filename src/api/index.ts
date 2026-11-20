@@ -2,7 +2,7 @@ import { requiredNonNegativeInteger } from "./decode";
 import type { BrowserOpenSelection, BrowserSourceCopy, LocalPickKind } from "../generated/wire/types";
 import { browserOpen, browserOpenSnapshots, cancelBrowserRequest, setBrowserQueryRunning } from "./browserOpenRequests";
 import { BUILD_GENERATOR, BUILD_REMOTE_SOURCES, isBuiltFormatId } from "../buildSelection";
-import { selectedManifestForTargetKind, targetKindOfFormat, type PluginManifest } from "../formats/frontend/catalog";
+import { selectedManifestForTargetKind, targetKindOfFormat, type FormatId, type PluginManifest } from "../formats/frontend/catalog";
 import { openableFormatManifests, opensLocalFile } from "../formats/frontend/targetPresentation";
 /**
  * The command surface the frontend calls, and the module every consumer
@@ -129,11 +129,12 @@ export const inspectorApi = {
     return native.getWindowWorkspaceRoot();
   },
 
-  async activateBrowserSelection(selection: BrowserOpenSelection, openRequestId: string, copy?: BrowserSourceCopy): Promise<SourceOpenResult> {
+  async activateBrowserSelection(selection: BrowserOpenSelection, openRequestId: string, copy?: BrowserSourceCopy,
+    explicitFormatId?: FormatId): Promise<SourceOpenResult> {
     if (!isTauri()) {
       return browserOpenStorageSelection(selection, openRequestId);
     }
-    return native.activateBrowserSelection(selection, openRequestId, copy);
+    return native.activateBrowserSelection(selection, openRequestId, copy, explicitFormatId);
   },
 
   async removeWorkspaceRoot(rootId: string): Promise<boolean> {

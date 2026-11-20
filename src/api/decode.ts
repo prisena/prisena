@@ -7,7 +7,7 @@ export function decodeWorkspaceRoot(value: unknown): WorkspaceRootSummary {
   const root = validateWire(value, validateWorkspaceRootSummary, "Workspace Root");
   if (root.kind === "localDirectory" && root.remote === undefined) return root;
   if (BUILD_REMOTE_SOURCES && root.kind === "remoteDirectory"
-    && root.remote?.transport === "hdfsSimple" && root.remote.fileOpen.kind === "none") return root;
+    && root.remote?.transport === "hdfsSimple" && root.remote.fileOpen.kind === "direct") return root;
   throw new Error("Workspace Root has an unavailable source");
 }
 

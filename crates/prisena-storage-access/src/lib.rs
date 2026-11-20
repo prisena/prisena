@@ -155,6 +155,19 @@ impl StorageAccess {
         self.sessions.close_key(key, StorageFailure::TrustChanged);
     }
 
+    /// The protection observed by this exact HDFS operation while it is live.
+    #[cfg(feature = "hdfs")]
+    pub fn hdfs_operation_protection(
+        &self,
+        scope: RequestScope,
+    ) -> Result<Option<NegotiatedProtection>, StorageError> {
+        let operation = self.sessions.operation(scope)?;
+        Ok(operation
+            .hdfs
+            .get()
+            .and_then(hdfs::OperationState::protection))
+    }
+
     pub async fn list(&self, request: ListRequest) -> Result<ListReply, StorageError> {
         self.list_with_admission(request, None).await
     }

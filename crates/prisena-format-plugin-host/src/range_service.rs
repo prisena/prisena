@@ -414,7 +414,7 @@ pub fn range_failure(reason: &StorageFailure) -> Failure {
         EndpointUnavailable | UnsupportedConfiguration | UnsupportedDataProtection => {
             (FailureCode::EndpointUnavailable, None)
         }
-        SourceChanged | NotDirectory => (FailureCode::SourceChanged, None),
+        SourceChanged | NotDirectory | NotFile => (FailureCode::SourceChanged, None),
         Limit(axis) => (
             FailureCode::Limit,
             Some(match axis {
