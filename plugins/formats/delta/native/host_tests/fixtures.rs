@@ -168,8 +168,8 @@ fn ordinary_recording_files() -> BTreeMap<String, Vec<u8>> {
     files
 }
 
-/// Writes the tracked fixture when it is absent, else checks it is the one
-/// this generator writes, then records from a copy at the neutral location.
+/// Check the fixture log and any local generated members, then stage the
+/// complete generated table at the neutral recording location.
 pub(crate) fn ordinary_recording() -> Source {
     let files = ordinary_recording_files();
     let tracked = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -177,7 +177,33 @@ pub(crate) fn ordinary_recording() -> Source {
         .canonicalize()
         .unwrap()
         .join(ORDINARY_RECORDING_NAME);
-    checkpoint_fixtures::write_files(&tracked, &files);
+    if tracked.exists() {
+        for (relative, bytes) in &files {
+            let path = tracked.join(relative);
+            let metadata = match std::fs::symlink_metadata(&path) {
+                // A fresh checkout contains the log. Only the generated
+                // Parquet members may be absent from that partial copy.
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::NotFound
+                        && relative.ends_with(".parquet") =>
+                {
+                    continue;
+                }
+                result => result.unwrap_or_else(|error| panic!("fixture {relative}: {error}")),
+            };
+            assert!(
+                metadata.is_file(),
+                "fixture {relative} must be a regular file"
+            );
+            assert_eq!(
+                &std::fs::read(path).unwrap(),
+                bytes,
+                "fixture {relative} differs; regenerate intentionally"
+            );
+        }
+    } else {
+        checkpoint_fixtures::write_files(&tracked, &files);
+    }
     let root = PathBuf::from("/tmp/prisena-browser-mock").join(ORDINARY_RECORDING_NAME);
     if root.exists() {
         std::fs::remove_dir_all(&root).unwrap();
