@@ -156,6 +156,47 @@ impl RevisionWitness {
             Self::Loopback { len, .. } => *len,
         }
     }
+
+    /// Versioned content identity. Each numeric member is big-endian and
+    /// the tag distinguishes this backend's witness from other protocols.
+    pub fn canonical_bytes(&self) -> Vec<u8> {
+        match *self {
+            Self::Loopback {
+                device,
+                inode,
+                len,
+                mtime_seconds,
+                mtime_nanoseconds,
+                ctime_seconds,
+                ctime_nanoseconds,
+            } => {
+                let mut bytes = Vec::with_capacity(1 + 7 * 8);
+                bytes.push(1);
+                for field in [
+                    device.to_be_bytes(),
+                    inode.to_be_bytes(),
+                    len.to_be_bytes(),
+                    mtime_seconds.to_be_bytes(),
+                    mtime_nanoseconds.to_be_bytes(),
+                    ctime_seconds.to_be_bytes(),
+                    ctime_nanoseconds.to_be_bytes(),
+                ] {
+                    bytes.extend_from_slice(&field);
+                }
+                bytes
+            }
+        }
+    }
+
+    pub fn modified_unix_time(&self) -> (i64, i64) {
+        match *self {
+            Self::Loopback {
+                mtime_seconds,
+                mtime_nanoseconds,
+                ..
+            } => (mtime_seconds, mtime_nanoseconds),
+        }
+    }
 }
 
 #[derive(Debug)]

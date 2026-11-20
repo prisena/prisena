@@ -11,12 +11,13 @@ use std::time::Instant;
 
 use prisena_format_plugin_contract::grpc::valid_wire_id;
 use prisena_format_plugin_contract::grpc_wire::{
-    LocalSourceAuthority, LocalSourceForm, SourceAuthority, source_authority,
+    LocalSourceAuthority, LocalSourceForm, RemoteRangeSourceAuthority, SourceAuthority,
+    source_authority,
 };
 use prisena_format_plugin_contract::{MAX_SOURCE_PATH_BYTES, OperationDeclarationV1};
 use prisena_format_plugin_host::{issue_read_only_extension, open_without_links};
 
-use crate::{SelectedHostError, SelectedHostErrorCode};
+use crate::{SelectedHostError, SelectedHostErrorCode, range_job::RangeBinding};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LocalSourceSelection<'a> {
@@ -28,6 +29,7 @@ pub enum LocalSourceSelection<'a> {
 #[derive(Clone)]
 pub(crate) struct DelegatedSource {
     wire: SourceAuthority,
+    range: Option<Arc<RangeBinding>>,
     local_candidate: Option<Arc<prisena_format_plugin_host::root_handle::HeldCandidate>>,
     // Last-Drop payment follows every accepted source/Session alias.
     browser_owner: Option<Arc<dyn Send + Sync>>,
@@ -80,6 +82,32 @@ impl DelegatedSource {
         matches!(self.wire.scope, Some(source_authority::Scope::Local(_)))
     }
 
+    pub(crate) fn remote_range(
+        source_reference: String,
+        bound: Arc<RangeBinding>,
+    ) -> Result<Self, SelectedHostError> {
+        require_reference(&source_reference)?;
+        Ok(Self {
+            wire: SourceAuthority {
+                source_reference: Some(source_reference),
+                scope: Some(source_authority::Scope::RemoteRange(
+                    RemoteRangeSourceAuthority {},
+                )),
+            },
+            range: Some(bound),
+            local_candidate: None,
+            browser_owner: None,
+        })
+    }
+
+    pub(crate) fn range_binding(&self) -> Option<&Arc<RangeBinding>> {
+        self.range.as_ref()
+    }
+
+    pub(crate) fn range_wire(&self) -> Option<SourceAuthority> {
+        self.range.as_ref().map(|_| self.wire.clone())
+    }
+
     pub(crate) fn with_browser_owner(mut self, owner: Arc<dyn Send + Sync>) -> Self {
         self.browser_owner = Some(owner);
         self
@@ -127,6 +155,7 @@ impl DelegatedSource {
                 source_reference: Some(source_reference),
                 scope: Some(source_authority::Scope::Local(local)),
             },
+            range: None,
             local_candidate: None,
             browser_owner: None,
         })
@@ -158,6 +187,7 @@ impl DelegatedSource {
                     sandbox_extension: None,
                 })),
             },
+            range: None,
             local_candidate: Some(candidate),
             browser_owner: None,
         })
@@ -191,6 +221,7 @@ impl DelegatedSource {
     ) -> Result<Self, SelectedHostError> {
         require_reference(&source_reference)?;
         self.wire.source_reference = Some(source_reference);
+        self.range = self.range.as_ref().map(|source| source.new_opening());
         Ok(self)
     }
 

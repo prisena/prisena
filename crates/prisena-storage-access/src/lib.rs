@@ -80,6 +80,15 @@ impl StorageAccess {
             .get_or_create(&self.handle, key, make_backend, self.idle_timeout)?)
     }
 
+    pub fn session_key(
+        &self,
+        handle: StorageSessionHandle,
+    ) -> Result<StorageSessionKey, StorageError> {
+        self.sessions
+            .key(handle)
+            .ok_or_else(|| StorageFailure::Revoked.into())
+    }
+
     /// Start the frozen envelope's clock. All calls with this operation ID
     /// share its counters and may only address this session instance.
     pub fn begin_operation(
@@ -118,6 +127,15 @@ impl StorageAccess {
 
     pub fn invalidate_trust(&self, session: StorageSessionHandle) {
         self.sessions.close(session, StorageFailure::TrustChanged);
+    }
+
+    /// Retire every instance of this exact key, including draining instances.
+    pub fn revoke_session_key(&self, key: &StorageSessionKey) {
+        self.sessions.close_key(key, StorageFailure::Revoked);
+    }
+
+    pub fn invalidate_trust_for_key(&self, key: &StorageSessionKey) {
+        self.sessions.close_key(key, StorageFailure::TrustChanged);
     }
 
     pub async fn list(&self, request: ListRequest) -> Result<ListReply, StorageError> {

@@ -22,6 +22,8 @@ prisena-model = { path = "../prisena-model" }
 prisena-hdfs-contract = { path = "../prisena-hdfs-contract" }
 prisena-format-plugin-contract = { path = "../prisena-format-plugin-contract" }
 prisena-format-plugin-host = { path = "../prisena-format-plugin-host" }
+prisena-storage-access = { path = "../prisena-storage-access" }
+tokio-util.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 getrandom = "0.3.4"
 hex = "0.4.3"
@@ -38,6 +40,7 @@ tokio = { version = "1", features = ["io-util", "macros", "rt-multi-thread", "sy
 url = "2.5.8"
 
 [dev-dependencies]
+prisena-storage-access = { path = "../prisena-storage-access", features = ["loopback"] }
 prisena-format-worker-runtime = { path = "../prisena-format-worker-runtime" }
 tempfile = "3"
 tokio = { version = "1", features = ["io-util", "net"] }

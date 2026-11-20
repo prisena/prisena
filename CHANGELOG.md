@@ -45,6 +45,9 @@ interfaces are still experimental.
 - Report each plugin CLI step's wall time, Worker timing, observed progress
   and result bytes. Add a compact `--timeline` text report.
 
+- Serve remote range Jobs through the Host storage layer and gate publication
+  on start and final Revision Witness checks. Verify the path with loopback.
+
 - Add Range Channel v2 and the Worker's per-Job range client. The paired
   protocol v4 replaces the dormant Reader supply.
 
