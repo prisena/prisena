@@ -108,7 +108,7 @@ fn document_rows_windows_preserve_population_and_empty_boundaries() {
         plugin,
         driver,
         declarations,
-    } in prepare_drivers(|_| true)
+    } in drivers_for(ConformanceCheck::RowWindows, |_| true)
     {
         #[cfg(all(feature = "plugin-duckdb", target_os = "macos"))]
         let _duckdb_serial = lock_duckdb_capacity(plugin.manifest.id);

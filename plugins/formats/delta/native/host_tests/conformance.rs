@@ -25,6 +25,7 @@ pub(super) fn driver() -> Driver {
         rows: 0, // Metadata-only: this is not an admitted logical row total.
         open: "delta.open.v1",
         open_request: json!({}),
+        exceptions: &[],
         query_tables: &[],
         cases: vec![
             case(

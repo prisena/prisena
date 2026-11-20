@@ -3804,6 +3804,25 @@ one case of its declared class and request data of the corresponding kind.
 Preflight checks the encoded bounds of fixed inputs. Requests derived from
 retained evidence are bounded when resolved for their owning Session.
 
+Every applicable shared check runs by default. A driver can put a
+`ConformanceException` in its `exceptions` slice for a property that does
+not apply to its format. Use the corresponding `ConformanceCheck` and a
+nonblank reason. Preflight rejects repeated entries for one check and
+continues to require a valid case and request for every callable operation.
+The shared runner reports the plugin, skipped check and reason with
+`--nocapture`. Record each exception and its reason in the format's guide.
+All nine repository plugins run every applicable property.
+
+| Check | Property |
+| --- | --- |
+| `SourceRevision` | LiveRead and Query handle in-place changes and rename-over |
+| `OpenCancellation` | Canceling Open releases its private Session and returns its slot |
+| `LiveReadCancellation` | Canceling a LiveRead produces no result and preserves the owning Session |
+| `SessionOwnership` | Session operations refuse a foreign or released handle |
+| `SessionCapacity` | Full Session capacity refuses publication and release returns capacity |
+| `RowWindows` | Rows honor offsets, limits and known totals |
+| `SeededMutations` | A standalone file's Open and Session operations handle deterministic mutations |
+
 The shared file revision test replays each compiled standalone-file
 LiveRead and Query case in a fresh Session on a disposable copy. An in-place
 change to the opened inode must fail with `sourceChanged`. A separate

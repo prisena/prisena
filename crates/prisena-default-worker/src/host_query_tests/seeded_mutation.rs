@@ -408,9 +408,9 @@ fn supervise_corpus(plugin: &str) -> Result<(), String> {
 
 #[test]
 fn file_plugins_return_values_or_refusals_for_seeded_mutations() {
-    for prepared in
-        prepare_drivers(|plugin| plugin.manifest.target_shape == InspectionTargetShapeV1::File)
-    {
+    for prepared in drivers_for(ConformanceCheck::SeededMutations, |plugin| {
+        plugin.manifest.target_shape == InspectionTargetShapeV1::File
+    }) {
         let plugin = prepared.plugin.manifest.id;
         supervise_corpus(plugin).unwrap_or_else(|error| panic!("{plugin}: {error}"));
     }

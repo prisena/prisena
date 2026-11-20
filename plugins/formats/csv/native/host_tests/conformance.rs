@@ -17,6 +17,7 @@ pub(crate) fn driver() -> Driver {
         rows: 2,
         open: "csv.open.v1",
         open_request: json!({}),
+        exceptions: &[],
         query_tables: &[],
         cases: vec![
             case("csv.schema.v1", RetainedProjection, json!({}), csv_schema),

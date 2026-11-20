@@ -31,6 +31,7 @@ pub(crate) fn driver() -> Driver {
         rows: 6_000,
         open: "parquet.open.v1",
         open_request: json!({}),
+        exceptions: &[],
         query_tables: &["row_groups", "column_chunks", "pages"],
         cases: vec![
             case(

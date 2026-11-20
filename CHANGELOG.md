@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Let plugin test drivers declare a named shared conformance exception with
+  a reason. Preflight still requires a valid request for each operation.
+
 - Run deterministic fixture mutations through each standalone format's
   compiled Open and Session operations.
 

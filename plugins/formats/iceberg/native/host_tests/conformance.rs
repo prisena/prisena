@@ -18,6 +18,7 @@ pub(super) fn driver() -> Driver {
         rows: 0, // This declaration is metadata-only, with no admitted rows.
         open: "iceberg.open.v1",
         open_request: json!({}),
+        exceptions: &[],
         query_tables: &[],
         cases: vec![
             case(

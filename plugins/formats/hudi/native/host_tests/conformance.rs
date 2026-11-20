@@ -24,6 +24,7 @@ pub(crate) fn driver() -> Driver {
         rows: 4,
         open: "hudi.open.v1",
         open_request: json!({}),
+        exceptions: &[],
         query_tables: &["timeline", "properties", "files"],
         cases: vec![
             case(
