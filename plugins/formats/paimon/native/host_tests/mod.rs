@@ -10,9 +10,14 @@ mod metadata_table_tests;
 pub(crate) mod query_fixtures;
 #[cfg(feature = "query")]
 mod query_tests;
+mod recording;
 
-use crate::host_query_tests::plugin_test_support::Driver;
+use crate::host_query_tests::plugin_test_support::{Driver, RecordingEntry};
 
 pub(crate) fn driver() -> Option<Driver> {
     Some(conformance::driver())
+}
+
+pub(crate) fn recorder() -> Option<RecordingEntry> {
+    Some(RecordingEntry::regular(recording::record))
 }

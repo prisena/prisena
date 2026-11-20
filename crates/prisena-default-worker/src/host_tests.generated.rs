@@ -78,6 +78,8 @@ pub(crate) fn recorder(plugin: &str) -> Option<RecordingEntry> {
         "duckdb" => plugin_duckdb::recorder(),
         #[cfg(feature = "plugin-orc")]
         "orc" => plugin_orc::recorder(),
+        #[cfg(feature = "plugin-paimon")]
+        "paimon" => plugin_paimon::recorder(),
         #[cfg(feature = "plugin-parquet")]
         "parquet" => plugin_parquet::recorder(),
         _ => None,

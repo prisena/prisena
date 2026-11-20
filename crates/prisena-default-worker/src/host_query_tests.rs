@@ -1065,24 +1065,6 @@ fn record_browser_mock_payloads() {
             |_| {},
         );
     }
-    #[cfg(feature = "plugin-paimon")]
-    {
-        let root = neutral_recording_root("paimon-standard-v1-append");
-        copy_recording_tree(&fixture("paimon-standard-v1/append"), &root);
-        let hosted = HostedPlugin::start("paimon");
-        let (session, open) = hosted
-            .open_table_root("paimon.open.v1", &root.canonicalize().unwrap(), b"{}")
-            .unwrap();
-        record_open_document_payloads(
-            &hosted,
-            "paimon",
-            "test-data/paimon-standard-v1/append",
-            ("paimon.open.v1", session, open),
-            "SELECT id, value FROM data ORDER BY id",
-            None,
-            |_| {},
-        );
-    }
     #[cfg(feature = "plugin-iceberg")]
     {
         let (root, metadata) = iceberg_documents::recording();
@@ -1506,8 +1488,7 @@ pub(crate) fn record_document_payloads(
 
 /// A fresh directory at the neutral recording location, so no checkout path
 /// enters a tracked recording of a directory target.
-#[cfg(any(feature = "plugin-paimon", feature = "plugin-hudi"))]
-fn neutral_recording_root(name: &str) -> PathBuf {
+pub(crate) fn neutral_recording_root(name: &str) -> PathBuf {
     let root = PathBuf::from("/tmp/prisena-browser-mock").join(name);
     if root.exists() {
         std::fs::remove_dir_all(&root).unwrap();
@@ -1518,8 +1499,7 @@ fn neutral_recording_root(name: &str) -> PathBuf {
 
 /// Copy a tracked directory fixture to its neutral recording root, each file
 /// with the fixed modification time `record_document_payloads` gives a file.
-#[cfg(any(feature = "plugin-paimon", feature = "plugin-hudi"))]
-fn copy_recording_tree(source: &std::path::Path, target: &std::path::Path) {
+pub(crate) fn copy_recording_tree(source: &std::path::Path, target: &std::path::Path) {
     for entry in std::fs::read_dir(source).unwrap() {
         let entry = entry.unwrap();
         let kind = entry.file_type().unwrap();
@@ -1535,7 +1515,6 @@ fn copy_recording_tree(source: &std::path::Path, target: &std::path::Path) {
 }
 
 /// Copy one tracked file to a neutral recording root with the fixed time.
-#[cfg(any(feature = "plugin-paimon", feature = "plugin-hudi"))]
 fn copy_recording_file(source: &std::path::Path, target: &std::path::Path) {
     std::fs::copy(source, target).unwrap();
     std::fs::File::options()
@@ -1553,7 +1532,7 @@ fn copy_recording_file(source: &std::path::Path, target: &std::path::Path) {
 /// every payload still comes from the real Worker/Host Session. `source`
 /// names the tracked source the recording was made from, relative to the
 /// repository.
-fn record_open_document_payloads(
+pub(crate) fn record_open_document_payloads(
     hosted: &HostedPlugin,
     plugin_id: &str,
     source: &str,

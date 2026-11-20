@@ -12,6 +12,8 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Move Paimon's append-fixture Browser Mock recorder into its own Host tests.
+
 - Move DuckDB's Browser Mock recorder and native catalog assertions into
   its own Host tests.
 
