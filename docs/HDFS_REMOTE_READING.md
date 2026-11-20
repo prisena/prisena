@@ -60,9 +60,11 @@ The complete witness adds the ordered block IDs,
 generation stamps, offsets and lengths. At success the Host drains the same
 range service and compares a fresh witness before making the result claimable.
 Later live reads and SQL check the Session's full witness at both ends of
-their Jobs. A changed or absent file refuses the affected Job. The Session's
-retained evidence stays available. **Open Latest** creates a new Session from
-a new observation using the original source authority.
+their Jobs. Confirmed drift or loss closes the old Session's live-read
+authority. An under-construction refusal keeps the original witness for a
+later check. The Session's retained evidence stays available. **Open Latest**
+creates a new Session from a new observation using the original source
+authority.
 
 The Session presents an `hdfs://` location and the authentication and link
 protection actually observed during Open. The Host keeps these facts. After

@@ -16,7 +16,7 @@ use prisena_format_plugin_host::{
 use prisena_storage_access::{
     BoundFile, LIVE_READ_ENVELOPE, OPEN_ENVELOPE, OperationEnvelope, QUERY_ENVELOPE, RemoteLocator,
     RequestScope, RevisionWitness, StatKind, StatRequest, StorageAccess, StorageError,
-    StorageFailure, StorageSessionHandle, StorageSessionKey,
+    StorageFailure, StorageSessionHandle, StorageSessionKey, UnsupportedSource,
 };
 use sha2::{Digest, Sha256};
 use tokio::sync::watch;
@@ -368,11 +368,12 @@ impl RangeBinding {
             })
             .await
             .map_err(|error| match error.reason {
-                StorageFailure::NotFile | StorageFailure::UnsupportedSource(_)
-                    if lock(&self.observed).witness.is_some() =>
-                {
-                    StorageFailure::SourceChanged
-                }
+                StorageFailure::NotFile
+                | StorageFailure::UnsupportedSource(
+                    UnsupportedSource::ErasureCoded
+                    | UnsupportedSource::EncryptionZone
+                    | UnsupportedSource::Symlink,
+                ) if lock(&self.observed).witness.is_some() => StorageFailure::SourceChanged,
                 reason => reason,
             })?;
         let witness = reply.value.witness.ok_or(StorageFailure::Protocol)?;

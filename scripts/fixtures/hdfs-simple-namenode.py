@@ -86,8 +86,9 @@ FILES = {f"{path}/{name}" for path, names in DIRECTORIES.items() for name in nam
 CONTROL_EXCEPTION = b"org.apache.hadoop.security.AccessControlException"
 BLOCK_SIZE = 128 << 20
 CHECKSUM_STRIDE = 512
-EXTENSIONLESS = "/browse/dir-01/nested/extensionless"
-PARQUET_FILES = FILES | {EXTENSIONLESS}
+PARQUET_DIRECTORY = "/browse/dir-01/nested"
+PARQUET_ALIASES = ["extensionless", " padded.parquet "]
+PARQUET_FILES = FILES | {f"{PARQUET_DIRECTORY}/{name}" for name in PARQUET_ALIASES}
 
 
 class ParquetFixture:
@@ -216,8 +217,8 @@ async def serve(reader, writer, socket_id, hold_seconds, retry, parquet):
                     prefix = blob(1, entry("/browse/dir-01/part.parquet"))
                 else:
                     names = DIRECTORIES[path]
-                    if parquet is not None and path == EXTENSIONLESS.rsplit("/", 1)[0]:
-                        names = sorted([*names, "extensionless"])
+                    if parquet is not None and path == PARQUET_DIRECTORY:
+                        names = sorted([*names, *PARQUET_ALIASES])
                     prefix = b""
                     for name in names:
                         full = f"{path}/{name}"

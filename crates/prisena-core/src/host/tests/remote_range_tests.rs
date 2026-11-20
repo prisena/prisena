@@ -626,3 +626,29 @@ fn a_confirmed_file_type_change_closes_live_range_authority() {
         assert_eq!(harness.probe.reads.load(Ordering::Acquire), 1);
     }
 }
+
+#[test]
+fn an_under_construction_refusal_permits_checking_the_original_witness_later() {
+    let harness = Harness::new();
+    let session = harness.attach_open();
+    *harness.probe.fail_stat.lock().unwrap() = Some((
+        3,
+        StorageFailure::UnsupportedSource(
+            prisena_storage_access::UnsupportedSource::UnderConstruction,
+        ),
+    ));
+    let query = || {
+        harness.workbench.submit_session_query(
+            "parquet.query",
+            &session,
+            PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
+            frozen_policy(),
+        )
+    };
+    let refused = query().unwrap();
+    harness.failure(&refused, "unsupportedSource", "under-construction");
+    let later = query().unwrap();
+    wait_for_result(&harness.workbench, &later);
+    assert_eq!(harness.probe.stats.load(Ordering::Acquire), 5);
+    assert_eq!(harness.probe.reads.load(Ordering::Acquire), 2);
+}
