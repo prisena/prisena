@@ -10,7 +10,11 @@ mod hdfs_settings;
 mod host;
 /// Every Tauri command and event payload (ADR-0155 decision 6).
 pub mod host_api;
+#[cfg(feature = "development-loopback")]
+mod loopback_source;
 mod range_job;
+#[cfg(feature = "development-loopback")]
+pub use loopback_source::loopback_range_selection;
 pub use range_job::{RemoteRangeFence, RemoteRangeSelection, RemoteRangeSessionResolver};
 pub mod open_budget_config;
 pub mod performance_capture;

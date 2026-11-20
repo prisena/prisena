@@ -128,8 +128,10 @@ describe("build selection and the Query test controls", () => {
     const raw = config("parquet-development.json");
     const enabled = parseBuildSelection({ ...raw, remoteSources: true }, PLUGIN_MANIFESTS);
     expect(workerFeatures(enabled, PLUGIN_MANIFESTS)).toContain("remote-sources");
+    expect(frontendDefines(enabled, PLUGIN_MANIFESTS).__PRISENA_REMOTE_SOURCES__).toBe("true");
     const disabled = parseBuildSelection({ ...raw, remoteSources: false }, PLUGIN_MANIFESTS);
     expect(workerFeatures(disabled, PLUGIN_MANIFESTS)).not.toContain("remote-sources");
+    expect(frontendDefines(disabled, PLUGIN_MANIFESTS).__PRISENA_REMOTE_SOURCES__).toBe("false");
     expect(() => parseBuildSelection({ ...raw, remoteSources: 1 }, PLUGIN_MANIFESTS))
       .toThrow("remoteSources must be a boolean");
   });

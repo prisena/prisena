@@ -686,16 +686,24 @@ without Query.
 
 The optional boolean `remoteSources` defaults to false. Setting it to true
 enables the Worker's `remote-sources` feature. A selected Parquet plugin then
-admits Range Channel operations. The existing product and development
-configurations omit it. A catalog with range authority runs with Developer
+admits Range Channel operations. The loopback development configuration sets
+it. The default product configuration omits it. A catalog with range authority runs with Developer
 Detail, Unclassified Detail, panic messages and Development Notes disabled
 across its Worker. [Plugin source admission](PLUGINS.md#remote-range-sources-planned)
+
+Start the loopback selection with
+`PRISENA_BUILD_CONFIG=build-configs/loopback-development.json bun run dev`.
+Choose **File → Open Loopback Parquet…**. The selected file's parent becomes
+the read-only loopback root. The launchers derive the Host's
+`development-loopback` feature and the Worker's `remote-sources` feature
+from the same selection.
 
 | Configuration | Selection |
 | --- | --- |
 | `default.json` | `parquet` with Query and Generate: the shipping product |
 | `all-formats-development.json` | Generated native development default. It includes all declarations and their Query and Generate capabilities in Open order. |
 | `parquet-development.json` | The default selection plus `testControls` |
+| `loopback-development.json` | Parquet, Query, Generate, and test controls, with the opt-in loopback File command |
 | `parquet-preview-no-query-development.json` | `parquet` without Query or Generate, plus `testControls` (Query compiled out, so the controls are too) |
 | `csv-development.json` | `parquet` and the `csv` document plugin, Query, Parquet Generate and `testControls` |
 | `orc-development.json` | `parquet` and the read-only `orc` plugin, Query, Parquet Generate and `testControls` |

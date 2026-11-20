@@ -127,7 +127,7 @@ fn own_pid() -> libc::pid_t {
 }
 
 /// This process's user plus system CPU time from `getrusage`, in µs.
-fn getrusage_cpu_micros() -> u64 {
+pub(super) fn getrusage_cpu_micros() -> u64 {
     let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
     // SAFETY: `getrusage` fills the zeroed struct for this process.
     let usage = unsafe {

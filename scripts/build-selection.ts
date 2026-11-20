@@ -110,7 +110,7 @@ export function developmentSelectionDocument(
 }
 
 /** The selection facts the frontend compiles; test controls are Worker-only. */
-type FrontendSelection = Pick<BuildSelection, "plugins" | "query" | "generate">;
+type FrontendSelection = Pick<BuildSelection, "plugins" | "query" | "generate" | "remoteSources">;
 
 function selectedPlugins(selection: FrontendSelection, declared: readonly SelectablePlugin[]): SelectablePlugin[] {
   return declared.filter((plugin) => selection.plugins.includes(plugin.id));
@@ -145,6 +145,7 @@ export function frontendDefines(selection: FrontendSelection, declared: readonly
   const defines: Record<string, string> = {
     __PRISENA_QUERY__: JSON.stringify(queryCompiled(selection, declared)),
     __PRISENA_GENERATE__: JSON.stringify(selection.generate.length > 0),
+    __PRISENA_REMOTE_SOURCES__: JSON.stringify(selection.remoteSources === true),
   };
   for (const plugin of declared) {
     defines[pluginDefineName(plugin.id)] = JSON.stringify(selection.plugins.includes(plugin.id));

@@ -12,6 +12,9 @@ name = "prisena_lib"
 # library directly. Do not emit unused C/static library products on every build.
 crate-type = ["rlib"]
 
+[features]
+development-loopback = ["prisena-core/development-loopback"]
+
 [build-dependencies]
 serde_json = "1"
 tauri-build = { version = "2", features = [] }

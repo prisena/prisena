@@ -2108,8 +2108,30 @@ impl Workbench {
         open_request_id: &str,
         selection: RemoteRangeSelection,
     ) -> Result<String, SelectedHostError> {
-        self.ensure_open()?;
         let route = self.process.workers.opening_route(operation_key)?;
+        self.accept_remote_range_source_routed(route, open_request_id, selection)
+    }
+
+    pub fn accept_remote_range_source_qualified(
+        &self,
+        selection_binding: &ValidatedOperationSelection,
+        open_request_id: &str,
+        selection: RemoteRangeSelection,
+    ) -> Result<String, SelectedHostError> {
+        let route = self
+            .process
+            .workers
+            .opening_route_provider(ProviderOperation::verified(selection_binding))?;
+        self.accept_remote_range_source_routed(route, open_request_id, selection)
+    }
+
+    fn accept_remote_range_source_routed(
+        &self,
+        route: OpeningRoute,
+        open_request_id: &str,
+        selection: RemoteRangeSelection,
+    ) -> Result<String, SelectedHostError> {
+        self.ensure_open()?;
         let reference = mint_private_identity("source")?;
         let source = DelegatedSource::remote_range(
             reference.clone(),
@@ -5286,7 +5308,7 @@ fn cached_settlement(
     }))
 }
 
-fn mint_private_identity(prefix: &str) -> Result<String, SelectedHostError> {
+pub(crate) fn mint_private_identity(prefix: &str) -> Result<String, SelectedHostError> {
     let mut random = [0u8; 18];
     getrandom::fill(&mut random)
         .map_err(|_| SelectedHostError::new(SelectedHostErrorCode::WorkerFailure, "identity"))?;

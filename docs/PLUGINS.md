@@ -2881,12 +2881,12 @@ python3 scripts/probe-plugin-runtime.py --stages channel --output target/probes/
 
 ### Remote range sources (planned)
 
-**A2–A4 implemented.** The paired Worker protocol v4 carries the range scope,
+**A2–A5 implemented.** The paired Worker protocol v4 carries the range scope,
 readiness and supply. The Worker owns its endpoint for each reading Job and
 retains the observed facts with its Open Session. The Host's range service
 uses the Storage Access Layer, and Core checks the witness before publishing.
-The v12 declaration, SDK and Parquet backing support range reads in an
-explicit build. A5 adds the loopback development selection. The contract comes from
+The v12 declaration, SDK and Parquet backing support range reads in the
+[loopback development selection](BUILD.md#selection). The contract comes from
 [ADR-0298](decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md),
 [ADR-0299](decisions/0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md)
 and [D1](https://github.com/prisena/prisena/issues/1079).

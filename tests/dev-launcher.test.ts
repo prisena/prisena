@@ -46,6 +46,10 @@ if [ "\${1-} \${2-} \${3-}" = "run --bun tauri" ]; then
   shift 3
   exec ./node_modules/.bin/tauri "$@"
 fi
+if [ "\${1-} \${2-}" = "run scripts/selected-tauri.ts" ]; then
+  shift 2
+  exec ./node_modules/.bin/tauri "$@"
+fi
 `;
 }
 
@@ -158,7 +162,7 @@ const successfulCommands = [
   "cargo --version",
   "bun install --frozen-lockfile",
   "bun run scripts/build-worker.ts",
-  "bun run --bun tauri dev --no-watch --config a config.json",
+  "bun run scripts/selected-tauri.ts dev --no-watch --config a config.json",
   "tauri dev --no-watch --config a config.json",
 ];
 

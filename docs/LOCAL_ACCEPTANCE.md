@@ -1,8 +1,9 @@
 # Local Acceptance
 
 > [ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md) defines the
-> local filesystem scope of `main`. Sections describing remote sources, stages,
-> build selections or acceptance are historical records of the paused branch.
+> local filesystem scope of the product. The loopback section records the
+> current development route. Earlier remote protocol sections retain their
+> original evidence and build selections.
 
 > **WP-L implementation, 2026-11-05:** Local/S3 now use Storage Browser
 > exclusively. Legacy-mode instructions and comparisons below describe their
@@ -30,6 +31,31 @@ explicit `build-configs/csv-development.json` selection. The current
 contracts are the [plugin guide](PLUGINS.md) (composition, frontend
 availability, native authority/lifetime and startup) and the
 [credential vault](CREDENTIAL_VAULT.md).
+
+## Loopback native development smoke
+
+Build and run the paired selection on macOS.
+
+```sh
+PRISENA_BUILD_CONFIG=build-configs/loopback-development.json bun run dev
+```
+
+1. Use **File → Open Loopback Parquet…** to pick a disposable copy of
+   `test-data/prisena-demo.parquet`. The selected file's parent is the
+   loopback root. Check the `loopback:///` location and `loopback-`
+   Revision in Properties.
+2. Compare the Open format evidence, Preview rows, a Page's detail and
+   stored Bytes, and the rows from a read-only Query with the same file
+   opened through **File → Open File…**.
+3. Submit `/* prisena-test:hold */ SELECT trip_id FROM data`, cancel the Run
+   and check its canceled result. A fresh Preview of the same file can
+   still read it.
+4. Append a byte to the disposable copy. Submit a fresh Preview window
+   or a Query and check the source-change refusal. A previously delivered
+   view remains evidence of the original Revision.
+5. The default selection's File menu offers its local commands. The
+   [Worker sandbox profile](PLUGINS.md#remote-range-sources-planned) has no
+   network rule in either selection.
 
 ## Workbench failure details and Worker log
 

@@ -51,10 +51,14 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
 const OPEN_FILE_MENU_ID: &str = "prisena.file.open";
+#[cfg(prisena_loopback)]
+const OPEN_LOOPBACK_FILE_MENU_ID: &str = "prisena.file.open-loopback";
 const OPEN_FOLDER_MENU_ID: &str = "prisena.file.open-folder";
 const NEW_WINDOW_MENU_ID: &str = "prisena.file.new-window";
 const OPEN_SETTINGS_MENU_ID: &str = "prisena.app.settings";
 const OPEN_FILE_EVENT: &str = "prisena://native-menu/open-file";
+#[cfg(prisena_loopback)]
+const OPEN_LOOPBACK_FILE_EVENT: &str = "prisena://native-menu/open-loopback";
 const OPEN_FOLDER_EVENT: &str = "prisena://native-menu/open-folder";
 const OPEN_SETTINGS_EVENT: &str = "prisena://native-menu/open-settings";
 
@@ -1495,6 +1499,47 @@ async fn pick_local_open_source<R: Runtime>(
     format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
     request: LocalOpenSourceRequest,
 ) -> Result<LocalOpenSourceResponse, String> {
+    pick_open_source(
+        window,
+        state,
+        format_plugins,
+        request,
+        crate::local_source_picker::PickedReadMode::Local,
+    )
+    .await
+}
+
+#[cfg(prisena_loopback)]
+#[tauri::command]
+async fn pick_loopback_open_source<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
+    request: LocalOpenSourceRequest,
+) -> Result<LocalOpenSourceResponse, String> {
+    if request.kind != prisena_core::host_api::LocalPickKind::File
+        || request.operation_keys.len() != 1
+        || !request.operation_keys.contains_key("parquet")
+    {
+        return Err("formatPluginSourceSelectionMismatch".into());
+    }
+    pick_open_source(
+        window,
+        state,
+        format_plugins,
+        request,
+        crate::local_source_picker::PickedReadMode::Loopback,
+    )
+    .await
+}
+
+async fn pick_open_source<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
+    request: LocalOpenSourceRequest,
+    mode: crate::local_source_picker::PickedReadMode,
+) -> Result<LocalOpenSourceResponse, String> {
     if !valid_wire_id(&request.open_request_id, 96) {
         return Err(r#"{"code":"invalidIdentity","subject":"open-request"}"#.to_owned());
     }
@@ -1516,6 +1561,7 @@ async fn pick_local_open_source<R: Runtime>(
         state.source_workbench(&window)?,
         format_plugins.inner().clone(),
         request,
+        mode,
     )
     .await
 }
@@ -1623,29 +1669,35 @@ fn build_workbench_window<R: Runtime>(
     Ok(window)
 }
 
-fn file_menu_items(opens_files: bool) -> Vec<(&'static str, &'static str, &'static str)> {
+fn file_menu_items(opens_files: bool) -> Vec<(&'static str, &'static str, Option<&'static str>)> {
     let mut items = vec![(
         NEW_WINDOW_MENU_ID,
         native_shell_copy::NEW_WINDOW,
-        "CmdOrCtrl+Shift+N",
+        Some("CmdOrCtrl+Shift+N"),
     )];
     if opens_files {
         items.push((
             OPEN_FILE_MENU_ID,
             native_shell_copy::OPEN_FILE,
-            "CmdOrCtrl+O",
+            Some("CmdOrCtrl+O"),
+        ));
+        #[cfg(prisena_loopback)]
+        items.push((
+            OPEN_LOOPBACK_FILE_MENU_ID,
+            native_shell_copy::OPEN_LOOPBACK_FILE,
+            None,
         ));
     }
     items.extend([
         (
             OPEN_FOLDER_MENU_ID,
             native_shell_copy::OPEN_FOLDER,
-            "CmdOrCtrl+Shift+O",
+            Some("CmdOrCtrl+Shift+O"),
         ),
         (
             OPEN_SETTINGS_MENU_ID,
             native_shell_copy::SETTINGS,
-            "CmdOrCtrl+,",
+            Some("CmdOrCtrl+,"),
         ),
     ]);
     items
@@ -1674,7 +1726,7 @@ fn application_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     };
     let items = file_menu_items(opens_files)
         .into_iter()
-        .map(|(id, text, accelerator)| MenuItem::with_id(app, id, text, true, Some(accelerator)))
+        .map(|(id, text, accelerator)| MenuItem::with_id(app, id, text, true, accelerator))
         .collect::<tauri::Result<Vec<_>>>()?;
     let separator = PredefinedMenuItem::separator(app)?;
     let mut children = items
@@ -1774,6 +1826,8 @@ fn dispatch_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
     }
     let event = match id {
         OPEN_FILE_MENU_ID => OPEN_FILE_EVENT,
+        #[cfg(prisena_loopback)]
+        OPEN_LOOPBACK_FILE_MENU_ID => OPEN_LOOPBACK_FILE_EVENT,
         OPEN_FOLDER_MENU_ID => OPEN_FOLDER_EVENT,
         OPEN_SETTINGS_MENU_ID => OPEN_SETTINGS_EVENT,
         _ => return,
@@ -1827,6 +1881,8 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
         accept_browser_entry_source,
         describe_browser_selection,
         pick_local_open_source,
+        #[cfg(prisena_loopback)]
+        pick_loopback_open_source,
         cancel_local_open_source,
         resolve_new_plugin_operation,
         read_session_presentation,
@@ -2319,6 +2375,10 @@ mod tests {
                 .map(|(id, _, _)| id)
                 .collect::<Vec<_>>();
             assert_eq!(ids.contains(&OPEN_FILE_MENU_ID), opens_files);
+            assert_eq!(
+                ids.contains(&"prisena.file.open-loopback"),
+                opens_files && cfg!(prisena_loopback)
+            );
             for id in [
                 NEW_WINDOW_MENU_ID,
                 OPEN_FOLDER_MENU_ID,
@@ -2336,7 +2396,7 @@ mod tests {
             assert!(file.iter().all(|(id, _, _)| *id != item.id));
             if let Some(accelerator) = item.accelerator {
                 assert!(
-                    file.iter().all(|(_, _, owned)| *owned != accelerator),
+                    file.iter().all(|(_, _, owned)| *owned != Some(accelerator)),
                     "{accelerator}"
                 );
             }
