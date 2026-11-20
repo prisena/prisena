@@ -72,7 +72,7 @@ next branch from updated `main`.
 | E1 | [#1054](https://github.com/prisena/prisena/issues/1054) Isolate selected builds and unify engine features | P0 | — | [Verified on macOS arm64](#e1-build-isolation-verification) |
 | E2a | [#1055](https://github.com/prisena/prisena/issues/1055) Generate or derive per-format registration | P1 | E1 | [Native Cargo registration](#e2a-native-cargo-registration) and [derived build selections](#e2a-derived-build-selections) verified |
 | E4 | [#1056](https://github.com/prisena/prisena/issues/1056) Add common conformance by operation class | P1 | E1 | [Request data and preflight](#e4-conformance-request-data), [standalone-file revisions](#e4-standalone-file-revisions), [Open and file cancellation](#e4-open-and-standalone-liveread-cancellation), [directory cancellation and Session ownership](#e4-directory-cancellation-and-session-ownership), [held member revisions and row windows](#e4-held-member-revisions-and-row-windows), [seeded file fixtures and cold matrix timings](#e4-seeded-file-fixtures), and [named exceptions](#e4-named-conformance-exceptions) verified |
-| E2b | [#1057](https://github.com/prisena/prisena/issues/1057) Move Browser Mock recording to plugins and provide a default recorder | P1 | E2a, E4 | Pending |
+| E2b | [#1057](https://github.com/prisena/prisena/issues/1057) Move Browser Mock recording to plugins and provide a default recorder | P1 | E2a, E4 | [Generated registration and CSV recording](#e2b-csv-recording-registration) verified. The other plugin migrations and Driver-based recorder are pending |
 | E3a | [#1058](https://github.com/prisena/prisena/issues/1058) Establish the SDK single-file defaults with CSV | P1 | E1 | Pending |
 | E3b | [#1059](https://github.com/prisena/prisena/issues/1059) Adopt defaults in Avro and ORC, and applicable parts in Parquet and DuckDB | P1 | E3a | Pending |
 | E2c | [#1060](https://github.com/prisena/prisena/issues/1060) Add `bun run plugin:new` | P1 | E2a, E2b, E3a | Pending |
@@ -422,6 +422,35 @@ The initial cold run at `39ef3f9f3` recorded one
 `deltaSourceValidationFailed` in the existing Delta evolved-nullable-fields
 test. The case passed 92 focused replays and three reduced combined runs.
 The full rerun on `691e8080d` passed the case. The cause remains undetermined.
+
+## E2b CSV recording registration
+
+The generated Host test registry discovers an optional recording entry in
+each plugin's Host tests. The ignored recorder dispatches these entries for
+the compiled plugins. CSV's entry runs the existing recording on the CSV
+fixture through the shared helper. [PR #1116](https://github.com/prisena/prisena/pull/1116)
+
+The fresh `f127d20ad` baseline and `6bcf3131d` candidate both recorded with
+the CSV development selection.
+
+```sh
+cargo test --locked -p prisena-default-worker --lib --no-default-features \
+  --features plugin-csv,query,test-support record_browser_mock_payloads -- --ignored
+```
+
+Nine files matched byte for byte, including both Results frames, both
+envelopes, the metrics-off evidence, the Open, the projection, the Rows
+window and the index. The collected Query evidence kept its 15,726-byte
+size. Its differences were confined to four durations and four timestamps
+in the executed plan text, eight timing observations and six timing
+summaries, including their rendered timing strings. The WebView's decoder
+read the fresh frame and evidence.
+
+At `6bcf3131d`, all 38 Worker test and strict Clippy selections passed,
+with 5,861 test passes across 71 test processes. With the freshly captured
+CSV responses in place, the Bun suite passed 2,537 tests. That includes
+wire validation, document icons and the recorded-document checks. The
+frontend build confirmed that its output carries no Browser Mock recording.
 
 ## O2 Query Failure Origin verification
 
