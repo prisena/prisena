@@ -12,6 +12,16 @@ use schemars::{JsonSchema, r#gen::SchemaGenerator, schema::Schema};
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+mod v2;
+pub use v2::HdfsConnectionSettingsV2;
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(untagged)]
+pub enum HdfsConnectionSettings {
+    V1(HdfsConnectionSettingsV1),
+    V2(HdfsConnectionSettingsV2),
+}
+
 /// Always owns a validated immutable leaf configuration, without secrets.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct HdfsConnectionSettingsV1 {
@@ -34,13 +44,22 @@ enum ProtectionPresetV1 {
     Aes256Sha2GssapiPrivacyV1,
 }
 
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct EndpointDto {
     #[schemars(length(min = 1, max = 255))]
     host: String,
     #[schemars(range(min = 1, max = 65535))]
     port: u16,
+}
+
+impl From<&Endpoint> for EndpointDto {
+    fn from(endpoint: &Endpoint) -> Self {
+        Self {
+            host: endpoint.host().to_owned(),
+            port: endpoint.port(),
+        }
+    }
 }
 
 impl EndpointDto {

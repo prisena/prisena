@@ -32,6 +32,24 @@ contracts are the [plugin guide](PLUGINS.md) (composition, frontend
 availability, native authority/lifetime and startup) and the
 [credential vault](CREDENTIAL_VAULT.md).
 
+## Connections and HDFS V2 settings
+
+Run the [remote development selection](BUILD.md) on macOS. Use a dedicated
+app identifier for the smoke run so the test writes to its own settings
+directory. In **Connections**, create a SIMPLE HDFS Connection with one
+NameNode. Add a mounted path, then edit the NameNode and path. Quit and reopen
+the app. Verify the edited values, remove the mounted path and delete the
+Connection. Both settings mirrors use schema 9 while the Connection exists
+and schema 8 after deletion. The V7 export control explains the version limit
+while a V2 record is saved.
+
+The isolated WKWebView run on 2026-11-20 used `b991a40d1`. A process restart
+preserved the edited NameNode port and literal path `/stage/%20/latest`.
+The two native mirrors matched at schema 9 and returned to schema 8 after
+deletion. The Browser Mock exercised the sidebar in Light and Dark at
+400×270, including the V1 upgrade and mounted-path editor.
+[HDFS Connections](HDFS_CONNECTIONS.md)
+
 ## Loopback native development smoke
 
 Build and run the paired selection on macOS.

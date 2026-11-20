@@ -14,6 +14,13 @@ interfaces are still experimental.
 
 - Move Paimon's append-fixture Browser Mock recorder into its own Host tests.
 
+- Restore the bounded HDFS NameNode and DataNode clients for SIMPLE
+  authentication and unprotected block reads against stock Hadoop.
+
+- Restore Connections on the remote development selection. Save SIMPLE HDFS
+  Connections and mounted paths, preserve legacy records, and write settings
+  schema 9 only while an HDFS V2 Connection exists.
+
 - Move DuckDB's Browser Mock recorder and native catalog assertions into
   its own Host tests.
 

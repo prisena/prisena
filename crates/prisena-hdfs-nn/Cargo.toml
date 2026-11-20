@@ -1,0 +1,20 @@
+[package]
+name = "prisena-hdfs-nn"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91"
+publish = false
+authors = ["Prisena contributors"]
+description = "Bounded direct HDFS NameNode RPC client"
+
+[features]
+default = []
+kerberos = []
+
+[dependencies]
+prisena-hdfs-contract = { path = "../prisena-hdfs-contract" }
+getrandom = "0.3.4"
+tokio = { version = "=1.53.1", default-features = false, features = ["macros", "net", "sync", "time"] }
+
+[dev-dependencies]
+tokio = { version = "=1.53.1", default-features = false, features = ["io-util", "rt", "test-util"] }

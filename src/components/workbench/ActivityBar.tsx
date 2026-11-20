@@ -10,9 +10,13 @@ import {
 } from "../overlays/contextMenuModel";
 import { activityBarContextMenuEntries } from "./workbenchContextMenus";
 import { cx } from "../../shared/classNames";
-import { BUILD_GENERATOR } from "../../buildSelection";
+import { BUILD_GENERATOR, BUILD_REMOTE_SOURCES } from "../../buildSelection";
 
-export type WorkbenchActivity = "explorer" | "generator";
+export type WorkbenchActivity = "explorer" | "connections" | "generator";
+
+const activities: readonly WorkbenchActivity[] = BUILD_REMOTE_SOURCES
+  ? ["explorer", "connections", "generator"]
+  : ["explorer", "generator"];
 
 export function ActivityBar({
   activeActivity,
@@ -80,7 +84,6 @@ export function ActivityBar({
   ) => {
     // The Generator Activity is always offered; without a selected Generate
     // plugin it stays visible and explains the missing capability.
-    const activities = ["explorer", "generator"] as const;
     const next = event.key === "Home"
       ? 0
       : event.key === "End"
@@ -129,6 +132,20 @@ export function ActivityBar({
         >
           <WorkbenchIcon name="explorer" />
         </button>
+        {BUILD_REMOTE_SOURCES && <button
+          id="activity-connections"
+          type="button"
+          role="tab"
+          aria-selected={activeActivity === "connections"}
+          tabIndex={activeActivity === "connections" ? 0 : -1}
+          className={cx("activity-bar__item", activeActivity === "connections" && "is-active")}
+          aria-label={t("connections.ariaLabel")}
+          title={t("connections.title")}
+          onClick={() => activate("connections")}
+          onKeyDown={(event) => handleKeyDown(event, 1)}
+        >
+          <WorkbenchIcon name="connections" />
+        </button>}
         <button
           id="activity-generator"
           type="button"
@@ -141,7 +158,7 @@ export function ActivityBar({
           title={t(BUILD_GENERATOR ? "shell.generatorActivity" : "plugins.capabilityMissing")}
           aria-description={!BUILD_GENERATOR ? t("plugins.capabilityMissing") : undefined}
           onClick={() => activate("generator")}
-          onKeyDown={(event) => handleKeyDown(event, 1)}
+          onKeyDown={(event) => handleKeyDown(event, activities.indexOf("generator"))}
         >
           <WorkbenchIcon name="generator" />
         </button>

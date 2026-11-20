@@ -1904,6 +1904,16 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
         application_settings_runtime::read_local_plugin_default,
         application_settings_runtime::read_engine_options,
         application_settings_runtime::apply_application_settings_mutation,
+        #[cfg(prisena_remote_sources)]
+        application_settings_runtime::connections::get_connection_registry,
+        #[cfg(prisena_remote_sources)]
+        application_settings_runtime::connections::apply_connection_mutation,
+        #[cfg(prisena_remote_sources)]
+        application_settings_runtime::connections::recover_connection_registry,
+        #[cfg(prisena_remote_sources)]
+        application_settings_runtime::connections::portable::export_connection_settings,
+        #[cfg(prisena_remote_sources)]
+        application_settings_runtime::connections::portable::import_connection_settings,
         editor_windows::get_workspace_window_geometry,
         editor_windows::present_editor_window,
         editor_windows::focus_workspace_window,

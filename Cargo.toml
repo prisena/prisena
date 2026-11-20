@@ -17,6 +17,8 @@ members = [
     "crates/prisena-duckdb",
     "crates/prisena-generator",
     "crates/prisena-hdfs-contract",
+    "crates/prisena-hdfs-dn",
+    "crates/prisena-hdfs-nn",
     "crates/prisena-hudi",
     "crates/prisena-json",
     "crates/prisena-iceberg",

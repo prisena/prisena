@@ -29,13 +29,7 @@ pub struct ServiceBinding {
 
 impl ServiceBinding {
     fn new(input: ServiceBindingInput<'_>, realm: &str) -> Result<Self, ValidationError> {
-        let principal = Principal::new(input.principal)?;
-        if principal.realm() != realm {
-            return Err(ValidationError::PrincipalRealmMismatch);
-        }
-        if principal.components().len() != 2 || principal.components().nth(1) == Some("_HOST") {
-            return Err(ValidationError::InvalidServicePrincipal);
-        }
+        let principal = service_principal(input.principal, realm)?;
         Ok(Self {
             endpoint: Endpoint::new(input.endpoint.host, input.endpoint.port)?,
             principal,
@@ -49,6 +43,17 @@ impl ServiceBinding {
     pub fn principal(&self) -> &Principal {
         &self.principal
     }
+}
+
+pub(super) fn service_principal(value: &str, realm: &str) -> Result<Principal, ValidationError> {
+    let principal = Principal::new(value)?;
+    if principal.realm() != realm {
+        return Err(ValidationError::PrincipalRealmMismatch);
+    }
+    if principal.components().len() != 2 || principal.components().nth(1) == Some("_HOST") {
+        return Err(ValidationError::InvalidServicePrincipal);
+    }
+    Ok(principal)
 }
 
 /// One advertised stock endpoint and its explicitly selected GSS service.

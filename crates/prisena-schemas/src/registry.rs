@@ -9,6 +9,10 @@
 //! parameters keep their parameters in the Tauri package.
 
 use prisena_core::application_preferences::ApplicationSettingsView;
+use prisena_core::connection_registry::{
+    ConnectionMutationRequest, ConnectionMutationResponse, ConnectionRegistryChanged,
+    ConnectionRegistryRuntime, PortableSettingsTransferResponse,
+};
 use prisena_core::host_api::{
     BrowserOpenTarget, BrowserSourceRequest, EditorWindowScreenPoint, EditorWindowTabOffset,
     EngineOptionView, FocusWorkspaceWindowRequest, FormatDispatchRequest, FormatDispatchResponse,
@@ -135,6 +139,11 @@ pub fn roots() -> Vec<Root> {
         Root::input::<PreferenceMutationRequest>(),
         Root::output::<LocalPluginDefaultView>(),
         Root::output::<EngineOptionView>(),
+        Root::output::<ConnectionRegistryRuntime>(),
+        Root::input::<ConnectionMutationRequest>(),
+        Root::output::<ConnectionMutationResponse>(),
+        Root::output::<ConnectionRegistryChanged>(),
+        Root::output::<PortableSettingsTransferResponse>(),
         // The Workbench State Document: the remembered layout and presentation choices.
         Root::output::<WorkbenchStateView>(),
         Root::input::<RememberWorkbenchLayoutRequest>(),

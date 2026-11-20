@@ -5,9 +5,25 @@ of [`HDFS_CONNECTIONS.md`](../../docs/HDFS_CONNECTIONS.md) and
 [`HDFS_REMOTE_READING.md`](../../docs/HDFS_REMOTE_READING.md). It performs no
 network, DNS, credential, file, source or authentication operation. Constructing
 a value grants no authority and does not activate application HDFS support.
-There is no serialization or wire contract in this slice. Host, authentication
-and transport code may later share these validated identities without depending
-on each other or an execution engine.
+Core owns settings serialization. The NameNode and DataNode crates use the
+validated V2 identities, and the leaf stays independent of their transports.
+
+## Stock-cluster configuration
+
+`HdfsConnectionConfigV2` owns an explicit SIMPLE user or Kerberos identity,
+one to eight ordered NameNodes, the minimum protection, and the DataNode
+address mode, allowlist and mappings. The validators use the same literal
+endpoint and principal grammar as V1. SIMPLE omits the NameNode service
+principal. Kerberos requires a literal principal for every NameNode and
+explicit KDCs in the configured realm. An absent DataNode allowlist permits
+cluster-provided endpoints. The driver applies any mapping before testing
+the effective endpoint against the allowlist.
+[HDFS V2 configuration](../../docs/ARCHITECTURE.md#hdfs-connection-configuration-v2)
+
+H2 uses one NameNode with SIMPLE and the follow-cluster minimum. Later
+stages activate Kerberos and multiple NameNodes. V1 settings remain readable.
+
+## Legacy configuration
 
 `HdfsConnectionConfigV1::new` accepts borrowed user intent and owns bounded
 copies: one 1–255-byte ASCII realm, a canonical client principal, 1–8 explicit
