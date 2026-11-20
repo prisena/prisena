@@ -1,0 +1,20 @@
+struct Session {
+    reference: String,
+    source: LocalSource,
+}
+
+struct QuerySource {
+    source: LocalSource,
+    context: JobExecutionContext,
+}
+
+impl LocalQuerySource for QuerySource {
+    fn finish(&self) -> Result<(), AdapterFailure> {
+        self.context.admit_read_completion()?;
+        self.source.ensure_unchanged()
+    }
+
+    fn source_failure(&self) -> Option<AdapterFailure> {
+        self.source.ensure_unchanged().err()
+    }
+}

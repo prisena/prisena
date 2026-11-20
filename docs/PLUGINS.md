@@ -86,7 +86,8 @@ and the frontend is not.
 `plugins/formats/<id>/plugin.json` is a closed `prisena-format-plugin-source-v12`
 document of at most 1 MiB with a closed set of fields. The plugin directory
 holds its native crate, its optional `leaf/` and `wire/` crates, and its
-optional `frontend/`, `generator/` and `i18n/` sources.
+optional `frontend/`, `generator/` and `i18n/` sources. A plugin may
+also include a `README.md` with its own authoring and verification notes.
 
 | Field | Rule |
 | --- | --- |
@@ -3714,6 +3715,13 @@ format; it is not Open, validation or a Session promise. Parquet declares
 that magic; CSV declares `.csv`/`.tsv`.
 
 ## How to add a format
+
+Run `bun run plugin:new <id>` to create a local source adapter, plugin
+messages, conformance Driver and sample. Its templates live under
+`scripts/templates/plugin/`. The command applies the normal plugin
+registration writer and updates the resolved lockfile. Follow the
+generated README to Open the fixture and run the selected checks.
+[Start with a scaffold](PLUGIN_AUTHORING.md#start-with-a-scaffold)
 
 Add the following sources and generate their registration.
 

@@ -1,0 +1,13 @@
+use crate::host_query_tests::plugin_test_support::Driver;
+{{QUERY_IMPORTS}}
+pub(crate) fn driver() -> Driver {
+    Driver {
+        source: "{{FIXTURE_NAME}}",
+        rows: {{ROWS}},
+        open: "{{FORMAT}}.open.v1",
+        open_request: serde_json::json!({}),
+        exceptions: &[],
+        query_tables: &[],
+        cases: {{CASES}},
+    }
+}

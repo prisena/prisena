@@ -168,6 +168,7 @@ const PLUGIN_PARTS = new Set([
   FRONTEND_DIRECTORY,
   GENERATOR_DIRECTORY,
   MESSAGES_DIRECTORY,
+  "README.md",
 ]);
 const MESSAGE_CATALOG = "src/i18n/en.ts";
 const ICON_BINDINGS = "src/generated/semanticMarks.ts";
@@ -209,12 +210,12 @@ export function wirePackage(pluginId: string): string {
   return `${nativePackage(pluginId)}-wire`;
 }
 
-const PLUGIN_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+export const PLUGIN_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 const IDENTIFIER = /^[a-z][A-Za-z0-9]{0,63}$/;
 /** A format id prefixes Function ids and `<function>.vN` operation keys, which are lowercase wire identifiers. */
 const FORMAT_ID = /^[a-z][a-z0-9]{0,63}$/;
 const FUNCTION_NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
-const EXTENSION = /^\.[a-z0-9][a-z0-9_-]{0,22}$/;
+export const EXTENSION = /^\.[a-z0-9][a-z0-9_-]{0,22}$/;
 const MESSAGE_KEY = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+$/;
 const TS_IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]{0,95}$/;
 const RUST_TYPE = /^[A-Z][A-Za-z0-9]{0,95}$/;
@@ -1088,7 +1089,7 @@ function rustString(value: string): string {
   return `"${escaped}"`;
 }
 
-function pascalCase(id: string): string {
+export function pascalCase(id: string): string {
   return id.split("-").map((part) => part[0]!.toUpperCase() + part.slice(1)).join("");
 }
 
@@ -1287,7 +1288,7 @@ function renderWorkerFactories(manifests: readonly PluginManifest[]): string {
   return rustfmt(output, OUTPUTS.workerFactories);
 }
 
-function rustfmt(source: string, path: string): string {
+export function rustfmt(source: string, path: string): string {
   const result = spawnSync("rustfmt", ["--edition", "2024", "--emit", "stdout"], { input: source, encoding: "utf8" });
   if (result.error) fail(`rustfmt could not start: ${result.error.message}`);
   if (result.status !== 0) fail(`rustfmt rejected the generated ${path}: ${result.stderr}`);

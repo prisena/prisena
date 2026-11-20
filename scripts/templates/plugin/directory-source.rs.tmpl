@@ -1,0 +1,6 @@
+let root = authority.local_table_root_path()
+    .filter(|_| authority.local_form() == Some(AdapterLocalSourceForm::TableRoot))
+    .ok_or_else(|| AdapterFailure::new("sourceOutsideScope", "source"))?;
+let file = authority.open_local_table_member_checked(
+    std::path::Path::new("{{MARKER}}"), || open.checkpoint(deadline),
+)?;

@@ -11,6 +11,7 @@
     "app:build": "bun run scripts/selected-tauri.ts build --config src-tauri/tauri.bundle.conf.json",
     "worker:build": "bun run scripts/build-worker.ts",
     "plugin": "bun run scripts/plugin-cli.ts",
+    "plugin:new": "bun run scripts/plugin-new.ts",
     "build": "tsc -b && bun run build:bundle",
     "typecheck": "tsc -b",
     "build:profiling": "PRISENA_REACT_PROFILING=1 bun run build",
