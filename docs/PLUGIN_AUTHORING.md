@@ -42,14 +42,16 @@ commands from the repository root.
 ```sh
 bun run plugin -- --config build-configs/csv-development.json \
   open test-data/csv-standard-v1.csv --plugin csv \
-  --page csv.schema '{}' --rows csv.preview '{}' 0 2 --json
+  --page csv.schema '{}' --rows csv.preview '{}' 0 2 \
+  --sql 'SELECT COUNT(*) AS n FROM data' --json
 ```
 
 The command builds the selected Worker and the native CLI. It uses the
 Host's description, startup Hello, confinement and local source admission.
-Its report shows a Worker epoch, a Session and three operations. Open
+Its report shows a Worker epoch, a Session and four operations. Open
 returns the Document, `csv.schema` projects the inferred columns from the
-Session, and `csv.preview` reads two rows from the held descriptor.
+Session, and `csv.preview` reads two rows from the held descriptor. SQL
+returns the count `2`.
 
 Use `--plugins parquet,csv` in place of `--config build-configs/csv-development.json`
 to derive the same development selection from the plugin declarations.
@@ -62,7 +64,7 @@ Inspect `steps[].wallMicros` for each step's CLI elapsed time and
 one step per line with indented Worker phases, replace `--json` with
 `--timeline`.
 
-One macOS arm64 run reported the following timeline, in microseconds.
+One macOS arm64 run reported these first three operations in microseconds.
 
 ```text
 open 86008 us  3290 result bytes  2 progress updates, 1/1
@@ -82,19 +84,36 @@ Find those pieces in this order.
 1. `plugins/formats/csv/plugin.json` declares the file target, extension rules,
    Functions and native adapter. The development selection enables Query.
 2. `plugins/formats/csv/native/src/declaration.generated.rs` gives the adapter
-   its Functions trait, Worker factory and catalog contribution.
+   its Functions trait, Worker factory and catalog contribution. Set
+   `native.sessionStore: true` and invoke the generated
+   `impl_session_store!` when the adapter delegates both release methods
+   to its `sessions: SessionStore<_>` field.
 3. `plugins/formats/csv/native/src/lib.rs` resolves the local authority and Open
    policy. The SDK's `OpenScope` binds the Window and Session, sets the
    deadline, checks cancellation and the observed Revision, and publishes the
-   completed Session. CSV supplies dialect, inference, accepted bytes, the
-   Document and the retained-byte estimate.
+   completed Session. The CSV leaf detects dialect and infers the schema
+   during validation. The adapter supplies the Document and the
+   retained-byte allowances for the SDK's estimate.
 4. `SessionStore` owns publication under the frozen policy. Schema reads its
-   retained facts. Preview binds the Session's source and uses the SDK's
-   `LiveReadScope` to authorize and complete its one read. CSV supplies the
-   row decoder and final Revision check.
-5. Query binds the Session's table and Revision guard to the shared executor.
-   The actual Run keeps the executor's Results and Plan evidence.
+   retained facts and returns the page through `page_result`.
+   `LiveReadScope::start_local` binds Preview to the owning Window and held
+   descriptor. Pass the format's `RecordBatchReader` and projected schema
+   to `rows` to read, fence and frame the requested window.
+5. `LocalQueryScope` binds the actual Query Job and the same Session. The
+   adapter supplies a DataFusion CSV `FileSource` factory with the format's
+   schema and dialect. The SDK provides the descriptor-backed table and
+   Revision guard. The Run keeps the executor's Results and Plan evidence.
    [Worker adapter](PLUGINS.md#the-worker-adapter)
+
+To verify a refusal, create a disposable CSV with a duplicate Header.
+The CLI reports `csvContractViolation` with subject `header` on Open.
+
+```sh
+sample_dir=$(mktemp -d)
+printf 'name,name\n1,2\n' > "$sample_dir/duplicate-header.csv"
+bun run plugin -- --config build-configs/csv-development.json \
+  open "$sample_dir/duplicate-header.csv" --plugin csv --json
+```
 
 ## Change a declaration or a payload
 

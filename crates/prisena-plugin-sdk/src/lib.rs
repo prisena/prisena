@@ -18,6 +18,8 @@
 //!   Open's frozen policy;
 //! - [`local_source`]: a delivered local file read at explicit positions,
 //!   checked against the revision its descriptor stated (ADR-0165);
+//! - [`operation_scope`], [`local_query`]: the common Open, LiveRead and
+//!   ordinary single-file Query steps;
 //! - [`range_source`]: supplied facts and async reads for a remote-range Job;
 //! - [`blocking_source`]: a bounded synchronous reader as a fresh DataFusion
 //!   scan, with producer drain before the final source Revision fence;
@@ -33,6 +35,7 @@ pub mod failure;
 #[cfg(test)]
 mod funding_test_alloc;
 pub mod local_context;
+pub mod local_query;
 pub mod local_source;
 pub mod local_table;
 pub mod metadata_table;

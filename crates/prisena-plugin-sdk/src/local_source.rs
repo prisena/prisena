@@ -127,6 +127,12 @@ impl LocalSource {
         UNIX_EPOCH + Duration::new(seconds, subsec)
     }
 
+    /// The observed modification time as an Inspection Document timestamp.
+    pub fn modified_timestamp(&self) -> String {
+        chrono::DateTime::<chrono::Utc>::from(self.modified())
+            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+    }
+
     /// The Session Revision of this object at its path.
     pub fn source_revision(&self) -> String {
         source_revision(&self.path, self.witness.stamp)
@@ -454,12 +460,12 @@ impl ObjectStore for ScanStore {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::Write as _;
 
     use super::*;
 
-    fn scratch(name: &str, contents: &[u8]) -> PathBuf {
+    pub(crate) fn scratch(name: &str, contents: &[u8]) -> PathBuf {
         let directory = std::env::temp_dir().join(format!(
             "prisena-local-source-{}-{name}",
             std::process::id()
@@ -471,7 +477,7 @@ mod tests {
         path
     }
 
-    fn observed(path: &Path) -> LocalSource {
+    pub(crate) fn observed(path: &Path) -> LocalSource {
         LocalSource::observe_descriptor(Arc::new(File::open(path).unwrap()), path.to_owned())
             .unwrap()
     }

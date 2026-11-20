@@ -95,6 +95,27 @@ test("native private payload revision is a positive u32 and reaches the Worker f
   }
 });
 
+test("native SessionStore forwarding is opt-in and uses both release methods", () => {
+  const adapter = "CsvProbeAdapter";
+  expect(parseManifest(manifest()).native.sessionStore).toBe(false);
+  expect(rejection(manifest({ native: { adapter, sessionStore: "true" } })))
+    .toContain("native.sessionStore must be a boolean");
+  for (const enabled of [true, false]) {
+    const repository = fixture([manifest({ native: { adapter, sessionStore: enabled } })]);
+    try {
+      const generated = renderOutputs(repository.root)
+        .find(({ path }) => path === declarationOutput("csv-probe"))!.content;
+      expect(generated.includes("macro_rules! impl_session_store")).toBe(enabled);
+      expect(/SessionStore::release_session\(\s*&self\.sessions,\s*session_id,?\s*\)/u.test(generated))
+        .toBe(enabled);
+      expect(/SessionStore::release_owner\(\s*&self\.sessions,\s*owner,?\s*\)/u.test(generated))
+        .toBe(enabled);
+    } finally {
+      repository.close();
+    }
+  }
+});
+
 test("native file read lease is bounded, literal and generated only into native declarations", () => {
   const native = { adapter: "CsvProbeAdapter", fileReadLease: { mode: "sharedOfdWholeFile", maximumSourceBytes: 1024, absentSuffixes: [".wal", ".wal.checkpoint", ".wal.recovery"] } };
   const parsed = parseManifest(manifest({ native }));

@@ -73,7 +73,7 @@ next branch from updated `main`.
 | E2a | [#1055](https://github.com/prisena/prisena/issues/1055) Generate or derive per-format registration | P1 | E1 | [Native Cargo registration](#e2a-native-cargo-registration) and [derived build selections](#e2a-derived-build-selections) verified |
 | E4 | [#1056](https://github.com/prisena/prisena/issues/1056) Add common conformance by operation class | P1 | E1 | [Request data and preflight](#e4-conformance-request-data), [standalone-file revisions](#e4-standalone-file-revisions), [Open and file cancellation](#e4-open-and-standalone-liveread-cancellation), [directory cancellation and Session ownership](#e4-directory-cancellation-and-session-ownership), [held member revisions and row windows](#e4-held-member-revisions-and-row-windows), [seeded file fixtures and cold matrix timings](#e4-seeded-file-fixtures), and [named exceptions](#e4-named-conformance-exceptions) verified |
 | E2b | [#1057](https://github.com/prisena/prisena/issues/1057) Move Browser Mock recording to plugins and provide a default recorder | P1 | E2a, E4 | [Generated registration and CSV recording](#e2b-csv-recording-registration), [Avro recording](#e2b-avro-recording), [ORC recording](#e2b-orc-recording), [Parquet recording](#e2b-parquet-recording), [DuckDB recording](#e2b-duckdb-recording), [Paimon recording](#e2b-paimon-recording), [Hudi recording](#e2b-hudi-recording), [Iceberg recording](#e2b-iceberg-recording), [Delta recording](#e2b-delta-recording) and the [Driver-based recorder](#e2b-driver-based-recording) verified |
-| E3a | [#1058](https://github.com/prisena/prisena/issues/1058) Establish the SDK single-file defaults with CSV | P1 | E1 | Pending |
+| E3a | [#1058](https://github.com/prisena/prisena/issues/1058) Establish the SDK single-file defaults with CSV | P1 | E1 | [CSV and the single-file SDK path](#e3a-single-file-sdk-defaults) |
 | E3b | [#1059](https://github.com/prisena/prisena/issues/1059) Adopt defaults in Avro and ORC, and applicable parts in Parquet and DuckDB | P1 | E3a | Pending |
 | E2c | [#1060](https://github.com/prisena/prisena/issues/1060) Add `bun run plugin:new` | P1 | E2a, E2b, E3a | Pending |
 | E2d | [#1061](https://github.com/prisena/prisena/issues/1061) Add the Extension Probe and gate for new plugins | P1 | E2c | Pending |
@@ -735,6 +735,68 @@ with 6,023 test passes across 72 processes. The integrated source
 picker, 17 regular CSV/Paimon conformance tests and strict Clippy.
 All 2,543 Bun tests passed, and the frontend build confirmed that
 `dist/` contains no Browser Mock recording.
+
+## E3a single-file SDK defaults
+
+[PR #1135](https://github.com/prisena/prisena/pull/1135) applies the ordinary
+single-file binding to CSV Preview and Query, with a bounded
+batch window with a final Revision fence, the DataFusion file provider
+and local Query guard, validated Document results, a retained-byte estimate,
+and generated Session release. Its leaf owns the validated inference scan
+and returns only a rule and approved explanation for CSV contract failures.
+Funded adapters use their own source and payment contracts.
+
+Measured before the in-crate test module, the handwritten CSV adapter goes
+from 1,046 physical lines to 597. Direct `JobExecutionContext` method calls
+go from two to zero. The retained estimate still uses the previous CSV
+allowances and multiplier.
+
+Real recordings from `952dbf01c` and `a6823d3e1` compared all ten CSV
+Browser Mock files. Eight were byte-identical, including Open, Schema, Rows
+and both Query Runs. The executed plan, observations and summaries in the
+normal Query evidence differed only in elapsed durations and timestamps.
+That segment went from 15,733 to 15,726 bytes. Its envelope changed only
+in the derived byte count.
+
+| Failure | CSV Origin before | Origin after |
+| --- | --- | --- |
+| `missingSession` on Preview | CSV Preview callback | `operation_scope.rs`, `LiveReadScope::start_local` |
+| `sourceUnavailable` on Preview or Query | CSV Session binding | `operation_scope.rs`, `with_local_file_session` |
+| `sessionSourceMismatch` on Preview or Query | CSV Session binding | `operation_scope.rs`, `with_local_file_session` |
+| `csvContractViolation` on Open | CSV's encoding and parser-error mapping sites | CSV's combined typed validation mapper |
+| `previewFailed` on batch decode | CSV's decode and Revision mapping site | CSV's decode-failure closure passed to the SDK |
+
+The codes and subjects are the existing ones. Session ownership refusals
+come from `SessionStore`, source changes from `LocalSource`, cancellations
+from the actual Job and engine refusals from the shared engine mapper.
+CSV classifies the typed batch cause into a fixed Developer Detail in
+development builds. The failure gate removes two obsolete discard
+exceptions for batch decoding and BOM detection.
+
+The scope now clamps an offset beyond a known total to an empty window at
+the end. Query setup and its guard share the same checked descriptor. Each
+physical file scan gets a fresh DataFusion source and independent metrics.
+An SDK test runs two scans over the same table, observes them separately,
+and verifies their projected rows and row counts.
+
+On macOS arm64 at `a6823d3e1`, the CSV-only Host suites passed 77 tests
+without Query and 79 with Query. Both SDK feature modes passed 197 unit
+tests each, plus eight CSV leaf tests and ten adapter unit tests. Both
+`confined_csv_` probes passed against a Worker built with
+`build-configs/csv-development.json`, SHA-256
+`ae232fe53a43d5c9c010ea87e310bd322b3ac6b09062867aab1bdf2998103967`.
+The CLI round-trip returned the same Open, Schema and Preview and a Query
+count of 2. A Preview at offset 500 returned an empty window at offset 2.
+A self-join returned count 2. The duplicate Header, non-UTF-8 BOM, invalid
+Open budget, unknown table and cast execution refusals kept their codes,
+subjects and diagnostic text from the baseline.
+
+The generated declaration, Host graph, frontend selection, wire, build
+and failure-cause gates passed. The Bun suite passed 2,544 tests.
+`bun run default-worker:check --plugin csv` selected the full matrix for
+the shared SDK change. All 39 Worker selections and warnings-denied Clippy
+checks passed. The matrix ran 6,032 tests across 72 test processes in
+2,431 seconds with the stage's existing Cargo target.
 
 ## O2 Query Failure Origin verification
 

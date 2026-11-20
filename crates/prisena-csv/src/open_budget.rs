@@ -34,6 +34,22 @@ impl Default for CsvOpenBudget {
     }
 }
 
+impl CsvOpenBudget {
+    /// A request may narrow each shipped cap while keeping it positive.
+    pub fn is_supported(&self) -> bool {
+        let maximum = Self::default();
+        [
+            (self.subject_retained_bytes, maximum.subject_retained_bytes),
+            (self.source_bytes, maximum.source_bytes),
+            (self.header_fields, maximum.header_fields),
+            (self.records, maximum.records),
+            (self.field_bytes, maximum.field_bytes),
+        ]
+        .into_iter()
+        .all(|(value, cap)| value > 0 && value <= cap)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -55,5 +71,13 @@ mod tests {
         let envelope = OpenBudgetPolicy::default().common;
         assert!(budget.subject_retained_bytes <= envelope.session_retained_bytes);
         assert!(budget.source_bytes <= envelope.metadata_source_read_bytes);
+        assert!(budget.is_supported());
+        for records in [0, budget.records + 1] {
+            let request = CsvOpenBudget {
+                records,
+                ..budget.clone()
+            };
+            assert!(!request.is_supported());
+        }
     }
 }

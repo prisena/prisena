@@ -111,6 +111,39 @@ pub(crate) trait CsvFunctions: PluginSessions {
     fn schema(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>;
 }
 
+/// Implement the two release methods for an adapter's SessionStore.
+#[allow(
+    unused_macros,
+    reason = "the generated callback test includes this wrapper with its own Session owner"
+)]
+macro_rules! impl_session_store {
+    ($adapter:ty) => {
+        impl prisena_plugin_sdk::plugin::PluginSessions for $adapter {
+            fn release_session(&self, session_id: &str) {
+                prisena_plugin_sdk::session_store::SessionStore::release_session(
+                    &self.sessions,
+                    session_id,
+                );
+            }
+
+            fn release_owner(
+                &self,
+                owner: &prisena_format_plugin_contract::grpc_wire::OwnerReference,
+            ) {
+                prisena_plugin_sdk::session_store::SessionStore::release_owner(
+                    &self.sessions,
+                    owner,
+                );
+            }
+        }
+    };
+}
+#[allow(
+    unused_imports,
+    reason = "the generated callback test uses its own Session owner"
+)]
+pub(crate) use impl_session_store;
+
 /// Serves a [`CsvFunctions`] implementation as the declared operations.
 pub(crate) struct CsvPlugin<T>(pub(crate) T);
 
