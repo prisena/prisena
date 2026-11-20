@@ -71,7 +71,7 @@ next branch from updated `main`.
 | S0 | [#1053](https://github.com/prisena/prisena/issues/1053) Record ADR-0295, the plan and review baseline | P0 | — | Decision and baseline recorded here |
 | E1 | [#1054](https://github.com/prisena/prisena/issues/1054) Isolate selected builds and unify engine features | P0 | — | [Verified on macOS arm64](#e1-build-isolation-verification) |
 | E2a | [#1055](https://github.com/prisena/prisena/issues/1055) Generate or derive per-format registration | P1 | E1 | [Native Cargo registration](#e2a-native-cargo-registration) and [derived build selections](#e2a-derived-build-selections) verified |
-| E4 | [#1056](https://github.com/prisena/prisena/issues/1056) Add common conformance by operation class | P1 | E1 | [Request data and preflight](#e4-conformance-request-data), [standalone-file revisions](#e4-standalone-file-revisions), [Open and file cancellation](#e4-open-and-standalone-liveread-cancellation), [directory cancellation and Session ownership](#e4-directory-cancellation-and-session-ownership), [held member revisions and row windows](#e4-held-member-revisions-and-row-windows). Seeded mutations and comparable matrix timings pending |
+| E4 | [#1056](https://github.com/prisena/prisena/issues/1056) Add common conformance by operation class | P1 | E1 | [Request data and preflight](#e4-conformance-request-data), [standalone-file revisions](#e4-standalone-file-revisions), [Open and file cancellation](#e4-open-and-standalone-liveread-cancellation), [directory cancellation and Session ownership](#e4-directory-cancellation-and-session-ownership), [held member revisions and row windows](#e4-held-member-revisions-and-row-windows), [seeded file fixtures and cold matrix timings](#e4-seeded-file-fixtures). Named exceptions pending |
 | E2b | [#1057](https://github.com/prisena/prisena/issues/1057) Move Browser Mock recording to plugins and provide a default recorder | P1 | E2a, E4 | Pending |
 | E3a | [#1058](https://github.com/prisena/prisena/issues/1058) Establish the SDK single-file defaults with CSV | P1 | E1 | Pending |
 | E3b | [#1059](https://github.com/prisena/prisena/issues/1059) Adopt defaults in Avro and ORC, and applicable parts in Parquet and DuckDB | P1 | E3a | Pending |
@@ -368,6 +368,36 @@ identify the mutation boundaries. A `Directory` target is a table recipe
 and uses held-member revisions. `Control` is recognition before Open.
 `Generation` has an output destination and does not read the fixture.
 Their existing conformance checks remain.
+
+At `22fcbf31e`, both combined nine-plugin selections passed 256 seeds for
+each of the six standalone fixtures. Every accepted Open exercised the
+listed number of Session operations. [PR #1112](https://github.com/prisena/prisena/pull/1112)
+
+| Fixture | Accepted Opens out of 256 | Session operations per accepted Open |
+| --- | ---: | ---: |
+| `avro-demo-v1.avro` | 40 | 5 |
+| `csv-standard-v1.csv` | 84 | 3 |
+| `duckdb-metadata-small.duckdb` | 234 | 3 |
+| `orc-index-v1.orc` | 52 | 8 |
+| `orc-inspection-v1.orc` | 8 | 8 |
+| `prisena-demo.parquet` | 121 | 9 |
+
+The full `bun run default-worker:check` passed all 38 selections before
+E4 and with the complete mutation corpus. The macOS arm64 runs used
+Rust 1.98.1, empty targets, ten Cargo build jobs, and disabled debug
+symbols and incremental compilation. Wall time includes compilation,
+linking, tests and Clippy. Each run had 71 test processes.
+
+| Source | Tests passed | Test process seconds, summed | Wall seconds |
+| --- | ---: | ---: | ---: |
+| `3efddcadd` (before E4) | 5,363 | 128.20 | 2,217.45 |
+| `22fcbf31e` (through seeded mutations) | 5,711 | 638.97 | 2,997.06 |
+
+At the same candidate source, the paired Delta, Iceberg, Hudi, and Paimon
+development Workers passed the existing confined rows or footer probes.
+Delta and Iceberg checked the SHA-256 of their Worker copies. A local
+watchdog probe paused the test child mid-seed and verified that the parent
+reported the seed, reaped the child, and removed its fixtures.
 
 ## O2 Query Failure Origin verification
 
