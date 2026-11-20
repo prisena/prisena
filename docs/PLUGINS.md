@@ -2446,7 +2446,7 @@ Its `native/host_tests/mod.rs` exposes `recorder() -> Option<RecordingEntry>`, w
 `None` for a target where that recorder cannot run. Run
 `bun run format-plugins:write` after adding or removing the entry. The
 generated Host test registry dispatches the compiled plugin's recorder.
-CSV, Avro, ORC and Parquet use this entry and the shared
+CSV, Avro, ORC, Parquet and DuckDB use this entry and the shared
 `record_document_payloads` helper. Parquet's failed Open mode claims the
 whole recording invocation when `PRISENA_RECORD_FAILED_OPEN_ONLY=1`.
 The recorded partial Query event names the same Worker Job as its result
