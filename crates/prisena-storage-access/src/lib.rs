@@ -209,17 +209,26 @@ impl StorageAccess {
         let canceled = operation.stopped.child_token();
         let _cancel_on_drop = canceled.clone().drop_guard();
         let io = IoContext::new(operation.clone(), canceled, self.sign_ins.clone());
-        self.handle
+        let task_io = io.clone();
+        let reply = self
+            .handle
             .spawn(async move {
-                io.checkpoint()?;
-                let result = run(operation, io.clone()).await;
-                let usage = io.usage();
+                task_io.checkpoint()?;
+                let result = run(operation, task_io.clone()).await;
+                let usage = task_io.usage();
                 result
                     .map(|value| Reply { value, usage })
                     .map_err(|reason| StorageError { reason, usage })
             })
             .await
-            .map_err(|_| StorageFailure::Internal)?
+            .map_err(|_| StorageFailure::Internal)??;
+        // Completion on the I/O runtime and delivery to the caller can race
+        // with a revocation, trust change, cancellation or deadline.
+        io.checkpoint().map_err(|reason| StorageError {
+            reason,
+            usage: reply.usage,
+        })?;
+        Ok(reply)
     }
 }
 

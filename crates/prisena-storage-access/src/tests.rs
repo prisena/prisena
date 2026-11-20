@@ -2,8 +2,9 @@ use std::fs::{self, File};
 use std::future::{Future, pending, poll_fn};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
-use std::task::Poll;
+use std::task::{Context, Poll, Wake, Waker};
 use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
@@ -305,7 +306,24 @@ async fn a_range_reply_holds_its_slot_until_the_caller_finishes_with_it() {
     assert_eq!(error.usage, OperationUsage::default());
 }
 
-struct StatBackend<F>(F);
+struct StatBackend<F> {
+    stat: F,
+    drained: Option<Arc<AtomicBool>>,
+}
+
+impl<F> StatBackend<F> {
+    fn new(stat: F) -> Self {
+        Self {
+            stat,
+            drained: None,
+        }
+    }
+
+    fn track_drain(mut self, drained: Arc<AtomicBool>) -> Self {
+        self.drained = Some(drained);
+        self
+    }
+}
 
 impl<F, Work> Backend for StatBackend<F>
 where
@@ -317,11 +335,17 @@ where
     }
 
     fn stat(&self, _: StatRequest, io: IoContext) -> BackendFuture<'_, EntryStat> {
-        Box::pin((self.0)(io))
+        Box::pin((self.stat)(io))
     }
 
     fn read_range(&self, _: ReadRangeRequest, _: IoContext) -> BackendFuture<'_, Box<[u8]>> {
         Box::pin(async { Err(StorageFailure::Protocol) })
+    }
+
+    fn drain(&self) {
+        if let Some(drained) = &self.drained {
+            drained.store(true, Ordering::Release);
+        }
     }
 }
 
@@ -337,7 +361,7 @@ async fn counters_are_shared_across_calls_and_report_the_failed_attempts() {
     let access = StorageAccess::new().unwrap();
     let session = access
         .session(key("counting", "1"), || {
-            StatBackend(|io: IoContext| async move {
+            StatBackend::new(|io: IoContext| async move {
                 io.request()?;
                 io.attempt()?;
                 Ok(directory_stat())
@@ -358,7 +382,7 @@ async fn counters_are_shared_across_calls_and_report_the_failed_attempts() {
 
     let session = access
         .session(key("retry", "1"), || {
-            StatBackend(|io: IoContext| async move {
+            StatBackend::new(|io: IoContext| async move {
                 io.request()?;
                 for _ in 0..193 {
                     io.attempt()?;
@@ -382,7 +406,7 @@ async fn byte_limits_use_actual_consumption_and_refuse_over_budget_io() {
     let access = StorageAccess::new().unwrap();
     let session = access
         .session(key("bytes", "1"), || {
-            StatBackend(|io: IoContext| async move {
+            StatBackend::new(|io: IoContext| async move {
                 let mut source = io.source_io(4 * 1024 * 1024)?;
                 source.consumed(1)?;
                 drop(source);
@@ -524,7 +548,7 @@ async fn cancellation_drains_already_started_blocking_work_before_reporting_usag
     let session = access
         .session(key("blocking", "1"), || {
             let entered = entered.clone();
-            StatBackend(move |io: IoContext| {
+            StatBackend::new(move |io: IoContext| {
                 let entered = entered.clone();
                 let receive = lock(&wait_for_release).take().unwrap();
                 async move {
@@ -557,7 +581,7 @@ async fn deadline_and_fault_are_typed_and_preserve_per_call_usage() {
     let access = StorageAccess::new().unwrap();
     let session = access
         .session(key("deadline", "1"), || {
-            StatBackend(|io: IoContext| async move {
+            StatBackend::new(|io: IoContext| async move {
                 io.request()?;
                 io.attempt()?;
                 pending().await
@@ -577,6 +601,10 @@ async fn deadline_and_fault_are_typed_and_preserve_per_call_usage() {
     let error = within(access.stat(stat_request(op))).await.unwrap_err();
     assert_eq!(error.reason, StorageFailure::Deadline);
     assert_eq!(error.usage.physical_attempts, 1);
+    access.finish_operation(op.operation);
+    let late = access.stat(stat_request(op)).await.unwrap_err();
+    assert_eq!(late.reason, StorageFailure::Deadline);
+    assert_eq!(late.usage, OperationUsage::default());
 
     let directory = TempDir::new().unwrap();
     let session = access
@@ -654,7 +682,7 @@ async fn idle_expiry_drops_the_backend_and_closes_its_session_handle() {
     let session = access
         .session(key("idle", "1"), || {
             let retire = NotifyOnDrop(dropped.clone());
-            StatBackend(move |_| {
+            StatBackend::new(move |_| {
                 let _hold = &retire;
                 async { Ok(directory_stat()) }
             })
@@ -677,11 +705,129 @@ async fn idle_expiry_drops_the_backend_and_closes_its_session_handle() {
     );
 }
 
+struct WakeOnReply(Arc<Notify>);
+
+impl Wake for WakeOnReply {
+    fn wake(self: Arc<Self>) {
+        self.0.notify_one();
+    }
+}
+
+#[tokio::test]
+async fn revocation_fences_a_completed_range_before_the_caller_receives_it() {
+    let directory = TempDir::new().unwrap();
+    fs::write(directory.path().join("source"), b"test").unwrap();
+    let access = StorageAccess::new().unwrap();
+    let observer = open_directory(directory.path());
+    let observer = access.session(key("observer", "1"), || observer).unwrap();
+    let observation = scope(&access, observer, OPEN_ENVELOPE);
+    let file = witness(&access, observation, "source").await;
+
+    let release = Arc::new(Notify::new());
+    let ready = Arc::new(Notify::new());
+    let backend = open_directory(directory.path()).with_fault({
+        let release = release.clone();
+        move || {
+            let release = release.clone();
+            Box::pin(async move {
+                release.notified().await;
+                Ok(())
+            })
+        }
+    });
+    let session = access.session(key("loopback", "1"), || backend).unwrap();
+    let op = scope(&access, session, OPEN_ENVELOPE);
+    let mut call = Box::pin(access.read_range(ReadRangeRequest {
+        scope: op,
+        file,
+        offset: 0,
+        length: 4,
+    }));
+    let waker = Waker::from(Arc::new(WakeOnReply(ready.clone())));
+    assert!(
+        call.as_mut()
+            .poll(&mut Context::from_waker(&waker))
+            .is_pending()
+    );
+    release.notify_one();
+    within(ready.notified()).await;
+
+    access.revoke_session(session);
+    let error = within(call).await.unwrap_err();
+    assert_eq!(error.reason, StorageFailure::Revoked);
+    assert_eq!(error.usage.source_bytes, 4);
+}
+
+#[tokio::test]
+async fn draining_releases_idle_resources_and_serializes_sign_in_with_replacements() {
+    let access = StorageAccess::new().unwrap();
+    let entered_old = Arc::new(Notify::new());
+    let release_old = Arc::new(Notify::new());
+    let drained = Arc::new(AtomicBool::new(false));
+    let old = access
+        .session(key("shared", "1"), || {
+            let entered_old = entered_old.clone();
+            let release_old = release_old.clone();
+            StatBackend::new(move |io: IoContext| {
+                let entered_old = entered_old.clone();
+                let release_old = release_old.clone();
+                async move {
+                    let _permit = io.sign_in().await?;
+                    entered_old.notify_one();
+                    release_old.notified().await;
+                    Ok(directory_stat())
+                }
+            })
+            .track_drain(drained.clone())
+        })
+        .unwrap();
+    let old_scope = scope(&access, old, LIST_DIRECTORY_ENVELOPE);
+    let mut old_call = Box::pin(access.stat(stat_request(old_scope)));
+    expect_pending(old_call.as_mut()).await;
+    within(entered_old.notified()).await;
+    access.drain_session(old);
+    assert!(drained.load(Ordering::Acquire));
+
+    let checked_new = Arc::new(Notify::new());
+    let blocked = Arc::new(AtomicBool::new(false));
+    let replacement = access
+        .session(key("shared", "1"), || {
+            let checked_new = checked_new.clone();
+            let blocked = blocked.clone();
+            StatBackend::new(move |io: IoContext| {
+                let checked_new = checked_new.clone();
+                let blocked = blocked.clone();
+                async move {
+                    let mut sign_in = Box::pin(io.sign_in());
+                    let first_poll = poll_fn(|cx| Poll::Ready(sign_in.as_mut().poll(cx))).await;
+                    blocked.store(first_poll.is_pending(), Ordering::Release);
+                    checked_new.notify_one();
+                    let _permit = match first_poll {
+                        Poll::Pending => sign_in.await?,
+                        Poll::Ready(permit) => permit?,
+                    };
+                    Ok(directory_stat())
+                }
+            })
+        })
+        .unwrap();
+    assert_ne!(replacement, old);
+    let replacement_scope = scope(&access, replacement, LIST_DIRECTORY_ENVELOPE);
+    let mut new_call = Box::pin(access.stat(stat_request(replacement_scope)));
+    expect_pending(new_call.as_mut()).await;
+    within(checked_new.notified()).await;
+    assert!(blocked.load(Ordering::Acquire));
+
+    release_old.notify_one();
+    assert_eq!(within(old_call).await.unwrap().usage.sign_ins, 1);
+    assert_eq!(within(new_call).await.unwrap().usage.sign_ins, 1);
+}
+
 #[tokio::test]
 async fn sign_in_cap_is_shared_by_revisions_of_one_connection() {
     let access = StorageAccess::new().unwrap();
     let sign_in = || {
-        StatBackend(|io: IoContext| async move {
+        StatBackend::new(|io: IoContext| async move {
             let _permit = io.sign_in().await?;
             Ok(directory_stat())
         })

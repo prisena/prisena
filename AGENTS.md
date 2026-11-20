@@ -14,7 +14,8 @@ implementation; do not merge it back.
 The shared settings document retains saved Connection data for branch compatibility.
 
 Remote storage restarts on `main` under three owner decisions of 2026-11-19.
-Nothing is implemented yet.
+See the [Storage Access Layer](docs/ARCHITECTURE.md#storage-access-layer)
+for implementation status.
 [ADR-0297](docs/decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md)
 targets unmodified HDFS clusters and follows their authentication and
 protection. [ADR-0298](docs/decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md)

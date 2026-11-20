@@ -283,7 +283,7 @@ impl IoContext {
     }
 
     pub fn deadline(&self) -> Instant {
-        self.operation.deadline
+        self.operation.id.deadline()
     }
 
     pub fn checkpoint(&self) -> Result<(), StorageFailure> {

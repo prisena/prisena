@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use tokio::runtime::Handle;
@@ -20,6 +20,7 @@ struct Registry {
     active: HashMap<StorageSessionKey, StorageSessionHandle>,
     sessions: HashMap<StorageSessionHandle, Arc<Session>>,
     operations: HashMap<OperationId, Arc<Operation>>,
+    sign_in_gates: HashMap<StorageSessionKey, Weak<Semaphore>>,
 }
 
 impl Sessions {
@@ -30,25 +31,21 @@ impl Sessions {
         make_backend: impl FnOnce() -> B,
         idle_timeout: Duration,
     ) -> Result<StorageSessionHandle, StorageFailure> {
+        if let Some(handle) = lock(&self.0).reusable(&key, idle_timeout) {
+            return Ok(handle);
+        }
+        let backend = Box::new(make_backend());
         let mut entries = lock(&self.0);
-        if let Some(&handle) = entries.active.get(&key) {
-            let session = entries
-                .sessions
-                .get(&handle)
-                .ok_or(StorageFailure::Internal)?
-                .clone();
-            if !session.close_if_idle(idle_timeout) {
-                return Ok(handle);
-            }
-            entries.remove_active(&session);
-            entries.sessions.remove(&handle);
+        if let Some(handle) = entries.reusable(&key, idle_timeout) {
+            return Ok(handle);
         }
         let handle = StorageSessionHandle(next_id()?);
+        let sign_in = entries.sign_in_gate(&key);
         let session = Arc::new(Session {
             key: key.clone(),
             handle,
-            backend: Box::new(make_backend()),
-            sign_in: Arc::new(Semaphore::new(1)),
+            backend,
+            sign_in,
             state: Mutex::new(SessionState {
                 phase: Phase::Active,
                 operations: 0,
@@ -105,13 +102,16 @@ impl Sessions {
             .get(&handle)
             .ok_or(StorageFailure::Revoked)?
             .clone();
-        let id = OperationId(next_id()?);
+        let id = OperationId {
+            serial: next_id()?,
+            deadline,
+        };
         session.begin(idle_timeout)?;
         let operation = Arc::new(Operation {
             session,
             budget: OperationBudget::new(envelope),
             ranges: RangeCapacity::job(),
-            deadline,
+            id,
             stopped: CancellationToken::new(),
             failure: Mutex::new(None),
         });
@@ -135,10 +135,13 @@ impl Sessions {
 
     pub(crate) fn operation(&self, scope: RequestScope) -> Result<Arc<Operation>, StorageFailure> {
         let entries = lock(&self.0);
-        let operation = entries
-            .operations
-            .get(&scope.operation)
-            .ok_or(StorageFailure::Canceled)?;
+        let operation = entries.operations.get(&scope.operation).ok_or_else(|| {
+            if Instant::now() >= scope.operation.deadline() {
+                StorageFailure::Deadline
+            } else {
+                StorageFailure::Canceled
+            }
+        })?;
         if operation.session.handle != scope.session {
             return Err(StorageFailure::PermissionDenied);
         }
@@ -157,10 +160,13 @@ impl Sessions {
 
     pub(crate) fn drain(&self, handle: StorageSessionHandle) {
         let mut entries = lock(&self.0);
-        if let Some(session) = entries.sessions.get(&handle).cloned() {
-            entries.remove_active(&session);
-            session.set_phase(Phase::Draining);
-        }
+        let Some(session) = entries.sessions.get(&handle).cloned() else {
+            return;
+        };
+        entries.remove_active(&session);
+        session.set_phase(Phase::Draining);
+        drop(entries);
+        session.backend.drain();
     }
 
     pub(crate) fn close(&self, handle: StorageSessionHandle, reason: StorageFailure) {
@@ -178,8 +184,7 @@ impl Sessions {
             false
         });
         drop(entries);
-        // The backend owner may currently be in use by an admitted operation.
-        drop(session);
+        session.backend.drain();
     }
 
     fn retire_idle(&self, session: &Session, idle_timeout: Duration) -> bool {
@@ -199,11 +204,39 @@ impl Sessions {
         }
         for session in entries.sessions.values() {
             session.set_phase(Phase::Closed);
+            session.backend.drain();
         }
     }
 }
 
 impl Registry {
+    fn reusable(
+        &mut self,
+        key: &StorageSessionKey,
+        idle_timeout: Duration,
+    ) -> Option<StorageSessionHandle> {
+        let handle = *self.active.get(key)?;
+        let session = self.sessions.get(&handle)?;
+        if !session.close_if_idle(idle_timeout) {
+            return Some(handle);
+        }
+        self.active.remove(key);
+        self.sessions.remove(&handle);
+        None
+    }
+
+    fn sign_in_gate(&mut self, key: &StorageSessionKey) -> Arc<Semaphore> {
+        self.sign_in_gates
+            .retain(|_, gate| gate.strong_count() != 0);
+        if let Some(gate) = self.sign_in_gates.get(key).and_then(Weak::upgrade) {
+            return gate;
+        }
+        let gate = Arc::new(Semaphore::new(1));
+        self.sign_in_gates
+            .insert(key.clone(), Arc::downgrade(&gate));
+        gate
+    }
+
     fn remove_active(&mut self, session: &Session) {
         if self.active.get(&session.key) == Some(&session.handle) {
             self.active.remove(&session.key);
@@ -306,7 +339,7 @@ pub(crate) struct Operation {
     pub(crate) session: Arc<Session>,
     pub(crate) budget: OperationBudget,
     pub(crate) ranges: RangeCapacity,
-    pub(crate) deadline: Instant,
+    pub(crate) id: OperationId,
     pub(crate) stopped: CancellationToken,
     failure: Mutex<Option<StorageFailure>>,
 }
@@ -323,7 +356,7 @@ impl Operation {
     pub(crate) fn stop_reason(&self) -> Option<StorageFailure> {
         lock(&self.failure)
             .clone()
-            .or_else(|| (Instant::now() >= self.deadline).then_some(StorageFailure::Deadline))
+            .or_else(|| (Instant::now() >= self.id.deadline()).then_some(StorageFailure::Deadline))
     }
 }
 

@@ -1218,8 +1218,10 @@ derives a file witness from descriptor identity, size and timestamps.
 The layer queues range requests before dispatching backend work. A
 range reply keeps its slot and buffer capacity until the caller drops it
 after delivery. Deadline, cancellation and a closed session stop queued
-and active calls. When a blocking call is already running, the layer joins
-it and records its actual usage before releasing the slot. Source and wire
+and active calls. The caller's delivery rechecks the operation's validity
+and preserves usage if it refuses a completed reply. When a blocking call is
+already running, the layer joins it and records its actual usage before
+releasing the slot. Source and wire
 allowances cap byte I/O against the shared operation counters and return
 unused capacity. The Host graph gate checks the crate on both macOS targets.
 
@@ -1350,6 +1352,11 @@ in Connection Check. That is narrower than item 6 and is for the owner to
 confirm.
 
 ### Storage Session lifecycle
+
+**A1 implementation.** Overlapping instances of the same key share one
+sign-in permit. Draining or closing an instance tells its backend to release
+reusable credentials and idle connections. The caller's admitted operations
+keep their own I/O resources until they finish or are canceled.
 
 **ADR-0298 item 2, ADR-0297 item 8 and §9 item 3.** A Storage Session is
 created on demand and closes after ten minutes idle. Each operation checks

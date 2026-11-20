@@ -3,6 +3,7 @@ use std::fmt;
 use std::future::Future;
 use std::path::{Component, Path, PathBuf};
 use std::pin::Pin;
+use std::time::Instant;
 
 use crate::IoContext;
 
@@ -21,7 +22,16 @@ pub struct StorageSessionKey {
 pub struct StorageSessionHandle(pub(crate) u64);
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub struct OperationId(pub(crate) u64);
+pub struct OperationId {
+    pub(crate) serial: u64,
+    pub(crate) deadline: Instant,
+}
+
+impl OperationId {
+    pub fn deadline(self) -> Instant {
+        self.deadline
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RequestScope {
@@ -296,4 +306,10 @@ pub trait Backend: Send + Sync + 'static {
     fn list(&self, request: ListRequest, io: IoContext) -> BackendFuture<'_, DirectoryBatch>;
     fn stat(&self, request: StatRequest, io: IoContext) -> BackendFuture<'_, EntryStat>;
     fn read_range(&self, request: ReadRangeRequest, io: IoContext) -> BackendFuture<'_, Box<[u8]>>;
+
+    /// Drop reusable credentials and idle connections. Stateful backends
+    /// must implement this idempotent, synchronous state change without
+    /// blocking I/O. Resources lent to an admitted operation stay with it
+    /// and are closed when returned instead of reentering the idle pool.
+    fn drain(&self) {}
 }
