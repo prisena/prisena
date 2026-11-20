@@ -1,7 +1,10 @@
 use prisena_hdfs_contract::{
     Endpoint, HdfsAbsolutePath, HdfsAuthenticationV2, HdfsConnectionConfigV2, MinimumProtectionV2,
 };
-use std::sync::Arc;
+use std::{
+    net::SocketAddr,
+    sync::{Arc, Mutex},
+};
 use tokio::net::TcpStream;
 
 #[cfg(test)]
@@ -25,6 +28,7 @@ const MAX_SERVER_TEXT: usize = 4096;
 /// the caller's operation. The Connection configuration grants no path scope.
 pub struct NameNodeClient {
     configuration: Arc<HdfsConnectionConfigV2>,
+    pool: Option<Arc<ConnectionPool>>,
 }
 
 impl NameNodeClient {
@@ -32,7 +36,28 @@ impl NameNodeClient {
         simple_identity(config)?;
         Ok(Self {
             configuration: Arc::new(config.clone()),
+            pool: None,
         })
+    }
+
+    /// A NameNode client owned by one Host Storage Session.
+    pub fn for_storage_session(config: &HdfsConnectionConfigV2) -> Result<Self> {
+        let mut client = Self::new(config)?;
+        client.pool = Some(Arc::new(ConnectionPool::default()));
+        Ok(client)
+    }
+
+    /// Close idle connections and prevent a lent connection being returned.
+    /// An already admitted call may still complete its exchange.
+    pub fn drain(&self) {
+        if let Some(pool) = &self.pool {
+            let mut state = pool
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            state.draining = true;
+            state.idle = None;
+        }
     }
 
     pub async fn get_listing(
@@ -41,6 +66,20 @@ impl NameNodeClient {
         path: &HdfsAbsolutePath,
         after: Option<&str>,
     ) -> Result<DirectoryListing> {
+        self.get_listing_bounded(operation, path, after, metadata::MAX_DIRECTORY_ENTRIES)
+            .await
+    }
+
+    pub async fn get_listing_bounded(
+        &self,
+        operation: &mut Operation,
+        path: &HdfsAbsolutePath,
+        after: Option<&str>,
+        maximum_entries: usize,
+    ) -> Result<DirectoryListing> {
+        if maximum_entries == 0 {
+            return Err(Failure::Limit(LimitReason::DirectoryEntries));
+        }
         let after = after.unwrap_or_default();
         if !after.is_empty() && !metadata::valid_entry_name(after) {
             return Err(Failure::InvalidRequest);
@@ -49,10 +88,10 @@ impl NameNodeClient {
         request.text(1, path.as_str())?;
         request.text(2, after)?;
         request.uint(3, 0)?;
-        let response = self.call(operation, "getListing", request.finish()).await?;
-        let result = metadata::directory_listing(response.body(), after)?;
-        operation.checkpoint_request()?;
-        Ok(result)
+        self.call(operation, "getListing", request.finish(), |body, _| {
+            metadata::directory_listing(body, after, maximum_entries)
+        })
+        .await
     }
 
     pub async fn get_file_info(
@@ -62,12 +101,10 @@ impl NameNodeClient {
     ) -> Result<Entry> {
         let mut request = Builder::new();
         request.text(1, path.as_str())?;
-        let response = self
-            .call(operation, "getFileInfo", request.finish())
-            .await?;
-        let result = metadata::file_info(response.body())?;
-        operation.checkpoint_request()?;
-        Ok(result)
+        self.call(operation, "getFileInfo", request.finish(), |body, _| {
+            metadata::file_info(body)
+        })
+        .await
     }
 
     pub async fn get_located_file_info(
@@ -77,53 +114,248 @@ impl NameNodeClient {
         need_block_token: bool,
     ) -> Result<LocatedFile> {
         let request = proto::located_file_info_request(path.as_str(), need_block_token)?;
-        let response = self.call(operation, "getLocatedFileInfo", request).await?;
-        let origin = ObservationOrigin::new(&self.configuration, operation);
-        let result = metadata::located_file(response.body(), origin, need_block_token)?;
-        operation.checkpoint_request()?;
-        Ok(result)
+        self.call(
+            operation,
+            "getLocatedFileInfo",
+            request,
+            |body, operation| {
+                let origin = ObservationOrigin::new(&self.configuration, operation);
+                metadata::located_file(body, origin, need_block_token)
+            },
+        )
+        .await
     }
 
     pub async fn get_server_defaults(&self, operation: &mut Operation) -> Result<ServerDefaults> {
-        let response = self
-            .call(operation, "getServerDefaults", Vec::new())
-            .await?;
-        let origin = ObservationOrigin::new(&self.configuration, operation);
-        let result = metadata::server_defaults(response.body(), origin)?;
-        operation.checkpoint_request()?;
-        Ok(result)
+        self.call(
+            operation,
+            "getServerDefaults",
+            Vec::new(),
+            |body, operation| {
+                let origin = ObservationOrigin::new(&self.configuration, operation);
+                metadata::server_defaults(body, origin)
+            },
+        )
+        .await
     }
 
-    async fn call(
+    async fn call<T>(
         &self,
         operation: &mut Operation,
         method: &str,
         request: Vec<u8>,
-    ) -> Result<Response> {
+        decode: impl FnOnce(&[u8], &Operation) -> Result<T>,
+    ) -> Result<T> {
         operation.begin_logical_request()?;
-        let mut client_id = [0; 16];
-        getrandom::fill(&mut client_id).map_err(|_| Failure::Io)?;
         let (user, endpoint) = simple_identity(&self.configuration)?;
-        let outgoing = encode_call(user, &client_id, method, &request)?;
         let addresses = operation.freeze_endpoint(endpoint).await?;
-        let mut last_failure = Failure::Connect;
-        for address in addresses {
-            operation.check_wire_bytes(outgoing.len())?;
-            let stream = match operation.connect(address).await {
-                Ok(stream) => stream,
-                Err(error) if error.is_transport_failure() => {
-                    last_failure = error;
-                    continue;
+        let scope = operation.scope().clone();
+        let loan = scope.namenode();
+        let _exchange = if self.pool.is_some() {
+            Some(operation.wait(loan.exchange.lock()).await?)
+        } else {
+            None
+        };
+        let cached = self
+            .pool
+            .as_ref()
+            .map(|pool| loan.take(pool, &addresses))
+            .transpose()?
+            .flatten();
+        let exchange = async {
+            let (mut connection, outgoing) = if let Some(connection) = cached {
+                let outgoing = encode_call(
+                    None,
+                    &connection.client_id,
+                    connection.next_call,
+                    method,
+                    &request,
+                )?;
+                operation.check_wire_bytes(outgoing.len())?;
+                operation.attempt_reused_connection()?;
+                (connection, outgoing)
+            } else {
+                if self.pool.as_ref().is_some_and(|pool| pool.draining()) {
+                    return Err(Failure::CredentialUnavailable);
                 }
-                Err(error) => return Err(error),
+                let mut client_id = [0; 16];
+                getrandom::fill(&mut client_id).map_err(|_| Failure::Io)?;
+                let outgoing = encode_call(Some(user), &client_id, CALL_ID, method, &request)?;
+                operation.check_wire_bytes(outgoing.len())?;
+                let (stream, peer) = connect(operation, addresses).await?;
+                (
+                    Connection {
+                        stream,
+                        peer,
+                        client_id,
+                        next_call: CALL_ID,
+                    },
+                    outgoing,
+                )
             };
-            // Hadoop's SIMPLE setup sends the preamble, context and first call
-            // before waiting for a response. Use the same sequence on one socket.
-            operation.write_all(&stream, &outgoing).await?;
-            return read_response(operation, &stream, &client_id).await;
+
+            // The connection stays local until the entire RPC and its result pass.
+            // Cancellation or any transport or decode failure drops this socket.
+            operation.write_all(&connection.stream, &outgoing).await?;
+            let response = read_response(
+                operation,
+                &connection.stream,
+                &connection.client_id,
+                connection.next_call,
+            )
+            .await?;
+            let result = decode(response.body(), operation)?;
+            operation.checkpoint_request()?;
+            if self.pool.is_some()
+                && let Some(next_call) = connection.next_call.checked_add(1)
+            {
+                connection.next_call = next_call;
+                loan.put(connection);
+            }
+            Ok(result)
         }
-        Err(last_failure)
+        .await;
+        match exchange {
+            Err(error)
+                if error.is_transport_failure()
+                    && self.pool.as_ref().is_some_and(|pool| pool.draining()) =>
+            {
+                Err(Failure::CredentialUnavailable)
+            }
+            result => result,
+        }
     }
+}
+
+#[derive(Default)]
+struct ConnectionPool {
+    state: Mutex<PoolState>,
+}
+
+impl ConnectionPool {
+    fn draining(&self) -> bool {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .draining
+    }
+}
+
+#[derive(Default)]
+struct PoolState {
+    idle: Option<Connection>,
+    draining: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct NameNodeLoan {
+    exchange: tokio::sync::Mutex<()>,
+    state: Mutex<LoanState>,
+}
+
+#[derive(Default)]
+struct LoanState {
+    pool: Option<Arc<ConnectionPool>>,
+    connection: Option<Connection>,
+    retired: bool,
+}
+
+impl NameNodeLoan {
+    fn take(
+        &self,
+        pool: &Arc<ConnectionPool>,
+        addresses: &[SocketAddr],
+    ) -> Result<Option<Connection>> {
+        let mut loan = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if loan.retired {
+            return Err(Failure::Canceled);
+        }
+        if let Some(original) = &loan.pool {
+            if !Arc::ptr_eq(original, pool) {
+                return Err(Failure::InvalidRequest);
+            }
+            let connection = loan.connection.take().ok_or_else(|| {
+                if pool.draining() {
+                    Failure::CredentialUnavailable
+                } else {
+                    Failure::Connect
+                }
+            })?;
+            if !addresses.contains(&connection.peer) {
+                return Err(Failure::Protocol);
+            }
+            return Ok(Some(connection));
+        }
+        let mut idle = pool
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if idle.draining {
+            return Err(Failure::CredentialUnavailable);
+        }
+        loan.pool = Some(Arc::clone(pool));
+        Ok(idle
+            .idle
+            .take()
+            .filter(|connection| addresses.contains(&connection.peer)))
+    }
+
+    fn put(&self, connection: Connection) {
+        let mut loan = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !loan.retired {
+            loan.connection = Some(connection);
+        }
+    }
+
+    pub(crate) fn retire(&self, clean: bool) {
+        let mut loan = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        loan.retired = true;
+        let connection = loan.connection.take();
+        let pool = loan.pool.take();
+        if clean
+            && let Some(pool) = pool
+            && let Some(connection) = connection
+        {
+            let mut idle = pool
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if !idle.draining && idle.idle.is_none() {
+                idle.idle = Some(connection);
+            }
+        }
+    }
+}
+
+struct Connection {
+    stream: TcpStream,
+    peer: SocketAddr,
+    client_id: [u8; 16],
+    next_call: i32,
+}
+
+async fn connect(
+    operation: &mut Operation,
+    addresses: Vec<SocketAddr>,
+) -> Result<(TcpStream, SocketAddr)> {
+    let mut last_failure = Failure::Connect;
+    for address in addresses {
+        match operation.connect(address).await {
+            Ok(stream) => return Ok((stream, address)),
+            Err(error) if error.is_transport_failure() => last_failure = error,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(last_failure)
 }
 
 fn simple_identity(config: &HdfsConnectionConfigV2) -> Result<(&str, &Endpoint)> {
@@ -138,39 +370,50 @@ fn simple_identity(config: &HdfsConnectionConfigV2) -> Result<(&str, &Endpoint)>
     Ok((user_name, node.endpoint()))
 }
 
-fn encode_call(user: &str, client: &[u8; 16], method: &str, request: &[u8]) -> Result<Vec<u8>> {
-    let mut identity = Builder::new();
-    identity.text(1, user)?;
-    let mut context = Builder::new();
-    context.bytes(2, &identity.finish())?;
-    context.text(3, PROTOCOL)?;
-    let mut context_frame = Vec::new();
-    proto::append_delimited(
-        &mut context_frame,
-        &request_header(CONNECTION_CONTEXT_ID, -1, client)?,
-    )?;
-    proto::append_delimited(&mut context_frame, &context.finish())?;
+fn encode_call(
+    user: Option<&str>,
+    client: &[u8; 16],
+    call: i32,
+    method: &str,
+    request: &[u8],
+) -> Result<Vec<u8>> {
+    let mut outgoing = Vec::new();
+    if let Some(user) = user {
+        let mut identity = Builder::new();
+        identity.text(1, user)?;
+        let mut context = Builder::new();
+        context.bytes(2, &identity.finish())?;
+        context.text(3, PROTOCOL)?;
+        let mut context_frame = Vec::new();
+        proto::append_delimited(
+            &mut context_frame,
+            &request_header(CONNECTION_CONTEXT_ID, -1, client)?,
+        )?;
+        proto::append_delimited(&mut context_frame, &context.finish())?;
+        outgoing.extend_from_slice(SIMPLE_PREAMBLE);
+        append_frame(&mut outgoing, &context_frame)?;
+    }
 
     let mut header = Builder::new();
     header.text(1, method)?;
     header.text(2, PROTOCOL)?;
     header.uint(3, 1)?;
     let mut call_frame = Vec::new();
-    proto::append_delimited(&mut call_frame, &request_header(CALL_ID, 0, client)?)?;
+    proto::append_delimited(&mut call_frame, &request_header(call, 0, client)?)?;
     proto::append_delimited(&mut call_frame, &header.finish())?;
     proto::append_delimited(&mut call_frame, request)?;
 
-    let bytes = SIMPLE_PREAMBLE.len() + 8 + context_frame.len() + call_frame.len();
-    let mut outgoing = Vec::new();
-    outgoing
-        .try_reserve_exact(bytes)
-        .map_err(|_| Failure::Allocation)?;
-    outgoing.extend_from_slice(SIMPLE_PREAMBLE);
-    for frame in [context_frame, call_frame] {
-        outgoing.extend_from_slice(&(frame.len() as u32).to_be_bytes());
-        outgoing.extend_from_slice(&frame);
-    }
+    append_frame(&mut outgoing, &call_frame)?;
     Ok(outgoing)
+}
+
+fn append_frame(outgoing: &mut Vec<u8>, frame: &[u8]) -> Result<()> {
+    outgoing
+        .try_reserve_exact(4 + frame.len())
+        .map_err(|_| Failure::Allocation)?;
+    outgoing.extend_from_slice(&(frame.len() as u32).to_be_bytes());
+    outgoing.extend_from_slice(frame);
+    Ok(())
 }
 
 fn request_header(call: i32, retry: i32, client: &[u8; 16]) -> Result<Vec<u8>> {
@@ -198,6 +441,7 @@ async fn read_response(
     operation: &mut Operation,
     stream: &TcpStream,
     client: &[u8; 16],
+    call: i32,
 ) -> Result<Response> {
     let mut prefix = [0; 4];
     operation.read_exact(stream, &mut prefix).await?;
@@ -217,7 +461,7 @@ async fn read_response(
     operation.read_exact(stream, &mut frame).await?;
     let mut position = 0;
     let header = proto::delimited(&frame, &mut position)?;
-    response_header(header, client, position == frame.len())?;
+    response_header(header, client, call, position == frame.len())?;
     let body = proto::delimited(&frame, &mut position)?;
     if position != frame.len() {
         return Err(Failure::Protocol);
@@ -226,7 +470,12 @@ async fn read_response(
     Ok(Response { frame, body_start })
 }
 
-fn response_header(raw: &[u8], client: &[u8; 16], header_only: bool) -> Result<()> {
+fn response_header(
+    raw: &[u8],
+    client: &[u8; 16],
+    expected_call: i32,
+    header_only: bool,
+) -> Result<()> {
     let header = Message(raw);
     let mut budget = Budget::default();
     header.verify(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10], &[], false, &mut budget)?;
@@ -271,7 +520,7 @@ fn response_header(raw: &[u8], client: &[u8; 16], header_only: bool) -> Result<(
             },
         );
     }
-    if call != CALL_ID as u64
+    if call != expected_call as u64
         || reply_client.is_some_and(|id| id != client)
         || retry.is_some_and(|retry| retry != 0)
     {

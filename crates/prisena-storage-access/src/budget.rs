@@ -263,8 +263,15 @@ pub struct IoContext {
     operation: Arc<Operation>,
     canceled: CancellationToken,
     sign_ins: Arc<SignInLimiter>,
-    usage: Arc<Mutex<OperationUsage>>,
+    accounting: Arc<Mutex<CallAccounting>>,
     blocking: TaskTracker,
+}
+
+#[derive(Default)]
+struct CallAccounting {
+    usage: OperationUsage,
+    #[cfg(feature = "hdfs")]
+    negotiated_protection: Option<crate::NegotiatedProtection>,
 }
 
 impl IoContext {
@@ -277,7 +284,7 @@ impl IoContext {
             operation,
             canceled,
             sign_ins,
-            usage: Arc::default(),
+            accounting: Arc::default(),
             blocking: TaskTracker::new(),
         }
     }
@@ -313,7 +320,7 @@ impl IoContext {
             self.operation.budget.envelope.logical_requests,
             LimitAxis::LogicalRequests,
         )?;
-        lock(&self.usage).logical_requests += 1;
+        lock(&self.accounting).usage.logical_requests += 1;
         Ok(())
     }
 
@@ -326,7 +333,7 @@ impl IoContext {
             self.operation.budget.envelope.physical_attempts,
             LimitAxis::PhysicalAttempts,
         )?;
-        lock(&self.usage).physical_attempts += 1;
+        lock(&self.accounting).usage.physical_attempts += 1;
         Ok(())
     }
 
@@ -343,7 +350,7 @@ impl IoContext {
         self.checkpoint()?;
         session.authorize_sign_in(|| {
             self.sign_ins.attempt(&session.key.connection_id)?;
-            lock(&self.usage).sign_ins += 1;
+            lock(&self.accounting).usage.sign_ins += 1;
             Ok(SignInPermit { _permit: permit })
         })
     }
@@ -393,7 +400,33 @@ impl IoContext {
     }
 
     pub(crate) fn usage(&self) -> OperationUsage {
-        *lock(&self.usage)
+        lock(&self.accounting).usage
+    }
+
+    pub(crate) fn negotiated_protection(&self) -> Option<crate::NegotiatedProtection> {
+        #[cfg(feature = "hdfs")]
+        {
+            lock(&self.accounting).negotiated_protection.clone()
+        }
+        #[cfg(not(feature = "hdfs"))]
+        None
+    }
+
+    #[cfg(feature = "hdfs")]
+    pub(crate) fn observe_protection(&self, protection: crate::NegotiatedProtection) {
+        lock(&self.accounting).negotiated_protection = Some(protection);
+    }
+
+    #[cfg(feature = "hdfs")]
+    pub(crate) fn hdfs_state(&self) -> &crate::hdfs::OperationState {
+        self.operation
+            .hdfs
+            .get_or_init(crate::hdfs::OperationState::default)
+    }
+
+    #[cfg(feature = "hdfs")]
+    pub(crate) fn can_read_source(&self) -> bool {
+        self.operation.budget.envelope.source_bytes != 0
     }
 
     pub(crate) async fn drain_blocking(&self) {
@@ -466,7 +499,9 @@ impl ByteAllowance {
         let (used, in_progress) = self.kind.counters(&mut counters);
         *in_progress -= bytes;
         *used += bytes;
-        *self.kind.call_bytes(&mut lock(&self.context.usage)) += bytes;
+        *self
+            .kind
+            .call_bytes(&mut lock(&self.context.accounting).usage) += bytes;
         self.remaining -= bytes;
         Ok(())
     }

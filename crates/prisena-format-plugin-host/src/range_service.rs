@@ -411,7 +411,9 @@ pub fn range_failure(reason: &StorageFailure) -> Failure {
     let (code, axis) = match reason {
         Canceled => (FailureCode::Canceled, None),
         Deadline => (FailureCode::Deadline, None),
-        EndpointUnavailable => (FailureCode::EndpointUnavailable, None),
+        EndpointUnavailable | UnsupportedConfiguration | UnsupportedDataProtection => {
+            (FailureCode::EndpointUnavailable, None)
+        }
         SourceChanged => (FailureCode::SourceChanged, None),
         Limit(axis) => (
             FailureCode::Limit,

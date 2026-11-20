@@ -4,6 +4,8 @@ mod budget;
 mod contract;
 mod session;
 
+#[cfg(feature = "hdfs")]
+pub mod hdfs;
 #[cfg(any(test, feature = "loopback"))]
 pub mod loopback;
 
@@ -108,7 +110,7 @@ impl StorageAccess {
 
     /// Retire an operation once its work is complete. A racing call is canceled.
     pub fn finish_operation(&self, operation: OperationId) {
-        self.cancel_operation(operation);
+        self.sessions.finish(operation);
     }
 
     pub fn cancel_operation(&self, operation: OperationId) {
@@ -192,13 +194,14 @@ impl StorageAccess {
         }
         let operation = self.sessions.operation(request.scope)?;
         operation.budget.check_range(length)?;
+        let reserved_bytes = request.file.witness.range_buffer_bytes(length);
         // Account for waiting reads before enqueuing backend tasks on the runtime.
         let slot = tokio::select! {
             biased;
             _ = operation.stopped.cancelled() => {
                 return Err(operation.stop_reason().unwrap_or(StorageFailure::Canceled).into());
             }
-            slot = self.ranges.take(&operation.ranges, length) => slot?,
+            slot = self.ranges.take(&operation.ranges, reserved_bytes) => slot?,
         };
         self.dispatch(operation, move |operation, io| async move {
             let reply = execute_call(
@@ -224,6 +227,7 @@ impl StorageAccess {
         F: FnOnce(Arc<Operation>, IoContext) -> Work + Send + 'static,
         Work: Future<Output = Result<T, StorageFailure>> + Send + 'static,
     {
+        let mut call = operation.begin_call()?;
         let canceled = operation.stopped.child_token();
         let _cancel_on_drop = canceled.clone().drop_guard();
         let io = IoContext::new(operation.clone(), canceled, self.sign_ins.clone());
@@ -233,9 +237,16 @@ impl StorageAccess {
             .spawn(async move {
                 task_io.checkpoint()?;
                 let result = run(operation, task_io.clone()).await;
+                if result.is_ok() {
+                    call.succeed();
+                }
                 let usage = task_io.usage();
                 result
-                    .map(|value| Reply { value, usage })
+                    .map(|value| Reply {
+                        value,
+                        usage,
+                        negotiated_protection: task_io.negotiated_protection(),
+                    })
                     .map_err(|reason| StorageError { reason, usage })
             })
             .await

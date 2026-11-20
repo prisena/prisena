@@ -59,6 +59,7 @@ check_graph prisena tauri/custom-protocol "$host_packages"
 check_graph prisena-schemas "" "$schema_packages"
 check_graph prisena-storage-access "" "prisena-storage-access"
 check_graph prisena-storage-access loopback "prisena-storage-access"
+check_graph prisena-storage-access hdfs "prisena-storage-access|prisena-hdfs-contract|prisena-hdfs-file-observation|prisena-hdfs-nn|prisena-hdfs-dn"
 if ((violations > 0)); then
   printf '%s\n' "engine-free dependency graphs contain $violations forbidden implementation edge(s)" >&2
   exit 1

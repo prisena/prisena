@@ -11,6 +11,9 @@ pub use transport::read_range;
 pub const MAX_RANGE_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_PACKET_HEADER_BYTES: usize = 256;
 pub const MAX_PACKET_BODY_BYTES: usize = 256 * 1024;
+/// Transfer headroom held alongside a range's output by Storage Access.
+pub const RANGE_TRANSFER_BYTES: u32 =
+    (MAX_PACKET_BODY_BYTES + proto::MAX_MESSAGE_BYTES + MAX_PACKET_HEADER_BYTES + 6) as u32;
 pub const MIN_CHECKSUM_STRIDE: usize = 512;
 pub const MAX_CHECKSUM_STRIDE: usize = 65_536;
 
