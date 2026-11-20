@@ -2,7 +2,7 @@ use super::*;
 use crate::{checksum::Checksum, proto::Fields};
 use prisena_hdfs_contract::{
     DataNodeMappingInputV2, EndpointInput, HdfsAbsolutePath, HdfsAuthenticationInputV2,
-    NameNodeInputV2,
+    MinimumProtectionV2, NameNodeInputV2,
 };
 use prisena_hdfs_nn::{Cancellation, NameNodeClient, OperationLimits};
 use std::{
@@ -251,6 +251,8 @@ fn packet(offset: u64, sequence: u64, bytes: &[u8], last: bool, corrupt: bool) -
 enum TransferEnd {
     Ack,
     Eof,
+    PartialPacket,
+    ReplicaUnavailable,
     Checksum,
     HeaderLimit,
     InvalidSequence,
@@ -266,6 +268,11 @@ async fn data_node(
 ) -> (u64, u64) {
     let (mut stream, _) = listener.accept().await.unwrap();
     let mut received = data_request(&mut stream, id, offset, length).await;
+    if matches!(finish, TransferEnd::ReplicaUnavailable) {
+        let response = proto::delimited(&input_fields(&[(1, 1)])).unwrap();
+        stream.write_all(&response).await.unwrap();
+        return (response.len() as u64, received);
+    }
     let start = offset / 512 * 512;
     let end = (offset + length).div_ceil(512) * 512;
     let mut info = Builder::new();
@@ -289,6 +296,10 @@ async fn data_node(
     }
     if matches!(finish, TransferEnd::Ack) {
         bytes.extend_from_slice(&packet(end, 1, &[], true, false));
+    }
+    if matches!(finish, TransferEnd::PartialPacket) {
+        let data_length = (end - start) as usize;
+        bytes.truncate(bytes.len() - data_length + 128);
     }
     let sent = bytes.len() as u64;
     stream.write_all(&bytes).await.unwrap();
@@ -347,7 +358,7 @@ async fn plaintext_range_crosses_blocks_and_charges_a_partly_read_replica() {
         700,
         324,
         expected_head.clone(),
-        TransferEnd::Eof,
+        TransferEnd::PartialPacket,
     ));
     let first = tokio::spawn(data_node(
         dn_first,
@@ -366,9 +377,9 @@ async fn plaintext_range_crosses_blocks_and_charges_a_partly_read_replica() {
         TransferEnd::Ack,
     ));
 
-    let mut operation = operation(5, 1536);
+    let mut operation = operation(5, 1152);
     let (defaults, file) = file_on_name_node(&configuration, &mut operation).await;
-    let bytes = read_range(&mut operation, &configuration, defaults, &file, 700, 700)
+    let bytes = read_range(&mut operation, &defaults, &file, 700, 700)
         .await
         .unwrap();
     assert_eq!(
@@ -386,7 +397,7 @@ async fn plaintext_range_crosses_blocks_and_charges_a_partly_read_replica() {
     let usage = operation.usage();
     assert_eq!(usage.logical_requests, 4);
     assert_eq!(usage.physical_attempts, 5);
-    assert_eq!(usage.source_bytes, 1536);
+    assert_eq!(usage.source_bytes, 1152);
     assert_eq!(usage.wire_bytes_received, expected_received);
     assert_eq!(usage.wire_bytes_sent, expected_sent);
 }
@@ -411,7 +422,7 @@ async fn malformed_packet_bad_checksum_and_packet_overflow_are_terminal() {
         let mut operation = operation(3, 512);
         let (defaults, file) = file_on_name_node(&configuration, &mut operation).await;
         assert_eq!(
-            read_range(&mut operation, &configuration, defaults, &file, 0, 512).await,
+            read_range(&mut operation, &defaults, &file, 0, 512).await,
             Err(expected)
         );
         assert_eq!(operation.usage().physical_attempts, 3);
@@ -436,7 +447,7 @@ async fn physical_attempt_limit_stops_a_replica_retry_after_consumed_bytes() {
     let mut operation = operation(3, 1024);
     let (defaults, file) = file_on_name_node(&configuration, &mut operation).await;
     assert_eq!(
-        read_range(&mut operation, &configuration, defaults, &file, 0, 512).await,
+        read_range(&mut operation, &defaults, &file, 0, 512).await,
         Err(Failure::Limit(LimitReason::PhysicalAttempts)),
     );
     assert_eq!(operation.usage().physical_attempts, 3);
@@ -456,7 +467,7 @@ async fn the_source_limit_includes_checksum_alignment_before_reading_a_packet_bo
     let mut operation = operation(3, 100);
     let (defaults, file) = file_on_name_node(&configuration, &mut operation).await;
     assert_eq!(
-        read_range(&mut operation, &configuration, defaults, &file, 1, 100).await,
+        read_range(&mut operation, &defaults, &file, 1, 100).await,
         Err(Failure::Limit(LimitReason::SourceBytes))
     );
     assert_eq!(operation.usage().source_bytes, 0);
@@ -478,8 +489,8 @@ async fn encrypted_transfer_advertisement_never_dials_plaintext() {
     let mut operation = operation(3, 512);
     let (defaults, file) = file_on_name_node(&configuration, &mut operation).await;
     assert_eq!(
-        read_range(&mut operation, &configuration, defaults, &file, 0, 512).await,
-        Err(Failure::UnsupportedConfiguration)
+        read_range(&mut operation, &defaults, &file, 0, 512).await,
+        Err(Failure::UnsupportedDataProtection)
     );
     assert_eq!(operation.usage().physical_attempts, 2);
     server.await.unwrap();
@@ -537,11 +548,118 @@ async fn hostname_mapping_is_applied_before_the_effective_allowlist_and_resoluti
     let allowed = freeze_replicas(&mut operation, &config("LOCALHOST"), &[replica])
         .await
         .unwrap();
-    assert!(!allowed.is_empty());
+    assert_eq!(allowed.len(), 1);
     assert!(
         allowed
             .iter()
+            .flatten()
             .all(|address| address.ip().is_loopback() && address.port() == 19866)
     );
     assert_eq!(operation.usage().physical_attempts, 0);
+}
+
+#[tokio::test]
+async fn a_body_prefix_is_counted_before_reusing_the_original_source_allowance() {
+    let nn = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let dn = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let alternate = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let configuration = config(nn.local_addr().unwrap());
+    let replicas = vec![vec![
+        dn.local_addr().unwrap(),
+        alternate.local_addr().unwrap(),
+    ]];
+    let nn = tokio::spawn(name_node(nn, replicas, false));
+    let dn = tokio::spawn(data_node(
+        dn,
+        101,
+        0,
+        512,
+        samples(3),
+        TransferEnd::PartialPacket,
+    ));
+    let mut operation = operation(4, 512);
+    let (defaults, file) = file_on_name_node(&configuration, &mut operation).await;
+    assert_eq!(
+        read_range(&mut operation, &defaults, &file, 0, 512).await,
+        Err(Failure::Limit(LimitReason::SourceBytes))
+    );
+    assert_eq!(operation.usage().source_bytes, 128);
+    assert_eq!(operation.usage().physical_attempts, 3);
+    nn.await.unwrap();
+    dn.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_stock_block_sender_refusal_advances_to_the_next_replica() {
+    let nn = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let denied = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let alternate = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let configuration = config(nn.local_addr().unwrap());
+    let replicas = vec![vec![
+        denied.local_addr().unwrap(),
+        alternate.local_addr().unwrap(),
+    ]];
+    let nn = tokio::spawn(name_node(nn, replicas, false));
+    let denied = tokio::spawn(data_node(
+        denied,
+        101,
+        0,
+        512,
+        samples(9),
+        TransferEnd::ReplicaUnavailable,
+    ));
+    let replica = samples(4);
+    let alternate = tokio::spawn(data_node(
+        alternate,
+        101,
+        0,
+        512,
+        replica.clone(),
+        TransferEnd::Ack,
+    ));
+    let mut operation = operation(4, 512);
+    let (defaults, file) = file_on_name_node(&configuration, &mut operation).await;
+    assert_eq!(
+        read_range(&mut operation, &defaults, &file, 0, 512)
+            .await
+            .unwrap(),
+        replica[..512]
+    );
+    assert_eq!(operation.usage().logical_requests, 3);
+    assert_eq!(operation.usage().physical_attempts, 4);
+    let (nn_sent, _) = nn.await.unwrap();
+    let (denied_sent, _) = denied.await.unwrap();
+    let (alternate_sent, _) = alternate.await.unwrap();
+    assert_eq!(
+        operation.usage().wire_bytes_received,
+        nn_sent + denied_sent + alternate_sent
+    );
+}
+
+#[tokio::test]
+async fn unrelated_namenode_policy_and_another_operation_cannot_authorize_a_range() {
+    let plain_nn = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let encrypted_nn = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let dn = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let plain = config(plain_nn.local_addr().unwrap());
+    let encrypted = config(encrypted_nn.local_addr().unwrap());
+    let replicas = vec![vec![dn.local_addr().unwrap()]];
+    let plain_request = tokio::spawn(name_node(plain_nn, replicas.clone(), false));
+    let encrypted_request = tokio::spawn(name_node(encrypted_nn, replicas, true));
+    let mut unrelated = operation(5, 512);
+    let mut operation = operation(5, 512);
+    let (plain_defaults, plain_file) = file_on_name_node(&plain, &mut operation).await;
+    let (_, encrypted_file) = file_on_name_node(&encrypted, &mut operation).await;
+    assert_eq!(
+        read_range(&mut operation, &plain_defaults, &encrypted_file, 0, 512).await,
+        Err(Failure::InvalidRequest)
+    );
+    assert_eq!(
+        read_range(&mut unrelated, &plain_defaults, &plain_file, 0, 512).await,
+        Err(Failure::InvalidRequest)
+    );
+    assert_eq!(operation.usage().physical_attempts, 4);
+    assert_eq!(unrelated.usage().physical_attempts, 0);
+    plain_request.await.unwrap();
+    encrypted_request.await.unwrap();
 }

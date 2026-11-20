@@ -1,8 +1,9 @@
 //! Bounded metadata from stock ClientProtocol replies.
-use std::{cmp::Ordering, collections::HashSet, net::IpAddr};
+use prisena_hdfs_contract::HdfsConnectionConfigV2;
+use std::{cmp::Ordering, collections::HashSet, net::IpAddr, sync::Arc};
 
 use crate::{
-    Failure, LimitReason, Result, UnsupportedSource,
+    Failure, LimitReason, Operation, Result, UnsupportedSource,
     proto::{self, Budget, Message},
 };
 
@@ -46,18 +47,19 @@ impl DirectoryListing {
 }
 
 /// The available NameNode server policy for the initial plaintext path.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ServerDefaults {
+    origin: ObservationOrigin,
     encrypt_data_transfer: bool,
 }
 
 impl ServerDefaults {
-    pub fn encrypt_data_transfer(self) -> bool {
+    pub fn encrypt_data_transfer(&self) -> bool {
         self.encrypt_data_transfer
     }
 }
 
 pub struct LocatedFile {
+    origin: ObservationOrigin,
     entry: Entry,
     blocks: Vec<LocatedBlock>,
 }
@@ -68,6 +70,39 @@ impl LocatedFile {
     }
     pub fn blocks(&self) -> &[LocatedBlock] {
         &self.blocks
+    }
+
+    /// Derive the admitted Connection for plaintext data transfer from the
+    /// same NameNode client and operation that supplied both observations.
+    pub fn plaintext_configuration(
+        &self,
+        defaults: &ServerDefaults,
+        operation: &Operation,
+    ) -> Result<&HdfsConnectionConfigV2> {
+        if !Arc::ptr_eq(&self.origin.connection, &defaults.origin.connection)
+            || !Arc::ptr_eq(&self.origin.operation, &defaults.origin.operation)
+            || !Arc::ptr_eq(&self.origin.operation, operation.identity())
+        {
+            return Err(Failure::InvalidRequest);
+        }
+        if defaults.encrypt_data_transfer {
+            return Err(Failure::UnsupportedDataProtection);
+        }
+        Ok(&self.origin.connection)
+    }
+}
+
+pub(crate) struct ObservationOrigin {
+    connection: Arc<HdfsConnectionConfigV2>,
+    operation: Arc<()>,
+}
+
+impl ObservationOrigin {
+    pub(crate) fn new(connection: &Arc<HdfsConnectionConfigV2>, operation: &Operation) -> Self {
+        Self {
+            connection: Arc::clone(connection),
+            operation: Arc::clone(operation.identity()),
+        }
     }
 }
 
@@ -273,7 +308,7 @@ pub(crate) fn file_info(raw: &[u8]) -> Result<Entry> {
     Ok(status.entry)
 }
 
-pub(crate) fn server_defaults(raw: &[u8]) -> Result<ServerDefaults> {
+pub(crate) fn server_defaults(raw: &[u8], origin: ObservationOrigin) -> Result<ServerDefaults> {
     let mut budget = Budget::default();
     let response = Message(raw);
     response.verify(&[1], &[], false, &mut budget)?;
@@ -294,11 +329,16 @@ pub(crate) fn server_defaults(raw: &[u8]) -> Result<ServerDefaults> {
         }
     }
     Ok(ServerDefaults {
+        origin,
         encrypt_data_transfer: boolean(defaults.uint(6)?.unwrap_or_default())?,
     })
 }
 
-pub(crate) fn located_file(raw: &[u8]) -> Result<LocatedFile> {
+pub(crate) fn located_file(
+    raw: &[u8],
+    origin: ObservationOrigin,
+    need_block_token: bool,
+) -> Result<LocatedFile> {
     let mut budget = Budget::default();
     let status = direct_status(raw, &mut budget)?;
     if status.entry.kind != EntryKind::File {
@@ -315,15 +355,15 @@ pub(crate) fn located_file(raw: &[u8]) -> Result<LocatedFile> {
         return Err(Failure::UnsupportedSource(UnsupportedSource::ErasureCoded));
     }
     let length = located.need_uint(1)?;
-    if length != status.entry.length {
-        return Err(Failure::Protocol);
-    }
     let under_construction = boolean(located.need_uint(3)?)?;
     let last_complete = boolean(located.need_uint(5)?)?;
-    if under_construction || (length != 0 && !last_complete) {
+    if under_construction || (status.entry.length != 0 && !last_complete) {
         return Err(Failure::UnsupportedSource(
             UnsupportedSource::UnderConstruction,
         ));
+    }
+    if length != status.entry.length || status.entry.file_id.is_none() {
+        return Err(Failure::Protocol);
     }
     let mut blocks: Vec<LocatedBlock> = Vec::new();
     let mut end = 0_u64;
@@ -331,7 +371,7 @@ pub(crate) fn located_file(raw: &[u8]) -> Result<LocatedFile> {
         if blocks.len() >= MAX_BLOCKS {
             return Err(Failure::Limit(LimitReason::ProtocolInput));
         }
-        let block = parse_block(raw_block?, &mut budget)?;
+        let block = parse_block(raw_block?, &mut budget, need_block_token)?;
         if block.offset != end {
             return Err(Failure::Protocol);
         }
@@ -352,7 +392,10 @@ pub(crate) fn located_file(raw: &[u8]) -> Result<LocatedFile> {
         return Err(Failure::Protocol);
     }
     if let Some(raw_last) = located.bytes(4)? {
-        let last = parse_block(raw_last, &mut budget)?;
+        if blocks.len() == MAX_BLOCKS {
+            return Err(Failure::Limit(LimitReason::ProtocolInput));
+        }
+        let last = parse_block(raw_last, &mut budget, need_block_token)?;
         if blocks.last().is_none_or(|tail| {
             tail.pool != last.pool
                 || tail.id != last.id
@@ -364,12 +407,13 @@ pub(crate) fn located_file(raw: &[u8]) -> Result<LocatedFile> {
         }
     }
     Ok(LocatedFile {
+        origin,
         entry: status.entry,
         blocks,
     })
 }
 
-fn parse_block(raw: &[u8], budget: &mut Budget) -> Result<LocatedBlock> {
+fn parse_block(raw: &[u8], budget: &mut Budget, need_block_token: bool) -> Result<LocatedBlock> {
     let block = Message(raw);
     block.verify(
         &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
@@ -419,6 +463,14 @@ fn parse_block(raw: &[u8], budget: &mut Budget) -> Result<LocatedBlock> {
     budget.leaf(password, MAX_TEXT)?;
     let kind = proto::text(token.need_bytes(3)?, MAX_TEXT, budget)?;
     let service = proto::text(token.need_bytes(4)?, MAX_TEXT, budget)?;
+    if !need_block_token
+        && (!identifier.is_empty()
+            || !password.is_empty()
+            || !kind.is_empty()
+            || !service.is_empty())
+    {
+        return Err(Failure::Protocol);
+    }
 
     Ok(LocatedBlock {
         pool: pool.to_owned(),

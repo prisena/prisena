@@ -27,8 +27,9 @@ impl Packets {
         // Classify refusal first; private explanatory bytes never alter it.
         match response.need_uint(1)? {
             0 => {}
+            1 => return Err(Failure::ReplicaUnavailable),
             5 => return Err(Failure::AccessToken),
-            1..=13 => return Err(Failure::Remote),
+            2..=13 => return Err(Failure::Remote),
             _ => return Err(Failure::Protocol),
         }
         if response.bytes(2)?.is_some() || response.bytes(5)?.is_some() {

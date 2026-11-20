@@ -1,9 +1,6 @@
 use std::{borrow::Cow, net::SocketAddr};
 
-use prisena_hdfs_contract::{
-    DataNodeAddressModeV2, Endpoint, HdfsAuthenticationV2, HdfsConnectionConfigV2,
-    MinimumProtectionV2,
-};
+use prisena_hdfs_contract::{DataNodeAddressModeV2, Endpoint, HdfsConnectionConfigV2};
 use prisena_hdfs_nn::{DataNodeAddress, LocatedBlock, LocatedFile, Operation, ServerDefaults};
 use tokio::net::TcpStream;
 
@@ -23,23 +20,12 @@ use crate::{
 /// traffic and checksum-aligned bytes outside the requested range.
 pub async fn read_range(
     operation: &mut Operation,
-    config: &HdfsConnectionConfigV2,
-    defaults: ServerDefaults,
+    defaults: &ServerDefaults,
     file: &LocatedFile,
     offset: u64,
     length: usize,
 ) -> Result<Vec<u8>> {
-    if !matches!(config.authentication(), HdfsAuthenticationV2::Simple { .. })
-        || config.name_nodes().len() != 1
-    {
-        return Err(Failure::UnsupportedConfiguration);
-    }
-    if config.minimum_protection() != MinimumProtectionV2::FollowCluster {
-        return Err(Failure::ProtectionInsufficient);
-    }
-    if defaults.encrypt_data_transfer() {
-        return Err(Failure::UnsupportedConfiguration);
-    }
+    let config = file.plaintext_configuration(defaults, operation)?;
     if !(1..=MAX_RANGE_BYTES).contains(&length) {
         return Err(Failure::InvalidRequest);
     }
@@ -107,16 +93,38 @@ async fn read_segment(
 ) -> Result<()> {
     operation.begin_logical_request()?;
     let request = read_request(segment)?;
-    let addresses = freeze_replicas(operation, config, replicas).await?;
+    let replicas = freeze_replicas(operation, config, replicas).await?;
     let mut last_failure = Failure::Connect;
-    for address in addresses {
-        operation.check_source_bytes(segment.length)?;
-        operation.check_wire_bytes(request.len())?;
-        let result = read_attempt(operation, address, segment, &request, output).await;
-        match result {
-            Ok(()) => return Ok(()),
-            Err(error) if error.is_transport_failure() => last_failure = error,
-            Err(error) => return Err(error),
+    for addresses in replicas {
+        for address in addresses {
+            operation.check_source_bytes(segment.length)?;
+            operation.check_wire_bytes(request.len())?;
+            let stream = match operation.connect(address).await {
+                Ok(stream) => stream,
+                Err(error) if error.is_transport_failure() => {
+                    last_failure = error;
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+
+            let mut records = Plaintext { stream, operation };
+            let result = match records.write(&request).await {
+                Ok(()) => read_packets(&mut records, segment, output).await,
+                Err(error) => Err(error),
+            };
+            match result {
+                Ok(()) => return Ok(()),
+                Err(error)
+                    if error.is_transport_failure() || error == Failure::ReplicaUnavailable =>
+                {
+                    // The endpoint connected. Continue with the next replica,
+                    // keeping this endpoint's other IPs for connect failures.
+                    last_failure = error;
+                    break;
+                }
+                Err(error) => return Err(error),
+            }
         }
     }
     Err(last_failure)
@@ -126,8 +134,8 @@ async fn freeze_replicas(
     operation: &mut Operation,
     config: &HdfsConnectionConfigV2,
     replicas: &[DataNodeAddress],
-) -> Result<Vec<SocketAddr>> {
-    let mut frozen = Vec::new();
+) -> Result<Vec<Vec<SocketAddr>>> {
+    let mut frozen: Vec<Vec<SocketAddr>> = Vec::new();
     for replica in replicas {
         let host = match config.data_node_address_mode() {
             DataNodeAddressModeV2::Ip => Cow::Owned(replica.ip.to_string()),
@@ -146,11 +154,10 @@ async fn freeze_replicas(
             continue;
         }
         match operation.freeze_endpoint(connect).await {
-            Ok(addresses) => {
-                for address in addresses {
-                    if !frozen.contains(&address) {
-                        frozen.push(address);
-                    }
+            Ok(mut addresses) => {
+                addresses.retain(|address| !frozen.iter().any(|replica| replica.contains(address)));
+                if !addresses.is_empty() {
+                    frozen.push(addresses);
                 }
             }
             Err(Failure::Connect) => {}
@@ -160,25 +167,12 @@ async fn freeze_replicas(
     Ok(frozen)
 }
 
-async fn read_attempt(
-    operation: &mut Operation,
-    address: SocketAddr,
-    segment: Segment<'_>,
-    request: &[u8],
-    output: &mut [u8],
-) -> Result<()> {
-    let stream = operation.connect(address).await?;
-    let mut records = Plaintext { stream, operation };
-    records.write(request).await?;
-    read_packets(&mut records, segment, output).await
-}
-
 trait Records {
     async fn read(&mut self, bytes: &mut [u8]) -> Result<()>;
+    async fn read_packet_body(&mut self, bytes: &mut [u8], checksum_bytes: usize) -> Result<()>;
     async fn write(&mut self, bytes: &[u8]) -> Result<()>;
     fn admit_wire(&self, bytes: usize) -> Result<()>;
     fn admit_source(&self, bytes: u64) -> Result<()>;
-    fn record_source(&mut self, bytes: u64) -> Result<()>;
 }
 
 struct Plaintext<'a> {
@@ -191,6 +185,12 @@ impl Records for Plaintext<'_> {
         self.operation.read_exact(&self.stream, bytes).await
     }
 
+    async fn read_packet_body(&mut self, bytes: &mut [u8], checksum_bytes: usize) -> Result<()> {
+        self.operation
+            .read_frame(&self.stream, bytes, checksum_bytes)
+            .await
+    }
+
     async fn write(&mut self, bytes: &[u8]) -> Result<()> {
         self.operation.write_all(&self.stream, bytes).await
     }
@@ -201,10 +201,6 @@ impl Records for Plaintext<'_> {
 
     fn admit_source(&self, bytes: u64) -> Result<()> {
         self.operation.check_source_bytes(bytes)
-    }
-
-    fn record_source(&mut self, bytes: u64) -> Result<()> {
-        self.operation.record_source_bytes(bytes)
     }
 }
 
@@ -222,9 +218,10 @@ async fn read_packets(
         records.read(&mut prefix).await?;
         let body_length = u32::from_be_bytes([prefix[0], prefix[1], prefix[2], prefix[3]]) as usize;
         let header_length = u16::from_be_bytes([prefix[4], prefix[5]]) as usize;
-        if !(1..=MAX_PACKET_HEADER_BYTES).contains(&header_length)
-            || !(4..=MAX_PACKET_BODY_BYTES + 4).contains(&body_length)
-        {
+        if header_length == 0 || body_length < 4 {
+            return Err(Failure::Protocol);
+        }
+        if header_length > MAX_PACKET_HEADER_BYTES || body_length > MAX_PACKET_BODY_BYTES + 4 {
             return Err(Failure::Limit(LimitReason::ProtocolInput));
         }
         let mut header = [0; MAX_PACKET_HEADER_BYTES];
@@ -246,8 +243,9 @@ async fn read_packets(
                 .map_err(|_| Failure::Allocation)?;
             body.resize(wire_length, 0);
         }
-        records.read(&mut body[..wire_length]).await?;
-        records.record_source(packet.data_len as u64)?;
+        records
+            .read_packet_body(&mut body[..wire_length], packet.checksum_len)
+            .await?;
         let (checksum, bytes) = body[..wire_length].split_at(packet.checksum_len);
         for (expected, chunk) in checksum
             .as_chunks::<4>()

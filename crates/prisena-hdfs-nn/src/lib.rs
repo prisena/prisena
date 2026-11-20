@@ -57,7 +57,9 @@ pub enum Failure {
     NotFound,
     UnsupportedSource(UnsupportedSource),
     ProtectionInsufficient,
+    UnsupportedDataProtection,
     AccessToken,
+    ReplicaUnavailable,
     Remote,
     Protocol,
     Checksum,
@@ -94,7 +96,13 @@ impl std::fmt::Display for Failure {
             Self::ProtectionInsufficient => {
                 formatter.write_str("unprotected HDFS transport is below the required protection")
             }
+            Self::UnsupportedDataProtection => {
+                formatter.write_str("HDFS DataNode transfer requires encryption")
+            }
             Self::AccessToken => formatter.write_str("HDFS block token refused"),
+            Self::ReplicaUnavailable => {
+                formatter.write_str("HDFS DataNode replica could not serve the block")
+            }
             Self::Remote => formatter.write_str("HDFS server refused the operation"),
             Self::Protocol => formatter.write_str("invalid HDFS protocol response"),
             Self::Checksum => formatter.write_str("HDFS block checksum mismatch"),

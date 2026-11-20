@@ -124,6 +124,17 @@ fn success(client: &[u8; 16], body: &[u8]) -> Vec<u8> {
 }
 
 fn status(name: &str, kind: u64, length: u64, flags: u64, locations: Option<&[u8]>) -> Vec<u8> {
+    status_with_file_id(name, kind, length, flags, locations, Some(333))
+}
+
+fn status_with_file_id(
+    name: &str,
+    kind: u64,
+    length: u64,
+    flags: u64,
+    locations: Option<&[u8]>,
+    file_id: Option<u64>,
+) -> Vec<u8> {
     let mut permission = Builder::new();
     permission.uint(1, 0o644).unwrap();
     let mut status = Builder::new();
@@ -141,7 +152,9 @@ fn status(name: &str, kind: u64, length: u64, flags: u64, locations: Option<&[u8
     if let Some(locations) = locations {
         status.bytes(12, locations).unwrap();
     }
-    status.uint(13, 333).unwrap();
+    if let Some(file_id) = file_id {
+        status.uint(13, file_id).unwrap();
+    }
     status.uint(18, flags).unwrap();
     status.finish()
 }
@@ -345,6 +358,12 @@ async fn cancellation_of_a_waiting_rpc_keeps_the_attempt_and_sent_bytes() {
 
 #[test]
 fn distinguishes_each_unavailable_file_family_and_preserves_empty_closed_files() {
+    let configuration = Arc::new(simple(
+        "127.0.0.1:8020".parse().unwrap(),
+        MinimumProtectionV2::FollowCluster,
+    ));
+    let operation = operation(Cancellation::default());
+    let origin = || ObservationOrigin::new(&configuration, &operation);
     let mut locations = Builder::new();
     locations.uint(1, 0).unwrap();
     locations.uint(3, 1).unwrap();
@@ -356,11 +375,11 @@ fn distinguishes_each_unavailable_file_family_and_preserves_empty_closed_files()
         (UnsupportedSource::EncryptionZone, status("", 2, 0, 2, None)),
         (
             UnsupportedSource::UnderConstruction,
-            status("", 2, 0, 0, Some(&open_file)),
+            status("", 2, 57, 0, Some(&open_file)),
         ),
     ] {
         assert_eq!(
-            metadata::located_file(&response_body(&wire)).err(),
+            metadata::located_file(&response_body(&wire), origin(), false).err(),
             Some(Failure::UnsupportedSource(family))
         );
     }
@@ -369,16 +388,23 @@ fn distinguishes_each_unavailable_file_family_and_preserves_empty_closed_files()
     locations.uint(1, 0).unwrap();
     locations.uint(3, 0).unwrap();
     locations.uint(5, 0).unwrap();
-    let empty = metadata::located_file(&response_body(&status(
-        "",
-        2,
-        0,
-        0,
-        Some(&locations.finish()),
-    )))
+    let locations = locations.finish();
+    let empty = metadata::located_file(
+        &response_body(&status("", 2, 0, 0, Some(&locations))),
+        origin(),
+        false,
+    )
     .unwrap();
     assert!(empty.blocks().is_empty());
     assert_eq!(empty.entry().length, 0);
+
+    for file_id in [None, Some(0)] {
+        let wire = response_body(&status_with_file_id("", 2, 0, 0, Some(&locations), file_id));
+        assert_eq!(
+            metadata::located_file(&wire, origin(), false).err(),
+            Some(Failure::Protocol)
+        );
+    }
 }
 
 #[test]

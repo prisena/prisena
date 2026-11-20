@@ -1,6 +1,7 @@
 use prisena_hdfs_contract::{
     Endpoint, HdfsAbsolutePath, HdfsAuthenticationV2, HdfsConnectionConfigV2, MinimumProtectionV2,
 };
+use std::sync::Arc;
 use tokio::net::TcpStream;
 
 #[cfg(test)]
@@ -9,7 +10,7 @@ mod tests;
 
 use crate::{
     Failure, LimitReason, Operation, Result, UnsupportedSource,
-    metadata::{self, DirectoryListing, Entry, LocatedFile, ServerDefaults},
+    metadata::{self, DirectoryListing, Entry, LocatedFile, ObservationOrigin, ServerDefaults},
     proto::{self, Budget, Builder, Message},
 };
 
@@ -22,24 +23,15 @@ const MAX_SERVER_TEXT: usize = 4096;
 
 /// A SIMPLE single-NameNode access context. Sockets and DNS results live under
 /// the caller's operation. The Connection configuration grants no path scope.
-pub struct NameNodeClient<'a> {
-    endpoint: &'a Endpoint,
-    user: &'a str,
+pub struct NameNodeClient {
+    configuration: Arc<HdfsConnectionConfigV2>,
 }
 
-impl<'a> NameNodeClient<'a> {
-    pub fn new(config: &'a HdfsConnectionConfigV2) -> Result<Self> {
-        let (HdfsAuthenticationV2::Simple { user_name }, [node]) =
-            (config.authentication(), config.name_nodes())
-        else {
-            return Err(Failure::UnsupportedConfiguration);
-        };
-        if config.minimum_protection() != MinimumProtectionV2::FollowCluster {
-            return Err(Failure::ProtectionInsufficient);
-        }
+impl NameNodeClient {
+    pub fn new(config: &HdfsConnectionConfigV2) -> Result<Self> {
+        simple_identity(config)?;
         Ok(Self {
-            endpoint: node.endpoint(),
-            user: user_name,
+            configuration: Arc::new(config.clone()),
         })
     }
 
@@ -86,7 +78,8 @@ impl<'a> NameNodeClient<'a> {
     ) -> Result<LocatedFile> {
         let request = proto::located_file_info_request(path.as_str(), need_block_token)?;
         let response = self.call(operation, "getLocatedFileInfo", request).await?;
-        let result = metadata::located_file(response.body())?;
+        let origin = ObservationOrigin::new(&self.configuration, operation);
+        let result = metadata::located_file(response.body(), origin, need_block_token)?;
         operation.checkpoint()?;
         Ok(result)
     }
@@ -95,7 +88,8 @@ impl<'a> NameNodeClient<'a> {
         let response = self
             .call(operation, "getServerDefaults", Vec::new())
             .await?;
-        let result = metadata::server_defaults(response.body())?;
+        let origin = ObservationOrigin::new(&self.configuration, operation);
+        let result = metadata::server_defaults(response.body(), origin)?;
         operation.checkpoint()?;
         Ok(result)
     }
@@ -109,8 +103,9 @@ impl<'a> NameNodeClient<'a> {
         operation.begin_logical_request()?;
         let mut client_id = [0; 16];
         getrandom::fill(&mut client_id).map_err(|_| Failure::Io)?;
-        let outgoing = encode_call(self.user, &client_id, method, &request)?;
-        let addresses = operation.freeze_endpoint(self.endpoint).await?;
+        let (user, endpoint) = simple_identity(&self.configuration)?;
+        let outgoing = encode_call(user, &client_id, method, &request)?;
+        let addresses = operation.freeze_endpoint(endpoint).await?;
         let mut last_failure = Failure::Connect;
         for address in addresses {
             operation.check_wire_bytes(outgoing.len())?;
@@ -129,6 +124,18 @@ impl<'a> NameNodeClient<'a> {
         }
         Err(last_failure)
     }
+}
+
+fn simple_identity(config: &HdfsConnectionConfigV2) -> Result<(&str, &Endpoint)> {
+    let (HdfsAuthenticationV2::Simple { user_name }, [node]) =
+        (config.authentication(), config.name_nodes())
+    else {
+        return Err(Failure::UnsupportedConfiguration);
+    };
+    if config.minimum_protection() != MinimumProtectionV2::FollowCluster {
+        return Err(Failure::ProtectionInsufficient);
+    }
+    Ok((user_name, node.endpoint()))
 }
 
 fn encode_call(user: &str, client: &[u8; 16], method: &str, request: &[u8]) -> Result<Vec<u8>> {

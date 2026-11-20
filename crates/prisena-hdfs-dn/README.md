@@ -10,15 +10,17 @@ complete segment.
 
 Each segment uses the configured IP or hostname from the NameNode. It
 applies an explicit mapping to the advertised endpoint before checking the
-optional allowlist and resolving the effective address. A connection or
-transport failure can advance to an already resolved replica within the
-remaining original allowance. A protocol, checksum or protection refusal
+optional allowlist and resolving the effective address. A failed connection
+can advance to the next IP for that endpoint. A failure after connecting, or
+a stock replica-unavailable response, can advance to a distinct replica.
+Both use the original allowance. A protocol, checksum or protection refusal
 ends the read. The caller receives the full verified range on success.
 
 The original operation counts one logical request per block segment, every
 TCP attempt and every byte sent or received. Decoded packet data includes
-checksum-aligned bytes beyond the requested slice and data read during a
-failed attempt. Wire usage also includes framing, checksums and acknowledgements.
+checksum-aligned bytes beyond the requested slice and payload received in a
+partial body before failure. Wire usage also includes framing, checksums and
+acknowledgements.
 
 The request, packet and checksum code derive from Prisena `71f2d41a1`.
 Scripted local peers exercise cross-block reads, replica switching and

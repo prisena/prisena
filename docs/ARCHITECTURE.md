@@ -1238,8 +1238,10 @@ unused capacity. The Host graph gate checks the crate on both macOS targets.
 **H2 implementation.** The standalone NameNode and DataNode clients use
 HDFS V2 for SIMPLE, one NameNode and stock plaintext block reads. One bounded
 operation tracks RPCs, block segments, TCP attempts, decoded source bytes and
-wire traffic across retry. The NameNode decoder identifies the four refused
-file families and a configured authentication-method mismatch. H3 adds the
+wire traffic across retries and partial packet bodies. DataNode reads require
+file and protection observations from that original operation. The NameNode
+decoder identifies the four refused file families and a configured
+authentication-method mismatch. H3 adds the
 Host dependency edge and storage session adapter.
 [NameNode](../crates/prisena-hdfs-nn/README.md) · [DataNode](../crates/prisena-hdfs-dn/README.md)
 

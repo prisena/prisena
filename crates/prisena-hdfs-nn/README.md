@@ -9,18 +9,24 @@ authentication-method failure. The optional `kerberos` feature compiles the
 bounded GSSAPI offer parser for the future authentication implementation.
 
 The RPC frame has an 8 MiB ceiling. Directory decoding bounds the entry
-count and checks Hadoop's signed-byte name order. File observations retain
-bounded block and replica identities and distinguish `erasure-coded`,
+count and checks Hadoop's signed-byte name order. Readable file observations
+require a nonzero File ID and retain bounded block and replica identities.
+The decoder distinguishes `erasure-coded`,
 `encryption-zone`, `symlink` and `under-construction`. An ordinary empty file
 can have no blocks and no complete last block.
 
 The caller provides one deadline and logical request, physical attempt,
 source byte and wire byte limits. TCP operations record bytes sent and
-received, including partial results before failure. DNS uses two process-wide
+received, including partial results before failure. A logical request uses up
+to three attempts and a 15-second window within the original deadline.
+DNS uses two process-wide
 blocking threads and at most eight addresses per endpoint. Resolution stops
 waiting after five seconds or the original deadline, whichever comes first.
 The occupied slot stays with a lookup until the system resolver returns.
 The operation freezes each resolution before its first connection attempt.
+DataNode reads use file and server-defaults observations from the same
+NameNode client and operation. Those observations retain the original
+Connection configuration.
 
 The protobuf reader and RPC headers derive from Prisena `71f2d41a1`.
 Hadoop's version 9 IPC and stock `ClientProtocol` definitions were checked at
