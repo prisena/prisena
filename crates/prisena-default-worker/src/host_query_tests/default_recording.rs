@@ -16,9 +16,8 @@ pub(in crate::host_query_tests) fn record(plugin: &'static crate::plugin::Compil
     let query = driver
         .cases
         .iter()
-        .find(|case| case.class == OperationClassV1::EngineExecution)
-        .map(|case| case.request.as_ref().unwrap().sql())
-        .unwrap_or_default();
+        .any(|case| case.class == OperationClassV1::EngineExecution && case.companion.is_none())
+        .then_some(COUNT_DATA_SQL);
     let hosted = HostedPlugin::start(id);
     let request = serde_json::to_vec(&driver.open_request).unwrap();
     with_primary_source(plugin, &driver, |primary| {
@@ -55,11 +54,14 @@ fn record_requests(
     driver: &Driver,
     declarations: &[OperationDeclarationV1],
 ) {
+    // A recording index represents one Open and its source. Companion
+    // fixtures exercise their own Sessions in the conformance tests.
     for case in driver.cases.iter().filter(|case| {
-        matches!(
-            case.class,
-            OperationClassV1::RetainedProjection | OperationClassV1::LiveRead
-        )
+        case.companion.is_none()
+            && matches!(
+                case.class,
+                OperationClassV1::RetainedProjection | OperationClassV1::LiveRead
+            )
     }) {
         let declaration = declarations
             .iter()
@@ -103,22 +105,29 @@ fn with_recording_source(
             exercise(LocalSourceSelection::StandaloneFile(&copy), &copy);
         }
         LocalSourceSelection::TableRoot(path) => {
-            copy_recording_tree(path, &root);
-            exercise(LocalSourceSelection::TableRoot(&root), &root);
+            let copy = copy_table(path, &root);
+            exercise(LocalSourceSelection::TableRoot(&copy), &copy);
         }
         LocalSourceSelection::TableRootWithMetadata {
             root: original,
             metadata,
         } => {
-            copy_recording_tree(original, &root);
-            let metadata = root.join(metadata.strip_prefix(original).unwrap());
+            let copy = copy_table(original, &root);
+            let metadata = copy.join(metadata.strip_prefix(original).unwrap());
             exercise(
                 LocalSourceSelection::TableRootWithMetadata {
-                    root: &root,
+                    root: &copy,
                     metadata: &metadata,
                 },
-                &root,
+                &copy,
             );
         }
     }
+}
+
+fn copy_table(source: &Path, parent: &Path) -> std::path::PathBuf {
+    let copy = parent.join(source.file_name().unwrap());
+    std::fs::create_dir(&copy).unwrap();
+    copy_recording_tree(source, &copy);
+    copy
 }

@@ -16,7 +16,7 @@ pub(super) fn record() {
         "hudi",
         COW_RECORDING_SOURCE,
         ("hudi.open.v1", session, open),
-        r#"SELECT id, name, "isActive", "longField", "doubleField" FROM data ORDER BY id"#,
+        Some(r#"SELECT id, name, "isActive", "longField", "doubleField" FROM data ORDER BY id"#),
         None,
         |_| {},
     );

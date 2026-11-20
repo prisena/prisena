@@ -42,7 +42,7 @@ pub(crate) mod plugin_paimon;
 #[path = "../../../plugins/formats/parquet/native/host_tests/mod.rs"]
 pub(crate) mod plugin_parquet;
 
-use crate::host_query_tests::plugin_test_support::{Driver, RecordingEntry};
+use crate::host_query_tests::plugin_test_support::{Driver, RecordingPlan};
 
 pub(crate) fn driver(plugin: &str) -> Option<Driver> {
     match plugin {
@@ -68,26 +68,26 @@ pub(crate) fn driver(plugin: &str) -> Option<Driver> {
     }
 }
 
-pub(crate) fn recorder(plugin: &str) -> Option<RecordingEntry> {
+pub(crate) fn recorder(plugin: &str) -> RecordingPlan {
     match plugin {
         #[cfg(feature = "plugin-avro")]
-        "avro" => plugin_avro::recorder(),
+        "avro" => plugin_avro::recorder().map_or(RecordingPlan::Skip, RecordingPlan::Custom),
         #[cfg(feature = "plugin-csv")]
-        "csv" => plugin_csv::recorder(),
+        "csv" => plugin_csv::recorder().map_or(RecordingPlan::Skip, RecordingPlan::Custom),
         #[cfg(feature = "plugin-delta")]
-        "delta" => plugin_delta::recorder(),
+        "delta" => plugin_delta::recorder().map_or(RecordingPlan::Skip, RecordingPlan::Custom),
         #[cfg(feature = "plugin-duckdb")]
-        "duckdb" => plugin_duckdb::recorder(),
+        "duckdb" => plugin_duckdb::recorder().map_or(RecordingPlan::Skip, RecordingPlan::Custom),
         #[cfg(feature = "plugin-hudi")]
-        "hudi" => plugin_hudi::recorder(),
+        "hudi" => plugin_hudi::recorder().map_or(RecordingPlan::Skip, RecordingPlan::Custom),
         #[cfg(feature = "plugin-iceberg")]
-        "iceberg" => plugin_iceberg::recorder(),
+        "iceberg" => plugin_iceberg::recorder().map_or(RecordingPlan::Skip, RecordingPlan::Custom),
         #[cfg(feature = "plugin-orc")]
-        "orc" => plugin_orc::recorder(),
+        "orc" => plugin_orc::recorder().map_or(RecordingPlan::Skip, RecordingPlan::Custom),
         #[cfg(feature = "plugin-paimon")]
-        "paimon" => plugin_paimon::recorder(),
+        "paimon" => plugin_paimon::recorder().map_or(RecordingPlan::Skip, RecordingPlan::Custom),
         #[cfg(feature = "plugin-parquet")]
-        "parquet" => plugin_parquet::recorder(),
-        _ => None,
+        "parquet" => plugin_parquet::recorder().map_or(RecordingPlan::Skip, RecordingPlan::Custom),
+        _ => RecordingPlan::Driver,
     }
 }

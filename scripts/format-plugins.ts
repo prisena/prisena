@@ -1289,7 +1289,7 @@ function renderWorkerHostTests(root: string, manifests: readonly PluginManifest[
     modules.push(feature + `#[path = ${rustString(path)}]\npub(crate) mod ${module};\n`);
     drivers.push(feature + `${rustString(manifest.id)} => ${module}::driver(),\n`);
     if (existsSync(join(root, nativeCrate(manifest.id), "host_tests/recording.rs"))) {
-      recorders.push(feature + `${rustString(manifest.id)} => ${module}::recorder(),\n`);
+      recorders.push(feature + `${rustString(manifest.id)} => ${module}::recorder().map_or(RecordingPlan::Skip, RecordingPlan::Custom),\n`);
     }
   }
   const support = cargo.filter((plugin) => plugin.testSupport).map(({ id }) => `feature = ${rustString(`plugin-${id}`)}`);
@@ -1301,11 +1301,11 @@ function renderWorkerHostTests(root: string, manifests: readonly PluginManifest[
     + "// Plugin-owned Host tests are compiled only by the Worker test target.\n\n"
     + supportGuard
     + modules.join("") + "\n"
-    + "use crate::host_query_tests::plugin_test_support::{Driver, RecordingEntry};\n\n"
+    + "use crate::host_query_tests::plugin_test_support::{Driver, RecordingPlan};\n\n"
     + "pub(crate) fn driver(plugin: &str) -> Option<Driver> {\nmatch plugin {\n"
     + drivers.join("") + "_ => None,\n}\n}\n\n"
-    + "pub(crate) fn recorder(plugin: &str) -> Option<RecordingEntry> {\nmatch plugin {\n"
-    + recorders.join("") + "_ => None,\n}\n}\n";
+    + "pub(crate) fn recorder(plugin: &str) -> RecordingPlan {\nmatch plugin {\n"
+    + recorders.join("") + "_ => RecordingPlan::Driver,\n}\n}\n";
   return rustfmt(source, OUTPUTS.workerHostTests);
 }
 

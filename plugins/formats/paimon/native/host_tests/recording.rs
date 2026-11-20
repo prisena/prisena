@@ -15,7 +15,7 @@ pub(super) fn record() {
         "paimon",
         "test-data/paimon-standard-v1/append",
         ("paimon.open.v1", session, open),
-        "SELECT id, value FROM data ORDER BY id",
+        Some("SELECT id, value FROM data ORDER BY id"),
         None,
         |_| {},
     );

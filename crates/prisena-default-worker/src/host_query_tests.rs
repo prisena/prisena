@@ -1008,6 +1008,12 @@ impl RecordingEntry {
     }
 }
 
+pub(crate) enum RecordingPlan {
+    Driver,
+    Custom(RecordingEntry),
+    Skip,
+}
+
 /// Re-record the Browser Mock's fixtures under `test-data/mock/documents/`
 /// from the real plugins compiled into this test build, through the same
 /// Host API path as the tests above. Run explicitly after a framing, header
@@ -1048,18 +1054,18 @@ fn record_browser_mock_payloads() {
             )
         })
         .collect::<Vec<_>>();
-    if let Some(entry) = recorders
-        .iter()
-        .filter_map(|(_, entry)| entry.as_ref())
-        .find(|entry| entry.exclusive)
-    {
+    if let Some(entry) = recorders.iter().find_map(|(_, plan)| match plan {
+        RecordingPlan::Custom(entry) if entry.exclusive => Some(entry),
+        _ => None,
+    }) {
         (entry.run)();
         return;
     }
-    for (plugin, entry) in recorders {
-        match entry {
-            Some(entry) => (entry.run)(),
-            None => operation_conformance::default_recording::record(plugin),
+    for (plugin, plan) in recorders {
+        match plan {
+            RecordingPlan::Custom(entry) => (entry.run)(),
+            RecordingPlan::Driver => operation_conformance::default_recording::record(plugin),
+            RecordingPlan::Skip => {}
         }
     }
 }
@@ -1421,7 +1427,7 @@ pub(crate) fn record_document_payloads(
         plugin_id,
         &format!("test-data/{source}"),
         (open_operation, session, open),
-        query,
+        Some(query),
         outcomes,
         extra,
     );
@@ -1484,7 +1490,7 @@ pub(crate) fn record_open_document_payloads(
     plugin_id: &str,
     source: &str,
     opened: (&str, String, Vec<u8>),
-    query: &str,
+    query: Option<&str>,
     outcomes: Option<OutcomeStatements>,
     extra: impl FnOnce(&mut DocumentRecorder<'_>),
 ) {
@@ -1538,7 +1544,8 @@ pub(crate) fn record_open_document_payloads(
         .next()
         .expect("an operation key names its format");
     let query_function = format!("{format_id}.query");
-    let query = hosted.describes_function(&query_function).then(|| {
+    let query_to_record = query.filter(|_| hosted.describes_function(&query_function));
+    let query = query_to_record.map(|query| {
         // Claimed as the WebView claims a Run (ADR-0181 decision 2): the
         // Results frame, the envelope the Host frames it with, and every
         // chunk of the Run Evidence segment, joined — once with runtime

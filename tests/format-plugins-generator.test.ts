@@ -292,7 +292,7 @@ test("discovers plugin-owned Host tests in a separate feature-gated output", () 
     repository.write("plugins/formats/csv-probe/native/host_tests/recording.rs", "// Custom recorder.\n");
     const withRecorder = renderOutputs(repository.root);
     expect(withRecorder.find((file) => file.path === OUTPUTS.workerHostTests)?.content)
-      .toContain('#[cfg(feature = "plugin-csv-probe")]\n        "csv-probe" => plugin_csv_probe::recorder()');
+      .toMatch(/#\[cfg\(feature = "plugin-csv-probe"\)\]\s*"csv-probe" =>\s*(?:\{\s*)?plugin_csv_probe::recorder\(\)/);
     expect(withRecorder.filter((file) => file.content !== after.find((old) => old.path === file.path)?.content)
       .map((file) => file.path)).toEqual([OUTPUTS.workerHostTests]);
   } finally {
@@ -342,25 +342,34 @@ mod host_query_tests {
             pub(crate) run: fn(),
             pub(crate) exclusive: bool,
         }
+        pub(crate) enum RecordingPlan {
+            Driver,
+            Custom(RecordingEntry),
+            Skip,
+        }
     }
 }
 #[path = "host_tests.generated.rs"]
 mod plugin_host_tests;
 
 fn main() {
-    use host_query_tests::plugin_test_support::Driver;
+    use host_query_tests::plugin_test_support::{Driver, RecordingPlan};
     #[cfg(supported_test_target)]
     assert_eq!(plugin_host_tests::plugin_csv_probe::fixtures::SENTINEL, 17);
     assert_eq!(
         plugin_host_tests::driver("csv-probe"),
         cfg!(supported_test_target).then_some(Driver(17)),
     );
-    let recorder = plugin_host_tests::recorder("csv-probe");
-    assert_eq!(recorder.is_some(), cfg!(supported_test_target));
-    if let Some(entry) = recorder {
-        assert!(!entry.exclusive);
-        (entry.run)();
+    match plugin_host_tests::recorder("csv-probe") {
+        RecordingPlan::Custom(entry) => {
+            assert!(cfg!(supported_test_target));
+            assert!(!entry.exclusive);
+            (entry.run)();
+        }
+        RecordingPlan::Skip => assert!(!cfg!(supported_test_target)),
+        RecordingPlan::Driver => panic!("a custom recorder was registered"),
     }
+    assert!(matches!(plugin_host_tests::recorder("driver-only"), RecordingPlan::Driver));
 }
 `);
     const binary = join(repository.root, "test_registry.exe");
