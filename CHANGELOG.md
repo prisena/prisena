@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Use the SDK's Parquet result constructors, source-reference binding and
+  generated Session release.
+
 - Use the single-file SDK defaults in ORC while retaining its checked source,
   its bounded index reads and its first source failure during Query.
 

@@ -74,7 +74,7 @@ next branch from updated `main`.
 | E4 | [#1056](https://github.com/prisena/prisena/issues/1056) Add common conformance by operation class | P1 | E1 | [Request data and preflight](#e4-conformance-request-data), [standalone-file revisions](#e4-standalone-file-revisions), [Open and file cancellation](#e4-open-and-standalone-liveread-cancellation), [directory cancellation and Session ownership](#e4-directory-cancellation-and-session-ownership), [held member revisions and row windows](#e4-held-member-revisions-and-row-windows), [seeded file fixtures and cold matrix timings](#e4-seeded-file-fixtures), and [named exceptions](#e4-named-conformance-exceptions) verified |
 | E2b | [#1057](https://github.com/prisena/prisena/issues/1057) Move Browser Mock recording to plugins and provide a default recorder | P1 | E2a, E4 | [Generated registration and CSV recording](#e2b-csv-recording-registration), [Avro recording](#e2b-avro-recording), [ORC recording](#e2b-orc-recording), [Parquet recording](#e2b-parquet-recording), [DuckDB recording](#e2b-duckdb-recording), [Paimon recording](#e2b-paimon-recording), [Hudi recording](#e2b-hudi-recording), [Iceberg recording](#e2b-iceberg-recording), [Delta recording](#e2b-delta-recording) and the [Driver-based recorder](#e2b-driver-based-recording) verified |
 | E3a | [#1058](https://github.com/prisena/prisena/issues/1058) Establish the SDK single-file defaults with CSV | P1 | E1 | [CSV and the single-file SDK path](#e3a-single-file-sdk-defaults) |
-| E3b | [#1059](https://github.com/prisena/prisena/issues/1059) Adopt defaults in Avro and ORC, and applicable parts in Parquet and DuckDB | P1 | E3a | [Avro](FORMAT_REINTRODUCTION_PLAN.md#avro-sdk-defaults) and [ORC](FORMAT_REINTRODUCTION_PLAN.md#orc-sdk-defaults). Parquet and DuckDB pending |
+| E3b | [#1059](https://github.com/prisena/prisena/issues/1059) Adopt defaults in Avro and ORC, and applicable parts in Parquet and DuckDB | P1 | E3a | [Avro](FORMAT_REINTRODUCTION_PLAN.md#avro-sdk-defaults), [ORC](FORMAT_REINTRODUCTION_PLAN.md#orc-sdk-defaults) and [Parquet](#e3b-parquet-sdk-defaults). DuckDB pending |
 | E2c | [#1060](https://github.com/prisena/prisena/issues/1060) Add `bun run plugin:new` | P1 | E2a, E2b, E3a | Pending |
 | E2d | [#1061](https://github.com/prisena/prisena/issues/1061) Add the Extension Probe and gate for new plugins | P1 | E2c | Pending |
 | O1 | [#1062](https://github.com/prisena/prisena/issues/1062) Preserve eligible cause text and classify common planning failures | P0 | S0 | [Public planning diagnostics](#o1-public-planning-diagnostics) and [local Unclassified Detail](#o1-local-unclassified-query-detail) verified |
@@ -797,6 +797,23 @@ and failure-cause gates passed. The Bun suite passed 2,544 tests.
 the shared SDK change. All 39 Worker selections and warnings-denied Clippy
 checks passed. The matrix ran 6,032 tests across 72 test processes in
 2,431 seconds with the stage's existing Cargo target.
+
+## E3b Parquet SDK defaults
+
+Parquet uses the shared payload and Page results and generated Session
+release. The SDK matches the actual Job grant to the owned Session's source
+reference. Parquet's reader then checks the local descriptor Revision or
+the Range Channel's length and Revision and applies its existing Job budget.
+The revision-bound reader remains the Query guard and supplies its recorded
+read failures. Its range admission and completion, byte accounting and
+Row Group capture progress continue through the format's own controls.
+
+Handwritten production code in `lib.rs`, `source.rs`, `support.rs` and
+`document.rs` goes from 5,987 physical lines to 5,966. The reader uses the
+same 17 direct `JobExecutionContext` calls including clones, or 14 without.
+The missing and mismatched source-reference failures now originate in
+`bind_session_source`. The failure-cause gate records the same projection
+and Revision refusals under the rewritten expressions.
 
 ## O2 Query Failure Origin verification
 
