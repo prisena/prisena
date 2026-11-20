@@ -72,7 +72,7 @@ next branch from updated `main`.
 | E1 | [#1054](https://github.com/prisena/prisena/issues/1054) Isolate selected builds and unify engine features | P0 | — | [Verified on macOS arm64](#e1-build-isolation-verification) |
 | E2a | [#1055](https://github.com/prisena/prisena/issues/1055) Generate or derive per-format registration | P1 | E1 | [Native Cargo registration](#e2a-native-cargo-registration) and [derived build selections](#e2a-derived-build-selections) verified |
 | E4 | [#1056](https://github.com/prisena/prisena/issues/1056) Add common conformance by operation class | P1 | E1 | [Request data and preflight](#e4-conformance-request-data), [standalone-file revisions](#e4-standalone-file-revisions), [Open and file cancellation](#e4-open-and-standalone-liveread-cancellation), [directory cancellation and Session ownership](#e4-directory-cancellation-and-session-ownership), [held member revisions and row windows](#e4-held-member-revisions-and-row-windows), [seeded file fixtures and cold matrix timings](#e4-seeded-file-fixtures), and [named exceptions](#e4-named-conformance-exceptions) verified |
-| E2b | [#1057](https://github.com/prisena/prisena/issues/1057) Move Browser Mock recording to plugins and provide a default recorder | P1 | E2a, E4 | [Generated registration and CSV recording](#e2b-csv-recording-registration) verified. The other plugin migrations and Driver-based recorder are pending |
+| E2b | [#1057](https://github.com/prisena/prisena/issues/1057) Move Browser Mock recording to plugins and provide a default recorder | P1 | E2a, E4 | [Generated registration and CSV recording](#e2b-csv-recording-registration) and [Avro recording](#e2b-avro-recording) verified. The seven remaining plugin migrations and Driver-based recorder are pending |
 | E3a | [#1058](https://github.com/prisena/prisena/issues/1058) Establish the SDK single-file defaults with CSV | P1 | E1 | Pending |
 | E3b | [#1059](https://github.com/prisena/prisena/issues/1059) Adopt defaults in Avro and ORC, and applicable parts in Parquet and DuckDB | P1 | E3a | Pending |
 | E2c | [#1060](https://github.com/prisena/prisena/issues/1060) Add `bun run plugin:new` | P1 | E2a, E2b, E3a | Pending |
@@ -451,6 +451,31 @@ with 5,861 test passes across 71 test processes. With the freshly captured
 CSV responses in place, the Bun suite passed 2,537 tests. That includes
 wire validation, document icons and the recorded-document checks. The
 frontend build confirmed that its output carries no Browser Mock recording.
+
+## E2b Avro recording
+
+Avro’s Host tests own its recorder. It uses the same fixture and Query and
+records window zero for the stored and decoded views of blocks zero and one.
+[PR #1118](https://github.com/prisena/prisena/pull/1118)
+
+The fresh `a9a2d0ab5` baseline and `a4e477755` candidate used
+the same Avro selection.
+
+```sh
+cargo test --locked -p prisena-default-worker --lib --no-default-features \
+  --features plugin-avro,query,test-support record_browser_mock_payloads -- --ignored
+```
+
+Twenty of 21 files matched byte for byte. The 20,142-byte collected Query
+evidence changed only in elapsed compute, start timestamp and end timestamp
+in the executed plan, three observations and three summaries. Both Results
+frames, envelopes, the metrics-off evidence, the Open, projections, Rows
+window and index matched. The WebView's decoder read the fresh Query.
+
+At `a4e477755`, all 38 Worker test and strict Clippy selections passed
+with 5,861 test passes across 71 processes. With the fresh Avro results in
+place, the Bun suite passed all 2,537 tests. The frontend build passed the
+recording exclusion check.
 
 ## O2 Query Failure Origin verification
 
