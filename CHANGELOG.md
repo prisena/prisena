@@ -12,6 +12,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Generate a default Browser Mock recording from a plugin's conformance
+  Driver, including its Open, retained projections, first Rows windows and
+  count Query.
+
 - Move Delta's ordinary table Browser Mock recorder into its Host tests.
   Dispatch every existing recorder through generated registration.
 

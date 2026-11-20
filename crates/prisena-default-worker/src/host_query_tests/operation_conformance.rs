@@ -31,6 +31,8 @@ use super::*;
 
 #[path = "cancellation.rs"]
 mod cancellation;
+#[path = "default_recording.rs"]
+pub(super) mod default_recording;
 #[path = "file_revision.rs"]
 mod file_revision;
 #[path = "row_windows.rs"]
@@ -621,23 +623,25 @@ struct PreparedDriver {
     declarations: Vec<OperationDeclarationV1>,
 }
 
+fn prepare_driver(plugin: &'static crate::plugin::CompiledPlugin) -> PreparedDriver {
+    let driver = driver(plugin.manifest.id);
+    let assembly = crate::ServedPlugin::Declared(plugin)
+        .assemble(&native_platform())
+        .unwrap();
+    let declarations = assembly.catalog().operation_catalog().operations.clone();
+    check_coverage(&driver, &declarations);
+    PreparedDriver {
+        plugin,
+        driver,
+        declarations,
+    }
+}
+
 fn prepare_drivers(select: impl Fn(&crate::plugin::CompiledPlugin) -> bool) -> Vec<PreparedDriver> {
     crate::plugin_factories::COMPILED
         .iter()
         .filter(|plugin| select(plugin))
-        .map(|plugin| {
-            let driver = driver(plugin.manifest.id);
-            let assembly = crate::ServedPlugin::Declared(plugin)
-                .assemble(&native_platform())
-                .unwrap();
-            let declarations = assembly.catalog().operation_catalog().operations.clone();
-            check_coverage(&driver, &declarations);
-            PreparedDriver {
-                plugin,
-                driver,
-                declarations,
-            }
-        })
+        .map(prepare_driver)
         .collect()
 }
 
