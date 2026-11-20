@@ -368,7 +368,7 @@ pub(crate) fn located_file(
     let mut budget = Budget::default();
     let status = direct_status(raw, &mut budget)?;
     if status.entry.kind != EntryKind::File {
-        return Err(Failure::InvalidRequest);
+        return Err(Failure::NotFile);
     }
     let located = Message(status.locations.ok_or(Failure::Protocol)?);
     located.verify(&[1, 2, 3, 4, 5, 6, 7], &[2], true, &mut budget)?;

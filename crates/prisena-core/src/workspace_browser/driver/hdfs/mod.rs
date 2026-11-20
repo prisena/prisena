@@ -402,7 +402,7 @@ pub(crate) fn browser_failure(error: StorageFailure) -> BrowserFailure {
         StorageFailure::Canceled => failure(Code::Cancelled),
         StorageFailure::Deadline => failure(Code::OperationExpired),
         StorageFailure::EndpointUnavailable => failure(Code::EndpointUnavailable),
-        StorageFailure::SourceChanged | StorageFailure::NotDirectory => {
+        StorageFailure::SourceChanged | StorageFailure::NotDirectory | StorageFailure::NotFile => {
             failure(Code::ContinuationInvalid)
         }
         StorageFailure::Limit(axis) => limited(match axis {

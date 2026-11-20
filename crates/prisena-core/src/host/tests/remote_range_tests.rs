@@ -598,3 +598,31 @@ fn later_jobs_cannot_read_after_an_observed_revision_change() {
         "sourceChanged"
     );
 }
+
+#[test]
+fn a_confirmed_file_type_change_closes_live_range_authority() {
+    for changed in [
+        StorageFailure::NotFile,
+        StorageFailure::UnsupportedSource(prisena_storage_access::UnsupportedSource::Symlink),
+    ] {
+        let harness = Harness::new();
+        let session = harness.attach_open();
+        *harness.probe.fail_stat.lock().unwrap() = Some((3, changed));
+        let query = || {
+            harness.workbench.submit_session_query(
+                "parquet.query",
+                &session,
+                PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
+                frozen_policy(),
+            )
+        };
+        let job = query().unwrap();
+        harness.failure(&job, "sourceChanged", "revision");
+        assert_eq!(
+            query().unwrap_err().operation_failure.unwrap().code,
+            "sourceChanged"
+        );
+        assert_eq!(harness.probe.stats.load(Ordering::Acquire), 3);
+        assert_eq!(harness.probe.reads.load(Ordering::Acquire), 1);
+    }
+}

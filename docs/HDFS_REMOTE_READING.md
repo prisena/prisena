@@ -51,10 +51,12 @@ Connection Revision, entry and selected Open. Parquet verifies the bytes
 through the same Range Channel used for Preview, Page detail, Page bytes and
 read-only SQL.
 
-The original Open binds the literal native path, File ID, extent and
-modification time from the Browser observation. When the Worker takes its
-class slot, the Host observes the full file witness and checks that identity
-before supplying any bytes. The complete witness adds the ordered block IDs,
+Explorer Open binds the literal native path under the observed directory.
+When the Worker takes its class slot, the Host obtains the current file's
+full witness before supplying any bytes. An intent for the same observed
+object also checks the listed File ID, extent and modification time. Open
+requires the entire encoded display URI to fit the Document text bound.
+The complete witness adds the ordered block IDs,
 generation stamps, offsets and lengths. At success the Host drains the same
 range service and compares a fresh witness before making the result claimable.
 Later live reads and SQL check the Session's full witness at both ends of

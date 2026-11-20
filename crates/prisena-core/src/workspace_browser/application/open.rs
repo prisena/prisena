@@ -9,6 +9,8 @@ pub struct BrowserOpenSource {
     document: BrowserDocument,
     entry: EntryWitness,
     backing: OpenBacking,
+    #[cfg(feature = "hdfs")]
+    require_observed_object: bool,
     _preparation: Reservation,
 }
 
@@ -39,9 +41,11 @@ impl BrowserOpenSource {
         &self,
         reference: String,
     ) -> Result<DelegatedSource, SelectedHostError> {
+        #[cfg(not(feature = "hdfs"))]
+        let OpenBacking::Local(local) = &self.backing;
+        #[cfg(feature = "hdfs")]
         let local = match &self.backing {
             OpenBacking::Local(root) => root,
-            #[cfg(feature = "hdfs")]
             OpenBacking::Hdfs => {
                 return Err(open_error(BrowserCommandRefusal::StaleDirectoryBinding));
             }
@@ -133,6 +137,11 @@ impl ApplicationBrowser {
             document: document.clone(),
             entry,
             backing,
+            #[cfg(feature = "hdfs")]
+            require_observed_object: matches!(
+                selection,
+                BrowserOpenSelection::SameObservedObject { .. }
+            ),
             _preparation: preparation,
         })
     }

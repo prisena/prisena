@@ -333,6 +333,7 @@ pub enum StorageFailure {
     TrustChanged,
     NotFound,
     NotDirectory,
+    NotFile,
     CredentialExpired,
     UnsupportedSource(UnsupportedSource),
     ProtectionInsufficient(Option<NegotiatedProtection>),

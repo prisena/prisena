@@ -557,6 +557,26 @@ async fn hdfs_open_binds_the_browser_file_and_observes_append_rewrite_and_delete
     let selected = prepared
         .hdfs_range_selection(fixture.workbench.workspace())
         .unwrap();
+    assert!(
+        selected.picked_file.is_none(),
+        "current-name Open observes a fresh witness"
+    );
+    let exact = BrowserOpenSelection::SameObservedObject {
+        view: nested.view.clone(),
+        display_id: entry.display_id.clone(),
+        observation_generation: entry.observation_generation,
+    };
+    let prepared_exact = fixture
+        .browser
+        .prepare_open(&fixture.document, &exact)
+        .unwrap();
+    assert!(
+        prepared_exact
+            .hdfs_range_selection(fixture.workbench.workspace())
+            .unwrap()
+            .picked_file
+            .is_some()
+    );
     assert_eq!(selected.session_key, source.connection.key);
     assert_eq!(
         selected.source_path,

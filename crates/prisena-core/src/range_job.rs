@@ -163,14 +163,11 @@ impl RangeSources {
                 return Err(range_error(reason));
             }
         }
-        let fields = [
-            &selection.source_name,
-            &selection.source_path,
-            &selection.protocol,
-        ];
-        if fields.into_iter().any(|value| {
-            value.is_empty() || value.trim() != value || value.chars().any(char::is_control)
-        }) || selection.source_name.len() > 1_024
+        let fields = [&selection.source_path, &selection.protocol];
+        if !prisena_format_plugin_contract::range_channel::valid_source_name(&selection.source_name)
+            || fields.into_iter().any(|value| {
+                value.is_empty() || value.trim() != value || value.chars().any(char::is_control)
+            })
             || selection.source_path.len() > 8_192
             || selection.protocol.len() > 64
             || !selection
@@ -370,7 +367,14 @@ impl RangeBinding {
                 kind: StatKind::FileWitness,
             })
             .await
-            .map_err(|error| error.reason)?;
+            .map_err(|error| match error.reason {
+                StorageFailure::NotFile | StorageFailure::UnsupportedSource(_)
+                    if lock(&self.observed).witness.is_some() =>
+                {
+                    StorageFailure::SourceChanged
+                }
+                reason => reason,
+            })?;
         let witness = reply.value.witness.ok_or(StorageFailure::Protocol)?;
         Ok(BoundFile { locator, witness })
     }

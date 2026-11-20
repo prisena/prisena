@@ -513,6 +513,7 @@ fn storage_failure(error: Failure) -> StorageFailure {
         },
         Failure::NotFound => StorageFailure::NotFound,
         Failure::NotDirectory => StorageFailure::NotDirectory,
+        Failure::NotFile => StorageFailure::NotFile,
         Failure::UnsupportedSource(family) => StorageFailure::UnsupportedSource(match family {
             HdfsUnsupported::ErasureCoded => UnsupportedSource::ErasureCoded,
             HdfsUnsupported::EncryptionZone => UnsupportedSource::EncryptionZone,
