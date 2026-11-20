@@ -5,6 +5,8 @@
 
 pub(crate) const FILE: &str = "File";
 pub(crate) const OPEN_FILE: &str = "Open File…";
+#[cfg(prisena_loopback)]
+pub(crate) const OPEN_LOOPBACK_FILE: &str = "Open Loopback Parquet…";
 pub(crate) const PICKER_RESTART_REQUIRED: &str = "Native source chooser cancellation capacity is exhausted. Restart Prisena to reset chooser state.";
 pub(crate) const OPEN_TABLE_ROOT: &str = "Choose Table Root Folder";
 pub(crate) const OPEN_TABLE_METADATA: &str = "Choose Table Metadata File";

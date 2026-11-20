@@ -70,6 +70,14 @@ mod test_directory;
 ))]
 mod parquet_range_tests;
 
+#[cfg(all(
+    feature = "plugin-parquet",
+    feature = "query",
+    feature = "remote-sources",
+    target_os = "macos"
+))]
+mod loopback_native_tests;
+
 #[cfg(any(feature = "plugin-delta", feature = "plugin-iceberg"))]
 mod fixture_export;
 

@@ -96,6 +96,7 @@ impl MemoryBackend {
                         storage.session(key.clone(), || backend.clone())
                     }),
                     locator: RemoteLocator::relative("demo.parquet".into()).unwrap(),
+                    picked_file: None,
                     protocol: "loopback".into(),
                     source_name: SOURCE_NAME.into(),
                     source_path: SOURCE_PATH.into(),
@@ -152,7 +153,7 @@ impl MemoryBackend {
     }
 }
 
-fn open_comparable(mut open: Value) -> Value {
+pub(super) fn open_comparable(mut open: Value) -> Value {
     let facts: Vec<_> = [
         "sessionId",
         "sourceName",
@@ -207,37 +208,40 @@ fn parquet_range_and_descriptor_share_open_preview_page_and_sql_results() {
         open_comparable(serde_json::from_slice(&local_open).unwrap()),
         open_comparable(remote_open)
     );
+    assert_paired_reads(&hosted, &local, &remote);
+    assert!(backend.counts().0 > 0);
+}
 
+pub(super) fn assert_paired_reads(hosted: &HostedPlugin, local: &str, remote: &str) {
     assert_eq!(
-        hosted.preview(&local, json!({ "kind": "file" }), 0, 5),
-        hosted.preview(&remote, json!({ "kind": "file" }), 0, 5),
+        hosted.preview(local, json!({ "kind": "file" }), 0, 5),
+        hosted.preview(remote, json!({ "kind": "file" }), 0, 5),
     );
     let page = json!({ "rowGroup": 0, "column": 0, "page": 0 });
     assert_eq!(
         hosted
-            .live_read("parquet.page-introspect.v1", &local, page.clone())
+            .live_read("parquet.page-introspect.v1", local, page.clone())
             .unwrap(),
         hosted
-            .live_read("parquet.page-introspect.v1", &remote, page.clone())
+            .live_read("parquet.page-introspect.v1", remote, page.clone())
             .unwrap(),
     );
     let window = json!({ "request": { "rowGroup": 0, "column": 0, "page": 0, "view": "stored" }, "window": 0 });
     assert_eq!(
         hosted
-            .live_read("parquet.page-bytes.v1", &local, window.clone())
+            .live_read("parquet.page-bytes.v1", local, window.clone())
             .unwrap(),
         hosted
-            .live_read("parquet.page-bytes.v1", &remote, window)
+            .live_read("parquet.page-bytes.v1", remote, window)
             .unwrap(),
     );
     let sql = "SELECT trip_id FROM data ORDER BY trip_id LIMIT 10";
-    let local_query = hosted.claim_query(&local, sql);
-    let remote_query = hosted.claim_query(&remote, sql);
+    let local_query = hosted.claim_query(local, sql);
+    let remote_query = hosted.claim_query(remote, sql);
     let (_, _, local_rows) = decode_frame(&local_query.frame);
     let (_, _, remote_rows) = decode_frame(&remote_query.frame);
     assert_eq!(rows(&local_rows), 10);
     assert_eq!(local_rows, remote_rows);
-    assert!(backend.counts().0 > 0);
 }
 
 #[test]

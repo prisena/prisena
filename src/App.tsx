@@ -54,6 +54,7 @@ import {
 } from "./workbench/workspaceSelectors";
 import type { InspectorWorkspaceState } from "./workbench/workspaceState";
 import { rememberedWorkbenchLayout } from "./workbenchState";
+import { BUILD_REMOTE_SOURCES, PLUGIN_SELECTED_PARQUET } from "./buildSelection";
 
 const browser = !isTauri();
 const NO_QUERY_MENU_ENTRIES: readonly QueryMenuCommand[] = Object.freeze([]);
@@ -179,6 +180,7 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     activateBrowserSelection,
     openFormat,
     openFile,
+    openLoopback,
     openGeneratedTarget,
     openLatestRevision,
     retryFailedOpen,
@@ -213,6 +215,12 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
           if (presentingWindow && !editorWindows.activate(presentingWindow)) return;
           await pickWorkspaceRoot();
         },
+        ...(BUILD_REMOTE_SOURCES && PLUGIN_SELECTED_PARQUET ? {
+          openLoopback: async (presentingWindow?: string) => {
+            if (presentingWindow && !editorWindows.activate(presentingWindow)) return;
+            await openLoopback({ presentingWindow });
+          },
+        } : {}),
       },
       undefined,
       nativeWindowLabel() ?? undefined,
@@ -228,7 +236,7 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
       disposed = true;
       disconnect?.();
     };
-  }, [editorWindows, openFile, pickWorkspaceRoot]);
+  }, [editorWindows, openFile, openLoopback, pickWorkspaceRoot]);
   // A Query menu item reaches the window the shell found frontmost; that
   // window's Workbench decides it as it decides the item's key (#658 D1, D3).
   useEffect(() => {

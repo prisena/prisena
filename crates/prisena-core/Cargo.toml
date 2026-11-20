@@ -7,6 +7,7 @@ edition = "2024"
 rust-version = "1.91"
 
 [features]
+development-loopback = ["prisena-storage-access/loopback"]
 # Native command tests only; no production default or dependency changes.
 host-test-support = []
 # Test/benchmark counters only; no dependency or production default changes.

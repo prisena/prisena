@@ -1,8 +1,10 @@
 import { listen, type EventCallback, type EventName, type Options, type UnlistenFn } from "@tauri-apps/api/event";
 import { validateNativeMenuEventTarget } from "./generated/wire/validators";
+import { BUILD_REMOTE_SOURCES } from "./buildSelection";
 
 export const NATIVE_MENU_OPEN_FILE_EVENT = "prisena://native-menu/open-file";
 export const NATIVE_MENU_OPEN_FOLDER_EVENT = "prisena://native-menu/open-folder";
+const NATIVE_MENU_OPEN_LOOPBACK_EVENT = "prisena://native-menu/open-loopback";
 
 export type NativeMenuListen = (
   event: EventName,
@@ -13,6 +15,7 @@ export type NativeMenuListen = (
 export interface NativeFileMenuActions {
   openFile(presentingWindow?: string): Promise<void>;
   openFolder(presentingWindow?: string): Promise<void>;
+  openLoopback?(presentingWindow?: string): Promise<void>;
 }
 
 /** The Editor Window that asked (`null`: the owner itself); `undefined` refuses the payload. */
@@ -48,6 +51,17 @@ export async function connectNativeFileMenu(
       },
       options,
     ));
+    if (BUILD_REMOTE_SOURCES && actions.openLoopback) {
+      const openLoopback = actions.openLoopback;
+      unlisten.push(await listenForEvent(
+        NATIVE_MENU_OPEN_LOOPBACK_EVENT,
+        ({ payload }) => {
+          const origin = pickerOrigin(payload);
+          if (origin !== undefined) void openLoopback(origin ?? undefined);
+        },
+        options,
+      ));
+    }
     unlisten.push(await listenForEvent(
       NATIVE_MENU_OPEN_FOLDER_EVENT,
       ({ payload }) => {

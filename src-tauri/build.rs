@@ -21,6 +21,22 @@ fn main() {
         .get("developerDetail")
         .and_then(serde_json::Value::as_bool)
         == Some(true);
+    let loopback = selection
+        .get("remoteSources")
+        .and_then(serde_json::Value::as_bool)
+        == Some(true)
+        && selection["plugins"]
+            .as_array()
+            .is_some_and(|plugins| plugins.iter().any(|id| id == "parquet"));
+    println!("cargo:rustc-check-cfg=cfg(prisena_loopback)");
+    if loopback {
+        #[cfg(not(feature = "development-loopback"))]
+        panic!(
+            "Build this selection with bun run dev or bun run app:build so the Host enables development-loopback"
+        );
+        #[cfg(feature = "development-loopback")]
+        println!("cargo:rustc-cfg=prisena_loopback");
+    }
     println!(
         "cargo:rustc-env=PRISENA_DEVELOPER_DETAIL={}",
         u8::from(developer_detail)

@@ -361,13 +361,14 @@ export function useWorkspaceSources({
   const openPickedSource = useCallback(async (
     targetKind: TargetKind | null,
     pick: (openRequestId: string) => Promise<PickResult>,
+    remote = false,
   ) => {
     const targetPaneId = fixedPaneId(
       workspaceRef.current,
       workspaceRef.current.activePaneId,
     );
     const openRequestId = startTrackedOpen(
-      { ...EMPTY_OPENING_TARGET, targetKind },
+      { ...EMPTY_OPENING_TARGET, targetKind, remote },
       { kind: "pane", paneId: targetPaneId },
     );
     if (!openRequestId) return;
@@ -418,6 +419,12 @@ export function useWorkspaceSources({
     await openPickedSource(null, (openRequestId) => inspectorApi.pickLocalFileOpenSource(
       openRequestId, options?.presentingWindow,
     ));
+  }, [openPickedSource]);
+
+  const openLoopback = useCallback(async (options?: SourceOpenPresentation) => {
+    await openPickedSource("parquetFile", (openRequestId) => inspectorApi.pickLoopbackOpenSource(
+      openRequestId, options?.presentingWindow,
+    ), true);
   }, [openPickedSource]);
 
   /** Generated targets enter the same tracked Open and File Tab lifecycle as picked files. */
@@ -696,6 +703,7 @@ export function useWorkspaceSources({
     activateBrowserSelection,
     openFormat,
     openFile,
+    openLoopback,
     openGeneratedTarget,
     openLatestRevision,
     retryFailedOpen,

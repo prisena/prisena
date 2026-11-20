@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "./run-dev.sh",
     "dev:browser": "vite",
-    "app:build": "tauri build --config src-tauri/tauri.bundle.conf.json",
+    "app:build": "bun run scripts/selected-tauri.ts build --config src-tauri/tauri.bundle.conf.json",
     "worker:build": "bun run scripts/build-worker.ts",
     "plugin": "bun run scripts/plugin-cli.ts",
     "build": "tsc -b && bun run build:bundle",

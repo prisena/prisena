@@ -2108,8 +2108,30 @@ impl Workbench {
         open_request_id: &str,
         selection: RemoteRangeSelection,
     ) -> Result<String, SelectedHostError> {
-        self.ensure_open()?;
         let route = self.process.workers.opening_route(operation_key)?;
+        self.accept_remote_range_source_routed(route, open_request_id, selection)
+    }
+
+    pub fn accept_remote_range_source_qualified(
+        &self,
+        selection_binding: &ValidatedOperationSelection,
+        open_request_id: &str,
+        selection: RemoteRangeSelection,
+    ) -> Result<String, SelectedHostError> {
+        let route = self
+            .process
+            .workers
+            .opening_route_provider(ProviderOperation::verified(selection_binding))?;
+        self.accept_remote_range_source_routed(route, open_request_id, selection)
+    }
+
+    fn accept_remote_range_source_routed(
+        &self,
+        route: OpeningRoute,
+        open_request_id: &str,
+        selection: RemoteRangeSelection,
+    ) -> Result<String, SelectedHostError> {
+        self.ensure_open()?;
         let reference = mint_private_identity("source")?;
         let source = DelegatedSource::remote_range(
             reference.clone(),
@@ -2734,6 +2756,13 @@ impl Workbench {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "submission")
             })?
         };
+        // Dispatch takes ownership of a pending range picker, including
+        // a submission the Worker refuses before it has a Job id.
+        let range = record
+            .source
+            .as_ref()
+            .and_then(DelegatedSource::range_binding)
+            .map(|binding| Arc::new(RangeJob::new(binding.clone())));
         // The connection's Job channel (ADR-0168) accepts or refuses the
         // submission outright, so no outcome is left to look up.
         let channel_job = match record.route.connection.submit_on_channel(&record.prepared) {
@@ -2764,11 +2793,6 @@ impl Workbench {
             ));
         }
         let worker_id = channel_job.job().job_id.clone();
-        let range = record
-            .source
-            .as_ref()
-            .and_then(DelegatedSource::range_binding)
-            .map(|binding| Arc::new(RangeJob::new(binding.clone())));
         let result =
             Self::record_submission(&mut state, &record, channel_job.clone(), range.clone());
         drop(state);
@@ -5286,7 +5310,7 @@ fn cached_settlement(
     }))
 }
 
-fn mint_private_identity(prefix: &str) -> Result<String, SelectedHostError> {
+pub(crate) fn mint_private_identity(prefix: &str) -> Result<String, SelectedHostError> {
     let mut random = [0u8; 18];
     getrandom::fill(&mut random)
         .map_err(|_| SelectedHostError::new(SelectedHostErrorCode::WorkerFailure, "identity"))?;

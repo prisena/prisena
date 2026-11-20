@@ -1,5 +1,6 @@
 //! Core's authority and result fence for an explicitly opened remote file.
 
+use std::fs::File;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -28,9 +29,34 @@ pub struct RemoteRangeSelection {
     pub session_key: StorageSessionKey,
     pub resolve_session: Box<RemoteRangeSessionResolver>,
     pub locator: RemoteLocator,
+    pub picked_file: Option<PickedRangeFile>,
     pub protocol: String,
     pub source_name: String,
     pub source_path: String,
+}
+
+/// An exact descriptor granted by the native loopback picker. Holding it
+/// through the first observation prevents its inode from being reused.
+pub struct PickedRangeFile {
+    device: u64,
+    inode: u64,
+    _descriptor: File,
+}
+
+impl PickedRangeFile {
+    #[cfg(feature = "development-loopback")]
+    pub(crate) fn new(descriptor: File, device: u64, inode: u64) -> Self {
+        Self {
+            device,
+            inode,
+            _descriptor: descriptor,
+        }
+    }
+
+    fn matches(&self, witness: &RevisionWitness) -> bool {
+        matches!(witness, RevisionWitness::Loopback { device, inode, .. }
+            if (*device, *inode) == (self.device, self.inode))
+    }
 }
 
 /// Recheck the original Binding and get or create its session instance.
@@ -73,7 +99,7 @@ impl RangeSources {
 
     pub(crate) fn bind(
         &mut self,
-        selection: RemoteRangeSelection,
+        mut selection: RemoteRangeSelection,
     ) -> Result<Arc<RangeBinding>, SelectedHostError> {
         self.sources.retain(|source| source.strong_count() > 0);
         for identity in self.sources.iter().filter_map(Weak::upgrade) {
@@ -111,6 +137,7 @@ impl RangeSources {
         {
             return Err(range_error(StorageFailure::Protocol));
         }
+        let picked_file = selection.picked_file.take();
         let identity = Arc::new(RangeIdentity {
             storage: self.storage()?,
             selection,
@@ -119,7 +146,10 @@ impl RangeSources {
         self.sources.push(Arc::downgrade(&identity));
         Ok(Arc::new(RangeBinding {
             identity,
-            observed: Mutex::default(),
+            observed: Mutex::new(Observed {
+                picked_file,
+                ..Default::default()
+            }),
         }))
     }
 
@@ -197,6 +227,7 @@ pub(crate) struct RangeBinding {
 
 #[derive(Default)]
 struct Observed {
+    picked_file: Option<PickedRangeFile>,
     witness: Option<RevisionWitness>,
     drift: Option<StorageFailure>,
 }
@@ -258,13 +289,24 @@ impl RangeBinding {
         Ok(BoundFile { locator, witness })
     }
 
-    fn verify_observation(&self, file: &BoundFile, opening: bool) -> Result<(), StorageFailure> {
+    fn verify_observation(
+        &self,
+        file: &BoundFile,
+        opening: bool,
+        picked_file: Option<PickedRangeFile>,
+    ) -> Result<(), StorageFailure> {
         let mut observed = lock(&self.observed);
         if let Some(reason) = self.hard_failure().or_else(|| observed.drift.clone()) {
             return Err(reason);
         }
         match observed.witness.as_ref() {
-            None if opening => observed.witness = Some(file.witness.clone()),
+            None if opening => {
+                if picked_file.is_some_and(|picked| !picked.matches(&file.witness)) {
+                    observed.drift = Some(StorageFailure::SourceChanged);
+                    return Err(StorageFailure::SourceChanged);
+                }
+                observed.witness = Some(file.witness.clone());
+            }
             Some(expected) if *expected == file.witness => {}
             _ => {
                 observed.drift = Some(StorageFailure::SourceChanged);
@@ -305,6 +347,7 @@ pub(crate) struct RangeJob {
 
 struct WatchState {
     source: Arc<RangeBinding>,
+    picked_file: Mutex<Option<PickedRangeFile>>,
     gate: Mutex<Gate>,
     owner_released: CancellationToken,
     canceled: CancellationToken,
@@ -332,9 +375,11 @@ enum Stop {
 
 impl RangeJob {
     pub(crate) fn new(source: Arc<RangeBinding>) -> Self {
+        let picked_file = lock(&source.observed).picked_file.take();
         Self {
             state: Arc::new(WatchState {
                 source,
+                picked_file: Mutex::new(picked_file),
                 gate: Mutex::default(),
                 owner_released: CancellationToken::new(),
                 canceled: CancellationToken::new(),
@@ -604,6 +649,9 @@ impl WatchState {
         operation: &mut Option<Operation>,
         service: &mut Option<Arc<HostRangeService>>,
     ) -> Stop {
+        // Let the watch own the original pick, including failures before
+        // readiness or before the first observation returns.
+        let picked_file = lock(&self.picked_file).take();
         let (ready, received) = match self.readiness(job, updates, reference).await {
             Ok(ready) => ready,
             Err(stop) => return stop,
@@ -645,7 +693,7 @@ impl WatchState {
             Ok(file) => file,
             Err(reason) => return Stop::Fail(reason),
         };
-        if let Err(reason) = self.source.verify_observation(&file, opening) {
+        if let Err(reason) = self.source.verify_observation(&file, opening, picked_file) {
             return Stop::Fail(reason);
         }
         let facts = match self.source.facts(&file.witness) {
@@ -726,7 +774,7 @@ impl WatchState {
         if Instant::now() >= scope.operation.deadline() {
             return Stop::Fail(StorageFailure::Deadline);
         }
-        match observation.and_then(|file| self.source.verify_observation(&file, false)) {
+        match observation.and_then(|file| self.source.verify_observation(&file, false, None)) {
             Ok(()) => Stop::Verified,
             Err(reason) => Stop::Fail(reason),
         }
@@ -838,4 +886,26 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[cfg(all(test, feature = "development-loopback"))]
+#[test]
+fn dispatch_takes_the_picker_lease_from_the_opening() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory
+        .path()
+        .canonicalize()
+        .unwrap()
+        .join("picked.parquet");
+    std::fs::write(&path, b"fixture").unwrap();
+    let descriptor = File::open(&path).unwrap();
+    let selection = crate::loopback_range_selection(&path, &descriptor).unwrap();
+    let binding = RangeSources::default().bind(selection).unwrap();
+    assert!(lock(&binding.observed).picked_file.is_some());
+
+    let job = RangeJob::new(binding.clone());
+    assert!(lock(&job.state.picked_file).is_some());
+    assert!(lock(&binding.observed).picked_file.is_none());
+    drop(job);
+    assert!(lock(&binding.observed).picked_file.is_none());
 }
