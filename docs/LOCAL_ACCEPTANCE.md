@@ -72,8 +72,8 @@ run showed stale Explorer status. The later trace and a repeat on the
 uninstrumented pair both observed explicit rebind and retained rows.
 The Browser Mock exercised both Check results by keyboard at 400×270 in
 Light and Dark appearance. These runs use the scripted local NameNode.
-Stock Hadoop qualification is tracked in
-[#1090](https://github.com/prisena/prisena/issues/1090).
+The [stock Hadoop fixture](#automated-stock-simple-hdfs-fixture) also
+exercises the native Browser and Storage Access interfaces in Rust.
 
 The application fixture verifies one socket across 20 sequential directory
 expansions, old-call drain through a Revision change, transport retry,
@@ -138,12 +138,15 @@ python3 -I -B spikes/hdfs-app-acceptance/acceptance.py run --profile simple
 The fixture publishes its stock Hadoop 3.5.0 NameNode and DataNode on
 `127.0.0.1` and seeds a six-block copy of the tracked Parquet oracle. The
 ignored tests cover cross-block reads, Connection and Path Check, nested
-directory browsing, mixed-name pagination and permission refusal. The
-paired in-process Host and Parquet Worker compare Open, Preview, Page
-detail, Page bytes and SQL against the local oracle. Append, rewrite and
-delete exercise the source witness and retention of read evidence.
+directory browsing, mixed-name pagination and permission refusal. Twenty
+directory expansions use one observed NameNode TCP connection. Loopback
+forwarders hold stock replies to verify socket closure on Browse and block
+read cancellation and on a block read deadline. The paired in-process Host
+and Parquet Worker compare Open, Preview, Page detail, Page bytes and SQL
+against the local oracle. Append, same-length rewrite and deletion exercise
+the source witness, retained Page evidence and reopening the latest file.
 
-The 2026-11-20 run at `5878ae7cb` used Docker Engine 29.3.1 on ARM64.
+The 2026-11-20 run at `edb6fbf45` used Docker Engine 29.3.1 on ARM64.
 Fixture startup and oracle verification passed. Each of the three ignored
 Rust cases passed. The container exited with status 0 and the final Docker
 queries found no `simple` fixture containers or volumes.
