@@ -3,14 +3,18 @@
 ## Stock SIMPLE backend
 
 The `hdfs` feature of `prisena-storage-access` implements list, stat and range
-reads for the HDFS V2 SIMPLE single-NameNode profile. One Storage Session
-retains an idle NameNode connection after a complete correlated reply and
-successful decode. A failed or abandoned exchange closes its connection.
-The session's close and idle expiry retire its remaining connection.
+reads for the HDFS V2 SIMPLE single-NameNode profile. An operation keeps its
+NameNode connection from its first RPC until it finishes. A clean operation
+may return that connection to the session's idle slot. A failed or canceled
+operation closes its connection. Draining closes the idle slot and keeps an
+admitted operation's connection until its final observation. Losing that
+connection while draining requires a new admitted session.
 
 The caller provides an authorized namespace path and an operation envelope.
 Listing resumes from a literal child name in the same directory and
-operation. A file witness contains the File ID, length, modification time
+operation. The operation inspects at most 10,000 entries and returns at most
+5,000. Entries received beyond the requested page count toward inspection.
+A file witness contains the File ID, length, modification time
 and full ordered block identities. The reading operation holds its first
 file observation and server defaults. Explicit later stat calls observe the
 current file and can detect an append or rewrite. Range calls use the
@@ -18,16 +22,19 @@ original block locations, apply Connection endpoint rules and verify checksums
 across each block. The public witness holds no block tokens or endpoints.
 
 The backend uses the original Storage Access counters for RPCs, block
-segments, attempts, source bytes and wire bytes. After a successful
-NameNode reply it reports SIMPLE and the plaintext NameNode link. A verified
+segments, attempts, source bytes and wire bytes. Range admission reserves the
+output and fixed DataNode framing and packet headroom in the same buffer
+pool. After a successful NameNode reply it reports SIMPLE and the plaintext
+NameNode link. A verified
 DataNode read also reports plaintext for that link. The application wiring
 for browsing and Open follows in H4 and H5.
 [Storage Access Layer](ARCHITECTURE.md#storage-access-layer)
 
 Scripted local tests cover listing, stat, cross-block reads, partial transfer
 accounting, NameNode connection reuse and rebuilding after a decode failure.
-The ignored stock-cluster test reads both Parquet magic values when the H6
-fixture supplies `PRISENA_HDFS_FIXTURE_HOST`, `PRISENA_HDFS_FIXTURE_PORT`,
+Tests also cover cancellation, draining, cumulative directory limits and the
+range transfer headroom. The ignored stock-cluster test reads both Parquet
+magic values when the H6 fixture supplies `PRISENA_HDFS_FIXTURE_HOST`, `PRISENA_HDFS_FIXTURE_PORT`,
 `PRISENA_HDFS_FIXTURE_USER` and `PRISENA_HDFS_FIXTURE_PATH`.
 
 ```sh

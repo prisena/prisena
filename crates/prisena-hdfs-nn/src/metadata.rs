@@ -11,7 +11,7 @@ use crate::{
     proto::{self, Budget, Message},
 };
 
-const MAX_DIRECTORY_ENTRIES: usize = 10_000;
+pub(crate) const MAX_DIRECTORY_ENTRIES: usize = 10_000;
 const MAX_ENTRY_NAME: usize = 255;
 const MAX_TEXT: usize = 4_096;
 
@@ -263,18 +263,29 @@ fn hdfs_name_order(left: &str, right: &str) -> Ordering {
         .cmp(right.bytes().map(u8::cast_signed))
 }
 
-pub(crate) fn directory_listing(raw: &[u8], after: &str) -> Result<DirectoryListing> {
+pub(crate) fn directory_listing(
+    raw: &[u8],
+    after: &str,
+    maximum_entries: usize,
+) -> Result<DirectoryListing> {
     let mut budget = Budget::default();
     let response = Message(raw);
     response.verify(&[1], &[], false, &mut budget)?;
     let listing = Message(response.bytes(1)?.ok_or(Failure::NotFound)?);
     listing.verify(&[1, 2], &[1], true, &mut budget)?;
     let remaining_entries = u32::try_from(listing.need_uint(2)?).map_err(|_| Failure::Protocol)?;
-    let mut entries: Vec<Entry> = Vec::new();
-    for raw_entry in repeated_bytes(listing, 1) {
-        if entries.len() >= MAX_DIRECTORY_ENTRIES {
-            return Err(Failure::Limit(LimitReason::ProtocolInput));
+    let entry_count = repeated_bytes(listing, 1).try_fold(0, |count, entry| {
+        entry?;
+        if count >= maximum_entries.min(MAX_DIRECTORY_ENTRIES) {
+            return Err(Failure::Limit(LimitReason::DirectoryEntries));
         }
+        Ok(count + 1)
+    })?;
+    let mut entries: Vec<Entry> = Vec::new();
+    entries
+        .try_reserve_exact(entry_count)
+        .map_err(|_| Failure::Allocation)?;
+    for raw_entry in repeated_bytes(listing, 1) {
         let parsed = parse_status(raw_entry?, &mut budget, false)?;
         let previous = entries.last().map_or(after, |entry| &entry.name);
         if parsed.locations.is_some()

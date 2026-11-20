@@ -317,11 +317,12 @@ async fn serve_namenode(listener: TcpListener, a: u16, b: u16) {
             file(&[a, b], 13),
         ),
         (
-            "getFileInfo",
+            "getLocatedFileInfo",
             Some("/warehouse/events.parquet"),
             None,
-            vec![0],
+            file(&[a, b], 12),
         ),
+        ("getServerDefaults", None, None, server_defaults()),
     ];
     for (index, (method, path, after, response)) in catalog.into_iter().enumerate() {
         exchange(
@@ -336,6 +337,21 @@ async fn serve_namenode(listener: TcpListener, a: u16, b: u16) {
         .await;
     }
     assert_eq!(stream.read(&mut [0]).await.unwrap(), 0);
+    let (mut broken, _) = listener.accept().await.unwrap();
+    let broken_client = setup(&mut broken).await;
+    assert_ne!(first, broken_client);
+    exchange(
+        &mut broken,
+        &broken_client,
+        1,
+        "getFileInfo",
+        Some("/warehouse/events.parquet"),
+        None,
+        &[0],
+    )
+    .await;
+    assert_eq!(broken.read(&mut [0]).await.unwrap(), 0);
+
     let (mut rebuilt, _) = listener.accept().await.unwrap();
     let new_client = setup(&mut rebuilt).await;
     assert_ne!(first, new_client);
@@ -485,17 +501,6 @@ async fn the_backend_reuses_the_session_and_keeps_the_original_file_and_counters
         .unwrap();
     assert_eq!(next.value.entries[0].name, "events.parquet");
     assert!(next.value.continuation.is_none());
-    assert_eq!(
-        storage
-            .list(ListRequest {
-                directory: locator("elsewhere"),
-                ..request
-            })
-            .await
-            .unwrap_err()
-            .reason,
-        StorageFailure::PermissionDenied,
-    );
     storage.finish_operation(listing_scope.operation);
 
     let path = locator("warehouse/events.parquet");
@@ -560,11 +565,6 @@ async fn the_backend_reuses_the_session_and_keeps_the_original_file_and_counters
             .as_bytes(),
         b"aaaa"
     );
-    let incomplete = storage.read_range(small.clone()).await.unwrap_err();
-    assert_eq!(incomplete.reason, StorageFailure::EndpointUnavailable);
-    assert_eq!(incomplete.usage.source_bytes, 32);
-    assert_eq!(incomplete.usage.physical_attempts, 1);
-
     let appended = storage
         .stat(observe.clone())
         .await
@@ -577,6 +577,25 @@ async fn the_backend_reuses_the_session_and_keeps_the_original_file_and_counters
     let rewritten = storage.stat(observe).await.unwrap().value.witness.unwrap();
     assert_eq!(rewritten.file_len(), witness.file_len());
     assert_ne!(rewritten.canonical_bytes(), witness.canonical_bytes());
+    storage.finish_operation(read_scope.operation);
+    let fault_scope = scope(&storage, handle, OPEN_ENVELOPE);
+    storage
+        .stat(StatRequest {
+            scope: fault_scope,
+            locator: path.clone(),
+            kind: StatKind::FileWitness,
+        })
+        .await
+        .unwrap();
+    let small = ReadRangeRequest {
+        scope: fault_scope,
+        ..small
+    };
+    let incomplete = storage.read_range(small.clone()).await.unwrap_err();
+    assert_eq!(incomplete.reason, StorageFailure::EndpointUnavailable);
+    assert_eq!(incomplete.usage.source_bytes, 32);
+    assert_eq!(incomplete.usage.physical_attempts, 1);
+
     let drift = storage
         .read_range(ReadRangeRequest {
             file: BoundFile {
@@ -589,7 +608,7 @@ async fn the_backend_reuses_the_session_and_keeps_the_original_file_and_counters
         .unwrap_err();
     assert_eq!(drift.reason, StorageFailure::SourceChanged);
     assert_eq!(drift.usage.physical_attempts, 0);
-    storage.finish_operation(read_scope.operation);
+    storage.finish_operation(fault_scope.operation);
 
     let active = scope(&storage, handle, LIST_DIRECTORY_ENVELOPE);
     let stat = StatRequest {
@@ -601,11 +620,21 @@ async fn the_backend_reuses_the_session_and_keeps_the_original_file_and_counters
         storage.stat(stat.clone()).await.unwrap_err().reason,
         StorageFailure::Protocol
     );
+    storage.finish_operation(active.operation);
+    let rebuilt = scope(&storage, handle, LIST_DIRECTORY_ENVELOPE);
     assert_eq!(
-        storage.stat(stat).await.unwrap().value.kind,
+        storage
+            .stat(StatRequest {
+                scope: rebuilt,
+                ..stat
+            })
+            .await
+            .unwrap()
+            .value
+            .kind,
         EntryKind::File
     );
-    storage.finish_operation(active.operation);
+    storage.finish_operation(rebuilt.operation);
     namenode.await.unwrap();
     first.await.unwrap();
     second.await.unwrap();
@@ -656,4 +685,222 @@ async fn stock_fixture_hdfs_backend_reads_parquet_magic() {
         assert_eq!(read.value.as_bytes(), b"PAR1");
     }
     storage.finish_operation(scope.operation);
+}
+
+#[tokio::test]
+async fn cancellation_retires_a_loan_and_draining_keeps_the_next_operations_socket() {
+    let nn = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let configuration = configuration("127.0.0.1", nn.local_addr().unwrap().port(), "reader");
+    let script = tokio::spawn(async move {
+        let body = message(|out| blob(out, 1, &status("", 2, 512, 23_456, None)));
+        let path = Some("/warehouse/events.parquet");
+        let (mut old, _) = nn.accept().await.unwrap();
+        let old_id = setup(&mut old).await;
+        exchange(&mut old, &old_id, 1, "getFileInfo", path, None, &body).await;
+        assert_eq!(old.read(&mut [0]).await.unwrap(), 0);
+
+        let (mut held, _) = nn.accept().await.unwrap();
+        let held_id = setup(&mut held).await;
+        assert_ne!(old_id, held_id);
+        exchange(&mut held, &held_id, 1, "getFileInfo", path, None, &body).await;
+        // The draining operation retains the exact original connection for
+        // the next observation. There is no new SIMPLE preamble.
+        exchange(&mut held, &held_id, 2, "getFileInfo", path, None, &body).await;
+        assert_eq!(held.read(&mut [0]).await.unwrap(), 0);
+    });
+
+    let storage = StorageAccess::new().unwrap();
+    let handle = session(&storage, &configuration);
+    let initial = scope(&storage, handle, LIST_DIRECTORY_ENVELOPE);
+    let stat = StatRequest {
+        scope: initial,
+        locator: locator("warehouse/events.parquet"),
+        kind: StatKind::Entry,
+    };
+    storage.stat(stat.clone()).await.unwrap();
+    storage.cancel_operation(initial.operation);
+
+    let retained = scope(&storage, handle, LIST_DIRECTORY_ENVELOPE);
+    let stat = StatRequest {
+        scope: retained,
+        ..stat
+    };
+    storage.stat(stat.clone()).await.unwrap();
+    storage.drain_session(handle);
+    assert_eq!(
+        storage
+            .begin_operation(handle, LIST_DIRECTORY_ENVELOPE, None)
+            .unwrap_err()
+            .reason,
+        StorageFailure::CredentialUnavailable,
+    );
+    assert_eq!(
+        storage.stat(stat).await.unwrap().value.kind,
+        EntryKind::File
+    );
+    storage.finish_operation(retained.operation);
+    script.await.unwrap();
+}
+
+async fn seed_listing_totals(
+    storage: &StorageAccess,
+    scope: RequestScope,
+    inspected: usize,
+    visible: usize,
+) {
+    let operation = storage.sessions.operation(scope).unwrap();
+    let state = operation.hdfs.get_or_init(OperationState::default);
+    *state.directory.lock().await = Some(ListingScope {
+        path: HdfsAbsolutePath::new("/warehouse").unwrap(),
+        inspected,
+        visible,
+    });
+}
+
+#[tokio::test]
+async fn one_directory_honors_original_inspection_and_visible_totals_across_pages() {
+    let nn = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let configuration = configuration("127.0.0.1", nn.local_addr().unwrap().port(), "reader");
+    let script = tokio::spawn(async move {
+        let path = Some("/warehouse");
+        let (mut inspect, _) = nn.accept().await.unwrap();
+        let client = setup(&mut inspect).await;
+        exchange(
+            &mut inspect,
+            &client,
+            1,
+            "getListing",
+            path,
+            Some(""),
+            &listing(&["a", "b"]),
+        )
+        .await;
+        exchange(
+            &mut inspect,
+            &client,
+            2,
+            "getListing",
+            path,
+            Some("a"),
+            &listing(&["b", "c"]),
+        )
+        .await;
+        assert_eq!(inspect.read(&mut [0]).await.unwrap(), 0);
+
+        let (mut visible, _) = nn.accept().await.unwrap();
+        let client = setup(&mut visible).await;
+        exchange(
+            &mut visible,
+            &client,
+            1,
+            "getListing",
+            path,
+            Some(""),
+            &listing(&["a", "b"]),
+        )
+        .await;
+        assert_eq!(visible.read(&mut [0]).await.unwrap(), 0);
+    });
+
+    let storage = StorageAccess::new().unwrap();
+    let handle = session(&storage, &configuration);
+    let inspect = scope(&storage, handle, LIST_DIRECTORY_ENVELOPE);
+    seed_listing_totals(&storage, inspect, MAX_DIRECTORY_ENTRIES as usize - 3, 0).await;
+    let request = ListRequest {
+        scope: inspect,
+        directory: locator("warehouse"),
+        max_entries: 1,
+        continuation: None,
+    };
+    assert_eq!(
+        storage
+            .list(ListRequest {
+                directory: locator("elsewhere"),
+                ..request.clone()
+            })
+            .await
+            .unwrap_err()
+            .reason,
+        StorageFailure::PermissionDenied
+    );
+    let listed = storage.list(request.clone()).await.unwrap();
+    assert_eq!(listed.value.entries.len(), 1);
+    let inspected = storage
+        .list(ListRequest {
+            continuation: listed.value.continuation,
+            ..request.clone()
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(
+        inspected.reason,
+        StorageFailure::Limit(LimitAxis::DirectoryEntries)
+    );
+    assert_eq!(inspected.usage.logical_requests, 1); // the physical page was checked
+    storage.finish_operation(inspect.operation);
+
+    let visible = scope(&storage, handle, LIST_DIRECTORY_ENVELOPE);
+    seed_listing_totals(&storage, visible, 0, MAX_VISIBLE_HDFS_ENTRIES - 1).await;
+    let request = ListRequest {
+        scope: visible,
+        max_entries: 2,
+        ..request
+    };
+    let listed = storage.list(request.clone()).await.unwrap();
+    assert_eq!(listed.value.entries.len(), 1);
+    assert!(listed.value.continuation.is_some());
+    let limited = storage
+        .list(ListRequest {
+            continuation: listed.value.continuation,
+            ..request
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(
+        limited.reason,
+        StorageFailure::Limit(LimitAxis::DirectoryEntries)
+    );
+    assert_eq!(limited.usage.logical_requests, 0); // the total is known before I/O
+    storage.finish_operation(visible.operation);
+    script.await.unwrap();
+}
+
+#[tokio::test]
+async fn the_range_scheduler_reserves_hdfs_transfer_headroom_with_each_output() {
+    use crate::budget::{MAX_RANGE_BYTES, RangeCapacity, RangeScheduler};
+    use std::time::Duration;
+    let witness = RevisionWitness::Hdfs(HdfsFileWitness {
+        file_id: 1,
+        len: 0,
+        mtime_ms: 0,
+        blocks: Arc::from([]),
+    });
+    let bytes = witness.range_buffer_bytes(MAX_RANGE_BYTES);
+    assert!(bytes > MAX_RANGE_BYTES);
+    let scheduler = Arc::new(RangeScheduler::default());
+    let job = RangeCapacity::job();
+    let mut active = Vec::new();
+    for _ in 0..7 {
+        active.push(scheduler.take(&job, bytes).await.unwrap());
+    }
+    assert!(
+        tokio::time::timeout(Duration::ZERO, scheduler.take(&job, bytes))
+            .await
+            .is_err()
+    );
+    drop(active.pop());
+    drop(scheduler.take(&job, bytes).await.unwrap());
+}
+
+#[test]
+fn protection_configuration_and_server_advertisement_have_distinct_refusals() {
+    assert_eq!(
+        storage_failure(Failure::ProtectionInsufficient),
+        StorageFailure::UnsupportedConfiguration,
+    );
+    assert_eq!(
+        storage_failure(Failure::UnsupportedDataProtection),
+        StorageFailure::UnsupportedDataProtection,
+    );
+    assert_eq!(storage_failure(Failure::Protocol), StorageFailure::Protocol);
 }

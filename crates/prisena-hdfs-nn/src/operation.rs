@@ -68,16 +68,27 @@ impl OperationUsage {
 
 /// Shared only by requests in one admitted storage operation.
 #[derive(Clone, Default)]
-pub struct OperationScope(Arc<FrozenEndpoints>);
+pub struct OperationScope(Arc<ScopeState>);
 
 type ResolvedEndpoint = (Endpoint, Result<Vec<SocketAddr>>);
 
 #[derive(Default)]
-struct FrozenEndpoints {
+struct ScopeState {
     entries: Mutex<Vec<ResolvedEndpoint>>,
+    namenode: crate::client::NameNodeLoan,
 }
 
 impl OperationScope {
+    /// Release the operation's connection after all of its I/O has ended.
+    /// A clean operation can return the connection to its own session.
+    pub fn retire(&self, clean: bool) {
+        self.0.namenode.retire(clean);
+    }
+
+    pub(crate) fn namenode(&self) -> &crate::client::NameNodeLoan {
+        &self.0.namenode
+    }
+
     pub(crate) fn same_operation(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
     }

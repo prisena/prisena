@@ -24,6 +24,7 @@ pub enum LimitReason {
     PhysicalAttempts,
     SourceBytes,
     WireBytes,
+    DirectoryEntries,
     ProtocolInput,
 }
 
@@ -56,6 +57,7 @@ pub enum Failure {
     Io,
     Eof,
     AuthenticationMethod,
+    CredentialUnavailable,
     PermissionDenied,
     NotFound,
     UnsupportedSource(UnsupportedSource),
@@ -92,6 +94,9 @@ impl std::fmt::Display for Failure {
                 "NameNode requires Kerberos instead of configured SIMPLE authentication",
             ),
             Self::PermissionDenied => formatter.write_str("HDFS permission denied"),
+            Self::CredentialUnavailable => formatter.write_str(
+                "HDFS NameNode connection cannot be renewed while the Storage Session drains",
+            ),
             Self::NotFound => formatter.write_str("HDFS entry not found"),
             Self::UnsupportedSource(family) => {
                 write!(formatter, "unsupported HDFS source ({})", family.subject())

@@ -1246,11 +1246,15 @@ authentication-method mismatch.
 
 **H3 implementation.** The `hdfs` Storage Access selection owns a reusable
 NameNode client and the bounded closed-file observation decoder. The
-original operation keeps the selected directory and the admitted read
-source. Each protocol call uses the Storage Access counters immediately.
+original operation owns its NameNode connection, selected directory and
+admitted read source. Only a clean finish returns the connection to its
+session. Each protocol call uses the Storage Access counters immediately.
 File witnesses retain ordered block identities and exclude replica addresses
 and token material. A later stat observes the file again while the operation
-keeps its admitted read source.
+keeps its admitted read source. HDFS range slots include fixed DataNode
+transfer-buffer headroom. The layer reports unsupported Connection configuration
+and encrypted transfer separately from malformed replies. The Range Channel
+uses its existing `EndpointUnavailable` code for those two stage refusals.
 [HDFS remote reading](HDFS_REMOTE_READING.md#stock-simple-backend)
 
 **ADR-0298 items 3 and 7, ADR-0299 item 6 and §9 item 2.** The layer runs in

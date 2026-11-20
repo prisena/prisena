@@ -153,6 +153,14 @@ pub enum RevisionWitness {
 }
 
 impl RevisionWitness {
+    pub(crate) fn range_buffer_bytes(&self, length: u32) -> u32 {
+        match self {
+            Self::Loopback { .. } => length,
+            #[cfg(feature = "hdfs")]
+            Self::Hdfs(_) => length + prisena_hdfs_dn::RANGE_TRANSFER_BYTES,
+        }
+    }
+
     pub fn file_len(&self) -> u64 {
         match self {
             Self::Loopback { len, .. } => *len,
@@ -316,6 +324,8 @@ pub enum StorageFailure {
     CredentialExpired,
     UnsupportedSource(UnsupportedSource),
     ProtectionInsufficient(NegotiatedProtection),
+    UnsupportedConfiguration,
+    UnsupportedDataProtection,
     Throttled,
 }
 
@@ -338,6 +348,17 @@ impl fmt::Display for StorageError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if matches!(self.reason, StorageFailure::ProtectionInsufficient(_)) {
             return f.write_str("Storage access refused: protection requirement not met");
+        }
+        match self.reason {
+            StorageFailure::UnsupportedConfiguration => {
+                return f.write_str("This build cannot honor the HDFS Connection configuration");
+            }
+            StorageFailure::UnsupportedDataProtection => {
+                return f.write_str(
+                    "This build cannot read from DataNodes that require encrypted transfer",
+                );
+            }
+            _ => {}
         }
         write!(f, "Storage access refused: {:?}", self.reason)
     }

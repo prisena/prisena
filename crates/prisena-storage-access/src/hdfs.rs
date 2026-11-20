@@ -4,10 +4,7 @@
 #[path = "hdfs_tests.rs"]
 mod tests;
 
-use std::{
-    ffi::OsString,
-    sync::{Arc, Mutex},
-};
+use std::{ffi::OsString, sync::Arc};
 
 use prisena_hdfs_contract::{HdfsAbsolutePath, HdfsConnectionConfigV2};
 use prisena_hdfs_nn::{
@@ -18,9 +15,11 @@ use prisena_hdfs_nn::{
 use crate::{
     AuthenticationMethod, Backend, BackendFuture, ByteAllowance, DirectoryBatch, EntryKind,
     EntryObservation, EntryStat, IoContext, LimitAxis, ListContinuation, ListRequest,
-    NegotiatedProtection, Protection, ReadRangeRequest, RemoteLocator, RevisionWitness, StatKind,
-    StatRequest, StorageFailure, UnsupportedSource, lock,
+    MAX_DIRECTORY_ENTRIES, NegotiatedProtection, Protection, ReadRangeRequest, RemoteLocator,
+    RevisionWitness, StatKind, StatRequest, StorageFailure, UnsupportedSource,
 };
+
+const MAX_VISIBLE_HDFS_ENTRIES: usize = 5_000;
 
 /// Construct with the admitted Connection Revision's validated configuration.
 pub struct HdfsBackend {
@@ -41,12 +40,21 @@ impl HdfsBackend {
         io: IoContext,
     ) -> Result<DirectoryBatch, StorageFailure> {
         let path = absolute_path(&request.directory)?;
-        {
-            let mut directory = lock(&io.hdfs_state().directory);
-            if directory.as_ref().is_some_and(|previous| previous != &path) {
-                return Err(StorageFailure::PermissionDenied);
-            }
-            directory.get_or_insert_with(|| path.clone());
+        let mut directory = io.hdfs_state().directory.lock().await;
+        io.checkpoint()?;
+        let directory = directory.get_or_insert_with(|| ListingScope {
+            path: path.clone(),
+            inspected: 0,
+            visible: 0,
+        });
+        if directory.path != path {
+            return Err(StorageFailure::PermissionDenied);
+        }
+        let inspect = MAX_DIRECTORY_ENTRIES as usize - directory.inspected;
+        let visible =
+            (MAX_VISIBLE_HDFS_ENTRIES - directory.visible).min(request.max_entries as usize);
+        if inspect == 0 || visible == 0 {
+            return Err(StorageFailure::Limit(LimitAxis::DirectoryEntries));
         }
         let after = request
             .continuation
@@ -57,13 +65,14 @@ impl HdfsBackend {
         let mut operation = protocol_operation(&io);
         let listing = self
             .namenode
-            .get_listing(&mut operation, &path, after)
+            .get_listing_bounded(&mut operation, &path, after, inspect)
             .await
             .map_err(storage_failure)?;
-        let limit = request.max_entries as usize;
-        let more = listing.entries.len() > limit || listing.remaining_entries > 0;
+        directory.inspected += listing.entries.len();
+        let more = listing.entries.len() > visible || listing.remaining_entries > 0;
         let mut entries = listing.entries;
-        entries.truncate(limit);
+        entries.truncate(visible);
+        directory.visible += entries.len();
         let continuation = if more {
             let last = entries.last().ok_or(StorageFailure::Protocol)?;
             Some(ListContinuation::for_request(
@@ -229,8 +238,20 @@ impl Backend for HdfsBackend {
 #[derive(Default)]
 pub(crate) struct OperationState {
     protocol: OperationScope,
-    directory: Mutex<Option<HdfsAbsolutePath>>,
+    directory: tokio::sync::Mutex<Option<ListingScope>>,
     file: tokio::sync::Mutex<Option<Arc<ReadSource>>>,
+}
+
+impl OperationState {
+    pub(crate) fn retire(&self, clean: bool) {
+        self.protocol.retire(clean);
+    }
+}
+
+struct ListingScope {
+    path: HdfsAbsolutePath,
+    inspected: usize,
+    visible: usize,
 }
 
 struct ReadSource {
@@ -398,6 +419,7 @@ fn protocol_failure(error: StorageFailure) -> Failure {
             LimitAxis::PhysicalAttempts => LimitReason::PhysicalAttempts,
             LimitAxis::SourceBytes => LimitReason::SourceBytes,
             LimitAxis::WireBytes => LimitReason::WireBytes,
+            LimitAxis::DirectoryEntries => LimitReason::DirectoryEntries,
             _ => LimitReason::ProtocolInput,
         }),
         _ => Failure::Protocol,
@@ -413,6 +435,7 @@ fn storage_failure(error: Failure) -> StorageFailure {
             StorageFailure::EndpointUnavailable
         }
         Failure::PermissionDenied => StorageFailure::PermissionDenied,
+        Failure::CredentialUnavailable => StorageFailure::CredentialUnavailable,
         Failure::AuthenticationMethod => StorageFailure::Unauthorized {
             method_mismatch: true,
         },
@@ -426,22 +449,21 @@ fn storage_failure(error: Failure) -> StorageFailure {
             HdfsUnsupported::Symlink => UnsupportedSource::Symlink,
             HdfsUnsupported::UnderConstruction => UnsupportedSource::UnderConstruction,
         }),
-        Failure::ProtectionInsufficient => {
-            StorageFailure::ProtectionInsufficient(simple_protection(false))
+        Failure::ProtectionInsufficient | Failure::UnsupportedConfiguration => {
+            StorageFailure::UnsupportedConfiguration
         }
+        Failure::UnsupportedDataProtection => StorageFailure::UnsupportedDataProtection,
         Failure::Limit(axis) => StorageFailure::Limit(match axis {
             LimitReason::LogicalRequests => LimitAxis::LogicalRequests,
             LimitReason::PhysicalAttempts => LimitAxis::PhysicalAttempts,
             LimitReason::SourceBytes => LimitAxis::SourceBytes,
             LimitReason::WireBytes => LimitAxis::WireBytes,
+            LimitReason::DirectoryEntries => LimitAxis::DirectoryEntries,
             LimitReason::ProtocolInput => LimitAxis::ProtocolInput,
         }),
         Failure::Allocation => StorageFailure::Internal,
-        Failure::InvalidRequest
-        | Failure::UnsupportedConfiguration
-        | Failure::UnsupportedDataProtection
-        | Failure::Remote
-        | Failure::Protocol
-        | Failure::Checksum => StorageFailure::Protocol,
+        Failure::InvalidRequest | Failure::Remote | Failure::Protocol | Failure::Checksum => {
+            StorageFailure::Protocol
+        }
     }
 }

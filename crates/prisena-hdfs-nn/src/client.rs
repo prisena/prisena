@@ -28,7 +28,7 @@ const MAX_SERVER_TEXT: usize = 4096;
 /// the caller's operation. The Connection configuration grants no path scope.
 pub struct NameNodeClient {
     configuration: Arc<HdfsConnectionConfigV2>,
-    pool: Option<ConnectionPool>,
+    pool: Option<Arc<ConnectionPool>>,
 }
 
 impl NameNodeClient {
@@ -43,7 +43,7 @@ impl NameNodeClient {
     /// A NameNode client owned by one Host Storage Session.
     pub fn for_storage_session(config: &HdfsConnectionConfigV2) -> Result<Self> {
         let mut client = Self::new(config)?;
-        client.pool = Some(ConnectionPool::default());
+        client.pool = Some(Arc::new(ConnectionPool::default()));
         Ok(client)
     }
 
@@ -66,6 +66,20 @@ impl NameNodeClient {
         path: &HdfsAbsolutePath,
         after: Option<&str>,
     ) -> Result<DirectoryListing> {
+        self.get_listing_bounded(operation, path, after, metadata::MAX_DIRECTORY_ENTRIES)
+            .await
+    }
+
+    pub async fn get_listing_bounded(
+        &self,
+        operation: &mut Operation,
+        path: &HdfsAbsolutePath,
+        after: Option<&str>,
+        maximum_entries: usize,
+    ) -> Result<DirectoryListing> {
+        if maximum_entries == 0 {
+            return Err(Failure::Limit(LimitReason::DirectoryEntries));
+        }
         let after = after.unwrap_or_default();
         if !after.is_empty() && !metadata::valid_entry_name(after) {
             return Err(Failure::InvalidRequest);
@@ -75,7 +89,7 @@ impl NameNodeClient {
         request.text(2, after)?;
         request.uint(3, 0)?;
         self.call(operation, "getListing", request.finish(), |body, _| {
-            metadata::directory_listing(body, after)
+            metadata::directory_listing(body, after, maximum_entries)
         })
         .await
     }
@@ -135,86 +149,191 @@ impl NameNodeClient {
         operation.begin_logical_request()?;
         let (user, endpoint) = simple_identity(&self.configuration)?;
         let addresses = operation.freeze_endpoint(endpoint).await?;
-        let _exchange = match &self.pool {
-            Some(pool) => Some(operation.wait(pool.exchange.lock()).await?),
-            None => None,
+        let scope = operation.scope().clone();
+        let loan = scope.namenode();
+        let _exchange = if self.pool.is_some() {
+            Some(operation.wait(loan.exchange.lock()).await?)
+        } else {
+            None
         };
         let cached = self
             .pool
             .as_ref()
-            .and_then(|pool| {
-                pool.state
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .idle
-                    .take()
-            })
-            .filter(|connection| addresses.contains(&connection.peer));
+            .map(|pool| loan.take(pool, &addresses))
+            .transpose()?
+            .flatten();
+        let exchange = async {
+            let (mut connection, outgoing) = if let Some(connection) = cached {
+                let outgoing = encode_call(
+                    None,
+                    &connection.client_id,
+                    connection.next_call,
+                    method,
+                    &request,
+                )?;
+                operation.check_wire_bytes(outgoing.len())?;
+                operation.attempt_reused_connection()?;
+                (connection, outgoing)
+            } else {
+                if self.pool.as_ref().is_some_and(|pool| pool.draining()) {
+                    return Err(Failure::CredentialUnavailable);
+                }
+                let mut client_id = [0; 16];
+                getrandom::fill(&mut client_id).map_err(|_| Failure::Io)?;
+                let outgoing = encode_call(Some(user), &client_id, CALL_ID, method, &request)?;
+                operation.check_wire_bytes(outgoing.len())?;
+                let (stream, peer) = connect(operation, addresses).await?;
+                (
+                    Connection {
+                        stream,
+                        peer,
+                        client_id,
+                        next_call: CALL_ID,
+                    },
+                    outgoing,
+                )
+            };
 
-        let (mut connection, outgoing) = if let Some(connection) = cached {
-            let outgoing = encode_call(
-                None,
+            // The connection stays local until the entire RPC and its result pass.
+            // Cancellation or any transport or decode failure drops this socket.
+            operation.write_all(&connection.stream, &outgoing).await?;
+            let response = read_response(
+                operation,
+                &connection.stream,
                 &connection.client_id,
                 connection.next_call,
-                method,
-                &request,
-            )?;
-            operation.check_wire_bytes(outgoing.len())?;
-            operation.attempt_reused_connection()?;
-            (connection, outgoing)
-        } else {
-            let mut client_id = [0; 16];
-            getrandom::fill(&mut client_id).map_err(|_| Failure::Io)?;
-            let outgoing = encode_call(Some(user), &client_id, CALL_ID, method, &request)?;
-            operation.check_wire_bytes(outgoing.len())?;
-            let (stream, peer) = connect(operation, addresses).await?;
-            (
-                Connection {
-                    stream,
-                    peer,
-                    client_id,
-                    next_call: CALL_ID,
-                },
-                outgoing,
             )
-        };
-
-        // The connection stays local until the entire RPC and its result pass.
-        // Cancellation or any transport or decode failure drops this socket.
-        operation.write_all(&connection.stream, &outgoing).await?;
-        let response = read_response(
-            operation,
-            &connection.stream,
-            &connection.client_id,
-            connection.next_call,
-        )
-        .await?;
-        let result = decode(response.body(), operation)?;
-        operation.checkpoint_request()?;
-        if let (Some(pool), Some(next_call)) = (&self.pool, connection.next_call.checked_add(1)) {
-            let mut state = pool
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if !state.draining {
+            .await?;
+            let result = decode(response.body(), operation)?;
+            operation.checkpoint_request()?;
+            if self.pool.is_some()
+                && let Some(next_call) = connection.next_call.checked_add(1)
+            {
                 connection.next_call = next_call;
-                state.idle = Some(connection);
+                loan.put(connection);
             }
+            Ok(result)
         }
-        Ok(result)
+        .await;
+        match exchange {
+            Err(error)
+                if error.is_transport_failure()
+                    && self.pool.as_ref().is_some_and(|pool| pool.draining()) =>
+            {
+                Err(Failure::CredentialUnavailable)
+            }
+            result => result,
+        }
     }
 }
 
 #[derive(Default)]
 struct ConnectionPool {
-    exchange: tokio::sync::Mutex<()>,
     state: Mutex<PoolState>,
+}
+
+impl ConnectionPool {
+    fn draining(&self) -> bool {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .draining
+    }
 }
 
 #[derive(Default)]
 struct PoolState {
     idle: Option<Connection>,
     draining: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct NameNodeLoan {
+    exchange: tokio::sync::Mutex<()>,
+    state: Mutex<LoanState>,
+}
+
+#[derive(Default)]
+struct LoanState {
+    pool: Option<Arc<ConnectionPool>>,
+    connection: Option<Connection>,
+    retired: bool,
+}
+
+impl NameNodeLoan {
+    fn take(
+        &self,
+        pool: &Arc<ConnectionPool>,
+        addresses: &[SocketAddr],
+    ) -> Result<Option<Connection>> {
+        let mut loan = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if loan.retired {
+            return Err(Failure::Canceled);
+        }
+        if let Some(original) = &loan.pool {
+            if !Arc::ptr_eq(original, pool) {
+                return Err(Failure::InvalidRequest);
+            }
+            let connection = loan.connection.take().ok_or_else(|| {
+                if pool.draining() {
+                    Failure::CredentialUnavailable
+                } else {
+                    Failure::Connect
+                }
+            })?;
+            if !addresses.contains(&connection.peer) {
+                return Err(Failure::Protocol);
+            }
+            return Ok(Some(connection));
+        }
+        let mut idle = pool
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if idle.draining {
+            return Err(Failure::CredentialUnavailable);
+        }
+        loan.pool = Some(Arc::clone(pool));
+        Ok(idle
+            .idle
+            .take()
+            .filter(|connection| addresses.contains(&connection.peer)))
+    }
+
+    fn put(&self, connection: Connection) {
+        let mut loan = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !loan.retired {
+            loan.connection = Some(connection);
+        }
+    }
+
+    pub(crate) fn retire(&self, clean: bool) {
+        let mut loan = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        loan.retired = true;
+        let connection = loan.connection.take();
+        let pool = loan.pool.take();
+        if clean
+            && let Some(pool) = pool
+            && let Some(connection) = connection
+        {
+            let mut idle = pool
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if !idle.draining && idle.idle.is_none() {
+                idle.idle = Some(connection);
+            }
+        }
+    }
 }
 
 struct Connection {

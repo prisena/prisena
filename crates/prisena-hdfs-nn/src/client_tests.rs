@@ -516,6 +516,61 @@ async fn a_storage_session_reuses_a_clean_channel_and_rebuilds_after_decode_fail
             expected
         );
         assert_eq!(current.usage().physical_attempts, 1);
+        current.scope().retire(expected.is_ok());
     }
     script.await.unwrap();
+}
+
+#[tokio::test]
+async fn each_operation_keeps_its_connection_and_a_draining_loan_cannot_be_replaced() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let config = simple(
+        listener.local_addr().unwrap(),
+        MinimumProtectionV2::FollowCluster,
+    );
+    let script = tokio::spawn(async move {
+        let body = response_body(&status("", 2, 512, 0, None));
+        let (mut original, _) = listener.accept().await.unwrap();
+        let first = request(&mut original).await;
+        original
+            .write_all(&success(&first.client, &body))
+            .await
+            .unwrap();
+
+        let (mut idle, _) = listener.accept().await.unwrap();
+        let second = request(&mut idle).await;
+        assert_ne!(first.client, second.client);
+        idle.write_all(&success(&second.client, &body))
+            .await
+            .unwrap();
+        assert_eq!(idle.read(&mut [0]).await.unwrap(), 0);
+
+        read_call(&mut original, first.client, 2, 0).await;
+        original
+            .write_all(&success_for(&first.client, 2, &body))
+            .await
+            .unwrap();
+    });
+    let client = NameNodeClient::for_storage_session(&config).unwrap();
+    let path = HdfsAbsolutePath::new("/samples.parquet").unwrap();
+    let mut original = operation(Cancellation::default());
+    let mut other = operation(Cancellation::default());
+    client.get_file_info(&mut original, &path).await.unwrap();
+    client.get_file_info(&mut other, &path).await.unwrap();
+    other.scope().retire(true);
+    client.drain();
+    assert_eq!(
+        client
+            .get_file_info(&mut original, &path)
+            .await
+            .unwrap()
+            .length,
+        512
+    );
+    script.await.unwrap();
+    assert_eq!(
+        client.get_file_info(&mut original, &path).await,
+        Err(Failure::CredentialUnavailable)
+    );
+    original.scope().retire(false);
 }

@@ -491,7 +491,7 @@ struct Operation {
 
 impl Drop for Operation {
     fn drop(&mut self) {
-        self.storage.finish_operation(self.scope.operation);
+        self.storage.cancel_operation(self.scope.operation);
     }
 }
 
@@ -559,6 +559,14 @@ impl WatchState {
             && !matches!(outcome, Stop::Release | Stop::Fail(_))
         {
             outcome = Stop::Fail(reason);
+        }
+        if let Some(operation) = &operation
+            && matches!(outcome, Stop::Verified)
+            && self.source.hard_failure().is_none()
+        {
+            operation
+                .storage
+                .finish_operation(operation.scope.operation);
         }
         drop(operation);
         if matches!(outcome, Stop::Cancel) {
