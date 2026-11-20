@@ -14,7 +14,9 @@ pub(super) fn record() {
         "delta",
         &format!("test-data/{ORDINARY_RECORDING_NAME}"),
         ("delta.open.v1", session, open),
-        "SELECT region, count(*) AS rows, sum(id) AS ids FROM data GROUP BY region ORDER BY region",
+        Some(
+            "SELECT region, count(*) AS rows, sum(id) AS ids FROM data GROUP BY region ORDER BY region",
+        ),
         None,
         |recorder| {
             // The tombstone listing beyond the bounded navigation crawl.

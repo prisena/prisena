@@ -1008,6 +1008,12 @@ impl RecordingEntry {
     }
 }
 
+pub(crate) enum RecordingPlan {
+    Driver,
+    Custom(RecordingEntry),
+    Skip,
+}
+
 /// Re-record the Browser Mock's fixtures under `test-data/mock/documents/`
 /// from the real plugins compiled into this test build, through the same
 /// Host API path as the tests above. Run explicitly after a framing, header
@@ -1041,14 +1047,26 @@ fn record_browser_mock_payloads() {
     );
     let recorders = crate::plugin_factories::COMPILED
         .iter()
-        .filter_map(|plugin| crate::plugin_host_tests::recorder(plugin.manifest.id))
+        .map(|plugin| {
+            (
+                plugin,
+                crate::plugin_host_tests::recorder(plugin.manifest.id),
+            )
+        })
         .collect::<Vec<_>>();
-    if let Some(entry) = recorders.iter().find(|entry| entry.exclusive) {
+    if let Some(entry) = recorders.iter().find_map(|(_, plan)| match plan {
+        RecordingPlan::Custom(entry) if entry.exclusive => Some(entry),
+        _ => None,
+    }) {
         (entry.run)();
         return;
     }
-    for entry in recorders {
-        (entry.run)();
+    for (plugin, plan) in recorders {
+        match plan {
+            RecordingPlan::Custom(entry) => (entry.run)(),
+            RecordingPlan::Driver => operation_conformance::default_recording::record(plugin),
+            RecordingPlan::Skip => {}
+        }
     }
 }
 
@@ -1116,10 +1134,20 @@ impl DocumentRecorder<'_> {
         &mut self,
         operation: &prisena_model::document::OperationRef,
     ) -> Option<serde_json::Value> {
+        self.record_projection(operation, |hosted, session| {
+            hosted.document_operation(session, operation)
+        })
+    }
+
+    fn record_projection(
+        &mut self,
+        operation: &prisena_model::document::OperationRef,
+        read: impl FnOnce(&HostedPlugin, &str) -> serde_json::Value,
+    ) -> Option<serde_json::Value> {
         if !self.recorded.insert(Self::key(operation)) {
             return None;
         }
-        let value = self.hosted.document_operation(&self.session, operation);
+        let value = read(self.hosted, &self.session);
         let file = self.file("projection", "json");
         std::fs::write(
             self.directory.join(&file),
@@ -1137,20 +1165,26 @@ impl DocumentRecorder<'_> {
 
     /// Record the first window of one live read once.
     fn rows(&mut self, operation: &prisena_model::document::OperationRef) {
+        self.record_first_rows(&format!("{}.v1", operation.function_id), operation, 50);
+    }
+
+    fn record_first_rows(
+        &mut self,
+        operation_key: &str,
+        operation: &prisena_model::document::OperationRef,
+        limit: u64,
+    ) {
         if !self
             .recorded
             .insert(format!("rows:{}", Self::key(operation)))
         {
             return;
         }
-        let request = serde_json::json!({ "request": operation.request, "offset": 0, "limit": 50 });
+        let request =
+            serde_json::json!({ "request": operation.request, "offset": 0, "limit": limit });
         let frame = self
             .hosted
-            .live_read(
-                &format!("{}.v1", operation.function_id),
-                &self.session,
-                request,
-            )
+            .live_read(operation_key, &self.session, request)
             .unwrap();
         let (header, _, _) = decode_frame(&frame);
         assert_eq!(header["schemaVersion"], "prisena-document-rows-v1");
@@ -1160,7 +1194,7 @@ impl DocumentRecorder<'_> {
             function_id: operation.function_id.clone(),
             request: operation.request.clone(),
             offset: 0,
-            limit: 50,
+            limit,
             file,
         });
     }
@@ -1393,7 +1427,7 @@ pub(crate) fn record_document_payloads(
         plugin_id,
         &format!("test-data/{source}"),
         (open_operation, session, open),
-        query,
+        Some(query),
         outcomes,
         extra,
     );
@@ -1456,7 +1490,7 @@ pub(crate) fn record_open_document_payloads(
     plugin_id: &str,
     source: &str,
     opened: (&str, String, Vec<u8>),
-    query: &str,
+    query: Option<&str>,
     outcomes: Option<OutcomeStatements>,
     extra: impl FnOnce(&mut DocumentRecorder<'_>),
 ) {
@@ -1510,7 +1544,8 @@ pub(crate) fn record_open_document_payloads(
         .next()
         .expect("an operation key names its format");
     let query_function = format!("{format_id}.query");
-    let query = hosted.describes_function(&query_function).then(|| {
+    let query_to_record = query.filter(|_| hosted.describes_function(&query_function));
+    let query = query_to_record.map(|query| {
         // Claimed as the WebView claims a Run (ADR-0181 decision 2): the
         // Results frame, the envelope the Host frames it with, and every
         // chunk of the Run Evidence segment, joined — once with runtime

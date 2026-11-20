@@ -15,7 +15,7 @@ pub(super) fn record() {
         "iceberg",
         &format!("test-data/{FIXTURE_NAME}"),
         ("iceberg.open.v1", session, open),
-        "",
+        None,
         None,
         |recorder| {
             // Keep the default requests beyond the section and offset

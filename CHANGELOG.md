@@ -15,6 +15,10 @@ interfaces are still experimental.
 - Add a digest-pinned stock Hadoop SIMPLE fixture for automated browsing,
   cross-block reads, Parquet parity and source-change checks.
 
+- Generate a default Browser Mock recording from a plugin's conformance
+  Driver, including its Open, retained projections, first Rows windows and
+  count Query.
+
 - Open regular SIMPLE HDFS files through the Parquet Range Channel in the
   remote development build. Add Open As, Preview and SQL, report observed
   protection and fence live reads against file changes.
