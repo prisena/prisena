@@ -1,6 +1,6 @@
 use std::{
     future::Future,
-    sync::atomic::{AtomicBool, AtomicU64, Ordering},
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 use prisena_storage_access::{
@@ -14,13 +14,29 @@ use super::*;
 
 const MAX_DRIVER_ATTEMPTS: u32 = 3;
 
+enum DirectoryReply<T> {
+    Value(T),
+    Binding(DirectoryObservation),
+}
+
+fn directory_reply<T>(error: StorageFailure) -> Result<DirectoryReply<T>, BrowserFailure> {
+    let observation = match error {
+        StorageFailure::NotFound => DirectoryObservation::AbsentInAuthorizedView,
+        StorageFailure::NotDirectory => DirectoryObservation::ReplacedByNonDirectory,
+        StorageFailure::UnsupportedSource(prisena_storage_access::UnsupportedSource::Symlink) => {
+            DirectoryObservation::RefusedPath
+        }
+        other => return Err(browser_failure(other)),
+    };
+    Ok(DirectoryReply::Binding(observation))
+}
+
 /// Per-Slice state. A server cursor and borrowed Storage Access operation stay
 /// here until finish; a later Slice always starts its own traversal.
 pub(crate) struct HdfsOperation {
     slice: OperationSlice,
     grant: HdfsGrant,
     reservations: Box<dyn RetainedOwnership>,
-    locator: RemoteLocator,
     stop: HdfsStop,
     authority: Arc<dyn OperationAuthority>,
     scheduler: Scheduler,
@@ -29,7 +45,6 @@ pub(crate) struct HdfsOperation {
     inspected: u32,
     cursor: Option<ListContinuation>,
     directory: Option<DirectoryObservation>,
-    root_identity: Option<Arc<OnceLock<NativeObjectIdentity>>>,
     last_evidence: Option<ObservationEvidence>,
     end: Option<EnumerationEndEvidence>,
     exhausted: bool,
@@ -39,8 +54,6 @@ pub(crate) struct HdfsOperation {
 impl HdfsOperation {
     pub(super) fn new(
         prepared: PreparedOperation<HdfsGrant>,
-        locator: RemoteLocator,
-        root_identity: Option<Arc<OnceLock<NativeObjectIdentity>>>,
         stop: HdfsStop,
         authority: Arc<dyn OperationAuthority>,
         scheduler: Scheduler,
@@ -50,7 +63,6 @@ impl HdfsOperation {
             slice,
             grant,
             reservations,
-            locator,
             stop,
             authority,
             scheduler,
@@ -59,7 +71,6 @@ impl HdfsOperation {
             inspected: 0,
             cursor: None,
             directory: None,
-            root_identity,
             last_evidence: None,
             end: None,
             exhausted: false,
@@ -81,14 +92,15 @@ impl HdfsOperation {
         &mut self,
         mut start: F,
         visible_entries: impl Fn(&T) -> u64 + Send,
-    ) -> Result<(T, ObservationEvidence), BrowserFailure>
+    ) -> Result<(DirectoryReply<T>, ObservationEvidence), BrowserFailure>
     where
-        F: FnMut() -> Work + Send,
+        F: FnMut(CallAdmission) -> Work + Send,
         Work: Future<Output = Result<Reply<T>, StorageError>> + Send,
         T: Send,
     {
         for attempt in 1..=MAX_DRIVER_ATTEMPTS {
             self.checkpoint()?;
+            let admission = self.stop.admit_call()?;
             let ticket = self.authority.admit_request(
                 &self.slice,
                 RequestIntent {
@@ -100,12 +112,7 @@ impl HdfsOperation {
                     reserved_input_bytes: 0,
                 },
             )?;
-            let started = AtomicBool::new(false);
-            let access = start();
-            let access = async {
-                started.store(true, Ordering::Relaxed);
-                access.await
-            };
+            let access = start(admission.clone());
             tokio::pin!(access);
             let result = tokio::select! {
                 biased;
@@ -113,7 +120,7 @@ impl HdfsOperation {
                     // A durable rebind fences publication and further calls. An
                     // admitted old call may finish on its original connection.
                     if self.stop.reason() != Some(StopReason::Rebinding)
-                        || !started.load(Ordering::Relaxed)
+                        || !admission.dispatched()
                     {
                         self.grant.storage.cancel_operation(self.grant.scope.operation);
                     }
@@ -122,11 +129,13 @@ impl HdfsOperation {
                 result = &mut access => result,
             };
             let (outcome, usage) = match result {
-                Ok(reply) => (Ok(reply.value), reply.usage),
-                Err(error) => (Err(browser_failure(error.reason)), error.usage),
+                Ok(reply) => (Ok(DirectoryReply::Value(reply.value)), reply.usage),
+                Err(error) => (directory_reply(error.reason), error.usage),
             };
             let mut cost = access_cost(usage, attempt);
-            cost.entries = outcome.as_ref().map_or(0, &visible_entries);
+            if let Ok(DirectoryReply::Value(value)) = &outcome {
+                cost.entries = visible_entries(value);
+            }
             add_cost(&mut self.cost, cost);
             let at = self.authority.clock().now();
             let publication = self
@@ -161,28 +170,22 @@ impl HdfsOperation {
         let storage = Arc::clone(&self.grant.storage);
         let request = StatRequest {
             scope: self.grant.scope,
-            locator: self.locator.clone(),
+            locator: self.grant.locator.clone(),
             kind: StatKind::Entry,
         };
-        let (stat, _) = match self
+        let (reply, _) = self
             .source_call(
-                move || {
+                move |admission| {
                     let storage = Arc::clone(&storage);
                     let request = request.clone();
-                    async move { storage.stat(request).await }
+                    async move { storage.stat_with_admission(request, Some(admission)).await }
                 },
                 |_| 0,
             )
-            .await
-        {
-            Ok(result) => result,
-            Err(reason) if reason.code == BrowserErrorCode::NotFound => {
-                return Ok(DirectoryObservation::AbsentInAuthorizedView);
-            }
-            Err(reason) if reason.code == BrowserErrorCode::UnsupportedPath => {
-                return Ok(DirectoryObservation::RefusedPath);
-            }
-            Err(reason) => return Err(reason),
+            .await?;
+        let stat = match reply {
+            DirectoryReply::Value(stat) => stat,
+            DirectoryReply::Binding(observation) => return Ok(observation),
         };
         if stat.kind != EntryKind::Directory {
             return Ok(DirectoryObservation::ReplacedByNonDirectory);
@@ -190,7 +193,7 @@ impl HdfsOperation {
         let actual = stat.hdfs.and_then(listing::identity);
         let mut binding = self.slice.directory.clone();
         if binding.expected_identity.is_none()
-            && let Some(root) = &self.root_identity
+            && let Some(root) = &self.grant.root_identity
         {
             if let Some(identity) = &actual {
                 root.get_or_init(|| identity.clone());
@@ -226,20 +229,24 @@ impl HdfsOperation {
         let storage = Arc::clone(&self.grant.storage);
         let request = ListRequest {
             scope: self.grant.scope,
-            directory: self.locator.clone(),
+            directory: self.grant.locator.clone(),
             max_entries: capacity as u32,
             continuation: self.cursor.clone(),
         };
-        let (batch, evidence) = self
+        let (reply, evidence) = self
             .source_call(
-                move || {
+                move |admission| {
                     let storage = Arc::clone(&storage);
                     let request = request.clone();
-                    async move { storage.list(request).await }
+                    async move { storage.list_with_admission(request, Some(admission)).await }
                 },
                 |batch| batch.entries.len() as u64,
             )
             .await?;
+        let batch = match reply {
+            DirectoryReply::Value(batch) => batch,
+            DirectoryReply::Binding(observation) => return Ok(DriverStep::Directory(observation)),
+        };
         self.inspected = self.inspected.saturating_add(batch.inspected_entries);
         if self.inspected > prisena_storage_access::MAX_DIRECTORY_ENTRIES {
             return Err(limited(BrowserLimitReason::Entries));

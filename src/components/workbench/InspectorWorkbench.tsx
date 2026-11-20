@@ -266,10 +266,7 @@ function InspectorWorkbenchLayout({
   const [workbenchViewport, setWorkbenchViewport] = useState(
     DEFAULT_WORKBENCH_VIEWPORT,
   );
-  const explorerPresentation = useWorkspaceExplorerPresentation(
-    workspaceRoot?.rootId ?? null,
-    workspaceRoot?.remote ? JSON.stringify([workspaceRoot.remote.connectionRevision, workspaceRoot.displayPath]) : undefined,
-  );
+  const explorerPresentation = useWorkspaceExplorerPresentation(workspaceRoot?.rootId ?? null);
   const activePane = paneMap.get(activePaneId) ?? paneMap.values().next().value
     ?? null;
   const activeSession = activePane?.activeSession ?? null;

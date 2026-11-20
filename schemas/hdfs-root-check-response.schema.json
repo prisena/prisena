@@ -132,6 +132,12 @@
     "connectionRevision": {
       "type": "string"
     },
+    "documentRevision": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
     "mountId": {
       "type": "string"
     },
@@ -143,6 +149,7 @@
     "absolutePath",
     "connectionId",
     "connectionRevision",
+    "documentRevision",
     "mountId",
     "outcome"
   ],

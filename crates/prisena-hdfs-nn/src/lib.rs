@@ -60,6 +60,7 @@ pub enum Failure {
     CredentialUnavailable,
     PermissionDenied,
     NotFound,
+    NotDirectory,
     UnsupportedSource(UnsupportedSource),
     ProtectionInsufficient,
     UnsupportedDataProtection,
@@ -98,6 +99,7 @@ impl std::fmt::Display for Failure {
                 "HDFS NameNode connection cannot be renewed while the Storage Session drains",
             ),
             Self::NotFound => formatter.write_str("HDFS entry not found"),
+            Self::NotDirectory => formatter.write_str("HDFS entry is no longer a directory"),
             Self::UnsupportedSource(family) => {
                 write!(formatter, "unsupported HDFS source ({})", family.subject())
             }

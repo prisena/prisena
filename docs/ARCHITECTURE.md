@@ -1309,8 +1309,8 @@ source bytes and wire bytes.
 
 `StorageError` carries a closed reason. A `Limit` also carries its exact
 axis. An `UnsupportedSource` carries which of the four refused file
-families was met, and a `ProtectionInsufficient` carries the negotiated
-protection (ADR-0297 items 6 and 12). Core maps the reason to the existing
+families was met. A `ProtectionInsufficient` carries the negotiated protection
+when the link was observed (ADR-0297 items 6 and 12). Core maps the reason to the existing
 `BrowserFailure` codes at the Driver. For a reading Job the Host and the SDK
 report the code and subject below through `OperationFailureV1`. The numbers
 are the proposed private Range Channel codes. A canceled Job uses the
@@ -1372,8 +1372,8 @@ the [plugin guide](PLUGINS.md#range-frame-v2)).
 one owned `NegotiatedProtection` value: the authentication method, the
 service principal, the ticket encryption type, the NameNode protection, and
 the DataNode protection and cipher. Connection Check and Session provenance
-read it, and a `ProtectionInsufficient` refusal carries it, as item 6
-requires of the layer. Neither public failure surface can show it without a
+read it, and a `ProtectionInsufficient` refusal carries any observed value.
+A pre-contact refusal leaves the observation absent. Neither public failure surface can show it without a
 change of its own. The Storage Browser wire stays unchanged (ADR-0298 item
 7), so a refused browse operation shows `TrustChanged`, whose copy speaks of
 the server's identity. A reading Job's failure has a code and a subject, and
@@ -1713,10 +1713,13 @@ another ticket under the original envelope and Slice. Once connected, any
 redial in that operation uses the same numeric NameNode peer. Clean operations
 return the connection to the session for later directory expansions.
 
-A durable Connection Revision change retires the old observation and rebinds
-the Root. An in-flight NameNode call can finish before the original deadline
-while its Storage Session drains. Old observations cannot publish against the
-rebound Root. Deletion revokes the Connection's sessions. The Check path and
+A durable Connection Revision change enters `Rebinding(AwaitingActivation)`
+and retains the Root projection for display. The next explicit browsing
+gesture activates the new Binding. An admitted NameNode attempt can finish
+before the original deadline while its Storage Session drains. Queued calls
+lose dispatch authority and old observations cannot publish against the
+rebound Root. Editing the mounted path replaces the process-local Root ID.
+Deletion revokes the Connection's sessions. The Check path and
 protection outcomes are documented in [HDFS Connections](HDFS_CONNECTIONS.md#check-and-browse-hdfs).
 
 ### Observation contract and earlier implementations
@@ -2215,8 +2218,7 @@ facts as presentation. An event-driven summary read updates the heading without
 changing the original Root binding or accepted Session authority. Document reload does
 not bypass a pending rebind. Explicit revision fences additionally call revoke;
 configuration edits do not revoke an existing Session's original AccessLease.
-The same lifecycle rule is intended for HDFS when WP-H2 enables its existing
-source gates. No HDFS credential or RPC policy is changed here.
+The SIMPLE HDFS selection uses this activation lifecycle for Connection edits.
 
 #### Implemented CR-2 seams (ADR-0239)
 

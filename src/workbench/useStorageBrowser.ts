@@ -1429,13 +1429,12 @@ export interface StorageBrowserHandle extends StorageBrowserIntents {
 export function useStorageBrowser(
   port: StorageBrowserPort | null,
   rootId: string | null,
-  sourceIdentity?: string,
 ): StorageBrowserHandle | null {
   const controller = useMemo(() => (
     port !== null && rootId !== null && BROWSER_REFERENCE.test(rootId)
       ? createStorageBrowserController({ port, rootId, windowRows: evidenceWindowRows(), firstWindowPerformance: storageBrowserFirstWindowPerformance })
       : null
-  ), [port, rootId, sourceIdentity]);
+  ), [port, rootId]);
   useEffect(() => {
     if (!controller) return;
     controller.start();

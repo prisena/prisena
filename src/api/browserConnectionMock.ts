@@ -71,6 +71,7 @@ export function browserHdfsConnectionCheck({ connectionId, connectionRevision }:
   return { connectionId, connectionRevision, outcome: sampleCheck };
 }
 
-export function browserHdfsRootCheck({ mountId, connectionRevision }: HdfsRootCheckRequest): HdfsRootCheckResponse {
-  return { mountId, connectionId: "connection.demo", absolutePath: "/data/imports", connectionRevision, outcome: sampleCheck };
+export function browserHdfsRootCheck({ mountId, connectionRevision, expectedDocumentRevision }: HdfsRootCheckRequest): HdfsRootCheckResponse {
+  return { mountId, connectionId: "connection.demo", absolutePath: "/data/imports", connectionRevision,
+    documentRevision: expectedDocumentRevision, outcome: sampleCheck };
 }

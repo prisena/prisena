@@ -14,8 +14,9 @@ use prisena_core::connection_registry::{
     ConnectionRegistryRuntime, PortableSettingsTransferResponse,
 };
 use prisena_core::hdfs_checks::{
-    HdfsConnectionCheckRequest, HdfsConnectionCheckResponse, HdfsRootCheckRequest,
-    HdfsRootCheckResponse,
+    HdfsCheckCancelRequest, HdfsCheckCancelResponse, HdfsConnectionCheckRequest,
+    HdfsConnectionCheckResponse, HdfsRootCheckRequest, HdfsRootCheckResponse,
+    OpenHdfsMountedRootRequest,
 };
 use prisena_core::host_api::{
     BrowserOpenTarget, BrowserSourceRequest, EditorWindowScreenPoint, EditorWindowTabOffset,
@@ -151,6 +152,9 @@ pub fn roots() -> Vec<Root> {
         Root::output::<HdfsConnectionCheckResponse>(),
         Root::input::<HdfsRootCheckRequest>(),
         Root::output::<HdfsRootCheckResponse>(),
+        Root::input::<HdfsCheckCancelRequest>(),
+        Root::output::<HdfsCheckCancelResponse>(),
+        Root::input::<OpenHdfsMountedRootRequest>(),
         Root::output::<PortableSettingsTransferResponse>(),
         // The Workbench State Document: the remembered layout and presentation choices.
         Root::output::<WorkbenchStateView>(),

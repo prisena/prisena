@@ -572,11 +572,16 @@ impl SelectedHostState {
                     if (source_changed
                         || next.display_name != old.display_name
                         || next.connection.display_name != old.connection.display_name)
-                        && workspace.rebind_hdfs(&root.root_id, &old, next).is_ok()
+                        && let Ok(summary) =
+                            workspace.rebind_hdfs(&root.root_id, &old, next.clone())
                         && source_changed
                         && let Some(browser) = workbench.existing_storage_browser()
                     {
-                        browser.invalidate_hdfs_root(&root.root_id);
+                        if summary.root_id == root.root_id {
+                            browser.rebind_hdfs_root(&root.root_id, &next);
+                        } else {
+                            browser.remove_root(&root.root_id);
+                        }
                     }
                 }
                 Err(_) => {
@@ -2116,15 +2121,15 @@ pub fn run() {
         .on_menu_event(|app, event| dispatch_menu(app, event.id().as_ref()))
         .on_page_load(|webview, payload| {
             if payload.event() == tauri::webview::PageLoadEvent::Started {
+                let state = webview.state::<SelectedHostState>();
+                if let Ok(workbench) = state.workbench(webview.label()) {
+                    workbench.retire_browser_document();
+                }
                 #[cfg(prisena_remote_sources)]
                 if let Some(settings) =
                     webview.try_state::<application_settings_runtime::ApplicationSettingsState>()
                 {
                     settings.hdfs_checks.retire_window(webview.label());
-                }
-                let state = webview.state::<SelectedHostState>();
-                if let Ok(workbench) = state.workbench(webview.label()) {
-                    workbench.retire_browser_document();
                 }
             }
         })
@@ -2135,6 +2140,10 @@ pub fn run() {
             editor_windows::observe_window_event(app, &directory, window.label(), event);
             crate::query_menu::observe_window_event(app, window.label(), event);
             if matches!(event, tauri::WindowEvent::Destroyed) {
+                if !editor_windows::is_editor_window_label(window.label()) {
+                    window_plugins.cancel_owner(window.label());
+                    window_host.retire_window(window.label());
+                }
                 #[cfg(prisena_remote_sources)]
                 if let Some(settings) =
                     app.try_state::<application_settings_runtime::ApplicationSettingsState>()
@@ -2143,10 +2152,6 @@ pub fn run() {
                 }
                 crate::performance_capture::retire_owner(window.label());
                 crate::performance_capture::refresh_gates();
-                if !editor_windows::is_editor_window_label(window.label()) {
-                    window_plugins.cancel_owner(window.label());
-                    window_host.retire_window(window.label());
-                }
             }
         })
         .invoke_handler(format_plugin_runtime::guard_invoke_handler(

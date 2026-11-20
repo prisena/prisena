@@ -23,7 +23,7 @@ export function ConnectionsSidebar({ visible, openingRoot, openMountedRoot }: {
   openMountedRoot(mountId: string, expectedDocumentRevision: number): Promise<void>;
 }) {
   const { t } = useI18n();
-  const { state, registry, go, refresh, submit, recover, transferSettings, transferResult } = useConnectionsRegistry(visible);
+  const { state, registry, latestDocumentRevision, go, refresh, submit, recover, transferSettings, transferResult } = useConnectionsRegistry(visible);
   const checks = useHdfsChecks();
   const { route, runtime } = state;
   const busy = state.busy || checks.pending !== null || openingRoot;
@@ -66,7 +66,8 @@ export function ConnectionsSidebar({ visible, openingRoot, openMountedRoot }: {
   } else if (connection) {
     switch (route.kind) {
       case "detail":
-        content = <ConnectionDetail connection={connection} mounts={mounts} go={go} back={backToList} busy={busy} checks={checks}
+        content = <ConnectionDetail connection={connection} mounts={mounts} documentRevision={registry.documentRevision}
+          latestDocumentRevision={latestDocumentRevision} go={go} back={backToList} busy={busy} checks={checks}
           openMount={browser ? undefined : (id) => openMountedRoot(id, registry.documentRevision)} />;
         break;
       case "access":
@@ -219,9 +220,11 @@ function ConnectionList({ connections, go }: {
   </div>;
 }
 
-function ConnectionDetail({ connection, mounts, go, back, busy, checks, openMount }: {
+function ConnectionDetail({ connection, mounts, documentRevision, latestDocumentRevision, go, back, busy, checks, openMount }: {
   connection: ConnectionProjection;
   mounts: readonly MountedRootProjection[];
+  documentRevision: number;
+  latestDocumentRevision: number;
   go(route: ConnectionsRoute): void;
   back(): void;
   busy: boolean;
@@ -258,6 +261,7 @@ function ConnectionDetail({ connection, mounts, go, back, busy, checks, openMoun
       </div>
       {pending?.kind === "connection" ? <CheckProgress checks={checks} /> : supported && checked && <HdfsCheckResult response={checked} />}
       {checks.failed?.connectionId === connectionId && checks.failed.connectionRevision === connectionRevision
+        && (checks.failed.kind === "connection" || checks.failed.expectedDocumentRevision === latestDocumentRevision)
         && <p className="connections-sidebar__notice is-error" role="alert">{t("connections.hdfs.check.failure.internal")}</p>}
       <div className="connections-sidebar__section-heading connections-sidebar__mounted-heading">
         <div><strong>{t("connections.mountedRoots")}</strong>
@@ -270,7 +274,8 @@ function ConnectionDetail({ connection, mounts, go, back, busy, checks, openMoun
         const config = mount.root.config;
         const path = "absolutePath" in config ? config.absolutePath : [config.bucket, config.prefix].filter(Boolean).join("/");
         const checked = checks.root?.mountId === mount.mountId && checks.root.connectionId === connectionId
-          && checks.root.connectionRevision === connectionRevision && checks.root.absolutePath === path ? checks.root : undefined;
+          && checks.root.connectionRevision === connectionRevision && checks.root.absolutePath === path
+          && checks.root.documentRevision === latestDocumentRevision ? checks.root : undefined;
         return <article key={mount.mountId} className="connections-sidebar__mount">
           <header><div><strong title={mount.displayName}>{mount.displayName}</strong><code title={path}>{path}</code></div></header>
           <div className="connections-sidebar__actions">
@@ -279,7 +284,8 @@ function ConnectionDetail({ connection, mounts, go, back, busy, checks, openMoun
                 aria-label={t("connections.hdfs.openPathNamed", { name: mount.displayName })}
                 onClick={() => void openMount?.(mount.mountId)}>{t("connections.openHere")}</button>
               <button type="button" disabled={busy} aria-label={t("connections.hdfs.checkPathNamed", { name: mount.displayName })}
-                onClick={() => void checks.run({ kind: "root", connectionId, connectionRevision, mountId: mount.mountId, absolutePath: path })}>{t("connections.checkRoot")}</button>
+                onClick={() => void checks.run({ kind: "root", connectionId, connectionRevision, mountId: mount.mountId,
+                  absolutePath: path, expectedDocumentRevision: documentRevision })}>{t("connections.checkRoot")}</button>
             </>}
             {supported && <button type="button" disabled={busy} aria-label={t("connections.editMountNamed", { name: mount.displayName })}
               onClick={() => go({ kind: "mount", connectionId, mountId: mount.mountId })}>{t("connections.edit")}</button>}

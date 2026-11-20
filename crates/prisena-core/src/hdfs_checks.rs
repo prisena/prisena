@@ -26,9 +26,33 @@ pub struct HdfsRootCheckRequest {
     #[schemars(length(min = 1, max = 128))]
     pub mount_id: String,
     #[schemars(length(min = 1, max = 128))]
+    pub connection_id: String,
+    #[schemars(length(min = 1, max = 128))]
     pub connection_revision: String,
     #[schemars(length(min = 1, max = 4096))]
     pub absolute_path: String,
+    pub expected_document_revision: u64,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OpenHdfsMountedRootRequest {
+    #[schemars(length(min = 1, max = 128))]
+    pub mount_id: String,
+    pub expected_document_revision: u64,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HdfsCheckCancelRequest {
+    #[schemars(regex = "crate::host_api::WIRE_ID_PATTERN")]
+    pub check_id: String,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HdfsCheckCancelResponse {
+    pub canceled: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -46,6 +70,7 @@ pub struct HdfsRootCheckResponse {
     pub connection_id: String,
     pub connection_revision: String,
     pub absolute_path: String,
+    pub document_revision: u64,
     pub outcome: HdfsCheckOutcome,
 }
 
@@ -80,7 +105,7 @@ impl HdfsCheckOutcome {
         match error {
             StorageFailure::ProtectionInsufficient(protection) => Self::Refused {
                 reason: HdfsCheckFailure::ProtectionInsufficient,
-                protection: Some(protection.into()),
+                protection: protection.map(HdfsProtectionFacts::from),
             },
             other => Self::refused(match other {
                 StorageFailure::Canceled => HdfsCheckFailure::Canceled,
@@ -94,6 +119,7 @@ impl HdfsCheckOutcome {
                     method_mismatch: false,
                 } => HdfsCheckFailure::Unauthorized,
                 StorageFailure::NotFound => HdfsCheckFailure::NotFound,
+                StorageFailure::NotDirectory => HdfsCheckFailure::NotDirectory,
                 StorageFailure::Limit(LimitAxis::SignInAttempts) | StorageFailure::Throttled => {
                     HdfsCheckFailure::CheckRateLimit
                 }

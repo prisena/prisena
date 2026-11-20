@@ -254,14 +254,14 @@ async fn host_fences_fail_every_read_then_join_and_close() {
             method_mismatch: true,
         },
         StorageFailure::UnsupportedSource(UnsupportedSource::EncryptionZone),
-        StorageFailure::ProtectionInsufficient(NegotiatedProtection {
+        StorageFailure::ProtectionInsufficient(Some(NegotiatedProtection {
             authentication: AuthenticationMethod::Simple,
             service_principal: None,
             ticket_encryption_type: None,
             name_node: Protection::None,
             data_node: Some(Protection::None),
             data_node_cipher: None,
-        }),
+        })),
     ] {
         let mut fixture = Fixture::new(OPEN_ENVELOPE, None, true, 1024);
         let first = fixture.send(1, 0, 4).await;

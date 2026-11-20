@@ -5,10 +5,12 @@ import type {
   ConnectionMutationResponse,
   ConnectionRegistryRuntime,
   ConnectionRegistrySnapshot,
+  HdfsCheckCancelRequest,
   HdfsConnectionCheckRequest,
   HdfsConnectionCheckResponse,
   HdfsRootCheckRequest,
   HdfsRootCheckResponse,
+  OpenHdfsMountedRootRequest,
   PortableSettingsTransferResponse,
   WorkspaceRootSummary,
 } from "../generated/wire/types";
@@ -16,6 +18,7 @@ import {
   validateConnectionMutationResponse,
   validateConnectionRegistryChanged,
   validateConnectionRegistryRuntime,
+  validateHdfsCheckCancelResponse,
   validateHdfsConnectionCheckResponse,
   validateHdfsRootCheckResponse,
   validatePortableSettingsTransferResponse,
@@ -79,7 +82,8 @@ export async function transferConnectionSettings(transfer: "export" | "import", 
 }
 
 export async function openHdfsMountedRoot(mountId: string, expectedDocumentRevision: number): Promise<WorkspaceRootSummary> {
-  const root = decodeWorkspaceRoot(await invoke<unknown>("open_hdfs_mounted_root", { mountId, expectedDocumentRevision }));
+  const request = { mountId, expectedDocumentRevision } satisfies OpenHdfsMountedRootRequest;
+  const root = decodeWorkspaceRoot(await invoke<unknown>("open_hdfs_mounted_root", { request }));
   if (root.remote?.mountId !== mountId) {
     throw new WireValidationError("Workspace Root", "does not echo the mounted path");
   }
@@ -98,13 +102,14 @@ export async function checkHdfsConnection(request: HdfsConnectionCheckRequest): 
   });
 }
 
-export async function checkHdfsRoot(request: HdfsRootCheckRequest, connectionId: string): Promise<HdfsRootCheckResponse> {
+export async function checkHdfsRoot(request: HdfsRootCheckRequest): Promise<HdfsRootCheckResponse> {
   const raw = isTauri() ? await invoke<unknown>("check_hdfs_mounted_root", { request })
     : (await import("./browserConnectionMock")).browserHdfsRootCheck(request);
   return validateWire(raw, validateHdfsRootCheckResponse, "HDFS Path Check", {
     check(value) {
-      if (value.mountId !== request.mountId || value.connectionId !== connectionId
-        || value.connectionRevision !== request.connectionRevision || value.absolutePath !== request.absolutePath) {
+      if (value.mountId !== request.mountId || value.connectionId !== request.connectionId
+        || value.connectionRevision !== request.connectionRevision || value.absolutePath !== request.absolutePath
+        || value.documentRevision !== request.expectedDocumentRevision) {
         throw new WireValidationError("HDFS Path Check", "does not echo the request");
       }
     },
@@ -113,9 +118,9 @@ export async function checkHdfsRoot(request: HdfsRootCheckRequest, connectionId:
 
 export async function cancelHdfsCheck(checkId: string): Promise<boolean> {
   if (!isTauri()) return false;
-  const canceled = await invoke<unknown>("cancel_hdfs_check", { checkId });
-  if (typeof canceled !== "boolean") throw new WireValidationError("HDFS Check cancellation", "expected a boolean");
-  return canceled;
+  const request = { checkId } satisfies HdfsCheckCancelRequest;
+  const raw = await invoke<unknown>("cancel_hdfs_check", { request });
+  return validateWire(raw, validateHdfsCheckCancelResponse, "HDFS Check cancellation").canceled;
 }
 
 function checkSnapshot(registry: ConnectionRegistrySnapshot): void {

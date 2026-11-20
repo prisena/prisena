@@ -249,7 +249,12 @@ impl SelectedWorkspaceRegistry {
         if !current.same_source(previous) || current.mount_id != next.mount_id {
             return Err(selected_hdfs_error("workspace-root"));
         }
-        let summary = next.summary(root_id.to_owned());
+        let replacement_id = if current.path == next.path {
+            root_id.to_owned()
+        } else {
+            next_root_id()?
+        };
+        let summary = next.summary(replacement_id);
         root.summary = summary.clone();
         root.source = SelectedRootSource::Hdfs(Arc::new(next));
         Ok(summary)

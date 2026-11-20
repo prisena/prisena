@@ -54,7 +54,7 @@ impl HdfsBackend {
             .map_err(storage_failure)?;
         let observed = simple_protection(false);
         if self.minimum_protection != MinimumProtectionV2::FollowCluster {
-            return Err(StorageFailure::ProtectionInsufficient(observed));
+            return Err(StorageFailure::ProtectionInsufficient(Some(observed)));
         }
         io.observe_protection(observed.clone());
         Ok(observed)
@@ -498,15 +498,15 @@ fn storage_failure(error: Failure) -> StorageFailure {
             method_mismatch: false,
         },
         Failure::NotFound => StorageFailure::NotFound,
+        Failure::NotDirectory => StorageFailure::NotDirectory,
         Failure::UnsupportedSource(family) => StorageFailure::UnsupportedSource(match family {
             HdfsUnsupported::ErasureCoded => UnsupportedSource::ErasureCoded,
             HdfsUnsupported::EncryptionZone => UnsupportedSource::EncryptionZone,
             HdfsUnsupported::Symlink => UnsupportedSource::Symlink,
             HdfsUnsupported::UnderConstruction => UnsupportedSource::UnderConstruction,
         }),
-        Failure::ProtectionInsufficient | Failure::UnsupportedConfiguration => {
-            StorageFailure::UnsupportedConfiguration
-        }
+        Failure::ProtectionInsufficient => StorageFailure::ProtectionInsufficient(None),
+        Failure::UnsupportedConfiguration => StorageFailure::UnsupportedConfiguration,
         Failure::UnsupportedDataProtection => StorageFailure::UnsupportedDataProtection,
         Failure::Limit(axis) => StorageFailure::Limit(match axis {
             LimitReason::LogicalRequests => LimitAxis::LogicalRequests,

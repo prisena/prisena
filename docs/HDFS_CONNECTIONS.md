@@ -23,19 +23,22 @@ the old session to drain. Each Connection allows four Check sign-ins in a
 rolling 60-second window.
 
 **Check Path** verifies the saved directory and reads one listing response
-under the listing envelope. **Open in This Window** replaces the window's
-Explorer Root with the mounted directory. Expand its subdirectories and
-refresh directories explicitly. Explorer shows NameNode-reported coverage and
+under the listing envelope. Its result applies to that settings revision.
+**Open in This Window** replaces the window's Explorer Root with the mounted
+directory. Use **Connect** to list it, then expand and refresh directories
+explicitly. Explorer shows NameNode-reported coverage and
 limits each traversal to 10,000 inspected and 5,000 visible entries. A minimum
 protection refusal pauses browsing with `TrustChanged`. A NameNode that requires
 Kerberos pauses browsing with `Unauthorized`. HDFS file opening is tracked in
 [#1089](https://github.com/prisena/prisena/issues/1089).
 
-An access edit durably saves a new Connection Revision and rebinds the active
-Root. A NameNode call already in flight can finish on the old session under its
-original deadline. Subsequent directory work uses the new Revision. Forgetting
-the active mounted path removes it from Explorer. Deleting a Connection
-revokes its sessions, including earlier revisions that are draining.
+An access edit durably saves a new Connection Revision. Explorer retains the
+old rows until a browsing gesture binds the Root to the new Revision. A
+NameNode call already in flight can finish on the old session under its
+original deadline. Editing a mounted path assigns its directory a new Root ID
+and keeps the saved Mount ID. Forgetting the active mounted path removes it
+from Explorer. Deleting a Connection revokes its sessions, including earlier
+revisions that are draining.
 
 ## Configuration and durable identity
 

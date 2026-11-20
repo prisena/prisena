@@ -12,8 +12,8 @@ use std::{
 
 use prisena_hdfs_contract::{HdfsAbsolutePath, HdfsConnectionConfigV2};
 use prisena_storage_access::{
-    LIST_DIRECTORY_ENVELOPE, LimitAxis, RemoteLocator, RequestScope, StorageAccess, StorageFailure,
-    StorageSessionKey, hdfs::HdfsBackend,
+    CallAdmission, LIST_DIRECTORY_ENVELOPE, LimitAxis, RemoteLocator, RequestScope, StorageAccess,
+    StorageFailure, StorageSessionKey, hdfs::HdfsBackend,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -42,10 +42,14 @@ pub(crate) struct HdfsRootSpec {
 
 pub(crate) struct HdfsDriver {
     storage: Arc<StorageAccess>,
-    configuration: Arc<HdfsConnectionConfigV2>,
-    root: HdfsRootSpec,
+    mount: Mutex<HdfsMount>,
     scheduler: Scheduler,
     clock: Arc<dyn BrowserClock>,
+}
+
+struct HdfsMount {
+    root: HdfsRootSpec,
+    configuration: Arc<HdfsConnectionConfigV2>,
     root_identity: Arc<OnceLock<NativeObjectIdentity>>,
 }
 
@@ -59,32 +63,28 @@ impl HdfsDriver {
     ) -> Self {
         Self {
             storage,
-            configuration,
-            root,
+            mount: Mutex::new(HdfsMount {
+                root,
+                configuration,
+                root_identity: Arc::default(),
+            }),
             scheduler,
             clock,
-            root_identity: Arc::default(),
         }
     }
 
-    fn directory_path(
-        &self,
-        directory: &DirectoryBinding,
-    ) -> Result<HdfsAbsolutePath, BrowserFailure> {
-        if directory.owner != self.root.owner
-            || directory.root != self.root.root
-            || directory.mount_epoch != self.root.mount_epoch
-        {
-            return Err(failure(BrowserErrorCode::Revoked));
-        }
-        let encoded = std::str::from_utf8(&directory.locator)
-            .map_err(|_| failure(BrowserErrorCode::UnsupportedPath))?;
-        let path = HdfsAbsolutePath::new(encoded)
-            .map_err(|_| failure(BrowserErrorCode::UnsupportedPath))?;
-        if !self.root.path.contains(&path) {
-            return Err(failure(BrowserErrorCode::UnsupportedPath));
-        }
-        Ok(path)
+    pub(crate) fn rebind(&self, configuration: Arc<HdfsConnectionConfigV2>, root: HdfsRootSpec) {
+        *self.mount() = HdfsMount {
+            root,
+            configuration,
+            root_identity: Arc::default(),
+        };
+    }
+
+    fn mount(&self) -> std::sync::MutexGuard<'_, HdfsMount> {
+        self.mount
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn prepare_scope(
@@ -93,18 +93,20 @@ impl HdfsDriver {
         started_at: Tick,
         deadline: Instant,
     ) -> Result<HdfsGrant, BrowserFailure> {
-        if request.binding.as_ref() != Some(&self.root.binding)
+        let mount = self.mount();
+        if request.binding.as_ref() != Some(&mount.root.binding)
             || request.scope != NativeScope::Directory
             || request.acquisition != BrowserLeaseAcquisition::NoCredential
             || request.completion_rule != CompletionRule::HdfsGenerationClamped
         {
             return Err(failure(BrowserErrorCode::Revoked));
         }
-        self.directory_path(&request.directory)?;
-        let backend = HdfsBackend::new(&self.configuration).map_err(browser_failure)?;
+        let path = mount.root.directory_path(&request.directory)?;
+        let locator = remote_locator(&path)?;
+        let backend = HdfsBackend::new(&mount.configuration).map_err(browser_failure)?;
         let session = self
             .storage
-            .session(storage_key(&self.root.binding), || backend)
+            .session(storage_key(&mount.root.binding), || backend)
             .map_err(|error| browser_failure(error.reason))?;
         let operation = self
             .storage
@@ -114,7 +116,31 @@ impl HdfsDriver {
             storage: Arc::clone(&self.storage),
             scope: RequestScope { session, operation },
             started_at,
+            locator,
+            root_identity: (path == mount.root.path).then(|| Arc::clone(&mount.root_identity)),
         })
+    }
+}
+
+impl HdfsRootSpec {
+    fn directory_path(
+        &self,
+        directory: &DirectoryBinding,
+    ) -> Result<HdfsAbsolutePath, BrowserFailure> {
+        if directory.owner != self.owner
+            || directory.root != self.root
+            || directory.mount_epoch != self.mount_epoch
+        {
+            return Err(failure(BrowserErrorCode::Revoked));
+        }
+        let encoded = std::str::from_utf8(&directory.locator)
+            .map_err(|_| failure(BrowserErrorCode::UnsupportedPath))?;
+        let path = HdfsAbsolutePath::new(encoded)
+            .map_err(|_| failure(BrowserErrorCode::UnsupportedPath))?;
+        if !self.path.contains(&path) {
+            return Err(failure(BrowserErrorCode::UnsupportedPath));
+        }
+        Ok(path)
     }
 }
 
@@ -129,12 +155,13 @@ impl NamespaceDriver for HdfsDriver {
         parent: &DirectoryBinding,
         entry: &NativeEntry,
     ) -> Result<BoundedLocator, BrowserFailure> {
-        self.directory_path(parent)?;
+        self.mount().root.directory_path(parent)?;
         path_child_locator(parent, entry, LOCATOR_LIMITS)
     }
 
     fn source_traits(&self, directory: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
-        self.directory_path(directory)?;
+        let mount = self.mount();
+        mount.root.directory_path(directory)?;
         fn capability<T>(value: T) -> Capability<T> {
             Capability {
                 value: Some(value),
@@ -150,7 +177,7 @@ impl NamespaceDriver for HdfsDriver {
         let traits = SourceTraits {
             epoch: CapabilityEpoch(1),
             endpoint: EndpointKind::Hdfs,
-            binding: Some(self.root.binding.clone()),
+            binding: Some(mount.root.binding.clone()),
             enumeration: capability(EnumerationMode::NameStartAfter),
             comparator: capability(BrowserComparator::JavaSignedBytes),
             continuation: capability(CrossOperationContinuation::RestartOnly),
@@ -186,7 +213,7 @@ impl NamespaceDriver for HdfsDriver {
     fn new_stop_handle(&self, operation: OperationId) -> HdfsStop {
         HdfsStop {
             operation,
-            reason: Arc::default(),
+            state: Arc::default(),
             canceled: CancellationToken::new(),
         }
     }
@@ -256,19 +283,8 @@ impl NamespaceDriver for HdfsDriver {
         if self.clock.now() >= prepared.slice.deadline {
             return Err(prepared.reject(failure(BrowserErrorCode::OperationExpired)));
         }
-        let path = match self.directory_path(&prepared.slice.directory) {
-            Ok(path) => path,
-            Err(reason) => return Err(prepared.reject(reason)),
-        };
-        let is_root = path == self.root.path;
-        let locator = match remote_locator(&path) {
-            Ok(locator) => locator,
-            Err(reason) => return Err(prepared.reject(reason)),
-        };
         Ok(HdfsOperation::new(
             prepared,
-            locator,
-            is_root.then(|| Arc::clone(&self.root_identity)),
             stop,
             authority,
             self.scheduler.clone(),
@@ -280,6 +296,8 @@ pub(crate) struct HdfsGrant {
     storage: Arc<StorageAccess>,
     scope: RequestScope,
     started_at: Tick,
+    locator: RemoteLocator,
+    root_identity: Option<Arc<OnceLock<NativeObjectIdentity>>>,
 }
 
 impl Drop for HdfsGrant {
@@ -291,27 +309,48 @@ impl Drop for HdfsGrant {
 #[derive(Clone)]
 pub(crate) struct HdfsStop {
     operation: OperationId,
-    reason: Arc<Mutex<Option<StopReason>>>,
+    state: Arc<Mutex<HdfsStopState>>,
     canceled: CancellationToken,
+}
+
+#[derive(Default)]
+struct HdfsStopState {
+    reason: Option<StopReason>,
+    admission: Option<CallAdmission>,
+}
+
+impl HdfsStop {
+    fn state(&self) -> std::sync::MutexGuard<'_, HdfsStopState> {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn admit_call(&self) -> Result<CallAdmission, BrowserFailure> {
+        let mut state = self.state();
+        if state.reason.is_some() {
+            return Err(failure(BrowserErrorCode::Cancelled));
+        }
+        let admission = CallAdmission::default();
+        state.admission = Some(admission.clone());
+        Ok(admission)
+    }
 }
 
 impl StopHandle for HdfsStop {
     fn request_stop(&self, reason: StopReason) {
-        let mut current = self
-            .reason
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if current.is_none() || reason == StopReason::Revoked {
-            *current = Some(reason);
+        let mut state = self.state();
+        if state.reason.is_none() || reason == StopReason::Revoked {
+            state.reason = Some(reason);
+        }
+        if let Some(admission) = &state.admission {
+            admission.withdraw_before_dispatch();
         }
         self.canceled.cancel();
     }
 
     fn reason(&self) -> Option<StopReason> {
-        *self
-            .reason
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.state().reason
     }
 }
 
@@ -338,7 +377,9 @@ pub(crate) fn browser_failure(error: StorageFailure) -> BrowserFailure {
         StorageFailure::Canceled => failure(Code::Cancelled),
         StorageFailure::Deadline => failure(Code::OperationExpired),
         StorageFailure::EndpointUnavailable => failure(Code::EndpointUnavailable),
-        StorageFailure::SourceChanged => failure(Code::ContinuationInvalid),
+        StorageFailure::SourceChanged | StorageFailure::NotDirectory => {
+            failure(Code::ContinuationInvalid)
+        }
         StorageFailure::Limit(axis) => limited(match axis {
             LimitAxis::RangeLength | LimitAxis::SourceBytes | LimitAxis::WireBytes => {
                 BrowserLimitReason::Bytes

@@ -382,6 +382,7 @@ impl ApplicationBrowser {
     }
 
     fn remove_inner(state: &mut State) {
+        state.preparation_version = state.preparation_version.saturating_add(1);
         if let (Some(engine), Some(root)) = (&mut state.engine, &state.root) {
             with_engine!(
                 engine,
@@ -389,11 +390,6 @@ impl ApplicationBrowser {
                 browser.remove_root(state.owner.window, root)
             );
         }
-        Self::clear_inner(state);
-    }
-
-    fn clear_inner(state: &mut State) {
-        state.preparation_version = state.preparation_version.saturating_add(1);
         // Core Drop transfers unjoined tasks and their payments to its reaper.
         state.engine = None;
         state.engine_version = None;

@@ -196,6 +196,20 @@ impl BrowserFixture {
     }
 
     async fn settle(&mut self, observation: &mut Observation) -> BrowserViewStatus {
+        self.receive_until(observation, |status| {
+            matches!(
+                status.coverage.traversal,
+                BrowserTraversal::CompletedTraversal { .. }
+            ) || matches!(status.freshness.state, BrowserFreshnessState::Paused { .. })
+        })
+        .await
+    }
+
+    async fn receive_until(
+        &mut self,
+        observation: &mut Observation,
+        accepted: impl Fn(&BrowserViewStatus) -> bool,
+    ) -> BrowserViewStatus {
         tokio::time::timeout(Duration::from_secs(8), async {
             loop {
                 let event = observation.events.recv().await.expect("observation ended");
@@ -236,11 +250,7 @@ impl BrowserFixture {
                         None,
                     );
                 }
-                if matches!(
-                    status.coverage.traversal,
-                    BrowserTraversal::CompletedTraversal { .. }
-                ) || matches!(status.freshness.state, BrowserFreshnessState::Paused { .. })
-                {
+                if accepted(&status) {
                     return status;
                 }
             }
@@ -249,18 +259,17 @@ impl BrowserFixture {
         .expect("the HDFS observation did not settle")
     }
 
-    async fn rebind(&self, previous: &HdfsWorkspaceMount, replacement: HdfsWorkspaceMount) {
+    fn rebind(&self, previous: &HdfsWorkspaceMount, replacement: HdfsWorkspaceMount) {
         let root = self
             .workbench
             .workspace()
-            .rebind_hdfs(&self.root, previous, replacement)
+            .rebind_hdfs(&self.root, previous, replacement.clone())
             .unwrap();
         assert_eq!(root.root_id, self.root);
-        self.browser.invalidate_hdfs_root(&self.root);
+        self.browser.rebind_hdfs_root(&self.root, &replacement);
         self.process
             .drain_remote_storage_session(&previous.connection.key)
             .unwrap();
-        self.prepare().await;
     }
 }
 
@@ -375,6 +384,12 @@ async fn hdfs_browser_reuses_sessions_and_preserves_the_original_call_on_rebind(
         BrowserErrorCode::PermissionDenied,
     );
     fixture.release(denied);
+    let mut replaced = fixture.observe(root.child("replaced"));
+    refused(
+        fixture.settle(&mut replaced).await,
+        BrowserErrorCode::ContinuationInvalid,
+    );
+    fixture.release(replaced);
     let held = fixture.observe(root.child("hold"));
     let requested = server
         .wait_for(|event| {
@@ -405,7 +420,23 @@ async fn hdfs_browser_reuses_sessions_and_preserves_the_original_call_on_rebind(
         "reader-edited",
         MinimumProtectionV2::FollowCluster,
     );
-    fixture.rebind(&initial, edited.clone()).await;
+    fixture.rebind(&initial, edited.clone());
+    fixture
+        .receive_until(&mut root, |status| {
+            matches!(
+                status.root,
+                BrowserRootState::Rebinding {
+                    phase: BrowserRebindingPhase::AwaitingActivation
+                }
+            )
+        })
+        .await;
+    assert!(
+        root.entries
+            .iter()
+            .any(|entry| entry.name.display == "dir-20")
+    );
+    fixture.release(root);
     let mut root = fixture.observe(json!({ "kind": "root" }));
     completed(fixture.settle(&mut root).await);
     server
@@ -436,13 +467,20 @@ async fn hdfs_browser_reuses_sessions_and_preserves_the_original_call_on_rebind(
         "reader-edited",
         MinimumProtectionV2::PrivacyRequired,
     );
-    fixture.rebind(&edited, private.clone()).await;
+    fixture.rebind(&edited, private.clone());
     assert!(
         matches!(private.connection.check_candidate(&fixture.process).await,
         Err(HdfsCheckOutcome::Refused { reason: HdfsCheckFailure::ProtectionInsufficient,
             protection: Some(protection) }) if matches!(protection.name_node, HdfsLinkProtection::None))
     );
     let connections = server.connections();
+    assert!(matches!(
+        private.check_root(&fixture.process).await,
+        HdfsCheckOutcome::Refused {
+            reason: HdfsCheckFailure::ProtectionInsufficient,
+            protection: None,
+        }
+    ));
     let mut root = fixture.observe(json!({ "kind": "root" }));
     refused(
         fixture.settle(&mut root).await,
@@ -460,11 +498,37 @@ async fn hdfs_browser_reuses_sessions_and_preserves_the_original_call_on_rebind(
         "mismatch",
         MinimumProtectionV2::FollowCluster,
     );
-    fixture.rebind(&private, mismatch).await;
+    fixture.rebind(&private, mismatch);
     let mut root = fixture.observe(json!({ "kind": "root" }));
     refused(
         fixture.settle(&mut root).await,
         BrowserErrorCode::Unauthorized,
     );
     fixture.browser.close();
+}
+
+#[test]
+fn path_edits_replace_root_identity_even_when_the_path_returns() {
+    let registry = crate::workspace_root::SelectedWorkspaceRegistry::default();
+    let first = mount(
+        8020,
+        "revision-1",
+        "reader",
+        MinimumProtectionV2::FollowCluster,
+    );
+    let original = registry.bind_hdfs(first.clone()).unwrap();
+    let mut edited = first.clone();
+    edited.path = HdfsAbsolutePath::new("/browse/dir-01").unwrap();
+    let destination = registry
+        .rebind_hdfs(&original.root_id, &first, edited.clone())
+        .unwrap();
+    let returned = registry
+        .rebind_hdfs(&destination.root_id, &edited, first)
+        .unwrap();
+    assert_ne!(destination.root_id, original.root_id);
+    assert_ne!(returned.root_id, original.root_id);
+    assert_eq!(
+        returned.remote.unwrap().mount_id,
+        destination.remote.unwrap().mount_id
+    );
 }

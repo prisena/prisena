@@ -69,7 +69,7 @@ impl StorageAccess {
             operation: id,
         })?;
         let reply = self
-            .dispatch(operation, move |operation, io| async move {
+            .dispatch(operation, None, move |operation, io| async move {
                 execute_call(&io, async {
                     let _sign_in = io.sign_in().await?;
                     operation.session.backend.check(io.clone()).await

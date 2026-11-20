@@ -12,6 +12,17 @@ use crate::{
 mod tests;
 
 impl ApplicationBrowser {
+    /// A final native owner check and its short publication must share a lock
+    /// with document replacement and Window retirement.
+    pub fn with_current_document<T>(
+        &self,
+        document: &BrowserDocument,
+        publish: impl FnOnce() -> T,
+    ) -> Option<T> {
+        let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        current(&state, document).ok().map(|()| publish())
+    }
+
     pub async fn prepare_hdfs_source(
         self: &Arc<Self>,
         workbench: Arc<crate::Workbench>,
@@ -42,7 +53,13 @@ impl ApplicationBrowser {
         {
             Ok(())
         } else {
-            self.invalidate_hdfs_root(&root_id);
+            let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            if state.engine_version == Some(version)
+                && state.root.as_ref().is_some_and(|root| root.0 == root_id)
+            {
+                Self::remove_inner(&mut state);
+                self.wake.notify_one();
+            }
             Err(BrowserCommandRefusal::StaleDirectoryBinding)
         }
     }
@@ -56,26 +73,14 @@ impl ApplicationBrowser {
         version: u64,
     ) -> Result<(), BrowserCommandRefusal> {
         self.source_current(document, root)?;
-        let mount = MountAuthorityEpoch(next_id().map_err(refusal)?);
         let root_id = BrowserRootId(root.to_owned());
-        let key = &source.connection.key;
-        let binding = BindingRevision {
-            connection: key.connection_id.clone(),
-            revision: key.connection_revision.clone(),
-            binding: key.credential_binding.clone(),
-            endpoint: source.connection.endpoint(),
-            trust_epoch: key.trust_epoch,
-        };
+        let (spec, registered) = hdfs_registration(document, root_id.clone(), source)?;
+        let mount = spec.mount_epoch;
+        let binding = spec.binding.clone();
         let driver = Arc::new(HdfsDriver::new(
             storage,
             Arc::clone(&source.connection.configuration),
-            HdfsRootSpec {
-                owner: document.0.clone(),
-                root: root_id.clone(),
-                mount_epoch: mount,
-                binding: binding.clone(),
-                path: source.path.clone(),
-            },
+            spec,
             self.runtime.scheduler.clone(),
             self.runtime.clock.clone(),
         ));
@@ -92,9 +97,6 @@ impl ApplicationBrowser {
         browser
             .register_owner(document.0.clone())
             .map_err(refusal)?;
-        let mut registered = registration(document, root_id.clone(), mount, Some(binding.clone()));
-        registered.locator = source.path.as_str().as_bytes().to_vec();
-        registered.acquisition = BrowserLeaseAcquisition::NoCredential;
         browser.register_root(registered).map_err(refusal)?;
         let mut state = self
             .state
@@ -114,27 +116,70 @@ impl ApplicationBrowser {
         Ok(())
     }
 
-    /// Durable rebind invalidates the old observation engine. The Mount keeps
-    /// its Window Root identity for the next explicit gesture.
-    pub fn invalidate_hdfs_root(&self, root: &str) {
+    /// An access edit preserves the Root's display and fences its old leases.
+    /// Only an explicit gesture can start work under the new Binding.
+    pub fn rebind_hdfs_root(&self, root: &str, source: &HdfsWorkspaceMount) {
         let mut state = self
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if state
-            .root
-            .as_ref()
-            .is_some_and(|selected| selected.0 == root)
+        if !state.live
+            || state
+                .root
+                .as_ref()
+                .is_none_or(|selected| selected.0 != root)
         {
-            let window = state.owner.window;
-            let root = BrowserRootId(root.to_owned());
-            if let Some(Engine::Hdfs(browser)) = &mut state.engine {
-                browser.remove_root_for(window, &root, StopReason::Rebinding);
-            }
-            Self::clear_inner(&mut state);
-            state.root = Some(root);
-            drop(state);
-            self.wake.notify_one();
+            return;
         }
+        let document = BrowserDocument(state.owner.clone());
+        let root = BrowserRootId(root.to_owned());
+        if let Ok((spec, registered)) = hdfs_registration(&document, root.clone(), source)
+            && let Some(Engine::Hdfs(browser)) = &mut state.engine
+            && browser.rebind_root(registered).is_ok()
+        {
+            let mount = spec.mount_epoch;
+            let binding = spec.binding.clone();
+            browser
+                .driver()
+                .driver
+                .rebind(Arc::clone(&source.connection.configuration), spec);
+            state.mount = mount;
+            state.binding = Some(binding);
+            state.preparation_version = state.preparation_version.saturating_add(1);
+            state.engine_version = Some(state.preparation_version);
+        } else {
+            Self::remove_inner(&mut state);
+            state.root = Some(root);
+        }
+        drop(state);
+        self.wake.notify_one();
     }
+}
+
+fn hdfs_registration(
+    document: &BrowserDocument,
+    root: BrowserRootId,
+    source: &HdfsWorkspaceMount,
+) -> Result<(HdfsRootSpec, RootRegistration), BrowserCommandRefusal> {
+    let mount_epoch = MountAuthorityEpoch(next_id().map_err(refusal)?);
+    let key = &source.connection.key;
+    let binding = BindingRevision {
+        connection: key.connection_id.clone(),
+        revision: key.connection_revision.clone(),
+        binding: key.credential_binding.clone(),
+        endpoint: source.connection.endpoint(),
+        trust_epoch: key.trust_epoch,
+    };
+    let mut registration = registration(document, root.clone(), mount_epoch, Some(binding.clone()));
+    registration.locator = source.path.as_str().as_bytes().to_vec();
+    registration.acquisition = BrowserLeaseAcquisition::NoCredential;
+    registration.activated = false;
+    let spec = HdfsRootSpec {
+        owner: document.0.clone(),
+        root,
+        mount_epoch,
+        binding,
+        path: source.path.clone(),
+    };
+    Ok((spec, registration))
 }

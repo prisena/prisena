@@ -2092,6 +2092,8 @@ export interface WireRoots {
     readonly FormatJobResultEnvelope: FormatJobResultEnvelope;
     readonly FormatJobResultRequest: FormatJobResultRequest;
     readonly FormatQueryRequest: FormatQueryRequest;
+    readonly HdfsCheckCancelRequest: HdfsCheckCancelRequest;
+    readonly HdfsCheckCancelResponse: HdfsCheckCancelResponse;
     readonly HdfsConnectionCheckRequest: HdfsConnectionCheckRequest;
     readonly HdfsConnectionCheckResponse: HdfsConnectionCheckResponse;
     readonly HdfsRootCheckRequest: HdfsRootCheckRequest;
@@ -2106,6 +2108,7 @@ export interface WireRoots {
     readonly NewPluginOperationKind: NewPluginOperationKind;
     readonly NewPluginOperationSelection: NewPluginOperationSelection;
     readonly OpenDocumentResultV1: OpenDocumentResultV1;
+    readonly OpenHdfsMountedRootRequest: OpenHdfsMountedRootRequest;
     readonly PaimonOpenRequest: PaimonOpenRequest;
     readonly PaimonPageRequest: PaimonPageRequest;
     readonly PaimonPreviewRequest: PaimonPreviewRequest;
@@ -3627,6 +3630,12 @@ export interface GenerationWorkerBindingV1 {
     readonly processEpoch: string;
     readonly workerGroupId: string;
 }
+export interface HdfsCheckCancelRequest {
+    readonly checkId: string;
+}
+export interface HdfsCheckCancelResponse {
+    readonly canceled: boolean;
+}
 export interface HdfsConnectionCheckRequest {
     readonly checkId: string;
     readonly connectionId: string;
@@ -3700,13 +3709,16 @@ export interface HdfsProtectionFacts {
 export interface HdfsRootCheckRequest {
     readonly absolutePath: string;
     readonly checkId: string;
+    readonly connectionId: string;
     readonly connectionRevision: string;
+    readonly expectedDocumentRevision: number;
     readonly mountId: string;
 }
 export interface HdfsRootCheckResponse {
     readonly absolutePath: string;
     readonly connectionId: string;
     readonly connectionRevision: string;
+    readonly documentRevision: number;
     readonly mountId: string;
     readonly outcome: HdfsCheckOutcome;
 }
@@ -3917,6 +3929,10 @@ export interface OpenDocumentResultV1 {
      * [`OPEN_DOCUMENT_SCHEMA_V1`].
      */
     readonly schemaVersion: "prisena-open-document-v1";
+}
+export interface OpenHdfsMountedRootRequest {
+    readonly expectedDocumentRevision: number;
+    readonly mountId: string;
 }
 export interface OperationCatalogV1 {
     /**

@@ -265,6 +265,7 @@ pub struct IoContext {
     sign_ins: Arc<SignInLimiter>,
     accounting: Arc<Mutex<CallAccounting>>,
     blocking: TaskTracker,
+    admission: Option<crate::CallAdmission>,
 }
 
 #[derive(Default)]
@@ -279,6 +280,7 @@ impl IoContext {
         operation: Arc<Operation>,
         canceled: CancellationToken,
         sign_ins: Arc<SignInLimiter>,
+        admission: Option<crate::CallAdmission>,
     ) -> Self {
         Self {
             operation,
@@ -286,6 +288,7 @@ impl IoContext {
             sign_ins,
             accounting: Arc::default(),
             blocking: TaskTracker::new(),
+            admission,
         }
     }
 
@@ -299,6 +302,9 @@ impl IoContext {
         }
         if self.canceled.is_cancelled() {
             return Err(StorageFailure::Canceled);
+        }
+        if let Some(admission) = &self.admission {
+            admission.checkpoint()?;
         }
         Ok(())
     }
@@ -328,6 +334,9 @@ impl IoContext {
     pub fn attempt(&self) -> Result<(), StorageFailure> {
         self.checkpoint()?;
         let mut counts = lock(&self.operation.budget.counters);
+        if let Some(admission) = &self.admission {
+            admission.dispatch()?;
+        }
         increment(
             &mut counts.used.physical_attempts,
             self.operation.budget.envelope.physical_attempts,

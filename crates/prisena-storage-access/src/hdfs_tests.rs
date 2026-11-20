@@ -896,7 +896,7 @@ async fn the_range_scheduler_reserves_hdfs_transfer_headroom_with_each_output() 
 fn protection_configuration_and_server_advertisement_have_distinct_refusals() {
     assert_eq!(
         storage_failure(Failure::ProtectionInsufficient),
-        StorageFailure::UnsupportedConfiguration,
+        StorageFailure::ProtectionInsufficient(None),
     );
     assert_eq!(
         storage_failure(Failure::UnsupportedDataProtection),
@@ -1030,7 +1030,7 @@ async fn only_a_successful_check_replaces_the_active_session() {
         .expect("privacy requirement cannot pass a SIMPLE Check");
     assert_eq!(
         refused.reason,
-        StorageFailure::ProtectionInsufficient(simple_protection(false))
+        StorageFailure::ProtectionInsufficient(Some(simple_protection(false)))
     );
     assert_eq!(refused.usage.sign_ins, 1);
     observe_once(&storage, handle, stat).await;

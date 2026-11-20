@@ -5,7 +5,7 @@ import type { HdfsConnectionCheckResponse, HdfsRootCheckResponse } from "../../g
 type CheckTarget = {
   connectionId: string;
   connectionRevision: string;
-} & ({ kind: "connection" } | { kind: "root"; mountId: string; absolutePath: string });
+} & ({ kind: "connection" } | { kind: "root"; mountId: string; absolutePath: string; expectedDocumentRevision: number });
 
 export function useHdfsChecks() {
   const active = useRef<string | null>(null);
@@ -33,7 +33,8 @@ export function useHdfsChecks() {
         const result = await checkHdfsConnection({ checkId, connectionId, connectionRevision });
         if (active.current === checkId) setConnection(result);
       } else {
-        const result = await checkHdfsRoot({ checkId, mountId: target.mountId, connectionRevision, absolutePath: target.absolutePath }, connectionId);
+        const result = await checkHdfsRoot({ checkId, connectionId, connectionRevision, mountId: target.mountId,
+          absolutePath: target.absolutePath, expectedDocumentRevision: target.expectedDocumentRevision });
         if (active.current === checkId) setRoot(result);
       }
     } catch {

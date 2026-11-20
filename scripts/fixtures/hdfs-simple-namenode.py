@@ -71,9 +71,10 @@ def log(event, **details):
 
 DIRECTORIES = {f"/browse/dir-{index:02}": [] for index in range(1, 21)}
 DIRECTORIES.update({
-    "/browse": ["denied", *[path.rsplit("/", 1)[1] for path in DIRECTORIES], "hold", "retry"],
+    "/browse": ["denied", *[path.rsplit("/", 1)[1] for path in DIRECTORIES], "hold", "replaced", "retry"],
     "/browse/denied": [],
     "/browse/hold": ["held.parquet"],
+    "/browse/replaced": [],
     "/browse/retry": ["recovered.parquet"],
     "/browse/dir-01": ["nested", "part.parquet"],
     "/browse/dir-01/nested": ["events.parquet"],
@@ -161,7 +162,11 @@ async def serve(reader, writer, socket_id, hold_seconds, retry):
                 body = blob(1, entry(path)) if path in DIRECTORIES or path in FILES else b""
             elif method == "getListing":
                 after = request[2].decode()
-                prefix = b"".join(blob(1, entry(f"{path}/{name}", name)) for name in DIRECTORIES[path] if name > after)
+                if path == "/browse/replaced":
+                    # A file replaced the directory between stat and list.
+                    prefix = blob(1, entry("/browse/dir-01/part.parquet"))
+                else:
+                    prefix = b"".join(blob(1, entry(f"{path}/{name}", name)) for name in DIRECTORIES[path] if name > after)
                 body = blob(1, prefix + number(2, 0))
             elif method == "getServerDefaults":
                 body = blob(1, b"".join(number(tag, value) for tag, value in enumerate([128 << 20, 512, 65536, 1, 4096], 1)))
