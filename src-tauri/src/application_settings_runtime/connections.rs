@@ -15,6 +15,7 @@ use tauri::{AppHandle, Emitter, Runtime, State};
 
 const CONNECTION_REGISTRY_CHANGED_EVENT: &str = "prisena://connection-registry/changed";
 
+pub(crate) mod hdfs;
 pub(crate) mod portable;
 
 #[tauri::command]
@@ -53,10 +54,17 @@ pub(crate) async fn apply_connection_mutation<R: Runtime>(
     request: ConnectionMutationRequest,
 ) -> Result<ConnectionMutationResponse, String> {
     let startup = state.startup.clone();
+    let effects = host.inner().clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let mut startup = startup.blocking_lock();
         let settings = ready_settings(&mut startup)?;
-        connection_registry::apply_connection_mutation(settings, request).map_err(mutation_error)
+        let previous = settings.snapshot().clone();
+        let outcome = connection_registry::apply_connection_mutation(settings, request)
+            .map_err(mutation_error)?;
+        if outcome.changed {
+            effects.reconcile_hdfs_settings(&previous, settings.snapshot());
+        }
+        Ok::<_, String>(outcome)
     })
     .await
     .map_err(|_| "connectionMutationFailed".to_owned())??;

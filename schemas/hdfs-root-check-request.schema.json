@@ -1,0 +1,47 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "properties": {
+    "absolutePath": {
+      "maxLength": 4096,
+      "minLength": 1,
+      "type": "string"
+    },
+    "checkId": {
+      "pattern": "^(?!.*\\.\\.)[a-z][a-z0-9._-]{0,95}$",
+      "type": "string"
+    },
+    "connectionId": {
+      "maxLength": 128,
+      "minLength": 1,
+      "type": "string"
+    },
+    "connectionRevision": {
+      "maxLength": 128,
+      "minLength": 1,
+      "type": "string"
+    },
+    "expectedDocumentRevision": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "mountId": {
+      "maxLength": 128,
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "absolutePath",
+    "checkId",
+    "connectionId",
+    "connectionRevision",
+    "expectedDocumentRevision",
+    "mountId"
+  ],
+  "title": "HdfsRootCheckRequest",
+  "type": "object",
+  "x-prisena-direction": "input"
+}

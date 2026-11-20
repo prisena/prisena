@@ -1,6 +1,8 @@
 //! The Host's engine-free interface for bounded remote storage operations.
 
+mod admission;
 mod budget;
+mod check;
 mod contract;
 mod session;
 
@@ -22,6 +24,7 @@ use tokio::runtime::{Builder, Handle, Runtime};
 use budget::{RangeScheduler, SignInLimiter};
 use session::{Operation, Sessions};
 
+pub use admission::CallAdmission;
 pub use budget::{
     ByteAllowance, IoContext, JOB_ACTIVE_RANGES, JOB_QUEUED_RANGES, JOB_RANGE_BUFFER_BYTES,
     LIST_DIRECTORY_ENVELOPE, LIVE_READ_ENVELOPE, MAX_RANGE_BYTES, OPEN_ENVELOPE, OperationEnvelope,
@@ -29,6 +32,7 @@ pub use budget::{
     PROCESS_RANGE_BUFFER_BYTES, QUERY_ENVELOPE, RangeBytes, RangeReply, SIGN_IN_WINDOW,
     SIGN_INS_PER_CONNECTION, SignInPermit,
 };
+pub use check::SessionCheck;
 pub use contract::*;
 
 const IO_THREADS: usize = 2;
@@ -105,6 +109,7 @@ impl StorageAccess {
             envelope,
             caller_deadline,
             self.idle_timeout,
+            false,
         )?)
     }
 
@@ -123,6 +128,10 @@ impl StorageAccess {
         self.sessions.drain(session);
     }
 
+    pub fn drain_session_key(&self, key: &StorageSessionKey) {
+        self.sessions.drain_key(key);
+    }
+
     pub fn revoke_session(&self, session: StorageSessionHandle) {
         self.sessions.close(session, StorageFailure::Revoked);
     }
@@ -136,11 +145,25 @@ impl StorageAccess {
         self.sessions.close_key(key, StorageFailure::Revoked);
     }
 
+    /// Revoke a deleted Connection's sessions, including earlier revisions.
+    #[cfg(feature = "hdfs")]
+    pub fn revoke_connection(&self, connection: &str) {
+        self.sessions.revoke_connection(connection);
+    }
+
     pub fn invalidate_trust_for_key(&self, key: &StorageSessionKey) {
         self.sessions.close_key(key, StorageFailure::TrustChanged);
     }
 
     pub async fn list(&self, request: ListRequest) -> Result<ListReply, StorageError> {
+        self.list_with_admission(request, None).await
+    }
+
+    pub async fn list_with_admission(
+        &self,
+        request: ListRequest,
+        admission: Option<CallAdmission>,
+    ) -> Result<ListReply, StorageError> {
         if request.max_entries == 0 || request.max_entries > MAX_DIRECTORY_ENTRIES {
             return Err(StorageFailure::Limit(LimitAxis::DirectoryEntries).into());
         }
@@ -152,7 +175,7 @@ impl StorageAccess {
             return Err(StorageFailure::Protocol.into());
         }
         let operation = self.sessions.operation(request.scope)?;
-        self.dispatch(operation, move |operation, io| async move {
+        self.dispatch(operation, admission, move |operation, io| async move {
             let max_entries = request.max_entries as usize;
             let reply =
                 execute_call(&io, operation.session.backend.list(request, io.clone())).await?;
@@ -165,8 +188,16 @@ impl StorageAccess {
     }
 
     pub async fn stat(&self, request: StatRequest) -> Result<StatReply, StorageError> {
+        self.stat_with_admission(request, None).await
+    }
+
+    pub async fn stat_with_admission(
+        &self,
+        request: StatRequest,
+        admission: Option<CallAdmission>,
+    ) -> Result<StatReply, StorageError> {
         let operation = self.sessions.operation(request.scope)?;
-        self.dispatch(operation, move |operation, io| async move {
+        self.dispatch(operation, admission, move |operation, io| async move {
             let kind = request.kind;
             let reply =
                 execute_call(&io, operation.session.backend.stat(request, io.clone())).await?;
@@ -203,7 +234,7 @@ impl StorageAccess {
             }
             slot = self.ranges.take(&operation.ranges, reserved_bytes) => slot?,
         };
-        self.dispatch(operation, move |operation, io| async move {
+        self.dispatch(operation, None, move |operation, io| async move {
             let reply = execute_call(
                 &io,
                 operation.session.backend.read_range(request, io.clone()),
@@ -220,6 +251,7 @@ impl StorageAccess {
     async fn dispatch<T, F, Work>(
         &self,
         operation: Arc<Operation>,
+        admission: Option<CallAdmission>,
         run: F,
     ) -> Result<Reply<T>, StorageError>
     where
@@ -230,7 +262,12 @@ impl StorageAccess {
         let mut call = operation.begin_call()?;
         let canceled = operation.stopped.child_token();
         let _cancel_on_drop = canceled.clone().drop_guard();
-        let io = IoContext::new(operation.clone(), canceled, self.sign_ins.clone());
+        let io = IoContext::new(
+            operation.clone(),
+            canceled,
+            self.sign_ins.clone(),
+            admission,
+        );
         let task_io = io.clone();
         let reply = self
             .handle

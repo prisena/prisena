@@ -1,0 +1,28 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "properties": {
+    "checkId": {
+      "pattern": "^(?!.*\\.\\.)[a-z][a-z0-9._-]{0,95}$",
+      "type": "string"
+    },
+    "connectionId": {
+      "maxLength": 128,
+      "minLength": 1,
+      "type": "string"
+    },
+    "connectionRevision": {
+      "maxLength": 128,
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "checkId",
+    "connectionId",
+    "connectionRevision"
+  ],
+  "title": "HdfsConnectionCheckRequest",
+  "type": "object",
+  "x-prisena-direction": "input"
+}

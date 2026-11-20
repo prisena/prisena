@@ -50,6 +50,40 @@ deletion. The Browser Mock exercised the sidebar in Light and Dark at
 400×270, including the V1 upgrade and mounted-path editor.
 [HDFS Connections](HDFS_CONNECTIONS.md)
 
+## SIMPLE HDFS directory browsing and Checks
+
+On macOS, run the remote development selection under a dedicated app
+identifier. Start `python3 scripts/fixtures/hdfs-simple-namenode.py` and use its
+printed port with `127.0.0.1` and the SIMPLE user `reader`. Add `/browse` and
+`/browse/hold` as mounted paths. Check Connection, check `/browse`, then open it
+in Explorer with **Connect**. Expand `dir-01/nested`, refresh the Root, and
+expand `denied` to see the permission refusal. Check `/browse/hold` and cancel
+while its response is held. With `/browse` showing rows, edit the Connection to
+**Require privacy**. Explorer retains the existing rows while waiting to
+reconnect. Reconnect shows the protection refusal. Connection Check displays
+the observed SIMPLE authentication and unencrypted NameNode link. Path Check
+refuses before contact.
+
+The isolated WKWebView run on 2026-11-20 at `aee209dd1` exercised the two
+Checks, multilevel browsing, refresh and permission refusal. The follow-up
+at `004151d385` exercised the typed privacy refusals, Path Check cancellation
+and the retained Root projection through the privacy edit. One initial rebind
+run showed stale Explorer status. The later trace and a repeat on the
+uninstrumented pair both observed explicit rebind and retained rows.
+The Browser Mock exercised both Check results by keyboard at 400×270 in
+Light and Dark appearance. These runs use the scripted local NameNode.
+Stock Hadoop qualification is tracked in
+[#1090](https://github.com/prisena/prisena/issues/1090).
+
+The application fixture verifies one socket across 20 sequential directory
+expansions, old-call drain through a Revision change, transport retry,
+cancellation and directory replacement.
+
+```sh
+cargo test --locked -p prisena-core --features hdfs \
+  hdfs_browser_reuses_sessions -- --ignored
+```
+
 ## Loopback native development smoke
 
 Build and run the paired selection on macOS.

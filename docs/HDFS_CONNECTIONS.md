@@ -8,9 +8,37 @@ and an explicit NameNode host and port. **Advanced HDFS settings** holds the
 minimum protection and address choices, the optional DataNode allowlist and
 endpoint overrides. Choose **Add Path** to save an absolute HDFS directory
 on that Connection. The Connections panel can edit and delete either record.
-Saving, loading and recovering settings perform no remote I/O. HDFS Check,
-Browse and Open will arrive in later stages of the
-[restart plan](research/remote-storage-restart-plan-20261119.md).
+Saving, loading and recovering settings perform no remote I/O.
+
+## Check and browse HDFS
+
+**Check Connection** contacts the configured NameNode through a separate
+Storage Session. The result shows the observed authentication and protection.
+A SIMPLE NameNode reports no protection and carries an **Unencrypted link**
+warning. A Check observes the NameNode. The DataNode is shown as unobserved.
+If the link falls below the configured minimum, the Check shows the observed
+protection and refuses the candidate. Other refusals and cancellation also
+retain the current session. A successful Check replaces it and allows work on
+the old session to drain. Each Connection allows four Check sign-ins in a
+rolling 60-second window.
+
+**Check Path** verifies the saved directory and reads one listing response
+under the listing envelope. Its result applies to that settings revision.
+**Open in This Window** replaces the window's Explorer Root with the mounted
+directory. Use **Connect** to list it, then expand and refresh directories
+explicitly. Explorer shows NameNode-reported coverage and
+limits each traversal to 10,000 inspected and 5,000 visible entries. A minimum
+protection refusal pauses browsing with `TrustChanged`. A NameNode that requires
+Kerberos pauses browsing with `Unauthorized`. HDFS file opening is tracked in
+[#1089](https://github.com/prisena/prisena/issues/1089).
+
+An access edit durably saves a new Connection Revision. Explorer retains the
+old rows until a browsing gesture binds the Root to the new Revision. A
+NameNode call already in flight can finish on the old session under its
+original deadline. Editing a mounted path assigns its directory a new Root ID
+and keeps the saved Mount ID. Forgetting the active mounted path removes it
+from Explorer. Deleting a Connection revokes its sessions, including earlier
+revisions that are draining.
 
 ## Configuration and durable identity
 

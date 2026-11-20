@@ -24,6 +24,8 @@ const APPLICATION_SETTINGS_CHANGED_EVENT: &str = "prisena://application-settings
 pub(crate) struct ApplicationSettingsState {
     directory: Option<PathBuf>,
     startup: Arc<Mutex<Option<SettingsStartup>>>,
+    #[cfg(prisena_remote_sources)]
+    pub(crate) hdfs_checks: connections::hdfs::Checks,
 }
 
 fn settings_unavailable() -> String {
@@ -97,6 +99,8 @@ pub(crate) fn install_application_settings<R: Runtime>(app: &mut App<R>) {
     let state = ApplicationSettingsState {
         directory,
         startup: Arc::new(Mutex::new(startup)),
+        #[cfg(prisena_remote_sources)]
+        hdfs_checks: connections::hdfs::Checks::default(),
     };
     app.manage(state.clone());
     let handle = app.handle().clone();

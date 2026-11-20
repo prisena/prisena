@@ -15,6 +15,10 @@ interfaces are still experimental.
 - Move Delta's ordinary table Browser Mock recorder into its Host tests.
   Dispatch every existing recorder through generated registration.
 
+- Restore directory browsing and Connection and Mounted Root Checks for SIMPLE
+  HDFS in the remote development build. Show observed protection and mark
+  unencrypted links.
+
 - Move Iceberg's selected-metadata Browser Mock recorder into its own Host
   tests.
 

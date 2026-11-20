@@ -302,7 +302,7 @@ impl Harness {
                 self.browser.pump();
                 {
                     let state = self.browser.state.lock().unwrap();
-                    let Engine::Local(browser) = state.engine.as_ref().unwrap();
+                    let browser = state.engine.as_ref().unwrap().local();
                     let policy = browser.scheduler.policy();
                     for subscription in &state.subscriptions {
                         let (_, reconcile, _) =
@@ -336,7 +336,7 @@ impl Harness {
             .clone()
             .unwrap_or_else(|| view.clone());
         let state = self.browser.state.lock().unwrap();
-        let Engine::Local(browser) = state.engine.as_ref().unwrap();
+        let browser = state.engine.as_ref().unwrap().local();
         let (_, reconcile, _) = browser.view(&self.document.0, &view).unwrap();
         if let Some(pass) = reconcile.enumeration
             && passes.last() != Some(&pass)
@@ -368,7 +368,7 @@ impl Harness {
     }
     fn inject(&self, reason: InvalidationReason, event_id: u64) {
         let mut state = self.browser.state.lock().unwrap();
-        let Engine::Local(browser) = state.engine.as_mut().unwrap();
+        let browser = state.engine.as_mut().unwrap().local_mut();
         let view = self
             .feed
             .lock()
@@ -471,7 +471,7 @@ async fn fake_b08_handoff_flood_keeps_scanning_and_delivering_after_first_screen
     let view = h.observe(false);
     let (sync, root) = {
         let state = h.browser.state.lock().unwrap();
-        let Engine::Local(browser) = state.engine.as_ref().unwrap();
+        let browser = state.engine.as_ref().unwrap().local();
         (
             browser.driver().driver.sync().unwrap().clone(),
             browser
@@ -532,7 +532,7 @@ async fn fake_b08_handoff_flood_keeps_scanning_and_delivering_after_first_screen
         let sent_before = sent.load(Ordering::Acquire);
         let (observed_before, received_before) = {
             let state = h.browser.state.lock().unwrap();
-            let Engine::Local(browser) = state.engine.as_ref().unwrap();
+            let browser = state.engine.as_ref().unwrap().local();
             let (_, reconcile, _) = browser.view(&h.document.0, &current_view).unwrap();
             assert!(reconcile.coverage.observed_entries < input_entries);
             let SourceCheckpoint::Fsevents {
@@ -562,7 +562,7 @@ async fn fake_b08_handoff_flood_keeps_scanning_and_delivering_after_first_screen
         })
         .await;
         let state = h.browser.state.lock().unwrap();
-        let Engine::Local(browser) = state.engine.as_ref().unwrap();
+        let browser = state.engine.as_ref().unwrap().local();
         let current_view = h.feed.lock().unwrap().view.clone().unwrap();
         let (_, reconcile, _) = browser.view(&h.document.0, &current_view).unwrap();
         assert!(
@@ -643,7 +643,7 @@ async fn local_b11_vault_lock_does_not_stop_credential_free_calibration() {
     h.wait(|f| !f.entries.is_empty()).await;
     {
         let state = h.browser.state.lock().unwrap();
-        let Engine::Local(browser) = state.engine.as_ref().unwrap();
+        let browser = state.engine.as_ref().unwrap().local();
         browser.authority.set_vault_locked(true);
     }
     std::fs::write(directory.path().join("after-lock"), b"").unwrap();
@@ -675,7 +675,7 @@ async fn native_wp8_fsevents_adapter_latency() {
     wait_tracked(&h).await;
     {
         let state = h.browser.state.lock().unwrap();
-        let Engine::Local(browser) = state.engine.as_ref().unwrap();
+        let browser = state.engine.as_ref().unwrap().local();
         assert!(
             browser.driver().driver.sync().unwrap().watching(),
             "must measure a real active stream"
@@ -776,7 +776,7 @@ async fn local_b31_forward_reach_uses_default_and_small_slices() {
         }
         {
             let state = h.browser.state.lock().unwrap();
-            let Engine::Local(browser) = state.engine.as_ref().unwrap();
+            let browser = state.engine.as_ref().unwrap().local();
             assert_eq!(
                 browser.test_recognition_cache_work(),
                 0,
@@ -844,7 +844,7 @@ async fn local_b31_idle_continuation_pays_beyond_watchers_until_last_owner() {
     // present, also remains in the measured baseline throughout this test.
     let watcher_floor = {
         let state = h.browser.state.lock().unwrap();
-        let Engine::Local(browser) = state.engine.as_ref().unwrap();
+        let browser = state.engine.as_ref().unwrap().local();
         let binding = &browser.view(&h.document.0, &view).unwrap().0.directory;
         scheduler
             .reserve(
@@ -861,7 +861,7 @@ async fn local_b31_idle_continuation_pays_beyond_watchers_until_last_owner() {
             h.browser.pump();
             {
                 let mut state = h.browser.state.lock().unwrap();
-                let Engine::Local(browser) = state.engine.as_mut().unwrap();
+                let browser = state.engine.as_mut().unwrap().local_mut();
                 if let Some(owned) = browser.test_take_idle_continuation(&h.document.0, &view) {
                     let (_, reconcile, _) = browser.view(&h.document.0, &view).unwrap();
                     assert_eq!(browser.stats().running, 0);
@@ -984,7 +984,7 @@ async fn spelling_refresh(real_feed: bool) {
 
 fn assert_watching(h: &Harness) {
     let state = h.browser.state.lock().unwrap();
-    let Engine::Local(browser) = state.engine.as_ref().unwrap();
+    let browser = state.engine.as_ref().unwrap().local();
     assert!(
         browser.driver().driver.sync().unwrap().watching(),
         "real FSEvents unavailable in this environment"
@@ -1006,7 +1006,7 @@ async fn wait_tracked(h: &Harness) {
 
 fn local_sync(h: &Harness) -> Arc<super::super::driver::local::LocalSync> {
     let state = h.browser.state.lock().unwrap();
-    let Engine::Local(browser) = state.engine.as_ref().unwrap();
+    let browser = state.engine.as_ref().unwrap().local();
     browser.driver().driver.sync().unwrap().clone()
 }
 
@@ -1059,7 +1059,7 @@ async fn review_local_modes_reach_the_application_pump_and_sleep_is_capped() {
             "a settled application's consecutive ready deadlines must be bounded"
         );
         let state = h.browser.state.lock().unwrap();
-        let Engine::Local(browser) = state.engine.as_ref().unwrap();
+        let browser = state.engine.as_ref().unwrap().local();
         let now = h.browser.runtime.clock.now();
         let due = browser.next_deadline().unwrap();
         let expected = if mode < 2 { 60_000 } else { 5_000 };

@@ -13,6 +13,8 @@ use super::policy::{
 };
 use super::scheduler::{Account, Reservation, RetirementWait, Scheduler};
 use super::wire::*;
+#[cfg(feature = "hdfs")]
+mod hdfs_source;
 mod source;
 mod wake;
 use wake::WakeDriver;
@@ -91,6 +93,27 @@ impl Runtime {
 
 enum Engine {
     Local(StorageBrowser<WakeDriver<LocalDriver>>),
+    #[cfg(feature = "hdfs")]
+    Hdfs(StorageBrowser<WakeDriver<super::driver::hdfs::HdfsDriver>>),
+}
+
+#[cfg(test)]
+impl Engine {
+    pub(super) fn local(&self) -> &StorageBrowser<WakeDriver<LocalDriver>> {
+        match self {
+            Self::Local(browser) => browser,
+            #[cfg(feature = "hdfs")]
+            Self::Hdfs(_) => panic!("expected a local observation engine"),
+        }
+    }
+
+    pub(super) fn local_mut(&mut self) -> &mut StorageBrowser<WakeDriver<LocalDriver>> {
+        match self {
+            Self::Local(browser) => browser,
+            #[cfg(feature = "hdfs")]
+            Self::Hdfs(_) => panic!("expected a local observation engine"),
+        }
+    }
 }
 
 const _: () = {
@@ -104,6 +127,8 @@ macro_rules! with_engine {
     ($engine:expr, $browser:ident, $body:expr) => {
         match $engine {
             Engine::Local($browser) => $body,
+            #[cfg(feature = "hdfs")]
+            Engine::Hdfs($browser) => $body,
         }
     };
 }

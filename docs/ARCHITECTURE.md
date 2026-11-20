@@ -1188,10 +1188,9 @@ Jobs. The loopback development selection fixes the picked file's parent
 directory by descriptor and reads the selected name through the access
 layer. The first observation checks the picked file's device and inode
 against a descriptor held from the picker. An explicit Open Latest
-observes the current file at that name. The Storage Browser Driver
-integrations follow.
-The Storage Browser on `main` runs the Local Driver and the settings parser
-preserves saved Connections.
+observes the current file at that name. The default Storage Browser uses the
+Local Driver. The remote development selection adds the SIMPLE HDFS Driver
+and Connection and Mounted Root Checks.
 
 On 2026-11-19 the owner decided to target stock
 HDFS clusters, to build one storage access layer before any remote protocol
@@ -1310,8 +1309,8 @@ source bytes and wire bytes.
 
 `StorageError` carries a closed reason. A `Limit` also carries its exact
 axis. An `UnsupportedSource` carries which of the four refused file
-families was met, and a `ProtectionInsufficient` carries the negotiated
-protection (ADR-0297 items 6 and 12). Core maps the reason to the existing
+families was met. A `ProtectionInsufficient` carries the negotiated protection
+when the link was observed (ADR-0297 items 6 and 12). Core maps the reason to the existing
 `BrowserFailure` codes at the Driver. For a reading Job the Host and the SDK
 report the code and subject below through `OperationFailureV1`. The numbers
 are the proposed private Range Channel codes. A canceled Job uses the
@@ -1373,8 +1372,8 @@ the [plugin guide](PLUGINS.md#range-frame-v2)).
 one owned `NegotiatedProtection` value: the authentication method, the
 service principal, the ticket encryption type, the NameNode protection, and
 the DataNode protection and cipher. Connection Check and Session provenance
-read it, and a `ProtectionInsufficient` refusal carries it, as item 6
-requires of the layer. Neither public failure surface can show it without a
+read it, and a `ProtectionInsufficient` refusal carries any observed value.
+A pre-contact refusal leaves the observation absent. Neither public failure surface can show it without a
 change of its own. The Storage Browser wire stays unchanged (ADR-0298 item
 7), so a refused browse operation shows `TrustChanged`, whose copy speaks of
 the server's identity. A reading Job's failure has a code and a subject, and
@@ -1694,7 +1693,39 @@ V2 record requires a portable format version that can represent it.
 
 ## Storage Browser
 
-HD-10's separate Host file-preparation API uses a fresh original
+### SIMPLE HDFS on the remote development selection
+
+Selecting a saved HDFS Mount binds the owning Window's Root to its exact
+Connection Revision, anonymous Binding and literal path. The HDFS Engine uses
+the same observation contract and wire as the Local Engine. It registers a
+`NoCredential` Root with explicit and manual-only calibration. A Slice observes
+one directory and checks its HDFS File ID before listing. The Storage Access
+operation borrows the Connection's session and freezes the listing envelope
+with the earlier of its deadline and the Slice's own deadline. A cursor stays
+inside that operation. The traversal inspects at most 10,000 entries and
+projects at most 5,000.
+
+The Driver takes one dispatch ticket per `list` or `stat` attempt. The
+Storage Access backend makes at most one physical attempt per call and returns
+its actual logical requests, attempts, sign-ins and source bytes. The Driver
+records them in `WorkCost`. A transient connection loss can be retried with
+another ticket under the original envelope and Slice. Once connected, any
+redial in that operation uses the same numeric NameNode peer. Clean operations
+return the connection to the session for later directory expansions.
+
+A durable Connection Revision change enters `Rebinding(AwaitingActivation)`
+and retains the Root projection for display. The next explicit browsing
+gesture activates the new Binding. An admitted NameNode attempt can finish
+before the original deadline while its Storage Session drains. Queued calls
+lose dispatch authority and old observations cannot publish against the
+rebound Root. Editing the mounted path replaces the process-local Root ID.
+Deletion revokes the Connection's sessions. The Check path and
+protection outcomes are documented in [HDFS Connections](HDFS_CONNECTIONS.md#check-and-browse-hdfs).
+
+### Observation contract and earlier implementations
+
+On the paused remote branch, HD-10's separate Host file-preparation API uses a
+fresh original
 Connection/Binding operation for one `getLocatedFileInfo(false)` observation.
 The NN leaf retains the paid, correlated logical response; the engine-free
 file-observation leaf borrows caller-paid scratch and exposes only complete
@@ -2187,8 +2218,7 @@ facts as presentation. An event-driven summary read updates the heading without
 changing the original Root binding or accepted Session authority. Document reload does
 not bypass a pending rebind. Explicit revision fences additionally call revoke;
 configuration edits do not revoke an existing Session's original AccessLease.
-The same lifecycle rule is intended for HDFS when WP-H2 enables its existing
-source gates. No HDFS credential or RPC policy is changed here.
+The SIMPLE HDFS selection uses this activation lifecycle for Connection edits.
 
 #### Implemented CR-2 seams (ADR-0239)
 

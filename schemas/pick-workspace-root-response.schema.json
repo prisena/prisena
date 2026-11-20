@@ -121,6 +121,13 @@
           "type": "string"
         },
         {
+          "description": "HDFS SIMPLE without transport protection.",
+          "enum": [
+            "hdfsSimple"
+          ],
+          "type": "string"
+        },
+        {
           "description": "HDFS mutual GSSAPI with the configured enctype-20 privacy policy.",
           "enum": [
             "hdfsGssapiPrivacy"

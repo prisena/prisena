@@ -179,11 +179,7 @@ fn parse_status<'a>(raw: &'a [u8], budget: &mut Budget, direct: bool) -> Result<
             return Err(Failure::Protocol);
         }
     } else if !valid_entry_name(name) {
-        return Err(if name.is_empty() && kind == 2 {
-            Failure::InvalidRequest
-        } else {
-            Failure::Protocol
-        });
+        return Err(Failure::Protocol);
     }
     let length = status.need_uint(3)?;
     let modified_ms = status.need_uint(7)?;
@@ -281,6 +277,20 @@ pub(crate) fn directory_listing(
         }
         Ok(count + 1)
     })?;
+    if entry_count == 1 && remaining_entries == 0 {
+        let raw_entry = repeated_bytes(listing, 1)
+            .next()
+            .ok_or(Failure::Protocol)??;
+        let status = Message(raw_entry);
+        if status.bytes(2)?.is_some_and(<[u8]>::is_empty) {
+            let file = parse_status(raw_entry, &mut budget, true)?;
+            return Err(if status.need_uint(1)? == 2 && file.locations.is_none() {
+                Failure::NotDirectory
+            } else {
+                Failure::Protocol
+            });
+        }
+    }
     let mut entries: Vec<Entry> = Vec::new();
     entries
         .try_reserve_exact(entry_count)

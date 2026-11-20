@@ -1,13 +1,14 @@
 import type { WorkspaceRootSummary } from "../generated/wire/types";
 import { validateWorkspaceRootSummary } from "../generated/wire/validators";
+import { BUILD_REMOTE_SOURCES } from "../buildSelection";
 import { validateWire } from "./wire";
 
 export function decodeWorkspaceRoot(value: unknown): WorkspaceRootSummary {
   const root = validateWire(value, validateWorkspaceRootSummary, "Workspace Root");
-  if (root.kind !== "localDirectory" || root.remote !== undefined) {
-    throw new Error("Workspace Root must refer to a local directory");
-  }
-  return root;
+  if (root.kind === "localDirectory" && root.remote === undefined) return root;
+  if (BUILD_REMOTE_SOURCES && root.kind === "remoteDirectory"
+    && root.remote?.transport === "hdfsSimple" && root.remote.fileOpen.kind === "none") return root;
+  throw new Error("Workspace Root has an unavailable source");
 }
 
 /** A caller's own non-negative safe integer, refused before any native call. */

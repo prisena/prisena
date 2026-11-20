@@ -118,7 +118,8 @@ export function storageBrowserProtocol(root: Pick<WorkspaceRoot, "remote">): Sto
   switch (root.remote?.transport) {
     case "sshPinnedHostKey": return "sftp";
     case "ftpsPinnedCertificate": return "ftps";
-    case "hdfsGssapiPrivacy": return "hdfs";
+    case "hdfsGssapiPrivacy":
+    case "hdfsSimple": return "hdfs";
     default: return undefined;
   }
 }
@@ -902,11 +903,13 @@ const FTPS_DETAIL_MESSAGES: Partial<Record<MessageKey, MessageKey>> = {
 
 function hdfsFact(fact: StorageBrowserFact): StorageBrowserFact {
   const reason = fact.params?.reason;
-  const authentication = reason?.kind === "message" && reason.key === "storageBrowser.issue.unauthorized";
+  const repair = reason?.kind !== "message" ? undefined
+    : reason.key === "storageBrowser.issue.unauthorized" ? "storageBrowser.hdfs.authenticationRecovery"
+    : reason.key === "storageBrowser.issue.trustChanged" ? "storageBrowser.hdfs.protectionRecovery" : undefined;
   return {
     ...fact,
-    ...(fact.detail ? { detail: authentication
-      ? { ...fact.detail, message: "storageBrowser.hdfs.authenticationRecovery" }
+    ...(fact.detail ? { detail: repair
+      ? { ...fact.detail, message: repair }
       : hdfsFact(fact.detail) } : {}),
   };
 }

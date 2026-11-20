@@ -39,6 +39,36 @@ impl Sessions {
         if let Some(handle) = entries.reusable(&key, idle_timeout) {
             return Ok(handle);
         }
+        self.insert_session(runtime, entries, key, backend, Phase::Active, idle_timeout)
+    }
+
+    pub(crate) fn create_check<B: Backend>(
+        self: &Arc<Self>,
+        runtime: &Handle,
+        key: StorageSessionKey,
+        backend: B,
+        idle_timeout: Duration,
+    ) -> Result<StorageSessionHandle, StorageFailure> {
+        let entries = lock(&self.0);
+        self.insert_session(
+            runtime,
+            entries,
+            key,
+            Box::new(backend),
+            Phase::Checking,
+            idle_timeout,
+        )
+    }
+
+    fn insert_session(
+        self: &Arc<Self>,
+        runtime: &Handle,
+        mut entries: std::sync::MutexGuard<'_, Registry>,
+        key: StorageSessionKey,
+        backend: Box<dyn Backend>,
+        phase: Phase,
+        idle_timeout: Duration,
+    ) -> Result<StorageSessionHandle, StorageFailure> {
         let handle = StorageSessionHandle(next_id()?);
         let sign_in = entries.sign_in_gate(&key);
         let session = Arc::new(Session {
@@ -47,13 +77,15 @@ impl Sessions {
             backend,
             sign_in,
             state: Mutex::new(SessionState {
-                phase: Phase::Active,
+                phase,
                 operations: 0,
                 idle_since: Instant::now(),
             }),
             changed: Notify::new(),
         });
-        entries.active.insert(key, handle);
+        if phase == Phase::Active {
+            entries.active.insert(key, handle);
+        }
         entries.sessions.insert(handle, session.clone());
         drop(entries);
 
@@ -81,6 +113,37 @@ impl Sessions {
         Ok(handle)
     }
 
+    pub(crate) fn promote_check(&self, handle: StorageSessionHandle) -> Result<(), StorageFailure> {
+        let previous = {
+            let mut entries = lock(&self.0);
+            let candidate = entries
+                .sessions
+                .get(&handle)
+                .ok_or(StorageFailure::Revoked)?
+                .clone();
+            {
+                let mut state = lock(&candidate.state);
+                if state.phase != Phase::Checking || state.operations != 0 {
+                    return Err(StorageFailure::Protocol);
+                }
+                state.phase = Phase::Active;
+            }
+            candidate.changed.notify_waiters();
+            let previous = entries
+                .active
+                .insert(candidate.key.clone(), handle)
+                .and_then(|handle| entries.sessions.get(&handle).cloned());
+            if let Some(previous) = &previous {
+                previous.set_phase(Phase::Draining);
+            }
+            previous
+        };
+        if let Some(previous) = previous {
+            previous.backend.drain();
+        }
+        Ok(())
+    }
+
     pub(crate) fn begin(
         self: &Arc<Self>,
         runtime: &Handle,
@@ -88,6 +151,7 @@ impl Sessions {
         envelope: OperationEnvelope,
         caller_deadline: Option<Instant>,
         idle_timeout: Duration,
+        checking: bool,
     ) -> Result<OperationId, StorageFailure> {
         let now = Instant::now();
         let ceiling = now + envelope.wall_time();
@@ -106,7 +170,7 @@ impl Sessions {
             serial: next_id()?,
             deadline,
         };
-        session.begin(idle_timeout)?;
+        session.begin(idle_timeout, checking)?;
         let operation = Arc::new(Operation {
             session,
             budget: OperationBudget::new(envelope),
@@ -185,12 +249,35 @@ impl Sessions {
         session.backend.drain();
     }
 
+    pub(crate) fn drain_key(&self, key: &StorageSessionKey) {
+        let session = {
+            let mut entries = lock(&self.0);
+            let Some(handle) = entries.active.remove(key) else {
+                return;
+            };
+            let Some(session) = entries.sessions.get(&handle).cloned() else {
+                return;
+            };
+            session.set_phase(Phase::Draining);
+            session
+        };
+        session.backend.drain();
+    }
+
     pub(crate) fn close(&self, handle: StorageSessionHandle, reason: StorageFailure) {
         self.close_matching(|session| session.handle == handle, reason);
     }
 
     pub(crate) fn close_key(&self, key: &StorageSessionKey, reason: StorageFailure) {
         self.close_matching(|session| session.key == *key, reason);
+    }
+
+    #[cfg(feature = "hdfs")]
+    pub(crate) fn revoke_connection(&self, connection: &str) {
+        self.close_matching(
+            |session| session.key.connection_id == connection,
+            StorageFailure::Revoked,
+        );
     }
 
     fn close_matching(&self, matches: impl Fn(&Session) -> bool, reason: StorageFailure) {
@@ -286,6 +373,7 @@ pub(crate) struct Session {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Phase {
     Active,
+    Checking,
     Draining,
     Closed,
 }
@@ -303,9 +391,14 @@ enum IdleAction {
 }
 
 impl Session {
-    fn begin(&self, idle_timeout: Duration) -> Result<(), StorageFailure> {
+    fn begin(&self, idle_timeout: Duration, checking: bool) -> Result<(), StorageFailure> {
         let mut state = lock(&self.state);
-        if state.phase != Phase::Active {
+        let phase = if checking {
+            Phase::Checking
+        } else {
+            Phase::Active
+        };
+        if state.phase != phase {
             return Err(StorageFailure::CredentialUnavailable);
         }
         if state.operations == 0 && state.idle_since.elapsed() >= idle_timeout {
@@ -335,7 +428,9 @@ impl Session {
         match state.phase {
             Phase::Closed => IdleAction::Closed,
             _ if state.operations > 0 => IdleAction::Wait,
-            Phase::Active => IdleAction::WaitUntil(state.idle_since + idle_timeout),
+            Phase::Active | Phase::Checking => {
+                IdleAction::WaitUntil(state.idle_since + idle_timeout)
+            }
             Phase::Draining => IdleAction::WaitUntil(state.idle_since),
         }
     }
@@ -345,7 +440,9 @@ impl Session {
         if state.operations > 0 {
             return false;
         }
-        if state.phase == Phase::Active && state.idle_since.elapsed() < idle_timeout {
+        if matches!(state.phase, Phase::Active | Phase::Checking)
+            && state.idle_since.elapsed() < idle_timeout
+        {
             return false;
         }
         state.phase = Phase::Closed;
@@ -358,7 +455,7 @@ impl Session {
         admit: impl FnOnce() -> Result<T, StorageFailure>,
     ) -> Result<T, StorageFailure> {
         let state = lock(&self.state);
-        if state.phase != Phase::Active {
+        if !matches!(state.phase, Phase::Active | Phase::Checking) {
             return Err(StorageFailure::CredentialUnavailable);
         }
         admit()
