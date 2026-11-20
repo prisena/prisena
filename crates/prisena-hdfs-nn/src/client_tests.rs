@@ -78,12 +78,21 @@ async fn request(stream: &mut TcpStream) -> Request {
     assert_eq!(context_message.need_bytes(3).unwrap(), PROTOCOL.as_bytes());
     assert_eq!(position, context.len());
 
+    read_call(stream, client, 1, (11 + context.len()) as u64).await
+}
+
+async fn read_call(
+    stream: &mut TcpStream,
+    client: [u8; 16],
+    call_id: u32,
+    setup_bytes: u64,
+) -> Request {
     let call = frame(stream).await;
-    position = 0;
+    let mut position = 0;
     let rpc = Message(proto::delimited(&call, &mut position).unwrap());
     assert_eq!(rpc.need_uint(1).unwrap(), 2);
     assert_eq!(rpc.need_uint(2).unwrap(), 0);
-    assert_eq!(rpc.need_uint(3).unwrap(), 2); // sint32(1)
+    assert_eq!(rpc.need_uint(3).unwrap(), u64::from(call_id) * 2);
     assert_eq!(rpc.need_bytes(4).unwrap(), &client);
     let header = Message(proto::delimited(&call, &mut position).unwrap());
     let method = std::str::from_utf8(header.need_bytes(1).unwrap())
@@ -93,12 +102,11 @@ async fn request(stream: &mut TcpStream) -> Request {
     assert_eq!(header.need_uint(3).unwrap(), 1);
     let body = proto::delimited(&call, &mut position).unwrap().to_vec();
     assert_eq!(position, call.len());
-
     Request {
         client,
         method,
         body,
-        sent: (15 + context.len() + call.len()) as u64,
+        sent: setup_bytes + (4 + call.len()) as u64,
     }
 }
 
@@ -114,8 +122,12 @@ fn reply(header: Vec<u8>, body: Option<&[u8]>) -> Vec<u8> {
 }
 
 fn success(client: &[u8; 16], body: &[u8]) -> Vec<u8> {
+    success_for(client, 1, body)
+}
+
+fn success_for(client: &[u8; 16], call: u64, body: &[u8]) -> Vec<u8> {
     let mut header = Builder::new();
-    header.uint(1, 1).unwrap();
+    header.uint(1, call).unwrap();
     header.uint(2, 0).unwrap();
     header.uint(3, 9).unwrap();
     header.bytes(7, client).unwrap();
@@ -448,4 +460,117 @@ async fn the_wire_and_logical_allowances_refuse_before_connecting() {
     assert_eq!(operation.usage().logical_requests, 1);
     assert_eq!(operation.usage().physical_attempts, 0);
     assert_eq!(operation.usage().wire_bytes(), 0);
+}
+
+#[tokio::test]
+async fn a_storage_session_reuses_a_clean_channel_and_rebuilds_after_decode_failure() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let config = simple(
+        listener.local_addr().unwrap(),
+        MinimumProtectionV2::FollowCluster,
+    );
+    let script = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let first = request(&mut stream).await;
+        assert_eq!(first.method, "getFileInfo");
+        let body = response_body(&status("", 2, 610, 0, None));
+        stream
+            .write_all(&success(&first.client, &body))
+            .await
+            .unwrap();
+
+        let second = read_call(&mut stream, first.client, 2, 0).await;
+        assert_eq!(second.method, "getFileInfo");
+        stream
+            .write_all(&success_for(&first.client, 2, &body))
+            .await
+            .unwrap();
+
+        let third = read_call(&mut stream, first.client, 3, 0).await;
+        assert_eq!(third.method, "getFileInfo");
+        stream
+            .write_all(&success_for(&first.client, 3, &[0]))
+            .await
+            .unwrap();
+        let mut closed = [0];
+        assert_eq!(stream.read(&mut closed).await.unwrap(), 0);
+
+        let (mut rebuilt, _) = listener.accept().await.unwrap();
+        let fourth = request(&mut rebuilt).await;
+        assert_ne!(first.client, fourth.client);
+        rebuilt
+            .write_all(&success(&fourth.client, &body))
+            .await
+            .unwrap();
+    });
+
+    let client = NameNodeClient::for_storage_session(&config).unwrap();
+    let path = HdfsAbsolutePath::new("/samples.parquet").unwrap();
+    for expected in [Ok(610), Ok(610), Err(Failure::Protocol), Ok(610)] {
+        let mut current = operation(Cancellation::default());
+        assert_eq!(
+            client
+                .get_file_info(&mut current, &path)
+                .await
+                .map(|info| info.length),
+            expected
+        );
+        assert_eq!(current.usage().physical_attempts, 1);
+        current.scope().retire(expected.is_ok());
+    }
+    script.await.unwrap();
+}
+
+#[tokio::test]
+async fn each_operation_keeps_its_connection_and_a_draining_loan_cannot_be_replaced() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let config = simple(
+        listener.local_addr().unwrap(),
+        MinimumProtectionV2::FollowCluster,
+    );
+    let script = tokio::spawn(async move {
+        let body = response_body(&status("", 2, 512, 0, None));
+        let (mut original, _) = listener.accept().await.unwrap();
+        let first = request(&mut original).await;
+        original
+            .write_all(&success(&first.client, &body))
+            .await
+            .unwrap();
+
+        let (mut idle, _) = listener.accept().await.unwrap();
+        let second = request(&mut idle).await;
+        assert_ne!(first.client, second.client);
+        idle.write_all(&success(&second.client, &body))
+            .await
+            .unwrap();
+        assert_eq!(idle.read(&mut [0]).await.unwrap(), 0);
+
+        read_call(&mut original, first.client, 2, 0).await;
+        original
+            .write_all(&success_for(&first.client, 2, &body))
+            .await
+            .unwrap();
+    });
+    let client = NameNodeClient::for_storage_session(&config).unwrap();
+    let path = HdfsAbsolutePath::new("/samples.parquet").unwrap();
+    let mut original = operation(Cancellation::default());
+    let mut other = operation(Cancellation::default());
+    client.get_file_info(&mut original, &path).await.unwrap();
+    client.get_file_info(&mut other, &path).await.unwrap();
+    other.scope().retire(true);
+    client.drain();
+    assert_eq!(
+        client
+            .get_file_info(&mut original, &path)
+            .await
+            .unwrap()
+            .length,
+        512
+    );
+    script.await.unwrap();
+    assert_eq!(
+        client.get_file_info(&mut original, &path).await,
+        Err(Failure::CredentialUnavailable)
+    );
+    original.scope().retire(false);
 }

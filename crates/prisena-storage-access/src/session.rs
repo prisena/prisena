@@ -113,7 +113,9 @@ impl Sessions {
             ranges: RangeCapacity::job(),
             id,
             stopped: CancellationToken::new(),
-            failure: Mutex::new(None),
+            lifecycle: Mutex::default(),
+            #[cfg(feature = "hdfs")]
+            hdfs: std::sync::OnceLock::new(),
         });
         let stopped = operation.stopped.clone();
         entries.operations.insert(id, operation);
@@ -162,6 +164,13 @@ impl Sessions {
         let mut entries = lock(&self.0);
         if let Some(operation) = entries.operations.remove(&id) {
             operation.stop(reason);
+        }
+    }
+
+    pub(crate) fn finish(&self, id: OperationId) {
+        let operation = lock(&self.0).operations.remove(&id);
+        if let Some(operation) = operation {
+            operation.finish();
         }
     }
 
@@ -362,20 +371,76 @@ pub(crate) struct Operation {
     pub(crate) ranges: RangeCapacity,
     pub(crate) id: OperationId,
     pub(crate) stopped: CancellationToken,
-    failure: Mutex<Option<StorageFailure>>,
+    lifecycle: Mutex<OperationLifecycle>,
+    #[cfg(feature = "hdfs")]
+    pub(crate) hdfs: std::sync::OnceLock<crate::hdfs::OperationState>,
+}
+
+#[derive(Default)]
+struct OperationLifecycle {
+    failure: Option<StorageFailure>,
+    active_calls: usize,
+    call_failed: bool,
+    clean_finish: bool,
+}
+
+pub(crate) struct BackendCall {
+    operation: Arc<Operation>,
+    succeeded: bool,
+}
+
+impl BackendCall {
+    pub(crate) fn succeed(&mut self) {
+        self.succeeded = true;
+    }
+}
+
+impl Drop for BackendCall {
+    fn drop(&mut self) {
+        let mut lifecycle = lock(&self.operation.lifecycle);
+        lifecycle.active_calls -= 1;
+        lifecycle.call_failed |= !self.succeeded;
+    }
 }
 
 impl Operation {
+    pub(crate) fn begin_call(self: &Arc<Self>) -> Result<BackendCall, StorageFailure> {
+        let mut lifecycle = lock(&self.lifecycle);
+        if let Some(reason) = &lifecycle.failure {
+            return Err(reason.clone());
+        }
+        if Instant::now() >= self.id.deadline() {
+            return Err(StorageFailure::Deadline);
+        }
+        lifecycle.active_calls += 1;
+        Ok(BackendCall {
+            operation: Arc::clone(self),
+            succeeded: false,
+        })
+    }
+
     fn stop(&self, reason: StorageFailure) {
-        let mut failure = lock(&self.failure);
-        if failure.is_none() {
-            *failure = Some(reason);
+        let mut lifecycle = lock(&self.lifecycle);
+        if lifecycle.failure.is_none() {
+            lifecycle.failure = Some(reason);
+            self.stopped.cancel();
+        }
+    }
+
+    fn finish(&self) {
+        let mut lifecycle = lock(&self.lifecycle);
+        if lifecycle.failure.is_none() {
+            lifecycle.clean_finish = lifecycle.active_calls == 0
+                && !lifecycle.call_failed
+                && Instant::now() < self.id.deadline();
+            lifecycle.failure = Some(StorageFailure::Canceled);
             self.stopped.cancel();
         }
     }
 
     pub(crate) fn stop_reason(&self) -> Option<StorageFailure> {
-        lock(&self.failure)
+        lock(&self.lifecycle)
+            .failure
             .clone()
             .or_else(|| (Instant::now() >= self.id.deadline()).then_some(StorageFailure::Deadline))
     }
@@ -383,6 +448,11 @@ impl Operation {
 
 impl Drop for Operation {
     fn drop(&mut self) {
+        #[cfg(feature = "hdfs")]
+        if let Some(hdfs) = self.hdfs.get() {
+            let clean = lock(&self.lifecycle).clean_finish;
+            hdfs.retire(clean);
+        }
         self.session.end();
     }
 }
