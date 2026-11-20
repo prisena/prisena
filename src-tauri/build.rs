@@ -30,10 +30,11 @@ fn main() {
             .is_some_and(|plugins| plugins.iter().any(|id| id == "parquet"));
     println!("cargo:rustc-check-cfg=cfg(prisena_loopback)");
     if loopback {
-        assert!(
-            cfg!(feature = "development-loopback"),
+        #[cfg(not(feature = "development-loopback"))]
+        panic!(
             "Build this selection with bun run dev or bun run app:build so the Host enables development-loopback"
         );
+        #[cfg(feature = "development-loopback")]
         println!("cargo:rustc-cfg=prisena_loopback");
     }
     println!(
