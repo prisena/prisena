@@ -2,7 +2,9 @@
 //! page; separate inventories page through entries and their raw vectors.
 
 use std::io::{self, Read, Seek, SeekFrom};
+use std::ops::Range;
 
+use bytes::Bytes;
 use prisena_format_plugin_contract::{OperationDiagnosticV1, OperationFailureStage};
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext,
@@ -13,11 +15,12 @@ use prisena_model::document::{
 };
 use prisena_plugin_sdk::document_support::{bounded_utf8, encode_document_page};
 use prisena_plugin_sdk::local_source::LocalSource;
+use prisena_plugin_sdk::operation_scope::LiveReadScope;
 use prisena_plugin_sdk::plugin_support::decode;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::{OrcAdapter, OrcSession, StreamRequest, document, result};
+use crate::{OrcAdapter, OrcSession, StreamRequest, document};
 use prisena_orc::proto::{self, CompressionKind};
 use prisena_orc::{
     IndexDetail, IndexKind, IndexPayload, IndexReadBudget, IndexStreamRequest, inspect_index_stream,
@@ -91,31 +94,25 @@ pub(super) fn execute(
 ) -> Result<AdapterResult, AdapterFailure> {
     let request = decode::<Request>(&job.private_request, "orc-stream-detail")?;
     let session = adapter.session_for_job(&job)?;
-    context.authorize_read_attempt()?;
-    let access = ReadAccess {
-        attempt: &|| context.authorize_read_attempt(),
-        complete: &|| context.admit_read_completion(),
-    };
+    let scope = LiveReadScope::start(&context)?;
+    let access = |source: &LocalSource, range| scope.read_range(source, range);
     let page = read(
         &session,
         &request,
         &IndexReadBudget::default(),
         &access,
-        &mut || context.check_cancelled(),
+        &mut || scope.checkpoint(),
     )?;
     let encoded = encode_document_page(page)?;
-    context.admit_read_completion()?;
+    scope.admit_completion()?;
     session.source.ensure_unchanged()?;
     if encoded.len() as u64 > job.result_policy.payload_bytes {
         return Err(AdapterFailure::new("resultTooLarge", "orc-stream-detail"));
     }
-    Ok(result(encoded))
+    Ok(AdapterResult::payload(encoded))
 }
 
-struct ReadAccess<'a> {
-    attempt: &'a dyn Fn() -> Result<(), AdapterFailure>,
-    complete: &'a dyn Fn() -> Result<(), AdapterFailure>,
-}
+type ReadAccess<'a> = dyn Fn(&LocalSource, Range<u64>) -> Result<Bytes, AdapterFailure> + 'a;
 
 fn validate(request: &Request, budget: &IndexReadBudget) -> Result<(), AdapterFailure> {
     let valid = match request.view {
@@ -255,16 +252,12 @@ impl Read for SourceReader<'_> {
         if length == 0 {
             return Ok(0);
         }
-        let bytes = (self.access.attempt)()
-            .and_then(|()| {
-                self.source
-                    .read_range(self.offset..self.offset + length as u64)
-            })
-            .and_then(|bytes| (self.access.complete)().map(|()| bytes))
-            .map_err(|failure| {
+        let bytes = (self.access)(self.source, self.offset..self.offset + length as u64).map_err(
+            |failure| {
                 self.failure = Some(failure);
                 io::Error::other("ORC index source read failed")
-            })?;
+            },
+        )?;
         output[..length].copy_from_slice(&bytes);
         self.offset += length as u64;
         Ok(length)

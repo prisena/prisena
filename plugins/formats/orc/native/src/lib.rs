@@ -8,24 +8,22 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use prisena_format_plugin_contract::grpc_wire::OwnerReference;
 use prisena_format_plugin_contract::{OperationDiagnosticV1, OperationFailureStage};
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, RetainedProjectionRequest,
 };
-use prisena_model::document::{BYTE_WINDOW_BYTES, DocumentOverviewV1, byte_window_length};
+use prisena_model::document::{BYTE_WINDOW_BYTES, byte_window_length};
 use prisena_orc::{OrcInspection, OrcOpenBudget, OrcReadBinding, OrcReadCapture, OrcStream};
 use prisena_plugin_sdk::adapter::{QueryTable, QueryTableRequest, WorkerTimingStage};
 use prisena_plugin_sdk::document_support::{
-    decode_bytes_request, decode_rows_request, encode_bytes_window, encode_document_page,
-    encode_open_document, encode_outline_children, query_columns,
+    decode_bytes_request, decode_rows_request, encode_bytes_window, encode_open_document,
+    encode_outline_children, local_file_overview, page_result, query_columns,
 };
 use prisena_plugin_sdk::local_source::LocalSource;
-use prisena_plugin_sdk::operation_scope::OpenScope;
-use prisena_plugin_sdk::plugin::PluginSessions;
+use prisena_plugin_sdk::operation_scope::{LiveReadScope, OpenScope, bind_local_file_session};
 use prisena_plugin_sdk::plugin_support::{decode, query_revision, source_access_failure};
 use prisena_plugin_sdk::session_admission::SessionAdmission;
-use prisena_plugin_sdk::session_store::SessionStore;
+use prisena_plugin_sdk::session_store::{SessionStore, estimate_retained_session};
 use serde::Deserialize;
 
 use declaration::OrcFunctions;
@@ -46,6 +44,7 @@ const DEADLINE: &str = "orc-checkpoint-deadline";
 pub(crate) struct OrcAdapter {
     sessions: SessionStore<OrcSession>,
 }
+declaration::impl_session_store!(OrcAdapter);
 
 struct OrcSession {
     source_reference: String,
@@ -100,15 +99,6 @@ struct StreamRequest {
     stream: u32,
 }
 
-fn result(private_result: Vec<u8>) -> AdapterResult {
-    AdapterResult {
-        private_result: private_result.into(),
-        published_session_id: None,
-        query_run: None,
-        generation_result: None,
-    }
-}
-
 #[track_caller]
 fn parser_failure(message: &str) -> AdapterFailure {
     match message {
@@ -131,6 +121,10 @@ fn parser_failure(message: &str) -> AdapterFailure {
 }
 
 impl OrcSession {
+    fn source_binding(&self) -> (&str, &LocalSource) {
+        (&self.source_reference, &self.source)
+    }
+
     fn stream(&self, request: &StreamRequest) -> Result<&OrcStream, AdapterFailure> {
         self.inspection
             .stripes
@@ -150,11 +144,12 @@ impl OrcSession {
             Ok(binding) => binding.retained_bytes() - std::mem::size_of::<OrcReadBinding>() as u64,
             Err(error) => error.capacity() as u64,
         };
-        binding + self.inspection.retained_bytes() + std::mem::size_of::<Self>() as u64
-            - std::mem::size_of::<OrcInspection>() as u64
-            + self.source.retained_bytes()
-            - std::mem::size_of::<LocalSource>() as u64
-            + self.source_reference.capacity() as u64
+        estimate_retained_session::<Self>([
+            binding,
+            self.inspection.retained_bytes() - std::mem::size_of::<OrcInspection>() as u64,
+            self.source.retained_bytes() - std::mem::size_of::<LocalSource>() as u64,
+            self.source_reference.capacity() as u64,
+        ])
     }
 
     fn row_binding(&self) -> Result<&OrcReadBinding, AdapterFailure> {
@@ -195,18 +190,14 @@ impl OrcAdapter {
             .session_id
             .as_deref()
             .ok_or_else(|| AdapterFailure::new("missingSession", "orc"))?;
-        let session = self
-            .sessions
-            .owned(id, job.owner.window_id.as_deref(), "orc")?;
-        let source = job
-            .source
-            .as_ref()
-            .ok_or_else(|| AdapterFailure::new("sourceUnavailable", "orc"))?;
-        if source.is_remote() || source.source_reference() != session.source_reference {
-            return Err(AdapterFailure::new("sessionSourceMismatch", "orc"));
-        }
-        session.source.ensure_unchanged()?;
-        Ok(session)
+        bind_local_file_session(
+            &self.sessions,
+            id,
+            job.owner.window_id.as_deref(),
+            job.source.as_ref(),
+            "orc",
+            OrcSession::source_binding,
+        )
     }
 }
 
@@ -250,47 +241,36 @@ impl OrcFunctions for OrcAdapter {
         let deadline = Instant::now()
             .checked_add(Duration::from_secs(job.read_policy.open_deadline_seconds))
             .ok_or_else(|| AdapterFailure::new("invalidReadPolicy", "deadline"))?;
-        context.report_timing(WorkerTimingStage::OpenSource, source_started.elapsed());
-        context.report_progress("capture", 0, None);
-        context.authorize_read_attempt()?;
-        let read_started = Instant::now();
-        let inspection = prisena_orc::inspect_for_rows(
-            &mut local.reader(),
-            local.stamp().bytes,
-            &budget,
-            &mut || {
-                if context.is_cancelled() {
-                    Err(CANCELED.into())
-                } else if Instant::now() >= deadline {
-                    Err(DEADLINE.into())
-                } else {
-                    Ok(())
-                }
-            },
-        );
-        local.ensure_unchanged()?;
+        open.begin_checked_capture(source_started)?;
         let OrcReadCapture {
             inspection,
             binding,
-        } = inspection.map_err(|message| parser_failure(&message))?;
-        context.admit_read_completion()?;
-        context.report_timing(WorkerTimingStage::OpenRead, read_started.elapsed());
+        } = open.measure(WorkerTimingStage::OpenRead, Instant::now(), || {
+            let capture = prisena_orc::inspect_for_rows(
+                &mut local.reader(),
+                local.stamp().bytes,
+                &budget,
+                &mut || {
+                    if context.is_cancelled() {
+                        Err(CANCELED.into())
+                    } else if Instant::now() >= deadline {
+                        Err(DEADLINE.into())
+                    } else {
+                        Ok(())
+                    }
+                },
+            );
+            local.ensure_unchanged()?;
+            let capture = capture.map_err(|message| parser_failure(&message))?;
+            context.admit_read_completion()?;
+            Ok(capture)
+        })?;
         let document_started = Instant::now();
-        let overview = DocumentOverviewV1 {
-            session_id: open.session_id().to_owned(),
-            source_name: local
-                .path()
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "ORC file".into()),
-            source_path: local.path().display().to_string(),
-            source_revision: local.source_revision(),
-            file_size: Some(local.stamp().bytes),
-            modified_at: Some(
-                chrono::DateTime::<chrono::Utc>::from(local.modified())
-                    .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-            ),
-            warnings: binding
+        let overview = local_file_overview(
+            open.session_id(),
+            &local,
+            Some("ORC file"),
+            binding
                 .as_ref()
                 .err()
                 .map(|message| {
@@ -298,13 +278,11 @@ impl OrcFunctions for OrcAdapter {
                 })
                 .into_iter()
                 .collect(),
-            query_columns: binding
+            binding
                 .as_ref()
                 .map(|binding| query_columns(&binding.schema()))
                 .unwrap_or_default(),
-            query_tables: Vec::new(),
-            query_catalog: None,
-        };
+        );
         let (session, retained, private_result) =
             open.measure(WorkerTimingStage::OpenDocument, document_started, || {
                 let session = OrcSession {
@@ -337,16 +315,21 @@ impl OrcFunctions for OrcAdapter {
         let (_, window) =
             decode_rows_request::<PreviewRequest>(&job.private_request, "orc-preview")?;
         let session = self.session_for_job(&job)?;
-        let source = rows::Source::new(session.source.clone(), context);
-        let private_result = rows::preview(
+        let binding = session.row_binding()?;
+        let read = LiveReadScope::start(&context)?;
+        session.source.ensure_unchanged()?;
+        let source = rows::Source::new(session.source.clone(), context.clone());
+        let private_result = rows::preview_rows(
             &source,
-            session.row_binding()?,
+            binding,
             session.inspection.total_rows,
             window.offset,
             window.limit,
             job.result_policy.payload_bytes,
         )?;
-        Ok(result(private_result))
+        read.admit_completion()?;
+        session.source.ensure_unchanged()?;
+        Ok(AdapterResult::payload(private_result))
     }
 
     fn query(
@@ -354,17 +337,14 @@ impl OrcFunctions for OrcAdapter {
         session_id: &str,
         request: QueryTableRequest<'_>,
     ) -> Result<QueryTable, AdapterFailure> {
-        let session = self
-            .sessions
-            .owned(session_id, Some(&request.window_id), "orc-query")?;
-        let source = request
-            .source
-            .as_ref()
-            .ok_or_else(|| AdapterFailure::new("sourceUnavailable", "orc-query"))?;
-        if source.is_remote() || source.source_reference() != session.source_reference {
-            return Err(AdapterFailure::new("sessionSourceMismatch", "orc-query"));
-        }
-        session.source.ensure_unchanged()?;
+        let session = bind_local_file_session(
+            &self.sessions,
+            session_id,
+            Some(&request.window_id),
+            request.source.as_ref(),
+            "orc-query",
+            OrcSession::source_binding,
+        )?;
         rows::table(
             rows::Source::new(session.source.clone(), request.context),
             session.row_binding()?.clone(),
@@ -375,9 +355,7 @@ impl OrcFunctions for OrcAdapter {
     fn schema(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure> {
         let own = decode::<SchemaRequest>(&request.private_request, "orc-schema")?;
         let session = self.sessions.get(&request.session_id, "orc-schema")?;
-        Ok(result(encode_document_page(document::schema(
-            &session, own.offset,
-        )?)?))
+        page_result(document::schema(&session, own.offset)?)
     }
 
     fn stripes(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure> {
@@ -388,29 +366,25 @@ impl OrcFunctions for OrcAdapter {
                 return Err(AdapterFailure::new("invalidRequest", "orc-stripes"));
             }
             let (nodes, more) = document::stripe_outline(&session, own.offset)?;
-            Ok(result(encode_outline_children(nodes, more)?))
+            encode_outline_children(nodes, more).map(AdapterResult::payload)
         } else {
-            Ok(result(encode_document_page(match own.stripe {
+            page_result(match own.stripe {
                 Some(stripe) => document::stripe(&session, stripe, own.offset)?,
                 None => document::stripes(&session, own.offset)?,
-            })?))
+            })
         }
     }
 
     fn columns(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure> {
         let own = decode::<ColumnRequest>(&request.private_request, "orc-column")?;
         let session = self.sessions.get(&request.session_id, "orc-column")?;
-        Ok(result(encode_document_page(document::column(
-            &session, &own,
-        )?)?))
+        page_result(document::column(&session, &own)?)
     }
 
     fn streams(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure> {
         let own = decode::<StreamRequest>(&request.private_request, "orc-stream")?;
         let session = self.sessions.get(&request.session_id, "orc-stream")?;
-        Ok(result(encode_document_page(document::stream(
-            &session, &own,
-        )?)?))
+        page_result(document::stream(&session, &own)?)
     }
 
     fn stream_detail(
@@ -429,20 +403,10 @@ impl OrcFunctions for OrcAdapter {
         let (request, window) =
             decode_bytes_request::<StreamRequest>(&job.private_request, "orc-stream-bytes")?;
         let session = self.session_for_job(&job)?;
-        context.authorize_read_attempt()?;
-        context.check_cancelled()?;
+        let read = LiveReadScope::start(&context)?;
+        read.checkpoint()?;
         let private_result = session.stream_window(&request, window)?;
-        context.admit_read_completion()?;
-        Ok(result(private_result))
-    }
-}
-
-impl PluginSessions for OrcAdapter {
-    fn release_session(&self, session_id: &str) {
-        self.sessions.release_session(session_id);
-    }
-
-    fn release_owner(&self, owner: &OwnerReference) {
-        self.sessions.release_owner(owner);
+        read.admit_completion()?;
+        Ok(AdapterResult::payload(private_result))
     }
 }

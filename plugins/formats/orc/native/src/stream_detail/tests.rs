@@ -59,12 +59,21 @@ fn read(
         session,
         request,
         budget,
-        &ReadAccess {
-            attempt: &|| Ok(()),
-            complete: &|| Ok(()),
-        },
+        &LocalSource::read_range,
         checkpoint,
     )
+}
+
+fn checked_access<'a>(
+    attempt: impl Fn() -> Result<(), AdapterFailure> + 'a,
+    complete: impl Fn() -> Result<(), AdapterFailure> + 'a,
+) -> impl Fn(&LocalSource, Range<u64>) -> Result<Bytes, AdapterFailure> + 'a {
+    move |source, range| {
+        attempt()?;
+        let bytes = source.read_range(range)?;
+        complete()?;
+        Ok(bytes)
+    }
 }
 
 fn detail(session: &OrcSession, request: Request) -> Page {
@@ -463,8 +472,8 @@ fn each_source_quantum_requires_live_read_authority_and_completion() {
     let (session, path) = standalone(index, "ROW_INDEX");
     let attempts = Cell::new(0);
     let completions = Cell::new(0);
-    let access = ReadAccess {
-        attempt: &|| {
+    let access = checked_access(
+        || {
             attempts.set(attempts.get() + 1);
             if attempts.get() == 2 {
                 Err(AdapterFailure::new("sourceUnavailable", "lease"))
@@ -472,11 +481,11 @@ fn each_source_quantum_requires_live_read_authority_and_completion() {
                 Ok(())
             }
         },
-        complete: &|| {
+        || {
             completions.set(completions.get() + 1);
             Ok(())
         },
-    };
+    );
     let error = super::read(
         &session,
         &request(0, View::Summary, None, 0),
@@ -488,10 +497,10 @@ fn each_source_quantum_requires_live_read_authority_and_completion() {
     assert_eq!(error, AdapterFailure::new("sourceUnavailable", "lease"));
     assert_eq!(attempts.get(), 2);
     assert_eq!(completions.get(), 1);
-    let access = ReadAccess {
-        attempt: &|| Ok(()),
-        complete: &|| Err(AdapterFailure::new("sourceChanged", "lease")),
-    };
+    let access = checked_access(
+        || Ok(()),
+        || Err(AdapterFailure::new("sourceChanged", "lease")),
+    );
     let error = super::read(
         &session,
         &request(0, View::Summary, None, 0),
@@ -511,13 +520,13 @@ fn working_component_admission_precedes_any_detail_source_access() {
     let (session, path) = session(&bytes);
     let attempts = Cell::new(0);
     let checks = Cell::new(0);
-    let access = ReadAccess {
-        attempt: &|| {
+    let access = checked_access(
+        || {
             attempts.set(attempts.get() + 1);
             Ok(())
         },
-        complete: &|| Ok(()),
-    };
+        || Ok(()),
+    );
     let budget = IndexReadBudget {
         max_stored_bytes: IndexReadBudget::default().max_stored_bytes + 1,
         ..Default::default()

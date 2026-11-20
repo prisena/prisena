@@ -3,13 +3,16 @@ use std::io::{Cursor, Write as _};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use prisena_format_plugin_contract::grpc_wire::OwnerKind;
+use prisena_format_plugin_contract::grpc_wire::{OwnerKind, OwnerReference};
 use prisena_format_worker_runtime::AdapterReadPolicy;
 use prisena_model::document::{
-    Block, DocumentBytesWindowV1, DocumentPageResultV1, OpenDocumentResultV1, Value,
+    Block, DocumentBytesWindowV1, DocumentOverviewV1, DocumentPageResultV1, OpenDocumentResultV1,
+    Value,
 };
 use prisena_orc::OrcField;
 use prisena_plugin_sdk::document_support::drawn::Glyphs;
+use prisena_plugin_sdk::document_support::encode_document_page;
+use prisena_plugin_sdk::plugin::PluginSessions;
 use serde_json::json;
 
 use super::*;

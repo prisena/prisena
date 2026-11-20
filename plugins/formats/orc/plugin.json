@@ -45,7 +45,8 @@
     "moduleExport": "orcMessages"
   },
   "native": {
-    "adapter": "OrcAdapter"
+    "adapter": "OrcAdapter",
+    "sessionStore": true
   },
   "levels": [
     {

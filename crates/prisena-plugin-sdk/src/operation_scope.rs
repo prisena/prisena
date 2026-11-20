@@ -1,9 +1,11 @@
 //! Common lifecycle steps for an adapter's Open and LiveRead, including
 //! the binding of an ordinary read to its retained local file Session.
 
+use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use bytes::Bytes;
 use datafusion::arrow::datatypes::SchemaRef;
 use datafusion::arrow::error::ArrowError;
 use datafusion::arrow::record_batch::{RecordBatch, RecordBatchReader};
@@ -235,6 +237,25 @@ impl<'job> LiveReadScope<'job> {
         self.context.check_cancelled()
     }
 
+    /// Read one already bounded range with the Job's per-delivery gates.
+    pub fn read_range(
+        &self,
+        source: &LocalSource,
+        range: Range<u64>,
+    ) -> Result<Bytes, AdapterFailure> {
+        read_gated_range(
+            source,
+            range,
+            || self.context.authorize_read_attempt(),
+            || self.admit_completion(),
+        )
+    }
+
+    /// Admit the completion of a source delivery or a format-owned read.
+    pub fn admit_completion(&self) -> Result<(), AdapterFailure> {
+        self.context.admit_read_completion()
+    }
+
     /// Take the requested window from a format's decoder. Check cancellation
     /// at each batch and prefer an observed Revision failure to a decode failure.
     /// The caller completes the read with its final Revision check.
@@ -311,10 +332,22 @@ impl<'job> LiveReadScope<'job> {
         self,
         validate_revision: impl FnOnce() -> Result<(), AdapterFailure>,
     ) -> Result<(), AdapterFailure> {
-        self.context.admit_read_completion()?;
+        self.admit_completion()?;
         validate_revision()?;
         self.context.check_cancelled()
     }
+}
+
+fn read_gated_range(
+    source: &LocalSource,
+    range: Range<u64>,
+    attempt: impl FnOnce() -> Result<(), AdapterFailure>,
+    completion: impl FnOnce() -> Result<(), AdapterFailure>,
+) -> Result<Bytes, AdapterFailure> {
+    attempt()?;
+    let bytes = source.read_range(range)?;
+    completion()?;
+    Ok(bytes)
 }
 
 fn read_batch_window(
@@ -342,7 +375,9 @@ fn read_batch_window(
     batch_window(batches, offset, limit).collect()
 }
 
-fn batch_window(
+/// Apply an offset and limit to a format's checked batch stream. Bounds and
+/// the first refusal stop upstream consumption.
+pub fn batch_window(
     mut reader: impl Iterator<Item = Result<RecordBatch, AdapterFailure>>,
     mut skip: u64,
     mut remaining: u64,

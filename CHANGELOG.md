@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Use the single-file SDK defaults in ORC while retaining its checked source,
+  its bounded index reads and its first source failure during Query.
+
 - Use the local-file SDK defaults and streaming Preview window in the Avro
   adapter. Share Query producer draining, Session release and result encoding.
 

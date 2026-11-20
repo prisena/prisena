@@ -41,6 +41,26 @@ fn batch(values: Vec<i32>) -> RecordBatch {
 }
 
 #[test]
+fn a_range_requires_admission_before_reading_and_before_delivery() {
+    let path = scratch("gated-range", b"source");
+    let source = observed(&path);
+    let refused = AdapterFailure::new("sourceUnavailable", "source");
+    let result = read_gated_range(
+        &source,
+        20..30,
+        || Err(refused.clone()),
+        || panic!("the read was refused before touching the descriptor"),
+    );
+    assert_eq!(result.unwrap_err(), refused);
+
+    let result = read_gated_range(&source, 0..2, || Ok(()), || Err(AdapterFailure::canceled()));
+    assert_eq!(result.unwrap_err(), AdapterFailure::canceled());
+    let bytes = read_gated_range(&source, 0..2, || Ok(()), || Ok(())).unwrap();
+    assert_eq!(&bytes[..], b"so");
+    std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+}
+
+#[test]
 fn window_skips_slices_and_stops_at_the_limit() {
     let path = scratch("live-window", b"file");
     let source = observed(&path);
