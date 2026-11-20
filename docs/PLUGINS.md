@@ -3707,9 +3707,9 @@ Optional, when the plugin needs them:
   by `bun run wire:write`;
 - Generator options under the plugin's `generator/` when it declares Generate;
 - Host-path tests beyond conformance in the same plugin test directory;
-- [Browser Mock recordings](#browser-mock-recordings) via one
-  `record_document_payloads` call, without which the Browser Mock opens
-  nothing of the format.
+- a plugin-owned `native/host_tests/recording.rs` entry using the shared
+  `record_document_payloads` helper for a standalone fixture.
+  [Browser Mock recordings](#browser-mock-recordings)
 
 The SDK's `test-support` feature, which both native crates and the Worker
 crate enable in `[dev-dependencies]`, adds what tests check results with; none
