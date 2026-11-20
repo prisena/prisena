@@ -16,6 +16,9 @@ interfaces are still experimental.
   Connections and mounted paths, preserve legacy records, and write settings
   schema 9 only while an HDFS V2 Connection exists.
 
+- Move DuckDB's Browser Mock recorder and native catalog assertions into
+  its own Host tests.
+
 - Move Parquet's Browser Mock recorder into its own Host tests, including
   its paired-Worker failed Open recording.
 
