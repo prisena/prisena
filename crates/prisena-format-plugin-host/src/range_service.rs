@@ -448,36 +448,9 @@ pub fn range_failure(reason: &StorageFailure) -> Failure {
 pub fn range_job_failure(reason: &StorageFailure) -> OperationFailureV1 {
     use StorageFailure::*;
     let (code, subject) = match reason {
-        Canceled => ("canceled", "source"),
-        Deadline => ("readDeadlineExceeded", "source"),
-        EndpointUnavailable => ("sourceUnavailable", "source"),
-        SourceChanged => ("sourceChanged", "revision"),
-        Limit(axis) => match axis {
-            StorageLimit::RangeLength => ("readRangeLimit", "range-length"),
-            StorageLimit::LogicalRequests => ("readRequestLimit", "logical-requests"),
-            StorageLimit::PhysicalAttempts => ("readRequestLimit", "physical-attempts"),
-            StorageLimit::SourceBytes => ("readByteLimit", "source-bytes"),
-            StorageLimit::WireBytes => ("readByteLimit", "wire-bytes"),
-            StorageLimit::JobQueue => ("resourceLimit", "job-range-queue"),
-            StorageLimit::ProcessQueue => ("resourceLimit", "process-range-queue"),
-            StorageLimit::SignInAttempts => ("readRequestLimit", "sign-in-attempts"),
-            StorageLimit::DirectoryEntries => ("resourceLimit", "directory-entries"),
-            StorageLimit::ProtocolInput => ("resourceLimit", "protocol-input"),
-        },
-        PermissionDenied => ("sourcePermissionDenied", "source"),
         Unauthorized {
             method_mismatch: true,
         } => ("sourceAuthenticationFailed", "authentication-method"),
-        Unauthorized {
-            method_mismatch: false,
-        } => ("sourceAuthenticationFailed", "credential"),
-        Protocol => ("sourceProtocolError", "source"),
-        Internal => ("sourceUnavailable", "storage-access"),
-        CredentialUnavailable => ("credentialUnavailable", "credential"),
-        Revoked => ("connectionRevisionRevoked", "source"),
-        TrustChanged => ("sourceTrustChanged", "source"),
-        NotFound => ("objectUnavailable", "source"),
-        CredentialExpired => ("credentialExpired", "credential"),
         UnsupportedSource(kind) => (
             "unsupportedSource",
             match kind {
@@ -489,8 +462,7 @@ pub fn range_job_failure(reason: &StorageFailure) -> OperationFailureV1 {
                 }
             },
         ),
-        ProtectionInsufficient(_) => ("sourceProtectionInsufficient", "protection"),
-        Throttled => ("sourceUnavailable", "throttled"),
+        _ => range_failure(reason).operation_labels(),
     };
     OperationFailureV1 {
         code: code.into(),

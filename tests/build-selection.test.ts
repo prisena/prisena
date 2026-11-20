@@ -26,10 +26,12 @@ describe("build selection and the Query test controls", () => {
   test("the default Parquet product ships Query and Generate", () => {
     const raw = config("default.json");
     expect("testControls" in raw).toBe(false);
+    expect("remoteSources" in raw).toBe(false);
     const selection = parseBuildSelection(raw, PLUGIN_MANIFESTS);
     expect(selection.plugins).toEqual(["parquet"]);
     expect(selection.testControls).toBe(false);
     expect(selection.developerDetail).toBe(false);
+    expect(selection.remoteSources).toBe(false);
     expect(workerFeatures(selection, PLUGIN_MANIFESTS)).toEqual(["generate", "plugin-parquet", "query"]);
   });
 
@@ -43,6 +45,7 @@ describe("build selection and the Query test controls", () => {
         ...(query ? ["query"] : []),
         ...(query && selection.testControls ? ["query-test-controls"] : []),
         ...(selection.developerDetail ? ["developer-detail"] : []),
+        ...(selection.remoteSources ? ["remote-sources"] : []),
         ...(selection.generate.length > 0 ? ["generate"] : []),
       ];
       expect(workerFeatures(selection, PLUGIN_MANIFESTS)).toEqual(expected.sort());
@@ -119,6 +122,16 @@ describe("build selection and the Query test controls", () => {
       .toThrow("testControls must be a boolean");
     expect(() => parseBuildSelection({ ...raw, testControl: true }, PLUGIN_MANIFESTS))
       .toThrow("prisena-build-selection-v2");
+  });
+
+  test("remoteSources enables the Worker feature only when explicitly true", () => {
+    const raw = config("parquet-development.json");
+    const enabled = parseBuildSelection({ ...raw, remoteSources: true }, PLUGIN_MANIFESTS);
+    expect(workerFeatures(enabled, PLUGIN_MANIFESTS)).toContain("remote-sources");
+    const disabled = parseBuildSelection({ ...raw, remoteSources: false }, PLUGIN_MANIFESTS);
+    expect(workerFeatures(disabled, PLUGIN_MANIFESTS)).not.toContain("remote-sources");
+    expect(() => parseBuildSelection({ ...raw, remoteSources: 1 }, PLUGIN_MANIFESTS))
+      .toThrow("remoteSources must be a boolean");
   });
 });
 

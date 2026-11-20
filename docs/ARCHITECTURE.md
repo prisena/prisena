@@ -205,7 +205,7 @@ scope. [Integration PR #738](https://github.com/prisena/prisena/pull/738)
 
 Parquet is the only product format. The path is format-generic: a new format
 is one `plugins/formats/<id>/plugin.json` declaration (schema
-`prisena-format-plugin-source-v11`, `id`/`formatId`/`targetKind`/`targetShape`/
+`prisena-format-plugin-source-v12`, `id`/`formatId`/`targetKind`/`targetShape`/
 `capabilities`/`functions`/`sources`/`recognition`/`open`/`native.adapter`) with
 its native crate beside it, whose adapter implements the trait generated from
 its Functions, one `plugin-<id>` feature line and, optionally, a frontend
@@ -1179,11 +1179,12 @@ Q2).
 
 ## Storage Access Layer
 
-**A1–A3 implemented.** `prisena-storage-access` owns sessions, operation
+**A1–A4 implemented.** `prisena-storage-access` owns sessions, operation
 envelopes and the non-networked loopback backend. The Host serves reading
 Jobs on the [Range Channel](PLUGINS.md#remote-range-sources-planned), and Core
-verifies the source before supply and before publishing success. The remote
-development build, format backing and Driver integration are staged separately.
+verifies the source before supply and before publishing success. An
+opt-in Parquet catalog uses the Range Channel for Open and later reading
+Jobs. The loopback development selection and Driver integrations follow.
 The Storage Browser on `main` runs the Local Driver and the settings parser
 preserves saved Connections.
 

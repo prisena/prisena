@@ -24,6 +24,8 @@ export interface BuildSelection {
   readonly testControls: boolean;
   /** Include producer-approved failure detail in this development selection. */
   readonly developerDetail: boolean;
+  /** Compile the application's remote-source surfaces when explicitly enabled. */
+  readonly remoteSources?: boolean;
 }
 
 export interface BuildSelectionDocument extends BuildSelection {
@@ -54,16 +56,16 @@ export function parseBuildSelection(value: unknown, declared: readonly Selectabl
     throw new Error("the build configuration is not a JSON object");
   }
   const raw = value as Record<string, unknown>;
-  const keys = Object.keys(raw).filter((key) => key !== "testControls" && key !== "developerDetail").sort().join();
+  const optional = ["testControls", "developerDetail", "remoteSources"];
+  const keys = Object.keys(raw).filter((key) => !optional.includes(key)).sort().join();
   if (keys !== "formats,generate,plugins,query,schemaVersion"
     || raw.schemaVersion !== BUILD_SELECTION_SCHEMA || typeof raw.query !== "boolean") {
     throw new Error(`the build configuration must be a ${BUILD_SELECTION_SCHEMA} document`);
   }
-  if (raw.testControls !== undefined && typeof raw.testControls !== "boolean") {
-    throw new Error("testControls must be a boolean when present");
-  }
-  if (raw.developerDetail !== undefined && typeof raw.developerDetail !== "boolean") {
-    throw new Error("developerDetail must be a boolean when present");
+  for (const key of optional) {
+    if (raw[key] !== undefined && typeof raw[key] !== "boolean") {
+      throw new Error(`${key} must be a boolean when present`);
+    }
   }
   if (!Array.isArray(raw.formats) || raw.formats.length !== 0) {
     throw new Error("formats must be empty; select plugins instead");
@@ -85,7 +87,7 @@ export function parseBuildSelection(value: unknown, declared: readonly Selectabl
     }
   }
   return { plugins, query: raw.query, generate, testControls: raw.testControls === true,
-    developerDetail: raw.developerDetail === true };
+    developerDetail: raw.developerDetail === true, remoteSources: raw.remoteSources === true };
 }
 
 /** A development selection enables the capabilities its chosen plugins declare. */
@@ -129,6 +131,7 @@ export function workerFeatures(selection: BuildSelection, declared: readonly Sel
   if (query) features.push("query");
   if (query && selection.testControls) features.push("query-test-controls");
   if (selection.developerDetail) features.push("developer-detail");
+  if (selection.remoteSources) features.push("remote-sources");
   if (selection.generate.length > 0) features.push("generate");
   return features.sort();
 }

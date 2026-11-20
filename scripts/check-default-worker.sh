@@ -63,7 +63,7 @@ fi
 # plugins/formats/*/plugin.json and adds `query` and `generate`. Keep the
 # feature surface and the declared plugins in exact agreement: besides the
 # plugin features only `default`, `lifecycle-test-adapter`, `query`,
-# `query-test-controls`, `developer-detail`, `generate`, `test-support` and
+# `query-test-controls`, `developer-detail`, `generate`, `remote-sources`, `test-support` and
 # support features enabled by some plugin feature may exist.
 metadata_json="$(cargo metadata --locked --no-deps --format-version 1)"
 features_json="$(jq -c '.packages[] | select(.name == "prisena-default-worker") | .features' <<<"$metadata_json")"
@@ -73,17 +73,19 @@ test_support="$(jq -c --argjson plugins "$declared_plugins" '
    | select(.features | has("test-support"))
    | .name + "?/test-support"] | sort
 ' <<<"$metadata_json")"
-if ! jq -e --argjson plugins "$declared_plugins" --argjson test_support "$test_support" '
+remote_features="$(jq -c '[.[] | select(.sources | index("remoteRange")) | "prisena-plugin-" + .id + "?/remote-sources"]' <<<"$declarations_json")"
+if ! jq -e --argjson plugins "$declared_plugins" --argjson test_support "$test_support" --argjson remote_features "$remote_features" '
   . as $features
   | ([keys[] | select(startswith("plugin-"))] | sort) == ($plugins | sort)
     and (.default == ["lifecycle-test-adapter"])
     and has("query") and has("generate") and has("lifecycle-test-adapter")
     and has("query-test-controls") and (."query-test-controls" == [])
     and (."developer-detail" == ["prisena-format-worker-runtime/developer-detail", "dep:regex-syntax"])
+    and (."remote-sources" == $remote_features)
     and (."test-support" | type == "array" and sort == $test_support)
     and ([keys[]
           | select(. as $name
-              | (["default", "lifecycle-test-adapter", "query", "query-test-controls", "developer-detail", "generate", "test-support"] | index($name)) == null
+              | (["default", "lifecycle-test-adapter", "query", "query-test-controls", "developer-detail", "generate", "remote-sources", "test-support"] | index($name)) == null
                 and ($name | startswith("plugin-") | not))
           | . as $support
           | [$plugins[] | $features[.][]] | index($support) != null]
@@ -109,6 +111,10 @@ done
 if [[ -z "$scoped_plugin" ]]; then
   # The development composition adds Query test controls and Developer Detail.
   selections+=("$composed_features" "$composed_features,query-test-controls,developer-detail")
+  remote_plugins="$(jq -r '.[] | select(.sources | index("remoteRange")) | .id' <<<"$declarations_json")"
+  for plugin in $remote_plugins; do
+    selections+=("plugin-$plugin,query,developer-detail,remote-sources")
+  done
 fi
 printf 'Worker selections (%s)\n' "${#selections[@]}"
 printf '  %s\n' "${selections[@]}"
@@ -203,10 +209,14 @@ worker_tree="$(
   cargo tree --locked -p prisena-default-worker --no-default-features \
     --features "$composed_features" --edges normal,build --prefix none --format '{p}|{f}'
 )"
-forbidden='^(prisena-core|prisena-format-plugin-host|prisena-plugin-harness|tauri)( |$)'
-if grep -Eq "$forbidden" <<<"$worker_tree"; then
+remote_worker_tree="$(
+  cargo tree --locked -p prisena-default-worker --no-default-features \
+    --features "$composed_features,remote-sources" --edges normal,build --prefix none --format '{p}|{f}'
+)"
+forbidden='^(prisena-core|prisena-format-plugin-host|prisena-plugin-harness|prisena-storage-access|tauri)( |$)'
+if grep -Eq "$forbidden" <<<"$worker_tree"$'\n'"$remote_worker_tree"; then
   printf '%s\n' "default Worker graph reaches a host, shell, or external adapter owner:" >&2
-  grep -E "$forbidden" <<<"$worker_tree" >&2
+  grep -E "$forbidden" <<<"$worker_tree"$'\n'"$remote_worker_tree" >&2
   exit 1
 fi
 

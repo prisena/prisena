@@ -83,21 +83,21 @@ and the frontend is not.
 
 ## The declaration
 
-`plugins/formats/<id>/plugin.json` is a closed `prisena-format-plugin-source-v11`
+`plugins/formats/<id>/plugin.json` is a closed `prisena-format-plugin-source-v12`
 document of at most 1 MiB with a closed set of fields. The plugin directory
 holds its native crate, its optional `leaf/` and `wire/` crates, and its
 optional `frontend/`, `generator/` and `i18n/` sources.
 
 | Field | Rule |
 | --- | --- |
-| `schemaVersion` | `prisena-format-plugin-source-v11` |
+| `schemaVersion` | `prisena-format-plugin-source-v12` |
 | `id` | Lowercase kebab-case, at most 64 bytes, equal to the directory name |
 | `formatId` | Lowercase alphanumeric, at most 64 bytes (`parquet`, `csv`); it prefixes Function ids and operation keys. Several plugins may share a format |
 | `targetKind` | Lower-camel Inspection target (`parquetFile`). Plugins of one format declare the same target and shape; a target belongs to one format |
 | `targetShape` | `file` or `directory`: whether a target, and a generated output, is one file or one directory tree |
 | `capabilities` | Unique subset of `open`, `metadataPreview`, `dataPreview`, `query`, `generate`; `open` is mandatory |
 | `functions` | An object from each Function id to its class, at most 128 entries in sorted order. Ids are `<formatId>.<kebab-name>` of at most 96 bytes whose snake-case form is not a Rust keyword or a `PluginSessions` method |
-| `sources` | What the plugin's Open, live reads and Query may read, in this order: `localFile`, `localDirectory`; at least one. See [remote range sources](#remote-range-sources-planned) for planned v12. |
+| `sources` | At least one source for Open, LiveRead and Query. Declare distinct entries in the order `localFile`, `localDirectory`, `remoteRange`. Range authority requires a file target and an [opt-in build](#remote-range-sources-planned). |
 | `recognition` | File: `extensions` (1–16 unique lowercase extensions, at most 24 bytes each) plus optional `magic.start`/`magic.end` (printable ASCII or lowercase hex, 1–64 bytes) and `magic.extensionless`. Directory: only `directory.markers`, 1–4 literal `{path, kind: "file" \| "directory"}` predicates, all required; see Recognition below |
 | `open` | `label` and `hint` use the application or declared plugin catalog. `icon` is a Workbench icon, `order` is unique (0–65535), and `picker` is `file`, `directory` or `tableWithMetadata`. Optional `start` gives a label and help. Optional `progress` names the metadata capture unit with a label, detail and icon. |
 | `frontend` | Optional `{entry, moduleExport}`: a `.ts`/`.tsx` file under the plugin's `frontend/`, named relative to the plugin directory (`frontend/parquet.ts`), that exports it |
@@ -155,7 +155,7 @@ The `csv` declaration needs no frontend module:
 
 ```json
 {
-  "schemaVersion": "prisena-format-plugin-source-v11",
+  "schemaVersion": "prisena-format-plugin-source-v12",
   "id": "csv",
   "formatId": "csv",
   "targetKind": "csvFile",
@@ -2874,12 +2874,12 @@ python3 scripts/probe-plugin-runtime.py --stages channel --output target/probes/
 
 ### Remote range sources (planned)
 
-**A2–A3 implemented.** The paired Worker protocol v4 carries the range scope,
+**A2–A4 implemented.** The paired Worker protocol v4 carries the range scope,
 readiness and supply. The Worker owns its endpoint for each reading Job and
 retains the observed facts with its Open Session. The Host's range service
 uses the Storage Access Layer, and Core checks the witness before publishing.
-The v11 declarations select local catalogs. A4 connects the SDK and Parquet
-backing. The contract comes from
+The v12 declaration, SDK and Parquet backing support range reads in an
+explicit build. A5 adds the loopback development selection. The contract comes from
 [ADR-0298](decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md),
 [ADR-0299](decisions/0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md)
 and [D1](https://github.com/prisena/prisena/issues/1079).
@@ -2896,10 +2896,9 @@ recommendation: the version numbers, the names, the wire layout, the timing,
 the build-selection flag and every rule about supply, stops and limits. The
 owner has not reviewed these individually and may revise them.
 
-**Source declaration and admission.** A4 advances the declaration to
-`prisena-format-plugin-source-v12`. The v11 generator on `main` accepts
-`localFile` and `localDirectory`. v12 adds one kind, and the `sources` order
-becomes `localFile`, `localDirectory`, `remoteRange`.
+**Source declaration and admission.** In
+`prisena-format-plugin-source-v12`, the `sources` order is
+`localFile`, `localDirectory`, `remoteRange`.
 `capturedCopy` returns with the SFTP and FTPS stage under a later schema
 version, with ADR-0242's rules. Only Parquet declares `remoteRange` in A4.
 The other declarations change only their schema version. A `remoteRange`
@@ -2912,7 +2911,7 @@ source is `localFile`, so a plugin that declares `remoteRange` cannot
 declare it.
 
 The remote-range authority enters a plugin's catalog only in a build
-selection that sets a new optional boolean, `remoteSources`, which defaults
+selection that sets the optional boolean `remoteSources`, which defaults
 to false. The default product and the existing development selections leave
 it unset, so their catalogs stay local-only. `main` keeps offering local
 sources only (ADR-0293, ADR-0298 item 9), and Developer Detail keeps working
@@ -2923,12 +2922,8 @@ then withholds Developer Detail, Unclassified Detail, panic messages and
 Development Notes from that Worker, for its local Jobs too. Replacing that
 catalog condition with a per-Job one needs its own decision record.
 
-`remoteSources` is the one gate for remote surfaces in a build: the Worker's
-remote-range authority, the Connections surface and commands that H1
-restores, and the loopback entry of A5. Whichever of H1 and A4 lands first
-adds it to the build selection. A4 adds the Worker feature it enables, and
-A5 adds the remote development selection that sets it and uses the loopback
-backend.
+`remoteSources` enables the `remote-sources` Worker feature. Future
+Connections commands and the A5 loopback entry share this build flag.
 
 A4 leaves `OperationAuthorityKindV1::RemoteRead`, `SourceMode::RemoteProxy`,
 the wire value `remoteRead`, proto `RemoteSourceAuthority remote = 3` and the
@@ -2941,21 +2936,19 @@ Recognition still requires separate native admission. The sandbox uses the
 existing profile without network rules.
 
 **Source scope.** Core holds the locator, Connection authority and Revision
-Witness. In private protobuf `SourceAuthority.scope`, add
+Witness. Private protobuf `SourceAuthority.scope` includes
 `RemoteRangeSourceAuthority remote_range = 5`. It has no fields. It marks
 the source kind, and Open ships it with the existing
 `SourceAuthority.source_reference`. Every fact that needs an observation
-arrives with the supply below. This scope, the two authority and source-mode variants above, and the
-runtime's remote-range source are implemented. A3 can submit a Job before
-A4 lands. A4 adds the v12 declaration, the SDK's
-`RangeSource` and the Parquet backing. The SDK exposes the supplied length,
-the supplied provenance and async reads through `RangeSource`. The Parquet
+arrives with the supply below. The SDK exposes the supplied length,
+provenance, deadline and async reads through `RangeSource`. The Parquet
 `WorkerParquetReader` backs `ParquetRandomAccess` with it, including for
 Open, and copies the supplied name, path, Revision and modification time
-into its Open result. A plugin never derives them. Join adjacent reads only
-within the range ceiling, in one place that the local and the range backing
-share, so that `JobReadBudget` counts the same on both paths. Keep the
-Worker's existing `JobReadBudget`. A random-access Open reads close to the
+into its Open result. The shared Parquet reader joins adjacent ranges
+within the smaller of the configured read ceiling and 8 MiB. Local and
+remote reads charge the same `JobReadBudget` per joined read. Remote jobs
+cap that budget at the supplied deadline, and remote Open uses the budget's
+version-2 `parquet_open` profile. A random-access Open reads close to the
 whole data region in blocks of up to 1 MiB (ADR-0242 context item 4), so the
 Open envelope caps files with default page sizes near 512 MiB until A5
 measures it.

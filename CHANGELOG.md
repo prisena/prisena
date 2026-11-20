@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add v12 plugin declarations and an opt-in Range Channel backing for
+  Parquet Open, Preview, Page detail, Page bytes and SQL.
+
 - Let plugin test drivers declare a named shared conformance exception with
   a reason. Preflight still requires a valid request for each operation.
 

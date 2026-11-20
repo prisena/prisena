@@ -70,6 +70,13 @@ use crate::support::{
     PreviewLabels, WorkerCaptureControl, encode_preview_rows, resolve_open_budget,
 };
 
+#[cfg(feature = "remote-sources")]
+use prisena_parquet::{
+    RemoteParquetOverviewProvenance, inspect_parquet_file_from_random_access_with_timing,
+};
+#[cfg(feature = "remote-sources")]
+use prisena_plugin_sdk::range_source::RangeSource;
+
 #[path = "declaration.generated.rs"]
 mod declaration;
 mod document;
@@ -428,35 +435,83 @@ impl ParquetAdapter {
             );
         };
 
-        let file = local_open_file(&source, table_member)?;
-        let capture = Arc::new(WorkerCaptureControl::new(
-            context.clone(),
-            open.deadline()?,
-            OpenBudgetPolicy::default()
-                .common
-                .metadata_source_read_bytes,
-            process_headroom,
-        ));
-        let captured = inspect_parquet_file_with_control_and_timing(
-            OpenedParquetFile {
-                file: Arc::clone(file.descriptor()),
-                path: file.path().to_owned(),
-            },
-            0,
-            &open_budget,
-            capture.clone(),
-            Some(&observe_open),
-        );
-        let (subject, mut overview) = captured.map_err(|message| {
-            if context.is_cancelled() {
-                AdapterFailure::canceled()
-            } else {
-                capture.failure_or_else(|| parquet_open_failure(&message))
+        let (subject, mut overview) = match source.is_remote_range() {
+            #[cfg(feature = "remote-sources")]
+            true => {
+                if table_member.is_some() {
+                    return Err(AdapterFailure::new("invalidSource", "member"));
+                }
+                let source = RangeSource::for_job(&source, &context)?;
+                let deadline = source.deadline().min(open.deadline()?.instant());
+                let limits = JobReadBudget::new(
+                    context.clone(),
+                    ReadPurpose::Open,
+                    &remote_read_budget,
+                    Some(deadline),
+                )?;
+                let facts = source.facts();
+                let provenance = RemoteParquetOverviewProvenance {
+                    source_name: facts.source_name.clone(),
+                    source_path: facts.source_path.clone(),
+                    source_revision: facts.source_revision.clone(),
+                    modified_at: facts.modified_at.clone(),
+                };
+                let reader = WorkerParquetReader::range(source, limits);
+                let budget = ParquetOpenBudget {
+                    subject_retained_bytes: open_budget
+                        .subject_retained_bytes
+                        .min(process_headroom),
+                    ..open_budget
+                };
+                let runtime = current_thread_runtime("open")?;
+                let captured = runtime
+                    .block_on(inspect_parquet_file_from_random_access_with_timing(
+                        reader.as_ref(),
+                        provenance,
+                        0,
+                        &budget,
+                        Some(&observe_open),
+                    ))
+                    .map_err(|_| reader.failure_or("parquetCaptureFailed", "open"))?;
+                runtime.block_on(reader.validate_final())?;
+                captured
             }
-        })?;
-        context.authorize_read_attempt()?;
-        ensure_unchanged(&subject).map_err(|_| AdapterFailure::new("sourceChanged", "revision"))?;
-        context.admit_read_completion()?;
+            #[cfg(not(feature = "remote-sources"))]
+            true => return Err(AdapterFailure::new("unsupportedSource", "source")),
+            false => {
+                let file = local_open_file(&source, table_member)?;
+                let capture = Arc::new(WorkerCaptureControl::new(
+                    context.clone(),
+                    open.deadline()?,
+                    OpenBudgetPolicy::default()
+                        .common
+                        .metadata_source_read_bytes,
+                    process_headroom,
+                ));
+                let captured = inspect_parquet_file_with_control_and_timing(
+                    OpenedParquetFile {
+                        file: Arc::clone(file.descriptor()),
+                        path: file.path().to_owned(),
+                    },
+                    0,
+                    &open_budget,
+                    capture.clone(),
+                    Some(&observe_open),
+                );
+                let (subject, overview) = captured.map_err(|message| {
+                    if context.is_cancelled() {
+                        AdapterFailure::canceled()
+                    } else {
+                        capture.failure_or_else(|| parquet_open_failure(&message))
+                    }
+                })?;
+                context.authorize_read_attempt()?;
+                ensure_unchanged(&subject)
+                    .map_err(|_| AdapterFailure::new("sourceChanged", "revision"))?;
+                context.admit_read_completion()?;
+                (subject, overview)
+            }
+        };
         context.check_cancelled()?;
         let document_scope =
             context.diagnostic_scope(prisena_format_worker_runtime::DiagnosticStage::OpenDocument);
@@ -704,6 +759,23 @@ fn prepare_reader(
     let source = source.ok_or_else(|| AdapterFailure::new("sourceUnavailable", "source"))?;
     if source.source_reference() != session.source_reference {
         return Err(AdapterFailure::new("sessionSourceMismatch", "source"));
+    }
+    #[cfg(feature = "remote-sources")]
+    if source.is_remote_range() {
+        let source = RangeSource::for_job(&source, &context)?;
+        if source.length() != session.overview.file_size
+            || source.facts().source_revision != session.overview.source_revision
+        {
+            return Err(AdapterFailure::new("sourceChanged", "revision"));
+        }
+        let deadline = source.deadline();
+        let budget = JobReadBudget::new(
+            context,
+            purpose,
+            &session.remote_read_budget,
+            Some(deadline),
+        )?;
+        return Ok(WorkerParquetReader::range(source, budget));
     }
     let budget = JobReadBudget::new(context, purpose, &session.remote_read_budget, None)?;
     ensure_unchanged(&session.subject)

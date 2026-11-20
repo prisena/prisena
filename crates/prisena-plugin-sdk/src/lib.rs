@@ -18,6 +18,7 @@
 //!   Open's frozen policy;
 //! - [`local_source`]: a delivered local file read at explicit positions,
 //!   checked against the revision its descriptor stated (ADR-0165);
+//! - [`range_source`]: supplied facts and async reads for a remote-range Job;
 //! - [`blocking_source`]: a bounded synchronous reader as a fresh DataFusion
 //!   scan, with producer drain before the final source Revision fence;
 //! - [`metadata_table`]: a table plugin's SQL metadata tables, built from
@@ -40,6 +41,7 @@ pub mod plugin;
 pub mod plugin_support;
 pub mod query_funding;
 mod query_funding_driver;
+pub mod range_source;
 mod rows_annotation_funding;
 pub mod rows_frame_funding;
 pub mod session_admission;
