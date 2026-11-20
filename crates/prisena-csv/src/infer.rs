@@ -19,6 +19,11 @@
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use std::sync::Arc;
 
+use crate::{
+    CsvDialect, CsvOpenBudget, CsvOverview, csv_bom, detect_csv_dialect, inspect_csv_reader_with,
+    read_header,
+};
+
 /// Characters of a column's retained sample value.
 pub const MAX_SAMPLE_CHARS: usize = 96;
 
@@ -210,9 +215,145 @@ pub fn inferred_schema(columns: &[InferredColumn]) -> SchemaRef {
     ))
 }
 
+pub struct InferredCsv {
+    pub dialect: CsvDialect,
+    pub overview: CsvOverview,
+    pub columns: Vec<InferredColumn>,
+}
+
+#[derive(Debug)]
+pub enum InferenceFailure<E> {
+    Contract(CsvViolation),
+    Interrupted(E),
+}
+
+/// The violated rule and an approved, source-free explanation when available.
+#[derive(Debug)]
+pub struct CsvViolation {
+    pub rule: &'static str,
+    pub explanation: Option<&'static str>,
+}
+
+impl CsvViolation {
+    fn from_message(message: &str) -> Self {
+        let lower = message.to_ascii_lowercase();
+        let rule = if lower.contains("header") {
+            "header"
+        } else if lower.contains("utf-8") || lower.contains("bom") {
+            "encoding"
+        } else if lower.contains("record ending") || lower.contains("bare cr") {
+            "record-ending"
+        } else if lower.contains("quoted field") {
+            "quoting"
+        } else if lower.contains("policy") {
+            "open-budget"
+        } else {
+            "record"
+        };
+        // Parser details can include source positions or data. Classify the
+        // message without carrying any of that text across the leaf boundary.
+        let explanation = match message {
+            "csv-standard-v1 requires unique Header names" => {
+                Some("csv-standard-v1 requires unique Header names")
+            }
+            "csv-standard-v1 requires a non-empty Header and names" => {
+                Some("csv-standard-v1 requires a non-empty Header and names")
+            }
+            "CSV source ends inside a quoted field" => {
+                Some("CSV source ends inside a quoted field")
+            }
+            "csv-standard-v1 accepts UTF-8 only" => Some("csv-standard-v1 accepts UTF-8 only"),
+            "CSV record count exceeds Open policy" => Some("CSV record count exceeds Open policy"),
+            "CSV field exceeds Open byte policy" => Some("CSV field exceeds Open byte policy"),
+            _ if message.starts_with("CSV Header is malformed: ") => {
+                Some("The CSV Header could not be parsed")
+            }
+            _ if message.starts_with("CSV record is malformed: ") => {
+                Some("A CSV record could not be parsed")
+            }
+            _ => None,
+        };
+        Self { rule, explanation }
+    }
+}
+
+/// Validate a captured CSV source and infer all columns in the same scan.
+/// The caller's checkpoint can interrupt validation every 4,096 records.
+pub fn inspect_with_inference<E>(
+    bytes: &[u8],
+    preferred: Option<u8>,
+    budget: &CsvOpenBudget,
+    mut checkpoint: impl FnMut() -> Result<(), E>,
+) -> Result<InferredCsv, InferenceFailure<E>> {
+    let (offset, bom) = csv_bom(bytes.get(..4).unwrap_or(bytes))
+        .map_err(|message| InferenceFailure::Contract(CsvViolation::from_message(&message)))?;
+    let body = &bytes[offset as usize..];
+    let dialect = detect_csv_dialect(body, preferred);
+    // The Header names the inference's columns. The validating scan below
+    // reports a malformed Header with the original parser error.
+    let header = read_header(body, dialect).unwrap_or_default();
+    let mut inference = CsvTypeInference::new(&header);
+    let mut interruption = None;
+    let staged =
+        inspect_csv_reader_with(body, bytes.len() as u64, bom, budget, dialect, |record| {
+            if inference.records() % 4_096 == 4_095
+                && let Err(failure) = checkpoint()
+            {
+                interruption = Some(failure);
+                return Err("CSV validation interrupted".into());
+            }
+            inference.observe(record.iter());
+            Ok(())
+        })
+        .map_err(|message| {
+            interruption.map_or_else(
+                || InferenceFailure::Contract(CsvViolation::from_message(&message)),
+                InferenceFailure::Interrupted,
+            )
+        })?;
+    Ok(InferredCsv {
+        dialect,
+        overview: staged.subject.overview().clone(),
+        columns: inference.finish(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typed_scan_keeps_checkpoint_failure_and_bounds_parser_details() {
+        let mut input = b"id\n".to_vec();
+        input.extend_from_slice(&b"1\n".repeat(4_096));
+        let policy = CsvOpenBudget::default();
+        let inferred = inspect_with_inference(&input, None, &policy, || Ok::<_, ()>(()))
+            .unwrap_or_else(|failure| panic!("expected valid CSV, got {failure:?}"));
+        assert_eq!(inferred.overview.row_count, 4_096);
+        assert_eq!(inferred.columns[0].data_type, DataType::Int64);
+        assert!(matches!(
+            inspect_with_inference(&input, None, &policy, || Err("cancel")),
+            Err(InferenceFailure::Interrupted("cancel"))
+        ));
+        assert!(matches!(
+            inspect_with_inference(b"\xff\xfeid\n", None, &policy, || Ok::<_, ()>(())),
+            Err(InferenceFailure::Contract(CsvViolation {
+                rule: "encoding",
+                explanation: Some("csv-standard-v1 accepts UTF-8 only"),
+            }))
+        ));
+        let violation = CsvViolation::from_message("CSV record is malformed: secret text");
+        assert_eq!(violation.rule, "record");
+        assert_eq!(
+            violation.explanation,
+            Some("A CSV record could not be parsed")
+        );
+        let cause = arrow_schema::ArrowError::ParseError("field data".into());
+        assert_eq!(
+            crate::row_decode_detail(&cause),
+            "A CSV record could not be parsed"
+        );
+    }
 
     fn infer(rows: &[&[&str]]) -> Vec<InferredColumn> {
         let names = (0..rows[0].len())

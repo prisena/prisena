@@ -38,6 +38,7 @@
     "moduleExport": "csvMessages"
   },
   "native": {
-    "adapter": "CsvAdapter"
+    "adapter": "CsvAdapter",
+    "sessionStore": true
   }
 }

@@ -108,6 +108,7 @@ optional `frontend/`, `generator/` and `i18n/` sources.
 | `levels` | Optional, 1–4 structural levels of the plugin's documents in palette-slot order, each `{id, icons}`: a lower-camel `id` a table column's `level` names, and 1–32 bound Workbench icons the level's pages, cards, crumbs and Outline rows name. The first level is drawn in the slot `level-1` (`--level-1`), and so on; the target's `open.icon` is the file and no level's. Across plugins an id or an icon takes one slot. Parquet declares `rowGroup`, `columnChunk` and `page`; the four table plugins declare the same three for a held data file's footer and `tableDataFile`, their table's data file, in slot 4 |
 | `native.adapter` | The adapter struct at the root of the native crate `native/` (package `prisena-plugin-<id>`), whose `src/lib.rs` defines it and includes the generated `declaration.generated.rs` |
 | `native.privatePayloadRevision` | Optional positive 32-bit revision, default `1`. Increase it when an incompatible private request or reply shape changes outside the plugin's wire crate. |
+| `native.sessionStore` | Optional Boolean, default `false`. With `true`, the native declaration provides `impl_session_store!` for an adapter whose `sessions` field is an SDK `SessionStore`. |
 
 Capabilities and Functions agree: `open` requires `<formatId>.open` and
 `<formatId>.recognize`; `dataPreview`, `query` and `generate` require
@@ -224,8 +225,12 @@ A native crate defines `struct <adapter>` at its root with
 `fn new(admission: Arc<SessionAdmission>) -> Self` and implements two traits:
 the generated `<Plugin>Functions` of its declaration (`CsvFunctions`,
 `ParquetFunctions`, in its `declaration.generated.rs`) and the SDK's
-`PluginSessions`. The trait has one method per declared Function, named after
-it (`page-introspect` is `page_introspect`), whose signature its class decides:
+`PluginSessions`. An adapter opting into `native.sessionStore` invokes
+`declaration::impl_session_store!(Adapter)` to forward Session and owner
+release to its store. Adapters with their own release protocol implement
+`PluginSessions` directly. Each declared Function has the same name in the
+generated trait (`page-introspect` is `page_introspect`). Its class sets its
+signature.
 
 | Class | Method | Contract |
 | --- | --- | --- |
@@ -235,7 +240,11 @@ it (`page-introspect` is `page_introspect`), whose signature its class decides:
 | `control` | none | `recognize` is the Host's |
 
 `AdapterResult.private_result` is an immutable `AdapterPayload`. Existing Vec
-producers move their bytes with `.into()`. A producer that must retain an
+producers move their bytes with `.into()` or `AdapterResult::payload`.
+`page_result` and `rows_result` validate and encode the corresponding
+Document payloads. `OpenScope::publish` first publishes the Session through
+the store, then returns an `AdapterResult::published_session` naming it.
+A producer that must retain an
 original payment or another owner supplies its already paid `Arc<T>` through
 `AdapterPayload::from_shared_owner`, where `T: AsRef<[u8]> + Send + Sync`.
 The producer pays for constructing that Arc before allocation; the carrier's
@@ -409,16 +418,32 @@ Legacy release returns admission immediately; optional covered publication
 retains the one original bill through actual last Session cleanup (below). A Worker
 process serves one adapter, so nothing routes Sessions between adapters.
 
-CSV uses the SDK's `OpenScope` and `LiveReadScope` in `operation_scope.rs`.
+CSV uses the SDK's `OpenScope` and `LiveReadScope` in `operation_scope.rs`
+and `LocalQueryScope` in `local_query.rs`.
 The Open scope derives the Window and Session identifier from the Job,
 resolves its deadline at capture start, reports progress and timing, and
 publishes the completed Session under the frozen read policy. The adapter
-selects the source, parses the bytes, builds the Document and sets the
-per-source retention limit. After CSV validation, the scope checks
+selects the source, calls the leaf's validated inference scan, builds the
+Document and sets the per-source retention limit. `estimate_retained_session`
+adds the Session value's inline size to the format's heap allowances. After
+CSV validation, the scope checks
 cancellation and the observed file Revision before Document construction.
-For Preview, the LiveRead scope authorizes the bound source and admits
-completion around the adapter's final Revision check. Retained projections
-serve an existing Session without a LiveRead scope.
+`LiveReadScope::start_local` loads the Session owned by the Job's Window,
+matches the standalone local file grant and source reference, checks the
+held descriptor's Revision and admits the read. `read_window` checks
+cancellation between batches and attributes a failed decode to a Revision
+failure when the descriptor changed. `rows` also admits completion, checks
+the final Revision and frames the bounded window. Retained projections serve
+the stored facts through the source-free projection path.
+
+`LocalQueryScope` uses the same Session binding and the actual Query's read
+gate. It assembles the table with the format's Revision identifiers and
+binding profile. `local_file_table` serves a DataFusion `FileSource` and
+its schema through the held descriptor. The ordinary guard can close and
+join a blocking `SourceDrain` before admitting completion and checking the
+Revision. On a failed scan the guard can return an observed source failure.
+The executor maps engine failures at the engine call site. Funded table
+adapters use their own source, read and retained-value ownership.
 
 Parquet uses the same Open scope for the Session identity, capture start
 and deadline, Document timing and publication. Its leaf capture still owns
@@ -471,6 +496,11 @@ refusal; the enclosing page/array allowance remains separate. These helpers do
 not clean evidence, infer coverage or choose tree depth. Parquet and development
 CSV retain those rules in their own adapters; this is not a new declaration or
 public plugin interface.
+
+The same module supplies constructors for ordinary pages, Outline entries,
+metrics, properties, badges, warning blocks, embedded Rows and expanded
+tree tables. The format supplies the labels, facts and counts. The existing
+Document validators check the result.
 
 ### Bounds and authority
 

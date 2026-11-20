@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Use SDK defaults for CSV Session binding, bounded Preview windows, the
+  descriptor-backed Query table, Document construction and Session release.
+
 - Add a digest-pinned stock Hadoop SIMPLE fixture for automated browsing,
   cross-block reads, Parquet parity and source-change checks.
 

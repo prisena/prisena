@@ -10,29 +10,32 @@
 //! [`DocumentBytesWindowV1`]. The helpers here validate every payload against
 //! the model's bounds before it leaves the Worker, decode the framework's
 //! window requests, and trim a `rows` window to its Job's result allowance
-//! the way the Query executor trims a Run. Nothing here names a format.
+//! the way the Query executor trims a Run. The constructors leave evidence,
+//! limits and labels to the format.
 
 use std::collections::BTreeSet;
 
 use datafusion::arrow::datatypes::{DataType, Fields, Schema, SchemaRef};
 use datafusion::arrow::record_batch::RecordBatch;
-use prisena_format_worker_runtime::AdapterFailure;
+use prisena_format_worker_runtime::{AdapterFailure, AdapterResult};
 use prisena_model::DataTypeFamily;
 use prisena_model::document::{
-    Block, BlockTool, Breadcrumb, DOCUMENT_ROWS_SCHEMA_V1, DocumentBytesRequestV1,
-    DocumentBytesWindowV1, DocumentError, DocumentOutlineResultV1, DocumentOverviewV1,
-    DocumentPageResultV1, DocumentQueryCatalogTableV1, DocumentQueryCatalogV1,
+    Badge, BadgeTone, Block, BlockTool, Breadcrumb, DOCUMENT_ROWS_SCHEMA_V1,
+    DocumentBytesRequestV1, DocumentBytesWindowV1, DocumentError, DocumentOutlineResultV1,
+    DocumentOverviewV1, DocumentPageResultV1, DocumentQueryCatalogTableV1, DocumentQueryCatalogV1,
     DocumentQueryTableV1, DocumentRowsAnnotation, DocumentRowsAnnotationTarget, DocumentRowsColumn,
     DocumentRowsHeaderV1, DocumentRowsRequestV1, DocumentRowsUnavailable, InspectionDocumentV1,
-    MAX_COLUMNS_HINT, MAX_LABEL_BYTES, MAX_QUERY_CATALOG_COLUMNS, MAX_QUERY_CATALOG_HINT_BYTES,
-    MAX_QUERY_CATALOG_TABLES, MAX_QUERY_COLUMN_PATH_SEGMENTS, MAX_QUERY_TABLES,
-    MAX_ROWS_ANNOTATIONS, MAX_ROWS_COLUMNS, MAX_ROWS_NOTES, MAX_WARNINGS, OpenDocumentResultV1,
-    OperationRef, OutlineNode, Page, PageDescriptor, QueryColumnPathV1, QueryRelationV1,
-    TableColumn, ValueKind, valid_query_identifier,
+    KeyValueRow, KeyValuesLayout, MAX_COLUMNS_HINT, MAX_LABEL_BYTES, MAX_QUERY_CATALOG_COLUMNS,
+    MAX_QUERY_CATALOG_HINT_BYTES, MAX_QUERY_CATALOG_TABLES, MAX_QUERY_COLUMN_PATH_SEGMENTS,
+    MAX_QUERY_TABLES, MAX_ROWS_ANNOTATIONS, MAX_ROWS_COLUMNS, MAX_ROWS_NOTES, MAX_WARNINGS,
+    OpenDocumentResultV1, OperationRef, OutlineNode, Page, PageDescriptor, QueryColumnPathV1,
+    QueryRelationV1, TableColumn, TreeTableExpansion, TreeTableRow, Value, ValueKind,
+    valid_query_identifier,
 };
 use prisena_query::{RowRetainer, TabularRetention};
 
 use crate::adapter::{MetadataTable, SchemaQueryTable};
+use crate::local_source::LocalSource;
 use crate::plugin_support::{decode, encode};
 use crate::tabular_frame::{body_allowance, encode_frame, encode_header};
 
@@ -40,6 +43,234 @@ use crate::tabular_frame::{body_allowance, encode_frame, encode_header};
 pub const MAX_ROWS_RESPONSE_BYTES: u64 = 2 * 1024 * 1024;
 /// Top-level string and binary cells of a `rows` window are cut to this.
 pub const ROWS_CELL_CHARACTERS: usize = 4_096;
+
+/// The common Overview of a held file, with the format's warnings and Query
+/// column hints. Use the display path if the name is absent without a fallback.
+pub fn local_file_overview(
+    session_id: &str,
+    source: &LocalSource,
+    fallback_name: Option<&str>,
+    warnings: Vec<String>,
+    query_columns: Vec<String>,
+) -> DocumentOverviewV1 {
+    let path = source.path();
+    let source_path = path.display().to_string();
+    let source_name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| fallback_name.unwrap_or(&source_path).to_owned());
+    DocumentOverviewV1 {
+        session_id: session_id.into(),
+        source_name,
+        source_path,
+        source_revision: source.source_revision(),
+        file_size: Some(source.stamp().bytes),
+        modified_at: Some(source.modified_timestamp()),
+        warnings,
+        query_columns,
+        query_tables: Vec::new(),
+        query_catalog: None,
+    }
+}
+
+/// An ordinary page with the format's blocks and subject labels.
+pub fn document_page(id: &str, title: &str, icon: &str, kind: &str, blocks: Vec<Block>) -> Page {
+    Page {
+        id: id.into(),
+        title: title.into(),
+        icon: Some(icon.into()),
+        kind: Some(kind.into()),
+        breadcrumbs: Vec::new(),
+        tags: Vec::new(),
+        actions: Vec::new(),
+        blocks,
+        load: None,
+        detail: None,
+    }
+}
+
+/// A section whose subject kind and own breadcrumb both state its title.
+pub fn document_section(id: &str, title: &str, icon: &str, blocks: Vec<Block>) -> Page {
+    Page {
+        breadcrumbs: vec![Breadcrumb::with_icon(title, icon)],
+        ..document_page(id, title, icon, title, blocks)
+    }
+}
+
+/// A Document with one Outline entry per page in the supplied order.
+/// Only the format supplies any member counts.
+pub fn document_from_pages(
+    title: &str,
+    pages: impl IntoIterator<Item = (Page, Option<u64>)>,
+) -> InspectionDocumentV1 {
+    let (outline, pages) = pages
+        .into_iter()
+        .map(|(page, count)| {
+            let node = OutlineNode {
+                id: page.id.clone(),
+                label: page.title.clone(),
+                icon: page.icon.clone(),
+                page_id: Some(page.id.clone()),
+                count,
+                ..OutlineNode::default()
+            };
+            (node, page)
+        })
+        .unzip();
+    InspectionDocumentV1::new(title.to_owned(), outline, pages)
+}
+
+pub fn key_values(
+    title: &str,
+    icon: &str,
+    layout: Option<KeyValuesLayout>,
+    rows: Vec<KeyValueRow>,
+) -> Block {
+    Block::KeyValues {
+        title: Some(title.into()),
+        rows,
+        layout,
+        tool: None,
+        icon: Some(icon.into()),
+        tone: None,
+        provenance: None,
+    }
+}
+
+/// A count with its unit or meaning and its Workbench mark in a metric strip.
+pub fn count_metric(label: &str, count: u64, mark: &str, detail: &str) -> KeyValueRow {
+    KeyValueRow::new(label, Value::count(count))
+        .with_icon(mark)
+        .with_detail(detail)
+}
+
+pub fn metrics(title: &str, icon: &str, rows: Vec<KeyValueRow>) -> Block {
+    key_values(title, icon, Some(KeyValuesLayout::Metrics), rows)
+}
+
+pub fn properties(title: &str, icon: &str, rows: Vec<KeyValueRow>) -> Block {
+    key_values(title, icon, None, rows).with_tool(BlockTool::Properties)
+}
+
+/// Source facts for the Properties Tool in Path, Size, Revision, Modified order.
+pub fn local_file_properties(
+    overview: &DocumentOverviewV1,
+    source: &LocalSource,
+    icon: &str,
+) -> Block {
+    properties(
+        "Source",
+        icon,
+        vec![
+            KeyValueRow::new("Path", Value::path(&overview.source_path)),
+            KeyValueRow::new("Size", Value::bytes(source.stamp().bytes)),
+            KeyValueRow::new("Revision", Value::revision(&overview.source_revision)),
+            KeyValueRow::new("Modified", Value::timestamp(source.modified_timestamp())),
+        ],
+    )
+}
+
+pub fn badge(label: impl Into<String>, tone: BadgeTone) -> Badge {
+    Badge {
+        label: label.into(),
+        tone,
+    }
+}
+
+pub fn badges(icon: &str, items: Vec<Badge>) -> Block {
+    Block::Badges {
+        items,
+        tool: None,
+        icon: Some(icon.into()),
+        tone: None,
+        provenance: None,
+    }
+}
+
+pub fn warnings(items: Vec<String>) -> Block {
+    Block::Warnings {
+        items,
+        tool: None,
+        icon: None,
+        scope: None,
+        tone: None,
+        provenance: None,
+    }
+}
+
+/// A Rows window on the page itself.
+pub fn embedded_rows(
+    title: &str,
+    icon: &str,
+    operation: OperationRef,
+    columns_hint: Option<Vec<TableColumn>>,
+) -> Block {
+    Block::Rows {
+        title: Some(title.into()),
+        operation,
+        columns_hint,
+        tool: Some(BlockTool::None),
+        icon: Some(icon.into()),
+        tone: None,
+        provenance: None,
+    }
+}
+
+pub fn table_column(id: &str, label: &str, kind: ValueKind) -> TableColumn {
+    TableColumn {
+        id: id.into(),
+        label: label.into(),
+        kind,
+        tone: None,
+        level: None,
+    }
+}
+
+pub fn root_tree_row(id: String, icon: &str, cells: Vec<Value>) -> TreeTableRow {
+    TreeTableRow {
+        id,
+        parent_id: None,
+        depth: 1,
+        cells,
+        link: None,
+        icon: Some(icon.into()),
+    }
+}
+
+/// The visible prefix of a row schema and its column indices in the decoder.
+pub fn rows_schema_prefix(schema: &Schema) -> (SchemaRef, Vec<usize>) {
+    let fields = schema
+        .fields()
+        .iter()
+        .take(MAX_ROWS_COLUMNS)
+        .cloned()
+        .collect::<Vec<_>>();
+    let indices = (0..fields.len()).collect();
+    (std::sync::Arc::new(Schema::new(fields)), indices)
+}
+
+/// A searchable table whose supplied hierarchy opens fully expanded.
+pub fn expanded_tree_table(
+    title: &str,
+    icon: &str,
+    columns: Vec<TableColumn>,
+    rows: Vec<TreeTableRow>,
+    total: Option<u64>,
+) -> Block {
+    Block::TreeTable {
+        title: Some(title.into()),
+        columns,
+        rows,
+        total,
+        expanded: TreeTableExpansion::All {},
+        filterable: true,
+        more: None,
+        tool: None,
+        icon: Some(icon.into()),
+        tone: None,
+        provenance: None,
+    }
+}
 
 /// The Query table's column names as SQL reads them, for
 /// [`DocumentOverviewV1::query_columns`]: each field in schema order, and a
@@ -289,13 +520,7 @@ where
         {
             return None;
         }
-        hint.push(TableColumn {
-            id: name.to_owned(),
-            label: name.to_owned(),
-            kind,
-            tone: None,
-            level: None,
-        });
+        hint.push(table_column(name, name, kind));
     }
     Some(hint)
 }
@@ -463,6 +688,42 @@ pub struct RowsWindow<'a> {
     pub annotations: &'a [DocumentRowsAnnotation],
     pub notes: &'a [String],
     pub warnings: &'a [String],
+}
+
+impl<'a> RowsWindow<'a> {
+    /// A window of a source with an exact row count and no per-row evidence.
+    pub fn whole_source(
+        offset: u64,
+        limit: u64,
+        total: u64,
+        total_columns: u64,
+        warnings: &'a [String],
+    ) -> Self {
+        Self {
+            offset,
+            limit,
+            total: Some(total),
+            scope: &[],
+            unavailable: None,
+            total_columns,
+            annotations: &[],
+            notes: &[],
+            warnings,
+        }
+    }
+}
+
+pub fn page_result(page: Page) -> Result<AdapterResult, AdapterFailure> {
+    encode_document_page(page).map(AdapterResult::payload)
+}
+
+pub fn rows_result(
+    schema: SchemaRef,
+    batches: &[RecordBatch],
+    window: RowsWindow<'_>,
+    payload_limit_bytes: u64,
+) -> Result<AdapterResult, AdapterFailure> {
+    encode_rows_frame(schema, batches, window, payload_limit_bytes).map(AdapterResult::payload)
 }
 
 /// Frame one `rows` window: retain at most `limit` rows, cut long cells,
@@ -844,7 +1105,96 @@ mod tests {
     use prisena_model::document::{Block, Value};
 
     use super::*;
+    use crate::local_source::tests::{observed, scratch};
     use crate::tabular_frame::decode_frame;
+
+    #[test]
+    fn ordinary_file_pages_preserve_routes_values_and_tools() {
+        let path = scratch("file-document", b"id\n1\n");
+        let source = observed(&path);
+        let warning = "Observed an incomplete sample".to_owned();
+        let overview = local_file_overview(
+            "session-file",
+            &source,
+            None,
+            vec![warning.clone()],
+            vec!["id".into()],
+        );
+        assert_eq!(overview.source_name, "source.csv");
+        assert_eq!(overview.source_revision, source.source_revision());
+        assert_eq!(overview.file_size, Some(5));
+        assert_eq!(overview.modified_at, Some(source.modified_timestamp()));
+
+        let column = table_column("id", "ID", ValueKind::Number);
+        let row = root_tree_row("first".into(), "schema", vec![Value::count(1)]);
+        let operation = operation_of("csv", "csv.preview");
+        let landing = document_page(
+            "overview",
+            "Overview",
+            "dataFile",
+            "File",
+            vec![
+                metrics(
+                    "Shape",
+                    "dataFile",
+                    vec![count_metric("Rows", 1, "results", "record")],
+                ),
+                local_file_properties(&overview, &source, "dataFile"),
+                badges("dataFile", vec![badge("compiled", BadgeTone::Info)]),
+                warnings(vec![warning]),
+            ],
+        );
+        let sample = document_section(
+            "sample",
+            "Sample",
+            "preview",
+            vec![
+                embedded_rows("Rows", "preview", operation, Some(vec![column.clone()])),
+                expanded_tree_table("Columns", "schema", vec![column], vec![row], None),
+            ],
+        );
+        let document =
+            document_from_pages(&overview.source_name, [(landing, None), (sample, Some(1))]);
+        document.validate().unwrap();
+        assert_eq!(document.outline[1].page_id.as_deref(), Some("sample"));
+        assert_eq!(document.outline[1].count, Some(1));
+        assert_eq!(document.pages[0].blocks[1].tool(), BlockTool::Properties);
+        assert_eq!(document.pages[1].blocks[0].tool(), BlockTool::None);
+        assert!(matches!(
+            &document.pages[1].blocks[1],
+            Block::TreeTable { rows, filterable: true, expanded: TreeTableExpansion::All {}, .. }
+                if rows[0].depth == 1 && rows[0].parent_id.is_none()
+        ));
+        let page = document.pages[1].clone();
+        let result = page_result(page.clone()).unwrap();
+        assert_eq!(
+            result.private_result.as_ref(),
+            encode_document_page(page).unwrap()
+        );
+        assert!(result.published_session_id.is_none());
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn rows_result_uses_the_bounded_schema_and_existing_frame() {
+        let source_schema = Schema::new(
+            (0..=MAX_ROWS_COLUMNS)
+                .map(|index| Field::new(format!("c{index}"), DataType::Int64, false))
+                .collect::<Vec<_>>(),
+        );
+        let (schema, indices) = rows_schema_prefix(&source_schema);
+        assert_eq!(indices, (0..MAX_ROWS_COLUMNS).collect::<Vec<_>>());
+        assert_eq!(schema.fields().len(), MAX_ROWS_COLUMNS);
+        let batches = [RecordBatch::new_empty(schema.clone())];
+        let window = || RowsWindow::whole_source(0, 3, 0, (MAX_ROWS_COLUMNS + 1) as u64, &[]);
+        let result =
+            rows_result(schema.clone(), &batches, window(), MAX_ROWS_RESPONSE_BYTES).unwrap();
+        assert_eq!(
+            result.private_result.as_ref(),
+            encode_rows_frame(schema, &batches, window(), MAX_ROWS_RESPONSE_BYTES).unwrap(),
+        );
+        assert!(result.published_session_id.is_none());
+    }
 
     #[test]
     fn database_catalog_hints_keep_raw_paths_and_never_truncate() {

@@ -73,7 +73,7 @@ next branch from updated `main`.
 | E2a | [#1055](https://github.com/prisena/prisena/issues/1055) Generate or derive per-format registration | P1 | E1 | [Native Cargo registration](#e2a-native-cargo-registration) and [derived build selections](#e2a-derived-build-selections) verified |
 | E4 | [#1056](https://github.com/prisena/prisena/issues/1056) Add common conformance by operation class | P1 | E1 | [Request data and preflight](#e4-conformance-request-data), [standalone-file revisions](#e4-standalone-file-revisions), [Open and file cancellation](#e4-open-and-standalone-liveread-cancellation), [directory cancellation and Session ownership](#e4-directory-cancellation-and-session-ownership), [held member revisions and row windows](#e4-held-member-revisions-and-row-windows), [seeded file fixtures and cold matrix timings](#e4-seeded-file-fixtures), and [named exceptions](#e4-named-conformance-exceptions) verified |
 | E2b | [#1057](https://github.com/prisena/prisena/issues/1057) Move Browser Mock recording to plugins and provide a default recorder | P1 | E2a, E4 | [Generated registration and CSV recording](#e2b-csv-recording-registration), [Avro recording](#e2b-avro-recording), [ORC recording](#e2b-orc-recording), [Parquet recording](#e2b-parquet-recording), [DuckDB recording](#e2b-duckdb-recording), [Paimon recording](#e2b-paimon-recording), [Hudi recording](#e2b-hudi-recording), [Iceberg recording](#e2b-iceberg-recording), [Delta recording](#e2b-delta-recording) and the [Driver-based recorder](#e2b-driver-based-recording) verified |
-| E3a | [#1058](https://github.com/prisena/prisena/issues/1058) Establish the SDK single-file defaults with CSV | P1 | E1 | Pending |
+| E3a | [#1058](https://github.com/prisena/prisena/issues/1058) Establish the SDK single-file defaults with CSV | P1 | E1 | [CSV and the single-file SDK path](#e3a-single-file-sdk-defaults) |
 | E3b | [#1059](https://github.com/prisena/prisena/issues/1059) Adopt defaults in Avro and ORC, and applicable parts in Parquet and DuckDB | P1 | E3a | Pending |
 | E2c | [#1060](https://github.com/prisena/prisena/issues/1060) Add `bun run plugin:new` | P1 | E2a, E2b, E3a | Pending |
 | E2d | [#1061](https://github.com/prisena/prisena/issues/1061) Add the Extension Probe and gate for new plugins | P1 | E2c | Pending |
@@ -735,6 +735,41 @@ with 6,023 test passes across 72 processes. The integrated source
 picker, 17 regular CSV/Paimon conformance tests and strict Clippy.
 All 2,543 Bun tests passed, and the frontend build confirmed that
 `dist/` contains no Browser Mock recording.
+
+## E3a single-file SDK defaults
+
+CSV uses the ordinary single-file binding for Preview and Query, a bounded
+batch window with a final Revision fence, the DataFusion file provider
+and local Query guard, validated Document results, a retained-byte estimate,
+and generated Session release. Its leaf owns the validated inference scan
+and returns only a rule and approved explanation for CSV contract failures.
+Funded adapters use their own source and payment contracts.
+
+Measured before the in-crate test module, the handwritten CSV adapter goes
+from 1,046 physical lines to 596. Direct `JobExecutionContext` method calls
+go from two to zero. The retained estimate still uses the previous CSV
+allowances and multiplier.
+
+Two recordings from compiled Worker tests compared all ten CSV Browser Mock
+files. Nine were byte-identical, including Open, Schema, Rows and both
+Query Runs. Only elapsed durations and timestamps in the executed plan,
+observations and summaries differed in the other Query evidence file.
+Both evidence byte counts were identical in this pair.
+
+| Failure | CSV Origin before | Origin after |
+| --- | --- | --- |
+| `missingSession` on Preview | CSV Preview callback | `operation_scope.rs`, `LiveReadScope::start_local` |
+| `sourceUnavailable` on Preview or Query | CSV Session binding | `operation_scope.rs`, `bind_local_file_session` |
+| `sessionSourceMismatch` on Preview or Query | CSV Session binding | `operation_scope.rs`, `bind_local_file_session` |
+| `csvContractViolation` on Open | CSV's encoding and parser-error mapping sites | CSV's combined typed validation mapper |
+| `previewFailed` on batch decode | CSV's decode and Revision mapping site | CSV's decode-failure closure passed to the SDK |
+
+The codes and subjects are the existing ones. Session ownership refusals
+come from `SessionStore`, source changes from `LocalSource`, cancellations
+from the actual Job and engine refusals from the shared engine mapper.
+CSV classifies the typed batch cause into a fixed Developer Detail in
+development builds. The failure gate removes two obsolete discard
+exceptions for batch decoding and BOM detection.
 
 ## O2 Query Failure Origin verification
 

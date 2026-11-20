@@ -1,13 +1,42 @@
-//! Common lifecycle steps for an adapter's Open or LiveRead.
+//! Common lifecycle steps for an adapter's Open and LiveRead, including
+//! the binding of an ordinary read to its retained local file Session.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use datafusion::arrow::datatypes::SchemaRef;
+use datafusion::arrow::error::ArrowError;
+use datafusion::arrow::record_batch::{RecordBatch, RecordBatchReader};
 use prisena_format_worker_runtime::{
-    AdapterFailure, AdapterJob, AdapterReadPolicy, AdapterResult, JobExecutionContext,
-    WorkerTimingStage,
+    AdapterFailure, AdapterJob, AdapterLocalSourceForm, AdapterReadPolicy, AdapterResult,
+    AdapterSourceAuthority, JobExecutionContext, WorkerTimingStage,
 };
 
+use crate::document_support::{RowsWindow, rows_result};
 use crate::{local_source::LocalSource, session_store::SessionStore};
+
+/// Find the Window's Session, verify its local source reference, and check the
+/// Revision of the descriptor it holds. The operation still uses its Job's
+/// own read admission gates.
+pub fn bind_local_file_session<S>(
+    store: &SessionStore<S>,
+    session_id: &str,
+    window_id: Option<&str>,
+    source: Option<&AdapterSourceAuthority>,
+    subject: &str,
+    binding: impl FnOnce(&S) -> (&str, &LocalSource),
+) -> Result<Arc<S>, AdapterFailure> {
+    let session = store.owned(session_id, window_id, subject)?;
+    let source = source.ok_or_else(|| AdapterFailure::new("sourceUnavailable", subject))?;
+    let (reference, local) = binding(&session);
+    if source.local_form() != Some(AdapterLocalSourceForm::StandaloneFile)
+        || source.source_reference() != reference
+    {
+        return Err(AdapterFailure::new("sessionSourceMismatch", subject));
+    }
+    local.ensure_unchanged()?;
+    Ok(session)
+}
 
 /// The Window, Session identifier and frozen read policy for an Open.
 /// The adapter owns source recognition and the retained Session's contents
@@ -112,12 +141,10 @@ impl<'job> OpenScope<'job> {
             session,
         )?;
         self.context.report_progress("publish", 1, Some(1));
-        Ok(AdapterResult {
-            private_result: private_result.into(),
-            published_session_id: Some(self.session_id),
-            query_run: None,
-            generation_result: None,
-        })
+        Ok(AdapterResult::published_session(
+            private_result,
+            self.session_id,
+        ))
     }
 }
 
@@ -150,8 +177,72 @@ impl<'job> LiveReadScope<'job> {
         Ok(Self { context })
     }
 
+    /// Bind a LiveRead to the Session named by its Job, then admit reading.
+    pub fn start_local<S>(
+        job: &AdapterJob,
+        context: &'job JobExecutionContext,
+        store: &SessionStore<S>,
+        subject: &str,
+        binding: impl FnOnce(&S) -> (&str, &LocalSource),
+    ) -> Result<(Arc<S>, Self), AdapterFailure> {
+        let session_id = job
+            .session_id
+            .as_deref()
+            .ok_or_else(|| AdapterFailure::new("missingSession", subject))?;
+        let session = bind_local_file_session(
+            store,
+            session_id,
+            job.owner.window_id.as_deref(),
+            job.source.as_ref(),
+            subject,
+            binding,
+        )?;
+        Ok((session, Self::start(context)?))
+    }
+
     pub fn checkpoint(&self) -> Result<(), AdapterFailure> {
         self.context.check_cancelled()
+    }
+
+    /// Take the requested window from a format's decoder. Check cancellation
+    /// at each batch and prefer an observed Revision failure to a decode failure.
+    /// The caller completes the read with its final Revision check.
+    pub fn read_window(
+        &self,
+        reader: impl RecordBatchReader,
+        offset: u64,
+        limit: u64,
+        source: &LocalSource,
+        decode_failure: impl FnOnce(ArrowError) -> AdapterFailure,
+    ) -> Result<Vec<RecordBatch>, AdapterFailure> {
+        read_batch_window(
+            reader,
+            offset,
+            limit,
+            || self.checkpoint(),
+            source,
+            decode_failure,
+        )
+    }
+
+    /// Read and frame one window, admitting completion and rechecking the
+    /// local Revision before the result is built. Use the projected schema
+    /// even when a decoder reports its original schema before reading.
+    pub fn rows(
+        self,
+        reader: impl RecordBatchReader,
+        schema: SchemaRef,
+        window: RowsWindow<'_>,
+        payload_limit_bytes: u64,
+        source: &LocalSource,
+        decode_failure: impl FnOnce(ArrowError) -> AdapterFailure,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        let limit = window.total.map_or(window.limit, |total| {
+            window.limit.min(total.saturating_sub(window.offset))
+        });
+        let batches = self.read_window(reader, window.offset, limit, source, decode_failure)?;
+        self.complete(|| source.ensure_unchanged())?;
+        rows_result(schema, &batches, window, payload_limit_bytes)
     }
 
     pub fn complete(
@@ -163,3 +254,44 @@ impl<'job> LiveReadScope<'job> {
         self.context.check_cancelled()
     }
 }
+
+fn read_batch_window(
+    mut reader: impl RecordBatchReader,
+    mut skip: u64,
+    mut remaining: u64,
+    mut checkpoint: impl FnMut() -> Result<(), AdapterFailure>,
+    source: &LocalSource,
+    decode_failure: impl FnOnce(ArrowError) -> AdapterFailure,
+) -> Result<Vec<RecordBatch>, AdapterFailure> {
+    let mut batches = Vec::new();
+    while remaining > 0 {
+        checkpoint()?;
+        let Some(batch) = reader.next() else {
+            break;
+        };
+        checkpoint()?;
+        let batch = match batch {
+            Ok(batch) => batch,
+            Err(cause) => {
+                return Err(source
+                    .ensure_unchanged()
+                    .err()
+                    .unwrap_or_else(|| decode_failure(cause)));
+            }
+        };
+        let rows = batch.num_rows() as u64;
+        if skip >= rows {
+            skip -= rows;
+            continue;
+        }
+        let take = (rows - skip).min(remaining);
+        batches.push(batch.slice(skip as usize, take as usize));
+        remaining -= take;
+        skip = 0;
+    }
+    Ok(batches)
+}
+
+#[cfg(test)]
+#[path = "operation_scope_tests.rs"]
+mod tests;
