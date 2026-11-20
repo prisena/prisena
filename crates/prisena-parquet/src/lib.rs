@@ -999,15 +999,19 @@ fn validate_remote_overview_bounds(
 
 fn validate_remote_provenance(provenance: &RemoteParquetOverviewProvenance) -> CommandResult<()> {
     let bounded = [
-        (&provenance.source_name, 1_024_usize),
-        (&provenance.source_path, 8_192_usize),
-        (&provenance.source_revision, 1_024_usize),
-        (&provenance.modified_at, 128_usize),
+        (
+            &provenance.source_name,
+            1_024_usize,
+            !provenance.source_path.starts_with("hdfs://"),
+        ),
+        (&provenance.source_path, 8_192_usize, true),
+        (&provenance.source_revision, 1_024_usize, true),
+        (&provenance.modified_at, 128_usize, true),
     ];
-    if bounded.iter().any(|(value, limit)| {
+    if bounded.iter().any(|(value, limit, require_trimmed)| {
         value.is_empty()
             || value.len() > *limit
-            || value.trim() != *value
+            || (*require_trimmed && value.trim() != *value)
             || value
                 .chars()
                 .any(|character| character <= '\u{001f}' || character == '\u{007f}')
@@ -3997,8 +4001,9 @@ mod tests {
             futures::executor::block_on(inspect_parquet_file_from_random_access(
                 &reader,
                 RemoteParquetOverviewProvenance {
-                    source_name: "prisena-demo.parquet".to_owned(),
-                    source_path: "s3://warehouse/tables/prisena-demo.parquet".to_owned(),
+                    source_name: " prisena-demo.parquet ".to_owned(),
+                    source_path: "hdfs://nn.example:8020/tables/%20prisena-demo.parquet%20"
+                        .to_owned(),
                     source_revision: "remote-revision.complete-fixture".to_owned(),
                     modified_at: "2015-10-21T07:28:00.000Z".to_owned(),
                 },
@@ -4032,6 +4037,7 @@ mod tests {
             }
         }
         assert_eq!(overview.source_revision, "remote-revision.complete-fixture");
+        assert_eq!(overview.source_name, " prisena-demo.parquet ");
         assert!(remote.retained_bytes() > overview.footer_bytes);
         assert!(remote.metadata_source_read_bytes() >= overview.footer_bytes);
         assert!(

@@ -1,4 +1,4 @@
-import { capturedCopyAccessKey } from "../../workbench/sourceAccessPresentation";
+import { capturedCopyAccessKey, isRemoteLiveSource } from "../../workbench/sourceAccessPresentation";
 import { PerformanceProfiler } from "../../performance/PerformanceProfiler";
 import { Component, useMemo, type ReactNode } from "react";
 import { useI18n } from "../../i18n";
@@ -280,7 +280,7 @@ function DocumentRendererContent({
     if (page.detail !== undefined) {
       accounts.push(
         <DetailReadCard key="detail" operation={page.detail} state={state} actions={actions}
-          pageIcon={pageVisual.icon} remote={overview.sourceAccess?.kind === "remote"} />,
+          pageIcon={pageVisual.icon} remote={isRemoteLiveSource(overview.sourceAccess)} />,
       );
     }
     if (state?.status === "failed" && state.refusal === undefined && windowRead) {

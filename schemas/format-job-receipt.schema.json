@@ -17,6 +17,60 @@
       ],
       "type": "string"
     },
+    "HdfsAuthenticationMethod": {
+      "enum": [
+        "simple",
+        "kerberos"
+      ],
+      "type": "string"
+    },
+    "HdfsDataCipher": {
+      "enum": [
+        "tripleDes",
+        "aesCtr"
+      ],
+      "type": "string"
+    },
+    "HdfsLinkProtection": {
+      "enum": [
+        "none",
+        "authentication",
+        "integrity",
+        "privacy"
+      ],
+      "type": "string"
+    },
+    "HdfsProtectionFacts": {
+      "additionalProperties": false,
+      "properties": {
+        "authentication": {
+          "$ref": "#/definitions/HdfsAuthenticationMethod"
+        },
+        "dataNode": {
+          "$ref": "#/definitions/HdfsLinkProtection"
+        },
+        "dataNodeCipher": {
+          "$ref": "#/definitions/HdfsDataCipher"
+        },
+        "nameNode": {
+          "$ref": "#/definitions/HdfsLinkProtection"
+        },
+        "servicePrincipal": {
+          "type": "string"
+        },
+        "ticketEncryptionType": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "authentication",
+        "nameNode"
+      ],
+      "type": "object"
+    },
     "HostCopyLengthBasis": {
       "enum": [
         "exact",
@@ -72,6 +126,25 @@
           },
           "required": [
             "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "hdfsRange"
+              ],
+              "type": "string"
+            },
+            "protection": {
+              "$ref": "#/definitions/HdfsProtectionFacts"
+            }
+          },
+          "required": [
+            "kind",
+            "protection"
           ],
           "type": "object"
         },

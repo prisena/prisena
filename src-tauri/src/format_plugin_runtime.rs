@@ -281,6 +281,16 @@ impl FormatPluginRuntime {
             .map_err(availability_error)
     }
 
+    pub(crate) fn validate_range_file_source(
+        &self,
+        selection: &ValidatedOperationSelection,
+    ) -> Result<(), String> {
+        self.supervisor()
+            .ok_or_else(|| BLOCKED_INVOKE_CODE.to_owned())?
+            .validate_range_file_source(selection)
+            .map_err(availability_error)
+    }
+
     pub(crate) fn validate_plugin_default(
         &self,
         format_id: &str,

@@ -17,7 +17,7 @@ import {
   type FormatId,
 } from "../formats/frontend/catalog";
 import type { QualifiedFunctionImplementation } from "../formats/frontend/directory";
-import { opensLocalFile } from "../formats/frontend/targetPresentation";
+import { opensLocalFile, opensRemoteRangeFile, remoteRangeFileFormats } from "../formats/frontend/targetPresentation";
 import type {
   DocumentOperationRef,
   DocumentOverview,
@@ -602,7 +602,9 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       if (accepted?.kind === "opening") {
         const expected = accepted.sourceAccess;
         const actual = attachment.sourceAccess;
-        if (attachment.sourceReference !== accepted.sourceReference || expected.kind !== actual.kind
+        const expectedKind = expected.kind === "direct" && origin.kind === "remote" && origin.facts.transport === "hdfsSimple"
+          ? "hdfsRange" : expected.kind;
+        if (attachment.sourceReference !== accepted.sourceReference || expectedKind !== actual.kind
           || (expected.kind === "capturedCopy" && actual.kind === "capturedCopy"
             && (expected.protocol !== actual.protocol || actual.sizeBytes > expected.limitBytes))) {
           throw new Error("Native attachment differs from its accepted source");
@@ -1156,15 +1158,26 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       return raw;
     },
 
-    async activateBrowserSelection(selection: BrowserOpenSelection, openRequestId: string, copy?: BrowserSourceRequest["copy"]): Promise<SourceOpenResult> {
+    async activateBrowserSelection(selection: BrowserOpenSelection, openRequestId: string,
+      copy?: BrowserSourceRequest["copy"], explicitFormatId?: FormatId): Promise<SourceOpenResult> {
       if (copy && selection.kind !== "currentNameBinding") throw new Error("unsupportedPath");
       const target = validateWire(await host<unknown>("describe_browser_selection", { selection }), validateBrowserOpenTarget, "Browser Open target");
-      if (target.entry.recognition.kind !== "candidates" || target.entry.recognition.candidates.length !== 1) {
-        throw new Error("storageBrowserOpenUnavailable");
-      }
-      const formatId = builtFormat(target.entry.recognition.candidates[0].formatId, "Browser entry");
       const root = decodeWorkspaceRoot(await host<unknown>("get_window_workspace_root"));
       if (root.rootId !== target.root) throw new Error("storageBrowserEntryChanged");
+      const hdfs = root.remote?.transport === "hdfsSimple";
+      let formatId: FormatId;
+      if (hdfs) {
+        if (target.entry.kind !== "file" || copy) throw new Error("storageBrowserOpenUnavailable");
+        const candidates = remoteRangeFileFormats(explicitFormatId === undefined ? target.entry.name.display : undefined);
+        const selected = explicitFormatId === undefined ? (candidates.length === 1 ? candidates[0] : undefined)
+          : candidates.find((candidate) => candidate.formatId === explicitFormatId);
+        if (!selected) throw new Error("storageBrowserOpenUnavailable");
+        formatId = selected.formatId;
+      } else {
+        if (explicitFormatId !== undefined || target.entry.recognition.kind !== "candidates"
+          || target.entry.recognition.candidates.length !== 1) throw new Error("storageBrowserOpenUnavailable");
+        formatId = builtFormat(target.entry.recognition.candidates[0].formatId, "Browser entry");
+      }
       const opening = trackOpening(openRequestId, target.entry.name.display);
       try {
         const chosen = await newImplementation(formatId, "open");
@@ -1173,7 +1186,9 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         const descriptor = dependencies.capabilities().forProvider(chosen).frontendModule(requiredTargetKind(formatId)).descriptor;
         const manifest = selectedManifestForPlugin(descriptor.pluginId);
         // Metadata-file pickers need an additional held-entry selection seam.
-        if (!manifest || manifest.open.picker === "tableWithMetadata") throw new Error("storageBrowserOpenUnavailable");
+        if (!manifest || manifest.open.picker === "tableWithMetadata" || (hdfs && !opensRemoteRangeFile(manifest))) {
+          throw new Error("storageBrowserOpenUnavailable");
+        }
         await acceptTypedNativeSource(opening, () => host("accept_browser_entry_source", {
           request: { workerGroupId: chosen.workerGroupId, operationKey: chosen.operationKey, openRequestId, selection,
             ...(copy ? { copy } : {}),
@@ -1613,6 +1628,13 @@ function unexpectedSource(_value: never): never {
 function sameHostSourceAccess(expected: HostSessionSourceAccess, actual: HostSessionSourceAccess): boolean {
   switch (expected.kind) {
     case "direct": return actual.kind === "direct";
+    case "hdfsRange": return actual.kind === "hdfsRange"
+      && expected.protection.authentication === actual.protection.authentication
+      && expected.protection.servicePrincipal === actual.protection.servicePrincipal
+      && expected.protection.ticketEncryptionType === actual.protection.ticketEncryptionType
+      && expected.protection.nameNode === actual.protection.nameNode
+      && expected.protection.dataNode === actual.protection.dataNode
+      && expected.protection.dataNodeCipher === actual.protection.dataNodeCipher;
     case "capturedCopy": return actual.kind === "capturedCopy"
       && expected.protocol === actual.protocol && expected.contentRevision === actual.contentRevision
       && expected.sizeBytes === actual.sizeBytes && expected.lengthBasis === actual.lengthBasis;
@@ -1624,6 +1646,12 @@ function sameHostSourceAccess(expected: HostSessionSourceAccess, actual: HostSes
 function attachedSourceAccess(access: HostSessionSourceAccess, origin: SourceOrigin, overview: DocumentOverview): SourceAccess {
   switch (access.kind) {
     case "direct": return origin.kind === "local" ? { kind: "local" } : remoteSourceAccess(origin.facts, overview.sourceRevision);
+    case "hdfsRange":
+      if (origin.kind !== "remote" || origin.facts.transport !== "hdfsSimple"
+        || !overview.sourcePath.startsWith("hdfs://") || !/^hdfs-[a-f0-9]{24}$/.test(overview.sourceRevision)) {
+        throw new Error("The HDFS attachment disagrees with the opened Document");
+      }
+      return access;
     case "capturedCopy":
       if (access.contentRevision !== overview.sourceRevision || (overview.fileSize !== undefined && access.sizeBytes !== overview.fileSize)) {
         throw new Error("The copy attachment disagrees with the opened Document");

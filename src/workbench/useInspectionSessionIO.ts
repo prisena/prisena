@@ -1,5 +1,6 @@
 import { useMemo, useRef, type RefObject } from "react";
 import { inspectorApi } from "../api";
+import { isRemoteLiveSource } from "./sourceAccessPresentation";
 import {
   documentFunctionIsRequestable,
   documentOperationClass,
@@ -211,7 +212,7 @@ export function createInspectionSessionIO({
    */
   function runsUnasked(scope: ScopedSession, operation: DocumentOperationRef): boolean {
     return documentOperationClass(scope.capabilities, operation.functionId) === "retainedProjection"
-      || scope.session.overview.sourceAccess?.kind !== "remote";
+      || !isRemoteLiveSource(scope.session.overview.sourceAccess);
   }
 
   /** A live read waits while the Session's Query holds its Worker lane. */

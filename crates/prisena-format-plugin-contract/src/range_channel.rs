@@ -287,8 +287,8 @@ impl Header {
 /// The source Revision is opaque to the Worker.
 pub fn valid_source_facts(facts: &RangeSourceFacts) -> bool {
     facts.source_length.is_some()
+        && valid_source_name(&facts.source_name, &facts.source_path)
         && [
-            (&facts.source_name, 1_024),
             (&facts.source_path, 8_192),
             (&facts.source_revision, 1_024),
             (&facts.modified_at, 128),
@@ -304,6 +304,14 @@ pub fn valid_source_facts(facts: &RangeSourceFacts) -> bool {
             .is_ok_and(|time| time.offset().local_minus_utc() == 0)
 }
 
+/// HDFS displays the literal file name, including surrounding spaces.
+pub fn valid_source_name(name: &str, display_path: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 1_024
+        && !name.chars().any(char::is_control)
+        && (display_path.starts_with("hdfs://") || name.trim() == name)
+}
+
 fn field<const N: usize>(bytes: &[u8; HEADER_BYTES], offset: usize) -> [u8; N] {
     bytes[offset..offset + N]
         .try_into()
@@ -313,6 +321,18 @@ fn field<const N: usize>(bytes: &[u8; HEADER_BYTES], offset: usize) -> [u8; N] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_name_keeps_surrounding_spaces() {
+        let hdfs = "hdfs://nn.example:8020/%20events.parquet%20";
+        assert!(valid_source_name(" events.parquet ", hdfs));
+        assert!(!valid_source_name("events\n.parquet", hdfs));
+        assert!(!valid_source_name("", hdfs));
+        assert!(!valid_source_name(
+            " events.parquet ",
+            "loopback:///%20events.parquet%20"
+        ));
+    }
 
     const REQUEST: Request = Request {
         id: 2,

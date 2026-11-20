@@ -12,6 +12,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Open regular SIMPLE HDFS files through the Parquet Range Channel in the
+  remote development build. Add Open As, Preview and SQL, report observed
+  protection and fence live reads against file changes.
+
 - Move Delta's ordinary table Browser Mock recorder into its Host tests.
   Dispatch every existing recorder through generated registration.
 

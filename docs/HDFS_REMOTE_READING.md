@@ -25,9 +25,7 @@ The backend uses the original Storage Access counters for RPCs, block
 segments, attempts, source bytes and wire bytes. Range admission reserves the
 output and fixed DataNode framing and packet headroom in the same buffer
 pool. After a successful NameNode reply it reports SIMPLE and the plaintext
-NameNode link. A verified
-DataNode read also reports plaintext for that link. The application wiring
-for browsing and Open follows in H4 and H5.
+NameNode link. A verified DataNode read also reports plaintext for that link.
 [Storage Access Layer](ARCHITECTURE.md#storage-access-layer)
 
 Scripted local tests cover listing, stat, cross-block reads, partial transfer
@@ -41,6 +39,45 @@ magic values when the H6 fixture supplies `PRISENA_HDFS_FIXTURE_HOST`, `PRISENA_
 cargo test --locked -p prisena-storage-access --features hdfs
 cargo test --locked -p prisena-storage-access --features hdfs \
   stock_fixture_hdfs_backend_reads_parquet_magic -- --ignored
+```
+
+## Open an observed HDFS file
+
+On the [remote development selection](BUILD.md), connect a mounted HDFS
+directory in Explorer. **Open** uses selected plugin extension hints.
+For a regular file with any name, use **Open As** and choose a file plugin
+that declares Range Channel support. The Host revalidates the native Root,
+Connection Revision, entry and selected Open. Parquet verifies the bytes
+through the same Range Channel used for Preview, Page detail, Page bytes and
+read-only SQL.
+
+Explorer Open binds the literal native path under the observed directory.
+When the Worker takes its class slot, the Host obtains the current file's
+full witness before supplying any bytes. An intent for the same observed
+object also checks the listed File ID, extent and modification time. Open
+requires the entire encoded display URI to fit the Document text bound.
+The complete witness adds the ordered block IDs,
+generation stamps, offsets and lengths. At success the Host drains the same
+range service and compares a fresh witness before making the result claimable.
+Later live reads and SQL check the Session's full witness at both ends of
+their Jobs. Confirmed drift or loss closes the old Session's live-read
+authority. An under-construction refusal keeps the original witness for a
+later check. The Session's retained evidence stays available. **Open Latest**
+creates a new Session from a new observation using the original source
+authority.
+
+The Session presents an `hdfs://` location and the authentication and link
+protection actually observed during Open. The Host keeps these facts. After
+draining and validating the complete witness it attaches the safe projection
+to the Session. The Worker receives display facts and a per-Job Range Channel.
+
+Run the local scripted fixture with a disposable Parquet copy or execute the
+Browser-to-Storage Access regression.
+
+```sh
+python3 scripts/fixtures/hdfs-simple-namenode.py --parquet /tmp/events.parquet
+cargo test --locked -p prisena-core --features hdfs \
+  hdfs_open_binds_the_browser_file -- --ignored
 ```
 
 ## Paused implementation

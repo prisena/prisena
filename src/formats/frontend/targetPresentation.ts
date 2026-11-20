@@ -1,4 +1,4 @@
-import { SELECTED_PLUGIN_MANIFESTS } from "../../buildSelection";
+import { BUILD_REMOTE_SOURCES, SELECTED_PLUGIN_MANIFESTS } from "../../buildSelection";
 import { isMessageKey, type MessageKey } from "../../i18n";
 import {
   selectedManifestForFormat,
@@ -32,6 +32,25 @@ export function opensLocalFile(manifest: {
   readonly sources: readonly string[];
 } | undefined): boolean {
   return manifest?.open.picker === "file" && manifest.sources.includes("localFile");
+}
+
+export function opensRemoteRangeFile(manifest: {
+  readonly open: { readonly picker: string };
+  readonly sources: readonly string[];
+} | undefined): boolean {
+  return BUILD_REMOTE_SOURCES && manifest?.open.picker === "file" && manifest.sources.includes("remoteRange");
+}
+
+/** The selected declarations' name hints. Remote Open still verifies the file. */
+export function remoteRangeFileFormats(name?: string): readonly PluginManifest[] {
+  const normalized = name?.toLowerCase();
+  const seen = new Set<string>();
+  return presentedPluginManifests().filter((manifest) => {
+    if (!opensRemoteRangeFile(manifest) || seen.has(manifest.formatId)
+      || (normalized !== undefined && !manifest.fileExtensions.some((extension) => normalized.endsWith(extension)))) return false;
+    seen.add(manifest.formatId);
+    return true;
+  });
 }
 
 function messageKey(value: string | undefined): MessageKey | null {

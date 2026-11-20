@@ -1,5 +1,7 @@
 use std::{
     fs::File,
+    io::Write,
+    path::Path,
     process::{Child, Command, Stdio},
 };
 
@@ -7,7 +9,10 @@ use prisena_hdfs_contract::{
     DataNodeAddressModeV2, EndpointInput, HdfsAbsolutePath, HdfsAuthenticationInputV2,
     HdfsConnectionConfigV2, MinimumProtectionV2, NameNodeInputV2,
 };
-use prisena_storage_access::StorageSessionKey;
+use prisena_storage_access::{
+    BoundFile, OPEN_ENVELOPE, Protection, ReadRangeRequest, RequestScope, StatKind, StatRequest,
+    StorageFailure, StorageSessionKey,
+};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
@@ -26,17 +31,21 @@ struct Fixture {
 }
 
 impl Fixture {
-    fn start() -> Self {
+    fn start(parquet: Option<&Path>) -> Self {
         let log = tempfile::NamedTempFile::new().unwrap();
-        let server = Command::new("python3")
-            .args([
-                concat!(
-                    env!("CARGO_MANIFEST_DIR"),
-                    "/../../scripts/fixtures/hdfs-simple-namenode.py"
-                ),
-                "--hold-seconds",
-                "1",
-            ])
+        let mut command = Command::new("python3");
+        command.args([
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../scripts/fixtures/hdfs-simple-namenode.py"
+            ),
+            "--hold-seconds",
+            "1",
+        ]);
+        if let Some(path) = parquet {
+            command.arg("--parquet").arg(path);
+        }
+        let server = command
             .stdout(Stdio::from(File::create(log.path()).unwrap()))
             .spawn()
             .unwrap();
@@ -336,7 +345,7 @@ fn refused(status: BrowserViewStatus, code: BrowserErrorCode) {
 #[tokio::test]
 #[ignore = "runs the local Python SIMPLE NameNode fixture"]
 async fn hdfs_browser_reuses_sessions_and_preserves_the_original_call_on_rebind() {
-    let server = Fixture::start();
+    let server = Fixture::start(None);
     let port = server.wait_for(|event| event["event"] == "ready").await["port"]
         .as_u64()
         .unwrap() as u16;
@@ -504,6 +513,164 @@ async fn hdfs_browser_reuses_sessions_and_preserves_the_original_call_on_rebind(
         fixture.settle(&mut root).await,
         BrowserErrorCode::Unauthorized,
     );
+    fixture.browser.close();
+}
+
+#[tokio::test]
+#[ignore = "runs the local SIMPLE NameNode and DataNode fixture"]
+async fn hdfs_open_binds_the_browser_file_and_observes_append_rewrite_and_delete() {
+    let original = include_bytes!("../../../../../../test-data/prisena-demo.parquet");
+    let directory = tempfile::tempdir().unwrap();
+    let backing_file = directory.path().join("events.parquet");
+    std::fs::write(&backing_file, original).unwrap();
+    let server = Fixture::start(Some(&backing_file));
+    let port = server.wait_for(|event| event["event"] == "ready").await["port"]
+        .as_u64()
+        .unwrap() as u16;
+    let source = mount(
+        port,
+        "revision-1",
+        "reader",
+        MinimumProtectionV2::FollowCluster,
+    );
+    let mut fixture = BrowserFixture::open(source.clone()).await;
+    let mut root = fixture.observe(json!({ "kind": "root" }));
+    completed(fixture.settle(&mut root).await);
+    let mut child = fixture.observe(root.child("dir-01"));
+    completed(fixture.settle(&mut child).await);
+    let mut nested = fixture.observe(child.child("nested"));
+    completed(fixture.settle(&mut nested).await);
+    let entry = nested
+        .entries
+        .iter()
+        .find(|entry| entry.name.display == "extensionless")
+        .unwrap();
+    let selection = BrowserOpenSelection::CurrentNameBinding {
+        view: nested.view.clone(),
+        display_id: entry.display_id.clone(),
+    };
+    let prepared = fixture
+        .browser
+        .prepare_open(&fixture.document, &selection)
+        .unwrap();
+    assert!(prepared.is_remote_range());
+    let selected = prepared
+        .hdfs_range_selection(fixture.workbench.workspace())
+        .unwrap();
+    assert!(
+        selected.picked_file.is_none(),
+        "current-name Open observes a fresh witness"
+    );
+    let exact = BrowserOpenSelection::SameObservedObject {
+        view: nested.view.clone(),
+        display_id: entry.display_id.clone(),
+        observation_generation: entry.observation_generation,
+    };
+    let prepared_exact = fixture
+        .browser
+        .prepare_open(&fixture.document, &exact)
+        .unwrap();
+    assert!(
+        prepared_exact
+            .hdfs_range_selection(fixture.workbench.workspace())
+            .unwrap()
+            .picked_file
+            .is_some()
+    );
+    assert_eq!(selected.session_key, source.connection.key);
+    assert_eq!(
+        selected.source_path,
+        format!("hdfs://127.0.0.1:{port}/browse/dir-01/nested/extensionless")
+    );
+
+    let storage = fixture.process.storage_access().unwrap();
+    let session = (selected.resolve_session)(&storage, &selected.session_key).unwrap();
+    let scope = RequestScope {
+        session,
+        operation: storage
+            .begin_operation(session, OPEN_ENVELOPE, None)
+            .unwrap(),
+    };
+    let stat = StatRequest {
+        scope,
+        locator: selected.locator.clone(),
+        kind: StatKind::FileWitness,
+    };
+    let initial = storage
+        .stat(stat.clone())
+        .await
+        .unwrap()
+        .value
+        .witness
+        .unwrap();
+    assert_eq!(
+        storage
+            .hdfs_operation_protection(scope)
+            .unwrap()
+            .unwrap()
+            .data_node,
+        None
+    );
+    let read = storage
+        .read_range(ReadRangeRequest {
+            scope,
+            file: BoundFile {
+                locator: selected.locator,
+                witness: initial.clone(),
+            },
+            offset: 0,
+            length: original.len().try_into().unwrap(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(read.value.as_bytes(), original);
+    drop(read);
+    let final_witness = storage
+        .stat(stat.clone())
+        .await
+        .unwrap()
+        .value
+        .witness
+        .unwrap();
+    assert_eq!(final_witness, initial);
+    let protection = storage.hdfs_operation_protection(scope).unwrap().unwrap();
+    assert_eq!(protection.name_node, Protection::None);
+    assert_eq!(protection.data_node, Some(Protection::None));
+
+    let mut appended = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&backing_file)
+        .unwrap();
+    appended.write_all(b"append").unwrap();
+    drop(appended);
+    assert_ne!(
+        storage
+            .stat(stat.clone())
+            .await
+            .unwrap()
+            .value
+            .witness
+            .unwrap(),
+        initial
+    );
+    let mut rewritten = original.to_vec();
+    rewritten[4] ^= 1;
+    std::fs::write(&backing_file, rewritten).unwrap();
+    let rewrite = storage
+        .stat(stat.clone())
+        .await
+        .unwrap()
+        .value
+        .witness
+        .unwrap();
+    assert_eq!(rewrite.file_len(), initial.file_len());
+    assert_ne!(rewrite, initial);
+    std::fs::remove_file(backing_file).unwrap();
+    assert_eq!(
+        storage.stat(stat).await.unwrap_err().reason,
+        StorageFailure::NotFound
+    );
+    storage.cancel_operation(scope.operation);
     fixture.browser.close();
 }
 

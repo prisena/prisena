@@ -19,6 +19,7 @@ import type {
   InspectionSessionBinding,
 } from "../../types";
 import { documentBytesPlaces } from "../../workbench/documentBytesPlace";
+import { isRemoteLiveSource } from "../../workbench/sourceAccessPresentation";
 import { documentBytesSelectionPort } from "../../workbench/documentBytesSelection";
 import { documentPagePointer } from "../../workbench/documentPointer";
 import { workbenchPresentationMemory } from "../../workbenchState";
@@ -106,7 +107,7 @@ export function documentReadRunsUnasked(
   operation: DocumentOperationRef,
 ): boolean {
   return documentOperationClass(capabilities, operation.functionId) === "retainedProjection"
-    || session.document.overview.sourceAccess?.kind !== "remote";
+    || !isRemoteLiveSource(session.document.overview.sourceAccess);
 }
 
 /**

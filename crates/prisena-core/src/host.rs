@@ -254,6 +254,9 @@ pub enum HostCopyLengthBasis {
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum HostSessionSourceAccess {
     Direct,
+    HdfsRange {
+        protection: crate::hdfs_checks::HdfsProtectionFacts,
+    },
     #[serde(rename_all = "camelCase")]
     CapturedCopy {
         protocol: HostCopyProtocol,
@@ -2172,6 +2175,18 @@ impl Workbench {
             .opening_route_provider(ProviderOperation::verified(selection))?;
         let reference = mint_private_identity("source")?;
         // Descriptor-relative opening is outside all Root/Window state locks.
+        #[cfg(feature = "hdfs")]
+        let delegated = if source.is_remote_range() {
+            let selection = source.hdfs_range_selection(&self.workspace)?;
+            DelegatedSource::remote_range(
+                reference.clone(),
+                lock(&self.process.range_sources)?.bind(selection)?,
+            )?
+            .with_browser_owner(source.retained_owner())
+        } else {
+            source.delegated(reference.clone())?
+        };
+        #[cfg(not(feature = "hdfs"))]
         let delegated = source.delegated(reference.clone())?;
         let browser = self.storage_browser().map_err(|_| {
             SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "browser-owner")
@@ -3974,11 +3989,19 @@ impl Workbench {
                         "published-source",
                     )
                 })?;
+                let source_access = HostSessionSourceAccess::Direct;
+                #[cfg(feature = "hdfs")]
+                let source_access = source
+                    .range_binding()
+                    .and_then(|range| range.hdfs_protection())
+                    .map_or(source_access, |protection| {
+                        HostSessionSourceAccess::HdfsRange { protection }
+                    });
                 let attachment = HostSessionAttachment {
                     session_handle: session_handle.clone(),
                     worker: record.route.worker.clone(),
                     source_reference: source.source_reference().into(),
-                    source_access: HostSessionSourceAccess::Direct,
+                    source_access,
                 };
                 state.sessions.insert(
                     session_handle.clone(),

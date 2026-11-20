@@ -159,6 +159,31 @@ impl NamespaceDriver for HdfsDriver {
         path_child_locator(parent, entry, LOCATOR_LIMITS)
     }
 
+    fn entry_locator(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &NativeEntry,
+    ) -> Result<BoundedLocator, BrowserFailure> {
+        if entry.kind != BrowserEntryKind::File {
+            return self.child_locator(parent, entry);
+        }
+        let directory = self.mount().root.directory_path(parent)?;
+        let name = entry.key.name.bytes();
+        if entry.key.facet != BrowserFacet::Name
+            || name.contains(&b'/')
+            || name.contains(&0)
+            || matches!(name, b"." | b"..")
+        {
+            return Err(failure(BrowserErrorCode::UnsupportedPath));
+        }
+        BoundedLocator::joined(
+            directory.as_str().as_bytes(),
+            if directory.as_str() == "/" { b"" } else { b"/" },
+            name,
+            LOCATOR_LIMITS,
+        )
+    }
+
     fn source_traits(&self, directory: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
         let mount = self.mount();
         mount.root.directory_path(directory)?;
@@ -377,7 +402,7 @@ pub(crate) fn browser_failure(error: StorageFailure) -> BrowserFailure {
         StorageFailure::Canceled => failure(Code::Cancelled),
         StorageFailure::Deadline => failure(Code::OperationExpired),
         StorageFailure::EndpointUnavailable => failure(Code::EndpointUnavailable),
-        StorageFailure::SourceChanged | StorageFailure::NotDirectory => {
+        StorageFailure::SourceChanged | StorageFailure::NotDirectory | StorageFailure::NotFile => {
             failure(Code::ContinuationInvalid)
         }
         StorageFailure::Limit(axis) => limited(match axis {

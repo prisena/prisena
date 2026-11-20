@@ -1,5 +1,6 @@
 //! Core's authority and result fence for an explicitly opened remote file.
 
+#[cfg(feature = "development-loopback")]
 use std::fs::File;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
@@ -15,7 +16,7 @@ use prisena_format_plugin_host::{
 use prisena_storage_access::{
     BoundFile, LIVE_READ_ENVELOPE, OPEN_ENVELOPE, OperationEnvelope, QUERY_ENVELOPE, RemoteLocator,
     RequestScope, RevisionWitness, StatKind, StatRequest, StorageAccess, StorageError,
-    StorageFailure, StorageSessionHandle, StorageSessionKey,
+    StorageFailure, StorageSessionHandle, StorageSessionKey, UnsupportedSource,
 };
 use sha2::{Digest, Sha256};
 use tokio::sync::watch;
@@ -35,27 +36,80 @@ pub struct RemoteRangeSelection {
     pub source_path: String,
 }
 
-/// An exact descriptor granted by the native loopback picker. Holding it
-/// through the first observation prevents its inode from being reused.
+/// An opening's previously observed identity, checked once against the
+/// first full witness. A local descriptor prevents inode reuse in the picker.
 pub struct PickedRangeFile {
-    device: u64,
-    inode: u64,
-    _descriptor: File,
+    identity: PickedFileIdentity,
+}
+
+enum PickedFileIdentity {
+    #[cfg(feature = "development-loopback")]
+    Loopback {
+        device: u64,
+        inode: u64,
+        _descriptor: File,
+    },
+    #[cfg(feature = "hdfs")]
+    Hdfs {
+        file_id: u64,
+        length: u64,
+        modified: (i64, i64),
+    },
 }
 
 impl PickedRangeFile {
     #[cfg(feature = "development-loopback")]
     pub(crate) fn new(descriptor: File, device: u64, inode: u64) -> Self {
         Self {
-            device,
-            inode,
-            _descriptor: descriptor,
+            identity: PickedFileIdentity::Loopback {
+                device,
+                inode,
+                _descriptor: descriptor,
+            },
+        }
+    }
+
+    #[cfg(feature = "hdfs")]
+    pub(crate) fn hdfs(file_id: u64, length: u64, modified: (i64, i64)) -> Self {
+        Self {
+            identity: PickedFileIdentity::Hdfs {
+                file_id,
+                length,
+                modified,
+            },
         }
     }
 
     fn matches(&self, witness: &RevisionWitness) -> bool {
-        matches!(witness, RevisionWitness::Loopback { device, inode, .. }
-            if (*device, *inode) == (self.device, self.inode))
+        match (&self.identity, witness) {
+            #[cfg(feature = "development-loopback")]
+            (
+                PickedFileIdentity::Loopback { device, inode, .. },
+                RevisionWitness::Loopback {
+                    device: actual_device,
+                    inode: actual_inode,
+                    ..
+                },
+            ) => (device, inode) == (actual_device, actual_inode),
+            #[cfg(feature = "hdfs")]
+            (
+                PickedFileIdentity::Hdfs {
+                    file_id,
+                    length,
+                    modified,
+                },
+                RevisionWitness::Hdfs(actual),
+            ) => {
+                (*file_id, *length, *modified)
+                    == (
+                        actual.file_id(),
+                        actual.file_len(),
+                        witness.modified_unix_time(),
+                    )
+            }
+            #[cfg(any(feature = "hdfs", not(feature = "development-loopback")))]
+            _ => false,
+        }
     }
 }
 
@@ -109,15 +163,13 @@ impl RangeSources {
                 return Err(range_error(reason));
             }
         }
-        let fields = [
+        let fields = [&selection.source_path, &selection.protocol];
+        if !prisena_format_plugin_contract::range_channel::valid_source_name(
             &selection.source_name,
             &selection.source_path,
-            &selection.protocol,
-        ];
-        if fields.into_iter().any(|value| {
+        ) || fields.into_iter().any(|value| {
             value.is_empty() || value.trim() != value || value.chars().any(char::is_control)
-        }) || selection.source_name.len() > 1_024
-            || selection.source_path.len() > 8_192
+        }) || selection.source_path.len() > 8_192
             || selection.protocol.len() > 64
             || !selection
                 .protocol
@@ -255,6 +307,8 @@ struct Observed {
     picked_file: Option<PickedRangeFile>,
     witness: Option<RevisionWitness>,
     drift: Option<StorageFailure>,
+    #[cfg(feature = "hdfs")]
+    hdfs_protection: Option<crate::hdfs_checks::HdfsProtectionFacts>,
 }
 
 impl RangeBinding {
@@ -272,6 +326,11 @@ impl RangeBinding {
     pub(crate) fn authorize_live(&self) -> Result<(), SelectedHostError> {
         self.current_failure()
             .map_or(Ok(()), |failure| Err(range_error(failure)))
+    }
+
+    #[cfg(feature = "hdfs")]
+    pub(crate) fn hdfs_protection(&self) -> Option<crate::hdfs_checks::HdfsProtectionFacts> {
+        lock(&self.observed).hdfs_protection.clone()
     }
 
     pub(crate) fn authorize_publication(&self) -> Result<(), SelectedHostError> {
@@ -309,7 +368,15 @@ impl RangeBinding {
                 kind: StatKind::FileWitness,
             })
             .await
-            .map_err(|error| error.reason)?;
+            .map_err(|error| match error.reason {
+                StorageFailure::NotFile
+                | StorageFailure::UnsupportedSource(
+                    UnsupportedSource::ErasureCoded
+                    | UnsupportedSource::EncryptionZone
+                    | UnsupportedSource::Symlink,
+                ) if lock(&self.observed).witness.is_some() => StorageFailure::SourceChanged,
+                reason => reason,
+            })?;
         let witness = reply.value.witness.ok_or(StorageFailure::Protocol)?;
         Ok(BoundFile { locator, witness })
     }
@@ -807,7 +874,21 @@ impl WatchState {
         if Instant::now() >= scope.operation.deadline() {
             return Stop::Fail(StorageFailure::Deadline);
         }
-        match observation.and_then(|file| self.source.verify_observation(&file, false, None)) {
+        match observation.and_then(|file| {
+            self.source.verify_observation(&file, false, None)?;
+            #[cfg(feature = "hdfs")]
+            if opening && matches!(file.witness, RevisionWitness::Hdfs(_)) {
+                let observed = self
+                    .source
+                    .identity
+                    .storage
+                    .hdfs_operation_protection(scope)
+                    .map_err(|error| error.reason)?
+                    .ok_or(StorageFailure::Protocol)?;
+                lock(&self.source.observed).hdfs_protection = Some(observed.into());
+            }
+            Ok(())
+        }) {
             Ok(()) => Stop::Verified,
             Err(reason) => Stop::Fail(reason),
         }

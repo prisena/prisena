@@ -30,7 +30,8 @@ import type {
 } from "../../generated/wire/types";
 import type { MessageKey } from "../../i18n";
 import type { WorkspaceRoot } from "../../types";
-import { formatLabelKey, presentedPluginManifests } from "../../formats/frontend/targetPresentation";
+import { formatLabelKey, presentedPluginManifests, remoteRangeFileFormats } from "../../formats/frontend/targetPresentation";
+import type { FormatId } from "../../formats/frontend/catalog";
 import {
   childDirectoryKey,
   STORAGE_BROWSER_ROOT,
@@ -136,7 +137,7 @@ export function rootKindLabel(root: Pick<WorkspaceRoot, "remote">): MessageKey {
 /** Presentation eligibility only; native still admits the source and consent. */
 export function storageBrowserOpensFiles(root: Pick<WorkspaceRoot, "remote">): boolean {
   if (!root.remote) return true;
-  if (storageBrowserProtocol(root) === "hdfs") return false;
+  if (root.remote.transport === "hdfsGssapiPrivacy") return false;
   return root.remote.fileOpen.kind === "direct"
     || (root.remote.fileOpen.kind === "copy" && storageBrowserProtocol(root) !== undefined);
 }
@@ -144,6 +145,7 @@ export function storageBrowserOpensFiles(root: Pick<WorkspaceRoot, "remote">): b
 export interface StorageBrowserFileAction {
   readonly kind: "direct" | "copy";
   readonly disabled: boolean;
+  readonly formatId?: FormatId;
   readonly copy?: BrowserSourceCopy;
   readonly description?: StorageBrowserFact;
   readonly disabledReason?: StorageBrowserFact;
@@ -163,7 +165,13 @@ export function storageBrowserFileAction(
     readonly sources: readonly string[];
   }[] = presentedPluginManifests(),
 ): StorageBrowserFileAction | null {
-  if (entry.recognition.kind !== "candidates" || !storageBrowserOpensFiles(root)) return null;
+  if (!storageBrowserOpensFiles(root)) return null;
+  if (root.remote?.transport === "hdfsSimple") {
+    if (entry.kind !== "file") return null;
+    const hints = remoteRangeFileFormats(entry.name.display);
+    return hints.length === 1 ? { kind: "direct", disabled: false, formatId: hints[0].formatId } : null;
+  }
+  if (entry.recognition.kind !== "candidates") return null;
   const fileOpen = root.remote?.fileOpen;
   if (fileOpen?.kind !== "copy") return { kind: "direct", disabled: false };
   if (entry.kind !== "file") return null;
@@ -239,6 +247,7 @@ export function openCopyFailureKey(code: string): MessageKey {
  */
 export function browserOpenFailureKey(code: string): MessageKey {
   switch (code) {
+    case "resourceLimit":
     case "storageBrowserCapacityUnavailable": return "storageBrowser.openCapacity";
     case "storageBrowserRevoked": return "storageBrowser.openRevoked";
     case "storageBrowserOpenUnavailable": return "storageBrowser.openUnavailable";
@@ -753,7 +762,7 @@ export function rootSummaryFacts(
       facts.push({ tone: "info", message: "storageBrowser.hdfs.perOperation" });
     }
     facts.push({ tone: "info", message: "storageBrowser.hdfs.serverReported" });
-    facts.push({ tone: "info", message: "storageBrowser.hdfs.noOpen" });
+    if (fileOpen?.kind === "none") facts.push({ tone: "info", message: "storageBrowser.hdfs.noOpen" });
   }
   const calibration = status.freshness.lastCalibration;
   if (calibration) {

@@ -55,7 +55,7 @@ import { runStateIsPending } from "./runRecords";
 import { browserOpenFailureKey, openCopyFailureKey } from "../components/explorer/storageBrowserRows";
 import { FormatJobFailure, hostRefusalCode } from "../api/formatOperation";
 import { openCopyFailureCode } from "../api/openCopyFailure";
-import { capturedCopyServer } from "./sourceAccessPresentation";
+import { capturedCopyServer, isRemoteLiveSource } from "./sourceAccessPresentation";
 import { isRequestableCallability, useFormatCapabilities } from "../formats/frontend";
 
 export function useWorkspaceSources({
@@ -366,12 +366,13 @@ export function useWorkspaceSources({
       ...EMPTY_OPENING_TARGET,
       sourceName: options.sourceName ?? null,
       targetKind: options.targetKind ?? null,
+      remote: workspaceRef.current.workspaceRoot?.root.remote?.transport === "hdfsSimple",
       ...(options.copy ? { copyServer: options.copyServer ?? "" } : {}),
       replay: { kind: "browserSelection", selection, options },
     }, placement);
     if (!openRequestId) return;
     try {
-      const result = await inspectorApi.activateBrowserSelection(selection, openRequestId, options.copy);
+      const result = await inspectorApi.activateBrowserSelection(selection, openRequestId, options.copy, options.explicitFormatId);
       if (result.kind === "focusSession") { await resolveFocusedOpen(openRequestId, result); return; }
       const overview = result.overview;
       const route = overviewRoute(overview);
@@ -509,7 +510,7 @@ export function useWorkspaceSources({
       sourceName: source.overview.sourceName,
       sourcePath: copy ? null : source.overview.sourcePath,
       targetKind: source.overview.targetKind,
-      remote: source.overview.sourceAccess?.kind === "remote",
+      remote: isRemoteLiveSource(source.overview.sourceAccess),
       ...(copy ? { copyServer: capturedCopyServer(copy, source.overview.sourcePath) } : {}),
       replay: { kind: "latestRevision", sourceTabId, placement },
     }, fixedPlacement, source.overview.worker?.workerGroupId,

@@ -408,6 +408,7 @@ export const en = {
   "contextMenu.copyRelativePath": "Copy Relative Path",
   "contextMenu.explorerAria": "{name} Explorer actions",
   "contextMenu.open": "Open",
+  "contextMenu.openAs": "Open As",
   "contextMenu.queryCurrentFile": "Query Current File",
   "query.quickRunBusy": "Query could not start while another query or source operation is active. Try again when it finishes.",
   "query.quickRunUnavailable": "Query is unavailable for this target. Open its Query page to see the capability details.",
@@ -1743,6 +1744,7 @@ export const en = {
   "revision.digest": "Digest",
 
   "revision.schemeLocalFile": "Local file stamp",
+  "revision.schemeHdfsFile": "Observed HDFS file witness",
   "revision.schemeRemoteObject": "Remote object under a Connection",
 
   "revision.connection": "Connection",

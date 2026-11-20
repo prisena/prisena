@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useI18n } from "../../i18n";
+import { isRemoteLiveSource } from "../../workbench/sourceAccessPresentation";
 import { documentPageBytesBlock, type ResolvedDocumentPage } from "../../formats/frontend/documentModel";
 import type { DocumentOperationClass } from "../../formats/frontend/types";
 import {
@@ -108,7 +109,7 @@ export function DocumentBytesPage({ view, page: resolved, landing, actions, read
   } else if (page.detail !== undefined) {
     accounts.push(
       <DetailReadCard key="detail" operation={page.detail} state={resolved.state} actions={actions}
-        pageIcon={pageVisual.icon} remote={overview.sourceAccess?.kind === "remote"} />,
+        pageIcon={pageVisual.icon} remote={isRemoteLiveSource(overview.sourceAccess)} />,
     );
   } else {
     accounts.push(

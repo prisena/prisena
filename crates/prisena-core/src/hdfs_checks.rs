@@ -157,7 +157,7 @@ pub enum HdfsCheckFailure {
     Unavailable,
 }
 
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct HdfsProtectionFacts {
     pub authentication: HdfsAuthenticationMethod,
@@ -172,14 +172,14 @@ pub struct HdfsProtectionFacts {
     pub data_node_cipher: Option<HdfsDataCipher>,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum HdfsAuthenticationMethod {
     Simple,
     Kerberos,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum HdfsLinkProtection {
     None,
@@ -188,7 +188,7 @@ pub enum HdfsLinkProtection {
     Privacy,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum HdfsDataCipher {
     TripleDes,
