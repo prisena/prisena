@@ -74,6 +74,8 @@ pub(crate) fn recorder(plugin: &str) -> Option<fn()> {
         "avro" => plugin_avro::recorder(),
         #[cfg(feature = "plugin-csv")]
         "csv" => plugin_csv::recorder(),
+        #[cfg(feature = "plugin-orc")]
+        "orc" => plugin_orc::recorder(),
         _ => None,
     }
 }
