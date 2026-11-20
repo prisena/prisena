@@ -2450,7 +2450,9 @@ All nine existing recorders use this entry.
 With only a conformance Driver, the default recorder opens its primary
 fixture with the Driver's Open request. It records the primary fixture's
 retained projection requests and the first window of each Rows request.
-A Query case on that fixture adds the standard count of `data`.
+A Query case on that fixture supplies the count statement. Use
+`COUNT_DATA_SQL` for a bound `data` table or a count with the Driver's
+qualified table names.
 Conformance runs companion cases on their own Sessions.
 Standalone fixtures use `record_document_payloads`. A directory fixture
 passes its opened Session to `record_open_document_payloads`.

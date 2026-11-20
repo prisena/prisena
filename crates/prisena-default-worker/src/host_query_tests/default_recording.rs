@@ -16,8 +16,8 @@ pub(in crate::host_query_tests) fn record(plugin: &'static crate::plugin::Compil
     let query = driver
         .cases
         .iter()
-        .any(|case| case.class == OperationClassV1::EngineExecution && case.companion.is_none())
-        .then_some(COUNT_DATA_SQL);
+        .find(|case| case.class == OperationClassV1::EngineExecution && case.companion.is_none())
+        .map(|case| case.request.as_ref().unwrap().sql());
     let hosted = HostedPlugin::start(id);
     let request = serde_json::to_vec(&driver.open_request).unwrap();
     with_primary_source(plugin, &driver, |primary| {
