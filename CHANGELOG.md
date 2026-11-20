@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Move Hudi's provenance-checked COW Browser Mock recorder into its own
+  Host tests.
+
 - Add the HDFS Storage Access backend with NameNode connection reuse,
   complete file witnesses and bounded cross-block reads.
 

@@ -76,6 +76,8 @@ pub(crate) fn recorder(plugin: &str) -> Option<RecordingEntry> {
         "csv" => plugin_csv::recorder(),
         #[cfg(feature = "plugin-duckdb")]
         "duckdb" => plugin_duckdb::recorder(),
+        #[cfg(feature = "plugin-hudi")]
+        "hudi" => plugin_hudi::recorder(),
         #[cfg(feature = "plugin-orc")]
         "orc" => plugin_orc::recorder(),
         #[cfg(feature = "plugin-paimon")]

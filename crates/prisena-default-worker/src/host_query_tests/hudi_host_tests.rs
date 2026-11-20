@@ -16,53 +16,6 @@ use crate::plugin_host_tests::plugin_hudi::fixtures::{
     timeline_profile, timeline_rows,
 };
 
-/// The tracked source of the Browser Mock recording: the timeline metadata of
-/// the official hudi-rs v6 non-partitioned COW sample table.
-pub(super) const COW_RECORDING_SOURCE: &str = "test-data/hudi-v6-cow";
-
-/// The official hudi-rs v6 non-partitioned COW sample, assembled at the neutral
-/// recording location from tracked inputs only: its timeline metadata
-/// (`COW_RECORDING_SOURCE`) and its two base-file versions, restored to their
-/// original names from their copies in
-/// `crates/prisena-parquet-admission/checks/hudi_v6` after each is checked
-/// against its recorded SHA-256, beside the empty archive namespace the sample
-/// declares.
-pub(super) fn cow_recording_root() -> PathBuf {
-    use sha2::{Digest, Sha256};
-    let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let root = super::neutral_recording_root("hudi-v6-cow");
-    let hoodie = root.join(".hoodie");
-    std::fs::create_dir_all(hoodie.join("archived")).unwrap();
-    super::copy_recording_tree(
-        &repository.join(COW_RECORDING_SOURCE).join(".hoodie"),
-        &hoodie,
-    );
-    let base = repository.join("crates/prisena-parquet-admission/checks/hudi_v6");
-    let provenance: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(base.join("FIXTURE_PROVENANCE.json")).unwrap())
-            .unwrap();
-    let mut restored = 0;
-    for file in provenance["files"].as_array().unwrap() {
-        let Some(name) = file["member"]
-            .as_str()
-            .unwrap()
-            .strip_prefix("v6_nonpartitioned/")
-        else {
-            continue;
-        };
-        let copy = base.join("testdata").join(file["copy"].as_str().unwrap());
-        let bytes = std::fs::read(&copy).unwrap();
-        assert_eq!(
-            format!("{:x}", Sha256::digest(&bytes)),
-            file["sha256"].as_str().unwrap()
-        );
-        super::copy_recording_file(&copy, &root.join(name));
-        restored += 1;
-    }
-    assert_eq!(restored, 2, "the sample's two base-file versions");
-    root.canonicalize().unwrap()
-}
-
 // The effective Worker catalog retains Preview in both feature modes, and
 // retains Query only when the Worker's real engineExecution feature is enabled.
 fn hudi_row_operation_catalog(hosted: &HostedPlugin) {

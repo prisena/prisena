@@ -29,6 +29,6 @@ pub(crate) use super::{
 #[cfg(feature = "plugin-parquet")]
 pub(crate) use super::{OutcomeStatements, failed_job_event, open_in};
 pub(crate) use super::{
-    RecordingEntry, copy_recording_tree, neutral_recording_root, record_document_payloads,
-    record_open_document_payloads,
+    RecordingEntry, copy_recording_file, copy_recording_tree, neutral_recording_root,
+    record_document_payloads, record_open_document_payloads,
 };
