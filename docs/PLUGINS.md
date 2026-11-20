@@ -2781,11 +2781,11 @@ settle it; results, and a Query result's evidence chunks, still come from the
 bulk lane's `FetchResult`. Neither side keeps a submission ledger.
 
 - **Requests.** `JobRequest`s are numbered in increasing order: submit,
-  credentials, native Reader range supply, cancel, acknowledge, discard and
+  credentials, Range Channel supply, cancel, acknowledge, discard and
   release. A request other than submit may name only a Job this channel
-  submitted. The vestigial Reader range supply claims the SCM_RIGHTS right
-  before refusing source installation. The planned [Range Channel](#remote-range-sources-planned)
-  replaces this request.
+  submitted. For [Range Channel supply](#remote-range-sources-planned) the
+  Worker claims the SCM_RIGHTS descriptor before applying the request's
+  ordering, Job ownership or supply admission checks.
 - **Answers.** The Worker answers each request with one `JobAck`, in request
   order: the accepted `ControlAck`, or a rejection with its gRPC status code
   and message. A submit's answer names its new Job.
@@ -2874,9 +2874,11 @@ python3 scripts/probe-plugin-runtime.py --stages channel --output target/probes/
 
 ### Remote range sources (planned)
 
-The v11 declaration and private Worker protocol v3 are current. The vestigial
-`JobRequest.reader_range` supply is refused. The current catalog also refuses
-Worker-side remote reading and captured copies. The plans below come from
+**A2 implemented.** The paired Worker protocol v4 carries the range scope,
+readiness and supply. The Worker owns the range endpoint for the reading Job
+and retains the supplied facts with its Open Session. The v11 declarations
+still select local catalogs. A3 implements the Host's supply and range
+service, and A4 connects the SDK and Parquet backing. The contract comes from
 [ADR-0298](decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md),
 [ADR-0299](decisions/0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md)
 and [D1](https://github.com/prisena/prisena/issues/1079).
@@ -2942,9 +2944,9 @@ Witness. In private protobuf `SourceAuthority.scope`, add
 `RemoteRangeSourceAuthority remote_range = 5`. It has no fields. It marks
 the source kind, and Open ships it with the existing
 `SourceAuthority.source_reference`. Every fact that needs an observation
-arrives with the supply below. A2 adds this scope, the two enum variants
-above with their wire values and the runtime's remote-range source, so that
-A3 can submit a Job before A4 lands. A4 adds the v12 declaration, the SDK's
+arrives with the supply below. This scope, the two authority and source-mode variants above, and the
+runtime's remote-range source are implemented. A3 can submit a Job before
+A4 lands. A4 adds the v12 declaration, the SDK's
 `RangeSource` and the Parquet backing. The SDK exposes the supplied length,
 the supplied provenance and async reads through `RangeSource`. The Parquet
 `WorkerParquetReader` backs `ParquetRandomAccess` with it, including for
@@ -2957,16 +2959,14 @@ whole data region in blocks of up to 1 MiB (ADR-0242 context item 4), so the
 Open envelope caps files with default page sizes near 512 MiB until A5
 measures it.
 
-**Supply.** A remote reading Job uses the Worker's readiness step, which
-today serves only the refused `remote` scope. Submit carries no descriptor,
-and Core makes no network call before it. When the Job takes its class slot
-it enters `awaitingCredentials`, the existing supply-wait state, and
+**Supply.** A remote reading Job uses the Worker's existing readiness step.
+Submit carries no descriptor. When the Job takes its class slot it enters
+`awaitingCredentials` and
 publishes a readiness request in `JobSnapshot.credential_request`. For a
 remote-range Job that request carries `job`, a fresh `readiness_nonce` and
 `source_reference`, and no `connection_revision`: the Worker holds no
-Connection Revision for such a source. A2 extends the step to the
-`remote_range` scope and makes that field optional there, in the Worker and
-in the Host's snapshot validation. The Worker's Revision fence of ADR-0140
+Connection Revision for such a source. The Worker sends this readiness for the `remote_range` scope, and the Host's
+snapshot validator accepts the absent Revision. The Worker's Revision fence of ADR-0140
 therefore does not cover a remote-range source, and the Host fences it (see
 Stops). The Host half of the step is gone from `main`; A3 restores the Job
 watch's answer task from `71f2d41a1`. That task starts the envelope clock
@@ -2976,10 +2976,9 @@ When that passes, the Format Plugin Host creates one Unix stream socketpair
 for the Job and sends the supply. H5 chooses the copy the Workbench shows
 for a remote-range source in that state.
 
-A2 removes `SupplyReaderRangeRequest`, reserves tag `8` and name
-`reader_range` in `JobRequest`, and adds
-`SupplyRangeChannelRequest range_channel = 9` to that request's body. The
-new message carries these fields, required by admission.
+`JobRequest` reserves tag `8` and name `reader_range`. Its body uses
+`SupplyRangeChannelRequest range_channel = 9`. The message carries these
+fields, required by admission.
 
 | Tag | Protobuf field | Binding |
 | --- | --- | --- |
@@ -3007,8 +3006,8 @@ Session. For a later Job of that Session it requires the supplied length and
 Revision to equal them and otherwise fails the Job with `sourceChanged`,
 subject `revision`.
 
-Send the descriptor via SCM_RIGHTS on the existing descriptor lane before
-sending the request that names its ticket. The Host keeps its own copy of
+A3's Host supply will send the descriptor via SCM_RIGHTS on the existing
+descriptor lane before sending the request that names its ticket. The Host keeps its own copy of
 the Worker end open until the Worker has answered that request, accepted or
 rejected, or the connection is lost. Only then does it close the copy. On
 macOS a socket in transit whose sender already closed its copy can lose its
@@ -3027,8 +3026,9 @@ Worker with `sourceUnavailable`, subject `range-supply`. There is no second
 supply for a Job.
 
 The Worker bounds the supply wait with the Job policy's
-`credentialWaitSeconds` and fails a remote-range Job that outlives it with
-`sourceUnavailable`, subject `range-supply`. That timer is a backstop: the
+`credentialWaitSeconds`. It rejects a late supply at admission even when
+the timer has yet to run, and ends the Job with `sourceUnavailable`, subject
+`range-supply`. That timer is a backstop: the
 Host gives the phase before the supply one second less and then fails the
 Job itself (see
 [the envelope clock](ARCHITECTURE.md#operation-envelopes-and-process-limits)).
@@ -3037,7 +3037,7 @@ at `71f2d41a1` dropped a credential answer. Retained projections receive no
 range descriptor. The Range Channel carries file bytes and fixed protocol
 fields.
 
-A2 advances the paired control protocol to `prisena-worker-protocol-v4`.
+The paired control protocol is `prisena-worker-protocol-v4`.
 The codec lives in `prisena-format-plugin-contract::range_channel`. It also
 owns the failure code and limit axis numbers, and the Format Plugin Host's
 range service maps a `StorageError` to them. Both the codec source and the
@@ -3143,8 +3143,8 @@ with `sourceUnavailable`, subject `range-channel`.
 
 **Completion and the fence.** Worker exit or an unexpected EOF closes range
 admission and stops queued and active reads. On normal completion the Worker
-drains its reads before sending the terminal snapshot and releasing its
-endpoint. Range EOF alone conveys no terminal status. Since the two lanes
+drains its reads, rechecks the endpoint after result preparation, sends the
+terminal snapshot and then releases its endpoint. Range EOF alone conveys no terminal status. Since the two lanes
 can arrive in either order, an idle EOF leaves the decision to the matched
 Job snapshot and Core's
 [final observation](ARCHITECTURE.md#revision-witness-and-result-publication).

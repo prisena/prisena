@@ -430,9 +430,13 @@ fn admit_plugin(
     // plugin cannot declare it for any operation.
     if plugin.target_shape == InspectionTargetShapeV1::Directory
         && plugin.operation_catalog.operations.iter().any(|operation| {
-            operation
-                .required_authority
-                .contains(&OperationAuthorityKindV1::CapturedCopyRead)
+            operation.required_authority.iter().any(|authority| {
+                matches!(
+                    authority,
+                    OperationAuthorityKindV1::CapturedCopyRead
+                        | OperationAuthorityKindV1::RemoteRangeRead
+                )
+            })
         })
     {
         return Err(StartupAdmissionDiagnosticCode::InvalidRecognitionRule);
@@ -476,6 +480,11 @@ fn source_modes(catalog: &OperationCatalogV1, shape: InspectionTargetShapeV1) ->
     }
     if authority.contains(&OperationAuthorityKindV1::RemoteRead) {
         modes.push(SourceMode::RemoteProxy);
+    }
+    if shape == InspectionTargetShapeV1::File
+        && authority.contains(&OperationAuthorityKindV1::RemoteRangeRead)
+    {
+        modes.push(SourceMode::RemoteRange);
     }
     if shape == InspectionTargetShapeV1::File
         && authority.contains(&OperationAuthorityKindV1::CapturedCopyRead)

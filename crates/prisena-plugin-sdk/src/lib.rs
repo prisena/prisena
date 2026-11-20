@@ -40,8 +40,6 @@ pub mod plugin;
 pub mod plugin_support;
 pub mod query_funding;
 mod query_funding_driver;
-pub mod range_channel;
-pub mod range_storage;
 mod rows_annotation_funding;
 pub mod rows_frame_funding;
 pub mod session_admission;

@@ -1181,9 +1181,9 @@ Q2).
 
 **A1 implemented.** `prisena-storage-access` is a standalone Host crate with
 session and operation management, limits and a non-networked loopback backend.
-Driver integration, Range Channels and remote Jobs are planned. The Storage
-Browser on `main` has a Local Driver, and the settings parser preserves saved
-Connections. On 2026-11-19 the owner decided to target stock
+A2 implements the [Worker's Range Channel](PLUGINS.md#remote-range-sources-planned).
+The Host range service and Driver integration are planned. The Storage Browser
+on `main` has a Local Driver, and the settings parser preserves saved Connections. On 2026-11-19 the owner decided to target stock
 HDFS clusters, to build one storage access layer before any remote protocol
 resumes, and to replace byte-by-byte accounting with coarse budgets.
 [ADR-0297](decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md),
