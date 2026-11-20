@@ -12,6 +12,8 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Move Paimon's append-fixture Browser Mock recorder into its own Host tests.
+
 - Restore the bounded HDFS NameNode and DataNode clients for SIMPLE
   authentication and unprotected block reads against stock Hadoop.
 
