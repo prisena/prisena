@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add `bun run plugin:new` to scaffold a local file or directory plugin
+  with an SDK adapter, sample, Driver and optional source-metadata Query.
+
 - Use the SDK's source-reference check and result constructors in DuckDB.
   Keep the Host lease and original Covered Session admission.
 

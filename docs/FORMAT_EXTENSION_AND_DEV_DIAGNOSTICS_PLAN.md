@@ -75,7 +75,7 @@ next branch from updated `main`.
 | E2b | [#1057](https://github.com/prisena/prisena/issues/1057) Move Browser Mock recording to plugins and provide a default recorder | P1 | E2a, E4 | [Generated registration and CSV recording](#e2b-csv-recording-registration), [Avro recording](#e2b-avro-recording), [ORC recording](#e2b-orc-recording), [Parquet recording](#e2b-parquet-recording), [DuckDB recording](#e2b-duckdb-recording), [Paimon recording](#e2b-paimon-recording), [Hudi recording](#e2b-hudi-recording), [Iceberg recording](#e2b-iceberg-recording), [Delta recording](#e2b-delta-recording) and the [Driver-based recorder](#e2b-driver-based-recording) verified |
 | E3a | [#1058](https://github.com/prisena/prisena/issues/1058) Establish the SDK single-file defaults with CSV | P1 | E1 | [CSV and the single-file SDK path](#e3a-single-file-sdk-defaults) |
 | E3b | [#1059](https://github.com/prisena/prisena/issues/1059) Adopt defaults in Avro and ORC, and applicable parts in Parquet and DuckDB | P1 | E3a | [Avro](FORMAT_REINTRODUCTION_PLAN.md#avro-sdk-defaults), [ORC](FORMAT_REINTRODUCTION_PLAN.md#orc-sdk-defaults), [Parquet](#e3b-parquet-sdk-defaults) and [DuckDB](DUCKDB_PLUGIN_PLAN.md#e3b-session-and-result-defaults) |
-| E2c | [#1060](https://github.com/prisena/prisena/issues/1060) Add `bun run plugin:new` | P1 | E2a, E2b, E3a | Pending |
+| E2c | [#1060](https://github.com/prisena/prisena/issues/1060) Add `bun run plugin:new` | P1 | E2a, E2b, E3a | [Scaffold and verification](#e2c-plugin-scaffold) |
 | E2d | [#1061](https://github.com/prisena/prisena/issues/1061) Add the Extension Probe and gate for new plugins | P1 | E2c | Pending |
 | O1 | [#1062](https://github.com/prisena/prisena/issues/1062) Preserve eligible cause text and classify common planning failures | P0 | S0 | [Public planning diagnostics](#o1-public-planning-diagnostics) and [local Unclassified Detail](#o1-local-unclassified-query-detail) verified |
 | O2 | [#1063](https://github.com/prisena/prisena/issues/1063) Move Query Failure Origin to the engine mapping site | P0 | — | [Verified on macOS arm64](#o2-query-failure-origin-verification) |
@@ -735,6 +735,49 @@ with 6,023 test passes across 72 processes. The integrated source
 picker, 17 regular CSV/Paimon conformance tests and strict Clippy.
 All 2,543 Bun tests passed, and the frontend build confirmed that
 `dist/` contains no Browser Mock recording.
+
+## E2c plugin scaffold
+
+[PR #1140](https://github.com/prisena/prisena/pull/1140) adds
+`bun run plugin:new` to write a plugin declaration, native crate, messages,
+conformance Driver, sample and README. The checked-in templates use the SDK
+Open scope, Session store and result helpers. File targets publish observed
+descriptor facts. Directory targets recognize a fixed file marker and
+report its observed facts beside the directory path. A Query-enabled
+scaffold exposes one retained source byte-size fact.
+
+The command uses the existing registration writer and resolves the
+Cargo lockfile. It checks argument and destination conflicts before
+installing a plugin and removes its files on registration or resolution
+failure.
+
+The isolated worktree at `633190082` created the `demo` file scaffold
+in 1.02 seconds and opened it in 8.53 seconds with the warmed Cargo
+target. The CLI returned a Worker Epoch, Session and Overview with the
+fixture's exact size, Revision and modification time. The generated
+adapter had 80 lines. Its status inventory contained the seven plugin
+files, sample fixture, eight generated registration files and
+`Cargo.lock`. The frontend built with just `demo` selected and excluded
+recording assets.
+
+The 196-line directory Query scaffold at `897b921fa` opened an observed
+28-byte marker and returned count 1 from its byte-size predicate. The
+CLI took 129.51 seconds on the cold target. Its 15 conformance checks
+covered in-place mutation and replacing the held marker, and strict
+adapter Clippy passed. The 168-line file Query scaffold at `633190082`
+also returned count 1 and passed 15 conformance checks.
+
+In the disposable worktree, an injected failure after Cargo first
+resolved the generated package made the command return an error.
+Recovery removed the generated plugin, sample and registration and
+preserved the simulated independent package update. The seven new Bun
+tests passed, as did the complete 2,551-test suite and the frontend build.
+
+The current `bun run default-worker:check --plugin demo` gate used the full
+matrix for the new registration. All 43 Worker selections and strict
+Clippy passed, covering 6,298 tests across 78 test processes in 2,661.15
+seconds. The generated fixtures and registration changes were cleared from
+the verification checkout after the run.
 
 ## E3a single-file SDK defaults
 

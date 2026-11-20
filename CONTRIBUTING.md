@@ -57,6 +57,11 @@ require a sibling DataFusion checkout.
 
 ## Plugin architecture
 
+Run `bun run plugin:new <id>` for a compilable local format scaffold
+with a sample and conformance Driver. Pass `--shape directory` for a
+marker-based target or `--query` for its read-only source metadata table.
+[Start with a scaffold](docs/PLUGIN_AUTHORING.md#start-with-a-scaffold)
+
 Prisena selects repository-owned format plugins at build time
 ([ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md)).
 Before adding a plugin or changing composition, read the

@@ -1,0 +1,12 @@
+use prisena_model::document::{KeyValueRow, Value};
+let facts = prisena_plugin_sdk::document_support::properties("Recognition marker", ICON, vec![
+    KeyValueRow::new("Directory", Value::path(root.display().to_string())),
+    KeyValueRow::new("Marker path", Value::path(&overview.source_path)),
+    KeyValueRow::new("Marker size", Value::bytes(source.stamp().bytes)),
+    KeyValueRow::new("Marker Revision", Value::revision(&overview.source_revision)),
+    KeyValueRow::new("Marker modified", Value::timestamp(source.modified_timestamp())),
+]);
+overview.source_path = root.display().to_string();
+overview.source_name = root.file_name().unwrap_or(root.as_os_str()).to_string_lossy().into_owned();
+overview.file_size = None;
+overview.modified_at = None;

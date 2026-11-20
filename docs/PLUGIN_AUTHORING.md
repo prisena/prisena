@@ -19,6 +19,35 @@ blocks and SQL defaults. [Composition and ownership](ARCHITECTURE.md#composition
 contracts. [Local Acceptance](LOCAL_ACCEPTANCE.md) owns the native App
 verification workflow.
 
+## Start with a scaffold
+
+Prepare the macOS toolchain and locked frontend dependencies. Run these
+commands from the repository root.
+[Development environment](../CONTRIBUTING.md#development-environment)
+
+```sh
+bun run plugin:new demo --shape file --extension .demo
+bun run plugin -- --plugins demo open test-data/demo-scaffold.demo --plugin demo --json
+bun run default-worker:check --plugin demo
+```
+
+The first command writes the declaration, native adapter, Open messages,
+Host Driver, sample and plugin README. It regenerates registration and
+resolves the local crate in `Cargo.lock`. The CLI report shows the Worker
+Epoch, Session and Overview from the file's observed path, byte size,
+Revision and modification time.
+
+Use `--shape directory` to recognize a directory by its `format.marker`
+file. The Overview lists the directory path and the observed facts of
+that marker. File recognition uses `--extension`. Add `--query` to expose
+one row of real source metadata in read-only SQL. The column is `bytes`
+for a file or `marker_bytes` for a directory. The scaffold prints the
+corresponding CLI command and verification commands.
+
+The plugin README names the parser, declaration and test entry points.
+Continue with CSV when adding bounded reads, inferred schema or a
+format-specific SQL provider.
+
 ## Function classes
 
 | Class | Implement it when | Outcome |

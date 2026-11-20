@@ -1,0 +1,27 @@
+    fn query(&self, id: &str, request: QueryTableRequest<'_>) -> Result<QueryTable, AdapterFailure> {
+        let session = self.sessions.owned(id, Some(&request.window_id), "query")?;
+        let (authority, source) = bind_session_source(request.source.as_ref(), "query", || {
+            (session.reference.as_str(), &session.source)
+        })?;
+        if authority.local_form() != Some(AdapterLocalSourceForm::{{FORM}}) {
+            return Err(AdapterFailure::new("sessionSourceMismatch", "query"));
+        }
+        source.ensure_unchanged()?;
+        request.context.authorize_read_attempt()?;
+
+        // data contains one retained source fact, not a format row.
+        let size = source.stamp().bytes;
+        let schema = Arc::new(Schema::new(vec![Field::new("{{COLUMN}}", DataType::UInt64, false)]));
+        let provider = Arc::new(RetainedTable::new(schema, move || {
+            RecordBatch::try_from_iter([("{{COLUMN}}", Arc::new(UInt64Array::from(vec![size])) as ArrayRef)])
+        }));
+        let revision = source.source_revision();
+        Ok(QueryTable {
+            provider,
+            metadata: Vec::new(),
+            revision_id: query_revision(&revision),
+            source_revision: revision,
+            binding_profile_id: "target.{{FORMAT}}.session.v1",
+            guard: Arc::new(LocalQueryGuard::new(QuerySource { source: source.clone(), context: request.context })),
+        })
+    }

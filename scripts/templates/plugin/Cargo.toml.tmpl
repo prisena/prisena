@@ -1,0 +1,13 @@
+[package]
+name = "{{PACKAGE}}"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+
+[dependencies]
+{{QUERY_DEPENDENCY}}prisena-format-plugin-contract = { path = "../../../../crates/prisena-format-plugin-contract" }
+prisena-format-worker-runtime = { path = "../../../../crates/prisena-format-worker-runtime" }
+prisena-plugin-sdk = { path = "../../../../crates/prisena-plugin-sdk" }
+prisena-model = { path = "../../../../crates/prisena-model" }
+serde = { version = "1", features = ["derive"] }

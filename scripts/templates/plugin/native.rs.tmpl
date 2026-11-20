@@ -1,0 +1,63 @@
+//! Inspect the facts observed at Open for one local source.
+
+use std::{sync::Arc, time::Instant};
+use prisena_format_worker_runtime::{AdapterFailure, AdapterJob, {{SOURCE_FORM}} AdapterResult, JobExecutionContext};
+use prisena_plugin_sdk::adapter::WorkerTimingStage;
+use prisena_plugin_sdk::document_support::{document_from_pages, document_page, encode_open_document, local_file_overview};
+use prisena_plugin_sdk::local_source::LocalSource;
+use prisena_plugin_sdk::operation_scope::OpenScope;
+use prisena_plugin_sdk::plugin_support::{decode{{ACCESS_FAILURE}}};
+use prisena_plugin_sdk::session_admission::SessionAdmission;
+use prisena_plugin_sdk::session_store::SessionStore;
+use serde::Deserialize;
+{{QUERY_IMPORTS}}
+#[path = "declaration.generated.rs"]
+mod declaration;
+use declaration::{{FUNCTIONS}};
+pub use declaration::{MANIFEST, create};
+
+const ICON: &str = "{{ICON}}";
+
+pub(crate) struct {{ADAPTER}} {
+    sessions: SessionStore<{{SESSION_TYPE}}>,
+}
+declaration::impl_session_store!({{ADAPTER}});
+
+{{SESSION}}
+impl {{ADAPTER}} {
+    pub(crate) fn new(admission: Arc<SessionAdmission>) -> Self {
+        Self { sessions: SessionStore::new(admission) }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OpenRequest {}
+
+impl {{FUNCTIONS}} for {{ADAPTER}} {
+    fn open(&self, job: AdapterJob, context: JobExecutionContext) -> Result<AdapterResult, AdapterFailure> {
+        decode::<OpenRequest>(&job.private_request, "open")?;
+        let open = OpenScope::for_job(&job, &context)?;
+        let deadline = open.deadline()?;
+        let started = Instant::now();
+        let authority = job.source.as_ref().ok_or_else(|| AdapterFailure::new("sourceUnavailable", "source"))?;
+        {{SOURCE}}
+        let source = LocalSource::observe(&file)?;
+        open.begin_checked_capture(started)?;
+        open.checkpoint(deadline)?;
+
+        let bytes = open.measure(WorkerTimingStage::OpenDocument, Instant::now(), || {
+            let {{MUT}}overview = local_file_overview(open.session_id(), &source, None, Vec::new(), {{QUERY_COLUMNS}});
+            {{OVERVIEW}}
+            let page = document_page("overview", "Overview", ICON, "{{KIND}}", vec![facts]);
+            let document = document_from_pages(&overview.source_name, [(page, None)]);
+            encode_open_document(overview, document)
+        })?;
+        context.admit_read_completion()?;
+        source.ensure_unchanged()?;
+        open.checkpoint(deadline)?;
+        {{PUBLISH}}
+    }
+
+{{QUERY}}
+}

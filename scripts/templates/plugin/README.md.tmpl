@@ -1,0 +1,17 @@
+# {{ID}} plugin
+
+{{OBSERVATION}}
+
+{{QUERY_DESCRIPTION}}Add the parser and its bounds in `native/src/lib.rs`. Update recognition and
+declare any additional Functions in `plugin.json`. Put each operation's
+fixture request and assertions beside the Driver in `native/host_tests/`.
+Replace the sample source at `{{FIXTURE}}` when the parser needs real format
+content.
+
+Run these commands from the repository root.
+
+```sh
+{{OPEN}}
+bun run default-worker:check --plugin {{ID}}
+bun run format-plugins:check
+```
