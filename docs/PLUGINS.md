@@ -3822,6 +3822,11 @@ bun run format-plugins:check && bun run wire:check && bun run typecheck
 bun run plugin-imports:check && bun run frontend-selection:check && bun run default-worker:check
 ```
 
+Run `bun run extension-probe:check` for changes to new-format scaffolding
+or its registration and selection gates. It builds and opens a real
+scaffold and audits the changed paths for shared handwritten changes.
+[Extension Probe](BUILD.md#extension-probe)
+
 plus the unit tests of what a plugin touches. `tests/format-plugins-generator.test.ts`
 covers the declaration rules; `tests/inspection-document.test.tsx` the
 decoder, renderer and Document state; `tests/document-icons.test.tsx` that

@@ -42,9 +42,15 @@ changes_are_plugin_local() {
 }
 
 scoped_plugin=""
+new_plugin=""
 if [[ -n "$requested_plugin" ]]; then
   if ! baseline="$(git merge-base HEAD refs/remotes/origin/main 2>/dev/null)"; then
     printf '%s\n' 'Cannot determine the merge base with origin/main.' >&2
+  elif ! git cat-file -e "$baseline:plugins/formats/$requested_plugin" 2>/dev/null; then
+    if bun run scripts/extension-probe.ts --audit "$baseline" "$requested_plugin" >/dev/null; then
+      scoped_plugin="$requested_plugin"
+      new_plugin="$requested_plugin"
+    fi
   elif {
     git diff --name-only -z --no-renames --ignore-submodules=none "$baseline" HEAD -- &&
     git diff --name-only -z --no-renames --ignore-submodules=none --cached HEAD -- &&
@@ -102,6 +108,9 @@ composed_features="$all_plugins,query,generate"
 if [[ -n "$scoped_plugin" ]]; then
   composed_features="plugin-$scoped_plugin,query,generate"
 fi
+if [[ -n "$new_plugin" ]]; then
+  composed_features="plugin-parquet,plugin-$new_plugin,query,generate"
+fi
 
 selections=()
 for plugin in $selected_ids; do
@@ -115,6 +124,8 @@ if [[ -z "$scoped_plugin" ]]; then
   for plugin in $remote_plugins; do
     selections+=("plugin-$plugin,query,developer-detail,remote-sources")
   done
+elif [[ -n "$new_plugin" ]]; then
+  selections+=("$composed_features")
 fi
 printf 'Worker selections (%s)\n' "${#selections[@]}"
 printf '  %s\n' "${selections[@]}"
@@ -220,17 +231,29 @@ if grep -Eq "$forbidden" <<<"$worker_tree"$'\n'"$remote_worker_tree"; then
   exit 1
 fi
 
-if [[ -z "$scoped_plugin" ]]; then
+if [[ -z "$scoped_plugin" || -n "$new_plugin" ]]; then
   composed_test_tree="$(cargo tree --locked -p prisena-default-worker --no-default-features \
     --features "$composed_features,test-support" --edges normal,build,dev --prefix none --format '{p}|{f}')"
   check_engine_features "$composed_features" "$worker_tree" "$composed_test_tree"
-else
+fi
+if [[ -n "$scoped_plugin" ]]; then
   if ! grep -Eq "^prisena-plugin-$scoped_plugin " <<<"$worker_tree"; then
     printf 'Scoped Worker does not reach its selected native crate prisena-plugin-%s\n' "$scoped_plugin" >&2
     exit 1
   fi
+  if [[ -n "$new_plugin" ]] && ! grep -Eq '^prisena-plugin-parquet ' <<<"$worker_tree"; then
+    printf '%s\n' 'The new plugin composition must reach the Parquet adapter.' >&2
+    exit 1
+  fi
+  scoped_tree="$worker_tree"
+  if [[ -n "$new_plugin" ]]; then
+    scoped_tree+=$'\n'"$composed_test_tree"
+  fi
   for plugin in $plugin_ids; do
-    if [[ "$plugin" != "$scoped_plugin" ]] && grep -Eq "^prisena-plugin-$plugin " <<<"$worker_tree"; then
+    if [[ -n "$new_plugin" && "$plugin" == parquet ]]; then
+      continue
+    fi
+    if [[ "$plugin" != "$scoped_plugin" ]] && grep -Eq "^prisena-plugin-$plugin " <<<"$scoped_tree"; then
       printf 'Scoped Worker unexpectedly reaches unselected native crate prisena-plugin-%s\n' "$plugin" >&2
       exit 1
     fi

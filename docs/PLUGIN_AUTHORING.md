@@ -44,6 +44,11 @@ one row of real source metadata in read-only SQL. The column is `bytes`
 for a file or `marker_bytes` for a directory. The scaffold prints the
 corresponding CLI command and verification commands.
 
+The first Worker gate audits the new plugin and generated changes, then
+runs four standalone selections and one with Parquet. The Extension Probe
+exercises that sequence in a disposable worktree.
+[Extension Probe](BUILD.md#extension-probe)
+
 The plugin README names the parser, declaration and test entry points.
 Continue with CSV when adding bounded reads, inferred schema or a
 format-specific SQL provider.

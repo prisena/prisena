@@ -5,6 +5,8 @@ import { dirname, join } from "node:path";
 
 const csvSelections = ["plugin-csv", "plugin-csv,query", "plugin-csv,generate", "plugin-csv,query,generate"];
 const tableSelections = csvSelections.map((features) => features.replace("plugin-csv", "plugin-table-probe"));
+const demoSelections = csvSelections.map((features) => features.replace("plugin-csv", "plugin-demo"));
+const parquetSelections = csvSelections.map((features) => features.replace("plugin-csv", "plugin-parquet"));
 const composed = "plugin-csv,plugin-table-probe,query,generate";
 const fullSelections = [
   ...csvSelections, ...tableSelections, composed, `${composed},query-test-controls,developer-detail`,
@@ -24,6 +26,12 @@ case "$1" in
     esac
     case ",$2," in
       *,plugin-table-probe,*) printf '%s\\n' 'prisena-plugin-table-probe v0.1.0' 'prisena-table v0.1.0' ;;
+    esac
+    case ",$2," in
+      *,plugin-parquet,*) printf '%s\\n' 'prisena-plugin-parquet v0.1.0' ;;
+    esac
+    case ",$2," in
+      *,plugin-demo,*) printf '%s\\n' 'prisena-plugin-demo v0.1.0' ;;
     esac
     if [[ "$4" == normal,build && "\${PRISENA_TEST_GRAPH_LEAK:-}" == 1 ]]; then
       printf '%s\\n' 'prisena-plugin-table-probe v0.1.0'
@@ -64,7 +72,7 @@ type Fixture = {
   run: (args: string[], env?: Record<string, string>) => { exitCode: number; stderr: string; commands: string[] };
 };
 
-function withFixture(check: (fixture: Fixture) => void) {
+function withFixture(check: (fixture: Fixture) => void, freshPlugin = false) {
   const directory = mkdtempSync(join(tmpdir(), "prisena worker check-"));
   const root = join(directory, "repo");
   const commandLog = join(directory, "cargo.log");
@@ -98,6 +106,9 @@ function withFixture(check: (fixture: Fixture) => void) {
   try {
     write("plugins/formats/csv/plugin.json", '{"id":"csv","formatId":"csv","sources":["localFile","remoteRange"]}');
     write("plugins/formats/table-probe/plugin.json", '{"id":"table-probe","formatId":"table","sources":["localDirectory"]}');
+    if (freshPlugin) {
+      write("plugins/formats/parquet/plugin.json", '{"id":"parquet","formatId":"parquet","sources":["localFile"]}');
+    }
     write("plugins/formats/csv/native/src/lib.rs", "// CSV\n");
     write("plugins/formats/csv/native/src/declaration.generated.rs", "// generated\n");
     write("crates/prisena-plugin-sdk/src/lib.rs", "// shared SDK\n");
@@ -110,20 +121,41 @@ function withFixture(check: (fixture: Fixture) => void) {
         "remote-sources": ["prisena-plugin-csv?/remote-sources"],
         "test-support": ["prisena-plugin-table-probe?/test-support"],
         "plugin-csv": ["dep:prisena-plugin-csv"], "plugin-table-probe": ["dep:prisena-plugin-table-probe"],
+        ...(freshPlugin ? { "plugin-parquet": ["dep:prisena-plugin-parquet"], "plugin-demo": ["dep:prisena-plugin-demo"] } : {}),
       } },
       { name: "prisena-plugin-csv", features: { "remote-sources": [] } },
       { name: "prisena-plugin-table-probe", features: { "test-support": [] } },
       { name: "prisena-csv" },
       { name: "prisena-table" },
+      ...(freshPlugin ? [
+        { name: "prisena-plugin-demo", features: {} }, { name: "prisena-plugin-parquet", features: {} },
+      ] : []),
     ] }));
     mkdirSync(join(root, "bin"));
     writeFileSync(join(root, "bin/cargo"), cargoFixture, { mode: 0o755 });
+    if (freshPlugin) {
+      // The audit's real path/content checks are tested in the probe.
+      writeFileSync(join(root, "bin/bun"), `#!/bin/bash
+set -eu
+test "$1" = run
+test "$2" = scripts/extension-probe.ts
+test "$3" = --audit
+test "$5" = demo
+if [[ -n "\${PRISENA_TEST_EXTENSION_REJECT_PATH:-}" ]]; then
+  printf 'Shared handwritten change at %s.\\n' "$PRISENA_TEST_EXTENSION_REJECT_PATH" >&2
+  exit 1
+fi
+`, { mode: 0o755 });
+    }
     mkdirSync(join(root, "scripts"));
     copyFileSync(new URL("../scripts/check-default-worker.sh", import.meta.url), join(root, "scripts/check-default-worker.sh"));
     git("init", "-q");
     git("add", ".");
     git("commit", "-qm", "fixture baseline");
     git("update-ref", "refs/remotes/origin/main", "HEAD");
+    if (freshPlugin) {
+      write("plugins/formats/demo/plugin.json", '{"id":"demo","formatId":"demo","sources":["localFile"]}');
+    }
     check({ write, git, run });
   } finally {
     rmSync(directory, { recursive: true, force: true });
@@ -169,6 +201,29 @@ test("another declared plugin gets its native feature modes and four Worker sele
   ]);
   expect(commands).toContain("clippy --locked -p prisena-plugin-table-probe --all-targets --all-features -- -D warnings");
 }));
+
+test("a new plugin uses its four selections plus a Parquet composition after audit", () => withFixture(({ run }) => {
+  const { exitCode, commands } = run(["--plugin", "demo"]);
+  expect(exitCode).toBe(0);
+  expectMatrix(commands, [...demoSelections, "plugin-parquet,plugin-demo,query,generate"]);
+}, true));
+
+test("a fresh plugin with a rejected shared change uses the full gate", () => withFixture(({ run }) => {
+  const all = "plugin-csv,plugin-demo,plugin-parquet,plugin-table-probe,query,generate";
+  for (const path of [
+    "crates/prisena-plugin-sdk/src/lib.rs",
+    "crates/prisena-format-worker-runtime/src/job.rs",
+    "crates/prisena-format-plugin-contract/src/lib.rs",
+  ]) {
+    const { exitCode, commands, stderr } = run(["--plugin", "demo"], { PRISENA_TEST_EXTENSION_REJECT_PATH: path });
+    expect(exitCode).toBe(0);
+    expect(stderr).toContain(path);
+    expectMatrix(commands, [
+      ...csvSelections, ...demoSelections, ...parquetSelections, ...tableSelections,
+      all, `${all},query-test-controls,developer-detail`, "plugin-csv,query,developer-detail,remote-sources",
+    ]);
+  }
+}, true));
 
 test.each([
   { path: "crates/prisena-plugin-sdk/src/lib.rs", state: "committed" },

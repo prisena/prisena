@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Check new-format scaffolding with an isolated Extension Probe and
+  run the first Worker gate in five selections for a clean plugin addition.
+
 - Add `bun run plugin:new` to scaffold a local file or directory plugin
   with an SDK adapter, sample, Driver and optional source-metadata Query.
 
