@@ -462,8 +462,10 @@ Parquet uses the same Open scope for the Session identity, capture start
 and deadline, Document timing and publication. Its leaf capture still owns
 Row Group progress, each admitted metadata read and delivered-byte counts.
 After capture the adapter checks its descriptor Revision and read completion
-before building the Document. Parquet's Preview, Page Detail and Bytes share
-their per-range reader and final Revision check.
+before building the Document. The shared source-reference binding checks the
+Job grant against the retained Session before Parquet selects its descriptor
+or Range Channel reader. The reader owns per-range admission and its final
+Revision check for Preview, Page Detail, Bytes and Query.
 
 ORC uses the Open scope for Session identity, Document timing and
 publication. Its checked reader owns capture, and the adapter checks

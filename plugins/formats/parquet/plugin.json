@@ -109,6 +109,7 @@
     }
   ],
   "native": {
-    "adapter": "ParquetAdapter"
+    "adapter": "ParquetAdapter",
+    "sessionStore": true
   }
 }

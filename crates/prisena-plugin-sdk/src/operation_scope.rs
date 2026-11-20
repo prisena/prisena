@@ -17,6 +17,22 @@ use prisena_format_worker_runtime::{
 use crate::document_support::{RowsWindow, rows_result};
 use crate::{local_source::LocalSource, session_store::SessionStore};
 
+/// Match a delegated grant to the source reference of an owned Session.
+/// The adapter supplies the retained binding and checks its source form,
+/// Revision and Job read admission.
+pub fn bind_session_source<'grant, 'session, T>(
+    source: Option<&'grant AdapterSourceAuthority>,
+    subject: &str,
+    retained: impl FnOnce() -> (&'session str, T),
+) -> Result<(&'grant AdapterSourceAuthority, T), AdapterFailure> {
+    let source = source.ok_or_else(|| AdapterFailure::new("sourceUnavailable", subject))?;
+    let (reference, binding) = retained();
+    if source.source_reference() != reference {
+        return Err(AdapterFailure::new("sessionSourceMismatch", subject));
+    }
+    Ok((source, binding))
+}
+
 /// Find the Window's Session, verify its local source reference, and check the
 /// Revision of the descriptor it holds. The operation still uses its Job's
 /// own read admission gates.
@@ -51,11 +67,8 @@ pub(crate) fn with_local_file_session<S, T>(
     prepare: impl FnOnce(&S, &LocalSource) -> Result<T, AdapterFailure>,
 ) -> Result<(Arc<S>, T), AdapterFailure> {
     let session = store.owned(session_id, window_id, subject)?;
-    let source = source.ok_or_else(|| AdapterFailure::new("sourceUnavailable", subject))?;
-    let (reference, local) = binding(&session);
-    if source.local_form() != Some(AdapterLocalSourceForm::StandaloneFile)
-        || source.source_reference() != reference
-    {
+    let (source, local) = bind_session_source(source, subject, || binding(&session))?;
+    if source.local_form() != Some(AdapterLocalSourceForm::StandaloneFile) {
         return Err(AdapterFailure::new("sessionSourceMismatch", subject));
     }
     local.ensure_unchanged()?;

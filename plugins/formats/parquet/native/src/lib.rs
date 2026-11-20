@@ -15,7 +15,6 @@ use std::time::Instant;
 
 #[cfg(feature = "generate")]
 use prisena_format_plugin_contract::InspectionTargetShapeV1;
-use prisena_format_plugin_contract::grpc_wire::OwnerReference;
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, AdapterSourceAuthority, JobExecutionContext,
     RetainedProjectionRequest,
@@ -27,7 +26,7 @@ use prisena_format_worker_runtime::{
 };
 #[cfg(feature = "generate")]
 use prisena_generator::{GenerationSpec, generate_parquet};
-use prisena_model::document::{Page, byte_window_count};
+use prisena_model::document::byte_window_count;
 use prisena_model::{OpenBudgetPolicy, RemoteReadBudgetPolicy};
 use prisena_parquet::metadata_tables::METADATA_TABLES;
 use prisena_parquet::quick_look::quick_look_account;
@@ -44,11 +43,10 @@ use prisena_plugin_sdk::adapter::{
     MetadataTable, QueryTable, QueryTableRequest, RetainedTable, WorkerTimingStage,
 };
 use prisena_plugin_sdk::document_support::{
-    decode_bytes_request, decode_rows_request, encode_bytes_window, encode_document_page,
-    encode_open_document, encode_outline_children,
+    decode_bytes_request, decode_rows_request, encode_bytes_window, encode_open_document,
+    encode_outline_children, page_result,
 };
-use prisena_plugin_sdk::operation_scope::OpenScope;
-use prisena_plugin_sdk::plugin::PluginSessions;
+use prisena_plugin_sdk::operation_scope::{OpenScope, bind_session_source};
 use prisena_plugin_sdk::plugin_support::{current_thread_runtime, decode, encode, query_revision};
 use prisena_plugin_sdk::session_admission::SessionAdmission;
 use prisena_plugin_sdk::session_store::SessionStore;
@@ -91,6 +89,7 @@ const MAX_PRIVATE_PAGE_LIMIT: usize = 500;
 pub(crate) struct ParquetAdapter {
     sessions: SessionStore<ParquetSession>,
 }
+declaration::impl_session_store!(ParquetAdapter);
 
 impl ParquetAdapter {
     pub(crate) fn new(admission: Arc<SessionAdmission>) -> Self {
@@ -150,10 +149,6 @@ impl ParquetSession {
     /// A projection window of the requested size, within the Session's limit.
     fn window(&self, requested: usize) -> usize {
         requested.clamp(1, self.projection_limit)
-    }
-
-    fn encode_page(&self, page: Page) -> Result<Vec<u8>, AdapterFailure> {
-        encode_document_page(page)
     }
 }
 
@@ -215,7 +210,7 @@ impl ParquetFunctions for ParquetAdapter {
             .sessions
             .owned(session_id, Some(&request.window_id), "session")?;
         let reader = prepare_reader(
-            request.source,
+            request.source.as_ref(),
             &session,
             request.context,
             ReadPurpose::Query,
@@ -234,14 +229,14 @@ impl ParquetFunctions for ParquetAdapter {
         let session = self.sessions.get(&request.session_id, "session")?;
         let schema = decode::<SchemaRequest>(&request.private_request, "schema")?;
         let window = (schema.offset, schema.limit);
-        let private_result = match (schema.field_path, schema.outline) {
+        match (schema.field_path, schema.outline) {
             (None, None) if window == (None, None) => {
-                session.encode_page(schema_page(&session.overview, &session.column_storage()))?
+                page_result(schema_page(&session.overview, &session.column_storage()))
             }
             (Some(path), None) => {
                 let offset = schema.offset.unwrap_or(0);
                 let limit = session.window(schema.limit.unwrap_or(WINDOW_ROWS));
-                session.encode_page(
+                page_result(
                     schema_field_page(
                         &session.overview,
                         &session.column_storage(),
@@ -253,7 +248,7 @@ impl ParquetFunctions for ParquetAdapter {
                         },
                     )
                     .ok_or_else(|| AdapterFailure::new("invalidProjection", "schema-field"))?,
-                )?
+                )
             }
             (None, Some(listing)) if window == (None, None) => {
                 let (nodes, more) = schema_outline(
@@ -263,11 +258,10 @@ impl ParquetFunctions for ParquetAdapter {
                     session.window(listing.limit),
                 )
                 .ok_or_else(|| AdapterFailure::new("invalidProjection", "schema-outline"))?;
-                encode_outline_children(nodes, more)?
+                encode_outline_children(nodes, more).map(AdapterResult::payload)
             }
-            _ => return Err(AdapterFailure::new("privateSchemaMismatch", "schema")),
-        };
-        Ok(result(private_result))
+            _ => Err(AdapterFailure::new("privateSchemaMismatch", "schema")),
+        }
     }
 
     fn row_groups(
@@ -278,12 +272,12 @@ impl ParquetFunctions for ParquetAdapter {
         let page = decode::<PageRequest>(&request.private_request, "rowGroups")?;
         let window = get_row_groups(&session.subject, page.offset, session.window(page.limit))
             .map_err(|_| AdapterFailure::new("invalidProjection", "parquet"))?;
-        Ok(result(if page.outline {
+        if page.outline {
             let (nodes, more) = row_group_outline(&window);
-            encode_outline_children(nodes, more)?
+            encode_outline_children(nodes, more).map(AdapterResult::payload)
         } else {
-            session.encode_page(row_groups_page(&window, &all_row_groups(&session.subject)?))?
-        }))
+            page_result(row_groups_page(&window, &all_row_groups(&session.subject)?))
+        }
     }
 
     fn column_chunks(
@@ -299,27 +293,27 @@ impl ParquetFunctions for ParquetAdapter {
             session.window(page.limit),
         )
         .map_err(|_| AdapterFailure::new("invalidProjection", "parquet"))?;
-        Ok(result(if page.outline {
+        if page.outline {
             let (nodes, more) = column_chunk_outline(&window);
-            encode_outline_children(nodes, more)?
+            encode_outline_children(nodes, more).map(AdapterResult::payload)
         } else {
             let group = row_group(&session.subject, page.row_group)?;
             let pages = (0..group.columns)
                 .map(|column| chunk_pages(&session.subject, page.row_group, column))
                 .sum::<Option<PageCount>>();
-            session.encode_page(row_group_page(&group, &window, pages))?
-        }))
+            page_result(row_group_page(&group, &window, pages))
+        }
     }
 
     fn pages(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure> {
         let session = self.sessions.get(&request.session_id, "session")?;
         let page = decode::<PhysicalPageRequest>(&request.private_request, "pages")?;
         let chunk = column_chunk(&session.subject, page.row_group, page.column)?;
-        let private_result = match (page.page, page.outline) {
+        match (page.page, page.outline) {
             (Some(ordinal), false) => {
                 let physical =
                     retained_page(&session.subject, page.row_group, page.column, ordinal)?;
-                session.encode_page(physical_page_page(&chunk, &physical, None))?
+                page_result(physical_page_page(&chunk, &physical, None))
             }
             (None, outline) => {
                 let window = get_parquet_pages(
@@ -332,16 +326,15 @@ impl ParquetFunctions for ParquetAdapter {
                 .map_err(|_| AdapterFailure::new("invalidProjection", "parquet"))?;
                 if outline {
                     let (nodes, more) = page_outline(&chunk, &window);
-                    encode_outline_children(nodes, more)?
+                    encode_outline_children(nodes, more).map(AdapterResult::payload)
                 } else {
                     let dictionary = chunk_pages(&session.subject, page.row_group, page.column)
                         .is_some_and(|pages| pages.dictionaries > 0);
-                    session.encode_page(column_chunk_page(&chunk, &window, dictionary))?
+                    page_result(column_chunk_page(&chunk, &window, dictionary))
                 }
             }
-            (Some(_), true) => return Err(AdapterFailure::new("privateSchemaMismatch", "pages")),
-        };
-        Ok(result(private_result))
+            (Some(_), true) => Err(AdapterFailure::new("privateSchemaMismatch", "pages")),
+        }
     }
 
     fn quick_look(
@@ -350,20 +343,7 @@ impl ParquetFunctions for ParquetAdapter {
     ) -> Result<AdapterResult, AdapterFailure> {
         let session = self.sessions.get(&request.session_id, "session")?;
         let quick_look = decode::<QuickLookRequest>(&request.private_request, "quickLook")?;
-        Ok(result(encode_leaf(quick_look_account(
-            &session.subject,
-            &quick_look,
-        ))?))
-    }
-}
-
-impl PluginSessions for ParquetAdapter {
-    fn release_session(&self, session_id: &str) {
-        self.sessions.release_session(session_id);
-    }
-
-    fn release_owner(&self, owner: &OwnerReference) {
-        self.sessions.release_owner(owner);
+        encode_leaf(quick_look_account(&session.subject, &quick_look)).map(AdapterResult::payload)
     }
 }
 
@@ -568,7 +548,12 @@ impl ParquetAdapter {
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure> {
         let session = self.session_for_job(job)?;
-        let reader = prepare_reader(job.source.clone(), &session, context, ReadPurpose::LiveRead)?;
+        let reader = prepare_reader(
+            job.source.as_ref(),
+            &session,
+            context,
+            ReadPurpose::LiveRead,
+        )?;
         let runtime = current_thread_runtime("preview")?;
         let preview = runtime
             .block_on(preview_parquet_data_from_random_access(
@@ -593,7 +578,7 @@ impl ParquetAdapter {
             _ => None,
         };
         let trail = preview_scope(&scope, column_path.as_deref());
-        Ok(result(encode_preview_rows(
+        encode_preview_rows(
             &scope,
             PreviewLabels { scope: &trail },
             preview,
@@ -601,7 +586,8 @@ impl ParquetAdapter {
             limit,
             session.file_fields,
             job.result_policy.payload_bytes,
-        )?))
+        )
+        .map(AdapterResult::payload)
     }
 
     fn read_page_detail(
@@ -619,7 +605,12 @@ impl ParquetAdapter {
             request.column,
             request.page,
         )?;
-        let reader = prepare_reader(job.source.clone(), &session, context, ReadPurpose::LiveRead)?;
+        let reader = prepare_reader(
+            job.source.as_ref(),
+            &session,
+            context,
+            ReadPurpose::LiveRead,
+        )?;
         let runtime = current_thread_runtime("page-introspect")?;
         let detail = runtime
             .block_on(inspect_parquet_page_detail_from_random_access(
@@ -631,11 +622,7 @@ impl ParquetAdapter {
             ))
             .map_err(|_| reader.failure_or("pageIntrospectionFailed", "parquet"))?;
         runtime.block_on(reader.validate_final())?;
-        Ok(result(session.encode_page(physical_page_page(
-            &chunk,
-            &physical,
-            Some(&detail),
-        ))?))
+        page_result(physical_page_page(&chunk, &physical, Some(&detail)))
     }
 
     /// One window of a physical Page's bytes (ADR-0178): the Page the
@@ -665,7 +652,12 @@ impl ParquetAdapter {
         {
             return Err(AdapterFailure::new("invalidByteWindow", "page-bytes"));
         }
-        let reader = prepare_reader(job.source.clone(), &session, context, ReadPurpose::LiveRead)?;
+        let reader = prepare_reader(
+            job.source.as_ref(),
+            &session,
+            context,
+            ReadPurpose::LiveRead,
+        )?;
         let runtime = current_thread_runtime("page-bytes")?;
         let read = runtime
             .block_on(read_parquet_page_window_from_random_access(
@@ -679,11 +671,7 @@ impl ParquetAdapter {
             ))
             .map_err(|_| reader.failure_or("pageBytesFailed", "parquet"))?;
         runtime.block_on(reader.validate_final())?;
-        Ok(result(encode_bytes_window(
-            window,
-            read.length,
-            &read.bytes,
-        )?))
+        encode_bytes_window(window, read.length, &read.bytes).map(AdapterResult::payload)
     }
 
     #[cfg(feature = "generate")]
@@ -751,15 +739,14 @@ fn metadata_tables(subject: &ParquetSubject) -> Vec<MetadataTable> {
 
 /// Bind one Job's delegated source to a Session's retained Revision.
 fn prepare_reader(
-    source: Option<AdapterSourceAuthority>,
+    source: Option<&AdapterSourceAuthority>,
     session: &ParquetSession,
     context: JobExecutionContext,
     purpose: ReadPurpose,
 ) -> Result<Arc<WorkerParquetReader>, AdapterFailure> {
-    let source = source.ok_or_else(|| AdapterFailure::new("sourceUnavailable", "source"))?;
-    if source.source_reference() != session.source_reference {
-        return Err(AdapterFailure::new("sessionSourceMismatch", "source"));
-    }
+    let (source, subject) = bind_session_source(source, "source", || {
+        (session.source_reference.as_str(), &session.subject)
+    })?;
     #[cfg(feature = "remote-sources")]
     if source.is_remote_range() {
         let source = RangeSource::for_job(&context)?;
@@ -777,11 +764,12 @@ fn prepare_reader(
         )?;
         return Ok(WorkerParquetReader::range(source, budget));
     }
+    #[cfg(not(feature = "remote-sources"))]
+    let _ = source;
     let budget = JobReadBudget::new(context, purpose, &session.remote_read_budget, None)?;
-    ensure_unchanged(&session.subject)
-        .map_err(|_| AdapterFailure::new("sourceChanged", "revision"))?;
+    ensure_unchanged(subject).map_err(|_| AdapterFailure::new("sourceChanged", "revision"))?;
     Ok(WorkerParquetReader::local(
-        session.subject.clone(),
+        subject.clone(),
         session.overview.file_size,
         budget,
     ))
@@ -1198,15 +1186,6 @@ fn column_chunk(
         .ok()
         .and_then(|page| page.items.into_iter().find(|chunk| chunk.ordinal == column))
         .ok_or_else(|| AdapterFailure::new("invalidProjection", "column-chunk"))
-}
-
-fn result(private_result: Vec<u8>) -> AdapterResult {
-    AdapterResult {
-        private_result: private_result.into(),
-        published_session_id: None,
-        query_run: None,
-        generation_result: None,
-    }
 }
 
 fn encode_leaf<T: Serialize>(value: Result<T, String>) -> Result<Vec<u8>, AdapterFailure> {
