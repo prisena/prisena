@@ -206,17 +206,15 @@ flowchart LR
   Output --> Open
 ```
 
-A picker-open creates an independent File Tab and Inspection Session. For a
-local Explorer entry, ordinary activation focuses an existing exact Revision,
-restores the File Tab of a live Session referenced by Run Tabs or creates a new
-Session. Selecting another local directory opens a Window or focuses that
-directory's owner. A Workspace Root scopes discovery. Closing or refreshing it
-leaves the resulting Tabs and their Sessions intact.
+A native file picker or Explorer Open creates a File Tab and Inspection
+Session for the authorized source. Selecting another local directory opens a
+Window or focuses that directory's owner. A Workspace Root scopes discovery.
+Closing or refreshing it leaves the resulting Tabs and their Sessions intact.
 
 The bounded Storage Browser owns local discovery and opt-in HDFS discovery.
 Opening a saved HDFS Mount in the current Window replaces its Explorer Root.
-An HDFS Explorer Open creates a fresh Session. The Host Storage Access Layer
-freezes its file witness for later live reads.
+For an opened HDFS file, the Host Storage Access Layer freezes its file
+witness for later live reads.
 [Native HDFS reading](HDFS_REMOTE_READING.md)
 
 ## Inspection and query evidence

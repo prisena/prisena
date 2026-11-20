@@ -233,12 +233,11 @@ retained Session. Accepted Jobs, Sessions, Reopen, Open Latest and immutable
 Runs retain their producer when the default plugin changes.
 [HDFS reading authority](docs/HDFS_REMOTE_READING.md#range-channel-and-file-revisions)
 
-Connection revocation immediately rejects new reading Jobs and late results.
-The Worker must acknowledge its exact read fence; missing acknowledgement
-fails that Worker's epoch, including its other Sessions. Retained zero-I/O
-structure remains accessible in an acknowledging Worker. Ordinary Session/Window
-close instead removes host authority immediately and requests background
-release. Slow ordinary release alone does not terminate a shared Worker.
+Deleting an HDFS Connection fences its range sources in the Host and revokes
+all its Storage Sessions, including older revisions. The Host stops affected
+range work, rejects later reads and withholds late success. Retained evidence
+remains accessible in the Inspection Session. Closing a Session or Window
+removes its authority and requests background release.
 
 The historical S3 and SFTP/FTPS sections retain their earlier credential and
 transfer contracts. [Historical S3 trust extension](#historical-s3-trust-extension) ·
@@ -253,8 +252,8 @@ grant or range supply. The Worker discards any
 other datagram and holds at most 64 unclaimed descriptors. The lanes have
 exact build/catalog/epoch correlation, explicit
 Protobuf validation and bounded private JSON. A method deadline does not
-cancel a Job. Missing explicit cancel/revoke acknowledgement or enforced
-cancel-drain failure fences that Worker's epoch. Each prepared Job is
+cancel a Job. A missing cancellation acknowledgement or a failed enforced
+cancel drain fences that Worker's epoch. Each prepared Job is
 submitted once, on its connection's ordered Job channel, and receipt/expiry
 and owner-loss rules release unclaimed orphan Sessions. Fixed wire/parser bounds remain mandatory even when
 Settings change the admitted Job/result policy. Policy snapshots and reports
