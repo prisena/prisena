@@ -972,6 +972,14 @@ impl NativeSettings {
         &self.snapshot
     }
 
+    /// Compare the settings owner with an already opened directory so a file
+    /// export can refuse every alias of the private settings location.
+    pub fn is_settings_directory(&self, directory: &File) -> io::Result<bool> {
+        let settings = rustix::fs::fstat(&self.app_config_directory).map_err(io::Error::from)?;
+        let destination = rustix::fs::fstat(directory).map_err(io::Error::from)?;
+        Ok(settings.st_dev == destination.st_dev && settings.st_ino == destination.st_ino)
+    }
+
     /// Applies one semantic mutation against the exact current document
     /// revision and publishes it only after both mirrors are durably committed.
     pub fn apply(

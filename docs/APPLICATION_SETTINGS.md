@@ -28,8 +28,8 @@ Connection's endpoint.
 
 The `remoteSources` development selection offers an inline Connections surface.
 It creates SIMPLE HDFS V2 Connections with one NameNode and preserves
-saved records for S3, SFTP, FTPS and HDFS V1. Those three protocols keep their
-configuration and paths for display. V1 HDFS shows **Update required**.
+saved records for S3, SFTP, FTPS and HDFS V1. The sidebar lists the saved
+names, protocols and mounted paths. V1 HDFS shows **Update required**.
 An explicit V2 save creates a new Revision and anonymous Binding and retains
 Mount IDs only after the settings commit. V1 HDFS and V2 Kerberos retain
 vault-static Bindings. Loading saved records, migrating older documents and
@@ -424,6 +424,7 @@ the same account.
 Portable export uses `prisena.portable-connection-settings` schema 7. It
 refuses the entire export when the document holds HDFS V2. Carrying a V2
 record requires a newer portable version.
+Choose a save location outside the app's private settings directory.
 It includes non-secret desired Connection/Mount configuration and preference
 sections, but excludes local IDs/Revisions, credential sources/Bindings,
 tombstones, SFTP host-key and FTPS certificate trust records and every
@@ -514,8 +515,8 @@ inactivity. Enter/blur flush sooner and closing flushes a pending edit rather
 than discarding it. Failed commits stay visible. A modified setting shows its
 registered default in the control's own wording with Restore; defaults are not
 stored as redundant values. Advanced capacity settings retain their explicit
-guarded disclosure, including hidden search-match counts. The Connections link
-opens the existing Connection-scoped interface.
+guarded disclosure, including hidden search-match counts. The remote
+development selection opens Connections from the Activity Bar.
 
 The Settings Browser Mock follows the same typed read/mutate/broadcast shape,
 validation, write-default-unsets and monotonic revision in memory. The

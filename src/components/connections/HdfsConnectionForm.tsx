@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { utf8ByteLength } from "../../api/wire";
 import type { ConnectionMutation, ConnectionProjection, HdfsConnectionSettingsV2, MountedRootProjection } from "../../generated/wire/types";
 import { useI18n, type MessageKey } from "../../i18n";
@@ -84,8 +84,10 @@ export function HdfsConnectionForm({ connection, documentRevision, disabled, bus
   return <form className="connections-sidebar__form" onSubmit={save}>
     {legacy && <p className="connections-sidebar__empty-copy">{t("connections.hdfsUpdateMessage")}</p>}
     <fieldset className="connections-sidebar__hdfs-fields" disabled={busy}>
-      <TextField label="connections.name" value={name} onChange={setName} />
-      <TextField label="connections.hdfsUserName" value={user} onChange={setUser} />
+      <TextField label="connections.name" value={name} onChange={setName}
+        problem={validDisplayName(name) ? undefined : "connections.invalidSavedName"} />
+      <TextField label="connections.hdfsUserName" value={user} onChange={setUser}
+        problem={fits(user, 255) ? undefined : "connections.invalidHdfsUser"} />
       <fieldset className="connections-sidebar__hdfs-group">
         <legend>{t("connections.hdfsNameNode")}</legend>
         <EndpointFields value={node} onChange={setNode} />
@@ -149,7 +151,8 @@ export function HdfsMountedRootForm({ connectionId, mount, documentRevision, dis
   const [name, setName] = useState(mount?.displayName ?? "");
   const [path, setPath] = useState(mount?.root.protocol === "hdfs" ? mount.root.config.absolutePath : "/");
   const stale = revision !== documentRevision;
-  const valid = validDisplayName(name) && path.startsWith("/") && fits(path, 4096);
+  const pathValid = path.startsWith("/") && fits(path, 4096);
+  const valid = validDisplayName(name) && pathValid;
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (disabled || stale || !valid) return;
@@ -159,8 +162,10 @@ export function HdfsMountedRootForm({ connectionId, mount, documentRevision, dis
   }
   return <form className="connections-sidebar__form" onSubmit={save}>
     <fieldset className="connections-sidebar__hdfs-fields" disabled={busy}>
-      <TextField label="connections.mountName" value={name} onChange={setName} />
-      <TextField label="connections.hdfsAbsolutePath" value={path} onChange={setPath} />
+      <TextField label="connections.mountName" value={name} onChange={setName}
+        problem={validDisplayName(name) ? undefined : "connections.invalidSavedName"} />
+      <TextField label="connections.hdfsAbsolutePath" value={path} onChange={setPath}
+        problem={pathValid ? undefined : "connections.invalidHdfsPath"} />
     </fieldset>
     <p className="connections-sidebar__empty-copy">{t("connections.hdfsLiteralPath")}</p>
     <FormSubmit disabled={disabled || !valid} stale={stale} busy={busy} label="connections.saveMount" />
@@ -177,14 +182,20 @@ function FormSubmit({ disabled, stale, busy, label }: { disabled: boolean; stale
   </>;
 }
 
-function TextField({ label, value, onChange, numeric = false }: {
-  label: MessageKey; value: string; onChange(value: string): void; numeric?: boolean;
+function TextField({ label, value, onChange, problem, numeric = false }: {
+  label: MessageKey; value: string; onChange(value: string): void; problem?: MessageKey; numeric?: boolean;
 }) {
   const { t } = useI18n();
-  return <label className="connections-sidebar__field">{t(label)}
-    <input required inputMode={numeric ? "numeric" : undefined} autoComplete="off" spellCheck={false}
+  const fieldId = useId();
+  const problemId = fieldId + "-problem";
+  const showProblem = problem !== undefined && value.length > 0;
+  return <div className="connections-sidebar__field">
+    <label htmlFor={fieldId}>{t(label)}</label>
+    <input id={fieldId} required inputMode={numeric ? "numeric" : undefined} autoComplete="off" spellCheck={false}
+      aria-invalid={showProblem || undefined} aria-describedby={showProblem ? problemId : undefined}
       value={value} onChange={(event) => onChange(event.currentTarget.value)} />
-  </label>;
+    {showProblem && <span className="connections-sidebar__field-error" id={problemId}>{t(problem)}</span>}
+  </div>;
 }
 
 interface Option<T> { value: T; label: MessageKey }
@@ -202,8 +213,10 @@ function SelectField<T extends string>({ label, value, options, onChange }: {
 
 function EndpointFields({ value, onChange }: { value: EndpointDraft; onChange(value: EndpointDraft): void }) {
   return <div className="connections-sidebar__hdfs-endpoint">
-    <TextField label="connections.hdfsHost" value={value.host} onChange={(host) => onChange({ ...value, host })} />
-    <TextField label="connections.hdfsPort" value={value.port} numeric onChange={(port) => onChange({ ...value, port })} />
+    <TextField label="connections.hdfsHost" value={value.host} onChange={(host) => onChange({ ...value, host })}
+      problem={validHost(value.host) ? undefined : "connections.invalidHdfsHost"} />
+    <TextField label="connections.hdfsPort" value={value.port} numeric onChange={(port) => onChange({ ...value, port })}
+      problem={readPort(value.port) === null ? "connections.invalidHdfsPort" : undefined} />
   </div>;
 }
 
@@ -212,9 +225,17 @@ function draftEndpoint(endpoint?: Endpoint): EndpointDraft {
 }
 
 function readEndpoint(draft: EndpointDraft): Endpoint | null {
-  const port = Number(draft.port);
-  return fits(draft.host, 255) && /^[0-9]{1,5}$/.test(draft.port) && port >= 1 && port <= 65535
-    ? { host: draft.host, port } : null;
+  const port = readPort(draft.port);
+  return port !== null && validHost(draft.host) ? { host: draft.host, port } : null;
+}
+
+function readPort(value: string): number | null {
+  const port = Number(value);
+  return /^[0-9]{1,5}$/.test(value) && port >= 1 && port <= 65535 ? port : null;
+}
+
+function validHost(host: string): boolean {
+  return fits(host, 255) && !/\s/u.test(host);
 }
 
 function isPresent<T>(value: T | null): value is T { return value !== null; }

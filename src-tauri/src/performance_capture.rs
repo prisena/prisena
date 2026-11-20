@@ -6,6 +6,7 @@ use prisena_core::{
 use rustix::fs::{Mode, OFlags};
 use std::{
     collections::BTreeMap,
+    ffi::OsStr,
     fs::File,
     io::Write,
     path::Path,
@@ -536,6 +537,11 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), ()> {
     if bytes.len() > MAX_EXPORT_BYTES {
         return Err(());
     }
+    let (directory, target) = open_export_destination(path)?;
+    atomic_write_at(&directory, target, bytes)
+}
+
+pub(crate) fn open_export_destination(path: &Path) -> Result<(File, &OsStr), ()> {
     let parent = path.parent().ok_or(())?;
     let target = path.file_name().ok_or(())?;
     let directory = File::from(
@@ -546,6 +552,11 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), ()> {
         )
         .map_err(|_| ())?,
     );
+    Ok((directory, target))
+}
+
+/// Atomically saves the caller's bounded bytes at a leaf in the held directory.
+pub(crate) fn atomic_write_at(directory: &File, target: &OsStr, bytes: &[u8]) -> Result<(), ()> {
     struct Candidate<'a> {
         directory: &'a File,
         name: String,
@@ -570,7 +581,7 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), ()> {
             u128::from_be_bytes(random)
         );
         let fd = match rustix::fs::openat(
-            &directory,
+            directory,
             name.as_str(),
             OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
             Mode::RUSR | Mode::WUSR,
@@ -580,7 +591,7 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), ()> {
             Err(_) => return Err(()),
         };
         let mut candidate = Candidate {
-            directory: &directory,
+            directory,
             name,
             live: true,
         };
@@ -588,7 +599,7 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), ()> {
         rustix::fs::fchmod(&file, Mode::RUSR | Mode::WUSR).map_err(|_| ())?;
         file.write_all(bytes).map_err(|_| ())?;
         file.sync_all().map_err(|_| ())?;
-        rustix::fs::renameat(&directory, candidate.name.as_str(), &directory, target)
+        rustix::fs::renameat(directory, candidate.name.as_str(), directory, target)
             .map_err(|_| ())?;
         candidate.live = false;
         return Ok(());

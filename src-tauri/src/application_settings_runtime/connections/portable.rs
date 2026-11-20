@@ -1,5 +1,7 @@
 use super::{ApplicationSettingsState, mutation_error, publish_registry_change, ready_settings};
-use prisena_core::application_settings::{PORTABLE_SETTINGS_MAX_BYTES, PortableSettingsError};
+use prisena_core::application_settings::{
+    NativeSettings, PORTABLE_SETTINGS_MAX_BYTES, PortableSettingsError,
+};
 use prisena_core::connection_registry::{
     PortableSettingsTransferResponse, import_portable_settings,
 };
@@ -42,12 +44,15 @@ pub(crate) async fn export_connection_settings<R: Runtime>(
     let Some(path) = path else {
         return Ok(PortableSettingsTransferResponse::Canceled);
     };
+    let startup = state.startup.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        crate::performance_capture::atomic_write(&path, &bytes)
+        write_portable_settings_file(&path, &bytes, |directory| {
+            let mut startup = startup.blocking_lock();
+            check_export_directory(ready_settings(&mut startup)?, directory)
+        })
     })
     .await
-    .map_err(|_| "portableSettingsWriteFailed".to_owned())?
-    .map_err(|_| "portableSettingsWriteFailed".to_owned())?;
+    .map_err(|_| "portableSettingsWriteFailed".to_owned())??;
     Ok(PortableSettingsTransferResponse::Exported { document_revision })
 }
 
@@ -130,6 +135,25 @@ fn read_portable_settings_file(path: &Path) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+fn write_portable_settings_file(
+    path: &Path,
+    bytes: &[u8],
+    authorize_parent: impl FnOnce(&File) -> Result<(), String>,
+) -> Result<(), String> {
+    let (directory, target) = crate::performance_capture::open_export_destination(path)
+        .map_err(|_| "portableSettingsPathInvalid".to_owned())?;
+    authorize_parent(&directory)?;
+    crate::performance_capture::atomic_write_at(&directory, target, bytes)
+        .map_err(|_| "portableSettingsWriteFailed".to_owned())
+}
+
+fn check_export_directory(settings: &NativeSettings, directory: &File) -> Result<(), String> {
+    match settings.is_settings_directory(directory) {
+        Ok(false) => Ok(()),
+        _ => Err("portableSettingsPathInvalid".to_owned()),
+    }
+}
+
 pub(super) fn portable_error(error: PortableSettingsError) -> String {
     match error {
         PortableSettingsError::TooLarge => "portableSettingsTooLarge",
@@ -137,4 +161,47 @@ pub(super) fn portable_error(error: PortableSettingsError) -> String {
         _ => "portableSettingsInvalid",
     }
     .to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use prisena_core::application_settings::{SettingsMutation, SettingsStartup};
+
+    #[test]
+    fn portable_export_keeps_both_settings_mirrors_and_refuses_directory_aliases() {
+        let config = tempfile::tempdir().unwrap();
+        let SettingsStartup::FirstRun(mut settings) = NativeSettings::open(config.path()).unwrap()
+        else {
+            panic!("isolated settings must start empty");
+        };
+        settings
+            .apply(
+                0,
+                SettingsMutation::SetHighRefreshRate { value: Some(true) },
+            )
+            .unwrap();
+        let primary = config.path().join("application-settings.json");
+        let backup = config.path().join("application-settings.backup.json");
+        let original = std::fs::read(&primary).unwrap();
+        let portable = settings.export_portable_settings().unwrap();
+        std::fs::create_dir(config.path().join("nested")).unwrap();
+        let alias = config.path().join("nested/../application-settings.json");
+        for path in [&primary, &backup, &alias] {
+            let error = write_portable_settings_file(path, &portable, |dir| {
+                check_export_directory(&settings, dir)
+            })
+            .unwrap_err();
+            assert_eq!(error, "portableSettingsPathInvalid");
+        }
+        assert_eq!(std::fs::read(primary).unwrap(), original);
+        assert_eq!(std::fs::read(backup).unwrap(), original);
+        let other = tempfile::tempdir().unwrap();
+        let destination = other.path().join("application-settings.json");
+        write_portable_settings_file(&destination, &portable, |dir| {
+            check_export_directory(&settings, dir)
+        })
+        .unwrap();
+        assert_eq!(std::fs::read(destination).unwrap(), portable);
+    }
 }
