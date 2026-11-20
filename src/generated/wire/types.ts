@@ -1057,6 +1057,9 @@ export type HostOpeningSourceAccess = ({
 export type HostSessionSourceAccess = ({
     readonly kind: "direct";
 } | {
+    readonly kind: "hdfsRange";
+    readonly protection: HdfsProtectionFacts;
+} | {
     readonly contentRevision: string;
     readonly kind: "capturedCopy";
     readonly lengthBasis: HostCopyLengthBasis;

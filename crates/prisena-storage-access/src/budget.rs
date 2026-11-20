@@ -423,6 +423,7 @@ impl IoContext {
 
     #[cfg(feature = "hdfs")]
     pub(crate) fn observe_protection(&self, protection: crate::NegotiatedProtection) {
+        self.hdfs_state().observe_protection(&protection);
         lock(&self.accounting).negotiated_protection = Some(protection);
     }
 

@@ -8,19 +8,46 @@ use prisena_format_plugin_host::root_handle::RootHandle;
 pub struct BrowserOpenSource {
     document: BrowserDocument,
     entry: EntryWitness,
-    local: Arc<RootHandle>,
+    backing: OpenBacking,
     _preparation: Reservation,
 }
+
+enum OpenBacking {
+    Local(Arc<RootHandle>),
+    #[cfg(feature = "hdfs")]
+    Hdfs,
+}
+
+#[cfg(feature = "hdfs")]
+#[path = "hdfs_source/open.rs"]
+mod hdfs;
+
 impl BrowserOpenSource {
     pub fn is_directory(&self) -> bool {
         matches!(self.entry.native.kind, BrowserEntryKind::Directory)
     }
+
+    pub fn is_remote_range(&self) -> bool {
+        match self.backing {
+            OpenBacking::Local(_) => false,
+            #[cfg(feature = "hdfs")]
+            OpenBacking::Hdfs => true,
+        }
+    }
+
     pub(crate) fn delegated(
         &self,
         reference: String,
     ) -> Result<DelegatedSource, SelectedHostError> {
+        let local = match &self.backing {
+            OpenBacking::Local(root) => root,
+            #[cfg(feature = "hdfs")]
+            OpenBacking::Hdfs => {
+                return Err(open_error(BrowserCommandRefusal::StaleDirectoryBinding));
+            }
+        };
         let candidate =
-            super::recognition::local_candidate(&self.local, &self.entry).map_err(open_error)?;
+            super::recognition::local_candidate(local, &self.entry).map_err(open_error)?;
         DelegatedSource::local_held(reference, Arc::new(candidate))
             .map(|source| source.with_browser_owner(self.entry.retained_owner()))
     }
@@ -66,10 +93,28 @@ impl ApplicationBrowser {
         {
             return Err(BrowserCommandRefusal::StaleDirectoryBinding);
         }
-        let local = state
-            .local_handle
-            .clone()
-            .ok_or(BrowserCommandRefusal::StaleDirectoryBinding)?;
+        let (backing, file_descriptors) = match engine {
+            Engine::Local(_) => (
+                OpenBacking::Local(
+                    state
+                        .local_handle
+                        .clone()
+                        .ok_or(BrowserCommandRefusal::StaleDirectoryBinding)?,
+                ),
+                self.runtime
+                    .scheduler
+                    .policy()
+                    .scheduler
+                    .per_pass
+                    .file_descriptors,
+            ),
+            #[cfg(feature = "hdfs")]
+            Engine::Hdfs(_) if entry.native.kind == BrowserEntryKind::File => {
+                (OpenBacking::Hdfs, 0)
+            }
+            #[cfg(feature = "hdfs")]
+            Engine::Hdfs(_) => return Err(unavailable(BrowserErrorCode::UnsupportedPath)),
+        };
         let policy = self.runtime.scheduler.policy();
         let preparation = self
             .runtime
@@ -78,7 +123,7 @@ impl ApplicationBrowser {
                 Account::observation(&entry.directory, entry.binding.as_ref()),
                 LiveResources {
                     bytes: policy.lease_bytes().map_err(refusal)?,
-                    file_descriptors: policy.scheduler.per_pass.file_descriptors,
+                    file_descriptors,
                     tasks: 1,
                     ..Default::default()
                 },
@@ -87,7 +132,7 @@ impl ApplicationBrowser {
         Ok(BrowserOpenSource {
             document: document.clone(),
             entry,
-            local,
+            backing,
             _preparation: preparation,
         })
     }

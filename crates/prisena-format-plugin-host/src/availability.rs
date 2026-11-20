@@ -576,6 +576,32 @@ impl FormatCapabilitySupervisor {
         shape: InspectionTargetShapeV1,
     ) -> Result<(), AvailabilityError> {
         use prisena_format_plugin_contract::OperationAuthorityKindV1;
+        let authority = match shape {
+            InspectionTargetShapeV1::File => OperationAuthorityKindV1::LocalFileRead,
+            InspectionTargetShapeV1::Directory => OperationAuthorityKindV1::LocalDirectoryRead,
+        };
+        self.validate_open_source(selection, shape, authority)
+    }
+
+    /// Check the described Open's file shape and Range Channel admission.
+    pub fn validate_range_file_source(
+        &self,
+        selection: &ValidatedOperationSelection,
+    ) -> Result<(), AvailabilityError> {
+        use prisena_format_plugin_contract::OperationAuthorityKindV1;
+        self.validate_open_source(
+            selection,
+            InspectionTargetShapeV1::File,
+            OperationAuthorityKindV1::RemoteRangeRead,
+        )
+    }
+
+    fn validate_open_source(
+        &self,
+        selection: &ValidatedOperationSelection,
+        shape: InspectionTargetShapeV1,
+        authority: prisena_format_plugin_contract::OperationAuthorityKindV1,
+    ) -> Result<(), AvailabilityError> {
         let state = lock(&self.inner.state);
         if state.stream_id != selection.stream_id
             || state.stopping
@@ -601,10 +627,6 @@ impl FormatCapabilitySupervisor {
             .plugin
             .as_ref()
             .ok_or_else(|| AvailabilityError::new(AvailabilityErrorCode::Unavailable, "plugin"))?;
-        let authority = match shape {
-            InspectionTargetShapeV1::File => OperationAuthorityKindV1::LocalFileRead,
-            InspectionTargetShapeV1::Directory => OperationAuthorityKindV1::LocalDirectoryRead,
-        };
         if plugin.target_shape != shape
             || selection.class() != OperationClassV1::Open
             || !plugin.operation_catalog.operations.iter().any(|operation| {

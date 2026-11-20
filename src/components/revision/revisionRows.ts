@@ -1,7 +1,7 @@
 import type { Formatters } from "../../format";
 import type { useI18n } from "../../i18n";
 import type { AccountProvenance } from "../primitives/accountEvidence";
-import { capturedCopyAccessKey, COPY_LENGTH_LABELS } from "../../workbench/sourceAccessPresentation";
+import { capturedCopyAccessKey, COPY_LENGTH_LABELS, hasUnencryptedHdfsLink, HDFS_PROTECTION_LABELS } from "../../workbench/sourceAccessPresentation";
 import type { EvidenceRow } from "../primitives/structureEvidence";
 import type {
   DocumentOverview,
@@ -30,9 +30,10 @@ type Translate = ReturnType<typeof useI18n>["t"];
  * scheme follows only from how its bytes were reached: a local file's stamp, a guarded remote object's revision, or a typed copy's
  * content SHA-256.
  */
-export type RevisionScheme = "localFileStamp" | "remoteObject" | "capturedCopy";
+export type RevisionScheme = "localFileStamp" | "remoteObject" | "capturedCopy" | "hdfsFileWitness";
 
 export function revisionScheme(overview: DocumentOverview): RevisionScheme {
+  if (overview.sourceAccess?.kind === "hdfsRange") return "hdfsFileWitness";
   if (overview.sourceAccess?.kind === "capturedCopy") return "capturedCopy";
   return remoteAccess(overview) ? "remoteObject" : "localFileStamp";
 }
@@ -69,6 +70,7 @@ function schemeLabel(scheme: RevisionScheme, t: Translate): string {
     case "localFileStamp": return t("revision.schemeLocalFile");
     case "remoteObject": return t("revision.schemeRemoteObject");
     case "capturedCopy": return t("storageBrowser.copy.revisionScheme");
+    case "hdfsFileWitness": return t("revision.schemeHdfsFile");
   }
 }
 
@@ -78,6 +80,7 @@ export function revisionInputsProvenance(overview: DocumentOverview): AccountPro
     // A guard is built from what the object store answered, not from a file.
     case "remoteObject": return "observedRead";
     case "capturedCopy": return "observedRead";
+    case "hdfsFileWitness": return "observedRead";
     case "localFileStamp": return "decoderNative";
   }
 }
@@ -91,6 +94,26 @@ export function revisionInputRows(
   overview: DocumentOverview,
   t: Translate,
 ): EvidenceRow[] {
+  if (overview.sourceAccess?.kind === "hdfsRange") {
+    const facts = overview.sourceAccess.protection;
+    const rows: EvidenceRow[] = [
+      { term: t("connections.hdfs.check.authenticationLabel"), value: { kind: "text", value: t(facts.authentication === "simple"
+        ? "connections.hdfs.check.simple" : "connections.hdfs.check.kerberos") } },
+      { term: t("connections.hdfsNameNode"), value: { kind: "text", value: t(HDFS_PROTECTION_LABELS[facts.nameNode]) } },
+      { term: t("connections.hdfs.check.dataNode"), value: facts.dataNode === undefined
+        ? { kind: "missing", label: t("connections.hdfs.check.unobserved") }
+        : { kind: "text", value: t(HDFS_PROTECTION_LABELS[facts.dataNode]) } },
+    ];
+    if (hasUnencryptedHdfsLink(facts)) rows.push({ term: t("revision.transport"),
+      value: { kind: "status", label: t("connections.hdfs.check.unencrypted"), tone: "warning" } });
+    if (facts.servicePrincipal !== undefined) rows.push({ term: t("connections.hdfsServicePrincipal"),
+      value: { kind: "code", value: facts.servicePrincipal } });
+    if (facts.ticketEncryptionType !== undefined) rows.push({ term: t("connections.hdfs.check.enctype"),
+      value: { kind: "count", value: facts.ticketEncryptionType } });
+    if (facts.dataNodeCipher !== undefined) rows.push({ term: t("connections.hdfs.check.cipher"),
+      value: { kind: "text", value: t(facts.dataNodeCipher === "tripleDes" ? "connections.hdfs.check.tripleDes" : "connections.hdfs.check.aesCtr") } });
+    return rows;
+  }
   const remote = remoteAccess(overview);
   const copy = overview.sourceAccess?.kind === "capturedCopy" ? overview.sourceAccess : null;
   if (copy) return [
@@ -160,7 +183,8 @@ export function revisionSessionRows(
       term: t("overview.sourceAccess"),
       value: {
         kind: "text",
-        value: copyLabel ? t(copyLabel) : remote?.connectionName ?? t("overview.localSource"),
+        value: copyLabel ? t(copyLabel) : overview.sourceAccess?.kind === "hdfsRange"
+          ? t("storageBrowser.hdfs.rootKind") : remote?.connectionName ?? t("overview.localSource"),
       },
     },
   ];

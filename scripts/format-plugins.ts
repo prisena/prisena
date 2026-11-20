@@ -908,6 +908,7 @@ function renderManifests(manifests: readonly PluginManifest[]): string {
       capabilities: manifest.capabilities,
       functions: manifest.functions,
       sources: manifest.sources,
+      fileExtensions: manifest.recognition.extensions,
       open: manifest.open,
       frontend: manifest.frontend,
       generator: manifest.generator,

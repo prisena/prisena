@@ -282,11 +282,25 @@ pub(crate) struct OperationState {
     protocol: OperationScope,
     directory: tokio::sync::Mutex<Option<ListingScope>>,
     file: tokio::sync::Mutex<Option<Arc<ReadSource>>>,
+    protection: std::sync::Mutex<Option<NegotiatedProtection>>,
 }
 
 impl OperationState {
     pub(crate) fn retire(&self, clean: bool) {
         self.protocol.retire(clean);
+    }
+
+    pub(crate) fn observe_protection(&self, observation: &NegotiatedProtection) {
+        let mut protection = crate::lock(&self.protection);
+        // The SIMPLE backend admits one protection profile. A later
+        // NameNode-only observation cannot erase an observed DataNode leg.
+        if protection.is_none() || observation.data_node.is_some() {
+            *protection = Some(observation.clone());
+        }
+    }
+
+    pub(crate) fn protection(&self) -> Option<NegotiatedProtection> {
+        crate::lock(&self.protection).clone()
     }
 }
 

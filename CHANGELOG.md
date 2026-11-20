@@ -12,6 +12,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Open regular SIMPLE HDFS files through the Parquet Range Channel in the
+  remote development build. Add Open As, Preview and SQL, report observed
+  protection and fence live reads against file changes.
+
 - Restore directory browsing and Connection and Mounted Root Checks for SIMPLE
   HDFS in the remote development build. Show observed protection and mark
   unencrypted links.

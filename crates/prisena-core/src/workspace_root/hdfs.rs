@@ -184,7 +184,7 @@ impl HdfsWorkspaceMount {
                 connection_name: self.connection.display_name.clone(),
                 connection_revision: self.connection.key.connection_revision.clone(),
                 transport: RemoteRootTransport::HdfsSimple,
-                file_open: RemoteRootFileOpen::None,
+                file_open: RemoteRootFileOpen::Direct,
             }),
         }
     }
