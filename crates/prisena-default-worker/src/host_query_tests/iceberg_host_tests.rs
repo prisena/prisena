@@ -5,9 +5,6 @@ use prisena_model::document::{Block, DocumentPageResultV1, Value};
 use serde_json::json;
 
 use super::*;
-pub(super) use crate::plugin_host_tests::plugin_iceberg::document::{
-    FIXTURE_NAME, open_payload, recording,
-};
 use crate::plugin_host_tests::plugin_iceberg::document::{Source, fixture_bytes, open, raw};
 
 fn release_spawned_session(hosted: &HostedPlugin, session: &str) {
