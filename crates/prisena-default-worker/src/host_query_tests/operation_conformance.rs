@@ -8,7 +8,7 @@
 //! Values are decoded and retained locally before acknowledgement, so this
 //! harness does not depend on native post-claim payload retention.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use datafusion::arrow::array::Int64Array;
 use prisena_core::FormatResultReceipt;
@@ -261,14 +261,45 @@ impl OperationFixture {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) enum ConformanceCheck {
+    SourceRevision,
+    OpenCancellation,
+    LiveReadCancellation,
+    SessionOwnership,
+    SessionCapacity,
+    RowWindows,
+    SeededMutations,
+}
+
+pub(crate) struct ConformanceException {
+    pub(crate) check: ConformanceCheck,
+    pub(crate) reason: &'static str,
+}
+
 pub(crate) struct Driver {
     pub(crate) source: &'static str,
     pub(crate) rows: i64,
     pub(crate) open: &'static str,
     pub(crate) open_request: serde_json::Value,
+    pub(crate) exceptions: &'static [ConformanceException],
     /// The tables the Open states beside `data`, each read by the Query case.
     pub(crate) query_tables: &'static [&'static str],
     pub(crate) cases: Vec<OperationFixture>,
+}
+
+impl Driver {
+    fn requires_check(&self, plugin: &str, check: ConformanceCheck) -> bool {
+        let Some(exception) = self
+            .exceptions
+            .iter()
+            .find(|exception| exception.check == check)
+        else {
+            return true;
+        };
+        eprintln!("{plugin} skips {check:?} ({})", exception.reason);
+        false
+    }
 }
 
 pub(crate) fn case(
@@ -294,6 +325,7 @@ fn driver(plugin: &str) -> Driver {
 }
 
 fn check_coverage(driver: &Driver, declarations: &[OperationDeclarationV1]) {
+    check_exceptions(driver.open, driver.exceptions);
     let declared = declarations
         .iter()
         .filter(|operation| operation.class != OperationClassV1::Control)
@@ -346,6 +378,20 @@ fn check_coverage(driver: &Driver, declarations: &[OperationDeclarationV1]) {
                 }
             }
         }
+    }
+}
+
+fn check_exceptions(open: &str, exceptions: &[ConformanceException]) {
+    let mut checks = BTreeSet::new();
+    for &ConformanceException { check, reason } in exceptions {
+        assert!(
+            !reason.trim().is_empty(),
+            "{open} {check:?} exception needs a reason"
+        );
+        assert!(
+            checks.insert(check),
+            "{open} has a duplicate {check:?} exception"
+        );
     }
 }
 
@@ -593,6 +639,17 @@ fn prepare_drivers(select: impl Fn(&crate::plugin::CompiledPlugin) -> bool) -> V
             }
         })
         .collect()
+}
+
+fn drivers_for(
+    check: ConformanceCheck,
+    select: impl Fn(&crate::plugin::CompiledPlugin) -> bool,
+) -> impl Iterator<Item = PreparedDriver> {
+    prepare_drivers(select).into_iter().filter(move |prepared| {
+        prepared
+            .driver
+            .requires_check(prepared.plugin.manifest.id, check)
+    })
 }
 
 #[cfg(all(feature = "plugin-duckdb", target_os = "macos"))]
@@ -875,9 +932,9 @@ fn coverage_rejects_a_catalog_operation_without_a_fixture() {
     check_coverage(&driver, &assembly.catalog().operation_catalog().operations);
 }
 
-#[test]
-#[should_panic(expected = "lifecycle.project requires fixture request data")]
-fn coverage_rejects_a_case_without_request_data_before_dispatch() {
+fn lifecycle_projection_fixture(
+    request: Option<FixtureRequest>,
+) -> (Driver, Vec<OperationDeclarationV1>) {
     let operations =
         prisena_format_plugin_contract::lifecycle_test_operation_catalog_v1(&native_platform())
             .operations
@@ -894,17 +951,66 @@ fn coverage_rejects_a_case_without_request_data_before_dispatch() {
         rows: 0,
         open: "lifecycle.open",
         open_request: json!({}),
+        exceptions: &[ConformanceException {
+            check: ConformanceCheck::SessionOwnership,
+            reason: "This fixture exercises catalog preflight only.",
+        }],
         query_tables: &[],
         cases: vec![OperationFixture {
             key: "lifecycle.project",
             class: OperationClassV1::RetainedProjection,
-            request: None,
+            request,
             companion: None,
             rows: RowsFixture::default(),
             table_revision: None,
             exercise: |_, _, _, _| panic!("coverage must precede dispatch"),
         }],
     };
+    (driver, operations)
+}
+
+#[test]
+fn named_exception_applies_to_one_shared_check() {
+    let (driver, operations) = lifecycle_projection_fixture(Some(json!({}).into()));
+    check_coverage(&driver, &operations);
+    assert!(!driver.requires_check("lifecycle", ConformanceCheck::SessionOwnership));
+    assert!(driver.requires_check("lifecycle", ConformanceCheck::OpenCancellation));
+}
+
+#[test]
+#[should_panic(expected = "lifecycle.open SessionOwnership exception needs a reason")]
+fn a_conformance_exception_requires_an_explanation() {
+    check_exceptions(
+        "lifecycle.open",
+        &[ConformanceException {
+            check: ConformanceCheck::SessionOwnership,
+            reason: " ",
+        }],
+    );
+}
+
+#[test]
+#[should_panic(expected = "lifecycle.open has a duplicate SessionOwnership exception")]
+fn a_conformance_check_has_one_exception_reason() {
+    check_exceptions(
+        "lifecycle.open",
+        &[
+            ConformanceException {
+                check: ConformanceCheck::SessionOwnership,
+                reason: "First reason.",
+            },
+            ConformanceException {
+                check: ConformanceCheck::SessionOwnership,
+                reason: "Second reason.",
+            },
+        ],
+    );
+}
+
+#[test]
+#[should_panic(expected = "lifecycle.project requires fixture request data")]
+fn coverage_rejects_a_case_without_request_data_before_dispatch() {
+    let (driver, operations) = lifecycle_projection_fixture(None);
     check_coverage(&driver, &operations);
 }
 

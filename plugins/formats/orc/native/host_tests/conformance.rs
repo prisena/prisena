@@ -17,6 +17,7 @@ pub(crate) fn driver() -> Driver {
         rows: 4,
         open: "orc.open.v1",
         open_request: json!({}),
+        exceptions: &[],
         query_tables: &[],
         cases: vec![
             case("orc.schema.v1", RetainedProjection, json!({}), orc_schema),

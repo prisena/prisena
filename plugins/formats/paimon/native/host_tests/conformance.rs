@@ -18,6 +18,7 @@ pub(crate) fn driver() -> Driver {
         rows: 4,
         open: "paimon.open.v1",
         open_request: json!({}),
+        exceptions: &[],
         query_tables: &["snapshots", "schemas", "manifests", "files"],
         cases: vec![
             case(

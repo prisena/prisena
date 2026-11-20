@@ -267,12 +267,9 @@ fn exercise_live_reads(
 }
 
 #[test]
-fn compiled_opens_and_live_reads_cancel_through_the_host() {
-    for PreparedDriver {
-        plugin,
-        driver,
-        declarations,
-    } in prepare_drivers(|_| true)
+fn compiled_opens_cancel_before_publishing_a_session() {
+    for PreparedDriver { plugin, driver, .. } in
+        drivers_for(ConformanceCheck::OpenCancellation, |_| true)
     {
         #[cfg(all(feature = "plugin-duckdb", target_os = "macos"))]
         let _duckdb_serial = lock_duckdb_capacity(plugin.manifest.id);
@@ -293,7 +290,26 @@ fn compiled_opens_and_live_reads_cancel_through_the_host() {
             // A callback that quietly leaks its native Session cannot make
             // another Open fit when only one admission slot is allowed.
             let job = submit_open_with_one_slot(&hosted, &driver, "conformance-retry-open", source);
-            let (session, open) = claim_fixture_open(&hosted, &driver, &job);
+            let (session, _) = claim_fixture_open(&hosted, &driver, &job);
+            assert!(hosted.release_file(&session).unwrap());
+        });
+    }
+}
+
+#[test]
+fn compiled_live_reads_cancel_before_producing_results() {
+    for PreparedDriver {
+        plugin,
+        driver,
+        declarations,
+    } in drivers_for(ConformanceCheck::LiveReadCancellation, |_| true)
+    {
+        #[cfg(all(feature = "plugin-duckdb", target_os = "macos"))]
+        let _duckdb_serial = lock_duckdb_capacity(plugin.manifest.id);
+        with_primary_source(plugin, &driver, |source| {
+            let (hosted, adapter) = PausingAdapter::start(plugin);
+            let (session, open) =
+                open_fixture(&hosted, &driver, "conformance-live-read-open", source);
             exercise_live_reads(
                 &hosted,
                 &adapter,

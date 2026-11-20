@@ -156,6 +156,9 @@ accepted mutated Open exercises its Session operations. The runner
 resolves dependent requests on the original fixture and replays them on
 the mutant. Use `PRISENA_MUTATION_TRACE=1` when investigating a failed seed
 and `PRISENA_MUTATION_CASES` to change the default 256 seeds per fixture.
+Set `exceptions: &[]` in the Driver to run all applicable checks. A named
+exception needs its own reason in the Driver and the format's guide.
+[Shared conformance](PLUGINS.md#host-path-tests-in-a-plugin)
 
 For example, add this case to CSV's `native/host_tests/document.rs`.
 

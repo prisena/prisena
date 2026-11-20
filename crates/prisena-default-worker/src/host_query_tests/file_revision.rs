@@ -202,8 +202,9 @@ fn file_reads_refuse_in_place_changes_and_keep_the_opened_object_after_replaceme
         plugin,
         driver,
         declarations,
-    } in prepare_drivers(|plugin| plugin.manifest.target_shape == InspectionTargetShapeV1::File)
-    {
+    } in drivers_for(ConformanceCheck::SourceRevision, |plugin| {
+        plugin.manifest.target_shape == InspectionTargetShapeV1::File
+    }) {
         let cases = driver
             .cases
             .iter()
@@ -366,9 +367,9 @@ fn table_reads_check_in_place_changes_and_replaced_members() {
         plugin,
         driver,
         declarations,
-    } in
-        prepare_drivers(|plugin| plugin.manifest.target_shape == InspectionTargetShapeV1::Directory)
-    {
+    } in drivers_for(ConformanceCheck::SourceRevision, |plugin| {
+        plugin.manifest.target_shape == InspectionTargetShapeV1::Directory
+    }) {
         let cases = driver
             .cases
             .iter()

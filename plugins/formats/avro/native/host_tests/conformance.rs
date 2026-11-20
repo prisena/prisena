@@ -20,6 +20,7 @@ pub(crate) fn driver() -> Driver {
         rows: 3,
         open: "avro.open.v1",
         open_request: json!({}),
+        exceptions: &[],
         query_tables: &[],
         cases: vec![
             case("avro.schema.v1", RetainedProjection, json!({}), avro_schema),

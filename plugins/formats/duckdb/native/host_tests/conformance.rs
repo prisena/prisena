@@ -22,6 +22,7 @@ pub(crate) fn driver() -> Driver {
         rows: 3, // Known fixture rows; Open still publishes no whole-table row count.
         open: "duckdb.open.v1",
         open_request: json!({}),
+        exceptions: &[],
         query_tables: &[],
         cases: vec![
             case(

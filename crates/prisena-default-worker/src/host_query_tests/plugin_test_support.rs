@@ -13,7 +13,8 @@ pub(crate) use super::operation_conformance::{
     COUNT_DATA_SQL, query_count, query_value, single_count,
 };
 pub(crate) use super::operation_conformance::{
-    CaseContext, Driver, FixtureRequest, ResolvedJson, case, claim, outline, page, read,
+    CaseContext, ConformanceCheck, ConformanceException, Driver, FixtureRequest, ResolvedJson,
+    case, claim, outline, page, read,
 };
 #[cfg(feature = "query")]
 pub(crate) use super::run_evidence_segment;

@@ -86,7 +86,7 @@ fn every_session_operation_refuses_a_foreign_or_released_handle() {
         plugin,
         driver,
         declarations,
-    } in prepare_drivers(|_| true)
+    } in drivers_for(ConformanceCheck::SessionOwnership, |_| true)
     {
         #[cfg(all(feature = "plugin-duckdb", target_os = "macos"))]
         let _duckdb_serial = lock_duckdb_capacity(plugin.manifest.id);
@@ -140,7 +140,9 @@ fn every_session_operation_refuses_a_foreign_or_released_handle() {
 
 #[test]
 fn compiled_opens_recover_after_the_only_session_slot_is_released() {
-    for PreparedDriver { plugin, driver, .. } in prepare_drivers(|_| true) {
+    for PreparedDriver { plugin, driver, .. } in
+        drivers_for(ConformanceCheck::SessionCapacity, |_| true)
+    {
         #[cfg(all(feature = "plugin-duckdb", target_os = "macos"))]
         let _duckdb_serial = lock_duckdb_capacity(plugin.manifest.id);
         with_primary_source(plugin, &driver, |source| {
