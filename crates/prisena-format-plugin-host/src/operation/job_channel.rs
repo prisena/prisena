@@ -6,15 +6,22 @@
 //! timeout does too, since every later request waits behind it.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::os::unix::net::UnixStream as StdUnixStream;
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
+use std::time::{Duration, Instant};
 
+use crate::HostRangeService;
 use prisena_format_plugin_contract::grpc::valid_wire_id;
 use prisena_format_plugin_contract::grpc_wire::{
-    AckDisposition, CallContext, CancelJobRequest, ControlAck, JobEvent, JobReference, JobRequest,
-    JobSnapshot, JobState, ResultDisposition, ResultReference, SupplyCredentialsRequest, job_ack,
-    job_event, job_request,
+    AckDisposition, CallContext, CancelJobRequest, ControlAck, CredentialRequest, JobEvent,
+    JobReference, JobRequest, JobSnapshot, JobState, RangeSourceFacts, ResultDisposition,
+    ResultReference, SupplyCredentialsRequest, SupplyRangeChannelRequest, job_ack, job_event,
+    job_request,
 };
+use prisena_storage_access::{BoundFile, RequestScope, StorageAccess};
 use tokio::runtime::Runtime;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_stream::wrappers::UnboundedReceiverStream;
@@ -61,6 +68,7 @@ pub(super) struct Answer {
 #[derive(Clone, Debug, Default)]
 pub(super) struct JobView {
     snapshot: Option<JobSnapshot>,
+    received_at: Option<Instant>,
     retains_unclassified: bool,
     /// The channel ended before the Job settled.
     lost: Option<WorkerConnectionError>,
@@ -326,6 +334,7 @@ impl JobChannel {
                 let settled = settled(&snapshot);
                 view.send_replace(JobView {
                     snapshot: Some(*snapshot),
+                    received_at: Some(Instant::now()),
                     retains_unclassified,
                     lost: None,
                 });
@@ -359,7 +368,7 @@ pub struct HostChannelJob {
     pub(super) job: JobReference,
     pub(super) job_id: String,
     pub(super) view: watch::Receiver<JobView>,
-    pub(super) released: bool,
+    pub(super) released: AtomicBool,
 }
 
 impl HostChannelJob {
@@ -376,6 +385,39 @@ impl HostChannelJob {
     /// The latest snapshot, unless the connection was lost before the Job
     /// settled. A settled Job keeps its last snapshot.
     pub fn current(&self) -> Result<Option<JobSnapshot>, WorkerConnectionError> {
+        Ok(self.live_view()?.snapshot.clone())
+    }
+
+    /// Read the Worker event with the instant at which the channel accepted it.
+    pub fn timed_snapshot(&self) -> Result<Option<(JobSnapshot, Instant)>, WorkerConnectionError> {
+        let view = self.live_view()?;
+        Ok(view.snapshot.clone().zip(view.received_at))
+    }
+
+    pub fn changes(&self) -> watch::Receiver<u64> {
+        self.connection.job_changes()
+    }
+
+    pub fn spawn_host_watch(
+        &self,
+        task: impl std::future::Future<Output = ()> + Send + 'static,
+    ) -> Result<(), WorkerConnectionError> {
+        let runtime = self.channel.runtime.clone();
+        std::thread::Builder::new()
+            .name("prisena-range-watch".into())
+            .spawn(move || runtime.block_on(task))
+            .map(|_| ())
+            .map_err(|_| WorkerConnectionError::FailedPrecondition)
+    }
+
+    pub fn notify_host_change(&self) {
+        self.connection
+            .inner
+            .job_changes
+            .send_modify(|count| *count += 1);
+    }
+
+    fn live_view(&self) -> Result<watch::Ref<'_, JobView>, WorkerConnectionError> {
         let view = self.view.borrow();
         if let Some(error) = view.lost {
             return Err(error);
@@ -385,7 +427,7 @@ impl HostChannelJob {
         if !self.connection.is_live() && !view.snapshot.as_ref().is_some_and(settled) {
             return Err(WorkerConnectionError::WorkerLost);
         }
-        Ok(view.snapshot.clone())
+        Ok(view)
     }
 
     /// Whether the Worker sent the Job's last snapshot: the Job finished and
@@ -427,6 +469,99 @@ impl HostChannelJob {
         let timeout = self.connection.control_timeout()?;
         let outcome = self.call(job_request::Body::Credentials(request), timeout)?;
         decode_ack(outcome.map_err(map_rpc_status)?)
+    }
+
+    /// Supply one ready remote-range Job. Run on a blocking Host thread.
+    /// The sender's endpoint is retained until acknowledgement or epoch loss,
+    /// including a Job cancel that races the send.
+    pub fn supply_ranges(
+        &self,
+        readiness: &CredentialRequest,
+        facts: RangeSourceFacts,
+        storage: Arc<StorageAccess>,
+        scope: RequestScope,
+        file: BoundFile,
+    ) -> Result<HostRangeService, WorkerConnectionError> {
+        if readiness.connection_revision.is_some()
+            || readiness.job.as_ref() != Some(&self.job)
+            || self
+                .current()?
+                .and_then(|snapshot| snapshot.credential_request)
+                .as_ref()
+                != Some(readiness)
+            || !prisena_format_plugin_contract::range_channel::valid_source_facts(&facts)
+            || facts.source_length != Some(file.witness.file_len())
+        {
+            return Err(WorkerConnectionError::FailedPrecondition);
+        }
+        let timeout = self.connection.control_timeout()?;
+        let remaining = scope
+            .operation
+            .deadline()
+            .saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(WorkerConnectionError::ControlTimeout);
+        }
+        let deadline_ns = crate::diagnostic_monotonic_ns()
+            .checked_add(
+                u64::try_from(remaining.as_nanos())
+                    .map_err(|_| WorkerConnectionError::InvalidRequest)?,
+            )
+            .ok_or(WorkerConnectionError::InvalidRequest)?;
+        let nonce = random_nonce().map_err(|_| WorkerConnectionError::InvalidConfiguration)?;
+        let ticket =
+            nonce[..prisena_format_plugin_contract::grpc::DESCRIPTOR_TICKET_BYTES].to_owned();
+        let (host_end, worker_end) =
+            StdUnixStream::pair().map_err(|_| WorkerConnectionError::FailedPrecondition)?;
+        host_end
+            .set_nonblocking(true)
+            .map_err(|_| WorkerConnectionError::FailedPrecondition)?;
+        let host_end = {
+            let _entered = self.channel.runtime.enter();
+            tokio::net::UnixStream::from_std(host_end)
+                .map_err(|_| WorkerConnectionError::FailedPrecondition)?
+        };
+        self.connection
+            .deliver_range_descriptor(&ticket, &worker_end)?;
+        let request = SupplyRangeChannelRequest {
+            context: Some(self.connection.inner.call_context.clone()),
+            job: Some(self.job.clone()),
+            descriptor_ticket: Some(ticket.clone()),
+            source_reference: readiness.source_reference.clone(),
+            deadline_ns,
+            readiness_nonce: readiness.readiness_nonce.clone(),
+            source: Some(facts),
+        };
+        let answer = retain_range_end(
+            worker_end,
+            |end| self.connection.deliver_range_descriptor(&ticket, end),
+            || {
+                let remaining = scope
+                    .operation
+                    .deadline()
+                    .saturating_duration_since(Instant::now());
+                // Always name the right after it entered the descriptor lane.
+                self.channel
+                    .call(
+                        job_request::Body::RangeChannel(Box::new(request)),
+                        Some(self.job_id.clone()),
+                        false,
+                        timeout.min(remaining),
+                    )
+                    .inspect_err(|_| self.connection.fail_protocol())
+            },
+        )?;
+        if decode_ack(answer.outcome.map_err(map_rpc_status)?)? != AckDisposition::Installed {
+            return Err(self.fail());
+        }
+        let _entered = self.channel.runtime.enter();
+        Ok(HostRangeService::spawn(
+            host_end,
+            storage,
+            scope,
+            file,
+            deadline_ns,
+        ))
     }
 
     /// Cancel the Job; one that settled ignores it.
@@ -506,9 +641,13 @@ impl HostChannelJob {
     /// Give the Job up and wait for the Worker to confirm: it cancels the Job
     /// if unfinished, discards its available result, and sends no more
     /// snapshots. A settled Job has nothing to give up.
-    pub fn release(mut self) -> Result<(), WorkerConnectionError> {
-        self.released = true;
-        if self.settled() {
+    pub fn release(self) -> Result<(), WorkerConnectionError> {
+        self.release_job()
+    }
+
+    /// Explicitly release a Job even while Core is holding its last reading.
+    pub fn release_job(&self) -> Result<(), WorkerConnectionError> {
+        if self.released.swap(true, Ordering::AcqRel) || self.settled() {
             return Ok(());
         }
         let timeout = self.connection.control_timeout()?;
@@ -516,6 +655,19 @@ impl HostChannelJob {
         match decode_ack(outcome.map_err(map_rpc_status)?)? {
             AckDisposition::Released => Ok(()),
             _ => Err(self.fail()),
+        }
+    }
+
+    pub fn release_without_waiting(&self) {
+        let unsettled = {
+            let view = self.view.borrow();
+            view.lost.is_none() && !view.snapshot.as_ref().is_some_and(settled)
+        };
+        if unsettled && !self.released.swap(true, Ordering::AcqRel) {
+            let release = job_request::Body::Release(self.job.clone());
+            let _ = self
+                .channel
+                .request(release, Some(self.job_id.clone()), false);
         }
     }
 
@@ -543,19 +695,20 @@ impl HostChannelJob {
     }
 }
 
+fn retain_range_end<T>(
+    worker_end: StdUnixStream,
+    deliver: impl FnOnce(&StdUnixStream) -> Result<(), WorkerConnectionError>,
+    acknowledge: impl FnOnce() -> Result<T, WorkerConnectionError>,
+) -> Result<T, WorkerConnectionError> {
+    deliver(&worker_end)?;
+    let answer = acknowledge();
+    drop(worker_end);
+    answer
+}
+
 impl Drop for HostChannelJob {
     fn drop(&mut self) {
-        let unsettled = {
-            let view = self.view.borrow();
-            view.lost.is_none() && !view.snapshot.as_ref().is_some_and(settled)
-        };
-        if !self.released && unsettled {
-            // Without waiting: a handle may be dropped anywhere.
-            let release = job_request::Body::Release(self.job.clone());
-            let _ = self
-                .channel
-                .request(release, Some(self.job_id.clone()), false);
-        }
+        self.release_without_waiting();
     }
 }
 

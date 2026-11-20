@@ -5259,6 +5259,7 @@ dependencies = [
  "prisena-format-worker-runtime",
  "prisena-hdfs-contract",
  "prisena-model",
+ "prisena-storage-access",
  "rustix",
  "rustls-pki-types",
  "schemars 0.8.22",
@@ -5268,6 +5269,7 @@ dependencies = [
  "ssh-key",
  "tempfile",
  "tokio",
+ "tokio-util",
  "url",
 ]
 
@@ -5380,6 +5382,7 @@ dependencies = [
  "libc",
  "prisena-format-plugin-contract",
  "prisena-format-worker-runtime",
+ "prisena-storage-access",
  "prisena-worker-diagnostics",
  "rustix",
  "serde",

@@ -35,6 +35,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::application_preferences::WorkerJobPolicyConstraint;
+use crate::range_job::{RangeJob, RangeSources, RemoteRangeFence, RemoteRangeSelection};
 use crate::source_authority::{DelegatedSource, LocalSourceSelection};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
@@ -1071,6 +1072,7 @@ struct ProcessState {
 pub struct ProcessWorkbenchRuntime {
     workers: Arc<FormatWorkerRegistry>,
     state: Mutex<ProcessState>,
+    range_sources: Mutex<RangeSources>,
 }
 
 impl Default for ProcessWorkbenchRuntime {
@@ -1084,7 +1086,23 @@ impl ProcessWorkbenchRuntime {
         Self {
             workers,
             state: Mutex::new(ProcessState::default()),
+            range_sources: Mutex::default(),
         }
+    }
+
+    pub fn storage_access(
+        &self,
+    ) -> Result<Arc<prisena_storage_access::StorageAccess>, SelectedHostError> {
+        lock(&self.range_sources)?.storage()
+    }
+
+    pub fn fence_remote_range_session(
+        &self,
+        session: prisena_storage_access::StorageSessionHandle,
+        reason: RemoteRangeFence,
+    ) -> Result<(), SelectedHostError> {
+        lock(&self.range_sources)?.fence(session, reason);
+        Ok(())
     }
 
     pub fn worker_registry(&self) -> &Arc<FormatWorkerRegistry> {
@@ -1155,6 +1173,7 @@ struct JobRecord {
     /// snapshots and carries its requests. Dropping the last record of an
     /// unsettled Job releases it.
     channel_job: Arc<HostChannelJob>,
+    range: Option<Arc<RangeJob>>,
     /// Nothing about the Job is left to settle: it finished without a result,
     /// or its result was acknowledged, discarded or attached.
     settled: bool,
@@ -2072,6 +2091,24 @@ impl Workbench {
         Ok(reference)
     }
 
+    /// Accept an exact native remote source for an explicit Opening.
+    pub fn accept_remote_range_source(
+        &self,
+        operation_key: &str,
+        open_request_id: &str,
+        selection: RemoteRangeSelection,
+    ) -> Result<String, SelectedHostError> {
+        self.ensure_open()?;
+        let route = self.process.workers.opening_route(operation_key)?;
+        let reference = mint_private_identity("source")?;
+        let source = DelegatedSource::remote_range(
+            reference.clone(),
+            lock(&self.process.range_sources)?.bind(selection)?,
+        )?;
+        self.install_source(open_request_id, route, source)?;
+        Ok(reference)
+    }
+
     pub fn accept_browser_source_qualified(
         &self,
         selection: &ValidatedOperationSelection,
@@ -2483,8 +2520,22 @@ impl Workbench {
                 ));
             }
         };
+        if let Some(range) = source.as_ref().and_then(DelegatedSource::range_binding) {
+            range.authorize_live()?;
+            if !route.declaration.required_authority.contains(
+                &prisena_format_plugin_contract::OperationAuthorityKindV1::RemoteRangeRead,
+            ) {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::InvalidAuthority,
+                    "range-source",
+                ));
+            }
+        }
         // Preparation retains exact local rights; only Submit delivers them.
         let (source_authority, source_descriptor) = match (opening, source.as_ref()) {
+            (true, Some(source)) if source.range_binding().is_some() => {
+                source.range_wire().map(|wire| (wire, None))
+            }
             (true, Some(source)) => Some(
                 match source.prepare_open_grant(
                     &route.declaration,
@@ -2703,7 +2754,13 @@ impl Workbench {
             ));
         }
         let worker_id = channel_job.job().job_id.clone();
-        let result = Self::record_submission(&mut state, &record, channel_job);
+        let range = record
+            .source
+            .as_ref()
+            .and_then(DelegatedSource::range_binding)
+            .map(|binding| Arc::new(RangeJob::new(binding.clone())));
+        let result =
+            Self::record_submission(&mut state, &record, channel_job.clone(), range.clone());
         drop(state);
         if let (Ok(host_id), Some(worker_id)) = (&result, worker_id) {
             record.route.connection.bind_diagnostic_job(
@@ -2712,6 +2769,17 @@ impl Workbench {
                 host_id,
                 record.route.declaration.class,
             );
+            if let Some((range, source)) = range.as_ref().zip(record.source.as_ref())
+                && let Err(error) = range.start(
+                    &channel_job,
+                    source.source_reference().to_owned(),
+                    record.route.declaration.class,
+                    Duration::from_secs(record.job_policy.credential_wait_seconds),
+                )
+            {
+                lock(&self.state)?.jobs.remove(host_id);
+                return Err(error.into());
+            }
         }
         result
     }
@@ -2783,7 +2851,11 @@ impl Workbench {
                 let Some(record) = record else {
                     return Ok(None);
                 };
-                match record.channel_job.current() {
+                let reading = match record.range.as_ref() {
+                    Some(range) => range.reading(&record.channel_job),
+                    None => record.channel_job.current(),
+                };
+                match reading {
                     Ok(snapshot) => self.apply_polled_snapshot(job_id, &record, snapshot),
                     Err(error) => self.apply_poll_failure(job_id, &record, error),
                 }
@@ -3003,6 +3075,15 @@ impl Workbench {
             .cloned()
             .ok_or_else(|| SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job"))?;
         let disposition = record.channel_job.cancel()?;
+        if disposition == AckDisposition::Fenced
+            && let Some(range) = &record.range
+            && record
+                .channel_job
+                .snapshot()
+                .is_none_or(|snapshot| snapshot.state != JobState::Succeeded as i32)
+        {
+            range.cancel();
+        }
         if disposition == AckDisposition::Fenced && record.generation.is_some() {
             let mut state = lock(&self.state)?;
             if let Some(job) = state.jobs.get_mut(job_id) {
@@ -3047,6 +3128,9 @@ impl Workbench {
             if let Some(job) = state.jobs.get(job_id)
                 && let Some(result) = &job.fetched_result
             {
+                if let Some(range) = &job.range {
+                    range.result_allowed()?;
+                }
                 return Ok(Some(result.clone()));
             }
         }
@@ -3172,6 +3256,9 @@ impl Workbench {
             if job.result_settled || job.settlement_in_flight {
                 return Ok(None);
             }
+            if let Some(range) = &job.range {
+                range.result_allowed()?;
+            }
             if job.fetched_result.is_none() {
                 return Err(SelectedHostError::new(
                     SelectedHostErrorCode::OwnerMismatch,
@@ -3242,6 +3329,9 @@ impl Workbench {
         if self.closed.load(Ordering::Acquire) || settled {
             return Ok(None);
         }
+        if let Some(range) = &job.range {
+            range.result_allowed()?;
+        }
         let bytes = match fetched {
             Ok(bytes) => bytes,
             Err(error) => {
@@ -3271,6 +3361,9 @@ impl Workbench {
             .jobs
             .get(job_id)
             .ok_or_else(|| SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job"))?;
+        if let Some(range) = &job.range {
+            range.result_allowed()?;
+        }
         let result = job.fetched_result.as_ref().ok_or_else(|| {
             SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "result-not-fetched")
         })?;
@@ -3754,6 +3847,9 @@ impl Workbench {
                 .and_then(|open_request_id| state.openings.get(open_request_id))
                 .cloned();
             let valid_destination = !self.closed.load(Ordering::Acquire)
+                && record.range.as_ref().is_none_or(|range| {
+                    record.route.connection.is_live() && range.result_allowed().is_ok()
+                })
                 && opening.as_ref().is_some_and(|opening| {
                     opening.job_id.as_deref() == Some(job_id)
                         && opening.route.is_bound_to(&record.route)
@@ -3885,12 +3981,18 @@ impl Workbench {
                 ));
             }
         }
+        if let Some(range) = &record.range {
+            range.result_allowed()?;
+        }
         let disposition = record.channel_job.acknowledge_result(reference)?;
         if self.closed.load(Ordering::Acquire) {
             return Err(SelectedHostError::new(
                 SelectedHostErrorCode::InvalidState,
                 "window-closed",
             ));
+        }
+        if let Some(range) = &record.range {
+            range.result_allowed()?;
         }
         if matches!(
             disposition,
@@ -4261,6 +4363,7 @@ impl Workbench {
         state: &mut WorkbenchState,
         record: &PreparedRecord,
         channel_job: Arc<HostChannelJob>,
+        range: Option<Arc<RangeJob>>,
     ) -> Result<String, SelectedHostError> {
         let worker_job_id = channel_job
             .job()
@@ -4282,6 +4385,7 @@ impl Workbench {
                 worker_job_id,
                 route: record.route.clone(),
                 channel_job,
+                range,
                 settled: false,
                 terminal_observed_at: None,
                 last_snapshot: None,
@@ -4388,6 +4492,9 @@ fn validate_worker_result_reference(
     record: &JobRecord,
     reference: &ResultReference,
 ) -> Result<(), SelectedHostError> {
+    if let Some(range) = &record.range {
+        range.result_allowed()?;
+    }
     if reference.job.as_ref().and_then(|job| job.job_id.as_deref())
         != Some(record.worker_job_id.as_str())
         || record
@@ -4537,6 +4644,9 @@ fn ensure_live_opening(
     job: &JobRecord,
     job_id: &str,
 ) -> Result<(), SelectedHostError> {
+    if let Some(range) = &job.range {
+        range.result_allowed()?;
+    }
     let open_request_id = job.open_request_id.as_deref().ok_or_else(|| {
         SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "opening-owner")
     })?;
@@ -5054,6 +5164,8 @@ fn safe_subject(value: &str) -> String {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    mod remote_range_tests;
+
     use std::os::unix::net::UnixStream;
     use std::path::Path;
     use std::thread::JoinHandle;
@@ -5179,6 +5291,14 @@ pub(crate) mod tests {
             if job.source.is_some() {
                 context.authorize_read_attempt()?;
                 context.admit_read_completion()?;
+            }
+            if let Some(range) = context.range_client() {
+                let bytes = tokio::runtime::Handle::current()
+                    .block_on(range.read_range(0, 4))
+                    .map_err(|_| AdapterFailure::new("rangeProbeReadFailed", "source"))?;
+                if bytes != b"data" {
+                    return Err(AdapterFailure::new("rangeProbeBytesMismatch", "source"));
+                }
             }
             if job.operation_key == "lifecycle.generate" {
                 let delay_millis =

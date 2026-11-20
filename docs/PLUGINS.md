@@ -2874,11 +2874,12 @@ python3 scripts/probe-plugin-runtime.py --stages channel --output target/probes/
 
 ### Remote range sources (planned)
 
-**A2 implemented.** The paired Worker protocol v4 carries the range scope,
-readiness and supply. The Worker owns the range endpoint for the reading Job
-and retains the supplied facts with its Open Session. The v11 declarations
-still select local catalogs. A3 implements the Host's supply and range
-service, and A4 connects the SDK and Parquet backing. The contract comes from
+**A2–A3 implemented.** The paired Worker protocol v4 carries the range scope,
+readiness and supply. The Worker owns its endpoint for each reading Job and
+retains the observed facts with its Open Session. The Host's range service
+uses the Storage Access Layer, and Core checks the witness before publishing.
+The v11 declarations select local catalogs. A4 connects the SDK and Parquet
+backing. The contract comes from
 [ADR-0298](decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md),
 [ADR-0299](decisions/0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md)
 and [D1](https://github.com/prisena/prisena/issues/1079).
@@ -2959,22 +2960,17 @@ whole data region in blocks of up to 1 MiB (ADR-0242 context item 4), so the
 Open envelope caps files with default page sizes near 512 MiB until A5
 measures it.
 
-**Supply.** A remote reading Job uses the Worker's existing readiness step.
-Submit carries no descriptor. When the Job takes its class slot it enters
-`awaitingCredentials` and
-publishes a readiness request in `JobSnapshot.credential_request`. For a
-remote-range Job that request carries `job`, a fresh `readiness_nonce` and
-`source_reference`, and no `connection_revision`: the Worker holds no
-Connection Revision for such a source. The Worker sends this readiness for the `remote_range` scope, and the Host's
-snapshot validator accepts the absent Revision. The Worker's Revision fence of ADR-0140
-therefore does not cover a remote-range source, and the Host fences it (see
-Stops). The Host half of the step is gone from `main`; A3 restores the Job
-watch's answer task from `71f2d41a1`. That task starts the envelope clock
-and asks Core for the
-[start observation](ARCHITECTURE.md#revision-witness-and-result-publication).
-When that passes, the Format Plugin Host creates one Unix stream socketpair
-for the Job and sends the supply. H5 chooses the copy the Workbench shows
-for a remote-range source in that state.
+**Supply.** Submit carries no descriptor. When the Job takes its class slot
+it enters `awaitingCredentials` and sends readiness in
+`JobSnapshot.credential_request`. A remote-range request carries the Job, a
+fresh readiness nonce and the source reference. Its Connection Revision stays
+in Core. The Host validator accepts that absent field on the ready request.
+
+The Job watch claims this request once, starts the operation clock at receipt,
+and runs the [start observation](ARCHITECTURE.md#revision-witness-and-result-publication).
+It drops the observation if the Job left readiness. Only a matching witness
+allows the Format Plugin Host to create the socketpair and send supply.
+H5 owns the Workbench copy for remote-range readiness.
 
 `JobRequest` reserves tag `8` and name `reader_range`. Its body uses
 `SupplyRangeChannelRequest range_channel = 9`. The message carries these
@@ -3006,8 +3002,8 @@ Session. For a later Job of that Session it requires the supplied length and
 Revision to equal them and otherwise fails the Job with `sourceChanged`,
 subject `revision`.
 
-A3's Host supply will send the descriptor via SCM_RIGHTS on the existing
-descriptor lane before sending the request that names its ticket. The Host keeps its own copy of
+The Host sends the descriptor via SCM_RIGHTS on the existing descriptor lane
+before sending the request that names its ticket. The Host keeps its own copy of
 the Worker end open until the Worker has answered that request, accepted or
 rejected, or the connection is lost. Only then does it close the copy. On
 macOS a socket in transit whose sender already closed its copy can lose its
@@ -3133,10 +3129,11 @@ Every other stop is a Host failure:
   or 16;
 - invalid framing that the Host detects.
 
-The Host answers every outstanding Read with a Failed frame that carries the
-reason and then closes the channel. It releases the Worker Job on the Job
-channel and reports the failed terminal itself, with that reason's Reading
-Job code and subject. A snapshot the Worker reports afterwards does not
+The Host sends a Failed frame for every outstanding Read while the stream
+can still carry complete frames. An interrupted partial response or a peer
+that will no longer read closes the channel after bounded cleanup. The Host
+joins the range work, releases the Worker Job and reports its failed terminal
+with the corresponding code and subject. A snapshot the Worker reports afterwards does not
 replace it, and no result of the Job survives the release. A read ended by a
 close that neither a Failed frame nor a cancel explains fails in the SDK
 with `sourceUnavailable`, subject `range-channel`.

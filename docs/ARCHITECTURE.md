@@ -1179,11 +1179,15 @@ Q2).
 
 ## Storage Access Layer
 
-**A1 implemented.** `prisena-storage-access` is a standalone Host crate with
-session and operation management, limits and a non-networked loopback backend.
-A2 implements the [Worker's Range Channel](PLUGINS.md#remote-range-sources-planned).
-The Host range service and Driver integration are planned. The Storage Browser
-on `main` has a Local Driver, and the settings parser preserves saved Connections. On 2026-11-19 the owner decided to target stock
+**A1–A3 implemented.** `prisena-storage-access` owns sessions, operation
+envelopes and the non-networked loopback backend. The Host serves reading
+Jobs on the [Range Channel](PLUGINS.md#remote-range-sources-planned), and Core
+verifies the source before supply and before publishing success. The remote
+development build, format backing and Driver integration are staged separately.
+The Storage Browser on `main` runs the Local Driver and the settings parser
+preserves saved Connections.
+
+On 2026-11-19 the owner decided to target stock
 HDFS clusters, to build one storage access layer before any remote protocol
 resumes, and to replace byte-by-byte accounting with coarse budgets.
 [ADR-0297](decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md),
@@ -1423,6 +1427,23 @@ using its credential-free Binding. Once Vault Lock is available, apply its
 application-wide session admission rule to every Storage Session.
 
 ### Revision Witness and result publication
+
+**A3 implementation.** The process creates one Storage Access Layer when
+native code first requests it. An explicit remote Opening binds the
+authorized locator to its Storage Session key. The Job watch takes its clock
+from the receipt of Worker readiness, starts the observation under the
+frozen envelope, and creates the socketpair once the observation matches.
+The loopback witness encodes a version tag and seven fixed-width big-endian
+values. The display Revision hashes the length-prefixed Connection Revision
+followed by the canonical witness.
+
+The Job watch keeps a terminal snapshot and its result references behind
+Core's publication fence until it has settled range work. Worker success
+also needs the final observation. The Host keeps its own failure and
+releases the Worker Job after stopping its range work. Existing Worker
+failed and canceled Queries can retain Run Evidence after cleanup. Core
+rechecks authority when it fetches, acknowledges or attaches a result.
+
 
 **ADR-0297 item 10, ADR-0298 items 3–4, ADR-0226 and §9 item 7.** The Host
 binds the file and its Revision Witness at Open. The HDFS witness includes

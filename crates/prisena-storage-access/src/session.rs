@@ -133,6 +133,13 @@ impl Sessions {
         Ok(id)
     }
 
+    pub(crate) fn key(&self, handle: StorageSessionHandle) -> Option<StorageSessionKey> {
+        lock(&self.0)
+            .sessions
+            .get(&handle)
+            .map(|session| session.key.clone())
+    }
+
     pub(crate) fn operation(&self, scope: RequestScope) -> Result<Arc<Operation>, StorageFailure> {
         let entries = lock(&self.0);
         let operation = entries.operations.get(&scope.operation).ok_or_else(|| {

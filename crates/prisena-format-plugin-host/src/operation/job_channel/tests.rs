@@ -41,6 +41,62 @@ use sha2::{Digest, Sha256};
 
 const WAIT: Duration = Duration::from_secs(10);
 
+#[test]
+fn range_sender_retains_its_socket_through_the_supply_answer() {
+    use rustix::net::{RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, recvmsg};
+    use std::{
+        io::IoSliceMut,
+        mem::MaybeUninit,
+        os::fd::{AsFd, AsRawFd},
+    };
+
+    for response in [
+        Ok(AckDisposition::Installed),
+        Err(WorkerConnectionError::FailedPrecondition),
+    ] {
+        let (mut host_end, worker_end) = UnixStream::pair().unwrap();
+        let (delivery, inbox) = UnixDatagram::pair().unwrap();
+        let descriptor = worker_end.as_raw_fd();
+        let mut claimed = None;
+        let result = super::retain_range_end(
+            worker_end,
+            |end| {
+                crate::descriptor_lane::send(&delivery, &"a".repeat(32), end.as_fd())
+                    .map_err(|_| WorkerConnectionError::FailedPrecondition)
+            },
+            || {
+                // SAFETY: fcntl inspects the descriptor number without owning it.
+                assert!(unsafe { libc::fcntl(descriptor, libc::F_GETFD) } >= 0);
+                let mut payload = [0; 32];
+                let mut space = [MaybeUninit::<u8>::uninit(); rustix::cmsg_space!(ScmRights(1))];
+                let mut control = RecvAncillaryBuffer::new(&mut space);
+                let frame = recvmsg(
+                    &inbox,
+                    &mut [IoSliceMut::new(&mut payload)],
+                    &mut control,
+                    RecvFlags::empty(),
+                )
+                .unwrap();
+                assert_eq!(frame.bytes, 32);
+                assert_eq!(payload, [b'a'; 32]);
+                for message in control.drain() {
+                    if let RecvAncillaryMessage::ScmRights(mut rights) = message {
+                        claimed = rights.next();
+                        assert!(rights.next().is_none());
+                    }
+                }
+                assert!(claimed.is_some());
+                response
+            },
+        );
+        assert_eq!(result, response);
+        // Closing the claimed right leaves no Host copy after the answer.
+        drop(claimed);
+        host_end.set_nonblocking(true).unwrap();
+        assert_eq!(std::io::Read::read(&mut host_end, &mut [0]).unwrap(), 0);
+    }
+}
+
 /// Opens follow their private request: `{"holdMillis": n}` holds, checking
 /// cancellation, before succeeding; `{"fail": code}` fails. Each reports
 /// progress (and again every `progressEveryMillis` while it holds),
