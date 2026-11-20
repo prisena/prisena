@@ -378,6 +378,7 @@ pub fn development_log(
     supervisor: &FormatCapabilitySupervisor,
     worker: &WorkerPresentationBinding,
     owner: &Workbench,
+    failure_log: Option<&Log>,
 ) -> Option<Log> {
     let snapshot = supervisor
         .select_worker_log(&worker.entry_reference, None, Some(&worker.epoch_reference))
@@ -388,6 +389,14 @@ pub fn development_log(
         .iter()
         .rev()
         .filter(|row| matches!(row.event, WorkerLogEvent::DevelopmentNote(_)))
+        .filter(|row| {
+            failure_log.is_none_or(|failure| {
+                failure
+                    .records
+                    .iter()
+                    .all(|delivered| delivered.sequence.parse::<u64>().ok() != Some(row.sequence))
+            })
+        })
         .filter_map(|row| {
             visible_row(
                 row,

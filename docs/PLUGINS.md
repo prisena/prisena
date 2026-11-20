@@ -4323,9 +4323,12 @@ Worker Log records and their loss and coverage facts. A callback panic's
 row can carry Unclassified Detail. The log labels eligible Development
 Notes by record kind. Without `--json` the CLI prints a text summary and
 labels the development content in the failure's log.
-On a successful development invocation the optional `developmentLog`
-contains up to 32 owned Notes and their coverage facts. The text and
-timeline reports print those Notes with their label on the CLI's stderr.
+In development, the optional `developmentLog` contains up to 32 observed
+Notes from the invocation's Window, including completed steps before a
+failure. The CLI snapshots the optional log before releasing its owner or
+shutting down the Worker. Its coverage facts describe what was observed
+by that point, and a queued tail can still be lost. The text and timeline
+reports print those Notes with their label on the CLI's stderr.
 
 Each attempted Open, page, rows or Query step can add `wallMicros`, measured
 by the CLI from the step's selection through its result or refusal. Open
