@@ -1104,7 +1104,11 @@ and labelled Notes in JSON and timeline output. All 12 successful and
 Note under its own Job. The test Worker compiled with Query test controls
 and without `developer-detail` reported a panic origin without its message.
 The default product Worker treated the same SQL comment as an ordinary
-comment and returned the count. A loopback Worker with both
+comment and returned the count. With the Workers built for the native
+smoke, the same failing cast reported `queryExecutionFailed` in both
+selections. The development CLI showed its unclassified reason, and the
+product CLI omitted that detail from the failure and its Worker Log.
+A loopback Worker with both
 `remote-sources` and `developer-detail` withheld Notes and panic messages
 for its local and remote Jobs with a development Host.
 
@@ -1119,9 +1123,10 @@ selections with 6,034 tests across 72 processes. The locked workspace
 suite passed 3,687 tests. Workspace and harness CLI all-target Clippy
 passed with warnings denied.
 
-The Workbench started with a disposable application identifier and the
-paired Worker. The on-screen check and export are pending access to the
-locked Mac.
+The development Workbench started with a disposable application identifier
+and the paired Worker. The default product Workbench and its paired Worker
+also built with a separate identifier. The on-screen checks and export are
+pending access to the locked Mac.
 
 ## O4 CLI step timing
 
