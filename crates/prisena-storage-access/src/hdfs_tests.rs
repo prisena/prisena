@@ -671,6 +671,10 @@ async fn stock_fixture_hdfs_backend_reads_parquet_magic() {
         locator: file,
         witness: observed.value.witness.unwrap(),
     };
+    let RevisionWitness::Hdfs(witness) = &bound.witness else {
+        panic!("expected the stock HDFS file witness")
+    };
+    assert_eq!(witness.blocks().len(), 6);
     let tail = bound.witness.file_len().checked_sub(4).unwrap();
     for offset in [0, tail] {
         let read = storage
@@ -684,6 +688,34 @@ async fn stock_fixture_hdfs_backend_reads_parquet_magic() {
             .unwrap();
         assert_eq!(read.value.as_bytes(), b"PAR1");
     }
+    let oracle = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../test-data/prisena-demo.parquet"
+    ));
+    let start = 65_532;
+    let across = storage
+        .read_range(ReadRangeRequest {
+            scope,
+            file: bound.clone(),
+            offset: start as u64,
+            length: 8,
+        })
+        .await
+        .unwrap();
+    assert_eq!(across.value.as_bytes(), &oracle[start..start + 8]);
+    drop(across);
+    let final_witness = storage
+        .stat(StatRequest {
+            scope,
+            locator: bound.locator,
+            kind: StatKind::FileWitness,
+        })
+        .await
+        .unwrap()
+        .value
+        .witness
+        .unwrap();
+    assert_eq!(final_witness, bound.witness);
     storage.finish_operation(scope.operation);
 }
 

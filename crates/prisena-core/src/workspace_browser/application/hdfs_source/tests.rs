@@ -241,6 +241,9 @@ impl BrowserFixture {
                                     .any(|new| new.display_id == entry.display_id)
                         });
                         observation.entries.extend(patch.upserts);
+                        observation.entries.sort_by_key(|entry| {
+                            patch.order.iter().position(|id| id == &entry.display_id)
+                        });
                         (patch.status, true)
                     }
                     BrowserEventBody::Status { status } => {
@@ -698,4 +701,73 @@ fn path_edits_replace_root_identity_even_when_the_path_returns() {
         returned.remote.unwrap().mount_id,
         destination.remote.unwrap().mount_id
     );
+}
+
+#[tokio::test]
+#[ignore = "run against the pinned stock SIMPLE Hadoop fixture"]
+async fn stock_fixture_hdfs_browser_checks_and_lists_nested_directories() {
+    let host =
+        std::env::var("PRISENA_HDFS_FIXTURE_HOST").expect("set the stock fixture NameNode host");
+    assert_eq!(host, "127.0.0.1");
+    let port = std::env::var("PRISENA_HDFS_FIXTURE_PORT")
+        .expect("set the stock fixture port")
+        .parse()
+        .unwrap();
+    let user =
+        std::env::var("PRISENA_HDFS_FIXTURE_USER").expect("set the stock fixture SIMPLE user");
+    let mounted = mount(
+        port,
+        "stock-simple-1",
+        &user,
+        MinimumProtectionV2::FollowCluster,
+    );
+    let mut fixture = BrowserFixture::open(mounted.clone()).await;
+    let checked = mounted
+        .connection
+        .check_candidate(&fixture.process)
+        .await
+        .unwrap();
+    assert_eq!(checked.reply().value.name_node, Protection::None);
+    assert_eq!(checked.reply().value.data_node, None);
+    checked.promote().unwrap();
+    assert!(matches!(
+        mounted.check_root(&fixture.process).await,
+        HdfsCheckOutcome::Verified { .. }
+    ));
+
+    let mut root = fixture.observe(json!({ "kind": "root" }));
+    completed(fixture.settle(&mut root).await);
+    let mut mixed = fixture.observe(root.child("mixed"));
+    completed(fixture.settle(&mut mixed).await);
+    assert_eq!(mixed.entries.len(), 21);
+    assert_eq!(mixed.entries[6].name.display, "订单");
+    assert_eq!(mixed.entries[7].name.display, "Alpha");
+    assert_eq!(mixed.entries[13].name.display, "data_数据");
+    assert_eq!(mixed.entries[14].name.display, "data_x");
+    fixture.release(mixed);
+
+    for index in 1..=20 {
+        let mut child = fixture.observe(root.child(&format!("dir-{index:02}")));
+        completed(fixture.settle(&mut child).await);
+        if index == 1 {
+            let mut nested = fixture.observe(child.child("nested"));
+            completed(fixture.settle(&mut nested).await);
+            assert!(
+                nested
+                    .entries
+                    .iter()
+                    .any(|entry| entry.name.display == "events.parquet")
+            );
+            fixture.release(nested);
+            fixture.refresh(&mut child);
+            completed(fixture.settle(&mut child).await);
+        }
+        fixture.release(child);
+    }
+    let mut denied = fixture.observe(root.child("denied"));
+    refused(
+        fixture.settle(&mut denied).await,
+        BrowserErrorCode::PermissionDenied,
+    );
+    fixture.browser.close();
 }

@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add a digest-pinned stock Hadoop SIMPLE fixture for automated browsing,
+  cross-block reads, Parquet parity and source-change checks.
+
 - Open regular SIMPLE HDFS files through the Parquet Range Channel in the
   remote development build. Add Open As, Preview and SQL, report observed
   protection and fence live reads against file changes.

@@ -109,7 +109,8 @@ opened a new Session with a new HDFS Revision. A second fixture with
 timeout each ended the DataNode connection. During a held read the TCP socket
 belonged to the Host and the paired Worker had no INET descriptors. The range
 supply carries no credentials. These are scoped scripted SIMPLE observations.
-The stock Hadoop fixture is tracked in [#1090](https://github.com/prisena/prisena/issues/1090).
+The [stock Hadoop fixture](#automated-stock-simple-hdfs-fixture) runs the
+corresponding integration tests on Hadoop 3.5.0.
 
 The follow-up at `90f87dd4b` opened the current file after replacing it
 between listing and Open. The paired build at `11c1fd5c0` opened
@@ -124,6 +125,29 @@ and deletion.
 cargo test --locked -p prisena-core --features hdfs \
   hdfs_open_binds_the_browser_file -- --ignored
 ```
+
+## Automated stock SIMPLE HDFS fixture
+
+On Apple Silicon with Docker Desktop running and the pinned image cached,
+run the fixture's setup, verification, tests and cleanup together.
+
+```sh
+python3 -I -B spikes/hdfs-app-acceptance/acceptance.py run --profile simple
+```
+
+The fixture publishes its stock Hadoop 3.5.0 NameNode and DataNode on
+`127.0.0.1` and seeds a six-block copy of the tracked Parquet oracle. The
+ignored tests cover cross-block reads, Connection and Path Check, nested
+directory browsing, mixed-name pagination and permission refusal. The
+paired in-process Host and Parquet Worker compare Open, Preview, Page
+detail, Page bytes and SQL against the local oracle. Append, rewrite and
+delete exercise the source witness and retention of read evidence.
+
+The controller also supports `up --profile simple`, `verify`, `mutate` and
+`down` for native smoke. The fixture guide gives the exact image, endpoints
+and commands. Paired native App qualification is tracked separately in
+[#1091](https://github.com/prisena/prisena/issues/1091).
+[Stock fixture guide](../spikes/hdfs-app-acceptance/README.md)
 
 ## Loopback native development smoke
 

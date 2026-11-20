@@ -1,0 +1,74 @@
+# Stock HDFS application-acceptance fixture
+
+The `simple` profile runs a stock Hadoop 3.5.0 NameNode and DataNode on
+Docker Desktop for Apple Silicon. It exercises SIMPLE authentication and
+unprotected `OP_READ_BLOCK`. The fixture starts no KDC and creates no keytabs.
+Its only host publications are `127.0.0.1:18020` for NameNode RPC and
+`127.0.0.1:19866` for stock DataNode transfer. The filesystem lives in the
+container's disposable state.
+
+The fixture restores the image, seed and ownership conventions of
+[`71f2d41a1`](https://github.com/prisena/prisena/tree/71f2d41a173ad21a4ddeb5007a9e8af71e400bbb/spikes/hdfs-app-acceptance).
+The earlier `browse` and controlled `read` profiles remain recorded there.
+
+## Pinned runtime
+
+The controller uses the cached ARM64 image `prisena-hdfs-proof:20261026-k761`
+by its exact image digest. Its stock distribution reports Hadoop 3.5.0 at
+`dbcc7cd797100e6b32cd84f85b53a5193a5f9af0`.
+
+```text
+sha256:e888589115c85d741614a65db833d4730300023dac61e0d4b1ff925de5fff775
+```
+
+Load that exact cached image before running the fixture. The controller uses
+`--pull never` and checks the image ID and platform. The provenance record
+identifies the official base and the image's reconstruction limit.
+[Pinned image record](../../docs/research/hdfs-modern-protection-viability-source-20261026.md)
+
+## Run the checks
+
+From the repository root, with Docker running and the repository's locked
+Rust toolchain available:
+
+```sh
+python3 -I -B spikes/hdfs-app-acceptance/acceptance.py run --profile simple
+```
+
+This starts the services, seeds and verifies the oracle, runs the ignored
+Rust tests and removes the owned container on success or failure. The
+Storage Access test checks both Parquet magic values, a range crossing a
+64 KiB block boundary and the final witness. The Browser test exercises
+Checks, paging through mixed UTF-8 names, nested directories and a permission
+refusal. The paired Host/Parquet test compares Open, Preview, Page detail,
+Page bytes and SQL with local results and exercises append, rewrite and
+delete. Run the fixture controller unit tests separately:
+
+```sh
+python3 -B -m unittest discover -s spikes/hdfs-app-acceptance -p 'test_*.py'
+```
+
+## Native smoke and fixture control
+
+```sh
+python3 -I -B spikes/hdfs-app-acceptance/acceptance.py up --profile simple
+python3 -I -B spikes/hdfs-app-acceptance/acceptance.py verify
+python3 -I -B spikes/hdfs-app-acceptance/acceptance.py mutate append
+python3 -I -B spikes/hdfs-app-acceptance/acceptance.py mutate rewrite
+python3 -I -B spikes/hdfs-app-acceptance/acceptance.py down
+```
+
+The fixture uses the configured NameNode and DataNode ports on both sides of
+the Docker publication. To choose different ports, provide `--nn-port` and
+`--dn-port` before `up` or `run`. Verify prints the active endpoints and paths.
+The controller checks the container's ownership label and image before removal.
+
+Configure SIMPLE user `reader`, NameNode `127.0.0.1:18020` and **Follow cluster**.
+Mount `/browse`. The Parquet oracle is `/browse/dir-01/nested/events.parquet`
+and uses the checked-in `test-data/prisena-demo.parquet`. Its alias
+`/browse/dir-01/nested/extensionless` exercises Open As. The `mutable.parquet`
+copy supports append, rewrite and delete while the oracle stays intact.
+`/browse/denied` exercises a permission refusal and `/browse/mixed` exercises
+signed-byte name order over three server pages. Use the source-bound native
+procedure for paired App acceptance.
+[Local acceptance](../../docs/LOCAL_ACCEPTANCE.md)

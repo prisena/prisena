@@ -34,6 +34,7 @@ Tests also cover cancellation, draining, cumulative directory limits and the
 range transfer headroom. The ignored stock-cluster test reads both Parquet
 magic values when the H6 fixture supplies `PRISENA_HDFS_FIXTURE_HOST`, `PRISENA_HDFS_FIXTURE_PORT`,
 `PRISENA_HDFS_FIXTURE_USER` and `PRISENA_HDFS_FIXTURE_PATH`.
+[Stock SIMPLE fixture](../spikes/hdfs-app-acceptance/README.md)
 
 ```sh
 cargo test --locked -p prisena-storage-access --features hdfs
