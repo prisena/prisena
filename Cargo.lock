@@ -5359,6 +5359,7 @@ dependencies = [
 name = "prisena-format-plugin-contract"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "prost 0.14.4",
  "prost-types",
  "schemars 0.8.22",

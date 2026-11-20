@@ -161,6 +161,7 @@ pub enum OperationAuthorityKindV1 {
     LocalFileRead,
     LocalDirectoryRead,
     RemoteRead,
+    RemoteRangeRead,
     OutputTransaction,
     // Read one Host-captured copy of a remote file through its delivered
     // read-only descriptor (ADR-0242); a file target's declaration only. A
@@ -511,6 +512,7 @@ fn valid_authority_closure(
         OperationAuthorityKindV1::LocalFileRead,
         OperationAuthorityKindV1::LocalDirectoryRead,
         OperationAuthorityKindV1::RemoteRead,
+        OperationAuthorityKindV1::RemoteRangeRead,
         OperationAuthorityKindV1::CapturedCopyRead,
     ];
     match class {

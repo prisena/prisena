@@ -171,6 +171,9 @@ impl Channel {
             let settled = settled(&snapshot);
             let event = bound_job_snapshot_event(snapshot.clone()).map_err(End::Failed)?;
             self.send(event).await?;
+            if terminal(&snapshot) {
+                self.shared.jobs.terminal_snapshot_sent(&job_id);
+            }
             if settled {
                 self.reported.remove(&job_id);
                 self.shared.jobs.close_channel_job(&job_id);
@@ -194,10 +197,10 @@ impl Channel {
             }
             _ => None,
         };
-        let reader_descriptor = match request.body.as_ref() {
-            Some(job_request::Body::ReaderRange(supply)) => {
+        let range_descriptor = match request.body.as_ref() {
+            Some(job_request::Body::RangeChannel(supply)) => {
                 self.authorize(supply.context.as_ref()).await?;
-                Some(self.shared.jobs.claim_reader_range_descriptor(supply))
+                Some(self.shared.jobs.claim_range_descriptor(supply))
             }
             _ => None,
         };
@@ -226,13 +229,13 @@ impl Channel {
                     Err(status) => (None, Err(status)),
                 }
             }
-            job_request::Body::ReaderRange(request) => {
+            job_request::Body::RangeChannel(request) => {
                 let named = named(request.job.as_ref());
-                let descriptor = reader_descriptor
-                    .expect("an authenticated Reader supply claimed its descriptor");
+                let descriptor =
+                    range_descriptor.expect("an authenticated range supply claimed its descriptor");
                 let outcome = self
                     .owned(request.job.as_ref())
-                    .and_then(|_| jobs.supply_reader_range(request, descriptor));
+                    .and_then(|_| jobs.supply_range_channel(*request, descriptor));
                 (named, outcome)
             }
             job_request::Body::Credentials(request) => {
@@ -338,8 +341,12 @@ fn ack(disposition: AckDisposition, revision: &str) -> ControlAck {
 /// failed or canceled Query that kept partial Run Evidence finishes with an
 /// available result (ADR-0181), so its claim, discard or expiry comes first.
 fn settled(snapshot: &JobSnapshot) -> bool {
+    terminal(snapshot) && snapshot.result_disposition != ResultDisposition::Available as i32
+}
+
+fn terminal(snapshot: &JobSnapshot) -> bool {
     matches!(
         JobState::try_from(snapshot.state),
         Ok(JobState::Succeeded | JobState::Failed | JobState::Canceled)
-    ) && snapshot.result_disposition != ResultDisposition::Available as i32
+    )
 }

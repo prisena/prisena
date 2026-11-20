@@ -52027,7 +52027,7 @@ validate929.errors = vErrors;
 return errors === 0;
 }
 
-const schema398 = {"enum":["localFileRead","localDirectoryRead","remoteRead","outputTransaction","capturedCopyRead"],"type":"string"};
+const schema398 = {"enum":["localFileRead","localDirectoryRead","remoteRead","remoteRangeRead","outputTransaction","capturedCopyRead"],"type":"string"};
 
 function validate945(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -52036,7 +52036,7 @@ if(typeof data !== "string"){
 validate945.errors = [wireIssue(instancePath,"type",{type: "string"})];
 return false;
 }
-if(!(((((data === "localFileRead") || (data === "localDirectoryRead")) || (data === "remoteRead")) || (data === "outputTransaction")) || (data === "capturedCopyRead"))){
+if(!((((((data === "localFileRead") || (data === "localDirectoryRead")) || (data === "remoteRead")) || (data === "remoteRangeRead")) || (data === "outputTransaction")) || (data === "capturedCopyRead"))){
 validate945.errors = [wireIssue(instancePath,"enum",{allowedValues: schema398.enum})];
 return false;
 }

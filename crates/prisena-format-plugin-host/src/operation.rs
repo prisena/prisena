@@ -2419,6 +2419,7 @@ fn valid_job_snapshot(snapshot: &JobSnapshot, context: &CallContext) -> bool {
                 .result
                 .as_ref()
                 .is_some_and(|result| !evidence_only_result(result)))
+        || (state == Some(JobState::AwaitingCredentials)) != snapshot.credential_request.is_some()
         || snapshot.credential_request.as_ref().is_some_and(|request| {
             request.job.as_ref() != snapshot.job.as_ref()
                 || request
@@ -2432,7 +2433,7 @@ fn valid_job_snapshot(snapshot: &JobSnapshot, context: &CallContext) -> bool {
                 || request
                     .connection_revision
                     .as_deref()
-                    .is_none_or(|value| !valid_wire_id(value, 96))
+                    .is_some_and(|value| !valid_wire_id(value, 96))
         })
     {
         return false;
@@ -2580,7 +2581,7 @@ fn source_descriptor_ticket(source: &SourceAuthority) -> Option<&str> {
     match source.scope.as_ref()? {
         Scope::Local(local) => local.descriptor_ticket.as_deref(),
         Scope::CapturedCopy(copy) => copy.descriptor_ticket.as_deref(),
-        Scope::Remote(_) => None,
+        Scope::Remote(_) | Scope::RemoteRange(_) => None,
     }
 }
 
@@ -2590,7 +2591,7 @@ fn source_descriptor_ticket_mut(source: &mut SourceAuthority) -> Option<&mut Opt
     match source.scope.as_mut()? {
         Scope::Local(local) => Some(&mut local.descriptor_ticket),
         Scope::CapturedCopy(copy) => Some(&mut copy.descriptor_ticket),
-        Scope::Remote(_) => None,
+        Scope::Remote(_) | Scope::RemoteRange(_) => None,
     }
 }
 
@@ -3106,6 +3107,49 @@ mod tests {
             );
             assert!(connection.is_live());
         }
+    }
+
+    #[test]
+    fn range_readiness_has_no_connection_revision_and_requires_the_waiting_state() {
+        use prisena_format_plugin_contract::grpc_wire::CredentialRequest;
+        let job = Some(JobReference {
+            job_id: Some("job-1".into()),
+        });
+        let context = CallContext::default();
+        let mut snapshot = JobSnapshot {
+            job: job.clone(),
+            state: JobState::AwaitingCredentials as i32,
+            credential_request: Some(CredentialRequest {
+                job,
+                readiness_nonce: Some("ready-1".into()),
+                source_reference: Some("source-1".into()),
+                connection_revision: None,
+            }),
+            ..Default::default()
+        };
+        assert!(valid_job_snapshot(&snapshot, &context));
+        snapshot
+            .credential_request
+            .as_mut()
+            .unwrap()
+            .connection_revision = Some("revision-1".into());
+        assert!(valid_job_snapshot(&snapshot, &context));
+        snapshot
+            .credential_request
+            .as_mut()
+            .unwrap()
+            .connection_revision = Some(String::new());
+        assert!(!valid_job_snapshot(&snapshot, &context));
+        snapshot
+            .credential_request
+            .as_mut()
+            .unwrap()
+            .connection_revision = None;
+        snapshot.state = JobState::Running as i32;
+        assert!(!valid_job_snapshot(&snapshot, &context));
+        snapshot.state = JobState::AwaitingCredentials as i32;
+        snapshot.credential_request = None;
+        assert!(!valid_job_snapshot(&snapshot, &context));
     }
 
     #[test]

@@ -148,9 +148,15 @@ impl std::fmt::Debug for wire::CapturedCopySourceAuthority {
 
 // The descriptor ticket is a private bearer capability even though this frame
 // contains no credentials. Keep nested JobRequest diagnostics redacted too.
-impl std::fmt::Debug for wire::SupplyReaderRangeRequest {
+impl std::fmt::Debug for wire::SupplyRangeChannelRequest {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("SupplyReaderRangeRequest([REDACTED])")
+        formatter.write_str("SupplyRangeChannelRequest([REDACTED])")
+    }
+}
+
+impl std::fmt::Debug for wire::RangeSourceFacts {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("RangeSourceFacts([REDACTED])")
     }
 }
 
@@ -310,6 +316,41 @@ impl TransferValidator {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn range_supply_fits_the_control_lane_and_redacts_display_facts() {
+        let supply = wire::SupplyRangeChannelRequest {
+            context: Some(wire::CallContext {
+                worker_epoch: Some("e".repeat(96)),
+                connection_epoch: u64::MAX,
+            }),
+            job: Some(wire::JobReference {
+                job_id: Some("j".repeat(128)),
+            }),
+            descriptor_ticket: Some("a".repeat(DESCRIPTOR_TICKET_BYTES)),
+            source_reference: Some("s".repeat(96)),
+            deadline_ns: u64::MAX,
+            readiness_nonce: Some("n".repeat(128)),
+            source: Some(wire::RangeSourceFacts {
+                source_length: Some(u64::MAX),
+                source_name: "n".repeat(1024),
+                source_path: "display-path".repeat(682),
+                source_revision: "r".repeat(1024),
+                modified_at: "2026-11-19T00:00:00Z".into(),
+            }),
+        };
+        assert!(crate::range_channel::valid_source_facts(
+            supply.source.as_ref().unwrap()
+        ));
+        let request = wire::JobRequest {
+            request: u64::MAX,
+            body: Some(wire::job_request::Body::RangeChannel(Box::new(supply))),
+        };
+        assert!(encoded_message_bytes(&request) <= CONTROL_ENCODED_MESSAGE_BYTES);
+        let debug = format!("{request:?}");
+        assert!(debug.contains("SupplyRangeChannelRequest([REDACTED])"));
+        assert!(!debug.contains("display-path"));
+    }
 
     #[test]
     fn native_local_capability_round_trips_but_nested_debug_is_redacted() {

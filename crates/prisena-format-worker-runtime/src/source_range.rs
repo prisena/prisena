@@ -1,657 +1,470 @@
-//! A serial source-neutral AF_UNIX range client. No hostnames, credentials,
-//! protocol-specific requests, source paths or publication receipts occur here.
-//!
-//! An authenticated Job-control claim produces a move-only pending descriptor;
-//! only a complete original-source match and an actual authority/payment adapter
-//! can bind it into a Client lease. No payment implementation or Host final
-//! receipt adapter is supplied. Application activation remains disconnected.
+//! Worker endpoint of the per-Job Range Channel.
 
-use std::io::{self, Read, Write};
+use std::collections::HashMap;
 use std::os::fd::{AsRawFd, OwnedFd};
-use std::os::unix::net::UnixStream;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
-use prisena_format_plugin_contract::grpc::valid_descriptor_ticket;
-use prisena_format_plugin_contract::grpc_wire::SupplyReaderRangeRequest;
-use prisena_format_plugin_contract::hdfs_reader::Correlation;
-use prisena_format_plugin_contract::reader_grant::{self, Grant};
-use prisena_format_plugin_contract::reader_range::{
-    self, FrozenSource, HEADER_BYTES, Header, Kind, Sequence,
+use prisena_format_plugin_contract::range_channel::{
+    Failure, HEADER_BYTES, Header, Kind, MAX_RANGE_BYTES, MAX_UNANSWERED_READS, Request,
 };
+use rustix::net::getpeername;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
+use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
+
+#[cfg(test)]
+mod tests;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Error {
-    Contract(reader_range::Error),
-    Grant(reader_grant::Error),
-    Authority,
-    Funding,
-    Descriptor,
-    Clock,
-    Io,
-    Eof,
-    Closed,
+pub enum RangeReadError {
+    Failed(Failure),
+    Canceled,
     Deadline,
-    Limit,
+    Protocol,
+    Closed,
+    InvalidRange,
+    Allocation,
 }
-impl From<reader_range::Error> for Error {
-    fn from(value: reader_range::Error) -> Self {
-        Self::Contract(value)
-    }
-}
-impl std::fmt::Display for Error {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::Contract(_) => "Reader source protocol refused",
-            Self::Grant(_) => "Reader source native grant refused",
-            Self::Authority => "Reader source authority ended",
-            Self::Funding => "Reader source original funding refused",
-            Self::Descriptor => "Reader source descriptor refused",
-            Self::Clock => "Reader source monotonic clock unavailable",
-            Self::Io => "Reader source channel failed",
-            Self::Eof => "Reader source channel ended before completion",
-            Self::Closed => "Reader source channel closed",
-            Self::Deadline => "Reader source original deadline expired",
-            Self::Limit => "Reader source original IPC limit exhausted",
-        })
-    }
-}
-impl std::error::Error for Error {}
-pub type Result<T> = std::result::Result<T, Error>;
 
-/// Native-only evidence carrier for one already-paid original Host Format share.
-/// No constructor, Default, Clone, decoder or conversion from a wire Budget is
-/// provided: actual authenticated HDFS source/partition import is not installed.
-/// Its private fields cannot be minted by SDK callers. This type alone creates
-/// no Host debit, source grant, transport allowance or retirement/refund proof.
-pub struct ImportedHostFormatPartition {
-    source: FrozenSource,
-    format_bytes: usize,
-    quarantine_bytes: usize,
-}
-impl ImportedHostFormatPartition {
-    pub fn source(&self) -> &FrozenSource {
-        &self.source
-    }
-    pub fn storage_limits(&self) -> (usize, usize) {
-        (self.format_bytes, self.quarantine_bytes)
-    }
-    /// Shape/deadline only. Current source authority remains the actual native
-    /// RangeAuthority's responsibility; this is not an authentication fallback.
-    pub fn check_storage_bounds(&self) -> Result<()> {
-        if self.format_bytes == 0 || self.quarantine_bytes == 0 {
-            return Err(Error::Funding);
+impl std::fmt::Display for RangeReadError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Failed(failure) => write!(formatter, "range refused: {:?}", failure),
+            Self::Canceled => formatter.write_str("range Job canceled"),
+            Self::Deadline => formatter.write_str("range Job deadline elapsed"),
+            Self::Protocol => formatter.write_str("invalid Range Channel response"),
+            Self::Closed => formatter.write_str("Range Channel closed"),
+            Self::InvalidRange => formatter.write_str("read outside the bound source"),
+            Self::Allocation => formatter.write_str("range result allocation failed"),
         }
-        self.source.validate(monotonic_ns()?)?;
-        Ok(())
-    }
-    /// Check only this actual range's unchanged original deadline. This does
-    /// not replace the channel's post-seal native current-authority fence.
-    pub fn check_range_deadline(&self, deadline_ns: u64) -> Result<()> {
-        let now = monotonic_ns()?;
-        self.source.validate(now)?;
-        if deadline_ns <= now || deadline_ns > self.source.deadline_ns() {
-            return Err(Error::Deadline);
-        }
-        Ok(())
-    }
-}
-impl std::fmt::Debug for ImportedHostFormatPartition {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("ImportedHostFormatPartition([REDACTED])")
     }
 }
 
-/// Required concrete native bridge to the ORIGINAL source/Job authority and
-/// funding. No implementation is provided by this candidate.
-///
-/// Before attach the owning adapter must pay this complete Client, control
-/// workspace, authority/controller/native storage, the received descriptor and
-/// socket capacity under disjoint original local and aggregate subdivisions.
-/// Payment must outlive actual close; it cannot be a borrowed/refundable view.
-/// The authority owns that original hold independently; forgetting a Client must
-/// retain the debit, rather than end a borrow of a refundable outer scope.
-/// Output/quarantine storage and all later aliases have separate original holds.
-pub trait RangeAuthority: Send + 'static {
-    /// Check original cancellation, revocation, Binding/Revision, source/witness,
-    /// Generation, both epochs/readiness and frozen local/issuer validity.
-    fn check_current(&self, correlation: &Correlation, deadline_ns: u64) -> Result<()>;
-    /// Admit the original operation/attempt and worst-case IPC headroom BEFORE
-    /// sending. No reset/refund or extra DN retry is created by this lane ID.
-    fn admit_request(&mut self, request: &Header, maximum_ipc_bytes: u64) -> Result<()>;
-    /// Record each successful syscall's actual bytes even if later admission or
-    /// publication fails. This is separate from HDFS socket/validated counters.
-    /// Original owner storage must remain paid if accounting refuses afterward.
-    fn record_ipc(&mut self, sent: u64, received: u64) -> Result<()>;
+impl std::error::Error for RangeReadError {}
+
+type RangeResult<T> = Result<T, RangeReadError>;
+
+// ADR-0299's longest frozen reading envelope is Query's 300 seconds.
+const MAX_READING_DEADLINE_NS: u64 = 300_000_000_000;
+
+/// The unique runtime owner. Adapter clones may request bytes but cannot keep
+/// the socket alive after the runtime drops this owner.
+pub(crate) struct RangeChannel {
+    client: RangeClient,
+    close: CancellationToken,
 }
 
-/// A verified complete range after the Reader's per-range observation. It is
-/// still provisional until actual Host final completion and Worker final gates.
-/// Private fields prevent the SDK bridge from sealing a merely partial buffer.
-pub struct ValidatedRange {
-    header: Header,
-}
-impl ValidatedRange {
-    /// Immutable full correlation of this actually verified range token.
-    pub fn correlation(&self) -> &Correlation {
-        &self.header.correlation
-    }
-    pub fn offset(&self) -> u64 {
-        self.header.offset
-    }
-    pub fn bytes(&self) -> usize {
-        self.header.length as usize
-    }
-    pub fn request(&self) -> u64 {
-        self.header.request
-    }
-    pub fn attempt(&self) -> u64 {
-        self.header.attempt
-    }
-    pub fn deadline_ns(&self) -> u64 {
-        self.header.deadline_ns
-    }
-}
-impl std::fmt::Debug for ValidatedRange {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ValidatedRange")
-            .field("offset", &self.offset())
-            .field("bytes", &self.bytes())
-            .field("request", &self.request())
-            .field("attempt", &self.attempt())
-            .finish_non_exhaustive()
-    }
-}
-
-/// ReaderDone plus local range-lane close, retaining the original authority.
-/// This is deliberately NOT a final receipt or a publication-capable source
-/// fence. Only native Host reap/current-authority validation may supply that.
-pub struct AwaitHostCompletion<A: RangeAuthority> {
-    correlation: Correlation,
-    _authority: A,
-}
-impl<A: RangeAuthority> AwaitHostCompletion<A> {
-    pub fn correlation(&self) -> &Correlation {
-        &self.correlation
-    }
-}
-
-/// One owned channel, no cloned FD, queue, producer, reconnect or reader pool.
-/// Call only on an already-paid, actually registered blocking producer. This
-/// synchronous adapter must never be polled directly on an async executor.
-pub struct Client<A: RangeAuthority> {
-    // Actual socket closes before the original authority/controller payment.
-    stream: Option<UnixStream>,
-    source: FrozenSource,
-    sequence: Sequence,
-    sent: u64,
-    received: u64,
-    authority: A,
-}
-/// One consumed physical right, with a fully preflighted typed native grant.
-/// Only the authenticated Job channel can construct it. It is never installed
-/// into retained AdapterSourceAuthority or a Session, and cannot clone its FD.
-///
-/// This transport owner is not a payment: actual native admission must already
-/// fund pending descriptors/IPC under the original cross-role account BEFORE
-/// delivery. The current application has no such gate and refuses all supplies.
-pub struct PendingDescriptorLease {
-    descriptor: Option<OwnedFd>,
-    grant: Grant,
-}
-impl PendingDescriptorLease {
-    /// The private Job channel has authenticated context and consumed the one-use
-    /// ticket before calling this, including on out-of-order or rejected supply.
-    pub(crate) fn decode_claimed(
-        descriptor: OwnedFd,
-        request: &SupplyReaderRangeRequest,
-    ) -> Result<Self> {
-        // Bound the decoded known native supply and leave 16 bytes for the
-        // outer number/oneof. The exact grant itself is always 492 bytes. This
-        // re-encoded size does not count discarded protobuf unknown fields;
-        // the received outer gRPC envelope retains its separate 64KiB limit.
-        if prisena_format_plugin_contract::grpc::encoded_message_bytes(request)
-            > reader_grant::MAX_PENDING_DESCRIPTOR_BYTES - 16
+impl RangeChannel {
+    pub(crate) fn from_descriptor(
+        fd: OwnedFd,
+        length: u64,
+        deadline_ns: u64,
+        cancellation: CancellationToken,
+    ) -> RangeResult<Self> {
+        if crate::native::validate_unix_socket(fd.as_raw_fd(), libc::SOCK_STREAM).is_err()
+            || getpeername(&fd).is_err()
         {
-            return Err(Error::Descriptor);
+            return Err(RangeReadError::Protocol);
         }
-        let ticket = request.descriptor_ticket.as_deref().unwrap_or_default();
-        if !valid_descriptor_ticket(ticket) {
-            return Err(Error::Descriptor);
-        }
-        let grant = Grant::decode(&request.grant_frame, monotonic_ns()?).map_err(Error::Grant)?;
-        if grant.ticket.as_bytes().as_slice() != ticket.as_bytes() {
-            return Err(Error::Descriptor);
-        }
-        // Inspect the actual received right. A regular file, AF_INET socket,
-        // datagram or unconnected Unix stream cannot masquerade as this source.
-        validate_connected_unix_stream(&descriptor)?;
-        Ok(Self {
-            descriptor: Some(descriptor),
-            grant,
-        })
-    }
-
-    pub(crate) fn verify_actual_job(
-        &self,
-        job: &str,
-        worker_epoch: &str,
-        retained_source: &str,
-    ) -> Result<()> {
-        self.grant
-            .verify_actual_job(job, worker_epoch, retained_source)
-            .map_err(Error::Grant)
-    }
-
-    /// Move into one ephemeral per-Job lease only after the concrete native
-    /// gate has frozen the complete expected source independently. Exact source
-    /// equality includes original length, witness, all startup correlation and
-    /// unreset remaining limits/deadlines. Never obtain `expected` by copying
-    /// this received grant; it comes from the original live Job/source owners.
-    ///
-    /// A must own actual already-paid pending/right/controller storage and the
-    /// original local AND aggregate obligations. There is no default adapter.
-    pub fn bind<A: RangeAuthority>(
-        mut self,
-        expected: FrozenSource,
-        authority: A,
-    ) -> Result<DescriptorLease<A>> {
-        let lease = DescriptorLease {
-            descriptor: self.descriptor.take(),
-            source: self.grant.source,
-            authority: Some(authority),
-        };
-        // Construct the ordered owner first, so all failures close the physical
-        // FD before A can retire its real payment. No replacement/reset exists.
-        if lease.source != expected {
-            return Err(Error::Authority);
-        }
-        lease.source.validate(monotonic_ns()?)?;
-        lease
-            .authority
-            .as_ref()
-            .ok_or(Error::Authority)?
-            .check_current(&lease.source.correlation, lease.source.deadline_ns())?;
-        Ok(lease)
-    }
-}
-impl std::fmt::Debug for PendingDescriptorLease {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("PendingReaderRangeDescriptor([REDACTED])")
-    }
-}
-
-/// One physical range FD bound to the exact original Job/source and controller.
-/// No public constructor, Clone, raw-FD accessor or reusable source-grant form.
-/// The only constructor consumes the authenticated pending ticket owner.
-pub struct DescriptorLease<A: RangeAuthority> {
-    descriptor: Option<OwnedFd>,
-    source: FrozenSource,
-    authority: Option<A>,
-}
-impl<A: RangeAuthority> Drop for DescriptorLease<A> {
-    fn drop(&mut self) {
-        // Actual close precedes the original authority/payment retirement even
-        // on expired/revoked/mismatched attachment and after partial setup.
-        self.descriptor.take();
-        self.authority.take();
-    }
-}
-
-impl<A: RangeAuthority> Client<A> {
-    /// Immutable exact source/limits accepted by this typed descriptor lease.
-    /// Reading these facts creates no attachment, payment or current authority.
-    pub fn frozen_source(&self) -> &FrozenSource {
-        &self.source
-    }
-    /// Only the distinct move-only per-Job descriptor lease can attach. A raw
-    /// FD or retained LocalSourceAuthority cannot construct a range Client.
-    pub fn attach(mut pending: DescriptorLease<A>) -> Result<Self> {
-        let source = pending.source;
-        let now_ns = monotonic_ns()?;
-        source.validate(now_ns)?;
-        pending
-            .authority
-            .as_ref()
-            .ok_or(Error::Authority)?
-            .check_current(&source.correlation, source.deadline_ns())?;
-        validate_connected_unix_stream(pending.descriptor.as_ref().ok_or(Error::Descriptor)?)?;
-        let stream = UnixStream::from(pending.descriptor.take().ok_or(Error::Descriptor)?);
+        let anchor = Instant::now();
+        let now = monotonic_ns().ok_or(RangeReadError::Protocol)?;
+        let remaining = deadline_ns
+            .checked_sub(now)
+            .filter(|value| (1..=MAX_READING_DEADLINE_NS).contains(value))
+            .ok_or(RangeReadError::Deadline)?;
+        let deadline = anchor
+            .checked_add(Duration::from_nanos(remaining))
+            .ok_or(RangeReadError::Deadline)?;
+        let stream = std::os::unix::net::UnixStream::from(fd);
         stream
             .set_nonblocking(true)
-            .map_err(|_| Error::Descriptor)?;
-        #[cfg(target_os = "macos")]
+            .map_err(|_| RangeReadError::Closed)?;
+        let stream =
+            tokio::net::UnixStream::from_std(stream).map_err(|_| RangeReadError::Closed)?;
+        Ok(Self::spawn(
+            stream,
+            length,
+            deadline_ns,
+            deadline,
+            cancellation,
+        ))
+    }
+
+    fn spawn(
+        stream: impl AsyncRead + AsyncWrite + Send + Unpin + 'static,
+        length: u64,
+        deadline_ns: u64,
+        deadline: Instant,
+        cancellation: CancellationToken,
+    ) -> Self {
+        let (tx, rx) = mpsc::channel(MAX_UNANSWERED_READS);
+        let state = Arc::new(State::default());
+        let close = CancellationToken::new();
+        let client = RangeClient {
+            inner: Arc::new(ClientState {
+                state: state.clone(),
+                slots: Arc::new(Semaphore::new(MAX_UNANSWERED_READS)),
+                tx,
+                length,
+                cancellation,
+                deadline,
+            }),
+        };
+        let channel = Self { client, close };
+        tokio::spawn(drive(
+            stream,
+            rx,
+            state,
+            deadline_ns,
+            deadline,
+            channel.client.inner.cancellation.clone(),
+            channel.close.clone(),
+        ));
+        channel
+    }
+
+    pub(crate) fn client(&self) -> RangeClient {
+        self.client.clone()
+    }
+
+    pub(crate) fn completion_error(&self) -> Option<RangeReadError> {
+        self.client.check_completion().err()
+    }
+}
+
+impl Drop for RangeChannel {
+    fn drop(&mut self) {
+        self.close.cancel();
+    }
+}
+
+#[derive(Default)]
+struct State {
+    pending: Mutex<HashMap<u64, Pending>>,
+    stopped: CancellationToken,
+    terminal: OnceLock<RangeReadError>,
+    sealed: AtomicBool,
+}
+
+impl State {
+    fn expected(&self, id: u64) -> Option<(Request, bool)> {
+        self.pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&id)
+            .map(|pending| (pending.request, pending.reply.is_closed()))
+    }
+
+    fn take(&self, id: u64) -> Option<Pending> {
+        self.pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&id)
+    }
+
+    fn insert(&self, pending: Pending) {
+        self.pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(pending.request.id, pending);
+    }
+
+    fn record_terminal(&self, error: RangeReadError) {
+        let _ = self.terminal.set(error);
+    }
+
+    fn finish_close(&self) {
+        self.pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+        self.stopped.cancel();
+    }
+}
+
+/// A cloneable handle for one Job's already delegated range source.
+#[derive(Clone)]
+pub struct RangeClient {
+    // Adapter contexts carry only this pointer. Keep the channel machinery
+    // off the stack of every local and remote adapter callback.
+    inner: Arc<ClientState>,
+}
+
+struct ClientState {
+    state: Arc<State>,
+    slots: Arc<Semaphore>,
+    tx: mpsc::Sender<Outgoing>,
+    length: u64,
+    cancellation: CancellationToken,
+    deadline: Instant,
+}
+
+impl RangeClient {
+    pub async fn read_range(&self, offset: u64, length: usize) -> RangeResult<Vec<u8>> {
+        self.check_new_read()?;
+        if offset
+            .checked_add(length as u64)
+            .is_none_or(|end| end > self.inner.length)
         {
-            let yes: libc::c_int = 1;
-            // SAFETY: live socket and exact c_int option extent.
-            if unsafe {
-                libc::setsockopt(
-                    stream.as_raw_fd(),
-                    libc::SOL_SOCKET,
-                    libc::SO_NOSIGPIPE,
-                    (&yes as *const libc::c_int).cast(),
-                    std::mem::size_of_val(&yes) as libc::socklen_t,
-                )
-            } != 0
-            {
-                return Err(Error::Descriptor);
-            }
+            return Err(RangeReadError::InvalidRange);
         }
-        let sequence = Sequence::new(source, now_ns)?;
-        let authority = pending.authority.take().ok_or(Error::Authority)?;
-        Ok(Self {
-            stream: Some(stream),
-            source,
-            sequence,
-            sent: 0,
-            received: 0,
-            authority,
+        if length == 0 {
+            return Ok(Vec::new());
+        }
+        if length <= MAX_RANGE_BYTES as usize {
+            return self.read_one(offset, length as u32).await;
+        }
+        let mut output = Vec::new();
+        while output.len() < length {
+            let positional_offset = offset + output.len() as u64;
+            let chunk = (length - output.len()).min(MAX_RANGE_BYTES as usize);
+            let bytes = self.read_one(positional_offset, chunk as u32).await?;
+            output
+                .try_reserve(bytes.len())
+                .map_err(|_| RangeReadError::Allocation)?;
+            output.extend_from_slice(&bytes);
+        }
+        Ok(output)
+    }
+
+    async fn read_one(&self, offset: u64, length: u32) -> RangeResult<Vec<u8>> {
+        let slot = tokio::select! {
+            biased;
+            error = self.end_reason() => return Err(error),
+            slot = self.inner.slots.clone().acquire_owned() => slot.map_err(|_| RangeReadError::Closed)?,
+        };
+        self.check_new_read()?;
+        let (reply, received) = oneshot::channel();
+        let request = Outgoing {
+            offset,
+            length,
+            reply,
+            slot,
+        };
+        if self.inner.tx.send(request).await.is_err() {
+            return Err(self.end_reason().await);
+        }
+        // Once queued, the driver owns the slot and consumes the response
+        // even if the receiver is dropped.
+        match received.await {
+            Ok(reply) => {
+                self.check_job()?;
+                reply
+            }
+            Err(_) => Err(self.end_reason().await),
+        }
+    }
+
+    fn check_job(&self) -> RangeResult<()> {
+        if self.inner.cancellation.is_cancelled() {
+            return Err(RangeReadError::Canceled);
+        }
+        if Instant::now() >= self.inner.deadline {
+            return Err(RangeReadError::Deadline);
+        }
+        Ok(())
+    }
+
+    fn check_completion(&self) -> RangeResult<()> {
+        self.check_job()?;
+        self.inner.state.terminal.get().copied().map_or(Ok(()), Err)
+    }
+
+    fn check_new_read(&self) -> RangeResult<()> {
+        self.check_completion()?;
+        if self.inner.state.sealed.load(Ordering::Acquire) {
+            return Err(RangeReadError::Closed);
+        }
+        Ok(())
+    }
+
+    async fn end_reason(&self) -> RangeReadError {
+        tokio::select! {
+            biased;
+            _ = self.inner.cancellation.cancelled() => RangeReadError::Canceled,
+            _ = tokio::time::sleep_until(self.inner.deadline) => RangeReadError::Deadline,
+            _ = self.inner.state.stopped.cancelled() => self.inner.state.terminal.get().copied().unwrap_or(RangeReadError::Closed),
+        }
+    }
+
+    /// Seal new reads and wait for every on-wire or abandoned request to
+    /// receive its reply. The runtime retains the endpoint until the snapshot.
+    pub(crate) async fn drain(&self) -> RangeResult<()> {
+        self.inner.state.sealed.store(true, Ordering::Release);
+        let drained = tokio::select! {
+            biased;
+            error = self.end_reason() => Err(error),
+            slots = self.inner.slots.acquire_many(MAX_UNANSWERED_READS as u32) => {
+                let _slots = slots.map_err(|_| RangeReadError::Closed)?;
+                self.check_completion()
+            }
+        };
+        if drained.is_err() {
+            self.inner.state.stopped.cancelled().await;
+        }
+        drained
+    }
+}
+
+struct Outgoing {
+    offset: u64,
+    length: u32,
+    reply: oneshot::Sender<RangeResult<Vec<u8>>>,
+    slot: OwnedSemaphorePermit,
+}
+
+struct Pending {
+    request: Request,
+    reply: oneshot::Sender<RangeResult<Vec<u8>>>,
+    _slot: OwnedSemaphorePermit,
+}
+
+async fn drive<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: S,
+    mut rx: mpsc::Receiver<Outgoing>,
+    state: Arc<State>,
+    deadline_ns: u64,
+    deadline: Instant,
+    cancellation: CancellationToken,
+    close: CancellationToken,
+) {
+    let error = {
+        let (reader, writer) = tokio::io::split(stream);
+        tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => RangeReadError::Canceled,
+            _ = tokio::time::sleep_until(deadline) => RangeReadError::Deadline,
+            _ = close.cancelled() => RangeReadError::Closed,
+            result = read_responses(reader, &state) => result,
+            result = write_requests(writer, &mut rx, &state, deadline_ns) => result,
+        }
+    };
+    // The losing writer future may have left queued senders in the inbox.
+    // Their permits and the outstanding permits leave after the cause is known.
+    state.record_terminal(error);
+    drop(rx);
+    state.finish_close();
+}
+
+async fn write_requests(
+    mut writer: impl AsyncWrite + Unpin,
+    input: &mut mpsc::Receiver<Outgoing>,
+    state: &State,
+    deadline_ns: u64,
+) -> RangeReadError {
+    let mut id = 0_u64;
+    while let Some(outgoing) = input.recv().await {
+        let Some(next) = id.checked_add(1) else {
+            state.record_terminal(RangeReadError::Protocol);
+            return RangeReadError::Protocol;
+        };
+        id = next;
+        let request = Request {
+            id,
+            offset: outgoing.offset,
+            length: outgoing.length,
+            deadline_ns,
+        };
+        let Ok(header) = (Header {
+            kind: Kind::Read,
+            request,
         })
+        .encode() else {
+            state.record_terminal(RangeReadError::Protocol);
+            return RangeReadError::Protocol;
+        };
+        state.insert(Pending {
+            request,
+            reply: outgoing.reply,
+            _slot: outgoing.slot,
+        });
+        if writer.write_all(&header).await.is_err() {
+            return RangeReadError::Closed;
+        }
     }
-    pub fn len(&self) -> u64 {
-        self.source.length
-    }
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
+    RangeReadError::Closed
+}
 
-    /// Allocation-free original range checks before quarantine construction.
-    /// A later IO attempt repeats authority/deadline checks and performs its own
-    /// monotonic request admission; this method creates no reservation or retry.
-    pub fn preflight(&self, offset: u64, length: usize) -> Result<()> {
-        self.checkpoint(self.source.deadline_ns())?;
-        if length == 0
-            || length > reader_range::MAX_DATA_BYTES
-            || offset
-                .checked_add(length as u64)
-                .ok_or(Error::Contract(reader_range::Error::Range))?
-                > self.source.length
-        {
-            return Err(Error::Contract(reader_range::Error::Range));
-        }
-        Ok(())
-    }
-
-    /// Write only into a caller-owned, fully prepaid quarantine of the exact
-    /// requested length. On ANY error it remains unpublishable and this lane
-    /// closes; no partial output or fresh-attempt retry can turn into success.
-    /// The actual SDK bridge must keep the quarantine private until this returns.
-    pub fn read_into(
-        &mut self,
-        offset: u64,
-        output: &mut [u8],
-        control: &mut [u8; HEADER_BYTES],
-    ) -> Result<ValidatedRange> {
-        let result = self.read_inner(offset, output, control);
-        if result.is_err() {
-            self.close();
-        }
-        result
-    }
-    fn read_inner(
-        &mut self,
-        offset: u64,
-        output: &mut [u8],
-        control: &mut [u8; HEADER_BYTES],
-    ) -> Result<ValidatedRange> {
-        self.checkpoint(self.source.deadline_ns())?;
-        let request = self
-            .sequence
-            .next_read(offset, output.len(), monotonic_ns()?)?;
-        let maximum_ipc_bytes = (2 * HEADER_BYTES) as u64 + u64::from(request.length);
-        self.admit(&request, maximum_ipc_bytes)?;
-        request.encode(control)?;
-        self.write_all(control, request.deadline_ns)?;
-        self.read_header(control, &request)?;
-        let response = Header::decode(control)?;
-        response.verify_reply(&request, monotonic_ns()?)?;
-        if response.kind != Kind::Data || response.body_bytes as usize != output.len() {
-            return Err(Error::Contract(reader_range::Error::Range));
-        }
-        self.read_exact(output, request.deadline_ns)?;
-        self.checkpoint(request.deadline_ns)?;
-        self.sequence.complete(&request)?;
-        Ok(ValidatedRange { header: request })
-    }
-
-    /// Recheck after a paid owner conversion/Bytes seal. Keep the ORIGINAL
-    /// request deadline; output conversion and scheduling may not renew it.
-    /// Only the exact last completed range can pass this late-result fence.
-    pub fn recheck_completed(&mut self, validated: &ValidatedRange) -> Result<()> {
-        let result = self
-            .sequence
-            .verify_completed(&validated.header)
-            .map_err(Error::from)
-            .and_then(|()| self.checkpoint(validated.header.deadline_ns));
-        if result.is_err() {
-            self.close();
-        }
-        result
-    }
-
-    /// Stop range admission, obtain only the Reader's provisional final report,
-    /// then close this FD. Native Host completion remains independently required.
-    pub fn finish(mut self, control: &mut [u8; HEADER_BYTES]) -> Result<AwaitHostCompletion<A>> {
-        let result = self.finish_inner(control);
-        self.close();
-        result?;
-        Ok(AwaitHostCompletion {
-            correlation: self.source.correlation,
-            _authority: self.authority,
-        })
-    }
-    fn finish_inner(&mut self, control: &mut [u8; HEADER_BYTES]) -> Result<()> {
-        self.checkpoint(self.source.deadline_ns())?;
-        let request = self.sequence.next_finish(monotonic_ns()?)?;
-        self.admit(&request, (2 * HEADER_BYTES) as u64)?;
-        request.encode(control)?;
-        self.write_all(control, request.deadline_ns)?;
-        self.read_header(control, &request)?;
-        Header::decode(control)?.verify_reply(&request, monotonic_ns()?)?;
-        self.checkpoint(request.deadline_ns)?;
-        self.sequence.complete(&request)?;
-        Ok(())
-    }
-    /// Idempotent local stop only. This does not assert remote drain/reap, free
-    /// credentials, release a Host payment or mint any final receipt.
-    pub fn close(&mut self) {
-        self.stream.take();
-    }
-
-    fn admit(&mut self, request: &Header, maximum_ipc_bytes: u64) -> Result<()> {
-        let spent = self.sent.checked_add(self.received).ok_or(Error::Limit)?;
-        if spent.checked_add(maximum_ipc_bytes).ok_or(Error::Limit)?
-            > self.source.remaining_ipc_stream_bytes
-        {
-            return Err(Error::Limit);
-        }
-        self.authority.admit_request(request, maximum_ipc_bytes)?;
-        self.checkpoint(request.deadline_ns)
-    }
-    fn checkpoint(&self, deadline_ns: u64) -> Result<()> {
-        if self.stream.is_none() {
-            return Err(Error::Closed);
-        }
-        if monotonic_ns()? >= deadline_ns.min(self.source.deadline_ns()) {
-            return Err(Error::Deadline);
-        }
-        self.authority
-            .check_current(&self.source.correlation, deadline_ns)
-    }
-    fn record(&mut self, sent: usize, received: usize) -> Result<()> {
-        self.sent = self.sent.checked_add(sent as u64).ok_or(Error::Limit)?;
-        self.received = self
-            .received
-            .checked_add(received as u64)
-            .ok_or(Error::Limit)?;
-        // Record actual consumed bytes before reporting an over-limit state.
-        self.authority.record_ipc(sent as u64, received as u64)?;
-        if self.sent.checked_add(self.received).ok_or(Error::Limit)?
-            > self.source.remaining_ipc_stream_bytes
-        {
-            return Err(Error::Limit);
-        }
-        Ok(())
-    }
-    fn write_all(&mut self, mut bytes: &[u8], deadline_ns: u64) -> Result<()> {
-        while !bytes.is_empty() {
-            self.checkpoint(deadline_ns)?;
-            let result = self.stream.as_mut().ok_or(Error::Closed)?.write(bytes);
-            match result {
-                Ok(0) => return Err(Error::Eof),
-                Ok(count) => {
-                    self.record(count, 0)?;
-                    bytes = &bytes[count..];
-                }
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                    self.wait(libc::POLLOUT, deadline_ns)?
-                }
-                Err(_) => return Err(Error::Io),
-            }
-        }
-        self.checkpoint(deadline_ns)
-    }
-    fn read_header(&mut self, control: &mut [u8; HEADER_BYTES], request: &Header) -> Result<()> {
-        self.read_exact(&mut control[..4], request.deadline_ns)?;
-        let declared =
-            u32::from_be_bytes([control[0], control[1], control[2], control[3]]) as usize;
-        // A fixed control reply/failure or the exact requested data extent.
-        // Reject a short/oversized declaration before waiting for its body.
-        let control_length = HEADER_BYTES - 4;
-        let data_length = control_length
-            .checked_add(request.length as usize)
-            .ok_or(Error::Limit)?;
-        let valid =
-            declared == control_length || (request.kind == Kind::Read && declared == data_length);
-        if !valid {
-            return Err(Error::Contract(reader_range::Error::Frame));
-        }
-        self.read_exact(&mut control[4..], request.deadline_ns)
-    }
-    fn read_exact(&mut self, mut bytes: &mut [u8], deadline_ns: u64) -> Result<()> {
-        while !bytes.is_empty() {
-            self.checkpoint(deadline_ns)?;
-            let result = self.stream.as_mut().ok_or(Error::Closed)?.read(bytes);
-            match result {
-                Ok(0) => return Err(Error::Eof),
-                Ok(count) => {
-                    self.record(0, count)?;
-                    bytes = &mut bytes[count..];
-                }
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                    self.wait(libc::POLLIN, deadline_ns)?
-                }
-                Err(_) => return Err(Error::Io),
-            }
-        }
-        self.checkpoint(deadline_ns)
-    }
-    fn wait(&self, events: i16, deadline_ns: u64) -> Result<()> {
-        loop {
-            self.checkpoint(deadline_ns)?;
-            let remaining = deadline_ns
-                .checked_sub(monotonic_ns()?)
-                .ok_or(Error::Deadline)?;
-            // Round up only within the original absolute deadline. Wake at
-            // least every 25ms for original revocation/cancel/readiness checks.
-            let millis = remaining.div_ceil(1_000_000).min(25) as libc::c_int;
-            let mut poll = libc::pollfd {
-                fd: self.stream.as_ref().ok_or(Error::Closed)?.as_raw_fd(),
-                events,
-                revents: 0,
-            };
-            // SAFETY: one live pollfd; finite timeout, no borrowed pointer retained.
-            let status = unsafe { libc::poll(&mut poll, 1, millis) };
-            if status < 0 {
-                if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
-                    continue;
-                }
-                return Err(Error::Io);
-            }
-            self.checkpoint(deadline_ns)?;
-            if status == 0 {
-                continue;
-            }
-            if poll.revents & events != 0 {
-                return Ok(());
-            }
-            if poll.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
-                return Err(Error::Eof);
-            }
-            return Err(Error::Io);
+async fn read_responses(mut reader: impl AsyncRead + Unpin, state: &State) -> RangeReadError {
+    loop {
+        if let Err(error) = read_response(&mut reader, state).await {
+            return error;
         }
     }
 }
 
-fn validate_connected_unix_stream(fd: &OwnedFd) -> Result<()> {
-    let raw = fd.as_raw_fd();
-    let mut socket_type: libc::c_int = 0;
-    let mut length = std::mem::size_of_val(&socket_type) as libc::socklen_t;
-    // SAFETY: exact writable option extent, no pointer retained.
-    if unsafe {
-        libc::getsockopt(
-            raw,
-            libc::SOL_SOCKET,
-            libc::SO_TYPE,
-            (&mut socket_type as *mut libc::c_int).cast(),
-            &mut length,
-        )
-    } != 0
-        || length as usize != std::mem::size_of_val(&socket_type)
-        || socket_type != libc::SOCK_STREAM
-    {
-        return Err(Error::Descriptor);
-    }
-    for peer in [false, true] {
-        let mut address = std::mem::MaybeUninit::<libc::sockaddr_storage>::zeroed();
-        let mut length = std::mem::size_of::<libc::sockaddr_storage>() as libc::socklen_t;
-        // SAFETY: full native sockaddr storage; inspected only after success.
-        let status = unsafe {
-            if peer {
-                libc::getpeername(raw, address.as_mut_ptr().cast(), &mut length)
-            } else {
-                libc::getsockname(raw, address.as_mut_ptr().cast(), &mut length)
-            }
-        };
-        if status != 0
-            || length as usize > std::mem::size_of::<libc::sockaddr_storage>()
-            || (length as usize)
-                < std::mem::offset_of!(libc::sockaddr, sa_family)
-                    + std::mem::size_of::<libc::sa_family_t>()
-        {
-            return Err(Error::Descriptor);
+async fn read_response(reader: &mut (impl AsyncRead + Unpin), state: &State) -> RangeResult<()> {
+    let mut bytes = [0; HEADER_BYTES];
+    reader
+        .read_exact(&mut bytes)
+        .await
+        .map_err(|_| RangeReadError::Closed)?;
+    let header = Header::decode(&bytes).map_err(|_| RangeReadError::Protocol)?;
+    // Keep the slot in the pending map until the response is complete.
+    // On a protocol or I/O failure the driver records its terminal reason
+    // before releasing these permits, even for an abandoned last read.
+    let (expected, abandoned) = state
+        .expected(header.request.id)
+        .ok_or(RangeReadError::Protocol)?;
+    header
+        .validate_response(expected)
+        .map_err(|_| RangeReadError::Protocol)?;
+    let reply = match header.kind {
+        Kind::Data if abandoned => {
+            discard(reader, header.body_len() as usize).await?;
+            None
         }
-        // SAFETY: storage was zero-initialized and the successful syscall
-        // returned enough bytes through the actual platform family field. Read
-        // only that field through sockaddr, never address or padding bytes.
-        let family = unsafe { (*address.as_ptr().cast::<libc::sockaddr>()).sa_family };
-        if family as libc::c_int != libc::AF_UNIX {
-            return Err(Error::Descriptor);
+        Kind::Data => {
+            let mut bytes = Vec::new();
+            bytes
+                .try_reserve_exact(header.body_len() as usize)
+                .map_err(|_| RangeReadError::Allocation)?;
+            bytes.resize(header.body_len() as usize, 0);
+            reader
+                .read_exact(&mut bytes)
+                .await
+                .map_err(|_| RangeReadError::Closed)?;
+            Some(Ok(bytes))
         }
-    }
-    // SAFETY: fcntl uses integer flags and retains no pointer.
-    let flags = unsafe { libc::fcntl(raw, libc::F_GETFD) };
-    if flags < 0 || unsafe { libc::fcntl(raw, libc::F_SETFD, flags | libc::FD_CLOEXEC) } != 0 {
-        return Err(Error::Descriptor);
+        Kind::Failed(failure) => Some(Err(RangeReadError::Failed(failure))),
+        Kind::Read => return Err(RangeReadError::Protocol),
+    };
+    let pending = state
+        .take(header.request.id)
+        .ok_or(RangeReadError::Protocol)?;
+    if let Some(reply) = reply {
+        let _ = pending.reply.send(reply);
     }
     Ok(())
 }
 
-pub fn monotonic_ns() -> Result<u64> {
-    let mut value = std::mem::MaybeUninit::<libc::timespec>::uninit();
-    // SAFETY: exact writable timespec and supported process-shared clock.
-    if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, value.as_mut_ptr()) } != 0 {
-        return Err(Error::Clock);
+async fn discard(reader: &mut (impl AsyncRead + Unpin), mut bytes: usize) -> RangeResult<()> {
+    let mut buffer = [0; 8 * 1024];
+    while bytes != 0 {
+        let length = bytes.min(buffer.len());
+        reader
+            .read_exact(&mut buffer[..length])
+            .await
+            .map_err(|_| RangeReadError::Closed)?;
+        bytes -= length;
     }
-    // SAFETY: successful clock_gettime initialized both fields.
-    let value = unsafe { value.assume_init() };
-    let seconds = u64::try_from(value.tv_sec).map_err(|_| Error::Clock)?;
-    let nanos = u64::try_from(value.tv_nsec).map_err(|_| Error::Clock)?;
-    if nanos >= 1_000_000_000 {
-        return Err(Error::Clock);
+    Ok(())
+}
+
+pub(crate) fn monotonic_ns() -> Option<u64> {
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: time is a valid writable timespec and the clock ID is constant.
+    if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut time) } != 0 {
+        return None;
     }
-    seconds
-        .checked_mul(1_000_000_000)
-        .and_then(|value| value.checked_add(nanos))
-        .ok_or(Error::Clock)
+    u64::try_from(time.tv_sec)
+        .ok()?
+        .checked_mul(1_000_000_000)?
+        .checked_add(u64::try_from(time.tv_nsec).ok()?)
 }

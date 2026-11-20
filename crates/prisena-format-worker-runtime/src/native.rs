@@ -458,7 +458,7 @@ fn set_close_on_exec(socket: libc::c_int) -> Result<(), NativeWorkerProcessError
 }
 
 /// `socket` is an `AF_UNIX` socket of `expected_type`.
-fn validate_unix_socket(
+pub(crate) fn validate_unix_socket(
     socket: libc::c_int,
     expected_type: libc::c_int,
 ) -> Result<(), NativeWorkerProcessError> {

@@ -67,6 +67,7 @@
         "localFileRead",
         "localDirectoryRead",
         "remoteRead",
+        "remoteRangeRead",
         "outputTransaction",
         "capturedCopyRead"
       ],

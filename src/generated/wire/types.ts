@@ -1091,7 +1091,7 @@ export type ObservedValueV1 = ({
 } | {
     readonly variant: "custom";
 });
-export type OperationAuthorityKindV1 = ("localFileRead" | "localDirectoryRead" | "remoteRead" | "outputTransaction" | "capturedCopyRead");
+export type OperationAuthorityKindV1 = ("localFileRead" | "localDirectoryRead" | "remoteRead" | "remoteRangeRead" | "outputTransaction" | "capturedCopyRead");
 export type OperationClassV1 = ("open" | "retainedProjection" | "liveRead" | "engineExecution" | "generation" | "control");
 export type OperationFailureStage = ("planning" | "execution" | "projection");
 /**

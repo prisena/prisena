@@ -10,15 +10,11 @@ pub mod captured_copy;
 mod failure;
 mod generation;
 pub mod grpc;
-pub mod hdfs_reader;
-pub mod hdfs_reader_source;
-pub mod hdfs_reader_supply;
 mod job_policy;
 mod operation;
 pub mod performance_baseline;
 mod query;
-pub mod reader_grant;
-pub mod reader_range;
+pub mod range_channel;
 pub mod worker_diagnostics;
 
 pub use failure::*;
@@ -38,7 +34,7 @@ use sha2::{Digest, Sha256};
 /// `--describe` and in its startup Hello; a stale binary does not (ADR-0155).
 pub const BUILD_ID: &str = env!("PRISENA_BUILD_ID");
 /// The `--describe` and startup-Hello protocol between the Host and a Worker.
-pub const WORKER_PROTOCOL_VERSION: &str = "prisena-worker-protocol-v3";
+pub const WORKER_PROTOCOL_VERSION: &str = "prisena-worker-protocol-v4";
 /// The one Worker executable name, beside the Host executable in development
 /// (`target/<profile>/`) and in the bundle (`Contents/MacOS/`).
 pub const WORKER_EXECUTABLE_NAME: &str = "prisena-default-worker";
@@ -382,6 +378,7 @@ pub struct CapabilityDirectoryInvalidationV1 {
 pub enum SourceMode {
     LocalFd,
     RemoteProxy,
+    RemoteRange,
     CapturedCopy,
 }
 
@@ -612,7 +609,7 @@ mod tests {
     fn description_rejects_unknown_fields() {
         let description = r#"{
           "buildId":"0123456789abcdef",
-          "protocolVersion":"prisena-worker-protocol-v3",
+          "protocolVersion":"prisena-worker-protocol-v4",
           "plugins":[],
           "packages":[]
         }"#;
