@@ -282,24 +282,35 @@ test("discovers plugin-owned Host tests in a separate feature-gated output", () 
     const registration = after.find((file) => file.path === OUTPUTS.workerHostTests)!;
     expect(registration.content).toContain('#[cfg(feature = "plugin-csv-probe")]\n#[path = "../../../' + entry + '"]\npub(crate) mod plugin_csv_probe;');
     expect(registration.content).toContain('#[cfg(feature = "plugin-csv-probe")]\n        "csv-probe" => plugin_csv_probe::driver()');
+    expect(registration.content).not.toContain("plugin_csv_probe::recorder()");
     repository.write(OUTPUTS.workerHostTests, previous);
     expect(staleOutputs(repository.root, [registration])).toEqual([OUTPUTS.workerHostTests]);
 
     repository.write(entry, "#[test]\nfn another_case() {}\n");
     expect(renderOutputs(repository.root).find((file) => file.path === OUTPUTS.workerHostTests)?.content)
       .toBe(registration.content);
+    repository.write("plugins/formats/csv-probe/native/host_tests/recording.rs", "// Custom recorder.\n");
+    const withRecorder = renderOutputs(repository.root);
+    expect(withRecorder.find((file) => file.path === OUTPUTS.workerHostTests)?.content)
+      .toContain('#[cfg(feature = "plugin-csv-probe")]\n        "csv-probe" => plugin_csv_probe::recorder()');
+    expect(withRecorder.filter((file) => file.content !== after.find((old) => old.path === file.path)?.content)
+      .map((file) => file.path)).toEqual([OUTPUTS.workerHostTests]);
   } finally {
     repository.close();
   }
 });
 
-test("the generated Host test registry permits a target-gated driver to decline registration", () => {
+test("the generated Host test registry permits target-gated drivers and recorders to decline registration", () => {
   const repository = fixture([manifest()]);
   const entry = "plugins/formats/csv-probe/native/host_tests/mod.rs";
   const source = "crates/prisena-default-worker/src/test_registry.rs";
   try {
+    repository.write("plugins/formats/csv-probe/native/host_tests/recording.rs", "pub(super) fn record() {}\n");
     repository.write(entry, `
 use crate::host_query_tests::plugin_test_support::Driver;
+
+#[cfg(supported_test_target)]
+mod recording;
 
 #[cfg(supported_test_target)]
 pub(crate) mod fixtures {
@@ -309,6 +320,13 @@ pub(crate) mod fixtures {
 pub(crate) fn driver() -> Option<Driver> {
     #[cfg(supported_test_target)]
     { Some(Driver(fixtures::SENTINEL)) }
+    #[cfg(not(supported_test_target))]
+    { None }
+}
+
+pub(crate) fn recorder() -> Option<fn()> {
+    #[cfg(supported_test_target)]
+    { Some(recording::record) }
     #[cfg(not(supported_test_target))]
     { None }
 }
@@ -333,6 +351,11 @@ fn main() {
         plugin_host_tests::driver("csv-probe"),
         cfg!(supported_test_target).then_some(Driver(17)),
     );
+    let recorder = plugin_host_tests::recorder("csv-probe");
+    assert_eq!(recorder.is_some(), cfg!(supported_test_target));
+    if let Some(record) = recorder {
+        record();
+    }
 }
 `);
     const binary = join(repository.root, "test_registry.exe");

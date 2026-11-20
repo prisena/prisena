@@ -15,6 +15,9 @@ interfaces are still experimental.
 - Add v12 plugin declarations and an opt-in Range Channel backing for
   Parquet Open, Preview, Page detail, Page bytes and SQL.
 
+- Discover plugin-owned Browser Mock recording entries in the generated
+  Host test registry. CSV runs its existing recording through that entry.
+
 - Let plugin test drivers declare a named shared conformance exception with
   a reason. Preflight still requires a valid request for each operation.
 
