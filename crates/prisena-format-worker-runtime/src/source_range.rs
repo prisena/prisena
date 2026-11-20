@@ -104,12 +104,14 @@ impl RangeChannel {
         let state = Arc::new(State::default());
         let close = CancellationToken::new();
         let client = RangeClient {
-            state: state.clone(),
-            slots: Arc::new(Semaphore::new(MAX_UNANSWERED_READS)),
-            tx,
-            length,
-            cancellation,
-            deadline,
+            inner: Arc::new(ClientState {
+                state: state.clone(),
+                slots: Arc::new(Semaphore::new(MAX_UNANSWERED_READS)),
+                tx,
+                length,
+                cancellation,
+                deadline,
+            }),
         };
         let channel = Self { client, close };
         tokio::spawn(drive(
@@ -118,7 +120,7 @@ impl RangeChannel {
             state,
             deadline_ns,
             deadline,
-            channel.client.cancellation.clone(),
+            channel.client.inner.cancellation.clone(),
             channel.close.clone(),
         ));
         channel
@@ -186,6 +188,12 @@ impl State {
 /// A cloneable handle for one Job's already delegated range source.
 #[derive(Clone)]
 pub struct RangeClient {
+    // Adapter contexts carry only this pointer. Keep the channel machinery
+    // off the stack of every local and remote adapter callback.
+    inner: Arc<ClientState>,
+}
+
+struct ClientState {
     state: Arc<State>,
     slots: Arc<Semaphore>,
     tx: mpsc::Sender<Outgoing>,
@@ -199,7 +207,7 @@ impl RangeClient {
         self.check_new_read()?;
         if offset
             .checked_add(length as u64)
-            .is_none_or(|end| end > self.length)
+            .is_none_or(|end| end > self.inner.length)
         {
             return Err(RangeReadError::InvalidRange);
         }
@@ -226,7 +234,7 @@ impl RangeClient {
         let slot = tokio::select! {
             biased;
             error = self.end_reason() => return Err(error),
-            slot = self.slots.clone().acquire_owned() => slot.map_err(|_| RangeReadError::Closed)?,
+            slot = self.inner.slots.clone().acquire_owned() => slot.map_err(|_| RangeReadError::Closed)?,
         };
         self.check_new_read()?;
         let (reply, received) = oneshot::channel();
@@ -236,7 +244,7 @@ impl RangeClient {
             reply,
             slot,
         };
-        if self.tx.send(request).await.is_err() {
+        if self.inner.tx.send(request).await.is_err() {
             return Err(self.end_reason().await);
         }
         // Once queued, the driver owns the slot and consumes the response
@@ -251,10 +259,10 @@ impl RangeClient {
     }
 
     fn check_job(&self) -> RangeResult<()> {
-        if self.cancellation.is_cancelled() {
+        if self.inner.cancellation.is_cancelled() {
             return Err(RangeReadError::Canceled);
         }
-        if Instant::now() >= self.deadline {
+        if Instant::now() >= self.inner.deadline {
             return Err(RangeReadError::Deadline);
         }
         Ok(())
@@ -262,12 +270,12 @@ impl RangeClient {
 
     fn check_completion(&self) -> RangeResult<()> {
         self.check_job()?;
-        self.state.terminal.get().copied().map_or(Ok(()), Err)
+        self.inner.state.terminal.get().copied().map_or(Ok(()), Err)
     }
 
     fn check_new_read(&self) -> RangeResult<()> {
         self.check_completion()?;
-        if self.state.sealed.load(Ordering::Acquire) {
+        if self.inner.state.sealed.load(Ordering::Acquire) {
             return Err(RangeReadError::Closed);
         }
         Ok(())
@@ -276,26 +284,26 @@ impl RangeClient {
     async fn end_reason(&self) -> RangeReadError {
         tokio::select! {
             biased;
-            _ = self.cancellation.cancelled() => RangeReadError::Canceled,
-            _ = tokio::time::sleep_until(self.deadline) => RangeReadError::Deadline,
-            _ = self.state.stopped.cancelled() => self.state.terminal.get().copied().unwrap_or(RangeReadError::Closed),
+            _ = self.inner.cancellation.cancelled() => RangeReadError::Canceled,
+            _ = tokio::time::sleep_until(self.inner.deadline) => RangeReadError::Deadline,
+            _ = self.inner.state.stopped.cancelled() => self.inner.state.terminal.get().copied().unwrap_or(RangeReadError::Closed),
         }
     }
 
     /// Seal new reads and wait for every on-wire or abandoned request to
     /// receive its reply. The runtime retains the endpoint until the snapshot.
     pub(crate) async fn drain(&self) -> RangeResult<()> {
-        self.state.sealed.store(true, Ordering::Release);
+        self.inner.state.sealed.store(true, Ordering::Release);
         let drained = tokio::select! {
             biased;
             error = self.end_reason() => Err(error),
-            slots = self.slots.acquire_many(MAX_UNANSWERED_READS as u32) => {
+            slots = self.inner.slots.acquire_many(MAX_UNANSWERED_READS as u32) => {
                 let _slots = slots.map_err(|_| RangeReadError::Closed)?;
                 self.check_completion()
             }
         };
         if drained.is_err() {
-            self.state.stopped.cancelled().await;
+            self.inner.state.stopped.cancelled().await;
         }
         drained
     }

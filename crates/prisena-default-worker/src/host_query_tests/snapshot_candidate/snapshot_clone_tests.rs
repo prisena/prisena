@@ -416,7 +416,16 @@ fn component_frame_from_prior(
     let guard = handle.try_read().unwrap();
     let state: &SessionState = &guard;
     let original_alias = Arc::as_ptr(&state.execution_props().alias_generator) as usize;
-    let (mut snapshot, clone_trace) = trace::capture(|| std::hint::black_box(state.clone()));
+    let mut sample = Sample::default();
+    // Inspect each TLS trace in place so the real callback does not carry
+    // three copies of the fixed allocation-record array on its stack.
+    let mut snapshot = trace::capture_inspect(
+        || std::hint::black_box(state.clone()),
+        |_, observed, _| {
+            sample.clone_bytes = observed.bytes;
+            sample.clone_requests = observed.count;
+        },
+    );
     assert!(Arc::ptr_eq(state.query_planner(), snapshot.query_planner()));
     assert!(Arc::ptr_eq(state.runtime_env(), snapshot.runtime_env()));
     assert!(Arc::ptr_eq(
@@ -433,51 +442,47 @@ fn component_frame_from_prior(
     {
         assert!(Arc::ptr_eq(left, right));
     }
-    let ((), mark_trace) = trace::capture(|| {
-        snapshot.mark_start_execution();
-    });
+    trace::capture_inspect(
+        || snapshot.mark_start_execution(),
+        |_, observed, _| {
+            assert_eq!(observed.bytes, quote.parts.new_execution_alias_generator);
+            assert_eq!(
+                observed.count, 1,
+                "mark_start_execution has an unquoted new family"
+            );
+            sample.mark_bytes = observed.bytes;
+            sample.alias_address = observed.requests[0].address;
+        },
+    );
     assert_ne!(
         Arc::as_ptr(&snapshot.execution_props().alias_generator) as usize,
         original_alias
     );
-    assert_eq!(mark_trace.bytes, quote.parts.new_execution_alias_generator);
-    assert_eq!(
-        mark_trace.count, 1,
-        "mark_start_execution has an unquoted new family"
-    );
-    let alias_address = mark_trace.requests[0].address;
     drop(guard);
-    let (frame, box_trace) =
-        trace::capture(|| std::hint::black_box(DataFrame::new(snapshot, plan)));
-    assert_eq!(box_trace.count, 1);
-    assert_eq!(box_trace.matching(Layout::new::<SessionState>()), 1);
-    assert_eq!(box_trace.bytes, quote.parts.data_frame_state_box);
-    let box_address = box_trace
-        .unique_address(Layout::new::<SessionState>())
-        .unwrap();
+    let frame = trace::capture_inspect(
+        || std::hint::black_box(DataFrame::new(snapshot, plan)),
+        |_, observed, _| {
+            assert_eq!(observed.count, 1);
+            assert_eq!(observed.matching(Layout::new::<SessionState>()), 1);
+            assert_eq!(observed.bytes, quote.parts.data_frame_state_box);
+            sample.box_bytes = observed.bytes;
+            sample.box_address = observed
+                .unique_address(Layout::new::<SessionState>())
+                .unwrap();
+        },
+    );
     let expected_clone = quote.total().unwrap()
         - quote.parts.new_execution_alias_generator
         - quote.parts.data_frame_state_box;
     assert!(
-        clone_trace.bytes <= expected_clone,
+        sample.clone_bytes <= expected_clone,
         "derived SessionState.clone requested {} exceeds named {}",
-        clone_trace.bytes,
+        sample.clone_bytes,
         expected_clone
     );
-    let total = clone_trace.bytes + mark_trace.bytes + box_trace.bytes;
+    let total = sample.clone_bytes + sample.mark_bytes + sample.box_bytes;
     assert!(total <= quote.total().unwrap());
-    Ok((
-        frame,
-        payment,
-        Sample {
-            clone_bytes: clone_trace.bytes,
-            mark_bytes: mark_trace.bytes,
-            box_bytes: box_trace.bytes,
-            clone_requests: clone_trace.count,
-            box_address,
-            alias_address,
-        },
-    ))
+    Ok((frame, payment, sample))
 }
 #[derive(Default)]
 struct TailReceipt {
