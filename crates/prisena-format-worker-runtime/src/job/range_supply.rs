@@ -64,6 +64,7 @@ impl JobRuntime {
             Ok(channel) => {
                 job.range_channel = Some(channel);
                 job.credential_request = None;
+                job.supply_expires_at = None;
                 job.state = JobState::Running;
                 let launch = take_execution_locked(&mut state, &job_id)?;
                 (
@@ -111,6 +112,12 @@ fn install(
     descriptor: Result<OwnedFd, Status>,
 ) -> Result<RangeChannel, SupplyError> {
     let descriptor = descriptor?;
+    if job
+        .supply_expires_at
+        .is_some_and(|deadline| Instant::now() >= deadline)
+    {
+        return Err(Status::deadline_exceeded("Range Channel supply wait expired").into());
+    }
     let ready = job
         .credential_request
         .as_ref()
@@ -149,8 +156,8 @@ fn install(
     Ok(channel)
 }
 
-pub(super) fn range_completion_failure(error: RangeReadError) -> Option<AdapterFailure> {
-    let (code, subject) = match error {
+pub(super) fn range_completion_failure(job: &JobRecord) -> Option<AdapterFailure> {
+    let (code, subject) = match job.range_channel.as_ref()?.completion_error()? {
         RangeReadError::Canceled => return None,
         RangeReadError::Deadline => ("readDeadlineExceeded", "source"),
         RangeReadError::Protocol => ("sourceProtocolError", "range-channel"),

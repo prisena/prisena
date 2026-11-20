@@ -2959,11 +2959,9 @@ whole data region in blocks of up to 1 MiB (ADR-0242 context item 4), so the
 Open envelope caps files with default page sizes near 512 MiB until A5
 measures it.
 
-**Supply.** A remote reading Job uses the Worker's readiness step, which
-today serves only the refused `remote` scope. Submit carries no descriptor,
-and Core's planned Host integration makes no network call before it. When the
-Job takes its class slot
-it enters `awaitingCredentials`, the existing supply-wait state, and
+**Supply.** A remote reading Job uses the Worker's existing readiness step.
+Submit carries no descriptor. When the Job takes its class slot it enters
+`awaitingCredentials` and
 publishes a readiness request in `JobSnapshot.credential_request`. For a
 remote-range Job that request carries `job`, a fresh `readiness_nonce` and
 `source_reference`, and no `connection_revision`: the Worker holds no
@@ -3028,8 +3026,9 @@ Worker with `sourceUnavailable`, subject `range-supply`. There is no second
 supply for a Job.
 
 The Worker bounds the supply wait with the Job policy's
-`credentialWaitSeconds` and fails a remote-range Job that outlives it with
-`sourceUnavailable`, subject `range-supply`. That timer is a backstop: the
+`credentialWaitSeconds`. It rejects a late supply at admission even when
+the timer has yet to run, and ends the Job with `sourceUnavailable`, subject
+`range-supply`. That timer is a backstop: the
 Host gives the phase before the supply one second less and then fails the
 Job itself (see
 [the envelope clock](ARCHITECTURE.md#operation-envelopes-and-process-limits)).
@@ -3144,8 +3143,8 @@ with `sourceUnavailable`, subject `range-channel`.
 
 **Completion and the fence.** Worker exit or an unexpected EOF closes range
 admission and stops queued and active reads. On normal completion the Worker
-drains its reads before sending the terminal snapshot and releasing its
-endpoint. Range EOF alone conveys no terminal status. Since the two lanes
+drains its reads, rechecks the endpoint after result preparation, sends the
+terminal snapshot and then releases its endpoint. Range EOF alone conveys no terminal status. Since the two lanes
 can arrive in either order, an idle EOF leaves the decision to the matched
 Job snapshot and Core's
 [final observation](ARCHITECTURE.md#revision-witness-and-result-publication).

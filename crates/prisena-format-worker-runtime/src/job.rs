@@ -1264,6 +1264,7 @@ struct JobRecord {
     // The physical endpoint belongs to the original Job, never its Session.
     range_channel: Option<RangeChannel>,
     range_supply_attempted: bool,
+    supply_expires_at: Option<Instant>,
     terminal_at: Option<Instant>,
     received_at: Instant,
     execution_micros: Option<u64>,
@@ -2309,6 +2310,7 @@ impl JobRuntime {
                 channel_open: true,
                 range_channel: None,
                 range_supply_attempted: false,
+                supply_expires_at: None,
                 terminal_at: None,
                 received_at,
                 execution_micros: None,
@@ -2510,6 +2512,7 @@ impl JobRuntime {
             job.credential = Some(credential);
             job.credential_generation = Some(generation);
             job.credential_request = None;
+            job.supply_expires_at = None;
             job.state = JobState::Running;
             let launch = take_execution_locked(&mut state, job_id)?;
             (ack(AckDisposition::Installed, "credentials"), launch)
@@ -3736,10 +3739,10 @@ impl JobRuntime {
                     source_reference: Some(source_reference),
                     connection_revision,
                 });
-                self.spawn_credential_deadline(
-                    job.id.clone(),
-                    Duration::from_secs(job.policy.values.credential_wait_seconds),
-                );
+                let expires_at =
+                    Instant::now() + Duration::from_secs(job.policy.values.credential_wait_seconds);
+                job.supply_expires_at = Some(expires_at);
+                self.spawn_credential_deadline(job.id.clone(), expires_at);
                 continue;
             }
             job.state = JobState::Running;
@@ -3961,15 +3964,11 @@ impl JobRuntime {
                     }
                 },
             };
-            let range_failure = if let Some(range) = range {
-                range
-                    .drain()
-                    .await
-                    .err()
-                    .and_then(range_supply::range_completion_failure)
-            } else {
-                None
-            };
+            if let Some(range) = range {
+                // Wait for abandoned reads as well. The final success gate
+                // rechecks the endpoint after preparing the result.
+                let _ = range.drain().await;
+            }
             // The adapter's outcome is final: take what it staged and refuse
             // any later stage. A panicked adapter's evidence is dropped.
             let evidence = run_evidence
@@ -4012,7 +4011,6 @@ impl JobRuntime {
                 finalization_started,
                 phase_timing.snapshot(),
                 finalize_scope,
-                range_failure,
             );
         });
     }
@@ -4069,7 +4067,6 @@ impl JobRuntime {
         finalization_started: Instant,
         mut phase_timing: WorkerJobTiming,
         finalize_scope: Option<prisena_worker_diagnostics::Scope>,
-        range_failure: Option<AdapterFailure>,
     ) {
         #[cfg(test)]
         if let Some(hook) = self.finalization_hook.lock().unwrap().clone() {
@@ -4160,7 +4157,16 @@ impl JobRuntime {
                             .map(source_failure)
                             .unwrap_or_else(|| AdapterFailure::new("sourceFenced", "source"))
                     })
-                    .or(range_failure.filter(|_| outcome.is_ok()));
+                    .or_else(|| {
+                        if outcome.is_ok() {
+                            state
+                                .jobs
+                                .get(job_id)
+                                .and_then(range_supply::range_completion_failure)
+                        } else {
+                            None
+                        }
+                    });
                 let (outcome, evidence) = if let Some(failure) = source_failure {
                     if let Ok(result) = &outcome
                         && let Some(session_id) = &result.published_session_id
@@ -4929,10 +4935,10 @@ impl JobRuntime {
         }
     }
 
-    fn spawn_credential_deadline(self: &Arc<Self>, job_id: String, timeout: Duration) {
+    fn spawn_credential_deadline(self: &Arc<Self>, job_id: String, expires_at: Instant) {
         let runtime = Arc::downgrade(self);
         tokio::spawn(async move {
-            tokio::time::sleep(timeout).await;
+            tokio::time::sleep_until(expires_at.into()).await;
             let Some(runtime) = runtime.upgrade() else {
                 return;
             };
@@ -5813,6 +5819,7 @@ fn release_running_resources(
     job.private_request = None;
     job.credential_request = None;
     job.credential = None;
+    job.supply_expires_at = None;
     Ok(())
 }
 
@@ -9144,6 +9151,7 @@ mod tests {
             channel_open: true,
             range_channel: None,
             range_supply_attempted: false,
+            supply_expires_at: None,
             terminal_at: Some(Instant::now()),
             received_at: Instant::now(),
             execution_micros: Some(u64::MAX),

@@ -191,6 +191,43 @@ async fn invalid_replies_fail_before_the_body_is_needed() {
 }
 
 #[tokio::test]
+async fn a_bad_reply_holds_the_abandoned_slot_until_the_driver_records_failure() {
+    let state = State::default();
+    let slots = Arc::new(Semaphore::new(1));
+    let (reply, receiver) = oneshot::channel();
+    drop(receiver);
+    let request = Request {
+        id: 1,
+        offset: 0,
+        length: 4,
+        deadline_ns: DEADLINE_NS,
+    };
+    state.insert(Pending {
+        request,
+        reply,
+        _slot: slots.clone().acquire_owned().await.unwrap(),
+    });
+    let header = Header {
+        kind: Kind::Data,
+        request: Request {
+            offset: 1,
+            ..request
+        },
+    }
+    .encode()
+    .unwrap();
+    assert_eq!(
+        read_response(&mut header.as_slice(), &state).await,
+        Err(RangeReadError::Protocol)
+    );
+    assert_eq!(slots.available_permits(), 0);
+    state.record_terminal(RangeReadError::Protocol);
+    state.finish_close();
+    assert_eq!(slots.available_permits(), 1);
+    assert_eq!(state.terminal.get(), Some(&RangeReadError::Protocol));
+}
+
+#[tokio::test]
 async fn repeated_response_id_closes_the_channel() {
     let (channel, mut peer) = pair(8);
     let client = channel.client();

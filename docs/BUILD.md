@@ -926,7 +926,7 @@ The paused remote branch has a separate historical Reader quote closure.
 Rebuild the Host and Worker together after a contract-source change.
 The original additive diagnostic fields retained protocol v2.
 The descriptor lane ([ADR-0165](decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md))
-changed what a local grant means, so it is `prisena-worker-protocol-v3`; the
+changed what a local grant means and established `prisena-worker-protocol-v3`; the
 output grant's descriptor ticket ([ADR-0166](decisions/0166-deliver-generation-output-parents-as-opened-descriptors.md))
 and sandbox extension ([ADR-0167](decisions/0167-confine-each-worker-process-with-a-seatbelt-profile.md))
 joined v3 before any release. The control-message budget of 2026-10-04
@@ -939,7 +939,7 @@ The native source declaration's optional `native.fileReadLease` is generated
 into the SDK manifest; the eight existing plugins emit `None`, while the
 DuckDB local development plugin declares its exact lease policy. Regenerate with
 `bun run format-plugins:write` and `bun run wire:write`. No protobuf source grant,
-WebView request or sandbox profile is widened; protocol stays v3. The exact
+WebView request or sandbox profile is widened; that revision stayed on v3. The exact
 contract/build identity changes, so native acceptance requires a fresh paired
 Host/Worker build. Synthetic lease tests and the excluded descriptor-path
 experiment do not qualify a production DuckDB selection.
@@ -948,13 +948,13 @@ Local table-root read-only extensions
 ([ADR-0189](decisions/0189-grant-local-table-roots-read-only-worker-extensions.md))
 add the private `LocalSourceAuthority.sandbox_extension` token and re-pin the
 protobuf descriptor. The exact build identity changes and paired Host/Worker
-rebuilds are required; protocol remains v3. Standalone file grants still carry
+rebuilds are required; that revision stayed on v3. Standalone file grants still carry
 only their delivered descriptor and must not carry a source-tree token.
 The subsequent executor/scheduling implementation upgrades the existing
 scheduling semantic revision to v2 (Window rotation within each class), and
 the SDK's Query settings profile to `settings.datafusion.<format>.v2` for the
 required `executorThreads` snapshot value. No protobuf shape or lifetime rule
-changes: protocol stays v3. Rebuild the Host and Worker together for these
+changes: that revision stayed on v3. Rebuild the Host and Worker together for these
 catalog and contract changes. The development CSV selection declares the same
 five engine settings as Parquet.
 
@@ -962,8 +962,7 @@ Shared Query resources add the 22-setting catalog, typed policy-ACK status and
 Run envelope `prisena-query-run-envelope-v2` (ADR-0169); the Run Evidence
 budgets grow the catalog to 24 settings and the envelope to
 `prisena-query-run-envelope-v3` (ADR-0181). The locked descriptor
-and operation semantic revisions change the exact build identity. Protocol
-remains v3 because build/descriptor admission already requires exact equality;
+and operation semantic revisions change the exact build identity. That revision stayed on v3 because build/descriptor admission already requires exact equality;
 rebuild paired Host/Worker together. New resource keys default null in existing
 local V6/portable V5 documents; supported legacy V5/V4 inputs preserve those
 defaults through the read-only migration. The Query engine's v2 settings profile
@@ -977,7 +976,7 @@ Source-v10 adds bounded directory markers to the Worker description and
 separates `tableWithMetadata` picker intent from directory target shape.
 Document file size/source time may be omitted, and native chooser requests and
 cancellation use regenerated Rust wire contracts (ADR-0190). Rebuild paired
-Host/Worker for this contract change; protocol v3 remains unchanged.
+Host/Worker for this contract change; that revision stayed on v3.
 
 Source-v11 adds the `capturedCopy` source kind
 ([ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md)):
@@ -986,7 +985,7 @@ descriptor, the operation catalog gains `capturedCopyRead` (regenerated
 `worker-description-v1` schema and WebView wire types) and the operation
 contract adds the `captured-copy-read-only-unnamed-descriptor-source` semantic
 revision. Every declaration states the new version; none declares the new
-source yet. Rebuild paired Host/Worker; protocol v3 remains unchanged.
+source yet. Rebuild paired Host/Worker; that revision stayed on v3.
 
 There is still no separate plugin version negotiation.
 

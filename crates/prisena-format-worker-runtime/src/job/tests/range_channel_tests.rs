@@ -288,6 +288,62 @@ async fn supply_wait_uses_the_job_policy_timeout() {
 }
 
 #[tokio::test]
+async fn expired_readiness_cannot_be_supplied_before_the_timer_runs() {
+    let (runtime, _stop, catalog) = runtime_with_catalog(
+        JobRuntimePolicy::default(),
+        TestAdapter::new(),
+        range_catalog(),
+    );
+    let id = submit(&runtime, open_request(&runtime, &catalog, 1)).unwrap();
+    let grant = supply_for(&runtime, &id);
+    runtime
+        .lock()
+        .unwrap()
+        .jobs
+        .get_mut(&id)
+        .unwrap()
+        .supply_expires_at = Some(Instant::now() - Duration::from_millis(1));
+    let (status, peer) = supply(&runtime, grant);
+    assert_eq!(status.unwrap_err().code(), tonic::Code::DeadlineExceeded);
+    assert_eof(peer).await;
+    assert_failure(&runtime, &id, "sourceUnavailable", "range-supply");
+}
+
+#[tokio::test]
+async fn range_deadline_during_result_preparation_refuses_publication() {
+    let (runtime, _stop, catalog) = runtime_with_catalog(
+        JobRuntimePolicy::default(),
+        TestAdapter::new(),
+        range_catalog(),
+    );
+    let preparing = Arc::new(Notify::new());
+    let (release, wait) = std::sync::mpsc::channel();
+    let wait = Mutex::new(wait);
+    *runtime.preparation_hook.lock().unwrap() = Some(Arc::new({
+        let preparing = preparing.clone();
+        move || {
+            preparing.notify_one();
+            wait.lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap();
+        }
+    }));
+    let id = submit(&runtime, open_request(&runtime, &catalog, 1)).unwrap();
+    let mut grant = supply_for(&runtime, &id);
+    grant.deadline_ns = crate::source_range::monotonic_ns().unwrap() + 500_000_000;
+    let (installed, peer) = supply(&runtime, grant);
+    installed.unwrap();
+    tokio::time::timeout(Duration::from_secs(2), preparing.notified())
+        .await
+        .unwrap();
+    assert_eof(peer).await;
+    release.send(()).unwrap();
+    wait_for_state(&runtime, &id, JobState::Failed).await;
+    assert_failure(&runtime, &id, "readDeadlineExceeded", "source");
+}
+
+#[tokio::test]
 async fn later_jobs_match_the_session_length_and_revision() {
     let (runtime, _stop, catalog) = runtime_with_catalog(
         JobRuntimePolicy::default(),

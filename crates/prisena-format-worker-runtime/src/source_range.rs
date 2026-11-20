@@ -127,6 +127,10 @@ impl RangeChannel {
     pub(crate) fn client(&self) -> RangeClient {
         self.client.clone()
     }
+
+    pub(crate) fn completion_error(&self) -> Option<RangeReadError> {
+        self.client.check_completion().err()
+    }
 }
 
 impl Drop for RangeChannel {
@@ -144,6 +148,14 @@ struct State {
 }
 
 impl State {
+    fn expected(&self, id: u64) -> Option<(Request, bool)> {
+        self.pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&id)
+            .map(|pending| (pending.request, pending.reply.is_closed()))
+    }
+
     fn take(&self, id: u64) -> Option<Pending> {
         self.pending
             .lock()
@@ -158,8 +170,11 @@ impl State {
             .insert(pending.request.id, pending);
     }
 
-    fn stop(&self, error: RangeReadError) {
+    fn record_terminal(&self, error: RangeReadError) {
         let _ = self.terminal.set(error);
+    }
+
+    fn finish_close(&self) {
         self.pending
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -245,11 +260,13 @@ impl RangeClient {
         Ok(())
     }
 
-    fn check_new_read(&self) -> RangeResult<()> {
+    fn check_completion(&self) -> RangeResult<()> {
         self.check_job()?;
-        if let Some(reason) = self.state.terminal.get() {
-            return Err(*reason);
-        }
+        self.state.terminal.get().copied().map_or(Ok(()), Err)
+    }
+
+    fn check_new_read(&self) -> RangeResult<()> {
+        self.check_completion()?;
         if self.state.sealed.load(Ordering::Acquire) {
             return Err(RangeReadError::Closed);
         }
@@ -274,7 +291,7 @@ impl RangeClient {
             error = self.end_reason() => Err(error),
             slots = self.slots.acquire_many(MAX_UNANSWERED_READS as u32) => {
                 let _slots = slots.map_err(|_| RangeReadError::Closed)?;
-                self.check_job()
+                self.check_completion()
             }
         };
         if drained.is_err() {
@@ -299,7 +316,7 @@ struct Pending {
 
 async fn drive<S: AsyncRead + AsyncWrite + Unpin>(
     stream: S,
-    rx: mpsc::Receiver<Outgoing>,
+    mut rx: mpsc::Receiver<Outgoing>,
     state: Arc<State>,
     deadline_ns: u64,
     deadline: Instant,
@@ -314,21 +331,26 @@ async fn drive<S: AsyncRead + AsyncWrite + Unpin>(
             _ = tokio::time::sleep_until(deadline) => RangeReadError::Deadline,
             _ = close.cancelled() => RangeReadError::Closed,
             result = read_responses(reader, &state) => result,
-            result = write_requests(writer, rx, &state, deadline_ns) => result,
+            result = write_requests(writer, &mut rx, &state, deadline_ns) => result,
         }
     };
-    state.stop(error);
+    // The losing writer future may have left queued senders in the inbox.
+    // Their permits and the outstanding permits leave after the cause is known.
+    state.record_terminal(error);
+    drop(rx);
+    state.finish_close();
 }
 
 async fn write_requests(
     mut writer: impl AsyncWrite + Unpin,
-    mut input: mpsc::Receiver<Outgoing>,
+    input: &mut mpsc::Receiver<Outgoing>,
     state: &State,
     deadline_ns: u64,
 ) -> RangeReadError {
     let mut id = 0_u64;
     while let Some(outgoing) = input.recv().await {
         let Some(next) = id.checked_add(1) else {
+            state.record_terminal(RangeReadError::Protocol);
             return RangeReadError::Protocol;
         };
         id = next;
@@ -343,6 +365,7 @@ async fn write_requests(
             request,
         })
         .encode() else {
+            state.record_terminal(RangeReadError::Protocol);
             return RangeReadError::Protocol;
         };
         state.insert(Pending {
@@ -372,16 +395,19 @@ async fn read_response(reader: &mut (impl AsyncRead + Unpin), state: &State) -> 
         .await
         .map_err(|_| RangeReadError::Closed)?;
     let header = Header::decode(&bytes).map_err(|_| RangeReadError::Protocol)?;
-    let pending = state
-        .take(header.request.id)
+    // Keep the slot in the pending map until the response is complete.
+    // On a protocol or I/O failure the driver records its terminal reason
+    // before releasing these permits, even for an abandoned last read.
+    let (expected, abandoned) = state
+        .expected(header.request.id)
         .ok_or(RangeReadError::Protocol)?;
     header
-        .validate_response(pending.request)
+        .validate_response(expected)
         .map_err(|_| RangeReadError::Protocol)?;
     let reply = match header.kind {
-        Kind::Data if pending.reply.is_closed() => {
+        Kind::Data if abandoned => {
             discard(reader, header.body_len() as usize).await?;
-            return Ok(());
+            None
         }
         Kind::Data => {
             let mut bytes = Vec::new();
@@ -393,12 +419,17 @@ async fn read_response(reader: &mut (impl AsyncRead + Unpin), state: &State) -> 
                 .read_exact(&mut bytes)
                 .await
                 .map_err(|_| RangeReadError::Closed)?;
-            Ok(bytes)
+            Some(Ok(bytes))
         }
-        Kind::Failed(failure) => Err(RangeReadError::Failed(failure)),
+        Kind::Failed(failure) => Some(Err(RangeReadError::Failed(failure))),
         Kind::Read => return Err(RangeReadError::Protocol),
     };
-    let _ = pending.reply.send(reply);
+    let pending = state
+        .take(header.request.id)
+        .ok_or(RangeReadError::Protocol)?;
+    if let Some(reply) = reply {
+        let _ = pending.reply.send(reply);
+    }
     Ok(())
 }
 
