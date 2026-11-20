@@ -72,7 +72,7 @@ next branch from updated `main`.
 | E1 | [#1054](https://github.com/prisena/prisena/issues/1054) Isolate selected builds and unify engine features | P0 | — | [Verified on macOS arm64](#e1-build-isolation-verification) |
 | E2a | [#1055](https://github.com/prisena/prisena/issues/1055) Generate or derive per-format registration | P1 | E1 | [Native Cargo registration](#e2a-native-cargo-registration) and [derived build selections](#e2a-derived-build-selections) verified |
 | E4 | [#1056](https://github.com/prisena/prisena/issues/1056) Add common conformance by operation class | P1 | E1 | [Request data and preflight](#e4-conformance-request-data), [standalone-file revisions](#e4-standalone-file-revisions), [Open and file cancellation](#e4-open-and-standalone-liveread-cancellation), [directory cancellation and Session ownership](#e4-directory-cancellation-and-session-ownership), [held member revisions and row windows](#e4-held-member-revisions-and-row-windows), [seeded file fixtures and cold matrix timings](#e4-seeded-file-fixtures), and [named exceptions](#e4-named-conformance-exceptions) verified |
-| E2b | [#1057](https://github.com/prisena/prisena/issues/1057) Move Browser Mock recording to plugins and provide a default recorder | P1 | E2a, E4 | [Generated registration and CSV recording](#e2b-csv-recording-registration), [Avro recording](#e2b-avro-recording), [ORC recording](#e2b-orc-recording), [Parquet recording](#e2b-parquet-recording) and [DuckDB recording](#e2b-duckdb-recording) verified. The four remaining plugin migrations and Driver-based recorder are pending |
+| E2b | [#1057](https://github.com/prisena/prisena/issues/1057) Move Browser Mock recording to plugins and provide a default recorder | P1 | E2a, E4 | [Generated registration and CSV recording](#e2b-csv-recording-registration), [Avro recording](#e2b-avro-recording), [ORC recording](#e2b-orc-recording), [Parquet recording](#e2b-parquet-recording), [DuckDB recording](#e2b-duckdb-recording) and [Paimon recording](#e2b-paimon-recording) verified. The three remaining plugin migrations and Driver-based recorder are pending |
 | E3a | [#1058](https://github.com/prisena/prisena/issues/1058) Establish the SDK single-file defaults with CSV | P1 | E1 | Pending |
 | E3b | [#1059](https://github.com/prisena/prisena/issues/1059) Adopt defaults in Avro and ORC, and applicable parts in Parquet and DuckDB | P1 | E3a | Pending |
 | E2c | [#1060](https://github.com/prisena/prisena/issues/1060) Add `bun run plugin:new` | P1 | E2a, E2b, E3a | Pending |
@@ -574,6 +574,39 @@ At `10c533f8a`, all 39 Worker test and strict Clippy selections passed,
 with 6,023 test passes across 72 processes. The fresh DuckDB replies passed
 the full 2,541-test Bun suite. The frontend build passed the recording
 exclusion check.
+
+## E2b Paimon recording
+
+Paimon's Host tests own the append recorder through the generated registry.
+It prepares the same neutral copy, opens it as a TableRoot and uses the
+bounded shared recorder. Scratch and output cleanup validate the directory
+leaf name and plugin ID first. [PR #1124](https://github.com/prisena/prisena/pull/1124)
+
+```sh
+cargo test --locked -p prisena-default-worker --lib --no-default-features \
+  --features plugin-paimon,query,test-support record_browser_mock_payloads -- --ignored
+```
+
+Normal recordings at `088ab58ae` and `9ecae4955` each prepared a new
+copy. The held-member Revision includes device, inode, length, modification
+time and change time, so fresh copies produce different truthful Revision
+values. The controlled comparison used the two disposable exports to Open
+the same copy already staged at the neutral location. Only the fixture
+preparation in those exports changed. The checks matched paths, member
+bytes and file witnesses before and after each capture.
+
+Each capture recorded 48 projections and three Rows windows. Fifty-eight
+of 59 files matched byte for byte, including the shared Revision and both
+Results frames. The 12,348-byte collected evidence differed only in the
+executed plan's timing text, three observations and three summaries. The
+plan text stayed at 564 bytes and the Query envelope matched.
+
+At `9ecae4955`, all 39 Worker test and strict Clippy selections passed
+with 6,023 test passes across 72 processes. After integrating #1123 and
+#1125, the `c3ef8b8e9` source passed the ordinary recorder, the WebView
+Query decoder, 16 focused Paimon conformance tests and strict Clippy.
+All 2,543 Bun tests passed with the fresh Paimon replies, and the frontend
+build passed the recording exclusion check.
 
 ## O2 Query Failure Origin verification
 
