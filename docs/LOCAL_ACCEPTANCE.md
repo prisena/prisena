@@ -111,6 +111,10 @@ belonged to the Host and the paired Worker had no INET descriptors. The range
 supply carries no credentials. These are scoped scripted SIMPLE observations.
 The stock Hadoop fixture is tracked in [#1090](https://github.com/prisena/prisena/issues/1090).
 
+The follow-up at `90f87dd4b` opened the current file after replacing it
+between listing and Open. Open As also accepted ` padded.parquet ` and the
+Session displayed both spaces in its encoded URI.
+
 The ignored Browser-to-Storage Access regression also compares all fixture
 bytes and observes complete witness changes after append, same-length rewrite
 and deletion.
