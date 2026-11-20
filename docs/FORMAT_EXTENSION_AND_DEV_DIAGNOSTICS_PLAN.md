@@ -72,7 +72,7 @@ next branch from updated `main`.
 | E1 | [#1054](https://github.com/prisena/prisena/issues/1054) Isolate selected builds and unify engine features | P0 | — | [Verified on macOS arm64](#e1-build-isolation-verification) |
 | E2a | [#1055](https://github.com/prisena/prisena/issues/1055) Generate or derive per-format registration | P1 | E1 | [Native Cargo registration](#e2a-native-cargo-registration) and [derived build selections](#e2a-derived-build-selections) verified |
 | E4 | [#1056](https://github.com/prisena/prisena/issues/1056) Add common conformance by operation class | P1 | E1 | [Request data and preflight](#e4-conformance-request-data), [standalone-file revisions](#e4-standalone-file-revisions), [Open and file cancellation](#e4-open-and-standalone-liveread-cancellation), [directory cancellation and Session ownership](#e4-directory-cancellation-and-session-ownership), [held member revisions and row windows](#e4-held-member-revisions-and-row-windows), [seeded file fixtures and cold matrix timings](#e4-seeded-file-fixtures), and [named exceptions](#e4-named-conformance-exceptions) verified |
-| E2b | [#1057](https://github.com/prisena/prisena/issues/1057) Move Browser Mock recording to plugins and provide a default recorder | P1 | E2a, E4 | [Generated registration and CSV recording](#e2b-csv-recording-registration), [Avro recording](#e2b-avro-recording), [ORC recording](#e2b-orc-recording), [Parquet recording](#e2b-parquet-recording), [DuckDB recording](#e2b-duckdb-recording), [Paimon recording](#e2b-paimon-recording), [Hudi recording](#e2b-hudi-recording), [Iceberg recording](#e2b-iceberg-recording) and [Delta recording](#e2b-delta-recording) verified. The Driver-based recorder is pending |
+| E2b | [#1057](https://github.com/prisena/prisena/issues/1057) Move Browser Mock recording to plugins and provide a default recorder | P1 | E2a, E4 | [Generated registration and CSV recording](#e2b-csv-recording-registration), [Avro recording](#e2b-avro-recording), [ORC recording](#e2b-orc-recording), [Parquet recording](#e2b-parquet-recording), [DuckDB recording](#e2b-duckdb-recording), [Paimon recording](#e2b-paimon-recording), [Hudi recording](#e2b-hudi-recording), [Iceberg recording](#e2b-iceberg-recording), [Delta recording](#e2b-delta-recording) and the [Driver-based recorder](#e2b-driver-based-recording) verified |
 | E3a | [#1058](https://github.com/prisena/prisena/issues/1058) Establish the SDK single-file defaults with CSV | P1 | E1 | Pending |
 | E3b | [#1059](https://github.com/prisena/prisena/issues/1059) Adopt defaults in Avro and ORC, and applicable parts in Parquet and DuckDB | P1 | E3a | Pending |
 | E2c | [#1060](https://github.com/prisena/prisena/issues/1060) Add `bun run plugin:new` | P1 | E2a, E2b, E3a | Pending |
@@ -700,6 +700,41 @@ recording passed the WebView Query decoder and 2,543 Bun tests.
 After integrating #1129, `8bfd11417` passed the ordinary recorder, Query
 decoder, 16 focused Delta/Parquet conformance tests and strict Clippy.
 The frontend build passed the recording exclusion check.
+
+## E2b Driver-based recording
+
+The ignored recorder selects the generated custom entry or the Driver
+default. Explicit platform declines skip that custom recording. Parquet's
+failed Open invocation still runs alone. The Driver default stages the
+primary fixture, uses its real Open and recorded Operations, and uses
+the primary Query case's count SQL. The same Open owns every recorded
+reply. [PR #1132](https://github.com/prisena/prisena/pull/1132)
+
+At `411d16f3c`, CSV, Paimon, Iceberg and DuckDB recorded through
+their custom entries in one selection. In a disposable export of that
+source, the four `recording.rs` entries and their declarations in
+`host_tests/mod.rs` were removed. After `bun run format-plugins:write`,
+the ordinary recorder ran using the original Drivers:
+
+```sh
+cargo test --locked -p prisena-default-worker --lib --no-default-features \
+  --features plugin-csv,plugin-paimon,plugin-iceberg,plugin-duckdb,query,test-support \
+  host_query_tests::record_browser_mock_payloads -- --ignored --exact
+```
+
+Four Browser Mock picker tests opened the fresh recordings. CSV replayed
+Schema, Rows and a count of two. Paimon replayed Rows and a count of four.
+DuckDB replayed its schema-qualified JOIN count of three, with the quoted
+Unicode names. Iceberg replayed its primary metadata with the companion
+Rows and Query scoped to conformance. A separate CSV selection with
+`plugin-csv,test-support` recorded Open and Rows with a null Query entry.
+
+At `411d16f3c`, all 39 Worker test and strict Clippy selections passed
+with 6,023 test passes across 72 processes. The integrated source
+`bf08849c4` also ran the Driver-only CSV recorder and Browser Mock
+picker, 17 regular CSV/Paimon conformance tests and strict Clippy.
+All 2,543 Bun tests passed, and the frontend build confirmed that
+`dist/` contains no Browser Mock recording.
 
 ## O2 Query Failure Origin verification
 
