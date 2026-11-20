@@ -1,5 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
+import {
+  closeSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, rmdirSync, writeFileSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 import {
@@ -246,8 +248,13 @@ export function createPlugin(repository: string, options: ScaffoldOptions) {
       created.push(fixture);
       writeFileSync(join(fixture, marker), scaffold.sample, { flag: "wx" });
     } else {
-      writeFileSync(fixture, scaffold.sample, { flag: "wx" });
+      const sample = openSync(fixture, "wx");
       created.push(fixture);
+      try {
+        writeFileSync(sample, scaffold.sample);
+      } finally {
+        closeSync(sample);
+      }
     }
     const outputs = renderOutputs(root);
     for (const output of outputs) {
@@ -260,20 +267,33 @@ export function createPlugin(repository: string, options: ScaffoldOptions) {
     resolveLockfile(root);
     return scaffold;
   } catch (error) {
-    for (const { path, before, after } of snapshots.reverse()) {
-      if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()
-        || readFileSync(path, "utf8") !== after) continue;
-      if (before === null) rmSync(path);
-      else writeFileSync(path, before);
-    }
-    for (const path of created.reverse()) rmSync(path, { recursive: true, force: true });
-    // Cargo owns lockfile updates and its own locking, including recovery.
-    if (readOutput(lockfile)?.includes(`name = "${nativePackage(options.id)}"`)) {
+    const errors: unknown[] = [error];
+    const recover = (action: () => void) => {
       try {
-        resolveLockfile(root);
-      } catch (recovery) {
-        throw new AggregateError([error, recovery], `Scaffold failed and Cargo.lock recovery also failed: ${String(recovery)}`);
+        action();
+      } catch (failure) {
+        errors.push(failure);
       }
+    };
+    for (const { path, before, after } of snapshots.reverse()) {
+      recover(() => {
+        if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()
+          || readFileSync(path, "utf8") !== after) return;
+        if (before === null) rmSync(path);
+        else writeFileSync(path, before);
+      });
+    }
+    for (const path of created.reverse()) {
+      recover(() => rmSync(path, { recursive: true, force: true }));
+    }
+    // Cargo owns lockfile updates and its own locking, including recovery.
+    recover(() => {
+      if (readOutput(lockfile)?.includes(`name = "${nativePackage(options.id)}"`)) {
+        resolveLockfile(root);
+      }
+    });
+    if (errors.length > 1) {
+      throw new AggregateError(errors, errors.map(String).join("\n"));
     }
     throw error;
   } finally {
