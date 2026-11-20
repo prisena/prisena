@@ -1,0 +1,16 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "properties": {
+    "checkId": {
+      "pattern": "^(?!.*\\.\\.)[a-z][a-z0-9._-]{0,95}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "checkId"
+  ],
+  "title": "HdfsCheckCancelRequest",
+  "type": "object",
+  "x-prisena-direction": "input"
+}

@@ -79,6 +79,15 @@ pub enum EntryKind {
 pub struct EntryObservation {
     pub name: OsString,
     pub kind: EntryKind,
+    pub hdfs: Option<HdfsEntryFacts>,
+}
+
+/// Non-secret metadata and identity returned by a HDFS NameNode.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HdfsEntryFacts {
+    pub file_id: Option<u64>,
+    pub length: u64,
+    pub modified_ms: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -122,6 +131,7 @@ impl ListContinuation {
 pub struct DirectoryBatch {
     pub entries: Vec<EntryObservation>,
     pub continuation: Option<ListContinuation>,
+    pub inspected_entries: u32,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -219,6 +229,7 @@ impl RevisionWitness {
 pub struct EntryStat {
     pub kind: EntryKind,
     pub witness: Option<RevisionWitness>,
+    pub hdfs: Option<HdfsEntryFacts>,
 }
 
 #[derive(Clone, Debug)]
@@ -321,9 +332,10 @@ pub enum StorageFailure {
     Revoked,
     TrustChanged,
     NotFound,
+    NotDirectory,
     CredentialExpired,
     UnsupportedSource(UnsupportedSource),
-    ProtectionInsufficient(NegotiatedProtection),
+    ProtectionInsufficient(Option<NegotiatedProtection>),
     UnsupportedConfiguration,
     UnsupportedDataProtection,
     Throttled,
@@ -377,6 +389,11 @@ pub trait Backend: Send + Sync + 'static {
     fn list(&self, request: ListRequest, io: IoContext) -> BackendFuture<'_, DirectoryBatch>;
     fn stat(&self, request: StatRequest, io: IoContext) -> BackendFuture<'_, EntryStat>;
     fn read_range(&self, request: ReadRangeRequest, io: IoContext) -> BackendFuture<'_, Box<[u8]>>;
+
+    /// Perform an explicit Connection Check on its provisional instance.
+    fn check(&self, _io: IoContext) -> BackendFuture<'_, NegotiatedProtection> {
+        Box::pin(async { Err(StorageFailure::UnsupportedConfiguration) })
+    }
 
     /// Drop reusable credentials and idle connections. Stateful backends
     /// must implement this idempotent, synchronous state change without

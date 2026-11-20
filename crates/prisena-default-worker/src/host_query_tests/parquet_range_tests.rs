@@ -36,6 +36,7 @@ impl Backend for MemoryBackend {
             Ok(EntryStat {
                 kind: EntryKind::File,
                 witness: Some(self.0.witness.clone()),
+                hdfs: None,
             })
         })
     }

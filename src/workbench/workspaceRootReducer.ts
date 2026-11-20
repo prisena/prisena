@@ -45,9 +45,16 @@ export function synchronizeNativeWorkspaceRoot(
     return current === null ? state : { ...state, workspaceRoot: null };
   }
   if (current?.root.rootId === root.rootId) {
+    const before = current.root.remote;
+    const after = root.remote;
     if (current.root.kind === root.kind
       && current.root.displayName === root.displayName
-      && current.root.displayPath === root.displayPath) return state;
+      && current.root.displayPath === root.displayPath
+      && before?.connectionRevision === after?.connectionRevision
+      && before?.connectionName === after?.connectionName
+      && before?.mountId === after?.mountId
+      && before?.fileOpen.kind === after?.fileOpen.kind
+      && before?.transport === after?.transport) return state;
     return {
       ...state,
       workspaceRoot: { ...current, root: { ...root } },

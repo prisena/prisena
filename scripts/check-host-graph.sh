@@ -18,6 +18,7 @@ engines='^(datafusion|datafusion[-_].*|arrow|arrow[-_].*|parquet)$'
 # The HDFS contract leaf only decodes saved settings on main.
 host_packages='prisena|prisena-core|prisena-model|prisena-hdfs-contract|prisena-format-plugin-contract|prisena-format-plugin-host|prisena-storage-access|prisena-worker-diagnostics'
 schema_packages="$host_packages|prisena-schemas|prisena-plugin-[a-z0-9-]+-wire"
+hdfs_packages='prisena-hdfs-contract|prisena-hdfs-file-observation|prisena-hdfs-nn|prisena-hdfs-dn'
 targets=(aarch64-apple-darwin x86_64-apple-darwin)
 
 violations=0
@@ -54,12 +55,14 @@ check_graph() {
   done
 }
 check_graph prisena-core "" "$host_packages"
+check_graph prisena-core hdfs "$host_packages|$hdfs_packages"
 check_graph prisena "" "$host_packages"
 check_graph prisena tauri/custom-protocol "$host_packages"
+check_graph prisena remote-sources,tauri/custom-protocol "$host_packages|$hdfs_packages"
 check_graph prisena-schemas "" "$schema_packages"
 check_graph prisena-storage-access "" "prisena-storage-access"
 check_graph prisena-storage-access loopback "prisena-storage-access"
-check_graph prisena-storage-access hdfs "prisena-storage-access|prisena-hdfs-contract|prisena-hdfs-file-observation|prisena-hdfs-nn|prisena-hdfs-dn"
+check_graph prisena-storage-access hdfs "prisena-storage-access|$hdfs_packages"
 if ((violations > 0)); then
   printf '%s\n' "engine-free dependency graphs contain $violations forbidden implementation edge(s)" >&2
   exit 1

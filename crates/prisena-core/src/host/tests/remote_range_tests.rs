@@ -422,14 +422,14 @@ fn host_only_range_failures_take_priority_over_the_worker_snapshot() {
             "erasure-coded",
         ),
         (
-            StorageFailure::ProtectionInsufficient(NegotiatedProtection {
+            StorageFailure::ProtectionInsufficient(Some(NegotiatedProtection {
                 authentication: AuthenticationMethod::Simple,
                 service_principal: None,
                 ticket_encryption_type: None,
                 name_node: Protection::None,
                 data_node: Some(Protection::None),
                 data_node_cipher: None,
-            }),
+            })),
             "sourceProtectionInsufficient",
             "protection",
         ),

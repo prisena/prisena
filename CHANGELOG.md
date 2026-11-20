@@ -12,6 +12,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Restore directory browsing and Connection and Mounted Root Checks for SIMPLE
+  HDFS in the remote development build. Show observed protection and mark
+  unencrypted links.
+
 - Move Iceberg's selected-metadata Browser Mock recorder into its own Host
   tests.
 

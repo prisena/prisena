@@ -9,8 +9,8 @@ if (command !== "build" && command !== "dev") {
 }
 const config = process.env.PRISENA_BUILD_CONFIG ?? "build-configs/default.json";
 const selection = parseBuildSelection(JSON.parse(readFileSync(config, "utf8")), loadManifests(process.cwd()));
-const features = selection.remoteSources && selection.plugins.includes("parquet")
-  ? ["--features", "development-loopback"]
+const features = selection.remoteSources
+  ? ["--features", selection.plugins.includes("parquet") ? "remote-sources,development-loopback" : "remote-sources"]
   : [];
 const result = Bun.spawnSync(["bun", "run", "--bun", "tauri", command, ...features, ...args], {
   stdin: "inherit",

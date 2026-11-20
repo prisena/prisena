@@ -27,6 +27,11 @@ fn main() {
         == Some(true);
     println!("cargo:rustc-check-cfg=cfg(prisena_remote_sources)");
     if remote_sources {
+        #[cfg(not(feature = "remote-sources"))]
+        panic!(
+            "Build this selection with bun run dev or bun run app:build so the Host enables remote-sources"
+        );
+        #[cfg(feature = "remote-sources")]
         println!("cargo:rustc-cfg=prisena_remote_sources");
     }
     let loopback = remote_sources

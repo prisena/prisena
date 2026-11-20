@@ -79,12 +79,16 @@ pub(crate) async fn import_connection_settings<R: Runtime>(
         return Ok(PortableSettingsTransferResponse::Canceled);
     };
     let startup = state.startup.clone();
+    let effects = host.inner().clone();
     let response = tauri::async_runtime::spawn_blocking(move || {
         let bytes = read_portable_settings_file(&path)?;
         let mut startup = startup.blocking_lock();
         let settings = ready_settings(&mut startup)?;
-        import_portable_settings(settings, expected_document_revision, &bytes)
-            .map_err(mutation_error)
+        let previous = settings.snapshot().clone();
+        let outcome = import_portable_settings(settings, expected_document_revision, &bytes)
+            .map_err(mutation_error)?;
+        effects.reconcile_hdfs_settings(&previous, settings.snapshot());
+        Ok::<_, String>(outcome)
     })
     .await
     .map_err(|_| "portableSettingsReadFailed".to_owned())??;

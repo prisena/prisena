@@ -155,6 +155,8 @@
 .connections-sidebar__definition > div + div { border-top: 1px solid var(--border-subtle); }
 .connections-sidebar__definition dt { color: var(--text-faint); font-size: 11px; }
 .connections-sidebar__definition dd { min-width: 0; margin: 0; overflow-wrap: break-word; word-break: normal; color: var(--text-secondary); font: 11px/1.4 var(--font-mono); }
+.connections-sidebar__notice > .connections-sidebar__definition { background: var(--surface-raised); }
+.connections-sidebar__notice > .connections-sidebar__definition dt { color: var(--text-secondary); }
 /* Ordinary words wrap only at spaces; only long machine strings (a
  * fingerprint, an endpoint, a path) may break anywhere (WP11b review F13). */
 .connections-sidebar__long-value { overflow-wrap: anywhere; }

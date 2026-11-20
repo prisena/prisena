@@ -9,6 +9,7 @@ import { connectionsReducer, initialConnectionsState, type ConnectionsRoute } fr
 export function useConnectionsRegistry(visible: boolean) {
   const [state, dispatch] = useReducer(connectionsReducer, initialConnectionsState);
   const [transferResult, setTransferResult] = useState<PortableSettingsTransferResponse | null>(null);
+  const [announcedRevision, setAnnouncedRevision] = useState(-1);
   const refreshSequence = useRef(0);
   const latestRevision = useRef(-1);
   const writing = useRef(false);
@@ -31,19 +32,19 @@ export function useConnectionsRegistry(visible: boolean) {
   }, []);
 
   useEffect(() => {
-    if (!visible) return;
     let active = true;
     let unlisten: (() => void) | undefined;
     void connectConnectionRegistryChanges((revision) => {
       if (!active || revision <= latestRevision.current) return;
       latestRevision.current = revision;
-      void refresh();
+      setAnnouncedRevision(revision);
+      if (visible) void refresh();
     }).then((dispose) => {
       if (active) {
         unlisten = dispose;
-        void refresh();
+        if (visible) void refresh();
       } else dispose();
-    }).catch(() => { if (active) void refresh(); });
+    }).catch(() => { if (active && visible) void refresh(); });
     return () => {
       active = false;
       ++refreshSequence.current;
@@ -112,7 +113,8 @@ export function useConnectionsRegistry(visible: boolean) {
   }
 
   const registry = state.runtime?.kind === "ready" ? state.runtime.registry : null;
-  return { state, registry, go, refresh, submit, recover, transferSettings, transferResult };
+  const latestDocumentRevision = Math.max(announcedRevision, registry?.documentRevision ?? -1);
+  return { state, registry, latestDocumentRevision, go, refresh, submit, recover, transferSettings, transferResult };
 }
 
 function mutationFailure(code: string): MessageKey {

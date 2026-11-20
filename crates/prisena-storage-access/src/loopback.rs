@@ -88,7 +88,11 @@ impl Backend for LoopbackBackend {
                 StatKind::FileWitness if kind == EntryKind::File => Some(witness(&metadata)),
                 StatKind::FileWitness => return Err(StorageFailure::PermissionDenied),
             };
-            Ok(EntryStat { kind, witness })
+            Ok(EntryStat {
+                kind,
+                witness,
+                hdfs: None,
+            })
         })
     }
 
@@ -203,10 +207,12 @@ fn list(
         entries.push(EntryObservation {
             name: std::ffi::OsStr::from_bytes(name).to_owned(),
             kind,
+            hdfs: None,
         });
         position += 1;
     }
     Ok(DirectoryBatch {
+        inspected_entries: entries.len() as u32,
         entries,
         continuation,
     })

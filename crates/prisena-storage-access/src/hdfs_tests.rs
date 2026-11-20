@@ -896,11 +896,182 @@ async fn the_range_scheduler_reserves_hdfs_transfer_headroom_with_each_output() 
 fn protection_configuration_and_server_advertisement_have_distinct_refusals() {
     assert_eq!(
         storage_failure(Failure::ProtectionInsufficient),
-        StorageFailure::UnsupportedConfiguration,
+        StorageFailure::ProtectionInsufficient(None),
     );
     assert_eq!(
         storage_failure(Failure::UnsupportedDataProtection),
         StorageFailure::UnsupportedDataProtection,
     );
     assert_eq!(storage_failure(Failure::Protocol), StorageFailure::Protocol);
+}
+
+#[tokio::test]
+async fn only_a_successful_check_replaces_the_active_session() {
+    let nn = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = nn.local_addr().unwrap().port();
+    let normal = configuration("127.0.0.1", port, "reader");
+    let privacy = HdfsConnectionConfigV2::new(
+        HdfsAuthenticationInputV2::Simple {
+            user_name: "reader",
+        },
+        &[NameNodeInputV2 {
+            endpoint: EndpointInput {
+                host: "127.0.0.1",
+                port,
+            },
+            service_principal: None,
+        }],
+        MinimumProtectionV2::PrivacyRequired,
+        DataNodeAddressModeV2::Ip,
+        None,
+        &[],
+    )
+    .unwrap();
+    let (cancel_ready, cancel_wait) = tokio::sync::oneshot::channel();
+    let server = tokio::spawn(async move {
+        let path = Some("/warehouse/events.parquet");
+        let info = message(|out| blob(out, 1, &status("", 2, 512, 23_456, None)));
+        let defaults = server_defaults();
+        let (mut active, _) = nn.accept().await.unwrap();
+        let original = setup(&mut active).await;
+        exchange(&mut active, &original, 1, "getFileInfo", path, None, &info).await;
+
+        let (mut invalid, _) = nn.accept().await.unwrap();
+        let key = setup(&mut invalid).await;
+        assert_ne!(key, original);
+        exchange(&mut invalid, &key, 1, "getServerDefaults", None, None, &[0]).await;
+        assert_eq!(invalid.read(&mut [0]).await.unwrap(), 0);
+        exchange(&mut active, &original, 2, "getFileInfo", path, None, &info).await;
+
+        let (mut abandoned, _) = nn.accept().await.unwrap();
+        setup(&mut abandoned).await;
+        rpc_frame(&mut abandoned).await;
+        cancel_ready.send(()).unwrap();
+        assert_eq!(abandoned.read(&mut [0]).await.unwrap(), 0);
+        exchange(&mut active, &original, 3, "getFileInfo", path, None, &info).await;
+
+        let (mut rejected, _) = nn.accept().await.unwrap();
+        let key = setup(&mut rejected).await;
+        exchange(
+            &mut rejected,
+            &key,
+            1,
+            "getServerDefaults",
+            None,
+            None,
+            &defaults,
+        )
+        .await;
+        assert_eq!(rejected.read(&mut [0]).await.unwrap(), 0);
+        exchange(&mut active, &original, 4, "getFileInfo", path, None, &info).await;
+
+        let (mut promoted, _) = nn.accept().await.unwrap();
+        let new = setup(&mut promoted).await;
+        exchange(
+            &mut promoted,
+            &new,
+            1,
+            "getServerDefaults",
+            None,
+            None,
+            &defaults,
+        )
+        .await;
+        exchange(&mut active, &original, 5, "getFileInfo", path, None, &info).await;
+        exchange(&mut active, &original, 6, "getFileInfo", path, None, &info).await;
+        assert_eq!(active.read(&mut [0]).await.unwrap(), 0);
+        exchange(&mut promoted, &new, 2, "getFileInfo", path, None, &info).await;
+    });
+
+    let storage = Arc::new(StorageAccess::new().unwrap());
+    let handle = session(&storage, &normal);
+    let key = storage.session_key(handle).unwrap();
+
+    let stat = |scope| StatRequest {
+        scope,
+        locator: locator("warehouse/events.parquet"),
+        kind: StatKind::Entry,
+    };
+    async fn observe_once(
+        storage: &StorageAccess,
+        handle: StorageSessionHandle,
+        request: impl FnOnce(RequestScope) -> StatRequest,
+    ) {
+        let scope = scope(storage, handle, LIST_DIRECTORY_ENVELOPE);
+        storage.stat(request(scope)).await.unwrap();
+        storage.finish_operation(scope.operation);
+    }
+    observe_once(&storage, handle, stat).await;
+
+    let failed = storage
+        .check_candidate(key.clone(), HdfsBackend::for_check(&normal).unwrap())
+        .await
+        .err()
+        .expect("malformed reply must refuse the Check");
+    assert_eq!(failed.reason, StorageFailure::Protocol);
+    assert_eq!(failed.usage.sign_ins, 1);
+    observe_once(&storage, handle, stat).await;
+
+    let dropping = {
+        let storage = Arc::clone(&storage);
+        let key = key.clone();
+        let candidate = HdfsBackend::for_check(&normal).unwrap();
+        tokio::spawn(async move { storage.check_candidate(key, candidate).await })
+    };
+    cancel_wait.await.unwrap();
+    dropping.abort();
+    assert!(dropping.await.err().unwrap().is_cancelled());
+    observe_once(&storage, handle, stat).await;
+
+    let refused = storage
+        .check_candidate(key.clone(), HdfsBackend::for_check(&privacy).unwrap())
+        .await
+        .err()
+        .expect("privacy requirement cannot pass a SIMPLE Check");
+    assert_eq!(
+        refused.reason,
+        StorageFailure::ProtectionInsufficient(Some(simple_protection(false)))
+    );
+    assert_eq!(refused.usage.sign_ins, 1);
+    observe_once(&storage, handle, stat).await;
+
+    let checked = storage
+        .check_candidate(key.clone(), HdfsBackend::for_check(&normal).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(checked.reply().value, simple_protection(false));
+    assert_eq!(checked.reply().usage.sign_ins, 1);
+    assert_eq!(checked.reply().usage.logical_requests, 1);
+    let active = scope(&storage, handle, LIST_DIRECTORY_ENVELOPE);
+    storage.stat(stat(active)).await.unwrap(); // a verified candidate still has no active slot
+    let replacement = checked.promote().unwrap();
+    assert_ne!(replacement, handle);
+    assert_eq!(
+        storage
+            .begin_operation(handle, LIST_DIRECTORY_ENVELOPE, None)
+            .unwrap_err()
+            .reason,
+        StorageFailure::CredentialUnavailable
+    );
+    storage.stat(stat(active)).await.unwrap(); // the admitted old operation still drains
+    storage.finish_operation(active.operation);
+    observe_once(&storage, replacement, stat).await;
+
+    let limited = storage
+        .check_candidate(key.clone(), HdfsBackend::for_check(&normal).unwrap())
+        .await
+        .err()
+        .expect("a fifth Check must hit the Connection cap");
+    assert_eq!(
+        limited.reason,
+        StorageFailure::Limit(LimitAxis::SignInAttempts)
+    );
+    assert_eq!(limited.usage.physical_attempts, 0);
+    assert_eq!(
+        storage
+            .session(key, || HdfsBackend::new(&normal).unwrap())
+            .unwrap(),
+        replacement
+    );
+    server.await.unwrap();
 }

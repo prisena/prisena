@@ -266,9 +266,7 @@ function InspectorWorkbenchLayout({
   const [workbenchViewport, setWorkbenchViewport] = useState(
     DEFAULT_WORKBENCH_VIEWPORT,
   );
-  const explorerPresentation = useWorkspaceExplorerPresentation(
-    workspaceRoot?.rootId ?? null,
-  );
+  const explorerPresentation = useWorkspaceExplorerPresentation(workspaceRoot?.rootId ?? null);
   const activePane = paneMap.get(activePaneId) ?? paneMap.values().next().value
     ?? null;
   const activeSession = activePane?.activeSession ?? null;
@@ -544,7 +542,10 @@ function InspectorWorkbenchLayout({
             content: (
               <>
                 {BUILD_REMOTE_SOURCES && <div className="workbench-primary-activity__content is-connections" hidden={activeActivity !== "connections"}>
-                  <ConnectionsSidebar visible={activeActivity === "connections" && !dockProjection.panelMaximized} />
+                  <ConnectionsSidebar visible={activeActivity === "connections" && !dockProjection.panelMaximized}
+                    openingRoot={rootSelectionInFlight} openMountedRoot={async (mountId, revision) => {
+                      if (await workspaceActions.openMountedWorkspaceRoot?.(mountId, revision)) selectActivity("explorer");
+                    }} />
                 </div>}
                 {BUILD_GENERATOR && <div className="workbench-primary-activity__content" hidden={activeActivity !== "generator"}>
                   <GeneratorSidebar

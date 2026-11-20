@@ -119,6 +119,7 @@ enum Budget {
     Host {
         deadline: Instant,
         budget: Box<dyn ProtocolBudget>,
+        maximum_attempts: u32,
     },
 }
 
@@ -145,12 +146,14 @@ impl Operation {
         scope: OperationScope,
         deadline: Instant,
         budget: impl ProtocolBudget + 'static,
+        maximum_attempts: u32,
     ) -> Self {
         Self::with_budget(
             scope,
             Budget::Host {
                 deadline,
                 budget: Box::new(budget),
+                maximum_attempts: maximum_attempts.min(MAX_REQUEST_ATTEMPTS),
             },
             Cancellation::default(),
         )
@@ -340,13 +343,23 @@ impl Operation {
         Ok(())
     }
 
+    pub(crate) fn remaining_request_attempts(&self) -> u32 {
+        let maximum = match self.budget {
+            Budget::Standalone(_) => MAX_REQUEST_ATTEMPTS,
+            Budget::Host {
+                maximum_attempts, ..
+            } => maximum_attempts,
+        };
+        maximum.saturating_sub(self.request_attempts)
+    }
+
     fn check_attempt(&self) -> Result<()> {
         self.checkpoint_request()?;
         if self.request_deadline.is_none() {
             return Err(Failure::InvalidRequest);
         }
         if matches!(&self.budget, Budget::Standalone(limits) if self.usage.physical_attempts >= limits.physical_attempts)
-            || self.request_attempts >= MAX_REQUEST_ATTEMPTS
+            || self.remaining_request_attempts() == 0
         {
             return Err(Failure::Limit(LimitReason::PhysicalAttempts));
         }

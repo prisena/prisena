@@ -175,6 +175,7 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
 
   const {
     pickWorkspaceRoot,
+    openMountedWorkspaceRoot,
     cancelCurrentOpenAttempt,
     removeWorkspaceRoot,
     activateBrowserSelection,
@@ -421,6 +422,7 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     openGeneratedTarget,
     openGenerationTab: showGenerationTab,
     pickWorkspaceRoot,
+    openMountedWorkspaceRoot,
     activateBrowserSelection,
     removeWorkspaceRoot,
     cancelOpenAttempt: cancelCurrentOpenAttempt,
@@ -492,6 +494,7 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     openFile,
     openGeneratedTarget,
     openLatestRevision,
+    openMountedWorkspaceRoot,
     pickWorkspaceRoot,
     removeWorkspaceRoot,
     reopenLostSession,

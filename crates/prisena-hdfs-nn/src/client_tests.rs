@@ -177,6 +177,20 @@ fn response_body(value: &[u8]) -> Vec<u8> {
     body.finish()
 }
 
+#[test]
+fn a_stock_file_listing_sentinel_retires_the_directory_for_every_file_kind() {
+    for flags in [0, 2, 4] {
+        let mut listing = Builder::new();
+        listing.bytes(1, &status("", 2, 512, flags, None)).unwrap();
+        listing.uint(2, 0).unwrap();
+        let body = response_body(&listing.finish());
+        assert_eq!(
+            metadata::directory_listing(&body, "", 5).unwrap_err(),
+            Failure::NotDirectory
+        );
+    }
+}
+
 #[tokio::test]
 async fn simple_listing_stat_and_defaults_use_stock_context_and_charge_actual_bytes() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
