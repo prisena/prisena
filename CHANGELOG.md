@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Run deterministic fixture mutations through each standalone format's
+  compiled Open and Session operations.
+
 - Check held table member revisions and Document Rows window boundaries
   through the shared Host conformance harness.
 

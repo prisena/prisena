@@ -151,6 +151,12 @@ Supply it with `with_expected_rows` when the case uses a companion with a
 different population. Use `with_end_row_total` when reaching the end of
 that fixture yields an exact total.
 
+File fixtures automatically run the shared seeded mutation check. Each
+accepted mutated Open exercises its Session operations. The runner
+resolves dependent requests on the original fixture and replays them on
+the mutant. Use `PRISENA_MUTATION_TRACE=1` when investigating a failed seed
+and `PRISENA_MUTATION_CASES` to change the default 256 seeds per fixture.
+
 For example, add this case to CSV's `native/host_tests/document.rs`.
 
 ```rust
