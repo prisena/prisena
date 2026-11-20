@@ -440,7 +440,8 @@ For a checked reader such as Avro, `read_checked_window` streams the bounded
 prefix into the existing Rows encoder. It rechecks the Job's read admission
 before each batch and checks the descriptor and admission when a decoder
 fails. The adapter admits completion and checks the final Revision after
-encoding.
+encoding. ORC supplies its already checked batches to `batch_window` and
+admits each bounded index source range through the LiveRead scope.
 
 `LocalQueryScope` uses the same Session binding and the actual Query's read
 gate. It assembles the table with the format's Revision identifiers and
@@ -451,6 +452,9 @@ join a blocking `SourceDrain` before admitting completion and checking the
 Revision. On a failed scan the guard can return an observed source failure.
 Checked readers can prepare retained schema facts before read admission and
 attach their recorded failure after Revision and admission failures.
+The shared `LocalQueryGuard` also accepts a local source's final read fence
+and failure attribution. ORC uses that seam to keep its first recorded
+source refusal and its existing per-delivery admission.
 The executor maps engine failures at the engine call site. Funded table
 adapters use their own source, read and retained-value ownership.
 

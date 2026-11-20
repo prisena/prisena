@@ -4,16 +4,20 @@ use std::io::{self, Read};
 use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
-use datafusion::arrow::datatypes::{Schema, SchemaRef};
+use datafusion::arrow::error::ArrowError;
 use datafusion::error::{DataFusionError, Result as QueryResult};
 use prisena_format_plugin_contract::{OperationDiagnosticV1, OperationFailureStage};
 use prisena_format_worker_runtime::{AdapterFailure, JobExecutionContext};
 use prisena_model::document::MAX_ROWS_COLUMNS;
 use prisena_orc::{OrcChunkReader, OrcReadBinding, OrcReaderCheckpoint};
-use prisena_plugin_sdk::adapter::{GuardFuture, QueryTable, QueryTableGuard};
-use prisena_plugin_sdk::blocking_source::{BlockingBatches, SourceDrain, blocking_source_table};
-use prisena_plugin_sdk::document_support::{RowsWindow, encode_rows_frame_from_iter};
+use prisena_plugin_sdk::adapter::QueryTable;
+use prisena_plugin_sdk::blocking_source::{BlockingBatches, blocking_source_table};
+use prisena_plugin_sdk::document_support::{
+    RowsWindow, encode_rows_frame_from_iter, rows_schema_prefix,
+};
+use prisena_plugin_sdk::local_query::{LocalQueryGuard, LocalQuerySource};
 use prisena_plugin_sdk::local_source::LocalSource;
+use prisena_plugin_sdk::operation_scope::batch_window;
 
 const SOURCE_QUANTUM: usize = 64 * 1024;
 type Gate = Arc<dyn Fn() -> Result<(), AdapterFailure> + Send + Sync>;
@@ -71,6 +75,17 @@ impl Source {
         self.remember((self.gate.attempt)().and_then(|()| self.local.ensure_unchanged()))
     }
 
+    fn explain(&self, fallback: AdapterFailure) -> AdapterFailure {
+        self.source_failure().unwrap_or(fallback)
+    }
+
+    fn checkpoint(&self) -> OrcReaderCheckpoint {
+        let source = self.clone();
+        Arc::new(move || source.record((source.gate.live)()))
+    }
+}
+
+impl LocalQuerySource for Source {
     fn finish(&self) -> Result<(), AdapterFailure> {
         self.remember((self.gate.complete)().and_then(|()| self.local.ensure_unchanged()))
     }
@@ -81,15 +96,6 @@ impl Source {
             .ok()
             .and_then(|failure| failure.clone())
             .or_else(|| self.local.ensure_unchanged().err())
-    }
-
-    fn explain(&self, fallback: AdapterFailure) -> AdapterFailure {
-        self.source_failure().unwrap_or(fallback)
-    }
-
-    fn checkpoint(&self) -> OrcReaderCheckpoint {
-        let source = self.clone();
-        Arc::new(move || source.record((source.gate.live)()))
     }
 }
 
@@ -158,20 +164,7 @@ pub(super) fn failure(code: &str, message: &str) -> AdapterFailure {
     ))
 }
 
-fn window_schema(schema: &SchemaRef) -> (SchemaRef, Vec<usize>) {
-    let columns = (0..schema.fields().len().min(MAX_ROWS_COLUMNS)).collect::<Vec<_>>();
-    (
-        Arc::new(Schema::new(
-            columns
-                .iter()
-                .map(|&column| schema.field(column).clone())
-                .collect::<Vec<_>>(),
-        )),
-        columns,
-    )
-}
-
-pub(super) fn preview(
+pub(super) fn preview_rows(
     source: &Source,
     binding: &OrcReadBinding,
     total: u64,
@@ -179,46 +172,32 @@ pub(super) fn preview(
     limit: u64,
     payload_bytes: u64,
 ) -> Result<Vec<u8>, AdapterFailure> {
-    source.begin()?;
     let schema = binding.schema();
-    let (window_schema, projection) = window_schema(&schema);
+    let (window_schema, projection) = rows_schema_prefix(&schema);
     let offset = requested_offset.min(total);
-    let mut skip = offset;
-    let mut remaining = limit.min(total - offset);
     let mut reader = binding
         .reader(source.clone(), 100, source.checkpoint())
         .map_err(|message| source.explain(failure("previewFailed", &message)))?;
     let batches = std::iter::from_fn(|| {
-        while remaining != 0 {
-            let batch = match reader.next() {
-                Some(Ok(batch)) => batch,
-                Some(Err(error)) => {
-                    return Some(Err(
-                        source.explain(failure("previewFailed", &error.to_string()))
-                    ));
-                }
-                None => {
-                    return Some(Err(failure(
-                        "previewFailed",
-                        "The ORC row reader ended before its admitted row window",
-                    )));
-                }
-            };
-            let rows = batch.num_rows() as u64;
-            if skip >= rows {
-                skip -= rows;
-                continue;
+        Some(match reader.next() {
+            Some(Ok(batch)) => Ok(batch),
+            Some(Err(error)) => Err(source.explain(failure("previewFailed", &error.to_string()))),
+            None => Err(failure(
+                "previewFailed",
+                "The ORC row reader ended before its admitted row window",
+            )),
+        })
+    });
+    let batches = batch_window(batches, offset, limit.min(total - offset)).map(|batch| {
+        batch?.project(&projection).map_err(|cause| {
+            let failure = AdapterFailure::new("privateResult", "orc-preview-columns");
+            match cause {
+                ArrowError::SchemaError(_) => failure.with_static_developer_detail(
+                    "A decoded batch did not contain the admitted Preview columns",
+                ),
+                _ => failure,
             }
-            let take = (rows - skip).min(remaining);
-            let batch = batch
-                .slice(skip as usize, take as usize)
-                .project(&projection)
-                .map_err(|_| AdapterFailure::new("privateResult", "orc-preview-columns"));
-            remaining -= take;
-            skip = 0;
-            return Some(batch);
-        }
-        None
+        })
     });
     let warnings = if schema.fields().len() > MAX_ROWS_COLUMNS {
         vec![format!(
@@ -228,25 +207,18 @@ pub(super) fn preview(
     } else {
         Vec::new()
     };
-    let private_result = encode_rows_frame_from_iter(
+    encode_rows_frame_from_iter(
         window_schema,
         batches,
-        RowsWindow {
+        RowsWindow::whole_source(
             offset,
             limit,
-            total: Some(total),
-            scope: &[],
-            unavailable: None,
-            total_columns: schema.fields().len() as u64,
-            annotations: &[],
-            notes: &[],
-            warnings: &warnings,
-        },
+            total,
+            schema.fields().len() as u64,
+            &warnings,
+        ),
         payload_bytes,
-    )?;
-    drop(reader);
-    source.finish()?;
-    Ok(private_result)
+    )
 }
 
 pub(super) fn table(
@@ -288,41 +260,17 @@ pub(super) fn table(
         source_revision: source.local.source_revision(),
         revision_id,
         binding_profile_id: "binding.orc.v1",
-        guard: Arc::new(RevisionGuard {
-            source,
-            drain: scoped.drain,
-        }),
+        guard: Arc::new(LocalQueryGuard::new(source).with_drain(scoped.drain, drain_failure)),
     })
 }
 
-struct RevisionGuard {
-    source: Source,
-    drain: SourceDrain,
-}
-
-impl QueryTableGuard for RevisionGuard {
-    fn request_stop(&self) {
-        // Stop always closes/wakes. A poisoned drain is reported by the
-        // awaited final validation; error/cancel still joins the runtime.
-        let _ = self.drain.request_close();
-    }
-
-    fn validate_after_execution(&self) -> GuardFuture<'_> {
-        Box::pin(async move {
-            self.drain
-                .close_and_wait()
-                .await
-                .map_err(|_| AdapterFailure::new("sourceDrainFailed", "orc-query"))?;
-            self.source.finish()
-        })
-    }
-
-    fn source_failure(&self) -> Option<AdapterFailure> {
-        self.source.source_failure()
-    }
-
-    fn developer_detail_storage(&self) -> prisena_format_worker_runtime::DeveloperDetailStorage {
-        prisena_format_worker_runtime::DeveloperDetailStorage::Owned
+fn drain_failure(cause: DataFusionError) -> AdapterFailure {
+    let failure = AdapterFailure::new("sourceDrainFailed", "orc-query");
+    match cause {
+        DataFusionError::Internal(_) => {
+            failure.with_static_developer_detail("Source producer registration is unavailable")
+        }
+        _ => failure,
     }
 }
 
@@ -342,6 +290,20 @@ mod tests {
     use prisena_orc::OrcOpenBudget;
     use prisena_plugin_sdk::document_support::decode_rows_request;
     use prisena_plugin_sdk::tabular_frame::decode_frame;
+
+    fn preview(
+        source: &Source,
+        binding: &OrcReadBinding,
+        total: u64,
+        offset: u64,
+        limit: u64,
+        payload_bytes: u64,
+    ) -> Result<Vec<u8>, AdapterFailure> {
+        source.begin()?;
+        let bytes = preview_rows(source, binding, total, offset, limit, payload_bytes)?;
+        source.finish()?;
+        Ok(bytes)
+    }
 
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     struct Fixture {

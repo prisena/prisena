@@ -360,6 +360,29 @@ The ORC failure test also passed on the same paired build. On 2026-11-17
 the 15 Avro adapter tests, 57 Avro-selected Worker unit tests, strict
 Clippy and the Arrow Avro source inventory check passed.
 
+## ORC SDK defaults
+
+ORC binds the local source and its owning Session through the SDK and uses
+the common retention estimate, result constructors and generated release.
+Open reports its measured capture through the Open scope and supplies the
+existing checked capture, policy and format-specific refusals.
+
+Preview admits the read in `LiveReadScope` and streams the shared batch
+window into the bounded encoder. The checked ORC reader keeps its per-source
+and per-delivery gates. Early EOF within the admitted window still fails.
+Preview checks completion and the final Revision after the reader drops.
+Stream detail uses the scope's range read between its existing bounded
+component checks, and Stream Bytes preserves its own read checkpoints.
+
+The shared local Query guard drains the actual blocking producers before
+calling ORC's final read fence. ORC retains the original source checks and
+its first recorded source refusal, ahead of a later observed Revision failure.
+
+Measured across handwritten production code in `lib.rs`, `rows.rs`,
+`document.rs` and `stream_detail.rs`, the adapter goes from 2,770 physical
+lines to 2,675. Direct `JobExecutionContext` calls go from 20 to 9 including
+clones, and from 18 to 6 without clones.
+
 ## Avro SDK defaults
 
 [PR #1136](https://github.com/prisena/prisena/pull/1136) uses the SDK's

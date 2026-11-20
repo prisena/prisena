@@ -25,7 +25,7 @@ use crate::session_store::SessionStore;
 /// An ordinary Query that has bound its Session's descriptor and passed read
 /// admission for its actual Job.
 pub struct LocalQueryScope {
-    guard: LocalQueryGuard,
+    guard: LocalQueryGuard<LocalFileFence>,
 }
 
 impl LocalQueryScope {
@@ -61,12 +61,11 @@ impl LocalQueryScope {
             |session, source| {
                 let prepared = prepare(session)?;
                 request.context.authorize_read_attempt()?;
-                let guard = LocalQueryGuard {
+                let guard = LocalQueryGuard::new(LocalFileFence {
                     source: source.clone(),
                     context: request.context,
-                    drain: None,
                     checked_reader_failure: None,
-                };
+                });
                 Ok((prepared, guard))
             },
         )?;
@@ -75,7 +74,7 @@ impl LocalQueryScope {
 
     /// Clone the already admitted Job context for a format's checked decoder.
     pub fn reader_context(&self) -> JobExecutionContext {
-        self.guard.context.clone()
+        self.guard.fence.context.clone()
     }
 
     /// Finish only after a blocking reader's source-owning producers drop.
@@ -85,7 +84,7 @@ impl LocalQueryScope {
         drain: SourceDrain,
         failure: fn(DataFusionError) -> AdapterFailure,
     ) -> Self {
-        self.guard.drain = Some((drain, failure));
+        self.guard = self.guard.with_drain(drain, failure);
         self
     }
 
@@ -95,7 +94,7 @@ impl LocalQueryScope {
         mut self,
         failure: impl Fn() -> Option<AdapterFailure> + Send + Sync + 'static,
     ) -> Self {
-        self.guard.checked_reader_failure = Some(Box::new(failure));
+        self.guard.fence.checked_reader_failure = Some(Box::new(failure));
         self
     }
 
@@ -108,7 +107,7 @@ impl LocalQueryScope {
         binding_profile_id: &'static str,
     ) -> QueryTable {
         QueryTable {
-            provider: provider(&self.guard.source),
+            provider: provider(&self.guard.fence.source),
             metadata: Vec::new(),
             source_revision: source_revision.to_owned(),
             revision_id: revision_id.to_owned(),
@@ -118,18 +117,44 @@ impl LocalQueryScope {
     }
 }
 
-/// Final read admission and Revision fence over an ordinary local file.
-/// The shared executor maps engine failures at the engine's own Origin.
-struct LocalQueryGuard {
+/// The final fence and failure attribution for an already-bound local
+/// source. Readers with per-delivery accounting keep those checks here.
+pub trait LocalQuerySource: Send + Sync + 'static {
+    fn finish(&self) -> Result<(), AdapterFailure>;
+    fn source_failure(&self) -> Option<AdapterFailure>;
+}
+
+/// Final read verification shared by ordinary local sources. When a reader
+/// uses blocking producers, finish after their drain.
+pub struct LocalQueryGuard<S> {
+    fence: S,
+    drain: Option<Drain>,
+}
+
+impl<S: LocalQuerySource> LocalQueryGuard<S> {
+    pub fn new(fence: S) -> Self {
+        Self { fence, drain: None }
+    }
+
+    pub fn with_drain(
+        mut self,
+        drain: SourceDrain,
+        failure: fn(DataFusionError) -> AdapterFailure,
+    ) -> Self {
+        self.drain = Some((drain, failure));
+        self
+    }
+}
+
+struct LocalFileFence {
     source: LocalSource,
     context: JobExecutionContext,
-    drain: Option<Drain>,
     checked_reader_failure: Option<Box<dyn Fn() -> Option<AdapterFailure> + Send + Sync>>,
 }
 
 type Drain = (SourceDrain, fn(DataFusionError) -> AdapterFailure);
 
-impl QueryTableGuard for LocalQueryGuard {
+impl<S: LocalQuerySource> QueryTableGuard for LocalQueryGuard<S> {
     fn request_stop(&self) {
         if let Some((drain, _)) = &self.drain {
             let _ = drain.request_close();
@@ -137,11 +162,23 @@ impl QueryTableGuard for LocalQueryGuard {
     }
 
     fn validate_after_execution(&self) -> GuardFuture<'_> {
-        Box::pin(finish_local_query(
-            &self.source,
-            self.drain.as_ref(),
-            || self.context.admit_read_completion(),
-        ))
+        Box::pin(finish_with_drain(self.drain.as_ref(), || {
+            self.fence.finish()
+        }))
+    }
+
+    fn source_failure(&self) -> Option<AdapterFailure> {
+        self.fence.source_failure()
+    }
+
+    fn developer_detail_storage(&self) -> DeveloperDetailStorage {
+        DeveloperDetailStorage::Owned
+    }
+}
+
+impl LocalQuerySource for LocalFileFence {
+    fn finish(&self) -> Result<(), AdapterFailure> {
+        finish_local_read(&self.source, || self.context.admit_read_completion())
     }
 
     fn source_failure(&self) -> Option<AdapterFailure> {
@@ -150,20 +187,22 @@ impl QueryTableGuard for LocalQueryGuard {
             None => self.source.ensure_unchanged().err(),
         }
     }
-
-    fn developer_detail_storage(&self) -> DeveloperDetailStorage {
-        DeveloperDetailStorage::Owned
-    }
 }
 
-async fn finish_local_query(
-    source: &LocalSource,
+async fn finish_with_drain(
     drain: Option<&Drain>,
-    admit: impl FnOnce() -> Result<(), AdapterFailure>,
+    finish: impl FnOnce() -> Result<(), AdapterFailure>,
 ) -> Result<(), AdapterFailure> {
     if let Some((drain, failure)) = drain {
         drain.close_and_wait().await.map_err(failure)?;
     }
+    finish()
+}
+
+fn finish_local_read(
+    source: &LocalSource,
+    admit: impl FnOnce() -> Result<(), AdapterFailure>,
+) -> Result<(), AdapterFailure> {
     admit()?;
     source.ensure_unchanged()
 }
@@ -256,15 +295,17 @@ mod tests {
         let drain: Drain = (table.drain, |_| {
             AdapterFailure::new("sourceDrainFailed", "query")
         });
-        finish_local_query(&source, Some(&drain), || Ok(()))
+        finish_with_drain(Some(&drain), || finish_local_read(&source, || Ok(())))
             .await
             .unwrap();
 
         std::fs::write(&path, b"id\n1\n2\n").unwrap();
-        let canceled =
-            finish_local_query(&source, Some(&drain), || Err(AdapterFailure::canceled())).await;
+        let canceled = finish_with_drain(Some(&drain), || {
+            finish_local_read(&source, || Err(AdapterFailure::canceled()))
+        })
+        .await;
         assert_eq!(canceled.unwrap_err(), AdapterFailure::canceled());
-        let changed = finish_local_query(&source, None, || Ok(())).await;
+        let changed = finish_with_drain(None, || finish_local_read(&source, || Ok(()))).await;
         assert_eq!(
             changed.unwrap_err(),
             AdapterFailure::new("sourceChanged", "revision")
