@@ -2030,12 +2030,64 @@ impl AsyncFileReader for RandomAccessAsyncFileReader {
         .boxed()
     }
 
+    fn get_byte_ranges(
+        &mut self,
+        ranges: Vec<std::ops::Range<u64>>,
+    ) -> BoxFuture<'_, ParquetResult<Vec<bytes::Bytes>>> {
+        async move {
+            read_adjacent_ranges(self.reader.as_ref(), &ranges)
+                .await
+                .map_err(datafusion::parquet::errors::ParquetError::General)
+        }
+        .boxed()
+    }
+
     fn get_metadata<'a>(
         &'a mut self,
         _options: Option<&'a ArrowReaderOptions>,
     ) -> BoxFuture<'a, ParquetResult<Arc<ParquetMetaData>>> {
         async move { Ok(Arc::clone(&self.metadata)) }.boxed()
     }
+}
+
+async fn read_adjacent_ranges(
+    reader: &dyn ParquetRandomAccess,
+    ranges: &[std::ops::Range<u64>],
+) -> CommandResult<Vec<bytes::Bytes>> {
+    let limit = reader.adjacent_range_limit();
+    let mut replies = Vec::with_capacity(ranges.len());
+    let mut remaining = ranges;
+    while let Some(first) = remaining.first() {
+        let mut end = first.end;
+        let mut count = 1;
+        if first.end > first.start && first.end <= reader.len() {
+            for next in &remaining[1..] {
+                if next.start != end
+                    || next.end <= next.start
+                    || next.end > reader.len()
+                    || next.end - first.start > limit
+                {
+                    break;
+                }
+                end = next.end;
+                count += 1;
+            }
+        }
+        if count == 1 {
+            replies.push(read_random_access_range(reader, first.clone()).await?);
+        } else {
+            let mut bytes = reader.read_range(first.start..end).await?;
+            if bytes.len() as u64 != end - first.start {
+                return Err("Parquet source returned a short coalesced byte range".to_owned());
+            }
+            for part in &remaining[..count] {
+                // Every part fits in the exact Bytes length checked above.
+                replies.push(bytes.split_to((part.end - part.start) as usize));
+            }
+        }
+        remaining = &remaining[count..];
+    }
+    Ok(replies)
 }
 
 fn build_preview_response<I, Error>(
@@ -3432,6 +3484,49 @@ pub(crate) fn preview_json(preview: &ParquetDataPreview) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn adjacent_reads_share_one_bounded_read_and_preserve_each_requested_slice() {
+        use std::ops::Range;
+        use std::sync::Mutex;
+
+        struct RecordingReader {
+            calls: Mutex<Vec<Range<u64>>>,
+        }
+
+        impl ParquetRandomAccess for RecordingReader {
+            fn len(&self) -> u64 {
+                32
+            }
+
+            fn adjacent_range_limit(&self) -> u64 {
+                8
+            }
+
+            fn read_range(&self, range: Range<u64>) -> crate::ParquetRangeFuture<'_> {
+                Box::pin(async move {
+                    self.calls.lock().unwrap().push(range.clone());
+                    Ok(range.map(|offset| offset as u8).collect::<Vec<_>>().into())
+                })
+            }
+        }
+
+        let reader = RecordingReader {
+            calls: Mutex::default(),
+        };
+        let requested = [0..4, 4..8, 8..11, 20..23, 23..26, 19..20];
+        let results = read_adjacent_ranges(&reader, &requested).await.unwrap();
+        for (range, bytes) in requested.into_iter().zip(results) {
+            assert_eq!(
+                bytes.as_ref(),
+                range.map(|offset| offset as u8).collect::<Vec<_>>()
+            );
+        }
+        assert_eq!(
+            reader.calls.into_inner().unwrap(),
+            [0..8, 8..11, 20..26, 19..20]
+        );
+    }
 
     fn encoded_test_header(statistic_bytes: usize) -> Vec<u8> {
         use polars_parquet_format::{DataPageHeader, Encoding, Statistics};

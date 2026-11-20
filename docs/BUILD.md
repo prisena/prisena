@@ -684,6 +684,13 @@ independent Developer Detail policy. The default product omits the field.
 The flag applies to local Open and retained projections even in a build
 without Query.
 
+The optional boolean `remoteSources` defaults to false. Setting it to true
+enables the Worker's `remote-sources` feature. A selected Parquet plugin then
+admits Range Channel operations. The existing product and development
+configurations omit it. A catalog with range authority runs with Developer
+Detail, Unclassified Detail, panic messages and Development Notes disabled
+across its Worker. [Plugin source admission](PLUGINS.md#remote-range-sources-planned)
+
 | Configuration | Selection |
 | --- | --- |
 | `default.json` | `parquet` with Query and Generate: the shipping product |

@@ -6,7 +6,10 @@ import { dirname, join } from "node:path";
 const csvSelections = ["plugin-csv", "plugin-csv,query", "plugin-csv,generate", "plugin-csv,query,generate"];
 const tableSelections = csvSelections.map((features) => features.replace("plugin-csv", "plugin-table-probe"));
 const composed = "plugin-csv,plugin-table-probe,query,generate";
-const fullSelections = [...csvSelections, ...tableSelections, composed, `${composed},query-test-controls,developer-detail`];
+const fullSelections = [
+  ...csvSelections, ...tableSelections, composed, `${composed},query-test-controls,developer-detail`,
+  "plugin-csv,query,developer-detail,remote-sources",
+];
 
 const cargoFixture = `#!/bin/bash
 set -eu
@@ -24,6 +27,9 @@ case "$1" in
     esac
     if [[ "$4" == normal,build && "\${PRISENA_TEST_GRAPH_LEAK:-}" == 1 ]]; then
       printf '%s\\n' 'prisena-plugin-table-probe v0.1.0'
+    fi
+    if [[ "$4" == normal,build && ",$2," == *,remote-sources,* && "\${PRISENA_TEST_REMOTE_GRAPH_LEAK:-}" == 1 ]]; then
+      printf '%s\\n' 'prisena-storage-access v0.1.0'
     fi
     if [[ "$4" == normal,build,dev && "\${PRISENA_TEST_DEV_GRAPH_LEAK:-}" == 1 ]]; then
       printf '%s\\n' 'prisena-plugin-table-probe v0.1.0' 'deltalake-core v1.1.2'
@@ -90,8 +96,8 @@ function withFixture(check: (fixture: Fixture) => void) {
   }
 
   try {
-    write("plugins/formats/csv/plugin.json", '{"id":"csv","formatId":"csv"}');
-    write("plugins/formats/table-probe/plugin.json", '{"id":"table-probe","formatId":"table"}');
+    write("plugins/formats/csv/plugin.json", '{"id":"csv","formatId":"csv","sources":["localFile","remoteRange"]}');
+    write("plugins/formats/table-probe/plugin.json", '{"id":"table-probe","formatId":"table","sources":["localDirectory"]}');
     write("plugins/formats/csv/native/src/lib.rs", "// CSV\n");
     write("plugins/formats/csv/native/src/declaration.generated.rs", "// generated\n");
     write("crates/prisena-plugin-sdk/src/lib.rs", "// shared SDK\n");
@@ -101,10 +107,11 @@ function withFixture(check: (fixture: Fixture) => void) {
       { name: "prisena-default-worker", features: {
         default: ["lifecycle-test-adapter"], "lifecycle-test-adapter": [], "query-test-controls": [],
         "developer-detail": ["prisena-format-worker-runtime/developer-detail", "dep:regex-syntax"], query: [], generate: [],
+        "remote-sources": ["prisena-plugin-csv?/remote-sources"],
         "test-support": ["prisena-plugin-table-probe?/test-support"],
         "plugin-csv": ["dep:prisena-plugin-csv"], "plugin-table-probe": ["dep:prisena-plugin-table-probe"],
       } },
-      { name: "prisena-plugin-csv", features: {} },
+      { name: "prisena-plugin-csv", features: { "remote-sources": [] } },
       { name: "prisena-plugin-table-probe", features: { "test-support": [] } },
       { name: "prisena-csv" },
       { name: "prisena-table" },
@@ -142,6 +149,8 @@ test("plugin-owned Host tests and native edits use four Worker selections and th
     "test --locked -p prisena-plugin-sdk --all-features",
     "test --locked -p prisena-plugin-csv --no-default-features",
     "clippy --locked -p prisena-plugin-csv --all-targets --no-default-features -- -D warnings",
+    "test --locked -p prisena-plugin-csv --all-features",
+    "clippy --locked -p prisena-plugin-csv --all-targets --all-features -- -D warnings",
     "clippy --locked -p prisena-plugin-sdk --all-targets --all-features -- -D warnings",
   ]);
   expect(commands.some((command) => command.includes("-p prisena-generator"))).toBe(false);
@@ -207,6 +216,13 @@ test("a table plugin in the CSV dev graph fails before running the matrix", () =
   const { exitCode, stderr, commands } = run([], { PRISENA_TEST_DEV_GRAPH_LEAK: "1" });
   expect(exitCode).toBe(1);
   expect(stderr).toContain("plugin-csv tests unexpectedly reach unselected native crate prisena-plugin-table-probe");
+  expect(workerSelections(commands, "test")).toEqual([]);
+}));
+
+test("an opt-in Worker may not link the Host Storage Access Layer", () => withFixture(({ run }) => {
+  const { exitCode, stderr, commands } = run([], { PRISENA_TEST_REMOTE_GRAPH_LEAK: "1" });
+  expect(exitCode).toBe(1);
+  expect(stderr).toContain("prisena-storage-access");
   expect(workerSelections(commands, "test")).toEqual([]);
 }));
 

@@ -1,4 +1,4 @@
-//! Descriptor-owned reads for the Parquet adapter.
+//! Revision-bound reads for the Parquet adapter.
 
 use std::fmt;
 use std::ops::Range;
@@ -23,6 +23,7 @@ use datafusion::logical_expr::Expr;
 use datafusion::parquet::arrow::async_reader::AsyncFileReader;
 use datafusion::physical_plan::ExecutionPlan;
 use datafusion::physical_plan::metrics::ExecutionPlanMetricsSet;
+use prisena_format_plugin_contract::range_channel::MAX_RANGE_BYTES;
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterSourceAuthority, JobExecutionContext, LocalSourceFile,
 };
@@ -33,11 +34,15 @@ use prisena_parquet::{
 };
 use prisena_plugin_sdk::adapter::{GuardFuture, QueryTableGuard};
 use prisena_plugin_sdk::plugin_support::source_access_failure;
+#[cfg(feature = "remote-sources")]
+use prisena_plugin_sdk::range_source::RangeSource;
 
 const BOUND_FILE_LOCATION: &str = "prisena-bound-parquet-file.parquet";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ReadPurpose {
+    #[cfg(feature = "remote-sources")]
+    Open,
     LiveRead,
     Query,
 }
@@ -45,6 +50,8 @@ pub(crate) enum ReadPurpose {
 impl ReadPurpose {
     fn limits(self, policy: &RemoteReadBudgetPolicy) -> &RemoteOperationBudget {
         match self {
+            #[cfg(feature = "remote-sources")]
+            Self::Open => &policy.operations.parquet_open,
             Self::LiveRead => &policy.operations.live_read,
             Self::Query => &policy.operations.query,
         }
@@ -53,8 +60,7 @@ impl ReadPurpose {
 
 pub(crate) struct JobReadBudget {
     context: JobExecutionContext,
-    started: Instant,
-    deadline: Duration,
+    deadline: Instant,
     attempt_timeout: Duration,
     maximum_range_bytes: u64,
     maximum_requests: u64,
@@ -68,20 +74,22 @@ impl JobReadBudget {
         context: JobExecutionContext,
         purpose: ReadPurpose,
         policy: &RemoteReadBudgetPolicy,
-        deadline_cap: Option<Duration>,
+        deadline_cap: Option<Instant>,
     ) -> Result<Arc<Self>, AdapterFailure> {
         policy
             .validate()
             .map_err(|_| AdapterFailure::new("invalidReadPolicy", "source"))?;
         let limits = purpose.limits(policy);
-        let configured = Duration::from_millis(limits.deadline_millis);
+        let now = Instant::now();
+        let configured = now
+            .checked_add(Duration::from_millis(limits.deadline_millis))
+            .ok_or_else(|| AdapterFailure::new("invalidReadPolicy", "deadline"))?;
         let deadline = deadline_cap.map_or(configured, |cap| configured.min(cap));
-        if deadline.is_zero() {
-            return Err(AdapterFailure::new("invalidReadPolicy", "deadline"));
+        if deadline <= now {
+            return Err(AdapterFailure::new("readDeadlineExceeded", "source"));
         }
         Ok(Arc::new(Self {
             context,
-            started: Instant::now(),
             deadline,
             attempt_timeout: Duration::from_millis(policy.range_attempt_timeout_millis),
             maximum_range_bytes: policy.maximum_range_bytes,
@@ -113,13 +121,13 @@ impl JobReadBudget {
             .map_err(|_| AdapterFailure::new("readByteLimit", "source"))?;
         let remaining = self
             .deadline
-            .checked_sub(self.started.elapsed())
+            .checked_duration_since(Instant::now())
             .ok_or_else(|| AdapterFailure::new("readDeadlineExceeded", "source"))?;
         Ok(remaining.min(self.attempt_timeout))
     }
 
     fn complete(&self) -> Result<(), AdapterFailure> {
-        if self.started.elapsed() >= self.deadline {
+        if Instant::now() >= self.deadline {
             return Err(AdapterFailure::new("readDeadlineExceeded", "source"));
         }
         self.context.admit_read_completion()
@@ -127,10 +135,16 @@ impl JobReadBudget {
 }
 
 pub(crate) struct WorkerParquetReader {
-    subject: ParquetSubject,
+    backing: ReaderBacking,
     len: u64,
     budget: Arc<JobReadBudget>,
     last_failure: Mutex<Option<AdapterFailure>>,
+}
+
+enum ReaderBacking {
+    Local(ParquetSubject),
+    #[cfg(feature = "remote-sources")]
+    Range(RangeSource),
 }
 
 impl WorkerParquetReader {
@@ -140,8 +154,18 @@ impl WorkerParquetReader {
         budget: Arc<JobReadBudget>,
     ) -> Arc<Self> {
         Arc::new(Self {
-            subject,
+            backing: ReaderBacking::Local(subject),
             len,
+            budget,
+            last_failure: Mutex::new(None),
+        })
+    }
+
+    #[cfg(feature = "remote-sources")]
+    pub(crate) fn range(source: RangeSource, budget: Arc<JobReadBudget>) -> Arc<Self> {
+        Arc::new(Self {
+            len: source.length(),
+            backing: ReaderBacking::Range(source),
             budget,
             last_failure: Mutex::new(None),
         })
@@ -168,12 +192,16 @@ impl WorkerParquetReader {
 
     pub(crate) async fn validate_final(&self) -> Result<(), AdapterFailure> {
         self.budget.admit(0)?;
-        ensure_unchanged(&self.subject)
-            .map_err(|_| AdapterFailure::new("sourceChanged", "revision"))?;
+        match &self.backing {
+            ReaderBacking::Local(subject) => ensure_unchanged(subject)
+                .map_err(|_| AdapterFailure::new("sourceChanged", "revision"))?,
+            #[cfg(feature = "remote-sources")]
+            ReaderBacking::Range(_) => {}
+        }
         self.budget.complete()
     }
 
-    fn read_inner(&self, range: Range<u64>) -> Result<Bytes, AdapterFailure> {
+    async fn read_inner(&self, range: Range<u64>) -> Result<Bytes, AdapterFailure> {
         let requested = range
             .end
             .checked_sub(range.start)
@@ -181,14 +209,25 @@ impl WorkerParquetReader {
         if requested == 0 || range.end > self.len {
             return Err(AdapterFailure::new("invalidReadRange", "source"));
         }
-        self.budget.admit(requested)?;
-        let bytes = self.subject.read_local_range(range).map_err(|_| {
-            if self.subject.ensure_live_reads_available().is_err() {
-                AdapterFailure::new("sourceChanged", "revision")
-            } else {
-                AdapterFailure::new("sourceReadFailed", "source")
+        let _attempt = self.budget.admit(requested)?;
+        let bytes = match &self.backing {
+            ReaderBacking::Local(subject) => subject.read_local_range(range).map_err(|_| {
+                if subject.ensure_live_reads_available().is_err() {
+                    AdapterFailure::new("sourceChanged", "revision")
+                } else {
+                    AdapterFailure::new("sourceReadFailed", "source")
+                }
+            })?,
+            #[cfg(feature = "remote-sources")]
+            ReaderBacking::Range(source) => {
+                let length = usize::try_from(requested)
+                    .map_err(|_| AdapterFailure::new("invalidReadRange", "source"))?;
+                tokio::time::timeout(_attempt, source.read_range(range.start, length))
+                    .await
+                    .map_err(|_| AdapterFailure::new("readDeadlineExceeded", "source"))??
+                    .into()
             }
-        })?;
+        };
         self.budget.complete()?;
         Ok(bytes)
     }
@@ -199,7 +238,11 @@ impl WorkerParquetReader {
     /// source, so the next read may still succeed.
     fn record_failure(&self, failure: AdapterFailure) -> String {
         if source_is_gone(&failure) {
-            self.subject.invalidate_live_reads();
+            match &self.backing {
+                ReaderBacking::Local(subject) => subject.invalidate_live_reads(),
+                #[cfg(feature = "remote-sources")]
+                ReaderBacking::Range(_) => {}
+            }
         }
         if let Ok(mut retained) = self.last_failure.lock() {
             *retained = Some(failure.clone());
@@ -230,9 +273,16 @@ impl ParquetRandomAccess for WorkerParquetReader {
         self.len
     }
 
+    fn adjacent_range_limit(&self) -> u64 {
+        self.budget
+            .maximum_range_bytes
+            .min(u64::from(MAX_RANGE_BYTES))
+    }
+
     fn read_range(&self, range: Range<u64>) -> ParquetRangeFuture<'_> {
         Box::pin(async move {
             self.read_inner(range)
+                .await
                 .map_err(|failure| self.record_failure(failure))
         })
     }

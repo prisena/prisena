@@ -742,6 +742,21 @@ mod tests {
     }
 
     #[test]
+    fn native_catalog_admits_ranges_and_rejects_the_older_remote_authorities() {
+        for (authority, admitted) in [
+            (OperationAuthorityKindV1::RemoteRangeRead, true),
+            (OperationAuthorityKindV1::RemoteRead, false),
+            (OperationAuthorityKindV1::CapturedCopyRead, false),
+        ] {
+            let mut config = config();
+            config.operation_catalog.operations[0]
+                .required_authority
+                .push(authority);
+            assert_eq!(validate_config(&config).is_ok(), admitted, "{authority:?}");
+        }
+    }
+
+    #[test]
     fn descriptor_arguments_are_exact_and_distinct() {
         let args = [
             "--startup-fd",

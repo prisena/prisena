@@ -27,6 +27,7 @@ developer-detail = ["prisena-format-worker-runtime/developer-detail", "dep:regex
 # Weak feature edges forward Generate and fixture support to selected native crates.
 # BEGIN GENERATED PLUGIN FEATURES
 generate = ["prisena-plugin-parquet?/generate"]
+remote-sources = ["prisena-plugin-parquet?/remote-sources"]
 test-support = [
     "prisena-plugin-avro?/test-support",
     "prisena-plugin-delta?/test-support",
@@ -90,5 +91,6 @@ prisena-core = { path = "../prisena-core" }
 prisena-format-plugin-host = { path = "../prisena-format-plugin-host" }
 prisena-plugin-harness = { path = "../prisena-plugin-harness" }
 prisena-plugin-sdk = { path = "../prisena-plugin-sdk", features = ["test-support"] }
+prisena-storage-access = { path = "../prisena-storage-access" }
 # The Query runtime probes bind a written Parquet file by its URL.
 url = "2.5.8"
