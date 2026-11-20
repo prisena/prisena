@@ -3804,9 +3804,9 @@ one case of its declared class and request data of the corresponding kind.
 Preflight checks the encoded bounds of fixed inputs. Requests derived from
 retained evidence are bounded when resolved for their owning Session.
 
-Every applicable shared check runs by default. A driver can put a
-`ConformanceException` in its `exceptions` slice for a property that does
-not apply to its format. Use the corresponding `ConformanceCheck` and a
+Every applicable shared check runs by default. A driver can declare an
+inapplicable property by adding a `ConformanceException` to its
+`exceptions` slice. Use the corresponding `ConformanceCheck` and a
 nonblank reason. Preflight rejects repeated entries for one check and
 continues to require a valid case and request for every callable operation.
 The shared runner reports the plugin, skipped check and reason with

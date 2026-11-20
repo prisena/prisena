@@ -71,7 +71,7 @@ next branch from updated `main`.
 | S0 | [#1053](https://github.com/prisena/prisena/issues/1053) Record ADR-0295, the plan and review baseline | P0 | — | Decision and baseline recorded here |
 | E1 | [#1054](https://github.com/prisena/prisena/issues/1054) Isolate selected builds and unify engine features | P0 | — | [Verified on macOS arm64](#e1-build-isolation-verification) |
 | E2a | [#1055](https://github.com/prisena/prisena/issues/1055) Generate or derive per-format registration | P1 | E1 | [Native Cargo registration](#e2a-native-cargo-registration) and [derived build selections](#e2a-derived-build-selections) verified |
-| E4 | [#1056](https://github.com/prisena/prisena/issues/1056) Add common conformance by operation class | P1 | E1 | [Request data and preflight](#e4-conformance-request-data), [standalone-file revisions](#e4-standalone-file-revisions), [Open and file cancellation](#e4-open-and-standalone-liveread-cancellation), [directory cancellation and Session ownership](#e4-directory-cancellation-and-session-ownership), [held member revisions and row windows](#e4-held-member-revisions-and-row-windows), [seeded file fixtures and cold matrix timings](#e4-seeded-file-fixtures). Named exceptions pending |
+| E4 | [#1056](https://github.com/prisena/prisena/issues/1056) Add common conformance by operation class | P1 | E1 | [Request data and preflight](#e4-conformance-request-data), [standalone-file revisions](#e4-standalone-file-revisions), [Open and file cancellation](#e4-open-and-standalone-liveread-cancellation), [directory cancellation and Session ownership](#e4-directory-cancellation-and-session-ownership), [held member revisions and row windows](#e4-held-member-revisions-and-row-windows), [seeded file fixtures and cold matrix timings](#e4-seeded-file-fixtures), and [named exceptions](#e4-named-conformance-exceptions) verified |
 | E2b | [#1057](https://github.com/prisena/prisena/issues/1057) Move Browser Mock recording to plugins and provide a default recorder | P1 | E2a, E4 | Pending |
 | E3a | [#1058](https://github.com/prisena/prisena/issues/1058) Establish the SDK single-file defaults with CSV | P1 | E1 | Pending |
 | E3b | [#1059](https://github.com/prisena/prisena/issues/1059) Adopt defaults in Avro and ORC, and applicable parts in Parquet and DuckDB | P1 | E3a | Pending |
@@ -398,6 +398,30 @@ development Workers passed the existing confined rows or footer probes.
 Delta and Iceberg checked the SHA-256 of their Worker copies. A local
 watchdog probe paused the test child mid-seed and verified that the parent
 reported the seed, reaped the child, and removed its fixtures.
+
+## E4 named conformance exceptions
+
+The seven shared check types accept an explicit plugin exception with a
+reason. Preflight requires a valid fixture request for every callable
+operation and rejects missing explanations and duplicate exception entries.
+Open and LiveRead cancellation have separate test entry points. All nine
+repository drivers run every applicable shared property.
+[PR #1114](https://github.com/prisena/prisena/pull/1114)
+
+At `691e8080d`, all 38 Worker test and strict Clippy selections passed on
+macOS arm64, with 5,861 test passes across 71 test processes. The synthetic
+cases covered check selection, blank and duplicate reasons, and request
+preflight with an exception. The earlier cold timing comparison records the
+same default seeded corpus.
+
+The paired Delta, Iceberg, Hudi and Paimon confined probes passed again at
+`691e8080d` with the Range Channel runtime from #1113. Delta and Iceberg
+checked the hashes of their paired Worker copies.
+
+The initial cold run at `39ef3f9f3` recorded one
+`deltaSourceValidationFailed` in the existing Delta evolved-nullable-fields
+test. The case passed 92 focused replays and three reduced combined runs.
+The full rerun on `691e8080d` passed the case. The cause remains undetermined.
 
 ## O2 Query Failure Origin verification
 
