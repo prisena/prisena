@@ -36,6 +36,9 @@ interfaces are still experimental.
 - Report each plugin CLI step's wall time, Worker timing, observed progress
   and result bytes. Add a compact `--timeline` text report.
 
+- Add Range Channel v2 and the Worker's per-Job range client. The paired
+  protocol v4 replaces the dormant Reader supply.
+
 - Add the engine-free Storage Access Layer, with session lifetimes, operation
   and process limits, and a non-networked loopback backend for development.
 

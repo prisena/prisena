@@ -915,6 +915,11 @@ the reference protoc 33.4, review its updated `EXPECTED_DESCRIPTOR_SHA256`, then
 run `bun run wire:write`. ADR-0294's failure fields require a paired rebuild.
 Build Identity alone does not authorize Developer Detail.
 
+The paired `prisena-worker-protocol-v4` carries remote-range readiness and
+a per-Job descriptor supply. The range codec and protobuf are both Build
+Identity inputs. Rebuild the Host and Worker together for this protocol
+change. [Range Channel](PLUGINS.md#remote-range-sources-planned)
+
 The paused remote branch has a separate historical Reader quote closure.
 [HDFS Reader build record](HDFS_READER.md#plugin-and-build-guide-branch-checkpoints)
 

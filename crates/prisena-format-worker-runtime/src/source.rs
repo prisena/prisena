@@ -6,7 +6,7 @@ use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{
-    Arc, Mutex,
+    Arc, Mutex, OnceLock,
     atomic::{AtomicBool, Ordering},
 };
 
@@ -15,10 +15,10 @@ use prisena_format_plugin_contract::grpc::{
     valid_descriptor_ticket, valid_sandbox_extension, valid_wire_id,
 };
 use prisena_format_plugin_contract::grpc_wire::{
-    CapturedCopySourceAuthority, LocalSourceAuthority, LocalSourceForm, RemoteAddressing,
-    RemoteEndpoint, RemoteRegionBinding, RemoteSelectionKind, RemoteSourceAuthority,
-    RemoteTransportSecurity, SourceAuthority, remote_endpoint, remote_region_binding,
-    source_authority,
+    CapturedCopySourceAuthority, LocalSourceAuthority, LocalSourceForm, RangeSourceFacts,
+    RemoteAddressing, RemoteEndpoint, RemoteRegionBinding, RemoteSelectionKind,
+    RemoteSourceAuthority, RemoteTransportSecurity, SourceAuthority, remote_endpoint,
+    remote_region_binding, source_authority,
 };
 use prisena_format_plugin_contract::{
     MAX_REMOTE_ENDPOINT_BYTES, MAX_REMOTE_LOCATION_BYTES, MAX_SOURCE_PATH_BYTES,
@@ -56,6 +56,7 @@ struct SourceResources {
 enum AdapterSourceScope {
     Local(LocalScope),
     Remote(Box<RemoteScope>),
+    RemoteRange(OnceLock<RangeSourceFacts>),
     /// A Host-captured copy (ADR-0242): its read-only, unnamed descriptor is
     /// a grant resource like a local file's, beside display provenance.
     CapturedCopy(Box<CapturedCopyProvenance>),
@@ -217,6 +218,10 @@ impl AdapterSourceAuthority {
                 AdapterSourceScope::Remote(Box::new(decode_remote(*remote)?)),
                 SourceResources::default(),
             ),
+            Some(source_authority::Scope::RemoteRange(_)) => (
+                AdapterSourceScope::RemoteRange(OnceLock::new()),
+                SourceResources::default(),
+            ),
             Some(source_authority::Scope::CapturedCopy(copy)) => {
                 let (provenance, resources) = decode_captured_copy(*copy, descriptor)?;
                 (
@@ -294,14 +299,18 @@ impl AdapterSourceAuthority {
     /// fences the published copy (ADR-0242).
     pub fn connection_revision(&self) -> Option<&str> {
         match &self.inner.scope {
-            AdapterSourceScope::Local(_) | AdapterSourceScope::CapturedCopy(_) => None,
+            AdapterSourceScope::Local(_)
+            | AdapterSourceScope::RemoteRange(_)
+            | AdapterSourceScope::CapturedCopy(_) => None,
             AdapterSourceScope::Remote(remote) => remote.wire.connection_revision.as_deref(),
         }
     }
 
     pub fn credential_binding_id(&self) -> Option<&str> {
         match &self.inner.scope {
-            AdapterSourceScope::Local(_) | AdapterSourceScope::CapturedCopy(_) => None,
+            AdapterSourceScope::Local(_)
+            | AdapterSourceScope::RemoteRange(_)
+            | AdapterSourceScope::CapturedCopy(_) => None,
             AdapterSourceScope::Remote(remote) => remote.wire.credential_binding_id.as_deref(),
         }
     }
@@ -310,6 +319,25 @@ impl AdapterSourceAuthority {
     /// captured copy is not remote: its bytes are already local.
     pub fn is_remote(&self) -> bool {
         matches!(self.inner.scope, AdapterSourceScope::Remote(_))
+    }
+
+    pub fn is_remote_range(&self) -> bool {
+        matches!(self.inner.scope, AdapterSourceScope::RemoteRange(_))
+    }
+
+    /// The source facts installed by the opening Job. Later Jobs keep this
+    /// Session's original display evidence and match the length and Revision.
+    pub fn range_facts(&self) -> Option<&RangeSourceFacts> {
+        match &self.inner.scope {
+            AdapterSourceScope::RemoteRange(facts) => facts.get(),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn retain_range_facts(&self, facts: RangeSourceFacts) {
+        if let AdapterSourceScope::RemoteRange(retained) = &self.inner.scope {
+            let _ = retained.set(facts);
+        }
     }
 
     /// Whether this grant is a Host-captured copy (ADR-0242).
@@ -328,7 +356,9 @@ impl AdapterSourceAuthority {
             AdapterSourceScope::Local(LocalScope::TableRoot {
                 metadata: Some(_), ..
             }) => Some(AdapterLocalSourceForm::TableRootWithMetadata),
-            AdapterSourceScope::Remote(_) | AdapterSourceScope::CapturedCopy(_) => None,
+            AdapterSourceScope::Remote(_)
+            | AdapterSourceScope::RemoteRange(_)
+            | AdapterSourceScope::CapturedCopy(_) => None,
         }
     }
 
@@ -356,6 +386,7 @@ impl AdapterSourceAuthority {
             }
             AdapterSourceScope::Local(LocalScope::TableRoot { .. })
             | AdapterSourceScope::Remote(_)
+            | AdapterSourceScope::RemoteRange(_)
             | AdapterSourceScope::CapturedCopy(_) => Err(AdapterSourceAccessError::OutsideScope),
         }
     }
@@ -533,7 +564,9 @@ impl AdapterSourceAuthority {
     pub fn remote_binding(&self) -> Option<&RemoteSourceAuthority> {
         match &self.inner.scope {
             AdapterSourceScope::Remote(remote) => Some(&remote.wire),
-            AdapterSourceScope::Local(_) | AdapterSourceScope::CapturedCopy(_) => None,
+            AdapterSourceScope::Local(_)
+            | AdapterSourceScope::RemoteRange(_)
+            | AdapterSourceScope::CapturedCopy(_) => None,
         }
     }
 

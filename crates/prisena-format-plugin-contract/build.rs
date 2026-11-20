@@ -8,7 +8,7 @@ use std::{
 // The descriptor is part of the Host/Worker operation contract. This is the
 // descriptor produced by the reference protoc 33.4 for format_worker.proto.
 const EXPECTED_DESCRIPTOR_SHA256: &str =
-    "ef877a537cba2324e1005b719d527579e6c9652fb80f3173cf905d34a5c2b1e8";
+    "786b8e39bd31234e712e1c57e91ec2a39dd8bca97c23fc804e94a27b02af80c4";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-env-changed=PROTOC");
@@ -29,12 +29,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .skip_debug([
             ".prisena.format_worker.v2.LocalSourceAuthority",
             ".prisena.format_worker.v2.CapturedCopySourceAuthority",
-            ".prisena.format_worker.v2.SupplyReaderRangeRequest",
+            ".prisena.format_worker.v2.SupplyRangeChannelRequest",
+            ".prisena.format_worker.v2.RangeSourceFacts",
             ".prisena.format_worker.v2.DeveloperDetail",
         ])
         .boxed(".prisena.format_worker.v2.SourceAuthority.scope.remote")
         .boxed(".prisena.format_worker.v2.SourceAuthority.scope.captured_copy")
         .boxed(".prisena.format_worker.v2.JobRequest.body.submit")
+        .boxed(".prisena.format_worker.v2.JobRequest.body.range_channel")
         .boxed(".prisena.format_worker.v2.JobEvent.event.snapshot")
         .file_descriptor_set_path(&descriptor_path)
         .compile_protos(&["proto/format_worker.proto"], &["proto"])?;

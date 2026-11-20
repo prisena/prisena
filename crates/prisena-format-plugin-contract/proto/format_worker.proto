@@ -284,12 +284,16 @@ message CapturedCopySourceAuthority {
   CapturedCopyLengthBasis length_basis = 13;
 }
 
+// A Job gets source facts and a descriptor after taking its class slot.
+message RemoteRangeSourceAuthority {}
+
 message SourceAuthority {
   optional string source_reference = 1;
   oneof scope {
     LocalSourceAuthority local = 2;
     RemoteSourceAuthority remote = 3;
     CapturedCopySourceAuthority captured_copy = 4;
+    RemoteRangeSourceAuthority remote_range = 5;
   }
 }
 
@@ -512,18 +516,24 @@ message SupplyCredentialsRequest {
   optional string unavailable_code = 9;
 }
 
-// Native-only per-Job source-neutral range descriptor. This is deliberately
-// separate from SourceAuthority: retained Session identity/witness survives the
-// ephemeral Reader and every later reading Job requires a fresh grant/right.
-// Contains no credentials, path, endpoint, principal or protocol request.
-message SupplyReaderRangeRequest {
+// The Host's verified facts. Strings are display evidence.
+message RangeSourceFacts {
+  optional uint64 source_length = 1;
+  string source_name = 2;
+  string source_path = 3;
+  string source_revision = 4;
+  string modified_at = 5;
+}
+
+// Native-only supply on a Worker Job's existing readiness step.
+message SupplyRangeChannelRequest {
   optional CallContext context = 1;
   optional JobReference job = 2;
-  // One-use SCM_RIGHTS ticket on the existing private descriptor lane.
   optional string descriptor_ticket = 3;
-  // Exact fixed reader_grant::GRANT_BYTES frame, including its own prefix,
-  // version/build, complete startup correlation, source length and limits.
-  bytes grant_frame = 4;
+  optional string source_reference = 4;
+  uint64 deadline_ns = 5;
+  optional string readiness_nonce = 6;
+  optional RangeSourceFacts source = 7;
 }
 
 message CancelJobRequest {
@@ -558,6 +568,8 @@ message ControlAck {
 // One Host request on a Job channel. Request numbers increase. Every
 // request but a submit names a Job the channel submitted.
 message JobRequest {
+  reserved 8;
+  reserved "reader_range";
   uint64 request = 1;
   oneof body {
     SubmitJobRequest submit = 2;
@@ -568,7 +580,7 @@ message JobRequest {
     // Stop the Job's events and give it up: cancel it if unfinished and
     // discard a result it has or produces.
     JobReference release = 7;
-    SupplyReaderRangeRequest reader_range = 8;
+    SupplyRangeChannelRequest range_channel = 9;
   }
 }
 

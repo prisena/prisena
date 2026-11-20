@@ -22,8 +22,7 @@ use prisena_format_plugin_contract::grpc_wire::{
     JobPolicySnapshot, JobProgress, JobReference, JobSnapshot, JobState, OwnerKind, OwnerReference,
     ProjectRetainedRequest, QueryResourceStatus, ResourceReport, ResourceUsage, ResultDisposition,
     ResultReference, RevokeConnectionRevisionRequest, SessionReference, SubmitJobRequest,
-    SupplyCredentialsRequest, SupplyReaderRangeRequest, TransferReference, WorkerJobTiming,
-    source_authority,
+    SupplyCredentialsRequest, TransferReference, WorkerJobTiming, source_authority,
 };
 use prisena_format_plugin_contract::{
     GenerationOutputDispositionV1, GenerationResultEnvelopeV1, InspectionTargetKindV1,
@@ -54,12 +53,15 @@ use crate::{
     query_resources::{QueryMemoryAccount, QueryMemoryLedger},
     sandbox::SandboxExtension,
     source::{AdapterLocalSourceForm, AdapterSourceAccessError, AdapterSourceAuthority},
+    source_range::{RangeChannel, RangeClient},
     timing::{WorkerStageTiming, WorkerTimingStage, saturating_micros},
 };
 
 #[path = "job/adapter_execution.rs"]
 mod adapter_execution;
 use adapter_execution::AdapterExecutionOutcome;
+
+mod range_supply;
 
 #[cfg(test)]
 use prisena_format_plugin_contract::WorkerOpenReadPolicyV1;
@@ -722,6 +724,7 @@ pub(crate) fn rejecting_adapter() -> Arc<dyn FormatWorkerAdapter> {
 
 #[derive(Clone)]
 pub struct JobExecutionContext {
+    range: Option<RangeClient>,
     cancellation: CancellationToken,
     progress: Arc<dyn Fn(JobProgress) + Send + Sync>,
     source: Option<AdapterSourceAuthority>,
@@ -787,6 +790,12 @@ impl UnclassifiedDetailScope<'_> {
 }
 
 impl JobExecutionContext {
+    /// Access to this Job's supplied source, when the catalog and Job grant
+    /// admit remote ranges.
+    pub fn range_client(&self) -> Option<&RangeClient> {
+        self.range.as_ref()
+    }
+
     pub fn unclassified_detail_scope(
         &self,
         storage: crate::DeveloperDetailStorage,
@@ -1252,9 +1261,9 @@ struct JobRecord {
     /// That channel still reports the Job, so the Job is not reaped before
     /// the channel has sent its settled snapshot.
     channel_open: bool,
-    /// A Reader source has one supply attempt per original Job. Refusal burns
-    /// that attempt too; no fresh ticket/Reader/Generation can retry this Job.
-    reader_range_attempted: bool,
+    // The physical endpoint belongs to the original Job, never its Session.
+    range_channel: Option<RangeChannel>,
+    range_supply_attempted: bool,
     terminal_at: Option<Instant>,
     received_at: Instant,
     execution_micros: Option<u64>,
@@ -1479,6 +1488,7 @@ pub(crate) struct JobRuntime {
 
 struct ExecutionLaunch {
     job: AdapterJob,
+    range: Option<RangeClient>,
     cancellation: CancellationToken,
     publication: Option<Arc<GenerationPublicationControl>>,
     execution_timeout: Option<Duration>,
@@ -1749,96 +1759,6 @@ impl JobRuntime {
         Ok(SubmissionDescriptors { source, output })
     }
 
-    /// Called only after Job-channel context authentication, before ordering,
-    /// ownership or admission rejection. A supplied right never waits for a
-    /// later successful request merely because this request is stale/invalid.
-    pub(crate) fn claim_reader_range_descriptor(
-        &self,
-        request: &SupplyReaderRangeRequest,
-    ) -> Result<crate::source_range::PendingDescriptorLease, Status> {
-        let ticket = request.descriptor_ticket.as_deref().unwrap_or_default();
-        let descriptor = self.descriptors.claim(ticket);
-        if descriptor
-            .as_ref()
-            .is_err_and(|error| *error == DescriptorClaimError::LaneFailed)
-        {
-            self.worker_shutdown.cancel();
-        }
-        // Claim first even for malformed ticket text, draining malformed rights.
-        if !valid_descriptor_ticket(ticket) {
-            return Err(Status::invalid_argument(
-                "Reader range descriptor ticket is required",
-            ));
-        }
-        let descriptor = descriptor
-            .map_err(|_| Status::failed_precondition("Reader range descriptor is unavailable"))?;
-        crate::source_range::PendingDescriptorLease::decode_claimed(descriptor, request)
-            .map_err(|_| Status::failed_precondition("Reader range native grant refused"))
-    }
-
-    pub(crate) fn supply_reader_range(
-        &self,
-        request: SupplyReaderRangeRequest,
-        descriptor: Result<crate::source_range::PendingDescriptorLease, Status>,
-    ) -> Result<ControlAck, Status> {
-        let mut state = self.lock()?;
-        let job_id = request
-            .job
-            .as_ref()
-            .and_then(|job| job.job_id.as_deref())
-            .ok_or_else(|| Status::invalid_argument("Job id is required"))?;
-        let job = state
-            .jobs
-            .get_mut(job_id)
-            .ok_or_else(|| Status::not_found("unknown Job"))?;
-        if job.reader_range_attempted {
-            return Err(Status::failed_precondition(
-                "Reader range supply was already consumed",
-            ));
-        }
-        job.reader_range_attempted = true;
-        // Burn the known original Job's attempt even if descriptor/frame
-        // admission failed. Fresh rights cannot restart a failed Reader Job.
-        let descriptor = descriptor?;
-        let job = state
-            .jobs
-            .get(job_id)
-            .ok_or_else(|| Status::not_found("unknown Job"))?;
-        let source_reference = job
-            .source_reference
-            .as_deref()
-            .ok_or_else(|| Status::failed_precondition("Reader Job source is unavailable"))?;
-        // These are actual runtime identities. The declared frame cannot
-        // authorize itself by echoing only its own Job/source/Worker fields.
-        descriptor
-            .verify_actual_job(&job.id, &job.process_epoch, source_reference)
-            .map_err(|_| Status::failed_precondition("Reader range original Job mismatch"))?;
-        if job.terminal()
-            || job.owner_released
-            || job.cancellation.is_cancelled()
-            || job
-                .connection_revision
-                .as_ref()
-                .is_some_and(|revision| state.revoked_connection_revisions.contains(revision))
-        {
-            return Err(Status::failed_precondition(
-                "Reader range original Job ended",
-            ));
-        }
-        if let Some(source) = &job.source {
-            source
-                .authorize_live()
-                .map_err(|_| Status::failed_precondition("Reader range original source ended"))?;
-        }
-        // No HDFS retained-source/readiness/witness or shared original cross-role
-        // payment adapter is installed in this runtime. In particular an S3
-        // credential request is not a Reader grant. Refuse and close this right;
-        // do not install it in AdapterSourceAuthority or fabricate a controller.
-        Err(Status::failed_precondition(
-            "Reader range source admission is not installed",
-        ))
-    }
-
     pub(crate) fn close_descriptor_lane(&self) {
         self.descriptors.close();
     }
@@ -1909,6 +1829,16 @@ impl JobRuntime {
         Ok((snapshots, recheck_at))
     }
 
+    /// Release the unique Range Channel endpoint after the terminal event.
+    pub(crate) fn terminal_snapshot_sent(&self, job_id: &str) {
+        if let Ok(mut state) = self.state.lock()
+            && let Some(job) = state.jobs.get_mut(job_id)
+            && job.terminal()
+        {
+            job.range_channel.take();
+        }
+    }
+
     /// The channel sent the Job's settled snapshot, after which the Job may
     /// be reaped.
     pub(crate) fn close_channel_job(&self, job_id: &str) {
@@ -1929,6 +1859,7 @@ impl JobRuntime {
             for job_id in &jobs {
                 if let Some(job) = state.jobs.get_mut(job_id) {
                     job.channel_open = false;
+                    job.range_channel.take();
                 }
             }
             let (launches, _) = self.release_jobs_locked(&mut state, jobs)?;
@@ -2136,6 +2067,7 @@ impl JobRuntime {
                         OperationAuthorityKindV1::LocalFileRead
                             | OperationAuthorityKindV1::LocalDirectoryRead
                             | OperationAuthorityKindV1::RemoteRead
+                            | OperationAuthorityKindV1::RemoteRangeRead
                             | OperationAuthorityKindV1::CapturedCopyRead
                     )
                 })
@@ -2375,7 +2307,8 @@ impl JobRuntime {
                 owner_released: false,
                 channel,
                 channel_open: true,
-                reader_range_attempted: false,
+                range_channel: None,
+                range_supply_attempted: false,
                 terminal_at: None,
                 received_at,
                 execution_micros: None,
@@ -2489,6 +2422,15 @@ impl JobRuntime {
                 .ok_or_else(|| Status::not_found("unknown Job"))?;
             if job.state != JobState::AwaitingCredentials {
                 return Ok(ack(AckDisposition::AlreadyApplied, "credentials"));
+            }
+            if job
+                .source
+                .as_ref()
+                .is_some_and(AdapterSourceAuthority::is_remote_range)
+            {
+                return Err(Status::failed_precondition(
+                    "Range Channel Jobs receive no credentials",
+                ));
             }
             let expected = job
                 .credential_request
@@ -3695,7 +3637,10 @@ impl JobRuntime {
             };
             let job_id = state.queue.remove(index).expect("selected Job is queued");
             let job = &state.jobs[&job_id];
-            let requires_credentials = job.source.as_ref().is_some_and(|source| source.is_remote());
+            let requires_supply = job
+                .source
+                .as_ref()
+                .is_some_and(|source| source.is_remote() || source.is_remote_range());
             state.window_turns[job.class.index()].started(job.owner_key.window_id.clone());
             if job.class == ScheduleClass::Query {
                 let weight = job
@@ -3771,15 +3716,12 @@ impl JobRuntime {
                 job.phase_timing.query_queue_wait_micros =
                     Some(saturating_micros(job.received_at.elapsed()));
             }
-            if requires_credentials {
+            if requires_supply {
                 let source_reference = job
                     .source_reference
                     .clone()
                     .ok_or_else(|| Status::internal("remote Job source binding is absent"))?;
-                let connection_revision = job
-                    .connection_revision
-                    .clone()
-                    .ok_or_else(|| Status::internal("remote Job Connection Revision is absent"))?;
+                let connection_revision = job.connection_revision.clone();
                 let readiness_nonce = format!("readiness-{}", state.next_readiness);
                 state.next_readiness = state
                     .next_readiness
@@ -3792,7 +3734,7 @@ impl JobRuntime {
                     }),
                     readiness_nonce: Some(readiness_nonce),
                     source_reference: Some(source_reference),
-                    connection_revision: Some(connection_revision),
+                    connection_revision,
                 });
                 self.spawn_credential_deadline(
                     job.id.clone(),
@@ -3832,7 +3774,9 @@ impl JobRuntime {
                 budget,
             ))
         });
+        let range = launch.range.clone();
         let context = JobExecutionContext {
+            range: launch.range.take(),
             unclassified_detail_allowed: self.permit_unclassified_detail.load(Ordering::Acquire)
                 && launch.job.local_execution.is_none()
                 && launch.job.credential.is_none()
@@ -4017,6 +3961,15 @@ impl JobRuntime {
                     }
                 },
             };
+            let range_failure = if let Some(range) = range {
+                range
+                    .drain()
+                    .await
+                    .err()
+                    .and_then(range_supply::range_completion_failure)
+            } else {
+                None
+            };
             // The adapter's outcome is final: take what it staged and refuse
             // any later stage. A panicked adapter's evidence is dropped.
             let evidence = run_evidence
@@ -4059,6 +4012,7 @@ impl JobRuntime {
                 finalization_started,
                 phase_timing.snapshot(),
                 finalize_scope,
+                range_failure,
             );
         });
     }
@@ -4115,6 +4069,7 @@ impl JobRuntime {
         finalization_started: Instant,
         mut phase_timing: WorkerJobTiming,
         finalize_scope: Option<prisena_worker_diagnostics::Scope>,
+        range_failure: Option<AdapterFailure>,
     ) {
         #[cfg(test)]
         if let Some(hook) = self.finalization_hook.lock().unwrap().clone() {
@@ -4204,7 +4159,8 @@ impl JobRuntime {
                             .err()
                             .map(source_failure)
                             .unwrap_or_else(|| AdapterFailure::new("sourceFenced", "source"))
-                    });
+                    })
+                    .or(range_failure.filter(|_| outcome.is_ok()));
                 let (outcome, evidence) = if let Some(failure) = source_failure {
                     if let Ok(result) = &outcome
                         && let Some(session_id) = &result.published_session_id
@@ -4985,16 +4941,19 @@ impl JobRuntime {
                     runtime.worker_shutdown.cancel();
                     return;
                 };
-                if state
-                    .jobs
-                    .get(&job_id)
-                    .is_some_and(|job| job.state == JobState::AwaitingCredentials)
+                if let Some(job) = state.jobs.get(&job_id)
+                    && job.state == JobState::AwaitingCredentials
                 {
-                    runtime.finish_failure_locked(
-                        &mut state,
-                        &job_id,
-                        AdapterFailure::new("credentialTimeout", "credential"),
-                    );
+                    let failure = if job
+                        .source
+                        .as_ref()
+                        .is_some_and(AdapterSourceAuthority::is_remote_range)
+                    {
+                        AdapterFailure::new("sourceUnavailable", "range-supply")
+                    } else {
+                        AdapterFailure::new("credentialTimeout", "credential")
+                    };
+                    runtime.finish_failure_locked(&mut state, &job_id, failure);
                 }
                 runtime
                     .select_launches_locked(&mut state)
@@ -5707,6 +5666,7 @@ fn take_execution_locked(
             output_authority: job.output_authority.clone(),
         },
         cancellation: job.cancellation.clone(),
+        range: job.range_channel.as_ref().map(RangeChannel::client),
         publication: job.publication.clone(),
         execution_timeout: match job.class {
             ScheduleClass::Query => job.policy.values.query_execution_seconds,
@@ -5732,6 +5692,10 @@ fn source_allowed_for_declaration(
         declaration
             .required_authority
             .contains(&OperationAuthorityKindV1::CapturedCopyRead)
+    } else if source.is_remote_range() {
+        declaration
+            .required_authority
+            .contains(&OperationAuthorityKindV1::RemoteRangeRead)
     } else if source.is_remote() {
         declaration
             .required_authority
@@ -6056,6 +6020,7 @@ mod tests {
     mod layout_authority_tests;
     mod live_read_result_tests;
     mod local_live_read_tests;
+    mod range_channel_tests;
 
     use super::*;
 
@@ -6389,6 +6354,16 @@ mod tests {
             context: JobExecutionContext,
         ) -> Result<AdapterResult, AdapterFailure> {
             self.executions.fetch_add(1, Ordering::Relaxed);
+            if job.private_request == b"range-open" {
+                let client = context.range_client().expect("range Job client");
+                let facts = job.source.as_ref().unwrap().range_facts().unwrap();
+                assert_eq!(facts.source_length, Some(4));
+                assert!(job.credential.is_none());
+                let bytes = tokio::runtime::Handle::current()
+                    .block_on(client.read_range(0, 4))
+                    .expect("memory peer supplies the range");
+                assert_eq!(bytes, b"data");
+            }
             if job.private_request == b"unclassified-cause" {
                 return Err(AdapterFailure::from_cause(
                     "controlledFailure",
@@ -9167,7 +9142,8 @@ mod tests {
             owner_released: false,
             channel: TEST_CHANNEL,
             channel_open: true,
-            reader_range_attempted: false,
+            range_channel: None,
+            range_supply_attempted: false,
             terminal_at: Some(Instant::now()),
             received_at: Instant::now(),
             execution_micros: Some(u64::MAX),
@@ -10608,6 +10584,7 @@ mod tests {
         let (_host, socket) = prisena_worker_diagnostics::pair().unwrap();
         let worker = prisena_worker_diagnostics::Endpoint::worker(socket, 0).unwrap();
         let context = JobExecutionContext {
+            range: None,
             unclassified_detail_allowed: false,
             cancellation: CancellationToken::new(),
             progress: Arc::new(|_| {}),
@@ -10663,6 +10640,7 @@ mod tests {
     #[test]
     fn borrowed_execution_identity_distinguishes_clones_from_foreign_jobs() {
         let context = JobExecutionContext {
+            range: None,
             unclassified_detail_allowed: false,
             cancellation: CancellationToken::new(),
             progress: Arc::new(|_| {}),
@@ -10693,6 +10671,7 @@ mod tests {
         use crate::failure_detail::tests::count_allocations;
 
         let mut context = JobExecutionContext {
+            range: None,
             unclassified_detail_allowed: local_diagnostic_authority(None, false),
             cancellation: CancellationToken::new(),
             progress: Arc::new(|_| {}),
@@ -10813,6 +10792,7 @@ mod tests {
         let clock = Arc::new(AtomicU64::new(9));
         let observed_clock = Arc::clone(&clock);
         let context = JobExecutionContext {
+            range: None,
             unclassified_detail_allowed: false,
             cancellation: CancellationToken::new(),
             progress: Arc::new(|_| {}),
