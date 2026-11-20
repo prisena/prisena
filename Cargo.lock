@@ -5828,6 +5828,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "prisena-storage-access"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "prisena-worker-diagnostics"
 version = "0.1.0"
 dependencies = [
