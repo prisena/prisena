@@ -35,8 +35,9 @@ availability, native authority/lifetime and startup) and the
 
 The repository owner runs this first paired macOS acceptance with the stock
 Hadoop 3.5.0 SIMPLE fixture on Apple Silicon. Run the commands from the
-repository root with Docker Desktop running, the pinned image available and
-the native development prerequisites installed.
+repository root in a clean checkout of the commit you intend to test, with
+Docker Desktop running, the pinned image available and the native development
+prerequisites installed.
 [Fixture image and provenance](../spikes/hdfs-app-acceptance/README.md#pinned-runtime) ·
 [Native build prerequisites](BUILD.md)
 
@@ -44,6 +45,7 @@ the native development prerequisites installed.
 
 ```sh
 git rev-parse HEAD
+git status --short
 sw_vers
 docker version --format '{{.Server.Version}}'
 python3 -I -B spikes/hdfs-app-acceptance/acceptance.py up --profile simple

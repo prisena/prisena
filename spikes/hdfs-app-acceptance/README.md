@@ -78,4 +78,4 @@ copy supports append, rewrite and delete while the oracle stays intact.
 `/browse/denied` exercises a permission refusal and `/browse/mixed` exercises
 signed-byte name order over three server pages. Use the source-bound native
 procedure for paired App acceptance.
-[Local acceptance](../../docs/LOCAL_ACCEPTANCE.md)
+[Stock SIMPLE native run-sheet](../../docs/LOCAL_ACCEPTANCE.md#stock-simple-hdfs-native-acceptance)

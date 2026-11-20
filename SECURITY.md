@@ -169,15 +169,12 @@ beyond Apple's base `system.sb` rules.
   crashed Worker. Native final Exit joins shutdown before returning; it cannot
   rely on a preventable exit request or Rust owner Drop. See
   [ADR-0216](docs/decisions/0216-own-prepared-descriptors-and-worker-scratch.md).
-- Network: only a plugin that reads remote sources gets the network, with
-  name resolution and outbound connections to any address. A local-only
-  plugin cannot connect at all.
-- TLS: the Worker loads the system's TLS trust roots before it confines
-  itself.
+- Network: the current Worker profile denies outbound network access. HDFS
+  uses the Range Channel to the Host's Storage Access Layer.
 
 A compromised decoder cannot read outside the descriptors and source subtrees
 currently granted to that Worker, write outside its scratch/granted outputs,
-or, in a local-only plugin, reach the network. A table extension covers its
+or connect to the cluster directly. A table extension covers its
 whole subtree at process scope, not only the format's captured member inventory.
 Individual source and Session gates remain cooperative within that process.
 
@@ -192,10 +189,11 @@ per-plugin package system that ADR-0155 removed. There is no declaration
 fingerprint or per-plugin wire-profile digest; private payloads carry the
 `schemaVersion` strings their own producer's decoder checks.
 
-The Host owns Window/Connection/vault authority and engine-free S3 discovery.
-Workers receive a local source as the descriptor the Host opened, or resolved
-remote scope
-([ADR-0165](docs/decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md)).
+The Host owns Window and Connection authority and engine-free discovery.
+It supplies opened descriptors to Workers for local sources and serves a
+Range Channel for remote HDFS files.
+[Local descriptor authority](docs/decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md)
+
 The Host opens the canonical path component by component without following a
 link; the Worker reads only that descriptor, opens a table member below the
 root's descriptor without links, and never uses a display path as source
@@ -229,18 +227,11 @@ and stop/drain/reap remain mandatory. The [verification record](docs/research/du
 separates old `b99d1001` metadata, `5f7b5c47` signed ARM rows and current integrated
 automation; no Intel runtime, native macOS 26 execution or release/product
 promotion is claimed. The exception applies to no other reader.
-Remote reading
-Jobs acquire fresh job-bound credentials after capacity is reserved, through the
-Session's original Binding/Connection Revision. The owning Worker alone reads object bodies,
-validates read-only scope, expiry, format-native Revision and object closure,
-and publishes its retained Session. The Host has no format arena, engine,
-writer, body-read ledger or static fallback. The one scoped exception is the
-opt-in SFTP/FTPS captured copy ([below](#sftpftps-captured-copies-adr-0242)):
-the Host moves and hashes one file's bytes into a Session-bound local copy,
-and the Worker receives only its read-only descriptor and no credential.
-Accepted Jobs, Sessions, Reopen,
-Open Latest and immutable Runs retain their producer; a default-plugin change
-cannot supply a replacement provider for existing authority.
+For HDFS, Storage Access reads the file's bytes under the original Connection
+Revision and operation envelope. The Worker owns format parsing and its
+retained Session. Accepted Jobs, Sessions, Reopen, Open Latest and immutable
+Runs retain their producer when the default plugin changes.
+[HDFS reading authority](docs/HDFS_REMOTE_READING.md#range-channel-and-file-revisions)
 
 Connection revocation immediately rejects new reading Jobs and late results.
 The Worker must acknowledge its exact read fence; missing acknowledgement
@@ -249,18 +240,16 @@ structure remains accessible in an acknowledging Worker. Ordinary Session/Window
 close instead removes host authority immediately and requests background
 release. Slow ordinary release alone does not terminate a shared Worker.
 
-This contract cannot retract copied credentials, path knowledge or service
-requests already sent. Secrets use bounded private native Host/Worker channels
-and never enter WebView messages, Settings, logs or diagnostics. Zeroization is
-best effort and cannot prove that library copies are erased. Vault lock denies
-new credential acquisition, while already-issued Generations continue; it is
-not Connection revocation or cloud-side credential revocation.
+The historical S3 and SFTP/FTPS sections retain their earlier credential and
+transfer contracts. [Historical S3 trust extension](#historical-s3-trust-extension) ·
+[Historical SFTP/FTPS copies](#sftpftps-captured-copies-adr-0242)
 
 Private inherited Unix streams carry separate gRPC control and bulk lanes
 (64 KiB control messages, 256 KiB bulk chunks, at most 64 MiB / 4,096 chunks
 per transferred object). A fourth inherited descriptor, a Unix datagram
-socket, carries only the source descriptors the Host opened, each with a
-random 128-bit ticket that the Open's grant names; the Worker discards any
+socket, carries local source descriptors and the per-Job Range Channel
+endpoint. Each descriptor has a random 128-bit ticket named by the associated
+grant or range supply. The Worker discards any
 other datagram and holds at most 64 unclaimed descriptors. The lanes have
 exact build/catalog/epoch correlation, explicit
 Protobuf validation and bounded private JSON. A method deadline does not
@@ -1053,8 +1042,8 @@ automated and Browser Mock checks cover distinct scopes.
   reported in the evidence payload. A Run's metrics are never truncated: its
   per-Run budget either keeps every observation or keeps none and says so.
 - The application has no arbitrary WebView shell command or inbound server.
-  Its supervised Worker process and explicit S3-compatible discovery/reading
-  are deliberate native process and network interfaces.
+  Its supervised Worker process and the opt-in HDFS Host's discovery and
+  reads are deliberate native process and network interfaces.
 - Workspace Roots, listings, and Explorer state are Window-owned and
   process-local. There is no filesystem watcher or Workspace persistence
   interface.
@@ -1196,11 +1185,10 @@ sandbox for hostile files or hostile SQL.
 - Browser development mode uses mock data and provides no native security
   evidence.
 - Dependency installation and the first Rust build may access package
-  registries. At runtime, explicit S3-compatible Connections perform native
-  network requests for discovery and Worker reads, and, on the opt-in Storage
-  Browser path, SFTP and FTPS Connections connect from the Host for browsing
-  and Open Copy; no arbitrary network destination is granted through a
-  WebView command.
+  registries. At runtime, the opt-in HDFS Host contacts the configured
+  NameNode and the effective DataNode endpoints permitted by the Connection.
+  Native authority checks scope the WebView's requests to its saved
+  Connection, Root, entry or Session.
 - The selected application identifier is `app.prisena.desktop`. The vault does
   not require a developer signing identity. Distribution identity and notarization
   remain separate gates; changing the application identifier still requires an
