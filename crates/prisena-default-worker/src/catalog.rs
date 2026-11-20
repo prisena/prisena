@@ -271,6 +271,16 @@ fn validate_manifest_agreement(
             "captured-copy-target-shape",
         ));
     }
+    if manifest.target_shape == prisena_format_plugin_contract::InspectionTargetShapeV1::Directory
+        && manifest
+            .source_authorities
+            .contains(&prisena_format_plugin_contract::OperationAuthorityKindV1::RemoteRangeRead)
+    {
+        return Err(CatalogError::new(
+            CatalogErrorCode::ManifestMismatch,
+            "remote-range-target-shape",
+        ));
+    }
     let expected_lease = manifest.local_file_read_lease.map(|policy| policy.policy());
     if contribution.operations.iter().any(|operation| {
         operation.operation.local_file_read_lease.as_ref()
@@ -493,6 +503,52 @@ mod file_lease_tests {
         LocalFileReadLeaseModeV1, OperationAuthorityKindV1, OperationClassV1,
     };
     use prisena_plugin_sdk::plugin::DeclaredFileReadLease;
+
+    #[test]
+    fn the_parquet_catalog_admits_ranges_only_in_remote_source_builds() {
+        let manifest = &prisena_plugin_parquet::MANIFEST;
+        let mut contribution = prisena_plugin_sdk::plugin_support::declared_contribution(manifest);
+        retain_compiled(&mut contribution, manifest);
+        validate_adapter_catalog(&crate::native_platform(), &contribution, Some(manifest)).unwrap();
+        for declaration in contribution.operations {
+            let operation = declaration.operation;
+            let reading = matches!(
+                operation.class,
+                OperationClassV1::Open
+                    | OperationClassV1::LiveRead
+                    | OperationClassV1::EngineExecution
+            );
+            let remote = cfg!(feature = "remote-sources") && reading;
+            assert_eq!(
+                operation
+                    .required_authority
+                    .contains(&OperationAuthorityKindV1::RemoteRangeRead),
+                remote,
+                "{}",
+                operation.operation_key,
+            );
+            assert_eq!(operation.uses_only_local_authority(), !remote);
+        }
+    }
+
+    #[test]
+    fn a_directory_target_cannot_declare_remote_ranges() {
+        let manifest = PluginManifest {
+            target_shape: prisena_format_plugin_contract::InspectionTargetShapeV1::Directory,
+            source_authorities: &[
+                OperationAuthorityKindV1::LocalDirectoryRead,
+                OperationAuthorityKindV1::RemoteRangeRead,
+            ],
+            ..prisena_plugin_parquet::MANIFEST
+        };
+        let mut contribution = prisena_plugin_sdk::plugin_support::declared_contribution(&manifest);
+        retain_compiled(&mut contribution, &manifest);
+        let error =
+            validate_adapter_catalog(&crate::native_platform(), &contribution, Some(&manifest))
+                .unwrap_err();
+        assert_eq!(error.code, CatalogErrorCode::ManifestMismatch);
+        assert_eq!(error.subject, "remote-range-target-shape");
+    }
 
     #[test]
     fn a_synthetic_native_lease_must_agree_with_its_generated_sdk_open() {

@@ -11,6 +11,7 @@ publish = false
 # Generate writes TPC-H tables as Parquet (`parquet.generate`); only a build
 # that selects Generate compiles the writer.
 generate = ["dep:prisena-generator", "prisena-generator/parquet-writer"]
+remote-sources = []
 
 [dependencies]
 async-trait = "0.1"

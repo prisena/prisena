@@ -125,6 +125,10 @@ impl<'job> OpenScope<'job> {
 pub struct OpenDeadline(Instant);
 
 impl OpenDeadline {
+    pub fn instant(self) -> Instant {
+        self.0
+    }
+
     pub fn check(self, context: &JobExecutionContext) -> Result<(), AdapterFailure> {
         context.check_cancelled()?;
         if Instant::now() >= self.0 {

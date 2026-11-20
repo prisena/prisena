@@ -1,0 +1,284 @@
+use super::*;
+use prisena_core::RemoteRangeSelection;
+use prisena_model::RemoteReadBudgetPolicy;
+use prisena_storage_access::{
+    Backend, BackendFuture, DirectoryBatch, EntryKind, EntryStat, IoContext, ListRequest,
+    ReadRangeRequest, RemoteLocator, RevisionWitness, StatRequest, StorageFailure,
+    StorageSessionKey,
+};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+const SOURCE_NAME: &str = "remote-demo.parquet";
+const SOURCE_PATH: &str = "loopback:///parity/demo.parquet";
+const SOURCE_MODIFIED: &str = "1970-01-01T00:02:03Z";
+
+struct MemoryParquet {
+    bytes: Arc<[u8]>,
+    witness: RevisionWitness,
+    reads: AtomicU64,
+    read_bytes: AtomicU64,
+}
+
+#[derive(Clone)]
+struct MemoryBackend(Arc<MemoryParquet>);
+
+impl Backend for MemoryBackend {
+    fn list(&self, _: ListRequest, _: IoContext) -> BackendFuture<'_, DirectoryBatch> {
+        Box::pin(async { Err(StorageFailure::PermissionDenied) })
+    }
+
+    fn stat(&self, _: StatRequest, io: IoContext) -> BackendFuture<'_, EntryStat> {
+        Box::pin(async move {
+            io.request()?;
+            io.attempt()?;
+            Ok(EntryStat {
+                kind: EntryKind::File,
+                witness: Some(self.0.witness.clone()),
+            })
+        })
+    }
+
+    fn read_range(&self, request: ReadRangeRequest, io: IoContext) -> BackendFuture<'_, Box<[u8]>> {
+        Box::pin(async move {
+            io.request()?;
+            io.attempt()?;
+            let length = u64::from(request.length);
+            let first = usize::try_from(request.offset).map_err(|_| StorageFailure::Protocol)?;
+            let end = first
+                .checked_add(request.length as usize)
+                .ok_or(StorageFailure::Protocol)?;
+            let bytes = self
+                .0
+                .bytes
+                .get(first..end)
+                .ok_or(StorageFailure::Protocol)?;
+            let mut allowance = io.source_io(length)?;
+            allowance.consumed(length)?;
+            self.0.reads.fetch_add(1, Ordering::Relaxed);
+            self.0.read_bytes.fetch_add(length, Ordering::Relaxed);
+            Ok(bytes.into())
+        })
+    }
+}
+
+impl MemoryBackend {
+    fn demo() -> Self {
+        let bytes = std::fs::read(demo_fixture()).unwrap();
+        Self(Arc::new(MemoryParquet {
+            witness: RevisionWitness::Loopback {
+                device: 1078,
+                inode: 1083,
+                len: bytes.len() as u64,
+                mtime_seconds: 123,
+                mtime_nanoseconds: 0,
+                ctime_seconds: 123,
+                ctime_nanoseconds: 0,
+            },
+            bytes: bytes.into(),
+            reads: AtomicU64::new(0),
+            read_bytes: AtomicU64::new(0),
+        }))
+    }
+
+    fn open(&self, hosted: &HostedPlugin, payload: &[u8]) -> (String, Value) {
+        let backend = self.clone();
+        let request_id = "memory-parquet-open";
+        hosted
+            .workbench
+            .accept_remote_range_source(
+                "parquet.open.v1",
+                request_id,
+                RemoteRangeSelection {
+                    session_key: Self::key(),
+                    resolve_session: Box::new(move |storage, key| {
+                        storage.session(key.clone(), || backend.clone())
+                    }),
+                    locator: RemoteLocator::relative("demo.parquet".into()).unwrap(),
+                    protocol: "loopback".into(),
+                    source_name: SOURCE_NAME.into(),
+                    source_path: SOURCE_PATH.into(),
+                },
+            )
+            .unwrap();
+        let job = hosted
+            .workbench
+            .submit_job(
+                "parquet.open.v1",
+                &FormatJobTarget::Opening {
+                    open_request_id: request_id.into(),
+                },
+                PrivateFormatPayload::new(payload.to_vec()).unwrap(),
+                HostedWorker::policy(),
+            )
+            .unwrap();
+        let result = hosted
+            .claim(&job, |result| {
+                Ok(serde_json::from_slice(&result.private_result)?)
+            })
+            .unwrap();
+        (
+            result.receipt.attachment.unwrap().session_handle,
+            result.payload,
+        )
+    }
+
+    fn key() -> StorageSessionKey {
+        StorageSessionKey {
+            connection_id: "range-test".into(),
+            connection_revision: "range-test-revision".into(),
+            credential_binding: "range-test-binding".into(),
+            trust_epoch: 1,
+        }
+    }
+
+    fn expected_revision(&self) -> String {
+        let key = Self::key();
+        let revision = key.connection_revision.as_bytes();
+        let mut digest = Sha256::new();
+        digest.update((revision.len() as u64).to_be_bytes());
+        digest.update(revision);
+        digest.update(self.0.witness.canonical_bytes());
+        let digest = format!("{:x}", digest.finalize());
+        format!("loopback-{}", &digest[..24])
+    }
+
+    fn counts(&self) -> (u64, u64) {
+        (
+            self.0.reads.load(Ordering::Relaxed),
+            self.0.read_bytes.load(Ordering::Relaxed),
+        )
+    }
+}
+
+fn open_comparable(mut open: Value) -> Value {
+    let facts: Vec<_> = [
+        "sessionId",
+        "sourceName",
+        "sourcePath",
+        "sourceRevision",
+        "modifiedAt",
+    ]
+    .into_iter()
+    .map(|key| open["overview"][key].as_str().unwrap().to_owned())
+    .collect();
+    fn replace_facts(value: &mut Value, facts: &[String]) {
+        match value {
+            Value::String(text) if facts.contains(text) => *text = "[provenance]".into(),
+            Value::Array(elements) => elements
+                .iter_mut()
+                .for_each(|value| replace_facts(value, facts)),
+            Value::Object(fields) => {
+                if fields
+                    .get("label")
+                    .is_some_and(|value| value == "Retained account")
+                {
+                    // The retained paths and display facts have different lengths.
+                    fields.remove("value");
+                }
+                fields
+                    .values_mut()
+                    .for_each(|value| replace_facts(value, facts));
+            }
+            _ => {}
+        }
+    }
+    replace_facts(&mut open, &facts);
+    open
+}
+
+#[test]
+fn parquet_range_and_descriptor_share_open_preview_page_and_sql_results() {
+    let hosted = HostedPlugin::start("parquet");
+    let (local, local_open) = hosted
+        .open_file("parquet.open.v1", &demo_fixture(), b"{}")
+        .unwrap();
+    let backend = MemoryBackend::demo();
+    let (remote, remote_open) = backend.open(&hosted, b"{}");
+    assert_eq!(remote_open["overview"]["sourceName"], SOURCE_NAME);
+    assert_eq!(remote_open["overview"]["sourcePath"], SOURCE_PATH);
+    assert_eq!(
+        remote_open["overview"]["sourceRevision"],
+        backend.expected_revision()
+    );
+    assert_eq!(remote_open["overview"]["modifiedAt"], SOURCE_MODIFIED);
+    assert_eq!(
+        open_comparable(serde_json::from_slice(&local_open).unwrap()),
+        open_comparable(remote_open)
+    );
+
+    assert_eq!(
+        hosted.preview(&local, json!({ "kind": "file" }), 0, 5),
+        hosted.preview(&remote, json!({ "kind": "file" }), 0, 5),
+    );
+    let page = json!({ "rowGroup": 0, "column": 0, "page": 0 });
+    assert_eq!(
+        hosted
+            .live_read("parquet.page-introspect.v1", &local, page.clone())
+            .unwrap(),
+        hosted
+            .live_read("parquet.page-introspect.v1", &remote, page.clone())
+            .unwrap(),
+    );
+    let window = json!({ "request": { "rowGroup": 0, "column": 0, "page": 0, "view": "stored" }, "window": 0 });
+    assert_eq!(
+        hosted
+            .live_read("parquet.page-bytes.v1", &local, window.clone())
+            .unwrap(),
+        hosted
+            .live_read("parquet.page-bytes.v1", &remote, window)
+            .unwrap(),
+    );
+    let sql = "SELECT trip_id FROM data ORDER BY trip_id LIMIT 10";
+    let local_query = hosted.claim_query(&local, sql);
+    let remote_query = hosted.claim_query(&remote, sql);
+    let (_, _, local_rows) = decode_frame(&local_query.frame);
+    let (_, _, remote_rows) = decode_frame(&remote_query.frame);
+    assert_eq!(rows(&local_rows), 10);
+    assert_eq!(local_rows, remote_rows);
+    assert!(backend.counts().0 > 0);
+}
+
+#[test]
+fn parquet_preview_charges_the_same_request_and_byte_limits_for_both_backings() {
+    let hosted = HostedPlugin::start("parquet");
+    let backend = MemoryBackend::demo();
+    let (remote, _) = backend.open(&hosted, b"{}");
+    let before = backend.counts();
+    let scope = json!({ "kind": "file" });
+    let expected = hosted.preview(&remote, scope.clone(), 0, 5);
+    let after = backend.counts();
+    let reads = after.0 - before.0;
+    let bytes = after.1 - before.1;
+    assert!(reads > 0 && bytes > 1);
+    hosted.release_file(&remote).unwrap();
+
+    for (logical_requests, source_bytes, failure) in [
+        (reads + 1, bytes, None),
+        (reads, bytes, Some("readRequestLimit")),
+        (reads + 1, bytes - 1, Some("readByteLimit")),
+    ] {
+        let mut budget = RemoteReadBudgetPolicy::default();
+        budget.operations.live_read.logical_requests = logical_requests;
+        budget.operations.live_read.source_bytes = source_bytes;
+        let policy = serde_json::to_vec(&json!({ "remoteReadBudget": budget })).unwrap();
+        let (local, _) = hosted
+            .open_file("parquet.open.v1", &demo_fixture(), &policy)
+            .unwrap();
+        let (remote, _) = backend.open(&hosted, &policy);
+        let preview = json!({ "request": { "scope": scope }, "offset": 0, "limit": 5 });
+        for session in [&local, &remote] {
+            let result = hosted.live_read("parquet.preview.v1", session, preview.clone());
+            if let Some(code) = failure {
+                assert_eq!(
+                    result.unwrap_err().failure.unwrap().code.as_deref(),
+                    Some(code)
+                );
+            } else {
+                assert_eq!(result.unwrap(), expected);
+            }
+            hosted.release_file(session).unwrap();
+        }
+    }
+}

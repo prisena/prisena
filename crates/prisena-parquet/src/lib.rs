@@ -86,6 +86,11 @@ pub trait ParquetRandomAccess: Send + Sync {
         self.len() == 0
     }
 
+    /// Maximum size of one coalesced read of consecutive byte ranges.
+    fn adjacent_range_limit(&self) -> u64 {
+        0
+    }
+
     fn read_range(&self, range: std::ops::Range<u64>) -> ParquetRangeFuture<'_>;
 }
 

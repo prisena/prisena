@@ -100,6 +100,44 @@ pub struct Failure {
     pub axis: Option<LimitAxis>,
 }
 
+impl Failure {
+    /// Public Job failure labels for the facts a Failed frame can carry.
+    /// The Host can additionally report protocol-specific refusal detail.
+    pub fn operation_labels(self) -> (&'static str, &'static str) {
+        match self.code {
+            FailureCode::Canceled => ("canceled", "source"),
+            FailureCode::Deadline => ("readDeadlineExceeded", "source"),
+            FailureCode::EndpointUnavailable => ("sourceUnavailable", "source"),
+            FailureCode::SourceChanged => ("sourceChanged", "revision"),
+            FailureCode::Limit => match self.axis {
+                Some(LimitAxis::RangeLength) => ("readRangeLimit", "range-length"),
+                Some(LimitAxis::LogicalRequests) => ("readRequestLimit", "logical-requests"),
+                Some(LimitAxis::PhysicalAttempts) => ("readRequestLimit", "physical-attempts"),
+                Some(LimitAxis::SourceBytes) => ("readByteLimit", "source-bytes"),
+                Some(LimitAxis::WireBytes) => ("readByteLimit", "wire-bytes"),
+                Some(LimitAxis::JobQueue) => ("resourceLimit", "job-range-queue"),
+                Some(LimitAxis::ProcessQueue) => ("resourceLimit", "process-range-queue"),
+                Some(LimitAxis::SignInAttempts) => ("readRequestLimit", "sign-in-attempts"),
+                Some(LimitAxis::DirectoryEntries) => ("resourceLimit", "directory-entries"),
+                Some(LimitAxis::ProtocolInput) => ("resourceLimit", "protocol-input"),
+                None => ("sourceProtocolError", "source"),
+            },
+            FailureCode::PermissionDenied => ("sourcePermissionDenied", "source"),
+            FailureCode::Unauthorized => ("sourceAuthenticationFailed", "credential"),
+            FailureCode::Protocol => ("sourceProtocolError", "source"),
+            FailureCode::Internal => ("sourceUnavailable", "storage-access"),
+            FailureCode::CredentialUnavailable => ("credentialUnavailable", "credential"),
+            FailureCode::Revoked => ("connectionRevisionRevoked", "source"),
+            FailureCode::TrustChanged => ("sourceTrustChanged", "source"),
+            FailureCode::NotFound => ("objectUnavailable", "source"),
+            FailureCode::CredentialExpired => ("credentialExpired", "credential"),
+            FailureCode::UnsupportedSource => ("unsupportedSource", "source"),
+            FailureCode::ProtectionInsufficient => ("sourceProtectionInsufficient", "protection"),
+            FailureCode::Throttled => ("sourceUnavailable", "throttled"),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Kind {
     Read,

@@ -203,6 +203,10 @@ struct ClientState {
 }
 
 impl RangeClient {
+    pub fn deadline(&self) -> std::time::Instant {
+        self.inner.deadline.into_std()
+    }
+
     pub async fn read_range(&self, offset: u64, length: usize) -> RangeResult<Vec<u8>> {
         self.check_new_read()?;
         if offset

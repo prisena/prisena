@@ -63,6 +63,13 @@ pub(crate) mod plugin_test_support;
 mod spawned_worker;
 mod test_directory;
 
+#[cfg(all(
+    feature = "plugin-parquet",
+    feature = "query",
+    feature = "remote-sources"
+))]
+mod parquet_range_tests;
+
 #[cfg(any(feature = "plugin-delta", feature = "plugin-iceberg"))]
 mod fixture_export;
 

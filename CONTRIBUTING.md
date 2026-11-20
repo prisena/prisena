@@ -63,7 +63,7 @@ Before adding a plugin or changing composition, read the
 [plugin guide](docs/PLUGINS.md). Adding a format is:
 
 1. one `plugins/formats/<id>/plugin.json` declaration (schema
-   `prisena-format-plugin-source-v11`);
+   `prisena-format-plugin-source-v12`);
 2. one native crate beside it, `plugins/formats/<id>/native`
    (`prisena-plugin-<id>`, built on `crates/prisena-plugin-sdk`), whose
    adapter implements the trait the generator renders from the declared
