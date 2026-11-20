@@ -264,8 +264,7 @@ impl HostedPlugin {
     /// directory Open grants it, and claim its Session; returns the Session
     /// Handle and the Open's private result, or the terminal snapshot of a
     /// failed Open.
-    #[cfg(any(feature = "plugin-paimon", feature = "plugin-hudi"))]
-    fn open_table_root(
+    pub(crate) fn open_table_root(
         &self,
         open_operation: &str,
         root: &std::path::Path,
@@ -1489,6 +1488,12 @@ pub(crate) fn record_document_payloads(
 /// A fresh directory at the neutral recording location, so no checkout path
 /// enters a tracked recording of a directory target.
 pub(crate) fn neutral_recording_root(name: &str) -> PathBuf {
+    let name = std::path::Path::new(name);
+    assert_eq!(
+        name.file_name(),
+        Some(name.as_os_str()),
+        "recording scratch needs a single directory name"
+    );
     let root = PathBuf::from("/tmp/prisena-browser-mock").join(name);
     if root.exists() {
         std::fs::remove_dir_all(&root).unwrap();
@@ -1546,6 +1551,10 @@ pub(crate) fn record_open_document_payloads(
         RecordedQuery, RecordedQueryRun,
     };
     use prisena_model::document::OpenDocumentResultV1;
+    assert!(
+        prisena_format_plugin_contract::valid_plugin_id(plugin_id),
+        "invalid recording plugin {plugin_id}"
+    );
     let (open_operation, session, open) = opened;
     let document: OpenDocumentResultV1 = serde_json::from_slice(&open).unwrap();
     document.validate().unwrap();
