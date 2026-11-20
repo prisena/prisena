@@ -42,7 +42,7 @@ pub(crate) mod plugin_paimon;
 #[path = "../../../plugins/formats/parquet/native/host_tests/mod.rs"]
 pub(crate) mod plugin_parquet;
 
-use crate::host_query_tests::plugin_test_support::Driver;
+use crate::host_query_tests::plugin_test_support::{Driver, RecordingEntry};
 
 pub(crate) fn driver(plugin: &str) -> Option<Driver> {
     match plugin {
@@ -68,7 +68,7 @@ pub(crate) fn driver(plugin: &str) -> Option<Driver> {
     }
 }
 
-pub(crate) fn recorder(plugin: &str) -> Option<fn()> {
+pub(crate) fn recorder(plugin: &str) -> Option<RecordingEntry> {
     match plugin {
         #[cfg(feature = "plugin-avro")]
         "avro" => plugin_avro::recorder(),
@@ -76,6 +76,8 @@ pub(crate) fn recorder(plugin: &str) -> Option<fn()> {
         "csv" => plugin_csv::recorder(),
         #[cfg(feature = "plugin-orc")]
         "orc" => plugin_orc::recorder(),
+        #[cfg(feature = "plugin-parquet")]
+        "parquet" => plugin_parquet::recorder(),
         _ => None,
     }
 }

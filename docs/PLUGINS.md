@@ -2442,11 +2442,13 @@ ignored `record_browser_mock_payloads` test re-records them from a copy under
 source path.
 
 A plugin owns its custom recording in `native/host_tests/recording.rs`.
-Its `native/host_tests/mod.rs` exposes `recorder() -> Option<fn()>`, with
+Its `native/host_tests/mod.rs` exposes `recorder() -> Option<RecordingEntry>`, with
 `None` for a target where that recorder cannot run. Run
 `bun run format-plugins:write` after adding or removing the entry. The
 generated Host test registry dispatches the compiled plugin's recorder.
-CSV, Avro and ORC use this entry and the shared `record_document_payloads` helper.
+CSV, Avro, ORC and Parquet use this entry and the shared
+`record_document_payloads` helper. Parquet's failed Open mode claims the
+whole recording invocation when `PRISENA_RECORD_FAILED_OPEN_ONLY=1`.
 
 ```sh
 cargo test --locked -p prisena-default-worker --lib --no-default-features \
