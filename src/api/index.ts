@@ -1,7 +1,7 @@
 import { requiredNonNegativeInteger } from "./decode";
 import type { BrowserOpenSelection, BrowserSourceCopy, LocalPickKind } from "../generated/wire/types";
 import { browserOpen, browserOpenSnapshots, cancelBrowserRequest, setBrowserQueryRunning } from "./browserOpenRequests";
-import { BUILD_GENERATOR, isBuiltFormatId } from "../buildSelection";
+import { BUILD_GENERATOR, BUILD_REMOTE_SOURCES, isBuiltFormatId } from "../buildSelection";
 import { selectedManifestForTargetKind, targetKindOfFormat, type PluginManifest } from "../formats/frontend/catalog";
 import { openableFormatManifests, opensLocalFile } from "../formats/frontend/targetPresentation";
 /**
@@ -176,6 +176,11 @@ export const inspectorApi = {
       return pickBrowserDocument(openRequestId, manifest, picker);
     }
     return native.pickSource(openRequestId, picker, [manifest.formatId], presentingWindow);
+  },
+
+  async pickLoopbackOpenSource(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
+    if (!BUILD_REMOTE_SOURCES || !isTauri()) throw new Error("Loopback is unavailable in this build");
+    return native.pickLoopbackSource(openRequestId, presentingWindow);
   },
 
   /**

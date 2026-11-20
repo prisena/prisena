@@ -329,12 +329,20 @@ fn choose_paths(
     Ok(Some(ChosenPaths { root, metadata }))
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum PickedReadMode {
+    Local,
+    #[cfg(prisena_loopback)]
+    Loopback,
+}
+
 pub(crate) async fn pick<R: Runtime>(
     app: AppHandle<R>,
     parent: WebviewWindow<R>,
     workbench: Arc<Workbench>,
     recognizer: FormatPluginRuntime,
     request: LocalOpenSourceRequest,
+    mode: PickedReadMode,
 ) -> Result<LocalOpenSourceResponse, String> {
     let guard = PickerGuard::reserve(&workbench, &request.open_request_id)?;
     if guard.canceled()? {
@@ -370,7 +378,11 @@ pub(crate) async fn pick<R: Runtime>(
                         .set_directory(root)
                         .set_title(native_shell_copy::OPEN_TABLE_METADATA)
                 } else {
-                    dialog.set_title(native_shell_copy::OPEN_FILE)
+                    dialog.set_title(match mode {
+                        PickedReadMode::Local => native_shell_copy::OPEN_FILE,
+                        #[cfg(prisena_loopback)]
+                        PickedReadMode::Loopback => native_shell_copy::OPEN_LOOPBACK_FILE,
+                    })
                 };
                 dialog
                     .blocking_pick_file()
@@ -381,7 +393,7 @@ pub(crate) async fn pick<R: Runtime>(
         let Some(selected) = selected else {
             return Ok(LocalOpenSourceResponse::Canceled);
         };
-        guard.accept(|| accept(&workbench, &recognizer, &request, &selected))
+        guard.accept(|| accept(&workbench, &recognizer, &request, &selected, mode))
     })
     .await
     .map_err(|_| "openPickerFailed".to_owned())?
@@ -392,6 +404,7 @@ fn accept(
     recognizer: &FormatPluginRuntime,
     request: &LocalOpenSourceRequest,
     selected: &ChosenPaths,
+    mode: PickedReadMode,
 ) -> Result<LocalOpenSourceResponse, String> {
     selected.root.validate(selected.metadata.as_deref())?;
     let canonical = &selected.root.path;
@@ -460,9 +473,32 @@ fn accept(
             LocalSourceSelectionKind::StandaloneFile,
         ),
     };
-    let reference = workbench
-        .accept_local_source_qualified(&implementation, &request.open_request_id, selection)
-        .map_err(super::host::command_error)?;
+    let (reference, display_path) = match mode {
+        PickedReadMode::Local => (
+            workbench
+                .accept_local_source_qualified(&implementation, &request.open_request_id, selection)
+                .map_err(super::host::command_error)?,
+            display_path,
+        ),
+        #[cfg(prisena_loopback)]
+        PickedReadMode::Loopback => {
+            if selected.root.directory || format_id != "parquet" {
+                return Ok(LocalOpenSourceResponse::NotRecognized { display_path });
+            }
+            let source =
+                prisena_core::loopback_range_selection(canonical, &selected.root.descriptor)
+                    .map_err(super::host::command_error)?;
+            let display_path = source.source_path.clone();
+            let reference = workbench
+                .accept_remote_range_source_qualified(
+                    &implementation,
+                    &request.open_request_id,
+                    source,
+                )
+                .map_err(super::host::command_error)?;
+            (reference, display_path)
+        }
+    };
     Ok(LocalOpenSourceResponse::Accepted {
         source_reference: reference,
         format_id,

@@ -30,6 +30,7 @@ declare const __PRISENA_PLUGIN_SELECTED_PAIMON__: boolean;
 declare const __PRISENA_PLUGIN_SELECTED_DUCKDB__: boolean;
 declare const __PRISENA_QUERY__: boolean;
 declare const __PRISENA_GENERATE__: boolean;
+declare const __PRISENA_REMOTE_SOURCES__: boolean;
 
 export const PLUGIN_SELECTED_PARQUET: boolean = typeof __PRISENA_PLUGIN_SELECTED_PARQUET__ === "undefined" ? true : __PRISENA_PLUGIN_SELECTED_PARQUET__;
 export const PLUGIN_SELECTED_CSV: boolean = typeof __PRISENA_PLUGIN_SELECTED_CSV__ === "undefined" ? true : __PRISENA_PLUGIN_SELECTED_CSV__;
@@ -42,6 +43,9 @@ export const PLUGIN_SELECTED_PAIMON: boolean = typeof __PRISENA_PLUGIN_SELECTED_
 export const PLUGIN_SELECTED_DUCKDB: boolean = typeof __PRISENA_PLUGIN_SELECTED_DUCKDB__ === "undefined" ? true : __PRISENA_PLUGIN_SELECTED_DUCKDB__;
 export const BUILD_QUERY: boolean = typeof __PRISENA_QUERY__ === "undefined" ? true : __PRISENA_QUERY__;
 export const BUILD_GENERATE: boolean = typeof __PRISENA_GENERATE__ === "undefined" ? true : __PRISENA_GENERATE__;
+
+export const BUILD_LOOPBACK_PICK_COMMAND: "pick_loopback_open_source" | null = typeof __PRISENA_REMOTE_SOURCES__ !== "undefined" && __PRISENA_REMOTE_SOURCES__ ? "pick_loopback_open_source" : null;
+export const BUILD_REMOTE_SOURCES: boolean = BUILD_LOOPBACK_PICK_COMMAND !== null;
 
 /** A selected plugin contributes Generator options. */
 export const BUILD_GENERATOR: boolean = BUILD_GENERATE && (PLUGIN_SELECTED_PARQUET);

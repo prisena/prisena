@@ -1,7 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { isTauri } from "./realm";
 import type { StorageBrowserPort } from "../workbench/storageBrowserCommands";
-import { BUILD_GENERATOR, isBuiltFormatId } from "../buildSelection";
+import { BUILD_GENERATOR, BUILD_LOOPBACK_PICK_COMMAND, BUILD_REMOTE_SOURCES, isBuiltFormatId } from "../buildSelection";
 import {
   FormatFrontendError,
   isRequestableCallability,
@@ -1033,9 +1033,15 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     });
   }
 
-  async function chooseNativeSource(opening: OpeningRecord, request: LocalOpenSourceRequest): Promise<Extract<LocalOpenSourceResponse, { kind: "accepted" }> | null> {
+  async function chooseNativeSource(
+    opening: OpeningRecord,
+    request: LocalOpenSourceRequest,
+    loopback: boolean,
+  ): Promise<Extract<LocalOpenSourceResponse, { kind: "accepted" }> | null> {
     return acquiringNativeSource(opening, async () => {
-      const raw = validateWire(await host<unknown>("pick_local_open_source", { request }),
+      const command = loopback ? BUILD_LOOPBACK_PICK_COMMAND : "pick_local_open_source";
+      if (command === null) throw new Error("Loopback is unavailable in this build");
+      const raw = validateWire(await host<unknown>(command, { request }),
         validateLocalOpenSourceResponse, "Native source picker");
       if (raw.kind === "canceled") { opening.status = "canceled"; return null; }
       if (raw.kind === "notRecognized") throw new Error(`${raw.displayPath} is not a selected source`);
@@ -1054,7 +1060,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
   }
 
   async function pickSourceWithIntent(
-    intent: "explicit" | "localFiles",
+    intent: "explicit" | "localFiles" | "loopback",
     openRequestId: string,
     kind: LocalOpenSourceRequest["kind"],
     formats: readonly FormatId[],
@@ -1104,7 +1110,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         operationKeys: Object.fromEntries([...selections].map(([format, selected]) => [format, selected.operationKey])),
         workerGroupIds: Object.fromEntries([...selections].map(([format, selected]) => [format, selected.workerGroupId])),
         ...(presentingWindow === undefined ? {} : { presentingWindow }),
-      });
+      }, intent === "loopback");
       if (raw === null) return { canceled: true, file: null };
       accepted = raw;
     } catch (error) {
@@ -1192,6 +1198,11 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     /** Recognize one file among current requestable, declared local-file producers. */
     async pickFileSource(openRequestId: string, formats: readonly FormatId[], presentingWindow?: string): Promise<PickResult> {
       return pickSourceWithIntent("localFiles", openRequestId, "file", formats, presentingWindow);
+    },
+
+    async pickLoopbackSource(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
+      if (!BUILD_REMOTE_SOURCES) throw new Error("Loopback is unavailable in this build");
+      return pickSourceWithIntent("loopback", openRequestId, "file", ["parquet"], presentingWindow);
     },
 
     async openLatestRevision(sessionId: string, openRequestId: string): Promise<SourceOpenResult> {

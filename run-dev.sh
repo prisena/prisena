@@ -101,5 +101,5 @@ export PRISENA_BUILD_CONFIG="${PRISENA_BUILD_CONFIG-build-configs/all-formats-de
 # its development server, and a cold Worker compile can take longer. The
 # `beforeDevCommand` repeats this build, which Cargo then finds fresh.
 bun run scripts/build-worker.ts
-# Run the CLI with Bun even when its executable has a Node shebang.
-exec bun run --bun tauri dev "$@"
+# Run the CLI with Bun and the Host features of the same selection.
+exec bun run scripts/selected-tauri.ts dev "$@"

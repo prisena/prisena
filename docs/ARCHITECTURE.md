@@ -1179,12 +1179,17 @@ Q2).
 
 ## Storage Access Layer
 
-**A1–A4 implemented.** `prisena-storage-access` owns sessions, operation
+**A1–A5 implemented.** `prisena-storage-access` owns sessions, operation
 envelopes and the non-networked loopback backend. The Host serves reading
 Jobs on the [Range Channel](PLUGINS.md#remote-range-sources-planned), and Core
 verifies the source before supply and before publishing success. An
 opt-in Parquet catalog uses the Range Channel for Open and later reading
-Jobs. The loopback development selection and Driver integrations follow.
+Jobs. The loopback development selection fixes the picked file's parent
+directory by descriptor and reads the selected name through the access
+layer. The first observation checks the picked file's device and inode
+against a descriptor held from the picker. An explicit Open Latest
+observes the current file at that name. The Storage Browser Driver
+integrations follow.
 The Storage Browser on `main` runs the Local Driver and the settings parser
 preserves saved Connections.
 

@@ -152,6 +152,7 @@ impl Harness {
                 })
             }),
             locator: RemoteLocator::relative("source.parquet".into()).unwrap(),
+            picked_file: None,
             protocol: "loopback".into(),
             source_name: "source.parquet".into(),
             source_path: "loopback:///source.parquet".into(),
@@ -263,6 +264,35 @@ fn range_supply_waits_for_start_observation_and_can_publish_open() {
             .attachment
             .is_some()
     );
+}
+
+#[cfg(feature = "development-loopback")]
+#[test]
+fn start_observation_refuses_a_replacement_after_native_file_acceptance() {
+    let harness = Harness::new();
+    let path = harness.path.canonicalize().unwrap();
+    let picked = File::open(&path).unwrap();
+    let selection = crate::loopback_range_selection(&path, &picked).unwrap();
+    harness
+        .workbench
+        .accept_remote_range_source("lifecycle.open", "picked-open", selection)
+        .unwrap();
+    drop(picked);
+    fs::rename(&harness.path, harness.path.with_extension("old")).unwrap();
+    fs::write(&harness.path, b"data").unwrap();
+    let job = harness
+        .workbench
+        .submit_job(
+            "lifecycle.open",
+            &FormatJobTarget::Opening {
+                open_request_id: "picked-open".into(),
+            },
+            PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
+            frozen_policy(),
+        )
+        .unwrap();
+    harness.failure(&job, "sourceChanged", "revision");
+    assert!(harness.connection.is_live());
 }
 
 #[test]
