@@ -800,8 +800,9 @@ checks passed. The matrix ran 6,032 tests across 72 test processes in
 
 ## E3b Parquet SDK defaults
 
-Parquet uses the shared payload and Page results and generated Session
-release. The SDK matches the actual Job grant to the owned Session's source
+[PR #1138](https://github.com/prisena/prisena/pull/1138) uses the shared
+payload and Page results and generated Session release in Parquet. The
+SDK matches the actual Job grant to the owned Session's source
 reference. Parquet's reader then checks the local descriptor Revision or
 the Range Channel's length and Revision and applies its existing Job budget.
 The revision-bound reader remains the Query guard and supplies its recorded
@@ -814,6 +815,40 @@ same 17 direct `JobExecutionContext` calls including clones, or 14 without.
 The missing and mismatched source-reference failures now originate in
 `bind_session_source`. The failure-cause gate records the same projection
 and Revision refusals under the rewritten expressions.
+
+Compiled recordings at `7bc506d36` and `e93f86c93` matched 96 of 100
+files byte for byte, including the Results and partial Query event.
+The remaining differences were observed in the normal, partial and
+not-kept Query evidence.
+
+| Recording | Observed difference |
+| --- | --- |
+| Collected Query | Duration and timestamp fields changed. The executed plan grew from 52,252 to 52,263 bytes. The segment and its envelope count moved from 360,611 to 360,652 bytes. |
+| Partial Query | Duration and timestamp fields changed. The executed plan moved from 48,635 to 48,634 bytes. The segment stayed at 334,901 bytes. |
+| Not-kept Query | The timing text moved the original plan size from 5,048,674 to 5,048,937 bytes. Both kept 1,048,576 bytes and their normalized captured prefixes agreed. |
+
+The paired failed-Open recordings agreed after replacing only the actual
+Host Job and Worker entry and epoch identities and the mapper's line
+number (`lib.rs:505:52` to `lib.rs:485:52`). The Avro, ORC and CSV
+recordings also differed only in timings and derived counts.
+
+The SDK passed 199 unit tests in each feature mode at `e93f86c93`, and the
+Parquet adapter passed 22 with all features. Parquet-only Host runs passed
+81 tests without Query and 148 with it. Two Range Channel loopback tests
+matched descriptor-backed Open, Preview, Page and SQL outcomes and read
+limits. Both paired Parquet probes passed against the development Worker
+with SHA-256
+`56d4ae4fad316dd8ceb148e3ef32c11616a4de4c8fd9dc053a0faca268740034`.
+The native CLI opened the fixture, projected Row Groups, previewed three
+rows and returned count 6,000. CSV returned two rows and count 2 and passed
+both confined probes.
+
+The generated plugin, Host graph, frontend selection, wire and
+failure-cause gates passed. The frontend build excluded the recordings
+and all 2,544 Bun tests passed.
+`bun run default-worker:check --plugin parquet` used the full matrix
+because the SDK changed. All 39 Worker selections and warnings-denied
+Clippy checks passed at `e93f86c93`, with 6,034 tests across 72 processes.
 
 ## O2 Query Failure Origin verification
 
