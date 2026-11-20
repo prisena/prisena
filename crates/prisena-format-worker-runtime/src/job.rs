@@ -20,9 +20,10 @@ use prisena_format_plugin_contract::grpc_wire::{
     CallPolicySnapshot, CancelJobRequest, ControlAck, CredentialAvailability, CredentialKind,
     CredentialRequest, EvidenceSegmentReference, GenerationOutputDisposition, JobFailure,
     JobPolicySnapshot, JobProgress, JobReference, JobSnapshot, JobState, OwnerKind, OwnerReference,
-    ProjectRetainedRequest, QueryResourceStatus, ResourceReport, ResourceUsage, ResultDisposition,
-    ResultReference, RevokeConnectionRevisionRequest, SessionReference, SubmitJobRequest,
-    SupplyCredentialsRequest, TransferReference, WorkerJobTiming, source_authority,
+    ProjectRetainedRequest, QueryResourceStatus, RangeSourceFacts, ResourceReport, ResourceUsage,
+    ResultDisposition, ResultReference, RevokeConnectionRevisionRequest, SessionReference,
+    SubmitJobRequest, SupplyCredentialsRequest, TransferReference, WorkerJobTiming,
+    source_authority,
 };
 use prisena_format_plugin_contract::{
     GenerationOutputDispositionV1, GenerationResultEnvelopeV1, InspectionTargetKindV1,
@@ -794,6 +795,12 @@ impl JobExecutionContext {
     /// admit remote ranges.
     pub fn range_client(&self) -> Option<&RangeClient> {
         self.range.as_ref()
+    }
+
+    pub fn range_source_facts(&self) -> Option<&RangeSourceFacts> {
+        self.source
+            .as_ref()
+            .and_then(AdapterSourceAuthority::range_facts)
     }
 
     pub fn unclassified_detail_scope(
@@ -3171,7 +3178,9 @@ impl JobRuntime {
         self.state_changed.notify_waiters();
         let result = outcome.map_err(|failure| {
             crate::failure_reporter::report_projection_failure(&failure);
-            failure.into_operation_failure(local_source).into_status()
+            failure
+                .into_operation_failure(self.local_diagnostic_catalog && local_source)
+                .into_status()
         });
         drop(log_scope);
         let result = result?;
@@ -4820,7 +4829,7 @@ impl JobRuntime {
         );
         job.failure = Some(
             failure
-                .into_operation_failure(local_or_source_free)
+                .into_operation_failure(self.local_diagnostic_catalog && local_or_source_free)
                 .to_wire(),
         );
         job.terminal_at = Some(Instant::now());
@@ -6364,6 +6373,7 @@ mod tests {
             if job.private_request == b"range-open" {
                 let client = context.range_client().expect("range Job client");
                 let facts = job.source.as_ref().unwrap().range_facts().unwrap();
+                assert_eq!(context.range_source_facts(), Some(facts));
                 assert_eq!(facts.source_length, Some(4));
                 assert!(job.credential.is_none());
                 let bytes = tokio::runtime::Handle::current()
@@ -6379,6 +6389,10 @@ mod tests {
                     crate::DeveloperDetailStorage::Owned,
                     &std::io::Error::other("local unclassified reason"),
                 ));
+            }
+            if job.private_request == b"static-detail" {
+                return Err(AdapterFailure::new("controlledFailure", "source")
+                    .with_static_developer_detail("local static reason"));
             }
             if matches!(
                 job.private_request.as_slice(),
@@ -10786,6 +10800,48 @@ mod tests {
             } else {
                 assert!(failure.developer_detail.is_none());
             }
+            shutdown.cancel();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_range_catalog_suppresses_static_detail_for_a_local_job() {
+        for remote in [false, true] {
+            let mut catalog = catalog();
+            catalog.operations.retain_mut(|operation| {
+                if operation.class == OperationClassV1::Open {
+                    operation.required_authority = vec![OperationAuthorityKindV1::LocalFileRead];
+                    if remote {
+                        operation
+                            .required_authority
+                            .push(OperationAuthorityKindV1::RemoteRangeRead);
+                    }
+                    return true;
+                }
+                operation.uses_only_local_authority()
+            });
+            let (runtime, shutdown, catalog) =
+                runtime_with_catalog(JobRuntimePolicy::default(), TestAdapter::new(), catalog);
+            let job = submit(
+                &runtime,
+                request(
+                    &catalog,
+                    1,
+                    "lifecycle.open",
+                    owner(OwnerKind::Open, "window-1", "open-1"),
+                    None,
+                    b"static-detail",
+                ),
+            )
+            .unwrap();
+            wait_for_state(&runtime, &job, JobState::Failed).await;
+            let failure = snapshot(&runtime, &job).failure.unwrap();
+            assert_eq!(failure.code.as_deref(), Some("controlledFailure"));
+            let detail = failure.developer_detail.map(|detail| detail.message);
+            assert_eq!(
+                detail.as_deref(),
+                (!remote && cfg!(feature = "developer-detail")).then_some("local static reason")
+            );
             shutdown.cancel();
         }
     }

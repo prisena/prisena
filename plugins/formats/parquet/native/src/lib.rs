@@ -441,7 +441,7 @@ impl ParquetAdapter {
                 if table_member.is_some() {
                     return Err(AdapterFailure::new("invalidSource", "member"));
                 }
-                let source = RangeSource::for_job(&source, &context)?;
+                let source = RangeSource::for_job(&context)?;
                 let deadline = source.deadline().min(open.deadline()?.instant());
                 let limits = JobReadBudget::new(
                     context.clone(),
@@ -762,7 +762,7 @@ fn prepare_reader(
     }
     #[cfg(feature = "remote-sources")]
     if source.is_remote_range() {
-        let source = RangeSource::for_job(&source, &context)?;
+        let source = RangeSource::for_job(&context)?;
         if source.length() != session.overview.file_size
             || source.facts().source_revision != session.overview.source_revision
         {
