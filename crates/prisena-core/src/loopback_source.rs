@@ -12,7 +12,7 @@ use prisena_storage_access::{
 use rustix::fs::{Mode, OFlags, openat};
 
 use crate::range_job::range_error;
-use crate::{RemoteRangeSelection, SelectedHostError};
+use crate::{PickedRangeFile, RemoteRangeSelection, SelectedHostError};
 
 /// Bind the selected file to its held parent directory. The path is only
 /// used during native acceptance and to produce the source's display URI.
@@ -46,6 +46,13 @@ pub fn loopback_range_selection(
     if !reopened.is_file() || (reopened.dev(), reopened.ino()) != (expected.dev(), expected.ino()) {
         return Err(range_error(StorageFailure::SourceChanged));
     }
+    let picked_file = PickedRangeFile::new(
+        picked
+            .try_clone()
+            .map_err(|_| range_error(StorageFailure::Internal))?,
+        expected.dev(),
+        expected.ino(),
+    );
 
     let root = Arc::new(root);
     let identity = crate::host::mint_private_identity("loopback")?;
@@ -63,6 +70,7 @@ pub fn loopback_range_selection(
             storage.session(key.clone(), || LoopbackBackend::new(file))
         }),
         locator: RemoteLocator::relative(name.into()).map_err(range_error)?,
+        picked_file: Some(picked_file),
         protocol: "loopback".into(),
         source_name: name.to_string_lossy().into_owned(),
         source_path: location.into(),

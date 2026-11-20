@@ -1,5 +1,6 @@
 //! Core's authority and result fence for an explicitly opened remote file.
 
+use std::fs::File;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -28,9 +29,34 @@ pub struct RemoteRangeSelection {
     pub session_key: StorageSessionKey,
     pub resolve_session: Box<RemoteRangeSessionResolver>,
     pub locator: RemoteLocator,
+    pub picked_file: Option<PickedRangeFile>,
     pub protocol: String,
     pub source_name: String,
     pub source_path: String,
+}
+
+/// An exact descriptor granted by the native loopback picker. Holding it
+/// through the first observation prevents its inode from being reused.
+pub struct PickedRangeFile {
+    device: u64,
+    inode: u64,
+    _descriptor: File,
+}
+
+impl PickedRangeFile {
+    #[cfg(feature = "development-loopback")]
+    pub(crate) fn new(descriptor: File, device: u64, inode: u64) -> Self {
+        Self {
+            device,
+            inode,
+            _descriptor: descriptor,
+        }
+    }
+
+    fn matches(&self, witness: &RevisionWitness) -> bool {
+        matches!(witness, RevisionWitness::Loopback { device, inode, .. }
+            if (*device, *inode) == (self.device, self.inode))
+    }
 }
 
 /// Recheck the original Binding and get or create its session instance.
@@ -73,7 +99,7 @@ impl RangeSources {
 
     pub(crate) fn bind(
         &mut self,
-        selection: RemoteRangeSelection,
+        mut selection: RemoteRangeSelection,
     ) -> Result<Arc<RangeBinding>, SelectedHostError> {
         self.sources.retain(|source| source.strong_count() > 0);
         for identity in self.sources.iter().filter_map(Weak::upgrade) {
@@ -111,6 +137,7 @@ impl RangeSources {
         {
             return Err(range_error(StorageFailure::Protocol));
         }
+        let picked_file = selection.picked_file.take();
         let identity = Arc::new(RangeIdentity {
             storage: self.storage()?,
             selection,
@@ -119,7 +146,10 @@ impl RangeSources {
         self.sources.push(Arc::downgrade(&identity));
         Ok(Arc::new(RangeBinding {
             identity,
-            observed: Mutex::default(),
+            observed: Mutex::new(Observed {
+                picked_file,
+                ..Default::default()
+            }),
         }))
     }
 
@@ -197,6 +227,7 @@ pub(crate) struct RangeBinding {
 
 #[derive(Default)]
 struct Observed {
+    picked_file: Option<PickedRangeFile>,
     witness: Option<RevisionWitness>,
     drift: Option<StorageFailure>,
 }
@@ -264,7 +295,17 @@ impl RangeBinding {
             return Err(reason);
         }
         match observed.witness.as_ref() {
-            None if opening => observed.witness = Some(file.witness.clone()),
+            None if opening => {
+                if observed
+                    .picked_file
+                    .take()
+                    .is_some_and(|picked| !picked.matches(&file.witness))
+                {
+                    observed.drift = Some(StorageFailure::SourceChanged);
+                    return Err(StorageFailure::SourceChanged);
+                }
+                observed.witness = Some(file.witness.clone());
+            }
             Some(expected) if *expected == file.witness => {}
             _ => {
                 observed.drift = Some(StorageFailure::SourceChanged);

@@ -96,6 +96,7 @@ impl MemoryBackend {
                         storage.session(key.clone(), || backend.clone())
                     }),
                     locator: RemoteLocator::relative("demo.parquet".into()).unwrap(),
+                    picked_file: None,
                     protocol: "loopback".into(),
                     source_name: SOURCE_NAME.into(),
                     source_path: SOURCE_PATH.into(),

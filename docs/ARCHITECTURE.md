@@ -1186,7 +1186,10 @@ verifies the source before supply and before publishing success. An
 opt-in Parquet catalog uses the Range Channel for Open and later reading
 Jobs. The loopback development selection fixes the picked file's parent
 directory by descriptor and reads the selected name through the access
-layer. The Storage Browser Driver integrations follow.
+layer. The first observation checks the picked file's device and inode
+against a descriptor held from the picker. An explicit Open Latest
+observes the current file at that name. The Storage Browser Driver
+integrations follow.
 The Storage Browser on `main` runs the Local Driver and the settings parser
 preserves saved Connections.
 

@@ -15,7 +15,9 @@ mod loopback_source;
 mod range_job;
 #[cfg(feature = "development-loopback")]
 pub use loopback_source::loopback_range_selection;
-pub use range_job::{RemoteRangeFence, RemoteRangeSelection, RemoteRangeSessionResolver};
+pub use range_job::{
+    PickedRangeFile, RemoteRangeFence, RemoteRangeSelection, RemoteRangeSessionResolver,
+};
 pub mod open_budget_config;
 pub mod performance_capture;
 pub mod performance_capture_file;
