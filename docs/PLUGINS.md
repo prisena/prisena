@@ -3981,13 +3981,18 @@ PRISENA_MUTATION_CASES=20000 cargo test -p prisena-plugin-csv --lib mutation_tes
 
 The shared Host mutation test uses 256 seeds per standalone driver fixture,
 including any companion file. It opens each private mutant through the
-Host. Each accepted Open exercises that fixture's retained projections,
-LiveReads and compiled SQL with the bounded driver requests. A request
-that needs identifiers from an Open is resolved on the original fixture
-before replay. Successful replies are decoded and settled, and refusals
-must carry an operation failure. A watchdog gives each seed 20 seconds.
-An adapter panic, connection loss or missed deadline fails the test with
-the fixture and seed.
+Host. Each accepted Open exercises every declared retained projection,
+LiveRead and compiled Query with its bounded driver request. A request
+that needs identifiers from an Open is resolved on its original successful
+fixture before replay. The resulting request must be reusable across Sessions.
+Successful replies are decoded and settled. Refusals
+must carry an operation failure. The runner releases each Session and
+checks a final valid Open under the same one-Session policy.
+
+Each corpus runs in an isolated test process. The watchdog gives each seed
+20 seconds and reaps the process before freeing its disposable directory.
+A Rust panic, connection loss or missed deadline reports the fixture
+and seed.
 
 The catalog identifies where mutation applies. A `Directory` target needs
 its consistent table recipe and has the separate held-member revision tests.

@@ -356,11 +356,12 @@ development builds.
 
 The Host harness applies 256 deterministic append, bit-flip, truncation
 and range changes to each standalone fixture and companion. A mutant
-that opens successfully runs each of its retained projection, LiveRead
-and compiled Query cases on the attached Session. Session-dependent
-requests are resolved on the original before replay. The runner waits
-for actual Session release after settling the Jobs and checks both
-adapter completion and a deadline for every seed.
+that opens successfully runs every compiled retained projection,
+LiveRead and Query on the attached Session. Requests that need retained
+identifiers use their original successful case before replay. The runner
+observes native Session release after settling the Jobs. A final good Open
+must reuse the single Session slot. A watchdog reaps the isolated test
+process on timeout, and a panic hook observes Rust panics in that process.
 
 No plugin waives an applicable shared check. The operation declarations
 identify the mutation boundaries. A `Directory` target is a table recipe

@@ -3,8 +3,9 @@
 use std::collections::BTreeSet;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::path::Path;
-use std::sync::mpsc::{RecvTimeoutError, SyncSender, sync_channel};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::cancellation::PausingAdapter;
 use super::file_revision::{ReadCase, resolve_read_case};
@@ -14,6 +15,11 @@ use crate::host_query_tests::test_directory::TestDirectory;
 
 const DEFAULT_CASES: u64 = 256;
 const CASE_TIMEOUT: Duration = Duration::from_secs(20);
+const CHILD_PLUGIN: &str = "PRISENA_MUTATION_CHILD_PLUGIN";
+const CHILD_DIRECTORY: &str = "PRISENA_MUTATION_CHILD_DIRECTORY";
+const PROGRESS_FILE: &str = "seed-progress";
+const COMPLETE: &str = "complete";
+static RUST_PANICS: AtomicUsize = AtomicUsize::new(0);
 
 fn mutate(bytes: &mut Vec<u8>, seed: u64) -> &'static str {
     // One SplitMix64 word keeps the mutation reproducible from the seed
@@ -85,7 +91,10 @@ impl Replay<'_> {
 
 fn assert_regular_refusal(operation: &str, code: &str) {
     assert!(
-        !matches!(code, "adapterPanic" | "executionTimeout"),
+        !matches!(
+            code,
+            "adapterPanic" | "executionTimeout" | "workerSessionLimit"
+        ),
         "{operation} returned {code}"
     );
 }
@@ -102,6 +111,7 @@ fn replay_operations<'a>(
         .workbench
         .session_presentation(&session)
         .unwrap()
+        .attachment
         .worker;
     let operations = driver
         .cases
@@ -148,10 +158,11 @@ fn exercise_mutant(
     adapter: &PausingAdapter,
     driver: &Driver,
     operations: &[Replay<'_>],
+    id: &str,
     input: &Path,
 ) -> bool {
-    let id = "conformance-mutant";
-    let job = submit_fixture_open(
+    let selected_path = input.canonicalize().unwrap();
+    let job = submit_open_with_one_slot(
         hosted,
         driver,
         id,
@@ -161,7 +172,9 @@ fn exercise_mutant(
         .workbench
         .job_worker(&job)
         .expect("the accepted Open's Worker epoch");
-    let accepted = match hosted.claim(&job, |result| decode_fixture_open(&result.private_result)) {
+    let accepted = match hosted.claim(&job, |result| {
+        decode_fixture_open_for_source(&result.private_result, &selected_path)
+    }) {
         Ok(result) => {
             let session = result.receipt.attachment.unwrap().session_handle;
             for operation in operations {
@@ -181,7 +194,7 @@ fn exercise_mutant(
             assert!(snapshot.result.is_none(), "{snapshot:?}");
             let code = failure_code(&snapshot).expect("a refused Open has a code");
             assert_regular_refusal(driver.open, &code);
-            hosted.workbench.close_pending_opening(id).unwrap();
+            assert!(hosted.workbench.close_opening(id).unwrap());
             false
         }
         Err(error) => panic!("{} did not complete its Open: {error:?}", driver.open),
@@ -194,21 +207,25 @@ fn exercise_mutant(
     accepted
 }
 
-#[derive(Clone, Copy, Debug)]
-struct MutationProgress {
-    source: &'static str,
-    seed: u64,
-    kind: &'static str,
+fn write_progress(directory: &Path, progress: &str) {
+    let next = directory.join("seed-progress.next");
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&next)
+        .unwrap();
+    file.write_all(progress.as_bytes()).unwrap();
+    drop(file);
+    fs::rename(next, directory.join(PROGRESS_FILE)).unwrap();
 }
 
-fn run_corpus(prepared: PreparedDriver, cases: u64, progress: SyncSender<MutationProgress>) {
+fn run_corpus(prepared: PreparedDriver, cases: u64, directory: &Path) {
     let PreparedDriver {
         plugin,
         driver,
         declarations,
     } = prepared;
     let trace = std::env::var_os("PRISENA_MUTATION_TRACE").is_some();
-    let directory = TestDirectory::new("conformance-mutations");
     let (hosted, adapter) = PausingAdapter::start(plugin);
     let sources = std::iter::once(driver.source)
         .chain(
@@ -218,11 +235,16 @@ fn run_corpus(prepared: PreparedDriver, cases: u64, progress: SyncSender<Mutatio
                 .filter_map(OperationFixture::file_fixture),
         )
         .collect::<BTreeSet<_>>();
-    for source in sources {
-        // Requests needing retained evidence are resolved on this original
-        // fixture. A mutation may remove that evidence. The same request then
-        // exercises the mutant's actual success or refusal on its own Session.
-        let operations = replay_operations(&hosted, &adapter, &driver, &declarations, source);
+    // Resolve each request on its successful original fixture. Replay all
+    // Session operations on every accepted mutant, including companion files.
+    let operations = sources
+        .iter()
+        .copied()
+        .flat_map(|source| replay_operations(&hosted, &adapter, &driver, &declarations, source))
+        .collect::<Vec<_>>();
+    let inputs = directory.join("inputs");
+    fs::create_dir(&inputs).unwrap();
+    for (fixture_index, source) in sources.into_iter().enumerate() {
         let original = fixture(source);
         let bytes = fs::read(&original).unwrap();
         assert!(!bytes.is_empty(), "baseline fixture {source}");
@@ -230,15 +252,12 @@ fn run_corpus(prepared: PreparedDriver, cases: u64, progress: SyncSender<Mutatio
         for seed in 0..cases {
             let mut mutant = bytes.clone();
             let kind = mutate(&mut mutant, seed);
-            let start = MutationProgress { source, seed, kind };
+            let progress = format!("{source} seed {seed} ({kind})");
+            write_progress(directory, &progress);
             if trace {
-                eprintln!(
-                    "{} {} seed {} ({})",
-                    plugin.manifest.id, start.source, start.seed, start.kind
-                );
+                eprintln!("{} {progress}", plugin.manifest.id);
             }
-            progress.send(start).unwrap();
-            let input = directory.path().join(original.file_name().unwrap());
+            let input = inputs.join(original.file_name().unwrap());
             let mut file = OpenOptions::new()
                 .write(true)
                 .create_new(true)
@@ -246,13 +265,21 @@ fn run_corpus(prepared: PreparedDriver, cases: u64, progress: SyncSender<Mutatio
                 .unwrap();
             file.write_all(&mutant).unwrap();
             drop(file);
+            let panics = RUST_PANICS.load(Ordering::Relaxed);
+            let id = format!("conformance-mutant-{fixture_index}-{seed}");
             accepted += u64::from(exercise_mutant(
                 &hosted,
                 &adapter,
                 &driver,
                 &operations,
+                &id,
                 &input,
             ));
+            assert_eq!(
+                RUST_PANICS.load(Ordering::Relaxed),
+                panics,
+                "{progress} panicked inside the Worker"
+            );
             fs::remove_file(input).unwrap();
         }
         if cases >= DEFAULT_CASES {
@@ -264,35 +291,127 @@ fn run_corpus(prepared: PreparedDriver, cases: u64, progress: SyncSender<Mutatio
             operations.len()
         );
     }
+    write_progress(directory, "final valid Open after releasing all mutants");
+    assert!(exercise_mutant(
+        &hosted,
+        &adapter,
+        &driver,
+        &[],
+        "conformance-recovery",
+        &fixture(driver.source)
+    ));
     drop(hosted);
 }
 
 #[test]
-fn file_plugins_return_values_or_refusals_for_seeded_mutations() {
+#[ignore = "the seeded corpus parent runs this case in an isolated process"]
+fn seeded_mutation_child() {
+    let Ok(plugin_id) = std::env::var(CHILD_PLUGIN) else {
+        return;
+    };
+    let directory = PathBuf::from(std::env::var_os(CHILD_DIRECTORY).unwrap())
+        .canonicalize()
+        .unwrap();
+    assert!(directory.starts_with(std::env::temp_dir().canonicalize().unwrap()));
+    assert!(
+        directory
+            .file_name()
+            .unwrap()
+            .as_encoded_bytes()
+            .starts_with(b"prisena-conformance-mutations-")
+    );
+    let original_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        RUST_PANICS.fetch_add(1, Ordering::Relaxed);
+        original_hook(panic);
+    }));
     let cases = std::env::var("PRISENA_MUTATION_CASES")
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(DEFAULT_CASES);
+    let mut selected = prepare_drivers(|plugin| {
+        plugin.manifest.id == plugin_id
+            && plugin.manifest.target_shape == InspectionTargetShapeV1::File
+    });
+    assert_eq!(selected.len(), 1, "{plugin_id}");
+    run_corpus(selected.pop().unwrap(), cases, &directory);
+    assert_eq!(
+        RUST_PANICS.load(Ordering::Relaxed),
+        0,
+        "{plugin_id} panicked"
+    );
+    write_progress(&directory, COMPLETE);
+}
+
+struct MutationChild(Child);
+
+impl Drop for MutationChild {
+    fn drop(&mut self) {
+        if !matches!(self.0.try_wait(), Ok(Some(_))) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+}
+
+fn supervise_corpus(plugin: &str) -> Result<(), String> {
+    // The parent owns the directory, so even a killed child leaves no
+    // fixture or native Session behind.
+    let directory = TestDirectory::new("conformance-mutations");
+    let (_, module) = module_path!().split_once("::").unwrap();
+    let name = format!("{module}::seeded_mutation_child");
+    let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+    let mut child = MutationChild(
+        Command::new(executable)
+            .args([
+                "--ignored",
+                "--exact",
+                &name,
+                "--test-threads=1",
+                "--nocapture",
+            ])
+            .env(CHILD_PLUGIN, plugin)
+            .env(CHILD_DIRECTORY, directory.path())
+            .stdout(Stdio::null())
+            .spawn()
+            .map_err(|error| error.to_string())?,
+    );
+    let progress = directory.path().join(PROGRESS_FILE);
+    let mut latest = String::from("before the first seed");
+    let mut deadline = Instant::now() + CASE_TIMEOUT;
+    loop {
+        match fs::read_to_string(&progress) {
+            Ok(current) if current != latest => {
+                latest = current;
+                deadline = Instant::now() + CASE_TIMEOUT;
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.to_string()),
+        }
+        if let Some(status) = child.0.try_wait().map_err(|error| error.to_string())? {
+            let last = fs::read_to_string(&progress).unwrap_or(latest);
+            return if status.success() && last == COMPLETE {
+                Ok(())
+            } else {
+                Err(format!("exited with {status} at {last}"))
+            };
+        }
+        if Instant::now() >= deadline {
+            return Err(format!(
+                "did not finish within {CASE_TIMEOUT:?} at {latest}"
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn file_plugins_return_values_or_refusals_for_seeded_mutations() {
     for prepared in
         prepare_drivers(|plugin| plugin.manifest.target_shape == InspectionTargetShapeV1::File)
     {
         let plugin = prepared.plugin.manifest.id;
-        // Keep the capacity lock on the watchdog thread. A stuck adapter must
-        // not strand other native tests waiting on the same lock.
-        #[cfg(all(feature = "plugin-duckdb", target_os = "macos"))]
-        let _duckdb_serial = lock_duckdb_capacity(plugin);
-        let (progress, observe) = sync_channel(0);
-        let test = std::thread::spawn(move || run_corpus(prepared, cases, progress));
-        let mut latest = None;
-        loop {
-            match observe.recv_timeout(CASE_TIMEOUT) {
-                Ok(seed) => latest = Some(seed),
-                Err(RecvTimeoutError::Disconnected) => break,
-                Err(RecvTimeoutError::Timeout) => {
-                    panic!("{plugin} did not finish within {CASE_TIMEOUT:?}: {latest:?}");
-                }
-            }
-        }
-        assert!(test.join().is_ok(), "{plugin} failed in {latest:?}");
+        supervise_corpus(plugin).unwrap_or_else(|error| panic!("{plugin}: {error}"));
     }
 }

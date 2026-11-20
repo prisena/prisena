@@ -636,15 +636,20 @@ fn open_fixture(
         request_id,
         source,
         &serde_json::to_vec(&driver.open_request).unwrap(),
-        |payload| {
-            let open = decode_fixture_open(&payload)?;
-            if std::path::Path::new(&open.overview.source_path) != selected_path {
-                return Err(HarnessError::InvalidReply("conformance Open source path"));
-            }
-            Ok(open)
-        },
+        |payload| decode_fixture_open_for_source(&payload, &selected_path),
     )
     .unwrap()
+}
+
+fn decode_fixture_open_for_source(
+    payload: &[u8],
+    selected_path: &std::path::Path,
+) -> Result<OpenDocumentResultV1, HarnessError> {
+    let open = decode_fixture_open(payload)?;
+    if std::path::Path::new(&open.overview.source_path) != selected_path {
+        return Err(HarnessError::InvalidReply("conformance Open source path"));
+    }
+    Ok(open)
 }
 
 fn decode_fixture_open(payload: &[u8]) -> Result<OpenDocumentResultV1, HarnessError> {
