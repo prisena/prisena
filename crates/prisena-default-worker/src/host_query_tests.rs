@@ -1047,35 +1047,6 @@ fn record_browser_mock_payloads() {
         (entry.run)();
         return;
     }
-    #[cfg(feature = "plugin-delta")]
-    {
-        let source = delta_documents::ordinary_recording();
-        let hosted = HostedPlugin::start("delta");
-        let (session, open) =
-            delta_documents::open_table(&hosted, &source.root, "record-delta", b"{}").unwrap();
-        record_open_document_payloads(
-            &hosted,
-            "delta",
-            &format!("test-data/{}", delta_documents::ORDINARY_RECORDING_NAME),
-            ("delta.open.v1", session, open),
-            "SELECT region, count(*) AS rows, sum(id) AS ids FROM data GROUP BY region ORDER BY region",
-            None,
-            |recorder| {
-                // The tombstone listing beyond the bounded navigation crawl.
-                if let Some(value) =
-                    recorder.project(&prisena_model::document::OperationRef::with_request(
-                        "delta.state",
-                        serde_json::json!({"section":"tombstones"}),
-                    ))
-                {
-                    let result: prisena_model::document::DocumentPageResultV1 =
-                        serde_json::from_value(value).unwrap();
-                    result.validate().unwrap();
-                    recorder.page(&result.page);
-                }
-            },
-        );
-    }
     for entry in recorders {
         (entry.run)();
     }

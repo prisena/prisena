@@ -6,10 +6,7 @@ use prisena_model::document::OpenDocumentResultV1;
 
 use super::*;
 pub(super) use crate::plugin_host_tests::plugin_delta::checkpoint_fixtures;
-use crate::plugin_host_tests::plugin_delta::fixtures::Source;
-pub(super) use crate::plugin_host_tests::plugin_delta::fixtures::{
-    ORDINARY_RECORDING_NAME, open_table, ordinary_recording,
-};
+use crate::plugin_host_tests::plugin_delta::fixtures::{Source, open_table};
 #[cfg(all(feature = "query", target_os = "macos"))]
 use crate::plugin_host_tests::plugin_delta::ordinary_fixture;
 

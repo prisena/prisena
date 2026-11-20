@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Move Delta's ordinary table Browser Mock recorder into its Host tests.
+  Dispatch every existing recorder through generated registration.
+
 - Move Iceberg's selected-metadata Browser Mock recorder into its own Host
   tests.
 

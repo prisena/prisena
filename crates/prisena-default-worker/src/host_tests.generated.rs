@@ -74,6 +74,8 @@ pub(crate) fn recorder(plugin: &str) -> Option<RecordingEntry> {
         "avro" => plugin_avro::recorder(),
         #[cfg(feature = "plugin-csv")]
         "csv" => plugin_csv::recorder(),
+        #[cfg(feature = "plugin-delta")]
+        "delta" => plugin_delta::recorder(),
         #[cfg(feature = "plugin-duckdb")]
         "duckdb" => plugin_duckdb::recorder(),
         #[cfg(feature = "plugin-hudi")]
