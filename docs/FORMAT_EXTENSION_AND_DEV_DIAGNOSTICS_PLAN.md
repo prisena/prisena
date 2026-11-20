@@ -72,7 +72,7 @@ next branch from updated `main`.
 | E1 | [#1054](https://github.com/prisena/prisena/issues/1054) Isolate selected builds and unify engine features | P0 | — | [Verified on macOS arm64](#e1-build-isolation-verification) |
 | E2a | [#1055](https://github.com/prisena/prisena/issues/1055) Generate or derive per-format registration | P1 | E1 | [Native Cargo registration](#e2a-native-cargo-registration) and [derived build selections](#e2a-derived-build-selections) verified |
 | E4 | [#1056](https://github.com/prisena/prisena/issues/1056) Add common conformance by operation class | P1 | E1 | [Request data and preflight](#e4-conformance-request-data), [standalone-file revisions](#e4-standalone-file-revisions), [Open and file cancellation](#e4-open-and-standalone-liveread-cancellation), [directory cancellation and Session ownership](#e4-directory-cancellation-and-session-ownership), [held member revisions and row windows](#e4-held-member-revisions-and-row-windows), [seeded file fixtures and cold matrix timings](#e4-seeded-file-fixtures), and [named exceptions](#e4-named-conformance-exceptions) verified |
-| E2b | [#1057](https://github.com/prisena/prisena/issues/1057) Move Browser Mock recording to plugins and provide a default recorder | P1 | E2a, E4 | [Generated registration and CSV recording](#e2b-csv-recording-registration), [Avro recording](#e2b-avro-recording), [ORC recording](#e2b-orc-recording) and [Parquet recording](#e2b-parquet-recording) verified. The five remaining plugin migrations and Driver-based recorder are pending |
+| E2b | [#1057](https://github.com/prisena/prisena/issues/1057) Move Browser Mock recording to plugins and provide a default recorder | P1 | E2a, E4 | [Generated registration and CSV recording](#e2b-csv-recording-registration), [Avro recording](#e2b-avro-recording), [ORC recording](#e2b-orc-recording), [Parquet recording](#e2b-parquet-recording) and [DuckDB recording](#e2b-duckdb-recording) verified. The four remaining plugin migrations and Driver-based recorder are pending |
 | E3a | [#1058](https://github.com/prisena/prisena/issues/1058) Establish the SDK single-file defaults with CSV | P1 | E1 | Pending |
 | E3b | [#1059](https://github.com/prisena/prisena/issues/1059) Adopt defaults in Avro and ORC, and applicable parts in Parquet and DuckDB | P1 | E3a | Pending |
 | E2c | [#1060](https://github.com/prisena/prisena/issues/1060) Add `bun run plugin:new` | P1 | E2a, E2b, E3a | Pending |
@@ -542,6 +542,38 @@ At `11ecb3092`, all 39 Worker test and strict Clippy selections passed,
 with 6,023 test passes across 72 processes. All 2,539 Bun tests passed, and
 61 wire, icon and Query replay tests passed against the fresh recordings.
 The frontend build passed the recording exclusion check.
+
+## E2b DuckDB recording
+
+DuckDB's macOS Host tests own its recorder and the assertions on the
+catalog, Rows windows and quoted JOIN. It verifies four relation pages,
+the View's lack of Rows and three eligible Preview windows.
+[PR #1122](https://github.com/prisena/prisena/pull/1122)
+
+The `760fb820b` control and `10c533f8a` candidate each recorded 18
+projections and three Rows windows under the same DuckDB selection.
+
+```sh
+cargo test --locked -p prisena-default-worker --lib --no-default-features \
+  --features plugin-duckdb,query,test-support record_browser_mock_payloads -- --ignored
+```
+
+The first comparison showed a partition's observations in a different
+order. A check that remapped observation positions confirmed that the
+non-timing metric values and summary source associations agreed.
+Re-recording on both sources yielded a pair with matching order.
+Twenty-seven of 29 files matched byte for byte, including both Results
+frames and the metrics-off evidence. The collected plan, timing
+observations and timing summaries account for the remaining differences.
+The executed plan's `originalBytes` and `capturedBytes` moved from 49,820
+to 49,816. The collected segment and its envelope's
+`evidenceSegment.bytes` moved from 370,950 to 370,926. The WebView's
+decoder read the fresh Query.
+
+At `10c533f8a`, all 39 Worker test and strict Clippy selections passed,
+with 6,023 test passes across 72 processes. The fresh DuckDB replies passed
+the full 2,541-test Bun suite. The frontend build passed the recording
+exclusion check.
 
 ## O2 Query Failure Origin verification
 
