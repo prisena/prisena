@@ -281,15 +281,14 @@ pub(crate) fn directory_listing(
         let raw_entry = repeated_bytes(listing, 1)
             .next()
             .ok_or(Failure::Protocol)??;
-        if Message(raw_entry).bytes(2)?.is_some_and(<[u8]>::is_empty) {
+        let status = Message(raw_entry);
+        if status.bytes(2)?.is_some_and(<[u8]>::is_empty) {
             let file = parse_status(raw_entry, &mut budget, true)?;
-            return Err(
-                if file.entry.kind == EntryKind::File && file.locations.is_none() {
-                    Failure::NotDirectory
-                } else {
-                    Failure::Protocol
-                },
-            );
+            return Err(if status.need_uint(1)? == 2 && file.locations.is_none() {
+                Failure::NotDirectory
+            } else {
+                Failure::Protocol
+            });
         }
     }
     let mut entries: Vec<Entry> = Vec::new();

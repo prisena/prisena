@@ -23,9 +23,7 @@ fn directory_reply<T>(error: StorageFailure) -> Result<DirectoryReply<T>, Browse
     let observation = match error {
         StorageFailure::NotFound => DirectoryObservation::AbsentInAuthorizedView,
         StorageFailure::NotDirectory => DirectoryObservation::ReplacedByNonDirectory,
-        StorageFailure::UnsupportedSource(prisena_storage_access::UnsupportedSource::Symlink) => {
-            DirectoryObservation::RefusedPath
-        }
+        StorageFailure::UnsupportedSource(_) => DirectoryObservation::RefusedPath,
         other => return Err(browser_failure(other)),
     };
     Ok(DirectoryReply::Binding(observation))

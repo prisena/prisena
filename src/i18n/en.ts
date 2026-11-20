@@ -633,7 +633,7 @@ export const en = {
   "connections.hdfs.check.authenticationMethod": "The NameNode requires Kerberos authentication.",
   "connections.hdfs.check.unauthorized": "The NameNode refused authentication.",
   "connections.hdfs.check.rateLimit": "Check limit reached for this Connection. Try again after the one-minute window.",
-  "connections.hdfs.check.protectionInsufficient": "The observed link is below the configured minimum protection.",
+  "connections.hdfs.check.protectionInsufficient": "The Connection did not meet the configured minimum protection.",
   "connections.hdfs.check.settingsChanged": "Settings changed during the Check. Check the current Connection or path.",
   "connections.hdfs.openPathNamed": "Open {name} in this window",
   "connections.hdfs.checkPathNamed": "Check path {name}",
