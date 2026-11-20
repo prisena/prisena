@@ -76,7 +76,7 @@ next branch from updated `main`.
 | E3a | [#1058](https://github.com/prisena/prisena/issues/1058) Establish the SDK single-file defaults with CSV | P1 | E1 | [CSV and the single-file SDK path](#e3a-single-file-sdk-defaults) |
 | E3b | [#1059](https://github.com/prisena/prisena/issues/1059) Adopt defaults in Avro and ORC, and applicable parts in Parquet and DuckDB | P1 | E3a | [Avro](FORMAT_REINTRODUCTION_PLAN.md#avro-sdk-defaults), [ORC](FORMAT_REINTRODUCTION_PLAN.md#orc-sdk-defaults), [Parquet](#e3b-parquet-sdk-defaults) and [DuckDB](DUCKDB_PLUGIN_PLAN.md#e3b-session-and-result-defaults) |
 | E2c | [#1060](https://github.com/prisena/prisena/issues/1060) Add `bun run plugin:new` | P1 | E2a, E2b, E3a | [Scaffold and verification](#e2c-plugin-scaffold) |
-| E2d | [#1061](https://github.com/prisena/prisena/issues/1061) Add the Extension Probe and gate for new plugins | P1 | E2c | [Extension Probe](#e2d-extension-probe) |
+| E2d | [#1061](https://github.com/prisena/prisena/issues/1061) Add the Extension Probe and gate for new plugins | P1 | E2c | [Extension Probe verified](#e2d-extension-probe) |
 | O1 | [#1062](https://github.com/prisena/prisena/issues/1062) Preserve eligible cause text and classify common planning failures | P0 | S0 | [Public planning diagnostics](#o1-public-planning-diagnostics) and [local Unclassified Detail](#o1-local-unclassified-query-detail) verified |
 | O2 | [#1063](https://github.com/prisena/prisena/issues/1063) Move Query Failure Origin to the engine mapping site | P0 | — | [Verified on macOS arm64](#o2-query-failure-origin-verification) |
 | O3 | [#1064](https://github.com/prisena/prisena/issues/1064) Add panic messages, Development Notes and CLI stderr inheritance | P1 | S0, O1 | [CLI stderr inheritance verified](#o3-cli-worker-stderr). Panic messages and Development Notes pending |
@@ -785,8 +785,32 @@ The probe creates a transient plugin from the existing scaffold in a
 clean worktree with a private comparison ref and Cargo target. It
 audits path ownership and reconstructs both versions of the shared
 generated outputs. A handwritten change outside the plugin is reported
-by path. New plugin scope runs four individual Worker selections and
-one with Parquet.
+by path. The normal `verify-local.sh` sequence is also available with
+`--slow`, which runs the probe at the end.
+
+On macOS arm64 at `d28018933`, `bun run extension-probe:check` passed in
+355.48 seconds on its disposable Cargo target. The gate ran locked builds,
+tests and strict Clippy for `plugin-extension-probe` alone, with `query`,
+with `generate`, with both, and in
+`plugin-parquet,plugin-extension-probe,query,generate`. The confined CLI
+returned a Worker Epoch, Session and Overview for the generated sample.
+The 17 changed paths were seven plugin files, its sample, eight generated
+registration files and `Cargo.lock`. The temporary repository, worktree,
+target and test scratch were removed, and the caller's target and build
+directories retained their exact contents.
+
+An isolated edit to the selected frontend bundle checker was rejected by
+path. The audit also rejected handwritten text outside the generated Cargo
+block, a staged version of that edit hidden by a clean worktree copy,
+executable and symlink replacements of generated output, and a sample
+already present at the comparison base. Staging the actual generated output
+passed. Edits in the SDK, runtime and contract selected the full Worker
+matrix. The first cold run exposed a negative conformance test that assumed
+the first selected plugin had a Driver case to remove. The rerun verified
+the same rejection after the test selected a Driver that had a case.
+
+All 2,560 Bun tests passed. The frontend build excluded Browser Mock
+recordings, and the generated registration and engine-free Host gates passed.
 
 ## E3a single-file SDK defaults
 
