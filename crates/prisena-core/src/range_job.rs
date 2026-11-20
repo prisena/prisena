@@ -164,11 +164,12 @@ impl RangeSources {
             }
         }
         let fields = [&selection.source_path, &selection.protocol];
-        if !prisena_format_plugin_contract::range_channel::valid_source_name(&selection.source_name)
-            || fields.into_iter().any(|value| {
-                value.is_empty() || value.trim() != value || value.chars().any(char::is_control)
-            })
-            || selection.source_path.len() > 8_192
+        if !prisena_format_plugin_contract::range_channel::valid_source_name(
+            &selection.source_name,
+            &selection.source_path,
+        ) || fields.into_iter().any(|value| {
+            value.is_empty() || value.trim() != value || value.chars().any(char::is_control)
+        }) || selection.source_path.len() > 8_192
             || selection.protocol.len() > 64
             || !selection
                 .protocol

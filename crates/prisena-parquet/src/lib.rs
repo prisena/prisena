@@ -999,7 +999,11 @@ fn validate_remote_overview_bounds(
 
 fn validate_remote_provenance(provenance: &RemoteParquetOverviewProvenance) -> CommandResult<()> {
     let bounded = [
-        (&provenance.source_name, 1_024_usize, false),
+        (
+            &provenance.source_name,
+            1_024_usize,
+            !provenance.source_path.starts_with("hdfs://"),
+        ),
         (&provenance.source_path, 8_192_usize, true),
         (&provenance.source_revision, 1_024_usize, true),
         (&provenance.modified_at, 128_usize, true),

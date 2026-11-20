@@ -3011,7 +3011,7 @@ fields, required by admission.
 | 5 | `string modified_at` | The witness's modification time as RFC 3339 in UTC, at most 128 bytes. |
 
 These are the bounds the remote provenance check applies. All fields exclude
-control characters. The file name preserves literal whitespace. A `RevisionWitness`
+control characters. HDFS file names preserve literal whitespace. A `RevisionWitness`
 exposes its canonical encoding: A1 defines it for the loopback backend and
 H3 for HDFS. The Worker runtime keeps an Open's supplied facts with its
 Session. For a later Job of that Session it requires the supplied length and
