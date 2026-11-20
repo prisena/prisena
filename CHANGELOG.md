@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Move DuckDB's Browser Mock recorder and native catalog assertions into
+  its own Host tests.
+
 - Move Parquet's Browser Mock recorder into its own Host tests, including
   its paired-Worker failed Open recording.
 
