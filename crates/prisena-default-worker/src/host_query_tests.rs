@@ -1047,23 +1047,6 @@ fn record_browser_mock_payloads() {
         (entry.run)();
         return;
     }
-    #[cfg(feature = "plugin-hudi")]
-    {
-        let hosted = HostedPlugin::start("hudi");
-        let root = hudi_documents::cow_recording_root();
-        let (session, open) = hosted
-            .open_table_root("hudi.open.v1", &root, b"{}")
-            .unwrap();
-        record_open_document_payloads(
-            &hosted,
-            "hudi",
-            hudi_documents::COW_RECORDING_SOURCE,
-            ("hudi.open.v1", session, open),
-            r#"SELECT id, name, "isActive", "longField", "doubleField" FROM data ORDER BY id"#,
-            None,
-            |_| {},
-        );
-    }
     #[cfg(feature = "plugin-iceberg")]
     {
         let (root, metadata) = iceberg_documents::recording();
@@ -1520,7 +1503,7 @@ pub(crate) fn copy_recording_tree(source: &std::path::Path, target: &std::path::
 }
 
 /// Copy one tracked file to a neutral recording root with the fixed time.
-fn copy_recording_file(source: &std::path::Path, target: &std::path::Path) {
+pub(crate) fn copy_recording_file(source: &std::path::Path, target: &std::path::Path) {
     std::fs::copy(source, target).unwrap();
     std::fs::File::options()
         .write(true)

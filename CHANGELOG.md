@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Move Hudi's provenance-checked COW Browser Mock recorder into its own
+  Host tests.
+
 - Move Paimon's append-fixture Browser Mock recorder into its own Host tests.
 
 - Restore the bounded HDFS NameNode and DataNode clients for SIMPLE
