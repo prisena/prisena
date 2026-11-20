@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 import {
@@ -23,6 +23,20 @@ function checkId(id: string | undefined): asserts id is string {
   if (id === undefined || id.length > 64 || !PLUGIN_ID.test(id)) {
     throw new Error("Plugin id must be lowercase kebab-case with at most 64 characters.");
   }
+}
+
+function checkOptions(options: ScaffoldOptions): void {
+  checkId(options.id);
+  if (options.shape !== "file" && options.shape !== "directory") {
+    throw new Error("Target shape must be file or directory.");
+  }
+  if (options.shape === "directory" && options.extension !== null) {
+    throw new Error("Directory recognition uses format.marker. Use --extension with --shape file.");
+  }
+  if (options.shape === "file" && (typeof options.extension !== "string" || !EXTENSION.test(options.extension))) {
+    throw new Error("File recognition requires a lowercase extension.");
+  }
+  if (typeof options.query !== "boolean") throw new Error("Query selection must be Boolean.");
 }
 
 export function parseScaffoldArguments(args: readonly string[]): ScaffoldOptions {
@@ -59,11 +73,10 @@ export function parseScaffoldArguments(args: readonly string[]): ScaffoldOptions
         throw new Error(`Unknown option ${flag}.`);
     }
   }
-  if (shape === "directory" && extension !== null) {
-    throw new Error("Directory recognition uses format.marker. Use --extension with --shape file.");
-  }
   if (shape === "file" && extension === null) extension = `.${id.replaceAll("-", "").slice(0, 23)}`;
-  return { id, shape, extension, query };
+  const options = { id, shape, extension, query };
+  checkOptions(options);
+  return options;
 }
 
 function render(template: string, replacements: Readonly<Record<string, string>>): string {
@@ -76,6 +89,7 @@ function render(template: string, replacements: Readonly<Record<string, string>>
 }
 
 export function renderScaffold(options: ScaffoldOptions, existing: readonly PluginManifest[]) {
+  checkOptions(options);
   const { id, shape, extension, query } = options;
   if (existing.some((manifest) => manifest.id === id)) throw new Error(`Plugin ${id} already exists.`);
   const format = id.replaceAll("-", "");
@@ -85,7 +99,10 @@ export function renderScaffold(options: ScaffoldOptions, existing: readonly Plug
   const directory = shape === "directory";
   const kind = directory ? "Directory" : "File";
   const icon = directory ? "folder" : "dataFile";
-  const target = pascal[0]!.toLowerCase() + pascal.slice(1) + kind;
+  const stem = pascal[0]!.toLowerCase() + pascal.slice(1);
+  const target = stem.length + kind.length <= 64 ? stem + kind : stem;
+  const targetOwner = existing.find((manifest) => manifest.targetKind === target);
+  if (targetOwner) throw new Error(`Target kind ${target} already belongs to plugin ${targetOwner.id}.`);
   const usedOrders = new Set(existing.map((manifest) => manifest.open.order));
   let order = existing.reduce((highest, manifest) => Math.max(highest, manifest.open.order), 0) + 1;
   if (order > 65_535) {
@@ -118,13 +135,17 @@ export function renderScaffold(options: ScaffoldOptions, existing: readonly Plug
   const plugin = `plugins/formats/${id}`;
   const fixtureName = `${id}-scaffold${extension ?? ""}`;
   const fixture = `test-data/${fixtureName}`;
+  const sample = `Sample source for ${id}.\n`;
+  const column = directory ? "marker_bytes" : "bytes";
+  const querySql = `SELECT COUNT(*) AS n FROM data WHERE ${column} = ${Buffer.byteLength(sample)}`;
   const open = `bun run plugin -- --plugins ${id} open ${fixture} --plugin ${id}`
-    + (query ? " --sql 'SELECT COUNT(*) AS n FROM data'" : "") + " --json";
+    + (query ? ` --sql '${querySql}'` : "") + " --json";
   const values = {
     ID: id, FORMAT: format, ADAPTER: manifest.native.adapter, FUNCTIONS: `${pascal}Functions`,
     PACKAGE: nativePackage(id), KIND: kind, ICON: icon, MARKER: marker,
     FIXTURE: fixture, FIXTURE_NAME: fixtureName, OPEN: open,
-    COLUMN: directory ? "marker_bytes" : "bytes", FORM: directory ? "TableRoot" : "StandaloneFile",
+    COLUMN: column, FORM: directory ? "TableRoot" : "StandaloneFile",
+    QUERY_SQL: querySql, REVISION_CASE: directory ? `.with_revision_member("${marker}", |_, _| {})` : "",
   };
   const file = directory ? "directory" : "file";
   const native = render("native.rs.tmpl", {
@@ -161,7 +182,18 @@ export function renderScaffold(options: ScaffoldOptions, existing: readonly Plug
       QUERY_DESCRIPTION: query ? `The read-only Query exposes a single retained fact, \`${values.COLUMN}\`, in table \`data\`.\n\n` : "",
     })],
   ]);
-  return { plugin, fixture, open, files, sample: `Sample source for ${id}.\n` };
+  return { plugin, fixture, open, files, sample };
+}
+
+function requireDirectories(root: string, relative: string): void {
+  let path = root;
+  for (const part of relative.split("/")) {
+    if (part === ".") continue;
+    path = join(path, part);
+    if (!lstatSync(path, { throwIfNoEntry: false })?.isDirectory()) {
+      throw new Error(`${path} must be a real directory inside the repository.`);
+    }
+  }
 }
 
 function readOutput(path: string): string | null {
@@ -171,8 +203,20 @@ function readOutput(path: string): string | null {
   return readFileSync(path, "utf8");
 }
 
-export function createPlugin(root: string, options: ScaffoldOptions) {
-  checkId(options.id);
+function resolveLockfile(root: string): void {
+  const cargo = spawnSync("cargo", ["metadata", "--format-version", "1"], {
+    cwd: root, encoding: "utf8", stdio: ["ignore", "ignore", "pipe"],
+  });
+  if (cargo.error || cargo.status !== 0) {
+    throw new Error(`Cargo could not resolve the workspace: ${cargo.error?.message ?? cargo.stderr.trim()}`);
+  }
+}
+
+export function createPlugin(repository: string, options: ScaffoldOptions) {
+  checkOptions(options);
+  const root = realpathSync(repository);
+  requireDirectories(root, "plugins/formats");
+  requireDirectories(root, "test-data");
   const parent = join(root, "plugins/formats");
   const lock = join(parent, ".plugin-new.lock");
   const destination = join(parent, options.id);
@@ -183,11 +227,9 @@ export function createPlugin(root: string, options: ScaffoldOptions) {
   const created: string[] = [];
   const snapshots: { path: string; before: string | null; after: string }[] = [];
   const lockfile = join(root, "Cargo.lock");
-  let originalLock: string | null = null;
   try {
     const scaffold = renderScaffold(options, loadManifests(root));
-    originalLock = readOutput(lockfile);
-    if (originalLock === null) throw new Error("Cargo.lock is required to update the workspace.");
+    if (readOutput(lockfile) === null) throw new Error("Cargo.lock is required to update the workspace.");
     const fixture = join(root, scaffold.fixture);
     if (lstatSync(fixture, { throwIfNoEntry: false })) {
       throw new Error(`Sample fixture already exists at ${fixture}.`);
@@ -209,33 +251,33 @@ export function createPlugin(root: string, options: ScaffoldOptions) {
     }
     const outputs = renderOutputs(root);
     for (const output of outputs) {
+      requireDirectories(root, dirname(output.path));
       const path = join(root, output.path);
       const before = readOutput(path);
       if (before !== output.content) snapshots.push({ path, before, after: output.content });
     }
     writeOutputs(root, outputs);
-    const cargo = spawnSync("cargo", ["metadata", "--format-version", "1"], {
-      cwd: root, encoding: "utf8", stdio: ["ignore", "ignore", "pipe"],
-    });
-    if (cargo.error || cargo.status !== 0) {
-      throw new Error(`Cargo could not resolve the scaffold: ${cargo.error?.message ?? cargo.stderr.trim()}`);
-    }
+    resolveLockfile(root);
     return scaffold;
   } catch (error) {
     for (const { path, before, after } of snapshots.reverse()) {
-      if (readOutput(path) !== after) continue;
+      if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()
+        || readFileSync(path, "utf8") !== after) continue;
       if (before === null) rmSync(path);
       else writeFileSync(path, before);
     }
-    const changedLock = originalLock === null ? null : readOutput(lockfile);
-    if (originalLock !== null && changedLock !== null && changedLock !== originalLock
-      && changedLock.includes(`name = "${nativePackage(options.id)}"`)) {
-      writeFileSync(lockfile, originalLock);
-    }
     for (const path of created.reverse()) rmSync(path, { recursive: true, force: true });
+    // Cargo owns lockfile updates and its own locking, including recovery.
+    if (readOutput(lockfile)?.includes(`name = "${nativePackage(options.id)}"`)) {
+      try {
+        resolveLockfile(root);
+      } catch (recovery) {
+        throw new AggregateError([error, recovery], `Scaffold failed and Cargo.lock recovery also failed: ${String(recovery)}`);
+      }
+    }
     throw error;
   } finally {
-    rmSync(lock, { recursive: true, force: true });
+    rmdirSync(lock);
   }
 }
 

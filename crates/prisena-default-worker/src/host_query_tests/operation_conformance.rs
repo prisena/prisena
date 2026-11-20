@@ -182,20 +182,36 @@ impl OperationFixture {
 
     /// Name a held Parquet member and use a smaller, valid Parquet replacement.
     pub(crate) fn with_parquet_revision_member(self, relative: &'static str) -> Self {
-        self.with_parquet_revision(RevisionMember::Path(relative))
+        self.with_revision_member(relative, file_revision::write_smaller_parquet)
+    }
+
+    /// Name a held fixture member and write a valid replacement for its format.
+    pub(crate) fn with_revision_member(
+        self,
+        relative: &'static str,
+        write_replacement: fn(&std::path::Path, &mut std::fs::File),
+    ) -> Self {
+        self.with_revision(RevisionMember::Path(relative), write_replacement)
     }
 
     pub(crate) fn with_resolved_parquet_revision_member(
         self,
         resolve: fn(&HostedPlugin, &str, &OpenDocumentResultV1) -> PathBuf,
     ) -> Self {
-        self.with_parquet_revision(RevisionMember::Resolve(resolve))
+        self.with_revision(
+            RevisionMember::Resolve(resolve),
+            file_revision::write_smaller_parquet,
+        )
     }
 
-    fn with_parquet_revision(mut self, member: RevisionMember) -> Self {
+    fn with_revision(
+        mut self,
+        member: RevisionMember,
+        write_replacement: fn(&std::path::Path, &mut std::fs::File),
+    ) -> Self {
         self.table_revision = Some(TableRevision {
             member,
-            write_replacement: file_revision::write_smaller_parquet,
+            write_replacement,
         });
         self
     }

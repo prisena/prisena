@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -45,7 +45,10 @@ test("rendered file and directory scaffolds use the declared source and real fac
       expect(source).toContain("encode_open_document(overview, document)");
       expect(source.trimEnd().split("\n").length).toBeLessThanOrEqual(200);
       expect(source.includes("RetainedTable::new")).toBe(query);
-      expect(driver.includes("COUNT_DATA_SQL")).toBe(query);
+      expect(driver).toContain("fn driver() -> Option<Driver>");
+      const column = shape === "file" ? "bytes" : "marker_bytes";
+      expect(driver.includes(`WHERE ${column} = ${Buffer.byteLength(scaffold.sample)}`)).toBe(query);
+      expect(driver.includes("with_revision_member")).toBe(query && shape === "directory");
       if (shape === "file") {
         expect(source).toContain("local_standalone_file");
         expect(scaffold.fixture).toBe("test-data/demo-format-scaffold.demoformat");
@@ -56,6 +59,16 @@ test("rendered file and directory scaffolds use the declared source and real fac
         expect(manifest.recognition.directory?.markers).toEqual([{ path: "format.marker", kind: "file" }]);
       }
     }
+  }
+});
+
+test("maximum-length ids yield bounded target kinds and adapters", () => {
+  for (const shape of ["file", "directory"] as const) {
+    const scaffold = renderScaffold(parseScaffoldArguments(["s".repeat(64), "--shape", shape, "--query"]), []);
+    const spec = parseManifest(JSON.parse(scaffold.files.get(`${scaffold.plugin}/plugin.json`)!));
+    const adapter = scaffold.files.get(`${scaffold.plugin}/native/src/lib.rs`)!;
+    expect(spec.targetKind.length).toBe(64);
+    expect(adapter.trimEnd().split("\n").length).toBeLessThanOrEqual(200);
   }
 });
 
@@ -75,6 +88,7 @@ test("a duplicate id or occupied directory leaves the user's files intact", () =
     const existing = renderScaffold(parseScaffoldArguments(["existing"]), []);
     repo.write(`${existing.plugin}/plugin.json`, existing.files.get(`${existing.plugin}/plugin.json`)!);
     repo.write("plugins/formats/occupied/notes.txt", "keep this");
+    mkdirSync(join(repo.root, "test-data"));
     expect(() => createPlugin(repo.root, parseScaffoldArguments(["existing"])))
       .toThrow("Plugin directory already exists");
     expect(() => createPlugin(repo.root, parseScaffoldArguments(["occupied"])))
@@ -83,6 +97,24 @@ test("a duplicate id or occupied directory leaves the user's files intact", () =
     expect(readdirSync(join(repo.root, "plugins/formats")).sort()).toEqual(["existing", "occupied"]);
   } finally {
     repo.close();
+  }
+});
+
+test("creation rejects unsafe programmatic options and a symlinked fixture root", () => {
+  const repo = scratch();
+  const outside = scratch();
+  try {
+    mkdirSync(join(repo.root, "plugins/formats"), { recursive: true });
+    symlinkSync(outside.root, join(repo.root, "test-data"));
+    const options = parseScaffoldArguments(["demo", "--shape", "directory"]);
+    expect(() => createPlugin(repo.root, { ...options, extension: "/../../escape" }))
+      .toThrow("Directory recognition");
+    expect(() => createPlugin(repo.root, options)).toThrow("must be a real directory");
+    expect(readdirSync(outside.root)).toEqual([]);
+    expect(readdirSync(join(repo.root, "plugins/formats"))).toEqual([]);
+  } finally {
+    repo.close();
+    outside.close();
   }
 });
 

@@ -1,4 +1,4 @@
 vec![
     #[cfg(feature = "query")]
-    case("{{FORMAT}}.query.v1", OperationClassV1::EngineExecution, COUNT_DATA_SQL, query_count),
+    case("{{FORMAT}}.query.v1", OperationClassV1::EngineExecution, "{{QUERY_SQL}}", query_count){{REVISION_CASE}},
 ]

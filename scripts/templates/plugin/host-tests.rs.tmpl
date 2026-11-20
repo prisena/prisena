@@ -1,7 +1,7 @@
 use crate::host_query_tests::plugin_test_support::Driver;
 {{QUERY_IMPORTS}}
-pub(crate) fn driver() -> Driver {
-    Driver {
+pub(crate) fn driver() -> Option<Driver> {
+    Some(Driver {
         source: "{{FIXTURE_NAME}}",
         rows: {{ROWS}},
         open: "{{FORMAT}}.open.v1",
@@ -9,5 +9,5 @@ pub(crate) fn driver() -> Driver {
         exceptions: &[],
         query_tables: &[],
         cases: {{CASES}},
-    }
+    })
 }
