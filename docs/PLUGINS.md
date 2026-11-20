@@ -3138,6 +3138,10 @@ replace it, and no result of the Job survives the release. A read ended by a
 close that neither a Failed frame nor a cancel explains fails in the SDK
 with `sourceUnavailable`, subject `range-channel`.
 
+An owner release also closes the Host endpoint while supply is in flight.
+The Host's sending copy of the Worker endpoint stays with the supply call
+until its answer or the connection's loss.
+
 **Completion and the fence.** Worker exit or an unexpected EOF closes range
 admission and stops queued and active reads. On normal completion the Worker
 drains its reads, rechecks the endpoint after result preparation, sends the

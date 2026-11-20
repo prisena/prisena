@@ -18,6 +18,7 @@ struct Fixture {
     peer: DuplexStream,
     calls: Arc<AtomicUsize>,
     active: Arc<AtomicUsize>,
+    owner_released: CancellationToken,
 }
 
 struct Probe {
@@ -102,12 +103,21 @@ impl Fixture {
             },
         };
         let (endpoint, peer) = tokio::io::duplex(capacity);
-        let service = HostRangeService::start(endpoint, storage, scope, file, DEADLINE_NS);
+        let owner_released = CancellationToken::new();
+        let service = HostRangeService::start(
+            endpoint,
+            storage,
+            scope,
+            file,
+            DEADLINE_NS,
+            owner_released.clone(),
+        );
         Self {
             service,
             peer,
             calls,
             active,
+            owner_released,
         }
     }
 
@@ -155,6 +165,18 @@ impl Fixture {
         let mut byte = [0];
         assert_eq!(within(self.peer.read(&mut byte)).await.unwrap(), 0);
     }
+}
+
+#[tokio::test]
+async fn owner_release_closes_the_host_endpoint_without_waiting_for_a_supply_answer() {
+    let mut fixture = Fixture::new(OPEN_ENVELOPE, None, false, 128);
+    fixture.owner_released.cancel();
+    assert_eq!(
+        within(fixture.service.ended()).await,
+        RangeServiceEnd::Released
+    );
+    assert_eq!(within(fixture.peer.read(&mut [0])).await.unwrap(), 0);
+    assert_eq!(fixture.calls.load(Ordering::Acquire), 0);
 }
 
 async fn within<F: Future>(future: F) -> F::Output {

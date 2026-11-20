@@ -54,8 +54,9 @@ impl HostRangeService {
         scope: RequestScope,
         file: BoundFile,
         deadline_ns: u64,
+        owner_released: CancellationToken,
     ) -> Self {
-        Self::start(socket, storage, scope, file, deadline_ns)
+        Self::start(socket, storage, scope, file, deadline_ns, owner_released)
     }
 
     fn start(
@@ -64,11 +65,21 @@ impl HostRangeService {
         scope: RequestScope,
         file: BoundFile,
         deadline_ns: u64,
+        owner_released: CancellationToken,
     ) -> Self {
         let (commands, stops) = mpsc::unbounded_channel();
         let (end, terminal) = watch::channel(None);
         tokio::spawn(async move {
-            let result = run(socket, storage, scope, file, deadline_ns, stops).await;
+            let result = run(
+                socket,
+                storage,
+                scope,
+                file,
+                deadline_ns,
+                stops,
+                owner_released,
+            )
+            .await;
             end.send_replace(Some(result));
         });
         Self { commands, terminal }
@@ -161,6 +172,7 @@ async fn run(
     file: BoundFile,
     deadline_ns: u64,
     mut stops: mpsc::UnboundedReceiver<Stop>,
+    owner_released: CancellationToken,
 ) -> RangeServiceEnd {
     let (mut reader, mut writer) = tokio::io::split(socket);
     let (reads, incoming) = mpsc::channel(MAX_UNANSWERED_READS);
@@ -172,6 +184,7 @@ async fn run(
 
     let outcome = tokio::select! {
         biased;
+        () = owner_released.cancelled() => RangeServiceEnd::Released,
         result = stop(&mut stops, &intake_closed, &outstanding) => result,
         _ = tokio::time::sleep_until(scope.operation.deadline().into()) =>
             RangeServiceEnd::Failed(StorageFailure::Deadline),

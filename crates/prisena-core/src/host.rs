@@ -2943,8 +2943,13 @@ impl Workbench {
                 .as_ref()
                 .is_some_and(|snapshot| snapshot.result.is_some())
         {
-            ensure_range_owner(&state, record, job_id)?;
             snapshot = range.reading(&record.channel_job)?;
+            if snapshot
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.result.is_some())
+            {
+                ensure_range_owner(&state, record, job_id)?;
+            }
         }
         if let Some(snapshot) = &snapshot {
             validate_worker_snapshot(record, snapshot)?;
@@ -4032,16 +4037,17 @@ impl Workbench {
             let state = lock(&self.state)?;
             ensure_range_result(&state, &record, job_id)?;
         }
-        let disposition = record.channel_job.acknowledge_result(reference)?;
+        let acknowledgement = record.channel_job.acknowledge_result(reference);
+        if record.range.is_some() {
+            let state = lock(&self.state)?;
+            ensure_range_result(&state, &record, job_id)?;
+        }
+        let disposition = acknowledgement?;
         if self.closed.load(Ordering::Acquire) {
             return Err(SelectedHostError::new(
                 SelectedHostErrorCode::InvalidState,
                 "window-closed",
             ));
-        }
-        if record.range.is_some() {
-            let state = lock(&self.state)?;
-            ensure_range_result(&state, &record, job_id)?;
         }
         if matches!(
             disposition,
@@ -4719,7 +4725,7 @@ fn ensure_range_owner(
     job_id: &str,
 ) -> Result<(), SelectedHostError> {
     if !job.route.connection.is_live() {
-        return Err(WorkerConnectionError::WorkerLost.into());
+        return Err(range_worker_epoch_unavailable());
     }
     if !state.jobs.contains_key(job_id) {
         return Err(SelectedHostError::new(
@@ -4745,7 +4751,7 @@ fn ensure_range_owner(
             SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-binding")
         })?;
     if session.presentation.state != SessionPresentationState::Live {
-        return Err(WorkerConnectionError::WorkerLost.into());
+        return Err(range_worker_epoch_unavailable());
     }
     Ok(())
 }
@@ -4756,10 +4762,17 @@ fn ensure_range_result(
     job_id: &str,
 ) -> Result<(), SelectedHostError> {
     if let Some(range) = &job.range {
-        ensure_range_owner(state, job, job_id)?;
+        let owner = ensure_range_owner(state, job, job_id);
         range.result_allowed()?;
+        owner?;
     }
     Ok(())
+}
+
+fn range_worker_epoch_unavailable() -> SelectedHostError {
+    // The local Query receipt fallback may install already decoded rows on
+    // Worker loss. Remote results require their original live epoch.
+    SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "worker-epoch")
 }
 
 fn reserve_pending_publication(
@@ -5241,7 +5254,7 @@ fn cached_settlement(
             .connection
             .upgrade()
             .filter(|connection| connection.is_live())
-            .ok_or_else(|| SelectedHostError::from(WorkerConnectionError::WorkerLost))?;
+            .ok_or_else(range_worker_epoch_unavailable)?;
         let session_handle = range.session_handle.as_deref().or_else(|| {
             settled
                 .receipt

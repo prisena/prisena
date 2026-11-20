@@ -653,11 +653,12 @@ impl WatchState {
             Err(reason) => return Stop::Fail(reason),
         };
         let supply_job = job.clone();
+        let owner_released = self.owner_released.clone();
         let result = tokio::task::spawn_blocking(move || {
             if Instant::now() >= before_supply {
                 return Err(WorkerConnectionError::ControlTimeout);
             }
-            supply_job.supply_ranges(&ready, facts, storage, scope, file)
+            supply_job.supply_ranges(&ready, facts, storage, scope, file, owner_released)
         })
         .await;
         let channel = match result {

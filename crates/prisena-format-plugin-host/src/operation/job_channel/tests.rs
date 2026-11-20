@@ -180,6 +180,7 @@ fn a_rejected_range_supply_delivers_one_right_and_keeps_the_connection() {
             storage.clone(),
             RequestScope { session, operation },
             file,
+            tokio_util::sync::CancellationToken::new(),
         )
         .unwrap();
     assert!(supplied.is_none());

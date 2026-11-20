@@ -25,6 +25,7 @@ use prisena_storage_access::{BoundFile, RequestScope, StorageAccess};
 use tokio::runtime::Runtime;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_stream::wrappers::UnboundedReceiverStream;
+use tokio_util::sync::CancellationToken;
 use tonic::{Code, Status};
 
 use super::{
@@ -499,6 +500,7 @@ impl HostChannelJob {
         storage: Arc<StorageAccess>,
         scope: RequestScope,
         file: BoundFile,
+        owner_released: CancellationToken,
     ) -> Result<Option<HostRangeService>, WorkerConnectionError> {
         if readiness.connection_revision.is_some()
             || readiness.job.as_ref() != Some(&self.job)
@@ -507,11 +509,12 @@ impl HostChannelJob {
         {
             return Err(WorkerConnectionError::FailedPrecondition);
         }
-        if self
-            .current()?
-            .and_then(|snapshot| snapshot.credential_request)
-            .as_ref()
-            != Some(readiness)
+        if owner_released.is_cancelled()
+            || self
+                .current()?
+                .and_then(|snapshot| snapshot.credential_request)
+                .as_ref()
+                != Some(readiness)
         {
             return Ok(None);
         }
@@ -537,10 +540,13 @@ impl HostChannelJob {
         host_end
             .set_nonblocking(true)
             .map_err(|_| WorkerConnectionError::FailedPrecondition)?;
-        let host_end = {
+        let service = {
             let _entered = self.channel.runtime.enter();
-            tokio::net::UnixStream::from_std(host_end)
-                .map_err(|_| WorkerConnectionError::FailedPrecondition)?
+            let host_end = tokio::net::UnixStream::from_std(host_end)
+                .map_err(|_| WorkerConnectionError::FailedPrecondition)?;
+            // An owner release closes this endpoint while the sending copy
+            // remains with the blocking call until the Worker answers.
+            HostRangeService::spawn(host_end, storage, scope, file, deadline_ns, owner_released)
         };
         let request = SupplyRangeChannelRequest {
             context: Some(self.connection.inner.call_context.clone()),
@@ -576,14 +582,7 @@ impl HostChannelJob {
         if decode_ack(ack)? != AckDisposition::Installed {
             return Err(self.fail());
         }
-        let _entered = self.channel.runtime.enter();
-        Ok(Some(HostRangeService::spawn(
-            host_end,
-            storage,
-            scope,
-            file,
-            deadline_ns,
-        )))
+        Ok(Some(service))
     }
 
     /// Cancel the Job; one that settled ignores it.

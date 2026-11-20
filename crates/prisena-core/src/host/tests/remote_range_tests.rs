@@ -482,7 +482,30 @@ fn a_cached_remote_result_is_fenced_when_its_worker_epoch_is_lost() {
     wait_for_result(&harness.workbench, &job);
     assert!(harness.workbench.fetch_result(&job).unwrap().is_some());
     harness.connection.abort();
-    assert!(harness.workbench.fetch_result(&job).is_err());
+    let refusal = harness.workbench.fetch_result(&job).unwrap_err();
+    assert_eq!(refusal.code, SelectedHostErrorCode::InvalidAuthority);
+    assert_eq!(refusal.subject, "worker-epoch");
+}
+
+#[test]
+fn revoked_remote_results_cannot_use_the_local_receipt_fallback_on_worker_loss() {
+    let harness = Harness::new();
+    let inspection = harness.attach_open();
+    let job = evidence_query(&harness.workbench, &inspection, "succeed");
+    wait_for_result(&harness.workbench, &job);
+    harness.workbench.fetch_result(&job).unwrap().unwrap();
+    harness.workbench.validate_fetched_result(&job).unwrap();
+
+    harness
+        .process
+        .fence_remote_range_session(&harness.key, RemoteRangeFence::Revoked)
+        .unwrap();
+    harness.connection.abort();
+    let refusal = harness.workbench.settle_job_result(&job, true).unwrap_err();
+    assert_eq!(
+        refusal.operation_failure.unwrap().code,
+        "connectionRevisionRevoked"
+    );
 }
 
 #[test]

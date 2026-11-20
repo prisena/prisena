@@ -1447,7 +1447,9 @@ also needs the final observation. The Host keeps its own failure and
 releases the Worker Job after stopping its range work. Existing Worker
 failed and canceled Queries can retain Run Evidence after cleanup. Core
 rechecks authority when it fetches, acknowledges or attaches a result, and
-when it replays a successful receipt.
+when it replays a successful receipt. A remote result needs the original
+live Worker epoch at settlement, including when the bulk bytes have already
+arrived.
 
 
 **ADR-0297 item 10, ADR-0298 items 3–4, ADR-0226 and §9 item 7.** The Host
