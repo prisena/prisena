@@ -11,7 +11,7 @@ mod host;
 /// Every Tauri command and event payload (ADR-0155 decision 6).
 pub mod host_api;
 mod range_job;
-pub use range_job::{RemoteRangeFence, RemoteRangeSelection};
+pub use range_job::{RemoteRangeFence, RemoteRangeSelection, RemoteRangeSessionResolver};
 pub mod open_budget_config;
 pub mod performance_capture;
 pub mod performance_capture_file;

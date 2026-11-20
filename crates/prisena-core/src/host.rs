@@ -8,7 +8,7 @@ use std::fs::{self, File};
 use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 use prisena_format_plugin_contract::grpc::{EVIDENCE_CHUNK_BYTES, valid_wire_id};
@@ -35,7 +35,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::application_preferences::WorkerJobPolicyConstraint;
-use crate::range_job::{RangeJob, RangeSources, RemoteRangeFence, RemoteRangeSelection};
+use crate::range_job::{
+    RangeBinding, RangeJob, RangeSources, RemoteRangeFence, RemoteRangeSelection,
+};
 use crate::source_authority::{DelegatedSource, LocalSourceSelection};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
@@ -1098,10 +1100,10 @@ impl ProcessWorkbenchRuntime {
 
     pub fn fence_remote_range_session(
         &self,
-        session: prisena_storage_access::StorageSessionHandle,
+        key: &prisena_storage_access::StorageSessionKey,
         reason: RemoteRangeFence,
     ) -> Result<(), SelectedHostError> {
-        lock(&self.range_sources)?.fence(session, reason);
+        lock(&self.range_sources)?.fence(key, reason);
         Ok(())
     }
 
@@ -1357,10 +1359,18 @@ impl SettledResultIdentity {
 #[derive(Clone)]
 struct SettledResult {
     identity: SettledResultIdentity,
+    range: Option<SettledRangeAuthority>,
     acknowledge: bool,
     receipt: FormatResultReceipt,
     settled_at: Instant,
     accounted_bytes: usize,
+}
+
+#[derive(Clone)]
+struct SettledRangeAuthority {
+    source: Weak<RangeBinding>,
+    connection: Weak<WorkerConnection>,
+    session_handle: Option<String>,
 }
 
 #[derive(Default)]
@@ -2915,9 +2925,6 @@ impl Workbench {
         record: &JobRecord,
         mut snapshot: Option<JobSnapshot>,
     ) -> Result<Option<JobSnapshot>, SelectedHostError> {
-        if let Some(snapshot) = &snapshot {
-            validate_worker_snapshot(record, snapshot)?;
-        }
         let mut state = lock(&self.state)?;
         if self.closed.load(Ordering::Acquire) {
             return Err(SelectedHostError::new(
@@ -2930,6 +2937,17 @@ impl Workbench {
                 SelectedHostErrorCode::PermissionDenied,
                 "source-fenced",
             ));
+        }
+        if let Some(range) = &record.range
+            && snapshot
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.result.is_some())
+        {
+            ensure_range_owner(&state, record, job_id)?;
+            snapshot = range.reading(&record.channel_job)?;
+        }
+        if let Some(snapshot) = &snapshot {
+            validate_worker_snapshot(record, snapshot)?;
         }
         let failure = if let Some(snapshot) = &snapshot
             && let Some(job) = state.jobs.get_mut(job_id)
@@ -3128,9 +3146,7 @@ impl Workbench {
             if let Some(job) = state.jobs.get(job_id)
                 && let Some(result) = &job.fetched_result
             {
-                if let Some(range) = &job.range {
-                    range.result_allowed()?;
-                }
+                ensure_range_result(&state, job, job_id)?;
                 return Ok(Some(result.clone()));
             }
         }
@@ -3140,11 +3156,14 @@ impl Workbench {
         let Some(reference) = snapshot.result else {
             return Ok(None);
         };
-        let record = lock(&self.state)?
-            .jobs
-            .get(job_id)
-            .cloned()
-            .ok_or_else(|| SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job"))?;
+        let record = {
+            let state = lock(&self.state)?;
+            let record = state.jobs.get(job_id).ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job")
+            })?;
+            ensure_range_result(&state, record, job_id)?;
+            record.clone()
+        };
         if record.route.declaration.class == OperationClassV1::Generation
             && prisena_format_plugin_contract::grpc_wire::GenerationOutputDisposition::try_from(
                 snapshot.generation_output_disposition,
@@ -3213,6 +3232,12 @@ impl Workbench {
                 "opening-closed",
             ));
         }
+        if let Err(error) = ensure_range_result(&state, &record, job_id) {
+            if let Some(session_id) = published_session_id.as_deref() {
+                remove_pending_publication(&mut state, &record.route, session_id, job_id);
+            }
+            return Err(error);
+        }
         let job = state
             .jobs
             .get_mut(job_id)
@@ -3256,9 +3281,7 @@ impl Workbench {
             if job.result_settled || job.settlement_in_flight {
                 return Ok(None);
             }
-            if let Some(range) = &job.range {
-                range.result_allowed()?;
-            }
+            ensure_range_result(&state, job, job_id)?;
             if job.fetched_result.is_none() {
                 return Err(SelectedHostError::new(
                     SelectedHostErrorCode::OwnerMismatch,
@@ -3279,6 +3302,7 @@ impl Workbench {
             if job.result_settled || job.settlement_in_flight {
                 return Ok(None);
             }
+            ensure_range_result(&state, job, job_id)?;
 
             let reference = job
                 .fetched_result
@@ -3317,21 +3341,29 @@ impl Workbench {
         };
         let fetched = route.connection.fetch_evidence_chunk(reference, ordinal);
         let mut state = lock(&self.state)?;
-        let Some(job) = state.jobs.get_mut(job_id) else {
+        let Some(job) = state.jobs.get(job_id) else {
             return Ok(None);
         };
-        let settled = job.result_settled || job.settlement_in_flight;
-        let Some(delivery) = job.evidence.as_mut() else {
+        // A chunk that returns after its result settled reaches no owner.
+        let settled =
+            self.closed.load(Ordering::Acquire) || job.result_settled || job.settlement_in_flight;
+        let allowed = if settled {
+            Ok(())
+        } else {
+            ensure_range_result(&state, job, job_id)
+        };
+        let Some(delivery) = state
+            .jobs
+            .get_mut(job_id)
+            .and_then(|job| job.evidence.as_mut())
+        else {
             return Ok(None);
         };
         delivery.in_flight = false;
-        // A chunk that returns after its result settled reaches no owner.
-        if self.closed.load(Ordering::Acquire) || settled {
+        if settled {
             return Ok(None);
         }
-        if let Some(range) = &job.range {
-            range.result_allowed()?;
-        }
+        allowed?;
         let bytes = match fetched {
             Ok(bytes) => bytes,
             Err(error) => {
@@ -3361,9 +3393,7 @@ impl Workbench {
             .jobs
             .get(job_id)
             .ok_or_else(|| SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job"))?;
-        if let Some(range) = &job.range {
-            range.result_allowed()?;
-        }
+        ensure_range_result(&state, job, job_id)?;
         let result = job.fetched_result.as_ref().ok_or_else(|| {
             SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "result-not-fetched")
         })?;
@@ -3508,9 +3538,9 @@ impl Workbench {
         self.settle_result_reference(job_id, reference, true)
     }
 
-    /// Settle by the Window-owned Host id. Receipt replay is independent of
-    /// Worker liveness and of the Window forgetting the Job; payload fetch is
-    /// not.
+    /// Settle by the Window-owned Host id. The Window can replay an owned
+    /// receipt after forgetting the Job. A range receipt also checks its
+    /// source and Worker epoch.
     pub fn settle_job_result(
         &self,
         job_id: &str,
@@ -3573,7 +3603,7 @@ impl Workbench {
             Arc::clone(&job.settlement_gate)
         };
         let _settling = lock(&gate)?;
-        {
+        let range = {
             let mut state = lock(&self.state)?;
             if let Some(receipt) = cached_settlement(
                 &mut state,
@@ -3590,14 +3620,27 @@ impl Workbench {
             if job.result_settled {
                 return Ok(unavailable_receipt());
             }
+            if acknowledge {
+                ensure_range_result(&state, job, job_id)?;
+            }
             validate_worker_result_reference(job, &reference)?;
+            let range = job
+                .source
+                .as_ref()
+                .and_then(DelegatedSource::range_binding)
+                .map(|source| SettledRangeAuthority {
+                    source: Arc::downgrade(source),
+                    connection: Arc::downgrade(&job.route.connection),
+                    session_handle: job.session_handle.clone(),
+                });
 
             state
                 .jobs
                 .get_mut(job_id)
                 .expect("Job was checked")
                 .settlement_in_flight = true;
-        }
+            range
+        };
         let outcome = if acknowledge {
             self.accept_decoded_result_native(job_id, reference.clone())
         } else {
@@ -3621,11 +3664,16 @@ impl Workbench {
         // step records the committed outcome; a new receipt-replay request
         // performs its own current revocation check in cached_settlement.
         let identity = SettledResultIdentity::of(&reference);
-        let accounted_bytes = settlement_metadata_bytes(job_id, &identity, &receipt);
+        let accounted_bytes = settlement_metadata_bytes(job_id, &identity, &receipt)
+            + range
+                .as_ref()
+                .and_then(|range| range.session_handle.as_ref())
+                .map_or(0, String::len);
         state.settlement_receipts.insert(
             job_id.into(),
             SettledResult {
                 identity,
+                range,
                 acknowledge,
                 receipt: receipt.clone(),
                 settled_at: Instant::now(),
@@ -3772,6 +3820,7 @@ impl Workbench {
             }
 
             ensure_live_opening(&state, &record, job_id)?;
+            ensure_range_result(&state, &record, job_id)?;
             let result = record.fetched_result.as_ref().ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "result-not-fetched")
             })?;
@@ -3829,7 +3878,7 @@ impl Workbench {
             });
         }
 
-        let mut release_new_session = false;
+        let mut release_new_session = None;
         let attachment = {
             let mut state = lock(&self.state)?;
             if let Some(session) = state.sessions.values().find(|session| {
@@ -3846,10 +3895,9 @@ impl Workbench {
                 .as_ref()
                 .and_then(|open_request_id| state.openings.get(open_request_id))
                 .cloned();
+            let range_authority = ensure_range_result(&state, &record, job_id);
             let valid_destination = !self.closed.load(Ordering::Acquire)
-                && record.range.as_ref().is_none_or(|range| {
-                    record.route.connection.is_live() && range.result_allowed().is_ok()
-                })
+                && range_authority.is_ok()
                 && opening.as_ref().is_some_and(|opening| {
                     opening.job_id.as_deref() == Some(job_id)
                         && opening.route.is_bound_to(&record.route)
@@ -3868,7 +3916,9 @@ impl Workbench {
                 if let Some(job) = state.jobs.get_mut(job_id) {
                     job.pending_session_handle = None;
                 }
-                release_new_session = true;
+                release_new_session = Some(range_authority.err().unwrap_or_else(|| {
+                    SelectedHostError::new(SelectedHostErrorCode::InvalidState, "opening-closed")
+                }));
                 None
             } else {
                 let source = record.source.clone().ok_or_else(|| {
@@ -3919,16 +3969,13 @@ impl Workbench {
                 Some(attachment)
             }
         };
-        if release_new_session {
+        if let Some(error) = release_new_session {
             spawn_session_release(
                 Arc::clone(&record.route.connection),
                 &self.window_id,
                 worker_session_id,
             );
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::InvalidState,
-                "opening-closed",
-            ));
+            return Err(error);
         }
         Ok(FormatResultReceipt {
             disposition,
@@ -3981,8 +4028,9 @@ impl Workbench {
                 ));
             }
         }
-        if let Some(range) = &record.range {
-            range.result_allowed()?;
+        if record.range.is_some() {
+            let state = lock(&self.state)?;
+            ensure_range_result(&state, &record, job_id)?;
         }
         let disposition = record.channel_job.acknowledge_result(reference)?;
         if self.closed.load(Ordering::Acquire) {
@@ -3991,8 +4039,9 @@ impl Workbench {
                 "window-closed",
             ));
         }
-        if let Some(range) = &record.range {
-            range.result_allowed()?;
+        if record.range.is_some() {
+            let state = lock(&self.state)?;
+            ensure_range_result(&state, &record, job_id)?;
         }
         if matches!(
             disposition,
@@ -4492,9 +4541,6 @@ fn validate_worker_result_reference(
     record: &JobRecord,
     reference: &ResultReference,
 ) -> Result<(), SelectedHostError> {
-    if let Some(range) = &record.range {
-        range.result_allowed()?;
-    }
     if reference.job.as_ref().and_then(|job| job.job_id.as_deref())
         != Some(record.worker_job_id.as_str())
         || record
@@ -4644,9 +4690,6 @@ fn ensure_live_opening(
     job: &JobRecord,
     job_id: &str,
 ) -> Result<(), SelectedHostError> {
-    if let Some(range) = &job.range {
-        range.result_allowed()?;
-    }
     let open_request_id = job.open_request_id.as_deref().ok_or_else(|| {
         SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "opening-owner")
     })?;
@@ -4668,6 +4711,55 @@ fn ensure_live_opening(
     } else {
         Ok(())
     }
+}
+
+fn ensure_range_owner(
+    state: &WorkbenchState,
+    job: &JobRecord,
+    job_id: &str,
+) -> Result<(), SelectedHostError> {
+    if !job.route.connection.is_live() {
+        return Err(WorkerConnectionError::WorkerLost.into());
+    }
+    if !state.jobs.contains_key(job_id) {
+        return Err(SelectedHostError::new(
+            SelectedHostErrorCode::OwnerMismatch,
+            "job",
+        ));
+    }
+    if job.open_request_id.is_some() {
+        return ensure_live_opening(state, job, job_id);
+    }
+    let session = job
+        .session_handle
+        .as_ref()
+        .and_then(|handle| state.sessions.get(handle))
+        .filter(|session| {
+            job.worker_session_id.as_deref() == Some(session.worker_session_id.as_str())
+                && same_worker_epoch(&session.route, &job.route)
+                && job.source.as_ref().is_some_and(|source| {
+                    source.source_reference() == session.source.source_reference()
+                })
+        })
+        .ok_or_else(|| {
+            SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-binding")
+        })?;
+    if session.presentation.state != SessionPresentationState::Live {
+        return Err(WorkerConnectionError::WorkerLost.into());
+    }
+    Ok(())
+}
+
+fn ensure_range_result(
+    state: &WorkbenchState,
+    job: &JobRecord,
+    job_id: &str,
+) -> Result<(), SelectedHostError> {
+    if let Some(range) = &job.range {
+        ensure_range_owner(state, job, job_id)?;
+        range.result_allowed()?;
+    }
+    Ok(())
 }
 
 fn reserve_pending_publication(
@@ -5132,6 +5224,47 @@ fn cached_settlement(
             SelectedHostErrorCode::OwnerMismatch,
             "worker-result-reference",
         ));
+    }
+    if acknowledge
+        && settled.acknowledge
+        && matches!(
+            settled.receipt.disposition,
+            AckDisposition::Claimed | AckDisposition::AlreadyApplied
+        )
+        && let Some(range) = &settled.range
+    {
+        let source = range.source.upgrade().ok_or_else(|| {
+            SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-binding")
+        })?;
+        source.authorize_publication()?;
+        let connection = range
+            .connection
+            .upgrade()
+            .filter(|connection| connection.is_live())
+            .ok_or_else(|| SelectedHostError::from(WorkerConnectionError::WorkerLost))?;
+        let session_handle = range.session_handle.as_deref().or_else(|| {
+            settled
+                .receipt
+                .attachment
+                .as_ref()
+                .map(|attachment| attachment.session_handle.as_str())
+        });
+        let owns_source = session_handle
+            .and_then(|handle| state.sessions.get(handle))
+            .is_some_and(|session| {
+                Arc::ptr_eq(&session.route.connection, &connection)
+                    && session
+                        .source
+                        .range_binding()
+                        .is_some_and(|current| Arc::ptr_eq(current, &source))
+                    && session.presentation.state == SessionPresentationState::Live
+            });
+        if !owns_source {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::OwnerMismatch,
+                "session-binding",
+            ));
+        }
     }
     Ok(Some(if settled.acknowledge == acknowledge {
         settled.receipt.clone()
@@ -6735,6 +6868,7 @@ pub(crate) mod tests {
         };
         let entry = |id: &str, receipt: &FormatResultReceipt| SettledResult {
             identity: identity.clone(),
+            range: None,
             acknowledge: true,
             receipt: receipt.clone(),
             settled_at: now,

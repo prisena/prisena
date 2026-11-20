@@ -13,8 +13,8 @@ use prisena_format_plugin_host::{
 };
 use prisena_storage_access::{
     BoundFile, LIVE_READ_ENVELOPE, OPEN_ENVELOPE, OperationEnvelope, QUERY_ENVELOPE, RemoteLocator,
-    RequestScope, RevisionWitness, StatKind, StatRequest, StorageAccess, StorageFailure,
-    StorageSessionHandle, StorageSessionKey,
+    RequestScope, RevisionWitness, StatKind, StatRequest, StorageAccess, StorageError,
+    StorageFailure, StorageSessionHandle, StorageSessionKey,
 };
 use sha2::{Digest, Sha256};
 use tokio::sync::watch;
@@ -25,12 +25,19 @@ use crate::{SelectedHostError, SelectedHostErrorCode};
 /// An exact file selected by a native caller inside an authorized Storage
 /// Session. Display fields are evidence and are never opened as paths.
 pub struct RemoteRangeSelection {
-    pub session: StorageSessionHandle,
+    pub session_key: StorageSessionKey,
+    pub resolve_session: Box<RemoteRangeSessionResolver>,
     pub locator: RemoteLocator,
     pub protocol: String,
     pub source_name: String,
     pub source_path: String,
 }
+
+/// Recheck the original Binding and get or create its session instance.
+/// This prepares in-memory state only; sign-in runs inside the observed operation.
+pub type RemoteRangeSessionResolver = dyn Fn(&StorageAccess, &StorageSessionKey) -> Result<StorageSessionHandle, StorageError>
+    + Send
+    + Sync;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RemoteRangeFence {
@@ -68,10 +75,14 @@ impl RangeSources {
         &mut self,
         selection: RemoteRangeSelection,
     ) -> Result<Arc<RangeBinding>, SelectedHostError> {
-        let storage = self.storage()?;
-        let key = storage
-            .session_key(selection.session)
-            .map_err(|error| range_error(error.reason))?;
+        self.sources.retain(|source| source.strong_count() > 0);
+        for identity in self.sources.iter().filter_map(Weak::upgrade) {
+            if identity.selection.session_key == selection.session_key
+                && let Some(reason) = identity.hard_failure()
+            {
+                return Err(range_error(reason));
+            }
+        }
         let fields = [
             &selection.source_name,
             &selection.source_path,
@@ -101,12 +112,10 @@ impl RangeSources {
             return Err(range_error(StorageFailure::Protocol));
         }
         let identity = Arc::new(RangeIdentity {
-            storage,
+            storage: self.storage()?,
             selection,
-            key,
             fence: watch::channel(None).0,
         });
-        self.sources.retain(|source| source.strong_count() > 0);
         self.sources.push(Arc::downgrade(&identity));
         Ok(Arc::new(RangeBinding {
             identity,
@@ -114,13 +123,13 @@ impl RangeSources {
         }))
     }
 
-    pub(crate) fn fence(&mut self, handle: StorageSessionHandle, cause: RemoteRangeFence) {
+    pub(crate) fn fence(&mut self, key: &StorageSessionKey, cause: RemoteRangeFence) {
         let reason = cause.reason();
         self.sources.retain(|source| {
             let Some(identity) = source.upgrade() else {
                 return false;
             };
-            if identity.selection.session == handle {
+            if identity.selection.session_key == *key {
                 identity.fence.send_if_modified(|current| {
                     if current.is_some() {
                         return false;
@@ -133,8 +142,8 @@ impl RangeSources {
         });
         if let Some(storage) = &self.storage {
             match cause {
-                RemoteRangeFence::Revoked => storage.revoke_session(handle),
-                RemoteRangeFence::TrustChanged => storage.invalidate_trust(handle),
+                RemoteRangeFence::Revoked => storage.revoke_session_key(key),
+                RemoteRangeFence::TrustChanged => storage.invalidate_trust_for_key(key),
             }
         }
     }
@@ -143,8 +152,42 @@ impl RangeSources {
 struct RangeIdentity {
     storage: Arc<StorageAccess>,
     selection: RemoteRangeSelection,
-    key: StorageSessionKey,
     fence: watch::Sender<Option<StorageFailure>>,
+}
+
+impl RangeIdentity {
+    fn hard_failure(&self) -> Option<StorageFailure> {
+        self.fence.borrow().clone()
+    }
+
+    fn begin(
+        &self,
+        envelope: OperationEnvelope,
+        deadline: Instant,
+    ) -> Result<Operation, StorageFailure> {
+        // Hold the fence through this local step so an authority revocation
+        // closes any instance resolved here before it returns to its caller.
+        let fence = self.fence.borrow();
+        if let Some(reason) = &*fence {
+            return Err(reason.clone());
+        }
+        let key = &self.selection.session_key;
+        let operation = (|| {
+            let session = (self.selection.resolve_session)(&self.storage, key)?;
+            if self.storage.session_key(session)? != *key {
+                return Err(StorageFailure::PermissionDenied.into());
+            }
+            let operation = self
+                .storage
+                .begin_operation(session, envelope, Some(deadline))?;
+            Ok::<_, StorageError>(Operation {
+                storage: self.storage.clone(),
+                scope: RequestScope { session, operation },
+            })
+        })();
+        drop(fence);
+        operation.map_err(|error| error.reason)
+    }
 }
 
 pub(crate) struct RangeBinding {
@@ -167,11 +210,16 @@ impl RangeBinding {
     }
 
     fn hard_failure(&self) -> Option<StorageFailure> {
-        self.identity.fence.borrow().clone()
+        self.identity.hard_failure()
     }
 
     pub(crate) fn authorize_live(&self) -> Result<(), SelectedHostError> {
         self.current_failure()
+            .map_or(Ok(()), |failure| Err(range_error(failure)))
+    }
+
+    pub(crate) fn authorize_publication(&self) -> Result<(), SelectedHostError> {
+        self.hard_failure()
             .map_or(Ok(()), |failure| Err(range_error(failure)))
     }
 
@@ -191,16 +239,12 @@ impl RangeBinding {
         }
     }
 
-    async fn observe(
-        &self,
-        scope: RequestScope,
-        opening: bool,
-    ) -> Result<BoundFile, StorageFailure> {
+    async fn observe(&self, scope: RequestScope) -> Result<BoundFile, StorageFailure> {
         if let Some(reason) = self.current_failure() {
             return Err(reason);
         }
         let locator = self.identity.selection.locator.clone();
-        let reading = self
+        let reply = self
             .identity
             .storage
             .stat(StatRequest {
@@ -209,32 +253,30 @@ impl RangeBinding {
                 kind: StatKind::FileWitness,
             })
             .await
-            .map_err(|error| error.reason);
-        let witness = match reading {
-            Ok(reply) => reply.value.witness.ok_or(StorageFailure::Protocol)?,
-            Err(reason) => {
-                self.remember_drift(&reason);
-                return Err(reason);
-            }
-        };
+            .map_err(|error| error.reason)?;
+        let witness = reply.value.witness.ok_or(StorageFailure::Protocol)?;
+        Ok(BoundFile { locator, witness })
+    }
+
+    fn verify_observation(&self, file: &BoundFile, opening: bool) -> Result<(), StorageFailure> {
         let mut observed = lock(&self.observed);
         if let Some(reason) = self.hard_failure().or_else(|| observed.drift.clone()) {
             return Err(reason);
         }
         match observed.witness.as_ref() {
-            None if opening => observed.witness = Some(witness.clone()),
-            Some(expected) if *expected == witness => {}
+            None if opening => observed.witness = Some(file.witness.clone()),
+            Some(expected) if *expected == file.witness => {}
             _ => {
                 observed.drift = Some(StorageFailure::SourceChanged);
                 return Err(StorageFailure::SourceChanged);
             }
         }
-        Ok(BoundFile { locator, witness })
+        Ok(())
     }
 
     fn facts(&self, witness: &RevisionWitness) -> Result<RangeSourceFacts, StorageFailure> {
         let selection = &self.identity.selection;
-        let revision = self.identity.key.connection_revision.as_bytes();
+        let revision = selection.session_key.connection_revision.as_bytes();
         let mut hash = Sha256::new();
         hash.update((revision.len() as u64).to_be_bytes());
         hash.update(revision);
@@ -282,6 +324,7 @@ enum Stop {
     Release,
     Cancel,
     WorkerEnd,
+    Verified,
     DiscardSucceeded,
     WorkerLost,
     Fail(StorageFailure),
@@ -353,7 +396,7 @@ impl RangeJob {
         let mut reading = channel.current()?;
         if let Some(snapshot) = &mut reading
             && terminal(snapshot)
-            && (self.state.source.hard_failure().is_some()
+            && ((snapshot.result.is_some() && self.state.source.hard_failure().is_some())
                 || (snapshot.state == JobState::Succeeded as i32
                     && !matches!(*gate, Gate::Verified))
                 || (snapshot.state != JobState::Succeeded as i32
@@ -444,7 +487,7 @@ impl WatchState {
             )
             .await;
         match outcome {
-            Stop::WorkerEnd => {
+            Stop::Verified | Stop::WorkerEnd => {
                 if let Some(service) = &service {
                     service.release();
                 }
@@ -476,6 +519,35 @@ impl WatchState {
         if matches!(outcome, Stop::Cancel) {
             outcome = self.after_cancel(&job, &mut updates).await;
         }
+        if matches!(outcome, Stop::Verified | Stop::WorkerEnd) {
+            outcome = if let Some(reason) = self.source.hard_failure() {
+                Stop::Fail(reason)
+            } else {
+                let gate = if matches!(outcome, Stop::Verified) {
+                    Gate::Verified
+                } else {
+                    if let Some(code) = job
+                        .snapshot()
+                        .and_then(|snapshot| snapshot.failure)
+                        .and_then(|failure| failure.code)
+                    {
+                        match code.as_str() {
+                            "sourceChanged" => {
+                                self.source.remember_drift(&StorageFailure::SourceChanged)
+                            }
+                            "objectUnavailable" => {
+                                self.source.remember_drift(&StorageFailure::NotFound)
+                            }
+                            _ => {}
+                        }
+                    }
+                    Gate::WorkerTerminal
+                };
+                *lock(&self.gate) = gate;
+                job.notify_host_change();
+                self.wait_for_settlement(&job, &mut updates).await
+            };
+        }
         if matches!(
             outcome,
             Stop::Release | Stop::Fail(_) | Stop::DiscardSucceeded
@@ -488,24 +560,6 @@ impl WatchState {
             Stop::Fail(reason) => {
                 self.source.remember_drift(&reason);
                 *gate = Gate::Failed(reason);
-            }
-            Stop::WorkerEnd if !matches!(*gate, Gate::Verified) => {
-                if let Some(code) = job
-                    .snapshot()
-                    .and_then(|snapshot| snapshot.failure)
-                    .and_then(|failure| failure.code)
-                {
-                    match code.as_str() {
-                        "sourceChanged" => {
-                            self.source.remember_drift(&StorageFailure::SourceChanged)
-                        }
-                        "objectUnavailable" => {
-                            self.source.remember_drift(&StorageFailure::NotFound)
-                        }
-                        _ => {}
-                    }
-                }
-                *gate = Gate::WorkerTerminal;
             }
             Stop::DiscardSucceeded => *gate = Gate::Canceled,
             _ => {}
@@ -554,33 +608,45 @@ impl WatchState {
             Ok(ready) => ready,
             Err(stop) => return stop,
         };
-        let storage = self.source.identity.storage.clone();
-        let session = self.source.identity.selection.session;
-        let scope =
-            match storage.begin_operation(session, envelope, Some(received + envelope.wall_time()))
-            {
-                Ok(operation) => RequestScope { session, operation },
-                Err(error) => return Stop::Fail(error.reason),
-            };
-        *operation = Some(Operation {
-            storage: storage.clone(),
-            scope,
-        });
         let before_supply = received + wait.saturating_sub(Duration::from_secs(1));
-        let file = tokio::select! {
+        if Instant::now() >= before_supply {
+            return Stop::Fail(StorageFailure::Deadline);
+        }
+        let started = match self
+            .source
+            .identity
+            .begin(envelope, received + envelope.wall_time())
+        {
+            Ok(operation) => operation,
+            Err(reason) => return Stop::Fail(reason),
+        };
+        let scope = started.scope;
+        let storage = started.storage.clone();
+        *operation = Some(started);
+        let observation = tokio::select! {
             biased;
             stop = self.wake_on_stop() => return stop,
-            result = tokio::time::timeout_at(before_supply.into(), self.source.observe(scope, opening)) =>
-                match result {
-                    Ok(Ok(file)) => file,
-                    Ok(Err(reason)) => return Stop::Fail(reason),
-                    Err(_) => return Stop::Fail(StorageFailure::Deadline),
-                }
+            result = tokio::time::timeout_at(before_supply.into(), self.source.observe(scope)) =>
+                result.unwrap_or(Err(StorageFailure::Deadline)),
         };
         match job.current() {
             Ok(Some(snapshot)) if snapshot.credential_request.as_ref() == Some(&ready) => {}
-            Ok(_) => return Stop::WorkerEnd,
+            Ok(_) => {
+                return self
+                    .await_unsupplied_terminal(job, updates, scope.operation.deadline())
+                    .await;
+            }
             Err(_) => return Stop::WorkerLost,
+        }
+        if Instant::now() >= before_supply {
+            return Stop::Fail(StorageFailure::Deadline);
+        }
+        let file = match observation {
+            Ok(file) => file,
+            Err(reason) => return Stop::Fail(reason),
+        };
+        if let Err(reason) = self.source.verify_observation(&file, opening) {
+            return Stop::Fail(reason);
         }
         let facts = match self.source.facts(&file.witness) {
             Ok(facts) => facts,
@@ -588,16 +654,27 @@ impl WatchState {
         };
         let supply_job = job.clone();
         let result = tokio::task::spawn_blocking(move || {
+            if Instant::now() >= before_supply {
+                return Err(WorkerConnectionError::ControlTimeout);
+            }
             supply_job.supply_ranges(&ready, facts, storage, scope, file)
         })
         .await;
         let channel = match result {
-            Ok(Ok(channel)) => Arc::new(channel),
+            Ok(Ok(Some(channel))) => Arc::new(channel),
+            Ok(Ok(None)) => {
+                return self
+                    .await_unsupplied_terminal(job, updates, scope.operation.deadline())
+                    .await;
+            }
             Ok(Err(WorkerConnectionError::WorkerLost | WorkerConnectionError::ProtocolFailure)) => {
                 return Stop::WorkerLost;
             }
             Ok(Err(_)) if self.canceled.is_cancelled() => return Stop::Cancel,
             Ok(Err(_)) if self.owner_released.is_cancelled() => return Stop::Release,
+            Ok(Err(WorkerConnectionError::ControlTimeout)) if Instant::now() >= before_supply => {
+                return Stop::Fail(StorageFailure::Deadline);
+            }
             _ if Instant::now() >= scope.operation.deadline() => {
                 return Stop::Fail(StorageFailure::Deadline);
             }
@@ -620,6 +697,9 @@ impl WatchState {
                     if let RangeServiceEnd::Failed(reason) = outcome { return Stop::Fail(reason); }
                     ended = Some(outcome);
                 }
+                _ = tokio::time::sleep_until(scope.operation.deadline().into()) => {
+                    return Stop::Fail(StorageFailure::Deadline);
+                }
                 change = updates.changed() => {
                     if change.is_err() { return Stop::WorkerLost; }
                 }
@@ -631,30 +711,68 @@ impl WatchState {
                 RangeServiceEnd::Failed(reason) => return Err(reason),
                 _ => return Err(StorageFailure::Protocol),
             }
-            self.source.observe(scope, false).await
+            self.source.observe(scope).await
         };
-        tokio::select! {
+        let observation = tokio::select! {
             biased;
             stop = self.wake_on_stop() => return stop,
-            result = final_read => {
-                if let Err(reason) = result { return Stop::Fail(reason); }
-            }
-        }
+            result = final_read => result,
+        };
 
         if job.current().is_err() {
             return Stop::WorkerLost;
         }
-        *lock(&self.gate) = Gate::Verified;
-        job.notify_host_change();
-        drop(operation.take());
+        if Instant::now() >= scope.operation.deadline() {
+            return Stop::Fail(StorageFailure::Deadline);
+        }
+        match observation.and_then(|file| self.source.verify_observation(&file, false)) {
+            Ok(()) => Stop::Verified,
+            Err(reason) => Stop::Fail(reason),
+        }
+    }
 
+    async fn await_unsupplied_terminal(
+        &self,
+        job: &HostChannelJob,
+        updates: &mut watch::Receiver<u64>,
+        deadline: Instant,
+    ) -> Stop {
+        loop {
+            match job.current() {
+                Ok(Some(snapshot)) if snapshot.state == JobState::Succeeded as i32 => {
+                    return Stop::Fail(StorageFailure::Protocol);
+                }
+                Ok(Some(snapshot)) if terminal(&snapshot) => return Stop::WorkerEnd,
+                Ok(_) => {}
+                Err(_) => return Stop::WorkerLost,
+            }
+            tokio::select! {
+                biased;
+                stop = self.wake_on_stop() => return stop,
+                _ = tokio::time::sleep_until(deadline.into()) => return Stop::Fail(StorageFailure::Deadline),
+                change = updates.changed() => {
+                    if change.is_err() { return Stop::WorkerLost; }
+                }
+            }
+        }
+    }
+
+    async fn wait_for_settlement(
+        &self,
+        job: &HostChannelJob,
+        updates: &mut watch::Receiver<u64>,
+    ) -> Stop {
+        let mut authority = self.source.identity.fence.subscribe();
         loop {
             if job.settled() {
                 return Stop::WorkerEnd;
             }
             tokio::select! {
                 biased;
-                stop = self.wake_on_stop() => return stop,
+                () = self.owner_released.cancelled() => return Stop::Release,
+                reason = authority.wait_for(Option::is_some) => {
+                    return Stop::Fail(reason.ok().and_then(|reason| reason.clone()).unwrap_or(StorageFailure::Revoked));
+                }
                 change = updates.changed() => {
                     if change.is_err() || job.current().is_err() { return Stop::WorkerLost; }
                 }

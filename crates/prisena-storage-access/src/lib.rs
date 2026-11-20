@@ -129,6 +129,15 @@ impl StorageAccess {
         self.sessions.close(session, StorageFailure::TrustChanged);
     }
 
+    /// Retire every instance of this exact key, including draining instances.
+    pub fn revoke_session_key(&self, key: &StorageSessionKey) {
+        self.sessions.close_key(key, StorageFailure::Revoked);
+    }
+
+    pub fn invalidate_trust_for_key(&self, key: &StorageSessionKey) {
+        self.sessions.close_key(key, StorageFailure::TrustChanged);
+    }
+
     pub async fn list(&self, request: ListRequest) -> Result<ListReply, StorageError> {
         if request.max_entries == 0 || request.max_entries > MAX_DIRECTORY_ENTRIES {
             return Err(StorageFailure::Limit(LimitAxis::DirectoryEntries).into());

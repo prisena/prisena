@@ -1,8 +1,7 @@
 use super::*;
 use prisena_storage_access::{
     Backend, BackendFuture, DirectoryBatch, EntryStat, IoContext, ListRequest, ReadRangeRequest,
-    RemoteLocator, StatRequest, StorageFailure, StorageSessionHandle, StorageSessionKey,
-    loopback::LoopbackBackend,
+    RemoteLocator, StatRequest, StorageFailure, StorageSessionKey, loopback::LoopbackBackend,
 };
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use tokio::sync::Notify;
@@ -84,7 +83,7 @@ struct Harness {
     probe: Arc<Probe>,
     _root: tempfile::TempDir,
     path: PathBuf,
-    session: StorageSessionHandle,
+    key: StorageSessionKey,
 }
 
 impl Harness {
@@ -123,23 +122,6 @@ impl Harness {
         let path = root.path().join("source.parquet");
         fs::write(&path, b"data").unwrap();
         let probe = Arc::new(Probe::default());
-        let backend = ProbedLoopback {
-            inner: LoopbackBackend::new(File::open(root.path()).unwrap()),
-            probe: probe.clone(),
-        };
-        let session = process
-            .storage_access()
-            .unwrap()
-            .session(
-                StorageSessionKey {
-                    connection_id: "fixture-connection".into(),
-                    connection_revision: "fixture-revision".into(),
-                    credential_binding: "fixture-binding".into(),
-                    trust_epoch: 1,
-                },
-                || backend,
-            )
-            .unwrap();
         Self {
             workbench,
             process,
@@ -148,24 +130,38 @@ impl Harness {
             probe,
             _root: root,
             path,
-            session,
+            key: StorageSessionKey {
+                connection_id: "fixture-connection".into(),
+                connection_revision: "fixture-revision".into(),
+                credential_binding: "fixture-binding".into(),
+                trust_epoch: 1,
+            },
+        }
+    }
+
+    fn selection(&self) -> RemoteRangeSelection {
+        let root = File::open(self._root.path()).unwrap();
+        let probe = self.probe.clone();
+        RemoteRangeSelection {
+            session_key: self.key.clone(),
+            resolve_session: Box::new(move |storage, key| {
+                let root = root.try_clone().map_err(|_| StorageFailure::Internal)?;
+                storage.session(key.clone(), || ProbedLoopback {
+                    inner: LoopbackBackend::new(root),
+                    probe: probe.clone(),
+                })
+            }),
+            locator: RemoteLocator::relative("source.parquet".into()).unwrap(),
+            protocol: "loopback".into(),
+            source_name: "source.parquet".into(),
+            source_path: "loopback:///source.parquet".into(),
         }
     }
 
     fn open(&self, policy: FrozenHostJobPolicy) -> String {
         let id = "remote-open";
         self.workbench
-            .accept_remote_range_source(
-                "lifecycle.open",
-                id,
-                RemoteRangeSelection {
-                    session: self.session,
-                    locator: RemoteLocator::relative("source.parquet".into()).unwrap(),
-                    protocol: "loopback".into(),
-                    source_name: "source.parquet".into(),
-                    source_path: "loopback:///source.parquet".into(),
-                },
-            )
+            .accept_remote_range_source("lifecycle.open", id, self.selection())
             .unwrap();
         self.workbench
             .submit_job(
@@ -230,11 +226,8 @@ fn a_remote_display_location_cannot_supply_uri_credentials() {
             "lifecycle.open",
             "untrusted-display",
             RemoteRangeSelection {
-                session: harness.session,
-                locator: RemoteLocator::relative("source.parquet".into()).unwrap(),
-                protocol: "loopback".into(),
-                source_name: "source.parquet".into(),
                 source_path: "loopback://user:password@localhost/source.parquet".into(),
+                ..harness.selection()
             },
         )
         .unwrap_err();
@@ -373,7 +366,7 @@ fn trust_and_revocation_stop_live_reads_and_publish_a_host_failure() {
         until(|| harness.probe.active_reads.load(Ordering::Acquire) == 1);
         harness
             .process
-            .fence_remote_range_session(harness.session, fence)
+            .fence_remote_range_session(&harness.key, fence)
             .unwrap();
         harness.failure(&job, code, "source");
         assert_eq!(harness.probe.active_reads.load(Ordering::Acquire), 0);
@@ -423,7 +416,7 @@ fn host_only_range_failures_take_priority_over_the_worker_snapshot() {
 fn worker_query_failure_can_keep_its_evidence_after_range_cleanup() {
     let harness = Harness::new();
     let session = harness.attach_open();
-    let job = evidence_query(&harness.workbench, &session, "failed");
+    let job = evidence_query(&harness.workbench, &session, "fail");
     wait_for_job_state(&harness.workbench, &job, JobState::Failed);
     let result = harness.workbench.fetch_result(&job).unwrap().unwrap();
     assert!(result.private_result.is_empty());
@@ -436,6 +429,88 @@ fn worker_query_failure_can_keep_its_evidence_after_range_cleanup() {
             .is_some()
     );
     assert_eq!(harness.probe.active_reads.load(Ordering::Acquire), 0);
+}
+
+#[test]
+fn a_replacement_storage_session_keeps_the_inspection_sessions_original_key() {
+    let harness = Harness::new();
+    let inspection = harness.attach_open();
+    let storage = harness.process.storage_access().unwrap();
+    let selection = harness.selection();
+    let first = (selection.resolve_session)(&storage, &harness.key).unwrap();
+    storage.drain_session(first);
+
+    let job = evidence_query(&harness.workbench, &inspection, "succeed");
+    wait_for_result(&harness.workbench, &job);
+    let replacement = (selection.resolve_session)(&storage, &harness.key).unwrap();
+    assert_ne!(replacement, first);
+    assert_eq!(storage.session_key(replacement).unwrap(), harness.key);
+    assert_eq!(harness.probe.stats.load(Ordering::Acquire), 4);
+    assert_eq!(harness.probe.reads.load(Ordering::Acquire), 2);
+}
+
+#[test]
+fn a_hard_fence_replaces_unclaimed_worker_failure_evidence_with_a_host_terminal() {
+    let harness = Harness::new();
+    let inspection = harness.attach_open();
+    let job = evidence_query(&harness.workbench, &inspection, "fail");
+    let reference = wait_for_result(&harness.workbench, &job);
+    assert!(reference.evidence_segment.is_some());
+
+    harness
+        .process
+        .fence_remote_range_session(&harness.key, RemoteRangeFence::TrustChanged)
+        .unwrap();
+    until(|| {
+        harness
+            .workbench
+            .poll_job(&job)
+            .unwrap()
+            .and_then(|snapshot| snapshot.failure)
+            .and_then(|failure| failure.code)
+            .as_deref()
+            == Some("sourceTrustChanged")
+    });
+    harness.failure(&job, "sourceTrustChanged", "source");
+    assert!(harness.connection.is_live());
+}
+
+#[test]
+fn a_cached_remote_result_is_fenced_when_its_worker_epoch_is_lost() {
+    let harness = Harness::new();
+    let job = harness.open(frozen_policy());
+    wait_for_result(&harness.workbench, &job);
+    assert!(harness.workbench.fetch_result(&job).unwrap().is_some());
+    harness.connection.abort();
+    assert!(harness.workbench.fetch_result(&job).is_err());
+}
+
+#[test]
+fn a_range_attachment_receipt_rechecks_the_current_authority() {
+    let harness = Harness::new();
+    let job = harness.open(frozen_policy());
+    let reference = wait_for_result(&harness.workbench, &job);
+    harness.workbench.fetch_result(&job).unwrap().unwrap();
+    let attachment = harness
+        .workbench
+        .accept_decoded_result(&job, reference)
+        .unwrap();
+    assert!(attachment.attachment.is_some());
+    assert_eq!(
+        harness.workbench.settle_job_result(&job, true).unwrap(),
+        attachment
+    );
+
+    harness
+        .process
+        .fence_remote_range_session(&harness.key, RemoteRangeFence::Revoked)
+        .unwrap();
+    let refusal = harness.workbench.settle_job_result(&job, true).unwrap_err();
+    assert_eq!(
+        refusal.operation_failure.unwrap().code,
+        "connectionRevisionRevoked"
+    );
+    assert!(harness.connection.is_live());
 }
 
 #[test]

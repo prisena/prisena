@@ -1258,7 +1258,7 @@ Four components share the work:
 | Component | Owns |
 | --- | --- |
 | Core | The single `StorageAccess` of the process, which it also hands to the Format Plugin Host. Each remote-range `DelegatedSource`. Freezing an operation envelope. The start and final observation calls of a reading Job, and the decision to stop one. Its reading of a Job shows the Job as running until the final observation has passed and reports success only then. |
-| Job watch | One task per readiness request and one per success snapshot of a remote-range Job. The first starts the envelope clock, asks Core for the start observation and then has the supply sent. The second asks Core for the final observation. This is the Host half of the readiness step, which `main` no longer has; A3 restores it from `71f2d41a1`. |
+| Job watch | Handles a remote-range Job's readiness request and success snapshot once each. The readiness handler starts the envelope clock, asks Core for the start observation, then has the supply sent. The success handler asks Core for the final observation. The watch keeps the deadline armed after an idle EOF while it waits for the Worker snapshot. |
 | Format Plugin Host | The per-Job socketpair, the supply and the range service. The service turns Read frames into `read_range` calls under the `OperationId` Core passes with the Job. It also owns the Job's deadline timer, armed from the supplied deadline, so the deadline fires on an idle channel too. |
 | Storage Browser Driver | `list` and `stat` calls during preparation, on the session it obtained. |
 
@@ -1430,7 +1430,11 @@ application-wide session admission rule to every Storage Session.
 
 **A3 implementation.** The process creates one Storage Access Layer when
 native code first requests it. An explicit remote Opening binds the
-authorized locator to its Storage Session key. The Job watch takes its clock
+authorized locator to its Storage Session key. Each Job resolves a session
+instance for that key after readiness. A retired instance can be replaced
+under the same live Binding and trust epoch. Revoking the key or invalidating
+its trust fences the bound sources and retires its instances, including
+instances already draining. The Job watch takes its clock
 from the receipt of Worker readiness, starts the observation under the
 frozen envelope, and creates the socketpair once the observation matches.
 The loopback witness encodes a version tag and seven fixed-width big-endian
@@ -1442,7 +1446,8 @@ Core's publication fence until it has settled range work. Worker success
 also needs the final observation. The Host keeps its own failure and
 releases the Worker Job after stopping its range work. Existing Worker
 failed and canceled Queries can retain Run Evidence after cleanup. Core
-rechecks authority when it fetches, acknowledges or attaches a result.
+rechecks authority when it fetches, acknowledges or attaches a result, and
+when it replays a successful receipt.
 
 
 **ADR-0297 item 10, ADR-0298 items 3–4, ADR-0226 and §9 item 7.** The Host

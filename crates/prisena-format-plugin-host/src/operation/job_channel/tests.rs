@@ -16,16 +16,18 @@ use crate::contract::grpc_wire::{
     AckDisposition, AwsRegionalEndpoint, ConnectionDefaultRegion, CredentialAvailability,
     CredentialKind, CredentialMaterial, DelegatedOutputAuthority, GenerationOutputDisposition,
     JobSnapshot, JobState, LocalSourceAuthority, LocalSourceForm, OwnerKind, OwnerReference,
-    RemoteAddressing, RemoteEndpoint, RemoteRegionBinding, RemoteSelectionKind,
-    RemoteSourceAuthority, RemoteTransportSecurity, ResultDisposition, SourceAuthority,
-    SupplyCredentialsRequest, remote_endpoint, remote_region_binding, source_authority,
+    RangeSourceFacts, RemoteAddressing, RemoteEndpoint, RemoteRangeSourceAuthority,
+    RemoteRegionBinding, RemoteSelectionKind, RemoteSourceAuthority, RemoteTransportSecurity,
+    ResultDisposition, SourceAuthority, SupplyCredentialsRequest, remote_endpoint,
+    remote_region_binding, source_authority,
 };
 use crate::contract::{
-    InspectionTargetKindV1, InspectionTargetShapeV1, MAX_GENERATED_OUTPUTS, PlatformIdentity,
-    QUERY_RUN_ENVELOPE_SCHEMA_V1, QueryEngineBindingV1, QueryEngineVersionV1,
-    QueryEvidenceAvailabilityV1, QueryEvidenceOutcomeV1, QueryProfileIdentityV1,
-    QueryResultCoverageV1, QueryRunEnvelopeV1, QueryTargetBindingV1, QueryWorkerBindingV1,
-    Sha256Digest, lifecycle_test_operation_catalog_v1, managed_operation_protocol_policy_v1,
+    InspectionTargetKindV1, InspectionTargetShapeV1, MAX_GENERATED_OUTPUTS,
+    OperationAuthorityKindV1, OperationCatalogV1, PlatformIdentity, QUERY_RUN_ENVELOPE_SCHEMA_V1,
+    QueryEngineBindingV1, QueryEngineVersionV1, QueryEvidenceAvailabilityV1,
+    QueryEvidenceOutcomeV1, QueryProfileIdentityV1, QueryResultCoverageV1, QueryRunEnvelopeV1,
+    QueryTargetBindingV1, QueryWorkerBindingV1, Sha256Digest, lifecycle_test_operation_catalog_v1,
+    managed_operation_protocol_policy_v1,
 };
 use crate::{
     HostChannelJob, HostJobRequest, PreparedHostJob, WorkerConnection, WorkerConnectionConfig,
@@ -95,6 +97,105 @@ fn range_sender_retains_its_socket_through_the_supply_answer() {
         host_end.set_nonblocking(true).unwrap();
         assert_eq!(std::io::Read::read(&mut host_end, &mut [0]).unwrap(), 0);
     }
+}
+
+#[test]
+fn a_rejected_range_supply_delivers_one_right_and_keeps_the_connection() {
+    use prisena_storage_access::{
+        BoundFile, OPEN_ENVELOPE, RemoteLocator, RequestScope, RevisionWitness, StorageAccess,
+        StorageSessionKey, loopback::LoopbackBackend,
+    };
+
+    let mut catalog = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
+        operating_system: std::env::consts::OS.into(),
+        architecture: std::env::consts::ARCH.into(),
+    });
+    let open = catalog
+        .operations
+        .iter_mut()
+        .find(|operation| operation.operation_key == "lifecycle.open")
+        .unwrap();
+    open.required_authority
+        .push(OperationAuthorityKindV1::RemoteRangeRead);
+    let hosted = Hosted::start_catalog("epoch-range", JobRuntimePolicy::default(), catalog);
+    // Inspect a descriptor lane the real Worker cannot claim. The matching
+    // request is refused by the Worker after it checks the original lane.
+    let _original_sender = hosted
+        .connection
+        .inner
+        .descriptors
+        .lock()
+        .unwrap()
+        .as_ref()
+        .unwrap()
+        .try_clone()
+        .unwrap();
+    let (delivery, inbox) = UnixDatagram::pair().unwrap();
+    hosted.connection.attach_descriptor_lane(delivery);
+    let mut job = hosted.submit(&hosted.prepare(
+        serde_json::json!({}),
+        source_authority::Scope::RemoteRange(RemoteRangeSourceAuthority {}),
+    ));
+    let ready = Hosted::wait_for(&mut job, |snapshot| snapshot.credential_request.is_some())
+        .credential_request
+        .unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let storage = Arc::new(StorageAccess::new().unwrap());
+    let session = storage
+        .session(
+            StorageSessionKey {
+                connection_id: "connection".into(),
+                connection_revision: "revision".into(),
+                credential_binding: "binding".into(),
+                trust_epoch: 1,
+            },
+            || LoopbackBackend::new(std::fs::File::open(root.path()).unwrap()),
+        )
+        .unwrap();
+    let operation = storage
+        .begin_operation(session, OPEN_ENVELOPE, None)
+        .unwrap();
+    let file = BoundFile {
+        locator: RemoteLocator::relative("fixture.parquet".into()).unwrap(),
+        witness: RevisionWitness::Loopback {
+            device: 0,
+            inode: 0,
+            len: 4,
+            mtime_seconds: 0,
+            mtime_nanoseconds: 0,
+            ctime_seconds: 0,
+            ctime_nanoseconds: 0,
+        },
+    };
+    let supplied = job
+        .supply_ranges(
+            &ready,
+            RangeSourceFacts {
+                source_length: Some(4),
+                source_name: "fixture.parquet".into(),
+                source_path: "loopback:///fixture.parquet".into(),
+                source_revision: "loopback-0123456789abcdef01234567".into(),
+                modified_at: "1970-01-01T00:00:00Z".into(),
+            },
+            storage.clone(),
+            RequestScope { session, operation },
+            file,
+        )
+        .unwrap();
+    assert!(supplied.is_none());
+    inbox.set_nonblocking(true).unwrap();
+    let mut ticket = [0; 32];
+    assert_eq!(inbox.recv(&mut ticket).unwrap(), ticket.len());
+    assert_eq!(
+        inbox.recv(&mut ticket).unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    assert_eq!(
+        state(&Hosted::wait_for(&mut job, terminal)),
+        JobState::Failed
+    );
+    assert!(hosted.connection.is_live());
+    storage.finish_operation(operation);
 }
 
 /// Opens follow their private request: `{"holdMillis": n}` holds, checking
@@ -453,6 +554,10 @@ impl Hosted {
                 }
             }
         }
+        Self::start_catalog(epoch, policy, catalog)
+    }
+
+    fn start_catalog(epoch: &str, policy: JobRuntimePolicy, catalog: OperationCatalogV1) -> Self {
         let launch_nonce = "b".repeat(64);
         let (host_control, worker_control) = UnixStream::pair().unwrap();
         let (host_bulk, worker_bulk) = UnixStream::pair().unwrap();

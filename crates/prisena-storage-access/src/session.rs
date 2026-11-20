@@ -177,21 +177,35 @@ impl Sessions {
     }
 
     pub(crate) fn close(&self, handle: StorageSessionHandle, reason: StorageFailure) {
+        self.close_matching(|session| session.handle == handle, reason);
+    }
+
+    pub(crate) fn close_key(&self, key: &StorageSessionKey, reason: StorageFailure) {
+        self.close_matching(|session| session.key == *key, reason);
+    }
+
+    fn close_matching(&self, matches: impl Fn(&Session) -> bool, reason: StorageFailure) {
         let mut entries = lock(&self.0);
-        let Some(session) = entries.sessions.remove(&handle) else {
-            return;
-        };
-        entries.remove_active(&session);
-        session.set_phase(Phase::Closed);
+        let closed: Vec<_> = entries
+            .sessions
+            .extract_if(|_, session| matches(session))
+            .map(|(_, session)| session)
+            .collect();
+        for session in &closed {
+            entries.remove_active(session);
+            session.set_phase(Phase::Closed);
+        }
         entries.operations.retain(|_, operation| {
-            if operation.session.handle != handle {
+            if !matches(&operation.session) {
                 return true;
             }
             operation.stop(reason.clone());
             false
         });
         drop(entries);
-        session.backend.drain();
+        for session in closed {
+            session.backend.drain();
+        }
     }
 
     fn retire_idle(&self, session: &Session, idle_timeout: Duration) -> bool {

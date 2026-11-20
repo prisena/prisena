@@ -317,7 +317,23 @@ impl JobChannel {
                 if !valid_job_snapshot(&snapshot, context) {
                     return Err(failure);
                 }
-                let retains_unclassified = view.borrow().retains_unclassified;
+                let (retains_unclassified, received_at) = {
+                    let previous = view.borrow();
+                    let received_at = snapshot
+                        .credential_request
+                        .as_ref()
+                        .filter(|ready| {
+                            ready.connection_revision.is_none()
+                                && previous
+                                    .snapshot
+                                    .as_ref()
+                                    .and_then(|reading| reading.credential_request.as_ref())
+                                    == Some(*ready)
+                        })
+                        .and(previous.received_at)
+                        .unwrap_or_else(Instant::now);
+                    (previous.retains_unclassified, received_at)
+                };
                 if let Some(failure) = &mut snapshot.failure {
                     if !developer_detail {
                         failure.developer_detail = None;
@@ -334,7 +350,7 @@ impl JobChannel {
                 let settled = settled(&snapshot);
                 view.send_replace(JobView {
                     snapshot: Some(*snapshot),
-                    received_at: Some(Instant::now()),
+                    received_at: Some(received_at),
                     retains_unclassified,
                     lost: None,
                 });
@@ -388,7 +404,8 @@ impl HostChannelJob {
         Ok(self.live_view()?.snapshot.clone())
     }
 
-    /// Read the Worker event with the instant at which the channel accepted it.
+    /// Read the Worker event with its receipt instant. Repeated notices for a
+    /// remote readiness keep the first receipt of that request.
     pub fn timed_snapshot(&self) -> Result<Option<(JobSnapshot, Instant)>, WorkerConnectionError> {
         let view = self.live_view()?;
         Ok(view.snapshot.clone().zip(view.received_at))
@@ -473,7 +490,8 @@ impl HostChannelJob {
 
     /// Supply one ready remote-range Job. Run on a blocking Host thread.
     /// The sender's endpoint is retained until acknowledgement or epoch loss,
-    /// including a Job cancel that races the send.
+    /// including a Job cancel that races the send. A stale or refused supply
+    /// leaves the terminal to the Worker snapshot.
     pub fn supply_ranges(
         &self,
         readiness: &CredentialRequest,
@@ -481,18 +499,21 @@ impl HostChannelJob {
         storage: Arc<StorageAccess>,
         scope: RequestScope,
         file: BoundFile,
-    ) -> Result<HostRangeService, WorkerConnectionError> {
+    ) -> Result<Option<HostRangeService>, WorkerConnectionError> {
         if readiness.connection_revision.is_some()
             || readiness.job.as_ref() != Some(&self.job)
-            || self
-                .current()?
-                .and_then(|snapshot| snapshot.credential_request)
-                .as_ref()
-                != Some(readiness)
             || !prisena_format_plugin_contract::range_channel::valid_source_facts(&facts)
             || facts.source_length != Some(file.witness.file_len())
         {
             return Err(WorkerConnectionError::FailedPrecondition);
+        }
+        if self
+            .current()?
+            .and_then(|snapshot| snapshot.credential_request)
+            .as_ref()
+            != Some(readiness)
+        {
+            return Ok(None);
         }
         let timeout = self.connection.control_timeout()?;
         let remaining = scope
@@ -521,8 +542,6 @@ impl HostChannelJob {
             tokio::net::UnixStream::from_std(host_end)
                 .map_err(|_| WorkerConnectionError::FailedPrecondition)?
         };
-        self.connection
-            .deliver_range_descriptor(&ticket, &worker_end)?;
         let request = SupplyRangeChannelRequest {
             context: Some(self.connection.inner.call_context.clone()),
             job: Some(self.job.clone()),
@@ -551,17 +570,20 @@ impl HostChannelJob {
                     .inspect_err(|_| self.connection.fail_protocol())
             },
         )?;
-        if decode_ack(answer.outcome.map_err(map_rpc_status)?)? != AckDisposition::Installed {
+        let Ok(ack) = answer.outcome else {
+            return Ok(None);
+        };
+        if decode_ack(ack)? != AckDisposition::Installed {
             return Err(self.fail());
         }
         let _entered = self.channel.runtime.enter();
-        Ok(HostRangeService::spawn(
+        Ok(Some(HostRangeService::spawn(
             host_end,
             storage,
             scope,
             file,
             deadline_ns,
-        ))
+        )))
     }
 
     /// Cancel the Job; one that settled ignores it.
