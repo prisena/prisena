@@ -1391,27 +1391,6 @@ ORDER BY c."id";
             },
         );
     }
-    #[cfg(feature = "plugin-avro")]
-    record_document_payloads(
-        "avro",
-        "avro.open.v1",
-        "avro-demo-v1.avro",
-        "SELECT * FROM data LIMIT 10",
-        None,
-        |recorder| {
-            // A completed detail embeds its first byte windows. Also record
-            // the actual lazy reads so the full-bleed Bytes route can request
-            // either original framing or the derived decoded payload.
-            for block in [0, 1] {
-                for view in ["stored", "decoded"] {
-                    recorder.project(&prisena_model::document::OperationRef::with_request(
-                        "avro.block-bytes",
-                        serde_json::json!({"request":{"block":block,"view":view},"window":0}),
-                    ));
-                }
-            }
-        },
-    );
     #[cfg(feature = "plugin-orc")]
     record_document_payloads(
         "orc",
@@ -1505,7 +1484,7 @@ impl DocumentRecorder<'_> {
     }
 
     /// Record one operation's JSON once; `None` when it was recorded before.
-    fn project(
+    pub(crate) fn project(
         &mut self,
         operation: &prisena_model::document::OperationRef,
     ) -> Option<serde_json::Value> {

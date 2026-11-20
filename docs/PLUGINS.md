@@ -2446,7 +2446,7 @@ Its `native/host_tests/mod.rs` exposes `recorder() -> Option<fn()>`, with
 `None` for a target where that recorder cannot run. Run
 `bun run format-plugins:write` after adding or removing the entry. The
 generated Host test registry dispatches the compiled plugin's recorder.
-CSV uses this entry and the shared `record_document_payloads` helper.
+CSV and Avro use this entry and the shared `record_document_payloads` helper.
 
 ```sh
 cargo test --locked -p prisena-default-worker --lib --no-default-features \
