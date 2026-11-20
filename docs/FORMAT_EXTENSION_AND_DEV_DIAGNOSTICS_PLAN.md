@@ -72,7 +72,7 @@ next branch from updated `main`.
 | E1 | [#1054](https://github.com/prisena/prisena/issues/1054) Isolate selected builds and unify engine features | P0 | — | [Verified on macOS arm64](#e1-build-isolation-verification) |
 | E2a | [#1055](https://github.com/prisena/prisena/issues/1055) Generate or derive per-format registration | P1 | E1 | [Native Cargo registration](#e2a-native-cargo-registration) and [derived build selections](#e2a-derived-build-selections) verified |
 | E4 | [#1056](https://github.com/prisena/prisena/issues/1056) Add common conformance by operation class | P1 | E1 | [Request data and preflight](#e4-conformance-request-data), [standalone-file revisions](#e4-standalone-file-revisions), [Open and file cancellation](#e4-open-and-standalone-liveread-cancellation), [directory cancellation and Session ownership](#e4-directory-cancellation-and-session-ownership), [held member revisions and row windows](#e4-held-member-revisions-and-row-windows), [seeded file fixtures and cold matrix timings](#e4-seeded-file-fixtures), and [named exceptions](#e4-named-conformance-exceptions) verified |
-| E2b | [#1057](https://github.com/prisena/prisena/issues/1057) Move Browser Mock recording to plugins and provide a default recorder | P1 | E2a, E4 | [Generated registration and CSV recording](#e2b-csv-recording-registration), [Avro recording](#e2b-avro-recording), [ORC recording](#e2b-orc-recording), [Parquet recording](#e2b-parquet-recording), [DuckDB recording](#e2b-duckdb-recording), [Paimon recording](#e2b-paimon-recording), [Hudi recording](#e2b-hudi-recording) and [Iceberg recording](#e2b-iceberg-recording) verified. Delta and the Driver-based recorder are pending |
+| E2b | [#1057](https://github.com/prisena/prisena/issues/1057) Move Browser Mock recording to plugins and provide a default recorder | P1 | E2a, E4 | [Generated registration and CSV recording](#e2b-csv-recording-registration), [Avro recording](#e2b-avro-recording), [ORC recording](#e2b-orc-recording), [Parquet recording](#e2b-parquet-recording), [DuckDB recording](#e2b-duckdb-recording), [Paimon recording](#e2b-paimon-recording), [Hudi recording](#e2b-hudi-recording), [Iceberg recording](#e2b-iceberg-recording) and [Delta recording](#e2b-delta-recording) verified. The Driver-based recorder is pending |
 | E3a | [#1058](https://github.com/prisena/prisena/issues/1058) Establish the SDK single-file defaults with CSV | P1 | E1 | Pending |
 | E3b | [#1059](https://github.com/prisena/prisena/issues/1059) Adopt defaults in Avro and ORC, and applicable parts in Parquet and DuckDB | P1 | E3a | Pending |
 | E2c | [#1060](https://github.com/prisena/prisena/issues/1060) Add `bun run plugin:new` | P1 | E2a, E2b, E3a | Pending |
@@ -665,6 +665,41 @@ At `c5cb12835`, all 39 Worker test and strict Clippy selections passed,
 with 6,023 test passes across 72 processes. All 2,543 Bun tests passed
 with the ordinary fresh Iceberg recording. The frontend build passed the
 recording exclusion check.
+
+## E2b Delta recording
+
+Delta's Host tests own the ordinary fixture recorder, grouped Query and
+tombstone projection. The shared recorder now selects all nine existing
+entries through the generated registry. [PR #1130](https://github.com/prisena/prisena/pull/1130)
+
+```sh
+cargo test --locked -p prisena-default-worker --lib --no-default-features \
+  --features plugin-delta,query,test-support record_browser_mock_payloads -- --ignored
+```
+
+The original `654db8ae5` recorder failed in a clean export that held the
+three tracked logs. It passed after the three generated Parquet members
+were supplied and checked against the generator. The `e290bebec` recorder
+checks the log and any local generated members, then stages the full
+table in the neutral directory. Its clean-export run passed. The export
+contained the same three log hashes and zero local Parquet members before
+and after recording.
+
+For the controlled comparison, both disposable exports opened the same
+already-staged table. Its names, bytes and filesystem witnesses matched
+before and after both reads. Each recorded 45 projections and one Rows
+window. Fifty-two of 54 files matched byte for byte. Executed plan timing
+text, timing observations and timing summaries accounted for the
+collected evidence differences. The plan's `originalBytes` and
+`capturedBytes` moved from 44,032 to 44,036. The collected segment and its
+envelope's `evidenceSegment.bytes` moved from 311,878 to 311,886.
+
+At `e290bebec`, all 39 Worker test and strict Clippy selections passed
+with 6,023 test passes across 72 processes. The fresh clean-export
+recording passed the WebView Query decoder and 2,543 Bun tests.
+After integrating #1129, `8bfd11417` passed the ordinary recorder, Query
+decoder, 16 focused Delta/Parquet conformance tests and strict Clippy.
+The frontend build passed the recording exclusion check.
 
 ## O2 Query Failure Origin verification
 

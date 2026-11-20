@@ -2446,6 +2446,7 @@ Its `native/host_tests/mod.rs` exposes `recorder() -> Option<RecordingEntry>`, w
 `None` for a target where that recorder cannot run. Run
 `bun run format-plugins:write` after adding or removing the entry. The
 generated Host test registry dispatches the compiled plugin's recorder.
+All nine existing recorders use this entry.
 Standalone fixtures use `record_document_payloads`. A directory fixture
 passes its opened Session to `record_open_document_payloads`.
 Parquet's failed Open mode claims the invocation when

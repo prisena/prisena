@@ -16,6 +16,9 @@ interfaces are still experimental.
   remote development build. Add Open As, Preview and SQL, report observed
   protection and fence live reads against file changes.
 
+- Move Delta's ordinary table Browser Mock recorder into its Host tests.
+  Dispatch every existing recorder through generated registration.
+
 - Restore directory browsing and Connection and Mounted Root Checks for SIMPLE
   HDFS in the remote development build. Show observed protection and mark
   unencrypted links.
