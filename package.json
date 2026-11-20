@@ -12,6 +12,7 @@
     "worker:build": "bun run scripts/build-worker.ts",
     "plugin": "bun run scripts/plugin-cli.ts",
     "plugin:new": "bun run scripts/plugin-new.ts",
+    "extension-probe:check": "bun run scripts/extension-probe.ts",
     "build": "tsc -b && bun run build:bundle",
     "typecheck": "tsc -b",
     "build:profiling": "PRISENA_REACT_PROFILING=1 bun run build",

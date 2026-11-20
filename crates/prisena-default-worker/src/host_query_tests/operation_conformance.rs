@@ -943,11 +943,16 @@ fn exercise_semantic_fixture(
 ))]
 #[should_panic(expected = "every callable operation needs a valid fixture")]
 fn coverage_rejects_a_catalog_operation_without_a_fixture() {
-    let plugin = crate::plugin_factories::COMPILED.first().unwrap();
+    let (plugin, mut driver) = crate::plugin_factories::COMPILED
+        .iter()
+        .find_map(|plugin| {
+            let driver = crate::plugin_host_tests::driver(plugin.manifest.id)?;
+            (!driver.cases.is_empty()).then_some((plugin, driver))
+        })
+        .expect("a selected plugin declares a case beyond Open and recognition");
     let assembly = crate::ServedPlugin::Declared(plugin)
         .assemble(&native_platform())
         .unwrap();
-    let mut driver = driver(plugin.manifest.id);
     driver.cases.pop();
     check_coverage(&driver, &assembly.catalog().operation_catalog().operations);
 }

@@ -12,7 +12,11 @@ import type { PluginManifest } from "./format-plugins";
 
 const usage = "Usage: bun run plugin:new <id> [--shape file|directory] [--extension <ext>] [--query]";
 const templateDirectory = join(import.meta.dir, "templates/plugin");
-const marker = "format.marker";
+export const scaffoldDirectoryMarker = "format.marker";
+
+export function scaffoldFixturePath(id: string, extension: string | null): string {
+  return `test-data/${id}-scaffold${extension ?? ""}`;
+}
 
 export interface ScaffoldOptions {
   id: string;
@@ -126,7 +130,7 @@ export function renderScaffold(options: ScaffoldOptions, existing: readonly Plug
       [`${format}.recognize`]: "control",
     },
     sources: [directory ? "localDirectory" : "localFile"],
-    recognition: directory ? { directory: { markers: [{ path: marker, kind: "file" }] } }
+    recognition: directory ? { directory: { markers: [{ path: scaffoldDirectoryMarker, kind: "file" }] } }
       : { extensions: [extension] },
     open: { label, hint, icon, order, picker: shape },
     messages: { entry: "i18n/en.ts", moduleExport: "messages" },
@@ -135,8 +139,8 @@ export function renderScaffold(options: ScaffoldOptions, existing: readonly Plug
   parseManifest(manifest);
 
   const plugin = `plugins/formats/${id}`;
-  const fixtureName = `${id}-scaffold${extension ?? ""}`;
-  const fixture = `test-data/${fixtureName}`;
+  const fixture = scaffoldFixturePath(id, extension);
+  const fixtureName = fixture.slice("test-data/".length);
   const sample = `Sample source for ${id}.\n`;
   const column = directory ? "marker_bytes" : "bytes";
   const querySql = `SELECT COUNT(*) AS n FROM data WHERE ${column} = ${Buffer.byteLength(sample)}`;
@@ -144,10 +148,10 @@ export function renderScaffold(options: ScaffoldOptions, existing: readonly Plug
     + (query ? ` --sql '${querySql}'` : "") + " --json";
   const values = {
     ID: id, FORMAT: format, ADAPTER: manifest.native.adapter, FUNCTIONS: `${pascal}Functions`,
-    PACKAGE: nativePackage(id), KIND: kind, ICON: icon, MARKER: marker,
+    PACKAGE: nativePackage(id), KIND: kind, ICON: icon, MARKER: scaffoldDirectoryMarker,
     FIXTURE: fixture, FIXTURE_NAME: fixtureName, OPEN: open,
     COLUMN: column, FORM: directory ? "TableRoot" : "StandaloneFile",
-    QUERY_SQL: querySql, REVISION_CASE: directory ? `.with_revision_member("${marker}", |_, _| {})` : "",
+    QUERY_SQL: querySql, REVISION_CASE: directory ? `.with_revision_member("${scaffoldDirectoryMarker}", |_, _| {})` : "",
   };
   const file = directory ? "directory" : "file";
   const native = render("native.rs.tmpl", {
@@ -170,7 +174,7 @@ export function renderScaffold(options: ScaffoldOptions, existing: readonly Plug
     QUERY_IMPORTS: query ? render("query-test-imports.rs.tmpl", values) : "",
     CASES: query ? render("query-case.rs.tmpl", values) : "Vec::new()",
   });
-  const messages = { [label]: `${id} ${kind.toLowerCase()}`, [hint]: directory ? `Directory with ${marker}` : extension };
+  const messages = { [label]: `${id} ${kind.toLowerCase()}`, [hint]: directory ? `Directory with ${scaffoldDirectoryMarker}` : extension };
   const files = new Map([
     [`${plugin}/plugin.json`, JSON.stringify(manifest, null, 2) + "\n"],
     [`${plugin}/i18n/en.ts`, `export const messages = ${JSON.stringify(messages, null, 2)} as const;\n`],
@@ -179,7 +183,7 @@ export function renderScaffold(options: ScaffoldOptions, existing: readonly Plug
     [`${plugin}/native/host_tests/mod.rs`, rustfmt(hostTests, "Host tests")],
     [`${plugin}/README.md`, render("README.md.tmpl", {
       ...values,
-      OBSERVATION: directory ? `The directory is recognized by the \`${marker}\` member. Its Revision, size and modification time describe that member.`
+      OBSERVATION: directory ? `The directory is recognized by the \`${scaffoldDirectoryMarker}\` member. Its Revision, size and modification time describe that member.`
         : "The Overview states the opened file's path, size, Revision and modification time.",
       QUERY_DESCRIPTION: query ? `The read-only Query exposes a single retained fact, \`${values.COLUMN}\`, in table \`data\`.\n\n` : "",
     })],
@@ -246,7 +250,7 @@ export function createPlugin(repository: string, options: ScaffoldOptions) {
     if (options.shape === "directory") {
       mkdirSync(fixture);
       created.push(fixture);
-      writeFileSync(join(fixture, marker), scaffold.sample, { flag: "wx" });
+      writeFileSync(join(fixture, scaffoldDirectoryMarker), scaffold.sample, { flag: "wx" });
     } else {
       const sample = openSync(fixture, "wx");
       created.push(fixture);
