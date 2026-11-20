@@ -289,18 +289,19 @@ impl RangeBinding {
         Ok(BoundFile { locator, witness })
     }
 
-    fn verify_observation(&self, file: &BoundFile, opening: bool) -> Result<(), StorageFailure> {
+    fn verify_observation(
+        &self,
+        file: &BoundFile,
+        opening: bool,
+        picked_file: Option<PickedRangeFile>,
+    ) -> Result<(), StorageFailure> {
         let mut observed = lock(&self.observed);
         if let Some(reason) = self.hard_failure().or_else(|| observed.drift.clone()) {
             return Err(reason);
         }
         match observed.witness.as_ref() {
             None if opening => {
-                if observed
-                    .picked_file
-                    .take()
-                    .is_some_and(|picked| !picked.matches(&file.witness))
-                {
+                if picked_file.is_some_and(|picked| !picked.matches(&file.witness)) {
                     observed.drift = Some(StorageFailure::SourceChanged);
                     return Err(StorageFailure::SourceChanged);
                 }
@@ -346,6 +347,7 @@ pub(crate) struct RangeJob {
 
 struct WatchState {
     source: Arc<RangeBinding>,
+    picked_file: Mutex<Option<PickedRangeFile>>,
     gate: Mutex<Gate>,
     owner_released: CancellationToken,
     canceled: CancellationToken,
@@ -373,9 +375,11 @@ enum Stop {
 
 impl RangeJob {
     pub(crate) fn new(source: Arc<RangeBinding>) -> Self {
+        let picked_file = lock(&source.observed).picked_file.take();
         Self {
             state: Arc::new(WatchState {
                 source,
+                picked_file: Mutex::new(picked_file),
                 gate: Mutex::default(),
                 owner_released: CancellationToken::new(),
                 canceled: CancellationToken::new(),
@@ -645,6 +649,9 @@ impl WatchState {
         operation: &mut Option<Operation>,
         service: &mut Option<Arc<HostRangeService>>,
     ) -> Stop {
+        // Let the watch own the original pick, including failures before
+        // readiness or before the first observation returns.
+        let picked_file = lock(&self.picked_file).take();
         let (ready, received) = match self.readiness(job, updates, reference).await {
             Ok(ready) => ready,
             Err(stop) => return stop,
@@ -686,7 +693,7 @@ impl WatchState {
             Ok(file) => file,
             Err(reason) => return Stop::Fail(reason),
         };
-        if let Err(reason) = self.source.verify_observation(&file, opening) {
+        if let Err(reason) = self.source.verify_observation(&file, opening, picked_file) {
             return Stop::Fail(reason);
         }
         let facts = match self.source.facts(&file.witness) {
@@ -767,7 +774,7 @@ impl WatchState {
         if Instant::now() >= scope.operation.deadline() {
             return Stop::Fail(StorageFailure::Deadline);
         }
-        match observation.and_then(|file| self.source.verify_observation(&file, false)) {
+        match observation.and_then(|file| self.source.verify_observation(&file, false, None)) {
             Ok(()) => Stop::Verified,
             Err(reason) => Stop::Fail(reason),
         }
@@ -879,4 +886,26 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[cfg(all(test, feature = "development-loopback"))]
+#[test]
+fn dispatch_takes_the_picker_lease_from_the_opening() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory
+        .path()
+        .canonicalize()
+        .unwrap()
+        .join("picked.parquet");
+    std::fs::write(&path, b"fixture").unwrap();
+    let descriptor = File::open(&path).unwrap();
+    let selection = crate::loopback_range_selection(&path, &descriptor).unwrap();
+    let binding = RangeSources::default().bind(selection).unwrap();
+    assert!(lock(&binding.observed).picked_file.is_some());
+
+    let job = RangeJob::new(binding.clone());
+    assert!(lock(&job.state.picked_file).is_some());
+    assert!(lock(&binding.observed).picked_file.is_none());
+    drop(job);
+    assert!(lock(&binding.observed).picked_file.is_none());
 }

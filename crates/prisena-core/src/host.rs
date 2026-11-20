@@ -2756,6 +2756,13 @@ impl Workbench {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "submission")
             })?
         };
+        // Dispatch takes ownership of a pending range picker, including
+        // a submission the Worker refuses before it has a Job id.
+        let range = record
+            .source
+            .as_ref()
+            .and_then(DelegatedSource::range_binding)
+            .map(|binding| Arc::new(RangeJob::new(binding.clone())));
         // The connection's Job channel (ADR-0168) accepts or refuses the
         // submission outright, so no outcome is left to look up.
         let channel_job = match record.route.connection.submit_on_channel(&record.prepared) {
@@ -2786,11 +2793,6 @@ impl Workbench {
             ));
         }
         let worker_id = channel_job.job().job_id.clone();
-        let range = record
-            .source
-            .as_ref()
-            .and_then(DelegatedSource::range_binding)
-            .map(|binding| Arc::new(RangeJob::new(binding.clone())));
         let result =
             Self::record_submission(&mut state, &record, channel_job.clone(), range.clone());
         drop(state);
