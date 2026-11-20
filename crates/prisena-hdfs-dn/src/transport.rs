@@ -25,6 +25,7 @@ pub async fn read_range(
     offset: u64,
     length: usize,
 ) -> Result<Vec<u8>> {
+    operation.checkpoint()?;
     let config = file.plaintext_configuration(defaults, operation)?;
     if !(1..=MAX_RANGE_BYTES).contains(&length) {
         return Err(Failure::InvalidRequest);

@@ -51,7 +51,7 @@ impl NameNodeClient {
         request.uint(3, 0)?;
         let response = self.call(operation, "getListing", request.finish()).await?;
         let result = metadata::directory_listing(response.body(), after)?;
-        operation.checkpoint()?;
+        operation.checkpoint_request()?;
         Ok(result)
     }
 
@@ -66,7 +66,7 @@ impl NameNodeClient {
             .call(operation, "getFileInfo", request.finish())
             .await?;
         let result = metadata::file_info(response.body())?;
-        operation.checkpoint()?;
+        operation.checkpoint_request()?;
         Ok(result)
     }
 
@@ -80,7 +80,7 @@ impl NameNodeClient {
         let response = self.call(operation, "getLocatedFileInfo", request).await?;
         let origin = ObservationOrigin::new(&self.configuration, operation);
         let result = metadata::located_file(response.body(), origin, need_block_token)?;
-        operation.checkpoint()?;
+        operation.checkpoint_request()?;
         Ok(result)
     }
 
@@ -90,7 +90,7 @@ impl NameNodeClient {
             .await?;
         let origin = ObservationOrigin::new(&self.configuration, operation);
         let result = metadata::server_defaults(response.body(), origin)?;
-        operation.checkpoint()?;
+        operation.checkpoint_request()?;
         Ok(result)
     }
 

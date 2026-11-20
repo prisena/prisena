@@ -112,6 +112,10 @@ impl Operation {
             .min(self.limits.deadline)
     }
 
+    pub(crate) fn checkpoint_request(&self) -> Result<()> {
+        check_live(self.io_deadline(), &self.cancellation)
+    }
+
     pub fn begin_logical_request(&mut self) -> Result<()> {
         self.checkpoint()?;
         if self.usage.logical_requests >= self.limits.logical_requests {
@@ -251,7 +255,7 @@ impl Operation {
                 Err(_) => return Err(Failure::Io),
             }
         }
-        check_live(self.io_deadline(), &self.cancellation)
+        self.checkpoint_request()
     }
 
     pub async fn write_all(&mut self, stream: &TcpStream, input: &[u8]) -> Result<()> {
@@ -279,7 +283,7 @@ impl Operation {
                 Err(_) => return Err(Failure::Io),
             }
         }
-        check_live(self.io_deadline(), &self.cancellation)
+        self.checkpoint_request()
     }
 }
 
