@@ -1,0 +1,315 @@
+use std::ffi::OsString;
+use std::fmt;
+use std::future::Future;
+use std::path::{Component, Path, PathBuf};
+use std::pin::Pin;
+use std::time::Instant;
+
+use crate::IoContext;
+
+pub const MAX_DIRECTORY_ENTRIES: u32 = 10_000;
+const MAX_LOCATOR_BYTES: usize = 4_096;
+
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct StorageSessionKey {
+    pub connection_id: String,
+    pub connection_revision: String,
+    pub credential_binding: String,
+    pub trust_epoch: u64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct StorageSessionHandle(pub(crate) u64);
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct OperationId {
+    pub(crate) serial: u64,
+    pub(crate) deadline: Instant,
+}
+
+impl OperationId {
+    pub fn deadline(self) -> Instant {
+        self.deadline
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RequestScope {
+    pub session: StorageSessionHandle,
+    pub operation: OperationId,
+}
+
+/// A location relative to the backend's authorized root. An empty path names
+/// the root. Opening this value requires a backend and an admitted operation.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RemoteLocator(PathBuf);
+
+impl RemoteLocator {
+    pub fn relative(path: PathBuf) -> Result<Self, StorageFailure> {
+        if path.as_os_str().as_encoded_bytes().len() > MAX_LOCATOR_BYTES {
+            return Err(StorageFailure::Limit(LimitAxis::ProtocolInput));
+        }
+        let mut normalized = PathBuf::new();
+        for part in path.components() {
+            let Component::Normal(name) = part else {
+                return Err(StorageFailure::PermissionDenied);
+            };
+            if name.as_encoded_bytes().contains(&0) {
+                return Err(StorageFailure::PermissionDenied);
+            }
+            normalized.push(name);
+        }
+        Ok(Self(normalized))
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EntryKind {
+    File,
+    Directory,
+    Symlink,
+    Other,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EntryObservation {
+    pub name: OsString,
+    pub kind: EntryKind,
+}
+
+#[derive(Clone, Debug)]
+pub struct ListRequest {
+    pub scope: RequestScope,
+    pub directory: RemoteLocator,
+    pub max_entries: u32,
+    pub continuation: Option<ListContinuation>,
+}
+
+/// Owned continuation for one directory in one admitted operation.
+#[derive(Clone, Debug)]
+pub struct ListContinuation {
+    scope: RequestScope,
+    directory: RemoteLocator,
+    cursor: Box<[u8]>,
+}
+
+impl ListContinuation {
+    pub fn for_request(request: &ListRequest, cursor: Box<[u8]>) -> Result<Self, StorageFailure> {
+        if cursor.is_empty() || cursor.len() > MAX_LOCATOR_BYTES {
+            return Err(StorageFailure::Limit(LimitAxis::ProtocolInput));
+        }
+        Ok(Self {
+            scope: request.scope,
+            directory: request.directory.clone(),
+            cursor,
+        })
+    }
+
+    pub fn cursor(&self) -> &[u8] {
+        &self.cursor
+    }
+
+    pub(crate) fn matches(&self, request: &ListRequest) -> bool {
+        self.scope == request.scope && self.directory == request.directory
+    }
+}
+
+#[derive(Debug)]
+pub struct DirectoryBatch {
+    pub entries: Vec<EntryObservation>,
+    pub continuation: Option<ListContinuation>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StatKind {
+    Entry,
+    FileWitness,
+}
+
+#[derive(Clone, Debug)]
+pub struct StatRequest {
+    pub scope: RequestScope,
+    pub locator: RemoteLocator,
+    pub kind: StatKind,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum RevisionWitness {
+    Loopback {
+        device: u64,
+        inode: u64,
+        len: u64,
+        mtime_seconds: i64,
+        mtime_nanoseconds: i64,
+        ctime_seconds: i64,
+        ctime_nanoseconds: i64,
+    },
+}
+
+impl RevisionWitness {
+    pub fn file_len(&self) -> u64 {
+        match self {
+            Self::Loopback { len, .. } => *len,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct EntryStat {
+    pub kind: EntryKind,
+    pub witness: Option<RevisionWitness>,
+}
+
+#[derive(Clone, Debug)]
+pub struct BoundFile {
+    pub locator: RemoteLocator,
+    pub witness: RevisionWitness,
+}
+
+#[derive(Clone, Debug)]
+pub struct ReadRangeRequest {
+    pub scope: RequestScope,
+    pub file: BoundFile,
+    pub offset: u64,
+    pub length: u32,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct OperationUsage {
+    pub logical_requests: u64,
+    pub physical_attempts: u64,
+    pub sign_ins: u64,
+    pub source_bytes: u64,
+    pub wire_bytes: u64,
+}
+
+#[derive(Debug)]
+pub struct Reply<T> {
+    pub value: T,
+    pub usage: OperationUsage,
+}
+
+pub type ListReply = Reply<DirectoryBatch>;
+pub type StatReply = Reply<EntryStat>;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LimitAxis {
+    RangeLength,
+    LogicalRequests,
+    PhysicalAttempts,
+    SourceBytes,
+    WireBytes,
+    JobQueue,
+    ProcessQueue,
+    SignInAttempts,
+    DirectoryEntries,
+    ProtocolInput,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum UnsupportedSource {
+    ErasureCoded,
+    EncryptionZone,
+    Symlink,
+    UnderConstruction,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AuthenticationMethod {
+    Simple,
+    Kerberos,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Protection {
+    None,
+    Authentication,
+    Integrity,
+    Privacy,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DataNodeCipher {
+    TripleDes,
+    AesCtr,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct NegotiatedProtection {
+    pub authentication: AuthenticationMethod,
+    pub service_principal: Option<String>,
+    pub ticket_encryption_type: Option<u16>,
+    pub name_node: Protection,
+    pub data_node: Option<Protection>,
+    pub data_node_cipher: Option<DataNodeCipher>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum StorageFailure {
+    Canceled,
+    Deadline,
+    EndpointUnavailable,
+    SourceChanged,
+    Limit(LimitAxis),
+    PermissionDenied,
+    Unauthorized { method_mismatch: bool },
+    Protocol,
+    Internal,
+    CredentialUnavailable,
+    Revoked,
+    TrustChanged,
+    NotFound,
+    CredentialExpired,
+    UnsupportedSource(UnsupportedSource),
+    ProtectionInsufficient(NegotiatedProtection),
+    Throttled,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StorageError {
+    pub reason: StorageFailure,
+    pub usage: OperationUsage,
+}
+
+impl From<StorageFailure> for StorageError {
+    fn from(reason: StorageFailure) -> Self {
+        Self {
+            reason,
+            usage: OperationUsage::default(),
+        }
+    }
+}
+
+impl fmt::Display for StorageError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if matches!(self.reason, StorageFailure::ProtectionInsufficient(_)) {
+            return f.write_str("Storage access refused: protection requirement not met");
+        }
+        write!(f, "Storage access refused: {:?}", self.reason)
+    }
+}
+
+impl std::error::Error for StorageError {}
+
+pub type BackendFuture<'a, T> =
+    Pin<Box<dyn Future<Output = Result<T, StorageFailure>> + Send + 'a>>;
+
+/// One backend instance belongs to one Storage Session. Requests and results
+/// own their data. A dropped future must retire the connection it was using.
+/// Successful, clean exchanges may return a connection to this instance.
+/// Use the I/O context for operation counters and bounded blocking work.
+pub trait Backend: Send + Sync + 'static {
+    fn list(&self, request: ListRequest, io: IoContext) -> BackendFuture<'_, DirectoryBatch>;
+    fn stat(&self, request: StatRequest, io: IoContext) -> BackendFuture<'_, EntryStat>;
+    fn read_range(&self, request: ReadRangeRequest, io: IoContext) -> BackendFuture<'_, Box<[u8]>>;
+
+    /// Drop reusable credentials and idle connections. Stateful backends
+    /// must implement this idempotent, synchronous state change without
+    /// blocking I/O. Resources lent to an admitted operation stay with it
+    /// and are closed when returned instead of reentering the idle pool.
+    fn drain(&self) {}
+}

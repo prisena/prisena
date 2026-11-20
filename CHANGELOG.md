@@ -36,6 +36,9 @@ interfaces are still experimental.
 - Report each plugin CLI step's wall time, Worker timing, observed progress
   and result bytes. Add a compact `--timeline` text report.
 
+- Add the engine-free Storage Access Layer, with session lifetimes, operation
+  and process limits, and a non-networked loopback backend for development.
+
 - Specify the planned Host Storage Access Layer, private Range Channel v2
   and HDFS Connection configuration V2 for the remote storage restart.
   [Architecture](docs/ARCHITECTURE.md#storage-access-layer)

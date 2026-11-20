@@ -1179,9 +1179,11 @@ Q2).
 
 ## Storage Access Layer
 
-**Planned contract.** The Storage Browser on `main` has a Local Driver, and
-the settings parser preserves saved Connections. The Storage Access Layer
-and remote Jobs are pending. On 2026-11-19 the owner decided to target stock
+**A1 implemented.** `prisena-storage-access` is a standalone Host crate with
+session and operation management, limits and a non-networked loopback backend.
+Driver integration, Range Channels and remote Jobs are planned. The Storage
+Browser on `main` has a Local Driver, and the settings parser preserves saved
+Connections. On 2026-11-19 the owner decided to target stock
 HDFS clusters, to build one storage access layer before any remote protocol
 resumes, and to replace byte-by-byte accounting with coarse budgets.
 [ADR-0297](decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md),
@@ -1203,6 +1205,26 @@ Each group of statements below names its source:
 
 ### Host interface and dependencies
 
+**A1 implementation.** `StorageAccess` runs backend calls on two dedicated
+Tokio threads and admits at most four running blocking I/O tasks. A caller
+registers an authorized session key, starts an operation with a named
+envelope and passes the session handle and operation ID with each request.
+Finishing or canceling an operation admits no further calls. Idle expiry
+drops the backend after the last operation and its I/O have ended. The
+`loopback` feature provides the test and development backend. It reads
+through a caller-held directory descriptor, refuses symlink traversal and
+derives a file witness from descriptor identity, size and timestamps.
+
+The layer queues range requests before dispatching backend work. A
+range reply keeps its slot and buffer capacity until the caller drops it
+after delivery. Deadline, cancellation and a closed session stop queued
+and active calls. The caller's delivery rechecks the operation's validity
+and preserves usage if it refuses a completed reply. When a blocking call is
+already running, the layer joins it and records its actual usage before
+releasing the slot. Source and wire
+allowances cap byte I/O against the shared operation counters and return
+unused capacity. The Host graph gate checks the crate on both macOS targets.
+
 **ADR-0298 items 3 and 7, ADR-0299 item 6 and §9 item 2.** The layer runs in
 the Host, with protocol I/O on its own threads. Storage Browser Drivers
 obtain a Storage Session during preparation. A Workspace Root authorizes
@@ -1221,12 +1243,11 @@ include the engine-free model. The Worker depends on the range codec in
 the same interface in tests and in the explicit remote development
 selection.
 
-Extend [the Host graph gate](../scripts/check-host-graph.sh) to check
-`prisena-storage-access` directly on both macOS targets. Add the layer and
-each protocol package to the applicable transitive Host allowlists when its
-edge lands. The access-layer check also excludes `prisena-core` and
-`prisena-format-plugin-host`. Keep the engine, Worker and format
-implementation exclusions for the Host and schema exporter.
+[The Host graph gate](../scripts/check-host-graph.sh) checks
+`prisena-storage-access` directly on both macOS targets, excluding engines,
+`prisena-core`, the Format Plugin Host, the Worker and format implementation
+crates. Add the layer and each protocol package to the applicable
+transitive Host allowlists when its edge lands.
 
 Four components share the work:
 
@@ -1331,6 +1352,11 @@ in Connection Check. That is narrower than item 6 and is for the owner to
 confirm.
 
 ### Storage Session lifecycle
+
+**A1 implementation.** Overlapping instances of the same key share one
+sign-in permit. Draining or closing an instance tells its backend to release
+reusable credentials and idle connections. The caller's admitted operations
+keep their own I/O resources until they finish or are canceled.
 
 **ADR-0298 item 2, ADR-0297 item 8 and §9 item 3.** A Storage Session is
 created on demand and closes after ten minutes idle. Each operation checks
