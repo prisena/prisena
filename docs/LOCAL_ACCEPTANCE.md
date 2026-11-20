@@ -84,6 +84,42 @@ cargo test --locked -p prisena-core --features hdfs \
   hdfs_browser_reuses_sessions -- --ignored
 ```
 
+## SIMPLE HDFS Parquet reads
+
+Make a disposable copy of `test-data/prisena-demo.parquet` and pass it to
+`scripts/fixtures/hdfs-simple-namenode.py --parquet`. Run the remote development
+selection under an isolated macOS app identifier. Mount `/browse/dir-01/nested`
+and connect. Open `events.parquet`, then use **Open As → Parquet file** on
+`extensionless`. Both paths refer to the fixture. Check Preview, a Page's
+explicit detail and stored bytes, and a read-only Query. Repeat Open, Preview
+and Query with the same local file.
+
+The 2026-11-20 WKWebView run at `68cbc9930` used the paired Parquet Worker.
+Both Open results showed 6,000 rows and 12 Row Groups. Preview began at trip
+ID 10,000,000. An aggregate over `data` returned 6,000 rows, trip IDs
+10,000,000 through 10,005,999, and a sum of 60,017,997,000 remotely and locally.
+The HDFS Session showed its `hdfs://` path, SIMPLE and no protection on both
+observed links. Page detail returned `RLE_DICTIONARY` and the Bytes view
+showed the 24-byte header and 20-byte stored payload.
+
+A same-byte replacement changed the file's witness. The old Session refused
+a new Query and continued displaying already-read Page bytes. **Open Latest**
+opened a new Session with a new HDFS Revision. A second fixture with
+`--read-delay 70` held an actual `OP_READ_BLOCK`. Cancel Open and the request
+timeout each ended the DataNode connection. During a held read the TCP socket
+belonged to the Host and the paired Worker had no INET descriptors. The range
+supply carries no credentials. These are scoped scripted SIMPLE observations.
+The stock Hadoop fixture is tracked in [#1090](https://github.com/prisena/prisena/issues/1090).
+
+The ignored Browser-to-Storage Access regression also compares all fixture
+bytes and observes complete witness changes after append, same-length rewrite
+and deletion.
+
+```sh
+cargo test --locked -p prisena-core --features hdfs \
+  hdfs_open_binds_the_browser_file -- --ignored
+```
+
 ## Loopback native development smoke
 
 Build and run the paired selection on macOS.
