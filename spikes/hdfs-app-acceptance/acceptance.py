@@ -45,14 +45,15 @@ class Docker:
             raise FixtureError(f"docker {command[0]} failed: {result.stderr.strip()[-1_000:]}")
         return result
 
-    def owned(self):
-        result = self.run("container", "inspect", NAME, checked=False)
+    def owned(self, reference=NAME):
+        result = self.run("container", "inspect", reference, checked=False)
         if result.returncode:
             if "No such container" in result.stderr or "No such object" in result.stderr:
                 return None
             raise FixtureError(f"cannot inspect Docker fixture: {result.stderr.strip()[-500:]}")
         state = json.loads(result.stdout)[0]
-        check((state["Config"].get("Labels") or {}).get(LABEL) == PROFILE and state["Image"] == IMAGE,
+        check(state.get("Name") == "/" + NAME and state["Image"] == IMAGE
+            and (state["Config"].get("Labels") or {}).get(LABEL) == PROFILE,
             f"{NAME} is owned by another workload")
         return state
 
@@ -108,33 +109,36 @@ def up(docker, args, run_id):
     container = result.stdout.strip()
     deadline = time.monotonic() + 150
     while time.monotonic() < deadline:
-        state = docker.owned()
-        if not state or state["Id"] != container or not state["State"]["Running"]:
+        state = docker.owned(container)
+        if not state or not state["State"]["Running"]:
             log = docker.run("logs", "--tail", "100", container, checked=False)
             raise FixtureError(f"stock fixture exited during setup\n{(log.stdout + log.stderr)[-14_000:]}")
         if docker.run("exec", container, "test", "-f", "/state/ready.json", checked=False).returncode == 0:
             verify_publication(state, args.nn_port, args.dn_port)
-            return
+            return container
         time.sleep(1)
     raise FixtureError("stock fixture setup timed out")
 
 
-def require_running(docker):
-    state = docker.owned()
+def require_running(docker, container=None, run_id=None):
+    state = docker.owned(container or NAME)
     check(state and state["State"]["Running"], "the SIMPLE fixture is unavailable; run up")
+    if container is not None or run_id is not None:
+        check(state["Id"] == container and state["Config"]["Labels"].get(RUN_LABEL) == run_id,
+            "the SIMPLE fixture run changed")
     return state
 
 
-def verify(docker):
-    state = require_running(docker)
+def verify(docker, container=None, run_id=None):
+    state = require_running(docker, container, run_id)
     proof = docker.fixture(state["Id"], "verify")
     verify_publication(state, proof["nameNodePort"], proof["dataNodePort"])
     print(json.dumps(proof, indent=2), flush=True)
     return proof
 
 
-def down(docker, run_id=None):
-    state = docker.owned()
+def down(docker, run_id=None, container=None):
+    state = docker.owned(container or NAME)
     if state is None:
         return
     if run_id is not None and state["Config"]["Labels"].get(RUN_LABEL) != run_id:
@@ -143,19 +147,20 @@ def down(docker, run_id=None):
     try:
         if state["State"]["Running"]:
             docker.run("stop", "--time", "25", container, timeout=35)
-        exit_code = docker.owned()["State"]["ExitCode"]
+        exit_code = docker.owned(container)["State"]["ExitCode"]
     finally:
         docker.run("rm", "--force", "--volumes", container)
-    check(docker.owned() is None, "SIMPLE fixture container was not removed")
+    check(docker.owned(container) is None, "SIMPLE fixture container was not removed")
     print(f"Removed {NAME}; container exit {exit_code}", flush=True)
     return exit_code
 
 
-def tests(docker, proof):
+def tests(docker, proof, container, run_id):
     environment = {**os.environ, "PRISENA_HDFS_FIXTURE_HOST": "127.0.0.1",
         "PRISENA_HDFS_FIXTURE_PORT": str(proof["nameNodePort"]), "PRISENA_HDFS_FIXTURE_USER": proof["reader"],
         "PRISENA_HDFS_FIXTURE_PATH": proof["oracle"], "PRISENA_HDFS_FIXTURE_MUTABLE_PATH": proof["mutable"],
-        "PRISENA_HDFS_FIXTURE_DOCKER": docker.cli}
+        "PRISENA_HDFS_FIXTURE_DOCKER": docker.cli, "PRISENA_HDFS_FIXTURE_CONTAINER": container,
+        "PRISENA_HDFS_FIXTURE_RUN_ID": run_id, "PRISENA_HDFS_FIXTURE_DN_PORT": str(proof["dataNodePort"])}
     subprocess.run(["cargo", "test", "--locked", "-p", "prisena-storage-access", "-p", "prisena-core",
         "--features", "prisena-core/hdfs", "stock_fixture_hdfs", "--", "--ignored"], cwd=REPO, env=environment, check=True)
     subprocess.run(["cargo", "test", "--locked", "-p", "prisena-default-worker", "--lib", "--no-default-features",
@@ -165,11 +170,12 @@ def tests(docker, proof):
 
 def run_all(docker, args):
     run_id = uuid.uuid4().hex
+    container = None
     try:
-        up(docker, args, run_id)
-        tests(docker, verify(docker))
+        container = up(docker, args, run_id)
+        tests(docker, verify(docker, container, run_id), container, run_id)
     finally:
-        exit_code = down(docker, run_id)
+        exit_code = down(docker, run_id, container)
     check(exit_code == 0, "fixture service exited with an error")
 
 
@@ -183,7 +189,10 @@ def main():
         sub.add_parser(name).add_argument("--profile", choices=(PROFILE,), default=PROFILE)
     for name in ("verify", "status", "down"):
         sub.add_parser(name)
-    sub.add_parser("mutate").add_argument("action", choices=("append", "rewrite", "delete"))
+    mutation = sub.add_parser("mutate")
+    mutation.add_argument("action", choices=("append", "rewrite", "delete"))
+    mutation.add_argument("--container-id", help=argparse.SUPPRESS)
+    mutation.add_argument("--run-id", help=argparse.SUPPRESS)
     args = parser.parse_args()
     docker = Docker(args.docker)
     if args.command == "run":
@@ -203,7 +212,7 @@ def main():
         state = docker.owned()
         print(json.dumps({"profile": PROFILE, "running": bool(state and state["State"]["Running"])}))
     else:
-        state = require_running(docker)
+        state = require_running(docker, args.container_id, args.run_id)
         print(json.dumps(docker.fixture(state["Id"], "mutate", args.action)))
 
 

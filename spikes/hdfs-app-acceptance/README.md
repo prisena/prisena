@@ -40,9 +40,14 @@ Rust tests and removes the owned container on success or failure. The
 Storage Access test checks both Parquet magic values, a range crossing a
 64 KiB block boundary and the final witness. The Browser test exercises
 Checks, paging through mixed UTF-8 names, nested directories and a permission
-refusal. The paired Host/Parquet test compares Open, Preview, Page detail,
-Page bytes and SQL with local results and exercises append, rewrite and
-delete. Run the fixture controller unit tests separately:
+refusal. It checks the same NameNode TCP connection with `lsof` after each of
+20 sequential directory expansions. Test-only loopback forwarders hold stock
+replies to check that Browse cancellation, DataNode cancellation and the range
+deadline close the corresponding sockets. Hadoop runs with its stock protocol
+handlers. The paired Host/Parquet test compares Open, Preview, Page detail,
+Page bytes and SQL with local results. It checks append, same-length rewrite
+and deletion against previously opened Sessions, retained Page evidence and
+reopening the latest file. Run the fixture controller unit tests separately:
 
 ```sh
 python3 -B -m unittest discover -s spikes/hdfs-app-acceptance -p 'test_*.py'
@@ -61,7 +66,9 @@ python3 -I -B spikes/hdfs-app-acceptance/acceptance.py down
 The fixture uses the configured NameNode and DataNode ports on both sides of
 the Docker publication. To choose different ports, provide `--nn-port` and
 `--dn-port` before `up` or `run`. Verify prints the active endpoints and paths.
-The controller checks the container's ownership label and image before removal.
+The controller checks the container's ownership label and image. The automated
+run binds verification, test mutations and cleanup to its container ID and run
+label.
 
 Configure SIMPLE user `reader`, NameNode `127.0.0.1:18020` and **Follow cluster**.
 Mount `/browse`. The Parquet oracle is `/browse/dir-01/nested/events.parquet`

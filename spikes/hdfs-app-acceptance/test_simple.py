@@ -35,11 +35,11 @@ class FixtureTests(unittest.TestCase):
     def test_run_removes_its_own_container_when_tests_fail(self):
         docker = object()
         failure = subprocess.CalledProcessError(1, ["cargo", "test"])
-        with patch.object(acceptance, "up") as up, patch.object(acceptance, "verify", return_value={}), \
+        with patch.object(acceptance, "up", return_value="our-container") as up, patch.object(acceptance, "verify", return_value={}), \
                 patch.object(acceptance, "tests", side_effect=failure), patch.object(acceptance, "down", return_value=0) as down:
             with self.assertRaises(subprocess.CalledProcessError):
                 acceptance.run_all(docker, argparse.Namespace())
-        down.assert_called_once_with(docker, up.call_args.args[2])
+        down.assert_called_once_with(docker, up.call_args.args[2], "our-container")
 
     def test_cleanup_preserves_a_different_run(self):
         docker = acceptance.Docker("docker")
@@ -47,6 +47,15 @@ class FixtureTests(unittest.TestCase):
         with patch.object(docker, "owned", return_value=state), patch.object(docker, "run") as invoked:
             acceptance.down(docker, "our-run")
         invoked.assert_not_called()
+
+    def test_mutation_rejects_a_replaced_fixture(self):
+        docker = acceptance.Docker("docker")
+        replacement = {"Id": "replacement", "State": {"Running": True},
+            "Config": {"Labels": {acceptance.RUN_LABEL: "other-run"}}}
+        with patch.object(docker, "owned", return_value=replacement) as inspected:
+            with self.assertRaisesRegex(acceptance.FixtureError, "run changed"):
+                acceptance.require_running(docker, "our-container", "our-run")
+        inspected.assert_called_once_with("our-container")
 
     def test_stock_configuration_has_no_credential_paths(self):
         with tempfile.TemporaryDirectory() as directory:

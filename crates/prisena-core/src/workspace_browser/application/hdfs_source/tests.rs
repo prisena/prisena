@@ -14,7 +14,11 @@ use prisena_storage_access::{
     StorageFailure, StorageSessionKey,
 };
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
+use tokio::{
+    io::AsyncReadExt,
+    net::{TcpListener, TcpStream},
+    sync::{mpsc, oneshot},
+};
 
 use crate::{
     ProcessWorkbenchRuntime, Workbench,
@@ -746,6 +750,7 @@ async fn stock_fixture_hdfs_browser_checks_and_lists_nested_directories() {
     assert_eq!(mixed.entries[14].name.display, "data_x");
     fixture.release(mixed);
 
+    let connection = stock_namenode_socket(port);
     for index in 1..=20 {
         let mut child = fixture.observe(root.child(&format!("dir-{index:02}")));
         completed(fixture.settle(&mut child).await);
@@ -763,11 +768,75 @@ async fn stock_fixture_hdfs_browser_checks_and_lists_nested_directories() {
             completed(fixture.settle(&mut child).await);
         }
         fixture.release(child);
+        assert_eq!(stock_namenode_socket(port), connection);
     }
     let mut denied = fixture.observe(root.child("denied"));
     refused(
         fixture.settle(&mut denied).await,
         BrowserErrorCode::PermissionDenied,
     );
+    fixture.release(denied);
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let proxy_port = listener.local_addr().unwrap().port();
+    let (received, held) = oneshot::channel();
+    let proxy = tokio::spawn(async move {
+        let (mut browser, _) = listener.accept().await.unwrap();
+        let mut stock = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let (mut browser_request, _) = browser.split();
+        let (mut stock_reply, mut stock_request) = stock.split();
+        tokio::select! {
+            copied = tokio::io::copy(&mut browser_request, &mut stock_request) => {
+                assert!(copied.is_ok_and(|bytes| bytes > 0));
+            }
+            () = async {
+                stock_reply.read_exact(&mut [0]).await.unwrap();
+                received.send(()).unwrap();
+                std::future::pending().await
+            } => unreachable!(),
+        }
+    });
+    let stalled = mount(
+        proxy_port,
+        "stock-simple-held",
+        &user,
+        MinimumProtectionV2::FollowCluster,
+    );
+    fixture.rebind(&mounted, stalled);
+    let running = fixture.observe(json!({ "kind": "root" }));
+    tokio::time::timeout(Duration::from_secs(5), held)
+        .await
+        .unwrap()
+        .unwrap();
+    fixture.release(running);
+    tokio::time::timeout(Duration::from_secs(5), proxy)
+        .await
+        .unwrap()
+        .unwrap();
     fixture.browser.close();
+}
+
+fn stock_namenode_socket(port: u16) -> String {
+    let output = Command::new("/usr/sbin/lsof")
+        .args([
+            "-nP",
+            "-a",
+            "-p",
+            &std::process::id().to_string(),
+            &format!("-iTCP:{port}"),
+            "-sTCP:ESTABLISHED",
+            "-Fn",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "expected one live NameNode socket");
+    let addresses = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        addresses
+            .lines()
+            .filter(|line| line.starts_with('n'))
+            .count(),
+        1
+    );
+    addresses
 }

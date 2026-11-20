@@ -145,6 +145,14 @@ fn open_range(
         .workbench
         .accept_remote_range_source("parquet.open.v1", request_id, selection)
         .unwrap();
+    finish_range_open(hosted, request_id, payload)
+}
+
+fn finish_range_open(
+    hosted: &HostedPlugin,
+    request_id: &str,
+    payload: &[u8],
+) -> (HostSessionAttachment, Value) {
     let job = hosted
         .workbench
         .submit_job(
@@ -174,6 +182,10 @@ fn stock_fixture_hdfs_parquet_matches_local_reads_and_rejects_drift() {
         .unwrap()
         .parse()
         .unwrap();
+    let data_node_port: u16 = std::env::var("PRISENA_HDFS_FIXTURE_DN_PORT")
+        .unwrap()
+        .parse()
+        .unwrap();
     let user = std::env::var("PRISENA_HDFS_FIXTURE_USER").unwrap();
     let oracle = std::env::var("PRISENA_HDFS_FIXTURE_PATH").unwrap();
     let mutable = std::env::var("PRISENA_HDFS_FIXTURE_MUTABLE_PATH").unwrap();
@@ -181,6 +193,7 @@ fn stock_fixture_hdfs_parquet_matches_local_reads_and_rejects_drift() {
         "schemaVersion": 2, "authentication": { "kind": "simple", "userName": user },
         "nameNodes": [{ "endpoint": { "host": host, "port": port } }],
         "minimumProtection": "followCluster", "dataNodeAddressMode": "ip",
+        "dataNodeAllowlist": [{ "host": "127.0.0.1", "port": data_node_port }],
     }))
     .unwrap();
     let hosted = HostedPlugin::start("parquet");
@@ -220,7 +233,7 @@ fn stock_fixture_hdfs_parquet_matches_local_reads_and_rejects_drift() {
     );
     assert_paired_reads(&hosted, &local, &remote.session_handle);
 
-    let (old, before) = open_range(&hosted, "stock-mutable", select(&mutable), b"{}");
+    let (old, _) = open_range(&hosted, "stock-mutable", select(&mutable), b"{}");
     let preview = json!({ "request": { "scope": { "kind": "file" } }, "offset": 0, "limit": 5 });
     let row_groups = br#"{"offset":0,"limit":2}"#;
     let retained = hosted.project("parquet.row-groups.v1", &old.session_handle, row_groups);
@@ -238,7 +251,28 @@ fn stock_fixture_hdfs_parquet_matches_local_reads_and_rejects_drift() {
     );
 
     mutate_stock_fixture("rewrite");
-    let (latest, rewritten) = open_range(&hosted, "stock-rewritten", select(&mutable), b"{}");
+    hosted
+        .workbench
+        .reopen_session_source(&old.session_handle, "stock-before-rewrite", None)
+        .unwrap();
+    let (before_rewrite, before) = finish_range_open(&hosted, "stock-before-rewrite", b"{}");
+    mutate_stock_fixture("rewrite");
+    let error = hosted
+        .live_read(
+            "parquet.preview.v1",
+            &before_rewrite.session_handle,
+            preview.clone(),
+        )
+        .unwrap_err();
+    assert_eq!(
+        error.failure.unwrap().code.as_deref(),
+        Some("sourceChanged")
+    );
+    hosted
+        .workbench
+        .reopen_session_source(&before_rewrite.session_handle, "stock-rewritten", None)
+        .unwrap();
+    let (latest, rewritten) = finish_range_open(&hosted, "stock-rewritten", b"{}");
     assert_ne!(
         before["overview"]["sourceRevision"],
         rewritten["overview"]["sourceRevision"]
@@ -264,8 +298,24 @@ fn mutate_stock_fixture(action: &str) {
         env!("CARGO_MANIFEST_DIR"),
         "/../../spikes/hdfs-app-acceptance/acceptance.py"
     );
+    let container = std::env::var("PRISENA_HDFS_FIXTURE_CONTAINER")
+        .expect("set the owned fixture container ID");
+    let run_id =
+        std::env::var("PRISENA_HDFS_FIXTURE_RUN_ID").expect("set the owned fixture run ID");
     let status = std::process::Command::new("python3")
-        .args(["-I", "-B", script, "--docker", &docker, "mutate", action])
+        .args([
+            "-I",
+            "-B",
+            script,
+            "--docker",
+            &docker,
+            "mutate",
+            action,
+            "--container-id",
+            &container,
+            "--run-id",
+            &run_id,
+        ])
         .status()
         .unwrap();
     assert!(

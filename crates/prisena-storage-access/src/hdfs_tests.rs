@@ -4,8 +4,8 @@ use crate::{
     StorageAccess, StorageSessionHandle, StorageSessionKey,
 };
 use prisena_hdfs_contract::{
-    DataNodeAddressModeV2, EndpointInput, HdfsAuthenticationInputV2, MinimumProtectionV2,
-    NameNodeInputV2,
+    DataNodeAddressModeV2, DataNodeMappingInputV2, EndpointInput, HdfsAuthenticationInputV2,
+    MinimumProtectionV2, NameNodeInputV2,
 };
 use std::path::PathBuf;
 use tokio::{
@@ -645,19 +645,25 @@ async fn the_backend_reuses_the_session_and_keeps_the_original_file_and_counters
 async fn stock_fixture_hdfs_backend_reads_parquet_magic() {
     let host =
         std::env::var("PRISENA_HDFS_FIXTURE_HOST").expect("set the stock fixture NameNode host");
+    assert_eq!(host, "127.0.0.1");
     let port = std::env::var("PRISENA_HDFS_FIXTURE_PORT")
         .expect("set the stock fixture NameNode port")
         .parse()
         .unwrap();
     let user =
         std::env::var("PRISENA_HDFS_FIXTURE_USER").expect("set the stock fixture SIMPLE user");
+    let data_node_port = std::env::var("PRISENA_HDFS_FIXTURE_DN_PORT")
+        .expect("set the stock DataNode port")
+        .parse()
+        .unwrap();
     let path =
         std::env::var("PRISENA_HDFS_FIXTURE_PATH").expect("set an absolute fixture Parquet path");
     let path = HdfsAbsolutePath::new(&path).unwrap();
     let relative = path.as_str().strip_prefix('/').unwrap();
     let file = locator(relative);
     let storage = StorageAccess::new().unwrap();
-    let handle = session(&storage, &configuration(&host, port, &user));
+    let configuration = stock_configuration(&user, port, data_node_port, None);
+    let handle = session(&storage, &configuration);
     let scope = scope(&storage, handle, OPEN_ENVELOPE);
     let observed = storage
         .stat(StatRequest {
@@ -707,7 +713,7 @@ async fn stock_fixture_hdfs_backend_reads_parquet_magic() {
     let final_witness = storage
         .stat(StatRequest {
             scope,
-            locator: bound.locator,
+            locator: bound.locator.clone(),
             kind: StatKind::FileWitness,
         })
         .await
@@ -717,6 +723,129 @@ async fn stock_fixture_hdfs_backend_reads_parquet_magic() {
         .unwrap();
     assert_eq!(final_witness, bound.witness);
     storage.finish_operation(scope.operation);
+    for cancel in [true, false] {
+        stock_read_stops(&user, port, data_node_port, bound.locator.clone(), cancel).await;
+    }
+}
+
+fn stock_configuration(
+    user: &str,
+    namenode_port: u16,
+    data_node_port: u16,
+    proxy_port: Option<u16>,
+) -> HdfsConnectionConfigV2 {
+    let effective = EndpointInput {
+        host: "127.0.0.1",
+        port: proxy_port.unwrap_or(data_node_port),
+    };
+    let mapping = proxy_port.map(|_| DataNodeMappingInputV2 {
+        advertised_endpoint: EndpointInput {
+            host: "127.0.0.1",
+            port: data_node_port,
+        },
+        connect_endpoint: effective,
+    });
+    HdfsConnectionConfigV2::new(
+        HdfsAuthenticationInputV2::Simple { user_name: user },
+        &[NameNodeInputV2 {
+            endpoint: EndpointInput {
+                host: "127.0.0.1",
+                port: namenode_port,
+            },
+            service_principal: None,
+        }],
+        MinimumProtectionV2::FollowCluster,
+        DataNodeAddressModeV2::Ip,
+        Some(&[effective]),
+        mapping.as_slice(),
+    )
+    .unwrap()
+}
+
+async fn stock_read_stops(
+    user: &str,
+    namenode_port: u16,
+    data_node_port: u16,
+    locator: RemoteLocator,
+    cancel: bool,
+) {
+    use std::time::{Duration, Instant};
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let proxy_port = listener.local_addr().unwrap().port();
+    let (received, held) = tokio::sync::oneshot::channel();
+    let proxy = tokio::spawn(async move {
+        let (mut application, _) = listener.accept().await.unwrap();
+        let mut stock = TcpStream::connect(("127.0.0.1", data_node_port))
+            .await
+            .unwrap();
+        let (mut application_request, _) = application.split();
+        let (mut stock_reply, mut stock_request) = stock.split();
+        tokio::select! {
+            copied = tokio::io::copy(&mut application_request, &mut stock_request) => {
+                assert!(copied.is_ok_and(|bytes| bytes > 0));
+            }
+            () = async {
+                stock_reply.read_exact(&mut [0]).await.unwrap();
+                received.send(()).unwrap();
+                std::future::pending().await
+            } => unreachable!(),
+        }
+    });
+    let storage = Arc::new(StorageAccess::new().unwrap());
+    let configuration = stock_configuration(user, namenode_port, data_node_port, Some(proxy_port));
+    let session = session(&storage, &configuration);
+    let operation = storage
+        .begin_operation(
+            session,
+            OPEN_ENVELOPE,
+            Some(Instant::now() + Duration::from_secs(5)),
+        )
+        .unwrap();
+    let scope = RequestScope { session, operation };
+    let witness = storage
+        .stat(StatRequest {
+            scope,
+            locator: locator.clone(),
+            kind: StatKind::FileWitness,
+        })
+        .await
+        .unwrap()
+        .value
+        .witness
+        .unwrap();
+    let reading = {
+        let storage = Arc::clone(&storage);
+        tokio::spawn(async move {
+            storage
+                .read_range(ReadRangeRequest {
+                    scope,
+                    file: BoundFile { locator, witness },
+                    offset: 0,
+                    length: 4,
+                })
+                .await
+        })
+    };
+    tokio::time::timeout(Duration::from_secs(4), held)
+        .await
+        .unwrap()
+        .unwrap();
+    let expected = if cancel {
+        storage.cancel_operation(operation);
+        StorageFailure::Canceled
+    } else {
+        StorageFailure::Deadline
+    };
+    let error = tokio::time::timeout(Duration::from_secs(7), reading)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(error.reason, expected);
+    tokio::time::timeout(Duration::from_secs(5), proxy)
+        .await
+        .unwrap()
+        .unwrap();
 }
 
 #[tokio::test]
