@@ -16,6 +16,12 @@ interfaces are still experimental.
   HDFS in the remote development build. Show observed protection and mark
   unencrypted links.
 
+- Move Iceberg's selected-metadata Browser Mock recorder into its own Host
+  tests.
+
+- Move Hudi's provenance-checked COW Browser Mock recorder into its own
+  Host tests.
+
 - Add the HDFS Storage Access backend with NameNode connection reuse,
   complete file witnesses and bounded cross-block reads.
 

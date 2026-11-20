@@ -1047,63 +1047,6 @@ fn record_browser_mock_payloads() {
         (entry.run)();
         return;
     }
-    #[cfg(feature = "plugin-hudi")]
-    {
-        let hosted = HostedPlugin::start("hudi");
-        let root = hudi_documents::cow_recording_root();
-        let (session, open) = hosted
-            .open_table_root("hudi.open.v1", &root, b"{}")
-            .unwrap();
-        record_open_document_payloads(
-            &hosted,
-            "hudi",
-            hudi_documents::COW_RECORDING_SOURCE,
-            ("hudi.open.v1", session, open),
-            r#"SELECT id, name, "isActive", "longField", "doubleField" FROM data ORDER BY id"#,
-            None,
-            |_| {},
-        );
-    }
-    #[cfg(feature = "plugin-iceberg")]
-    {
-        let (root, metadata) = iceberg_documents::recording();
-        let hosted = HostedPlugin::start("iceberg");
-        let (session, open) =
-            iceberg_documents::open_payload(&hosted, &root, Some(&metadata), "record-iceberg")
-                .unwrap();
-        record_open_document_payloads(
-            &hosted,
-            "iceberg",
-            &format!("test-data/{}", iceberg_documents::FIXTURE_NAME),
-            ("iceberg.open.v1", session, open),
-            "",
-            None,
-            |recorder| {
-                // The bounded crawl records the exact section/offset requests
-                // declared by the real Document. Also retain real replies to
-                // each Function's default request, including captured raw JSON.
-                for function in [
-                    "iceberg.schema",
-                    "iceberg.snapshots",
-                    "iceberg.metadata",
-                    "iceberg.history",
-                    "iceberg.raw",
-                ] {
-                    if let Some(value) =
-                        recorder.project(&prisena_model::document::OperationRef::with_request(
-                            function,
-                            serde_json::json!({}),
-                        ))
-                    {
-                        let result: prisena_model::document::DocumentPageResultV1 =
-                            serde_json::from_value(value).unwrap();
-                        result.validate().unwrap();
-                        recorder.page(&result.page);
-                    }
-                }
-            },
-        );
-    }
     #[cfg(feature = "plugin-delta")]
     {
         let source = delta_documents::ordinary_recording();
@@ -1520,7 +1463,7 @@ pub(crate) fn copy_recording_tree(source: &std::path::Path, target: &std::path::
 }
 
 /// Copy one tracked file to a neutral recording root with the fixed time.
-fn copy_recording_file(source: &std::path::Path, target: &std::path::Path) {
+pub(crate) fn copy_recording_file(source: &std::path::Path, target: &std::path::Path) {
     std::fs::copy(source, target).unwrap();
     std::fs::File::options()
         .write(true)
