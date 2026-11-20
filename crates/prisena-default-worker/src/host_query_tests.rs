@@ -447,7 +447,7 @@ impl HostedPlugin {
 /// Open one local file in `workbench`'s Window with a plugin's Open
 /// operation and claim its Session; returns the Session Handle and the
 /// Open's private result, or the terminal snapshot of a failed Open.
-fn open_in(
+pub(crate) fn open_in(
     workbench: &Workbench,
     open_operation: &str,
     open_request_id: &str,
@@ -981,68 +981,32 @@ fn a_build_without_test_controls_executes_the_directive_as_a_comment() {
     assert_eq!(rows(&batches), 1);
 }
 
-/// The Query the Browser Mock replays: a grouped aggregate (rich plan
-/// evidence) whose result spans text, temporal, integer, float, decimal,
-/// list and unsigned columns.
-#[cfg(feature = "plugin-parquet")]
-const BROWSER_MOCK_QUERY: &str = "SELECT pickup_location.borough AS borough, \
-     date_trunc('day', pickup_at) AS pickup_day, \
-     count(*) AS trips, \
-     round(avg(trip_distance), 2) AS avg_distance, \
-     max(fare_amount) AS max_fare, \
-     array_agg(DISTINCT payment['type']) AS payment_types, \
-     min(trip_id) AS first_trip \
-     FROM data \
-     GROUP BY 1, 2 \
-     ORDER BY trips DESC, borough, pickup_day";
-
-/// The Browser Mock's Run that fails part way through its execution: a
-/// division by zero for trips from 10,003,000 on, which the engine meets
-/// while it aggregates. It leaves its plan phases and the metrics kept up to
-/// the failure (Capture Outcome `partial`), and no Results.
-#[cfg(feature = "plugin-parquet")]
-const BROWSER_MOCK_PARTIAL_QUERY: &str = "SELECT pickup_location.borough AS borough, \
-     count(*) AS trips, \
-     sum(CASE WHEN trip_id >= 10003000 THEN vendor_id / (vendor_id - vendor_id) \
-     ELSE vendor_id END) AS vendor_check \
-     FROM data \
-     GROUP BY 1 \
-     ORDER BY trips DESC";
-
-/// The Browser Mock's Run whose metrics are not kept: one grouped branch
-/// per two hours of the day, run on the Settings' most target partitions,
-/// where each branch repartitions its groups 64 ways (64 × 64 send times
-/// alone). Its observations exceed the smallest per-Run metrics budget the
-/// Settings allow, so it keeps none (Capture Outcome `notKept`,
-/// `exceedsBudget`) while its Results and plan phases are kept.
-#[cfg(feature = "plugin-parquet")]
-fn browser_mock_not_kept_query() -> String {
-    let branches = (0..24)
-        .step_by(2)
-        .map(|hour| {
-            format!(
-                "SELECT {hour} AS from_hour, vendor_id, count(*) AS trips FROM data \
-                 WHERE date_part('hour', pickup_at) IN ({hour}, {}) GROUP BY vendor_id",
-                hour + 1
-            )
-        })
-        .collect::<Vec<_>>();
-    format!(
-        "{} ORDER BY from_hour, vendor_id",
-        branches.join(" UNION ALL ")
-    )
-}
-
 /// The two other statements of a recording, each Run for a Capture Outcome
 /// the recorded statement's two Runs cannot show (`RecordedQuery::partial`
 /// and `not_kept`).
 pub(crate) struct OutcomeStatements {
     /// Fails part way through its execution.
-    partial: &'static str,
+    pub(crate) partial: &'static str,
     /// Exceeds the smallest per-Run metrics budget at `partitions` target
     /// partitions.
-    not_kept: String,
-    partitions: i64,
+    pub(crate) not_kept: String,
+    pub(crate) partitions: i64,
+}
+
+/// One compiled plugin's Browser Mock recording command.
+pub(crate) struct RecordingEntry {
+    pub(crate) run: fn(),
+    /// An optional recording workflow that takes over this invocation.
+    pub(crate) exclusive: bool,
+}
+
+impl RecordingEntry {
+    pub(crate) fn regular(run: fn()) -> Self {
+        Self {
+            run,
+            exclusive: false,
+        }
+    }
 }
 
 /// Re-record the Browser Mock's fixtures under `test-data/mock/documents/`
@@ -1076,16 +1040,14 @@ fn record_browser_mock_payloads() {
         !crate::plugin_factories::COMPILED.is_empty(),
         "select at least one plugin for Browser Mock recording"
     );
-    #[cfg(feature = "plugin-parquet")]
-    if std::env::var("PRISENA_RECORD_FAILED_OPEN_ONLY").as_deref() == Ok("1") {
-        spawned_worker::record_failed_open();
+    let recorders = crate::plugin_factories::COMPILED
+        .iter()
+        .filter_map(|plugin| crate::plugin_host_tests::recorder(plugin.manifest.id))
+        .collect::<Vec<_>>();
+    if let Some(entry) = recorders.iter().find(|entry| entry.exclusive) {
+        (entry.run)();
         return;
     }
-    #[cfg(feature = "plugin-parquet")]
-    assert!(
-        std::env::var("PRISENA_RECORD_CAPTURED_COPY_ONLY").as_deref() != Ok("1"),
-        "Record the Captured Copy fixture on remote-storage-development"
-    );
     #[cfg(all(feature = "plugin-duckdb", target_os = "macos"))]
     {
         use datafusion::arrow::array::{Array, Float64Array, Int64Array, StringArray};
@@ -1399,38 +1361,8 @@ ORDER BY c."id";
             },
         );
     }
-    #[cfg(feature = "plugin-parquet")]
-    record_document_payloads(
-        "parquet",
-        "parquet.open.v1",
-        "prisena-demo.parquet",
-        BROWSER_MOCK_QUERY,
-        Some(OutcomeStatements {
-            partial: BROWSER_MOCK_PARTIAL_QUERY,
-            not_kept: browser_mock_not_kept_query(),
-            partitions: 64,
-        }),
-        |recorder| {
-            // The Quick Look block's renderer projects accounts itself: the
-            // target and the first Row Group and Column Chunk, in both states.
-            for subject in [
-                serde_json::json!({ "kind": "target" }),
-                serde_json::json!({ "kind": "parquetRowGroup", "rowGroup": 0 }),
-                serde_json::json!({ "kind": "parquetColumnChunk", "rowGroup": 0, "column": 0 }),
-            ] {
-                for detail in ["folded", "all"] {
-                    recorder.project(&prisena_model::document::OperationRef::with_request(
-                        "parquet.quick-look",
-                        serde_json::json!({ "subject": subject, "detail": detail }),
-                    ));
-                }
-            }
-        },
-    );
-    for plugin in crate::plugin_factories::COMPILED {
-        if let Some(record) = crate::plugin_host_tests::recorder(plugin.manifest.id) {
-            record();
-        }
+    for entry in recorders {
+        (entry.run)();
     }
 }
 
@@ -2010,7 +1942,7 @@ fn write_claimed_run(
 /// reading (`src-tauri`'s `reading_event`): the Worker's failure, and
 /// whether it left a result to claim. The Worker's diagnostic timing is left
 /// out: the Browser Mock does not replay it.
-fn failed_job_event(
+pub(crate) fn failed_job_event(
     job_id: &str,
     snapshot: &JobSnapshot,
 ) -> prisena_core::host_api::FormatJobEvent {
@@ -2058,7 +1990,16 @@ fn record_failed_run(
     let job_id = hosted.submit_function_query(query_function, session, sql);
     let snapshot = hosted.wait_terminal(&job_id);
     assert_eq!(state(&snapshot), JobState::Failed, "{snapshot:?}");
-    let event = failed_job_event(&job_id, &snapshot);
+    let result = hosted.workbench.fetch_result(&job_id).unwrap().unwrap();
+    assert!(result.private_result.is_empty());
+    let worker_job_id = result
+        .reference
+        .job
+        .as_ref()
+        .and_then(|job| job.job_id.clone())
+        .expect("a result names its Worker Job");
+    // Pair the replay event with the Worker Job in its recorded envelope.
+    let event = failed_job_event(&worker_job_id, &snapshot);
     assert!(
         matches!(
             event,
@@ -2069,14 +2010,6 @@ fn record_failed_run(
         ),
         "a Run that failed part way leaves its evidence to claim: {snapshot:?}"
     );
-    let result = hosted.workbench.fetch_result(&job_id).unwrap().unwrap();
-    assert!(result.private_result.is_empty());
-    let worker_job_id = result
-        .reference
-        .job
-        .as_ref()
-        .and_then(|job| job.job_id.clone())
-        .expect("a result names its Worker Job");
     let (envelope, segment) = run_evidence_segment(hosted, &job_id);
     assert_eq!(envelope.capture, QueryCaptureOutcomeV1::Partial);
     assert!(envelope.result_coverage.is_none());

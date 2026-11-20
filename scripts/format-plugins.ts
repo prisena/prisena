@@ -1301,10 +1301,10 @@ function renderWorkerHostTests(root: string, manifests: readonly PluginManifest[
     + "// Plugin-owned Host tests are compiled only by the Worker test target.\n\n"
     + supportGuard
     + modules.join("") + "\n"
-    + "use crate::host_query_tests::plugin_test_support::Driver;\n\n"
+    + "use crate::host_query_tests::plugin_test_support::{Driver, RecordingEntry};\n\n"
     + "pub(crate) fn driver(plugin: &str) -> Option<Driver> {\nmatch plugin {\n"
     + drivers.join("") + "_ => None,\n}\n}\n\n"
-    + "pub(crate) fn recorder(plugin: &str) -> Option<fn()> {\nmatch plugin {\n"
+    + "pub(crate) fn recorder(plugin: &str) -> Option<RecordingEntry> {\nmatch plugin {\n"
     + recorders.join("") + "_ => None,\n}\n}\n";
   return rustfmt(source, OUTPUTS.workerHostTests);
 }

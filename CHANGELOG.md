@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Move Parquet's Browser Mock recorder into its own Host tests, including
+  its paired-Worker failed Open recording.
+
 - Move ORC's Browser Mock recorder and its extra Stream pages into its own
   Host tests.
 
