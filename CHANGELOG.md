@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Restore the bounded HDFS NameNode and DataNode clients for SIMPLE
+  authentication and unprotected block reads against stock Hadoop.
+
 - Restore Connections on the remote development selection. Save SIMPLE HDFS
   Connections and mounted paths, preserve legacy records, and write settings
   schema 9 only while an HDFS V2 Connection exists.

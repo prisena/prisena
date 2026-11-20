@@ -5436,6 +5436,24 @@ name = "prisena-hdfs-contract"
 version = "0.1.0"
 
 [[package]]
+name = "prisena-hdfs-dn"
+version = "0.1.0"
+dependencies = [
+ "prisena-hdfs-contract",
+ "prisena-hdfs-nn",
+ "tokio",
+]
+
+[[package]]
+name = "prisena-hdfs-nn"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "prisena-hdfs-contract",
+ "tokio",
+]
+
+[[package]]
 name = "prisena-hudi"
 version = "0.1.0"
 dependencies = [

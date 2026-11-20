@@ -1,0 +1,40 @@
+//! Bounded stock Hadoop DataNode reads.
+
+mod checksum;
+mod packet;
+mod proto;
+mod transport;
+
+pub use prisena_hdfs_nn::{Failure, LimitReason, Result};
+pub use transport::read_range;
+
+pub const MAX_RANGE_BYTES: usize = 8 * 1024 * 1024;
+pub const MAX_PACKET_HEADER_BYTES: usize = 256;
+pub const MAX_PACKET_BODY_BYTES: usize = 256 * 1024;
+pub const MIN_CHECKSUM_STRIDE: usize = 512;
+pub const MAX_CHECKSUM_STRIDE: usize = 65_536;
+
+#[derive(Clone, Copy)]
+pub(crate) struct Block<'a> {
+    pub pool: &'a str,
+    pub id: u64,
+    pub generation: u64,
+    pub length: u64,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct BlockToken<'a> {
+    pub identifier: &'a [u8],
+    pub password: &'a [u8],
+    pub kind: &'a str,
+    pub service: &'a str,
+}
+
+/// The portion of a File range that lies within one original block.
+#[derive(Clone, Copy)]
+pub(crate) struct Segment<'a> {
+    pub block: Block<'a>,
+    pub token: BlockToken<'a>,
+    pub offset: u64,
+    pub length: u64,
+}
