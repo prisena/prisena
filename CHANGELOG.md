@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Move Iceberg's selected-metadata Browser Mock recorder into its own Host
+  tests.
+
 - Move Hudi's provenance-checked COW Browser Mock recorder into its own
   Host tests.
 
