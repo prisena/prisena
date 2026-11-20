@@ -1,9 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { OUTPUTS, PLUGIN_ID, loadManifests, renderOutputs, staleOutputs } from "./format-plugins";
+import { OUTPUTS, PLUGIN_ID, loadManifests, nativePackage, renderOutputs, staleOutputs } from "./format-plugins";
+import { verifyExtensionLockfile } from "./extension-lock";
 import { scaffoldDirectoryMarker, scaffoldFixturePath } from "./plugin-new";
 
 const usage = "Usage: bun run extension-probe:check [--audit <baseline> <plugin-id>]";
@@ -56,12 +57,32 @@ export function unexpectedExtensionPath(paths: readonly string[], id: string, fi
     && !path.startsWith(plugin) && !fixtures.includes(path));
 }
 
-type LockedPackage = { name: string; version: string; source?: string; checksum?: string };
+function readRegularOutput(root: string, path: string): string {
+  const file = join(root, path);
+  const status = lstatSync(file, { throwIfNoEntry: false });
+  if (!status?.isFile() || (status.mode & 0o111) !== 0) {
+    throw new Error(`Shared output must stay a regular non-executable file at ${path}.`);
+  }
+  return readFileSync(file, "utf8");
+}
 
-function packageIdentities(lockfile: string): Set<string> {
-  const lock = Bun.TOML.parse(lockfile) as { package?: LockedPackage[] };
-  if (!Array.isArray(lock.package)) throw new Error("Cargo.lock is missing its package inventory.");
-  return new Set(lock.package.map(({ name, version, source, checksum }) => JSON.stringify([name, version, source, checksum])));
+function readGitOutput(root: string, ref: string, path: string): string {
+  const mode = ref === ""
+    ? git(root, "ls-files", "--stage", "--", path)
+    : git(root, "ls-tree", ref, "--", path);
+  if (!(ref === "" ? /^100644 [0-9a-f]+ 0\t/ : /^100644 blob /).test(mode)) {
+    throw new Error(`Shared output mode changed at ${path}.`);
+  }
+  return git(root, "show", `${ref}:${path}`);
+}
+
+function checkIntermediateVersions(root: string, path: string, before: string, after: string): void {
+  for (const ref of ["HEAD", ""]) {
+    const content = readGitOutput(root, ref, path);
+    if (content !== before && content !== after) {
+      throw new Error(`Shared edit at ${path} in ${ref || "the index"}.`);
+    }
+  }
 }
 
 /** Verify both sides of shared generated changes against the generator. */
@@ -82,21 +103,34 @@ export function auditExtension(root: string, baseline: string, id: string): stri
     : manifest.recognition.extensions.map((extension) => scaffoldFixturePath(id, extension));
   const unexpected = unexpectedExtensionPath(paths, id, fixtures);
   if (unexpected) throw new Error(`Shared handwritten change at ${unexpected}.`);
+  for (const path of fixtures.filter((fixture) => paths.includes(fixture))) {
+    const prior = manifest.targetShape === "directory" ? scaffoldFixturePath(id, null) : path;
+    if (git(root, "ls-tree", base, "--", prior).trim()) {
+      throw new Error(`Existing fixture changed at ${path}.`);
+    }
+    readRegularOutput(root, path);
+  }
 
+  const shared = paths.filter((path) => generatedPaths.has(path) || path === "Cargo.lock");
+  for (const path of shared) {
+    const prior = readGitOutput(root, base, path);
+    const current = readRegularOutput(root, path);
+    checkIntermediateVersions(root, path, prior, current);
+    if (path === "Cargo.lock") {
+      try {
+        verifyExtensionLockfile(prior, current, nativePackage(id));
+      } catch (error) {
+        throw new Error(`Cargo.lock ownership check failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+  }
   const stale = staleOutputs(root, renderOutputs(root, manifests));
   if (stale.length !== 0) throw new Error(`Generated output is stale at ${stale[0]}.`);
   const before = new Map(renderOutputs(root, manifests.filter((candidate) => candidate.id !== id))
     .map(({ path, content }) => [path, content]));
   for (const path of paths.filter((path) => generatedPaths.has(path))) {
-    if (before.get(path) !== git(root, "show", `${base}:${path}`)) {
+    if (before.get(path) !== readGitOutput(root, base, path)) {
       throw new Error(`Shared handwritten change at ${path}.`);
-    }
-  }
-  if (paths.includes("Cargo.lock")) {
-    const prior = packageIdentities(git(root, "show", `${base}:Cargo.lock`));
-    const current = packageIdentities(readFileSync(join(root, "Cargo.lock"), "utf8"));
-    if ([...prior].some((identity) => !current.has(identity))) {
-      throw new Error("Cargo.lock changes an existing locked package identity.");
     }
   }
   return paths;
@@ -130,8 +164,12 @@ function runProbe(root: string): void {
   const temporary = mkdtempSync(join(tmpdir(), "prisena-extension-probe-"));
   const repository = join(temporary, "repository.git");
   const checkout = join(temporary, "worktree");
+  const scratch = join(temporary, "scratch");
   env.CARGO_TARGET_DIR = join(temporary, "target");
+  env.CARGO_BUILD_BUILD_DIR = env.CARGO_TARGET_DIR;
+  env.TMPDIR = scratch;
   try {
+    mkdirSync(scratch);
     // The comparison ref is private to the probe, even on an implementation branch.
     probeGit(temporary, "clone", "--quiet", "--bare", "--shared", "--no-tags", "--", root, repository);
     probeGit(repository, "update-ref", "refs/remotes/origin/main", base);

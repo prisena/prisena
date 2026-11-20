@@ -72,7 +72,7 @@ type Fixture = {
   run: (args: string[], env?: Record<string, string>) => { exitCode: number; stderr: string; commands: string[] };
 };
 
-function withFixture(check: (fixture: Fixture) => void, freshPlugin = false) {
+function withFixture(check: (fixture: Fixture) => void, freshPlugin?: "local" | "range") {
   const directory = mkdtempSync(join(tmpdir(), "prisena worker check-"));
   const root = join(directory, "repo");
   const commandLog = join(directory, "cargo.log");
@@ -118,7 +118,7 @@ function withFixture(check: (fixture: Fixture) => void, freshPlugin = false) {
       { name: "prisena-default-worker", features: {
         default: ["lifecycle-test-adapter"], "lifecycle-test-adapter": [], "query-test-controls": [],
         "developer-detail": ["prisena-format-worker-runtime/developer-detail", "dep:regex-syntax"], query: [], generate: [],
-        "remote-sources": ["prisena-plugin-csv?/remote-sources"],
+        "remote-sources": ["prisena-plugin-csv?/remote-sources", ...(freshPlugin === "range" ? ["prisena-plugin-demo?/remote-sources"] : [])],
         "test-support": ["prisena-plugin-table-probe?/test-support"],
         "plugin-csv": ["dep:prisena-plugin-csv"], "plugin-table-probe": ["dep:prisena-plugin-table-probe"],
         ...(freshPlugin ? { "plugin-parquet": ["dep:prisena-plugin-parquet"], "plugin-demo": ["dep:prisena-plugin-demo"] } : {}),
@@ -128,7 +128,8 @@ function withFixture(check: (fixture: Fixture) => void, freshPlugin = false) {
       { name: "prisena-csv" },
       { name: "prisena-table" },
       ...(freshPlugin ? [
-        { name: "prisena-plugin-demo", features: {} }, { name: "prisena-plugin-parquet", features: {} },
+        { name: "prisena-plugin-demo", features: freshPlugin === "range" ? { "remote-sources": [] } : {} },
+        { name: "prisena-plugin-parquet", features: {} },
       ] : []),
     ] }));
     mkdirSync(join(root, "bin"));
@@ -154,7 +155,9 @@ fi
     git("commit", "-qm", "fixture baseline");
     git("update-ref", "refs/remotes/origin/main", "HEAD");
     if (freshPlugin) {
-      write("plugins/formats/demo/plugin.json", '{"id":"demo","formatId":"demo","sources":["localFile"]}');
+      write("plugins/formats/demo/plugin.json", JSON.stringify({
+        id: "demo", formatId: "demo", sources: freshPlugin === "range" ? ["localFile", "remoteRange"] : ["localFile"],
+      }));
     }
     check({ write, git, run });
   } finally {
@@ -206,7 +209,7 @@ test("a new plugin uses its four selections plus a Parquet composition after aud
   const { exitCode, commands } = run(["--plugin", "demo"]);
   expect(exitCode).toBe(0);
   expectMatrix(commands, [...demoSelections, "plugin-parquet,plugin-demo,query,generate"]);
-}, true));
+}, "local"));
 
 test("a fresh plugin with a rejected shared change uses the full gate", () => withFixture(({ run }) => {
   const all = "plugin-csv,plugin-demo,plugin-parquet,plugin-table-probe,query,generate";
@@ -223,7 +226,19 @@ test("a fresh plugin with a rejected shared change uses the full gate", () => wi
       all, `${all},query-test-controls,developer-detail`, "plugin-csv,query,developer-detail,remote-sources",
     ]);
   }
-}, true));
+}, "local"));
+
+test("a new Range Channel plugin uses the full gate and its remote feature selection", () => withFixture(({ run }) => {
+  const { exitCode, commands, stderr } = run(["--plugin", "demo"]);
+  expect(exitCode).toBe(0);
+  expect(stderr).toContain("A new Range Channel declaration requires the remote feature selection");
+  const all = "plugin-csv,plugin-demo,plugin-parquet,plugin-table-probe,query,generate";
+  expectMatrix(commands, [
+    ...csvSelections, ...demoSelections, ...parquetSelections, ...tableSelections,
+    all, `${all},query-test-controls,developer-detail`, "plugin-csv,query,developer-detail,remote-sources",
+    "plugin-demo,query,developer-detail,remote-sources",
+  ]);
+}, "range"));
 
 test.each([
   { path: "crates/prisena-plugin-sdk/src/lib.rs", state: "committed" },

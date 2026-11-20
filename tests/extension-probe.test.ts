@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import { OUTPUTS } from "../scripts/format-plugins";
 import { parseProbeArguments, unexpectedExtensionPath } from "../scripts/extension-probe";
+import { verifyExtensionLockfile } from "../scripts/extension-lock";
 
 test("probe defaults to an isolated run and accepts a read-only audit", () => {
   expect(parseProbeArguments([])).toEqual({ mode: "probe" });
@@ -41,4 +42,57 @@ test("the path audit names shared and other-plugin changes precisely", () => {
     expect(unexpectedExtensionPath(["plugins/formats/demo/plugin.json", fixture, path], "demo", [fixture]))
       .toBe(path);
   }
+});
+
+const priorLock = `
+version = 4
+[[package]]
+name = "prisena-default-worker"
+version = "0.1.0"
+dependencies = ["existing"]
+[[package]]
+name = "existing"
+version = "0.1.0"
+dependencies = ["shared"]
+[[package]]
+name = "shared"
+version = "1.0.0"
+`;
+
+const extendedLock = `
+version = 4
+[[package]]
+name = "prisena-default-worker"
+version = "0.1.0"
+dependencies = ["existing", "prisena-plugin-demo"]
+[[package]]
+name = "existing"
+version = "0.1.0"
+dependencies = ["shared 1.0.0"]
+[[package]]
+name = "prisena-plugin-demo"
+version = "0.1.0"
+dependencies = ["shared 2.0.0"]
+[[package]]
+name = "shared"
+version = "1.0.0"
+[[package]]
+name = "shared"
+version = "2.0.0"
+`;
+
+test("lockfile audit allows Cargo to qualify an existing edge when the addition uses another version", () => {
+  expect(() => verifyExtensionLockfile(priorLock, extendedLock, "prisena-plugin-demo")).not.toThrow();
+});
+
+test("lockfile audit rejects existing graph edits and unrelated additions", () => {
+  expect(() => verifyExtensionLockfile(
+    priorLock, extendedLock.replace('"shared 1.0.0"', '"shared 2.0.0"'), "prisena-plugin-demo",
+  )).toThrow("Existing locked package or dependencies changed: existing");
+  expect(() => verifyExtensionLockfile(
+    priorLock, extendedLock + '\n[[package]]\nname = "unrelated"\nversion = "1.0.0"\n', "prisena-plugin-demo",
+  )).toThrow("Unrelated locked package added");
+  expect(() => verifyExtensionLockfile(
+    priorLock, extendedLock.replace("version = 4", "version = 5"), "prisena-plugin-demo",
+  )).toThrow("Lockfile metadata changed");
 });

@@ -336,7 +336,9 @@ plugin directory, scaffold sample, resolved lockfile update and outputs
 owned by `format-plugins:write`. The audit compares the generated output
 both with the plugin and with the comparison base. Shared SDK, runtime,
 contract and other handwritten changes select the full matrix. A clean
-addition uses its four standalone selections and one with Parquet.
+local addition uses its four standalone selections and one with Parquet.
+A new Range Channel declaration uses the full gate and its remote feature
+selection.
 
 Use `test-support` on Worker library test and Clippy commands alongside
 the selected `plugin-<id>` features. It forwards fixture support only to
@@ -361,15 +363,17 @@ tests, source and cohort checks, and native workflow verification.
 
 Run `bun run extension-probe:check` when changing scaffolding or the
 registration or selection gates for a new format. It uses committed
-`HEAD` in a temporary worktree with a private Git comparison ref and
-its own `CARGO_TARGET_DIR`. It creates a sample plugin, checks generated
+`HEAD` in a temporary worktree with a private Git comparison ref, Cargo
+target and build directory. It creates a sample plugin, checks generated
 files, runs its five Worker selections and opens the fixture through the
 confined CLI. It prints the allowed changed paths and elapsed time.
 Cleanup removes the temporary repository, worktree and Cargo output.
 
 Use `./verify-local.sh --slow` to include the probe in local verification.
 For a new plugin in your existing checkout, the read-only audit names the
-first shared handwritten path or stale generated output.
+first shared handwritten path or stale generated output. It checks
+shared file modes and staged versions and follows the added packages in
+`Cargo.lock` from the new native crate.
 
 ```sh
 bun run extension-probe:check --audit origin/main demo

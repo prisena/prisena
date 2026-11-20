@@ -47,7 +47,9 @@ if [[ -n "$requested_plugin" ]]; then
   if ! baseline="$(git merge-base HEAD refs/remotes/origin/main 2>/dev/null)"; then
     printf '%s\n' 'Cannot determine the merge base with origin/main.' >&2
   elif ! git cat-file -e "$baseline:plugins/formats/$requested_plugin" 2>/dev/null; then
-    if bun run scripts/extension-probe.ts --audit "$baseline" "$requested_plugin" >/dev/null; then
+    if jq -e --arg id "$requested_plugin" 'any(.[]; .id == $id and (.sources | index("remoteRange") != null))' <<<"$declarations_json" >/dev/null; then
+      printf '%s\n' 'A new Range Channel declaration requires the remote feature selection.' >&2
+    elif bun run scripts/extension-probe.ts --audit "$baseline" "$requested_plugin" >/dev/null; then
       scoped_plugin="$requested_plugin"
       new_plugin="$requested_plugin"
     fi
