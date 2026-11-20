@@ -2449,6 +2449,9 @@ generated Host test registry dispatches the compiled plugin's recorder.
 CSV, Avro, ORC and Parquet use this entry and the shared
 `record_document_payloads` helper. Parquet's failed Open mode claims the
 whole recording invocation when `PRISENA_RECORD_FAILED_OPEN_ONLY=1`.
+The recorded partial Query event names the same Worker Job as its result
+envelope. The recorder uses the Host handle for the live result transfer
+and acknowledgement. Browser Mock assigns its own replay Run identity.
 
 ```sh
 cargo test --locked -p prisena-default-worker --lib --no-default-features \

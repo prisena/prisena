@@ -72,7 +72,7 @@ next branch from updated `main`.
 | E1 | [#1054](https://github.com/prisena/prisena/issues/1054) Isolate selected builds and unify engine features | P0 | — | [Verified on macOS arm64](#e1-build-isolation-verification) |
 | E2a | [#1055](https://github.com/prisena/prisena/issues/1055) Generate or derive per-format registration | P1 | E1 | [Native Cargo registration](#e2a-native-cargo-registration) and [derived build selections](#e2a-derived-build-selections) verified |
 | E4 | [#1056](https://github.com/prisena/prisena/issues/1056) Add common conformance by operation class | P1 | E1 | [Request data and preflight](#e4-conformance-request-data), [standalone-file revisions](#e4-standalone-file-revisions), [Open and file cancellation](#e4-open-and-standalone-liveread-cancellation), [directory cancellation and Session ownership](#e4-directory-cancellation-and-session-ownership), [held member revisions and row windows](#e4-held-member-revisions-and-row-windows), [seeded file fixtures and cold matrix timings](#e4-seeded-file-fixtures), and [named exceptions](#e4-named-conformance-exceptions) verified |
-| E2b | [#1057](https://github.com/prisena/prisena/issues/1057) Move Browser Mock recording to plugins and provide a default recorder | P1 | E2a, E4 | [Generated registration and CSV recording](#e2b-csv-recording-registration), [Avro recording](#e2b-avro-recording) and [ORC recording](#e2b-orc-recording) verified. The six remaining plugin migrations and Driver-based recorder are pending |
+| E2b | [#1057](https://github.com/prisena/prisena/issues/1057) Move Browser Mock recording to plugins and provide a default recorder | P1 | E2a, E4 | [Generated registration and CSV recording](#e2b-csv-recording-registration), [Avro recording](#e2b-avro-recording), [ORC recording](#e2b-orc-recording) and [Parquet recording](#e2b-parquet-recording) verified. The five remaining plugin migrations and Driver-based recorder are pending |
 | E3a | [#1058](https://github.com/prisena/prisena/issues/1058) Establish the SDK single-file defaults with CSV | P1 | E1 | Pending |
 | E3b | [#1059](https://github.com/prisena/prisena/issues/1059) Adopt defaults in Avro and ORC, and applicable parts in Parquet and DuckDB | P1 | E3a | Pending |
 | E2c | [#1060](https://github.com/prisena/prisena/issues/1060) Add `bun run plugin:new` | P1 | E2a, E2b, E3a | Pending |
@@ -502,6 +502,46 @@ At `549afe31f`, all 39 Worker test and strict Clippy selections passed,
 with 6,023 test passes across 72 processes. All 2,539 Bun tests passed
 with the fresh ORC results in place. The frontend build passed the
 recording exclusion check.
+
+## E2b Parquet recording
+
+Parquet's Host tests own the ordinary recorder, Quick Look requests,
+Query outcomes and paired-Worker failed Open. The generated recorder
+entry selects Parquet's failed-Open-only workflow ahead of other recorders.
+[PR #1121](https://github.com/prisena/prisena/pull/1121)
+
+The original recorder minted a new opaque Host Job ID for each partial
+Query event. The recorder now writes the actual Worker Job ID from the
+result envelope. The Workbench still fetches and acknowledges the result
+using the issued Host handle. The comparison applied this identity fix
+to the `616539626` control and recorded it before moving the dispatch.
+Both the control and `11ecb3092` recorded 59 projections and 27 Rows
+windows under the same selection.
+
+```sh
+cargo test --locked -p prisena-default-worker --lib --no-default-features \
+  --features plugin-parquet,query,test-support record_browser_mock_payloads -- --ignored
+```
+
+Ninety-five of 100 files matched byte for byte, including all Results,
+the metrics-off run, and the partial Query terminal event.
+
+| Recording | Observed differences |
+| --- | --- |
+| Collected Query | Executed plan timings, elapsed observations and summaries. Plan text size moved from 52,255 to 52,263. The evidence and its envelope count moved from 360,638 to 360,666 |
+| Partial Query | Executed plan timings, elapsed observations and summaries. Plan text size moved from 48,635 to 48,641. The evidence and its envelope count moved from 334,901 to 334,926 |
+| Not-kept Query | Executed plan timing text and its truncation point. Its original byte count moved from 5,049,097 to 5,049,306 and is echoed in the truncation warning. Both captures kept 1,048,576 plan bytes. Their captured prefixes agree after normalizing timing text |
+
+The paired Parquet development Worker exercised failed Open with CSV
+compiled in the same test binary. Both recording flags selected only
+`open-failed.json` on each dispatch. The two events agreed except for their
+actual Host Job and Worker entry and epoch identities. Captured-Copy-only
+returned the established refusal before writing an artifact.
+
+At `11ecb3092`, all 39 Worker test and strict Clippy selections passed,
+with 6,023 test passes across 72 processes. All 2,539 Bun tests passed, and
+61 wire, icon and Query replay tests passed against the fresh recordings.
+The frontend build passed the recording exclusion check.
 
 ## O2 Query Failure Origin verification
 
