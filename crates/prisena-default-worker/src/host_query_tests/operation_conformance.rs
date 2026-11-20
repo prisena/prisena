@@ -325,7 +325,7 @@ fn driver(plugin: &str) -> Driver {
 }
 
 fn check_coverage(driver: &Driver, declarations: &[OperationDeclarationV1]) {
-    check_exceptions(driver.exceptions);
+    check_exceptions(driver.open, driver.exceptions);
     let declared = declarations
         .iter()
         .filter(|operation| operation.class != OperationClassV1::Control)
@@ -381,14 +381,17 @@ fn check_coverage(driver: &Driver, declarations: &[OperationDeclarationV1]) {
     }
 }
 
-fn check_exceptions(exceptions: &[ConformanceException]) {
+fn check_exceptions(open: &str, exceptions: &[ConformanceException]) {
     let mut checks = BTreeSet::new();
     for &ConformanceException { check, reason } in exceptions {
         assert!(
             !reason.trim().is_empty(),
-            "{check:?} exception needs a reason"
+            "{open} {check:?} exception needs a reason"
         );
-        assert!(checks.insert(check), "duplicate {check:?} exception");
+        assert!(
+            checks.insert(check),
+            "{open} has a duplicate {check:?} exception"
+        );
     }
 }
 
@@ -975,27 +978,33 @@ fn named_exception_applies_to_one_shared_check() {
 }
 
 #[test]
-#[should_panic(expected = "SessionOwnership exception needs a reason")]
+#[should_panic(expected = "lifecycle.open SessionOwnership exception needs a reason")]
 fn a_conformance_exception_requires_an_explanation() {
-    check_exceptions(&[ConformanceException {
-        check: ConformanceCheck::SessionOwnership,
-        reason: " ",
-    }]);
+    check_exceptions(
+        "lifecycle.open",
+        &[ConformanceException {
+            check: ConformanceCheck::SessionOwnership,
+            reason: " ",
+        }],
+    );
 }
 
 #[test]
-#[should_panic(expected = "duplicate SessionOwnership exception")]
+#[should_panic(expected = "lifecycle.open has a duplicate SessionOwnership exception")]
 fn a_conformance_check_has_one_exception_reason() {
-    check_exceptions(&[
-        ConformanceException {
-            check: ConformanceCheck::SessionOwnership,
-            reason: "First reason.",
-        },
-        ConformanceException {
-            check: ConformanceCheck::SessionOwnership,
-            reason: "Second reason.",
-        },
-    ]);
+    check_exceptions(
+        "lifecycle.open",
+        &[
+            ConformanceException {
+                check: ConformanceCheck::SessionOwnership,
+                reason: "First reason.",
+            },
+            ConformanceException {
+                check: ConformanceCheck::SessionOwnership,
+                reason: "Second reason.",
+            },
+        ],
+    );
 }
 
 #[test]
