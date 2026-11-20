@@ -1,8 +1,9 @@
 # Building Prisena
 
-> [ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md) defines the
-> local filesystem scope of `main`. Sections describing remote sources, stages,
-> build selections or acceptance are historical records of the paused branch.
+> The default product reads local filesystem sources. The opt-in remote
+> development selection enables SIMPLE HDFS. Earlier controlled HDFS, S3,
+> SFTP and FTPS stages belong to the paused implementation.
+> [Build selection](#selection)
 
 Prisena is one engine-free Host (`prisena-core` plus the Tauri package
 `prisena`) and one Format Worker binary, `prisena-default-worker`, that
@@ -21,6 +22,10 @@ Arrow/Parquet 60 is a separate, incompatible engine migration. See
 [ADR-0209](decisions/0209-adopt-inventoried-delta-provider-for-local-nodv-rows.md).
 
 ### HDFS pure Rust client route — staged implementation
+
+These checkpoints describe the paused controlled-cluster implementation.
+Current SIMPLE HDFS uses the Host's Storage Access Layer.
+[Native HDFS reading](HDFS_REMOTE_READING.md)
 
 The staged service-only Reader capsule adds Core→Auth and Auth→FormatContract/
 zeroize edges while preserving all 834 locked package identities/checksums.
@@ -686,13 +691,13 @@ without Query.
 
 The optional boolean `remoteSources` defaults to false. Setting it to true
 enables the Connections Activity and derives the Host's `remote-sources`
-feature for HDFS settings, Check and browsing commands. It also selects the
+feature for HDFS settings, Check, browsing and Open. It also selects the
 Worker's `remote-sources` feature. A selected Parquet plugin then
 admits Range Channel operations. The loopback development configuration sets
 it. The default product configuration omits it. A catalog with range
 authority runs with Developer Detail, Unclassified Detail, panic messages
 and Development Notes disabled across its Worker.
-[Plugin source admission](PLUGINS.md#remote-range-sources-planned)
+[Plugin source admission](PLUGINS.md#remote-range-sources)
 
 Start the loopback selection with
 `PRISENA_BUILD_CONFIG=build-configs/loopback-development.json bun run dev`.
@@ -706,7 +711,7 @@ Connections to [check or browse a SIMPLE HDFS Mount](HDFS_CONNECTIONS.md#check-a
 | `default.json` | `parquet` with Query and Generate: the shipping product |
 | `all-formats-development.json` | Generated native development default. It includes all declarations and their Query and Generate capabilities in Open order. |
 | `parquet-development.json` | The default selection plus `testControls` |
-| `loopback-development.json` | Parquet, Query, Generate, test controls, SIMPLE HDFS Checks and browsing, and the loopback File command |
+| `loopback-development.json` | Parquet, Query, Generate, test controls, the loopback File command and SIMPLE HDFS Checks, browsing and single-file Parquet reading |
 | `parquet-preview-no-query-development.json` | `parquet` without Query or Generate, plus `testControls` (Query compiled out, so the controls are too) |
 | `csv-development.json` | `parquet` and the `csv` document plugin, Query, Parquet Generate and `testControls` |
 | `orc-development.json` | `parquet` and the read-only `orc` plugin, Query, Parquet Generate and `testControls` |
@@ -936,7 +941,7 @@ Build Identity alone does not authorize Developer Detail.
 The paired `prisena-worker-protocol-v4` carries remote-range readiness and
 a per-Job descriptor supply. The range codec and protobuf are both Build
 Identity inputs. Rebuild the Host and Worker together for this protocol
-change. [Range Channel](PLUGINS.md#remote-range-sources-planned)
+change. [Range Channel](PLUGINS.md#remote-range-sources)
 
 The paused remote branch has a separate historical Reader quote closure.
 [HDFS Reader build record](HDFS_READER.md#plugin-and-build-guide-branch-checkpoints)

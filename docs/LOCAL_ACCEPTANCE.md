@@ -1,9 +1,8 @@
 # Local Acceptance
 
-> [ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md) defines the
-> local filesystem scope of the product. The loopback section records the
-> current development route. Earlier remote protocol sections retain their
-> original evidence and build selections.
+> The default product uses the macOS filesystem. The stock SIMPLE run-sheet
+> below uses the opt-in remote development selection. Earlier remote protocol
+> sections retain their original evidence and build selections.
 
 > **WP-L implementation, 2026-11-05:** Local/S3 now use Storage Browser
 > exclusively. Legacy-mode instructions and comparisons below describe their
@@ -31,6 +30,112 @@ explicit `build-configs/csv-development.json` selection. The current
 contracts are the [plugin guide](PLUGINS.md) (composition, frontend
 availability, native authority/lifetime and startup) and the
 [credential vault](CREDENTIAL_VAULT.md).
+
+## Stock SIMPLE HDFS native acceptance
+
+The repository owner runs this first paired macOS acceptance with the stock
+Hadoop 3.5.0 SIMPLE fixture on Apple Silicon. Run the commands from the
+repository root with Docker Desktop running, the pinned image available and
+the native development prerequisites installed.
+[Fixture image and provenance](../spikes/hdfs-app-acceptance/README.md#pinned-runtime) ·
+[Native build prerequisites](BUILD.md)
+
+### Prepare the fixture and paired app
+
+```sh
+git rev-parse HEAD
+sw_vers
+docker version --format '{{.Server.Version}}'
+python3 -I -B spikes/hdfs-app-acceptance/acceptance.py up --profile simple
+python3 -I -B spikes/hdfs-app-acceptance/acceptance.py verify
+```
+
+Verify reports `simple` authentication, Hadoop 3.5.0 and the Parquet oracle
+digest. It also reports the NameNode and DataNode ports. The defaults are
+`127.0.0.1:18020` and `127.0.0.1:19866`, respectively.
+
+Start the native app in another terminal. The unique identifier gives the
+run its own Application Support settings and Workbench state. Keep the
+printed identifier for cleanup.
+
+```sh
+acceptance_id="app.prisena.hdfs-simple-$(uuidgen | tr '[:upper:]' '[:lower:]')"
+printf '%s\n' "$acceptance_id"
+PRISENA_BUILD_CONFIG=build-configs/loopback-development.json \
+  ./run-dev.sh --config "{\"identifier\":\"$acceptance_id\"}"
+```
+
+### Check, browse and compare
+
+1. In **Connections**, add an HDFS Connection with SIMPLE user `reader`,
+   the verified NameNode host and port, **Follow cluster** and DataNode
+   address mode **IP address**. Use **Check Connection**. Expect SIMPLE,
+   **No protection**, **Unencrypted link** and **Unobserved** for the
+   DataNode.
+2. Add the literal mounted path `/browse`. **Check Path** should confirm
+   directory access. Use **Open in This Window**, then **Connect**. Expand
+   `dir-01`, its `nested` child and `mixed`. Refresh the Root and expand
+   `denied` to see a permission refusal.
+3. Open `dir-01/nested/events.parquet`. The Open shows 6,000 rows in 12 Row
+   Groups and an `hdfs://` source with the observed SIMPLE authentication
+   and unprotected NameNode and DataNode links. Use **Open As → Parquet
+   file** on `dir-01/nested/extensionless` and compare the Open results.
+4. Use **Read into Preview** on the remote file. The first 50 rows begin at
+   trip ID 10,000,000. Open a Page's detail on request and view its stored
+   Bytes. Open `test-data/prisena-demo.parquet` with the native file picker
+   and compare the Preview and the same Page's detail and stored bytes.
+5. Run this read-only SQL in each file's Query page.
+
+   ```sql
+   SELECT count(*) AS row_count, min(trip_id) AS min_trip_id,
+          max(trip_id) AS max_trip_id, sum(trip_id) AS trip_id_sum
+   FROM data;
+   ```
+
+   Both runs should return 6,000, 10,000,000, 10,005,999 and 60,017,997,000.
+
+### Check source changes and cancellation
+
+1. Open `/browse/mutable.parquet`, read a Page's stored bytes and leave that
+   Session open. In the fixture terminal, replace the HDFS file with the
+   same Parquet bytes.
+
+   ```sh
+   python3 -I -B spikes/hdfs-app-acceptance/acceptance.py mutate rewrite
+   ```
+
+   Run a new Query in the old Session and expect a source-change refusal.
+   The already-read Page bytes stay available. Use **Open Latest** and
+   verify that a new Session and HDFS Revision open and the aggregate
+   succeeds again.
+2. On the latest Session, run `/* prisena-test:hold */ SELECT trip_id FROM data`.
+   Use **Cancel query** while the Run is active. Expect a canceled Run without
+   Results, then repeat the aggregate to verify that a fresh Job can read the
+   file. The automated stock suite measures socket closure during a held block
+   read.
+   [Automated stock checks](#automated-stock-simple-hdfs-fixture)
+
+### Clean up and record the result
+
+Remove the test Connection in the isolated profile, quit the app and stop
+the dev launcher. The temporary settings folder is under
+`~/Library/Application Support/` with the identifier printed at startup.
+Remove that run's folder if keeping it is unnecessary. Stop the fixture even
+if an earlier step failed.
+
+```sh
+python3 -I -B spikes/hdfs-app-acceptance/acceptance.py down
+docker container ls --all --filter label=prisena.hdfs.acceptance=simple
+docker volume ls --filter label=prisena.hdfs.acceptance=simple
+```
+
+Expect container exit 0 and empty fixture inventories. The owner records the
+tested Git commit, build selection and results for Checks, Browse, Parquet
+parity, rewrite/reopen, cancellation and cleanup in the issue. Report any
+failed or skipped step. The gate requires the paired native app. Later
+commits trigger a repeat of this gate only when they change a protocol client
+or the Range Channel.
+[Owner acceptance issue](https://github.com/prisena/prisena/issues/1091)
 
 ## Connections and HDFS V2 settings
 
@@ -151,10 +256,8 @@ Fixture startup and oracle verification passed. Each of the three ignored
 Rust cases passed. The container exited with status 0 and the final Docker
 queries found no `simple` fixture containers or volumes.
 
-The controller also supports `up --profile simple`, `verify`, `mutate` and
-`down` for native smoke. The fixture guide gives the exact image, endpoints
-and commands. Paired native App qualification is tracked separately in
-[#1091](https://github.com/prisena/prisena/issues/1091).
+The paired native App uses the same fixture and a separate owner run.
+[Native run-sheet](#stock-simple-hdfs-native-acceptance) ·
 [Stock fixture guide](../spikes/hdfs-app-acceptance/README.md)
 
 ## Loopback native development smoke
@@ -179,7 +282,7 @@ PRISENA_BUILD_CONFIG=build-configs/loopback-development.json bun run dev
    or a Query and check the source-change refusal. A previously delivered
    view remains evidence of the original Revision.
 5. The default selection's File menu offers its local commands. The
-   [Worker sandbox profile](PLUGINS.md#remote-range-sources-planned) has no
+   [Worker sandbox profile](PLUGINS.md#remote-range-sources) has no
    network rule in either selection.
 
 The 2026-11-20 run used an isolated real WKWebView from the native

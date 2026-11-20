@@ -44,7 +44,7 @@
 **1**、enctype **20**、密钥长度 **32 B**、acceptor subkey **false**、
 auth-conf **true**、AP-REP verified **true**。重启后再次记录的保护字段相同。
 无 acceptor subkey 是合法的实际观察，不能改写为 true；其机制边界见
-[HDFS Connections](../HDFS_CONNECTIONS.md#mount-configuration-and-opt-in-connection-check-implemented-discovery-pending)。
+[HDFS Connections](https://github.com/prisena/prisena/blob/4b1d1a6a83dc261de9bb3ba12e7dfae8b081e07b/docs/HDFS_CONNECTIONS.md#mount-configuration-checks-and-opt-in-manual-browsing)。
 
 | 步骤 | UI 观察（Asia/Shanghai，2026-11-02） | Revision / 结果 |
 | --- | --- | --- |

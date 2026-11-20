@@ -12,6 +12,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Document the stock SIMPLE paired macOS run-sheet, the live HDFS security
+  boundary and the opt-in Parquet scope. Archive the earlier controlled
+  DataNode, Reader, accounting and implementation records.
+
 - Add a digest-pinned stock Hadoop SIMPLE fixture for automated browsing,
   cross-block reads, Parquet parity and source-change checks.
 

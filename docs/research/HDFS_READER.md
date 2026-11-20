@@ -1,0 +1,319 @@
+# HDFS Reader role and private handoff
+
+> **Superseded direction, 2026-11-19.** [ADR-0298](../decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md) replaces the per-Job Reader role with a Storage Access Layer in the Host and a per-Job Range Channel. This guide is history; see the [restart plan](remote-storage-restart-plan-20261119.md).
+
+> Historical record of `remote-storage-development`. [ADR-0293](../decisions/0293-maintain-local-filesystem-on-main.md) sets the current source scope.
+
+
+NN application responses use [ADR-0250](../decisions/0250-bound-namenode-application-receive-records.md)'s fixed 1 MiB receive profile, advertised before use and prepaid from the original account. DN and handshake/send bounds and all total budgets remain unchanged; the [NN source record](hdfs-nn-application-receive-profile-20261102.md) separates component evidence from paired native qualification.
+
+The Parquet leaf now preserves its reader-owned Bytes for one complete range of
+at most8 MiB, with exact-length validation, instead of copying into a new
+BytesMut. This retains that original owner through clone/slice aliases. Larger
+logical ranges retain the old independent allocation/copying coalescer and still
+need a genuine paid handoff before HDFS use. This narrow change grants neither
+native range authority nor payment for Bytes/Arrow control deallocation. Its
+[verification record](parquet-single-range-owner-verification-20261029.md)
+separates leaf behavior from unfinished application source integration.
+
+**Selected contract with internal startup/range foundations; application composition and native acceptance remain unfinished.** [ADR-0228](../decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) selects this recommendation under standing owner delegation, not a separate literal human process-design answer. Current application remote reads remain S3. [HDFS remote reading](https://github.com/prisena/prisena/blob/4b1d1a6a83dc261de9bb3ba12e7dfae8b081e07b/docs/HDFS_REMOTE_READING.md), [HDFS Connections](https://github.com/prisena/prisena/blob/4b1d1a6a83dc261de9bb3ba12e7dfae8b081e07b/docs/HDFS_CONNECTIONS.md) and [the implementation plan](HDFS_IMPLEMENTATION_PLAN.md) own source/I/O, configuration/activation and execution status. Component profiles, borrowed wire preflight and the historical finite helper are not actual Reader-role or application evidence.
+
+## Implemented internal foundation
+
+The source-only [`prisena-hdfs-dn`](https://github.com/prisena/prisena/blob/4b1d1a6a83dc261de9bb3ba12e7dfae8b081e07b/crates/prisena-hdfs-dn/README.md)
+transport (HD-11) now implements one mapped GSS-port READ_BLOCK attempt with
+the NN's shared RFC 4752 mechanism, bounded packets, CRC32/CRC32C, ACK and EOF,
+and caller-owned original `Funding`/`Control`. Its deterministic memory-peer
+tests cover the DN subset of T-N5/B-HD32; B-HD31 is an ignored HD-8 `read`
+fixture test for the coordinator. It has no Host dependency or application
+caller and does not implement Reader production, NN fences, C2 funding or
+native acceptance. Its exact scope and fixture commands are in the leaf guide.
+
+HD-12 extends the same-binary `--hdfs-reader` startup after confinement and
+Hello with a private Start command. The Reader first sends a fixed 568-byte
+LayoutProfile on the Host control lane, measured from its actual selected Rust
+types. The Host recomputes the final reserve using the same NN/observation
+source and checks it inside the original predebit; it cannot add funding from
+the reported numbers. The Grant echoes the exact profile digest, which the
+Reader independently recomputes before reading any source/credential body. The separate Host lane supplies a fixed
+724-byte grant, the complete non-secret source witness and the existing service
+capsule. Their combined frame bound is 16 MiB. The grant repeats the original
+correlation, one-use nonce, absolute validity and explicit Host predebit, with
+disjoint matching NN-RPC/DN-segment and legacy NN payload/final shares.
+Legacy NN connections, calls, stream and logical assignments come from the
+original Host burned-assignment remainder; KDC stays Host-only, and DN never
+borrows the legacy KDC/NN connection domain. Unused subassignments remain burned.
+Bootstrap ceilings alone cannot construct
+the opaque runtime partition. Start/Profile/Grant fixed-frame ownership comes from the original Host startup
+control payment, before the imported partition exists. The actual original Host
+debit, sender, complete startup quote and receipt/reap caller remain HD-13; no application entry invokes this
+producer yet. [ADR-0249](../decisions/0249-bind-reader-service-only-source-and-predebited-private-supply.md)
+owns the private protocol and distinct service-only configuration boundary.
+
+The Reader partition supplies the actual `ReaderFunding` used by `SupplySlot`.
+The independent source frame preserves each service's allowed name type as
+well as its canonical identity; capsule text cannot replace that expectation.
+Every post-Start receive checks Host cancellation/EOF, including partial secret
+frames. Every service and ticket is preflighted before any import, and every attempted
+supply burns its nonce. The Reader configuration has no KDC field and only
+frozen numeric NN/DN connect tuples. The Host configuration still requires its
+original nonempty KDC set. This does not authorize a fresh Reader-local global
+budget or any Host refund before actual reap.
+
+The source-qualified final reservation is a protected future capacity, while the
+partition's live counters describe actual owners. Persistent owners plus that
+complete floor must always fit the original predebit. Only NN controller and
+private transport temporary payments can use the mutually exclusive phase
+capacity; persistent source/services/frames/results and ordinary NN Control or
+LogicalResponse cannot. Final control starts only after payload is closed and
+all NN temporary payments, including escaped children, have retired. Accounting
+faults or remaining temporary debt prohibit ReaderDone/Done even with zero
+socket counts. Actual phase payments never exceed the grant, and their Drop does
+not refund burned transport assignments or the Host escrow. See the
+[accounting rule](HDFS_ACCOUNTING.md) and
+[composition regression](hdfs-reader-phase-capacity-verification-20261102.md).
+
+Private source mappings pay their complete mapped backing in both live and
+IPC-live dimensions and remain paid across ranges. `SecretFrame::allocate`
+reserves one combined original live/Kerberos/IPC payment before backing
+allocation, then retains it through actual wipe/free. The frame's live backing
+is charged once; its IPC dimension is not a separate balance or local estimate.
+Source+capsule and source+range overlap therefore compete within the same
+original `Budget.ipc_live_bytes`. The cumulative `Grant.ipc_stream_bytes` is
+explicitly the range-lane plus terminal-Host-report share; it does not replace
+original Host startup/private-delivery accounting or fund their live frames.
+
+The producer compares `getLocatedFileInfo(true)` to the complete original
+witness before any DN body. It captures access only once, splits each requested
+range into block segments and uses the actual DN checksum/protected transport.
+Segments run sequentially, within the existing two-active maximum, each with at
+most three attempts and one 15-second retry window. Only connection/IO/EOF
+failures can retry, after actual old transport retirement. Private mapped
+quarantine is delivered only after the post-range full witness check. Finish
+closes payload before the independent final NN fence; all actual transport,
+observation and imported-credential owners retire before terminal reporting. A separate fixed 704-byte report goes only to the
+Host control lane, including failures before any range request. Its 25 named
+counters keep the legacy and matching domains distinct; it has no unified
+physical-attempt number and no refund or publication authority. Range ReaderDone
+still means AwaitHostCompletion. Payload delivery preserves 1,640 bytes for
+Finish input, range terminal output and the Host report; failed/canceled
+producers exit unsuccessfully. The Reader
+main thread owns and drives the complete current-thread runtime; bounded
+synchronous observation passes run there, with no detached producer or unjoined
+blocking task. There is no parallel prefetch or performance qualification.
+
+Source/storage tests and native acceptance remain separate. HD-12's checks are
+recorded in its source verification record when executed; the actual Host
+cross-process ledger, fixed-FD/native confinement workflow and receipt are still
+pending HD-13. ReaderDone itself never permits Session/result publication.
+
+The source-neutral `reader_range` codec, runtime `source_range` client and SDK
+`range_channel` bridge add exact, single-in-flight range transport. The fixed
+header is 468 bytes, the data body at most 8 MiB, the control cap 64 KiB, and each
+range keeps its original authority/deadline. Complete validation and the post-seal
+fence precede returned bytes. ReaderDone yields only AwaitHostCompletion; it
+cannot issue a Host completion receipt or publish a result.
+
+The separate native `reader_grant` frame is exactly 492 bytes and carries the
+complete original startup correlation, source length, absolute deadlines,
+unreset range/IPC limits and a one-use descriptor ticket, below the 1024-byte
+pending-descriptor bound. The known generated Job-control supply also fits
+1024 bytes; re-encoded size does not count discarded protobuf unknown fields,
+and the raw outer gRPC envelope retains its separate 64 KiB limit. Strict raw
+supply-envelope qualification remains a gate. The Worker authenticates the private control request, claims the SCM_RIGHTS right
+before ordering/ownership/admission refusal, and checks an actual connected
+AF_UNIX/SOCK_STREAM. It independently compares the actual runtime Job ID,
+Worker epoch and retained Source Reference, and burns the original Job's one
+supply attempt on refusal too. Duplicate/stale/wrong-kind deliveries close;
+ending the Job channel closes unread/pending rights with the existing epoch.
+
+A move-only pending descriptor can become a `DescriptorLease` only after an
+independent complete original `FrozenSource` match and the actual native
+`RangeAuthority` check. `Client::attach` takes only that lease; it accepts no raw
+FD or local-file source grant. Attachment failures close the physical FD before
+retiring the lease's real authority/payment owner. No Reader FD is installed in
+a retained Session/source grant or replaces its immutable original witness.
+The current Job runtime deliberately rejects every Reader supply: the genuine
+HDFS retained-source/readiness/witness and cross-role payment gate does not yet
+exist. This transport implementation activates no source or renderer action.
+
+These are concrete internal implementations with mandatory caller ownership
+adapters. HD-12 supplies the Reader producer and private import consumption;
+genuine native source preparation/admission, the original Host cross-role
+funding/sender, last-Bytes/Arrow payment and registered async Parquet source
+remain separate. Pending
+physical rights require real original payment before delivery; the typed wire
+and transport checks do not create it. Startup still needs
+its complete source-bound resource quote, original singleton adapter and actual
+native FD/profile/Hello/Stop/reap workflow. No arbitrary partial quote admits a
+process. [The verification record](hdfs-reader-foundation-verification-20261029.md)
+separates compilation from those remaining gates. The contract below remains the
+required complete behavior, rather than a claim that it is all active.
+
+The [original reading-account increment](hdfs-reading-original-escrow-verification-20261029.md) adds the selected
+class deadline and five-domain live prepayment to the same original Host ledger.
+Remote commitment retains actual debits without a refund entry. That live-escrow entry assigns no
+transport shares and constructs no imported partition/source authority; runtime
+source installation remains refused.
+
+The internal SDK `range_storage` now supplies exact Vec-backed storage and a
+private Bytes-anchor registry using the actual original Task W/P. Its named
+channel keeps body-read/validation/seal/post-fence together; concrete mutable
+quarantines do not escape. It requires an opaque authenticated Host Format
+partition whose constructor remains absent, so no cross-process Host loan or
+application source is installed. Source drain, value/Arrow lifetime and actual
+Job zero stay separate; [the source record](hdfs-funded-range-storage-verification-20261029.md) owns limits and checks.
+
+The [matching transport increment](hdfs-reading-matching-transport-verification-20261029.md) now burns disjoint
+NN-RPC/DN-segment/final-control assignments inside the same original operation.
+Host preparation competes under the existing class cap. Actual KDC legacy units
+stay separate; no unified remaining allowance, native export or import is
+constructed. Current per-attempt Reader enforcement and source authority remain
+subsequent work.
+
+## Ownership and supported scope
+
+One Host-supervised HDFS Reader process uses a new explicit role of the same selected `prisena-default-worker` executable for one reading Job, exact source and Credential Generation. It imports only the admitted NN/DN service credentials and exact private access metadata, performs native `hdfs://` RPC/data transfer with the selected controlled pure Rust client/provider/server cohort, and owns the Job's initial/post-range/final NN observations, range quarantine, tasks/sockets/native owners and close/join. It assembles no Format Plugin, initializes no Query executor, owns no Session and serves no later Job. No warm pool, cross-Job socket/data/credential cache, silent restart or credential refresh is allowed.
+
+The Format Worker keeps existing catalog admission, four inherited lanes, Jobs, Sessions, Parquet parsing, bounded capture, Preview/Introspect, read-only SQL and result publication. It receives a bounded source-neutral range channel, length, sanitized provenance and exact source-completion correlation. It receives no HDFS ticket/session key, block token, TGT, keytab or default resolver. The channel's concrete adapter can implement `ParquetRandomAccess`; the format leaf still knows no endpoint, principal, Connection, credential or HDFS protocol. This adds no Format Plugin, second executable package, per-plugin target/artifact tree or Tauri/WebView capability.
+
+The original non-secret complete content witness remains retained by the native Session/source-authority owners independently of the ephemeral Reader, with its original funding and immutable identity. Reader exit never discards or retargets that baseline. A later Job compares against it before any DN read; fresh location/token material belongs only to the new exact Job and never becomes retained evidence or a replacement content witness.
+
+The Host stays engine-free. It owns explicit bounded KDC acquisition, Explorer/check/Activation/preparation observations and supervision, and reads no DN body. Under [ADR-0245](../decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md) its Activation and preparation observations take no block token (D-H12), so block tokens exist only in the Reader, and file-source storage such as `prisena-hdfs-mapped-storage` stays out of the Host graph (decision 17). Host preparation and Reader reads share the original operation's consumed counters/deadline through disjoint preassigned funding; handoff never resets, refunds or duplicates spending. The [Host acquisition task](https://github.com/prisena/prisena/issues/814) must qualify its externally driven bounded KDC protocol, MEMORY keytab/TGT ownership and all-outcome drain separately. Current async cancellation wrappers are not proof of stopped native work.
+
+Preserve ADR-0224/0225/0226/0227: native keytab/vault plus explicit principal, fixed original Binding/Revision and non-refreshing Generation, exact standard 20-only GSSAPI/auth-conf and controlled DN, ordinary closed replicated file observed-witness validation and explicit Connection/mount authority. Every successful range passes its post-range fence; it remains provisional until final operation success. This is not an atomic read/snapshot/content-digest guarantee or detection of every intermediate mutation. No WebHDFS, proxy, full-file staging, Host payload reader or unrestricted DataFusion HDFS store is admitted.
+
+## Bootstrap, confinement and loading
+
+The Host alone selects the known Worker executable and trusted native loading configuration. Start a Reader role before any format adapter/Query assembly, with empty environment, cwd `/`, `/dev/null` standard streams, an isolated process group and only enumerated private control/range/diagnostic FDs. Diagnostics are optional, sanitized and supply no authority. Validate FD kind, uniqueness, close-on-exec and absence of unexpected inherited rights. Neither argv nor environment contains a source secret or caller-selected library path.
+
+The Reader may read one strictly parsed, bounded **non-secret bootstrap** before confinement because its numeric endpoint set is per Job. It contains the expected role/protocol/build correlation, fresh launch nonce, Reader epoch, original Format Job/Worker epoch/readiness, Connection Revision/Binding/source/Generation correlation, fixed deadline/budget descriptors and canonical numeric NN/DN TCP tuples. It contains no keytab, TGT, service ticket/key or block token. Parse it without GSS/default identity acquisition, ambient profile/cache lookup, hostname resolution or a caller file path. This narrow ordering applies only to the new Reader; the ordinary Format Worker still confines before its existing startup request.
+
+Render a deny-by-default Seatbelt profile from validated numeric endpoint/port values, with no free-form profile text. Allow at most the exact frozen NN/DN TCP tuples plus the separately qualified base runtime/library needs. Grant no `system-network`/broad IP, mDNSResponder, hosts-file resolution, DNS, UDP, KDC endpoint, authentication-file, sandbox-extension or scratch access. The Reader opens no auth file and spawns no child. Confinement-entry or endpoint-rule failure exits before secret supply. Host-only bounded resolution freezes numeric addresses and exact independent service principals; no `_HOST`, reverse lookup, redirect or NameNode-returned endpoint may expand the profile. A changed endpoint set needs another explicit operation/Generation, never mutation of this Reader's authority.
+
+After actual confinement emit a role-specific Hello containing the same contract `BUILD_ID`, protocol/version, explicit Reader role, fresh launch nonce, Reader epoch and digest of the frozen bootstrap. Host verifies that exact Hello and the still-live original Format Job epoch/readiness/source/Binding/Generation, then rechecks cancellation/revocation/validity before supplying secrets over a separate private native exchange. Reader import repeats those checks and validates every client/service/endpoint/validity member. Missing services, lower protection, stale supply or malformed fields fail closed. No pre-confinement credentials or automatic retry using fresh material is permitted.
+
+Native libraries come only from the known selected build/bundle cohort, never a renderer/request profile, environment search or supplied path. Qualify the exact Rust client/provider sources, features, platform runtime images/dependencies, every create/use/release path and bounded allocation. Standard system runtime loading is not permission for ambient Kerberos configuration or credential acquisition. [ADR-0232](../decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md) selects pure Rust client/authentication; historical system Kerberos/MIT helper linkage supplies no current app client authority. The selected Rust and platform runtime cohort still requires qualification before activation. One Job per process does not admit its file-backed/process-global proof configuration. Contract `BUILD_ID` detects mixed contracts; it is not a library hash attestation, remote binary identity or replacement for signing/distribution gates. No per-plugin receipt machinery returns.
+
+The intended OS no-KDC/default-file/DNS guarantee applies to the **credential-holding Reader role** and requires real execution. The ordinary S3-capable Format Worker keeps its broad network permission but holds no HDFS service keys. This does not claim KDC denial for every app process, isolation of already delivered bytes from Format Worker egress, remote binary attestation or cryptographic Job/path restriction of a service credential.
+
+Under [ADR-0230](../decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md), the frozen DN connect tuples refer only to explicitly mapped GSS listeners. The NN-advertised ordinary transfer tuple is discovery data, not an additional Reader network grant. The actual port-specific confinement must also deny the ordinary endpoint, even on the same host/IP; no role switch or retry broadens that grant. Exact SPN authentication does not cryptographically bind a port or attest a server binary. This adds a qualification requirement, not implemented Reader or server enforcement.
+
+## Private transport and first ceilings
+
+These are independent versioned admission ceilings, **not implemented bounds or supported capacity measurements**. Smaller actual headroom, total account payment and source-guide bounds can refuse earlier. No promise that all maxima coexist; no truncation, uncharged error buffer or fixture-derived constructor allowance.
+
+| Surface | Selected ceiling and admission rule |
+| --- | --- |
+| Live Reader roles | At most four application-wide, at most one per reading Job. Reserve process/FD/task/native capacity before spawn. Queueing consumes the original operation deadline. |
+| One HDFS aggregate | Across Readers, Host preparation/discovery and all Format Worker HDFS aliases: 256 MiB live ownership, four NN channels, eight DN attempts, 32 queued operations, 64 owned tasks. Include Host's retained discovery data within its existing 32 MiB sublimit. Do not multiply allowances by process count; also enforce source-guide per-Job/process controllers and smaller actual headroom. |
+| Per reading Job | Preserve at most 128 MiB HDFS live ownership, one NN channel, two active DN attempts, eight queued operations, 16 tasks and the 16 MiB selected Kerberos-owner sublimit; all are included in the aggregate. Preserve the source guide's pending-descriptor 1024-byte bound and all field, block/vector, packet/record, retry/call/byte/deadline limits. |
+| Non-secret bootstrap | Complete framed message at most 64 KiB; at most 65 canonical numeric NN/DN TCP tuples, one NN plus at most 64 DN bindings. All contained identifiers/fields also satisfy existing contract and source-guide caps. Strictly reject unknown/duplicate critical fields, invalid counts, contradictory endpoint/service associations and overflow before owned collection/profile construction. No ticket/key/keytab/TGT/block token appears here. |
+| Private credential/source supply | Complete framed envelope at most 16 MiB, including framing, source authorization and credential material. Preflight field presence/collections/lengths/arithmetic before decode/allocation, then validate semantic correlation. At most 65 exact service credentials; each encoded service ticket at most 64 KiB, actual enctype 20 with exactly 32 key bytes, canonical client/service principal at most 1024 UTF-8 bytes. Require exact finite member completeness and admitted issuer/local validity. All source-guide observation/block-token/string/allocation limits apply independently. No TGT/keytab/default-cache locator or free profile/library path is admitted. Maxima need not fit together. |
+| Range lifecycle/control frame | Complete frame at most 64 KiB. Fixed version/kind plus full correlation and monotonic request/attempt sequence. Only admit exact offset/length reads under the original source, close/cancel and finite completion operations. No free URL, RPC, pathname, service, executable or spawn operation. |
+| Range data frame | Body at most 8 MiB plus at most 1 KiB header. Validate declared lengths, exact expected range/coverage, source/Job/Generation/epochs/readiness, request sequence and terminal state before allocation or acceptance. No partial failed range becomes successful output. |
+| Pending data and copies | Source-guide queue/task/byte caps and the same live ledger cover socket buffers, partial frames, queued requests/responses, simultaneous raw/decoded/quarantine buffers, Host delivery copies, Format Worker received bytes and last-alias ownership. Reserve before send/receive/copy and task creation; no unbounded drain buffer or retry refund. |
+
+The bounded AF_UNIX channel is delivered by a one-use SCM_RIGHTS descriptor ticket in a new typed native Reader grant. It is not `LocalSourceAuthority` or a regular-file FD: validate the socket's family/type and exact grant before claiming it, retire duplicate/stale/wrong-kind delivery and charge pending physical rights through actual close. Reuse the descriptor transport and existing ordered Job channel, adding typed Reader-supply and final-completion messages rather than placing HDFS secrets in the Format Worker's AWS-shaped credential fields. Rust owns the versioned contract and generated WebView types where applicable; no secret or private descriptor appears in WebView data.
+
+Every supply/read/finish/completion decision requires the original Connection Revision/Binding, source/witness, Job, Generation, both process epochs and current readiness nonce. Admission additionally checks cancellation, current revocation, sufficient remaining original validity and exact endpoint/service membership. Received counters and remaining disjoint budget cannot be reset under another owner. Attempts carry distinct identities; join an old actual attempt before replacement. Reader fatal security/source/Generation failure cannot reconnect/restart into success under a fresh owner or secret.
+
+Maintain the source guide's separate delivered/validated/socket-stream/control/attempt/allocation counters. Charge the IPC copies separately from actual HDFS socket-stream traffic; neither means packet/link bytes, kernel retransmissions or process RSS. A paid returned range retains its original owner after Reader exit; payment must not be released while its last Format Worker/Arrow/result alias exists. Add actual cross-process ledger enforcement and receipts; current in-process account classes do not supply it automatically.
+
+## Finish, loss and retained evidence
+
+The only successful path is ordered:
+
+1. Format execution stops requesting ranges; Reader closes payload registration and joins actual payload/retry/queue work.
+2. Reader uses reserved final-control capacity for a fresh bounded NN observation under the original live authority, compares the original witness, then closes/joins that control work. No new payload or credential acquisition is admitted by finalization.
+3. Reader retires native credential/context/library owners and closes its work, retaining payment through actual free. It sends only a bounded correlated final report; that report alone authorizes no publication.
+4. Host confirms actual Reader exit/reap, closes its credential/delivery aliases and checks current cancellation/revocation/expiry and exact correlation. Host issues a one-use final receipt on its own authenticated-by-private-FD Job control path. The Reader has no access to that Host-to-Format control endpoint.
+5. Format Worker verifies/consumes the exact Host receipt before Session/result publication and performs its existing own drain, result/alias and account checks. Reader termination, source quiescence, value last-Drop and actual Job account-zero remain separate facts.
+
+Keep original operation deadlines, frozen local/issuer validity and the source guide's 5-second cooperative cleanup grace. Expiry grants no new source request; late outputs are refused. Reader `done`, EOF, timeout, dropped future or wrapper counts do not establish exit/reap or account-zero. Child exit frees its process resources; it proves neither secret erasure nor revocation of issuer-valid tickets or remote cancellation. Host cleanup cannot unlock the vault, change Binding, refresh a Generation or restore revoked access.
+
+On error, cancellation, owner/Session release, stale readiness, source/credential expiry, Format Worker loss, Reader failure/hang and app shutdown: close source admission and relevant private FD ends, wake/cancel and join actual work or kill/reap that Reader, reject late bytes/receipts and retain unresolved accounting obligations. Do not convert cleanup timeout into zero. A Reader crash fails its owning read; independent Jobs remain usable unless the Format Worker cannot drain or satisfy its own existing epoch/accounting fence. Native format epoch loss still ends native Sessions under the current model; a new Reader role does not restore them.
+
+Host death requires a Reader-owned bounded EOF/watchdog/original-deadline exit path, including when a native operation is stuck. Qualification observes actual child exit and absence of orphan network work externally; a dead Host cannot assert it reaped or balanced its ledger. All endpoints and Generation remain immutable during shutdown. No restart silently reuses that Job's source channel or fresh credentials.
+
+Observed witness mismatch/confirmed source loss prevent later Live Source Reads for the retained revision under the source guide. Timeout, limits, authentication or permission failure alone do not prove permanent drift. Retained evidence remains readable independently of vault lock/live source availability; no failed read labels old evidence current. Explicit retry/latest follows original access and Session rules, never mutable-Connection substitution.
+
+## Qualification and activation gates
+
+[Reader role qualification](https://github.com/prisena/prisena/issues/813) and [Host acquisition qualification](https://github.com/prisena/prisena/issues/814) remain open implementation/native gates. They join [scoped GSS](https://github.com/prisena/prisena/issues/804), [source qualification](https://github.com/prisena/prisena/issues/788) and [integration handoff](https://github.com/prisena/prisena/issues/760); selecting this role does not close those proofs. [The confinement decision](https://github.com/prisena/prisena/issues/812) records the recommendation, not runtime evidence. ADR-0245 D-H1 groups the Reader's gates as Stage C2: private supply after Hello, the ReaderFunding partition, Seatbelt confinement with denial probes, late supply, the final receipt and reap. The Reader role activates only after C2 and the relevant Stage D parts hold, separately from the Host role (Check and browsing), which activates after C1.
+
+Required real native evidence includes the same selected executable role and actual loaded cohort; pre/post-confinement ordering and secret delivery; approved IPv4/IPv6 NN/DN access and denial of KDC TCP/UDP, DNS, other ports/addresses, auth-cache/profile/keytab canary files and unadmitted dynamic loading; no inherited FD/environment authority; exact-service/peer/20-only dual privacy and downgrade/tamper/replay/order failures; two concurrent identities and independent failure retirement; missing/wrong/stale/expired member sets, changed epochs/readiness/Binding, revocation/lock/late supply; wire/collection/copy/queue/backpressure/native budget limits; cancellation/crash/hang at preparation, import, range, final fence and reap; actual process termination, orphan refusal and truthful remaining accounts.
+
+Run the coherent GSS/source matrix against the exact controlled server, force source mutations and final-fence failures, and compare authentic Parquet/Preview/SQL oracles. Then qualify real native vault/Connection/check/discovery/Open/live reads/Query, retained Session behavior, and the exact app bundle's native loading. Historical helper/component success is not this role; browser mock is not native. Shared ordinary-client compatibility, operator deployment/rollback and signing/distribution remain separate. No root dependency selection, app activation, new consistency claim, production cluster mutation or deployment authority follows from this document.
+
+### Partition criteria and residual risk — Reader enforcement implemented, Host orchestration pending
+
+ADR-0245 D-H2 replaces the open-ended qualification wording of gates that have no constructor with finite criteria. On the Reader path these gates are the Host-controlled `ReaderFunding` partition behind the private capsule import, the Format Worker's `ImportedHostFormatPartition` and its Reader-supply admission. HD-12 supplies runtime-private `ReaderFunding` enforcement for an explicit post-Hello Host grant; the real Host exporter/caller is still pending. `ImportedHostFormatPartition` has no constructor and the Job runtime still refuses every Reader supply. Such a gate may open only when all three hold:
+
+1. Its inputs come only from build-time pins (Tokio `=1.53.1` in the lock, rustc 1.98.1 in `rust-toolchain.toml`, bound by a build script or a constant) and from Layouts measured at run time.
+2. Unit tests prove that the `HdfsAggregate` ledger, task counts and payments return to baseline after success, failure, cancellation at every await point, injected panics and full queues or capacity.
+3. The residual risk is written down, as below.
+
+A cross-process partition is built only from a Host-authenticated private control message that binds the original Job, Binding, Generation, both process epochs and the readiness nonce and carries the Host's pre-debited amount. It is released on the actual Reader reap and the Format Worker's alias-release receipts, and tests prove that the ledger returns to baseline after the Job. HD-12 implements the Reader-side capsule import and partition enforcement; HD-13 must build the actual Host debit/export/orchestration and Worker-side partition that replaces the refusal. Reader enforcement cannot substitute for those unconnected callers or prove the original Host aggregate returned to baseline. The ceilings stay: 16 MiB Kerberos and 128 MiB per Job, 256 MiB aggregate, 4 NN channels, 8 DN attempts and 64 tasks, as the in-process Host account already encodes them.
+
+Residual risk on the Reader path: Tokio internals (scheduler queues, timers, I/O driver registration) and allocator overhead in the Reader and the Format Worker are not paid item by item; the 256 MiB aggregate is an accounting bound, not the RSS of any process; process task debits last until the process ends. The Host side of the same criteria, `DriverTaskQualification`, belongs to HD-1 and [HDFS accounting](HDFS_ACCOUNTING.md).
+
+
+### Finite startup accounting — qualification remains closed
+
+[ADR-0252](../decisions/0252-qualify-reader-startup-with-finite-original-accounting.md)
+clarifies the startup scope not yet closed by a source-qualified native adapter.
+It is accepted for its finite criteria and supplies no constructor, platform price
+or C2/native acceptance. The current post-Hello LayoutProfile and wire Budget do
+not pay earlier child startup ownership.
+
+The gate requires a pinned Host/child source and supported platform
+census of all measurable startup ownership: overlapping fixed frames and
+bootstrap/profile/Start/Profile/Grant state, source-visible child runtime/FD
+owners, actual control/future/runner/join layouts, collection/string capacities,
+PathBuf/CString copies, Arc/Box/mutex/permit bookkeeping, and spawn controls/actions. Original Source/Job payments
+precede pair/dup/thread/process creation. AF_UNIX needs its own source-bound
+platform allowance and finite counts, covering admitted initial and configured
+capacities with actual readback. Socket high-water values are capacities, not
+measurements of kernel backing; neither a sysctl/socket probe nor the NN's TCP
+quote qualifies this path.
+
+The decision names kernel socket bookkeeping, opaque spawn/loader costs and
+OS-managed stack/image backing as residual system costs in addition to D-H2's
+Tokio/allocator residual. It assigns none of them a fictitious zero and excuses
+no measurable Rust/child owner, descriptor or original platform payment. The
+limits remain 16 MiB Kerberos, 128 MiB per Job, 256 MiB aggregate, four Readers,
+four NN channels, eight DN attempts, 32 queued operations and 64 tasks; they are
+accounting caps,
+not complete process/kernel/virtual-memory or RSS bounds.
+
+Actual FD close, process reap/group absence, runner join and late Worker alias
+release remain distinct retirement facts. Unknown outcomes retain original
+debt; late aliases do not retain an already retired Reader-count slot. These
+criteria still require source/layout, refusal and all-outcome lifecycle
+tests, and preserve the separate native confinement, private supply, source and
+final-publication gates. Missing source/platform/child shapes remain unavailable.
+
+## Plugin and build guide branch checkpoints
+
+This checkpoint preserves the source and acceptance notes from the shared plugin guide. Dated records describe their named revisions and cohorts.
+
+**HDFS role: internal foundations, application integration pending:** [ADR-0228](../decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](HDFS_READER.md) add a Host-supervised single-Job Reader role in the same selected Worker binary, without another Format Plugin, sidecar package or per-plugin receipt. Existing Format Workers retain one process per plugin, catalog admission, four lanes, Sessions, Query and results. They receive a typed bounded range channel and Host completion receipt, never HDFS tickets/keys/block tokens. The Reader owns the exact credentials, HDFS observations/ranges and native drain under original source/Job/Binding/Generation plus both epochs/readiness. Success requires final NN validation and actual Host-confirmed Reader exit/reap before the receipt/publication; returned aliases remain paid afterwards. The shared HDFS controller includes Host preparation and Format Worker aliases rather than multiplying allowances by Reader count. Role/Host/source/GSS and native application qualification remain pending; current remote transport is S3.
+
+The Reader quote closure below belongs to `remote-storage-development`.
+The build guide describes the pinned protobuf descriptor procedure.
+[Build identity](../BUILD.md#build-identity)
+
+The remote branch's native-only Reader range grant/supply adds no
+WebView DTO or secret field: its private protobuf descriptor is regenerated
+through that same pinned procedure, and both processes require rebuilding.
+The Reader quote closure is enumerated in the build script: non-secret HDFS
+configuration, NN, file-observation and mapped-storage sources/manifests, and the
+Reader startup/serve/funding sources (including source tests), and the auth
+leaf's private Reader-supply payment contract. It binds the
+actual measured payment/NN-controller/result/partition layouts to the same
+selected source/pin interpretation on Host and Reader, without adding a Host
+Cargo dependency on the Worker runtime, mapped-storage or DN. It does not attest
+an executable or an executing compiler override. Runtime internals/allocator
+residual and native source/artifact qualification remain separate. The Proto
+file and its expected descriptor hash are unchanged by HD-12.

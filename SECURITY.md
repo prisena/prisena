@@ -1,8 +1,9 @@
 # Security Policy
 
-> On `main`, the application admits native filesystem paths and Format
-> Workers use their local confinement profile. Remote protocol and vault
-> sections describe the paused branch. [ADR-0293](docs/decisions/0293-maintain-local-filesystem-on-main.md)
+> The default product admits native filesystem sources. The opt-in HDFS
+> SIMPLE selection puts its remote network authority in the Host and uses
+> the local Worker confinement profile. The S3, SFTP, FTPS and Vault
+> records below document the paused branch.
 
 
 The current product is a macOS data engineering application supporting local
@@ -99,94 +100,44 @@ already-compromised native process. See [current behavior and validation](docs/C
 and [ADR-0152](docs/decisions/0152-own-credentials-in-a-user-controlled-sqlcipher-vault.md).
 Application distribution and signed-artifact acceptance remain separate.
 
-### HDFS keytab input and planned service-credential boundary
+## HDFS SIMPLE and Host network authority
 
-> **Direction changed, 2026-11-19 (decided; not implemented).**
-> [ADR-0297](docs/decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md)
-> targets unmodified HDFS clusters and follows their authentication and
-> protection. [ADR-0298](docs/decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md)
-> reads remote sources through a Storage Access Layer in the Host. When they
-> are implemented, this boundary changes as follows:
->
-> - the Host connects to the DataNode addresses a NameNode returns and reads
->   file bytes;
-> - a link may be authentication-only or cleartext where the cluster allows
->   it, is shown as such, and can be refused per Connection;
-> - MD5 and 3DES appear only in the stock DataNode handshake;
-> - Kerberos tickets are reused in Host memory within a Storage Session and
->   cleared by Vault Lock;
-> - Format Workers hold no remote credential and need no network.
->
-> The text below describes the paused design.
+The opt-in remote development selection connects the Host to the configured
+NameNode. That NameNode supplies the DataNodes for the file's blocks. The
+Host selects the advertised IP address or hostname, applies any endpoint
+mapping and enforces the Connection's optional allowlist on the effective
+endpoint before resolution. With no allowlist, the NameNode may direct the
+Host to network endpoints reachable by the Host. Directory discovery
+authorizes listing, and a separate native Open grants live reads of the
+selected file.
 
-HD-6's opt-in Root Check and manual browsing are Host-only. Each finite operation
-uses fresh original-Binding Kerberos acquisition; browsing never opens an unlock
-sheet or reads a DataNode. Only basic location-free `getFileInfo` and bounded
-`getListing` are available. Actual settings edits synchronously invalidate paid
-per-Mount scope owners, including A→B→A, and wake ongoing control. A private
-native activation owner may continue the same process Root across document
-replacement; saved configuration, a live Engine or equal display text cannot
-create that owner. New documents receive new leases and new credentials under
-the same Host budget. Lock blocks subsequent acquisition, without retracting
-already-issued credentials. HDFS browsing's native qualification and all Reader
-and file-reading gates remain separate.
+Prisena follows the cluster's protection subject to the Connection's minimum.
+For stock SIMPLE, the user name, RPC and block bytes travel in cleartext.
+The checksum detects transfer corruption. Peers and traffic on an
+unprotected network can be impersonated or modified. Connection Check reports
+observed NameNode protection. The Session adds DataNode protection after the
+Host successfully reads and verifies block bytes. Both surfaces mark observed
+unencrypted links. Requiring integrity or privacy refuses plaintext.
+[Connection controls](docs/HDFS_CONNECTIONS.md#check-and-browse-hdfs)
 
-[ADR-0232](docs/decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md) selects pure Rust client/authentication under the owner's explicit application instruction. It replaces the MIT/provider direction, preserving the credential, protection, confinement, source, ownership and native gates below. The dependency-free non-secret contract leaf supplies validation only.
+The Host owns sockets, protocol state, the admitted file observation and
+block token material. One operation envelope bounds time, RPCs, physical
+attempts and bytes across the Job. The Format Worker receives a file extent,
+display facts and the per-Job Range Channel descriptor with the local
+sandbox profile. It can ask for bounded offset/length reads of the admitted
+file. Remote credentials, cluster access and network descriptors stay in
+the Host. The Host compares fresh Job-start and final file observations
+before publishing successful live results.
+[Host read authority](docs/HDFS_REMOTE_READING.md#range-channel-and-file-revisions) ·
+[ADR-0298](docs/decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md) ·
+[ADR-0299](docs/decisions/0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md)
 
-The owner accepted the [service-only GSSAPI/controlled-DataNode policy](docs/decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md) through a direct reply on 2026-10-27. It preserves [ADR-0221](docs/decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md)'s bounded native keytab/vault input and explicit principal, original Binding, non-refreshing Generations, lock/revocation and retained-evidence rules. Host-owned explicit KDC/MEMORY-keytab/TGT acquisition supplies a finite exact NN/DN service-credential set, including secret session keys, through private native IPC. [ADR-0228](docs/decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](docs/HDFS_READER.md) select a Host-supervised single-Job Reader role with internal startup/range foundations and unfinished application composition in the same selected Worker binary as its recipient. Correlation includes original source/Job/Binding/Revision, both Format Worker and Reader epochs, readiness nonce, Generation, client/service and actual validity. Format Workers receive no HDFS ticket/key/block token; Readers receive no keytab/TGT/KDC grant or default/ambient identity acquisition, and perform no silent refresh or fallback.
-
-Issuer-controlled ticket validity is not a cryptographic Job/path limit. Local retirement/expiry makes no per-ticket server-cancellation, byte-erasure or remote-retraction promise. Original block tokens remain separately checked bearer authorization, not automatically bound to the GSS peer. GSS authenticates service identity and actual protection, not the server binary. Preserve immutable per-owner configuration, the empty Worker environment and confinement; qualify every GSS acquire/name/use/display/release path, concurrent identities, actual stop/join, source quiescence and Job account-zero before activation.
-
-[ADR-0230](docs/decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md) records the owner's explicit ordinary-server legacy exception: preserve the stock endpoint for ordinary Hadoop participants and add a separate GSS-only READ_BLOCK endpoint for Prisena. Legacy permission is listener-role-scoped and never enters Prisena's algorithm, endpoint or fallback policy. A server port is not software attestation or cryptographic SPN-to-port binding. Require immutable accepted-listener dispatch, exact advertised-to-connect/SPN mapping, unchanged stock SASL classes, one combined resource owner and actual both-listener startup/drain. The [controlled-server guide](docs/HDFS_CONTROLLED_DATANODE.md) separates this selected boundary from unimplemented listeners and unrun compatibility/rollout/native evidence.
-
-[ADR-0231](docs/decisions/0231-maintain-controlled-java-cohorts-for-hdfs.md) accepts
-long-term controlled-Java maintenance for the DataNode route: exact Java base,
-both metadata module overlays and controlled Hadoop artifacts must be qualified
-and updated as one immutable unit. The metadata inquiry returns only fresh
-nonsecret observations from the same actual context, never keys/credentials or
-an extra login/delegation acquisition. Local runtime/origin/config/trust checks,
-enabled startup refusal and qualified upgrade/rollback are accepted requirements,
-not implemented evidence. They do not attest a remote server binary. No shipping
-JDK is selected, ordinary compatibility in the changed shared JVM remains a real
-gate, and no Prisena downgrade or fallback follows from an unavailable bundle.
-
-The internal same-binary startup now parses a bounded non-secret bootstrap,
-enters the numeric deny-default profile and exchanges only Hello/Stop/Stopped
-in source code. Its private credential/range lanes are never read by this
-startup-only branch. The separate bounded range client/SDK bridge requires
-original authority/payment and treats ReaderDone only as awaiting Host completion.
-No typed source grant, real credential delivery, complete startup/cross-role
-funding, HDFS producer, Host final receipt or Parquet adapter is installed. Actual
-native profile/FD/process proof is pending; compilation does not verify those OS
-properties. This Reader foundation enables no HDFS file action or new Tauri
-capability; the separate HD-3 opt-in Connection Check is Host-only. See the
-[staged verification](docs/research/hdfs-reader-foundation-verification-20261029.md).
-
-The separate staged per-Job Reader range grant is a private contract, never a
-WebView credential or retained Session authority. SCM_RIGHTS ownership is claimed
-before ordering/ownership refusal, and a known Job consumes its single attempt
-even on refusal. A move-only lease replaces arbitrary raw-FD attachment. Its
-runtime still refuses installation: native source/readiness/witness and shared
-original cross-role funding are not yet available. Known protobuf re-encoded
-length excludes discarded unknown fields; the existing raw outer64 KiB cap
-remains. No complete startup/source/payment or native security acceptance follows.
-
-The staged service-only capsule has full allocation-free frame/member/identity/
-ticket preflight before any credential import, and concrete original-account
-Host encoding. Receiver owner and one-use slot bind original correlation, nonce
-and local deadline; buffers/credentials retire before their original payments.
-ReaderFunding has no native implementation, so it cannot create a fresh local
-aggregate or claim shared enforcement. This code delivers neither TGT/keytab nor
-a complete source authorization envelope, and is uncalled by startup/app actions.
-The controlled provider source change has no inherited complete Working/caller
-proof. Actual private FD, confinement/current authority, cross-role/native/source
-and application qualification remain open.
-
-Reader confinement is selected, not verified: bounded non-secret endpoint bootstrap, numeric NN/DN TCP-only profile, post-confinement role Hello, then private secret delivery; no DNS/UDP/auth-file/extension/scratch grant or caller library path. The actual ordinary remote Format Worker keeps its broad S3 IP/mDNS permission, so no-KDC OS denial is a required Reader-role proof, not a claim about every app process or delivered-byte egress. A single shared HDFS controller must cover Readers, Host preparation/discovery and Format Worker HDFS aliases within four Readers, 256 MiB, four NN channels, eight DN attempts, 32 queued operations and 64 tasks, preserving smaller per-Job caps/headroom. Final NN/control drain and native retirement must precede actual Host-confirmed Reader exit/reap/copy cleanup and the Host-only publication receipt; value last-Drop and actual account-zero remain separate. EOF/timers/`done` are not reap or erasure proof. Actual Rust provider/source/feature/platform-runtime closure and Reader/Host loss, orphan refusal and all-outcome drain remain activation gates; earlier system Kerberos/MIT helpers are historical only. Existing Format Worker epochs, four lanes, build identity, Sessions and Tauri permissions are unchanged.
-
-The first cohort requires an operator-installed and inventoried controlled Hadoop 3.5.0 DataNode build. The [finite experiment](docs/research/hdfs-service-ticket-gss-verification-20261027.md) used a GSS-only DN receive path; no DIGEST/GSS mixed-client support or ordinary-client-to-patched-DN execution was proved. Its stock control was Rust-client-to-stock-DN. The shared-client/upgrade/rollback matrix is unrun, and one-DN evidence does not certify multiple DNs. This policy authorizes no real-production deployment, cluster administration or data mutation.
-
-Native keytab input is implemented: an owner-window confirmation and file picker admit a bounded stable regular no-follow file for the exact configured client, then the existing staged vault transaction stores a distinct bounded PSHK envelope. AWS PSKC remains separate. Every HDFS access replacement imports fresh bytes and creates a new Binding/Revision; no keytab path or bytes enter WebView/settings/export. The limited Default-key and Master-password native records are linked from HDFS Connections; they do not complete all vault/transaction or browsing acceptance. S3 keeps AWS static/anonymous access. HD-3 adds only an explicit opt-in HDFS Connection Check: vault-owned keytab acquisition and a NameNode mutual GSS/auth-conf handshake. It performs no directory RPC or DataNode read, and its non-secret result is fenced to the original Connection Revision. HD-3 native evidence remains source-bound and does not qualify HD-6 browsing. Unlock waiters share the original aggregate's 32-slot queue cap and retain their Rust payment until the waiter exits; routing does not clone configuration before admission. After unlock, Window/Revision are rechecked before the 15 s network operation starts. The root selects the exact controlled pure Rust provider for the engine-free authentication adapter, and native import invokes only its strict admission interface; its [leaf guide](crates/prisena-hdfs-auth/README.md) preserves current-key, authority, original payment and actual IO retirement obligations. [ADR-0225](docs/decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md) selects the recommended 20-only standard Kerberos GSSAPI/auth-conf policy, with HmacSHA256/256-bit block-token keys, actual key-role/context checks and fatal protection failures. Standard integrity-only SASL control negotiation is separate from confidential application data. A new coherent 20-only matrix and complete ownership/source proof are still required. [ADR-0226](docs/decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md) and [HDFS remote reading](docs/HDFS_REMOTE_READING.md) select ordinary closed-file observed-witness validation, strict path/endpoint authority and finite funded range/final fences. This is not atomic reading, a lease or all-intermediate-mutation detection. Actual source/cleanup and new Reader confinement qualification remain required; neither the current remote-IP profile nor the finite helper proves Reader-role KDC OS denial. [ADR-0227](docs/decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md) and [HDFS Connections](docs/HDFS_CONNECTIONS.md) select explicit protocol-qualified settings, native keytab/principal confirmation and scope-checked activation without WebView secrets or path authority. Native implementation/tests and native/handoff [#760](https://github.com/prisena/prisena/issues/760), immutable configuration and complete native acceptance remain gates. Legacy refusals survive; the 20/19-allowed prototype does not qualify the selected 20-only cohort. The earlier token-only proof #769 is off the selected route, not passed.
+The Kerberos stage restores Host-only Vault keytab input and Storage Session
+ticket reuse. The DataNode protection stage adds stock protected transfer.
+The paused keytab, controlled DataNode and Reader boundaries remain in
+their original security policy.
+[ADR-0297](docs/decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md) ·
+[Historical HDFS security policy](https://github.com/prisena/prisena/blob/4b1d1a6a83dc261de9bb3ba12e7dfae8b081e07b/SECURITY.md#hdfs-keytab-input-and-planned-service-credential-boundary)
 
 ## Worker delegation and plugin boundaries
 
@@ -518,22 +469,18 @@ a security guarantee.
 ## Trust model
 
 The application is intended for one trusted local macOS user. A native
-Window owns zero or one user-authorized local-directory or S3 Mount discovery
-Root and several revision-bound Inspection Sessions. The native Window
-directory derives ownership from the trusted WebviewWindow label and isolates
-Root, opaque handle and Open-attempt state between Windows. The Host owns
-Window/Connection/vault authority, engine-free discovery and bounded
-presentation records. Each selected plugin's Worker owns its Sessions,
-source-body reads and Jobs, with one scoped exception on the opt-in Storage
-Browser path: for an SFTP/FTPS captured copy
-([ADR-0242](docs/decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md))
-the Host transfers one file's bytes into a Session-bound local copy without
-parsing them, and the Worker reads only that copy
-([below](#sftpftps-captured-copies-adr-0242)). The default build selects Parquet inspection,
-Query and the Parquet writer; an explicit development configuration may add
-the development `csv` plugin. The implemented
-S3-compatible data plane is not release-accepted. The application has no
-multi-user isolation, inbound server, telemetry or update channel.
+Window owns zero or one user-authorized discovery Root and several
+revision-bound Inspection Sessions. Roots come from the filesystem picker
+or a saved HDFS Mount in the opt-in development selection. The native
+Window directory derives ownership from the trusted WebView window label
+and isolates Root, opaque handle and Open-attempt state between Windows.
+The Host owns Window and Connection authority, engine-free discovery and
+bounded presentation records. Each selected plugin's Worker owns its
+Sessions, parsing and Jobs. The Host supplies local descriptors and serves
+the HDFS Range Channel for the selected remote file. The default build
+selects local Parquet inspection, Query and test-data generation. The
+application has no multi-user isolation, inbound server, telemetry or
+update channel.
 
 These trusted native modules can:
 
@@ -546,11 +493,10 @@ These trusted native modules can:
   exact source grant into Worker Open, even if Root discovery state later
   refreshes or closes; an already accepted request is not re-admitted through
   the Root's later generation;
-- delegate a local source as the descriptor the Host opened, contained
-  remote scope and fresh job-bound credentials, or the read-only descriptor
-  of an SFTP/FTPS captured copy the Host transferred, to the selected Worker,
-  which validates format-native Revision,
-  object closure and read budgets before publishing a Session;
+- delegate the descriptor the Host opened for a local file or the per-Job
+  Range Channel for an admitted HDFS file to the selected Worker. The Host
+  fences remote results to the bound file witness, and the Worker validates
+  format-native content before a Session is published;
 - run read-only DataFusion SQL as a Worker Query Job; the default policy admits
   one active Query per Worker and at most one unfinished Query per Session,
   with configurable bounded scheduling;
@@ -570,9 +516,9 @@ validate their own Window/source authority; the renderer has no generic dialog
 permission. The separate `prisena-editor-*` capability contains only
 `core:default`. Neither capability uses an unrestricted `*` Window pattern.
 
-## Accepted remote trust extension — implemented, not release-accepted
+## Historical S3 trust extension
 
-ADR-0053 through ADR-0056 and
+In the paused remote branch, ADR-0053 through ADR-0056 and
 [`docs/S3_REMOTE_READING.md`](docs/S3_REMOTE_READING.md) define the security
 contract for the Connection-based S3-compatible slice. Settings, credential,
 Window ownership, guarded transport, remote Root and a complete remote Parquet
@@ -1127,7 +1073,7 @@ sandbox for hostile files or hostile SQL.
 
 ## Known limitations
 
-- Connection-based S3 remote file reading, Object Revision guards, native
+- The paused S3 implementation's file reading, Object Revision guards, native
   multi-Window one-path ownership and delegated credential handoff have
   deterministic unit-level coverage. Signed native interaction, broader
   provider/adversarial coverage, signing/notarization and exact
@@ -1137,11 +1083,10 @@ sandbox for hostile files or hostile SQL.
   cryptographic or provider-versioned. A hostile or nonconforming compatible
   service may defeat it by ignoring conditions or reusing all observed
   identity fields.
-- Remote containment confines only the capabilities Prisena issues. It does
-  not sandbox the server, network or TLS trust store. A remote-reading
-  Worker's profile allows outbound connections to any address, not just the
-  configured endpoint.
-- SFTP/FTPS Open Copy (opt-in path only) has the unconfined Host transfer a
+- The paused S3 remote-reading Worker used an outbound network profile.
+  The current HDFS Worker uses the local sandbox profile and reads through
+  the Host.
+- The paused SFTP/FTPS Open Copy has the Host transfer a
   file body into an unlinked temporary copy. The copy is plaintext on a
   volume without FileVault, and its source evidence is observational: it
   proves the received bytes, not the server file
