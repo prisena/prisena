@@ -1391,30 +1391,6 @@ ORDER BY c."id";
             },
         );
     }
-    #[cfg(feature = "plugin-orc")]
-    record_document_payloads(
-        "orc",
-        "orc.open.v1",
-        "orc-index-v1.orc",
-        "SELECT * FROM data LIMIT 100",
-        None,
-        |recorder| {
-            // The bounded crawl follows two inventory links. This fixture's
-            // other two Streams are UTF-8 Bloom and DATA; record those real
-            // pages and their live windows explicitly as well.
-            for stream in [2, 3] {
-                let operation = prisena_model::document::OperationRef::with_request(
-                    "orc.streams",
-                    serde_json::json!({ "stripe": 0, "stream": stream }),
-                );
-                if let Some(value) = recorder.project(&operation) {
-                    let result: prisena_model::document::DocumentPageResultV1 =
-                        serde_json::from_value(value).unwrap();
-                    recorder.page(&result.page);
-                }
-            }
-        },
-    );
     #[cfg(feature = "plugin-parquet")]
     record_document_payloads(
         "parquet",
@@ -1542,7 +1518,7 @@ impl DocumentRecorder<'_> {
     /// first two deferred pages each table column links, the first two each
     /// tree links, the first two rows of each tree-table and its first group,
     /// every deferred page its facts link, and a few rows links.
-    fn page(&mut self, page: &prisena_model::document::Page) {
+    pub(crate) fn page(&mut self, page: &prisena_model::document::Page) {
         use prisena_model::document::{Block, LinkTarget, TreeNode, Value};
         fn tree_links<'a>(node: &'a TreeNode, found: &mut Vec<&'a Value>) {
             found.extend(node.value.iter());

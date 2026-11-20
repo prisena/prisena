@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Move ORC's Browser Mock recorder and its extra Stream pages into its own
+  Host tests.
+
 - Add v12 plugin declarations and an opt-in Range Channel backing for
   Parquet Open, Preview, Page detail, Page bytes and SQL.
 
