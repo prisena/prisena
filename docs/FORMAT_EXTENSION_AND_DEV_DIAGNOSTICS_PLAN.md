@@ -1123,6 +1123,15 @@ selections with 6,034 tests across 72 processes. The locked workspace
 suite passed 3,687 tests. Workspace and harness CLI all-target Clippy
 passed with warnings denied.
 
+The browser presentation check at `107bb007c` rendered the actual Worker
+Log pane with generated wire validation and fixture records. In Light and
+Dark it displayed the Note's Job, the panic's source location and
+unclassified text, the truncation label and the coverage gap. The product
+fixture in System appearance displayed the panic's Job and source location
+and omitted developer text.
+The mocked export verified the selected attempt and Epoch and displayed
+the saved confirmation.
+
 The development Workbench started with a disposable application identifier
 and the paired Worker. The default product Workbench and its paired Worker
 also built with a separate identifier. The on-screen checks and export are
