@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Move Avro’s Browser Mock recorder and lazy Bytes requests into its own
+  Host tests.
+
 - Discover plugin-owned Browser Mock recording entries in the generated
   Host test registry. CSV runs its existing recording through that entry.
 

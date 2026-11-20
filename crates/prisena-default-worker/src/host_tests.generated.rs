@@ -70,6 +70,8 @@ pub(crate) fn driver(plugin: &str) -> Option<Driver> {
 
 pub(crate) fn recorder(plugin: &str) -> Option<fn()> {
     match plugin {
+        #[cfg(feature = "plugin-avro")]
+        "avro" => plugin_avro::recorder(),
         #[cfg(feature = "plugin-csv")]
         "csv" => plugin_csv::recorder(),
         _ => None,
