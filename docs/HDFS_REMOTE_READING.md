@@ -31,14 +31,14 @@ NameNode link. A verified DataNode read also reports plaintext for that link.
 Scripted local tests cover listing, stat, cross-block reads, partial transfer
 accounting, NameNode connection reuse and rebuilding after a decode failure.
 Tests also cover cancellation, draining, cumulative directory limits and the
-range transfer headroom. The ignored stock-cluster test reads both Parquet
-magic values when the H6 fixture supplies `PRISENA_HDFS_FIXTURE_HOST`, `PRISENA_HDFS_FIXTURE_PORT`,
-`PRISENA_HDFS_FIXTURE_USER` and `PRISENA_HDFS_FIXTURE_PATH`.
+range transfer headroom. The stock fixture runner supplies its verified
+loopback endpoints and runs the ignored cross-block and socket-retirement
+checks alongside the browser and Parquet tests.
+[Stock SIMPLE fixture](../spikes/hdfs-app-acceptance/README.md)
 
 ```sh
 cargo test --locked -p prisena-storage-access --features hdfs
-cargo test --locked -p prisena-storage-access --features hdfs \
-  stock_fixture_hdfs_backend_reads_parquet_magic -- --ignored
+python3 -I -B spikes/hdfs-app-acceptance/acceptance.py run --profile simple
 ```
 
 ## Open an observed HDFS file

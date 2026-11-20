@@ -1,10 +1,13 @@
 use super::*;
-use prisena_core::RemoteRangeSelection;
+use prisena_core::{
+    HostSessionAttachment, HostSessionSourceAccess, RemoteRangeSelection,
+    hdfs_settings::HdfsConnectionSettingsV2,
+};
 use prisena_model::RemoteReadBudgetPolicy;
 use prisena_storage_access::{
     Backend, BackendFuture, DirectoryBatch, EntryKind, EntryStat, IoContext, ListRequest,
     ReadRangeRequest, RemoteLocator, RevisionWitness, StatRequest, StorageFailure,
-    StorageSessionKey,
+    StorageSessionKey, hdfs::HdfsBackend,
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -85,45 +88,23 @@ impl MemoryBackend {
 
     fn open(&self, hosted: &HostedPlugin, payload: &[u8]) -> (String, Value) {
         let backend = self.clone();
-        let request_id = "memory-parquet-open";
-        hosted
-            .workbench
-            .accept_remote_range_source(
-                "parquet.open.v1",
-                request_id,
-                RemoteRangeSelection {
-                    session_key: Self::key(),
-                    resolve_session: Box::new(move |storage, key| {
-                        storage.session(key.clone(), || backend.clone())
-                    }),
-                    locator: RemoteLocator::relative("demo.parquet".into()).unwrap(),
-                    picked_file: None,
-                    protocol: "loopback".into(),
-                    source_name: SOURCE_NAME.into(),
-                    source_path: SOURCE_PATH.into(),
-                },
-            )
-            .unwrap();
-        let job = hosted
-            .workbench
-            .submit_job(
-                "parquet.open.v1",
-                &FormatJobTarget::Opening {
-                    open_request_id: request_id.into(),
-                },
-                PrivateFormatPayload::new(payload.to_vec()).unwrap(),
-                HostedWorker::policy(),
-            )
-            .unwrap();
-        let result = hosted
-            .claim(&job, |result| {
-                Ok(serde_json::from_slice(&result.private_result)?)
-            })
-            .unwrap();
-        (
-            result.receipt.attachment.unwrap().session_handle,
-            result.payload,
-        )
+        let (attachment, result) = open_range(
+            hosted,
+            "memory-parquet-open",
+            RemoteRangeSelection {
+                session_key: Self::key(),
+                resolve_session: Box::new(move |storage, key| {
+                    storage.session(key.clone(), || backend.clone())
+                }),
+                locator: RemoteLocator::relative("demo.parquet".into()).unwrap(),
+                picked_file: None,
+                protocol: "loopback".into(),
+                source_name: SOURCE_NAME.into(),
+                source_path: SOURCE_PATH.into(),
+            },
+            payload,
+        );
+        (attachment.session_handle, result)
     }
 
     fn key() -> StorageSessionKey {
@@ -152,6 +133,195 @@ impl MemoryBackend {
             self.0.read_bytes.load(Ordering::Relaxed),
         )
     }
+}
+
+fn open_range(
+    hosted: &HostedPlugin,
+    request_id: &str,
+    selection: RemoteRangeSelection,
+    payload: &[u8],
+) -> (HostSessionAttachment, Value) {
+    hosted
+        .workbench
+        .accept_remote_range_source("parquet.open.v1", request_id, selection)
+        .unwrap();
+    finish_range_open(hosted, request_id, payload)
+}
+
+fn finish_range_open(
+    hosted: &HostedPlugin,
+    request_id: &str,
+    payload: &[u8],
+) -> (HostSessionAttachment, Value) {
+    let job = hosted
+        .workbench
+        .submit_job(
+            "parquet.open.v1",
+            &FormatJobTarget::Opening {
+                open_request_id: request_id.into(),
+            },
+            PrivateFormatPayload::new(payload.to_vec()).unwrap(),
+            HostedWorker::policy(),
+        )
+        .unwrap();
+    let result = hosted
+        .claim(&job, |result| {
+            Ok(serde_json::from_slice(&result.private_result)?)
+        })
+        .unwrap();
+    (result.receipt.attachment.unwrap(), result.payload)
+}
+
+#[test]
+#[ignore = "requires the stock SIMPLE Hadoop fixture"]
+fn stock_fixture_hdfs_parquet_matches_local_reads_and_rejects_drift() {
+    use prisena_core::hdfs_checks::{HdfsAuthenticationMethod, HdfsLinkProtection};
+    let host = std::env::var("PRISENA_HDFS_FIXTURE_HOST").unwrap();
+    assert_eq!(host, "127.0.0.1");
+    let port: u16 = std::env::var("PRISENA_HDFS_FIXTURE_PORT")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let data_node_port: u16 = std::env::var("PRISENA_HDFS_FIXTURE_DN_PORT")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let user = std::env::var("PRISENA_HDFS_FIXTURE_USER").unwrap();
+    let oracle = std::env::var("PRISENA_HDFS_FIXTURE_PATH").unwrap();
+    let mutable = std::env::var("PRISENA_HDFS_FIXTURE_MUTABLE_PATH").unwrap();
+    let settings: HdfsConnectionSettingsV2 = serde_json::from_value(json!({
+        "schemaVersion": 2, "authentication": { "kind": "simple", "userName": user },
+        "nameNodes": [{ "endpoint": { "host": host, "port": port } }],
+        "minimumProtection": "followCluster", "dataNodeAddressMode": "ip",
+        "dataNodeAllowlist": [{ "host": "127.0.0.1", "port": data_node_port }],
+    }))
+    .unwrap();
+    let hosted = HostedPlugin::start("parquet");
+    let (local, local_open) = hosted
+        .open_file("parquet.open.v1", &demo_fixture(), b"{}")
+        .unwrap();
+    let select = |path: &str| {
+        let settings = settings.clone();
+        RemoteRangeSelection {
+            session_key: StorageSessionKey {
+                connection_id: "stock-simple".into(),
+                connection_revision: "stock-simple-1".into(),
+                credential_binding: "anonymous".into(),
+                trust_epoch: 0,
+            },
+            resolve_session: Box::new(move |storage, key| {
+                let backend = HdfsBackend::new(settings.config())?;
+                storage.session(key.clone(), || backend)
+            }),
+            locator: RemoteLocator::relative(path.strip_prefix('/').unwrap().into()).unwrap(),
+            picked_file: None,
+            protocol: "hdfs".into(),
+            source_name: path.rsplit('/').next().unwrap().into(),
+            source_path: format!("hdfs://127.0.0.1:{port}{path}"),
+        }
+    };
+    let (remote, remote_open) = open_range(&hosted, "stock-open", select(&oracle), b"{}");
+    let HostSessionSourceAccess::HdfsRange { protection } = remote.source_access else {
+        panic!("the actual HDFS links must appear in the Host attachment")
+    };
+    assert_eq!(protection.authentication, HdfsAuthenticationMethod::Simple);
+    assert_eq!(protection.name_node, HdfsLinkProtection::None);
+    assert_eq!(protection.data_node, Some(HdfsLinkProtection::None));
+    assert_eq!(
+        open_comparable(serde_json::from_slice(&local_open).unwrap()),
+        open_comparable(remote_open)
+    );
+    assert_paired_reads(&hosted, &local, &remote.session_handle);
+
+    let (old, _) = open_range(&hosted, "stock-mutable", select(&mutable), b"{}");
+    let preview = json!({ "request": { "scope": { "kind": "file" } }, "offset": 0, "limit": 5 });
+    let row_groups = br#"{"offset":0,"limit":2}"#;
+    let retained = hosted.project("parquet.row-groups.v1", &old.session_handle, row_groups);
+    mutate_stock_fixture("append");
+    let error = hosted
+        .live_read("parquet.preview.v1", &old.session_handle, preview.clone())
+        .unwrap_err();
+    assert_eq!(
+        error.failure.unwrap().code.as_deref(),
+        Some("sourceChanged")
+    );
+    assert_eq!(
+        hosted.project("parquet.row-groups.v1", &old.session_handle, row_groups),
+        retained
+    );
+
+    mutate_stock_fixture("rewrite");
+    hosted
+        .workbench
+        .reopen_session_source(&old.session_handle, "stock-before-rewrite", None)
+        .unwrap();
+    let (before_rewrite, before) = finish_range_open(&hosted, "stock-before-rewrite", b"{}");
+    mutate_stock_fixture("rewrite");
+    let error = hosted
+        .live_read(
+            "parquet.preview.v1",
+            &before_rewrite.session_handle,
+            preview.clone(),
+        )
+        .unwrap_err();
+    assert_eq!(
+        error.failure.unwrap().code.as_deref(),
+        Some("sourceChanged")
+    );
+    hosted
+        .workbench
+        .reopen_session_source(&before_rewrite.session_handle, "stock-rewritten", None)
+        .unwrap();
+    let (latest, rewritten) = finish_range_open(&hosted, "stock-rewritten", b"{}");
+    assert_ne!(
+        before["overview"]["sourceRevision"],
+        rewritten["overview"]["sourceRevision"]
+    );
+    assert_eq!(
+        hosted.preview(&local, json!({"kind":"file"}), 0, 5),
+        hosted.preview(&latest.session_handle, json!({"kind":"file"}), 0, 5)
+    );
+    mutate_stock_fixture("delete");
+    let error = hosted
+        .live_read("parquet.preview.v1", &latest.session_handle, preview)
+        .unwrap_err();
+    assert_eq!(
+        error.failure.unwrap().code.as_deref(),
+        Some("objectUnavailable")
+    );
+    mutate_stock_fixture("rewrite");
+}
+
+fn mutate_stock_fixture(action: &str) {
+    let docker = std::env::var("PRISENA_HDFS_FIXTURE_DOCKER").unwrap_or_else(|_| "docker".into());
+    let script = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../spikes/hdfs-app-acceptance/acceptance.py"
+    );
+    let container = std::env::var("PRISENA_HDFS_FIXTURE_CONTAINER")
+        .expect("set the owned fixture container ID");
+    let run_id =
+        std::env::var("PRISENA_HDFS_FIXTURE_RUN_ID").expect("set the owned fixture run ID");
+    let status = std::process::Command::new("python3")
+        .args([
+            "-I",
+            "-B",
+            script,
+            "--docker",
+            &docker,
+            "mutate",
+            action,
+            "--container-id",
+            &container,
+            "--run-id",
+            &run_id,
+        ])
+        .status()
+        .unwrap();
+    assert!(
+        status.success(),
+        "stock HDFS fixture mutation {action} failed"
+    );
 }
 
 pub(super) fn open_comparable(mut open: Value) -> Value {

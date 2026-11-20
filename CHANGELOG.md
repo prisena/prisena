@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add a digest-pinned stock Hadoop SIMPLE fixture for automated browsing,
+  cross-block reads, Parquet parity and source-change checks.
+
 - Generate a default Browser Mock recording from a plugin's conformance
   Driver, including its Open, retained projections, first Rows windows and
   count Query.

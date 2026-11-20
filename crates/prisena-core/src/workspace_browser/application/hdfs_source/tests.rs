@@ -14,7 +14,11 @@ use prisena_storage_access::{
     StorageFailure, StorageSessionKey,
 };
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
+use tokio::{
+    io::AsyncReadExt,
+    net::{TcpListener, TcpStream},
+    sync::{mpsc, oneshot},
+};
 
 use crate::{
     ProcessWorkbenchRuntime, Workbench,
@@ -241,6 +245,9 @@ impl BrowserFixture {
                                     .any(|new| new.display_id == entry.display_id)
                         });
                         observation.entries.extend(patch.upserts);
+                        observation.entries.sort_by_key(|entry| {
+                            patch.order.iter().position(|id| id == &entry.display_id)
+                        });
                         (patch.status, true)
                     }
                     BrowserEventBody::Status { status } => {
@@ -698,4 +705,138 @@ fn path_edits_replace_root_identity_even_when_the_path_returns() {
         returned.remote.unwrap().mount_id,
         destination.remote.unwrap().mount_id
     );
+}
+
+#[tokio::test]
+#[ignore = "run against the pinned stock SIMPLE Hadoop fixture"]
+async fn stock_fixture_hdfs_browser_checks_and_lists_nested_directories() {
+    let host =
+        std::env::var("PRISENA_HDFS_FIXTURE_HOST").expect("set the stock fixture NameNode host");
+    assert_eq!(host, "127.0.0.1");
+    let port = std::env::var("PRISENA_HDFS_FIXTURE_PORT")
+        .expect("set the stock fixture port")
+        .parse()
+        .unwrap();
+    let user =
+        std::env::var("PRISENA_HDFS_FIXTURE_USER").expect("set the stock fixture SIMPLE user");
+    let mounted = mount(
+        port,
+        "stock-simple-1",
+        &user,
+        MinimumProtectionV2::FollowCluster,
+    );
+    let mut fixture = BrowserFixture::open(mounted.clone()).await;
+    let checked = mounted
+        .connection
+        .check_candidate(&fixture.process)
+        .await
+        .unwrap();
+    assert_eq!(checked.reply().value.name_node, Protection::None);
+    assert_eq!(checked.reply().value.data_node, None);
+    checked.promote().unwrap();
+    assert!(matches!(
+        mounted.check_root(&fixture.process).await,
+        HdfsCheckOutcome::Verified { .. }
+    ));
+
+    let mut root = fixture.observe(json!({ "kind": "root" }));
+    completed(fixture.settle(&mut root).await);
+    let mut mixed = fixture.observe(root.child("mixed"));
+    completed(fixture.settle(&mut mixed).await);
+    assert_eq!(mixed.entries.len(), 21);
+    assert_eq!(mixed.entries[6].name.display, "订单");
+    assert_eq!(mixed.entries[7].name.display, "Alpha");
+    assert_eq!(mixed.entries[13].name.display, "data_数据");
+    assert_eq!(mixed.entries[14].name.display, "data_x");
+    fixture.release(mixed);
+
+    let connection = stock_namenode_socket(port);
+    for index in 1..=20 {
+        let mut child = fixture.observe(root.child(&format!("dir-{index:02}")));
+        completed(fixture.settle(&mut child).await);
+        if index == 1 {
+            let mut nested = fixture.observe(child.child("nested"));
+            completed(fixture.settle(&mut nested).await);
+            assert!(
+                nested
+                    .entries
+                    .iter()
+                    .any(|entry| entry.name.display == "events.parquet")
+            );
+            fixture.release(nested);
+            fixture.refresh(&mut child);
+            completed(fixture.settle(&mut child).await);
+        }
+        fixture.release(child);
+        assert_eq!(stock_namenode_socket(port), connection);
+    }
+    let mut denied = fixture.observe(root.child("denied"));
+    refused(
+        fixture.settle(&mut denied).await,
+        BrowserErrorCode::PermissionDenied,
+    );
+    fixture.release(denied);
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let proxy_port = listener.local_addr().unwrap().port();
+    let (received, held) = oneshot::channel();
+    let proxy = tokio::spawn(async move {
+        let (mut browser, _) = listener.accept().await.unwrap();
+        let mut stock = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let (mut browser_request, _) = browser.split();
+        let (mut stock_reply, mut stock_request) = stock.split();
+        tokio::select! {
+            copied = tokio::io::copy(&mut browser_request, &mut stock_request) => {
+                assert!(copied.is_ok_and(|bytes| bytes > 0));
+            }
+            () = async {
+                stock_reply.read_exact(&mut [0]).await.unwrap();
+                received.send(()).unwrap();
+                std::future::pending().await
+            } => unreachable!(),
+        }
+    });
+    let stalled = mount(
+        proxy_port,
+        "stock-simple-held",
+        &user,
+        MinimumProtectionV2::FollowCluster,
+    );
+    fixture.rebind(&mounted, stalled);
+    let running = fixture.observe(json!({ "kind": "root" }));
+    tokio::time::timeout(Duration::from_secs(5), held)
+        .await
+        .unwrap()
+        .unwrap();
+    fixture.release(running);
+    tokio::time::timeout(Duration::from_secs(5), proxy)
+        .await
+        .unwrap()
+        .unwrap();
+    fixture.browser.close();
+}
+
+fn stock_namenode_socket(port: u16) -> String {
+    let output = Command::new("/usr/sbin/lsof")
+        .args([
+            "-nP",
+            "-a",
+            "-p",
+            &std::process::id().to_string(),
+            &format!("-iTCP:{port}"),
+            "-sTCP:ESTABLISHED",
+            "-Fn",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "expected one live NameNode socket");
+    let addresses = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        addresses
+            .lines()
+            .filter(|line| line.starts_with('n'))
+            .count(),
+        1
+    );
+    addresses
 }
