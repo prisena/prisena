@@ -1,0 +1,388 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "AddressModeDto": {
+      "enum": [
+        "ip",
+        "hostname"
+      ],
+      "type": "string"
+    },
+    "AuthenticationDto": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "simple"
+              ],
+              "type": "string"
+            },
+            "userName": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "userName"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "clientPrincipal": {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            },
+            "kdcEndpoints": {
+              "items": {
+                "$ref": "#/definitions/EndpointDto"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "type": "array"
+            },
+            "kind": {
+              "enum": [
+                "kerberos"
+              ],
+              "type": "string"
+            },
+            "realm": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "clientPrincipal",
+            "kdcEndpoints",
+            "kind",
+            "realm"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ConnectionMutation": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "config": {
+              "$ref": "#/definitions/HdfsConnectionSettingsV2"
+            },
+            "displayName": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "createHdfsConnection"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "config",
+            "displayName",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "config": {
+              "$ref": "#/definitions/HdfsConnectionSettingsV2"
+            },
+            "connectionId": {
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+              "type": "string"
+            },
+            "displayName": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "expectedConnectionRevision": {
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "updateHdfsConnection"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "config",
+            "connectionId",
+            "displayName",
+            "expectedConnectionRevision",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "connectionId": {
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+              "type": "string"
+            },
+            "expectedConnectionRevision": {
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "deleteConnection"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "connectionId",
+            "expectedConnectionRevision",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "connectionId": {
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+              "type": "string"
+            },
+            "displayName": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "createHdfsMountedRoot"
+              ],
+              "type": "string"
+            },
+            "root": {
+              "$ref": "#/definitions/HdfsMountedRootSettingsV1"
+            }
+          },
+          "required": [
+            "connectionId",
+            "displayName",
+            "kind",
+            "root"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "displayName": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "updateHdfsMountedRoot"
+              ],
+              "type": "string"
+            },
+            "mountId": {
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+              "type": "string"
+            },
+            "root": {
+              "$ref": "#/definitions/HdfsMountedRootSettingsV1"
+            }
+          },
+          "required": [
+            "displayName",
+            "kind",
+            "mountId",
+            "root"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "forgetMountedRoot"
+              ],
+              "type": "string"
+            },
+            "mountId": {
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "mountId"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "EndpointDto": {
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "port": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "host",
+        "port"
+      ],
+      "type": "object"
+    },
+    "HdfsConnectionSettingsV2": {
+      "additionalProperties": false,
+      "properties": {
+        "authentication": {
+          "$ref": "#/definitions/AuthenticationDto"
+        },
+        "dataNodeAddressMode": {
+          "$ref": "#/definitions/AddressModeDto"
+        },
+        "dataNodeAllowlist": {
+          "items": {
+            "$ref": "#/definitions/EndpointDto"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "type": "array"
+        },
+        "dataNodeMappings": {
+          "items": {
+            "$ref": "#/definitions/MappingDto"
+          },
+          "maxItems": 64,
+          "type": "array"
+        },
+        "minimumProtection": {
+          "$ref": "#/definitions/MinimumProtectionDto"
+        },
+        "nameNodes": {
+          "items": {
+            "$ref": "#/definitions/NameNodeDto"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "type": "array"
+        },
+        "schemaVersion": {
+          "format": "uint32",
+          "maximum": 2,
+          "minimum": 2,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "authentication",
+        "dataNodeAddressMode",
+        "minimumProtection",
+        "nameNodes",
+        "schemaVersion"
+      ],
+      "type": "object"
+    },
+    "HdfsMountedRootSettingsV1": {
+      "additionalProperties": false,
+      "properties": {
+        "absolutePath": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "absolutePath"
+      ],
+      "type": "object"
+    },
+    "MappingDto": {
+      "additionalProperties": false,
+      "properties": {
+        "advertisedEndpoint": {
+          "$ref": "#/definitions/EndpointDto"
+        },
+        "connectEndpoint": {
+          "$ref": "#/definitions/EndpointDto"
+        }
+      },
+      "required": [
+        "advertisedEndpoint",
+        "connectEndpoint"
+      ],
+      "type": "object"
+    },
+    "MinimumProtectionDto": {
+      "enum": [
+        "followCluster",
+        "integrityRequired",
+        "privacyRequired"
+      ],
+      "type": "string"
+    },
+    "NameNodeDto": {
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": {
+          "$ref": "#/definitions/EndpointDto"
+        },
+        "servicePrincipal": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "endpoint"
+      ],
+      "type": "object"
+    }
+  },
+  "properties": {
+    "expectedDocumentRevision": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "mutation": {
+      "$ref": "#/definitions/ConnectionMutation"
+    }
+  },
+  "required": [
+    "expectedDocumentRevision",
+    "mutation"
+  ],
+  "title": "ConnectionMutationRequest",
+  "type": "object",
+  "x-prisena-direction": "input"
+}

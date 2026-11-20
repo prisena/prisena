@@ -1,9 +1,51 @@
 # HDFS Connections, mounts and activation
 
-> **To be rewritten, 2026-11-19.** [ADR-0297](decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md) adds SIMPLE authentication, a NameNode list, a Minimum Protection Requirement and NameNode-provided DataNode addresses; [ADR-0298](decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md) replaces per-operation acquisition with a Storage Session. Where this guide conflicts with those records, they govern. Nothing is implemented; see the [restart plan](research/remote-storage-restart-plan-20261119.md).
+## Connections on the remote development selection
 
-> Historical record of `remote-storage-development`. [ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md) sets the current source scope.
+With `build-configs/loopback-development.json`, open **Connections** from the
+Activity Bar. Create an HDFS Connection with a display name, a SIMPLE user name
+and an explicit NameNode host and port. **Advanced HDFS settings** holds the
+minimum protection and address choices, the optional DataNode allowlist and
+endpoint overrides. Choose **Add Path** to save an absolute HDFS directory
+on that Connection. The Connections panel can edit and delete either record.
+Saving, loading and recovering settings perform no remote I/O. HDFS Check,
+Browse and Open will arrive in later stages of the
+[restart plan](research/remote-storage-restart-plan-20261119.md).
 
+## Configuration and durable identity
+
+[HDFS V2 fields and bounds](ARCHITECTURE.md#hdfs-connection-configuration-v2)
+are shared with the stock-cluster Driver. The development editor creates
+SIMPLE Connections with one NameNode. The local settings reader can retain
+Kerberos and multiple NameNodes from valid V2 records. Those combinations
+remain unavailable in this selection.
+
+Saved V1 HDFS Connections show **Update required**. Open **Update to HDFS V2**,
+confirm the NameNode and enter a SIMPLE user. The explicit save keeps the
+Connection ID and creates a new Revision and anonymous Binding. Existing
+Mount IDs and literal paths are kept. Their settings can be edited under the
+new Revision after the commit. A change to V2 access settings creates a new
+Revision. Renaming keeps the current Revision. The V1 protection preset and
+controlled DataNode mappings stay in the V1 record until it is replaced.
+S3, SFTP and FTPS records and their saved paths remain visible. Their
+protocol-specific setup returns with their Drivers.
+
+**Compatibility across builds.** The local document uses schema 9 while any
+V2 Connection exists. Earlier Prisena builds preserve a schema 9 document,
+report it as unsupported and refuse every local Job with
+`localSettingsUnavailable`. Development builds on different branches share the
+production settings directory on the same account. The next durable deletion
+of the last V2 record writes schema 8. The portable V7 exchange carries legacy
+records. Exporting a document with any V2 Connection requires a newer portable
+version.
+[Application Settings](APPLICATION_SETTINGS.md#local-document-and-storage)
+
+## Paused implementation
+
+The rest of this page records the earlier `remote-storage-development` branch.
+The current direction comes from [ADR-0297](decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md),
+[ADR-0298](decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md)
+and [ADR-0299](decisions/0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md).
 
 NN application responses use [ADR-0250](decisions/0250-bound-namenode-application-receive-records.md)'s fixed 1 MiB receive profile, advertised before use and prepaid from the original account. DN and handshake/send bounds and all total budgets remain unchanged; the [NN source record](research/hdfs-nn-application-receive-profile-20261102.md) separates component evidence from paired native qualification.
 
@@ -90,7 +132,7 @@ remain required until HD-9.
 Native credential and application acceptance remain required.
 See [the source verification record](research/hdfs-host-owned-acquisition-verification-20261029.md).
 
-## Configuration and durable identity
+## Historical configuration and durable identity
 
 The current `ConnectionAccessV1` stores `access.protocol` and `access.config`;
 `MountedRootScopeV1` similarly stores `root.protocol` and `root.config`.

@@ -7,10 +7,15 @@ pub use endpoint::{Endpoint, HostKind};
 mod path;
 pub use path::{HdfsAbsolutePath, HdfsMountedRootV1};
 mod connection;
+mod connection_v2;
 pub use connection::{
     DataNodeMapping, DataNodeMappingInput, EndpointInput, HdfsConnectionConfigV1,
     HdfsProtectionPresetV1, HdfsReaderConfig, HdfsServiceConfig, ServiceBinding,
     ServiceBindingInput,
+};
+pub use connection_v2::{
+    DataNodeAddressModeV2, DataNodeMappingInputV2, DataNodeMappingV2, HdfsAuthenticationInputV2,
+    HdfsAuthenticationV2, HdfsConnectionConfigV2, MinimumProtectionV2, NameNodeInputV2, NameNodeV2,
 };
 
 /// A non-secret user-input validation failure.
@@ -26,6 +31,13 @@ pub enum ValidationError {
     InvalidServicePrincipal,
     DuplicateAdvertisedEndpoint,
     ConflictingServiceBinding,
+    InvalidSimpleUser,
+    NameNodeCount,
+    DuplicateNameNodeEndpoint,
+    UnexpectedServicePrincipal,
+    DataNodeAllowlistCount,
+    DuplicateAllowedDataNodeEndpoint,
+    DataNodeMappingLimit,
 }
 
 impl std::fmt::Display for ValidationError {
@@ -47,6 +59,13 @@ impl std::fmt::Display for ValidationError {
             Self::ConflictingServiceBinding => {
                 "HDFS DataNode connect endpoint has contradictory service principals"
             }
+            Self::InvalidSimpleUser => "HDFS SIMPLE user name must contain 1 to 255 UTF-8 bytes without control characters",
+            Self::NameNodeCount => "HDFS requires 1 to 8 explicit NameNode endpoints",
+            Self::DuplicateNameNodeEndpoint => "HDFS NameNode endpoints must be unique",
+            Self::UnexpectedServicePrincipal => "HDFS SIMPLE NameNodes do not take a service principal",
+            Self::DataNodeAllowlistCount => "An HDFS DataNode allowlist requires 1 to 64 endpoints",
+            Self::DuplicateAllowedDataNodeEndpoint => "HDFS DataNode allowlist endpoints must be unique",
+            Self::DataNodeMappingLimit => "HDFS permits at most 64 DataNode mappings",
         })
     }
 }

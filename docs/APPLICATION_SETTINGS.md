@@ -1,7 +1,7 @@
 # Application Settings contract
 
-This is the current non-secret settings contract as of 2026-10-31. The native
-writer uses local schema **V8** and portable schema **V7**. Settings ownership,
+The native writer uses local schema **V8**, or **V9** when the document holds
+an HDFS V2 Connection, and portable schema **V7**. Settings ownership,
 validation, commit and effect timing are implemented; the native full engine-option
 inventory remains unavailable, as distinguished below. Historical schema-v2/v3
 execution steps, window acceptance and the earlier plan are preserved in the
@@ -17,51 +17,31 @@ replaces legacy credential sources while preserving non-secret configuration.
 
 ## Implemented protocol-qualified settings
 
-[ADR-0227](decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md)
-and [HDFS Connections](HDFS_CONNECTIONS.md) now have a non-secret settings slice.
-Each Connection has an `access` value and each Mount has a `root` value. Both
-closed unions carry explicit `protocol` (`s3`, `hdfs`, `sftp` or `ftps`) and `config` fields. S3 keeps its
-endpoint/addressing/transport and bucket/prefix/region fields inside its own
-variant. HDFS uses validated explicit realm/principal/endpoint mappings and a
-literal absolute path; no S3 field is reinterpreted as an HDFS path. SFTP
-(V7/V6, [SFTP Connections](SFTP_CONNECTIONS.md)) stores host, port, user name
-and authentication method, and one literal absolute path per Mount; a local
-SFTP Connection may also carry one host-key trust record (endpoint, algorithm,
-SHA-256 pin, trust epoch and confirmation time). Only the opt-in Storage
-Browser creates or edits SFTP; the legacy path preserves and displays it
-read-only and refuses every change to it (owner-accepted 2026-10-31, #912).
-FTPS (V8/V7, [FTPS Connections](FTPS_CONNECTIONS.md)) stores host, port, TLS
-mode (`explicit` or `implicit`) and user name, and one literal absolute path per
-Mount; a local FTPS Connection may also carry one certificate trust record
-(endpoint, SHA-256 pin of the end-entity certificate, the certificate's own
-display facts, trust epoch and confirmation time). Since the WP11b review
-those facts are admitted only in the reader's safe text form (printable
-ASCII, single interior spaces, `\u{…}` and RFC 4514 escapes); no released
-build wrote another form. SFTP and FTPS Connection names also refuse spaces
-other than U+0020 and default-ignorable code points. There is no plaintext mode
-and no anonymous profile (owner D7). FTPS follows the SFTP rule: only the
-opt-in Storage Browser creates or edits it, and the legacy path keeps it
-read-only.
+A Connection's `access` and a Mount's `root` are closed tagged objects
+containing `protocol` and `config`. S3 keeps its endpoint, addressing,
+transport, bucket, prefix and region fields. HDFS keeps an explicit versioned
+configuration and a literal absolute path. SFTP and FTPS retain their
+configured endpoint, login mode and literal path. Optional local trust
+records carry the confirmed SFTP host key or FTPS certificate for the
+Connection's endpoint.
+[HDFS Connections](HDFS_CONNECTIONS.md#configuration-and-durable-identity)
 
-Local V5 and portable V4 S3 data migrate structurally to these variants. Local
-restore preserves valid vault Bindings; portable import mints fresh local
-identities and requires native credential re-entry. Neither starts remote access.
-Stored HDFS projects `unchecked`; current access commands refuse it before AWS
-credential acquisition or S3 operations. The inline HDFS editor now submits
-non-secret create/replace intents; native keytab import supplies the separate
-vault Binding. Every access replacement requires a fresh native import and
-creates a new Binding and Connection Revision. HDFS mount create/update intents
-change only a literal configured path, retaining Mount ID when edited. These
-settings writes do not authenticate or access HDFS. Authentication Check,
-directory browsing and application Parquet reads remain disabled. Native
-credential acceptance is separate from the earlier settings migration evidence.
+The `remoteSources` development selection offers an inline Connections surface.
+It creates SIMPLE HDFS V2 Connections with one NameNode and preserves
+saved records for S3, SFTP, FTPS and HDFS V1. The sidebar lists the saved
+names, protocols and mounted paths. V1 HDFS shows **Update required**.
+An explicit V2 save creates a new Revision and anonymous Binding and retains
+Mount IDs only after the settings commit. V1 HDFS and V2 Kerberos retain
+vault-static Bindings. Loading saved records, migrating older documents and
+editing Connections perform no authentication. The Reader, credential input
+and HDFS network operations are outside this stage.
 
 ## Scope, domains and timing
 
 One application-wide native document supplies all Windows. There are no source-,
 Session- or Query-scoped overrides. ADR-0176 adds `nextLaunch` for the native
 high-refresh choice; other Appearance settings remain immediate. Connections keeps
-its own inline surface; Settings links to it rather than absorbing its forms.
+its own inline surface on remote development builds.
 
 | Settings Domain | Document section | Effect |
 | --- | --- | --- |
@@ -351,11 +331,11 @@ that format's compiled plugins, and its capability matrix shows Open, Metadata
 Preview, Data Preview, Query and Generate for each; absent capability controls
 stay explained.
 
-## Local V8 document and storage
+## Local document and storage
 
 `prisena-core::application_settings::NativeSettings` owns the strict JSON document
 in the application-config directory. Its envelope is `prisena.application-settings`
-with `schemaVersion: 8`, monotonic `documentRevision`, `connections`,
+with `schemaVersion: 8` or `9`, monotonic `documentRevision`, `connections`,
 `mountedRoots`, `connectionDeletionTombstones`, `credentialCleanupTombstones`
 and optional `appearance`, `queryEngine`, `openBudget`, `evidence`, `workerJobs`
 and `pluginDefaults` sections. Objects reject unknown fields, except
@@ -394,17 +374,17 @@ Connection, 1024 total Mounts and 256 combined tombstones. Native storage owns:
   recovery-required and commit-indeterminate states.
 
 Two absent mirrors mean first run. A readable supported older schema is migrated
-in memory; V8 is written at the next durable mutation, not automatically on read.
+in memory. The next durable mutation writes the lowest schema that can carry
+its Connections. Reading settings leaves both mirrors untouched.
 Recovery preserves the selected revision, verifies that the primary identity has
 not changed, quarantines an unreadable primary and restores the verified backup.
-An indeterminate post-commit failure freezes later writes and remote authority
-until reload/reconciliation. No error silently resets configuration.
+An indeterminate post-commit failure freezes later writes until reload or
+reconciliation. No error silently resets configuration.
 
 Write-default-unsets removes a key when its committed value equals the default;
 an empty preference section is removed. Per-setting reset unsets one key;
-per-domain reset is one typed mutation. Explicit whole-document reset uses
-ConnectionAuthority's replacement/revocation/tombstone workflow, not deletion of
-files or uncoordinated credential destruction.
+per-domain reset is one typed mutation. Import applies a single replacement
+while preserving existing cleanup obligations.
 
 ## Migration and portable V7 exchange
 
@@ -416,7 +396,8 @@ files or uncoordinated credential destruction.
 | Local V5 | Wrap the strict flat S3 records into V8; preserve every ID, existing Binding, preference section and tombstone. Do not rerun credential retirement. |
 | Local V6 | Lossless: V6 is V8's shape without SFTP or FTPS variants or trust records. A V6 mirror carrying any was written by no released build and is preserved as damaged, never read. |
 | Local V7 | Lossless: V7 is V8's shape without FTPS variants or certificate trust records (SFTP and host-key trust are kept). A V7 mirror carrying either was written by no released build and is preserved as damaged, never read. |
-| Local V8 | Read the current strict protocol-qualified shape. |
+| Local V8 | Read the strict protocol-qualified shape with HDFS V1. |
+| Local V9 | Read the V8 envelope extended with HDFS V2. |
 | Future/invalid local schema | Preserve bytes and report unsupported/damaged state. Never reinterpret as an older document. |
 | Portable V1–V3 | Validate, retain the existing preference migration, and wrap S3 access/roots into portable V7. |
 | Portable V4 | Structurally wrap flat S3 access/roots into V7, preserving desired configuration and preferences. |
@@ -433,7 +414,17 @@ byte-for-byte credential-record migration. [Credential Vault](CREDENTIAL_VAULT.m
 owns the replacement backend and its independent protection/recovery behavior.
 The structural V5-to-V6, V6-to-V7 and V7-to-V8 migrations leave valid local vault Bindings intact.
 
-Portable export uses `prisena.portable-connection-settings`, `schemaVersion: 7`.
+While an HDFS V2 record exists, the writer stamps schema 9. Deleting the
+last such record durably restores schema 8. Builds from before H1 preserve
+schema 9 documents, report an unsupported version and refuse all local Jobs
+with `localSettingsUnavailable`. This affects development builds on other
+branches because the application settings directory is shared by builds on
+the same account.
+
+Portable export uses `prisena.portable-connection-settings` schema 7. It
+refuses the entire export when the document holds HDFS V2. Carrying a V2
+record requires a newer portable version.
+Choose a save location outside the app's private settings directory.
 It includes non-secret desired Connection/Mount configuration and preference
 sections, but excludes local IDs/Revisions, credential sources/Bindings,
 tombstones, SFTP host-key and FTPS certificate trust records and every
@@ -443,7 +434,7 @@ default). Import is an atomic desired-state
 replacement with expected document revision. It mints fresh Connection, Revision,
 Binding and Mount IDs, gives imported Connections missing vault-static Bindings,
 and requires explicit credential binding before remote use. Removed Connections
-follow revocation and deferred vault cleanup. Import does not merge by display
+retain their existing cleanup obligations. Import does not merge by display
 name, contact remote services or overwrite a vault database.
 
 Non-secret settings remain JSON; the separate credential vault is SQLCipher.
@@ -459,7 +450,9 @@ Read returns effective values, registered defaults, modified state, document
 revision and Worker support/application status. Mutation accepts a closed typed
 preference intent and expected document revision, validates before commit and
 returns the durable view. Stale edits are rejected for refetch/reconciliation;
-there is no arbitrary key/value passthrough or silent merge.
+changes apply to the supplied typed field at its expected revision.
+The development Connections commands use the same Settings owner and
+publish a registry revision event after a durable commit.
 
 After a durable commit the Registry broadcasts the safe snapshot/revision to all
 Windows. Each consumer follows the effect timing above; a newly created Window
@@ -522,18 +515,19 @@ inactivity. Enter/blur flush sooner and closing flushes a pending edit rather
 than discarding it. Failed commits stay visible. A modified setting shows its
 registered default in the control's own wording with Restore; defaults are not
 stored as redundant values. Advanced capacity settings retain their explicit
-guarded disclosure, including hidden search-match counts. The Connections link
-opens the existing Connection-scoped interface.
+guarded disclosure, including hidden search-match counts. The remote
+development selection opens Connections from the Activity Bar.
 
-The Browser Mock follows the same typed read/mutate/broadcast shape, validation,
-write-default-unsets and monotonic revision in memory. Reload resets it; its
+The Settings Browser Mock follows the same typed read/mutate/broadcast shape,
+validation, write-default-unsets and monotonic revision in memory. The
+Connections Browser Mock displays read-only sample records. Reload resets it; its
 single-window broadcast is not native persistence or cross-Window evidence.
 
 ## Validation, acceptance and rollback
 
 Required automated coverage includes strict current/legacy/future documents,
 real V1 migration, legacy credential retirement, V4/V5/V6/V7→V8 preservation, portable
-V1–V7 exchange, SFTP and FTPS field bounds and trust-record OCC, protocol/root coherence, default/reset rules, OCC conflicts, mirror failure/recovery,
+V1–V7 exchange, HDFS V2 durability and V8/V9 transitions, SFTP and FTPS field bounds and trust-record OCC, protocol/root coherence, default/reset rules, OCC conflicts, mirror failure/recovery,
 Connection/Mount/tombstone limits, every Worker setting boundary and cross-field
 constraint, a saved Run Evidence pair the current constraint refuses,
 per-producer acknowledgements and drain-down, frozen Job/call/Run

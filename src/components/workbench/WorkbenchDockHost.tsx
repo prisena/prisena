@@ -64,7 +64,7 @@ interface WorkbenchDockHostProps {
   role?: WorkbenchWindowRole;
   activity: ReactNode;
   primaryActivity?: {
-    id?: "generator";
+    id?: "connections" | "generator";
     active: boolean;
     label: string;
     content: ReactNode;
