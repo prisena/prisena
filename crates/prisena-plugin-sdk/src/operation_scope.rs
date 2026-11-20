@@ -26,6 +26,28 @@ pub fn bind_local_file_session<S>(
     subject: &str,
     binding: impl FnOnce(&S) -> (&str, &LocalSource),
 ) -> Result<Arc<S>, AdapterFailure> {
+    with_local_file_session(
+        store,
+        session_id,
+        window_id,
+        source,
+        subject,
+        binding,
+        |_| Ok(()),
+    )
+    .map(|(session, ())| session)
+}
+
+/// Complete setup using exactly the descriptor checked by the binding.
+pub(crate) fn with_local_file_session<S, T>(
+    store: &SessionStore<S>,
+    session_id: &str,
+    window_id: Option<&str>,
+    source: Option<&AdapterSourceAuthority>,
+    subject: &str,
+    binding: impl FnOnce(&S) -> (&str, &LocalSource),
+    prepare: impl FnOnce(&LocalSource) -> Result<T, AdapterFailure>,
+) -> Result<(Arc<S>, T), AdapterFailure> {
     let session = store.owned(session_id, window_id, subject)?;
     let source = source.ok_or_else(|| AdapterFailure::new("sourceUnavailable", subject))?;
     let (reference, local) = binding(&session);
@@ -35,7 +57,8 @@ pub fn bind_local_file_session<S>(
         return Err(AdapterFailure::new("sessionSourceMismatch", subject));
     }
     local.ensure_unchanged()?;
-    Ok(session)
+    let prepared = prepare(local)?;
+    Ok((session, prepared))
 }
 
 /// The Window, Session identifier and frozen read policy for an Open.
@@ -232,13 +255,14 @@ impl<'job> LiveReadScope<'job> {
         self,
         reader: impl RecordBatchReader,
         schema: SchemaRef,
-        window: RowsWindow<'_>,
+        mut window: RowsWindow<'_>,
         payload_limit_bytes: u64,
         source: &LocalSource,
         decode_failure: impl FnOnce(ArrowError) -> AdapterFailure,
     ) -> Result<AdapterResult, AdapterFailure> {
         let limit = window.total.map_or(window.limit, |total| {
-            window.limit.min(total.saturating_sub(window.offset))
+            window.offset = window.offset.min(total);
+            window.limit.min(total - window.offset)
         });
         let batches = self.read_window(reader, window.offset, limit, source, decode_failure)?;
         self.complete(|| source.ensure_unchanged())?;

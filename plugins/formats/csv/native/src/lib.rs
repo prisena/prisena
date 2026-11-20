@@ -478,8 +478,6 @@ impl CsvFunctions for CsvAdapter {
         open.publish(&self.sessions, retained_bytes, session, private_result)
     }
 
-    /// `csv.preview`: one bounded window of the file's rows, decoded by the
-    /// Arrow CSV reader with the Session's dialect and inferred schema.
     fn preview(
         &self,
         job: AdapterJob,
@@ -494,7 +492,6 @@ impl CsvFunctions for CsvAdapter {
             CsvSession::binding,
         )?;
         let (schema, projection) = rows_schema_prefix(&session.schema);
-        let offset = window.offset.min(session.rows);
         let reader = datafusion::arrow::csv::ReaderBuilder::new(Arc::clone(&session.schema))
             .with_header(true)
             .with_delimiter(session.dialect.delimiter)
@@ -515,7 +512,7 @@ impl CsvFunctions for CsvAdapter {
             reader,
             schema,
             RowsWindow::whole_source(
-                offset,
+                window.offset,
                 window.limit,
                 session.rows,
                 session.columns.len() as u64,
@@ -530,7 +527,6 @@ impl CsvFunctions for CsvAdapter {
         )
     }
 
-    /// Bind one Session's file as this Query's `data` table.
     fn query(
         &self,
         session_id: &str,
@@ -544,7 +540,7 @@ impl CsvFunctions for CsvAdapter {
             CsvSession::binding,
         )?;
         Ok(scope.table(
-            csv_table_provider(&session),
+            |source| csv_table_provider(source, &session.schema, session.dialect),
             &session.source_revision,
             &session.query_revision,
             "target.csv.session.v1",
@@ -559,19 +555,24 @@ impl CsvFunctions for CsvAdapter {
     }
 }
 
-fn csv_table_provider(session: &CsvSession) -> Arc<dyn TableProvider> {
+fn csv_table_provider(
+    source: &LocalSource,
+    schema: &SchemaRef,
+    dialect: CsvDialect,
+) -> Arc<dyn TableProvider> {
     // A required Header and multiline quoted fields under csv-standard-v1.
     let options = CsvOptions {
         has_header: Some(true),
-        delimiter: session.dialect.delimiter,
+        delimiter: dialect.delimiter,
         quote: b'"',
         escape: None,
         comment: None,
         newlines_in_values: Some(true),
         ..CsvOptions::default()
     };
-    let file_source = CsvSource::new(Arc::clone(&session.schema)).with_csv_options(options);
-    local_file_table(&session.source, file_source)
+    local_file_table(source, Arc::clone(schema), move |schema| {
+        CsvSource::new(schema).with_csv_options(options.clone())
+    })
 }
 
 /// An upper estimate of one Session's retained heap.
@@ -1012,7 +1013,8 @@ mod tests {
 
     async fn query(session: &CsvSession, sql: &str) -> DataFusionResult<Vec<RecordBatch>> {
         let context = datafusion::prelude::SessionContext::new();
-        context.register_table("data", csv_table_provider(session))?;
+        let table = csv_table_provider(&session.source, &session.schema, session.dialect);
+        context.register_table("data", table)?;
         context.sql(sql).await?.collect().await
     }
 

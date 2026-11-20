@@ -438,8 +438,9 @@ the stored facts through the source-free projection path.
 
 `LocalQueryScope` uses the same Session binding and the actual Query's read
 gate. It assembles the table with the format's Revision identifiers and
-binding profile. `local_file_table` serves a DataFusion `FileSource` and
-its schema through the held descriptor. The ordinary guard can close and
+binding profile. `local_file_table` serves a DataFusion `FileSource` factory
+and schema through the verified descriptor. Each scan constructs its own
+`FileSource` and metrics. The ordinary guard can close and
 join a blocking `SourceDrain` before admitting completion and checking the
 Revision. On a failed scan the guard can return an observed source failure.
 The executor maps engine failures at the engine call site. Funded table

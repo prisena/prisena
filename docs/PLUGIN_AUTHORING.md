@@ -100,7 +100,7 @@ Find those pieces in this order.
    descriptor. Pass the format's `RecordBatchReader` and projected schema
    to `rows` to read, fence and frame the requested window.
 5. `LocalQueryScope` binds the actual Query Job and the same Session. The
-   adapter supplies the DataFusion CSV `FileSource` with the format's
+   adapter supplies a DataFusion CSV `FileSource` factory with the format's
    schema and dialect. The SDK provides the descriptor-backed table and
    Revision guard. The Run keeps the executor's Results and Plan evidence.
    [Worker adapter](PLUGINS.md#the-worker-adapter)

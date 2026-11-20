@@ -700,7 +700,7 @@ impl<'a> RowsWindow<'a> {
         warnings: &'a [String],
     ) -> Self {
         Self {
-            offset,
+            offset: offset.min(total),
             limit,
             total: Some(total),
             scope: &[],
@@ -1186,7 +1186,8 @@ mod tests {
         assert_eq!(indices, (0..MAX_ROWS_COLUMNS).collect::<Vec<_>>());
         assert_eq!(schema.fields().len(), MAX_ROWS_COLUMNS);
         let batches = [RecordBatch::new_empty(schema.clone())];
-        let window = || RowsWindow::whole_source(0, 3, 0, (MAX_ROWS_COLUMNS + 1) as u64, &[]);
+        let window = || RowsWindow::whole_source(99, 3, 2, (MAX_ROWS_COLUMNS + 1) as u64, &[]);
+        assert_eq!(window().offset, 2);
         let result =
             rows_result(schema.clone(), &batches, window(), MAX_ROWS_RESPONSE_BYTES).unwrap();
         assert_eq!(

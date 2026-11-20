@@ -19,7 +19,7 @@ use prisena_format_worker_runtime::{AdapterFailure, DeveloperDetailStorage, JobE
 use crate::adapter::{GuardFuture, QueryTable, QueryTableGuard, QueryTableRequest};
 use crate::blocking_source::SourceDrain;
 use crate::local_source::LocalSource;
-use crate::operation_scope::bind_local_file_session;
+use crate::operation_scope::with_local_file_session;
 use crate::session_store::SessionStore;
 
 /// An ordinary Query that has bound its Session's descriptor and passed read
@@ -34,32 +34,48 @@ impl LocalQueryScope {
         session_id: &str,
         request: QueryTableRequest<'_>,
         subject: &str,
-        binding: impl Fn(&S) -> (&str, &LocalSource),
+        binding: impl FnOnce(&S) -> (&str, &LocalSource),
     ) -> Result<(Arc<S>, Self), AdapterFailure> {
-        let session = bind_local_file_session(
+        let (session, guard) = with_local_file_session(
             store,
             session_id,
             Some(&request.window_id),
             request.source.as_ref(),
             subject,
-            &binding,
+            binding,
+            |source| {
+                request.context.authorize_read_attempt()?;
+                Ok(LocalQueryGuard {
+                    source: source.clone(),
+                    context: request.context,
+                    drain: None,
+                })
+            },
         )?;
-        request.context.authorize_read_attempt()?;
-        let (_, source) = binding(&session);
-        let guard = LocalQueryGuard::new(source.clone(), request.context);
         Ok((session, Self { guard }))
     }
 
-    /// Register only the Session's file as `data` under the declared profile.
+    /// Finish only after a blocking reader's source-owning producers drop.
+    /// The adapter classifies any drain invariant failure.
+    pub fn with_drain(
+        mut self,
+        drain: SourceDrain,
+        failure: fn(DataFusionError) -> AdapterFailure,
+    ) -> Self {
+        self.guard.drain = Some((drain, failure));
+        self
+    }
+
+    /// Bind the provider to the same file the guard will verify.
     pub fn table(
         self,
-        provider: Arc<dyn TableProvider>,
+        provider: impl FnOnce(&LocalSource) -> Arc<dyn TableProvider>,
         source_revision: &str,
         revision_id: &str,
         binding_profile_id: &'static str,
     ) -> QueryTable {
         QueryTable {
-            provider,
+            provider: provider(&self.guard.source),
             metadata: Vec::new(),
             source_revision: source_revision.to_owned(),
             revision_id: revision_id.to_owned(),
@@ -71,34 +87,13 @@ impl LocalQueryScope {
 
 /// Final read admission and Revision fence over an ordinary local file.
 /// The shared executor maps engine failures at the engine's own Origin.
-pub struct LocalQueryGuard {
+struct LocalQueryGuard {
     source: LocalSource,
     context: JobExecutionContext,
     drain: Option<Drain>,
 }
 
 type Drain = (SourceDrain, fn(DataFusionError) -> AdapterFailure);
-
-impl LocalQueryGuard {
-    pub fn new(source: LocalSource, context: JobExecutionContext) -> Self {
-        Self {
-            source,
-            context,
-            drain: None,
-        }
-    }
-
-    /// Finish only after a blocking reader's source-owning producers drop.
-    /// The adapter supplies its existing failure for a drain invariant error.
-    pub fn with_drain(
-        mut self,
-        drain: SourceDrain,
-        failure: fn(DataFusionError) -> AdapterFailure,
-    ) -> Self {
-        self.drain = Some((drain, failure));
-        self
-    }
-}
 
 impl QueryTableGuard for LocalQueryGuard {
     fn request_stop(&self) {
@@ -137,23 +132,31 @@ async fn finish_local_query(
 }
 
 /// Serve a DataFusion file format's schema and scanner over one held file.
-/// Every scan registers the same descriptor in its own Query runtime.
-pub fn local_file_table(
+/// Every scan registers the same descriptor in its own Query runtime and
+/// makes its own file source, including independent scan metrics.
+pub fn local_file_table<F, T>(
     source: &LocalSource,
-    file_source: impl FileSource + 'static,
-) -> Arc<dyn TableProvider> {
+    schema: SchemaRef,
+    file_source: F,
+) -> Arc<dyn TableProvider>
+where
+    F: Fn(SchemaRef) -> T + Send + Sync + 'static,
+    T: FileSource,
+{
     Arc::new(LocalFileTable {
         source: source.clone(),
-        file_source: Arc::new(file_source),
+        schema,
+        file_source,
     })
 }
 
-struct LocalFileTable {
+struct LocalFileTable<F> {
     source: LocalSource,
-    file_source: Arc<dyn FileSource>,
+    schema: SchemaRef,
+    file_source: F,
 }
 
-impl fmt::Debug for LocalFileTable {
+impl<F> fmt::Debug for LocalFileTable<F> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("LocalFileTable")
@@ -162,9 +165,13 @@ impl fmt::Debug for LocalFileTable {
 }
 
 #[async_trait]
-impl TableProvider for LocalFileTable {
+impl<F, T> TableProvider for LocalFileTable<F>
+where
+    F: Fn(SchemaRef) -> T + Send + Sync + 'static,
+    T: FileSource,
+{
     fn schema(&self) -> SchemaRef {
-        Arc::clone(self.file_source.table_schema().table_schema())
+        Arc::clone(&self.schema)
     }
 
     fn table_type(&self) -> TableType {
@@ -179,7 +186,8 @@ impl TableProvider for LocalFileTable {
         limit: Option<usize>,
     ) -> DataFusionResult<Arc<dyn ExecutionPlan>> {
         let (store, file) = self.source.register_scan(state)?;
-        let config = FileScanConfigBuilder::new(store, Arc::clone(&self.file_source))
+        let file_source = (self.file_source)(Arc::clone(&self.schema));
+        let config = FileScanConfigBuilder::new(store, Arc::new(file_source))
             .with_file(file)
             .with_limit(limit)
             .with_projection_indices(projection.cloned())?
@@ -194,6 +202,7 @@ mod tests {
     use datafusion::arrow::datatypes::{DataType, Field, Schema};
     use datafusion::config::CsvOptions;
     use datafusion::datasource::physical_plan::CsvSource;
+    use datafusion::physical_plan::collect;
     use datafusion::prelude::SessionContext;
 
     use super::*;
@@ -227,7 +236,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn local_file_table_scans_the_descriptor_with_projection_and_limit() {
+    async fn local_file_table_scans_the_descriptor_with_independent_metrics() {
         let path = scratch("local-query-table", b"id,name\n1,a\n2,b\n");
         let source = observed(&path);
         let schema = Arc::new(Schema::new(vec![
@@ -238,20 +247,22 @@ mod tests {
             has_header: Some(true),
             ..CsvOptions::default()
         };
-        let table = local_file_table(&source, CsvSource::new(schema).with_csv_options(options));
+        let table = local_file_table(&source, schema, move |schema| {
+            CsvSource::new(schema).with_csv_options(options.clone())
+        });
         let replacement = path.with_file_name("replacement");
         std::fs::write(&replacement, b"id,name\n50,z\n").unwrap();
         std::fs::rename(replacement, &path).unwrap();
 
         let context = SessionContext::new();
-        context.register_table("data", table).unwrap();
-        let batches = context
-            .sql("SELECT id FROM data LIMIT 1")
-            .await
-            .unwrap()
-            .collect()
+        let state = context.state();
+        let projection = vec![0];
+        let limited = table
+            .scan(&state, Some(&projection), &[], Some(1))
             .await
             .unwrap();
+        let whole = table.scan(&state, None, &[], None).await.unwrap();
+        let batches = collect(limited.clone(), context.task_ctx()).await.unwrap();
         assert_eq!(batches[0].num_rows(), 1);
         assert_eq!(batches[0].num_columns(), 1);
         let ids = batches[0]
@@ -260,6 +271,24 @@ mod tests {
             .downcast_ref::<Int64Array>()
             .unwrap();
         assert_eq!(ids.value(0), 1);
+        assert_eq!(
+            limited.metrics().and_then(|metrics| metrics.output_rows()),
+            Some(1)
+        );
+        assert_eq!(
+            whole.metrics().and_then(|metrics| metrics.output_rows()),
+            None
+        );
+
+        collect(whole.clone(), context.task_ctx()).await.unwrap();
+        assert_eq!(
+            whole.metrics().and_then(|metrics| metrics.output_rows()),
+            Some(2)
+        );
+        assert_eq!(
+            limited.metrics().and_then(|metrics| metrics.output_rows()),
+            Some(1)
+        );
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 }

@@ -746,7 +746,7 @@ and returns only a rule and approved explanation for CSV contract failures.
 Funded adapters use their own source and payment contracts.
 
 Measured before the in-crate test module, the handwritten CSV adapter goes
-from 1,046 physical lines to 596. Direct `JobExecutionContext` method calls
+from 1,046 physical lines to 597. Direct `JobExecutionContext` method calls
 go from two to zero. The retained estimate still uses the previous CSV
 allowances and multiplier.
 
@@ -759,8 +759,8 @@ Both evidence byte counts were identical in this pair.
 | Failure | CSV Origin before | Origin after |
 | --- | --- | --- |
 | `missingSession` on Preview | CSV Preview callback | `operation_scope.rs`, `LiveReadScope::start_local` |
-| `sourceUnavailable` on Preview or Query | CSV Session binding | `operation_scope.rs`, `bind_local_file_session` |
-| `sessionSourceMismatch` on Preview or Query | CSV Session binding | `operation_scope.rs`, `bind_local_file_session` |
+| `sourceUnavailable` on Preview or Query | CSV Session binding | `operation_scope.rs`, `with_local_file_session` |
+| `sessionSourceMismatch` on Preview or Query | CSV Session binding | `operation_scope.rs`, `with_local_file_session` |
 | `csvContractViolation` on Open | CSV's encoding and parser-error mapping sites | CSV's combined typed validation mapper |
 | `previewFailed` on batch decode | CSV's decode and Revision mapping site | CSV's decode-failure closure passed to the SDK |
 
@@ -770,6 +770,12 @@ from the actual Job and engine refusals from the shared engine mapper.
 CSV classifies the typed batch cause into a fixed Developer Detail in
 development builds. The failure gate removes two obsolete discard
 exceptions for batch decoding and BOM detection.
+
+The scope now clamps an offset beyond a known total to an empty window at
+the end. Query setup and its guard share the same checked descriptor. Each
+physical file scan gets a fresh DataFusion source and independent metrics.
+An SDK test runs two scans over the same table, observes them separately,
+and verifies their projected rows and row counts.
 
 ## O2 Query Failure Origin verification
 
