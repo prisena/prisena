@@ -946,7 +946,9 @@ function renderBuildSelection(manifests: readonly PluginManifest[]): string {
   }
   output += "export const BUILD_QUERY: boolean = typeof __PRISENA_QUERY__ === \"undefined\" ? true : __PRISENA_QUERY__;\n";
   output += "export const BUILD_GENERATE: boolean = typeof __PRISENA_GENERATE__ === \"undefined\" ? true : __PRISENA_GENERATE__;\n\n";
-  output += "export const BUILD_REMOTE_SOURCES: boolean = typeof __PRISENA_REMOTE_SOURCES__ === \"undefined\" ? false : __PRISENA_REMOTE_SOURCES__;\n\n";
+  output += "export const BUILD_LOOPBACK_PICK_COMMAND: \"pick_loopback_open_source\" | null = "
+    + "typeof __PRISENA_REMOTE_SOURCES__ !== \"undefined\" && __PRISENA_REMOTE_SOURCES__ ? \"pick_loopback_open_source\" : null;\n";
+  output += "export const BUILD_REMOTE_SOURCES: boolean = BUILD_LOOPBACK_PICK_COMMAND !== null;\n\n";
   const writers = ordered.filter((manifest) => manifest.generator !== null);
   output += "/** A selected plugin contributes Generator options. */\n";
   output += `export const BUILD_GENERATOR: boolean = BUILD_GENERATE && (${writers.length === 0 ? "false"

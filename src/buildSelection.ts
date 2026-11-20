@@ -44,7 +44,8 @@ export const PLUGIN_SELECTED_DUCKDB: boolean = typeof __PRISENA_PLUGIN_SELECTED_
 export const BUILD_QUERY: boolean = typeof __PRISENA_QUERY__ === "undefined" ? true : __PRISENA_QUERY__;
 export const BUILD_GENERATE: boolean = typeof __PRISENA_GENERATE__ === "undefined" ? true : __PRISENA_GENERATE__;
 
-export const BUILD_REMOTE_SOURCES: boolean = typeof __PRISENA_REMOTE_SOURCES__ === "undefined" ? false : __PRISENA_REMOTE_SOURCES__;
+export const BUILD_LOOPBACK_PICK_COMMAND: "pick_loopback_open_source" | null = typeof __PRISENA_REMOTE_SOURCES__ !== "undefined" && __PRISENA_REMOTE_SOURCES__ ? "pick_loopback_open_source" : null;
+export const BUILD_REMOTE_SOURCES: boolean = BUILD_LOOPBACK_PICK_COMMAND !== null;
 
 /** A selected plugin contributes Generator options. */
 export const BUILD_GENERATOR: boolean = BUILD_GENERATE && (PLUGIN_SELECTED_PARQUET);

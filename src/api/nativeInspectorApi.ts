@@ -1,7 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { isTauri } from "./realm";
 import type { StorageBrowserPort } from "../workbench/storageBrowserCommands";
-import { BUILD_GENERATOR, BUILD_REMOTE_SOURCES, isBuiltFormatId } from "../buildSelection";
+import { BUILD_GENERATOR, BUILD_LOOPBACK_PICK_COMMAND, BUILD_REMOTE_SOURCES, isBuiltFormatId } from "../buildSelection";
 import {
   FormatFrontendError,
   isRequestableCallability,
@@ -1039,7 +1039,8 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     loopback: boolean,
   ): Promise<Extract<LocalOpenSourceResponse, { kind: "accepted" }> | null> {
     return acquiringNativeSource(opening, async () => {
-      const command = BUILD_REMOTE_SOURCES && loopback ? "pick_loopback_open_source" : "pick_local_open_source";
+      const command = loopback ? BUILD_LOOPBACK_PICK_COMMAND : "pick_local_open_source";
+      if (command === null) throw new Error("Loopback is unavailable in this build");
       const raw = validateWire(await host<unknown>(command, { request }),
         validateLocalOpenSourceResponse, "Native source picker");
       if (raw.kind === "canceled") { opening.status = "canceled"; return null; }
