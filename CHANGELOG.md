@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Use the SDK's source-reference check and result constructors in DuckDB.
+  Keep the Host lease and original Covered Session admission.
+
 - Use the SDK's Parquet result constructors, source-reference binding and
   generated Session release.
 

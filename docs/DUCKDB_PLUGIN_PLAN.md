@@ -47,6 +47,45 @@ The 34 adapter unit tests, 60 DuckDB-selected Worker unit tests and both
 strict Clippy checks passed. The dependency tree selected the existing
 `libduckdb-sys 1.20000.0`, DataFusion `55.1.0` and Arrow `59.3.0` cohort.
 
+## E3b Session and result defaults
+
+DuckDB checks the owning Window and looks up its covered Session before
+using the SDK source-reference matcher. The adapter checks the standalone
+file form and the held descriptor's Revision. Missing or mismatched
+reference failures originate at the SDK matcher. The source-form refusal
+originates in the adapter. Each keeps its existing code and subject.
+
+The SDK wraps the already encoded Open, Preview and catalog payloads.
+Open calls the constructor after the original covered publication. Catalog
+encoding stays inside the existing working allowance and the 2 MiB payload
+cap. DuckDB uses its original OFD lease, native database owner, managed
+funding, Query witness and final drain. The adapter still forwards covered
+Session and owner releases to its store.
+
+The main handwritten Rust files, excluding inline and separate test
+modules, went from 3,082 to 3,066 physical lines. There are 13 direct
+`JobExecutionContext` calls including clones, or 12 without.
+
+The first real recording pair at `96265c29d` and `bac1e02ba` ordered
+some parallel partition observations differently. Remapping observation
+positions confirmed the non-timing values and summary associations.
+A fresh same-order pair matched 27 of 29 files byte for byte. The
+normal Query plan moved from 49,824 to 49,807 bytes due to timing text.
+The two remaining files reflect timing and the segment's derived length,
+which moved from 370,960 to 370,899 bytes.
+
+At `bac1e02ba`, `bun run default-worker:check --plugin duckdb` ran its
+four DuckDB selections and warnings-denied Clippy. The gate passed 529
+tests across eight processes, including SDK, adapter and Host checks.
+The CLI used the paired development Worker with SHA-256
+`860066bedf432a422d470b68f559961ba3cdc3d55dbfd0cf3a0f066871d06362`.
+It opened the leased fixture, projected schemas, previewed two rows and
+returned count 3 across the three schema-qualified relations. The paired
+probe passed the corrupt Open and out-of-scope Preview cases.
+The plugin generator, Host graph, wire, Rust format and failure-cause
+checks passed. All 2,544 Bun tests passed and the frontend build excluded
+Browser Mock recordings.
+
 ## Outcome and limits
 
 Open a local DuckDB database, browse its schemas, base tables, columns and
