@@ -738,7 +738,8 @@ All 2,543 Bun tests passed, and the frontend build confirmed that
 
 ## E2c plugin scaffold
 
-`bun run plugin:new` writes a plugin declaration, native crate, messages,
+[PR #1140](https://github.com/prisena/prisena/pull/1140) adds
+`bun run plugin:new` to write a plugin declaration, native crate, messages,
 conformance Driver, sample and README. The checked-in templates use the SDK
 Open scope, Session store and result helpers. File targets publish observed
 descriptor facts. Directory targets recognize a fixed file marker and
@@ -749,6 +750,34 @@ The command uses the existing registration writer and resolves the
 Cargo lockfile. It checks argument and destination conflicts before
 installing a plugin and removes its files on registration or resolution
 failure.
+
+The isolated worktree at `633190082` created the `demo` file scaffold
+in 1.02 seconds and opened it in 8.53 seconds with the warmed Cargo
+target. The CLI returned a Worker Epoch, Session and Overview with the
+fixture's exact size, Revision and modification time. The generated
+adapter had 80 lines. Its status inventory contained the seven plugin
+files, sample fixture, eight generated registration files and
+`Cargo.lock`. The frontend built with just `demo` selected and excluded
+recording assets.
+
+The 196-line directory Query scaffold at `897b921fa` opened an observed
+28-byte marker and returned count 1 from its byte-size predicate. The
+CLI took 129.51 seconds on the cold target. Its 15 conformance checks
+covered in-place mutation and replacing the held marker, and strict
+adapter Clippy passed. The 168-line file Query scaffold at `633190082`
+also returned count 1 and passed 15 conformance checks.
+
+In the disposable worktree, an injected failure after Cargo first
+resolved the generated package made the command return an error.
+Recovery removed the generated plugin, sample and registration and
+preserved the simulated independent package update. The seven new Bun
+tests passed, as did the complete 2,551-test suite and the frontend build.
+
+The current `bun run default-worker:check --plugin demo` gate used the full
+matrix for the new registration. All 43 Worker selections and strict
+Clippy passed, covering 6,298 tests across 78 test processes in 2,661.15
+seconds. The generated fixtures and registration changes were cleared from
+the verification checkout after the run.
 
 ## E3a single-file SDK defaults
 
