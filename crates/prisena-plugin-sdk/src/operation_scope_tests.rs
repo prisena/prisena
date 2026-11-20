@@ -68,6 +68,26 @@ fn window_skips_slices_and_stops_at_the_limit() {
 }
 
 #[test]
+fn a_streamed_window_is_lazy_and_preserves_the_first_failure() {
+    let probes = Cell::new(0);
+    let original = AdapterFailure::new("avroReadFailed", "preview");
+    let reader = [
+        Ok(batch(vec![0, 1, 2])),
+        Err(original.clone()),
+        Ok(batch(vec![3])),
+    ]
+    .into_iter()
+    .inspect(|_| probes.set(probes.get() + 1));
+    let mut window = batch_window(reader, 1, 4);
+    assert_eq!(probes.get(), 0);
+    assert_eq!(window.next().unwrap().unwrap(), batch(vec![1, 2]));
+    assert_eq!(probes.get(), 1);
+    assert_eq!(window.next().unwrap().unwrap_err(), original);
+    assert!(window.next().is_none());
+    assert_eq!(probes.get(), 2);
+}
+
+#[test]
 fn a_canceled_window_does_not_advance_to_another_batch() {
     let path = scratch("cancel-window", b"file");
     let source = observed(&path);

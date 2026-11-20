@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Use the local-file SDK defaults and streaming Preview window in the Avro
+  adapter. Share Query producer draining, Session release and result encoding.
+
 - Use SDK defaults for CSV Session binding, bounded Preview windows, the
   descriptor-backed Query table, Document construction and Session release.
 

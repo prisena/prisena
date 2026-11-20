@@ -19,7 +19,7 @@ use prisena_format_worker_runtime::{AdapterFailure, DeveloperDetailStorage, JobE
 use crate::adapter::{GuardFuture, QueryTable, QueryTableGuard, QueryTableRequest};
 use crate::blocking_source::SourceDrain;
 use crate::local_source::LocalSource;
-use crate::operation_scope::with_local_file_session;
+use crate::operation_scope::{checked_read_failure, with_local_file_session};
 use crate::session_store::SessionStore;
 
 /// An ordinary Query that has bound its Session's descriptor and passed read
@@ -36,23 +36,46 @@ impl LocalQueryScope {
         subject: &str,
         binding: impl FnOnce(&S) -> (&str, &LocalSource),
     ) -> Result<(Arc<S>, Self), AdapterFailure> {
-        let (session, guard) = with_local_file_session(
+        let (session, (), scope) =
+            Self::bind_with(store, session_id, request, subject, binding, |_| Ok(()))?;
+        Ok((session, scope))
+    }
+
+    /// Prepare retained facts such as the checked row schema after binding
+    /// the Session and before admitting a new read.
+    pub fn bind_with<S, T>(
+        store: &SessionStore<S>,
+        session_id: &str,
+        request: QueryTableRequest<'_>,
+        subject: &str,
+        binding: impl FnOnce(&S) -> (&str, &LocalSource),
+        prepare: impl FnOnce(&S) -> Result<T, AdapterFailure>,
+    ) -> Result<(Arc<S>, T, Self), AdapterFailure> {
+        let (session, (prepared, guard)) = with_local_file_session(
             store,
             session_id,
             Some(&request.window_id),
             request.source.as_ref(),
             subject,
             binding,
-            |source| {
+            |session, source| {
+                let prepared = prepare(session)?;
                 request.context.authorize_read_attempt()?;
-                Ok(LocalQueryGuard {
+                let guard = LocalQueryGuard {
                     source: source.clone(),
                     context: request.context,
                     drain: None,
-                })
+                    checked_reader_failure: None,
+                };
+                Ok((prepared, guard))
             },
         )?;
-        Ok((session, Self { guard }))
+        Ok((session, prepared, Self { guard }))
+    }
+
+    /// Clone the already admitted Job context for a format's checked decoder.
+    pub fn reader_context(&self) -> JobExecutionContext {
+        self.guard.context.clone()
     }
 
     /// Finish only after a blocking reader's source-owning producers drop.
@@ -63,6 +86,16 @@ impl LocalQueryScope {
         failure: fn(DataFusionError) -> AdapterFailure,
     ) -> Self {
         self.guard.drain = Some((drain, failure));
+        self
+    }
+
+    /// Let a checked reader report its remembered failure after the current
+    /// Revision and read admission have been checked.
+    pub fn with_checked_reader_failure(
+        mut self,
+        failure: impl Fn() -> Option<AdapterFailure> + Send + Sync + 'static,
+    ) -> Self {
+        self.guard.checked_reader_failure = Some(Box::new(failure));
         self
     }
 
@@ -91,6 +124,7 @@ struct LocalQueryGuard {
     source: LocalSource,
     context: JobExecutionContext,
     drain: Option<Drain>,
+    checked_reader_failure: Option<Box<dyn Fn() -> Option<AdapterFailure> + Send + Sync>>,
 }
 
 type Drain = (SourceDrain, fn(DataFusionError) -> AdapterFailure);
@@ -111,7 +145,10 @@ impl QueryTableGuard for LocalQueryGuard {
     }
 
     fn source_failure(&self) -> Option<AdapterFailure> {
-        self.source.ensure_unchanged().err()
+        match &self.checked_reader_failure {
+            Some(failure) => checked_read_failure(&self.source, &self.context).or_else(failure),
+            None => self.source.ensure_unchanged().err(),
+        }
     }
 
     fn developer_detail_storage(&self) -> DeveloperDetailStorage {

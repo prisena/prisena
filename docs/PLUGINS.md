@@ -436,6 +436,12 @@ failure when the descriptor changed. `rows` also admits completion, checks
 the final Revision and frames the bounded window. Retained projections serve
 the stored facts through the source-free projection path.
 
+For a checked reader such as Avro, `read_checked_window` streams the bounded
+prefix into the existing Rows encoder. It rechecks the Job's read admission
+before each batch and checks the descriptor and admission when a decoder
+fails. The adapter admits completion and checks the final Revision after
+encoding.
+
 `LocalQueryScope` uses the same Session binding and the actual Query's read
 gate. It assembles the table with the format's Revision identifiers and
 binding profile. `local_file_table` serves a DataFusion `FileSource` factory
@@ -443,6 +449,8 @@ and schema through the verified descriptor. Each scan constructs its own
 `FileSource` and metrics. The ordinary guard can close and
 join a blocking `SourceDrain` before admitting completion and checking the
 Revision. On a failed scan the guard can return an observed source failure.
+Checked readers can prepare retained schema facts before read admission and
+attach their recorded failure after Revision and admission failures.
 The executor maps engine failures at the engine call site. Funded table
 adapters use their own source, read and retained-value ownership.
 

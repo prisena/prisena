@@ -360,6 +360,33 @@ The ORC failure test also passed on the same paired build. On 2026-11-17
 the 15 Avro adapter tests, 57 Avro-selected Worker unit tests, strict
 Clippy and the Arrow Avro source inventory check passed.
 
+## Avro SDK defaults
+
+Avro uses the SDK's ordinary local-file Session binding, retained-byte
+estimator, Document result helpers and generated Session release. The
+capture and checked row schema are still Avro's, under the existing OCF
+reader and memory budgets.
+
+Preview uses a `LiveReadScope` that streams one bounded batch window into
+the existing incremental Rows encoder. Admission is checked before each
+batch. If a decoder fails, a changed Revision or a failed read admission
+takes precedence. Preview still asks the checked decoder for the exact
+admitted prefix. It finishes the source checks after the encoder returns.
+The Block Bytes and detail paths use the shared read start and completion
+gates around their existing reads, codec checks and encoding.
+
+The local Query scope validates the retained row schema before read admission.
+The format supplies the checked blocking provider and its drain. The guard
+stops and joins its producers before the final read admission and Revision
+check. Revision and read admission failures take precedence over the
+provider's recorded failure. The provider continues to pay its working
+allowance before starting its reader.
+
+Measured across the handwritten `lib.rs`, `reads.rs`, `query.rs` and
+`document.rs`, the adapter goes from 1,909 physical lines to 1,805.
+Direct `JobExecutionContext` calls drop from 33 to 15 including clones, or
+from 27 to 11 counting only context operations.
+
 ## Completion on 2026-10-21
 
 P5/P6 merged in [PR #691](https://github.com/prisena/prisena/pull/691) as

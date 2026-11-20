@@ -6,10 +6,9 @@ use datafusion::arrow::datatypes::{DataType, SchemaRef};
 use datafusion::error::{DataFusionError, Result as EngineResult};
 use prisena_avro::AvroReadBudget;
 use prisena_format_worker_runtime::{AdapterFailure, JobExecutionContext};
-use prisena_plugin_sdk::adapter::{GuardFuture, QueryTable, QueryTableGuard, QueryTableRequest};
-use prisena_plugin_sdk::blocking_source::{
-    BlockingBatches, ScanCheckpoint, SourceDrain, blocking_source_table,
-};
+use prisena_plugin_sdk::adapter::{QueryTable, QueryTableRequest};
+use prisena_plugin_sdk::blocking_source::{BlockingBatches, ScanCheckpoint, blocking_source_table};
+use prisena_plugin_sdk::local_query::LocalQueryScope;
 use prisena_plugin_sdk::plugin_support::query_revision;
 
 use super::{AvroAdapter, AvroSession, format_failure, read_checkpoint};
@@ -26,48 +25,13 @@ impl Failures {
     }
 }
 
-struct RevisionGuard {
-    session: Arc<AvroSession>,
-    context: JobExecutionContext,
-    failures: Arc<Failures>,
-    drain: SourceDrain,
-}
-impl QueryTableGuard for RevisionGuard {
-    fn developer_detail_storage(&self) -> prisena_format_worker_runtime::DeveloperDetailStorage {
-        prisena_format_worker_runtime::DeveloperDetailStorage::Owned
-    }
-
-    fn request_stop(&self) {
-        // Stop always closes/wakes. A poisoned drain is reported by the
-        // awaited final validation; error/cancel still joins the runtime.
-        let _ = self.drain.request_close();
-    }
-
-    fn validate_after_execution(&self) -> GuardFuture<'_> {
-        Box::pin(async move {
-            // A SQL limit can finish its consumer before the blocking decoder
-            // unwinds. Validate only once every source-owning iterator dropped.
-            self.drain
-                .close_and_wait()
-                .await
-                .map_err(|_| AdapterFailure::new("queryDrainFailed", "avro"))?;
-            self.context.admit_read_completion()?;
-            self.session.source.ensure_unchanged()
-        })
-    }
-    fn source_failure(&self) -> Option<AdapterFailure> {
-        self.session
-            .source
-            .ensure_unchanged()
-            .err()
-            .or_else(|| self.context.authorize_read_attempt().err())
-            .or_else(|| {
-                self.failures
-                    .0
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .clone()
-            })
+fn drain_failure(cause: DataFusionError) -> AdapterFailure {
+    let failure = AdapterFailure::new("queryDrainFailed", "avro");
+    match cause {
+        DataFusionError::Internal(_) => {
+            failure.with_static_developer_detail("Source producer registration is unavailable")
+        }
+        _ => failure,
     }
 }
 
@@ -247,9 +211,14 @@ pub(super) fn bind(
     id: &str,
     request: QueryTableRequest<'_>,
 ) -> Result<QueryTable, AdapterFailure> {
-    let session = adapter.bound_session(id, Some(&request.window_id), request.source.as_ref())?;
-    let schema = session.schema()?;
-    request.context.authorize_read_attempt()?;
+    let (session, schema, scope) = LocalQueryScope::bind_with(
+        &adapter.sessions,
+        id,
+        request,
+        "avro",
+        AvroSession::binding,
+        AvroSession::schema,
+    )?;
     let failures = Arc::new(Failures::default());
     let (_, working) = scan_budget(&session, &schema, 1024);
     let provider = {
@@ -257,7 +226,7 @@ pub(super) fn bind(
             Arc::clone(&session),
             Arc::clone(&failures),
             Arc::clone(&schema),
-            request.context.clone(),
+            scope.reader_context(),
         );
         blocking_source_table(
             schema.clone(),
@@ -304,17 +273,15 @@ pub(super) fn bind(
         .map_err(|_| AdapterFailure::new("queryProviderFailed", "avro"))?
     };
     let revision = session.source.source_revision();
-    Ok(QueryTable {
-        provider: provider.table,
-        metadata: Vec::new(),
-        source_revision: revision.clone(),
-        revision_id: query_revision(&revision),
-        binding_profile_id: "target.avro.session.v1",
-        guard: Arc::new(RevisionGuard {
-            session,
-            context: request.context,
-            failures,
-            drain: provider.drain,
-        }),
-    })
+    Ok(scope
+        .with_drain(provider.drain, drain_failure)
+        .with_checked_reader_failure(move || {
+            failures.0.lock().unwrap_or_else(|p| p.into_inner()).clone()
+        })
+        .table(
+            |_| provider.table,
+            &revision,
+            &query_revision(&revision),
+            "target.avro.session.v1",
+        ))
 }

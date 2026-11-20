@@ -5,12 +5,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::*;
 use datafusion::arrow::array::Int64Array;
-use prisena_format_plugin_contract::grpc_wire::OwnerKind;
+use prisena_format_plugin_contract::grpc_wire::{OwnerKind, OwnerReference};
 use prisena_format_worker_runtime::AdapterReadPolicy;
 use prisena_model::document::{
-    Block, DocumentBytesWindowV1, DocumentPageResultV1, MAX_CODE_BYTES, OpenDocumentResultV1,
+    Block, DocumentBytesWindowV1, DocumentOverviewV1, DocumentPageResultV1, MAX_CODE_BYTES,
+    OpenDocumentResultV1,
 };
-use prisena_plugin_sdk::document_support::{RowsWindow, encode_rows_frame};
+use prisena_plugin_sdk::document_support::{RowsWindow, encode_document_page, encode_rows_frame};
+use prisena_plugin_sdk::plugin::PluginSessions;
 use serde_json::json;
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
