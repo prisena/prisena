@@ -4526,6 +4526,7 @@ impl Workbench {
                     developer_detail: None,
                 },
             });
+            channel_job.bind_development_log();
         }
         state.jobs.insert(
             record.host_job_id.clone(),

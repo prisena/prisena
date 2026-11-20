@@ -111,7 +111,8 @@ fn page(
         epoch_reference: snapshot.epoch_reference.clone(),
         next_sequence: after.to_string(),
         lost_records: snapshot.lost_records.to_string(),
-        coverage_gap: snapshot.lost_records != 0
+        coverage_gap: snapshot.coverage_gap
+            || snapshot.lost_records != 0
             || snapshot
                 .records
                 .first()
@@ -245,6 +246,7 @@ struct WorkerLogExport<'a> {
     attempt: String,
     epoch_reference: Option<&'a str>,
     lost_records: String,
+    coverage_gap: bool,
     transport_unavailable: bool,
     records: Vec<WorkerLogRowV1>,
 }
@@ -259,6 +261,7 @@ fn encode_export(
         attempt: snapshot.attempt.to_string(),
         epoch_reference: snapshot.epoch_reference.as_deref(),
         lost_records: snapshot.lost_records.to_string(),
+        coverage_gap: snapshot.coverage_gap || snapshot.lost_records != 0,
         transport_unavailable: snapshot.transport_unavailable,
         records: snapshot
             .records
@@ -369,6 +372,7 @@ mod tests {
                 attempt: 2,
                 epoch_reference: Some("worker-entry-test:epoch".into()),
                 lost_records: 1,
+                coverage_gap: false,
                 transport_unavailable: false,
                 records: (2..=90)
                     .map(|sequence| WorkerLogRecord {
@@ -406,6 +410,7 @@ mod tests {
             attempt: 2,
             epoch_reference: Some("worker-entry-test:previous".into()),
             lost_records: 1,
+            coverage_gap: false,
             transport_unavailable: false,
             records: vec![
                 WorkerLogRecord {

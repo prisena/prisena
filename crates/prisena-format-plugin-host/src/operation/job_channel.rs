@@ -66,6 +66,7 @@ struct Pending {
 pub(super) struct Answer {
     pub(super) outcome: Result<ControlAck, Status>,
     pub(super) submitted: Option<(String, watch::Receiver<JobView>)>,
+    pub(super) log_job: Option<PendingLogJob>,
 }
 
 /// What a channel Job's handle sees.
@@ -294,9 +295,6 @@ impl JobChannel {
                     _ => None,
                 };
                 let pending = state.pending.remove(&oldest).ok_or(failure)?;
-                if let (Some(grant), Some(job_id)) = (&pending.log_job, &submitted) {
-                    grant.accept(job_id);
-                }
                 // A released Job sends no further snapshot.
                 if let Some(named) = &named
                     && outcome.as_ref().is_ok_and(|accepted| {
@@ -314,7 +312,14 @@ impl JobChannel {
                     (job_id, receiver)
                 });
                 let abandoned = submitted.as_ref().map(|(job_id, _)| job_id.clone());
-                if pending.reply.send(Answer { outcome, submitted }).is_err()
+                if pending
+                    .reply
+                    .send(Answer {
+                        outcome,
+                        submitted,
+                        log_job: pending.log_job,
+                    })
+                    .is_err()
                     && let Some(job_id) = abandoned
                 {
                     // Its submitter stopped waiting: give the Job up.
@@ -401,6 +406,7 @@ pub struct HostChannelJob {
     pub(super) channel: Arc<JobChannel>,
     pub(super) job: JobReference,
     pub(super) job_id: String,
+    pub(super) log_job: Option<PendingLogJob>,
     pub(super) view: watch::Receiver<JobView>,
     pub(super) released: AtomicBool,
 }
@@ -409,7 +415,15 @@ impl HostChannelJob {
     /// The owning Workbench may retain this Job's log correlation after
     /// settlement because it submitted a verified local or source-free grant.
     pub fn retains_development_diagnostics(&self) -> bool {
-        self.connection.inner.developer_detail && self.view.borrow().retains_unclassified
+        self.log_job.is_some()
+    }
+
+    /// Publish the log association only after the owning Workbench has
+    /// recorded this acknowledged Job in its Window.
+    pub fn bind_development_log(&self) {
+        if let Some(grant) = &self.log_job {
+            grant.accept(&self.job_id);
+        }
     }
 
     pub fn job(&self) -> &JobReference {

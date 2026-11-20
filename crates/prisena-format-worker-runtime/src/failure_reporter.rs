@@ -103,9 +103,9 @@ fn emit(record: FailureLogRecord<'_>) {
 
 fn observe_panic(info: &std::panic::PanicHookInfo<'_>) {
     let origin = info.location().and_then(FailureOrigin::from_location);
-    if !with_callback_scope(|scope| {
-        scope.report("adapterPanic", "callback", origin, Some(info));
-    }) {
+    if with_callback_scope(|scope| scope.report("adapterPanic", "callback", origin, Some(info)))
+        .is_none()
+    {
         emit(FailureLogRecord {
             scope: FailureScope::Worker,
             operation: "",
@@ -119,47 +119,38 @@ fn observe_panic(info: &std::panic::PanicHookInfo<'_>) {
 }
 
 #[cfg(feature = "developer-detail")]
-pub fn development_note(render: impl FnOnce(&mut dyn std::fmt::Write) -> std::fmt::Result) {
-    use prisena_worker_diagnostics::failure_log::encode_note;
+pub fn development_note_allowed() -> bool {
+    REPORTER.get().is_some() && with_callback_scope(|scope| scope.permit().is_some()) == Some(true)
+}
 
+#[cfg(feature = "developer-detail")]
+pub fn development_note(message: &str) {
+    use prisena_worker_diagnostics::failure_log::DevelopmentNote;
     if let Some(reporter) = REPORTER.get() {
-        with_callback_scope(|scope| {
+        let _ = with_callback_scope(|scope| {
             let Some(permit) = scope.permit() else {
                 return;
             };
-            let mut bytes = [0; MAX_FRAME_BYTES];
-            // Broken formatting is a diagnostic loss, independent of the Job.
-            let length = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                encode_note(
-                    &mut bytes,
-                    scope.reference(),
-                    scope.operation.as_str(),
-                    permit,
-                    false,
-                    render,
-                )
-            }))
-            .ok()
-            .flatten();
-            reporter.offer(length.map(|length| PendingFrame { bytes, length }));
+            reporter.offer(PendingFrame::encode(LogFrame::DevelopmentNote(
+                DevelopmentNote {
+                    scope: scope.reference(),
+                    operation: scope.operation.as_str(),
+                    text: DevelopmentText {
+                        permit,
+                        message,
+                        truncated: false,
+                    },
+                },
+            )));
         });
     }
 }
 
-fn with_callback_scope(callback: impl FnOnce(&Scope)) -> bool {
+fn with_callback_scope<T>(callback: impl FnOnce(&Scope) -> T) -> Option<T> {
     AT_CALLBACK
-        .try_with(|slot| {
-            let Ok(current) = slot.try_borrow() else {
-                return false;
-            };
-            if let Some(scope) = current.as_ref() {
-                callback(scope);
-                true
-            } else {
-                false
-            }
-        })
-        .unwrap_or(false)
+        .try_with(|slot| slot.try_borrow().ok()?.as_ref().map(callback))
+        .ok()
+        .flatten()
 }
 
 #[inline(never)]
@@ -179,7 +170,7 @@ pub(crate) fn report_failure(scope: FailureScope<'_>, operation: &str, failure: 
 
 pub(crate) fn report_projection_failure(failure: &AdapterFailure) {
     if REPORTER.get().is_some() {
-        with_callback_scope(|scope| {
+        let _ = with_callback_scope(|scope| {
             if scope.projection {
                 scope.report(&failure.code, &failure.subject, failure.origin(), None);
             }
@@ -395,9 +386,9 @@ mod tests {
         {
             let _scope = enter_callback(FailureScope::Job("job-41"), "parquet.open.v1", None);
             let evaluated = std::cell::Cell::new(false);
-            crate::development_note!("unknown grant {}", {
+            crate::development_note!({
                 evaluated.set(true);
-                "sentinel"
+                "unknown grant sentinel"
             });
             assert!(!evaluated.get());
         }
@@ -407,7 +398,7 @@ mod tests {
                 "parquet.open.v1",
                 Some(CallbackPermit::Job(7)),
             );
-            crate::development_note!("bounded note {}", 9);
+            crate::development_note!("bounded note 9");
             assert!(std::panic::catch_unwind(|| panic!("private-value-sentinel")).is_err());
             assert!(
                 std::panic::catch_unwind(|| std::panic::panic_any(String::from("owned\ntext")))

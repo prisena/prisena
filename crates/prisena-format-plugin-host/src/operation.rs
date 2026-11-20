@@ -1364,6 +1364,7 @@ impl WorkerConnection {
                 job_id: Some(job_id.clone()),
             },
             job_id,
+            log_job: answer.log_job,
             view,
             released: AtomicBool::new(false),
         })

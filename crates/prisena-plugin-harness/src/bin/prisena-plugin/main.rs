@@ -263,6 +263,9 @@ fn run_session(
         *scope = Scope::default();
         report.steps.push(session.step(action, scope)?);
     }
+    if options.developer_detail {
+        report.development_log = report::development_log(supervisor, &worker, &hosted.workbench);
+    }
     *scope = Scope {
         stage: "release",
         ..Default::default()

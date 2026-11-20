@@ -5,6 +5,7 @@ use std::io::Write as _;
 use std::panic::Location;
 
 use prisena_format_plugin_contract::grpc::valid_wire_id;
+use prisena_format_plugin_contract::worker_log::{DEVELOPMENT_NOTE_TAG, PANIC_DETAIL_TAG};
 
 /// At most the POSIX minimum atomic pipe write size, including the newline.
 pub const MAX_FRAME_BYTES: usize = 512;
@@ -192,9 +193,14 @@ impl LogFrame<'_> {
                     return None;
                 }
                 let (scope, reference) = record.scope.fields();
+                let tag = if record.detail.is_some() {
+                    PANIC_DETAIL_TAG
+                } else {
+                    "F1"
+                };
                 write!(
                     writer,
-                    "F1\t{scope}\t{reference}\t{}\t{}\t{}\t{}\t",
+                    "{tag}\t{scope}\t{reference}\t{}\t{}\t{}\t{}\t",
                     record.operation,
                     record.code,
                     record.subject,
@@ -206,22 +212,25 @@ impl LogFrame<'_> {
                 }
                 if let Some(detail) = record.detail {
                     writer.write_all(b"\t").ok()?;
-                    write_development_text(&mut writer, detail.permit, detail.truncated, |out| {
-                        out.write_str(detail.message)
-                    })?;
+                    write_development_text(&mut writer, detail)?;
                 } else {
                     writer.write_all(b"\n").ok()?;
                 }
             }
             Self::DevelopmentNote(note) => {
-                return encode_note(
-                    frame,
-                    note.scope,
-                    note.operation,
-                    note.text.permit,
-                    note.text.truncated,
-                    |out| out.write_str(note.text.message),
-                );
+                if !note.scope.valid_callback(note.operation)
+                    || !note.text.permit.valid_for(note.scope)
+                {
+                    return None;
+                }
+                let (kind, reference) = note.scope.fields();
+                write!(
+                    writer,
+                    "{DEVELOPMENT_NOTE_TAG}\t{kind}\t{reference}\t{}\t",
+                    note.operation
+                )
+                .ok()?;
+                write_development_text(&mut writer, note.text)?;
             }
             Self::Lost(count) if count > 0 => writeln!(writer, "L1\t{count}").ok()?,
             _ => return None,
@@ -230,32 +239,8 @@ impl LogFrame<'_> {
     }
 }
 
-/// Format one first-party note directly inside the atomic pipe frame.
-pub fn encode_note(
-    frame: &mut [u8; MAX_FRAME_BYTES],
-    scope: FailureScope<'_>,
-    operation: &str,
-    permit: CallbackPermit<'_>,
-    truncated: bool,
-    render: impl FnOnce(&mut dyn fmt::Write) -> fmt::Result,
-) -> Option<usize> {
-    if !scope.valid_callback(operation) || !permit.valid_for(scope) {
-        return None;
-    }
-    let (kind, reference) = scope.fields();
-    let mut writer = &mut frame[..];
-    write!(writer, "N1\t{kind}\t{reference}\t{operation}\t").ok()?;
-    write_development_text(&mut writer, permit, truncated, render)?;
-    Some(MAX_FRAME_BYTES - writer.len())
-}
-
-fn write_development_text(
-    writer: &mut &mut [u8],
-    permit: CallbackPermit<'_>,
-    truncated: bool,
-    render: impl FnOnce(&mut dyn fmt::Write) -> fmt::Result,
-) -> Option<()> {
-    write!(writer, "{permit}\t").ok()?;
+fn write_development_text(writer: &mut &mut [u8], detail: DevelopmentText<'_>) -> Option<()> {
+    write!(writer, "{}\t", detail.permit).ok()?;
     let (flags, remaining) = std::mem::take(writer).split_at_mut_checked(2)?;
     let capacity = remaining.len().checked_sub(1)?; // Reserve the newline.
     let mut text = EscapedText {
@@ -263,10 +248,11 @@ fn write_development_text(
         len: 0,
         truncated: false,
     };
-    if render(&mut text).is_err() && !text.truncated || text.len == 0 {
+    let _ = fmt::Write::write_str(&mut text, detail.message);
+    if text.len == 0 {
         return None;
     }
-    flags[0] = if text.truncated || truncated {
+    flags[0] = if text.truncated || detail.truncated {
         b'1'
     } else {
         b'0'
@@ -319,8 +305,9 @@ impl<'a> LogFrame<'a> {
         }
         let text = std::str::from_utf8(bytes).ok()?.strip_suffix('\n')?;
         let mut fields = text.split('\t');
-        let frame = match fields.next()? {
-            "F1" => {
+        let tag = fields.next()?;
+        let frame = match tag {
+            "F1" | PANIC_DETAIL_TAG => {
                 let scope = FailureScope::from_fields(fields.next()?, fields.next()?)?;
                 let operation = fields.next()?;
                 let code = fields.next()?;
@@ -350,7 +337,7 @@ impl<'a> LogFrame<'a> {
                     subject,
                     origin,
                     panic,
-                    detail: if fields.clone().next().is_some() {
+                    detail: if tag == PANIC_DETAIL_TAG {
                         Some(DevelopmentText::decode(scope, &mut fields)?)
                     } else {
                         None
@@ -361,7 +348,7 @@ impl<'a> LogFrame<'a> {
                 }
                 Self::Failure(record)
             }
-            "N1" => {
+            DEVELOPMENT_NOTE_TAG => {
                 let scope = FailureScope::from_fields(fields.next()?, fields.next()?)?;
                 let operation = fields.next()?;
                 if !scope.valid_callback(operation) {
@@ -465,14 +452,16 @@ mod tests {
         assert!(text.message.starts_with("first\\tline\\n\\u{1b}界"));
         assert!(text.message.ends_with('界'));
 
-        let written = encode_note(
-            &mut frame,
-            FailureScope::Projection("session-1"),
-            "parquet.schema.v1",
-            CallbackPermit::Projection("projection-1-8"),
-            false,
-            |out| write!(out, "1\t2\n3"),
-        )
+        let written = LogFrame::DevelopmentNote(DevelopmentNote {
+            scope: FailureScope::Projection("session-1"),
+            operation: "parquet.schema.v1",
+            text: DevelopmentText {
+                permit: CallbackPermit::Projection("projection-1-8"),
+                message: "1\t2\n3",
+                truncated: false,
+            },
+        })
+        .encode(&mut frame)
         .unwrap();
         let Some(LogFrame::DevelopmentNote(decoded)) = LogFrame::decode(&frame[..written]) else {
             panic!("expected a note frame");
@@ -483,7 +472,7 @@ mod tests {
         assert!(LogFrame::decode(b"N1\tj\tjob-1\tparquet.open.v1\t0\t0\tpayload\n").is_none());
         assert!(LogFrame::decode(b"N1\tj\tjob-1\tparquet.open.v1\t1\t0\tbad\rtext\n").is_none());
         assert!(
-            LogFrame::decode(b"F1\tj\tjob-1\tparquet.open.v1\tx\ty\t0\t\t2\t0\tbad\n").is_none()
+            LogFrame::decode(b"P1\tj\tjob-1\tparquet.open.v1\tx\ty\t0\t\t2\t0\tbad\n").is_none()
         );
     }
 }

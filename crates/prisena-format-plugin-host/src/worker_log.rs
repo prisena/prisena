@@ -105,6 +105,7 @@ pub struct WorkerLogSnapshot {
     pub epoch_reference: Option<String>,
     pub records: Vec<WorkerLogRecord>,
     pub lost_records: u64,
+    pub coverage_gap: bool,
     pub transport_unavailable: bool,
 }
 
@@ -168,13 +169,6 @@ struct EarlyDevelopmentEvent {
 }
 
 impl Ring {
-    fn add_grant(&mut self, grant: DevelopmentGrant) {
-        if self.grants.len() == MAX_DEVELOPMENT_GRANTS {
-            self.grants.pop_front();
-        }
-        self.grants.push_back(grant);
-    }
-
     fn admits(
         &self,
         permit: CallbackPermit<'_>,
@@ -234,6 +228,7 @@ pub(crate) struct WorkerLog {
     exit: OnceLock<(WorkerExit, bool)>,
     ring: Mutex<Ring>,
     lost: AtomicU64,
+    grant_gap: AtomicBool,
     transport_unavailable: AtomicBool,
 }
 
@@ -246,6 +241,7 @@ impl WorkerLog {
             exit: OnceLock::new(),
             ring: Mutex::default(),
             lost: AtomicU64::new(0),
+            grant_gap: AtomicBool::new(false),
             transport_unavailable: AtomicBool::new(false),
         }
     }
@@ -265,33 +261,47 @@ impl WorkerLog {
             self.count_loss(1);
             return;
         };
-        if ring.records.len() == MAX_RECORDS {
-            ring.records.pop_front();
-            self.count_loss(1);
-        }
+        self.make_room(ring);
         ring.records.push_back(WorkerLogRecord { sequence, event });
         ring.last_sequence = sequence;
     }
 
+    fn make_room(&self, ring: &mut Ring) {
+        if ring.records.len() + ring.early.len() == MAX_RECORDS {
+            ring.records.pop_front();
+            self.count_loss(1);
+        }
+    }
+
     pub(crate) fn admit_local_job(&self, request: u64, operation: &str) -> Option<PendingLogJob> {
-        let mut ring = self.ring.try_lock().ok()?;
         let accepted = Arc::new(OnceLock::new());
-        ring.add_grant(DevelopmentGrant::Job {
+        self.register_grant(DevelopmentGrant::Job {
             request,
             operation: operation.into(),
             accepted: Arc::clone(&accepted),
-        });
-        Some(PendingLogJob(accepted))
+        })
+        .then_some(PendingLogJob(accepted))
     }
 
     pub(crate) fn admit_local_projection(&self, transfer: &str, operation: &str, session: &str) {
-        if let Ok(mut ring) = self.ring.try_lock() {
-            ring.add_grant(DevelopmentGrant::Projection {
-                transfer: transfer.into(),
-                operation: operation.into(),
-                session: session.into(),
-            });
+        self.register_grant(DevelopmentGrant::Projection {
+            transfer: transfer.into(),
+            operation: operation.into(),
+            session: session.into(),
+        });
+    }
+
+    fn register_grant(&self, grant: DevelopmentGrant) -> bool {
+        let Ok(mut ring) = self.ring.try_lock() else {
+            self.grant_gap.store(true, Ordering::Relaxed);
+            return false;
+        };
+        if ring.grants.len() == MAX_DEVELOPMENT_GRANTS {
+            ring.grants.pop_front();
+            self.grant_gap.store(true, Ordering::Relaxed);
         }
+        ring.grants.push_back(grant);
+        true
     }
 
     fn record_development(
@@ -324,7 +334,8 @@ impl WorkerLog {
                 return;
             }
             // The operation's source is known. Wait to expose the observation
-            // until the independent Job stream verifies the receiver's Job id.
+            // until the owning Window records the Job from its acknowledgement.
+            self.make_room(&mut ring);
             ring.early.push_back(EarlyDevelopmentEvent {
                 worker_job: job.into(),
                 accepted,
@@ -418,6 +429,7 @@ impl WorkerLog {
             epoch_reference: self.epoch_reference.get().cloned(),
             records: ring.records.iter().cloned().collect(),
             lost_records: self.lost.load(Ordering::Relaxed),
+            coverage_gap: self.grant_gap.load(Ordering::Relaxed),
             transport_unavailable: self.transport_unavailable.load(Ordering::Relaxed),
         }
     }
@@ -463,14 +475,17 @@ impl WorkerLog {
                 .read_until(b'\n', &mut frame)
             {
                 Ok(0) => return,
-                Ok(_)
-                    if admitted < RECORDS_PER_SECOND
-                        || interval.elapsed() >= Duration::from_secs(1) => {}
-                _ => break,
+                Ok(_) => {}
+                Err(_) => break,
             }
             if interval.elapsed() >= Duration::from_secs(1) {
                 interval = Instant::now();
                 admitted = 0;
+            }
+            if admitted == RECORDS_PER_SECOND {
+                // This frame arrived before the reader had to retire the pipe.
+                self.count_loss(1);
+                break;
             }
             admitted += 1;
             match LogFrame::decode(&frame) {
@@ -572,7 +587,7 @@ mod tests {
             "N1\tj\tjob-2\tparquet.open.v1\t11\t0\tdifferent job\n",
             "N1\tj\tjob-1\tparquet.query.v1\t11\t0\tdifferent operation\n",
             "N1\tj\tjob-3\tparquet.open.v1\t13\t0\tunknown authority\n",
-            "F1\tj\tjob-4\tparquet.open.v1\tadapterPanic\tcallback\t1\tcrates/a.rs:1:3\t12\t0\trefused job\n",
+            "P1\tj\tjob-4\tparquet.open.v1\tadapterPanic\tcallback\t1\tcrates/a.rs:1:3\t12\t0\trefused job\n",
             "N1\tp\tsession-1\tparquet.schema.v1\tprojection-1-1\t0\tadmitted Session\n",
             "N1\tp\tsession-2\tparquet.schema.v1\tprojection-1-1\t0\tdifferent Session\n",
         ] {
@@ -611,7 +626,7 @@ mod tests {
     fn developer_frames_without_a_grant_leave_only_public_panic_metadata() {
         let log = WorkerLog::new(9);
         let (reader, mut writer) = io::pipe().unwrap();
-        writer.write_all(b"ready\nN1\tj\tjob-1\tparquet.open.v1\t1\t0\tprivate note\nF1\tj\tjob-1\tparquet.open.v1\tadapterPanic\tcallback\t1\tcrates/a.rs:1:3\t1\t0\tprivate payload\n").unwrap();
+        writer.write_all(b"ready\nN1\tj\tjob-1\tparquet.open.v1\t1\t0\tprivate note\nP1\tj\tjob-1\tparquet.open.v1\tadapterPanic\tcallback\t1\tcrates/a.rs:1:3\t1\t0\tprivate payload\n").unwrap();
         drop(writer);
         log.read_pipe(reader);
         let snapshot = log.snapshot();
@@ -622,6 +637,40 @@ mod tests {
         assert!(observation.panic);
         assert!(observation.developer_detail.is_none());
         assert_eq!(observation.origin.as_deref(), Some("crates/a.rs:1:3"));
+    }
+
+    #[test]
+    fn early_developer_observations_share_the_attempt_ring_and_mark_missing_admission() {
+        let log = WorkerLog::new(10);
+        {
+            let _snapshot = log.ring.lock().unwrap();
+            assert!(log.admit_local_job(1, "parquet.open.v1").is_none());
+        }
+        for _ in 0..MAX_RECORDS {
+            log.record(WorkerLogEvent::Started);
+        }
+        let pending = log.admit_local_job(2, "parquet.open.v1").unwrap();
+        log.record_failure(FailureLogRecord {
+            scope: FailureScope::Job("job-2"),
+            operation: "parquet.open.v1",
+            code: "adapterPanic",
+            subject: "callback",
+            origin: None,
+            panic: true,
+            detail: Some(DevelopmentText {
+                permit: CallbackPermit::Job(2),
+                message: "early",
+                truncated: false,
+            }),
+        });
+        let snapshot = log.snapshot();
+        assert!(snapshot.coverage_gap);
+        assert_eq!(snapshot.lost_records, 1);
+        assert_eq!(snapshot.records.len(), MAX_RECORDS - 1);
+        pending.accept("job-2");
+        let snapshot = log.snapshot();
+        assert_eq!(snapshot.records.len(), MAX_RECORDS);
+        assert_eq!(snapshot.lost_records, 1);
     }
 
     #[test]

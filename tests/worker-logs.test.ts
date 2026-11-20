@@ -53,7 +53,7 @@ test("a log page rejects a replacement epoch, reversed rows and nonadvancing cur
 
 test("development notes preserve escaped evidence and require scope and classification", async () => {
   const note = {
-    kind: "developmentNote",
+    kind: "developmentNote" as const,
     sequence: "10",
     operation: "parquet.query.v1",
     jobId: "host-job-7",

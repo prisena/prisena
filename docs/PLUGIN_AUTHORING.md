@@ -284,9 +284,9 @@ Open **Format Workers**, then choose **Open Worker log** on the plugin's
 row to see its latest attempt.
 [Operation failures](PLUGINS.md#operation-failures)
 
-Use the SDK's `prisena_plugin_sdk::development_note!("phase {}", phase)` to
+Use the SDK's `prisena_plugin_sdk::development_note!("Bound local source")` to
 record a first-party observation during a native Job or retained projection.
-Use literals or already funded values and allocation-free formatting.
+Pass a borrowed string literal or text in already funded storage.
 An eligible local development selection shows the bounded, escaped Note
 under the owning Job or Session in **Worker Log**. A string panic can add
 **Unclassified developer detail** to its panic row. Notes have independent

@@ -69,7 +69,7 @@ export const en = {
   "workerLog.unavailable": "This Worker log is unavailable.",
   "workerLog.expiredEpoch": "The log for this Worker Epoch is no longer available.",
   "workerLog.empty": "There are no log records in this window.",
-  "workerLog.gap": "Some log records were lost or aged out.",
+  "workerLog.gap": "Some log records may be missing.",
   "workerLog.transportUnavailable": "The Worker log channel was unavailable.",
   "workerLog.more": "Next log window",
   "workerLog.export": "Export log…",

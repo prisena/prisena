@@ -139,6 +139,7 @@ pub struct Report {
     pub worker: Option<WorkerPresentationBinding>,
     pub session: Option<HostSessionAttachment>,
     pub steps: Vec<Step>,
+    pub development_log: Option<Log>,
     pub failure: Option<Failure>,
     pub exit_code: u8,
 }
@@ -185,6 +186,7 @@ pub struct Log {
     pub epoch_reference: Option<String>,
     pub attempt: String,
     pub lost_records: String,
+    pub coverage_gap: bool,
     pub transport_unavailable: bool,
     pub truncated: bool,
     pub records: Vec<WorkerLogRowV1>,
@@ -213,6 +215,8 @@ impl Report {
                 worker: &'a Option<WorkerPresentationBinding>,
                 session: &'a Option<HostSessionAttachment>,
                 steps: &'a [Step],
+                #[serde(skip_serializing_if = "Option::is_none")]
+                development_log: &'a Option<Log>,
                 failure: &'a Option<Failure>,
             }
             let output = Output {
@@ -225,6 +229,7 @@ impl Report {
                 worker: &self.worker,
                 session: &self.session,
                 steps: &self.steps,
+                development_log: &self.development_log,
                 failure: &self.failure,
             };
             let mut bytes = Vec::new();
@@ -238,6 +243,9 @@ impl Report {
                 self.write_timeline(&mut stdout)?;
             } else {
                 self.write_step_summary(&mut stdout)?;
+            }
+            if let Some(log) = &self.development_log {
+                write_log(&mut io::stderr().lock(), log)?;
             }
             if let Some(failure) = &self.failure {
                 let mut stderr = io::stderr().lock();
@@ -267,16 +275,7 @@ impl Report {
                     writeln!(stderr, "{label} {:?}", detail.message)?;
                 }
                 if let Some(log) = &failure.worker_log {
-                    for row in &log.records {
-                        let label = match row.kind {
-                            WorkerLogKindV1::DevelopmentNote => "Worker log Development Note",
-                            WorkerLogKindV1::Panic if row.developer_detail.is_some() => {
-                                "Worker log Unclassified Developer Detail"
-                            }
-                            _ => "Worker log",
-                        };
-                        writeln!(stderr, "{label} {}", serde_json::to_string(row)?)?;
-                    }
+                    write_log(&mut stderr, log)?;
                 }
             }
             Ok(())
@@ -326,6 +325,27 @@ impl Report {
     }
 }
 
+fn write_log(stderr: &mut impl Write, log: &Log) -> io::Result<()> {
+    if log.coverage_gap || log.transport_unavailable || log.truncated {
+        writeln!(
+            stderr,
+            "Worker log coverage is incomplete ({} known lost)",
+            log.lost_records
+        )?;
+    }
+    for row in &log.records {
+        let label = match row.kind {
+            WorkerLogKindV1::DevelopmentNote => "Worker log Development Note",
+            WorkerLogKindV1::Panic if row.developer_detail.is_some() => {
+                "Worker log Unclassified Developer Detail"
+            }
+            _ => "Worker log",
+        };
+        writeln!(stderr, "{label} {}", serde_json::to_string(row)?)?;
+    }
+    Ok(())
+}
+
 struct Limited<'a>(&'a mut Vec<u8>);
 
 impl Write for Limited<'_> {
@@ -354,6 +374,50 @@ pub fn log_sequence(
         .unwrap_or(0)
 }
 
+pub fn development_log(
+    supervisor: &FormatCapabilitySupervisor,
+    worker: &WorkerPresentationBinding,
+    owner: &Workbench,
+) -> Option<Log> {
+    let snapshot = supervisor
+        .select_worker_log(&worker.entry_reference, None, Some(&worker.epoch_reference))
+        .ok()??
+        .snapshot;
+    let mut records = snapshot
+        .records
+        .iter()
+        .rev()
+        .filter(|row| matches!(row.event, WorkerLogEvent::DevelopmentNote(_)))
+        .filter_map(|row| {
+            visible_row(
+                row,
+                &worker.entry_reference,
+                snapshot.epoch_reference.as_deref(),
+                Some(owner),
+                None,
+            )
+        })
+        .take(LOG_ROWS + 1)
+        .collect::<Vec<_>>();
+    let coverage_gap = snapshot.coverage_gap || snapshot.lost_records != 0;
+    if records.is_empty() && !coverage_gap && !snapshot.transport_unavailable {
+        return None;
+    }
+    let truncated = records.len() > LOG_ROWS;
+    records.truncate(LOG_ROWS);
+    records.reverse();
+    Some(Log {
+        entry_reference: worker.entry_reference.clone(),
+        epoch_reference: snapshot.epoch_reference,
+        attempt: snapshot.attempt.to_string(),
+        lost_records: snapshot.lost_records.to_string(),
+        coverage_gap,
+        transport_unavailable: snapshot.transport_unavailable,
+        truncated,
+        records,
+    })
+}
+
 pub fn attach_log(
     failure: &mut Failure,
     supervisor: &FormatCapabilitySupervisor,
@@ -375,7 +439,7 @@ pub fn attach_log(
                     entry,
                     snapshot.epoch_reference.as_deref(),
                     workbench,
-                    &failure.scope,
+                    Some(&failure.scope),
                 )
             })
             .take(LOG_ROWS + 1)
@@ -403,6 +467,7 @@ pub fn attach_log(
             epoch_reference: snapshot.epoch_reference,
             attempt: snapshot.attempt.to_string(),
             lost_records: snapshot.lost_records.to_string(),
+            coverage_gap: snapshot.coverage_gap || snapshot.lost_records != 0,
             transport_unavailable: snapshot.transport_unavailable,
             truncated,
             records,
@@ -419,20 +484,23 @@ fn visible_row(
     entry: &str,
     epoch: Option<&str>,
     owner: Option<&Workbench>,
-    scope: &Scope,
+    scope: Option<&Scope>,
 ) -> Option<WorkerLogRowV1> {
     use WorkerLogKindV1 as Kind;
     let owned_job = |private_job: &str| {
         let job = owner?.owned_worker_log_job(entry, epoch?, private_job)?;
-        (scope.job_id.as_deref() == Some(job.job_id.as_str())).then_some(job.job_id)
+        scope
+            .is_none_or(|scope| scope.job_id.as_deref() == Some(job.job_id.as_str()))
+            .then_some(job.job_id)
     };
     let owned_projection = |session: &str, operation: &str| {
-        scope.stage == "projection"
-            && scope.operation_key.as_deref() == Some(operation)
-            && row.sequence > scope.after_sequence
-            && owner
-                .zip(epoch)
-                .is_some_and(|(owner, epoch)| owner.owns_worker_log_session(entry, epoch, session))
+        scope.is_none_or(|scope| {
+            scope.stage == "projection"
+                && scope.operation_key.as_deref() == Some(operation)
+                && row.sequence > scope.after_sequence
+        }) && owner
+            .zip(epoch)
+            .is_some_and(|(owner, epoch)| owner.owns_worker_log_session(entry, epoch, session))
     };
     let mut visible = WorkerLogRowV1 {
         sequence: row.sequence.to_string(),
