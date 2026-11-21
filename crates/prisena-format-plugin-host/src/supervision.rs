@@ -12,6 +12,7 @@
 
 use std::collections::BTreeSet;
 use std::ffi::CString;
+use std::fmt;
 use std::io::{self, PipeWriter, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
@@ -135,8 +136,9 @@ impl StartedWorker {
     }
 
     fn begin_shutdown(&mut self, deadline: Instant) -> io::Result<String> {
-        let shutdown_nonce =
-            random_nonce().map_err(|_| io::Error::other("could not create shutdown nonce"))?;
+        let shutdown_nonce = random_nonce().map_err(|error| {
+            io::Error::other(format!("could not create shutdown nonce ({error})"))
+        })?;
         let frame = encode_frame(&WorkerStartupShutdownV1 {
             launch_nonce: self.launch_nonce.clone(),
             process_epoch: self.process_epoch.clone(),
@@ -203,7 +205,7 @@ pub(crate) fn start_worker(
     log: &Arc<WorkerLog>,
     options: &WorkerLaunchOptions,
 ) -> Result<StartedWorker, StartFailure> {
-    let launch = |detail: &str| {
+    let launch = |detail: fmt::Arguments<'_>| {
         StartFailure::new(
             StartupAdmissionDiagnosticCode::WorkerLaunchFailed,
             &plugin.plugin_id,
@@ -214,9 +216,19 @@ pub(crate) fn start_worker(
             ),
         )
     };
-    let launch_nonce = random_nonce().map_err(|_| launch("no randomness"))?;
-    let process_epoch = next_process_epoch().map_err(|_| launch("epochs exhausted"))?;
-    let connection_epoch = next_connection_epoch().map_err(|_| launch("epochs exhausted"))?;
+    let launch_io = |stage: &str, error: io::Error| {
+        let kind = error.kind();
+        match error.raw_os_error() {
+            Some(code) => launch(format_args!("{stage} ({kind:?}, OS error {code})")),
+            None => launch(format_args!("{stage} ({kind:?})")),
+        }
+    };
+    let launch_nonce =
+        random_nonce().map_err(|error| launch(format_args!("no randomness ({error})")))?;
+    let process_epoch =
+        next_process_epoch().map_err(|_| launch(format_args!("epochs exhausted")))?;
+    let connection_epoch =
+        next_connection_epoch().map_err(|_| launch(format_args!("epochs exhausted")))?;
     let request = WorkerStartupRequestV2 {
         build_id: BUILD_ID.into(),
         protocol_version: WORKER_PROTOCOL_VERSION.into(),
@@ -224,14 +236,16 @@ pub(crate) fn start_worker(
         launch_nonce: launch_nonce.clone(),
         process_epoch: process_epoch.clone(),
     };
-    let scratch = ScratchDirectory::create().map_err(|_| launch("scratch creation"))?;
-    let (control, child_control) = UnixStream::pair().map_err(|_| launch("no socket pair"))?;
+    let scratch =
+        ScratchDirectory::create().map_err(|error| launch_io("scratch creation", error))?;
+    let (control, child_control) =
+        UnixStream::pair().map_err(|error| launch_io("startup socket pair", error))?;
     let (operation_control, child_operation_control) =
-        UnixStream::pair().map_err(|_| launch("no socket pair"))?;
+        UnixStream::pair().map_err(|error| launch_io("operation control socket pair", error))?;
     let (operation_data, child_operation_data) =
-        UnixStream::pair().map_err(|_| launch("no socket pair"))?;
+        UnixStream::pair().map_err(|error| launch_io("operation data socket pair", error))?;
     let (descriptor_lane, child_descriptor_lane) =
-        UnixDatagram::pair().map_err(|_| launch("no socket pair"))?;
+        UnixDatagram::pair().map_err(|error| launch_io("descriptor socket pair", error))?;
     // Optional configuration failure never changes the business launch.
     let diagnostic_pair = prisena_worker_diagnostics::pair().ok();
     let diagnostic_endpoint = diagnostic_pair
@@ -240,7 +254,7 @@ pub(crate) fn start_worker(
         .and_then(|host| prisena_worker_diagnostics::Endpoint::host(host).ok());
     control
         .set_nonblocking(true)
-        .map_err(|_| launch("socket configuration"))?;
+        .map_err(|error| launch_io("startup socket configuration", error))?;
     let deadline = Instant::now() + Duration::from_millis(STARTUP_HELLO_TIMEOUT_MILLIS);
     let diagnostic_generation = crate::streaming_diagnostics::bootstrap_generation();
     let mut diagnostic_startup = Vec::with_capacity(2);
@@ -267,7 +281,7 @@ pub(crate) fn start_worker(
         },
         connection_epoch,
     )
-    .map_err(|error| launch(&error.to_string()))?;
+    .map_err(|error| launch(format_args!("{error}")))?;
     process.log = Some(Arc::clone(log));
     if let Some(start) = spawn_start {
         diagnostic_startup.push((
@@ -894,13 +908,11 @@ fn read_json_frame_until<T: serde::de::DeserializeOwned>(
     }
     let mut payload = vec![0; length];
     read_exact_until(stream, &mut payload, deadline)?;
-    serde_json::from_slice(&payload)
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid startup message"))
+    serde_json::from_slice(&payload).map_err(|error| invalid_startup_message(&error))
 }
 
 fn encode_frame(value: &impl serde::Serialize) -> io::Result<Vec<u8>> {
-    let payload = serde_json::to_vec(value)
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid startup message"))?;
+    let payload = serde_json::to_vec(value).map_err(|error| invalid_startup_message(&error))?;
     if payload.is_empty() || payload.len() > MAX_STARTUP_FRAME_BYTES {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -913,6 +925,18 @@ fn encode_frame(value: &impl serde::Serialize) -> io::Result<Vec<u8>> {
     frame.extend_from_slice(&length.to_be_bytes());
     frame.extend_from_slice(&payload);
     Ok(frame)
+}
+
+fn invalid_startup_message(error: &serde_json::Error) -> io::Error {
+    use serde_json::error::Category;
+
+    let message = match error.classify() {
+        Category::Io => "invalid startup message (JSON I/O)",
+        Category::Syntax => "invalid startup message (JSON syntax)",
+        Category::Data => "invalid startup message (schema mismatch)",
+        Category::Eof => "invalid startup message (incomplete JSON)",
+    };
+    io::Error::new(io::ErrorKind::InvalidData, message)
 }
 
 fn read_exact_until(
@@ -1021,9 +1045,9 @@ fn control_is_idle(stream: &UnixStream) -> io::Result<bool> {
     }
 }
 
-fn random_nonce() -> Result<String, ()> {
+fn random_nonce() -> Result<String, getrandom::Error> {
     let mut bytes = [0u8; NONCE_BYTES];
-    getrandom::fill(&mut bytes).map_err(|_| ())?;
+    getrandom::fill(&mut bytes)?;
     Ok(hex(&bytes))
 }
 
@@ -1128,6 +1152,30 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn startup_frames_classify_json_without_exposing_the_peer_value() {
+        for (payload, expected) in [
+            (&b"@"[..], "invalid startup message (JSON syntax)"),
+            (
+                &br#""private peer value""#[..],
+                "invalid startup message (schema mismatch)",
+            ),
+            (&b" "[..], "invalid startup message (incomplete JSON)"),
+        ] {
+            let (mut reader, mut writer) = UnixStream::pair().unwrap();
+            reader.set_nonblocking(true).unwrap();
+            writer
+                .write_all(&(payload.len() as u32).to_be_bytes())
+                .unwrap();
+            writer.write_all(payload).unwrap();
+            let error =
+                read_json_frame_until::<u32>(&mut reader, Instant::now() + Duration::from_secs(1))
+                    .unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+            assert_eq!(error.to_string(), expected);
+        }
     }
 
     #[test]
