@@ -11,6 +11,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::OsString,
     fs::File,
+    io,
     os::unix::{
         ffi::OsStringExt,
         fs::{MetadataExt, PermissionsExt},
@@ -23,11 +24,11 @@ use std::{
 };
 
 use prisena_format_plugin_contract::{
-    GENERATION_RESULT_ENVELOPE_SCHEMA_V1, GeneratedOutputV1, GenerationOutputDispositionV1,
-    GenerationResultEnvelopeV1, GenerationWorkerBindingV1, InspectionTargetKindV1,
-    InspectionTargetShapeV1, MAX_GENERATED_OUTPUTS, MAX_GENERATION_RESULT_ENVELOPE_BYTES,
-    grpc::valid_wire_id, grpc_wire::DelegatedOutputAuthority, valid_format_identifier,
-    valid_generation_child_name_v1, valid_generation_relative_path_v1,
+    GENERATION_RESULT_ENVELOPE_SCHEMA_V1, GeneratedOutputV1, GenerationContractErrorCodeV1,
+    GenerationOutputDispositionV1, GenerationResultEnvelopeV1, GenerationWorkerBindingV1,
+    InspectionTargetKindV1, InspectionTargetShapeV1, MAX_GENERATED_OUTPUTS,
+    MAX_GENERATION_RESULT_ENVELOPE_BYTES, grpc::valid_wire_id, grpc_wire::DelegatedOutputAuthority,
+    valid_format_identifier, valid_generation_child_name_v1, valid_generation_relative_path_v1,
     validate_generation_result_envelope_v1,
 };
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, RenameFlags};
@@ -131,7 +132,9 @@ impl AdapterOutputAuthority {
     /// The delivered parent is the directory the Host authorized. Where its
     /// path now leads does not matter: the grant writes into this object.
     fn validate_parent(&self) -> Result<(), AdapterFailure> {
-        let metadata = self.parent.metadata().map_err(|_| changed_destination())?;
+        let metadata = self.parent.metadata().map_err(|error| {
+            changed_destination().with_static_developer_detail(output_io_detail(error))
+        })?;
         if !metadata.is_dir()
             || (metadata.dev(), metadata.ino()) != (self.parent_device, self.parent_inode)
         {
@@ -205,7 +208,7 @@ impl GenerationStaging<'_> {
                 OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
                 Mode::empty(),
             )
-            .map_err(|_| AdapterFailure::new("missingOutput", "generationOutput"))?,
+            .map_err(|error| missing_output(error))?,
         );
         if !file.metadata().is_ok_and(|metadata| metadata.is_file()) {
             return Err(AdapterFailure::new(
@@ -549,8 +552,16 @@ pub(crate) fn result_envelope(
 fn validated_result_envelope(
     envelope: GenerationResultEnvelopeV1,
 ) -> Result<GenerationResultEnvelopeV1, AdapterFailure> {
-    let encoded = serde_json::to_vec(&envelope)
-        .map_err(|_| AdapterFailure::new("invalidGenerationResultEnvelope", "serialization"))?;
+    let encoded = serde_json::to_vec(&envelope).map_err(|error| {
+        let explanation = match error.classify() {
+            serde_json::error::Category::Io => {
+                "The Generation result envelope could not be written"
+            }
+            _ => "The Generation result envelope could not be encoded as JSON",
+        };
+        AdapterFailure::new("invalidGenerationResultEnvelope", "serialization")
+            .with_static_developer_detail(explanation)
+    })?;
     if encoded.len() > MAX_GENERATION_RESULT_ENVELOPE_BYTES {
         return Err(AdapterFailure::new("resultTooLarge", "result-envelope"));
     }
@@ -564,7 +575,24 @@ fn validated_result_envelope(
         &envelope.output_authority_id,
         &envelope.directory_name,
     )
-    .map_err(|_| AdapterFailure::new("invalidGenerationResultEnvelope", "generation"))?;
+    .map_err(|error| {
+        let explanation = match error.code {
+            GenerationContractErrorCodeV1::BoundsExceeded => {
+                "The Generation result envelope exceeds its declared limits"
+            }
+            GenerationContractErrorCodeV1::InvalidIdentity => {
+                "The Generation result envelope contains an invalid identity"
+            }
+            GenerationContractErrorCodeV1::InvalidEnvelope => {
+                "The Generation result envelope violates its schema"
+            }
+            GenerationContractErrorCodeV1::RouteMismatch => {
+                "The Generation result envelope does not match its owning Job"
+            }
+        };
+        AdapterFailure::new("invalidGenerationResultEnvelope", "generation")
+            .with_static_developer_detail(explanation)
+    })?;
     Ok(envelope)
 }
 
@@ -595,7 +623,10 @@ impl GenerationOutputTransaction {
         )?;
         let staging_identity =
             rustix::fs::statat(&*parent, staging_name.as_str(), AtFlags::SYMLINK_NOFOLLOW)
-                .map_err(|_| AdapterFailure::new("cleanupFailed", "outputStaging"))?;
+                .map_err(|error| {
+                    AdapterFailure::new("cleanupFailed", "outputStaging")
+                        .with_static_developer_detail(output_io_detail(error))
+                })?;
         let staging_handle = match rustix::fs::openat(
             &*parent,
             staging_name.as_str(),
@@ -671,7 +702,9 @@ impl GenerationOutputTransaction {
             self.staging_name.as_str(),
             AtFlags::SYMLINK_NOFOLLOW,
         )
-        .map_err(|_| changed_destination())?;
+        .map_err(|error| {
+            changed_destination().with_static_developer_detail(output_io_detail(error))
+        })?;
         if !same_directory(&self.staging_identity, &actual) {
             return Err(changed_destination());
         }
@@ -732,7 +765,11 @@ fn cleanup_after_failure(
 ) -> AdapterFailure {
     match transaction.cleanup() {
         Ok(()) => failure,
-        Err(_) => AdapterFailure::new("cleanupFailed", "outputStaging"),
+        Err(mut cleanup) => {
+            "cleanupFailed".clone_into(&mut cleanup.code);
+            "outputStaging".clone_into(&mut cleanup.subject);
+            cleanup
+        }
     }
 }
 
@@ -807,9 +844,10 @@ fn validate_exact_output_directory(
             "generationOutput",
         ));
     }
-    let mut entries = rustix::fs::Dir::read_from(directory).map_err(directory_failure)?;
+    let mut entries =
+        rustix::fs::Dir::read_from(directory).map_err(|error| directory_failure(error))?;
     while let Some(entry) = entries.read() {
-        let entry = entry.map_err(directory_failure)?;
+        let entry = entry.map_err(|error| directory_failure(error))?;
         let name = entry.file_name();
         if name.to_bytes() == b"." || name.to_bytes() == b".." {
             continue;
@@ -834,7 +872,7 @@ fn validate_exact_output_directory(
             return Err(AdapterFailure::new("unexpectedOutput", "generationOutput"));
         }
         let observed = rustix::fs::statat(directory, entry.file_name(), AtFlags::SYMLINK_NOFOLLOW)
-            .map_err(directory_failure)?;
+            .map_err(|error| directory_failure(error))?;
         if rustix::fs::FileType::from_raw_mode(observed.st_mode) != rustix::fs::FileType::Directory
         {
             return Err(AdapterFailure::new(
@@ -849,9 +887,9 @@ fn validate_exact_output_directory(
                 OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
                 Mode::empty(),
             )
-            .map_err(directory_failure)?,
+            .map_err(|error| directory_failure(error))?,
         );
-        let held = rustix::fs::fstat(&child).map_err(directory_failure)?;
+        let held = rustix::fs::fstat(&child).map_err(|error| directory_failure(error))?;
         if !same_directory(&observed, &held) {
             return Err(changed_destination());
         }
@@ -869,8 +907,8 @@ fn validate_output_tree(
 ) -> Result<(), AdapterFailure> {
     let (parent, name) = walk_to_parent(root, relative)?;
     let parent = parent.as_ref().unwrap_or(root);
-    let observed =
-        rustix::fs::statat(parent, name, AtFlags::SYMLINK_NOFOLLOW).map_err(directory_failure)?;
+    let observed = rustix::fs::statat(parent, name, AtFlags::SYMLINK_NOFOLLOW)
+        .map_err(|error| directory_failure(error))?;
     let kind = FileType::from_raw_mode(observed.st_mode);
     let expects_file = target_shape == InspectionTargetShapeV1::File;
     if (expects_file && kind != FileType::RegularFile)
@@ -890,9 +928,10 @@ fn validate_output_tree(
             OFlags::NONBLOCK
         };
     let handle = File::from(
-        rustix::fs::openat(parent, name, flags, Mode::empty()).map_err(directory_failure)?,
+        rustix::fs::openat(parent, name, flags, Mode::empty())
+            .map_err(|error| directory_failure(error))?,
     );
-    let held = rustix::fs::fstat(&handle).map_err(directory_failure)?;
+    let held = rustix::fs::fstat(&handle).map_err(|error| directory_failure(error))?;
     if observed.st_dev != held.st_dev
         || observed.st_ino != held.st_ino
         || FileType::from_raw_mode(held.st_mode) != kind
@@ -929,9 +968,10 @@ fn output_tree_bytes(
         ));
     }
     let mut total = 0_u64;
-    let mut entries = rustix::fs::Dir::read_from(directory).map_err(directory_failure)?;
+    let mut entries =
+        rustix::fs::Dir::read_from(directory).map_err(|error| directory_failure(error))?;
     while let Some(entry) = entries.read() {
-        let entry = entry.map_err(directory_failure)?;
+        let entry = entry.map_err(|error| directory_failure(error))?;
         let name = entry.file_name();
         if name.to_bytes() == b"." || name.to_bytes() == b".." {
             continue;
@@ -940,7 +980,7 @@ fn output_tree_bytes(
             .checked_sub(1)
             .ok_or_else(|| AdapterFailure::new("outputEntriesExceeded", "generationOutput"))?;
         let observed = rustix::fs::statat(directory, name, AtFlags::SYMLINK_NOFOLLOW)
-            .map_err(directory_failure)?;
+            .map_err(|error| directory_failure(error))?;
         match rustix::fs::FileType::from_raw_mode(observed.st_mode) {
             rustix::fs::FileType::RegularFile => {
                 if observed.st_nlink != 1 {
@@ -960,9 +1000,9 @@ fn output_tree_bytes(
                         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
                         Mode::empty(),
                     )
-                    .map_err(directory_failure)?,
+                    .map_err(|error| directory_failure(error))?,
                 );
-                let held = rustix::fs::fstat(&child).map_err(directory_failure)?;
+                let held = rustix::fs::fstat(&child).map_err(|error| directory_failure(error))?;
                 if !same_directory(&observed, &held) {
                     return Err(changed_destination());
                 }
@@ -990,7 +1030,7 @@ fn validate_contained_path(root: &File, relative: &str) -> Result<(), AdapterFai
         name,
         AtFlags::SYMLINK_NOFOLLOW,
     )
-    .map_err(|_| AdapterFailure::new("missingOutput", "generationOutput"))?;
+    .map_err(|error| missing_output(error))?;
     if FileType::from_raw_mode(observed.st_mode) == FileType::Symlink {
         return Err(AdapterFailure::new("symlinkOutput", "generationOutput"));
     }
@@ -1029,7 +1069,7 @@ fn walk_to_parent<'a>(
         let next = {
             let base = current.as_ref().unwrap_or(root);
             let observed = rustix::fs::statat(base, component, AtFlags::SYMLINK_NOFOLLOW)
-                .map_err(|_| AdapterFailure::new("missingOutput", "generationOutput"))?;
+                .map_err(|error| missing_output(error))?;
             match FileType::from_raw_mode(observed.st_mode) {
                 FileType::Directory => {}
                 FileType::Symlink => {
@@ -1043,7 +1083,7 @@ fn walk_to_parent<'a>(
                 }
             }
             let child = open_directory_at(base, component)?;
-            let held = rustix::fs::fstat(&child).map_err(directory_failure)?;
+            let held = rustix::fs::fstat(&child).map_err(|error| directory_failure(error))?;
             if !same_directory(&observed, &held) {
                 return Err(changed_destination());
             }
@@ -1062,7 +1102,7 @@ fn open_directory_at(base: &File, name: &str) -> Result<File, AdapterFailure> {
         Mode::empty(),
     )
     .map(File::from)
-    .map_err(directory_failure)
+    .map_err(|error| directory_failure(error))
 }
 
 fn clean_directory_contents(
@@ -1071,20 +1111,23 @@ fn clean_directory_contents(
     remaining: &mut usize,
 ) -> Result<(), AdapterFailure> {
     if depth > MAX_CLEANUP_DEPTH {
-        return Err(AdapterFailure::new("cleanupFailed", "outputDepth"));
+        return Err(AdapterFailure::new("cleanupFailed", "outputDepth")
+            .with_static_developer_detail("The staging tree exceeds the cleanup depth limit"));
     }
-    let mut entries = rustix::fs::Dir::read_from(directory).map_err(directory_failure)?;
+    let mut entries =
+        rustix::fs::Dir::read_from(directory).map_err(|error| directory_failure(error))?;
     while let Some(entry) = entries.read() {
-        let entry = entry.map_err(directory_failure)?;
+        let entry = entry.map_err(|error| directory_failure(error))?;
         let name = entry.file_name();
         if name.to_bytes() == b"." || name.to_bytes() == b".." {
             continue;
         }
-        *remaining = remaining
-            .checked_sub(1)
-            .ok_or_else(|| AdapterFailure::new("cleanupFailed", "outputEntries"))?;
+        *remaining = remaining.checked_sub(1).ok_or_else(|| {
+            AdapterFailure::new("cleanupFailed", "outputEntries")
+                .with_static_developer_detail("The staging tree exceeds the cleanup entry limit")
+        })?;
         let observed = rustix::fs::statat(directory, name, AtFlags::SYMLINK_NOFOLLOW)
-            .map_err(directory_failure)?;
+            .map_err(|error| directory_failure(error))?;
         if rustix::fs::FileType::from_raw_mode(observed.st_mode) == rustix::fs::FileType::Directory
         {
             let child = File::from(
@@ -1094,16 +1137,17 @@ fn clean_directory_contents(
                     OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
                     Mode::empty(),
                 )
-                .map_err(directory_failure)?,
+                .map_err(|error| directory_failure(error))?,
             );
-            let held = rustix::fs::fstat(&child).map_err(directory_failure)?;
+            let held = rustix::fs::fstat(&child).map_err(|error| directory_failure(error))?;
             if !same_directory(&observed, &held) {
                 return Err(changed_destination());
             }
             clean_directory_contents(&child, depth + 1, remaining)?;
             remove_matching_empty_directory(directory, name, &held)?;
         } else {
-            rustix::fs::unlinkat(directory, name, AtFlags::empty()).map_err(directory_failure)?;
+            rustix::fs::unlinkat(directory, name, AtFlags::empty())
+                .map_err(|error| directory_failure(error))?;
         }
     }
     Ok(())
@@ -1114,12 +1158,13 @@ fn remove_matching_empty_directory(
     name: impl rustix::path::Arg + Copy,
     expected: &rustix::fs::Stat,
 ) -> Result<(), AdapterFailure> {
-    let current = rustix::fs::statat(parent, name, AtFlags::SYMLINK_NOFOLLOW)
-        .map_err(|_| changed_destination())?;
+    let current = rustix::fs::statat(parent, name, AtFlags::SYMLINK_NOFOLLOW).map_err(|error| {
+        changed_destination().with_static_developer_detail(output_io_detail(error))
+    })?;
     if !same_directory(expected, &current) {
         return Err(changed_destination());
     }
-    rustix::fs::unlinkat(parent, name, AtFlags::REMOVEDIR).map_err(directory_failure)
+    rustix::fs::unlinkat(parent, name, AtFlags::REMOVEDIR).map_err(|error| directory_failure(error))
 }
 
 fn require_missing(authority: &AdapterOutputAuthority) -> Result<(), AdapterFailure> {
@@ -1173,12 +1218,35 @@ fn invalid(subject: &str) -> AdapterFailure {
     AdapterFailure::new("invalidGenerationRequest", subject)
 }
 
-fn directory_failure(_error: impl std::fmt::Display) -> AdapterFailure {
+#[track_caller]
+fn directory_failure(error: impl Into<io::Error>) -> AdapterFailure {
     AdapterFailure::new("directoryUnavailable", "outputDirectory")
+        .with_static_developer_detail(output_io_detail(error))
 }
 
+#[track_caller]
+fn missing_output(error: Errno) -> AdapterFailure {
+    AdapterFailure::new("missingOutput", "generationOutput")
+        .with_static_developer_detail(output_io_detail(error))
+}
+
+fn output_io_detail(error: impl Into<io::Error>) -> &'static str {
+    match error.into().kind() {
+        io::ErrorKind::NotFound => "A required output member or directory could not be found",
+        io::ErrorKind::PermissionDenied => "The operating system denied the output operation",
+        io::ErrorKind::AlreadyExists => "An output member with that name already exists",
+        io::ErrorKind::NotADirectory => "An output parent component is not a directory",
+        io::ErrorKind::DirectoryNotEmpty => "The output directory still contains entries",
+        io::ErrorKind::ReadOnlyFilesystem => "The output filesystem is read-only",
+        io::ErrorKind::StorageFull => "The output filesystem has no space for the operation",
+        _ => "The operating system could not complete the output operation",
+    }
+}
+
+#[track_caller]
 fn changed_destination() -> AdapterFailure {
     AdapterFailure::new("destinationChanged", "outputDirectory")
+        .with_static_developer_detail("The output does not match its required identity or state")
 }
 
 fn name_conflict() -> AdapterFailure {
@@ -1331,6 +1399,42 @@ mod tests {
             b"theirs"
         );
         assert!(!staging.exists());
+    }
+
+    #[test]
+    fn output_io_refusals_keep_their_labels_and_fixed_cause() {
+        let parent = tempfile::tempdir().unwrap();
+        let transaction =
+            GenerationOutputTransaction::create(authority(parent.path(), "missing")).unwrap();
+        let expected = cfg!(feature = "developer-detail")
+            .then_some("A required output member or directory could not be found");
+
+        let failure = transaction
+            .staging()
+            .open_file("unwritten.parquet")
+            .unwrap_err();
+        assert_eq!(failure.code, "missingOutput");
+        assert_eq!(failure.subject, "generationOutput");
+        assert_eq!(
+            failure.developer_detail().map(|detail| detail.message()),
+            expected
+        );
+        assert!(!failure.owns_developer_detail());
+
+        let moved = parent.path().join("moved-staging");
+        fs::rename(staging_path(&transaction), &moved).unwrap();
+        let primary = AdapterFailure::new("writeFailed", "generationOutput")
+            .with_static_developer_detail("The staging write was refused");
+        let cleanup = cleanup_after_failure(&transaction, primary);
+        assert_eq!(cleanup.code, "cleanupFailed");
+        assert_eq!(cleanup.subject, "outputStaging");
+        assert_eq!(
+            cleanup.developer_detail().map(|detail| detail.message()),
+            expected
+        );
+        assert!(!cleanup.owns_developer_detail());
+        drop(transaction);
+        assert!(moved.is_dir());
     }
 
     #[test]
