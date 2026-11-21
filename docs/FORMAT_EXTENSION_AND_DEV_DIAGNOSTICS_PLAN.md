@@ -81,7 +81,7 @@ next branch from updated `main`.
 | O2 | [#1063](https://github.com/prisena/prisena/issues/1063) Move Query Failure Origin to the engine mapping site | P0 | — | [Verified on macOS arm64](#o2-query-failure-origin-verification) |
 | O3 | [#1064](https://github.com/prisena/prisena/issues/1064) Add panic messages, Development Notes and CLI stderr inheritance | P1 | S0, O1 | [CLI stderr inheritance](#o3-cli-worker-stderr) and [confined and native Workbench diagnostics](#o3-development-notes-and-panic-messages) verified |
 | O4 | [#1065](https://github.com/prisena/prisena/issues/1065) Report CLI operation times and stages | P1 | — | [CLI step timing verified](#o4-cli-step-timing) |
-| O5 | [#1066](https://github.com/prisena/prisena/issues/1066) Retire `legacy` discard sites in batches | P2 | O1 | [Regional ceilings and CSV](#o5-regional-ceilings-and-csv) and [Avro cause reductions](FORMAT_REINTRODUCTION_PLAN.md#avro-legacy-cause-reductions) verified. Other regions pending |
+| O5 | [#1066](https://github.com/prisena/prisena/issues/1066) Retire `legacy` discard sites in batches | P2 | O1 | [Regional ceilings and CSV](#o5-regional-ceilings-and-csv), [Avro cause reductions](FORMAT_REINTRODUCTION_PLAN.md#avro-legacy-cause-reductions) and [Parquet cause reductions](#o5-parquet-cause-reductions) verified. Other regions pending |
 | O6 | [#1067](https://github.com/prisena/prisena/issues/1067) Generate a failure-code inventory and check product copy | P1 | — | Pending |
 | M0 | [#1068](https://github.com/prisena/prisena/issues/1068) Measure process memory and write ADR-0296 | P2 | — | Pending |
 | M1 | [#1069](https://github.com/prisena/prisena/issues/1069) Add the hard limit, Host watchdog and `workerMemoryLimit` failure | P2 | M0 | Pending ADR acceptance |
@@ -1215,6 +1215,37 @@ The CSV-only Worker gate ran the four scoped selections at `c358d0149`.
 All 519 tests across eight executions and strict Clippy passed. The paired
 CSV native CLI smoke, 11 failure-cause tests, checker Clippy and Rust
 format passed.
+
+## O5 Parquet cause reductions
+
+Parquet reports bounded eligible local Job reasons at the Open and Query
+schema, Open overview serialization, Generate validation and generated
+readback mappings. The existing developer, catalog, source and allocation
+conditions govern text production. Retained projections use fixed
+classifications for missing structure and explicitly distinguish the
+Quick Look filter and structure refusals. The ledger classifies the
+existing Remote Read policy and atomic counter refusals at their owning
+boundaries. Revision, Range Channel, capture and accounting stay in their
+original paths.
+
+| Region | Legacy | Classification | Cancellation | Funded static |
+| --- | --- | --- | --- | --- |
+| Parquet | 17 → 0 | 10 → 20 | 0 → 0 | 0 → 0 |
+| Repository | 1,057 → 1,040 | 46 → 56 | 4 → 4 | 15 → 15 |
+
+The four Parquet-only Worker selections at `ec9f942a6` passed 699 tests
+across 10 executions and strict Clippy. The confined CLI read Row Groups
+and Preview and returned count 6,000. A short footer retained
+`parquetCaptureFailed (open)`. The out-of-range Column Chunks request and
+the empty-filter and missing-Row-Group Quick Look requests retained
+`invalidProjection (parquet)` and showed their distinct fixed explanations.
+The paired local Worker passed the failure/origin, Generate and Query
+developer-detail cases. The loopback build with `developer-detail` and
+`remote-sources` passed local/Range parity, developer text withholding,
+cancellation and Revision drift. The fixture checks exercised the usual
+provider and writer paths. The added schema and readback failure mappings
+were reviewed at their construction sites. The cause gate passed at 1,115
+exceptions and 1,040 legacy sites.
 
 ## Verification and risks
 
