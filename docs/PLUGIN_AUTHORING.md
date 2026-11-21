@@ -74,8 +74,8 @@ batch or constructing a retained page. The existing checkpoint checks
 cancellation and liveness, honors the operation's deadline where one
 applies, and checks the Rust request threshold when its Worker has a memory
 ceiling. Propagate the returned failure through the normal cleanup path.
-Every checking operation sees the same Worker-wide count. Growth between
-checkpoints is handled by the epoch's hard limit.
+Each operation samples the Worker-wide count at its own checkpoint.
+Growth between checkpoints is handled by the epoch's hard limit.
 [Worker memory ceiling](PLUGINS.md#development-worker-memory-ceiling)
 
 ## Follow a CSV Open

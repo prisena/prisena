@@ -352,8 +352,7 @@ fn spawned_worker_soft_limit_refuses_checking_operations_and_preserves_the_sessi
     let observed = wait_for_entry(hosted.spawned(), |entry| {
         entry
             .memory_ceiling
-            .unwrap()
-            .rust_request_peak_bytes
+            .and_then(|reading| reading.rust_request_peak_bytes)
             .is_some_and(|peak| {
                 peak >= WorkerMemoryCeilingV1::DeltaDevelopment.rust_request_soft_limit_bytes()
             })
