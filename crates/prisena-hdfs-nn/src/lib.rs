@@ -27,6 +27,21 @@ pub enum NameNodeProtection {
     Privacy = 4,
 }
 
+/// Public authentication facts from a complete NameNode RPC.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum NameNodeObservation {
+    Simple,
+    Kerberos(KerberosNameNodeFacts),
+}
+
+/// The mutually authenticated service, its ticket and the verified protection.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct KerberosNameNodeFacts {
+    pub service_principal: String,
+    pub ticket_encryption_type: u16,
+    pub protection: NameNodeProtection,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LimitReason {
     LogicalRequests,

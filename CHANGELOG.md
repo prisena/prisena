@@ -59,6 +59,9 @@ interfaces are still experimental.
 - Preserve fixed SDK explanations for held-source I/O, result encoding,
   local runtime setup and funded Rows admission.
 
+- Carry the actual negotiated NameNode protection and verified Kerberos ticket
+  facts from completed RPCs into the Host Storage Access projection.
+
 - Set up or unlock the credential Vault and import or replace a keytab from
   the Kerberos Connection form in the macOS development selection.
 

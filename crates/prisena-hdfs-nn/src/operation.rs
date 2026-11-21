@@ -13,7 +13,7 @@ use tokio::{
     time,
 };
 
-use crate::{Failure, LimitReason, Result, resolver};
+use crate::{Failure, KerberosNameNodeFacts, LimitReason, NameNodeObservation, Result, resolver};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const REQUEST_WINDOW: Duration = Duration::from_secs(15);
@@ -130,8 +130,15 @@ pub struct Operation {
     budget: Budget,
     cancellation: Cancellation,
     usage: OperationUsage,
+    name_node_exchange: Option<NameNodeExchange>,
     request_deadline: Option<Instant>,
     request_attempts_left: u32,
+}
+
+enum NameNodeExchange {
+    Completed(NameNodeObservation),
+    #[cfg(feature = "kerberos")]
+    MinimumRefused(KerberosNameNodeFacts),
 }
 
 impl Operation {
@@ -166,6 +173,7 @@ impl Operation {
             budget,
             cancellation,
             usage: OperationUsage::default(),
+            name_node_exchange: None,
             request_deadline: None,
             request_attempts_left: 0,
         }
@@ -173,6 +181,36 @@ impl Operation {
 
     pub fn usage(&self) -> OperationUsage {
         self.usage
+    }
+
+    /// Facts recorded when the latest NameNode RPC exchange completed.
+    pub fn name_node_observation(&self) -> Option<&NameNodeObservation> {
+        match &self.name_node_exchange {
+            Some(NameNodeExchange::Completed(observation)) => Some(observation),
+            _ => None,
+        }
+    }
+
+    /// A mutually authenticated, signed offer refused by the configured minimum.
+    pub fn name_node_minimum_refusal(&self) -> Option<&KerberosNameNodeFacts> {
+        match &self.name_node_exchange {
+            #[cfg(feature = "kerberos")]
+            Some(NameNodeExchange::MinimumRefused(facts)) => Some(facts),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn begin_name_node_exchange(&mut self) {
+        self.name_node_exchange = None;
+    }
+
+    pub(crate) fn observe_name_node(&mut self, observation: NameNodeObservation) {
+        self.name_node_exchange = Some(NameNodeExchange::Completed(observation));
+    }
+
+    #[cfg(feature = "kerberos")]
+    pub(crate) fn refuse_name_node_protection(&mut self, facts: KerberosNameNodeFacts) {
+        self.name_node_exchange = Some(NameNodeExchange::MinimumRefused(facts));
     }
 
     pub(crate) fn scope(&self) -> &OperationScope {
