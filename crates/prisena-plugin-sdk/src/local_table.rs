@@ -493,7 +493,7 @@ fn member_witness(source: &LocalSource) -> Result<LocalSourceWitness, AdapterFai
         .metadata()
         .map(|metadata| witness(&metadata))
         .map_err(|error| {
-            failure("sourceUnavailable")
+            AdapterFailure::new("sourceUnavailable", "table-input")
                 .with_static_developer_detail(local_source_io_detail(&error))
         })
 }
