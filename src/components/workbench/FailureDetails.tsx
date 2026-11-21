@@ -6,12 +6,15 @@ import type { WorkbenchFailure } from "../../types";
 import { useWorkerAvailabilityPanel } from "./workerAvailabilityPanel";
 
 export function failureHeadline(failure: WorkbenchFailure, t: ReturnType<typeof useI18n>["t"], pluginId?: string): string {
-  if (failure.code === null) return failure.message;
-  const plugin = failure.worker
-    ? SELECTED_PLUGIN_MANIFESTS.find((manifest) => manifest.providerId === failure.worker?.workerGroupId)?.id
-    : pluginId;
-  const own = plugin === undefined ? "" : `failure.${plugin}.${failure.code}`;
-  const shared = `failure.shared.${failure.code}`;
+  const code = failure.originalCode ?? failure.code;
+  if (code === null) return failure.message;
+  const workerGroupId = failure.worker?.workerGroupId;
+  const producer = workerGroupId === undefined ? undefined
+    : SELECTED_PLUGIN_MANIFESTS.find((manifest) => manifest.providerId === workerGroupId)?.id;
+  const plugin = producer ?? pluginId
+    ?? (SELECTED_PLUGIN_MANIFESTS.length === 1 ? SELECTED_PLUGIN_MANIFESTS[0]?.id : undefined);
+  const own = plugin === undefined ? "" : `failure.${plugin}.${code}`;
+  const shared = `failure.shared.${code}`;
   return isMessageKey(own) ? t(own) : isMessageKey(shared) ? t(shared) : failure.message;
 }
 
@@ -20,7 +23,7 @@ export function FailureDetails({ failure }: { failure: WorkbenchFailure }) {
   const { t } = useI18n();
   const panel = useWorkerAvailabilityPanel();
   const fields = [
-    [t("operationFailure.identity"), failure.code],
+    [t("operationFailure.identity"), failure.originalCode ?? failure.code],
     [t("operationFailure.subject"), failure.subject],
     [t("operationFailure.job"), failure.jobId],
     [t("operationFailure.origin"), failure.origin],

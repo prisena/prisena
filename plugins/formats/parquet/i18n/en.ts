@@ -4,6 +4,10 @@
  * options, its Quick Look picture and its Query setting.
  */
 export const parquetMessages = {
+  "failure.parquet.generatedReadbackMismatch": "Prisena read back different Parquet data than it generated. Check the destination and regenerate into an empty folder.",
+  "failure.parquet.generationOutputMismatch": "The generated Parquet output did not match the requested files. Check the output folder and try again with an empty destination.",
+  "failure.parquet.invalidProjection": "The requested Parquet page, column or Row Group is unavailable. Reopen the file and select an item from the current Document.",
+  "failure.parquet.invalidSource": "Prisena could not bind the selected Parquet member to the source. Select the file again.",
   "failure.parquet.parquetCaptureFailed": "The Worker could not open this Parquet file. Check that the file is complete and valid.",
   "generator.formatParquet": "Parquet",
   "generator.options.rowGroupRows": "Row Group rows",

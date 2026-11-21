@@ -532,6 +532,8 @@ export interface RunTargetBinding {
 export interface WorkbenchFailure {
   readonly message: string;
   readonly code: string | null;
+  /** The producer's code when Workbench recovery uses a canonical classification. */
+  readonly originalCode?: string;
   readonly subject?: string | null;
   readonly diagnostic?: import("./generated/wire/types").OperationDiagnosticV1;
   readonly detailOmitted?: boolean;
