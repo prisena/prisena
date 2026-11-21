@@ -240,6 +240,20 @@ fn projection_error<E>(error: &crate::document_complete::ProjectionFailure<E>) -
         _ => FailureClass::Budget.outcome(),
     }
 }
+fn encoding_failure(cause: &crate::document_complete::EncodingCause) -> AdapterFailure {
+    use crate::document_complete::EncodingCause;
+    let detail = match cause {
+        EncodingCause::Allocation => "Could not allocate the prepaid Iceberg Document buffer",
+        EncodingCause::Model(_) => "The Iceberg Document failed validation before encoding",
+        EncodingCause::Json(error) if error.is_io() => {
+            "The Iceberg Document exceeded its fixed encoding buffer"
+        }
+        EncodingCause::Json(_) => "Could not serialize the validated Iceberg Document as JSON",
+    };
+    FailureClass::Budget
+        .outcome()
+        .with_static_developer_detail(detail)
+}
 fn memory_error(error: prisena_format_worker_runtime::PayloadMemoryError) -> AdapterFailure {
     use prisena_format_worker_runtime::PayloadMemoryError;
     match error {
@@ -395,7 +409,7 @@ impl crate::IcebergAdapter {
         })?;
         let encoded = projection
             .encode()
-            .map_err(|_| FailureClass::Budget.outcome())?;
+            .map_err(|error| encoding_failure(error.cause()))?;
         if encoded.bytes().len() as u64 > job.result_policy.payload_bytes {
             return Err(AdapterFailure::new("resultTooLarge", "iceberg-document"));
         }
@@ -472,7 +486,9 @@ impl crate::IcebergAdapter {
             crate::document_complete::ProjectionFailure::Current(error) => memory_error(*error),
             _ => projection_error(&error),
         })?;
-        let encoded = page.encode().map_err(|_| FailureClass::Budget.outcome())?;
+        let encoded = page
+            .encode()
+            .map_err(|error| encoding_failure(error.cause()))?;
         let payload = encoded
             .into_payload(&mut control)
             .map_err(|error| match error.cause() {

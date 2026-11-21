@@ -19,6 +19,7 @@ use prisena_iceberg::IcebergError;
 use prisena_iceberg::IcebergInspection;
 use prisena_model::document::DocumentOverviewV1;
 use prisena_plugin_sdk::document_support::{encode_document_page, encode_open_document};
+use prisena_plugin_sdk::local_context::LocalContextOriginError;
 use prisena_plugin_sdk::local_table::{FrozenTableInput, TableInputLimits, TableMemberId};
 use prisena_plugin_sdk::plugin::PluginSessions;
 use prisena_plugin_sdk::plugin_support::decode;
@@ -52,6 +53,18 @@ const MIB: u64 = 1024 * 1024;
 const RETAINED_CEILING: u64 = 16 * MIB;
 const WORKING_CEILING: u64 = 32 * MIB;
 const WARNING: &str = "JSON metadata only: the exact selected file is frozen. Manifest lists, manifests, data and delete files are not read. Snapshot declarations do not prove active files, row counts or complete Snapshot semantics. Preview and Query are not admitted.";
+
+fn local_context_detail(error: LocalContextOriginError) -> &'static str {
+    match error {
+        LocalContextOriginError::StateBusy => "The original local execution state is busy",
+        LocalContextOriginError::NotOriginalResources => {
+            "Local execution does not hold its original resources"
+        }
+        LocalContextOriginError::NotOriginalDefaultRules => {
+            "Local execution does not hold the expected default rules"
+        }
+    }
+}
 
 pub(crate) struct IcebergAdapter {
     sessions: SessionStore<CoveredSession<IcebergSession>>,

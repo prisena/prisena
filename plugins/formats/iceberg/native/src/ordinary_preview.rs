@@ -16,7 +16,7 @@ use prisena_plugin_sdk::rows_frame_funding::{
 };
 use serde::Deserialize;
 
-use crate::ordinary_rows::{Policy, binding_failure};
+use crate::ordinary_rows::{Policy, binding_failure, funding_detail, pool_admission_detail};
 use crate::row_runtime::{
     bootstrap::PaidProvider, query_execution::CheckedQuery, ranges::QuerySource,
 };
@@ -143,7 +143,10 @@ pub(crate) fn execute(
         .ok_or_else(|| AdapterFailure::new("sourceUnavailable", "iceberg-preview"))?;
     session.source().bind_current_source(delegated)?;
     let planning = QueryPlanningOwner::admit(actual.task_context, Policy::LOCAL_V1.planning)
-        .map_err(|_| AdapterFailure::new("queryMemoryExhausted", "iceberg-preview-planning"))?;
+        .map_err(|error| {
+            AdapterFailure::new("queryMemoryExhausted", "iceberg-preview-planning")
+                .with_static_developer_detail(pool_admission_detail(error))
+        })?;
     let source = QuerySource::new(
         session,
         &actual,
@@ -165,16 +168,22 @@ pub(crate) fn execute(
     let outcome = (|| {
         let schema = provider.schema();
         let window = frame_window(request.offset, request.limit, schema.fields().len());
-        let quote = flat_rows_frame_quote(&schema, &window)
-            .map_err(|_| AdapterFailure::new("unsupported", "iceberg-preview-encoding-profile"))?;
+        let quote = flat_rows_frame_quote(&schema, &window).map_err(|error| {
+            AdapterFailure::new("unsupported", "iceberg-preview-encoding-profile")
+                .with_static_developer_detail(funding_detail(error))
+        })?;
         let mut encoding_scope =
             QueryEncodingScope::bind(&planning, actual.task_context, quote.working_bytes())
-                .map_err(|_| {
+                .map_err(|error| {
                     AdapterFailure::new("queryMemoryExhausted", "iceberg-preview-encoding")
+                        .with_static_developer_detail(funding_detail(error))
                 })?;
         let work = encoding_scope
             .enter(&planning, actual.task_context)
-            .map_err(|_| AdapterFailure::new("queryMemoryExhausted", "iceberg-preview-encoding"))?;
+            .map_err(|error| {
+                AdapterFailure::new("queryMemoryExhausted", "iceberg-preview-encoding")
+                    .with_static_developer_detail(pool_admission_detail(error))
+            })?;
         let fetch = request
             .offset
             .checked_add(request.limit)
@@ -188,7 +197,10 @@ pub(crate) fn execute(
                     .runtime
                     .block_on(provider.scan(state, None, &[], Some(fetch)))
             })
-            .map_err(|_| AdapterFailure::new("queryContextInvalid", "iceberg-preview"))?
+            .map_err(|error| {
+                AdapterFailure::new("queryContextInvalid", "iceberg-preview")
+                    .with_static_developer_detail(crate::local_context_detail(error))
+            })?
             .map_err(|error| binding_failure(&error))?;
         let mut stream = plan
             .execute(0, actual.task_context.clone())

@@ -1,6 +1,33 @@
 use super::*;
 use prisena_model::document::{LinkTarget, Value};
 #[test]
+fn invalid_footer_requests_keep_the_primary_failure_and_fixed_detail() {
+    let cases: [(&[u8], &str); 3] = [
+        (
+            b"{",
+            "The Iceberg footer request ended before the JSON was complete",
+        ),
+        (
+            br#"{"role":false}"#,
+            "The Iceberg footer request fields do not match its private schema",
+        ),
+        (b"{?}", "The Iceberg footer request is not valid JSON"),
+    ];
+    for (request, detail) in cases {
+        let failure = serde_json::from_slice::<Request>(request)
+            .map_err(request_failure)
+            .err()
+            .expect("invalid footer request must be refused");
+        let expected = refused("private-request").with_static_developer_detail(detail);
+        assert_eq!(failure, expected);
+        assert_eq!(
+            failure.developer_detail().map(|value| value.message()),
+            expected.developer_detail().map(|value| value.message()),
+        );
+        assert!(!failure.owns_developer_detail());
+    }
+}
+#[test]
 fn actual_navigation_request_preserves_all_identity_and_fits_validator_bound() {
     for role in [Role::Data, Role::PositionDelete, Role::EqualityDelete] {
         let value = document::navigation(u32::MAX, u32::MAX, role, [0xff; 32]);
