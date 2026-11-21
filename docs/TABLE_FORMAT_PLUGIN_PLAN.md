@@ -39,7 +39,26 @@ dependency edges. The contract crate uses `chrono 0.4.45`, and the physical
 Parquet admission crate uses `arrow-buffer 59.3.0` and `miniz_oxide 0.8.9`.
 The offline comparison matched all package identities, sources and checksums.
 The typed seed fixture copies the captured Add's optional tags into the
-kernel descriptor.
+kernel descriptor. The DV prefix test selects version 1 of the existing
+fixture, which contains the deletion vector, and keeps its original
+NoDV, stock and public file-ID refusal assertions.
+
+The four Delta-scoped Worker selections at `c83ef6a8e` passed 883 tests
+across ten executions and strict Clippy. Three additional native tests
+with Developer Detail exercised fixed Query admission reasons, bounded
+engine wrapper inspection and a paid Delta error with zero P remaining.
+The scoped paired development Worker at the same source had SHA-256
+`83c245881c1bebd4af4338b4234ea36e264962ca2dafc0bbfcd84571bc22867d`.
+It passed the three real confined probes for failure labels and ownership,
+checkpoint sidecars, and ordinary Rows, SQL, held footers, Revision and
+reap. The f985 Saved App and finite adoption evidence retain their
+original source bindings below.
+
+The independent provider harness passed 43 default tests and 90
+`checked-data` tests in its locked offline modes, with strict Clippy in both.
+Source inventory and cohort checks passed with the exact published and
+checked source identities. The cause gate matched 1,025 reviewed exceptions
+and left 531 legacy sites across the three remaining table plugins.
 
 ## Current integration status — 2026-10-27
 
