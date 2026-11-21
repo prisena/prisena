@@ -85,6 +85,7 @@ export const failureEn = {
   "failure.shared.openSourceByteLimit": "The source needs more metadata reads than Prisena allows during Open. Try a smaller source.",
   "failure.shared.operationCancelled": "The operation was canceled. Start it again when you are ready.",
   "failure.shared.operationInFlight": "A related operation is still running or waiting to finish. Wait for it to settle before retrying.",
+  "failure.shared.operationMemoryLimit": "The operation stopped at the Format Worker’s memory limit. Try again when other work finishes.",
   "failure.shared.operationRuntime": "The Format Worker could not initialize or finish its execution environment. Restart Prisena.",
   "failure.shared.outputAuthorityMismatch": "The generation destination no longer matches the folder you selected. Choose the destination again.",
   "failure.shared.outputDepthExceeded": "Generation produced a folder structure deeper than Prisena accepts. Use an empty folder and simpler output settings.",

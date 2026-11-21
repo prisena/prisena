@@ -2493,6 +2493,20 @@ export const FAILURE_CODE_INVENTORY = {
       "defaultProduct": true
     },
     {
+      "code": "operationMemoryLimit",
+      "occurrences": 1,
+      "subjects": [
+        "rust-requests"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
       "code": "operationRuntime",
       "occurrences": 3,
       "subjects": [
@@ -3393,8 +3407,9 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "queryInjectedFailure",
-      "occurrences": 2,
+      "occurrences": 3,
       "subjects": [
+        "memory-probe",
         "query"
       ],
       "crates": [
@@ -4453,7 +4468,7 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "sourceUnavailable",
-      "occurrences": 32,
+      "occurrences": 31,
       "subjects": [
         "avro",
         "delta-query",
@@ -5678,6 +5693,16 @@ export const FAILURE_CODE_INVENTORY = {
       "expression": "prisena_format_plugin_contract :: OperationFailureV1 { code : self . code , subject : self . subject , diagnostic , detail_omitted : false , origin , developer_detail , developer_detail_omitted : false , }"
     },
     {
+      "file": "crates/prisena-format-worker-runtime/src/job.rs",
+      "symbol": "job::payload_memory_failure",
+      "category": "adapter",
+      "defaultProduct": true,
+      "fields": [
+        "code"
+      ],
+      "expression": "AdapterFailure :: new (code , \"result\")"
+    },
+    {
       "file": "crates/prisena-format-worker-runtime/src/local_tree.rs",
       "symbol": "local_tree::failure",
       "category": "adapter",
@@ -6564,6 +6589,7 @@ export const DEFAULT_PRODUCT_FAILURE_CODES = [
   "openSourceByteLimit",
   "operationCancelled",
   "operationInFlight",
+  "operationMemoryLimit",
   "operationRuntime",
   "outputAuthorityMismatch",
   "outputDepthExceeded",

@@ -463,6 +463,10 @@ when a disposable Delta table is needed.
    `/* prisena-test:memory-native */ SELECT COUNT(*) FROM data` and check
    the `physical-footprint` subject and Host termination. Verify Retry
    followed by an ordinary Delta Query succeeds in a new epoch.
+4. Run `/* prisena-test:memory-soft */ SELECT COUNT(*) FROM data`. Check
+   `operationMemoryLimit (rust-requests)` in **Failure details** and
+   verify Format Workers still shows the same ready epoch. Run an ordinary
+   Query from that Session and verify the 601-row result.
 
 ## Storage Browser first-window native capture — 2026-11-04
 

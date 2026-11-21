@@ -108,37 +108,40 @@ fn a_streamed_window_is_lazy_and_preserves_the_first_failure() {
 }
 
 #[test]
-fn a_canceled_window_does_not_advance_to_another_batch() {
+fn a_refused_checkpoint_stops_the_window_at_the_current_batch() {
     let path = scratch("cancel-window", b"file");
     let source = observed(&path);
-    let first = batch(vec![0]);
-    let schema = first.schema();
-    let decoded = Cell::new(0);
-    let cancel = Cell::new(false);
-    let reader = RecordBatchIterator::new(
-        [Ok(first), Ok(batch(vec![1]))].into_iter().inspect(|_| {
-            decoded.set(decoded.get() + 1);
-            cancel.set(true);
-        }),
-        schema,
-    );
-    let error = read_batch_window(
-        reader,
-        0,
-        2,
-        || {
-            if cancel.get() {
-                Err(AdapterFailure::canceled())
-            } else {
-                Ok(())
-            }
-        },
-        &source,
-        |_| panic!("cancellation keeps its failure"),
-    )
-    .unwrap_err();
-    assert_eq!(error, AdapterFailure::canceled());
-    assert_eq!(decoded.get(), 1);
+    for refusal in [
+        AdapterFailure::canceled(),
+        AdapterFailure::operation_memory_limit(),
+    ] {
+        let first = batch(vec![0]);
+        let schema = first.schema();
+        let decoded = Cell::new(0);
+        let reader = RecordBatchIterator::new(
+            [Ok(first), Ok(batch(vec![1]))].into_iter().inspect(|_| {
+                decoded.set(decoded.get() + 1);
+            }),
+            schema,
+        );
+        let error = read_batch_window(
+            reader,
+            0,
+            2,
+            || {
+                if decoded.get() == 0 {
+                    Ok(())
+                } else {
+                    Err(refusal.clone())
+                }
+            },
+            &source,
+            |_| panic!("the checkpoint keeps its refusal"),
+        )
+        .unwrap_err();
+        assert_eq!(error, refusal);
+        assert_eq!(decoded.get(), 1);
+    }
     std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
 }
 

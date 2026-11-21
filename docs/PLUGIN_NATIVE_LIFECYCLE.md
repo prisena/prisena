@@ -1293,6 +1293,16 @@ once the record is present. A Worker admitted without the policy discards
 its bootstrap count and forwards later requests to the backing allocator.
 Existing product and development builds omit the ceiling allocator.
 
+Existing Job and payload work checkpoints honor cancellation, liveness
+and any deadline before checking the active Worker’s outstanding Rust
+requests. A checking operation that observes 48 MiB or more fails with
+`operationMemoryLimit` and subject `rust-requests`. It settles through the
+ordinary operation cleanup and keeps its Session while the epoch is live.
+Concurrent operations share the reading, so each may refuse at its own
+checkpoint. Growth between checkpoints can reach the allocator limit
+first. Source completion and error classification keep their original
+liveness checks.
+
 The Host samples the exact supervised child's current physical footprint
 with public macOS Libproc at a requested interval of 2 ms. A reading above
 96 MiB requests a process-group stop and fences work while the Host reaps
@@ -1308,8 +1318,8 @@ Format Workers reports peak Rust requests and last observed kernel
 physical-footprint peak as separate readings. Sampling can miss brief
 peaks and the process can grow between readings or before its stop takes
 effect. Existing source authority, result reservations and allocation
-prepayment apply to the trial. M2 owns the later soft checkpoint.
-[Hard-limit native smoke](LOCAL_ACCEPTANCE.md#delta-development-worker-memory-ceiling)
+prepayment apply to the trial.
+[Memory ceiling native smoke](LOCAL_ACCEPTANCE.md#delta-development-worker-memory-ceiling)
 
 ### Shutdown and diagnostics
 

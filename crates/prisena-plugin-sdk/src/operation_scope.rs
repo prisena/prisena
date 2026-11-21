@@ -162,8 +162,7 @@ impl<'job> OpenScope<'job> {
     ) -> Result<T, AdapterFailure> {
         self.context.report_progress("validate", 0, None);
         let value = scan()?;
-        self.context.check_cancelled()?;
-        source.ensure_unchanged()?;
+        self.context.checkpoint_with(|| source.ensure_unchanged())?;
         Ok(value)
     }
 
@@ -203,11 +202,12 @@ impl OpenDeadline {
     }
 
     pub fn check(self, context: &JobExecutionContext) -> Result<(), AdapterFailure> {
-        context.check_cancelled()?;
-        if Instant::now() >= self.0 {
-            return Err(AdapterFailure::new("openDeadlineExceeded", "open"));
-        }
-        Ok(())
+        context.checkpoint_with(|| {
+            if Instant::now() >= self.0 {
+                return Err(AdapterFailure::new("openDeadlineExceeded", "open"));
+            }
+            Ok(())
+        })
     }
 }
 
@@ -430,7 +430,7 @@ pub(crate) fn checked_read_failure(
     source
         .ensure_unchanged()
         .err()
-        .or_else(|| context.authorize_read_attempt().err())
+        .or_else(|| context.check_read_liveness().err())
 }
 
 #[cfg(test)]

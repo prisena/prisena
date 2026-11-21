@@ -1117,7 +1117,7 @@ cargo test --locked -p prisena-default-worker --lib --no-default-features \
 
 ### Development Worker memory ceiling
 
-[Epoch startup policy, allocator refusal and Host supervision](PLUGIN_NATIVE_LIFECYCLE.md#development-worker-memory-ceiling)
+[Epoch policy, cooperative checkpoints, allocator refusal and Host supervision](PLUGIN_NATIVE_LIFECYCLE.md#development-worker-memory-ceiling)
 
 ### Shutdown and diagnostics
 
