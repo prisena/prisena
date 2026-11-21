@@ -122,7 +122,9 @@ The default Browser Mock rendered its recorded Open failure in isolated
 Chrome in light and dark modes. At 400×270, the existing Hide Panel action
 made the failure available and scrolling brought the original details into
 view. A browser-only synthetic Open timeout exercised a new catalog
-sentence and displayed its supplied Code, Subject and Origin.
+sentence and displayed its supplied Code, Subject and Origin. The existing
+Browser Mock startup scenarios showed both a missing Worker artifact and a
+Worker protocol failure beside their original Code and Subject.
 
 
 ## Measures

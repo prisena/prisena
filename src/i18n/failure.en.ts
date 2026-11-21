@@ -68,7 +68,7 @@ export const failureEn = {
   "failure.shared.localProfileInvalid": "Prisena could not use the requested execution settings. Restore the default query settings and retry.",
   "failure.shared.manifestMismatch": "The Format Worker description does not match this application's format selection. Reinstall Prisena with its matching Worker.",
   "failure.shared.missingGenerationResultEnvelope": "The Worker did not return a generation result. Check the output folder before starting another generation.",
-  "failure.shared.missingOutput": "Generation did not produce all the expected files. Check available space and try again in an empty destination.",
+  "failure.shared.missingOutput": "Prisena could not verify every expected output file. Check the destination and try again in an empty folder.",
   "failure.shared.missingOutputAuthority": "Prisena no longer has access to the generation destination. Select the output folder again.",
   "failure.shared.missingOwner": "The window that owned the operation is unavailable. Start the operation from an open Prisena window.",
   "failure.shared.missingQueryRunEnvelope": "The Worker did not return a complete query result. Run the query again.",
