@@ -79,7 +79,37 @@ impl LocalExecutionSettings {
     }
 }
 
-pub(crate) fn install_application_settings<R: Runtime>(app: &mut App<R>) {
+#[cfg(prisena_remote_sources)]
+pub(crate) fn vault_settings_owned(startup: Option<&SettingsStartup>) -> bool {
+    matches!(
+        startup,
+        Some(
+            SettingsStartup::Ready(_)
+                | SettingsStartup::FirstRun(_)
+                | SettingsStartup::RecoveryRequired(_),
+        )
+    )
+}
+
+#[cfg(all(test, prisena_remote_sources))]
+#[test]
+fn vault_admission_uses_the_existing_settings_owner() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path();
+    let first = NativeSettings::open(path).unwrap();
+    assert!(vault_settings_owned(Some(&first)));
+    let second = NativeSettings::open(path).unwrap();
+    assert!(matches!(second, SettingsStartup::SecondProcessLock));
+    assert!(!vault_settings_owned(Some(&second)));
+    drop(first);
+
+    std::fs::write(path.join("application-settings.json"), b"invalid").unwrap();
+    let damaged = NativeSettings::open(path).unwrap();
+    assert!(matches!(damaged, SettingsStartup::Damaged(_)));
+    assert!(!vault_settings_owned(Some(&damaged)));
+}
+
+pub(crate) fn install_application_settings<R: Runtime>(app: &mut App<R>) -> Result<(), String> {
     let directory = app.path().app_config_dir().ok();
     let mut startup = directory
         .as_ref()
@@ -102,6 +132,16 @@ pub(crate) fn install_application_settings<R: Runtime>(app: &mut App<R>) {
         #[cfg(prisena_remote_sources)]
         hdfs_checks: connections::hdfs::Checks::default(),
     };
+    #[cfg(prisena_remote_sources)]
+    {
+        let vault = crate::credential_vault::CredentialVaultState::new(
+            state.directory.as_deref(),
+            Arc::clone(&state.startup),
+            app.state::<crate::SelectedHostState>().inner().clone(),
+        );
+        tauri::async_runtime::block_on(vault.initialize_storage_lock())?;
+        app.manage(vault);
+    }
     app.manage(state.clone());
     let handle = app.handle().clone();
     tauri::async_runtime::spawn(async move {
@@ -110,6 +150,7 @@ pub(crate) fn install_application_settings<R: Runtime>(app: &mut App<R>) {
             apply_native_frame_policy(&handle, &mut view).await;
         }
     });
+    Ok(())
 }
 
 impl ApplicationSettingsState {

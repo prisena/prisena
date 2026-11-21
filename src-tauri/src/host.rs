@@ -2043,6 +2043,10 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
         #[cfg(prisena_remote_sources)]
         application_settings_runtime::connections::get_connection_registry,
         #[cfg(prisena_remote_sources)]
+        crate::credential_vault::get_credential_vault,
+        #[cfg(prisena_remote_sources)]
+        crate::credential_vault::manage_credential_vault,
+        #[cfg(prisena_remote_sources)]
         application_settings_runtime::connections::apply_connection_mutation,
         #[cfg(prisena_remote_sources)]
         application_settings_runtime::connections::recover_connection_registry,
@@ -2101,7 +2105,8 @@ pub fn run() {
         .manage(editor_windows::EditorWindowDirectory::default())
         .manage(crate::query_menu::QueryMenuState::default())
         .setup(move |app| {
-            application_settings_runtime::install_application_settings(app);
+            application_settings_runtime::install_application_settings(app)
+                .map_err(std::io::Error::other)?;
             crate::workbench_state::install_workbench_state(app);
             crate::performance_capture::install(app.handle().clone());
             let registry = app.state::<application_settings_runtime::ApplicationSettingsState>();

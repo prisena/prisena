@@ -3,6 +3,7 @@ members = [
     "crates/prisena-avro",
     "crates/prisena-capture",
     "crates/prisena-core",
+    "crates/prisena-credential-vault",
     "crates/prisena-format-plugin-contract",
     "crates/prisena-format-plugin-host",
     "crates/prisena-format-worker-runtime",
@@ -78,6 +79,9 @@ tonic-prost = "=0.14.6"
 tower = { version = "=0.5.3", features = ["util"] }
 
 [patch.crates-io]
+# ADR-0152 selects the immutable fork's bundled SQLCipher and OpenSSL source.
+libsqlite3-sys = { git = "https://github.com/prisena/rusqlite.git", rev = "c78cf9e63d8a0d53fd97c79446fcc4923a2f4f4a" }
+
 # ADR-0186 admits only this inventoried snapshot's checked reader API for
 # application ORC rows. The engine/Arrow cohort remains registry-pinned.
 orc-rust = { path = "third_party/orc-rust" }

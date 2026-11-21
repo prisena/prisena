@@ -33,8 +33,12 @@ names, protocols and mounted paths. V1 HDFS shows **Update required**.
 An explicit V2 save creates a new Revision and anonymous Binding and retains
 Mount IDs only after the settings commit. V1 HDFS and V2 Kerberos retain
 vault-static Bindings. Loading saved records, migrating older documents and
-editing Connections perform no authentication. The Reader, credential input
-and HDFS network operations are outside this stage.
+editing local Connection settings perform no authentication. The SIMPLE HDFS
+Check and browse actions use the saved user name. The credential protection
+controls manage a private Vault beside the settings document. The settings
+mirrors and portable document carry non-secret Connection identities and
+Bindings.
+[Credential Vault](CREDENTIAL_VAULT.md)
 
 ## Scope, domains and timing
 

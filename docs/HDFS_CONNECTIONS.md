@@ -24,6 +24,11 @@ and recovering Connection and Mount settings are local operations.
 
 ## Check and browse HDFS
 
+Unlock the Credential Vault before retrying a Check or browsing request
+that was refused while the Vault was locked. The Host applies this lock
+across Storage Sessions, including SIMPLE Connections.
+[Credential Vault](CREDENTIAL_VAULT.md)
+
 **Check Connection** makes a fresh NameNode sign-in. A successful response
 shows observed SIMPLE and **No protection**, with an **Unencrypted link**
 warning. The DataNode is **Unobserved** here. A successful Check replaces the

@@ -2,8 +2,9 @@
 
 > The default product admits native filesystem sources. The opt-in HDFS
 > SIMPLE selection puts its remote network authority in the Host and uses
-> the local Worker confinement profile. The S3, SFTP, FTPS and Vault
-> records below document the paused branch.
+> the local Worker confinement profile. The opt-in Host also owns the
+> Credential Vault. The S3, SFTP and FTPS records below describe the paused
+> branch.
 
 
 The current product is a macOS data engineering application supporting local
@@ -69,19 +70,22 @@ and [Apple's rule 2.5.1](https://developer.apple.com/app-store/review/guidelines
 
 ## User-controlled credential vault (ADR-0152)
 
-The application host owns one SQLCipher 4.19.0 credential vault shared across
-Windows. Master-password protection is the default. An explicitly confirmed
+The opt-in macOS Host owns one SQLCipher 4.19.0 credential Vault shared across
+Workbench Windows. Master-password protection is the default. An explicitly confirmed
 fixed public default key is available: anyone obtaining that database can decrypt
 it with the key published in the source. This is weak protection, despite the
 ciphertext file format. No per-install key file or OS Keychain authorization is
 required. The protection mode remains visible; cleanup of old weak copies must
 finish before the interface reports full master-password protection.
 
-Native AppKit sheets collect both master passwords and service credentials;
-WebView commands and events contain intents and safe status only. Manual lock
-prevents later vault reads but does not revoke already issued Generations or
-cancel running tasks. Forgotten-password reset archives the old ciphertext and
-requires re-entry; it cannot recover secrets. Old backups retain their original
+Native AppKit sheets collect master passwords and confirmations for the
+requesting Workbench Window. WebView commands and events carry management
+intents and safe status. Later stages connect native service credential
+input and protocol acquisition. Manual lock ends new Vault reads and Storage
+Session admission. It closes idle connections and lets admitted Jobs retire
+their connections. Already acquired copies retain their original lifetimes.
+Forgotten-password reset
+archives the old ciphertext for re-entry. Old backups retain their original
 protection. Mode changes use a verified staged database and durable manifest
 publication. File ownership, bounds, no-follow checks and the process lock are
 implemented for macOS/Unix; do not infer Windows filesystem acceptance.

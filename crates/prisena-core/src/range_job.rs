@@ -137,6 +137,7 @@ impl RemoteRangeFence {
 #[derive(Default)]
 pub(crate) struct RangeSources {
     storage: Option<Arc<StorageAccess>>,
+    vault_locked: bool,
     sources: Vec<Weak<RangeIdentity>>,
 }
 
@@ -147,8 +148,16 @@ impl RangeSources {
         }
         let storage =
             Arc::new(StorageAccess::new().map_err(|_| range_error(StorageFailure::Internal))?);
+        storage.set_vault_locked(self.vault_locked);
         self.storage = Some(storage.clone());
         Ok(storage)
+    }
+
+    pub(crate) fn set_vault_locked(&mut self, locked: bool) {
+        self.vault_locked = locked;
+        if let Some(storage) = &self.storage {
+            storage.set_vault_locked(locked);
+        }
     }
 
     pub(crate) fn bind(

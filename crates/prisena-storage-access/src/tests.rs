@@ -62,6 +62,71 @@ fn stat_request(scope: RequestScope) -> StatRequest {
     }
 }
 
+#[tokio::test]
+async fn vault_lock_drains_existing_sessions_and_denies_new_admission_until_unlock() {
+    let directory = TempDir::new().unwrap();
+    let access = StorageAccess::new().unwrap();
+    let make_backend = || open_directory(directory.path());
+    let connection = key("loopback", "1");
+    let active = access.session(connection.clone(), make_backend).unwrap();
+    let admitted = scope(&access, active, LIST_DIRECTORY_ENVELOPE);
+    let drained = Arc::new(AtomicBool::new(false));
+    access
+        .session(key("idle", "1"), || {
+            StatBackend::new(|_: IoContext| async { Ok(directory_stat()) })
+                .track_drain(drained.clone())
+        })
+        .unwrap();
+    let candidate = access
+        .sessions
+        .create_check(
+            &access.handle,
+            connection.clone(),
+            make_backend(),
+            access.idle_timeout,
+        )
+        .unwrap();
+
+    access.set_vault_locked(true);
+    assert!(drained.load(Ordering::Acquire));
+    assert_eq!(
+        access
+            .session(connection.clone(), make_backend)
+            .unwrap_err()
+            .reason,
+        StorageFailure::CredentialUnavailable
+    );
+    assert_eq!(
+        access
+            .begin_operation(active, LIST_DIRECTORY_ENVELOPE, None)
+            .unwrap_err()
+            .reason,
+        StorageFailure::CredentialUnavailable
+    );
+    assert_eq!(
+        access.sessions.promote_check(candidate),
+        Err(StorageFailure::CredentialUnavailable)
+    );
+    assert_eq!(
+        access
+            .stat(stat_request(admitted))
+            .await
+            .unwrap()
+            .value
+            .kind,
+        EntryKind::Directory
+    );
+
+    access.set_vault_locked(false);
+    let fresh = access.session(connection, make_backend).unwrap();
+    assert_ne!(fresh, active);
+    let new_operation = access
+        .begin_operation(fresh, LIST_DIRECTORY_ENVELOPE, None)
+        .unwrap();
+    access.finish_operation(admitted.operation);
+    access.finish_operation(new_operation);
+}
+
 fn open_directory(path: &Path) -> LoopbackBackend {
     LoopbackBackend::new(File::open(path).unwrap())
 }

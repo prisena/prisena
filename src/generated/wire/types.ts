@@ -422,6 +422,21 @@ export type CredentialSource = ({
     readonly kind: "anonymous";
 });
 /**
+ * One management intent. Passwords and confirmations are handled natively.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "CredentialVaultAction".
+ */
+export type CredentialVaultAction = ("initialize" | "unlock" | "lock" | "changePassword" | "enableMasterPassword" | "useDefaultKey" | "reset" | "retryCleanup");
+/**
+ * The protection modes offered by the native Vault.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "CredentialVaultMode".
+ */
+export type CredentialVaultMode = ("masterPassword" | "defaultKey");
+export type CredentialVaultStateKind = ("uninitialized" | "locked" | "unlocked" | "unavailable");
+/**
  * One of the seven Data Type families a Format Adapter classifies a type into.
  *
  * Serialises to the family's lowercase name (`number`, `text`, …) beside the untouched type label, so a consumer reads the family and never parses the label. The name is the registry's source identity for the family's mark.
@@ -1014,7 +1029,7 @@ export type FormatPayloadKind = ("json" | "binary");
 export type FtpsModeV1 = ("explicit" | "implicit");
 export type GenerationOutputDispositionV1 = ("notPublished" | "published" | "unknown");
 export type HdfsAuthenticationMethod = ("simple" | "kerberos");
-export type HdfsCheckFailure = ("canceled" | "deadline" | "endpointUnavailable" | "permissionDenied" | "authenticationMethod" | "unauthorized" | "notFound" | "notDirectory" | "checkRateLimit" | "limit" | "protectionInsufficient" | "unsupported" | "settingsChanged" | "protocol" | "unavailable");
+export type HdfsCheckFailure = ("canceled" | "deadline" | "endpointUnavailable" | "credentialUnavailable" | "permissionDenied" | "authenticationMethod" | "unauthorized" | "notFound" | "notDirectory" | "checkRateLimit" | "limit" | "protectionInsufficient" | "unsupported" | "settingsChanged" | "protocol" | "unavailable");
 export type HdfsCheckOutcome = ({
     readonly kind: "verified";
     readonly protection: HdfsProtectionFacts;
@@ -2074,6 +2089,9 @@ export interface WireRoots {
     readonly ConnectionMutationResponse: ConnectionMutationResponse;
     readonly ConnectionRegistryChanged: ConnectionRegistryChanged;
     readonly ConnectionRegistryRuntime: ConnectionRegistryRuntime;
+    readonly CredentialVaultAction: CredentialVaultAction;
+    readonly CredentialVaultOutcome: CredentialVaultOutcome;
+    readonly CredentialVaultProjection: CredentialVaultProjection;
     readonly DocumentBytesRequestV1: DocumentBytesRequestV1;
     readonly DocumentBytesWindowV1: DocumentBytesWindowV1;
     readonly DocumentOutlineResultV1: DocumentOutlineResultV1;
@@ -2643,6 +2661,21 @@ export interface ConnectionRegistrySnapshot {
      * @maxItems 1024
      */
     readonly mountedRoots: readonly MountedRootProjection[];
+}
+export interface CredentialVaultOutcome {
+    readonly canceled: boolean;
+    readonly vault: CredentialVaultProjection;
+}
+/**
+ * Non-secret state shared by the two Vault commands and the change event.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "CredentialVaultProjection".
+ */
+export interface CredentialVaultProjection {
+    readonly cleanupRequired: boolean;
+    readonly mode: (CredentialVaultMode | null);
+    readonly state: CredentialVaultStateKind;
 }
 export interface DataNodeMappingDto {
     readonly advertisedEndpoint: EndpointDto;

@@ -2,6 +2,8 @@
 //! supervises the Default Format Worker (ADR-0144).
 
 mod application_settings_runtime;
+#[cfg(prisena_remote_sources)]
+mod credential_vault;
 #[cfg(target_os = "macos")]
 mod editor_window_configuration;
 #[cfg(target_os = "macos")]
@@ -11,6 +13,8 @@ mod format_plugin_runtime;
 mod host;
 mod job_events;
 mod local_source_picker;
+#[cfg(all(prisena_remote_sources, target_os = "macos"))]
+mod macos_vault_sheet;
 mod native_hover;
 mod native_shell_copy;
 #[cfg(target_os = "macos")]

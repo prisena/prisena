@@ -1,7 +1,38 @@
 # Credential vault
 
-> Historical record of `remote-storage-development`. [ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md) sets the current source scope.
+The remote development selection enables **Credential protection** in
+Connections. The macOS Host owns one process-wide Vault under the
+application settings directory, after acquiring the Settings owner. It checks
+an existing Vault at startup before enabling Storage Sessions. A fresh profile
+opens the private Vault directory on its first protection status read or
+management request and retains the file ownership lock for its lifetime.
+Vault work holds the Settings owner through each storage operation. Losing
+that owner during settings recovery closes the Vault and its Storage Sessions.
+Native AppKit sheets receive passwords and confirmations for the requesting
+Workbench Window. The WebView sends an action and receives protection state,
+mode and cleanup status. Successful and failed storage mutations publish the
+current non-secret status so other open Connections views can refresh.
 
+Set up with a master password, which requires unlocking after restart or
+manual lock. Lock closes idle connections and gates new Storage Session
+operations. Admitted Jobs finish under their original authority.
+Choosing the public default key requires a separate native
+confirmation. The warning remains visible because any holder of the database
+can decrypt it using that key. Management includes changing protection,
+retrying old-copy cleanup and archiving the old encrypted database on reset.
+The Vault keeps the existing format and staged replacement rules.
+[ADR-0152](decisions/0152-own-credentials-in-a-user-controlled-sqlcipher-vault.md) ·
+[Storage contracts](../crates/prisena-credential-vault/README.md)
+
+The approved source selection uses published `rusqlite =0.40.2` and the
+immutable `prisena/rusqlite` patch at `c78cf9e6`. It builds SQLCipher 4.19.0
+and OpenSSL 3.6.3 from their pinned sources. This restores protection controls
+and local storage for the later credential entry and access stages.
+[Source approval](https://github.com/prisena/prisena/issues/1092#issuecomment-7061787575) ·
+[Local acceptance](LOCAL_ACCEPTANCE.md#credential-vault-development-smoke)
+
+> The protocol workflows and earlier acceptance sections below are historical
+> records from `remote-storage-development`.
 
 Prisena stores saved connection credentials in one local SQLCipher vault shared
 by all application windows. The default is a user-chosen master password. Saving

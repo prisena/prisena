@@ -6,6 +6,7 @@ const REFUSALS = {
   canceled: "connections.hdfs.check.reason.canceled",
   deadline: "connections.hdfs.check.reason.deadline",
   endpointUnavailable: "connections.hdfs.check.endpointUnavailable",
+  credentialUnavailable: "connections.hdfs.check.vaultUnavailable",
   permissionDenied: "connections.hdfs.rootCheck.permissionDenied",
   authenticationMethod: "connections.hdfs.check.authenticationMethod",
   unauthorized: "connections.hdfs.check.unauthorized",
