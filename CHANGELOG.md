@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Retain fixed Delta causes for Preview, held-source validation, Raw UTF-8
+  and local execution origin checks.
+
 - Preserve fixed Worker runtime reasons for Generation I/O, result validation
   and blocking result preparation failures.
 

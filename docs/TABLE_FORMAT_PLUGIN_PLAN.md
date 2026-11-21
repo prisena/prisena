@@ -17,6 +17,26 @@ accounting contracts.
 [Delta failure evidence](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#a3c-delta-failure-evidence) ·
 [Iceberg failure evidence](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#a3c-iceberg-failure-evidence)
 
+## Delta legacy cause reductions
+
+Delta keeps the original Job or held-source failure first. Preview and
+final source validation borrow fixed explanations from recognized engine
+and Delta-owned errors. Opaque causes use the fixed Preview or validation
+stage explanation. Retained JSON distinguishes malformed from incomplete
+UTF-8, and Preview and the held footer classify actual local context
+identity failures. The ledger records the remaining fixed refusals at the
+original constructor, projection, source and alias boundaries.
+
+| Region | Legacy | Classification | Cancellation | Funded static |
+| --- | --- | --- | --- | --- |
+| Delta | 162 → 0 | 0 → 27 | 0 → 0 | 0 → 125 |
+| Repository | 693 → 531 | 244 → 271 | 6 → 6 | 93 → 218 |
+
+The independent provider harness lock records three existing application
+dependency edges. The contract crate uses `chrono 0.4.45`, and the physical
+Parquet admission crate uses `arrow-buffer 59.3.0` and `miniz_oxide 0.8.9`.
+The offline comparison matched all package identities, sources and checksums.
+
 ## Current integration status — 2026-10-27
 
 Finite ordinary local Delta Lake and Iceberg inspection, Document Rows,
