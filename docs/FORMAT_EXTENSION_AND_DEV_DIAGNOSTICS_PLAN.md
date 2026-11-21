@@ -79,7 +79,7 @@ next branch from updated `main`.
 | E2d | [#1061](https://github.com/prisena/prisena/issues/1061) Add the Extension Probe and gate for new plugins | P1 | E2c | [Extension Probe verified](#e2d-extension-probe) |
 | O1 | [#1062](https://github.com/prisena/prisena/issues/1062) Preserve eligible cause text and classify common planning failures | P0 | S0 | [Public planning diagnostics](#o1-public-planning-diagnostics) and [local Unclassified Detail](#o1-local-unclassified-query-detail) verified |
 | O2 | [#1063](https://github.com/prisena/prisena/issues/1063) Move Query Failure Origin to the engine mapping site | P0 | — | [Verified on macOS arm64](#o2-query-failure-origin-verification) |
-| O3 | [#1064](https://github.com/prisena/prisena/issues/1064) Add panic messages, Development Notes and CLI stderr inheritance | P1 | S0, O1 | [CLI stderr inheritance](#o3-cli-worker-stderr) and [confined development logging](#o3-development-notes-and-panic-messages) verified. Workbench click-through pending |
+| O3 | [#1064](https://github.com/prisena/prisena/issues/1064) Add panic messages, Development Notes and CLI stderr inheritance | P1 | S0, O1 | [CLI stderr inheritance](#o3-cli-worker-stderr) and [confined and native Workbench diagnostics](#o3-development-notes-and-panic-messages) verified |
 | O4 | [#1065](https://github.com/prisena/prisena/issues/1065) Report CLI operation times and stages | P1 | — | [CLI step timing verified](#o4-cli-step-timing) |
 | O5 | [#1066](https://github.com/prisena/prisena/issues/1066) Retire `legacy` discard sites in batches | P2 | O1 | Pending |
 | O6 | [#1067](https://github.com/prisena/prisena/issues/1067) Generate a failure-code inventory and check product copy | P1 | — | Pending |
@@ -1142,10 +1142,35 @@ native dialog had schema `prisena-worker-log-v1` and the on-screen Epoch,
 Job, failure code, origin and Developer Detail. Its SHA-256 was
 `871a47a9043bce55b4a9d71f62cd0fa2d01f42ee62ee665cd1fbeaf7e64fc69c`.
 
-The default product Workbench and its Worker are packaged under a separate
-application identifier. The Mac locked after the Open check and before the
-clipboard contents, Query diagnostics, Note and panic, and product
-Workbench cases could be checked.
+The remaining native checks ran at `b6d0fc666` with paired ad-hoc-signed
+development and default product apps on macOS 27.0.1 arm64, Worker Build
+Identity `e84406e8bde238b8`. Copying Failure Details retained the failed
+Open code, Job, origin and footer message. The missing table and write
+statement each displayed `queryPlanningFailed (sql)` and the corresponding
+public diagnostic. The failing cast displayed `queryExecutionFailed
+(datafusion)` and labelled Unclassified Developer Detail in Failure
+Details, the copied text and the matching Worker Log row.
+
+The Development Note Query returned 6,000, and the latest log showed
+`Controlled Query note` under its Job. The controlled panic's failing Run
+opened the same Epoch and showed the panic row's own Job, original Rust
+location and `Controlled Query panic (index 5, length 3)` under Unclassified
+Developer Detail. The native export retained both rows and their displayed
+Job IDs. The burst Query also returned 6,000 and the log displayed its
+coverage gap.
+
+The default product cast retained the code, Job and origin in the view
+and export, with developer text omitted. A separate launch used the same
+product Host and a fixture Worker that enabled Query test controls with
+`developer-detail` disabled. Its native panic row and export kept the Job
+and source location with the panic text omitted. Each native JSON export
+used `prisena-worker-log-v1` and mode `0600`.
+
+| Native query export | SHA-256 |
+| --- | --- |
+| Development Note and panic | `7a8abf2b018124b863f9560ecb820b666228e87085014356136bc601f854d59b` |
+| Default product cast | `78daf86639fd8c36dc77424dbcd1bfbaedae7d773ebfbb8b1ccf527a1898b71a` |
+| Product Host with panic fixture | `76099b59f6f4dfe8fbc4ecbeb4e7e3aa99e310b8412fd3955fba82bcff39b7e6` |
 
 ## O4 CLI step timing
 
