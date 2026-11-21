@@ -24,8 +24,8 @@ Developer Detail and retains the original Query and read accounting.
 ## Paimon legacy cause reductions
 
 Query setup retains fixed explanations for the actual planning, metadata
-provider and source declaration refusals. Source retirement keeps the
-first held-read or producer failure. Only the fallback carries the final
+provider and source declaration refusals. Source retirement checks the
+recorded held-read failure first, then the producer fault. Only the fallback carries the final
 drain or verification-claim detail. Preview and the held footer classify
 local context and funding failures. Bounded field projection distinguishes
 byte-limit, allocation and serialization refusals. The footer still
@@ -36,9 +36,9 @@ reports the original receiver failure first.
 | Paimon | 128 → 0 | 0 → 17 | 0 → 0 | 0 → 85 |
 | Repository | 128 → 0 | 346 → 363 | 7 → 7 | 524 → 609 |
 
-This completes [O5](https://github.com/prisena/prisena/issues/1066). The
-regional limits file has no region rows. The cause gate matches 979
-reviewed exceptions and zero legacy sites.
+The final O5 slice leaves the regional limits file with comments only.
+The cause gate matches 979 reviewed exceptions and zero legacy sites.
+[O5](https://github.com/prisena/prisena/issues/1066)
 
 The exact native source `cea8c5e55` passed all four scoped Worker selections
 with 844 tests across ten executions and strict Clippy. The existing
@@ -61,8 +61,8 @@ native certificate SHA-256 was
 The pinned CLT clang reproduced all eleven selected C objects. Native
 and ASan guard suites each completed 6,111 native calls. The measured
 static context was 95,968 bytes and the selected C stack frame sum was
-34,752 bytes. The Worker contains the five checked static Zstandard
-symbols and its dynamic library inventory has no libzstd entry.
+34,752 bytes. The five checked Mach-O symbols and load commands confirm the Worker's
+bundled static Zstandard link.
 
 Both locked Paimon leaf modes passed 163 and 183 tests and strict Clippy.
 The exact Arrow Avro source check and locked independent OCF harness
