@@ -674,7 +674,7 @@ Document validators check the result.
     is proved. No local copy path or descriptor identity enters these labels.
     The Host's Open Copy dispatch (WP12f) creates these deliveries on the
     opt-in Storage Browser path only
-    ([Architecture](ARCHITECTURE.md#captured-copies-wp12)); owner native
+    ([Storage Browser guide](STORAGE_BROWSER.md#captured-copies-wp12)); owner native
     acceptance is pending
     ([Local Acceptance](LOCAL_ACCEPTANCE.md#sftpftps-open-copy-wp12--owner-smoke-pending)).
     The ignored M1 remote Open measurement uses
@@ -3694,7 +3694,7 @@ case or Unicode spelling. Hints issue no probe/read/acquisition and do not enter
 formats are `Unsupported` on those remote sources; a captured copy grants only
 a file source and does not change that fact. The bounded evidence, withdrawal
 and original-reservation payment are described in
-[Storage Browser architecture](ARCHITECTURE.md#remote-layout-hints-wp14-adr-0244).
+[Storage Browser architecture](STORAGE_BROWSER.md#remote-layout-hints-wp14-adr-0244).
 Local and HDFS scope, table-provider source policies and legacy behavior remain
 unchanged; presentation and source-bound native acceptance are separate.
 

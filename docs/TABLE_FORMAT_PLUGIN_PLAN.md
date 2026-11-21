@@ -4149,3 +4149,39 @@ Production constructor/cold-bootstrap admission,
 original Query alias/error payment, actual source/task drain, physical/delete
 admission and native P5/P6 remain required. This excluded proof adds no native
 plugin, application SDK/dependency adoption or row authority.
+
+## Architecture integration checkpoints
+
+Native Delta now selects exact inventoried deltalake-core 1.1.2, defaults false,
+explicit datafusion/rustls, through the root patch under ADR-0209/0211. Whole-app
+and ten affected engine-dependent packages require Rust 1.95, tested 1.98.1;
+[BUILD](BUILD.md) owns prerequisites, lock identity and verification sources.
+The earlier accepted metadata adapter did not invoke the provider. The ordinary
+Delta implementation invokes the checked binder and opts `delta.preview.v1` and
+`delta.physical.v1` into actual LocalLiveRead accounts; Iceberg similarly opts
+its Preview and physical callbacks. The finite local workflow has scoped
+f985 native verification. The table plan owns the feature-matrix and
+publication records. [Current integration status](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27)
+Hudi's candidate Some Preview path has [separate pending gates](../plugins/formats/hudi/README.md#architecture-integration-checkpoints).
+The SDK adds a pure source-declaration quote and admits only its two known
+Notify/Semaphore native-lock Layout branches; original P/W ownership and unknown-
+shape refusal remain. [PLUGINS](PLUGINS.md) owns that contract. SDK control/
+allocator, standard and selected Complete results have exact source/artifact
+bindings in the [verification record](research/delta-provider-dependency-adoption-verification-20261024.md).
+Fresh independent core checks and new paired/confined/scoped native existing-
+caller/table-metadata regression pass at46d4f28a. Final review and publication
+are tracked in [#724](https://github.com/prisena/prisena/pull/724). The release SDK unit has features `[remote]`; its compiled-feature proof
+is distinct from the earlier test-unit allocator witnesses and grants no rows.
+Registration, wire, default-product selection and source/network permissions stay unchanged.
+
+## Current table implementation and evidence
+
+The finite ordinary Delta/Iceberg local read-only source has scoped native
+verification at f985, including actual Some Preview/physical callbacks.
+Original Task/P/C/W, held-source/final fences and source-free encoded-result
+ownership remain distinct. The [current table ledger](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27)
+records the explicit cross-source compiler checks, original 661 component reuse,
+new f985 App/Worker and confined tests, and the [native workflow](research/delta-iceberg-local-read-only-native-verification-20261027.md).
+The table plan records the 4d6/0bf feature-matrix composition and the
+published integration. Dated source checkpoints retain their original
+scope. [Integration PR #738](https://github.com/prisena/prisena/pull/738)

@@ -219,9 +219,9 @@ For format extension tooling, development diagnostics and the table memory pilot
   Source quiescence is separate from value last-Drop and actual Job account-zero;
   these SDK mechanisms grant no native table-provider/row authority.
 - **Storage Browser (ADR-0235):** before changing the observation core, Local
-  Driver or Explorer projection, read the Storage Browser section of
-  `docs/ARCHITECTURE.md` and ADR-0235. The local work keeps the established
-  observation contract and descriptor handoff.
+  Driver or Explorer projection, read the [Storage Browser guide](docs/STORAGE_BROWSER.md)
+  and ADR-0235. The local work keeps the established observation contract and
+  descriptor handoff.
 - DataFusion is pinned at `55.1.0` (Parquet/Arrow `59.3.0`); the root
   `Cargo.lock` fixes the exact resolved graph — do not replace it with a local
   path or Git revision without an explicit dependency-policy decision. The
@@ -476,6 +476,8 @@ does not create a new native acceptance.
 - `docs/PRODUCT_MAP.md` owns product scope, completed slices, and deferred work.
 - `docs/ARCHITECTURE.md` owns module interfaces, command contracts, state
   lifetime, collection/length limits, and security assumptions.
+- `docs/STORAGE_BROWSER.md` owns Storage Browser observation, Drivers, IPC and
+  scheduling.
 - `docs/BUILD.md` owns build/dev commands, selection, and the build identity.
 - Read [Plugin authoring](docs/PLUGIN_AUTHORING.md) when adding, testing or
   diagnosing a Format Plugin.

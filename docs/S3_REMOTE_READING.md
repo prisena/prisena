@@ -330,7 +330,7 @@ authentication or an unsupported endpoint profile has recovered.
 
 The S3 cadence/circuit numbers are D8 values, **adopted under the owner's delegated authorization (2026-10-31), revisable by measurement**; their
 baseline, limits and loopback measurements live in
-[Architecture](ARCHITECTURE.md#s3-d8-values-and-test-environment-measurement).
+[Storage Browser guide](STORAGE_BROWSER.md#s3-d8-values-and-test-environment-measurement).
 The native HTTP streaming path rejects/bounds names, collections and response
 growth before application allocations, and separately counts real attempts,
 native batches and UI windows. As qualified by ADR-0238, its metered input is
