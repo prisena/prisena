@@ -65,3 +65,20 @@ test-only failures and pending latest-main integration. The `4fc02769` record
 qualifies metadata only. The
 [native guide](native/README.md) owns finite source/read/
 schema/ownership limits; the [plan](../../../docs/HUDI_PLUGIN_PLAN.md) keeps final stages open.
+
+## Development failure evidence
+
+Hudi describes classified local Open, held footer, Preview and Query
+refusals. Raw Properties evidence stays inline in the Open Document.
+[Hudi failure evidence](../../../docs/DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#a3c-hudi-failure-evidence)
+
+## Local LiveRead qualification
+
+Hudi's development candidate selects Some for `hudi.preview.v1`
+(512 MiB, one active Job, one thread/partition, batch size1,024), and the later
+held footer read `hudi.physical.v1` shares that profile. Its real
+in-process callback gate passes success, typed empty, checked-data failure and
+recovery with original-account/Task/pool retirement. Later actual source752c
+Some/closed-Worker and matched-App/native evidence qualifies the finite scope;
+83 adds separate BrowserMock appearance evidence. The
+[Hudi plan](../../../docs/HUDI_PLUGIN_PLAN.md) retains each source and explicit limit.
