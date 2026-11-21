@@ -4099,14 +4099,13 @@ impl JobRuntime {
         })
         .await;
         prepared.map_err(|error| {
-            // Preparation keeps an envelope that does not serialize for
-            // finalization to fail as before; only a panic ends here. That
-            // breaks an invariant, and the result it held may already be
-            // published (a Session, a Generation's outputs), so the Worker
-            // stops rather than report a failure that leaves them behind.
+            // Preparation leaves envelope serialization refusal to finalization.
+            // A failed task join breaks an invariant, and the result may already
+            // be published (a Session, a Generation's outputs). Stop the Worker
+            // before reporting a terminal failure that could leave them behind.
             self.worker_shutdown.cancel();
             let explanation = if error.is_panic() {
-                "The Worker result preparation callback panicked"
+                "The blocking task panicked while preparing the Worker result"
             } else {
                 "The Worker result preparation task did not run to completion"
             };
@@ -7952,6 +7951,27 @@ mod tests {
             prisena_format_plugin_contract::grpc::encoded_message_bytes(&widest),
             prisena_format_plugin_contract::grpc::encoded_message_bytes(&widest_reply)
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn result_preparation_panic_keeps_its_fixed_cause_and_shutdown_fence() {
+        let (runtime, shutdown, _) = runtime(JobRuntimePolicy::default(), TestAdapter::new());
+        *runtime.preparation_hook.lock().unwrap() =
+            Some(Arc::new(|| panic!("Synthetic result preparation panic")));
+        let failure = runtime
+            .prepare_result(AdapterResult::payload(Vec::<u8>::new()))
+            .await
+            .err()
+            .expect("the preparation panic reaches the failure mapper");
+        assert_eq!(failure.code, "resultPreparationFailed");
+        assert_eq!(failure.subject, "result");
+        assert_eq!(
+            failure.developer_detail().map(|detail| detail.message()),
+            cfg!(feature = "developer-detail")
+                .then_some("The blocking task panicked while preparing the Worker result"),
+        );
+        assert!(!failure.owns_developer_detail());
+        assert!(shutdown.is_cancelled());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
