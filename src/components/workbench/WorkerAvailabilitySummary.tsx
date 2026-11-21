@@ -364,11 +364,12 @@ function WorkerAvailabilityRow({
   onRetry(worker: AdmittedWorkerEntry, row: HTMLElement | null): Promise<void>;
   count(value: number): string;
 }) {
-  const { t } = useI18n();
+  const { t, formats } = useI18n();
   const panel = useWorkerAvailabilityPanel();
   const rowRef = useRef<HTMLLIElement>(null);
   const [showFunctions, setShowFunctions] = useState(false);
   const entry = worker.entry;
+  const memory = entry.memoryCeiling;
   const rejected = worker.rejection !== null;
   const formatCount = affectedFormats(worker);
   const functionCount = entry.expectedFunctionIds.length;
@@ -413,6 +414,18 @@ function WorkerAvailabilityRow({
         <span>{t("workerAvailability.functionsMany", { count: count(functionCount) })}</span>
         <span>{entry.epochReference === undefined ? t("workerAvailability.noEpoch") : t("workerAvailability.epoch", { epoch: entry.epochReference })}</span>
       </p>
+      {memory !== undefined && (
+        <p className="worker-availability__entry-facts">
+          <span>{t("workerAvailability.rustMemoryLimit", { limit: formats.bytes(memory.rustRequestLimitBytes) })}</span>
+          {memory.rustRequestPeakBytes !== undefined && (
+            <span>{t("workerAvailability.rustMemoryPeak", { peak: formats.bytes(memory.rustRequestPeakBytes) })}</span>
+          )}
+          <span>{t("workerAvailability.footprintTrigger", { limit: formats.bytes(memory.footprintTriggerBytes) })}</span>
+          {memory.footprintPeakBytes !== undefined && (
+            <span>{t("workerAvailability.footprintPeak", { peak: formats.bytes(memory.footprintPeakBytes) })}</span>
+          )}
+        </p>
+      )}
       {entry.diagnostics.slice(0, 3).map((diagnostic) => (
         <WorkerDiagnostic key={diagnostic.code + ":" + diagnostic.subject} diagnostic={diagnostic} pluginId={entry.pluginId} />
       ))}

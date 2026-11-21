@@ -1924,7 +1924,7 @@ export type SelectedGenerationDestination = ({
     readonly directoryId: string;
     readonly kind: "selected";
 });
-export type SelectedHostErrorCode = ("invalidIdentity" | "invalidCatalog" | "duplicateWorker" | "duplicateOperation" | "unknownWorker" | "unknownOperation" | "ownerMismatch" | "invalidAuthority" | "requestConflict" | "referenceNotFound" | "invalidState" | "permissionDenied" | "payloadTooLarge" | "capacityExceeded" | "operationInFlight" | "operationCancelled" | "workerFailure" | "workerEpochFailed");
+export type SelectedHostErrorCode = ("invalidIdentity" | "invalidCatalog" | "duplicateWorker" | "duplicateOperation" | "unknownWorker" | "unknownOperation" | "ownerMismatch" | "invalidAuthority" | "requestConflict" | "referenceNotFound" | "invalidState" | "permissionDenied" | "payloadTooLarge" | "capacityExceeded" | "operationInFlight" | "operationCancelled" | "workerFailure" | "workerEpochFailed" | "workerMemoryLimit");
 export type SessionPresentationState = ("live" | "lost");
 /**
  * One admitted group of application-wide settings.
@@ -1961,7 +1961,7 @@ export type SourceAcceptance = ({
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "StartupAdmissionDiagnosticCode".
  */
-export type StartupAdmissionDiagnosticCode = ("invalidIdentifier" | "descriptionBoundsExceeded" | "missingWorkerArtifact" | "platformMismatch" | "functionOwnerMismatch" | "functionNotProvided" | "incompleteFunctionClosure" | "invalidRecognitionRule" | "recognitionBoundsExceeded" | "missingRecognitionRule" | "workerLaunchFailed" | "workerHelloTimeout" | "workerProtocolFailure" | "workerExited" | "workerIdentityMismatch" | "workerShutdownFailure");
+export type StartupAdmissionDiagnosticCode = ("invalidIdentifier" | "descriptionBoundsExceeded" | "missingWorkerArtifact" | "platformMismatch" | "functionOwnerMismatch" | "functionNotProvided" | "incompleteFunctionClosure" | "invalidRecognitionRule" | "recognitionBoundsExceeded" | "missingRecognitionRule" | "workerLaunchFailed" | "workerHelloTimeout" | "workerProtocolFailure" | "workerExited" | "workerMemoryLimit" | "workerIdentityMismatch" | "workerShutdownFailure");
 /**
  * The rule a summary merged its sources by (DataFusion 55.1.0 `MetricValue::aggregate`, over the frozen values).
  *
@@ -2068,6 +2068,7 @@ export type WorkerJobSettingScopeV1 = ("openJobs" | "queryJobs" | "generateJobs"
 export type WorkerJobSettingUnitV1 = ("count" | "mib" | "seconds" | "rows" | "characters");
 export type WorkerLogExportOutcomeV1 = ("saved" | "canceled" | "unavailable" | "failed");
 export type WorkerLogKindV1 = ("confined" | "started" | "startFailed" | "connectionLost" | "exited" | "failure" | "panic" | "developmentNote");
+export type WorkerMemoryLimitSource = ("rustRequests" | "physicalFootprint");
 export type WorkerRecoveryStateV1 = ("none" | "cleanupPending" | "retryable" | "repairRequired");
 export type WorkspaceRootKind = (("localDirectory" | "objectStore") | "remoteDirectory");
 export type WorkspaceWindowEventKind = ("focused" | "closed");
@@ -5753,6 +5754,8 @@ export interface WorkerCapabilityEntryV1 {
      * @maxItems 128
      */
     readonly expectedFunctionIds: readonly string[];
+    readonly lastMemoryLimit?: WorkerMemoryLimitV1;
+    readonly memoryCeiling?: WorkerMemoryReadingV1;
     /**
      * The plugin identity this entry serves.
      */
@@ -5910,6 +5913,22 @@ export interface WorkerLogWindowV1 {
      */
     readonly records: readonly WorkerLogRowV1[];
     readonly transportUnavailable: boolean;
+}
+/**
+ * The last memory stop, bound to the exact epoch even after Retry.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "WorkerMemoryLimitV1".
+ */
+export interface WorkerMemoryLimitV1 {
+    readonly epochReference: string;
+    readonly source: WorkerMemoryLimitSource;
+}
+export interface WorkerMemoryReadingV1 {
+    readonly footprintPeakBytes?: number;
+    readonly footprintTriggerBytes: number;
+    readonly rustRequestLimitBytes: number;
+    readonly rustRequestPeakBytes?: number;
 }
 export interface WorkerOpenReadPolicyV1 {
     readonly evidenceWindowRows: number;

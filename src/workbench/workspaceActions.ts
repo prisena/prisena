@@ -23,12 +23,14 @@ import type {
   WorkspaceRoot,
   WorkspaceSplitDirection,
 } from "../types";
+import type { WorkerMemoryLimitV1 } from "../generated/wire/types";
 import type { InspectionSessionSeed, SessionOpenPlacement } from "./workspaceState";
 
 export interface LiveWorkerEpoch {
   readonly entryReference: string;
   readonly epochReference: string | null;
   readonly status: string;
+  readonly lastMemoryLimit?: WorkerMemoryLimitV1;
 }
 
 export type InspectorWorkspaceAction =

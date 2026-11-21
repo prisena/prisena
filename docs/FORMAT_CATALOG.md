@@ -18,6 +18,7 @@ Each plugin's guide owns its supported profiles and acceptance.
   [`csv-development.json`](../build-configs/csv-development.json),
   [`default.json`](../build-configs/default.json),
   [`delta-development.json`](../build-configs/delta-development.json),
+  [`delta-memory-ceiling-development.json`](../build-configs/delta-memory-ceiling-development.json),
   [`duckdb-development.json`](../build-configs/duckdb-development.json),
   [`format-development.json`](../build-configs/format-development.json),
   [`hudi-development.json`](../build-configs/hudi-development.json),
@@ -110,7 +111,8 @@ Each plugin's guide owns its supported profiles and acceptance.
 - Target `directory` (`deltaTable`)
 - Capabilities `open`, `metadataPreview`, `dataPreview`, `query`
 - Build selections [`all-formats-development.json`](../build-configs/all-formats-development.json),
-  [`delta-development.json`](../build-configs/delta-development.json)
+  [`delta-development.json`](../build-configs/delta-development.json),
+  [`delta-memory-ceiling-development.json`](../build-configs/delta-memory-ceiling-development.json)
 
 | Function | Class |
 | --- | --- |

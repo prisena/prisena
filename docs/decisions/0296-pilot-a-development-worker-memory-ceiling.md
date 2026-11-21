@@ -1,9 +1,9 @@
 # ADR-0296: Pilot a development Worker Memory Ceiling
 
 - **Date:** 2026-11-21
-- **Status:** Proposed for owner acceptance. D7 accepts the direction. M0
-  measured a separate prototype. M1 and M2 add the controls with all
-  existing prepayment in place. M3 tests a single callback.
+- **Status:** Accepted by the owner on 2026-11-22 for the Delta development
+  trial. M0 measured a separate prototype. M1 and M2 add the controls
+  with all existing prepayment in place. M3 tests a single callback.
 - **Scope:** Explicitly enabled local Delta development Workers on macOS.
   The eligible accounting change is the source-free retained
   `delta.cdf.v1` callback.

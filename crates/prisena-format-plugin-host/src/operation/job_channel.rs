@@ -473,14 +473,16 @@ impl HostChannelJob {
     }
 
     fn live_view(&self) -> Result<watch::Ref<'_, JobView>, WorkerConnectionError> {
+        if !self.settled() {
+            self.connection.check_memory_limit()?;
+        }
         let view = self.view.borrow();
         if let Some(error) = view.lost {
             return Err(error);
         }
-        // The channel may not have noticed a connection the Host already
-        // fenced.
+        // The channel may not have noticed a connection the Host already fenced.
         if !self.connection.is_live() && !view.snapshot.as_ref().is_some_and(settled) {
-            return Err(WorkerConnectionError::WorkerLost);
+            return Err(self.connection.lost_error());
         }
         Ok(view)
     }
@@ -509,6 +511,9 @@ impl HostChannelJob {
     }
 
     fn observe(&mut self, changed: Option<bool>) -> Result<bool, WorkerConnectionError> {
+        if !self.settled() {
+            self.connection.check_memory_limit()?;
+        }
         if let Some(error) = self.view.borrow_and_update().lost {
             return Err(error);
         }

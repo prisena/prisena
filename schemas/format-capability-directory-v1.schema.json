@@ -141,6 +141,7 @@
         "workerHelloTimeout",
         "workerProtocolFailure",
         "workerExited",
+        "workerMemoryLimit",
         "workerIdentityMismatch",
         "workerShutdownFailure"
       ],
@@ -191,6 +192,12 @@
           },
           "maxItems": 128,
           "type": "array"
+        },
+        "lastMemoryLimit": {
+          "$ref": "#/definitions/WorkerMemoryLimitV1"
+        },
+        "memoryCeiling": {
+          "$ref": "#/definitions/WorkerMemoryReadingV1"
         },
         "pluginId": {
           "description": "The plugin identity this entry serves.",
@@ -243,6 +250,65 @@
         "status",
         "verifiedFormatIds",
         "verifiedFunctionIds"
+      ],
+      "type": "object"
+    },
+    "WorkerMemoryLimitSource": {
+      "enum": [
+        "rustRequests",
+        "physicalFootprint"
+      ],
+      "type": "string"
+    },
+    "WorkerMemoryLimitV1": {
+      "additionalProperties": false,
+      "description": "The last memory stop, bound to the exact epoch even after Retry.",
+      "properties": {
+        "epochReference": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._:+-]{0,95}$",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/definitions/WorkerMemoryLimitSource"
+        }
+      },
+      "required": [
+        "epochReference",
+        "source"
+      ],
+      "type": "object"
+    },
+    "WorkerMemoryReadingV1": {
+      "additionalProperties": false,
+      "properties": {
+        "footprintPeakBytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "footprintTriggerBytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rustRequestLimitBytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rustRequestPeakBytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "footprintTriggerBytes",
+        "rustRequestLimitBytes"
       ],
       "type": "object"
     },

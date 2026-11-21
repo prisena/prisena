@@ -441,6 +441,29 @@ PRISENA_BUILD_CONFIG=build-configs/parquet-development.json bun run dev
 The [diagnosability plan](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#a5-the-workbench)
 records the scoped A5 run and the separate Browser Mock presentation check.
 
+## Delta development Worker memory ceiling
+
+Use the [Delta memory ceiling build](../build-configs/delta-memory-ceiling-development.json).
+Open an ordinary finite local Delta fixture with readable data and open the
+Parquet demo in another Window. Use two Windows showing the Delta source
+to check epoch-wide Session loss. See the [table fixture exporter](../plugins/formats/delta/native/host_tests/README.md)
+when a disposable Delta table is needed.
+
+1. On Delta, run `/* prisena-test:memory-rust */ SELECT COUNT(*) FROM data`.
+   Check `workerMemoryLimit (rust-requests)` in **Failure details**. Open
+   the Worker Log from those details and verify the matching epoch shows
+   one memory refusal and its observed exit.
+2. In **Format Workers**, verify the 64 MiB Rust limit, the 96 MiB
+   footprint trigger and their separately labelled peak readings. After
+   cleanup, select **Retry Worker**. Check both prior Delta Sessions stay
+   lost and reopening uses a new epoch. Parquet still serves Query.
+3. Repeat with `/* prisena-test:memory-fallible */ SELECT COUNT(*) FROM data`.
+   The test callback handles its allocation refusal and the epoch still
+   fails. After Retry and reopen, run
+   `/* prisena-test:memory-native */ SELECT COUNT(*) FROM data` and check
+   the `physical-footprint` subject and Host termination. Verify Retry
+   followed by an ordinary Delta Query succeeds in a new epoch.
+
 ## Storage Browser first-window native capture — 2026-11-04
 
 The [fixed native capture](research/storage-browser-first-window-native-20261104.md)

@@ -721,6 +721,14 @@ independent Developer Detail policy. The default product omits the field.
 The flag applies to local Open and retained projections even in a build
 without Query.
 
+The optional boolean `deltaMemoryCeiling` selects the M1 development cohort.
+It requires a local selection that compiles Delta. The checked-in
+[Delta memory ceiling configuration](../build-configs/delta-memory-ceiling-development.json)
+adds the bin allocator and arms it for the Delta Worker. It includes
+Parquet for isolation checks. Use this same configuration for the Host
+and sidecar.
+[Worker memory supervision](PLUGIN_NATIVE_LIFECYCLE.md#development-worker-memory-ceiling)
+
 The optional boolean `remoteSources` defaults to false. Setting it to true
 enables the Connections Activity and derives the Host's `remote-sources`
 feature for HDFS settings, Check, browsing, Open and the native Credential

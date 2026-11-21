@@ -17,6 +17,7 @@ mod query;
 pub mod range_channel;
 pub mod worker_diagnostics;
 pub mod worker_log;
+pub mod worker_memory;
 
 pub use failure::*;
 pub use generation::*;
@@ -233,6 +234,7 @@ pub enum StartupAdmissionDiagnosticCode {
     WorkerHelloTimeout,
     WorkerProtocolFailure,
     WorkerExited,
+    WorkerMemoryLimit,
     WorkerIdentityMismatch,
     WorkerShutdownFailure,
 }
@@ -298,6 +300,10 @@ pub struct WorkerCapabilityEntryV1 {
     pub state_revision: String,
     pub status: WorkerAvailabilityStatusV1,
     pub recovery: WorkerRecoveryStateV1,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory_ceiling: Option<worker_memory::WorkerMemoryReadingV1>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_memory_limit: Option<worker_memory::WorkerMemoryLimitV1>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(regex = "SAFE_REFERENCE_PATTERN")]
     pub epoch_reference: Option<String>,
@@ -489,6 +495,8 @@ pub struct WorkerStartupRequestV2 {
     pub plugin_id: String,
     pub launch_nonce: String,
     pub process_epoch: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory_ceiling: Option<worker_memory::WorkerMemoryCeilingV1>,
 }
 
 /// The Worker's reply. It always reports the Worker's own build identity, so a
@@ -509,6 +517,8 @@ pub struct WorkerStartupHelloV2 {
     pub private_payload_schema_sha256: Option<Sha256Digest>,
     pub launch_nonce: String,
     pub process_epoch: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory_ceiling: Option<worker_memory::WorkerMemoryCeilingV1>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -717,6 +727,7 @@ mod tests {
             private_payload_schema_sha256: Some(Sha256Digest("a".repeat(64))),
             launch_nonce: "e".repeat(64),
             process_epoch: "epoch-1".into(),
+            memory_ceiling: None,
         };
         let value = serde_json::to_value(&hello).unwrap();
         for field in [
@@ -746,6 +757,7 @@ mod tests {
             plugin_id: hello.plugin_id,
             launch_nonce: hello.launch_nonce,
             process_epoch: hello.process_epoch,
+            memory_ceiling: None,
         };
         assert_eq!(
             serde_json::to_value(request).unwrap()["processEpoch"],

@@ -5445,6 +5445,10 @@ impl JobRuntime {
     }
 
     fn lock(&self) -> Result<MutexGuard<'_, RuntimeState>, Status> {
+        #[cfg(feature = "worker-memory-ceiling")]
+        if prisena_worker_diagnostics::worker_memory::allocator::limit_refused() {
+            return Err(Status::unavailable("Worker memory limit reached"));
+        }
         self.state
             .lock()
             .map_err(|_| Status::internal("Job runtime state is unavailable"))

@@ -9,6 +9,7 @@ publish = false
 
 [features]
 developer-detail = []
+worker-memory-ceiling = []
 
 [dependencies]
 prisena-worker-diagnostics = { path = "../prisena-worker-diagnostics" }

@@ -38,6 +38,7 @@ fn generic_subject(code: StartupAdmissionDiagnosticCode) -> &'static str {
         Code::WorkerLaunchFailed
         | Code::WorkerHelloTimeout
         | Code::WorkerProtocolFailure
+        | Code::WorkerMemoryLimit
         | Code::WorkerExited
         | Code::WorkerIdentityMismatch
         | Code::WorkerShutdownFailure => "worker",
