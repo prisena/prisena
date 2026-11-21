@@ -474,6 +474,33 @@ build, Bun's 2,544 tests, build selection, Host graph and wire gates passed.
 the SDK changed. All 39 Worker selections and warnings-denied Clippy
 checks passed at `d90343041`, with 6,033 tests across 72 test processes.
 
+## Avro legacy cause reductions
+
+Avro's Open Document retains the writer-schema reason in its existing
+warning. Query classifies the `StreamingTable` schema mismatch into a fixed
+Developer Detail under `queryProviderFailed (avro)`. The normal constructor
+supplies the same schema to the partition and table, so the smoke tests
+exercise provider construction without inducing that invariant failure.
+
+The checked OCF decoder's read-admission stop marker is an intentional
+classification. The owning operation rechecks Revision and read admission
+for the typed failure. The ordinary scan checkpoint's consumer or drain
+closure uses the existing cancellation marker. [O5](https://github.com/prisena/prisena/issues/1066)
+
+| Region | Legacy | Classification | Cancellation | Funded static |
+| --- | --- | --- | --- | --- |
+| Avro | 4 → 0 | 0 → 1 | 0 → 1 | 0 → 0 |
+| Repository | 1,061 → 1,057 | 45 → 46 | 3 → 4 | 15 → 15 |
+
+At `6a5a25e55`, the four Avro-only Worker selections passed 523 tests across
+10 executions and strict Clippy. The paired `avro-development` CLI opened
+the tracked OCF, read its Schema, previewed two rows and returned count 3.
+The confined Worker probe retained `avroReadFailed (metadata)` on the
+truncated Header and `unknownBlock (avro)` for the out-of-scope Block.
+The offline inventory verified 30 published files and seven patched files.
+The 26 independent locked reader tests and the source and reader Clippy,
+format and failure-cause gates passed.
+
 ## Completion on 2026-10-21
 
 P5/P6 merged in [PR #691](https://github.com/prisena/prisena/pull/691) as
