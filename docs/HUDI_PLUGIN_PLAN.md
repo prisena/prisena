@@ -35,8 +35,28 @@ refusals at their actual boundaries.
 | Hudi | 205 → 0 | 0 → 23 | 0 → 0 | 0 → 176 |
 | Repository | 531 → 326 | 270 → 293 | 6 → 6 | 218 → 394 |
 
-The H1 locked cohort built and ran five official-source harness tests at
-`cc5365b59a4fc84051718fbb40abe2dd444ce0ba`, with format and strict Clippy.
+At source `7804b6572`, all four scoped Worker selections passed 1,063
+tests and strict Clippy. The additional Preview classification test ran
+with the runtime Developer Detail feature enabled.
+
+At source `f033f45cc`, the Hudi development Worker on macOS 27.0.1 arm64
+passed the three A3c confined tests and the official COW Rows/Preview
+recovery test. Its SHA-256 was
+`c27787d9536dcf3b5be156a259325dc3ae8121f6717fd9ff721c3c2e4c9f775b`.
+The current Host test build enables `test-support`. The three A3c probes
+preserved the Open, footer, Preview and Query codes and subjects,
+reconstructed the original Properties bytes, and checked Job, Epoch,
+account and descriptor retirement.
+
+Three additional opt-in archive tests failed at the same assertions on
+the candidate and a paired build from its base `8d0a99f3b`. The COW
+member test expected a row without the held-footer link. The MOR test
+expected empty Query hints. The COW archive recipe test expected the
+Base files cell to omit navigation for an empty selection.
+
+The H1 locked cohort based on `cc5365b59a4fc84051718fbb40abe2dd444ce0ba`
+passed five official-source harness tests, format and strict Clippy with
+the [recorded cohort patch](../spikes/hudi-readonly-cohort/PROBE_RESULTS.json).
 The official fixture checks matched eleven log members from eight ZIPs,
 the original MOR Parquet ZIP and its member declarations, and seventeen
 commit JSON members from ten original ZIPs. The COW source record verified
