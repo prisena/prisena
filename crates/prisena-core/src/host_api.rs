@@ -1448,6 +1448,7 @@ pub struct CredentialVaultProjection {
     #[schemars(default)]
     pub mode: Option<CredentialVaultMode>,
     pub cleanup_required: bool,
+    pub keytab_cleanup_pending: bool,
 }
 
 /// One management intent. Passwords and confirmations are handled natively.

@@ -378,6 +378,15 @@ impl VaultOwner {
             .ok_or(VaultError::Locked)?
             .delete(binding)
     }
+
+    /// Native-only enumeration for a Settings-owned Binding namespace.
+    pub fn bindings_with_prefix(&self, prefix: &str) -> Result<Vec<String>, VaultError> {
+        self.check_owner()?;
+        self.database
+            .as_ref()
+            .ok_or(VaultError::Locked)?
+            .bindings_with_prefix(prefix)
+    }
     fn check_owner(&self) -> Result<(), VaultError> {
         if self.indeterminate {
             return Err(VaultError::CommitIndeterminate);

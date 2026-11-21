@@ -972,6 +972,38 @@ impl NativeSettings {
         &self.snapshot
     }
 
+    /// Bindings that must remain available to this owner or to Settings recovery.
+    /// Call under the Settings owner guard before deleting a staged Vault item.
+    pub fn retained_vault_bindings(&self) -> io::Result<HashSet<String>> {
+        let mut retained = HashSet::new();
+        let mut add = |snapshot: &SettingsSnapshot| {
+            retained.extend(
+                snapshot
+                    .connections()
+                    .iter()
+                    .map(|record| record.credential_binding.binding_id.clone()),
+            );
+        };
+        add(&self.snapshot);
+        for filename in [PRIMARY_FILE_NAME, BACKUP_FILE_NAME] {
+            let Some(mut mirror) =
+                open_optional_settings_mirror_readonly(&self.app_config_directory, filename)?
+            else {
+                continue;
+            };
+            match classify_settings_mirror(&mut mirror)? {
+                SettingsMirrorClassification::Ready(snapshot) => add(&snapshot),
+                SettingsMirrorClassification::Future(_) | SettingsMirrorClassification::Damaged => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "unable to verify Vault references in a Settings mirror",
+                    ));
+                }
+            }
+        }
+        Ok(retained)
+    }
+
     /// Compare the settings owner with an already opened directory so a file
     /// export can refuse every alias of the private settings location.
     pub fn is_settings_directory(&self, directory: &File) -> io::Result<bool> {
@@ -2516,6 +2548,13 @@ impl SettingsSnapshot {
 
     pub const fn credential_cleanup_tombstone_count(&self) -> usize {
         self.credential_cleanup_tombstones.len()
+    }
+
+    /// Native-only Connection and Vault Binding IDs for exact cleanup acknowledgements.
+    pub fn credential_cleanup_obligations(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.credential_cleanup_tombstones
+            .iter()
+            .map(|row| (row.connection_id.as_str(), row.vault_binding_id.as_str()))
     }
 }
 

@@ -11,7 +11,7 @@
 use prisena_core::application_preferences::ApplicationSettingsView;
 use prisena_core::connection_registry::{
     ConnectionMutationRequest, ConnectionMutationResponse, ConnectionRegistryChanged,
-    ConnectionRegistryRuntime, PortableSettingsTransferResponse,
+    ConnectionRegistryRuntime, HdfsKeytabSaveResponse, PortableSettingsTransferResponse,
 };
 use prisena_core::hdfs_checks::{
     HdfsCheckCancelRequest, HdfsCheckCancelResponse, HdfsConnectionCheckRequest,
@@ -148,6 +148,7 @@ pub fn roots() -> Vec<Root> {
         Root::output::<ConnectionRegistryRuntime>(),
         Root::input::<ConnectionMutationRequest>(),
         Root::output::<ConnectionMutationResponse>(),
+        Root::output::<HdfsKeytabSaveResponse>(),
         Root::output::<ConnectionRegistryChanged>(),
         Root::input::<CredentialVaultAction>(),
         Root::output::<CredentialVaultProjection>(),

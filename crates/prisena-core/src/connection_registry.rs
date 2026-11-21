@@ -61,6 +61,8 @@ pub struct MountedRootProjection {
 }
 
 const REGISTRY_ID_PATTERN: &str = "^[A-Za-z0-9._:-]{1,128}$";
+/// Vault Binding prefix reserved for native HDFS keytab staging and cleanup.
+pub const HDFS_KEYTAB_BINDING_PREFIX: &str = "hdfs-keytab.";
 
 impl ConnectionRegistrySnapshot {
     pub fn from_settings(settings: &SettingsSnapshot) -> Self {
@@ -210,6 +212,15 @@ pub struct ConnectionMutationResponse {
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum HdfsKeytabSaveResponse {
+    Canceled,
+    Saved {
+        response: ConnectionMutationResponse,
+    },
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ConnectionRegistryChanged {
     pub document_revision: u64,
@@ -260,6 +271,14 @@ impl PreparedHdfsKeytabMutation {
 
     pub fn binding_id(&self) -> &str {
         &self.binding_id
+    }
+
+    pub fn previous_vault_binding(&self) -> Option<&str> {
+        self.previous
+            .as_ref()
+            .map(|(_, binding)| binding)
+            .filter(|binding| matches!(binding.source, CredentialSource::VaultStatic {}))
+            .map(|binding| binding.binding_id.as_str())
     }
 
     /// Check the owner snapshot again after native file selection and before writing the Vault.
@@ -350,7 +369,7 @@ pub fn prepare_hdfs_keytab_mutation(
         return Err(Error::UnsupportedProtocol);
     };
     let client = client_principal.clone();
-    let binding_id = native_identity("binding")?;
+    let binding_id = native_identity("hdfs-keytab")?;
     let binding = CredentialBinding {
         binding_id: binding_id.clone(),
         source: CredentialSource::VaultStatic {},

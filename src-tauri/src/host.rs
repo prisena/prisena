@@ -2048,6 +2048,8 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
         crate::credential_vault::manage_credential_vault,
         #[cfg(prisena_remote_sources)]
         application_settings_runtime::connections::apply_connection_mutation,
+        #[cfg(all(prisena_remote_sources, target_os = "macos"))]
+        application_settings_runtime::connections::hdfs_keytab::save_hdfs_keytab,
         #[cfg(prisena_remote_sources)]
         application_settings_runtime::connections::recover_connection_registry,
         #[cfg(prisena_remote_sources)]

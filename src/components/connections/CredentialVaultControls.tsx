@@ -42,13 +42,13 @@ export function CredentialVaultControls({
   const lockLabel = vault?.mode === "masterPassword" && (vault.state === "locked" || vault.state === "unlocked")
     ? t(vault.state === "locked" ? "connections.vaultLockedShort" : "connections.vaultUnlockedShort")
     : null;
-  const cleanupAvailable = vault?.state === "unlocked" && vault.cleanupRequired;
+  const cleanupAvailable = vault?.state === "unlocked" && (vault.cleanupRequired || vault.keytabCleanupPending);
   const primaryAction = vault?.state === "uninitialized"
     ? action("initialize", "connections.vaultInitialize", "is-primary")
     : vault?.state === "locked"
       ? action("unlock", "connections.vaultUnlock", "is-primary")
       : cleanupAvailable
-        ? action("retryCleanup", "connections.vaultRetryCleanup", "is-primary")
+        ? action("retryCleanup", vault.keytabCleanupPending ? "connections.vaultRetryCredentialCleanup" : "connections.vaultRetryCleanup", "is-primary")
         : vault?.state === "unlocked" && vault.mode === "defaultKey"
           ? action("enableMasterPassword", "connections.vaultEnableMasterPassword", "is-primary")
           : vault?.state === "unavailable"
@@ -78,10 +78,11 @@ export function CredentialVaultControls({
         </span>
         <WorkbenchIcon name={expanded ? "chevronDown" : "chevron"} />
       </button>
-      {(vault?.mode === "defaultKey" || vault?.cleanupRequired) && (
+      {(vault?.mode === "defaultKey" || vault?.cleanupRequired || vault?.keytabCleanupPending) && (
         <div className="connections-sidebar__notice is-warning">
           {vault.mode === "defaultKey" && <span>{t("connections.vaultWeakWarningCompact")}</span>}
           {vault.cleanupRequired && <span>{t("connections.vaultCleanupWarning")}</span>}
+          {vault.keytabCleanupPending && <span>{t("connections.vaultKeytabCleanupPending")}</span>}
         </div>
       )}
       {failure && <div ref={failureRef} className="connections-sidebar__notice is-error" role="alert" tabIndex={-1}>{failure}</div>}

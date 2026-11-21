@@ -305,6 +305,30 @@ impl Database {
             .map(|count| count != 0)
             .map_err(|_| VaultError::Database)
     }
+
+    pub fn bindings_with_prefix(&self, prefix: &str) -> Result<Vec<String>, VaultError> {
+        validate_binding(prefix)?;
+        let mut statement = self.connection.prepare(
+            "SELECT binding_id FROM vault_credentials WHERE substr(binding_id, 1, length(?1)) = ?1 ORDER BY binding_id",
+        ).map_err(|_| VaultError::Database)?;
+        let mut rows = statement
+            .query([prefix])
+            .map_err(|_| VaultError::Database)?;
+        let mut bindings = Vec::new();
+        while let Some(row) = rows.next().map_err(|_| VaultError::Database)? {
+            if bindings.len() >= MAX_RECORDS {
+                return Err(VaultError::LimitExceeded);
+            }
+            let binding = row
+                .get_ref(0)
+                .map_err(|_| VaultError::Database)?
+                .as_str()
+                .map_err(|_| VaultError::InvalidSchema)?;
+            validate_binding(binding)?;
+            bindings.push(binding.to_owned());
+        }
+        Ok(bindings)
+    }
     pub fn copy_into(&self, target: &mut Self) -> Result<(), VaultError> {
         let mut statement = self
             .connection

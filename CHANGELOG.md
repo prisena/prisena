@@ -59,6 +59,9 @@ interfaces are still experimental.
 - Preserve fixed SDK explanations for held-source I/O, result encoding,
   local runtime setup and funded Rows admission.
 
+- Save validated HDFS keytabs from a native owner-Window picker to the
+  encrypted Vault, with Settings mirror protection and deferred cleanup.
+
 - Restore the native HDFS Vault payload format and prepare keytab imports and
   replacements against the original Settings and Connection identities.
 
