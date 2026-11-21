@@ -320,6 +320,7 @@ fn spawned_worker_memory_ceiling_unset_overhead() {
     let table = source.root.join("memory-timing");
     ordinary_fixture::fixture(&table, "normal");
 
+    let mut failures = Vec::new();
     for (plugin, sql, count) in [
         (
             "parquet",
@@ -401,11 +402,13 @@ fn spawned_worker_memory_ceiling_unset_overhead() {
                 readings.sort_by(f64::total_cmp);
                 let median = readings[readings.len() / 2];
                 eprintln!("unset-overhead {plugin} {phase} {metric} {median:+.2}%");
-                assert!(
-                    median <= budget,
-                    "{plugin} {phase} {metric} {median:+.2}% exceeds {budget}%"
-                );
+                if median > budget {
+                    failures.push(format!(
+                        "{plugin} {phase} {metric} {median:+.2}% exceeds {budget}%"
+                    ));
+                }
             }
         }
     }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

@@ -390,7 +390,13 @@ fn install_worker_memory(
 ) -> Result<(), NativeWorkerProcessError> {
     let mismatch = || NativeWorkerProcessError::new("startupMismatch", "worker-memory");
     match (request.memory_ceiling, file) {
-        (None, None) => Ok(()),
+        (None, None) => {
+            #[cfg(feature = "worker-memory-ceiling")]
+            if !prisena_worker_diagnostics::worker_memory::allocator::disable() {
+                return Err(mismatch());
+            }
+            Ok(())
+        }
         #[cfg(feature = "worker-memory-ceiling")]
         (Some(_), Some(file)) if request.plugin_id == "delta" => {
             // This follows the paired Host's startup admission. Its private

@@ -106,8 +106,8 @@ pub fn process_rusage(pid: libc::pid_t) -> Option<libc::rusage_info_v4> {
 }
 
 /// Engine-free allocator accounting shared by the bin's GlobalAlloc and the
-/// runtime's one native startup admission. A single word serializes arming
-/// with outstanding reservations made by earlier bootstrap allocations.
+/// runtime's one native startup admission. A single word serializes the
+/// epoch's accounting choice with reservations made during bootstrap.
 pub mod allocator {
     use std::ptr::null_mut;
     use std::sync::OnceLock;
@@ -118,7 +118,8 @@ pub mod allocator {
     use super::WorkerMemoryRecord;
 
     const ARMED: usize = 1 << (usize::BITS - 1);
-    const USED: usize = ARMED - 1;
+    const DISABLED: usize = ARMED >> 1;
+    const USED: usize = DISABLED - 1;
     const LIMIT: usize =
         WorkerMemoryCeilingV1::DeltaDevelopment.rust_request_limit_bytes() as usize;
 
@@ -139,7 +140,14 @@ pub mod allocator {
             if self.record.set(record).is_err() {
                 return false;
             }
-            let used = self.outstanding.fetch_or(ARMED, Ordering::AcqRel) & USED;
+            let Ok(used) =
+                self.outstanding
+                    .fetch_update(Ordering::AcqRel, Ordering::Relaxed, |value| {
+                        (value < DISABLED).then_some(value | ARMED)
+                    })
+            else {
+                return false;
+            };
             if let Some(record) = self.record.get() {
                 record.record_rust_peak(used as u64);
                 if used > LIMIT {
@@ -149,6 +157,14 @@ pub mod allocator {
             true
         }
 
+        fn disable(&self) -> bool {
+            self.outstanding
+                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+                    (value & ARMED == 0).then_some(DISABLED)
+                })
+                .is_ok()
+        }
+
         fn active(&self) -> bool {
             self.outstanding.load(Ordering::Acquire) & ARMED != 0
         }
@@ -156,6 +172,9 @@ pub mod allocator {
         fn reserve(&self, bytes: usize) -> bool {
             let mut value = self.outstanding.load(Ordering::Relaxed);
             loop {
+                if value == DISABLED {
+                    return true;
+                }
                 let armed = value & ARMED != 0;
                 let limit = if armed { LIMIT } else { USED };
                 let Some(used) = (value & USED)
@@ -193,6 +212,7 @@ pub mod allocator {
             }
         }
 
+        #[inline]
         fn allocate(&self, bytes: usize, backing: impl FnOnce() -> *mut u8) -> *mut u8 {
             if !self.reserve(bytes) {
                 return null_mut();
@@ -204,8 +224,28 @@ pub mod allocator {
             allocation
         }
 
+        #[inline]
         fn release(&self, bytes: usize) {
-            self.outstanding.fetch_sub(bytes, Ordering::Relaxed);
+            let mut value = self.outstanding.load(Ordering::Relaxed);
+            loop {
+                if value == DISABLED {
+                    return;
+                }
+                if value & ARMED != 0 {
+                    // An armed account keeps counting for the epoch.
+                    self.outstanding.fetch_sub(bytes, Ordering::Relaxed);
+                    return;
+                }
+                match self.outstanding.compare_exchange_weak(
+                    value,
+                    value - bytes,
+                    Ordering::Relaxed,
+                    Ordering::Relaxed,
+                ) {
+                    Ok(_) => return,
+                    Err(actual) => value = actual,
+                }
+            }
         }
     }
 
@@ -215,6 +255,12 @@ pub mod allocator {
     /// its Rust bootstrap requests from the start of the process.
     pub fn arm(record: WorkerMemoryRecord) -> bool {
         ACCOUNT.arm(record)
+    }
+
+    /// Called at startup when the Host admits the Worker without a ceiling.
+    /// Unset epochs discard the bootstrap count and use the backing allocator.
+    pub fn disable() -> bool {
+        ACCOUNT.disable()
     }
 
     pub fn active() -> bool {
@@ -228,10 +274,12 @@ pub mod allocator {
             .is_some_and(WorkerMemoryRecord::rust_limit_recorded)
     }
 
+    #[inline]
     pub fn allocate(bytes: usize, backing: impl FnOnce() -> *mut u8) -> *mut u8 {
         ACCOUNT.allocate(bytes, backing)
     }
 
+    #[inline]
     pub fn release(bytes: usize) {
         ACCOUNT.release(bytes);
     }
@@ -298,6 +346,25 @@ pub mod allocator {
             assert_eq!(account.outstanding.load(Ordering::Relaxed), 33);
             account.release(33);
             assert_eq!(account.outstanding.load(Ordering::Relaxed), 0);
+        }
+
+        #[test]
+        fn disabling_discards_bootstrap_charges_and_leaves_backing_requests_unrestricted() {
+            let account = Account::new();
+            assert!(account.reserve(33));
+            let bootstrap = account.allocate(27, || {
+                assert!(account.disable());
+                null_mut()
+            });
+            assert!(bootstrap.is_null());
+            account.release(33);
+
+            let mut backing = 0_u8;
+            let allocation = account.allocate(LIMIT + 1, || &raw mut backing);
+            assert_eq!(allocation, &raw mut backing);
+            account.release(LIMIT + 1);
+            assert!(!account.active());
+            assert_eq!(account.outstanding.load(Ordering::Relaxed), DISABLED);
         }
     }
 }

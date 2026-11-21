@@ -51,7 +51,7 @@ their per-allocation guarantees from process heap, footprint and thread use.
 
 | Decision | Direction | Status |
 | --- | --- | --- |
-| D7 | Pilot a development-only Worker Memory Ceiling. Combine a Worker allocator hard limit, Host footprint watchdog and SDK soft checkpoints. Test Delta `delta.cdf.v1` before deciding whether to migrate other table profiles. | Direction accepted. M0 records [measured limits](research/worker-memory-m0-measurements-20261121.md) and [proposed ADR-0296](decisions/0296-pilot-a-development-worker-memory-ceiling.md). Retain all prepayment through M1 and M2. |
+| D7 | Pilot a development-only Worker Memory Ceiling. Combine a Worker allocator hard limit, Host footprint watchdog and SDK soft checkpoints. Test Delta `delta.cdf.v1` before deciding whether to migrate other table profiles. | Accepted in [ADR-0296](decisions/0296-pilot-a-development-worker-memory-ceiling.md) with [M0 measurements](research/worker-memory-m0-measurements-20261121.md). Retain all prepayment through M1 and M2. |
 | D8 | Split the largest shared files. | Deferred in [#1016](https://github.com/prisena/prisena/issues/1016). |
 | D9 | Admit bounded, labelled Unclassified Detail for eligible local development failures and panics. | Accepted in [ADR-0295](decisions/0295-admit-unclassified-local-development-diagnostics.md). O1 and O3 deliver it. |
 | D10 | Carry first-party Development Notes on the diagnostic channel. Allow explicit stderr inheritance in the harness CLI. | Accepted in ADR-0295. O3 delivers it. |

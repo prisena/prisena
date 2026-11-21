@@ -1289,8 +1289,9 @@ and arms the 64 MiB hard limit in the opted-in epoch. Its refusal publishes
 the fixed record atomically before failing the allocation. This path uses
 atomic accounting and an already mapped record. A fallible caller can
 handle allocation failure, so the runtime and Host also fence the epoch
-once the record is present. Existing product and development builds omit
-the ceiling allocator.
+once the record is present. A Worker admitted without the policy discards
+its bootstrap count and forwards later requests to the backing allocator.
+Existing product and development builds omit the ceiling allocator.
 
 The Host samples the exact supervised child's current physical footprint
 with public macOS Libproc at a requested interval of 2 ms. A reading above
