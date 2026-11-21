@@ -238,23 +238,6 @@ fn assert_safe_numbers(value: &serde_json::Value) {
 }
 
 #[test]
-fn oversized_decoded_field_keeps_primary_failure_and_fixed_projection_detail() {
-    let source = "a".repeat(MAX_DECODED_PROJECTION_BYTES);
-    let failure = json_bytes(&source).unwrap_err();
-    let expected = AdapterFailure::new(
-        "fieldProjectionTooLarge",
-        "paimon-use-captured-original-metadata",
-    )
-    .with_static_developer_detail("The decoded Paimon field exceeds the projection byte limit");
-    assert_eq!(failure, expected);
-    assert_eq!(
-        failure.developer_detail().map(|value| value.message()),
-        expected.developer_detail().map(|value| value.message()),
-    );
-    assert!(!failure.owns_developer_detail());
-}
-
-#[test]
 fn open_and_all_retained_sections_validate_without_query_or_invented_table_facts() {
     let i = inspection();
     let overview = overview_value();
@@ -524,7 +507,17 @@ fn decoded_projection_writer_refuses_before_exceeding_its_cap_and_dv_borrows() {
         MAX_DECODED_PROJECTION_BYTES
     );
     let error = json_bytes(&"x".repeat(MAX_DECODED_PROJECTION_BYTES)).unwrap_err();
-    assert_eq!(error.code, "fieldProjectionTooLarge");
+    let expected = AdapterFailure::new(
+        "fieldProjectionTooLarge",
+        "paimon-use-captured-original-metadata",
+    )
+    .with_static_developer_detail("The decoded Paimon field exceeds the projection byte limit");
+    assert_eq!(error, expected);
+    assert_eq!(
+        error.developer_detail().map(|value| value.message()),
+        expected.developer_detail().map(|value| value.message()),
+    );
+    assert!(!error.owns_developer_detail());
     let mut i = inspection();
     i.indexes[0].entries[0].deletion_vector_ranges = Some(
         (0..4096)

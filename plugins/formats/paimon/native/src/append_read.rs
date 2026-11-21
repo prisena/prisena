@@ -713,7 +713,15 @@ pub(super) fn bind_with_planning<T>(
         ),
     )
     .map_err(|error| {
-        let detail = pool_admission_detail(error);
+        let detail = match error {
+            DataFusionError::Internal(_) => {
+                "The Paimon source could not initialize producer registration"
+            }
+            DataFusionError::Execution(_) => {
+                "The original planning account refused the Paimon source declaration"
+            }
+            _ => "The Paimon source declaration could not be created",
+        };
         scope.explain("paimonQueryAdmissionFailed", detail)
     })?;
     scope
