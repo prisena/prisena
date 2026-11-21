@@ -11,8 +11,9 @@ entries for unsupported enctypes when finding the version. Each AES entry at
 that version must have its exact width and occur once. Preference is 20, 19,
 18, then 17. The return value contains the version, ordinal, enctype and sizes.
 
-The byte-identical parser from `71f2d41a1` has its provenance recorded in
-[`keytab-source.json`](keytab-source.json). The complete, inventoried
+The parser matches `crates/prisena-hdfs-auth/src/keytab.rs` at `71f2d41a1`.
+[`keytab-source.json`](keytab-source.json) records its derivation from the
+earlier prototype. The complete, inventoried
 `krb5 =1.0.0` source from the same commit is selected for the provider key-shape
 tests. The KDC acquisition and native input milestones are tracked in
 [#1148](https://github.com/prisena/prisena/issues/1148) and
