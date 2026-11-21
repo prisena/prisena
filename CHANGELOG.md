@@ -15,6 +15,9 @@ interfaces are still experimental.
 - Restore Host-owned credential protection and native AppKit controls in the
   remote development selection, using the pinned SQLCipher 4.19.0 source.
 
+- Preserve fixed Worker runtime reasons for Generation I/O, result validation
+  and blocking result preparation failures.
+
 - Report bounded I/O and JSON categories in Host Worker startup diagnostics.
 
 - Retain fixed shared Worker explanations for Query configuration, result
