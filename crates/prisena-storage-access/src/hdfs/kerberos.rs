@@ -126,7 +126,7 @@ impl KerberosSession {
                 method_mismatch: false
             })
         ) {
-            io.pause_rejected_hdfs_authentication()?;
+            io.pause_rejected_hdfs_authentication(&sign_in)?;
         }
         let fresh = result?;
         let mut cached = lock(&self.cached);

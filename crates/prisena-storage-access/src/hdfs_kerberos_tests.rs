@@ -510,9 +510,13 @@ async fn auth_paused_drains_the_original_binding_and_explicit_check_recovers_it(
         1
     );
 
+    let older_success = storage
+        .check_candidate(key.clone(), backend())
+        .await
+        .unwrap();
     let rejected =
         HdfsBackend::for_kerberos(key.clone(), &configuration, wrong_client_key(&source)).unwrap();
-    let failure = storage
+    let mut failure = storage
         .check_candidate(key.clone(), rejected)
         .await
         .err()
@@ -525,7 +529,8 @@ async fn auth_paused_drains_the_original_binding_and_explicit_check_recovers_it(
     assert_eq!(storage.session(key.clone(), backend).unwrap(), active);
 
     // The native owner confirms the rejected Check against its original selection.
-    storage.pause_rejected_hdfs_binding(&key);
+    assert!(failure.confirm_hdfs_authentication_rejection());
+    assert_eq!(older_success.promote().unwrap_err().reason, unauthorized);
     let draining = storage.list(list(admitted)).await.unwrap();
     assert_eq!(draining.usage.sign_ins, 0);
     assert_eq!(draining.negotiated_protection, Some(expected_protection()));
@@ -571,15 +576,6 @@ async fn auth_paused_drains_the_original_binding_and_explicit_check_recovers_it(
         .session(replacement, || replacement_backend)
         .unwrap();
     let other_scope = scope(&storage, other);
-    assert_eq!(
-        storage
-            .stat(stat(other_scope, StatKind::Entry))
-            .await
-            .unwrap()
-            .usage
-            .sign_ins,
-        1
-    );
     storage.finish_operation(other_scope.operation);
     assert_eq!(
         storage.session(key.clone(), backend).unwrap_err().reason,
@@ -596,7 +592,43 @@ async fn auth_paused_drains_the_original_binding_and_explicit_check_recovers_it(
     let browse = scope(&storage, recovered);
     assert_eq!(storage.list(list(browse)).await.unwrap().usage.sign_ins, 0);
     storage.finish_operation(browse.operation);
-    assert_eq!(source.reads.load(Ordering::Relaxed), 2);
+    assert_eq!(source.reads.load(Ordering::Relaxed), 3);
+}
+
+#[tokio::test]
+#[ignore = "requires the isolated stock Hadoop Kerberos NameNode fixture"]
+async fn an_older_rejected_check_cannot_pause_a_newer_verified_check() {
+    let (key, configuration, source) = fixture(
+        "connection.ordered",
+        MinimumProtectionV2::FollowCluster,
+        "binding.fixture",
+    );
+    let storage = Arc::new(StorageAccess::new().unwrap());
+    let bad =
+        HdfsBackend::for_kerberos(key.clone(), &configuration, wrong_client_key(&source)).unwrap();
+    let mut rejected = storage
+        .check_candidate(key.clone(), bad)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(
+        rejected.reason,
+        StorageFailure::Unauthorized {
+            method_mismatch: false
+        }
+    );
+    let good = || HdfsBackend::for_kerberos(key.clone(), &configuration, source.clone()).unwrap();
+    let active = storage
+        .check_candidate(key.clone(), good())
+        .await
+        .unwrap()
+        .promote()
+        .unwrap();
+    assert!(!rejected.confirm_hdfs_authentication_rejection());
+    assert_eq!(storage.session(key.clone(), good).unwrap(), active);
+    let browse = scope(&storage, active);
+    assert_eq!(storage.list(list(browse)).await.unwrap().usage.sign_ins, 0);
+    storage.finish_operation(browse.operation);
 }
 
 #[tokio::test]
@@ -611,6 +643,15 @@ async fn an_ordinary_credential_rejection_pauses_before_another_keytab_read() {
     let backend =
         || HdfsBackend::for_kerberos(key.clone(), &configuration, source.clone()).unwrap();
     let session = storage.session(key.clone(), backend).unwrap();
+    let canceled = scope(&storage, session);
+    let late = storage.sessions.operation(canceled).unwrap();
+    storage.cancel_operation(canceled.operation);
+    late.pause_rejected_hdfs_authentication(
+        crate::next_id().unwrap(),
+        &tokio_util::sync::CancellationToken::new(),
+    );
+    drop(late);
+    assert_eq!(storage.session(key.clone(), backend).unwrap(), session);
     let pending = scope(&storage, session);
     let failure = storage
         .stat(stat(pending, StatKind::Entry))
