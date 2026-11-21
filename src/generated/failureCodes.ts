@@ -391,6 +391,19 @@ export const FAILURE_CODE_INVENTORY = {
       "defaultProduct": false
     },
     {
+      "code": "descriptionBoundsExceeded",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-format-plugin-contract",
+        "prisena-format-plugin-host"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
       "code": "descriptionUnserializable",
       "occurrences": 1,
       "subjects": [
@@ -833,6 +846,30 @@ export const FAILURE_CODE_INVENTORY = {
         "adapter"
       ],
       "defaultProduct": false
+    },
+    {
+      "code": "functionNotProvided",
+      "occurrences": 0,
+      "subjects": [],
+      "crates": [
+        "prisena-format-plugin-contract"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "functionOwnerMismatch",
+      "occurrences": 0,
+      "subjects": [],
+      "crates": [
+        "prisena-format-plugin-contract"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
     },
     {
       "code": "generatedReadbackMismatch",
@@ -1419,6 +1456,18 @@ export const FAILURE_CODE_INVENTORY = {
       "defaultProduct": false
     },
     {
+      "code": "incompleteFunctionClosure",
+      "occurrences": 0,
+      "subjects": [],
+      "crates": [
+        "prisena-format-plugin-contract"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
       "code": "incompleteOutput",
       "occurrences": 1,
       "subjects": [
@@ -1659,7 +1708,8 @@ export const FAILURE_CODE_INVENTORY = {
       "occurrences": 1,
       "subjects": [],
       "crates": [
-        "prisena-default-worker"
+        "prisena-default-worker",
+        "prisena-format-plugin-contract"
       ],
       "categories": [
         "workerStartup"
@@ -1752,6 +1802,20 @@ export const FAILURE_CODE_INVENTORY = {
       "defaultProduct": true
     },
     {
+      "code": "invalidQueryCatalog",
+      "occurrences": 1,
+      "subjects": [
+        "query catalog exceeds its declared bounds"
+      ],
+      "crates": [
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
       "code": "invalidQueryDeclaration",
       "occurrences": 1,
       "subjects": [
@@ -1819,6 +1883,18 @@ export const FAILURE_CODE_INVENTORY = {
       ],
       "categories": [
         "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "invalidRecognitionRule",
+      "occurrences": 0,
+      "subjects": [],
+      "crates": [
+        "prisena-format-plugin-contract"
+      ],
+      "categories": [
+        "workerStartup"
       ],
       "defaultProduct": true
     },
@@ -1905,11 +1981,12 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "invalidState",
-      "occurrences": 27,
+      "occurrences": 28,
       "subjects": [
         "evidence-interrupted",
         "evidence-segment",
         "generation-publication",
+        "job-state",
         "open-attachment",
         "open-attachment-required",
         "open-deadline",
@@ -1923,6 +2000,7 @@ export const FAILURE_CODE_INVENTORY = {
         "worker-state"
       ],
       "crates": [
+        "prisena",
         "prisena-core"
       ],
       "categories": [
@@ -2178,6 +2256,18 @@ export const FAILURE_CODE_INVENTORY = {
       "defaultProduct": true
     },
     {
+      "code": "missingRecognitionRule",
+      "occurrences": 0,
+      "subjects": [],
+      "crates": [
+        "prisena-format-plugin-contract"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
       "code": "missingSession",
       "occurrences": 10,
       "subjects": [
@@ -2229,6 +2319,19 @@ export const FAILURE_CODE_INVENTORY = {
       ],
       "categories": [
         "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "missingWorkerArtifact",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-format-plugin-contract",
+        "prisena-format-plugin-host"
+      ],
+      "categories": [
+        "workerStartup"
       ],
       "defaultProduct": true
     },
@@ -2588,7 +2691,7 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "ownerMismatch",
-      "occurrences": 58,
+      "occurrences": 59,
       "subjects": [
         "generation-result-correlation",
         "job",
@@ -2615,6 +2718,7 @@ export const FAILURE_CODE_INVENTORY = {
         "workspace-root"
       ],
       "crates": [
+        "prisena",
         "prisena-core"
       ],
       "categories": [
@@ -2951,6 +3055,18 @@ export const FAILURE_CODE_INVENTORY = {
       "defaultProduct": true
     },
     {
+      "code": "platformMismatch",
+      "occurrences": 0,
+      "subjects": [],
+      "crates": [
+        "prisena-format-plugin-contract"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
       "code": "previewFailed",
       "occurrences": 6,
       "subjects": [
@@ -3246,7 +3362,9 @@ export const FAILURE_CODE_INVENTORY = {
       "code": "queryExecutionFailed",
       "occurrences": 6,
       "subjects": [
-        "datafusion"
+        "datafusion",
+        "paimon-preview",
+        "query-memory"
       ],
       "crates": [
         "prisena-default-worker",
@@ -3256,6 +3374,20 @@ export const FAILURE_CODE_INVENTORY = {
         "adapter"
       ],
       "defaultProduct": true
+    },
+    {
+      "code": "queryHoldExpired",
+      "occurrences": 1,
+      "subjects": [
+        "query"
+      ],
+      "crates": [
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
     },
     {
       "code": "queryInjectedFailure",
@@ -3275,6 +3407,7 @@ export const FAILURE_CODE_INVENTORY = {
       "code": "queryMemoryExhausted",
       "occurrences": 30,
       "subjects": [
+        "datafusion",
         "delta-physical-footer",
         "delta-query-metadata",
         "delta-query-planning",
@@ -3291,7 +3424,8 @@ export const FAILURE_CODE_INVENTORY = {
         "paimon-physical-footer",
         "paimon-preview",
         "paimon-query",
-        "paimon-query-metadata"
+        "paimon-query-metadata",
+        "query-memory"
       ],
       "crates": [
         "prisena-default-worker",
@@ -3502,6 +3636,18 @@ export const FAILURE_CODE_INVENTORY = {
       "categories": [
         "adapter",
         "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "recognitionBoundsExceeded",
+      "occurrences": 0,
+      "subjects": [],
+      "crates": [
+        "prisena-format-plugin-contract"
+      ],
+      "categories": [
+        "workerStartup"
       ],
       "defaultProduct": true
     },
@@ -3951,7 +4097,7 @@ export const FAILURE_CODE_INVENTORY = {
       "categories": [
         "operation"
       ],
-      "defaultProduct": true
+      "defaultProduct": false
     },
     {
       "code": "sourceChanged",
@@ -4130,7 +4276,7 @@ export const FAILURE_CODE_INVENTORY = {
         "adapter",
         "operation"
       ],
-      "defaultProduct": true
+      "defaultProduct": false
     },
     {
       "code": "sourceReadFailed",
@@ -4832,6 +4978,20 @@ export const FAILURE_CODE_INVENTORY = {
       "defaultProduct": true
     },
     {
+      "code": "unspecified",
+      "occurrences": 1,
+      "subjects": [
+        "operation"
+      ],
+      "crates": [
+        "prisena-format-plugin-contract"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
       "code": "unsupported",
       "occurrences": 15,
       "subjects": [
@@ -4999,19 +5159,88 @@ export const FAILURE_CODE_INVENTORY = {
       "defaultProduct": true
     },
     {
+      "code": "workerExited",
+      "occurrences": 0,
+      "subjects": [],
+      "crates": [
+        "prisena-format-plugin-contract"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
       "code": "workerFailure",
-      "occurrences": 4,
+      "occurrences": 6,
       "subjects": [
         "host-state",
         "identity",
         "worker-policy-handshake",
-        "workspace-state"
+        "workspace-root",
+        "workspace-state",
+        "workspace-window"
       ],
       "crates": [
+        "prisena",
         "prisena-core"
       ],
       "categories": [
         "host"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "workerHelloTimeout",
+      "occurrences": 2,
+      "subjects": [],
+      "crates": [
+        "prisena-format-plugin-contract",
+        "prisena-format-plugin-host"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "workerIdentityMismatch",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-format-plugin-contract",
+        "prisena-format-plugin-host"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "workerLaunchFailed",
+      "occurrences": 3,
+      "subjects": [
+        "worker"
+      ],
+      "crates": [
+        "prisena-format-plugin-contract",
+        "prisena-format-plugin-host"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "workerProtocolFailure",
+      "occurrences": 4,
+      "subjects": [],
+      "crates": [
+        "prisena-format-plugin-contract",
+        "prisena-format-plugin-host"
+      ],
+      "categories": [
+        "workerStartup"
       ],
       "defaultProduct": true
     },
@@ -5042,6 +5271,18 @@ export const FAILURE_CODE_INVENTORY = {
       ],
       "categories": [
         "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "workerShutdownFailure",
+      "occurrences": 0,
+      "subjects": [],
+      "crates": [
+        "prisena-format-plugin-contract"
+      ],
+      "categories": [
+        "workerStartup"
       ],
       "defaultProduct": true
     },
@@ -5122,7 +5363,7 @@ export const FAILURE_CODE_INVENTORY = {
       "file": "crates/prisena-core/src/range_job.rs",
       "symbol": "range_job::range_error",
       "category": "host",
-      "defaultProduct": true,
+      "defaultProduct": false,
       "fields": [
         "subject"
       ],
@@ -5202,17 +5443,6 @@ export const FAILURE_CODE_INVENTORY = {
       "expression": "AdapterFailure :: new (code , subject)"
     },
     {
-      "file": "crates/prisena-default-worker/src/query_engine.rs",
-      "symbol": "query_engine::test_controls::run",
-      "category": "adapter",
-      "defaultProduct": false,
-      "fields": [
-        "code",
-        "subject"
-      ],
-      "expression": "tokio :: select ! { biased ; _ = context . cancelled () => Err (AdapterFailure :: canceled ()) , _ = tokio :: time :: sleep (MAXIMUM_HOLD) => { Err (AdapterFailure :: new (\"queryHoldExpired\" , \"query\")) } }"
-    },
-    {
       "file": "crates/prisena-format-plugin-contract/src/failure.rs",
       "symbol": "failure::OperationFailureV1::from_wire",
       "category": "operation",
@@ -5224,15 +5454,116 @@ export const FAILURE_CODE_INVENTORY = {
       "expression": "Self { code : code . into () , subject : subject . into () , diagnostic : value . diagnostic . as_ref () . map (OperationDiagnosticV1 :: from_wire) . transpose () ? , detail_omitted : value . detail_omitted , origin : value . origin . clone () , developer_detail : value . developer_detail . as_ref ("
     },
     {
-      "file": "crates/prisena-format-plugin-host/src/range_service.rs",
-      "symbol": "range_service::range_job_failure",
-      "category": "operation",
+      "file": "crates/prisena-format-plugin-host/src/description.rs",
+      "symbol": "description::admit_description_bytes",
+      "category": "workerStartup",
+      "defaultProduct": true,
+      "fields": [
+        "subject"
+      ],
+      "expression": "WorkerDescription :: unavailable (StartupAdmissionDiagnosticCode :: DescriptionBoundsExceeded , WORKER_EXECUTABLE_NAME , format ! (\"format Worker binary at {} describes more than {MAX_WORKER_PLUGINS} plugins\" , executable . display ()) ,)"
+    },
+    {
+      "file": "crates/prisena-format-plugin-host/src/description.rs",
+      "symbol": "description::admit_description_bytes",
+      "category": "workerStartup",
+      "defaultProduct": true,
+      "fields": [
+        "subject"
+      ],
+      "expression": "WorkerDescription :: unavailable (StartupAdmissionDiagnosticCode :: WorkerProtocolFailure , WORKER_EXECUTABLE_NAME , format ! (\"format Worker binary at {} printed an unreadable description ({reason}). Rebuild the application.\" , executable . display ()) ,)"
+    },
+    {
+      "file": "crates/prisena-format-plugin-host/src/description.rs",
+      "symbol": "description::describe_worker",
+      "category": "workerStartup",
+      "defaultProduct": true,
+      "fields": [
+        "subject"
+      ],
+      "expression": "WorkerDescription :: unavailable (StartupAdmissionDiagnosticCode :: MissingWorkerArtifact , WORKER_EXECUTABLE_NAME , format ! (\"format Worker binary not found at {}; {rebuild}\" , executable . display ()) ,)"
+    },
+    {
+      "file": "crates/prisena-format-plugin-host/src/description.rs",
+      "symbol": "description::describe_worker",
+      "category": "workerStartup",
+      "defaultProduct": true,
+      "fields": [
+        "subject"
+      ],
+      "expression": "WorkerDescription :: unavailable (StartupAdmissionDiagnosticCode :: WorkerLaunchFailed , WORKER_EXECUTABLE_NAME , format ! (\"format Worker binary at {} did not describe itself ({detail}); {rebuild}\" , executable . display ()) ,)"
+    },
+    {
+      "file": "crates/prisena-format-plugin-host/src/diagnostic.rs",
+      "symbol": "diagnostic::diagnostic",
+      "category": "workerStartup",
       "defaultProduct": true,
       "fields": [
         "code",
         "subject"
       ],
+      "expression": "StartupAdmissionDiagnostic { code , subject }"
+    },
+    {
+      "file": "crates/prisena-format-plugin-host/src/range_service.rs",
+      "symbol": "range_service::range_job_failure",
+      "category": "operation",
+      "defaultProduct": false,
+      "fields": [
+        "code",
+        "subject"
+      ],
       "expression": "OperationFailureV1 { code : code . into () , subject : subject . into () , .. Default :: default () }"
+    },
+    {
+      "file": "crates/prisena-format-plugin-host/src/supervision.rs",
+      "symbol": "supervision::check_hello",
+      "category": "workerStartup",
+      "defaultProduct": true,
+      "fields": [
+        "subject"
+      ],
+      "expression": "StartFailure :: new (StartupAdmissionDiagnosticCode :: WorkerIdentityMismatch , subject , message ,)"
+    },
+    {
+      "file": "crates/prisena-format-plugin-host/src/supervision.rs",
+      "symbol": "supervision::exchange_hello",
+      "category": "workerStartup",
+      "defaultProduct": true,
+      "fields": [
+        "subject"
+      ],
+      "expression": "StartFailure :: new (code , & plugin . plugin_id , format ! (\"format Worker for plugin {}: {detail}\" , plugin . plugin_id) ,)"
+    },
+    {
+      "file": "crates/prisena-format-plugin-host/src/supervision.rs",
+      "symbol": "supervision::start_worker",
+      "category": "workerStartup",
+      "defaultProduct": true,
+      "fields": [
+        "subject"
+      ],
+      "expression": "StartFailure :: new (StartupAdmissionDiagnosticCode :: WorkerLaunchFailed , & plugin . plugin_id , format ! (\"could not start format Worker {} for plugin {}: {detail}\" , executable . display () , plugin . plugin_id) ,)"
+    },
+    {
+      "file": "crates/prisena-format-plugin-host/src/supervision.rs",
+      "symbol": "supervision::start_worker",
+      "category": "workerStartup",
+      "defaultProduct": true,
+      "fields": [
+        "subject"
+      ],
+      "expression": "StartFailure :: new (StartupAdmissionDiagnosticCode :: WorkerProtocolFailure , & plugin . plugin_id , format ! (\"format Worker for plugin {} exited or wrote extra startup bytes after its Hello\" , plugin . plugin_id) ,)"
+    },
+    {
+      "file": "crates/prisena-format-plugin-host/src/supervision.rs",
+      "symbol": "supervision::start_worker",
+      "category": "workerStartup",
+      "defaultProduct": true,
+      "fields": [
+        "subject"
+      ],
+      "expression": "StartFailure :: new (code , & plugin . plugin_id , format ! (\"format Worker for plugin {} did not attach its gRPC lanes ({error:?})\" , plugin . plugin_id) ,)"
     },
     {
       "file": "crates/prisena-format-worker-runtime/src/generation.rs",
@@ -5391,7 +5722,7 @@ export const FAILURE_CODE_INVENTORY = {
       "file": "crates/prisena-plugin-sdk/src/range_source.rs",
       "symbol": "range_source::range_failure",
       "category": "adapter",
-      "defaultProduct": true,
+      "defaultProduct": false,
       "fields": [
         "code",
         "subject"
@@ -6057,6 +6388,16 @@ export const FAILURE_CODE_INVENTORY = {
         "code"
       ],
       "expression": "AdapterFailure :: new (& error . code , \"generation\")"
+    },
+    {
+      "file": "src-tauri/src/job_events.rs",
+      "symbol": "job_events::WatchedJob::observe",
+      "category": "host",
+      "defaultProduct": true,
+      "fields": [
+        "code"
+      ],
+      "expression": "vec ! [host_failure (job_id , & SelectedHostError :: new (SelectedHostErrorCode :: ReferenceNotFound , \"job\") ,)]"
     }
   ],
   "probableTypos": []
@@ -6075,6 +6416,7 @@ export const DEFAULT_PRODUCT_FAILURE_CODES = [
   "credentialExpired",
   "credentialTimeout",
   "credentialUnavailable",
+  "descriptionBoundsExceeded",
   "descriptionUnserializable",
   "destinationChanged",
   "directoryUnavailable",
@@ -6094,8 +6436,11 @@ export const DEFAULT_PRODUCT_FAILURE_CODES = [
   "fileReadLeaseSourceTooLarge",
   "fileReadLeaseUnsupportedLock",
   "fileReadLeaseWrongType",
+  "functionNotProvided",
+  "functionOwnerMismatch",
   "generatedReadbackMismatch",
   "generationOutputMismatch",
+  "incompleteFunctionClosure",
   "incompleteOutput",
   "invalidArguments",
   "invalidAuthority",
@@ -6114,10 +6459,12 @@ export const DEFAULT_PRODUCT_FAILURE_CODES = [
   "invalidOpenBudget",
   "invalidOperationCatalog",
   "invalidProjection",
+  "invalidQueryCatalog",
   "invalidQueryDeclaration",
   "invalidQueryRunEnvelope",
   "invalidReadPolicy",
   "invalidReadRange",
+  "invalidRecognitionRule",
   "invalidRequest",
   "invalidSessionPublication",
   "invalidSource",
@@ -6135,9 +6482,11 @@ export const DEFAULT_PRODUCT_FAILURE_CODES = [
   "missingOwner",
   "missingQueryRunEnvelope",
   "missingQueryTarget",
+  "missingRecognitionRule",
   "missingSession",
   "missingSessionPublication",
   "missingSessionSource",
+  "missingWorkerArtifact",
   "nameConflict",
   "noCompiledPlugin",
   "openBudgetOverflow",
@@ -6158,6 +6507,7 @@ export const DEFAULT_PRODUCT_FAILURE_CODES = [
   "parquetCaptureFailed",
   "payloadTooLarge",
   "permissionDenied",
+  "platformMismatch",
   "privateResult",
   "privateSchemaMismatch",
   "profileDigestMismatch",
@@ -6182,6 +6532,7 @@ export const DEFAULT_PRODUCT_FAILURE_CODES = [
   "readDeadlineExceeded",
   "readRangeLimit",
   "readRequestLimit",
+  "recognitionBoundsExceeded",
   "referenceNotFound",
   "requestConflict",
   "resourceLimit",
@@ -6204,11 +6555,9 @@ export const DEFAULT_PRODUCT_FAILURE_CODES = [
   "sessionRetentionLimit",
   "sessionSourceMismatch",
   "shutdownMismatch",
-  "sourceAuthenticationFailed",
   "sourceChanged",
   "sourceFenced",
   "sourceOutsideScope",
-  "sourceProtocolError",
   "sourceReadFailed",
   "sourceReleased",
   "sourceTreeByteLimit",
@@ -6248,14 +6597,21 @@ export const DEFAULT_PRODUCT_FAILURE_CODES = [
   "unknownSession",
   "unknownTableMember",
   "unknownWorker",
+  "unspecified",
   "unsupported",
   "unsupportedMultiLink",
   "unsupportedOutputMember",
   "unsupportedSource",
   "workerEpochFailed",
+  "workerExited",
   "workerFailure",
+  "workerHelloTimeout",
+  "workerIdentityMismatch",
+  "workerLaunchFailed",
+  "workerProtocolFailure",
   "workerRetentionLimit",
   "workerSessionLimit",
+  "workerShutdownFailure",
   "workerShuttingDown",
   "writeFailed"
 ] as const;

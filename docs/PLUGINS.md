@@ -3245,8 +3245,9 @@ refuse detail. Omitted detail and present detail cannot coexist.
 The failure-code inventory records codes, statically readable subjects,
 producer crates and constructor categories. Its separate unresolved list
 identifies expressions that need source review. The default product subset
-follows the selected plugins and known Cargo conditions for macOS. Regenerate
-with `bun run failure-codes:write` after changing a producer. The check
+follows the selected plugins and known Cargo conditions for macOS. It includes
+possible labels from value expressions whose branches cannot be distinguished
+in the scan. Regenerate with `bun run failure-codes:write` after changing a producer. The check
 reports a code appearing once when another code is one edit away.
 [Generated failure-code inventory](../schemas/failure-codes.json)
 

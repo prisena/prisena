@@ -164,6 +164,7 @@ fn sources(root: &Path, include_application: bool) -> Result<Vec<Source>, String
                 "crates/prisena-core",
                 "crates/prisena-format-plugin-contract",
                 "crates/prisena-generator",
+                "src-tauri",
             ]
             .map(PathBuf::from),
         );

@@ -25,7 +25,10 @@ impl Category {
             "AdapterFailure" => Some(Self::Adapter),
             "OperationFailureV1" => Some(Self::Operation),
             "SelectedHostError" => Some(Self::Host),
-            "NativeWorkerError" | "NativeWorkerProcessError" => Some(Self::WorkerStartup),
+            "NativeWorkerError"
+            | "NativeWorkerProcessError"
+            | "StartupAdmissionDiagnostic"
+            | "StartFailure" => Some(Self::WorkerStartup),
             "GenerationError" => Some(Self::Generation),
             _ => None,
         }
@@ -129,7 +132,16 @@ fn relays(analyses: &[Analysis<'_>]) -> Vec<BTreeSet<Relay>> {
     }
 }
 
-pub(super) fn collect(sources: &[Source], product: &ProductSelection) -> (Vec<Site>, Vec<String>) {
+pub(super) struct DeclaredCode {
+    pub code: String,
+    pub package: &'static str,
+    pub category: Category,
+}
+
+pub(super) fn collect(
+    sources: &[Source],
+    product: &ProductSelection,
+) -> (Vec<Site>, Vec<DeclaredCode>) {
     let bodies = function_bodies(sources);
     let helpers = Helpers::index(&bodies);
     let definitions = Definitions::new(sources);
@@ -179,7 +191,24 @@ pub(super) fn collect(sources: &[Source], product: &ProductSelection) -> (Vec<Si
         }
         collected.extend(analysis.sites);
     }
-    (collected, definitions.host_codes().collect())
+    let declarations = [
+        ("SelectedHostErrorCode", "prisena-core", Category::Host),
+        (
+            "StartupAdmissionDiagnosticCode",
+            "prisena-format-plugin-contract",
+            Category::WorkerStartup,
+        ),
+    ]
+    .into_iter()
+    .flat_map(|(name, package, category)| {
+        definitions.wire_codes(name).map(move |code| DeclaredCode {
+            code,
+            package,
+            category,
+        })
+    })
+    .collect();
+    (collected, declarations)
 }
 
 fn has_unresolved(codes: &Values, subjects: &Values) -> bool {
@@ -249,7 +278,7 @@ impl<'a, 'ast> Collector<'a, 'ast> {
                 _ => None,
             })
             .collect();
-        let default_product = product.includes(&body.module[0])
+        let default_product = product.includes_module(&body.module)
             && product.includes_attrs(
                 &body.module[0],
                 body.parent_attributes
@@ -274,6 +303,7 @@ impl<'a, 'ast> Collector<'a, 'ast> {
             owner: self.body.owner.as_deref(),
             definitions: self.definitions,
             scopes: &self.scopes,
+            masked: None,
         }
     }
 
@@ -424,10 +454,56 @@ impl<'a, 'ast> Collector<'a, 'ast> {
 }
 
 impl<'ast> Visit<'ast> for Collector<'_, 'ast> {
-    fn visit_item(&mut self, _: &'ast Item) {}
+    fn visit_item(&mut self, item: &'ast Item) {
+        let Item::Fn(function) = item else { return };
+        if !production(&function.attrs) {
+            return;
+        }
+        // A block item cannot borrow the containing function's local values.
+        let body = Body {
+            path: self.body.path,
+            module: self.body.module.clone(),
+            symbol: format!("{}::{}", self.body.symbol, function.sig.ident),
+            owner: None,
+            origin_only: false,
+            parent_attributes: Vec::new(),
+            attributes: &function.attrs,
+            signature: &function.sig,
+            block: &function.block,
+        };
+        let mut local = Collector::new(&body, self.helpers, self.definitions, self.product);
+        local.default_product &= self.default_product;
+        local.visit_block(&function.block);
+        for mut site in local.output.sites {
+            // Block items have a different parameter namespace. Keep dynamic
+            // parameters unresolved without adding them to the parent's relay.
+            for values in [&mut site.codes, &mut site.subjects] {
+                if values
+                    .iter()
+                    .any(|value| matches!(value, Value::Parameter(_)))
+                {
+                    values.retain(|value| !matches!(value, Value::Parameter(_)));
+                    values.insert(Value::Unknown);
+                }
+            }
+            self.output.sites.push(site);
+        }
+    }
 
     fn visit_block(&mut self, block: &'ast syn::Block) {
-        self.scopes.push(Scope::default());
+        let locals = block
+            .stmts
+            .iter()
+            .filter_map(|statement| {
+                if let syn::Stmt::Item(Item::Fn(function)) = statement
+                    && production(&function.attrs)
+                {
+                    return Some((function.sig.ident.to_string(), unknown()));
+                }
+                None
+            })
+            .collect();
+        self.scopes.push(scope(locals));
         visit::visit_block(self, block);
         self.scopes.pop();
     }
@@ -479,6 +555,30 @@ impl<'ast> Visit<'ast> for Collector<'_, 'ast> {
         });
     }
 
+    fn visit_expr_for_loop(&mut self, expression: &'ast syn::ExprForLoop) {
+        self.with_attrs(&expression.attrs, |this| {
+            this.visit_expr(&expression.expr);
+            this.scopes
+                .push(scope(this.resolver().assignments(&expression.pat, None)));
+            this.visit_block(&expression.body);
+            this.scopes.pop();
+        });
+    }
+
+    fn visit_expr_while(&mut self, expression: &'ast syn::ExprWhile) {
+        self.with_attrs(&expression.attrs, |this| {
+            this.visit_expr(&expression.cond);
+            let bindings = if let Expr::Let(condition) = expression.cond.as_ref() {
+                this.resolver().assignments(&condition.pat, None)
+            } else {
+                Bindings::new()
+            };
+            this.scopes.push(scope(bindings));
+            this.visit_block(&expression.body);
+            this.scopes.pop();
+        });
+    }
+
     fn visit_expr_if(&mut self, branch: &'ast syn::ExprIf) {
         self.with_attrs(&branch.attrs, |this| {
             this.visit_expr(&branch.cond);
@@ -509,15 +609,27 @@ impl<'ast> Visit<'ast> for Collector<'_, 'ast> {
             if let Some(path) = expr_path(&call.func) {
                 let mut segments = path.segments.iter().rev();
                 if let (Some(method), Some(owner)) = (segments.next(), segments.next())
-                    && matches!(method.ident.to_string().as_str(), "new" | "from_cause")
-                    && let Some(category) = (if owner.ident == "Self" {
-                        this.body.owner.as_deref().and_then(Category::owner)
+                    && let Some(category) = (if owner.ident == "WorkerDescription"
+                        && method.ident == "unavailable"
+                    {
+                        Some(Category::WorkerStartup)
+                    } else if matches!(method.ident.to_string().as_str(), "new" | "from_cause") {
+                        if owner.ident == "Self" {
+                            this.body.owner.as_deref().and_then(Category::owner)
+                        } else {
+                            Category::owner(&owner.ident.to_string())
+                        }
                     } else {
-                        Category::owner(&owner.ident.to_string())
+                        None
                     })
                 {
                     this.constructor(category, call.args.first(), call.args.iter().nth(1), call);
-                } else if let Some(target) = this.helpers.resolve(this.body, path) {
+                } else if !path.get_ident().is_some_and(|name| {
+                    this.scopes
+                        .iter()
+                        .any(|scope| scope.bindings.contains_key(&name.to_string()))
+                }) && let Some(target) = this.helpers.resolve(this.body, path)
+                {
                     this.forward(target, &call.args, call);
                 }
             }
@@ -561,18 +673,29 @@ impl<'ast> Visit<'ast> for Collector<'_, 'ast> {
     }
 
     fn visit_macro(&mut self, mac: &'ast syn::Macro) {
-        for category in macro_constructors(mac.tokens.clone()) {
-            self.constructor(category, None, None, mac);
-        }
+        // The macro's internal scope is opaque. Literal arguments can still be
+        // read directly without borrowing bindings from outside the expansion.
+        macro_constructors(mac.tokens.clone(), &mut |category, code, subject| {
+            let codes = code.map_or_else(unknown, |code| Values::from([Value::Text(code)]));
+            let subjects = if category == Category::Generation {
+                Values::new()
+            } else {
+                subject.map_or_else(unknown, |subject| Values::from([Value::Text(subject)]))
+            };
+            self.record(category, codes, subjects, mac);
+        });
     }
 }
 
-/// Macro expansion belongs to the compiler. Report visible constructors
-/// inside token groups without treating arbitrary type mentions as failures.
-fn macro_constructors(tokens: proc_macro2::TokenStream) -> BTreeSet<Category> {
+/// Read visible call arguments inside macro token groups without expanding the
+/// macro. Computed arguments and struct bodies remain separately unresolved.
+fn macro_constructors(
+    tokens: proc_macro2::TokenStream,
+    report: &mut impl FnMut(Category, Option<String>, Option<String>),
+) {
     use proc_macro2::{Delimiter, TokenTree};
+    use syn::parse::Parser;
     let tokens = tokens.into_iter().collect::<Vec<_>>();
-    let mut found = BTreeSet::new();
     for (index, token) in tokens.iter().enumerate() {
         match token {
             TokenTree::Ident(owner) => {
@@ -580,27 +703,41 @@ fn macro_constructors(tokens: proc_macro2::TokenStream) -> BTreeSet<Category> {
                     continue;
                 };
                 let tail = &tokens[index + 1..];
-                let constructor = match tail {
+                match tail {
                     [
                         TokenTree::Punct(first),
                         TokenTree::Punct(second),
                         TokenTree::Ident(method),
+                        TokenTree::Group(arguments),
                         ..,
-                    ] => {
-                        first.as_char() == ':'
-                            && second.as_char() == ':'
-                            && matches!(method.to_string().as_str(), "new" | "from_cause")
+                    ] if first.as_char() == ':'
+                        && second.as_char() == ':'
+                        && matches!(method.to_string().as_str(), "new" | "from_cause")
+                        && arguments.delimiter() == Delimiter::Parenthesis =>
+                    {
+                        let parsed =
+                            syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated
+                                .parse2(arguments.stream())
+                                .ok();
+                        let literal_at = |index: usize| {
+                            let Expr::Lit(expr) = parsed.as_ref()?.iter().nth(index)? else {
+                                return None;
+                            };
+                            let syn::Lit::Str(text) = &expr.lit else {
+                                return None;
+                            };
+                            Some(text.value())
+                        };
+                        report(category, literal_at(0), literal_at(1));
                     }
-                    [TokenTree::Group(group), ..] => group.delimiter() == Delimiter::Brace,
-                    _ => false,
-                };
-                if constructor {
-                    found.insert(category);
+                    [TokenTree::Group(group), ..] if group.delimiter() == Delimiter::Brace => {
+                        report(category, None, None);
+                    }
+                    _ => {}
                 }
             }
-            TokenTree::Group(group) => found.extend(macro_constructors(group.stream())),
+            TokenTree::Group(group) => macro_constructors(group.stream(), report),
             _ => {}
         }
     }
-    found
 }

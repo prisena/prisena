@@ -47,7 +47,7 @@ struct Constant<'ast> {
 #[derive(Default)]
 pub(super) struct Definitions<'ast> {
     constants: BTreeMap<Vec<String>, Option<Constant<'ast>>>,
-    host_codes: BTreeSet<String>,
+    wire_codes: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 impl<'ast> Definitions<'ast> {
@@ -88,11 +88,18 @@ impl<'ast> Definitions<'ast> {
                     self.add_constant(module, None, &item.ident, &item.expr);
                 }
                 Item::Enum(item)
-                    if item.ident == "SelectedHostErrorCode" && production(&item.attrs) =>
+                    if matches!(
+                        item.ident.to_string().as_str(),
+                        "SelectedHostErrorCode" | "StartupAdmissionDiagnosticCode"
+                    ) && production(&item.attrs) =>
                 {
+                    let codes = self.wire_codes.entry(item.ident.to_string()).or_default();
                     for variant in &item.variants {
                         if production(&variant.attrs) {
-                            self.host_codes.insert(variant.ident.to_string());
+                            let name = variant.ident.to_string();
+                            let label =
+                                serde_rename(&variant.attrs).unwrap_or_else(|| camel_case(&name));
+                            codes.insert(name, label);
                         }
                     }
                 }
@@ -123,8 +130,11 @@ impl<'ast> Definitions<'ast> {
         }
     }
 
-    pub(super) fn host_codes(&self) -> impl Iterator<Item = String> + '_ {
-        self.host_codes.iter().map(|variant| host_code(variant))
+    pub(super) fn wire_codes(&self, enum_name: &str) -> impl Iterator<Item = String> + '_ {
+        self.wire_codes
+            .get(enum_name)
+            .into_iter()
+            .flat_map(|values| values.values().cloned())
     }
 
     fn constant(
@@ -138,7 +148,7 @@ impl<'ast> Definitions<'ast> {
     }
 }
 
-fn host_code(variant: &str) -> String {
+fn camel_case(variant: &str) -> String {
     let mut code = variant.to_owned();
     if let Some(first) = code.get_mut(..1) {
         first.make_ascii_lowercase();
@@ -146,11 +156,37 @@ fn host_code(variant: &str) -> String {
     code
 }
 
+fn serde_rename(attributes: &[syn::Attribute]) -> Option<String> {
+    attributes
+        .iter()
+        .filter(|attr| attr.path().is_ident("serde"))
+        .find_map(|attr| {
+            let fields = attr
+                .parse_args_with(
+                    syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
+                )
+                .ok()?;
+            fields.into_iter().find_map(|field| {
+                let syn::Meta::NameValue(field) = field else {
+                    return None;
+                };
+                let Expr::Lit(expr) = field.value else {
+                    return None;
+                };
+                let Lit::Str(text) = expr.lit else {
+                    return None;
+                };
+                field.path.is_ident("rename").then(|| text.value())
+            })
+        })
+}
+
 pub(super) struct Resolver<'a, 'ast> {
     pub definitions: &'a Definitions<'ast>,
     pub module: &'a [String],
     pub owner: Option<&'a str>,
     pub scopes: &'a [Scope],
+    pub masked: Option<&'a Bindings>,
 }
 
 impl Resolver<'_, '_> {
@@ -158,13 +194,35 @@ impl Resolver<'_, '_> {
         self.value(expression, None, 16)
     }
 
+    fn with_pattern<T>(&self, pattern: &Pat, resolve: impl FnOnce(&Resolver<'_, '_>) -> T) -> T {
+        let mut masked = self.masked.cloned().unwrap_or_default();
+        Self::assign(&mut masked, pattern, unknown());
+        resolve(&Resolver {
+            definitions: self.definitions,
+            module: self.module,
+            owner: self.owner,
+            scopes: self.scopes,
+            masked: Some(&masked),
+        })
+    }
+
     pub(super) fn paired(&self, code: &Expr, subject: &Expr) -> Option<Vec<LabelPair>> {
         let code = binding_name(code)?;
+        let (subject, additional_subjects) = match subject {
+            Expr::MethodCall(call) if call.method == "unwrap_or" && call.args.len() == 1 => {
+                (&call.args[0], self.resolve(&call.receiver))
+            }
+            _ => (subject, Values::new()),
+        };
         let subject = binding_name(subject)?;
         let scope = self.scopes.iter().rev().find(|scope| {
             scope.bindings.contains_key(&code) || scope.bindings.contains_key(&subject)
         })?;
-        scope.pairs.get(&(code, subject)).cloned()
+        let mut pairs = scope.pairs.get(&(code, subject))?.clone();
+        for (_, subjects) in &mut pairs {
+            subjects.extend(additional_subjects.iter().cloned());
+        }
+        Some(pairs)
     }
 
     pub(super) fn pair_assignment(
@@ -175,7 +233,7 @@ impl Resolver<'_, '_> {
         let Pat::Tuple(pattern) = pattern else {
             return None;
         };
-        if pattern.elems.len() != 2 {
+        if pattern.elems.len() < 2 {
             return None;
         }
         let binding = |pattern: &Pat| match pattern {
@@ -192,13 +250,13 @@ impl Resolver<'_, '_> {
 
     fn tuples(&self, expression: &Expr, pairs: &mut Vec<LabelPair>) {
         match expression {
-            Expr::Tuple(tuple) if tuple.elems.len() == 2 => {
+            Expr::Tuple(tuple) if tuple.elems.len() >= 2 => {
                 pairs.push((self.resolve(&tuple.elems[0]), self.resolve(&tuple.elems[1])));
             }
             Expr::Match(matched) => {
                 for arm in &matched.arms {
                     if production(&arm.attrs) {
-                        self.tuples(&arm.body, pairs);
+                        self.with_pattern(&arm.pat, |arm_scope| arm_scope.tuples(&arm.body, pairs));
                     }
                 }
             }
@@ -270,6 +328,16 @@ impl Resolver<'_, '_> {
                 }
             }
             Pat::Reference(reference) => Self::assign(result, &reference.pat, unknown()),
+            Pat::Or(or) => {
+                for case in &or.cases {
+                    Self::assign(result, case, unknown());
+                }
+            }
+            Pat::Slice(slice) => {
+                for element in &slice.elems {
+                    Self::assign(result, element, unknown());
+                }
+            }
             _ => {}
         }
     }
@@ -287,10 +355,19 @@ impl Resolver<'_, '_> {
                 .arms
                 .iter()
                 .filter(|arm| production(&arm.attrs))
-                .flat_map(|arm| next(&arm.body))
+                .flat_map(|arm| {
+                    self.with_pattern(&arm.pat, |arm_scope| {
+                        arm_scope.value(&arm.body, member, budget)
+                    })
+                })
                 .collect(),
             Expr::If(expr) => {
-                let mut values = self.tail(&expr.then_branch, member, budget);
+                let mut values = match expr.cond.as_ref() {
+                    Expr::Let(condition) => self.with_pattern(&condition.pat, |scope| {
+                        scope.tail(&expr.then_branch, member, budget)
+                    }),
+                    _ => self.tail(&expr.then_branch, member, budget),
+                };
                 if let Some((_, other)) = &expr.else_branch {
                     values.extend(next(other));
                 }
@@ -305,6 +382,11 @@ impl Resolver<'_, '_> {
                 if call.args.len() == 1 && expr_path(&call.func).is_some_and(wrapper) =>
             {
                 next(&call.args[0])
+            }
+            Expr::MethodCall(call) if call.method == "unwrap_or" && call.args.len() == 1 => {
+                let mut values = next(&call.receiver);
+                values.extend(next(&call.args[0]));
+                values
             }
             Expr::MethodCall(call)
                 if call.args.is_empty()
@@ -335,6 +417,9 @@ impl Resolver<'_, '_> {
     fn path(&self, path: &syn::Path, member: Option<usize>, budget: usize) -> Values {
         if let Some(ident) = path.get_ident() {
             let name = ident.to_string();
+            if self.masked.is_some_and(|masked| masked.contains_key(&name)) {
+                return unknown();
+            }
             if let Some(bound) = self
                 .scopes
                 .iter()
@@ -353,14 +438,14 @@ impl Resolver<'_, '_> {
         }
         let mut last = path.segments.iter().rev();
         if let (Some(variant), Some(owner)) = (last.next(), last.next())
-            && owner.ident == "SelectedHostErrorCode"
-            && self
-                .definitions
-                .host_codes
-                .contains(&variant.ident.to_string())
             && member.is_none()
+            && let Some(wire) = self
+                .definitions
+                .wire_codes
+                .get(&owner.ident.to_string())
+                .and_then(|codes| codes.get(&variant.ident.to_string()))
         {
-            return BTreeSet::from([Value::Text(host_code(&variant.ident.to_string()))]);
+            return Values::from([Value::Text(wire.clone())]);
         }
         let Some(constant) = self.definitions.constant(self.module, self.owner, path) else {
             return unknown();
@@ -370,6 +455,7 @@ impl Resolver<'_, '_> {
             module: &constant.module,
             owner: constant.owner.as_deref(),
             scopes: &[],
+            masked: None,
         };
         resolver.value(constant.expression, member, budget)
     }

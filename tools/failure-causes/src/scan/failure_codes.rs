@@ -58,7 +58,7 @@ struct Typo {
 
 impl Inventory {
     fn discover(sources: &[Source], product: &ProductSelection) -> Self {
-        let (sites, host_codes) = syntax::collect(sources, product);
+        let (sites, declared_codes) = syntax::collect(sources, product);
         let mut codes = BTreeMap::<String, Code>::new();
         let mut unresolved = Vec::new();
         for site in sites {
@@ -103,12 +103,12 @@ impl Inventory {
                 });
             }
         }
-        // The Host bridge exposes every variant in its generated wire enum.
-        // Include definitions even when an indirect constructor cannot be read.
-        for code in host_codes {
-            let entry = codes.entry(code).or_default();
-            entry.crates.insert("prisena-core".into());
-            entry.categories.insert(Category::Host);
+        // Include public wire labels even when a caller supplies them by
+        // forwarding a typed value through a dynamic expression.
+        for declaration in declared_codes {
+            let entry = codes.entry(declaration.code).or_default();
+            entry.crates.insert(declaration.package.into());
+            entry.categories.insert(declaration.category);
             entry.default_product = true;
         }
         let codes = codes

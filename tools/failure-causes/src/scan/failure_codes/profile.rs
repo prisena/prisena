@@ -25,6 +25,38 @@ impl ProductSelection {
         plugin_id(package).is_none_or(|id| self.plugins.iter().any(|plugin| plugin == id))
     }
 
+    pub(super) fn includes_module(&self, module: &[String]) -> bool {
+        if !self.includes(&module[0]) {
+            return false;
+        }
+        // These producers serve jobs after admission of a remote Range Channel.
+        self.remote_sources
+            || !matches!(
+                (
+                    module[0].as_str(),
+                    module.get(1).map(String::as_str),
+                    module.get(2).map(String::as_str)
+                ),
+                ("crates/prisena-core", Some("range_job"), _)
+                    | (
+                        "crates/prisena-format-plugin-host",
+                        Some("range_service"),
+                        _
+                    )
+                    | (
+                        "crates/prisena-format-worker-runtime",
+                        Some("source_range"),
+                        _
+                    )
+                    | (
+                        "crates/prisena-format-worker-runtime",
+                        Some("job"),
+                        Some("range_supply")
+                    )
+                    | ("crates/prisena-plugin-sdk", Some("range_source"), _)
+            )
+    }
+
     pub(super) fn includes_attrs<'a>(
         &self,
         package: &str,
@@ -115,6 +147,9 @@ pub(super) fn plugin_id(package: &str) -> Option<&str> {
 }
 
 pub(super) fn package_name(package: &str) -> String {
+    if package == "src-tauri" {
+        return "prisena".into();
+    }
     match plugin_id(package) {
         Some(id) => format!("prisena-plugin-{id}"),
         None => package

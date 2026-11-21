@@ -175,14 +175,21 @@ fn unresolved_macro_construction_is_reported_separately_from_static_codes() {
         &[],
         r#"
         fn allocate() {
-            guarded!(AdapterFailure::new(code_for_error(), "allocation"));
+            guarded!(AdapterFailure::new(code_for_error(), subject_for_error()));
+            guarded! {
+                query = wait() => return Err(AdapterFailure::new("queryHoldExpired", "query")),
+            }
             guarded!(let error: AdapterFailure = known_value);
             AdapterFailure::new("memoryLimit", "memory");
         }
         "#,
     );
     let output = Inventory::discover(&[input], &product());
-    assert_eq!(output.codes.len(), 1);
+    assert_eq!(output.codes.len(), 2);
+    assert_eq!(
+        entry(&output, "queryHoldExpired").subjects,
+        ["query".into()].into()
+    );
     assert_eq!(output.unresolved.len(), 1);
     assert_eq!(output.unresolved[0].fields, ["code", "subject"]);
     assert!(output.unresolved[0].expression.contains("code_for_error"));
@@ -258,4 +265,171 @@ fn follows_typed_label_producers_and_keeps_generation_diagnostics_out_of_subject
     assert!(generation.default_product);
     assert_eq!(generation.categories, [Category::Generation].into());
     assert!(generation.subjects.is_empty());
+}
+
+#[test]
+fn shadowed_match_and_loop_bindings_do_not_inherit_outer_labels() {
+    let input = source(
+        "crates/prisena-format-worker-runtime",
+        &[],
+        r#"
+        fn scan(input: Option<&str>) {
+            let code = "outerOnly";
+            let (failure, subject) = match input {
+                Some(code) => (code, "matched"),
+                _ => ("knownFallback", "fallback"),
+            };
+            AdapterFailure::new(failure, subject);
+            for code in incoming() {
+                AdapterFailure::new(code, "loop");
+            }
+            while let Some(code) = next() {
+                AdapterFailure::new(code, "while");
+            }
+            AdapterFailure::new(code, "outside");
+        }
+        "#,
+    );
+    let output = Inventory::discover(&[input], &product());
+    assert_eq!(
+        entry(&output, "outerOnly").subjects,
+        ["outside".into()].into()
+    );
+    assert_eq!(entry(&output, "outerOnly").occurrences, 1);
+    assert_eq!(
+        entry(&output, "knownFallback").subjects,
+        ["fallback".into()].into()
+    );
+    assert_eq!(
+        output
+            .unresolved
+            .iter()
+            .filter(|site| site.fields == ["code"])
+            .count(),
+        3
+    );
+}
+
+#[test]
+fn startup_enum_and_native_host_call_sites_use_the_actual_wire_labels() {
+    let contract = source(
+        "crates/prisena-format-plugin-contract",
+        &[],
+        r#"
+        enum StartupAdmissionDiagnosticCode {
+            MissingWorkerArtifact,
+            #[serde(rename = "launchFailed")]
+            WorkerLaunchFailed,
+        }
+        enum SelectedHostErrorCode { ReferenceNotFound }
+        "#,
+    );
+    let shell = source(
+        "src-tauri",
+        &[],
+        r#"
+        fn start() {
+            StartupAdmissionDiagnostic {
+                code: StartupAdmissionDiagnosticCode::WorkerLaunchFailed,
+                subject: "worker".into(),
+            };
+            SelectedHostError::new(SelectedHostErrorCode::ReferenceNotFound, "job");
+        }
+        "#,
+    );
+    let output = Inventory::discover(&[contract, shell], &product());
+    assert_eq!(
+        entry(&output, "launchFailed").subjects,
+        ["worker".into()].into()
+    );
+    assert!(entry(&output, "missingWorkerArtifact").default_product);
+    assert_eq!(
+        entry(&output, "referenceNotFound").subjects,
+        ["job".into()].into()
+    );
+    assert!(
+        entry(&output, "referenceNotFound")
+            .crates
+            .contains("prisena")
+    );
+}
+
+#[test]
+fn scans_local_constructors_without_resolving_shadowed_helper_calls() {
+    let input = source(
+        "crates/prisena-plugin-sdk",
+        &[],
+        r#"
+        fn failure(code: &str, subject: &str) -> AdapterFailure {
+            AdapterFailure::new(code, subject)
+        }
+        fn check(callback: fn(&str, &str)) {
+            fn refused() -> AdapterFailure {
+                AdapterFailure::new("invalidQueryCatalog", "query-catalog")
+            }
+            let failure = callback;
+            failure("unrelatedCallback", "input");
+            refused();
+        }
+        fn another() {
+            fn failure(_: &str, _: &str) {}
+            failure("localNonFailure", "callback");
+        }
+        "#,
+    );
+    let output = Inventory::discover(&[input], &product());
+    assert_eq!(output.codes.len(), 1);
+    assert_eq!(
+        entry(&output, "invalidQueryCatalog").subjects,
+        ["query-catalog".into()].into()
+    );
+}
+
+#[test]
+fn keeps_the_known_query_subject_when_its_guard_override_is_dynamic() {
+    let input = source(
+        "crates/prisena-default-worker",
+        &[],
+        r#"
+        fn failed(error: Failure) -> AdapterFailure {
+            let (code, subject, detail) = match error {
+                Failure::Resources => ("queryMemoryExhausted", "query-memory", None),
+                Failure::Engine => ("queryExecutionFailed", "engine", None),
+            };
+            AdapterFailure::new(code, guard_subject().unwrap_or(subject))
+        }
+        "#,
+    );
+    let output = Inventory::discover(&[input], &product());
+    assert_eq!(
+        entry(&output, "queryMemoryExhausted").subjects,
+        ["query-memory".into()].into()
+    );
+    assert_eq!(
+        entry(&output, "queryExecutionFailed").subjects,
+        ["engine".into()].into()
+    );
+    assert!(
+        output
+            .unresolved
+            .iter()
+            .all(|site| site.fields == ["subject"])
+    );
+}
+
+#[test]
+fn retains_range_job_codes_outside_the_local_default_product() {
+    let range = source(
+        "crates/prisena-format-plugin-host",
+        &["range_service"],
+        r#"fn fail() { OperationFailureV1 { code: "auth".into(), subject: "credential".into() }; }"#,
+    );
+    let selected = source(
+        "crates/prisena-format-plugin-host",
+        &["operation"],
+        r#"fn fail() { OperationFailureV1 { code: "closed".into(), subject: "job".into() }; }"#,
+    );
+    let output = Inventory::discover(&[range, selected], &product());
+    assert!(!entry(&output, "auth").default_product);
+    assert!(entry(&output, "closed").default_product);
 }
