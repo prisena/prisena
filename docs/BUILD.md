@@ -687,12 +687,18 @@ A build configuration is `build-configs/<name>.json` (`prisena-build-selection-v
 `formats: []`, `query`, `generate` (a subset of `plugins` whose manifests
 declare the `generate` capability) and an optional boolean `testControls`
 (default false). `testControls: true` compiles the Worker's
-`query-test-controls` feature, which makes the shared Query executor honor the
-`/* prisena-test:hold */` and `/* prisena-test:fail */` comment directives used
-for cancellation and failure checks; only the `*-development.json` configurations
-set it, and `tests/build-selection.test.ts` asserts the product default never
-does. The shared build tools fall back to `build-configs/default.json`:
-the full `parquet` plugin with Query and Generate. The native development
+`query-test-controls` feature. Leading `/* prisena-test:hold */` and
+`/* prisena-test:fail */` comments exercise cancellation and failure.
+`/* prisena-test:panic */` triggers a controlled panic, while
+`/* prisena-test:note */` and `/* prisena-test:note-burst */` submit
+Development Notes and let Query continue. The Developer Detail policy below
+governs Note and panic text.
+[Native smoke procedure](LOCAL_ACCEPTANCE.md#workbench-failure-details-and-worker-log)
+
+The `*-development.json` configurations can opt into `testControls`.
+`tests/build-selection.test.ts` checks that the product default disables it.
+The shared build tools fall back to `build-configs/default.json`, which
+selects the full `parquet` plugin with Query and Generate. The native development
 launcher (`bun run dev`, `npm run dev` or `./run-dev.sh`) instead selects
 `build-configs/all-formats-development.json` when `PRISENA_BUILD_CONFIG` is
 unset. The generator lists every declared plugin in Open order and enables
@@ -739,7 +745,7 @@ Connections to [check or browse a SIMPLE HDFS Mount](HDFS_CONNECTIONS.md#check-a
 | --- | --- |
 | `default.json` | `parquet` with Query and Generate: the shipping product |
 | `all-formats-development.json` | Generated native development default. It includes all declarations and their Query and Generate capabilities in Open order. |
-| `parquet-development.json` | The default selection plus `testControls` |
+| `parquet-development.json` | Parquet product capabilities with `testControls` and `developerDetail` |
 | `loopback-development.json` | Parquet, Query, Generate, test controls, the loopback File command and SIMPLE HDFS Checks, browsing and single-file Parquet reading |
 | `parquet-preview-no-query-development.json` | `parquet` without Query or Generate, plus `testControls` (Query compiled out, so the controls are too) |
 | `csv-development.json` | `parquet` and the `csv` document plugin, Query, Parquet Generate and `testControls` |

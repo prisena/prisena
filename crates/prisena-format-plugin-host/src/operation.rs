@@ -66,6 +66,8 @@ use tonic::{
 };
 use tower::service_fn;
 
+use crate::worker_log::WorkerLog;
+
 mod job_channel;
 
 pub use job_channel::HostChannelJob;
@@ -466,6 +468,7 @@ struct ConnectionInner {
         Arc<prisena_worker_diagnostics::Endpoint>,
         Arc<crate::streaming_diagnostics::Binding>,
     )>,
+    development_log: std::sync::OnceLock<Arc<WorkerLog>>,
     /// The connection's Job channel (ADR-0168), once opened.
     job_channel: Mutex<Option<Arc<JobChannel>>>,
     /// Counts what the channel delivered: each pushed snapshot and its end.
@@ -880,6 +883,7 @@ impl WorkerConnection {
             descriptors: Mutex::new(None),
             prepared_rights: Arc::new(AtomicUsize::new(0)),
             diagnostics: std::sync::OnceLock::new(),
+            development_log: std::sync::OnceLock::new(),
             developer_detail,
             job_channel: Mutex::new(None),
             job_changes: Arc::new(tokio::sync::watch::Sender::new(0)),
@@ -1360,6 +1364,7 @@ impl WorkerConnection {
                 job_id: Some(job_id.clone()),
             },
             job_id,
+            log_job: answer.log_job,
             view,
             released: AtomicBool::new(false),
         })
@@ -1653,6 +1658,12 @@ impl WorkerConnection {
         let _ = self.inner.diagnostics.set((endpoint, binding));
     }
 
+    pub(crate) fn attach_development_log(&self, log: &Arc<WorkerLog>) {
+        if self.inner.developer_detail {
+            let _ = self.inner.development_log.set(Arc::clone(log));
+        }
+    }
+
     pub fn apply_worker_job_settings(
         &self,
         revision: u64,
@@ -1760,6 +1771,27 @@ impl WorkerConnection {
         session_id: String,
         private_request: Vec<u8>,
     ) -> Result<Vec<u8>, RetainedProjectionError> {
+        self.project_retained_inner(operation_key, session_id, private_request, false)
+    }
+
+    /// The owning Host has already verified the retained Session and its
+    /// native local source grant for this projection.
+    pub fn project_retained_on_local_session(
+        &self,
+        operation_key: &str,
+        session_id: String,
+        private_request: Vec<u8>,
+    ) -> Result<Vec<u8>, RetainedProjectionError> {
+        self.project_retained_inner(operation_key, session_id, private_request, true)
+    }
+
+    fn project_retained_inner(
+        &self,
+        operation_key: &str,
+        session_id: String,
+        private_request: Vec<u8>,
+        local_session: bool,
+    ) -> Result<Vec<u8>, RetainedProjectionError> {
         let declaration = self
             .inner
             .declarations
@@ -1786,6 +1818,12 @@ impl WorkerConnection {
         );
         let transfer_timeout = self.transfer_timeout()?;
         let deadline = Instant::now() + transfer_timeout;
+        if local_session
+            && declaration.class == OperationClassV1::RetainedProjection
+            && let Some(log) = self.inner.development_log.get()
+        {
+            log.admit_local_projection(&transfer_id, operation_key, &session_id);
+        }
         let mut stream = self.projection_rpc(transfer_timeout, |mut client, timeout| {
             let mut request = tonic::Request::new(ProjectRetainedRequest {
                 context: Some(self.inner.call_context.clone()),
@@ -3022,6 +3060,7 @@ mod tests {
                 descriptors: Mutex::new(None),
                 prepared_rights: Arc::new(AtomicUsize::new(0)),
                 diagnostics: std::sync::OnceLock::new(),
+                development_log: std::sync::OnceLock::new(),
                 developer_detail: false,
                 job_channel: Mutex::new(None),
                 job_changes: Arc::new(tokio::sync::watch::Sender::new(0)),

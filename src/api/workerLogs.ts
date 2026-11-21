@@ -27,6 +27,10 @@ export async function readWorkerLog(request: WorkerLogReadRequest, transport: Fo
       let last = after;
       for (const row of page.records) {
         const sequence = BigInt(row.sequence);
+        if (row.kind === "developmentNote"
+          && (!row.developerDetail?.unclassified || !row.operation || page.epochReference === undefined)) {
+          throw new WireValidationError("Worker log", "development note lacks scope or detail");
+        }
         if (sequence <= last || sequence > next
           || (row.developerDetail && !developerDetailWithinBounds(row.developerDetail))) {
           throw new WireValidationError("Worker log", "invalid record order or detail bound");

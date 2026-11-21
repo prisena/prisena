@@ -2596,8 +2596,9 @@ can explicitly inherit its caller's blocking stderr. Enabled diagnostics additio
 distinct from mandatory scratch FD 203. Worker Log startup evidence uses the
 optional `--worker-log-fd 204`. FD 204 is the nonblocking write end of an
 anonymous pipe. A dedicated sender confirms confinement with a fixed
-`ready` record, then publishes failure and panic metadata in bounded
-512-byte frames. Producer queue capacity is 32 records. The Host stops the
+`ready` record, then publishes failure, panic and eligible development
+records in bounded 512-byte frames. The development record versions
+participate in Build Identity. Producer queue capacity is 32 records. The Host stops the
 log reader on malformed frames, oversize records or more than 500 frames in
 its one-second receive window. Loss affects log coverage. FD 202 remains
 the separate data-free performance lane.
@@ -3498,12 +3499,25 @@ snapshot interface at this stage.
 
 Failure records preserve operation, stable code and subject, and the
 observed Failure Origin. The native panic hook also reports a location and
-the callback's scope when available. The log carries neither the original
-panic payload nor an error chain. Worker-local Job and Session references are
-observations under the Host's launch attempt. A projection record names the
-Session and operation. Its exact invocation is not identified by the pipe.
-The Worker reports observed sender loss when another frame can be sent and can
-lose queued records at process exit.
+the callback's scope when available. With the four [ADR-0295 conditions](decisions/0295-admit-unclassified-local-development-diagnostics.md)
+met, it borrows string panic text while preserving the original payload and
+its Drop order. The Worker Log labels the text as Unclassified Detail.
+The SDK's `development_note!` macro writes a Development Note inside the
+current Job or retained projection. The macro and its arguments have no
+runtime cost when the Worker lacks `developer-detail`. Producers pass
+a borrowed string literal or text in already funded storage.
+
+Panic text and Notes escape controls, reserve space for the callback
+identity and mark truncation at a UTF-8 boundary within one atomic
+512-byte frame. A note or panic detail reaches the Host's attempt log
+through a verified local or source-free Submit and its acknowledged Job,
+or a verified local Session and projection transfer. Up to 32 early
+observations from verified Submit grants share the 512-record attempt
+limit while the Window records ownership of the acknowledged Job.
+Window ownership is checked again when
+reading or exporting. The optional sender is nonwaiting. The log reports
+observable losses and unavailable coverage, including when its own rate
+or retention bound is reached. Process exit can drop the sender's tail.
 
 The harness CLI's inherited stderr goes straight to the caller's destination.
 The Worker Log and the performance lane use their own bounded records. The
@@ -3519,6 +3533,9 @@ Loss or Host cleanup without a prior observed exit leaves the additional
 explanation unavailable. A Job or projection row is visible only to its
 owning Window on the matching Worker Epoch. The Workbench keeps up to 512
 failed Job correlations and 256 KiB of approved details through settlement.
+In a local development selection it also keeps up to 512 correlations for
+eligible Jobs so a successful Job's Development Note can be read after
+settlement.
 `export_worker_log` takes one authorized attempt through the native save
 panel and writes at most 1 MiB. Log files are written on explicit export.
 
@@ -4304,8 +4321,16 @@ sample of up to eight rows and eight columns. Sample values are Arrow
 display text or JSON null. Each sample cell has a 96-byte UTF-8 bound.
 On failure, the report keeps the admitted code, subject, origin, optional
 diagnostic and allowed Developer Detail. It includes up to 32 scoped
-Worker Log records and their loss and coverage facts. Without `--json`
-the CLI prints a text summary.
+Worker Log records and their loss and coverage facts. A callback panic's
+row can carry Unclassified Detail. The log labels eligible Development
+Notes by record kind. Without `--json` the CLI prints a text summary and
+labels the development content in the failure's log.
+In development, the optional `developmentLog` contains up to 32 observed
+Notes from the invocation's Window, including completed steps before a
+failure. The CLI snapshots the optional log before releasing its owner or
+shutting down the Worker. Its coverage facts describe what was observed
+by that point, and a queued tail can still be lost. The text and timeline
+reports print those Notes with their label on the CLI's stderr.
 
 Each attempted Open, page, rows or Query step can add `wallMicros`, measured
 by the CLI from the step's selection through its result or refusal. Open

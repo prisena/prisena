@@ -1288,6 +1288,8 @@ struct JobRecord {
     owner_released: bool,
     /// The Job channel that submitted the Job.
     channel: u64,
+    /// The authenticated Submit's sequence on that channel, for Worker Log admission.
+    submit_sequence: u64,
     /// That channel still reports the Job, so the Job is not reaped before
     /// the channel has sent its settled snapshot.
     channel_open: bool,
@@ -1519,6 +1521,7 @@ pub(crate) struct JobRuntime {
 
 struct ExecutionLaunch {
     job: AdapterJob,
+    submit_sequence: u64,
     range: Option<RangeClient>,
     cancellation: CancellationToken,
     publication: Option<Arc<GenerationPublicationControl>>,
@@ -1736,7 +1739,7 @@ impl JobRuntime {
         request: SubmitJobRequest,
     ) -> Result<String, Status> {
         let descriptors = self.claim_submission_descriptors(&request)?;
-        self.submit_claimed_on_channel(channel, request, descriptors)
+        self.submit_claimed_on_channel(channel, 0, request, descriptors)
     }
 
     pub(crate) fn claim_submission_descriptors(
@@ -1797,6 +1800,7 @@ impl JobRuntime {
     pub(crate) fn submit_claimed_on_channel(
         self: &Arc<Self>,
         channel: u64,
+        submit_sequence: u64,
         request: SubmitJobRequest,
         mut descriptors: SubmissionDescriptors,
     ) -> Result<String, Status> {
@@ -1807,7 +1811,14 @@ impl JobRuntime {
             if state.shutting_down {
                 return Err(Status::unavailable("Worker is shutting down"));
             }
-            self.admit_locked(&mut state, &request, &mut descriptors, channel, received_at)?
+            self.admit_locked(
+                &mut state,
+                &request,
+                &mut descriptors,
+                channel,
+                submit_sequence,
+                received_at,
+            )?
         };
         self.spawn_launches(launches);
         self.state_changed.notify_waiters();
@@ -1915,6 +1926,7 @@ impl JobRuntime {
         request: &SubmitJobRequest,
         descriptors: &mut SubmissionDescriptors,
         channel: u64,
+        submit_sequence: u64,
         received_at: Instant,
     ) -> Result<(String, Vec<ExecutionLaunch>), Status> {
         let owner = request
@@ -2337,6 +2349,7 @@ impl JobRuntime {
                 terminal_reserved: true,
                 owner_released: false,
                 channel,
+                submit_sequence,
                 channel_open: true,
                 range_channel: None,
                 range_supply_attempted: false,
@@ -3182,6 +3195,11 @@ impl JobRuntime {
         let log_scope = crate::failure_reporter::enter_callback(
             prisena_worker_diagnostics::failure_log::FailureScope::Projection(&session_id),
             &operation_key,
+            request
+                .transfer_id
+                .as_deref()
+                .filter(|_| self.permit_unclassified_detail.load(Ordering::Acquire) && local_source)
+                .map(prisena_worker_diagnostics::failure_log::CallbackPermit::Projection),
         );
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.adapter.project_retained(RetainedProjectionRequest {
@@ -3810,15 +3828,16 @@ impl JobRuntime {
             ))
         });
         let range = launch.range.clone();
+        let developer_authority = self.permit_unclassified_detail.load(Ordering::Acquire)
+            && launch.job.credential.is_none()
+            && local_diagnostic_authority(launch.job.source.as_ref(), launch.publication.is_some());
+        let log_permit = (developer_authority && launch.submit_sequence != 0).then_some(
+            prisena_worker_diagnostics::failure_log::CallbackPermit::Job(launch.submit_sequence),
+        );
         let context = JobExecutionContext {
             range: launch.range.take(),
-            unclassified_detail_allowed: self.permit_unclassified_detail.load(Ordering::Acquire)
-                && launch.job.local_execution.is_none()
-                && launch.job.credential.is_none()
-                && local_diagnostic_authority(
-                    launch.job.source.as_ref(),
-                    launch.publication.is_some(),
-                ),
+            unclassified_detail_allowed: developer_authority
+                && launch.job.local_execution.is_none(),
             cancellation: launch.cancellation.clone(),
             progress: Arc::new(move |progress| {
                 if let Some(runtime) = weak.upgrade() {
@@ -3871,6 +3890,7 @@ impl JobRuntime {
                 let _log_context = crate::failure_reporter::enter_callback(
                     prisena_worker_diagnostics::failure_log::FailureScope::Job(&launch.job.job_id),
                     &launch.job.operation_key,
+                    log_permit,
                 );
                 let started = Instant::now();
                 let scope = context.diagnostic_scope(
@@ -5661,6 +5681,7 @@ fn take_execution_locked(
         .saturating_sub(job.parameter_bytes);
     job.parameter_bytes = 0;
     Ok(ExecutionLaunch {
+        submit_sequence: job.submit_sequence,
         job: AdapterJob {
             job_id: job.id.clone(),
             operation_key: job.declaration.operation_key.clone(),
@@ -9201,6 +9222,7 @@ mod tests {
             terminal_reserved: true,
             owner_released: false,
             channel: TEST_CHANNEL,
+            submit_sequence: 0,
             channel_open: true,
             range_channel: None,
             range_supply_attempted: false,

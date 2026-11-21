@@ -16,6 +16,7 @@ pub mod performance_baseline;
 mod query;
 pub mod range_channel;
 pub mod worker_diagnostics;
+pub mod worker_log;
 
 pub use failure::*;
 pub use generation::*;

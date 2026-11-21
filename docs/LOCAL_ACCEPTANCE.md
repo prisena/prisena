@@ -339,7 +339,17 @@ PRISENA_BUILD_CONFIG=build-configs/parquet-development.json bun run dev
    record. **Copy failure details** and the explicitly exported log retain
    the classification. The default product selection with its paired
    Worker omits unclassified developer detail for the same Query.
-   Quit the app and remove the disposable files.
+6. In `parquet-development`, run
+   `/* prisena-test:note */ SELECT COUNT(*) FROM data`. It returns 6,000.
+   Open the latest Worker Log from **Format Workers** and check the
+   **Development Note** with that Query's Job. Run
+   `/* prisena-test:panic */ SELECT COUNT(*) FROM data` and open its log
+   from the failed Run. Check that the **Worker panic** row shows the actual
+   origin and labelled **Unclassified developer detail**. Export the same
+   attempt and check its Job and Epoch and both development records.
+7. Run `/* prisena-test:note-burst */ SELECT COUNT(*) FROM data` and check
+   that it succeeds when the log reports a coverage gap. Quit the app and
+   remove the disposable files.
 
 The [diagnosability plan](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#a5-the-workbench)
 records the scoped A5 run and the separate Browser Mock presentation check.
