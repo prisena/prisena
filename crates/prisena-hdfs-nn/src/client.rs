@@ -326,9 +326,9 @@ impl NameNodeClient {
                 .await
                 .and_then(|response| decode(response.body(), operation));
             #[cfg(feature = "kerberos")]
-            if let Some(layer) = &mut connection.sasl {
+            if let Some(tickets) = &self.tickets {
                 operation.checkpoint_request()?;
-                crate::sasl::checkpoint(layer)?;
+                crate::sasl::ticket_time(tickets)?;
             }
             let result = result?;
             operation.checkpoint_request()?;

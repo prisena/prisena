@@ -40,9 +40,8 @@ pub(crate) async fn open(
     let client = Principal::new(1, client.components(), client.realm());
     let service = Principal::new(2, service.components(), service.realm());
     operation.write_all(stream, PREAMBLE).await?;
-    send(operation, stream, NEGOTIATE, None, None).await?;
-    let frame = read_frame(operation, stream, MAX_HANDSHAKE_FRAME).await?;
-    let offer = parse_response(frame, 0, &[], SASL_CALL_ID)?;
+    send(operation, stream, tickets, NEGOTIATE, None, None).await?;
+    let offer = receive_control(operation, stream, tickets).await?;
     let negotiation = Message(offer.body());
     if negotiation.need_uint(2)? == SUCCESS {
         // A SIMPLE peer accepts the SASL preamble and returns SUCCESS without a GSS exchange.
@@ -55,15 +54,22 @@ pub(crate) async fn open(
             other => other,
         })?;
     let (exchange, initial) = tickets
-        .start_name_node_gss(&client, &service, wall_clock()?)
+        .start_name_node_gss(&client, &service, ticket_time(tickets)?)
         .map_err(|error| match error {
             ProviderFailure::Clock => Failure::CredentialExpired,
             _ => Failure::Protocol,
         })?;
-    send(operation, stream, INITIATE, Some(&initial), Some(&selected)).await?;
+    send(
+        operation,
+        stream,
+        tickets,
+        INITIATE,
+        Some(&initial),
+        Some(&selected),
+    )
+    .await?;
 
-    let frame = read_frame(operation, stream, MAX_HANDSHAKE_FRAME).await?;
-    let reply = parse_response(frame, 0, &[], SASL_CALL_ID)?;
+    let reply = receive_control(operation, stream, tickets).await?;
     let ap_rep = token(reply.body(), CHALLENGE)?;
     let context = exchange
         .accept(ap_rep, wall_clock()?)
@@ -71,10 +77,9 @@ pub(crate) async fn open(
             ProviderFailure::Clock => Failure::CredentialExpired,
             _ => Failure::Protocol,
         })?;
-    send(operation, stream, RESPONSE, Some(&[]), None).await?;
+    send(operation, stream, tickets, RESPONSE, Some(&[]), None).await?;
 
-    let frame = read_frame(operation, stream, MAX_HANDSHAKE_FRAME).await?;
-    let offer = parse_response(frame, 0, &[], SASL_CALL_ID)?;
+    let offer = receive_control(operation, stream, tickets).await?;
     let (selection, reply) = select_layer(
         context,
         token(offer.body(), CHALLENGE)?,
@@ -82,13 +87,22 @@ pub(crate) async fn open(
         wall_clock()?,
     )
     .map_err(sasl_failure)?;
-    send(operation, stream, RESPONSE, Some(&reply), None).await?;
+    send(operation, stream, tickets, RESPONSE, Some(&reply), None).await?;
 
-    let frame = read_frame(operation, stream, MAX_HANDSHAKE_FRAME).await?;
-    let success = parse_response(frame, 0, &[], SASL_CALL_ID)?;
+    let success = receive_control(operation, stream, tickets).await?;
     selection
         .confirm(success.body(), wall_clock()?)
         .map_err(sasl_failure)
+}
+
+async fn receive_control(
+    operation: &mut Operation,
+    stream: &TcpStream,
+    tickets: &Tickets,
+) -> Result<Response> {
+    let frame = read_frame(operation, stream, MAX_HANDSHAKE_FRAME).await?;
+    ticket_time(tickets)?;
+    parse_response(frame, 0, &[], SASL_CALL_ID)
 }
 
 pub(crate) async fn write_rpc(
@@ -104,8 +118,9 @@ pub(crate) async fn write_rpc(
     for chunk in plaintext.chunks(limits.send_plaintext) {
         operation.checkpoint_request()?;
         let wrapped = layer.wrap(chunk, wall_clock()?).map_err(sasl_failure)?;
+        let frame = sasl_packet(WRAP, Some(&wrapped), None)?;
         checkpoint(layer)?;
-        send(operation, stream, WRAP, Some(&wrapped), None).await?;
+        operation.write_all(stream, &frame).await?;
     }
     Ok(())
 }
@@ -163,17 +178,24 @@ fn append_reply_fragment(plaintext: &mut Vec<u8>, fragment: &[u8]) -> Result<boo
     Ok(size == length + 4)
 }
 
-pub(crate) fn checkpoint(layer: &mut SaslLayer) -> Result<()> {
+fn checkpoint(layer: &mut SaslLayer) -> Result<()> {
     layer.checkpoint(wall_clock()?).map_err(sasl_failure)
 }
 
 async fn send(
     operation: &mut Operation,
     stream: &TcpStream,
+    tickets: &Tickets,
     state: u64,
     token: Option<&[u8]>,
     auth: Option<&[u8]>,
 ) -> Result<()> {
+    let frame = sasl_packet(state, token, auth)?;
+    ticket_time(tickets)?;
+    operation.write_all(stream, &frame).await
+}
+
+fn sasl_packet(state: u64, token: Option<&[u8]>, auth: Option<&[u8]>) -> Result<Vec<u8>> {
     let mut message = Builder::new();
     message.uint(2, state)?;
     if let Some(token) = token {
@@ -187,7 +209,7 @@ async fn send(
     proto::append_delimited(&mut body, &message.finish())?;
     let mut frame = Vec::new();
     append_frame(&mut frame, &body)?;
-    operation.write_all(stream, &frame).await
+    Ok(frame)
 }
 
 fn token(message: &[u8], expected_state: u64) -> Result<&[u8]> {
@@ -202,7 +224,7 @@ fn token(message: &[u8], expected_state: u64) -> Result<&[u8]> {
 
 pub(crate) fn ticket_deadline(tickets: &Tickets) -> Result<Instant> {
     let monotonic_now = Instant::now();
-    let now = wall_clock()?;
+    let now = ticket_time(tickets)?;
     let seconds = u64::try_from(tickets.expires_at() - now.seconds())
         .map_err(|_| Failure::CredentialExpired)?;
     let remaining = Duration::from_secs(seconds)
@@ -212,6 +234,14 @@ pub(crate) fn ticket_deadline(tickets: &Tickets) -> Result<Instant> {
     monotonic_now
         .checked_add(remaining)
         .ok_or(Failure::Protocol)
+}
+
+pub(crate) fn ticket_time(tickets: &Tickets) -> Result<CheckedTime> {
+    let now = wall_clock()?;
+    if now.seconds() >= tickets.expires_at() {
+        return Err(Failure::CredentialExpired);
+    }
+    Ok(now)
 }
 
 fn wall_clock() -> Result<CheckedTime> {

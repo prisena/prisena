@@ -8,7 +8,7 @@ mod layer;
 mod rpc;
 pub use crate::NameNodeProtection;
 pub use layer::{LayerSelection, RecordLimits, SaslFailure, SaslLayer, select_layer};
-pub(crate) use rpc::{checkpoint, open, read_rpc, ticket_deadline, write_rpc};
+pub(crate) use rpc::{open, read_rpc, ticket_deadline, ticket_time, write_rpc};
 
 /// Select an offered GSSAPI identity only when it agrees with the explicit
 /// service components. The returned protobuf contains no credential bytes.
