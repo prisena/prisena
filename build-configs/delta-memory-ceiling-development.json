@@ -1,0 +1,10 @@
+{
+  "schemaVersion": "prisena-build-selection-v2",
+  "plugins": ["parquet", "delta"],
+  "formats": [],
+  "query": true,
+  "generate": ["parquet"],
+  "testControls": true,
+  "developerDetail": true,
+  "deltaMemoryCeiling": true
+}

@@ -158,9 +158,10 @@ impl FormatPluginRuntime {
             inner: Arc::new(RuntimeInner {
                 #[cfg(test)]
                 test_worker: None,
-                supervisor: Some(FormatCapabilitySupervisor::with_developer_detail(
+                supervisor: Some(FormatCapabilitySupervisor::with_development_policy(
                     description,
                     developer_detail_enabled(),
+                    env!("PRISENA_DELTA_MEMORY_CEILING") == "1",
                 )),
             }),
         }

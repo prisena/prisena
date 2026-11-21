@@ -21,6 +21,7 @@ mod description;
 mod descriptor_lane;
 mod diagnostic;
 mod file_read_lease;
+mod memory_ceiling;
 mod operation;
 mod range_service;
 pub use range_service::{HostRangeService, RangeServiceEnd, range_job_failure};

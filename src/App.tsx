@@ -91,6 +91,7 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
           entryReference: worker.entry.entryReference,
           epochReference: worker.entry.epochReference ?? null,
           status: worker.entry.status,
+          lastMemoryLimit: worker.entry.lastMemoryLimit,
         })),
       });
     };

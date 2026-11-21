@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 
 use prisena_format_plugin_contract::{
@@ -26,6 +26,9 @@ use crate::WorkerConnection;
 use crate::description::{DescribedPlugin, DescriptionOutcome, PluginEntry, WorkerDescription};
 use crate::diagnostic::diagnostic;
 use crate::recognition::RecognitionCatalog;
+use prisena_format_plugin_contract::worker_memory::{WorkerMemoryLimitV1, WorkerMemoryReadingV1};
+
+use crate::memory_ceiling::MemoryCeiling;
 use crate::supervision::{StartFailure, StartedWorker, WorkerLaunchOptions, start_worker};
 use crate::worker_log::{
     WorkerExit, WorkerLog, WorkerLogEvent, WorkerLogSelection, WorkerLogSnapshot,
@@ -33,6 +36,7 @@ use crate::worker_log::{
 
 const MAX_PENDING_START_REQUESTS: usize = 4_096;
 const PROCESS_LOSS_MONITOR_MILLIS: u64 = 20;
+const MEMORY_REPORT_INTERVAL: Duration = Duration::from_secs(1);
 const STREAM_RANDOM_BYTES: usize = 16;
 
 type DirectoryListener = Arc<dyn Fn(CapabilityDirectoryInvalidationV1) + Send + Sync + 'static>;
@@ -188,6 +192,8 @@ struct EntryState {
     attempt: u64,
     log: Option<Arc<WorkerLog>>,
     previous_log: Option<Arc<WorkerLog>>,
+    memory_reading: Option<WorkerMemoryReadingV1>,
+    last_memory_limit: Option<WorkerMemoryLimitV1>,
 }
 
 impl EntryState {
@@ -209,6 +215,8 @@ impl EntryState {
             attempt: 0,
             log: None,
             previous_log: None,
+            memory_reading: None,
+            last_memory_limit: None,
         };
         match entry {
             PluginEntry::Described(plugin) => {
@@ -249,12 +257,17 @@ impl EntryState {
         self.state_revision = self.state_revision.saturating_add(1);
     }
 
+    fn memory(&self) -> Option<&MemoryCeiling> {
+        self.log.as_ref().and_then(|log| log.memory())
+    }
+
     fn begin_attempt(&mut self) {
         self.attempt = self.attempt.saturating_add(1);
         self.previous_log = self
             .log
             .replace(Arc::new(WorkerLog::new(self.attempt)))
             .filter(|log| !log.expired());
+        self.memory_reading = None;
         self.status = WorkerAvailabilityStatusV1::Starting;
         self.recovery = WorkerRecoveryStateV1::None;
         self.epoch_reference = None;
@@ -279,12 +292,22 @@ impl FormatCapabilitySupervisor {
     /// The installed application's explicit selection controls native detail
     /// admission. The policy never comes from a renderer or a Worker binary.
     pub fn with_developer_detail(description: WorkerDescription, developer_detail: bool) -> Self {
+        Self::with_development_policy(description, developer_detail, false)
+    }
+
+    /// The paired development selection may opt the Delta epoch into its
+    /// measured memory ceiling. Callers and other plugins keep their policy.
+    pub fn with_development_policy(
+        description: WorkerDescription,
+        developer_detail: bool,
+        delta_memory_ceiling: bool,
+    ) -> Self {
         Self::with_launch_options(
             description,
             WorkerLaunchOptions {
                 developer_detail,
-                #[cfg(feature = "harness-inherit-stderr")]
-                caller_stderr: None,
+                delta_memory_ceiling,
+                ..WorkerLaunchOptions::default()
             },
         )
     }
@@ -301,6 +324,7 @@ impl FormatCapabilitySupervisor {
             WorkerLaunchOptions {
                 developer_detail,
                 caller_stderr: Some(caller_stderr),
+                ..WorkerLaunchOptions::default()
             },
         ))
     }
@@ -1155,7 +1179,7 @@ fn complete_launch(
     };
     let mut stale = None;
     let mut failure_log = None;
-    let mut monitor = false;
+    let mut monitor = None;
     let event = {
         let mut state = lock(&inner.state);
         let current = !state.stopping
@@ -1169,6 +1193,7 @@ fn complete_launch(
             let entry = &mut state.entries[index];
             match result {
                 Ok(started) => {
+                    entry.memory_reading = entry.memory().map(MemoryCeiling::reading);
                     entry.epoch_reference = Some(format!(
                         "{}:{}",
                         entry.entry_reference,
@@ -1186,14 +1211,29 @@ fn complete_launch(
                     entry.recovery = WorkerRecoveryStateV1::None;
                     entry.diagnostics.clear();
                     entry.state_revision = entry.state_revision.saturating_add(1);
-                    monitor = true;
+                    monitor = Some(Duration::from_millis(
+                        inner
+                            .launch
+                            .memory_policy(&entry.plugin_id)
+                            .map_or(PROCESS_LOSS_MONITOR_MILLIS, |policy| {
+                                policy.sampling_interval_millis()
+                            }),
+                    ));
                 }
                 Err(failure) => {
+                    entry.memory_reading = entry.memory().map(MemoryCeiling::reading);
+                    let (code, subject) = match entry.memory().and_then(MemoryCeiling::cause) {
+                        Some(source) => (
+                            StartupAdmissionDiagnosticCode::WorkerMemoryLimit,
+                            source.subject(),
+                        ),
+                        None => (failure.code, failure.subject.as_str()),
+                    };
                     if let Some(log) = &entry.log {
-                        log.record(WorkerLogEvent::StartFailed(failure.code));
+                        log.record(WorkerLogEvent::StartFailed(code));
                         log.end();
                     }
-                    entry.fail(failure.code, &failure.subject);
+                    entry.fail(code, subject);
                     append_observed_exit(entry);
                     failure_log = Some(failure.message);
                 }
@@ -1211,56 +1251,86 @@ fn complete_launch(
         inner.changed.notify_all();
         emit(inner, event);
     }
-    if monitor {
-        spawn_monitor(Arc::clone(inner), index, attempt);
+    if let Some(interval) = monitor {
+        spawn_monitor(Arc::clone(inner), index, attempt, interval);
     }
 }
 
 /// Fence the epoch as soon as the process or a lane is lost; cleanup then
 /// makes the entry retryable.
-fn spawn_monitor(inner: Arc<SupervisorInner>, index: usize, attempt: u64) {
+fn spawn_monitor(inner: Arc<SupervisorInner>, index: usize, attempt: u64, interval: Duration) {
     std::thread::spawn(move || {
+        let mut next_memory_report = Instant::now();
         loop {
-            std::thread::sleep(Duration::from_millis(PROCESS_LOSS_MONITOR_MILLIS));
-            let failure = {
-                let mut state = lock(&inner.state);
-                if state.stopping
-                    || state.entries.get(index).is_none_or(|entry| {
-                        entry.attempt != attempt
-                            || entry.status != WorkerAvailabilityStatusV1::Ready
-                    })
-                {
-                    return;
+            std::thread::sleep(interval);
+            let mut state = lock(&inner.state);
+            if state.stopping
+                || state.entries.get(index).is_none_or(|entry| {
+                    entry.attempt != attempt || entry.status != WorkerAvailabilityStatusV1::Ready
+                })
+            {
+                return;
+            }
+            let entry = &mut state.entries[index];
+            if entry
+                .started
+                .as_mut()
+                .is_some_and(StartedWorker::monitor_live)
+            {
+                // The sampler is private to the Host. Publish changing peaks
+                // at a coarse rate through the existing directory revision.
+                let event =
+                    if entry.memory_reading.is_some() && Instant::now() >= next_memory_report {
+                        next_memory_report = Instant::now() + MEMORY_REPORT_INTERVAL;
+                        let reading = entry.memory().map(MemoryCeiling::reading);
+                        if reading != entry.memory_reading {
+                            entry.memory_reading = reading;
+                            Some(commit(&mut state))
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
+                drop(state);
+                if let Some(event) = event {
+                    emit(&inner, event);
                 }
-                let live = state.entries[index]
-                    .started
-                    .as_mut()
-                    .is_some_and(StartedWorker::is_live);
-                if live {
-                    None
-                } else {
-                    let entry = &mut state.entries[index];
-                    let started = entry.started.take();
-                    if let Some(log) = &entry.log {
-                        log.record(WorkerLogEvent::ConnectionLost);
-                    }
-                    entry.status = WorkerAvailabilityStatusV1::Failed;
-                    entry.recovery = WorkerRecoveryStateV1::CleanupPending;
-                    entry.epoch_reference = None;
-                    entry.diagnostics = vec![diagnostic(
-                        StartupAdmissionDiagnosticCode::WorkerProtocolFailure,
-                        entry.plugin_id.clone(),
-                    )];
-                    append_observed_exit(entry);
-                    entry.state_revision = entry.state_revision.saturating_add(1);
-                    let plugin = entry.plugin_id.clone();
-                    state.active_tasks = state.active_tasks.saturating_add(1);
-                    Some((started, plugin, commit(&mut state)))
-                }
-            };
-            let Some((started, plugin, event)) = failure else {
                 continue;
+            }
+            let started = entry.started.take();
+            if let Some(log) = &entry.log {
+                log.record(WorkerLogEvent::ConnectionLost);
+            }
+            entry.memory_reading = entry.memory().map(MemoryCeiling::reading);
+            let lost_epoch = entry.epoch_reference.take();
+            let (code, subject) = match entry.memory().and_then(MemoryCeiling::cause) {
+                Some(source) => {
+                    if let Some(epoch_reference) = lost_epoch {
+                        entry.last_memory_limit = Some(WorkerMemoryLimitV1 {
+                            epoch_reference,
+                            source,
+                        });
+                    }
+                    (
+                        StartupAdmissionDiagnosticCode::WorkerMemoryLimit,
+                        source.subject().into(),
+                    )
+                }
+                None => (
+                    StartupAdmissionDiagnosticCode::WorkerProtocolFailure,
+                    entry.plugin_id.clone(),
+                ),
             };
+            entry.status = WorkerAvailabilityStatusV1::Failed;
+            entry.recovery = WorkerRecoveryStateV1::CleanupPending;
+            entry.diagnostics = vec![diagnostic(code, subject)];
+            append_observed_exit(entry);
+            entry.state_revision = entry.state_revision.saturating_add(1);
+            let plugin = entry.plugin_id.clone();
+            state.active_tasks = state.active_tasks.saturating_add(1);
+            let event = commit(&mut state);
+            drop(state);
             eprintln!("prisena format worker: plugin {plugin} lost its process or a lane");
             inner.changed.notify_all();
             emit(&inner, event);
@@ -1293,6 +1363,7 @@ fn spawn_cleanup(
             } else {
                 let entry = &mut state.entries[index];
                 append_observed_exit(entry);
+                entry.memory_reading = entry.memory().map(MemoryCeiling::reading);
                 entry.recovery = WorkerRecoveryStateV1::Retryable;
                 entry.state_revision = entry.state_revision.saturating_add(1);
                 Some(commit(&mut state))
@@ -1320,6 +1391,8 @@ fn project_directory(state: &SupervisorState) -> FormatCapabilityDirectoryV1 {
                 state_revision: entry.state_revision.to_string(),
                 status: entry.status,
                 recovery: entry.recovery,
+                memory_ceiling: entry.memory_reading,
+                last_memory_limit: entry.last_memory_limit.clone(),
                 epoch_reference: entry.epoch_reference.clone(),
                 expected_function_ids: entry.expected_function_ids.clone(),
                 verified_worker_group_id: plugin.map(|plugin| plugin.provider_id.clone()),
@@ -1398,6 +1471,7 @@ fn recovery_for(code: StartupAdmissionDiagnosticCode) -> WorkerRecoveryStateV1 {
         StartupAdmissionDiagnosticCode::WorkerLaunchFailed
         | StartupAdmissionDiagnosticCode::WorkerHelloTimeout
         | StartupAdmissionDiagnosticCode::WorkerExited
+        | StartupAdmissionDiagnosticCode::WorkerMemoryLimit
         | StartupAdmissionDiagnosticCode::WorkerShutdownFailure => WorkerRecoveryStateV1::Retryable,
         _ => WorkerRecoveryStateV1::RepairRequired,
     }
@@ -1956,6 +2030,7 @@ mod tests {
             private_payload_schema_sha256: None,
             launch_nonce: "0".repeat(64),
             process_epoch: "epoch-0".into(),
+            memory_ceiling: None,
         };
         let payload = serde_json::to_vec(&hello).unwrap();
         let mut frame = (payload.len() as u32).to_be_bytes().to_vec();

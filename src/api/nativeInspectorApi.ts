@@ -289,7 +289,7 @@ function evidenceStop(why: FormatEvidenceInterruption) {
     kind: "interrupted",
     reason: why.kind === "invalid" ? "chunkInvalid"
       // The Host maps a lost Worker to its epoch failure.
-      : why.code === "workerEpochFailed" ? "workerStopped" : "chunkUnavailable",
+      : (why.code === "workerEpochFailed" || why.code === "workerMemoryLimit") ? "workerStopped" : "chunkUnavailable",
   } as const;
 }
 

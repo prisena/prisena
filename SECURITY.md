@@ -1140,6 +1140,16 @@ sandbox for hostile files or hostile SQL.
   to the Workbench; the Host's receipt cache is bounded separately by count,
   accounted bytes and age. Retained Sessions, unclaimed results, decoded Runs,
   caches, rendered views and allocator behavior still contribute memory.
+- The explicit Delta development trial under
+  [ADR-0296](docs/decisions/0296-pilot-a-development-worker-memory-ceiling.md)
+  caps outstanding Rust allocator requests in that Worker at 64 MiB.
+  The Host observes its physical footprint every requested 2 ms and
+  requests termination above 96 MiB. Native allocation outside Rust,
+  scheduling, sampling gaps and growth before reap can exceed the trigger.
+  The fixed refusal record uses one unlinked inode and contains only the
+  epoch's Rust allocation marker and peak count. The Worker receives no
+  additional file or network authority. Existing prepayment and sandbox
+  rules apply to the trial.
 - Diagnostic omission enforces the 64 KiB control-message ceiling on each Job
   channel snapshot. A successful result's snapshot fits because its envelope
   is held to a 60 KiB budget that leaves a reserve for the rest of the

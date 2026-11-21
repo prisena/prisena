@@ -51,6 +51,22 @@ fn main() {
         "cargo:rustc-env=PRISENA_DEVELOPER_DETAIL={}",
         u8::from(developer_detail)
     );
+    let delta_memory_ceiling = selection
+        .get("deltaMemoryCeiling")
+        .and_then(serde_json::Value::as_bool)
+        == Some(true);
+    assert!(
+        !delta_memory_ceiling
+            || !remote_sources
+                && selection["plugins"]
+                    .as_array()
+                    .is_some_and(|plugins| plugins.iter().any(|plugin| plugin == "delta")),
+        "deltaMemoryCeiling requires a local selection with the Delta plugin"
+    );
+    println!(
+        "cargo:rustc-env=PRISENA_DELTA_MEMORY_CEILING={}",
+        u8::from(delta_memory_ceiling)
+    );
     // `bun run app:build` bundles the application with the Tauri CLI; the one
     // Worker binary is a sidecar declared only by `tauri.bundle.conf.json`, so
     // ordinary Cargo builds never require a staged sidecar (see docs/BUILD.md).

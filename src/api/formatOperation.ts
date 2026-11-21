@@ -1171,9 +1171,10 @@ export async function claimFormatJobSegmentedResult<T, E>(
     refusal = error;
   }
   const confirmed = acknowledged?.disposition === "claimed" || acknowledged?.disposition === "alreadyApplied";
-  const workerLost = refusal !== null
-    ? hostRefusalCode(refusal) === "workerEpochFailed"
-    : acknowledged?.disposition === "unavailable" && why?.kind === "refused" && why.code === "workerEpochFailed";
+  const refusalCode = refusal !== null
+    ? hostRefusalCode(refusal)
+    : acknowledged?.disposition === "unavailable" && why?.kind === "refused" ? why.code : null;
+  const workerLost = refusalCode === "workerEpochFailed" || refusalCode === "workerMemoryLimit";
   observePluginPerformance(performanceContext, "ack", ackStartedAt,
     { jobId, calls: ackCalls, ...(confirmed ? {} : { outcome: "failed" as const }) });
   if (!confirmed && !workerLost) {

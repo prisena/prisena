@@ -1,3 +1,4 @@
+use prisena_worker_diagnostics::worker_memory::WorkerMemoryRecord;
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fs::File;
@@ -26,6 +27,7 @@ use prisena_format_plugin_contract::OperationAuthorityKindV1;
 
 const MIN_INHERITED_FD: i32 = 3;
 const WORKER_LOG_FD: i32 = 204;
+const WORKER_MEMORY_FD: i32 = 205;
 
 /// The one plugin a Worker process serves, selected by `--plugin <id>` among
 /// the plugins compiled into the binary (ADR-0155).
@@ -114,7 +116,12 @@ pub fn run_native_worker_process(
     if let Some(pipe) = &log {
         inherited.push(pipe.as_raw_fd());
     }
+    inherited.extend(descriptors.worker_memory);
     reject_unexpected_inherited_fds(&inherited)?;
+    let memory_record = descriptors
+        .worker_memory
+        .map(map_worker_memory)
+        .transpose()?;
     // From here the process reaches nothing but its descriptors, its own
     // scratch directory and the system's base services (ADR-0167).
     let scratch = validate_scratch_directory(&descriptors.scratch_path, &scratch_descriptor)
@@ -161,6 +168,7 @@ pub fn run_native_worker_process(
         write_json_frame(&mut startup, &hello)?;
         return Err(NativeWorkerProcessError::new("startupMismatch", "request"));
     }
+    install_worker_memory(&request, memory_record)?;
     let runtime = GrpcWorkerRuntime::with_adapter(
         operation_control,
         operation_data,
@@ -259,6 +267,7 @@ struct Descriptors {
     diagnostics: Option<i32>,
     diagnostic_generation: u64,
     worker_log: Option<i32>,
+    worker_memory: Option<i32>,
 }
 
 fn parse_descriptors(
@@ -291,8 +300,8 @@ fn parse_descriptors(
     {
         return Err(NativeWorkerProcessError::new("invalidArguments", "shape"));
     }
-    let descriptor = |index: usize| {
-        text[index]
+    let descriptor = |value: &str| {
+        value
             .parse::<i32>()
             .ok()
             .filter(|value| (MIN_INHERITED_FD..descriptor_limit).contains(value))
@@ -306,7 +315,7 @@ fn parse_descriptors(
             generation,
             tail @ ..,
         ] => (
-            Some(descriptor(15)?),
+            Some(descriptor(text[15])?),
             generation.parse().map_err(|_| {
                 NativeWorkerProcessError::new("invalidArguments", "diagnostic-generation")
             })?,
@@ -314,11 +323,15 @@ fn parse_descriptors(
         ),
         tail => (None, 0, tail),
     };
+    let (tail, worker_memory) = match tail {
+        [tail @ .., "--worker-memory-fd", fd] if descriptor(fd)? == WORKER_MEMORY_FD => {
+            (tail, Some(WORKER_MEMORY_FD))
+        }
+        tail => (tail, None),
+    };
     let worker_log = match tail {
         [] => None,
-        ["--worker-log-fd", _] if descriptor(text.len() - 1)? == WORKER_LOG_FD => {
-            Some(WORKER_LOG_FD)
-        }
+        ["--worker-log-fd", fd] if descriptor(fd)? == WORKER_LOG_FD => Some(WORKER_LOG_FD),
         _ => {
             return Err(NativeWorkerProcessError::new(
                 "invalidArguments",
@@ -327,15 +340,16 @@ fn parse_descriptors(
         }
     };
     let parsed = Descriptors {
-        startup: descriptor(1)?,
-        operation_control: descriptor(3)?,
-        operation_data: descriptor(5)?,
-        descriptor_lane: descriptor(7)?,
-        scratch: descriptor(11)?,
+        startup: descriptor(text[1])?,
+        operation_control: descriptor(text[3])?,
+        operation_data: descriptor(text[5])?,
+        descriptor_lane: descriptor(text[7])?,
+        scratch: descriptor(text[11])?,
         scratch_path: PathBuf::from(&arguments[13]),
         diagnostics,
         diagnostic_generation,
         worker_log,
+        worker_memory,
         connection_epoch: text[9]
             .parse::<u64>()
             .ok()
@@ -355,6 +369,7 @@ fn parse_descriptors(
     if let Some(fd) = parsed.worker_log {
         unique.push(fd);
     }
+    unique.extend(parsed.worker_memory);
     let expected = unique.len();
     if unique.into_iter().collect::<BTreeSet<_>>().len() != expected {
         return Err(NativeWorkerProcessError::new(
@@ -363,6 +378,40 @@ fn parse_descriptors(
         ));
     }
     Ok(parsed)
+}
+
+fn map_worker_memory(fd: i32) -> Result<WorkerMemoryRecord, NativeWorkerProcessError> {
+    set_close_on_exec(fd)?;
+    let file = unsafe { File::from_raw_fd(fd) };
+    // This is the distinct descriptor inherited for this launch. Both
+    // paired executables access the unlinked file only through this mapping.
+    unsafe { WorkerMemoryRecord::map(&file) }.map_err(|error| {
+        let subject = match error.kind() {
+            io::ErrorKind::InvalidData => "worker-memory-format",
+            io::ErrorKind::PermissionDenied => "worker-memory-permission",
+            _ => "worker-memory-map",
+        };
+        NativeWorkerProcessError::new("invalidDescriptor", subject)
+    })
+}
+
+fn install_worker_memory(
+    request: &WorkerStartupRequestV2,
+    record: Option<WorkerMemoryRecord>,
+) -> Result<(), NativeWorkerProcessError> {
+    let mismatch = || NativeWorkerProcessError::new("startupMismatch", "worker-memory");
+    match (request.memory_ceiling, record) {
+        (None, None) => Ok(()),
+        #[cfg(feature = "worker-memory-ceiling")]
+        (Some(_), Some(record)) if request.plugin_id == "delta" => {
+            if prisena_worker_diagnostics::worker_memory::allocator::arm(record) {
+                Ok(())
+            } else {
+                Err(mismatch())
+            }
+        }
+        _ => Err(mismatch()),
+    }
 }
 
 fn prepare_log_writer(fd: i32) -> Option<File> {
@@ -430,9 +479,10 @@ fn hello_for_request(
 ) -> WorkerStartupHelloV2 {
     // Keep mismatch Hellos readable by an earlier Host so it can report
     // both build identities.
-    let private_payload_schema_sha256 = (request.build_id == BUILD_ID
-        && request.protocol_version == WORKER_PROTOCOL_VERSION)
-        .then(|| config.private_payload_schema_sha256.clone());
+    let paired =
+        request.build_id == BUILD_ID && request.protocol_version == WORKER_PROTOCOL_VERSION;
+    let private_payload_schema_sha256 =
+        paired.then(|| config.private_payload_schema_sha256.clone());
     WorkerStartupHelloV2 {
         build_id: BUILD_ID.into(),
         protocol_version: WORKER_PROTOCOL_VERSION.into(),
@@ -442,6 +492,7 @@ fn hello_for_request(
         private_payload_schema_sha256,
         launch_nonce: request.launch_nonce.clone(),
         process_epoch: request.process_epoch.clone(),
+        memory_ceiling: if paired { request.memory_ceiling } else { None },
     }
 }
 
@@ -683,6 +734,7 @@ mod tests {
             plugin_id: config.plugin_id.clone(),
             launch_nonce: "e".repeat(64),
             process_epoch: "epoch-1".into(),
+            memory_ceiling: None,
         }
     }
 
@@ -790,6 +842,7 @@ mod tests {
                 diagnostics: None,
                 diagnostic_generation: 0,
                 worker_log: None,
+                worker_memory: None,
             }
         );
     }
@@ -829,6 +882,13 @@ mod tests {
         assert_eq!(both.diagnostics, Some(202));
         assert_eq!(both.diagnostic_generation, 5);
         assert_eq!(both.worker_log, Some(204));
+        let memory = ["--worker-memory-fd", "205"];
+        let all =
+            parse(&[performance.as_slice(), log.as_slice(), memory.as_slice()].concat()).unwrap();
+        assert_eq!(all.diagnostics, Some(202));
+        assert_eq!(all.worker_log, Some(204));
+        assert_eq!(all.worker_memory, Some(205));
+        assert!(parse(&["--worker-memory-fd", "204"]).is_err());
         for invalid in [
             vec!["--worker-log-fd"],
             vec!["--worker-log-fd", "203"],

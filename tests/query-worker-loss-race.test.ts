@@ -41,7 +41,19 @@ const LOST_DIRECTORY: InspectorWorkspaceAction = {
   workers: [{ entryReference: WORKER.entryReference, epochReference: null, status: "failed" }],
 };
 
-async function workerLoss(order: "jobFirst" | "directoryFirst") {
+async function workerLoss(order: "jobFirst" | "directoryFirst", memoryEpoch?: string) {
+  const directory = memoryEpoch === undefined ? LOST_DIRECTORY : {
+    ...LOST_DIRECTORY,
+    workers: [{
+      entryReference: WORKER.entryReference,
+      epochReference: null,
+      status: "failed",
+      lastMemoryLimit: { epochReference: memoryEpoch, source: "rustRequests" } as const,
+    }],
+  };
+  const loss = memoryEpoch === WORKER.epochReference
+    ? new FormatJobFailure(JOB, "failed", "workerMemoryLimit", "rust-requests", undefined, false, false, { worker: WORKER })
+    : new FormatJobFailure(JOB, "failed", "workerEpochFailed", "worker-epoch", DIAGNOSTIC);
   const workspaceRef = { current: inspectorWorkspaceReducer(createInspectorWorkspaceState(), {
     type: "session/opened", placement: "current", session: {
       overview: { ...mockOverview, sessionId: SESSION, worker: WORKER },
@@ -66,10 +78,10 @@ async function workerLoss(order: "jobFirst" | "directoryFirst") {
     const execution = executeSessionQuery(workspaceRef, dispatch, SESSION, SESSION,
       "/* prisena-test:hold */ SELECT 1", createCompleteFormatFrontendsForTest());
     expect(runTabOf(workspaceRef.current, JOB)?.execution.state).toBe("running");
-    if (order === "directoryFirst") dispatch(LOST_DIRECTORY);
-    rejectJob(new FormatJobFailure(JOB, "failed", "workerEpochFailed", "worker-epoch", DIAGNOSTIC));
+    if (order === "directoryFirst") dispatch(directory);
+    rejectJob(loss);
     expect(await execution).toBe("failed");
-    if (order === "jobFirst") dispatch(LOST_DIRECTORY);
+    if (order === "jobFirst") dispatch(directory);
     return workspaceRef.current;
   } finally {
     run.mockRestore();
@@ -101,6 +113,19 @@ test("directory-first Worker loss keeps its canonical terminal snapshot and igno
   expect(runTabOf(state, JOB)?.execution.failure).toMatchObject({ ...WORKER_LOST_FAILURE, jobId: JOB, worker: WORKER });
   expect(state.sessions[SESSION]?.currentRun).toMatchObject({ runId: JOB, state: "failed" });
   expect(state.runningSessionIds).toEqual([]);
+});
+
+test("memory retirement keeps the exact failure and Worker Log binding in either event order", async () => {
+  for (const order of ["jobFirst", "directoryFirst"] as const) {
+    const state = await workerLoss(order, WORKER.epochReference);
+    expect(state.sessions[SESSION]?.presentation.state).toBe("lost");
+    expect(runTabOf(state, JOB)?.execution).toMatchObject({
+      state: "failed",
+      failure: { code: "workerMemoryLimit", subject: "rust-requests", jobId: JOB, worker: WORKER },
+    });
+  }
+  const stale = await workerLoss("directoryFirst", "older-epoch");
+  expect(runTabOf(stale, JOB)?.execution.failure?.code).toBe("workerLost");
 });
 
 test("epoch failure classification preserves omitted-detail metadata and does not parse other failures", () => {

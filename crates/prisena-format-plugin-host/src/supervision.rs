@@ -13,6 +13,7 @@
 use std::collections::BTreeSet;
 use std::ffi::CString;
 use std::fmt;
+use std::fs::File;
 use std::io::{self, PipeWriter, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
@@ -27,10 +28,11 @@ use prisena_format_plugin_contract::{
     BUILD_ID, MAX_STARTUP_FRAME_BYTES, STARTUP_HELLO_TIMEOUT_MILLIS,
     STARTUP_SHUTDOWN_TIMEOUT_MILLIS, StartupAdmissionDiagnosticCode, WORKER_PROTOCOL_VERSION,
     WorkerStartupHelloV2, WorkerStartupRequestV2, WorkerStartupShutdownV1, WorkerStartupStoppedV1,
-    managed_operation_protocol_policy_v1,
+    managed_operation_protocol_policy_v1, worker_memory::WorkerMemoryCeilingV1,
 };
 
 use crate::description::{BuildMismatch, DescribedPlugin};
+use crate::memory_ceiling::MemoryCeiling;
 use crate::scratch_directory::ScratchDirectory;
 #[cfg(test)]
 use crate::worker_log::WorkerLogEvent;
@@ -47,6 +49,7 @@ const CHILD_DESCRIPTOR_LANE_FD: libc::c_int = 201;
 const CHILD_DIAGNOSTIC_FD: libc::c_int = 202;
 const CHILD_SCRATCH_FD: libc::c_int = 203;
 const CHILD_WORKER_LOG_FD: libc::c_int = 204;
+const CHILD_WORKER_MEMORY_FD: libc::c_int = 205;
 
 /// Why one start attempt failed: a bounded diagnostic for the capability
 /// directory and a human-readable line for the Host's log.
@@ -79,6 +82,7 @@ pub(crate) struct StartedWorker {
     process_epoch: String,
     connection: Arc<WorkerConnection>,
     diagnostic_binding: Option<Arc<crate::streaming_diagnostics::Binding>>,
+    memory_ceiling: Option<Arc<MemoryCeiling>>,
 }
 
 impl StartedWorker {
@@ -101,10 +105,30 @@ impl StartedWorker {
             && self.connection.is_live()
     }
 
+    /// Poll only while the supervisor owns this attempt's ProcessHandle.
+    pub(crate) fn monitor_live(&mut self) -> bool {
+        if self.memory_ceiling.is_none() {
+            return self.is_live();
+        }
+        if !self.is_live() {
+            return false;
+        }
+        if let (Some(memory), Some(pid)) = (&self.memory_ceiling, self.process.pid)
+            && memory.sample_exceeds_trigger(pid)
+        {
+            memory.request_watchdog_stop(|| self.process.signal_group());
+        }
+        self.connection.is_live()
+    }
+
     /// Drain the operation lanes, then send the correlated Shutdown frame and
     /// reap the process within the fixed deadlines. Any failure kills the
     /// process group instead.
     pub(crate) fn shutdown(mut self) -> Result<(), ()> {
+        if self.connection.memory_limit_source().is_some() {
+            self.abort();
+            return Err(());
+        }
         let lanes_clean = self
             .connection
             .shutdown_timeout()
@@ -185,8 +209,16 @@ impl Drop for StartedWorker {
 #[derive(Default)]
 pub(crate) struct WorkerLaunchOptions {
     pub(crate) developer_detail: bool,
+    pub(crate) delta_memory_ceiling: bool,
     #[cfg(feature = "harness-inherit-stderr")]
     pub(crate) caller_stderr: Option<OwnedFd>,
+}
+
+impl WorkerLaunchOptions {
+    pub(crate) fn memory_policy(&self, plugin_id: &str) -> Option<WorkerMemoryCeilingV1> {
+        (self.delta_memory_ceiling && plugin_id == "delta")
+            .then_some(WorkerMemoryCeilingV1::DeltaDevelopment)
+    }
 }
 
 #[cfg(feature = "harness-inherit-stderr")]
@@ -234,9 +266,20 @@ pub(crate) fn start_worker(
         plugin_id: plugin.plugin_id.clone(),
         launch_nonce: launch_nonce.clone(),
         process_epoch: process_epoch.clone(),
+        memory_ceiling: options.memory_policy(&plugin.plugin_id),
     };
     let scratch =
         ScratchDirectory::create().map_err(|error| launch_io("scratch creation", error))?;
+    let (memory_ceiling, child_memory) = match request.memory_ceiling {
+        Some(policy) => {
+            let (memory, file) = MemoryCeiling::create(policy, &scratch)
+                .map_err(|error| launch_io("Worker memory record", error))?;
+            let memory = Arc::new(memory);
+            log.attach_memory(&memory);
+            (Some(memory), Some(file))
+        }
+        None => (None, None),
+    };
     let (control, child_control) =
         UnixStream::pair().map_err(|error| launch_io("startup socket pair", error))?;
     let (operation_control, child_operation_control) =
@@ -275,6 +318,7 @@ pub(crate) fn start_worker(
                 .filter(|_| diagnostic_endpoint.is_some())
                 .map(|(_, child)| (child, diagnostic_generation)),
             log: child_log.as_ref(),
+            memory: child_memory.as_ref(),
             #[cfg(feature = "harness-inherit-stderr")]
             caller_stderr: options.caller_stderr.as_ref(),
         },
@@ -295,6 +339,7 @@ pub(crate) fn start_worker(
         child_operation_data,
         child_descriptor_lane,
         child_log,
+        child_memory,
     ));
     let mut control = control;
     if let Err(failure) = exchange_hello(&mut control, &request, plugin, deadline) {
@@ -357,6 +402,9 @@ pub(crate) fn start_worker(
     drop(diagnostic_pair);
     connection.attach_descriptor_lane(descriptor_lane);
     connection.attach_development_log(log);
+    if let Some(memory) = &memory_ceiling {
+        connection.attach_memory(memory);
+    }
     let diagnostic_binding = diagnostic_endpoint.and_then(|endpoint| {
         let binding = crate::streaming_diagnostics::register(
             &endpoint,
@@ -375,6 +423,7 @@ pub(crate) fn start_worker(
         process_epoch,
         connection: Arc::new(connection),
         diagnostic_binding,
+        memory_ceiling,
     })
 }
 
@@ -433,6 +482,7 @@ pub(crate) fn check_hello(
         || hello.provider_id != plugin.provider_id
         || hello.launch_nonce != request.launch_nonce
         || hello.process_epoch != request.process_epoch
+        || hello.memory_ceiling != request.memory_ceiling
     {
         return Err(mismatch(
             &plugin.plugin_id,
@@ -525,17 +575,32 @@ impl ProcessHandle {
         }
     }
 
+    fn signal_group(&mut self) -> bool {
+        let requested = self
+            .process_group
+            .is_some_and(|group| (unsafe { libc::kill(-group, libc::SIGKILL) }) == 0);
+        self.host_kill_requested |= self.pid.is_some() && requested;
+        requested
+    }
+
     fn kill_group_and_reap(&mut self) {
-        if self.pid.is_some() {
+        if let Some(pid) = self.pid {
+            if let Some(memory) = self.log.as_ref().and_then(|log| log.memory())
+                && memory.cause().is_some()
+            {
+                memory.sample_exceeds_trigger(pid);
+            }
             // Prefer an exit already observable before the cleanup signal.
             let _ = self.try_wait();
         }
-        if let Some(process_group) = self.process_group {
-            let requested = unsafe { libc::kill(-process_group, libc::SIGKILL) } == 0;
-            self.host_kill_requested |= self.pid.is_some() && requested;
-        }
+        self.signal_group();
         if let Some(pid) = self.pid {
             let mut status = 0;
+            if let Some(memory) = self.log.as_ref().and_then(|log| log.memory())
+                && memory.cause().is_some()
+            {
+                memory.sample_exceeds_trigger(pid);
+            }
             loop {
                 let result = unsafe { libc::waitpid(pid, &mut status, 0) };
                 if result == pid {
@@ -655,6 +720,7 @@ impl Drop for SpawnAttributes {
 struct OptionalDescriptors<'a> {
     diagnostics: Option<(&'a UnixDatagram, u64)>,
     log: Option<&'a PipeWriter>,
+    memory: Option<&'a File>,
     #[cfg(feature = "harness-inherit-stderr")]
     caller_stderr: Option<&'a OwnedFd>,
 }
@@ -691,6 +757,10 @@ fn spawn_worker(
     let log_source = optional
         .log
         .and_then(|pipe| duplicate_spawn_source(pipe.as_raw_fd()).ok());
+    let memory_source = optional
+        .memory
+        .map(|file| duplicate_spawn_source(file.as_raw_fd()))
+        .transpose()?;
     let executable = CString::new(path.as_os_str().as_bytes())
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "worker path contains NUL"))?;
     let mut arguments = [
@@ -725,6 +795,12 @@ fn spawn_worker(
         arguments.extend([
             CString::new("--worker-log-fd"),
             CString::new(CHILD_WORKER_LOG_FD.to_string()),
+        ]);
+    }
+    if memory_source.is_some() {
+        arguments.extend([
+            CString::new("--worker-memory-fd"),
+            CString::new(CHILD_WORKER_MEMORY_FD.to_string()),
         ]);
     }
     let arguments = arguments
@@ -765,6 +841,9 @@ fn spawn_worker(
         (sources[4].as_raw_fd(), CHILD_SCRATCH_FD),
     ] {
         actions.inherit(socket, target)?;
+    }
+    if let Some(source) = &memory_source {
+        actions.inherit(source.as_raw_fd(), CHILD_WORKER_MEMORY_FD)?;
     }
     for (source, target, fallback) in [
         (
@@ -840,7 +919,7 @@ fn spawn_worker(
 }
 
 fn duplicate_spawn_source(fd: libc::c_int) -> io::Result<OwnedFd> {
-    let fd = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, CHILD_WORKER_LOG_FD + 1) };
+    let fd = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, CHILD_WORKER_MEMORY_FD + 1) };
     if fd < 0 {
         Err(io::Error::last_os_error())
     } else {
@@ -1092,6 +1171,7 @@ mod tests {
             plugin_id: plugin.plugin_id.clone(),
             launch_nonce: "e".repeat(64),
             process_epoch: "epoch-7".into(),
+            memory_ceiling: None,
         }
     }
 
@@ -1105,6 +1185,7 @@ mod tests {
             private_payload_schema_sha256: Some(plugin.private_payload_schema_sha256.clone()),
             launch_nonce: request.launch_nonce.clone(),
             process_epoch: request.process_epoch.clone(),
+            memory_ceiling: None,
         }
     }
 

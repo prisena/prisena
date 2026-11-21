@@ -1588,7 +1588,7 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "invalidDescriptor",
-      "occurrences": 7,
+      "occurrences": 8,
       "subjects": [
         "close-on-exec",
         "family",
@@ -1596,7 +1596,10 @@ export const FAILURE_CODE_INVENTORY = {
         "socket",
         "socket-type",
         "table-limit",
-        "unexpected-inherited"
+        "unexpected-inherited",
+        "worker-memory-format",
+        "worker-memory-map",
+        "worker-memory-permission"
       ],
       "crates": [
         "prisena-format-worker-runtime"
@@ -3390,7 +3393,7 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "queryInjectedFailure",
-      "occurrences": 1,
+      "occurrences": 2,
       "subjects": [
         "query"
       ],
@@ -4505,9 +4508,10 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "startupMismatch",
-      "occurrences": 2,
+      "occurrences": 3,
       "subjects": [
-        "request"
+        "request",
+        "worker-memory"
       ],
       "crates": [
         "prisena-format-worker-runtime"
@@ -5232,6 +5236,20 @@ export const FAILURE_CODE_INVENTORY = {
       "defaultProduct": true
     },
     {
+      "code": "workerMemoryLimit",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-core",
+        "prisena-format-plugin-contract"
+      ],
+      "categories": [
+        "host",
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
       "code": "workerProtocolFailure",
       "occurrences": 4,
       "subjects": [],
@@ -5335,6 +5353,16 @@ export const FAILURE_CODE_INVENTORY = {
       "defaultProduct": true,
       "fields": [
         "code",
+        "subject"
+      ],
+      "expression": "Self :: new (code , subject)"
+    },
+    {
+      "file": "crates/prisena-core/src/host.rs",
+      "symbol": "host::<SelectedHostError as From < WorkerConnectionError >>::from",
+      "category": "host",
+      "defaultProduct": true,
+      "fields": [
         "subject"
       ],
       "expression": "Self :: new (code , subject)"
@@ -6650,6 +6678,7 @@ export const DEFAULT_PRODUCT_FAILURE_CODES = [
   "workerHelloTimeout",
   "workerIdentityMismatch",
   "workerLaunchFailed",
+  "workerMemoryLimit",
   "workerProtocolFailure",
   "workerRetentionLimit",
   "workerSessionLimit",

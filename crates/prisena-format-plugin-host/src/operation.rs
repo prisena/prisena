@@ -1,3 +1,6 @@
+use prisena_format_plugin_contract::worker_memory::WorkerMemoryLimitSource;
+
+use crate::memory_ceiling::MemoryCeiling;
 use crate::{FileReadLease, FileReadLeaseErrorKind};
 use sha2::{Digest, Sha256};
 use std::{
@@ -389,6 +392,7 @@ pub enum WorkerConnectionError {
     RequestTooLarge,
     ProtocolFailure,
     WorkerLost,
+    WorkerMemoryLimit(WorkerMemoryLimitSource),
 }
 
 /// A retained projection can fail in its domain without losing its transport.
@@ -469,6 +473,7 @@ struct ConnectionInner {
         Arc<crate::streaming_diagnostics::Binding>,
     )>,
     development_log: std::sync::OnceLock<Arc<WorkerLog>>,
+    memory_ceiling: std::sync::OnceLock<Arc<MemoryCeiling>>,
     /// The connection's Job channel (ADR-0168), once opened.
     job_channel: Mutex<Option<Arc<JobChannel>>>,
     /// Counts what the channel delivered: each pushed snapshot and its end.
@@ -640,7 +645,33 @@ impl WorkerConnection {
     }
 
     pub fn is_live(&self) -> bool {
-        self.inner.live.load(Ordering::Acquire) && !self.inner.closing.load(Ordering::Acquire)
+        self.inner.live.load(Ordering::Acquire)
+            && !self.inner.closing.load(Ordering::Acquire)
+            && self.memory_limit_source().is_none()
+    }
+
+    pub fn memory_limit_source(&self) -> Option<WorkerMemoryLimitSource> {
+        self.inner
+            .memory_ceiling
+            .get()
+            .and_then(|memory| memory.cause())
+    }
+
+    fn lost_error(&self) -> WorkerConnectionError {
+        self.memory_limit_source().map_or(
+            WorkerConnectionError::WorkerLost,
+            WorkerConnectionError::WorkerMemoryLimit,
+        )
+    }
+
+    fn check_memory_limit(&self) -> Result<(), WorkerConnectionError> {
+        self.memory_limit_source().map_or(Ok(()), |source| {
+            Err(WorkerConnectionError::WorkerMemoryLimit(source))
+        })
+    }
+
+    pub(crate) fn attach_memory(&self, memory: &Arc<MemoryCeiling>) {
+        let _ = self.inner.memory_ceiling.set(Arc::clone(memory));
     }
 
     fn control_timeout(&self) -> Result<Duration, WorkerConnectionError> {
@@ -884,6 +915,7 @@ impl WorkerConnection {
             prepared_rights: Arc::new(AtomicUsize::new(0)),
             diagnostics: std::sync::OnceLock::new(),
             development_log: std::sync::OnceLock::new(),
+            memory_ceiling: std::sync::OnceLock::new(),
             developer_detail,
             job_channel: Mutex::new(None),
             job_changes: Arc::new(tokio::sync::watch::Sender::new(0)),
@@ -909,7 +941,7 @@ impl WorkerConnection {
         admission_deadline: Instant,
     ) -> Result<(), WorkerConnectionError> {
         if !self.is_live() {
-            return Err(WorkerConnectionError::WorkerLost);
+            return Err(self.lost_error());
         }
         let descriptors = self
             .inner
@@ -947,7 +979,7 @@ impl WorkerConnection {
         socket: &StdUnixStream,
     ) -> Result<(), WorkerConnectionError> {
         if !self.is_live() {
-            return Err(WorkerConnectionError::WorkerLost);
+            return Err(self.lost_error());
         }
         let descriptors = self
             .inner
@@ -1012,7 +1044,7 @@ impl WorkerConnection {
             ))
             .ok_or(WorkerConnectionError::InvalidRequest)?;
         if !self.is_live() {
-            return Err(WorkerConnectionError::WorkerLost);
+            return Err(self.lost_error());
         }
         // Ticket size is included in every preflight bound, but minting one
         // creates no Worker right. Raw pre-delivered tickets are not accepted.
@@ -1323,6 +1355,7 @@ impl WorkerConnection {
             Err(error @ WorkerConnectionError::FileReadLease(_)) => return Err(error),
             Err(error @ WorkerConnectionError::ControlTimeout) => {
                 self.fail_protocol();
+                self.check_memory_limit()?;
                 return Err(error);
             }
             Err(error) => {
@@ -1331,9 +1364,11 @@ impl WorkerConnection {
                     // left queued in a reusable epoch. Supervision reaps it.
                     self.fail_protocol();
                 }
+                self.check_memory_limit()?;
                 return Err(error);
             }
         };
+        self.check_memory_limit()?;
         answer.outcome.map_err(map_rpc_status)?;
         let (job_id, mut view) = answer
             .submitted
@@ -1348,6 +1383,7 @@ impl WorkerConnection {
             })
             .await
         });
+        self.check_memory_limit()?;
         match first {
             Ok(Ok(None)) => {}
             Ok(Ok(Some(error))) => return Err(error),
@@ -1380,7 +1416,7 @@ impl WorkerConnection {
     /// The connection's Job channel, opened on first use.
     fn job_channel(&self) -> Result<Arc<JobChannel>, WorkerConnectionError> {
         if !self.is_live() {
-            return Err(WorkerConnectionError::WorkerLost);
+            return Err(self.lost_error());
         }
         let mut slot = self
             .inner
@@ -1978,7 +2014,7 @@ impl WorkerConnection {
         Fut: Future<Output = Result<tonic::Response<T>, Status>>,
     {
         if !self.is_live() {
-            return Err(WorkerConnectionError::WorkerLost);
+            return Err(self.lost_error());
         }
         let client = self
             .inner
@@ -1986,10 +2022,13 @@ impl WorkerConnection {
             .lock()
             .map_err(|_| WorkerConnectionError::ProtocolFailure)?
             .clone();
-        self.inner
+        let outcome = self
+            .inner
             .runtime
             .block_on(async { tokio::time::timeout(timeout, build(client, timeout)).await })
-            .map_err(|_| WorkerConnectionError::ControlTimeout)?
+            .map_err(|_| WorkerConnectionError::ControlTimeout);
+        self.check_memory_limit()?;
+        outcome?
             .map_err(map_rpc_status)
             .map(tonic::Response::into_inner)
     }
@@ -2000,7 +2039,7 @@ impl WorkerConnection {
         Fut: Future<Output = Result<tonic::Response<T>, Status>>,
     {
         if !self.is_live() {
-            return Err(WorkerConnectionError::WorkerLost);
+            return Err(self.lost_error());
         }
         let client = self
             .inner
@@ -2008,10 +2047,13 @@ impl WorkerConnection {
             .lock()
             .map_err(|_| WorkerConnectionError::ProtocolFailure)?
             .clone();
-        self.inner
+        let outcome = self
+            .inner
             .runtime
             .block_on(async { tokio::time::timeout(timeout, build(client, timeout)).await })
-            .map_err(|_| WorkerConnectionError::TransferTimeout)?
+            .map_err(|_| WorkerConnectionError::TransferTimeout);
+        self.check_memory_limit()?;
+        outcome?
             .map_err(map_bulk_status)
             .map(tonic::Response::into_inner)
     }
@@ -2049,7 +2091,7 @@ impl WorkerConnection {
         Fut: Future<Output = Result<tonic::Response<T>, Status>>,
     {
         if !self.is_live() {
-            return Err(WorkerConnectionError::WorkerLost.into());
+            return Err(self.lost_error().into());
         }
         let client = self
             .inner
@@ -2057,10 +2099,13 @@ impl WorkerConnection {
             .lock()
             .map_err(|_| WorkerConnectionError::ProtocolFailure)?
             .clone();
-        self.inner
+        let outcome = self
+            .inner
             .runtime
             .block_on(async { tokio::time::timeout(timeout, build(client, timeout)).await })
-            .map_err(|_| WorkerConnectionError::TransferTimeout)?
+            .map_err(|_| WorkerConnectionError::TransferTimeout);
+        self.check_memory_limit()?;
+        outcome?
             .map_err(|status| self.projection_status(status))
             .map(tonic::Response::into_inner)
     }
@@ -3061,6 +3106,7 @@ mod tests {
                 prepared_rights: Arc::new(AtomicUsize::new(0)),
                 diagnostics: std::sync::OnceLock::new(),
                 development_log: std::sync::OnceLock::new(),
+                memory_ceiling: std::sync::OnceLock::new(),
                 developer_detail: false,
                 job_channel: Mutex::new(None),
                 job_changes: Arc::new(tokio::sync::watch::Sender::new(0)),

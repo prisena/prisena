@@ -16,6 +16,8 @@ mod process;
 // The runtime's Query service: it executes every plugin's engine-backed
 // operation from the plugin's `query_binding` (legacy `table_provider` by default).
 mod local_live_read;
+#[cfg(all(feature = "query-test-controls", feature = "worker-memory-ceiling"))]
+mod memory_limit_probe;
 mod query_engine;
 mod query_memory;
 mod query_planning;
@@ -61,7 +63,7 @@ use test_adapter::LifecycleTestAdapter;
 /// provider is not the one derived from its identity.
 pub const LIFECYCLE_TEST_PLUGIN_ID: &str = "lifecycle-test";
 
-const USAGE: &str = "usage: prisena-default-worker --describe | --plugin <id> --startup-fd <fd> --operation-control-fd <fd> --operation-data-fd <fd> --descriptor-fd <fd> --connection-epoch <n> --scratch-fd <fd> --scratch-path <path> [--diagnostic-fd <fd> --diagnostic-generation <n>] [--worker-log-fd 204]";
+const USAGE: &str = "usage: prisena-default-worker --describe | --plugin <id> --startup-fd <fd> --operation-control-fd <fd> --operation-data-fd <fd> --descriptor-fd <fd> --connection-epoch <n> --scratch-fd <fd> --scratch-path <path> [--diagnostic-fd <fd> --diagnostic-generation <n>] [--worker-log-fd 204] [--worker-memory-fd 205]";
 
 /// A bounded, path-free failure safe to write to the Worker's closed stderr.
 #[derive(Clone, Debug, Eq, PartialEq)]

@@ -118,6 +118,7 @@ function withFixture(check: (fixture: Fixture) => void, freshPlugin?: "local" | 
       { name: "prisena-default-worker", features: {
         default: ["lifecycle-test-adapter"], "lifecycle-test-adapter": [], "query-test-controls": [],
         "developer-detail": ["prisena-format-worker-runtime/developer-detail", "dep:regex-syntax"], query: [], generate: [],
+        "worker-memory-ceiling": ["prisena-format-worker-runtime/worker-memory-ceiling"],
         "remote-sources": ["prisena-plugin-csv?/remote-sources", ...(freshPlugin === "range" ? ["prisena-plugin-demo?/remote-sources"] : [])],
         "test-support": ["prisena-plugin-table-probe?/test-support"],
         "plugin-csv": ["dep:prisena-plugin-csv"], "plugin-table-probe": ["dep:prisena-plugin-table-probe"],

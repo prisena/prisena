@@ -160,6 +160,13 @@ function checkWorker(worker: WorkerCapabilityEntryV1): void {
   if (worker.recovery !== "none" && worker.status !== "failed") {
     fail("invalidStatus", "only a failed worker carries a recovery state");
   }
+  const lastMemoryLimit = worker.lastMemoryLimit;
+  if (lastMemoryLimit !== undefined && (
+    !lastMemoryLimit.epochReference.startsWith(worker.entryReference + ":")
+    || lastMemoryLimit.epochReference === worker.epochReference
+  )) {
+    fail("invalidStatus", "a Worker memory stop must identify a retired epoch of this entry");
+  }
   checkUnique(worker.expectedFunctionIds, "expected function ids");
   checkUnique(worker.verifiedFormatIds, "verified format ids");
   checkUnique(worker.verifiedFunctionIds, "verified function ids");

@@ -2657,6 +2657,12 @@ threat-model and release gates. Bounded wire payloads and ownership accounts
 are not an aggregate RSS, disk-use, universal local scan-byte or
 whole-application memory ceiling.
 
+The opt-in Delta development Worker adds a per-epoch 64 MiB Rust
+allocation-request ceiling and a Host watchdog for physical footprint.
+The Host binds the fixed refusal record and its process observations to
+the supervised epoch. Cleanup and Retry use that same epoch boundary.
+[Worker memory supervision](PLUGIN_NATIVE_LIFECYCLE.md#development-worker-memory-ceiling)
+
 Read-only table extensions cover a subtree at process scope, rather than only
 the format's frozen inventory or one Session. Source release explicitly drops
 its extension and fences subsequent work/publication, but cannot recall an

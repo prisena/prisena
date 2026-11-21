@@ -1834,14 +1834,22 @@ function applyWorkerDirectory(
     // refused. Ended Runs stay readable as delivered. A Run whose claim is
     // under way already ended: its claim settles it as its Worker reported
     // it, with what was delivered (ADR-0181 decision 5, #654 Q5).
+    const memoryLimit = entry?.lastMemoryLimit;
+    const workerFailure = memoryLimit?.epochReference === session.worker.epochReference
+      ? {
+        ...WORKER_LOST_FAILURE,
+        code: "workerMemoryLimit",
+        subject: memoryLimit.source === "rustRequests" ? "rust-requests" : "physical-footprint",
+      }
+      : WORKER_LOST_FAILURE;
     const inFlight = session.inFlight;
     if (inFlight?.delivering !== true) {
       if (inFlight?.runId) {
         next = endRun(next, session.id, "failed", null, {
-          ...WORKER_LOST_FAILURE, worker: session.worker, jobId: inFlight.runId,
+          ...workerFailure, worker: session.worker, jobId: inFlight.runId,
         }, null, null);
       } else if (inFlight) {
-        next = refuseSubmission(next, session.id, { ...WORKER_LOST_FAILURE, worker: session.worker });
+        next = refuseSubmission(next, session.id, { ...workerFailure, worker: session.worker });
       }
       next = withoutRunningQuery(next, session.id);
     }

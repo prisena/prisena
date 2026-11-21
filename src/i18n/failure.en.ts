@@ -198,6 +198,7 @@ export const failureEn = {
   "failure.shared.workerHelloTimeout": "The Format Worker took too long to become ready. Retry it in Format Workers.",
   "failure.shared.workerIdentityMismatch": "The installed Format Worker does not match this Prisena build. Reinstall Prisena with its matching Worker.",
   "failure.shared.workerLaunchFailed": "Prisena could not start the Format Worker. Retry it in Format Workers or restart Prisena.",
+  "failure.shared.workerMemoryLimit": "The Format Worker reached its memory limit. Retry the Worker in Format Workers and reopen the source.",
   "failure.shared.workerLost": "The Format Worker stopped during this operation. Retry the Worker in Format Workers and reopen the source.",
   "failure.shared.workerProtocolFailure": "Prisena could not communicate with the Format Worker. Retry the Worker and reopen the source.",
   "failure.shared.workerRetentionLimit": "The Format Worker has reached its retained storage limit. Close unused File or Run Tabs, then retry.",
