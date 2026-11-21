@@ -212,10 +212,11 @@ async fn isolated_mit_kdc_issues_tickets_for_each_aes_profile() {
         MinimumProtectionV2, NameNodeInputV2,
     };
     use prisena_hdfs_nn::{Cancellation, Operation, OperationLimits};
+    use tokio::io::AsyncReadExt;
     use tokio::net::TcpListener;
     use tokio::task::JoinSet;
 
-    use crate::{AcquisitionFailure, BoundKeytab, acquire, confirm_keytab, keytab};
+    use crate::{AcquisitionFailure, BoundKeytab, KdcPeer, acquire, confirm_keytab, keytab};
 
     const REALM: &str = "PRISENA.TEST";
     const BINDING: &str = "fixture.binding";
@@ -274,8 +275,10 @@ async fn isolated_mit_kdc_issues_tickets_for_each_aes_profile() {
         ports.push(listener.local_addr().unwrap().port());
         unavailable.spawn(async move {
             loop {
-                let (stream, _) = listener.accept().await.unwrap();
-                drop(stream);
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let length = stream.read_u32().await.unwrap() as usize;
+                assert!(length <= MAX_MESSAGE_BYTES);
+                stream.read_exact(&mut vec![0; length]).await.unwrap();
             }
         });
     }
@@ -313,6 +316,13 @@ async fn isolated_mit_kdc_issues_tickets_for_each_aes_profile() {
         .await
         .unwrap_or_else(|reason| panic!("enctype {enctype} acquisition failed: {reason}"));
         assert_eq!(acquired.binding_id(), BINDING);
+        assert_eq!(
+            acquired.answering_kdc(),
+            KdcPeer {
+                endpoint_ordinal: 5,
+                address
+            }
+        );
         assert_eq!(acquired.tickets().tgt_session_enctype(), 18);
         assert_eq!(acquired.tickets().service_enctype(), enctype);
         assert_eq!(acquired.tickets().service_session_enctype(), enctype);
@@ -322,7 +332,7 @@ async fn isolated_mit_kdc_issues_tickets_for_each_aes_profile() {
             .as_secs() as i64;
         assert!(acquired.tickets().expires_at() > now);
         assert_eq!(sign_in.usage().logical_requests, rounds);
-        assert_eq!(sign_in.usage().physical_attempts, rounds * 5);
+        assert_eq!(sign_in.usage().physical_attempts, 4 + rounds);
         assert_eq!(sign_in.usage().source_bytes, 0);
 
         let inventory = keytab::parse_keytab_v2(&raw).unwrap();
@@ -346,7 +356,7 @@ async fn isolated_mit_kdc_issues_tickets_for_each_aes_profile() {
             rejected.err(),
             Some(AcquisitionFailure::Kdc(Failure::ClientRejected))
         );
-        assert_eq!(invalid.usage().physical_attempts, (rounds - 1) * 5);
+        assert_eq!(invalid.usage().physical_attempts, 4 + rounds - 1);
 
         let missing = config(&endpoints, &name, "missing");
         let mut unknown_service = operation();
@@ -365,7 +375,7 @@ async fn isolated_mit_kdc_issues_tickets_for_each_aes_profile() {
             rejected.err(),
             Some(AcquisitionFailure::Kdc(Failure::ServiceUnknown))
         );
-        assert_eq!(unknown_service.usage().physical_attempts, rounds * 5);
+        assert_eq!(unknown_service.usage().physical_attempts, 4 + rounds);
     }
     unavailable.shutdown().await;
 }

@@ -8,7 +8,7 @@ mod acquisition;
 #[allow(dead_code, reason = "preserve the exact reviewed production parser")]
 mod keytab;
 
-pub use acquisition::{AcquiredTickets, AcquisitionFailure, BoundKeytab, acquire};
+pub use acquisition::{AcquiredTickets, AcquisitionFailure, BoundKeytab, KdcPeer, acquire};
 
 const AES_KEY_LENGTHS: [(i32, usize); 4] = [(20, 32), (19, 16), (18, 32), (17, 16)];
 

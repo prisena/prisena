@@ -23,12 +23,14 @@ Native Vault input and Storage Session activation follow in
 [#1151](https://github.com/prisena/prisena/issues/1151).
 
 The adapter uses the original HDFS operation for its deadline, cancellation and
-request, attempt and wire-byte limits. Each exchange tries the configured KDCs
-and their frozen numeric addresses in order. TCP I/O and early socket closure
-can advance to the next address. A complete reply or invalid framing ends that
-exchange. The four-byte prefix, reply cap and remaining wire allowance are
-checked before allocating the reply body. Terminal failures retain the fixed
-provider category or the original HDFS operation reason.
+request, attempt and wire-byte limits. It tries the configured KDCs in order.
+A failed connection can advance to the next frozen address. An EOF before the
+first reply byte can advance to the next KDC. Any partial reply failure ends the
+login. The first complete reply pins the numeric peer through AS and TGS. The
+ticket owner records that peer and its configured ordinal. The four-byte prefix,
+reply cap and remaining wire allowance are checked before allocating the reply
+body. Terminal failures retain the fixed provider category or the original HDFS
+operation reason. [ADR-0245 D-H6 and D-H7](../../docs/decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md)
 
 From the repository root, verify the published crate inventory and run the
 locked adapter checks.
@@ -51,9 +53,9 @@ issue enctype 18 session keys. Add an enctype 18 `client-no-preauth` with
 preauthentication optional and export `client-no-preauth.keytab`. The test
 verifies the four service ticket and session key types, the independent TGT
 session type, expiry, wrong-key refusal with or without required preauthentication,
-and unknown-service refusal through the Host TCP adapter. It places four
-unavailable endpoints before the fixture to exercise the configured order and
-measure attempts against the same operation.
+and unknown-service refusal through the Host TCP adapter. Four endpoints close
+before replying so the test can verify the configured order, the winning peer
+and its reuse across the remaining exchanges.
 
 ```sh
 cargo test --locked -p prisena-hdfs-auth isolated_mit_kdc_issues_tickets_for_each_aes_profile -- --ignored

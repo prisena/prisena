@@ -206,8 +206,7 @@ impl Operation {
             .min(self.deadline())
     }
 
-    /// Check both the original operation and the current request window.
-    pub fn checkpoint_request(&self) -> Result<()> {
+    pub(crate) fn checkpoint_request(&self) -> Result<()> {
         self.checkpoint()?;
         check_live(self.io_deadline(), &self.cancellation)
     }

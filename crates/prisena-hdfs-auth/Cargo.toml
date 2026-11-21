@@ -11,7 +11,7 @@ authors = ["Prisena contributors"]
 krb5 = { workspace = true, features = ["prisena-stock-hdfs"] }
 prisena-hdfs-contract = { path = "../prisena-hdfs-contract" }
 prisena-hdfs-nn = { path = "../prisena-hdfs-nn" }
-tokio = { version = "=1.53.1", default-features = false, features = ["sync", "time"] }
+tokio = { version = "=1.53.1", default-features = false, features = ["net", "sync"] }
 
 [dev-dependencies]
-tokio = { version = "=1.53.1", default-features = false, features = ["io-util", "macros", "net", "rt"] }
+tokio = { version = "=1.53.1", default-features = false, features = ["io-util", "macros", "rt", "time"] }

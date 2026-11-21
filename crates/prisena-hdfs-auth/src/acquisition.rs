@@ -5,15 +5,14 @@ use std::time::{Duration, SystemTime};
 use krb5::stock::{self, CheckedTime, Failure as KdcFailure, KdcIo, KeytabKey, Tickets};
 use prisena_hdfs_contract::{Endpoint, HdfsAuthenticationV2, HdfsConnectionConfigV2, Principal};
 use prisena_hdfs_nn::{Failure as OperationFailure, LimitReason, Operation};
+use tokio::net::TcpStream;
 use tokio::sync::Mutex;
-use tokio::time;
 
 use crate::{AuthFailure, current_keytab};
 
 #[cfg(test)]
 mod tests;
 
-const KDC_ATTEMPT_WINDOW: Duration = Duration::from_secs(5);
 // Shared by the saved registry identity and the Vault record key.
 const MAX_BINDING_BYTES: usize = 128;
 
@@ -27,6 +26,7 @@ pub struct BoundKeytab<'a> {
 pub struct AcquiredTickets {
     binding_id: String,
     tickets: Tickets,
+    kdc: KdcPeer,
 }
 
 impl AcquiredTickets {
@@ -37,6 +37,18 @@ impl AcquiredTickets {
     pub fn tickets(&self) -> &Tickets {
         &self.tickets
     }
+
+    pub fn answering_kdc(&self) -> KdcPeer {
+        self.kdc
+    }
+}
+
+/// The configured KDC and the frozen TCP address that answered this login.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct KdcPeer {
+    /// One-based position in the configured list.
+    pub endpoint_ordinal: usize,
+    pub address: SocketAddr,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -116,9 +128,10 @@ pub async fn acquire(
         state: Mutex::new(KdcOperation {
             operation,
             failure: None,
+            answering_kdc: None,
         }),
     };
-    let tickets = stock::acquire(
+    let result = stock::acquire(
         &io,
         &provider_client,
         &provider_service,
@@ -126,16 +139,21 @@ pub async fn acquire(
         &keys,
         lifetime,
     )
-    .await
-    .map_err(|failure| {
-        io.state.into_inner().failure.map_or(
+    .await;
+    let state = io.state.into_inner();
+    let tickets = result.map_err(|failure| {
+        state.failure.map_or(
             AcquisitionFailure::Kdc(failure),
             AcquisitionFailure::Operation,
         )
     })?;
+    let kdc = state
+        .answering_kdc
+        .ok_or(AcquisitionFailure::Kdc(KdcFailure::Protocol))?;
     Ok(AcquiredTickets {
         binding_id: binding_id.to_owned(),
         tickets,
+        kdc,
     })
 }
 
@@ -146,6 +164,7 @@ fn provider_principal(name_type: i32, principal: &Principal) -> krb5::Principal 
 struct KdcOperation<'a> {
     operation: &'a mut Operation,
     failure: Option<OperationFailure>,
+    answering_kdc: Option<KdcPeer>,
 }
 
 impl KdcOperation<'_> {
@@ -186,15 +205,27 @@ impl KdcIo for TcpKdc<'_> {
         max_reply_bytes: usize,
     ) -> Result<Vec<u8>, KdcFailure> {
         let mut state = self.state.lock().await;
-        exchange_ordered(state.operation, self.endpoints, request, max_reply_bytes)
-            .await
-            .map_err(|reason| state.refuse(reason))
+        let KdcOperation {
+            operation,
+            answering_kdc,
+            ..
+        } = &mut *state;
+        let result = exchange_ordered(
+            operation,
+            self.endpoints,
+            answering_kdc,
+            request,
+            max_reply_bytes,
+        )
+        .await;
+        result.map_err(|reason| state.refuse(reason))
     }
 }
 
 async fn exchange_ordered(
     operation: &mut Operation,
     endpoints: &[Endpoint],
+    answering_kdc: &mut Option<KdcPeer>,
     request: &[u8],
     max_reply_bytes: usize,
 ) -> Result<Vec<u8>, OperationFailure> {
@@ -203,8 +234,17 @@ async fn exchange_ordered(
     }
     let prefix = (request.len() as u32).to_be_bytes();
     operation.begin_kdc_exchange()?;
+    let frame_bytes = prefix.len() + request.len();
+    if let Some(peer) = *answering_kdc {
+        operation.check_wire_bytes(frame_bytes)?;
+        let stream = operation.connect(peer.address).await?;
+        return exchange_connected(operation, stream, &prefix, request, max_reply_bytes)
+            .await?
+            .ok_or(OperationFailure::Eof);
+    }
+
     let mut failure = OperationFailure::Connect;
-    for endpoint in endpoints {
+    for (index, endpoint) in endpoints.iter().enumerate() {
         let addresses = match operation.freeze_endpoint(endpoint).await {
             Ok(addresses) => addresses,
             Err(error) if error.is_transport_failure() => {
@@ -214,14 +254,26 @@ async fn exchange_ordered(
             Err(error) => return Err(error),
         };
         for address in addresses {
-            let exchange = exchange_address(operation, address, &prefix, request, max_reply_bytes);
-            match time::timeout(KDC_ATTEMPT_WINDOW, exchange).await {
-                Ok(Ok(reply)) => return Ok(reply),
-                Ok(Err(error)) if error.is_transport_failure() => failure = error,
-                Ok(Err(error)) => return Err(error),
-                Err(_) => {
-                    operation.checkpoint_request()?;
-                    failure = OperationFailure::Io;
+            operation.check_wire_bytes(frame_bytes)?;
+            let stream = match operation.connect(address).await {
+                Ok(stream) => stream,
+                Err(error) if error.is_transport_failure() => {
+                    failure = error;
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+            match exchange_connected(operation, stream, &prefix, request, max_reply_bytes).await? {
+                Some(reply) => {
+                    *answering_kdc = Some(KdcPeer {
+                        endpoint_ordinal: index + 1,
+                        address,
+                    });
+                    return Ok(reply);
+                }
+                None => {
+                    failure = OperationFailure::Eof;
+                    break;
                 }
             }
         }
@@ -229,20 +281,25 @@ async fn exchange_ordered(
     Err(failure)
 }
 
-async fn exchange_address(
+async fn exchange_connected(
     operation: &mut Operation,
-    address: SocketAddr,
+    stream: TcpStream,
     prefix: &[u8; 4],
     request: &[u8],
     max_reply_bytes: usize,
-) -> Result<Vec<u8>, OperationFailure> {
-    operation.check_wire_bytes(prefix.len() + request.len())?;
-    let stream = operation.connect(address).await?;
+) -> Result<Option<Vec<u8>>, OperationFailure> {
     operation.write_all(&stream, prefix).await?;
     operation.write_all(&stream, request).await?;
 
+    let received_before = operation.usage().wire_bytes_received;
     let mut reply_prefix = [0u8; 4];
-    operation.read_exact(&stream, &mut reply_prefix).await?;
+    match operation.read_exact(&stream, &mut reply_prefix).await {
+        Ok(()) => {}
+        Err(OperationFailure::Eof) if operation.usage().wire_bytes_received == received_before => {
+            return Ok(None);
+        }
+        Err(error) => return Err(error),
+    }
     let length = u32::from_be_bytes(reply_prefix);
     if length == 0 || length & 0x8000_0000 != 0 {
         return Err(OperationFailure::Protocol);
@@ -258,5 +315,5 @@ async fn exchange_address(
         .map_err(|_| OperationFailure::Allocation)?;
     reply.resize(length, 0);
     operation.read_exact(&stream, &mut reply).await?;
-    Ok(reply)
+    Ok(Some(reply))
 }
