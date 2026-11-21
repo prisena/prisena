@@ -114,7 +114,9 @@ Parquet failure code added to the generated list without a message fails
 the coverage and headline tests. Restoring the fixture restores both
 checks. The Workbench displays the native Code, Subject and Origin in
 Failure details, including a Host epoch refusal classified as Worker loss
-for Run recovery. [Product copy coverage](../tests/failure-copy-coverage.test.ts)
+for Run recovery. Format Workers shows the corresponding actionable copy
+beside the original startup Code and Subject.
+[Product copy coverage](../tests/failure-copy-coverage.test.ts)
 
 The default Browser Mock rendered its recorded Open failure in isolated
 Chrome in light and dark modes. At 400×270, the existing Hide Panel action

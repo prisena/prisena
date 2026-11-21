@@ -1,6 +1,7 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { SELECTED_PLUGIN_MANIFESTS } from "../../buildSelection";
-import { isMessageKey, useI18n } from "../../i18n";
+import { useI18n } from "../../i18n";
+import { failureMessageKey } from "../../i18n/failureCopy";
 import { copyTextToClipboard } from "../../shared/clipboard";
 import type { WorkbenchFailure } from "../../types";
 import { useWorkerAvailabilityPanel } from "./workerAvailabilityPanel";
@@ -11,11 +12,8 @@ export function failureHeadline(failure: WorkbenchFailure, t: ReturnType<typeof 
   const workerGroupId = failure.worker?.workerGroupId;
   const producer = workerGroupId === undefined ? undefined
     : SELECTED_PLUGIN_MANIFESTS.find((manifest) => manifest.providerId === workerGroupId)?.id;
-  const plugin = producer ?? pluginId
-    ?? (SELECTED_PLUGIN_MANIFESTS.length === 1 ? SELECTED_PLUGIN_MANIFESTS[0]?.id : undefined);
-  const own = plugin === undefined ? "" : `failure.${plugin}.${code}`;
-  const shared = `failure.shared.${code}`;
-  return isMessageKey(own) ? t(own) : isMessageKey(shared) ? t(shared) : failure.message;
+  const key = failureMessageKey(code, producer ?? pluginId);
+  return key === undefined ? failure.message : t(key);
 }
 
 /** The same disclosure follows a failure across Tabs, Tools and Editor Windows. */
