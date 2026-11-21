@@ -5951,6 +5951,7 @@ dependencies = [
 name = "prisena-storage-access"
 version = "0.1.0"
 dependencies = [
+ "prisena-hdfs-auth",
  "prisena-hdfs-contract",
  "prisena-hdfs-dn",
  "prisena-hdfs-nn",
@@ -5958,6 +5959,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
+ "zeroize",
 ]
 
 [[package]]

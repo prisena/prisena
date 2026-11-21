@@ -3,7 +3,8 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use krb5::stock::{self, CheckedTime, Failure as KdcFailure, KdcIo, KeytabKey, Tickets};
+pub use krb5::stock::Failure as KdcFailure;
+use krb5::stock::{self, CheckedTime, KdcIo, KeytabKey, Tickets};
 use prisena_hdfs_contract::{Endpoint, HdfsAuthenticationV2, HdfsConnectionConfigV2, Principal};
 use prisena_hdfs_nn::{Failure as OperationFailure, LimitReason, Operation};
 use tokio::net::TcpStream;

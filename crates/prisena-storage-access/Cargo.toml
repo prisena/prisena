@@ -9,14 +9,17 @@ publish = false
 default = []
 loopback = ["dep:rustix"]
 hdfs = ["dep:prisena-hdfs-contract", "dep:prisena-hdfs-dn", "dep:prisena-hdfs-nn"]
+hdfs-kerberos = ["hdfs", "dep:prisena-hdfs-auth", "prisena-hdfs-nn/kerberos", "dep:zeroize"]
 
 [dependencies]
+prisena-hdfs-auth = { path = "../prisena-hdfs-auth", optional = true }
 prisena-hdfs-contract = { path = "../prisena-hdfs-contract", optional = true }
 prisena-hdfs-dn = { path = "../prisena-hdfs-dn", optional = true }
 prisena-hdfs-nn = { path = "../prisena-hdfs-nn", optional = true }
 tokio.workspace = true
 tokio-util.workspace = true
 rustix = { version = "1.1.4", features = ["fs"], optional = true }
+zeroize = { version = "=1.9.0", optional = true }
 
 [dev-dependencies]
 rustix = { version = "1.1.4", features = ["fs"] }

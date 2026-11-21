@@ -499,6 +499,16 @@ impl Session {
         }
         admit()
     }
+
+    pub(crate) async fn wait_until_draining(&self) {
+        loop {
+            let changed = self.changed.notified();
+            if lock(&self.state).phase == Phase::Draining {
+                return;
+            }
+            changed.await;
+        }
+    }
 }
 
 pub(crate) struct Operation {
