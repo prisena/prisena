@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Generate the format catalog from plugin declarations and named build
+  selections, with links to each plugin's guide.
+
 - Measure allocator overhead and watchdog overshoot for the development
   Worker Memory Ceiling. Record the proposed Delta CDF pilot limits and
   acceptance criteria in [ADR-0296](docs/decisions/0296-pilot-a-development-worker-memory-ceiling.md).

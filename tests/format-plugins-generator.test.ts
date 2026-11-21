@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -190,6 +191,44 @@ manual = []
   }
   return { root, write, close: () => rmSync(root, { recursive: true, force: true }) };
 }
+
+test("catalog derives Functions, guides and named build selections", () => {
+  const repository = fixture([manifest()]);
+  const config = "build-configs/csv-probe-development.json";
+  try {
+    repository.write(config, JSON.stringify({
+      schemaVersion: "prisena-build-selection-v2",
+      plugins: ["csv-probe"],
+      formats: [],
+      query: false,
+      generate: [],
+    }));
+    repository.write(OUTPUTS.allFormatsDevelopment, "stale generated selection\n");
+    repository.write("build-configs/private.json", "not a shared selection\n");
+    repository.write("plugins/formats/csv-probe/README.md", "# CSV probe\n");
+    for (const args of [["init", "--quiet"], ["add", "--", config]]) {
+      const result = spawnSync("git", args, { cwd: repository.root, encoding: "utf8" });
+      expect(result.status, result.stderr).toBe(0);
+    }
+
+    const catalog = renderOutputs(repository.root).find(({ path }) => path === OUTPUTS.catalog)!;
+    expect(catalog.content).toContain("## csv-probe\n");
+    expect(catalog.content).toContain("[Plugin guide](../plugins/formats/csv-probe/README.md)");
+    expect(catalog.content).toContain("- Target `file` (`csvProbeFile`)\n- Capabilities `open`");
+    expect(catalog.content).toContain(`](../${config})`);
+    expect(catalog.content).toContain(`](../${OUTPUTS.allFormatsDevelopment})`);
+    expect(catalog.content).not.toContain("private.json");
+    expect(catalog.content).toContain("| `csvprobe.recognize` | `control` |");
+
+    repository.write(OUTPUTS.catalog, catalog.content);
+    rmSync(join(repository.root, config));
+    const updated = renderOutputs(repository.root).find(({ path }) => path === OUTPUTS.catalog)!;
+    expect(updated.content).not.toContain(config);
+    expect(staleOutputs(repository.root, [updated])).toEqual([OUTPUTS.catalog]);
+  } finally {
+    repository.close();
+  }
+});
 
 test("generates stable Cargo registration and admits the first plugin-owned leaf", () => {
   const generator = manifest({

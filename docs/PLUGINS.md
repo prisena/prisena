@@ -202,6 +202,7 @@ the native Cargo `generate` feature. The generator produces these outputs.
 | Output | Content |
 | --- | --- |
 | `build-configs/all-formats-development.json` | Every declared plugin in Open order with capability-derived Query and Generate, test controls and Developer Detail |
+| [`docs/FORMAT_CATALOG.md`](FORMAT_CATALOG.md) | Targets, capabilities and Functions in Open order, with linked guides and named build configurations |
 | Marked block in `Cargo.toml` | The `plugins/formats/*/leaf` workspace member glob when a plugin supplies a leaf crate. Cargo treats an unmatched member glob as a literal path. |
 | Marked blocks in `crates/prisena-default-worker/Cargo.toml` | Sorted `plugin-<id>` features and optional native dependencies, plus weak forwarding for declared Generate and native `test-support` features |
 | `src/formats/frontend/manifests.generated.ts` | One frozen fact object per plugin (`PLUGIN_MANIFEST_<ID>`), `PLUGIN_MANIFESTS` and the derived types `PluginManifest`, `PluginId`, `FormatId`, `TargetKind`, `TargetShape`, `FormatFunctionId` |
@@ -213,11 +214,11 @@ the native Cargo `generate` feature. The generator produces these outputs.
 | `crates/prisena-default-worker/src/host_tests.generated.rs` | Worker test modules and conformance drivers from `native/host_tests/mod.rs` entries, plus the guard requiring `test-support` for the native crates that declare it |
 | `plugins/formats/<id>/native/src/declaration.generated.rs` | The plugin's manifest facts (`MANIFEST`), the trait of its declared Functions (`<Plugin>Functions`), the wrapper that serves an implementation as its operations (`<Plugin>Plugin`) and `create`, the adapter the Worker serves |
 
-It evaluates no plugin code and reads no build configuration: selection enters
-only through Vite defines and Cargo features, so the tracked outputs never
-change with the selected build. Without Vite defines (Bun tests) each
-format's first plugin by `open.order` is selected, with Query and Generate.
-Commit the declaration with all of its outputs; never edit them by hand.
+The generator inventories the versioned build configurations for the
+format catalog. The active build selection enters through Vite defines and Cargo
+features. Without Vite defines (Bun tests) each format's first plugin by
+`open.order` is selected, with Query and Generate. Commit changed inputs and
+the regenerated outputs together.
 
 ## The Worker adapter
 
