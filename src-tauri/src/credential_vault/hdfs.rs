@@ -67,6 +67,9 @@ impl HdfsKeytabSource for VaultHdfsKeytabs {
         let mut access = vault
             .lock()
             .map_err(|_| StorageFailure::CredentialUnavailable)?;
+        if access.host.process().remote_settings_authority_revoked() {
+            return Err(StorageFailure::Revoked);
+        }
         let owner = access
             .open()
             .map_err(|_| StorageFailure::CredentialUnavailable)?;

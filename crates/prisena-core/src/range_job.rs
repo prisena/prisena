@@ -202,6 +202,11 @@ impl RangeSources {
         }
     }
 
+    #[cfg(feature = "hdfs-kerberos")]
+    pub(crate) fn settings_authority_revoked(&self) -> bool {
+        self.settings_authority_revoked
+    }
+
     pub(crate) fn bind(
         &mut self,
         mut selection: RemoteRangeSelection,
