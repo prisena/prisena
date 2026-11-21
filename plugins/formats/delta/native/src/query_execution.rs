@@ -244,6 +244,46 @@ impl std::error::Error for Failure {
             .map(|cause| cause as &(dyn std::error::Error + 'static))
     }
 }
+
+fn source_developer_detail(cause: &DataFusionError) -> Option<&'static str> {
+    let mut current = cause;
+    // Inspect known engine wrappers and the Delta-owned failure only. The
+    // original P/W owners keep every error and provider allocation.
+    for _ in 0..16 {
+        current = match current {
+            DataFusionError::Shared(inner) => inner,
+            DataFusionError::Context(_, inner) | DataFusionError::Diagnostic(_, inner) => inner,
+            DataFusionError::ResourcesExhausted(_) => {
+                return Some("Managed resources refused the Delta operation");
+            }
+            DataFusionError::External(error) => {
+                if let Some(failure) = error.downcast_ref::<Failure>() {
+                    return Some(match failure.cause.as_ref() {
+                        Some(NativeFailureCause::Dv(_)) => {
+                            "A held Delta deletion vector was refused"
+                        }
+                        Some(NativeFailureCause::Funding(_)) => {
+                            "The original Delta source allowance refused the request"
+                        }
+                        Some(NativeFailureCause::Layout(_)) => {
+                            "The Delta source storage layout could not be quoted"
+                        }
+                        Some(NativeFailureCause::Constructor(_)) => {
+                            "The checked Delta source could not be constructed"
+                        }
+                        Some(NativeFailureCause::Range(_)) => {
+                            "A held Delta member access operation was refused"
+                        }
+                        None => failure.site,
+                    });
+                }
+                &error.downcast_ref::<FileFailure>()?.cause
+            }
+            _ => return None,
+        };
+    }
+    None
+}
 // Scope's OnceLock runs exactly one initializer: either a native Failure Box
 // and an Arc<DataFusionError>, or just the Arc around an already-paid projected
 // cause. Runtime-owned AdapterFailure strings move without a native clone;
@@ -366,10 +406,13 @@ impl CheckedQuery {
     {
         let scope = self.scope.clone();
         async move {
-            scope.finish().await.map(|_| ()).map_err(|_| {
-                scope.source_failure().unwrap_or_else(|| {
-                    AdapterFailure::new("deltaSourceValidationFailed", "delta-query")
-                })
+            scope.finish().await.map(|_| ()).map_err(|cause| {
+                scope.failure_with_cause(
+                    "deltaSourceValidationFailed",
+                    "delta-query",
+                    &cause,
+                    "The Delta source could not complete its drain or final validation",
+                )
             })
         }
     }
@@ -378,11 +421,14 @@ impl CheckedQuery {
         self.scope.source_failure()
     }
     #[track_caller]
-    pub fn failure_or(&self, code: &str, subject: &str) -> AdapterFailure {
-        if let Some(failure) = self.source_failure() {
-            return failure;
-        }
-        AdapterFailure::new(code, subject)
+    pub(super) fn preview_failure(
+        &self,
+        cause: &DataFusionError,
+        subject: &str,
+        fallback: &'static str,
+    ) -> AdapterFailure {
+        self.scope
+            .failure_with_cause("deltaPreviewExecutionFailed", subject, cause, fallback)
     }
     pub fn request_stop(&self) {
         self.scope.request_stop();
@@ -394,6 +440,21 @@ impl CheckedQuery {
     }
 }
 impl Scope {
+    #[track_caller]
+    fn failure_with_cause(
+        &self,
+        code: &str,
+        subject: &str,
+        cause: &DataFusionError,
+        fallback: &'static str,
+    ) -> AdapterFailure {
+        if let Some(failure) = self.source_failure() {
+            return failure;
+        }
+        AdapterFailure::new(code, subject)
+            .with_static_developer_detail(source_developer_detail(cause).unwrap_or(fallback))
+    }
+
     /// Borrow the actual first SDK/native source cause before conversion to
     /// the runtime DTO. This preserves sourceChanged/canceled categories.
     fn source_failure(&self) -> Option<AdapterFailure> {
@@ -2161,6 +2222,10 @@ mod value_payment_tests {
             (DataFusionError::Shared(a), DataFusionError::Shared(b)) => assert!(Arc::ptr_eq(a, b)),
             _ => panic!("same original first-error identity required"),
         }
+        assert_eq!(
+            source_developer_detail(&native_error),
+            Some("The original Delta source allowance refused the request"),
+        );
         let forwarded = payment.range_error(
             &first,
             super::super::range_reader::RangeError::Checkpoint(DataFusionError::Shared(
@@ -2220,6 +2285,26 @@ mod value_payment_tests {
             cause,
             NativeFailureCause::Layout(native_layout::NativeLayoutError::Arithmetic)
         ));
+    }
+
+    #[test]
+    fn source_detail_selects_a_fixed_reason_from_bounded_engine_wrappers() {
+        let budget = || DataFusionError::ResourcesExhausted("synthetic engine values".into());
+        let wrapped = DataFusionError::Context("synthetic wrapper text".into(), Box::new(budget()));
+        assert_eq!(
+            source_developer_detail(&wrapped),
+            Some("Managed resources refused the Delta operation"),
+        );
+
+        let opaque =
+            DataFusionError::External(Box::new(std::io::Error::other("synthetic provider text")));
+        assert_eq!(source_developer_detail(&opaque), None);
+
+        let mut nested = budget();
+        for _ in 0..16 {
+            nested = DataFusionError::Context("synthetic wrapper text".into(), Box::new(nested));
+        }
+        assert_eq!(source_developer_detail(&nested), None);
     }
 
     #[test]

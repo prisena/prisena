@@ -31,6 +31,7 @@ pub(crate) fn profile() -> Option<LocalLiveReadProfile> {
         },
     })
 }
+#[track_caller]
 fn refused(subject: &'static str) -> AdapterFailure {
     AdapterFailure::new("deltaPreviewRefused", subject)
 }
@@ -76,9 +77,9 @@ pub(crate) fn execute(
     }
     session.source.bind_current_source(authority)?;
     context.authorize_read_attempt()?;
-    actual
-        .with_current_default_state(|_| ())
-        .map_err(|_| refused("central-origin"))?;
+    actual.with_current_default_state(|_| ()).map_err(|error| {
+        refused("central-origin").with_static_developer_detail(super::local_context_detail(error))
+    })?;
     let receiver = context
         .live_read_result_receiver()
         .ok_or_else(|| refused("result-receiver"))?;
@@ -131,17 +132,25 @@ pub(crate) fn execute(
         })?;
     let query = Stop(query);
     let outcome = (|| -> Result<(), AdapterFailure> {
-        let frame = actual.session.read_table(query.0.provider()).map_err(|_| {
-            query
-                .0
-                .failure_or("deltaPreviewExecutionFailed", "read-table")
-        })?;
+        let frame = actual
+            .session
+            .read_table(query.0.provider())
+            .map_err(|cause| {
+                query.0.preview_failure(
+                    &cause,
+                    "read-table",
+                    "DataFusion could not bind the checked Delta table for Preview",
+                )
+            })?;
         // Preserve the actual ordinary frame Snapshot and authenticate the same
         // original rules/config/runtime before planning. No Session rebuild.
         let (snapshot, logical) = frame.into_parts();
         actual
             .validate_snapshot_origin(&snapshot)
-            .map_err(|_| refused("frame-origin"))?;
+            .map_err(|error| {
+                refused("frame-origin")
+                    .with_static_developer_detail(super::local_context_detail(error))
+            })?;
         let frame = DataFrame::new(snapshot, logical)
             .limit(
                 usize::try_from(window.offset).map_err(|_| refused("offset"))?,
@@ -151,7 +160,11 @@ pub(crate) fn execute(
         let plan = actual
             .runtime
             .block_on(frame.create_physical_plan())
-            .map_err(|_| query.0.failure_or("deltaPreviewExecutionFailed", "plan"))?;
+            .map_err(|cause| {
+                query
+                    .0
+                    .preview_failure(&cause, "plan", "DataFusion could not plan Delta Preview")
+            })?;
         let schema = plan.schema();
         let total_columns = schema.fields().len() as u64;
         let rows_window = RowsWindow {
@@ -179,14 +192,26 @@ pub(crate) fn execute(
         let encoding_working = encoding
             .enter(&planning, actual.task_context)
             .map_err(|_| refused("encoding-working"))?;
-        let mut stream = execute_stream(plan.clone(), actual.task_context.clone())
-            .map_err(|_| query.0.failure_or("deltaPreviewExecutionFailed", "stream"))?;
+        let mut stream =
+            execute_stream(plan.clone(), actual.task_context.clone()).map_err(|cause| {
+                query.0.preview_failure(
+                    &cause,
+                    "stream",
+                    "The Delta Preview batch stream could not start",
+                )
+            })?;
         let batches = std::iter::from_fn(|| {
             actual
                 .runtime
                 .block_on(std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)))
                 .map(|batch| {
-                    batch.map_err(|_| query.0.failure_or("deltaPreviewExecutionFailed", "batch"))
+                    batch.map_err(|cause| {
+                        query.0.preview_failure(
+                            &cause,
+                            "batch",
+                            "The Delta Preview stream failed while producing a batch",
+                        )
+                    })
                 })
         });
         encode_rows_frame_with_source_funding(

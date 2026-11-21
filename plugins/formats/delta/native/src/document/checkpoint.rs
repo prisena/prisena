@@ -415,7 +415,8 @@ fn original_json(i: &DeltaInspection, ordinal: u32, offset: u32) -> Result<Page,
     if m.encoding != DeltaCheckpointEncoding::Json {
         return Err(failure("delta-checkpoint-json"));
     }
-    let text = std::str::from_utf8(&m.bytes).map_err(|_| failure("delta-checkpoint-json"))?;
+    let text = std::str::from_utf8(&m.bytes)
+        .map_err(|error| captured_utf8_failure("delta-checkpoint-json", error))?;
     let (start, end, previous) = json_window(text, offset)?;
     let displayable = source_bytes::text_representable(&text[start..end]);
     let representation = if displayable {

@@ -3218,6 +3218,7 @@ dependencies = [
 name = "prisena-format-plugin-contract"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "prost",
  "prost-types",
  "schemars",
@@ -3267,9 +3268,11 @@ name = "prisena-parquet-admission"
 version = "0.1.0"
 dependencies = [
  "arrow-array",
+ "arrow-buffer",
  "arrow-schema",
  "bytes",
  "crc32fast",
+ "miniz_oxide",
  "parquet",
  "polars-parquet-format",
  "snap",

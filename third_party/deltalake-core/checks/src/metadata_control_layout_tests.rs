@@ -536,7 +536,8 @@ async fn genuine_zero_or_one_seed_replay_constructs_two_channels_one_rc_and_send
 #[tokio::test]
 async fn original_execution_dv_prefix_quote_preserves_the_old_no_dv_and_stock_refusals()
 -> TestResult {
-    let opened = open("table-with-dv-small", 0, Mutation::None).await?;
+    // Version 1 is the fixture snapshot that contains the deletion vector.
+    let opened = open("table-with-dv-small", 1, Mutation::None).await?;
     let session = session(&opened, 2, 1, false)?;
     let mut original = RoutingContext::new(&opened, Refusal::None);
     original.original_execution_dv = true;
