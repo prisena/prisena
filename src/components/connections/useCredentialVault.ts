@@ -18,7 +18,12 @@ const FAILURES: ReadonlyMap<string, MessageKey> = new Map([
   ["vaultCleanupRequired", "connections.vaultCleanupRequired"],
   ["vaultRecoveryRequired", "connections.vaultRecoveryRequired"],
   ["vaultInvalidData", "connections.vaultInvalidData"],
+  ["vaultBindingConflict", "connections.vaultBindingConflict"],
 ]);
+
+export function credentialVaultFailure(code: string): MessageKey | undefined {
+  return FAILURES.get(code);
+}
 
 /** The WebView sends intents and rereads the process owner's safe projection. */
 export function useCredentialVault() {
@@ -82,7 +87,7 @@ export function useCredentialVault() {
       setNotice(t(result.canceled ? "connections.vaultCanceled" : "connections.vaultUpdated"));
     } catch (error) {
       if (!mounted.current) return;
-      setFailure(t(FAILURES.get(errorMessage(error)) ?? "connections.vaultOperationFailed"));
+      setFailure(t(credentialVaultFailure(errorMessage(error)) ?? "connections.vaultOperationFailed"));
       await refresh();
     } finally {
       managing.current = false;

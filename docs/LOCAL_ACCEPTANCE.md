@@ -211,6 +211,39 @@ deletion. The Browser Mock exercised the sidebar in Light and Dark at
 400×270, including the V1 upgrade and mounted-path editor.
 [HDFS Connections](HDFS_CONNECTIONS.md)
 
+## Native HDFS keytab import
+
+Use the remote development selection with a dedicated app identifier and two
+disposable keytabs for the same explicit principal. Keep a keytab for a different
+principal to check rejection. In **Connections**, create a single-NameNode HDFS
+V2 Connection with **Kerberos**, a realm, both principals and ordered KDC
+endpoints. Cancel Vault setup, native principal confirmation and the file
+picker in separate attempts. Each cancel leaves the Connection unchanged.
+Choose the wrong-principal file and verify refusal. Save with the matching
+file and reopen the edit form to inspect the settings.
+
+Replace the keytab and verify both Settings mirrors store a new Revision and
+Binding. Lock the master-password Vault, delete the Connection and verify
+another Window shows pending cleanup. Start a fresh import while locked.
+Unlock from that form, complete the save, and verify that the warning clears
+in both Windows after the new Connection commits. Quit the isolated app and
+remove the disposable profile.
+
+The 2026-11-22 run used `9589da419` on macOS 27.0.1 arm64 with
+`loopback-development.json` and Worker identity `e84406e8bde238b8`.
+An incomplete client principal was rejected before Vault setup. Canceling
+setup, principal confirmation or the file picker kept the original draft.
+The picker rejected a different client's keytab. Import with AES enctype 17
+and replacement with enctype 19 succeeded. Both mirrors kept the Connection
+ID and ordered KDC endpoints while recording the new Revision, Binding and
+NameNode port. Locked revocation removed the old Connection and showed
+pending cleanup in two Windows. A fresh import unlocked the Vault,
+committed at its original revision and cleared the pending status in both
+Windows. The two mirrors matched at document revisions 1, 3, 4 and 6.
+System, light and dark appearance and keyboard access at 400×270 were
+checked in the app. [Acceptance PR](https://github.com/prisena/prisena/pull/1177)
+[HDFS Connections](HDFS_CONNECTIONS.md) · [Credential Vault](CREDENTIAL_VAULT.md#hdfs-keytabs)
+
 ## SIMPLE HDFS directory browsing and Checks
 
 On macOS, run the remote development selection under a dedicated app

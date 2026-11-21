@@ -4,6 +4,8 @@ import type { ConnectionMutation, ConnectionProjection, HdfsConnectionSettingsV2
 import { useI18n, type MessageKey } from "../../i18n";
 
 type Endpoint = HdfsConnectionSettingsV2["nameNodes"][number]["endpoint"];
+type Authentication = HdfsConnectionSettingsV2["authentication"];
+type KerberosAuthentication = Extract<Authentication, { kind: "kerberos" }>;
 type MinimumProtection = NonNullable<HdfsConnectionSettingsV2["minimumProtection"]>;
 type AddressMode = NonNullable<HdfsConnectionSettingsV2["dataNodeAddressMode"]>;
 type EndpointDraft = { host: string; port: string };
@@ -18,6 +20,10 @@ const PROTECTION: readonly Option<MinimumProtection>[] = [
 const ADDRESS_MODE: readonly Option<AddressMode>[] = [
   { value: "ip", label: "connections.hdfsAddressIp" },
   { value: "hostname", label: "connections.hdfsAddressHostname" },
+];
+const AUTHENTICATION: readonly Option<Authentication["kind"]>[] = [
+  { value: "simple", label: "connections.hdfsSimpleAuthentication" },
+  { value: "kerberos", label: "connections.hdfs.check.kerberos" },
 ];
 
 interface FormControls {
@@ -34,9 +40,19 @@ export function HdfsConnectionForm({ connection, documentRevision, disabled, bus
   const previous = connection?.access.protocol === "hdfs" ? connection.access.config : undefined;
   const current = previous && "nameNodes" in previous ? previous : undefined;
   const legacy = previous && "nameNode" in previous ? previous : undefined;
+  const savedKerberos = current?.authentication.kind === "kerberos" ? current.authentication : undefined;
   const [revision] = useState(documentRevision);
   const [name, setName] = useState(connection?.displayName ?? "");
+  const [authentication, setAuthentication] = useState<Authentication["kind"]>(savedKerberos ? "kerberos" : "simple");
   const [user, setUser] = useState(current?.authentication.kind === "simple" ? current.authentication.userName : "");
+  const [realm, setRealm] = useState(savedKerberos?.realm ?? legacy?.realm ?? "");
+  const [client, setClient] = useState(savedKerberos?.clientPrincipal ?? legacy?.clientPrincipal ?? "");
+  const [service, setService] = useState(current?.nameNodes[0]?.servicePrincipal ?? legacy?.nameNode.servicePrincipal ?? "");
+  const [kdcs, setKdcs] = useState<EndpointRow[]>(() => {
+    const saved = savedKerberos?.kdcEndpoints ?? legacy?.kdcEndpoints;
+    return saved?.map((endpoint, id) => ({ id, endpoint: draftEndpoint(endpoint) }))
+      ?? [{ id: 0, endpoint: { host: "", port: "88" } }];
+  });
   const [node, setNode] = useState(() => draftEndpoint(current?.nameNodes[0]?.endpoint ?? legacy?.nameNode.endpoint));
   const [protection, setProtection] = useState<MinimumProtection>(current?.minimumProtection ?? "followCluster");
   const [mode, setMode] = useState<AddressMode>(current?.dataNodeAddressMode ?? "ip");
@@ -47,8 +63,20 @@ export function HdfsConnectionForm({ connection, documentRevision, disabled, bus
     connect: draftEndpoint(mapping.connectEndpoint),
   })));
   const nextRowId = useRef(64);
+  const addKdc = useRef<HTMLButtonElement>(null);
 
   const stale = revision !== documentRevision;
+  const kerberos = authentication === "kerberos";
+  const realmValid = /^[\x20-\x7e]{1,255}$/.test(realm);
+  const clientValid = fits(client, 1024);
+  const serviceValid = fits(service, 1024);
+  const endpoints = kdcs.map((row) => readEndpoint(row.endpoint)).filter(isPresent);
+  const [firstKdc, ...otherKdcs] = endpoints;
+  const kdcEndpoints: KerberosAuthentication["kdcEndpoints"] | null = firstKdc && endpoints.length === kdcs.length
+    ? [firstKdc, ...otherKdcs] : null;
+  const auth: Authentication | null = kerberos
+    ? (realmValid && clientValid && serviceValid && kdcEndpoints ? { kind: "kerberos", realm, clientPrincipal: client, kdcEndpoints } : null)
+    : (fits(user, 255) ? { kind: "simple", userName: user } : null);
   const endpoint = readEndpoint(node);
   const allowed = allowlist.map((row) => readEndpoint(row.endpoint)).filter(isPresent);
   const [firstAllowed, ...otherAllowed] = allowed;
@@ -59,11 +87,11 @@ export function HdfsConnectionForm({ connection, documentRevision, disabled, bus
     const connectEndpoint = readEndpoint(row.connect);
     return advertisedEndpoint && connectEndpoint ? { advertisedEndpoint, connectEndpoint } : null;
   });
-  const config: HdfsConnectionSettingsV2 | null = endpoint && fits(user, 255)
+  const config: HdfsConnectionSettingsV2 | null = endpoint && auth
     && allowed.length === allowlist.length && overrides.every(isPresent) ? {
       schemaVersion: 2,
-      authentication: { kind: "simple", userName: user },
-      nameNodes: [{ endpoint }],
+      authentication: auth,
+      nameNodes: [{ endpoint, ...(kerberos ? { servicePrincipal: service } : {}) }],
       minimumProtection: protection,
       dataNodeAddressMode: mode,
       ...(wireAllowlist ? { dataNodeAllowlist: wireAllowlist } : {}),
@@ -86,11 +114,39 @@ export function HdfsConnectionForm({ connection, documentRevision, disabled, bus
     <fieldset className="connections-sidebar__hdfs-fields" disabled={busy}>
       <TextField label="connections.name" value={name} onChange={setName}
         problem={validDisplayName(name) ? undefined : "connections.invalidSavedName"} />
-      <TextField label="connections.hdfsUserName" value={user} onChange={setUser}
-        problem={fits(user, 255) ? undefined : "connections.invalidHdfsUser"} />
+      {!savedKerberos && <SelectField<Authentication["kind"]> label="connections.hdfsAuthentication"
+        value={authentication} options={AUTHENTICATION} onChange={setAuthentication} />}
+      {kerberos ? <fieldset className="connections-sidebar__hdfs-group">
+        <legend>{t("connections.hdfs.check.kerberos")}</legend>
+        <TextField label="connections.hdfsRealm" value={realm} onChange={setRealm}
+          problem={realmValid ? undefined : "connections.invalidHdfsRealm"} />
+        <TextField label="connections.hdfsClientPrincipal" value={client} onChange={setClient}
+          problem={clientValid ? undefined : "connections.invalidHdfsPrincipal"} />
+        <fieldset className="connections-sidebar__hdfs-group">
+          <legend>{t("connections.hdfsKdcEndpoints", { count: formats.number(kdcs.length) })}</legend>
+          {kdcs.map((row, index) => {
+            const number = { index: formats.number(index + 1) };
+            return <fieldset key={row.id} className="connections-sidebar__hdfs-row">
+              <legend>{t("connections.hdfsKdcRow", number)}</legend>
+              <EndpointFields value={row.endpoint} onChange={(endpoint) => setKdcs((rows) => rows.map((item) => item.id === row.id ? { ...item, endpoint } : item))} />
+              {kdcs.length > 1 && <button type="button" onClick={() => {
+                setKdcs((rows) => rows.filter((item) => item.id !== row.id));
+                requestAnimationFrame(() => addKdc.current?.focus());
+              }}>{t("connections.hdfsRemoveKdc", number)}</button>}
+            </fieldset>;
+          })}
+          <button type="button" ref={addKdc} disabled={kdcs.length >= 8} onClick={() => {
+            const id = nextRowId.current++;
+            setKdcs((rows) => [...rows, { id, endpoint: { host: "", port: "88" } }]);
+          }}>{t("connections.hdfsAddKdc")}</button>
+        </fieldset>
+      </fieldset> : <TextField label="connections.hdfsUserName" value={user} onChange={setUser}
+        problem={fits(user, 255) ? undefined : "connections.invalidHdfsUser"} />}
       <fieldset className="connections-sidebar__hdfs-group">
         <legend>{t("connections.hdfsNameNode")}</legend>
         <EndpointFields value={node} onChange={setNode} />
+        {kerberos && <TextField label="connections.hdfsServicePrincipal" value={service} onChange={setService}
+          problem={serviceValid ? undefined : "connections.invalidHdfsPrincipal"} />}
       </fieldset>
       <details className="connections-sidebar__technical">
         <summary>{t("connections.hdfsAdvanced")}</summary>
@@ -137,8 +193,10 @@ export function HdfsConnectionForm({ connection, documentRevision, disabled, bus
         </div>
       </details>
     </fieldset>
+    {kerberos && <p className="connections-sidebar__empty-copy">{t(savedKerberos ? "connections.hdfsReplaceKeytabMessage" : "connections.hdfsNativeKeytabMessage")}</p>}
     {(!connection || legacy) && <p className="connections-sidebar__empty-copy">{t("connections.hdfsV2SettingsVersion")}</p>}
-    <FormSubmit disabled={disabled || !config || !validDisplayName(name)} stale={stale} busy={busy} label="connections.save" />
+    <FormSubmit disabled={disabled || !config || !validDisplayName(name)} stale={stale} busy={busy}
+      label={kerberos ? "connections.hdfsImportAndSave" : "connections.save"} />
   </form>;
 }
 

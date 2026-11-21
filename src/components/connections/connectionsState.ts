@@ -17,6 +17,7 @@ export interface ConnectionsState {
   route: ConnectionsRoute;
   busy: boolean;
   failure: MessageKey | null;
+  notice: MessageKey | null;
 }
 
 export const initialConnectionsState: ConnectionsState = {
@@ -24,23 +25,24 @@ export const initialConnectionsState: ConnectionsState = {
   route: { kind: "list" },
   busy: false,
   failure: null,
+  notice: null,
 };
 
 type ConnectionsAction =
   | { type: "route/go"; route: ConnectionsRoute }
   | { type: "registry/loaded"; runtime: ConnectionRegistryRuntime }
   | { type: "operation/started" }
-  | { type: "operation/settled"; failure: MessageKey | null }
+  | { type: "operation/settled"; failure: MessageKey | null; notice?: MessageKey }
   | { type: "operation/finished"; registry: ConnectionRegistrySnapshot; route: ConnectionsRoute };
 
 export function connectionsReducer(state: ConnectionsState, action: ConnectionsAction): ConnectionsState {
   switch (action.type) {
-    case "route/go": return { ...state, route: action.route, failure: null };
+    case "route/go": return { ...state, route: action.route, failure: null, notice: null };
     case "registry/loaded": return adopt(state, action.runtime, state.route);
-    case "operation/started": return { ...state, busy: true, failure: null };
-    case "operation/settled": return { ...state, busy: false, failure: action.failure };
+    case "operation/started": return { ...state, busy: true, failure: null, notice: null };
+    case "operation/settled": return { ...state, busy: false, failure: action.failure, notice: action.notice ?? null };
     case "operation/finished": return adopt(
-      { ...state, busy: false, failure: null },
+      { ...state, busy: false, failure: null, notice: null },
       { kind: "ready", registry: action.registry },
       action.route,
     );

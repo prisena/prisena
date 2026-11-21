@@ -59,6 +59,9 @@ interfaces are still experimental.
 - Preserve fixed SDK explanations for held-source I/O, result encoding,
   local runtime setup and funded Rows admission.
 
+- Set up or unlock the credential Vault and import or replace a keytab from
+  the Kerberos Connection form in the macOS development selection.
+
 - Save validated HDFS keytabs from a native owner-Window picker to the
   encrypted Vault, with Settings mirror protection and deferred cleanup.
 

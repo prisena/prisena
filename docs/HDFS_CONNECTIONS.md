@@ -4,10 +4,21 @@
 
 Set `PRISENA_BUILD_CONFIG=build-configs/loopback-development.json` for the
 native app and open **Connections** from the Activity Bar. Create an HDFS
-Connection with a display name, a SIMPLE user name and one explicit NameNode
-host and port. The user name is sent to the cluster in cleartext. This profile
-uses no keytab or Vault credential.
+Connection with a display name, an authentication method and one explicit
+NameNode host and port. SIMPLE sends the configured user name in cleartext and
+uses no Vault credential.
 [Build selection](BUILD.md#selection)
+
+For Kerberos, enter the realm, complete client principal, ordered KDC endpoints
+and complete NameNode service principal. **Import keytab and save** opens Vault
+setup or unlock when needed, then a macOS confirmation of the exact client and
+a native file picker. Cancel either step to keep the original Connection. A
+successful save stores the validated keytab locally in the encrypted Vault.
+Editing a saved Kerberos Connection requires a fresh keytab selection. Deleting
+the Connection revokes its Binding immediately and queues cleanup if the Vault
+is locked. The form shows the saved principal and NameNode without starting a
+network operation.
+[Credential Vault](CREDENTIAL_VAULT.md#hdfs-keytabs)
 
 Under **Advanced HDFS settings**, choose the minimum protection and whether to
 use the advertised DataNode IP addresses or hostnames. An optional allowlist
@@ -17,12 +28,15 @@ mapping. The Host resolves the effective endpoint after this check. With
 integrity** and **Require privacy** refuse its unprotected links.
 [HDFS V2 fields and bounds](ARCHITECTURE.md#hdfs-connection-configuration-v2)
 
-Choose **Add Path** to save an absolute HDFS directory. Enter a literal path
+For a SIMPLE Connection, choose **Add Path** to save an absolute HDFS directory. Enter a literal path
 such as `/browse`. Percent escapes are literal text. Path validation rejects
 parent traversal, reserved namespaces and excess UTF-8 bytes. Saving, loading
 and recovering Connection and Mount settings are local operations.
 
 ## Check and browse HDFS
+
+Check and browsing currently use the SIMPLE profile. Kerberos Connections can
+be saved and edited in preparation for [Storage Session activation](https://github.com/prisena/prisena/issues/1151).
 
 Unlock the Credential Vault before retrying a Check or browsing request
 that was refused while the Vault was locked. The Host applies this lock
@@ -56,10 +70,11 @@ A protection refusal pauses it with `TrustChanged`.
 ## Configuration and durable identity
 
 Saved V1 HDFS Connections show **Update required**. Use **Update to HDFS V2**
-to confirm the NameNode and enter a SIMPLE user. The explicit save retains the
-Connection ID, Mount IDs and literal paths and creates a new Revision and
-anonymous Binding. A later access edit creates a new Revision. Renaming a
-Connection keeps its Revision.
+to confirm the NameNode and choose authentication. The explicit save retains
+the Connection ID, Mount IDs and literal paths. It creates a new Revision
+with an anonymous Binding for SIMPLE or a fresh Vault Binding for Kerberos.
+SIMPLE access edits create a new Revision and presentation-only renames keep
+their Revision. Each Kerberos replacement creates both identities anew.
 
 The settings document uses schema 9 while any HDFS V2 Connection exists. An
 older build that cannot read schema 9 preserves the document and reports
@@ -72,14 +87,13 @@ export with an HDFS V2 record requires a newer portable version.
 
 | Status | Scope |
 | --- | --- |
-| Implemented in the development selection | HDFS V2 SIMPLE with one NameNode, Connection and Path Checks and explicit directory browsing. |
-| Decided for later stages | Vault keytab import, Kerberos ticket reuse and NameNode RPC protection, stock DataNode transfer protection, HA and XML configuration import. V2 validation already preserves saved Kerberos and multiple-NameNode records. S3, SFTP and FTPS keep their saved records pending their own Driver stages. |
+| Implemented in the development selection | HDFS V2 SIMPLE with one NameNode, Connection and Path Checks and explicit directory browsing. HDFS V2 single-NameNode Kerberos settings and native keytab import, replacement and revocation. |
+| Decided for later stages | Kerberos Storage Session activation and browsing, stock DataNode transfer protection, HA and XML configuration import. V2 validation preserves saved multiple-NameNode records. S3, SFTP and FTPS keep their saved records pending their own Driver stages. |
 | Outside the supported scope | WebHDFS and gateways, ViewFS, write access and implicit endpoint discovery. |
 
 The first paired native qualification targets the owned stock Hadoop 3.5.0
-fixture. The run-sheet specifies the source and owner result to record.
-Earlier keytab and controlled-cluster results belong to the paused
-implementation.
+fixture. Each run-sheet binds its result to the tested source.
 [Native run-sheet](LOCAL_ACCEPTANCE.md#stock-simple-hdfs-native-acceptance) ·
+[Keytab run-sheet](LOCAL_ACCEPTANCE.md#native-hdfs-keytab-import) ·
 [Restart plan](research/remote-storage-restart-plan-20261119.md) ·
 [Historical Connections guide](https://github.com/prisena/prisena/blob/4b1d1a6a83dc261de9bb3ba12e7dfae8b081e07b/docs/HDFS_CONNECTIONS.md)

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { applyConnectionMutation, connectConnectionRegistryChanges, readConnectionRegistry, recoverConnectionRegistry, transferConnectionSettings } from "../../api/connections";
+import { applyConnectionMutation, connectConnectionRegistryChanges, readConnectionRegistry, recoverConnectionRegistry, saveHdfsKeytab, transferConnectionSettings } from "../../api/connections";
 import { isTauri } from "../../api/realm";
 import type { ConnectionMutation, PortableSettingsTransferResponse } from "../../generated/wire/types";
 import type { MessageKey } from "../../i18n";
 import { errorMessage } from "../../shared/errors";
 import { connectionsReducer, initialConnectionsState, type ConnectionsRoute } from "./connectionsState";
+import { credentialVaultFailure } from "./useCredentialVault";
 
 export function useConnectionsRegistry(visible: boolean) {
   const [state, dispatch] = useReducer(connectionsReducer, initialConnectionsState);
@@ -64,7 +65,15 @@ export function useConnectionsRegistry(visible: boolean) {
     writing.current = true;
     dispatch({ type: "operation/started" });
     try {
-      const result = await applyConnectionMutation({ expectedDocumentRevision, mutation });
+      const request = { expectedDocumentRevision, mutation };
+      const keytab = (mutation.kind === "createHdfsConnection" || mutation.kind === "updateHdfsConnection")
+        && mutation.config.authentication.kind === "kerberos";
+      const saved = keytab ? await saveHdfsKeytab(request) : null;
+      if (saved?.kind === "canceled") {
+        dispatch({ type: "operation/settled", failure: null, notice: "connections.hdfsKeytabCanceled" });
+        return;
+      }
+      const result = saved === null ? await applyConnectionMutation(request) : saved.response;
       if (result.registry.documentRevision >= latestRevision.current) {
         latestRevision.current = result.registry.documentRevision;
       }
@@ -132,6 +141,12 @@ function mutationFailure(code: string): MessageKey {
     case "settingsRecoveryNotRequired": return "connections.settingsRecoveryNotRequired";
     case "settingsRecoveryPrimaryChanged": return "connections.settingsRecoveryPrimaryChanged";
     case "settingsRecoveryCommitIndeterminate": return "connections.settingsRecoveryCommitIndeterminate";
+    case "connectionOwnerUnavailable": return "connections.connectionOwnerUnavailable";
+    case "hdfsKeytabPickerUnavailable": return "connections.hdfsKeytabPickerUnavailable";
+    case "hdfsKeytabUnreadable": return "connections.hdfsKeytabUnreadable";
+    case "hdfsKeytabUnsupportedFile": return "connections.hdfsKeytabUnsupportedFile";
+    case "hdfsKeytabChanged": return "connections.hdfsKeytabChanged";
+    case "hdfsKeytabInvalid": return "connections.hdfsKeytabInvalid";
     case "portableSettingsHdfsV2": return "connections.portableSettingsHdfsV2";
     case "portableSettingsInvalid": return "connections.portableSettingsInvalid";
     case "portableSettingsTooLarge": return "connections.portableSettingsTooLarge";
@@ -140,6 +155,6 @@ function mutationFailure(code: string): MessageKey {
     case "portableSettingsPickerFailed": return "connections.portableSettingsPickerFailed";
     case "portableSettingsReadFailed": return "connections.portableSettingsReadFailed";
     case "portableSettingsWriteFailed": return "connections.portableSettingsWriteFailed";
-    default: return "connections.connectionMutationFailed";
+    default: return credentialVaultFailure(code) ?? "connections.connectionMutationFailed";
   }
 }

@@ -326,8 +326,9 @@ The following are not current product capabilities or accepted guarantees:
   no Open. Remote table Open, directory or table download copies and Catalog
   integration (Hive Metastore, Glue, Iceberg REST, Unity) are not adopted; a
   future Catalog needs its own record satisfying C1–C6.
-- Kerberos and Vault keytab import, protected NameNode RPC and DataNode
-  transfer, and HA are accepted stages for HDFS. Erasure-coded files,
+- The remote development selection saves Kerberos Connections and imports
+  keytabs into the native Vault. Kerberos Storage Sessions, protected DataNode
+  transfer and HA are accepted stages for HDFS. Erasure-coded files,
   encryption-zone files, symlinks and under-construction files are refused.
   ViewFS, WebHDFS and writes are outside the HDFS scope.
   [HDFS reading scope](HDFS_REMOTE_READING.md#reading-scope)
