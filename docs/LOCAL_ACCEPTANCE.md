@@ -226,8 +226,22 @@ Replace the keytab and verify both Settings mirrors store a new Revision and
 Binding. Lock the master-password Vault, delete the Connection and verify
 another Window shows pending cleanup. Start a fresh import while locked.
 Unlock from that form, complete the save, and verify that the warning clears
-in both Windows after the new Connection commits. Quit the isolated app and remove the
-disposable profile. This run covers local credential input and revocation.
+in both Windows after the new Connection commits. Quit the isolated app and
+remove the disposable profile.
+
+The 2026-11-22 run used `9589da419` on macOS 27.0.1 arm64 with
+`loopback-development.json` and Worker identity `e84406e8bde238b8`.
+An incomplete client principal was rejected before Vault setup. Canceling
+setup, principal confirmation or the file picker kept the original draft.
+The picker rejected a different client's keytab. Import with AES enctype 17
+and replacement with enctype 19 succeeded. Both mirrors kept the Connection
+ID and ordered KDC endpoints while recording the new Revision, Binding and
+NameNode port. Locked revocation removed the old Connection and showed
+pending cleanup in two Windows. A fresh import unlocked the Vault,
+committed at its original revision and cleared the pending status in both
+Windows. The two mirrors matched at document revisions 1, 3, 4 and 6.
+System, light and dark appearance and keyboard access at 400×270 were
+checked in the app. [Acceptance PR](https://github.com/prisena/prisena/pull/1177)
 [HDFS Connections](HDFS_CONNECTIONS.md) · [Credential Vault](CREDENTIAL_VAULT.md#hdfs-keytabs)
 
 ## SIMPLE HDFS directory browsing and Checks
