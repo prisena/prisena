@@ -688,6 +688,10 @@ after changing the checkout's dependencies as shown in the quick start.
 
 ## Selection
 
+The [generated format catalog](FORMAT_CATALOG.md) links each format's named
+build configurations and guides. Add new shared selections to Git before
+regenerating the catalog.
+
 Use the authoring walkthrough for a small local plugin and its test loop.
 [Plugin authoring](PLUGIN_AUTHORING.md)
 

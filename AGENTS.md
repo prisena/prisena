@@ -433,7 +433,8 @@ does not create a new native acceptance.
 - Do not hand-edit generated Tauri schemas or build output. The application
   icon's tracked source is `src-tauri/AppIcon.icon/`, not compiled files under
   `src-tauri/icons/`.
-- `build-configs/all-formats-development.json`, the marked plugin blocks in
+- `build-configs/all-formats-development.json`, `docs/FORMAT_CATALOG.md`,
+  the marked plugin blocks in
   `Cargo.toml` and
   `crates/prisena-default-worker/Cargo.toml`,
   `src/formats/frontend/manifests.generated.ts`,
@@ -444,7 +445,9 @@ does not create a new native acceptance.
   `plugins/formats/<id>/native/src/declaration.generated.rs` come from
   `scripts/format-plugins.ts`. Run `bun run format-plugins:write` after
   changing a plugin declaration, native Cargo feature, `leaf/` crate or
-  `native/host_tests/mod.rs` entry. Commit the affected outputs with it.
+  `native/host_tests/mod.rs` entry. Regenerate the catalog after changing
+  versioned build configurations or adding or removing a plugin README. Commit
+  the affected outputs with the change.
 - `src/generated/semanticMarks.{ts,css}`, `design/icon-system/audit.json` and
   `design/icon-system/specimens.html` come from
   `scripts/semantic-marks/compile.ts` reading `design/icon-system/`; run
@@ -468,6 +471,8 @@ does not create a new native acceptance.
 ## Documentation synchronization
 
 - `README.md` owns the quick start, capability summary, and limitations.
+- The [generated format catalog](docs/FORMAT_CATALOG.md) routes to declarations,
+  Functions, build selections and each plugin's guide.
 - `docs/PRODUCT_MAP.md` owns product scope, completed slices, and deferred work.
 - `docs/ARCHITECTURE.md` owns module interfaces, command contracts, state
   lifetime, collection/length limits, and security assumptions.

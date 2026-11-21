@@ -400,6 +400,9 @@ Parquet writer's controls and output semantics.
 
 ## Plugins, defaults and recovery
 
+The [generated format catalog](FORMAT_CATALOG.md) lists the declarations,
+Functions, build selections and owning plugin guides.
+
 | Plugin | Capabilities | Product role |
 | --- | --- | --- |
 | `parquet` | Open, Metadata Preview, Data Preview, Query, Generate | Default implementation |
