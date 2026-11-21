@@ -14,6 +14,7 @@ pub(super) enum Value {
 pub(super) type Values = BTreeSet<Value>;
 pub(super) type Bindings = BTreeMap<String, Values>;
 pub(super) type LabelPair = (Values, Values);
+pub(super) type PairBinding = ((String, String), Vec<LabelPair>);
 
 #[derive(Default)]
 pub(super) struct Scope {
@@ -29,7 +30,7 @@ impl Scope {
         self.bindings.extend(bindings);
     }
 
-    pub(super) fn bind_pair(&mut self, pair: ((String, String), Vec<LabelPair>)) {
+    pub(super) fn bind_pair(&mut self, pair: PairBinding) {
         self.pairs.insert(pair.0, pair.1);
     }
 }
@@ -137,6 +138,13 @@ impl<'ast> Definitions<'ast> {
             .flat_map(|values| values.values().cloned())
     }
 
+    pub(super) fn wire_label(&self, path: &syn::Path) -> Option<String> {
+        let mut segments = path.segments.iter().rev();
+        let variant = segments.next()?.ident.to_string();
+        let enum_name = segments.next()?.ident.to_string();
+        self.wire_codes.get(&enum_name)?.get(&variant).cloned()
+    }
+
     fn constant(
         &self,
         module: &[String],
@@ -225,11 +233,7 @@ impl Resolver<'_, '_> {
         Some(pairs)
     }
 
-    pub(super) fn pair_assignment(
-        &self,
-        pattern: &Pat,
-        expression: &Expr,
-    ) -> Option<((String, String), Vec<LabelPair>)> {
+    pub(super) fn pair_assignment(&self, pattern: &Pat, expression: &Expr) -> Option<PairBinding> {
         let Pat::Tuple(pattern) = pattern else {
             return None;
         };
@@ -246,6 +250,56 @@ impl Resolver<'_, '_> {
         let mut pairs = Vec::new();
         self.tuples(expression, &mut pairs);
         Some((names, pairs))
+    }
+
+    pub(super) fn binding(&self, name: &str) -> Option<&Values> {
+        self.scopes
+            .iter()
+            .rev()
+            .find_map(|scope| scope.bindings.get(name))
+    }
+
+    pub(super) fn rebind_subject(&self, pattern: &Pat, expression: &Expr) -> Vec<PairBinding> {
+        let Pat::Ident(pattern) = pattern else {
+            return Vec::new();
+        };
+        let Expr::MethodCall(call) = expression else {
+            return Vec::new();
+        };
+        if pattern.mutability.is_some()
+            || pattern.subpat.is_some()
+            || call.method != "unwrap_or"
+            || call.args.len() != 1
+        {
+            return Vec::new();
+        }
+        let subject = pattern.ident.to_string();
+        if binding_name(&call.args[0]).as_deref() != Some(subject.as_str()) {
+            return Vec::new();
+        }
+        let Some(scope) = self
+            .scopes
+            .iter()
+            .rev()
+            .find(|scope| scope.bindings.contains_key(&subject))
+        else {
+            return Vec::new();
+        };
+        let additional = self.resolve(&call.receiver);
+        scope
+            .pairs
+            .iter()
+            .filter_map(|(names, pairs)| {
+                if names.1 != subject {
+                    return None;
+                }
+                let mut pairs = pairs.clone();
+                for (_, subjects) in &mut pairs {
+                    subjects.extend(additional.iter().cloned());
+                }
+                Some((names.clone(), pairs))
+            })
+            .collect()
     }
 
     fn tuples(&self, expression: &Expr, pairs: &mut Vec<LabelPair>) {
@@ -436,16 +490,10 @@ impl Resolver<'_, '_> {
                 return Values::new();
             }
         }
-        let mut last = path.segments.iter().rev();
-        if let (Some(variant), Some(owner)) = (last.next(), last.next())
-            && member.is_none()
-            && let Some(wire) = self
-                .definitions
-                .wire_codes
-                .get(&owner.ident.to_string())
-                .and_then(|codes| codes.get(&variant.ident.to_string()))
+        if member.is_none()
+            && let Some(wire) = self.definitions.wire_label(path)
         {
-            return Values::from([Value::Text(wire.clone())]);
+            return Values::from([Value::Text(wire)]);
         }
         let Some(constant) = self.definitions.constant(self.module, self.owner, path) else {
             return unknown();

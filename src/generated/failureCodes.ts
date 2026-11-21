@@ -3360,11 +3360,10 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "queryExecutionFailed",
-      "occurrences": 6,
+      "occurrences": 7,
       "subjects": [
         "datafusion",
-        "paimon-preview",
-        "query-memory"
+        "paimon-preview"
       ],
       "crates": [
         "prisena-default-worker",
@@ -3407,7 +3406,6 @@ export const FAILURE_CODE_INVENTORY = {
       "code": "queryMemoryExhausted",
       "occurrences": 30,
       "subjects": [
-        "datafusion",
         "delta-physical-footer",
         "delta-query-metadata",
         "delta-query-planning",
@@ -3653,14 +3651,16 @@ export const FAILURE_CODE_INVENTORY = {
     },
     {
       "code": "referenceNotFound",
-      "occurrences": 13,
+      "occurrences": 14,
       "subjects": [
         "generation-open-path",
         "generation-output",
+        "job",
         "published-generation",
         "worker-reference"
       ],
       "crates": [
+        "prisena",
         "prisena-core"
       ],
       "categories": [
@@ -5443,6 +5443,58 @@ export const FAILURE_CODE_INVENTORY = {
       "expression": "AdapterFailure :: new (code , subject)"
     },
     {
+      "file": "crates/prisena-default-worker/src/query_engine.rs",
+      "symbol": "query_engine::table_query_failure",
+      "category": "adapter",
+      "defaultProduct": true,
+      "fields": [
+        "code",
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (code , subject)"
+    },
+    {
+      "file": "crates/prisena-default-worker/src/query_engine.rs",
+      "symbol": "query_engine::table_query_failure",
+      "category": "adapter",
+      "defaultProduct": true,
+      "fields": [
+        "code",
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (code , subject)"
+    },
+    {
+      "file": "crates/prisena-default-worker/src/query_engine.rs",
+      "symbol": "query_engine::table_query_failure",
+      "category": "adapter",
+      "defaultProduct": true,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (code , subject)"
+    },
+    {
+      "file": "crates/prisena-default-worker/src/query_engine.rs",
+      "symbol": "query_engine::table_query_failure",
+      "category": "adapter",
+      "defaultProduct": true,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (code , subject)"
+    },
+    {
+      "file": "crates/prisena-default-worker/src/query_engine.rs",
+      "symbol": "query_engine::table_query_failure",
+      "category": "adapter",
+      "defaultProduct": true,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (code , subject)"
+    },
+    {
       "file": "crates/prisena-format-plugin-contract/src/failure.rs",
       "symbol": "failure::OperationFailureV1::from_wire",
       "category": "operation",
@@ -6388,16 +6440,6 @@ export const FAILURE_CODE_INVENTORY = {
         "code"
       ],
       "expression": "AdapterFailure :: new (& error . code , \"generation\")"
-    },
-    {
-      "file": "src-tauri/src/job_events.rs",
-      "symbol": "job_events::WatchedJob::observe",
-      "category": "host",
-      "defaultProduct": true,
-      "fields": [
-        "code"
-      ],
-      "expression": "vec ! [host_failure (job_id , & SelectedHostError :: new (SelectedHostErrorCode :: ReferenceNotFound , \"job\") ,)]"
     }
   ],
   "probableTypos": []

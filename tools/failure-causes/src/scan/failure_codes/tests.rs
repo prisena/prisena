@@ -333,7 +333,7 @@ fn startup_enum_and_native_host_call_sites_use_the_actual_wire_labels() {
                 code: StartupAdmissionDiagnosticCode::WorkerLaunchFailed,
                 subject: "worker".into(),
             };
-            SelectedHostError::new(SelectedHostErrorCode::ReferenceNotFound, "job");
+            vec![SelectedHostError::new(SelectedHostErrorCode::ReferenceNotFound, "job")];
         }
         "#,
     );
@@ -365,6 +365,7 @@ fn scans_local_constructors_without_resolving_shadowed_helper_calls() {
         }
         fn check(callback: fn(&str, &str)) {
             fn refused() -> AdapterFailure {
+                crate::failure("nestedRefusal", "helper");
                 AdapterFailure::new("invalidQueryCatalog", "query-catalog")
             }
             let failure = callback;
@@ -378,10 +379,14 @@ fn scans_local_constructors_without_resolving_shadowed_helper_calls() {
         "#,
     );
     let output = Inventory::discover(&[input], &product());
-    assert_eq!(output.codes.len(), 1);
+    assert_eq!(output.codes.len(), 2);
     assert_eq!(
         entry(&output, "invalidQueryCatalog").subjects,
         ["query-catalog".into()].into()
+    );
+    assert_eq!(
+        entry(&output, "nestedRefusal").subjects,
+        ["helper".into()].into()
     );
 }
 
@@ -396,7 +401,8 @@ fn keeps_the_known_query_subject_when_its_guard_override_is_dynamic() {
                 Failure::Resources => ("queryMemoryExhausted", "query-memory", None),
                 Failure::Engine => ("queryExecutionFailed", "engine", None),
             };
-            AdapterFailure::new(code, guard_subject().unwrap_or(subject))
+            let subject = guard_subject().unwrap_or(subject);
+            AdapterFailure::new(code, subject)
         }
         "#,
     );
@@ -432,4 +438,26 @@ fn retains_range_job_codes_outside_the_local_default_product() {
     let output = Inventory::discover(&[range, selected], &product());
     assert!(!entry(&output, "auth").default_product);
     assert!(entry(&output, "closed").default_product);
+}
+
+#[test]
+fn keeps_the_existing_label_across_a_conditional_local_rebinding() {
+    let input = source(
+        "crates/prisena-format-worker-runtime",
+        &[],
+        r#"
+        fn report() {
+            let code = "productLabel";
+            #[cfg(feature = "developer-detail")]
+            let code = "developmentLabel";
+            AdapterFailure::new(code, "job");
+        }
+        "#,
+    );
+    let output = Inventory::discover(&[input], &product());
+    assert!(entry(&output, "productLabel").default_product);
+    assert_eq!(
+        entry(&output, "developmentLabel").subjects,
+        ["job".into()].into()
+    );
 }

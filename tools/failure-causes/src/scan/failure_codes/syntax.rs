@@ -52,6 +52,7 @@ struct Call<'ast> {
     arguments: Vec<Values>,
     default_product: bool,
     expression: &'ast dyn ToTokens,
+    local_symbol: Option<String>,
 }
 
 #[derive(Default)]
@@ -183,6 +184,9 @@ pub(super) fn collect(
                 }
             }
             for site in &mut sites {
+                if let Some(symbol) = &call.local_symbol {
+                    site.symbol.clone_from(symbol);
+                }
                 if has_unresolved(&site.codes, &site.subjects) {
                     site.expression = Some(preview(&call.expression.to_token_stream().to_string()));
                 }
@@ -209,6 +213,16 @@ pub(super) fn collect(
     })
     .collect();
     (collected, declarations)
+}
+
+fn unbind_parameters(values: &mut Values) {
+    if values
+        .iter()
+        .any(|value| matches!(value, Value::Parameter(_)))
+    {
+        values.retain(|value| !matches!(value, Value::Parameter(_)));
+        values.insert(Value::Unknown);
+    }
 }
 
 fn has_unresolved(codes: &Values, subjects: &Values) -> bool {
@@ -332,6 +346,7 @@ impl<'a, 'ast> Collector<'a, 'ast> {
                 .collect(),
             default_product: self.default_product,
             expression,
+            local_symbol: None,
         });
     }
 
@@ -477,16 +492,16 @@ impl<'ast> Visit<'ast> for Collector<'_, 'ast> {
         for mut site in local.output.sites {
             // Block items have a different parameter namespace. Keep dynamic
             // parameters unresolved without adding them to the parent's relay.
-            for values in [&mut site.codes, &mut site.subjects] {
-                if values
-                    .iter()
-                    .any(|value| matches!(value, Value::Parameter(_)))
-                {
-                    values.retain(|value| !matches!(value, Value::Parameter(_)));
-                    values.insert(Value::Unknown);
-                }
-            }
+            unbind_parameters(&mut site.codes);
+            unbind_parameters(&mut site.subjects);
             self.output.sites.push(site);
+        }
+        for mut call in local.output.calls {
+            call.local_symbol.get_or_insert_with(|| body.symbol.clone());
+            for value in &mut call.arguments {
+                unbind_parameters(value);
+            }
+            self.output.calls.push(call);
         }
     }
 
@@ -513,11 +528,22 @@ impl<'ast> Visit<'ast> for Collector<'_, 'ast> {
         if production(&local.attrs) {
             let expression = local.init.as_ref().map(|init| init.expr.as_ref());
             let resolver = self.resolver();
-            let assignments = resolver.assignments(&local.pat, expression);
-            let paired = expression.and_then(|expr| resolver.pair_assignment(&local.pat, expr));
+            let mut assignments = resolver.assignments(&local.pat, expression);
+            let conditional = local.attrs.iter().any(|attr| attr.path().is_ident("cfg"));
+            let mut pairs = Vec::new();
+            if conditional {
+                // Both configurations contribute to the inventory. Retain the
+                // current label for builds that omit a conditional rebinding.
+                for (name, values) in &mut assignments {
+                    values.extend(resolver.binding(name).cloned().unwrap_or_else(unknown));
+                }
+            } else if let Some(expression) = expression {
+                pairs.extend(resolver.rebind_subject(&local.pat, expression));
+                pairs.extend(resolver.pair_assignment(&local.pat, expression));
+            }
             let scope = self.scopes.last_mut().unwrap();
             scope.bind(assignments);
-            if let Some(pair) = paired {
+            for pair in pairs {
                 scope.bind_pair(pair);
             }
         }
@@ -675,15 +701,19 @@ impl<'ast> Visit<'ast> for Collector<'_, 'ast> {
     fn visit_macro(&mut self, mac: &'ast syn::Macro) {
         // The macro's internal scope is opaque. Literal arguments can still be
         // read directly without borrowing bindings from outside the expansion.
-        macro_constructors(mac.tokens.clone(), &mut |category, code, subject| {
-            let codes = code.map_or_else(unknown, |code| Values::from([Value::Text(code)]));
-            let subjects = if category == Category::Generation {
-                Values::new()
-            } else {
-                subject.map_or_else(unknown, |subject| Values::from([Value::Text(subject)]))
-            };
-            self.record(category, codes, subjects, mac);
-        });
+        macro_constructors(
+            mac.tokens.clone(),
+            self.definitions,
+            &mut |category, code, subject| {
+                let codes = code.map_or_else(unknown, |code| Values::from([Value::Text(code)]));
+                let subjects = if category == Category::Generation {
+                    Values::new()
+                } else {
+                    subject.map_or_else(unknown, |subject| Values::from([Value::Text(subject)]))
+                };
+                self.record(category, codes, subjects, mac);
+            },
+        );
     }
 }
 
@@ -691,6 +721,7 @@ impl<'ast> Visit<'ast> for Collector<'_, 'ast> {
 /// macro. Computed arguments and struct bodies remain separately unresolved.
 fn macro_constructors(
     tokens: proc_macro2::TokenStream,
+    definitions: &Definitions<'_>,
     report: &mut impl FnMut(Category, Option<String>, Option<String>),
 ) {
     use proc_macro2::{Delimiter, TokenTree};
@@ -719,16 +750,17 @@ fn macro_constructors(
                             syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated
                                 .parse2(arguments.stream())
                                 .ok();
-                        let literal_at = |index: usize| {
-                            let Expr::Lit(expr) = parsed.as_ref()?.iter().nth(index)? else {
-                                return None;
-                            };
-                            let syn::Lit::Str(text) = &expr.lit else {
-                                return None;
-                            };
-                            Some(text.value())
+                        let label_at = |index: usize| match parsed.as_ref()?.iter().nth(index)? {
+                            Expr::Lit(expr) => match &expr.lit {
+                                syn::Lit::Str(value) => Some(value.value()),
+                                _ => None,
+                            },
+                            Expr::Path(expr) if index == 0 && expr.qself.is_none() => {
+                                definitions.wire_label(&expr.path)
+                            }
+                            _ => None,
                         };
-                        report(category, literal_at(0), literal_at(1));
+                        report(category, label_at(0), label_at(1));
                     }
                     [TokenTree::Group(group), ..] if group.delimiter() == Delimiter::Brace => {
                         report(category, None, None);
@@ -736,7 +768,7 @@ fn macro_constructors(
                     _ => {}
                 }
             }
-            TokenTree::Group(group) => macro_constructors(group.stream(), report),
+            TokenTree::Group(group) => macro_constructors(group.stream(), definitions, report),
             _ => {}
         }
     }

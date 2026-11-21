@@ -99,7 +99,7 @@ known typed label producers and static Rust expressions. It reports unresolved
 code and subject expressions separately. The application uses the existing
 string failure fields.
 
-The gate resolves 340 codes, 210 in the default product, and reports 106
+The gate resolves 340 codes, 210 in the default product, and reports 110
 unresolved constructions, including dynamic Subject values. A disposable Parquet producer with
 `invalidArgumentz` caused both generated files to fail the drift check.
 The same run reported its one-edit distance from `invalidArguments`.
