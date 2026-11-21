@@ -1606,7 +1606,8 @@ Window and commits both Settings mirrors. The registry publishes the new
 Revision and Binding after commit. Cleanup follows the exact durable
 tombstones and checks both mirrors before deleting a Vault row. A later
 unlocked owner can reclaim unreferenced native HDFS staging rows and retry
-cleanup. The Connections form for this command is tracked in
+cleanup. The Vault status includes pending keytab cleanup, including a retired
+row awaiting acknowledgement. The Connections form for this command is tracked in
 [#1150](https://github.com/prisena/prisena/issues/1150).
 
 ## Storage Browser

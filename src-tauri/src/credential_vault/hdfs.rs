@@ -1,6 +1,8 @@
 //! The Settings-owned transaction for native keytab storage.
 
-use prisena_core::application_settings::{ConnectionAccess, NativeSettings, SettingsMutation};
+use prisena_core::application_settings::{
+    ConnectionAccess, NativeSettings, SettingsMutation, SettingsSnapshot,
+};
 use prisena_core::connection_registry::{
     ConnectionMutationResponse, ConnectionRegistrySnapshot, HDFS_KEYTAB_BINDING_PREFIX,
     PreparedHdfsKeytabMutation,
@@ -20,6 +22,7 @@ pub(super) fn save(
     prepared: PreparedHdfsKeytabMutation,
     credential: NativeHdfsCredential,
     mut owner_is_live: impl FnMut() -> bool,
+    on_committed: impl FnOnce(&SettingsSnapshot),
 ) -> Result<ConnectionMutationResponse, String> {
     prepared.ensure_current(settings).map_err(mutation_error)?;
     if credential.client() != prepared.client() {
@@ -52,6 +55,7 @@ pub(super) fn save(
             return Err(mutation_error(error));
         }
     };
+    on_committed(settings.snapshot());
     if let Some(previous) = previous {
         let _ = complete_cleanup(settings, vault, &outcome.connection_id, &previous);
         outcome.registry = ConnectionRegistrySnapshot::from_settings(settings.snapshot());
@@ -69,18 +73,34 @@ pub(super) fn retry_pending(settings: &mut NativeSettings, vault: &mut VaultOwne
         .map(|(connection, binding)| (connection.to_owned(), binding.to_owned()))
         .collect();
     for (connection, binding) in obligations {
-        let ours = managed_keytab_binding(&binding)
-            || settings.snapshot().connections().iter().any(|record| {
-                record.connection_id == connection
-                    && matches!(&record.access, ConnectionAccess::Hdfs(_))
-            })
-            || vault.read(&binding).is_ok_and(|payload| {
-                payload.is_some_and(|payload| payload.starts_with(b"PSHK\x01"))
-            });
-        if ours {
+        if hdfs_cleanup_candidate(settings.snapshot(), vault, &connection, &binding) {
             let _ = complete_cleanup(settings, vault, &connection, &binding);
         }
     }
+}
+
+pub(super) fn cleanup_pending(snapshot: &SettingsSnapshot, vault: &VaultOwner) -> bool {
+    snapshot
+        .credential_cleanup_obligations()
+        .any(|(connection, binding)| hdfs_cleanup_candidate(snapshot, vault, connection, binding))
+}
+
+fn hdfs_cleanup_candidate(
+    snapshot: &SettingsSnapshot,
+    vault: &VaultOwner,
+    connection: &str,
+    binding: &str,
+) -> bool {
+    managed_keytab_binding(binding)
+        || snapshot.connections().iter().any(|record| {
+            record.connection_id == connection
+                && matches!(&record.access, ConnectionAccess::Hdfs(_))
+        })
+        || vault.read(binding).is_ok_and(|payload| {
+            // A missing row is already retired, including after an interruption
+            // between deletion and acknowledgement.
+            payload.is_none_or(|payload| payload.starts_with(b"PSHK\x01"))
+        })
 }
 
 /// Reclaim exact managed orphan bindings. References in either mirror protect a row.
@@ -154,7 +174,9 @@ pub(super) fn complete_cleanup(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use prisena_core::application_settings::SettingsStartup;
+    use prisena_core::application_settings::{
+        ConnectionRecord, CredentialBinding, CredentialSource, SettingsStartup,
+    };
     use prisena_core::connection_registry::{
         ConnectionMutationRequest, prepare_hdfs_keytab_mutation,
     };
@@ -177,15 +199,19 @@ mod tests {
         (settings, vault)
     }
 
+    fn config() -> Value {
+        json!({
+            "schemaVersion": 2,
+            "authentication":{"kind":"kerberos","realm":"EXAMPLE.TEST","clientPrincipal":"reader@EXAMPLE.TEST","kdcEndpoints":[{"host":"localhost","port":88}]},
+            "nameNodes":[{"endpoint":{"host":"localhost","port":8020},"servicePrincipal":"hdfs/localhost@EXAMPLE.TEST"}],
+        })
+    }
+
     fn plan(
         settings: &NativeSettings,
         existing: Option<(&str, &str)>,
     ) -> PreparedHdfsKeytabMutation {
-        let config = json!({
-            "schemaVersion": 2,
-            "authentication":{"kind":"kerberos","realm":"EXAMPLE.TEST","clientPrincipal":"reader@EXAMPLE.TEST","kdcEndpoints":[{"host":"localhost","port":88}]},
-            "nameNodes":[{"endpoint":{"host":"localhost","port":8020},"servicePrincipal":"hdfs/localhost@EXAMPLE.TEST"}],
-        });
+        let config = config();
         let mutation = match existing {
             Some((connection, revision)) => json!({
                 "kind":"updateHdfsConnection","connectionId":connection,"expectedConnectionRevision":revision,"displayName":"Fixture", "config":config,
@@ -225,7 +251,15 @@ mod tests {
         let first = plan(&settings, None);
         let first_binding = first.binding_id().to_owned();
         let first_credential = credential(&first, 0x51);
-        let created = save(&mut settings, &mut vault, first, first_credential, || true).unwrap();
+        let created = save(
+            &mut settings,
+            &mut vault,
+            first,
+            first_credential,
+            || true,
+            |_| {},
+        )
+        .unwrap();
         let connection = &created.registry.connections[0];
         assert_eq!(connection.credential_binding_id, first_binding);
         assert!(vault.read(&first_binding).unwrap().is_some());
@@ -237,7 +271,15 @@ mod tests {
         let second_binding = second.binding_id().to_owned();
         let client = second.client().clone();
         let replacement = credential(&second, 0x52);
-        let changed = save(&mut settings, &mut vault, second, replacement, || true).unwrap();
+        let changed = save(
+            &mut settings,
+            &mut vault,
+            second,
+            replacement,
+            || true,
+            |_| {},
+        )
+        .unwrap();
         let active = &changed.registry.connections[0];
         assert_eq!(active.credential_binding_id, second_binding);
         assert_ne!(active.connection_revision, connection.connection_revision);
@@ -277,10 +319,17 @@ mod tests {
         let binding = candidate.binding_id().to_owned();
         let prepared = credential(&candidate, 0x51);
         let mut checks = 0;
-        let error = save(&mut settings, &mut vault, candidate, prepared, || {
-            checks += 1;
-            checks <= 2
-        })
+        let error = save(
+            &mut settings,
+            &mut vault,
+            candidate,
+            prepared,
+            || {
+                checks += 1;
+                checks <= 2
+            },
+            |_| panic!("retired Window must not publish"),
+        )
         .unwrap_err();
         assert_eq!(checks, 3);
         assert_eq!(error, "connectionOwnerUnavailable");
@@ -295,7 +344,15 @@ mod tests {
         let initial = plan(&settings, None);
         let active_binding = initial.binding_id().to_owned();
         let prepared = credential(&initial, 0x51);
-        let created = save(&mut settings, &mut vault, initial, prepared, || true).unwrap();
+        let created = save(
+            &mut settings,
+            &mut vault,
+            initial,
+            prepared,
+            || true,
+            |_| {},
+        )
+        .unwrap();
         let active = &created.registry.connections[0];
         let candidate = plan(
             &settings,
@@ -325,7 +382,15 @@ mod tests {
         let request = plan(&settings, None);
         let binding = request.binding_id().to_owned();
         let prepared = credential(&request, 0x51);
-        let created = save(&mut settings, &mut vault, request, prepared, || true).unwrap();
+        let created = save(
+            &mut settings,
+            &mut vault,
+            request,
+            prepared,
+            || true,
+            |_| {},
+        )
+        .unwrap();
         let active = &created.registry.connections[0];
         vault
             .enable_master_password(Zeroizing::new(PASSWORD.to_vec()))
@@ -346,6 +411,7 @@ mod tests {
             "vaultLocked"
         );
         assert_eq!(settings.snapshot().credential_cleanup_tombstone_count(), 1);
+        assert!(cleanup_pending(settings.snapshot(), &vault));
         drop(vault);
 
         let mut vault = VaultOwner::open(&directory.path().join("credential-vault")).unwrap();
@@ -353,5 +419,72 @@ mod tests {
         retry_pending(&mut settings, &mut vault);
         assert!(vault.read(&binding).unwrap().is_none());
         assert_eq!(settings.snapshot().credential_cleanup_tombstone_count(), 0);
+        assert!(!cleanup_pending(settings.snapshot(), &vault));
+    }
+
+    #[test]
+    fn retry_acknowledges_a_missing_legacy_row_and_preserves_a_present_foreign_row() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut settings, mut vault) = owners(directory.path());
+        for (name, access) in [
+            ("hdfs", json!({"protocol":"hdfs","config":config()})),
+            (
+                "s3",
+                json!({"protocol":"s3","config":{
+                    "endpoint":{"kind":"awsRegional","region":"us-east-1"},
+                    "addressing":"pathStyle","transport":"httpsSystemTrust",
+                }}),
+            ),
+        ] {
+            let connection = format!("connection.{name}");
+            let revision = format!("revision.{name}");
+            let binding = format!("binding.{name}");
+            settings
+                .apply(
+                    settings.snapshot().document_revision(),
+                    SettingsMutation::CreateConnection {
+                        connection: ConnectionRecord {
+                            connection_id: connection.clone(),
+                            connection_revision: revision.clone(),
+                            display_name: name.to_owned(),
+                            presentation_order: 0,
+                            access: serde_json::from_value(access).unwrap(),
+                            credential_binding: CredentialBinding {
+                                binding_id: binding.clone(),
+                                source: CredentialSource::VaultStatic {},
+                            },
+                            host_key_trust: None,
+                            certificate_trust: None,
+                        },
+                    },
+                )
+                .unwrap();
+            if name == "s3" {
+                vault
+                    .insert(&binding, b"disposable non-HDFS payload")
+                    .unwrap();
+            }
+            settings
+                .apply(
+                    settings.snapshot().document_revision(),
+                    SettingsMutation::DeleteConnection {
+                        connection_id: connection,
+                        expected_connection_revision: revision,
+                    },
+                )
+                .unwrap();
+        }
+        assert_eq!(settings.snapshot().credential_cleanup_tombstone_count(), 2);
+        assert!(cleanup_pending(settings.snapshot(), &vault));
+        retry_pending(&mut settings, &mut vault);
+        assert_eq!(
+            settings
+                .snapshot()
+                .credential_cleanup_obligations()
+                .collect::<Vec<_>>(),
+            [("connection.s3", "binding.s3")]
+        );
+        assert!(vault.read("binding.s3").unwrap().is_some());
+        assert!(!cleanup_pending(settings.snapshot(), &vault));
     }
 }

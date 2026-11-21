@@ -42,9 +42,9 @@ impl VaultAccess {
             .ok_or_else(|| "vaultUnavailable".to_owned())
     }
 
-    fn projection(&mut self) -> CredentialVaultProjection {
+    fn projection(&mut self, startup: Option<&SettingsStartup>) -> CredentialVaultProjection {
         self.open()
-            .map(|owner| projection_of(owner))
+            .map(|owner| projection_of(owner, startup))
             .unwrap_or(UNAVAILABLE)
     }
 
@@ -93,7 +93,7 @@ impl CredentialVaultState {
                 fs::symlink_metadata(directory)
                     .is_err_and(|error| error.kind() == ErrorKind::NotFound)
             });
-            let locked = !missing && blocks_storage_admission(access.projection());
+            let locked = !missing && blocks_storage_admission(access.projection(startup.as_ref()));
             if !missing
                 && !locked
                 && let Ok(settings) = crate::application_settings_runtime::ready_settings(startup)
@@ -154,17 +154,15 @@ impl CredentialVaultState {
         self.with_access(move |access, startup| {
             let settings = crate::application_settings_runtime::ready_settings(startup)?;
             let previous = settings.snapshot().clone();
-            let outcome = hdfs::save(
+            let host = access.host.clone();
+            hdfs::save(
                 settings,
                 access.open()?,
                 prepared,
                 credential,
                 owner_is_live,
-            )?;
-            access
-                .host
-                .reconcile_hdfs_settings(&previous, settings.snapshot());
-            Ok(outcome)
+                |committed| host.reconcile_hdfs_settings(&previous, committed),
+            )
         })
         .await?
         .ok_or_else(|| "vaultUnavailable".to_owned())
@@ -225,8 +223,8 @@ impl CredentialVaultState {
     }
 
     async fn projection(&self) -> CredentialVaultProjection {
-        self.with_access(|access, _| {
-            let projection = access.projection();
+        self.with_access(|access, startup| {
+            let projection = access.projection(startup.as_ref());
             access.set_storage_lock(blocks_storage_admission(projection))?;
             Ok(projection)
         })
@@ -241,10 +239,10 @@ impl CredentialVaultState {
         work: impl FnOnce(&mut VaultOwner) -> Result<(), VaultError> + Send + 'static,
         notify: impl FnOnce(CredentialVaultProjection) + Send + 'static,
     ) -> Result<(), String> {
-        self.with_access(move |access, _| {
+        self.with_access(move |access, startup| {
             let owner = access.open()?;
             let result = work(owner).map_err(safe_error);
-            let projection = projection_of(owner);
+            let projection = projection_of(owner, startup.as_ref());
             access.set_storage_lock(blocks_storage_admission(projection))?;
             // The blocking producer publishes under its owner lock so a late
             // response or dropped waiter cannot hide or reorder a mutation.
@@ -420,8 +418,17 @@ fn blocks_storage_admission(projection: CredentialVaultProjection) -> bool {
     )
 }
 
-fn projection_of(owner: &VaultOwner) -> CredentialVaultProjection {
+fn projection_of(
+    owner: &VaultOwner,
+    startup: Option<&SettingsStartup>,
+) -> CredentialVaultProjection {
     let status = owner.status();
+    let keytab_cleanup_pending = match startup {
+        Some(SettingsStartup::Ready(settings) | SettingsStartup::FirstRun(settings)) => {
+            hdfs::cleanup_pending(settings.snapshot(), owner)
+        }
+        _ => false,
+    };
     CredentialVaultProjection {
         state: match status.state {
             VaultState::Uninitialized => CredentialVaultStateKind::Uninitialized,
@@ -432,7 +439,7 @@ fn projection_of(owner: &VaultOwner) -> CredentialVaultProjection {
             VaultState::Unlocked => CredentialVaultStateKind::Unlocked,
         },
         mode: status.mode.map(vault_mode),
-        cleanup_required: status.cleanup_required,
+        cleanup_required: status.cleanup_required || keytab_cleanup_pending,
     }
 }
 
