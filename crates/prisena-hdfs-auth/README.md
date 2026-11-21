@@ -37,9 +37,12 @@ The ignored `isolated_mit_kdc_issues_tickets_for_each_aes_profile` test uses
 for the corresponding enctype, require preauthentication, and export
 `client17.keytab` through `client20.keytab`. Give each corresponding
 `nn17/node.prisena.test` through `nn20/node.prisena.test` a key and the MIT
-`session_enctypes` string for the same enctype. The test verifies the four
-service ticket and session key types, expiry, wrong-key refusal and unknown
-service refusal through the provider's caller-supplied exchange interface.
+`session_enctypes` string for the same enctype. Set `krbtgt/PRISENA.TEST` to
+issue enctype 18 session keys. Add an enctype 18 `client-no-preauth` with
+preauthentication optional and export `client-no-preauth.keytab`. The test
+verifies the four service ticket and session key types, the independent TGT
+session type, expiry, wrong-key refusal with or without required preauthentication,
+and unknown-service refusal through the provider's caller-supplied exchange.
 
 ```sh
 cargo test --locked -p prisena-hdfs-auth isolated_mit_kdc_issues_tickets_for_each_aes_profile -- --ignored

@@ -1698,6 +1698,10 @@ impl KdcClient {
         {
             return protocol("checked TGS reply session key policy");
         }
+        #[cfg(feature = "prisena-stock-hdfs")]
+        if net.is_stock_hdfs() {
+            stock::check_service_expiry(creds.endtime, times.till, tgt.endtime)?;
+        }
 
         // MIT's check_reply_server: the ticket and the encrypted part must
         // agree, and a different server than the one asked for is allowed
@@ -2092,7 +2096,11 @@ impl KdcClient {
                     if e.code != KDC_ERR_PREAUTH_REQUIRED || !preauth.is_empty() {
                         return Err(e.into_error());
                     }
-                    let info = choose_salt(&methods, &enctypes).ok_or_else(|| {
+                    #[cfg(feature = "prisena-stock-hdfs")]
+                    let preauth_enctypes = net.as_key_enctypes().unwrap_or(&enctypes);
+                    #[cfg(not(feature = "prisena-stock-hdfs"))]
+                    let preauth_enctypes = &enctypes;
+                    let info = choose_salt(&methods, preauth_enctypes).ok_or_else(|| {
                         ClientError::NoKey(
                             "KDC offered no supported enctype for pre-authentication".into(),
                         )
@@ -2242,12 +2250,18 @@ impl KdcClient {
             }
             let plain = key
                 .decrypt(KU_AS_REP_ENC_PART, &rep.cipher)
-                .map_err(|e| match secret {
-                    Secret::Password(_) => ClientError::Crypto(KeyError(format!(
-                        "cannot decrypt AS-REP (wrong password?): {}",
-                        e.0
-                    ))),
-                    _ => ClientError::Crypto(e),
+                .map_err(|e| {
+                    #[cfg(feature = "prisena-stock-hdfs")]
+                    if net.is_stock_hdfs() {
+                        return stock::Failure::ClientRejected.into();
+                    }
+                    match secret {
+                        Secret::Password(_) => ClientError::Crypto(KeyError(format!(
+                            "cannot decrypt AS-REP (wrong password?): {}",
+                            e.0
+                        ))),
+                        _ => ClientError::Crypto(e),
+                    }
                 })?;
             #[cfg(feature = "prisena-kdc-hooks")]
             let plain = zeroize::Zeroizing::new(plain);

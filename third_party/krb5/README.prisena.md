@@ -12,6 +12,11 @@ lookup. The historical checked acquisition feature retains its enctype 20
 policy. The two entry points share structural validation and have separate
 credential ownership.
 
+The stock AS request offers all four AES session types. Its preauthentication
+and encrypted AS reply remain restricted to keys actually present in the
+admitted new keytab version. A service ticket's expiry is bounded by the TGS
+request and the TGT's expiry. [MIT enctype selection](https://web.mit.edu/kerberos/krb5-latest/doc/admin/enctypes.html#enctypes-in-requests) · [RFC 4120 §3.3.3](https://www.rfc-editor.org/rfc/rfc4120.html#section-3.3.3)
+
 The published version, archive, original manifests, licenses and cryptographic
 implementations retain their identities. `source-inventory.json` and
 `checked-client.patch` cover this maintained source. The restored v8 tree and

@@ -20,6 +20,11 @@ pub(crate) trait Net: Sync {
         false
     }
 
+    #[cfg(feature = "prisena-stock-hdfs")]
+    fn as_key_enctypes(&self) -> Option<&[i32]> {
+        None
+    }
+
     /// Optional externally owned checked KDC exchange; never a fallback socket.
     #[cfg(feature = "prisena-kdc-hooks")]
     fn checked_direct(

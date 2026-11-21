@@ -66,6 +66,7 @@ fn krb_error(code: u8, realm: &str) -> Vec<u8> {
         field(9, 0x1b, realm.as_bytes()),
         field(10, 0x30, &server),
         field(11, 0x1b, b"fixture diagnostic"),
+        field(12, 4, b"opaque"),
     ]
     .concat();
     tlv(0x7e, &tlv(0x30, &error))
@@ -139,6 +140,13 @@ fn classifies_exact_kdc_errors_and_refuses_foreign_or_oversized_replies() {
             Reply::Error {
                 code: 24,
                 realm: "FOREIGN.TEST",
+            },
+            Failure::Protocol,
+        ),
+        (
+            Reply::Error {
+                code: 25,
+                realm: "EXAMPLE.TEST",
             },
             Failure::Protocol,
         ),
@@ -260,8 +268,11 @@ fn isolated_mit_kdc_issues_tickets_for_each_aes_profile() {
         address,
         deadline: Instant::now() + Duration::from_secs(10),
     };
-    for enctype in [17, 18, 19, 20] {
-        let name = format!("client{enctype}");
+    let clients = [17, 18, 19, 20].map(|enctype| (enctype, format!("client{enctype}")));
+    for (enctype, name) in clients
+        .into_iter()
+        .chain([(18, "client-no-preauth".into())])
+    {
         let raw = std::fs::read(directory.join(format!("{name}.keytab"))).unwrap();
         let expected_client =
             prisena_hdfs_contract::Principal::from_parts(&[&name], REALM).unwrap();
@@ -288,6 +299,7 @@ fn isolated_mit_kdc_issues_tickets_for_each_aes_profile() {
             Duration::from_secs(600),
         ))
         .unwrap_or_else(|reason| panic!("enctype {enctype} acquisition failed: {reason}"));
+        assert_eq!(tickets.tgt_session_enctype(), 18);
         assert_eq!(tickets.service_enctype(), enctype);
         assert_eq!(tickets.service_session_enctype(), enctype);
         assert!(tickets.expires_at() > io.checkpoint().unwrap().seconds());

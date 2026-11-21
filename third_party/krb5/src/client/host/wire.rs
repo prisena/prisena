@@ -2,6 +2,8 @@
 use crate::Principal;
 use crate::checked::{self, CheckedError, Cursor, fields, integer, required, text, unwrap};
 
+use super::KDC_ERR_PREAUTH_REQUIRED;
+
 type Result<T> = core::result::Result<T, CheckedError>;
 pub(super) const MAX_MESSAGE: usize = 64 * 1024;
 const MAX_NODES: usize = 4096;
@@ -281,6 +283,7 @@ pub(super) fn reply(
     as_reply: bool,
     ticket_enctypes: &[i32],
     exchange_keys: &[i32],
+    opaque_terminal_errors: bool,
 ) -> Result<Option<i32>> {
     complete(bytes)?;
     if bytes.first() == Some(&0x7e) {
@@ -312,7 +315,12 @@ pub(super) fn reply(
             return Err(CheckedError::Bounds);
         }
         if let Some(data) = f[12] {
-            padata(unwrap(data, 4)?, true, exchange_keys)?;
+            let data = unwrap(data, 4)?;
+            if !opaque_terminal_errors || (as_reply && code == KDC_ERR_PREAUTH_REQUIRED) {
+                padata(data, true, exchange_keys)?;
+            } else if data.len() > MAX_PA_BYTES {
+                return Err(CheckedError::Bounds);
+            }
         }
         return Ok(Some(code));
     }

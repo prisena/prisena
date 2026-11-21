@@ -13,7 +13,7 @@ use crate::profile::Enctype;
 use super::{
     ClientError, Credentials, KDC_ERR_C_PRINCIPAL_UNKNOWN, KDC_ERR_ETYPE_NOSUPP,
     KDC_ERR_PREAUTH_FAILED, KDC_ERR_PREAUTH_REQUIRED, KDC_ERR_S_PRINCIPAL_UNKNOWN, KRB_AP_ERR_SKEW,
-    KdcClient, Principal, PrivateCredential, kdc_wire, same_principal,
+    KdcClient, Principal, PrivateCredential, Secret, kdc_wire, same_principal,
 };
 
 pub use crate::checked::CheckedTime;
@@ -97,6 +97,11 @@ impl Tickets {
         self.tgt.0.endtime.min(self.service.0.endtime)
     }
 
+    /// The actual TGT session key's type.
+    pub fn tgt_session_enctype(&self) -> i32 {
+        self.tgt.0.session_key.enctype()
+    }
+
     /// The actual NameNode ticket's visible encryption type.
     pub fn service_enctype(&self) -> i32 {
         self.service.0.ticket_enctype
@@ -159,13 +164,12 @@ pub async fn acquire<I: KdcIo>(
         ));
     }
     let keytab = Keytab::from_keys(owned_keys);
-    let offered: Vec<i32> = ENCTYPES
+    let key_enctypes: Vec<i32> = ENCTYPES
         .into_iter()
         .filter(|enctype| keys.iter().any(|entry| entry.enctype == *enctype))
         .collect();
     let kdc = KdcClient::new(client.realm.clone(), core::iter::empty::<String>())
-        .with_tkt_enctypes(&offered)
-        .with_tgs_enctypes(&ENCTYPES)
+        .with_enctypes(&ENCTYPES)
         .with_udp(false)
         .with_spake_groups(&[])
         .with_lifetime(lifetime);
@@ -175,13 +179,13 @@ pub async fn acquire<I: KdcIo>(
         service: &tgt_principal,
         tgt: &tgt_principal,
         is_as: true,
-        offered: &offered,
-        exchange_keys: &offered,
+        exchange_keys: &key_enctypes,
     };
     let tgt = PrivateCredential(
-        kdc.login_with_keytab_on(&as_net, client, &keytab)
+        kdc.as_exchange(&as_net, client, Secret::Keytab(&keytab), ENCTYPES.to_vec())
             .await
-            .map_err(classify)?,
+            .map_err(classify)?
+            .0,
     );
     drop(keytab);
     admit(&tgt.0, client, &tgt_principal, io.checkpoint()?)?;
@@ -192,7 +196,6 @@ pub async fn acquire<I: KdcIo>(
         service,
         tgt: &tgt_principal,
         is_as: false,
-        offered: &ENCTYPES,
         exchange_keys: &[tgt.0.session_key.enctype()],
     };
     // Use the one-realm exchange with canonicalization and referral paths off.
@@ -238,13 +241,23 @@ fn classify(error: ClientError) -> Failure {
     }
 }
 
+pub(super) fn check_service_expiry(
+    endtime: i64,
+    requested_till: i64,
+    tgt_endtime: i64,
+) -> Result<(), Failure> {
+    if endtime > requested_till.min(tgt_endtime) {
+        return Err(Failure::Protocol);
+    }
+    Ok(())
+}
+
 struct CheckedKdc<'a, I> {
     io: &'a I,
     client: &'a Principal,
     service: &'a Principal,
     tgt: &'a Principal,
     is_as: bool,
-    offered: &'a [i32],
     exchange_keys: &'a [i32],
 }
 
@@ -254,6 +267,10 @@ impl<I: KdcIo> Net for CheckedKdc<'_, I> {
 
     fn is_stock_hdfs(&self) -> bool {
         true
+    }
+
+    fn as_key_enctypes(&self) -> Option<&[i32]> {
+        self.is_as.then_some(self.exchange_keys)
     }
 
     fn client_time(&self) -> super::Result<(i64, u32)> {
@@ -269,7 +286,7 @@ impl<I: KdcIo> Net for CheckedKdc<'_, I> {
             self.service,
             self.tgt,
             self.is_as,
-            self.offered,
+            &ENCTYPES,
             self.exchange_keys,
         )
         .map_err(|_| Failure::Protocol)?;
@@ -285,6 +302,7 @@ impl<I: KdcIo> Net for CheckedKdc<'_, I> {
             self.is_as,
             &ENCTYPES,
             self.exchange_keys,
+            true,
         )
         .map_err(|_| Failure::Protocol)?;
         if let Some(code) = error {
@@ -305,7 +323,7 @@ impl<I: KdcIo> Net for CheckedKdc<'_, I> {
 
     fn checked_plain_reply(&self, reply: &[u8]) -> super::Result<()> {
         self.io.checkpoint()?;
-        kdc_wire::plain(reply, self.service, self.offered).map_err(|_| Failure::Protocol)?;
+        kdc_wire::plain(reply, self.service, &ENCTYPES).map_err(|_| Failure::Protocol)?;
         Ok(())
     }
 
@@ -340,4 +358,17 @@ impl<I: KdcIo> Net for CheckedKdc<'_, I> {
 
 fn no_socket<T>() -> io::Result<T> {
     Err(io::Error::from(io::ErrorKind::PermissionDenied))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stock_service_ticket_expiry_is_bounded_by_request_and_tgt() {
+        assert_eq!(check_service_expiry(200, 200, 201), Ok(()));
+        assert_eq!(check_service_expiry(200, 201, 200), Ok(()));
+        assert_eq!(check_service_expiry(201, 200, 201), Err(Failure::Protocol));
+        assert_eq!(check_service_expiry(201, 201, 200), Err(Failure::Protocol));
+    }
 }

@@ -588,7 +588,7 @@ impl<I: HostIo> Net for HostNet<'_, I> {
                 None,
             ));
         }
-        wire::reply(body, self.client, expected, is_as, &[20], &[20]).map_err(|error| {
+        wire::reply(body, self.client, expected, is_as, &[20], &[20], false).map_err(|error| {
             self.public_error_at(
                 HostFailure::Protocol,
                 FailureCheckpoint::OuterReplyPreflight,
