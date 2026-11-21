@@ -1,3 +1,2 @@
 # Region	Legacy ceiling
 # A region without a row has a ceiling of zero.
-plugins/formats/paimon/native	128

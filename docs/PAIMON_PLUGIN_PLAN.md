@@ -21,6 +21,25 @@ The development Worker reports classified local refusals with static
 Developer Detail and retains the original Query and read accounting.
 [Paimon failure evidence](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#a3c-paimon-failure-evidence)
 
+## Paimon legacy cause reductions
+
+Query setup retains fixed explanations for the actual planning, metadata
+provider and source declaration refusals. Source retirement keeps the
+first held-read or producer failure. Only the fallback carries the final
+drain or verification-claim detail. Preview and the held footer classify
+local context and funding failures. Bounded field projection distinguishes
+byte-limit, allocation and serialization refusals. The footer still
+reports the original receiver failure first.
+
+| Region | Legacy | Classification | Cancellation | Funded static |
+| --- | --- | --- | --- | --- |
+| Paimon | 128 → 0 | 0 → 17 | 0 → 0 | 0 → 85 |
+| Repository | 128 → 0 | 346 → 363 | 7 → 7 | 524 → 609 |
+
+This completes [O5](https://github.com/prisena/prisena/issues/1066). The
+regional limits file has no region rows. The cause gate matches 979
+reviewed exceptions and zero legacy sites.
+
 ## Outcome and scope
 
 Deliver a local read-only `paimon` development plugin with bounded inspection,
