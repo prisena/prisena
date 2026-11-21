@@ -5,10 +5,17 @@ use core::fmt;
 use prisena_hdfs_contract::Principal;
 
 mod acquisition;
+mod credential;
 #[allow(dead_code, reason = "preserve the exact reviewed production parser")]
 mod keytab;
 
 pub use acquisition::{AcquiredTickets, AcquisitionFailure, BoundKeytab, KdcPeer, acquire};
+pub use credential::{
+    HdfsCredentialError, HdfsKeytabView, NativeHdfsCredential, borrow_vault_keytab,
+};
+
+/// Maximum keytab input admitted by the native picker and strict parser.
+pub const MAX_HDFS_KEYTAB_BYTES: usize = keytab::MAX_RAW_KEYTAB_BYTES;
 
 const AES_KEY_LENGTHS: [(i32, usize); 4] = [(20, 32), (19, 16), (18, 32), (17, 16)];
 

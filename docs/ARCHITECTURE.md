@@ -1590,6 +1590,15 @@ Native keytab input and Storage Session
 activation follow in [#1150](https://github.com/prisena/prisena/issues/1150) and
 [#1151](https://github.com/prisena/prisena/issues/1151).
 
+The native keytab payload uses the archived `PSHK` version 1 layout and owns
+its bytes in zeroizing storage. The Settings planner prepares a fresh Vault
+Binding for an explicit Kerberos import or replacement and rechecks the
+original document, Connection Revision, Binding and live settings write state
+before Vault staging. The same candidate rules apply to preparation and commit.
+A committed replacement retains a cleanup tombstone for
+the old Vault row. Retain the staged encrypted row after a write error while
+either Settings mirror can reference it. [HDFS credential adapter](../crates/prisena-hdfs-auth/README.md)
+
 ## Storage Browser
 
 The [Storage Browser guide](STORAGE_BROWSER.md) owns the observation contract, Drivers, IPC and Scheduler.

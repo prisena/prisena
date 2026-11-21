@@ -22,6 +22,13 @@ Native Vault input and Storage Session activation follow in
 [#1150](https://github.com/prisena/prisena/issues/1150) and
 [#1151](https://github.com/prisena/prisena/issues/1151).
 
+The native Vault payload preserves the `PSHK` version 1 layout from `71f2d41a1`.
+The four-byte magic and version are followed by two big-endian 32-bit lengths,
+the explicit client spelling and the complete admitted keytab. Both the input
+and encoded payload use zeroizing storage. Borrowing a stored payload checks
+the entire envelope and keytab against the expected client before returning a
+view tied to the original payload.
+
 The adapter uses the original HDFS operation for its deadline, cancellation and
 request, attempt and wire-byte limits. It tries the configured KDCs in order.
 A failed connection can advance to the next frozen address. An EOF before the

@@ -2,7 +2,7 @@ use super::*;
 use crate::connection_registry::{
     ConnectionAvailability, ConnectionMutationError, ConnectionMutationRequest,
     ConnectionMutationResponse, ConnectionRegistrySnapshot, PortableSettingsTransferResponse,
-    apply_connection_mutation, import_portable_settings,
+    apply_connection_mutation, import_portable_settings, prepare_hdfs_keytab_mutation,
 };
 use crate::ftps_settings::FtpsCertificateFactsV1;
 use serde_json::{Value, json};
@@ -133,6 +133,180 @@ fn change(
     }))
     .unwrap();
     apply_connection_mutation(settings, request)
+}
+
+fn keytab_request(revision: u64, mutation: Value) -> ConnectionMutationRequest {
+    serde_json::from_value(json!({
+        "expectedDocumentRevision": revision,
+        "mutation": mutation
+    }))
+    .unwrap()
+}
+
+#[test]
+fn native_keytab_settings_plan_replaces_the_binding_only_after_commit() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut settings = open(directory.path());
+    let prepared = prepare_hdfs_keytab_mutation(
+        &settings,
+        keytab_request(
+            0,
+            json!({
+                "kind":"createHdfsConnection", "displayName":"Kerberos", "config":kerberos(),
+            }),
+        ),
+    )
+    .unwrap();
+    let first_binding = prepared.binding_id().to_owned();
+    assert_eq!(prepared.client().as_str(), "reader@EXAMPLE.TEST");
+    assert!(settings.snapshot().connections().is_empty());
+    let created = prepared.commit(&mut settings).unwrap();
+    let first = &created.registry.connections[0];
+    assert_eq!(first.credential_binding_id, first_binding);
+    assert_eq!(first.credential_source, CredentialSource::VaultStatic {});
+    let baseline = committed(directory.path());
+
+    let replacement = || {
+        keytab_request(
+            created.registry.document_revision,
+            json!({
+                "kind":"updateHdfsConnection", "displayName":"Replaced", "config":kerberos(),
+                "connectionId":first.connection_id, "expectedConnectionRevision":first.connection_revision,
+            }),
+        )
+    };
+    let candidate = prepare_hdfs_keytab_mutation(&settings, replacement()).unwrap();
+    assert_ne!(candidate.binding_id(), first_binding);
+    assert_eq!(settings.snapshot().credential_cleanup_tombstone_count(), 0);
+    settings.commit_failpoint = SettingsCommitFailpoint::AfterBackupSync;
+    assert!(matches!(
+        candidate.commit(&mut settings),
+        Err(ConnectionMutationError::Settings(SettingsApplyError::Io(_)))
+    ));
+    let primary = std::fs::read(directory.path().join(PRIMARY_FILE_NAME)).unwrap();
+    assert_eq!(serde_json::from_slice::<Value>(&primary).unwrap(), baseline);
+    assert_eq!(
+        ConnectionRegistrySnapshot::from_settings(settings.snapshot()),
+        created.registry
+    );
+
+    let candidate = prepare_hdfs_keytab_mutation(&settings, replacement()).unwrap();
+    let staged_binding = candidate.binding_id().to_owned();
+    let committed_replacement = candidate.commit(&mut settings).unwrap();
+    let second = &committed_replacement.registry.connections[0];
+    assert_eq!(second.connection_id, first.connection_id);
+    assert_ne!(second.connection_revision, first.connection_revision);
+    assert_eq!(second.credential_binding_id, staged_binding);
+    assert_eq!(second.credential_source, CredentialSource::VaultStatic {});
+    assert_eq!(
+        committed(directory.path())["credentialCleanupTombstones"],
+        json!([{
+            "connectionId":first.connection_id, "vaultBindingId":first_binding,
+        }])
+    );
+}
+
+#[test]
+fn native_keytab_plan_rejects_simple_and_a_changed_settings_snapshot() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut settings = open(directory.path());
+    let simple_request =
+        || json!({"kind":"createHdfsConnection", "displayName":"Simple", "config":simple()});
+    assert!(matches!(
+        prepare_hdfs_keytab_mutation(&settings, keytab_request(0, simple_request())),
+        Err(ConnectionMutationError::UnsupportedProtocol)
+    ));
+    assert!(matches!(
+        prepare_hdfs_keytab_mutation(
+            &settings,
+            keytab_request(
+                0,
+                json!({
+                    "kind":"createHdfsConnection", "displayName":"", "config":kerberos(),
+                })
+            )
+        ),
+        Err(ConnectionMutationError::Settings(
+            SettingsApplyError::InvalidMutation
+        ))
+    ));
+    let prepared = prepare_hdfs_keytab_mutation(
+        &settings,
+        keytab_request(
+            0,
+            json!({
+                "kind":"createHdfsConnection", "displayName":"Kerberos", "config":kerberos(),
+            }),
+        ),
+    )
+    .unwrap();
+    change(&mut settings, 0, simple_request()).unwrap();
+    assert!(matches!(
+        prepared.ensure_current(&settings),
+        Err(ConnectionMutationError::Settings(
+            SettingsApplyError::StaleDocumentRevision { .. }
+        ))
+    ));
+    assert!(matches!(
+        prepared.commit(&mut settings),
+        Err(ConnectionMutationError::Settings(
+            SettingsApplyError::StaleDocumentRevision { .. }
+        ))
+    ));
+    assert_eq!(settings.snapshot().connections().len(), 1);
+}
+
+#[test]
+fn indeterminate_native_keytab_commit_keeps_a_recoverable_binding_reference() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut settings = open(directory.path());
+    let prepared = prepare_hdfs_keytab_mutation(
+        &settings,
+        keytab_request(
+            0,
+            json!({
+                "kind":"createHdfsConnection", "displayName":"Kerberos", "config":kerberos(),
+            }),
+        ),
+    )
+    .unwrap();
+    let second = prepare_hdfs_keytab_mutation(
+        &settings,
+        keytab_request(
+            0,
+            json!({
+                "kind":"createHdfsConnection", "displayName":"Second", "config":kerberos(),
+            }),
+        ),
+    )
+    .unwrap();
+    let binding = prepared.binding_id().to_owned();
+    settings.commit_failpoint = SettingsCommitFailpoint::AfterPrimaryReplace;
+    assert!(matches!(
+        prepared.commit(&mut settings),
+        Err(ConnectionMutationError::Settings(
+            SettingsApplyError::CommitIndeterminate(_)
+        ))
+    ));
+    assert!(settings.snapshot().connections().is_empty());
+    assert!(matches!(
+        second.ensure_current(&settings),
+        Err(ConnectionMutationError::Settings(
+            SettingsApplyError::CommitIndeterminate(_)
+        ))
+    ));
+    assert_eq!(
+        committed(directory.path())["connections"][0]["credentialBinding"]["bindingId"],
+        binding
+    );
+    drop(settings);
+    let reloaded = open(directory.path());
+    assert_eq!(
+        reloaded.snapshot().connections()[0]
+            .credential_binding
+            .binding_id,
+        binding
+    );
 }
 
 #[test]

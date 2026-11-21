@@ -5520,6 +5520,7 @@ dependencies = [
  "prisena-hdfs-contract",
  "prisena-hdfs-nn",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]
