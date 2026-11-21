@@ -13,8 +13,21 @@ interfaces are still experimental.
 ## Unreleased
 
 - Document the stock SIMPLE paired macOS run-sheet, the live HDFS security
-  boundary and the opt-in Parquet scope. Archive the earlier controlled
-  DataNode, Reader, accounting and implementation records.
+  boundary, the opt-in Parquet scope and the first native acceptance.
+  Archive the earlier controlled DataNode, Reader, accounting and
+  implementation records.
+
+- Classify DuckDB's paid Query refusal paths and retain fixed Developer Detail
+  for catalog admission and drain failures.
+
+- Preserve eligible local Parquet Open, Query and Generate causes and
+  classify the existing projection and read-limit refusals.
+
+- Retain Avro's row-schema explanation and classify Query schema mismatch
+  and decoder stop causes at their existing adapter boundaries.
+
+- Check the remaining `legacy` cause counts against regional ceilings and
+  preserve the eligible local cause if CSV Preview reader construction fails.
 
 - Show bounded Development Notes and unclassified panic messages in the
   Worker Log for verified local development callbacks. Keep the original

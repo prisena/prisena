@@ -139,6 +139,26 @@ commits trigger a repeat of this gate only when they change a protocol client
 or the Range Channel.
 [Owner acceptance issue](https://github.com/prisena/prisena/issues/1091)
 
+### Stock SIMPLE result on 2026-11-21
+
+The owner delegated this native run to Codex using Computer Use. It used
+the paired Apple Silicon debug app and Worker built from `a9b095eab` with
+`build-configs/loopback-development.json`, build identity `9c91e4ac001ff1c8`
+and Worker protocol v4. The stock Hadoop 3.5.0 fixture ran on macOS 27.0.1
+with Docker Engine 29.3.1. Both Checks, nested and mixed-name browsing,
+refresh, permission refusal, Open and extensionless Open As passed.
+
+The HDFS and local Preview windows matched in the displayed rows. Page #1
+of Row Group #0's `trip_id` showed `RLE_DICTIONARY`, with a 26-byte header
+and a 114-byte stored payload. All 140 bytes matched. Both aggregate SQL
+results were 6,000, 10,000,000, 10,005,999 and 60,017,997,000. A same-content
+rewrite fenced new reads on the old Session and preserved those bytes.
+Open Latest admitted a new Revision. Canceling a held SQL Run kept no
+Results. A new aggregate on that Revision succeeded. The test Connection,
+isolated app profile and fixture were cleaned up, and the container exited
+with status 0.
+[Recorded native acceptance](https://github.com/prisena/prisena/issues/1091#issuecomment-7059009485)
+
 ## Connections and HDFS V2 settings
 
 Run the [remote development selection](BUILD.md) on macOS. Use a dedicated

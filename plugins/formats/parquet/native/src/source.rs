@@ -37,6 +37,8 @@ use prisena_plugin_sdk::plugin_support::source_access_failure;
 #[cfg(feature = "remote-sources")]
 use prisena_plugin_sdk::range_source::RangeSource;
 
+use crate::support::failure_with_local_detail;
+
 const BOUND_FILE_LOCATION: &str = "prisena-bound-parquet-file.parquet";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -292,8 +294,14 @@ pub(crate) fn guarded_table_provider(
     subject: ParquetSubject,
     reader: Arc<WorkerParquetReader>,
 ) -> Result<Arc<dyn TableProvider>, AdapterFailure> {
-    let schema = parquet_arrow_schema(&subject)
-        .map_err(|_| AdapterFailure::new("providerBuildFailed", "schema"))?;
+    let schema = parquet_arrow_schema(&subject).map_err(|reason| {
+        failure_with_local_detail(
+            "providerBuildFailed",
+            "schema",
+            &reader.budget.context,
+            &reason,
+        )
+    })?;
     Ok(Arc::new(GuardedParquetTable {
         schema,
         subject,

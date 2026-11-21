@@ -270,7 +270,15 @@ pub(super) fn bind(
                 }))
             },
         )
-        .map_err(|_| AdapterFailure::new("queryProviderFailed", "avro"))?
+        .map_err(|cause| {
+            let failure = AdapterFailure::new("queryProviderFailed", "avro");
+            match cause {
+                DataFusionError::Plan(_) => failure.with_static_developer_detail(
+                    "The Avro scan partition is incompatible with the retained Query schema",
+                ),
+                _ => failure,
+            }
+        })?
     };
     let revision = session.source.source_revision();
     Ok(scope

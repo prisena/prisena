@@ -11,7 +11,9 @@ use std::sync::Mutex;
 
 #[cfg(feature = "generate")]
 use prisena_format_plugin_contract::InspectionTargetKindV1;
-use prisena_format_worker_runtime::{AdapterFailure, AdapterReadPolicy, JobExecutionContext};
+use prisena_format_worker_runtime::{
+    AdapterFailure, AdapterReadPolicy, DeveloperDetailStorage, JobExecutionContext,
+};
 #[cfg(feature = "generate")]
 use prisena_generator::{GenerationError, GenerationObserver, WriterProgress};
 use prisena_model::document::{
@@ -29,6 +31,22 @@ use prisena_plugin_sdk::operation_scope::OpenDeadline;
 use crate::document::row_group_descriptor;
 
 const MIB: u64 = 1024 * 1024;
+
+#[track_caller]
+pub(crate) fn failure_with_local_detail(
+    code: &str,
+    subject: &str,
+    context: &JobExecutionContext,
+    reason: &str,
+) -> AdapterFailure {
+    let failure = AdapterFailure::new(code, subject);
+    if let Some(scope) = context.unclassified_detail_scope(DeveloperDetailStorage::Owned)
+        && let Some(detail) = scope.format_message(format_args!("{reason}"))
+    {
+        return scope.attach(failure, detail);
+    }
+    failure
+}
 
 /// The Inspection target the Parquet plugin declares in its manifest
 /// (`targetKind`), which its generated outputs open as.

@@ -278,17 +278,18 @@ impl SourceState {
     async fn drain(&self) -> Result<(), AdapterFailure> {
         self.stop();
         let drains = {
-            let slots = self
-                .registrations
-                .lock()
-                .map_err(|_| AdapterFailure::new("queryDrainFailed", "duckdb"))?;
+            let slots = self.registrations.lock().map_err(|_| {
+                AdapterFailure::new("queryDrainFailed", "duckdb")
+                    .with_static_developer_detail("DuckDB scan registrations are unavailable")
+            })?;
             std::array::from_fn::<_, MAX_PLANS, _>(|i| slots.drains[i].clone())
         };
         for drain in drains.into_iter().flatten() {
-            drain
-                .close_and_wait()
-                .await
-                .map_err(|_| AdapterFailure::new("queryDrainFailed", "duckdb"))?;
+            drain.close_and_wait().await.map_err(|_| {
+                AdapterFailure::new("queryDrainFailed", "duckdb").with_static_developer_detail(
+                    "The DuckDB source producer registry could not complete its drain",
+                )
+            })?;
         }
         self.final_witness()
     }
@@ -631,13 +632,24 @@ pub(super) fn catalog(
     validate_catalog(&session.database)?;
     let witness = Arc::clone(&session);
     let gate = context.clone();
-    build_catalog(session, ReadGate::job(context), actual_task).map_err(|_| {
+    build_catalog(session, ReadGate::job(context), actual_task).map_err(|cause| {
         // Admission errors do not erase a real cancellation/released source or
         // changed original descriptor observed during catalog construction.
         gate.authorize_read_attempt()
             .err()
             .or_else(|| witness.source.ensure_unchanged().err())
-            .unwrap_or_else(|| AdapterFailure::new("duckdbQueryAdmissionFailed", "duckdb"))
+            .unwrap_or_else(|| {
+                let failure = AdapterFailure::new("duckdbQueryAdmissionFailed", "duckdb");
+                match cause {
+                    DataFusionError::Plan(_) => failure.with_static_developer_detail(
+                        "The complete DuckDB Query catalog could not be represented",
+                    ),
+                    DataFusionError::ResourcesExhausted(_) => failure.with_static_developer_detail(
+                        "Managed admission refused the DuckDB Query catalog",
+                    ),
+                    _ => failure,
+                }
+            })
     })
 }
 fn build_catalog(
