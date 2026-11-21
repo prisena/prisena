@@ -21,6 +21,63 @@ The development Worker reports classified local refusals with static
 Developer Detail and retains the original Query and read accounting.
 [Paimon failure evidence](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#a3c-paimon-failure-evidence)
 
+## Paimon legacy cause reductions
+
+Query setup retains fixed explanations for the actual planning, metadata
+provider and source declaration refusals. Source retirement checks the
+recorded held-read failure first, then the producer fault. Only the fallback carries the final
+drain or verification-claim detail. Preview and the held footer classify
+local context and funding failures. Bounded field projection distinguishes
+byte-limit, allocation and serialization refusals. The footer still
+reports the original receiver failure first.
+
+| Region | Legacy | Classification | Cancellation | Funded static |
+| --- | --- | --- | --- | --- |
+| Paimon | 128 → 0 | 0 → 17 | 0 → 0 | 0 → 85 |
+| Repository | 128 → 0 | 346 → 363 | 7 → 7 | 524 → 609 |
+
+The final O5 slice leaves the regional limits file with comments only.
+The cause gate matches 979 reviewed exceptions and zero legacy sites.
+[O5](https://github.com/prisena/prisena/issues/1066)
+
+The exact native source `cea8c5e55` passed all four scoped Worker selections
+with 844 tests across ten executions and strict Clippy. The existing
+bounded field projection test passed with Developer Detail enabled. It
+covers exact-capacity success, refusal with the established labels and
+static detail, and borrowed deletion-vector field projection.
+
+The actual paired development Worker had SHA-256
+`b1c6a30ffebaebf9ffff3e7542e2bdc2190d917cff2ccc603fcf245e1af232bb`.
+All three A3c Paimon probes and a Parquet Document, Preview and Query
+regression passed on macOS 27.0.1 arm64. They exercised the existing
+failure codes and subjects, Job, Session and Epoch attribution, retained
+metadata navigation, ordinary rows, Required-input refusal, same-Worker
+recovery, account retirement, descriptor release and process reap.
+
+The Cargo fingerprint chain bound that Worker through the Paimon plugin,
+leaf and zstd-safe to the verified native-minimal zstd-sys artifact. The
+native certificate SHA-256 was
+`213e8a86db4ef26ba22012f4c2ed9851d9e803b4aea8edca574e24024adae88c`.
+The pinned CLT clang reproduced all eleven selected C objects. Native
+and ASan guard suites each completed 6,111 native calls. The measured
+static context was 95,968 bytes and the selected C stack frame sum was
+34,752 bytes. The five checked Mach-O symbols and load commands confirm the Worker's
+bundled static Zstandard link.
+
+Both locked Paimon leaf modes passed 163 and 183 tests and strict Clippy.
+The exact Arrow Avro source check and locked independent OCF harness
+passed. Its 89-package graph retains five Arrow 59.3.0 identities, and
+its two tests cover 50 archived metadata files with 79 decoded records
+and the record budget refusal. The archived fixture verifier matched 97
+files across four exact Git trees. The current official Java corpus has
+77 files. The independent Java PK replay matched eight files, 14 rows,
+two deletion-vector frames and 32 sort cases.
+
+The supplemental recheck of the unadopted Paimon Rust 0.4.0 upstream
+archive hit a download timeout. Its original source comparison remains
+in the [P1 source probe](../spikes/paimon-reintroduction/SOURCE_PROBE_REPORT.md).
+The earlier 4719 Native record keeps its original artifact binding.
+
 ## Outcome and scope
 
 Deliver a local read-only `paimon` development plugin with bounded inspection,

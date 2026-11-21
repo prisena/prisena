@@ -535,13 +535,11 @@ impl Write for BoundedWriter {
             .checked_add(bytes.len())
             .is_none_or(|length| length > MAX_DECODED_PROJECTION_BYTES)
         {
-            return Err(std::io::Error::other(
-                "decoded field projection limit; use captured original metadata",
-            ));
+            return Err(std::io::ErrorKind::FileTooLarge.into());
         }
         self.0
             .try_reserve_exact(bytes.len())
-            .map_err(|_| std::io::Error::other("field allocation refused"))?;
+            .map_err(|_| std::io::ErrorKind::OutOfMemory)?;
         self.0.extend_from_slice(bytes);
         Ok(bytes.len())
     }
@@ -551,11 +549,21 @@ impl Write for BoundedWriter {
 }
 fn json_bytes(value: &impl serde::Serialize) -> Result<Vec<u8>, AdapterFailure> {
     let mut writer = BoundedWriter(Vec::new());
-    serde_json::to_writer(&mut writer, value).map_err(|_| {
+    serde_json::to_writer(&mut writer, value).map_err(|error| {
+        let detail = match error.io_error_kind() {
+            Some(std::io::ErrorKind::FileTooLarge) => {
+                "The decoded Paimon field exceeds the projection byte limit"
+            }
+            Some(std::io::ErrorKind::OutOfMemory) => {
+                "Could not allocate the admitted Paimon field projection buffer"
+            }
+            _ => "Could not serialize the decoded Paimon field as JSON",
+        };
         AdapterFailure::new(
             "fieldProjectionTooLarge",
             "paimon-use-captured-original-metadata",
         )
+        .with_static_developer_detail(detail)
     })?;
     Ok(writer.0)
 }

@@ -12,6 +12,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Retain fixed Paimon reasons for funded Query and Preview setup, source
+  retirement, bounded field projection and held footer failures. Finish
+  removing legacy cause-discard exceptions.
+
 - Preserve fixed reasons for Iceberg retained JSON, held footer, Complete
   Document encoding and funded Preview and Query failures.
 

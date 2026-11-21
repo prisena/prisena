@@ -92,6 +92,7 @@ struct Load<'a> {
     revision: &'a str,
 }
 
+#[track_caller]
 fn refused(subject: &'static str) -> AdapterFailure {
     AdapterFailure::new("paimonPhysicalFooterRefused", subject)
 }
@@ -562,9 +563,10 @@ pub(super) fn execute(
     if job.private_request.len() > MAX_REQUEST_BYTES {
         return Err(refused("request-size"));
     }
-    actual
-        .with_current_default_state(|_| ())
-        .map_err(|_| AdapterFailure::new("localExecutionInvalid", SUBJECT))?;
+    actual.with_current_default_state(|_| ()).map_err(|error| {
+        AdapterFailure::new("localExecutionInvalid", SUBJECT)
+            .with_static_developer_detail(super::local_context_detail(error))
+    })?;
     job.local_execution
         .as_ref()
         .filter(|account| account.belongs_to(&job.job_id, &job.worker_group_id, &job.process_epoch))
@@ -626,8 +628,10 @@ pub(super) fn execute(
     )?;
     // As the append reader's admission: no room on the actual pool is the
     // Query's memory, never a source failure.
-    let planning = QueryPlanningOwner::admit(actual.task_context, total)
-        .map_err(|_| AdapterFailure::new("queryMemoryExhausted", SUBJECT))?;
+    let planning = QueryPlanningOwner::admit(actual.task_context, total).map_err(|error| {
+        let detail = super::append_read::pool_admission_detail(error);
+        AdapterFailure::new("queryMemoryExhausted", SUBJECT).with_static_developer_detail(detail)
+    })?;
     // Decode after the same original P exists; it pays its own scratch first.
     let decode = planning
         .reserve(decode_bytes(job.private_request.len())?)
@@ -736,7 +740,8 @@ pub(super) fn execute(
             .map_err(|error| memory(error.error()))?;
         serde_json::to_writer(&mut writer, &value).map_err(|_| match writer.failure() {
             Some(error) => memory(error),
-            None => refused("encode"),
+            None => refused("encode")
+                .with_static_developer_detail("Could not serialize the Paimon footer page as JSON"),
         })?;
         // The model's leases outlive every value they paid for.
         drop(value);
