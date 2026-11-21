@@ -9,6 +9,9 @@
 //! the Host passes. Plugins build on `prisena-plugin-sdk`; their private
 //! schemas and leaf-crate composition stay behind the common Worker runtime.
 
+#[cfg(all(target_os = "macos", any(test, feature = "m0-memory-probe")))]
+pub mod m0_usage;
+
 mod adapter;
 mod catalog;
 mod plugin;

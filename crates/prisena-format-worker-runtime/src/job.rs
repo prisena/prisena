@@ -3892,6 +3892,9 @@ impl JobRuntime {
                     &launch.job.operation_key,
                     log_permit,
                 );
+                #[cfg(feature = "m0-memory-probe")]
+                let _m0_measurement =
+                    crate::m0_probe::Measurement::enter(&launch.job.operation_key);
                 let started = Instant::now();
                 let scope = context.diagnostic_scope(
                     prisena_format_plugin_contract::worker_diagnostics::Stage::Job,

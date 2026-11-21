@@ -12,6 +12,8 @@ mod grpc;
 mod job;
 mod local_execution;
 mod local_tree;
+#[cfg(feature = "m0-memory-probe")]
+pub mod m0_probe;
 mod native;
 mod payload;
 mod projection_memory;

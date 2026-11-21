@@ -8,6 +8,7 @@ rust-version = "1.94"
 publish = false
 
 [features]
+m0-memory-probe = []
 developer-detail = []
 
 [dependencies]

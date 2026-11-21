@@ -8,6 +8,8 @@ rust-version = "1.95"
 publish = false
 
 [features]
+m0-memory-probe = ["prisena-format-worker-runtime/m0-memory-probe"]
+m0-counted = ["m0-memory-probe"]
 # Workspace development exercises only the explicitly non-shipping adapter.
 # `scripts/build-worker.ts` maps a build configuration to one `plugin-<id>`
 # feature per selected plugin plus `query` and `generate`; every selected
