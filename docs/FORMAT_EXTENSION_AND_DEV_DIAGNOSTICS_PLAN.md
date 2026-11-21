@@ -88,7 +88,7 @@ next branch from updated `main`.
 | M2 | [#1070](https://github.com/prisena/prisena/issues/1070) Add the SDK soft checkpoint | P2 | M1 | Pending |
 | M3 | [#1071](https://github.com/prisena/prisena/issues/1071) Pilot the ceiling on Delta `delta.cdf.v1` | P2 | M1, M2 | Pending |
 | M4 | [#1072](https://github.com/prisena/prisena/issues/1072) Migrate eligible table profiles one plugin at a time | P3 | M3 go decision | Pending |
-| K1 | [#1073](https://github.com/prisena/prisena/issues/1073) Move acceptance ledgers to format guides and generate the format list | P2 | E2a | [Format catalog](FORMAT_CATALOG.md) generated. Ledger moves and document checks pending. |
+| K1 | [#1073](https://github.com/prisena/prisena/issues/1073) Move acceptance ledgers to format guides and generate the format list | P2 | E2a | [Format catalog](FORMAT_CATALOG.md) generated and [architecture evidence](ARCHITECTURE.md#format-specific-implementations-and-evidence) routed. Plugin guide, navigation cleanup and document checks pending. |
 
 
 ## O6 failure-code inventory

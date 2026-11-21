@@ -99,7 +99,7 @@ registry, or detached window.
   resident selections. Display paths and old Entry references cannot reconstruct
   native locators or obtain another page/source. Keep the Browser reducer and
   native witness as the owners of observation identity and entry intentions;
-  [Architecture](../ARCHITECTURE.md#storage-browser) owns current reveal/Open limits.
+  [Storage Browser guide](../STORAGE_BROWSER.md) owns current reveal/Open limits.
 - Preserve native Workspace bounds: exactly zero or one open Root per native
   Window. A duplicate path focuses its owner; a new path selected from an
   occupied Window opens another Window rather than replacing or appending.
