@@ -1,4 +1,6 @@
 #[cfg(feature = "kerberos")]
+use crate::{KerberosNameNodeFacts, NameNodeProtection};
+#[cfg(feature = "kerberos")]
 use krb5::stock::Tickets;
 use prisena_hdfs_contract::{
     Endpoint, HdfsAbsolutePath, HdfsAuthenticationV2, HdfsConnectionConfigV2, MinimumProtectionV2,
@@ -218,6 +220,7 @@ impl NameNodeClient {
         request: Vec<u8>,
         decode: impl FnOnce(&[u8], &Operation) -> Result<T>,
     ) -> Result<T> {
+        operation.begin_name_node_exchange();
         #[cfg(feature = "kerberos")]
         if let Some(tickets) = &self.tickets {
             operation.checkpoint()?;
@@ -232,6 +235,9 @@ impl NameNodeClient {
             };
             if matches!(&result, Err(Failure::CredentialExpired)) {
                 self.drain();
+            }
+            if let Err(Failure::KerberosProtectionInsufficient(protection)) = &result {
+                operation.refuse_name_node_protection(self.kerberos_facts(tickets, *protection)?);
             }
             return result;
         }
@@ -364,22 +370,33 @@ impl NameNodeClient {
         let _ = connection;
         #[cfg(feature = "kerberos")]
         if let Some(tickets) = &self.tickets {
-            let (_, service, _) = kerberos_identity(&self.configuration)?;
             let protection = connection
                 .sasl
                 .as_ref()
                 .ok_or(Failure::Protocol)?
                 .protection()
                 .map_err(|_| Failure::Protocol)?;
-            let ticket_encryption_type =
-                u16::try_from(tickets.service_enctype()).map_err(|_| Failure::Protocol)?;
-            return Ok(NameNodeObservation::Kerberos {
-                service_principal: service.as_str().to_owned(),
-                ticket_encryption_type,
-                protection,
-            });
+            return self
+                .kerberos_facts(tickets, protection)
+                .map(NameNodeObservation::Kerberos);
         }
         Ok(NameNodeObservation::Simple)
+    }
+
+    #[cfg(feature = "kerberos")]
+    fn kerberos_facts(
+        &self,
+        tickets: &Tickets,
+        protection: NameNodeProtection,
+    ) -> Result<KerberosNameNodeFacts> {
+        let (_, service, _) = kerberos_identity(&self.configuration)?;
+        let ticket_encryption_type =
+            u16::try_from(tickets.service_enctype()).map_err(|_| Failure::Protocol)?;
+        Ok(KerberosNameNodeFacts {
+            service_principal: service.as_str().to_owned(),
+            ticket_encryption_type,
+            protection,
+        })
     }
 }
 

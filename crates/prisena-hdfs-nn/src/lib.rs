@@ -31,11 +31,15 @@ pub enum NameNodeProtection {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum NameNodeObservation {
     Simple,
-    Kerberos {
-        service_principal: String,
-        ticket_encryption_type: u16,
-        protection: NameNodeProtection,
-    },
+    Kerberos(KerberosNameNodeFacts),
+}
+
+/// The mutually authenticated service, its ticket and the verified protection.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct KerberosNameNodeFacts {
+    pub service_principal: String,
+    pub ticket_encryption_type: u16,
+    pub protection: NameNodeProtection,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

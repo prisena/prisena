@@ -1586,7 +1586,8 @@ retires the connection on failed authentication, invalid records or expiry.
 Protected metadata and file errors require an authenticated inner reply.
 The Storage Access projection takes the NameNode level, service principal and
 service-ticket enctype from the completed RPC's link facts. A denied minimum
-reports the verified offer without a completed RPC or DataNode observation.
+reports the authenticated service, ticket enctype and verified offered level
+without a completed RPC or DataNode observation.
 The plaintext DataNode driver admits observations from the SIMPLE profile.
 [Stock NameNode RPC verification](https://github.com/prisena/prisena/issues/1149)
 Storage Session activation follows in [#1151](https://github.com/prisena/prisena/issues/1151).

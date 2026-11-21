@@ -8,8 +8,8 @@ use prisena_hdfs_contract::{
     HdfsConnectionConfigV2, MinimumProtectionV2, NameNodeInputV2,
 };
 use prisena_hdfs_nn::{
-    Cancellation, EntryKind, Failure, NameNodeClient, NameNodeObservation, NameNodeProtection,
-    Operation, OperationLimits,
+    Cancellation, EntryKind, Failure, KerberosNameNodeFacts, NameNodeClient, NameNodeObservation,
+    NameNodeProtection, Operation, OperationLimits,
 };
 use tokio::io::AsyncReadExt;
 use tokio::net::{TcpListener, TcpStream};
@@ -144,11 +144,12 @@ async fn stock_name_node_serves_negotiated_sasl_rpcs() {
     .unwrap();
     let client =
         NameNodeClient::for_kerberos_session(&connection, tickets.share_tickets()).unwrap();
-    let observed = NameNodeObservation::Kerberos {
+    let authenticated = KerberosNameNodeFacts {
         service_principal: SERVICE.to_owned(),
         ticket_encryption_type: u16::try_from(tickets.tickets().service_enctype()).unwrap(),
         protection: expected,
     };
+    let observed = NameNodeObservation::Kerberos(authenticated.clone());
     let active_cancel = Cancellation::default();
     let mut rpc = operation(active_cancel.clone());
     let root = HdfsAbsolutePath::new("/").unwrap();
@@ -184,6 +185,7 @@ async fn stock_name_node_serves_negotiated_sasl_rpcs() {
         Err(Failure::NotFound)
     );
     assert!(failing.name_node_observation().is_none());
+    assert!(failing.name_node_minimum_refusal().is_none());
 
     if expected != NameNodeProtection::Privacy {
         let restricted = NameNodeClient::for_kerberos_session(
@@ -198,6 +200,7 @@ async fn stock_name_node_serves_negotiated_sasl_rpcs() {
         );
         assert_eq!(rpc.usage().physical_attempts, 1);
         assert!(rpc.name_node_observation().is_none());
+        assert_eq!(rpc.name_node_minimum_refusal(), Some(&authenticated));
     }
 
     // The owned fixture controller can pause the stock NameNode after SUCCESS.

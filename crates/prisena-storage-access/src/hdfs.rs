@@ -8,8 +8,9 @@ use std::{ffi::OsString, sync::Arc};
 
 use prisena_hdfs_contract::{HdfsAbsolutePath, HdfsConnectionConfigV2, MinimumProtectionV2};
 use prisena_hdfs_nn::{
-    ByteReservation, Failure, LocatedFile, NameNodeClient, NameNodeObservation, NameNodeProtection,
-    Operation, OperationScope, ProtocolBudget, ProtocolBytes, ServerDefaults,
+    ByteReservation, Failure, KerberosNameNodeFacts, LocatedFile, NameNodeClient,
+    NameNodeObservation, NameNodeProtection, Operation, OperationScope, ProtocolBudget,
+    ProtocolBytes, ServerDefaults,
 };
 
 use crate::{
@@ -51,7 +52,7 @@ impl HdfsBackend {
         self.namenode
             .check_server_defaults(&mut operation)
             .await
-            .map_err(storage_failure)?;
+            .map_err(|error| name_node_failure(error, &operation))?;
         let observed = observed_name_node(&operation)?;
         if observed.authentication == AuthenticationMethod::Simple
             && self.minimum_protection != MinimumProtectionV2::FollowCluster
@@ -95,7 +96,7 @@ impl HdfsBackend {
             .namenode
             .get_listing_bounded(&mut operation, &path, after, inspect)
             .await
-            .map_err(storage_failure)?;
+            .map_err(|error| name_node_failure(error, &operation))?;
         let inspected_entries = listing.entries.len();
         directory.inspected += inspected_entries;
         let more = listing.entries.len() > visible || listing.remaining_entries > 0;
@@ -146,7 +147,7 @@ impl HdfsBackend {
                     .namenode
                     .get_file_info(&mut operation, &path)
                     .await
-                    .map_err(storage_failure)?;
+                    .map_err(|error| name_node_failure(error, &operation))?;
                 EntryStat {
                     kind: entry_kind(entry.kind),
                     witness: None,
@@ -174,7 +175,7 @@ impl HdfsBackend {
                         .namenode
                         .get_located_file_info(&mut operation, &path, false)
                         .await
-                        .map_err(storage_failure)?;
+                        .map_err(|error| name_node_failure(error, &operation))?;
                     RevisionWitness::Hdfs(HdfsFileWitness::from_file(&current)?)
                 };
                 EntryStat {
@@ -197,12 +198,12 @@ impl HdfsBackend {
             .namenode
             .get_located_file_info(operation, &path, true)
             .await
-            .map_err(storage_failure)?;
+            .map_err(|error| name_node_failure(error, operation))?;
         let defaults = self
             .namenode
             .get_server_defaults(operation)
             .await
-            .map_err(storage_failure)?;
+            .map_err(|error| name_node_failure(error, operation))?;
         let witness = RevisionWitness::Hdfs(HdfsFileWitness::from_file(&file)?);
         Ok(ReadSource {
             path,
@@ -363,28 +364,33 @@ fn observed_name_node(operation: &Operation) -> Result<NegotiatedProtection, Sto
             .ok_or(StorageFailure::Protocol)?
         {
             NameNodeObservation::Simple => simple_protection(false),
-            NameNodeObservation::Kerberos {
-                service_principal,
-                ticket_encryption_type,
-                protection,
-            } => kerberos_protection(
-                *protection,
-                Some(service_principal.clone()),
-                Some(*ticket_encryption_type),
-            ),
+            NameNodeObservation::Kerberos(facts) => {
+                kerberos_protection(facts.protection, Some(facts))
+            }
         },
     )
 }
 
+fn name_node_failure(error: Failure, operation: &Operation) -> StorageFailure {
+    if let Failure::KerberosProtectionInsufficient(protection) = error {
+        let facts = operation
+            .name_node_minimum_refusal()
+            .filter(|facts| facts.protection == protection);
+        return StorageFailure::ProtectionInsufficient(Some(kerberos_protection(
+            protection, facts,
+        )));
+    }
+    storage_failure(error)
+}
+
 fn kerberos_protection(
     protection: NameNodeProtection,
-    service_principal: Option<String>,
-    ticket_encryption_type: Option<u16>,
+    authenticated: Option<&KerberosNameNodeFacts>,
 ) -> NegotiatedProtection {
     NegotiatedProtection {
         authentication: AuthenticationMethod::Kerberos,
-        service_principal,
-        ticket_encryption_type,
+        service_principal: authenticated.map(|facts| facts.service_principal.clone()),
+        ticket_encryption_type: authenticated.map(|facts| facts.ticket_encryption_type),
         name_node: match protection {
             NameNodeProtection::Authentication => Protection::Authentication,
             NameNodeProtection::Integrity => Protection::Integrity,
@@ -566,9 +572,7 @@ fn storage_failure(error: Failure) -> StorageFailure {
         }),
         Failure::ProtectionInsufficient => StorageFailure::ProtectionInsufficient(None),
         Failure::KerberosProtectionInsufficient(protection) => {
-            StorageFailure::ProtectionInsufficient(Some(kerberos_protection(
-                protection, None, None,
-            )))
+            StorageFailure::ProtectionInsufficient(Some(kerberos_protection(protection, None)))
         }
         Failure::UnsupportedConfiguration => StorageFailure::UnsupportedConfiguration,
         Failure::UnsupportedDataProtection => StorageFailure::UnsupportedDataProtection,

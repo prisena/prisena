@@ -14,7 +14,7 @@ use tokio::{
 };
 
 #[test]
-fn a_kerberos_minimum_refusal_reports_only_the_verified_offer() {
+fn a_minimum_refusal_without_rpc_facts_retains_only_the_verified_level() {
     let failure = storage_failure(Failure::KerberosProtectionInsufficient(
         NameNodeProtection::Integrity,
     ));

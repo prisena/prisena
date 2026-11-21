@@ -23,7 +23,8 @@ an expired ticket or a failed exchange retires the socket. A protected RPC
 derives file metadata and errors from the authenticated inner reply. A complete
 RPC records its authentication, explicit service principal, service-ticket
 enctype and negotiated protection on the caller's operation. A refusal below
-the configured minimum carries the verified offered level separately. Stock
+the configured minimum carries the authenticated service, ticket type and
+signed offer separately. Stock
 NameNode verification is recorded in [#1149](https://github.com/prisena/prisena/issues/1149).
 [RFC 4752](https://www.rfc-editor.org/rfc/rfc4752.html#section-3) ·
 [ADR-0250](../../docs/decisions/0250-bound-namenode-application-receive-records.md)
