@@ -110,9 +110,9 @@ pub fn open_without_links(path: &Path, directory: bool) -> io::Result<File> {
 }
 
 /// A fresh ticket: 16 random bytes in lowercase hexadecimal.
-pub(crate) fn mint_ticket() -> io::Result<String> {
+pub(crate) fn mint_ticket() -> Result<String, getrandom::Error> {
     let mut bytes = [0_u8; 16];
-    getrandom::fill(&mut bytes).map_err(|_| io::Error::other("no randomness"))?;
+    getrandom::fill(&mut bytes)?;
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 

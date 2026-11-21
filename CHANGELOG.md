@@ -12,6 +12,8 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Report bounded I/O and JSON categories in Host Worker startup diagnostics.
+
 - Retain fixed shared Worker explanations for Query configuration, result
   encoding and Run Evidence staging failures.
 

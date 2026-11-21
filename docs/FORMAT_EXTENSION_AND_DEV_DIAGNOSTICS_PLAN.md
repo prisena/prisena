@@ -81,7 +81,7 @@ next branch from updated `main`.
 | O2 | [#1063](https://github.com/prisena/prisena/issues/1063) Move Query Failure Origin to the engine mapping site | P0 | — | [Verified on macOS arm64](#o2-query-failure-origin-verification) |
 | O3 | [#1064](https://github.com/prisena/prisena/issues/1064) Add panic messages, Development Notes and CLI stderr inheritance | P1 | S0, O1 | [CLI stderr inheritance](#o3-cli-worker-stderr) and [confined and native Workbench diagnostics](#o3-development-notes-and-panic-messages) verified |
 | O4 | [#1065](https://github.com/prisena/prisena/issues/1065) Report CLI operation times and stages | P1 | — | [CLI step timing verified](#o4-cli-step-timing) |
-| O5 | [#1066](https://github.com/prisena/prisena/issues/1066) Retire `legacy` discard sites in batches | P2 | O1 | [Regional ceilings and CSV](#o5-regional-ceilings-and-csv), [Avro](FORMAT_REINTRODUCTION_PLAN.md#avro-legacy-cause-reductions), [Parquet](#o5-parquet-cause-reductions), [DuckDB](DUCKDB_PLUGIN_PLAN.md#duckdb-legacy-cause-reductions), [SDK](#o5-sdk-cause-reductions) and [shared Worker](#o5-shared-worker-cause-reductions) |
+| O5 | [#1066](https://github.com/prisena/prisena/issues/1066) Retire `legacy` discard sites in batches | P2 | O1 | [Regional ceilings and CSV](#o5-regional-ceilings-and-csv), [Avro](FORMAT_REINTRODUCTION_PLAN.md#avro-legacy-cause-reductions), [Parquet](#o5-parquet-cause-reductions), [DuckDB](DUCKDB_PLUGIN_PLAN.md#duckdb-legacy-cause-reductions), [SDK](#o5-sdk-cause-reductions), [shared Worker](#o5-shared-worker-cause-reductions) and [Host](#o5-host-cause-reductions) |
 | O6 | [#1067](https://github.com/prisena/prisena/issues/1067) Generate a failure-code inventory and check product copy | P1 | — | Pending |
 | M0 | [#1068](https://github.com/prisena/prisena/issues/1068) Measure process memory and write ADR-0296 | P2 | — | Pending |
 | M1 | [#1069](https://github.com/prisena/prisena/issues/1069) Add the hard limit, Host watchdog and `workerMemoryLimit` failure | P2 | M0 | Pending ADR acceptance |
@@ -1331,6 +1331,41 @@ Clippy with warnings denied. The cause gate passed with 1,086 reviewed
 exceptions and 917 legacy sites. The first batch is complete. The second
 batch covers 108 Host and 116 runtime legacy sites. The four table plugins
 carry the remaining 693.
+
+## O5 Host cause reductions
+
+Worker launch reports the failed setup stage, the OS error category and
+the OS error number when available. Startup and description decoding use
+fixed JSON classifications. They keep peer values outside the launch log.
+The supervised launch log includes the nonce generator's original entropy
+error. Descriptor ticket generation returns the typed entropy failure to
+the existing pre-Submit classification. The ledger classifies the remaining
+fixed Host transport, resource, descriptor and observation refusals at
+their existing boundaries. Existing codes, subjects and connection
+retirement rules apply.
+
+| Region | Legacy | Classification | Cancellation | Funded static |
+| --- | --- | --- | --- | --- |
+| Host | 108 → 0 | 17 → 113 | 0 → 0 | 0 → 0 |
+| Repository | 917 → 809 | 86 → 182 | 4 → 4 | 79 → 79 |
+
+The locked all-features Host suite passed 172 tests on the base and 173 at
+`af236b784`. The new startup framing test checks syntax, schema and
+incomplete JSON causes with `InvalidData` and fixed messages. Strict Host
+Clippy and the engine-free Host dependency graph passed.
+
+The full Worker gate passed all 39 selections, 6,036 tests across 72
+executions and warnings-denied Clippy at the same source. The macOS suite
+used a disposable Cargo target and test scratch directory.
+
+At `af236b784`, the confined `all-formats-development` Worker passed 12
+paired probes, and the CSV CLI kept `csvContractViolation (header)`. Its
+SHA-256 was `7086f8f8553b414e0e8f02ccfa977c8f03079fad4b925a1ec1ae7668cef57920`.
+The default product Worker passed three Query and epoch Retry probes and
+two real Host availability and shutdown tests. Its SHA-256 was
+`c8ba1bbb0c5637a665a45c5c9a6d4be084c5f04a9e5b4b544cdb1aa66118760b`.
+The reviewers checked OS startup causes at the mapping sites. The cause
+gate passed with 1,074 exceptions and 809 legacy sites.
 
 ## Verification and risks
 

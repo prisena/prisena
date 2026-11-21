@@ -222,12 +222,20 @@ pub(crate) fn admit_description_bytes(
 ) -> WorkerDescription {
     let description = match serde_json::from_slice::<WorkerDescriptionV1>(bytes) {
         Ok(description) => description,
-        Err(_) => {
+        Err(error) => {
+            use serde_json::error::Category;
+
+            let reason = match error.classify() {
+                Category::Io => "JSON I/O",
+                Category::Syntax => "JSON syntax",
+                Category::Data => "schema mismatch",
+                Category::Eof => "incomplete JSON",
+            };
             return WorkerDescription::unavailable(
                 StartupAdmissionDiagnosticCode::WorkerProtocolFailure,
                 WORKER_EXECUTABLE_NAME,
                 format!(
-                    "format Worker binary at {} printed an unreadable description; it is probably from another build, so rebuild the application",
+                    "format Worker binary at {} printed an unreadable description ({reason}). Rebuild the application.",
                     executable.display()
                 ),
             );
