@@ -127,11 +127,11 @@ existing AppKit dependency enables its scroll/text container/view surfaces for
 complete principal confirmation; no Tauri capability or network grant changes. See [Application Settings](APPLICATION_SETTINGS.md)
 and [HDFS Connections](HDFS_CONNECTIONS.md).
 
-The excluded [checked Host cohort](../spikes/hdfs-pure-rust-client/checked-host/VERIFICATION.md)
+The excluded [checked Host cohort](https://github.com/prisena/prisena/blob/4b1d1a6a83dc261de9bb3ba12e7dfae8b081e07b/spikes/hdfs-pure-rust-client/checked-host/VERIFICATION.md)
 now includes the complete controlled `third_party/krb5` source, an independent
 locked production-interface harness and actual external AS/TGS/native-read
 Docker verification. Its [source guide](../third_party/krb5/README.prisena.md)
-and [commands](../spikes/hdfs-pure-rust-client/checked-host/README.md) own that
+and [commands](https://github.com/prisena/prisena/blob/4b1d1a6a83dc261de9bb3ba12e7dfae8b081e07b/spikes/hdfs-pure-rust-client/checked-host/README.md) own that
 component workflow. That executable remains excluded; the root now selects
 its controlled provider for the auth leaf described above, with the later
 service/MSRV derivative recorded above. The new
@@ -139,7 +139,7 @@ wrapper/dependency cohort and native caller integration require their own eviden
 
 [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](HDFS_READER.md) select an explicit Reader role with internal startup/range foundations in the same selected `prisena-default-worker` executable: one process per reading Job, without plugin/Query assembly, receiving exact service credentials only after role-specific confinement/Hello. Normal Format Workers keep one process per plugin, the four lanes and one contract build identity; they receive no HDFS tickets/keys/block tokens. No second sidecar package, per-plugin artifact/receipt or caller library path is introduced. Qualify the exact Rust provider/source/feature and platform runtime closure; historical system Kerberos/MIT prototype linkage is outside the selected app client. The finite prototype does not qualify this new role or its actual app bundle. HD-12 preserves Hello/Stop/Stopped and adds Start, measured LayoutProfile, private Grant/source/capsule import, the internal NN/DN producer and separate Host terminal report. Its actual Host exporter/caller, final receipt and native resource/confinement acceptance remain pending HD-13. Contract-module changes require rebuilding Host and Worker together. Preserve empty environments and no Reader keytab/TGT/KDC/default resolver grants; the ordinary S3 network profile remains unchanged. [Reader](https://github.com/prisena/prisena/issues/813), [Host acquisition](https://github.com/prisena/prisena/issues/814) and coherent source/native qualification remain open; the pure contract leaf and excluded Docker proof do not qualify HD-3's application Check or activate browsing/reading.
 
-The [standalone GSSAPI proof](../spikes/hdfs-service-ticket-gss-proof/README.md) exercised a controlled cohort outside the workspace. Its DN receive path is GSS-only; ordinary-client coexistence and shared-client/upgrade/rollback qualification are unrun. Rust-client-to-stock-DN control does not prove the reverse client/server combination, and one-DN evidence does not certify a wider topology. Operator-managed server delivery and distribution/signing need separate evidence; no real-production deployment or cluster-administration authority follows.
+The [standalone GSSAPI proof](https://github.com/prisena/prisena/blob/4b1d1a6a83dc261de9bb3ba12e7dfae8b081e07b/spikes/hdfs-service-ticket-gss-proof/README.md) exercised a controlled cohort outside the workspace. Its DN receive path is GSS-only; ordinary-client coexistence and shared-client/upgrade/rollback qualification are unrun. Rust-client-to-stock-DN control does not prove the reverse client/server combination, and one-DN evidence does not certify a wider topology. Operator-managed server delivery and distribution/signing need separate evidence; no real-production deployment or cluster-administration authority follows.
 
 The [publication ledger](research/hdfs-foundation-publication-20261026.md) retains historical negative token-route evidence. The token-only task #769 is outside the selected route, not passed. [ADR-0225](decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md) selects 20-only standard Kerberos GSSAPI/auth-conf, phase-specific control/data checks and HmacSHA256/256-bit block-token keys. A new coherent 20-only matrix, exact actual key-role checks and scoped GSS ownership remain required; the earlier proof permitted 20 and 19. [ADR-0226](decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md) and [HDFS remote reading](HDFS_REMOTE_READING.md) select the ordinary closed-file observed-witness/finite-source contract; actual checked source/mutation/drain and confinement qualification remain mandatory. [ADR-0227](decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md) and [HDFS Connections](HDFS_CONNECTIONS.md) select non-secret configuration, native keytab/scoped checks and explicit activation; settings variants/migration and the opt-in Connection Check are implemented, while native keytab/Check acceptance, Mounted Root checks, activation and handoff [#760](https://github.com/prisena/prisena/issues/760) remain open in the [implementation plan](HDFS_IMPLEMENTATION_PLAN.md). The selected algorithm policy adds no application capability or root dependency pin.
 
@@ -244,23 +244,7 @@ dependency compatibility, with production table rows None.
 
 ### DuckDB read-only local development
 
-`build-configs/duckdb-development.json` selects Parquet plus Host-leased DuckDB
-Open/Metadata Preview, selected-table Preview and schema-qualified shared Query.
-Generate is Parquet-only; Query-disabled selections filter the Query operation.
-[ADR-0218](decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md)
-accepts the exact native dependency/private bridges and the narrow local native
-C++ funding exception, with managed/source/Job contracts preserved. The
-[verification record](research/duckdb-local-readonly-development-verification-20261027.md) binds the signed ARM row workflow to
-`5f7b5c47` and integrated workspace/frontend results to `cf2f1997`; final
-acceptance binds `cf2f1997b94702d893e80ba73150305c37620d65` and its actual gate records. Artifact minimum
-26.0 is not execution on macOS 26. Intel evidence is compile/link+strict only.
-Historical `b99d1001`, `005e7bb8` and `fe0bce50` results retain their own sources.
-Native heap/RSS/read volume and hard-call deadlines remain unmeasured;
-release/distribution and product promotion are separate. Real Browser Mock
-recordings/consumers are an independent presentation change, not native proof.
-DataFusion 55.1.0 / Arrow 59.3.0 remain unchanged.
-The historical metadata and row App evidence is not relabelled as a build
-from a later integration or documentation commit.
+The [DuckDB guide](../plugins/formats/duckdb/README.md#duckdb-build-qualification) owns the development build and qualification.
 
 #### Current table source — scoped f985 native verification and passing matrix composition
 
@@ -754,42 +738,6 @@ Choose **File → Open Loopback Parquet…**. The selected file's parent becomes
 the read-only loopback root. The launchers derive the Host's
 `development-loopback` feature when the selection includes Parquet. Use
 Connections to [check or browse a SIMPLE HDFS Mount](HDFS_CONNECTIONS.md#check-and-browse-hdfs).
-
-| Configuration | Selection |
-| --- | --- |
-| `default.json` | `parquet` with Query and Generate: the shipping product |
-| `all-formats-development.json` | Generated native development default. It includes all declarations and their Query and Generate capabilities in Open order. |
-| `parquet-development.json` | Parquet product capabilities with `testControls` and `developerDetail` |
-| `loopback-development.json` | Parquet, Query, Generate, test controls, the loopback File command and SIMPLE HDFS Checks, browsing and single-file Parquet reading |
-| `parquet-preview-no-query-development.json` | `parquet` without Query or Generate, plus `testControls` (Query compiled out, so the controls are too) |
-| `csv-development.json` | `parquet` and the `csv` document plugin, Query, Parquet Generate and `testControls` |
-| `orc-development.json` | `parquet` and the read-only `orc` plugin, Query, Parquet Generate and `testControls` |
-| `avro-development.json` | `parquet` and the read-only `avro` OCF plugin, Query, Parquet Generate and `testControls` |
-| `delta-development.json` | `parquet` and finite local read-only `delta`: Document Rows, bounded logical Preview and held Parquet footer inspection; read-only SQL is advertised when Query is enabled. Scoped native workflow is verified at f985 and the full feature matrix passes by explicit source composition; final review/publication remains pending. Generate remains Parquet-only; `testControls` support development Query checks |
-| `hudi-development.json` | `parquet` and finite local Hudi v6 COW/MOR Open/Preview/Query. Currentc0/f7 checks are [complete and reviewed](research/hudi-mainf7-integration-verification-20261028.md); prior752c/83 acceptance stays source-labelled. Held base-file footer pages (`hudi.physical`, 2026-10-28) came later and have Rust, Host and confined checks only. Generate is Parquet-only; development controls remain selected |
-| `duckdb-development.json` | `parquet` and Host-leased local read-only DuckDB catalog/selected-table Preview/schema-qualified shared Query. Final qualified scope `cf2f1997b94702d893e80ba73150305c37620d65` and source-bound ARM/native + integrated automated records are in the [verification record](research/duckdb-local-readonly-development-verification-20261027.md); native C++ funding exception is local-development only. No native RSS/read-volume bound or Intel runtime/release claim. Generate stays Parquet-only. |
-| `iceberg-development.json` | `parquet` and finite local read-only `iceberg`: current-Snapshot Complete metadata, labelled JSON compatibility, Document Rows, bounded logical Preview and held Parquet footer inspection; read-only SQL is advertised when Query is enabled. Scoped native workflow is verified at f985 and the full feature matrix passes by explicit source composition; final review/publication remains pending. Generate remains Parquet-only; `testControls` support development Query checks |
-| `format-development.json` | `parquet`, `orc` and `avro`, Query, Parquet Generate and `testControls`; combined local acceptance |
-| `paimon-development.json` | `parquet` and local `paimon` Open/Metadata Preview/finite logical Data Preview/Query through five Functions. The512 MiB/K1, thread1/partition1/batch256 local development profile has [finite native acceptance at4719](research/paimon-finite-local-read-only-native-acceptance-20261027.md), with separately labelled Rust/wire/confined evidence. A sixth Function, `paimon.physical` (held data-file footer pages, 2026-10-28), shares that profile and has Rust, Host and spawned confined checks but no native acceptance. Query-disabled selection keeps five Functions including Preview. Generate applies only to Parquet; controls remain development-only. Unlisted profiles, remote/write/catalog and release scope remain outside this acceptance. |
-
-Iceberg raw projections keep at most 8 KiB of original source per UTF-8 window.
-Representable windows display original JSON; legal DEL/C1 bytes that Code cannot
-represent use explicitly labelled continuous hex, at most 16 KiB, with the same
-source offsets/boundaries. The 22 automated gates at 267f430b remain historical
-for that revision. The corrected raw follow-up passes all 23 listed commands:
-workspace at 8dc8fbb6, and style/remaining checks at test-only a9ec61e9 as bound
-in the migration ledger. The workspace suite was not rerun after the equivalent
-test iterator change. Recorded checks on main6fa21acf at984db983 pass workspace1548
-(24 existing ignored), strict Clippy, the26 Worker matrix, wire/registration and
-format gates. A new paired build from305cd0f5 passes confined/functional native,
-three-theme hex and normal cleanup. A later third process cohort at that same
-pair passes native400×270 presentation and normal cleanup. A fresh ordinary
-37454827/main638 build succeeds in206.375s and passes confined Parquet7/
-Iceberg2 and scoped selected-member/raw/Parquet/retained-Run/normal-Quit smoke.
-The source-bound record pins the two distinct pairs; this fresh smoke does not
-replace the earlier305 minimum measurement or historical984 automated gates.
-The [source-bound record](research/iceberg-json-native-verification-20261024.md)
-keeps those identities and historical runs separate.
 
 ```sh
 bun run dev # all current format plugins

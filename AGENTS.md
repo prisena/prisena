@@ -44,109 +44,23 @@ For format extension tooling, development diagnostics and the table memory pilot
   commands from this repository root; verify it with `git rev-parse
   --show-toplevel` before a commit. Keep changes inside this repository unless
   the user names another source tree. Do not commit or push unless asked.
-- The Cargo workspace root is the repository root. Shell-free leaf crates:
-  `prisena-model` (pure contracts), `prisena-json` (bounded JSON preflight),
-  `prisena-parquet` (Parquet evidence/readers),
-  `prisena-parquet-admission` (shared bounded Page-header protocol and
-  table-metadata footer preflight and optional checked memory/range readers),
-  `prisena-parquet-footer-document` (a held data file's footer pages for the
-  table plugins, ADR-0233),
-  `prisena-query` (DataFusion execution), `prisena-generator` (TPC-H rows and
-  the Parquet writer), `prisena-orc` (bounded ORC metadata/checked rows),
-  `prisena-ocf` (shared bounded OCF framing/schema and optional checked records),
-  `prisena-avro` (Avro compatibility surface and fixture generator),
-  `prisena-iceberg` (bounded selected-JSON metadata declarations),
-  `prisena-hudi` (bounded properties/timeline/COW declarations; no source/row authority),
-  `prisena-duckdb` (descriptor-owned local native storage reader),
-  `prisena-delta` (bounded JSON and optional checkpoint metadata replay),
-  `prisena-paimon` (bounded JSON/OCF metadata protocols and file reconciliation), and
-  `prisena-capture`/`prisena-csv` (bounded capture and
-  CSV reading for the development `csv` plugin).
-  `prisena-format-plugin-contract`/`-host`/`-worker-runtime` own the plugin
-  contract, native admission and Worker runtime. `prisena-default-worker`
-  compiles every selected plugin into one binary. `spikes/` stays outside the
-  workspace.
-- **Format plugins (ADR-0155, ADR-0153):** read `docs/PLUGINS.md`,
-  the plugin contract guide, before changing plugin composition, Worker ownership,
-  Inspection Document presentation, or Run presentation. Every plugin is
-  presented through its
-  Inspection Document. Nine `plugins/formats/<id>/plugin.json` documents
-  (schema `prisena-format-plugin-source-v12`) exist: `parquet`, the default
-  product, whose frontend module adds only its Quick Look block renderer and
-  SQL defaults; `csv`, a development-only plugin with no frontend module
-  (`build-configs/csv-development.json`); `orc`, a local read-only
-  development plugin (`build-configs/orc-development.json`); `avro` is the
-  corresponding local read-only OCF plugin (`build-configs/avro-development.json`);
-  `delta` and `iceberg` provide finite ordinary local read-only inspection,
-  Document Rows, Preview/SQL and held Parquet footer declarations through
-  `build-configs/delta-development.json` / `iceberg-development.json`. Their
-  scoped native workflow is verified at f985; the 122-command feature matrix
-  passes by explicit source composition. Final review/publication remains
-  tracked in the table plan. Read that plan and the plugin guide before
-  changing activation, funding or supported source/profile boundaries.
-  `paimon` provides bounded local inspection and finite logical Preview/Query
-  (`build-configs/paimon-development.json`). Read `docs/PAIMON_PLUGIN_PLAN.md`
-  for supported profiles and source-bound Rust, confined and native status.
-  `hudi` selects bounded local Open, COW/MOR Preview and read-only Query
-  (`build-configs/hudi-development.json`); implemented subsets and separate
-  native qualification are recorded in `docs/HUDI_PLUGIN_PLAN.md`.
-  Snapshot, Preview and Query admission remain separate.
-  `duckdb` provides local catalog inspection, selected-table Preview and shared
-  schema-qualified SQL (`build-configs/duckdb-development.json`). Read
-  `docs/DUCKDB_PLUGIN_PLAN.md` for ADR-0218's narrow native C++ funding exception
-  and source-bound qualified cohorts; original managed/source/Job ownership
-  remains mandatory.
-  Unit tests use synthetic declarations for capability subsets and format peers.
+- The Cargo workspace lives at the repository root. [Crate boundaries](docs/ARCHITECTURE.md#build-and-crate-boundaries)
+  describe the shell-free leaves, the plugin contract, Host and Worker runtime.
+  `prisena-default-worker` compiles the selected plugins into one binary.
+  `spikes/` stays outside the workspace.
+- **Format plugins (ADR-0155, ADR-0153):** before changing composition,
+  Worker ownership, Inspection Documents or Run presentation, read
+  [the plugin contracts](docs/PLUGINS.md). Find the owning guide in the
+  [generated format catalog](docs/FORMAT_CATALOG.md) before changing a
+  format's dependencies, leaf, adapter, sources, funding or acceptance.
+  Follow the guides' required reading for the affected format. Unit tests
+  use synthetic declarations for capability subsets and format peers.
   A new format supplies `plugin.json` and its SDK-based `native/` crate.
-  Generate its Cargo registration with `bun run format-plugins:write`.
-- **DuckDB:** before changing its native dependency, descriptor locator,
-  metadata/constraint bridge, adapters, rows or acceptance, read
-  `docs/DUCKDB_PLUGIN_PLAN.md` and `crates/prisena-duckdb/README.md`.
-  ADR-0218 owns the exact bundled/private-C++ selection and local-development
-  funding exception. It grants no native heap/RSS/read-volume or hard-call bound,
-  broader reader exception, writes/remote scope or release/product promotion.
-- **Removed formats:** ORC, Avro, CSV (as a product format), Paimon, Iceberg,
-  Delta Lake and Hudi were removed entirely under ADR-0155, preserved on the
-  Git branch `archive/v1-formats-20260926` with their adoption decisions
-  (ADR-0022, ADR-0066, ADR-0082 through ADR-0086, ADR-0090). Do not resurrect
-  their V1 adapters, frontend, fixtures or documentation as current.
-  **Hudi reintroduction:** ADR-0213 authorizes a new local read-only plugin.
-  Before changing Hudi dependencies, capture, adapters or acceptance, read
-  `docs/HUDI_PLUGIN_PLAN.md`; before changing leaf parsing, selection or storage
-  quotes, read `crates/prisena-hudi/README.md`. The source-neutral leaf grants no
-  source or row authority. Before changing Preview staging or nested frame
-  funding, read `plugins/formats/hudi/native/PREVIEW_FUNDING.md` and
-  `crates/prisena-plugin-sdk/NESTED_ROWS_FUNDING.md`. Acceptance stays
-  source-bound in the Hudi plan.
-  **ORC/Avro reintroduction:** ADR-0184 authorizes new local read-only
-  development plugins through the generic path. Read
-  `docs/FORMAT_REINTRODUCTION_PLAN.md` before working on them; its stages
-  distinguish planned scope from implemented and natively verified behavior.
-  **Paimon reintroduction:** ADR-0214 authorizes a new local read-only
-  development plugin. Before changing its dependencies, capture, adapters,
-  Query or acceptance, read `docs/PAIMON_PLUGIN_PLAN.md`. Metadata-only and
-  append-only stages are intermediate; the plan owns logical-row targets and
-  source-bound acceptance. Before changing Paimon JSON, OCF, normalization,
-  reconciliation or codec bounds, read `crates/prisena-paimon/README.md`.
-  Pure protocols, finite append/PK Query and ordinary Preview are implemented;
-  the plan owns the source-bound Rust/confined and finite paired-native
-  qualification of its local development profile. Earlier metadata acceptance
-  remains bound to its original source; broader profiles/release stay separate. ADR-0215 owns the existing-registry
-  static-Zstandard component selection and remaining gates.
-  **Delta/Iceberg migration:** ADR-0188 authorizes local read-only development
-  plugins. Before changing their dependencies, directory recognition/source
-  authority, adapters or acceptance, read `docs/TABLE_FORMAT_PLUGIN_PLAN.md`.
-  Archived V1 code remains reference material; the plan separates approved
-  scope, implementation and verified native behavior. The
-  [Delta leaf guide](crates/prisena-delta/README.md) owns its optional checkpoint
-  API and feature-mode checks; native Delta enables it, while isolated leaf
-  tests must select checkpoints explicitly.
-  Before changing Iceberg JSON admission, projections or source selection, read
-  the [Iceberg leaf guide](crates/prisena-iceberg/README.md). JSON-only metadata
-  does not admit manifest/data/delete reads or complete a read-only plugin;
-  native acceptance is recorded separately in the table plan. Raw windows retain
-  at most 8 KiB of original source as UTF-8 JSON or labelled continuous hex;
-  the hex Code representation is at most 16 KiB.
+  Regenerate registration with `bun run format-plugins:write`.
+- **Archived V1 formats:** [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md)
+  preserves earlier adapters, frontend code, fixtures and adoption decisions
+  on `archive/v1-formats-20260926`. Use this material solely as historical
+  reference and keep current work on the generic plugin path.
 - **Table-format Document presentation:** before changing the Inspection
   Document pages of `delta`, `paimon` or `hudi` (page kinds, figures, pictures,
   marks, `levels`, held data-file pages), read
@@ -171,47 +85,6 @@ For format extension tooling, development diagnostics and the table memory pilot
   artifact/backend cohort and requested-Layout gates. Read the same leaf guide;
   Complete tokens or owning failures must cover every raw Arrow alias. It grants
   no official Iceberg normalization, source or native row authority.
-- **Checked readers:** ADR-0186 and ADR-0187 select inventoried snapshots of
-  `orc-rust` and `arrow-avro` through root Cargo patches. Preserve their complete
-  source inventories, exact patches and upstream manifests/licenses; run
-  `orc-source:check` / `avro-source:check` and each independent locked `checks/`
-  harness when changing their checked APIs or leaf handoffs. Only the admitted
-  synchronous paths have application authority; the source guides state limits.
-- **Delta provider selection (ADR-0194/0195/0207/0209/0211):** native Delta now
-  selects exact inventoried deltalake-core 1.1.2 through the root Cargo patch,
-  with defaults disabled and explicit datafusion/rustls. The metadata-only path
-  does not invoke it; the ordinary checked row binder does. Dependency/SDK
-  adoption merged in [#724](https://github.com/prisena/prisena/pull/724). See the
-  [verification record](docs/research/delta-provider-dependency-adoption-verification-20261024.md).
-  Before changing this selection or its checked handoffs, read its
-  [source guide](third_party/deltalake-core/README.prisena.md) and run its
-  source/cohort/locked harness gates, including the optional checked-data
-  feature, when changing provider routing, typed reconciled-seed import,
-  NoStats policy, metadata activity or owned physical handoffs. The typed seed
-  is process-only and requires complete caller admission and original payment;
-  its finite fixture allowance is not a production constructor bound.
-  Preserve original manifests/licenses, complete inventory and exact patch.
-  The [table plan](docs/TABLE_FORMAT_PLUGIN_PLAN.md) separates dependency/SDK
-  adoption from row admission. The finite ordinary local path has scoped native
-  verification at f985; Preview and held-footer callbacks use actual Some
-  profiles. Before changing Rows funding or result ownership, read the table
-  plan and [source scope](docs/research/delta-ordinary-row-factory-source-20261026.md).
-  Fixture allowances do not grant new source/profile authority.
-- **Iceberg source/dependency policy (ADR-0208/0212):** root Git-source patches
-  select the complete official core/provider inventories under
-  `third_party/iceberg-rust` and `third_party/datafusion-iceberg`. Read their
-  [source guide](third_party/iceberg-rust/README.prisena.md) before changing
-  selection, checked-record normalization, inheritance or reader injection.
-  Preserve exact Git archives, full source/mode inventories, original manifests/
-  licenses and exact patches; run source/cohort/locked test/strict gates.
-  Independent fixture results do not qualify the application feature/artifact
-  cohort, Complete provenance, P/W or rows. Finite ordinary Complete capture,
-  same-capture Rows/Preview/SQL and held-footer inspection have scoped native
-  verification at f985. Before changing activation, source or result ownership,
-  read the table plan and Query funding/source section of the plugin guide;
-  preserve their exact source/artifact/closed-Worker/native bindings. The
-  passing feature-matrix composition, pending final review/publication and
-  unsupported families remain explicit there.
 - **Query-funded table sources (ADR-0200–0203):** read the Query funding/source
   section of `docs/PLUGINS.md` before changing Required verification, original
   P/W ownership, covered Session publication, input-wide temporary FD limits
@@ -226,14 +99,6 @@ For format extension tooling, development diagnostics and the table memory pilot
   `Cargo.lock` fixes the exact resolved graph — do not replace it with a local
   path or Git revision without an explicit dependency-policy decision. The
   application currently targets macOS only.
-- ADR-0186 selects the inventoried `third_party/orc-rust` snapshot through one
-  root Cargo patch. Application rows use only its checked `bounded` API over
-  the leaf's exact captured metadata and measured tail proof. Preserve the
-  source inventory, original archive identity, exact patch and published
-  dependency/features; run `bun run orc-source:check` and the locked reader
-  harness when changing that source or handoff. The engine and credential
-  adapter retain their separate pinned-source policies.
-
 ## Agent skills
 
 - **Issue tracker:** GitHub Issues for `prisena/prisena`. See `docs/agents/issue-tracker.md`.
@@ -242,23 +107,10 @@ For format extension tooling, development diagnostics and the table memory pilot
 
 ## Product scope
 
-Prisena is a macOS data engineering application under development. The default
-`build-configs/default.json` selects the full `parquet` plugin: local Parquet
-inspection, bounded Preview and Introspect, read-only SQL and Parquet
-test-data generation. Parquet is the only product format;
-`build-configs/parquet-development.json` adds the Query hold/fail test
-controls, and `build-configs/csv-development.json` adds the development `csv`
-plugin. ORC and Avro OCF have explicit local read-only development selections
-(`orc-development.json`, `avro-development.json`); `format-development.json`
-selects both beside Parquet. Their completed local acceptance and remaining
-limits are in `docs/FORMAT_REINTRODUCTION_PLAN.md`. Delta development has its own
-`delta-development.json` selection; Iceberg uses `iceberg-development.json`.
-Their finite ordinary local read-only workflow is natively verified at f985.
-`docs/TABLE_FORMAT_PLUGIN_PLAN.md` owns the supported profiles, precise
-unavailable families, source-bound evidence, passing matrix composition and
-remaining final review/publication.
-Read it before changing table admission or acceptance; Parquet stays the only
-default product and remote/catalog/Generate promotion remains outside scope.
+Prisena is a macOS data engineering application under development. Parquet is
+the default product format, with local inspection, Preview, Introspect,
+read-only SQL and test-data generation. The [format catalog](docs/FORMAT_CATALOG.md)
+links development selections and their owning guides.
 Current architecture and evidence have one entry each: `docs/PRODUCT_MAP.md`
 (capabilities and deferred scope), `docs/ARCHITECTURE.md` (module interfaces
 and lifetime/authority rules), `docs/LOCAL_ACCEPTANCE.md` (the native smoke
@@ -380,6 +232,7 @@ Run commands from the repository root unless the command changes directory.
 | `bun run build` | Frontend type-check plus Vite bundle, then the no-recordings check of `dist/` |
 | `bun run app:build` | `tauri build` with the Worker sidecar → `Prisena.app` |
 | `bun run worker:build` | Build the Worker binary alone |
+| `bun run docs:check` | Check maintained Markdown links and the Architecture and Plugins line budgets |
 | `bun run format-plugins:write` / `:check` | Regenerate / verify generated plugin registration from `plugin.json` |
 | `bun run wire:write` / `wire:check` | Regenerate / verify `schemas/` and `src/generated/wire/` from the Rust wire types |
 | `bun run failure-codes:write` / `:check` | Regenerate / verify the failure-code inventory and default product list |
@@ -408,7 +261,7 @@ the canonical fixture.
 
 | Change | Minimum verification |
 | --- | --- |
-| Documentation only | Check facts, commands, relative links, and `git diff --check` |
+| Documentation only | Check facts, commands and changed links outside the automated guide scope. Run `bun run docs:check` and `git diff --check` |
 | TypeScript, React, i18n, theme, or CSS | `bun run build` and browser visual smoke test |
 | Rust: Parquet metadata, inspection, or Page-header code | Rust format, unit tests, and Clippy |
 | Rust: Query/DataFusion code | Rust format, unit tests, and Clippy; native Query smoke |

@@ -196,7 +196,7 @@ Use the repository's pinned Rust toolchain for those tests.
 
 | Change | Required checks |
 | --- | --- |
-| Documentation only | Validate facts and relative links; run `git diff --check` |
+| Documentation only | Validate facts and commands, run `bun run docs:check` and `git diff --check` |
 | TypeScript or React | `bun run build` |
 | Theme, CSS, or layout | `bun run build` plus visual checks in light and dark |
 | Rust implementation | The format, locked workspace tests and Clippy commands below |
@@ -274,7 +274,14 @@ Project-specific coding rules live in [AGENTS.md](AGENTS.md). In particular:
 - generated output is never hand-edited.
 
 Documentation uses GitHub-flavored Markdown, one H1 per file, descriptive link
-text, relative repository links, and explicit status language. Use **current**,
+text, relative repository links, and explicit status language. Run
+`bun run docs:check` to check relative links in root guides, top-level
+`docs/` pages, agent guides, format guides, crate documentation and
+project-owned `README.prisena.md` source guides. Validate changed relative
+links in research and decision records during review. The check also enforces
+2,000 lines for `docs/PLUGINS.md` and 3,500 for `docs/ARCHITECTURE.md`. Move
+source-bound acceptance into its owning format guide. `verify-local.sh` runs
+the check. Use **current**,
 **proposed**, and **deferred** rather than wording that makes planned features
 sound implemented.
 

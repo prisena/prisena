@@ -324,3 +324,12 @@ to `.scratch/p1-removed-untracked/` instead of being deleted.
 
 Signing, notarization, remote release, x86_64 native acceptance, third-party
 plugin distribution, hostile-code sandboxing.
+
+## Earlier README archive scope
+
+ORC, Avro, CSV,
+Paimon, Iceberg, Delta Lake and Hudi were removed from the tree under
+[ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md);
+their source is preserved on the Git branch `archive/v1-formats-20260926`. CSV, ORC, Avro OCF, Delta Lake and Iceberg have since returned as explicit development plugins
+through the generic Inspection Document path, with no frontend modules of
+their own. They are not part of the default product.

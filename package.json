@@ -12,6 +12,7 @@
     "worker:build": "bun run scripts/build-worker.ts",
     "plugin": "bun run scripts/plugin-cli.ts",
     "plugin:new": "bun run scripts/plugin-new.ts",
+    "docs:check": "bun run scripts/check-docs.ts",
     "extension-probe:check": "bun run scripts/extension-probe.ts",
     "build": "tsc -b && bun run build:bundle",
     "typecheck": "tsc -b",
