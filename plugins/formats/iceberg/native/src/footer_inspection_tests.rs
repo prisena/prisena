@@ -2,16 +2,20 @@ use super::*;
 use prisena_model::document::{LinkTarget, Value};
 #[test]
 fn invalid_footer_requests_keep_the_primary_failure_and_fixed_detail() {
-    let cases: [(&[u8], &str); 3] = [
+    let cases: [(&[u8], &str); 4] = [
         (
             b"{",
             "The Iceberg footer request ended before the JSON was complete",
         ),
         (
-            br#"{"role":false}"#,
+            b"{}",
             "The Iceberg footer request fields do not match its private schema",
         ),
-        (b"{?}", "The Iceberg footer request is not valid JSON"),
+        (
+            br#"{"role":false}"#,
+            "The Iceberg footer request could not be decoded",
+        ),
+        (b"{?}", "The Iceberg footer request could not be decoded"),
     ];
     for (request, detail) in cases {
         let failure = serde_json::from_slice::<Request>(request)

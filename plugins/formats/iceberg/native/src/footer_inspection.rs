@@ -80,7 +80,7 @@ fn request_failure(error: serde_json::Error) -> AdapterFailure {
     } else if error.is_data() {
         "The Iceberg footer request fields do not match its private schema"
     } else {
-        "The Iceberg footer request is not valid JSON"
+        "The Iceberg footer request could not be decoded"
     };
     refused("private-request").with_static_developer_detail(detail)
 }
