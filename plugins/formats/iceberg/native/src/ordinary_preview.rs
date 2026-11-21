@@ -144,8 +144,9 @@ pub(crate) fn execute(
     session.source().bind_current_source(delegated)?;
     let planning = QueryPlanningOwner::admit(actual.task_context, Policy::LOCAL_V1.planning)
         .map_err(|error| {
+            let detail = pool_admission_detail(error);
             AdapterFailure::new("queryMemoryExhausted", "iceberg-preview-planning")
-                .with_static_developer_detail(pool_admission_detail(error))
+                .with_static_developer_detail(detail)
         })?;
     let source = QuerySource::new(
         session,
@@ -187,8 +188,9 @@ pub(crate) fn execute(
         let work = encoding_scope
             .enter(&planning, actual.task_context)
             .map_err(|error| {
+                let detail = pool_admission_detail(error);
                 AdapterFailure::new("queryMemoryExhausted", "iceberg-preview-encoding")
-                    .with_static_developer_detail(pool_admission_detail(error))
+                    .with_static_developer_detail(detail)
             })?;
         let fetch = request
             .offset

@@ -264,8 +264,9 @@ pub(crate) fn bind(
     let held = row_session(adapter, id, Some(&request.window_id), "iceberg-query")?;
     let planning =
         QueryPlanningOwner::admit(request.task_context, policy.planning).map_err(|error| {
+            let detail = pool_admission_detail(error);
             AdapterFailure::new("queryMemoryExhausted", "iceberg-query-planning")
-                .with_static_developer_detail(pool_admission_detail(error))
+                .with_static_developer_detail(detail)
         })?;
     // Native strings only. Hex temporary, format request history, exact clone
     // and real wrapper Arc are prepaid. Framework Run copies remain separate.
