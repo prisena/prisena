@@ -41,6 +41,17 @@ const SCHEMA: &str = "schema";
 fn failure(subject: &'static str) -> AdapterFailure {
     AdapterFailure::new("invalidWindow", subject)
 }
+
+#[track_caller]
+fn captured_utf8_failure(subject: &'static str, cause: std::str::Utf8Error) -> AdapterFailure {
+    let explanation = if cause.error_len().is_some() {
+        "The captured Delta JSON contains invalid UTF-8"
+    } else {
+        "The captured Delta JSON ends inside a UTF-8 character"
+    };
+    failure(subject).with_static_developer_detail(explanation)
+}
+
 fn operation(function: &str, request: Json) -> OperationRef {
     OperationRef::with_request(format!("delta.{function}"), request)
 }
@@ -1522,7 +1533,7 @@ pub(super) fn raw(
                     })?
                     .bytes,
             )
-            .map_err(|_| failure("delta-raw-utf8"))?,
+            .map_err(|error| captured_utf8_failure("delta-raw-utf8", error))?,
             BytesRequest::Log {
                 version: version.into(),
             },
