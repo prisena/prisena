@@ -173,3 +173,16 @@ checks, SHA-256 `54fb0343188144efe6ac03db557a2e87d40effe7b4a33f80c5baf1d6e82a8b0
 The records preserve real failures, earlier preparation states, fresh rebuilds,
 actual feature artifacts and later acceptance separately. Final documentation
 and PR review do not create a new native binary or widen this scoped result.
+
+## Plugin guide compatibility checkpoint
+
+Source/Raw authority, ceilings, capabilities
+and the then-accepted None profiles were unchanged by those caller-local key
+guards; Complete still excludes raw/AP. Hudi's later source-only Some candidate
+has separate pending qualification and does not change that recorded scope.
+Leaf/source/cohort, consumer/requested-Layout, full standard/Worker and fresh
+five-format native checks pass at their recorded sources; the new Avro/Iceberg
+reserved-key refusals recover in the same Workers. File closure retains three
+Runs; closing the Runs drains sampled source descriptors before normal Quit.
+The verification record binds
+these facts and their limits. Earlier native records retain their original sources.
