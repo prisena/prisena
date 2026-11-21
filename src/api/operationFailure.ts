@@ -3,6 +3,10 @@ import { QueryFailedWithEvidence } from "./queryOperation";
 import { errorMessage } from "../shared/errors";
 import type { WorkbenchFailure, WorkerPresentationBinding } from "../types";
 
+function failureIdentity(code: string | null): Pick<WorkbenchFailure, "code" | "originalCode"> {
+  return code === "workerEpochFailed" ? { code: "workerLost", originalCode: code } : { code };
+}
+
 /** Preserve a validated refusal or terminal event through Workbench state. */
 export function operationFailureFromError(
   error: unknown,
@@ -12,8 +16,7 @@ export function operationFailureFromError(
   const failure = error instanceof QueryFailedWithEvidence ? error.failure : error;
   if (failure instanceof FormatJobFailure) return {
     message: failure.summary,
-    code: failure.state === "canceled" ? "canceled"
-      : failure.code === "workerEpochFailed" ? "workerLost" : failure.code,
+    ...failureIdentity(failure.state === "canceled" ? "canceled" : failure.code),
     subject: failure.subject,
     diagnostic: failure.diagnostic,
     detailOmitted: failure.detailOmitted,
@@ -30,7 +33,7 @@ export function operationFailureFromError(
     const subject = domain?.subject ?? refusal.subject;
     return {
       message: formatFailureIdentity(code, subject),
-      code: code === "workerEpochFailed" ? "workerLost" : code,
+      ...failureIdentity(code),
       subject,
       diagnostic: domain?.diagnostic,
       detailOmitted: domain?.detailOmitted ?? false,

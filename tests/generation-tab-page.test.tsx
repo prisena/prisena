@@ -100,7 +100,7 @@ describe("generation Tab page", () => {
     const markup = render(generationJob("failed"));
     expect(markup).toContain("Prepare · stopped");
     expect(markup).toContain("Generation failed");
-    expect(markup).toContain("Native output failed.");
+    expect(markup).toContain("Prisena could not write the generated file. Check free space");
     expect(markup).toContain("No output batch was published.");
     expect(markup).toContain("writeFailed");
     expect(markup).toContain("<summary>Failure details</summary>");

@@ -84,6 +84,7 @@ test("a Job terminal epoch failure is workerLost and retains native details befo
     failure: {
       message: "The Worker Job failed: workerEpochFailed (worker-epoch)",
       code: "workerLost",
+      originalCode: "workerEpochFailed",
       subject: "worker-epoch",
       diagnostic: DIAGNOSTIC,
       detailOmitted: false,

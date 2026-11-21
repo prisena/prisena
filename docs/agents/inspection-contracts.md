@@ -187,7 +187,8 @@ registry, or detached window.
   acknowledgement still decides: any refusal but its Worker's loss fails the
   Run (ADR-0163). A Worker lost before that point fails the Run as
   `workerLost`, whether the Worker directory or a Host refusal
-  (`workerEpochFailed`) reports it first.
+  (`workerEpochFailed`) reports it first. Failure details retain the code
+  supplied by the refusal.
 - A Run page's views are the Run Route's addresses (ADR-0182): Results (Rows,
   or Batches — its retained Arrow batch summaries under the batch total,
   unavailable with its reason where none were retained), Plan (one retained

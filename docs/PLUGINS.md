@@ -3251,6 +3251,13 @@ in the scan. Regenerate with `bun run failure-codes:write` after changing a prod
 reports a code appearing once when another code is one edit away.
 [Generated failure-code inventory](../schemas/failure-codes.json)
 
+Default product failures have actionable headlines in the shared or Parquet
+English catalog. The Workbench uses the producing plugin's copy when available.
+An unknown development code uses the original summary. Failure details and
+their copied evidence retain the supplied Code, Subject and Origin. The
+coverage test requires copy for each code in the generated default product
+list. [Product copy coverage](../tests/failure-copy-coverage.test.ts)
+
 Query detail can come from typed DataFusion SQL-parser or SchemaError leaves.
 The producer unwraps at most 16 Context/Diagnostic/Shared wrappers or
 singleton collections, excluding wrapper prose and backtraces. The shared

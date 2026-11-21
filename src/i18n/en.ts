@@ -1,7 +1,9 @@
+import { failureEn } from "./failure.en";
 import { performanceCaptureEn } from "./performanceCapture.en";
 
 export const en = {
   ...performanceCaptureEn,
+  ...failureEn,
   "shell.regionToolsInapplicable": "The active Tab has no Tool View for this region.",
   "shell.regionToolsHidden": "The Tool Views in this region are hidden.",
   "shell.hidePanel": "Hide Panel",
@@ -51,12 +53,6 @@ export const en = {
   "operationFailure.developerDetailTruncated": "[Developer detail truncated]",
   "operationFailure.developerDetailOmitted": "[Developer detail omitted to fit the response limit]",
   "operationFailure.copy": "Copy failure details",
-  "failure.shared.sourceChanged": "The source changed. Open its latest revision and try again.",
-  "failure.shared.sourceReleased": "The source is no longer available to this session.",
-  "failure.shared.sourceUnavailable": "The Worker could not access the source.",
-  "failure.shared.workerLost": "The Format Worker stopped during this operation.",
-  "failure.shared.queryExecutionFailed": "The query failed during execution.",
-  "failure.shared.privateSchemaMismatch": "The Worker could not read the operation request.",
   "workerLog.open": "Open Worker log",
   "workerLog.title": "Worker log",
   "workerLog.back": "Back to Format Workers",
