@@ -23,6 +23,7 @@ use prisena_format_worker_runtime::{AdapterFailure, JobExecutionContext};
 use prisena_format_worker_runtime::{LocalExecutionError, LocalExecutionHandle};
 #[cfg(feature = "test-support")]
 use prisena_plugin_sdk::adapter::{DefaultFormatAdapter, LocalLiveReadContext};
+use prisena_plugin_sdk::local_context::LocalContextOriginError;
 use prisena_plugin_sdk::local_table::query_reads::{QueryReadLimits, QueryTableReads};
 use prisena_plugin_sdk::query_funding::{FundingError, PlanningLease, QueryPlanningOwner};
 #[cfg(feature = "test-support")]
@@ -80,6 +81,18 @@ pub mod source_funding;
 pub fn prepare_fixed_constructor_bootstrap() {
     drop(delta_kernel::scan::scan_row_schema());
     let _ = std::sync::LazyLock::force(&deltalake_core::kernel::transaction::PROTOCOL);
+}
+
+fn local_context_detail(error: LocalContextOriginError) -> &'static str {
+    match error {
+        LocalContextOriginError::StateBusy => "The original local execution state is busy",
+        LocalContextOriginError::NotOriginalResources => {
+            "Local execution does not hold its original resources"
+        }
+        LocalContextOriginError::NotOriginalDefaultRules => {
+            "Local execution does not hold the expected default rules"
+        }
+    }
 }
 #[cfg(feature = "test-support")]
 const TRUSTED_FIXTURE_C: usize = 96 * 1024 * 1024;

@@ -17,6 +17,94 @@ accounting contracts.
 [Delta failure evidence](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#a3c-delta-failure-evidence) ·
 [Iceberg failure evidence](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#a3c-iceberg-failure-evidence)
 
+## Delta legacy cause reductions
+
+Delta keeps the original Job or held-source failure first. Preview and
+final source validation borrow fixed explanations from recognized engine
+and Delta-owned errors. Opaque causes use the fixed Preview or validation
+stage explanation. Retained JSON distinguishes malformed from incomplete
+UTF-8, and Preview and the held footer classify actual local context
+identity failures. Ordinary Query admission classifies the original Job's
+read refusal under the current binding labels. The ledger records the
+remaining fixed refusals at the original constructor, projection, source
+and alias boundaries.
+
+| Region | Legacy | Classification | Cancellation | Funded static |
+| --- | --- | --- | --- | --- |
+| Delta | 162 → 0 | 0 → 26 | 0 → 0 | 0 → 125 |
+| Repository | 693 → 531 | 244 → 270 | 6 → 6 | 93 → 218 |
+
+The independent provider harness lock records three existing application
+dependency edges. The contract crate uses `chrono 0.4.45`, and the physical
+Parquet admission crate uses `arrow-buffer 59.3.0` and `miniz_oxide 0.8.9`.
+The offline comparison matched all package identities, sources and checksums.
+The typed seed fixture copies the captured Add's optional tags into the
+kernel descriptor. The DV prefix test selects version 1 of the existing
+fixture, which contains the deletion vector, and keeps its original
+NoDV, stock and public file-ID refusal assertions.
+
+The four Delta-scoped Worker selections at `c83ef6a8e` passed 883 tests
+across ten executions and strict Clippy. Three additional native tests
+with Developer Detail exercised fixed Query admission reasons, bounded
+engine wrapper inspection and a paid Delta error with zero P remaining.
+The scoped paired development Worker at the same source had SHA-256
+`83c245881c1bebd4af4338b4234ea36e264962ca2dafc0bbfcd84571bc22867d`.
+It passed the three real confined probes for failure labels and ownership,
+checkpoint sidecars, and ordinary Rows, SQL, held footers, Revision and
+reap. The f985 Saved App and finite adoption evidence retain their
+original source bindings below.
+
+The independent provider harness passed 43 default tests and 90
+`checked-data` tests in its locked offline modes, with strict Clippy in both.
+Source inventory and cohort checks passed with the exact published and
+checked source identities. The cause gate matched 1,025 reviewed exceptions
+and left 531 legacy sites across the three remaining table plugins.
+
+## Iceberg legacy cause reductions
+
+Retained JSON distinguishes invalid from incomplete UTF-8. Held footer
+requests describe incomplete JSON, schema refusals and general decode
+failures. Footer encoding still reports the original receiver refusal first. Complete Open
+and retained projection encoding borrow a fixed explanation from the
+already paid encoding failure. Preview identifies its actual context,
+encoding profile or funding refusal. Final Query verification keeps the
+first source or funding failure and uses a fixed reason for the final
+verification fallback. All Operation codes and subjects keep their
+established labels.
+
+| Region | Legacy | Classification | Cancellation | Funded static |
+| --- | --- | --- | --- | --- |
+| Iceberg | 198 → 0 | 0 → 53 | 0 → 1 | 15 → 145 |
+| Repository | 326 → 128 | 293 → 346 | 6 → 7 | 394 → 524 |
+
+The independent classified file-read fixture names its existing recorded
+read tuple to satisfy strict Clippy. It keeps the original assertions and
+both checked source inventories.
+
+At native source `83df45e9b`, the four Iceberg scoped Worker selections
+passed 1,031 tests across ten executions and strict Clippy. The focused
+footer request test passed with Developer Detail enabled. It covers the
+Serde enum decoder's general refusal for a boolean Role and the distinct
+incomplete JSON and schema refusal cases.
+
+The paired Iceberg development Worker at the same source had SHA-256
+`2ea0aa0b93aa2e60dde2fad272ecf38f0564036482ca7c5c1d26e0896fd5fed1`.
+All four A3c confined tests passed on macOS 27.0.1 arm64. They exercised
+the established Open, Raw, footer, Preview and Query failures, explicit
+metadata selection, exact Raw bytes and ordinary Rows, SQL and held
+footers. The tests checked Job, Session and Epoch attribution, account
+retirement, Revision recovery and process reap.
+
+Both bounded JSON leaf modes passed 29 tests and strict Clippy. The
+official source verifier matched the exact archives, 456 Core and 106
+Provider entries, and the recorded 37-file and five-file patches. The
+cohort gate checked the independent P1 graph against 46 exact application
+engine packages. The locked offline harness passed 61 Null and 62 native
+Deflate tests and strict Clippy in both modes. The Complete OCF gate
+checked 54 and 60 actual artifacts from the respective source-stamped
+builds. The f985 acceptance below keeps its original source and artifact
+binding.
+
 ## Current integration status — 2026-10-27
 
 Finite ordinary local Delta Lake and Iceberg inspection, Document Rows,

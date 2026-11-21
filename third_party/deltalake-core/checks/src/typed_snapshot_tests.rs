@@ -433,10 +433,8 @@ fn leaf_adds(leaf: &prisena_delta::DeltaInspection) -> TestResult<Vec<Add>> {
                 data_change: f.data_change,
                 stats: f.stats_raw.clone(),
                 partition_values: f.partition_values.clone().into_iter().collect(),
-                // The leaf's empty-map representation does not retain absent-vs-empty
-                // tags. Both are read-equivalent in this NoDV/no-row-tracking profile;
-                // this does not assert byte/presence fidelity for absent tags.
-                tags: Some(f.tags.clone().into_iter().collect()),
+                // Preserve the retained Add's optional tag map in the typed seed.
+                tags: f.tags.clone().map(|tags| tags.into_iter().collect()),
                 deletion_vector: None,
                 base_row_id: f.base_row_id.map(i64::try_from).transpose()?,
                 default_row_commit_version: f

@@ -15,6 +15,15 @@ interfaces are still experimental.
 - Restore Host-owned credential protection and native AppKit controls in the
   remote development selection, using the pinned SQLCipher 4.19.0 source.
 
+- Preserve fixed reasons for Iceberg retained JSON, held footer, Complete
+  Document encoding and funded Preview and Query failures.
+
+- Preserve fixed Hudi Preview, source verification and Document encoding
+  reasons at their original failure boundaries.
+
+- Retain fixed Delta causes for Preview, held-source validation, Raw UTF-8
+  and local execution origin checks.
+
 - Preserve fixed Worker runtime reasons for Generation I/O, result validation
   and blocking result preparation failures.
 

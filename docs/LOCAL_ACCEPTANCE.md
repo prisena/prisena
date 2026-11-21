@@ -47,6 +47,24 @@ its disposable profile.
 [Credential Vault](CREDENTIAL_VAULT.md) ·
 [Build selection](BUILD.md#selection)
 
+The 2026-11-21 macOS 27.0.1 ARM64 run used `1f6ff0032` with
+`build-configs/loopback-development.json` and the paired Worker build identity
+`e84406e8bde238b8`. The AppKit setup sheet showed two secure fields and a
+separate confirmation with the weak-protection warning. Canceling left the
+Vault uninitialized. A disposable master-password Vault was then seeded
+through the restored native storage crate.
+
+The native app reopened locked. It rejected an incorrect password and
+accepted the existing test password. Two Workbench Windows displayed the
+same unlock and lock transitions. A real stock SIMPLE NameNode Check was
+refused while locked and succeeded after unlock. The local Parquet oracle
+opened while locked and showed 6,000 rows in 12 Row Groups. Quitting while
+unlocked and starting again restored the locked state and refused a new HDFS
+Check. The isolated profile contained no plaintext fixture secret, and the
+test App and Hadoop fixture exited normally. Browser Mock showed the
+read-only controls in system, light and dark appearance. The storage tests
+cover initialization, protection changes, reset and failed publication.
+
 ## Stock SIMPLE HDFS native acceptance
 
 The repository owner runs this first paired macOS acceptance with the stock

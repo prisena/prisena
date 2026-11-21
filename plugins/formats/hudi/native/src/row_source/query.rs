@@ -386,7 +386,15 @@ async fn final_validation(
         };
         tokio::task::spawn_blocking(verification_task(payload))
             .await
-            .map_err(|_| AdapterFailure::new("hudiFinalVerificationFailed", "blocking-task"))?
+            .map_err(|error| {
+                let explanation = if error.is_panic() {
+                    "The blocking task panicked during Hudi source verification"
+                } else {
+                    "The blocking Hudi source verification task did not finish"
+                };
+                AdapterFailure::new("hudiFinalVerificationFailed", "blocking-task")
+                    .with_static_developer_detail(explanation)
+            })?
     }
     .await;
     // Await before success. On cancellation the ordinary Worker stops and joins

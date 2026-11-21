@@ -29,6 +29,7 @@ pub(super) struct Request {
     column: Option<u32>,
     revision: String,
 }
+#[track_caller]
 fn refused(subject: &'static str) -> AdapterFailure {
     AdapterFailure::new("deltaPhysicalFooterRefused", subject)
 }
@@ -166,9 +167,9 @@ pub(crate) fn execute(
     if receiver.frozen_bounds().payload_bytes != job.result_policy.payload_bytes {
         return Err(refused("frozen-result-bounds"));
     }
-    actual
-        .with_current_default_state(|_| ())
-        .map_err(|_| refused("actual-origin"))?;
+    actual.with_current_default_state(|_| ()).map_err(|error| {
+        refused("actual-origin").with_static_developer_detail(super::local_context_detail(error))
+    })?;
     // Ceiling derived from the inherited helper joint bound, current exact
     // source-control/Required quote, the shared footer page's finite model
     // upper (ADR-0233) and raw request. This number is an actual P admission,

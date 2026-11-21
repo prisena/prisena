@@ -60,6 +60,27 @@ fn funding_index(cause: FundingError) -> usize {
 fn overflow(_: m::Overflow) -> RangeError {
     RangeError::Funding(FundingError::Arithmetic)
 }
+fn final_validation_detail(error: &RangeError) -> &'static str {
+    use prisena_plugin_sdk::local_table::query_reads::TableReadRefusal;
+    let RangeError::Source(read) = error else {
+        return "The final Iceberg source verification failed";
+    };
+    match read.refusal() {
+        Some(TableReadRefusal::Closed) => {
+            "The Iceberg source stopped accepting the final verification claim"
+        }
+        Some(TableReadRefusal::Accounting) => {
+            "The Iceberg source could not account for completed reads"
+        }
+        Some(TableReadRefusal::VerificationBusy) => {
+            "Another verification is already using the held Iceberg input"
+        }
+        Some(TableReadRefusal::Funding(_)) => {
+            "The original funding refused final Iceberg source verification"
+        }
+        _ => "The final Iceberg source verification failed",
+    }
+}
 struct Controls {
     _payment: PlanningLease,
 }
@@ -670,9 +691,12 @@ impl CheckedQuery {
                 .finish()
                 .await
                 .map(|_| ())
-                .map_err(|_| {
+                .map_err(|cause| {
+                    let detail = final_validation_detail(&cause);
+                    drop(cause);
                     future_common.source_failure().unwrap_or_else(|| {
                         AdapterFailure::new("icebergSourceValidationFailed", "iceberg-query")
+                            .with_static_developer_detail(detail)
                     })
                 })
         })?;
