@@ -32,6 +32,9 @@ echo "== Discarded failure causes =="
 echo "== Generated failure codes =="
 (cd "$repository_dir" && bun run failure-codes:check)
 
+echo "== Documentation links and line budgets =="
+(cd "$repository_dir" && bun run docs:check)
+
 echo "== Frontend build =="
 (cd "$repository_dir" && bun run build)
 

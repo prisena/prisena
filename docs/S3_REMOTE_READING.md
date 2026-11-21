@@ -377,7 +377,7 @@ modal dialog. A sheet completion must still match owner, task, expected settings
 revision, Connection subject and draft identity.
 
 The current engine-free discovery implementation is
-[`remote_discovery.rs`](../crates/prisena-core/src/remote_discovery.rs), with
+[`remote_discovery.rs`](https://github.com/prisena/prisena/blob/4b1d1a6a83dc261de9bb3ba12e7dfae8b081e07b/crates/prisena-core/src/remote_discovery.rs), with
 policy version 3: page size 1..=500, response acceptance at most 8 MiB, native
 continuation token at most 2048 bytes, object key at most 1024 bytes, 10000 parsed
 bucket candidates and 20000 parsed list items. Connect timeout is 10 s, each
@@ -534,9 +534,9 @@ Current code/test owners include:
 
 - [Native settings](../crates/prisena-core/src/application_settings.rs),
   [Connection authority](../crates/prisena-core/src/connection_registry.rs) and
-  [Host discovery](../crates/prisena-core/src/remote_discovery.rs), with their
+  [Host discovery](https://github.com/prisena/prisena/blob/4b1d1a6a83dc261de9bb3ba12e7dfae8b081e07b/crates/prisena-core/src/remote_discovery.rs), with their
   in-module unit tests.
-- [Plugin SDK S3 bootstrap](../crates/prisena-plugin-sdk/src/remote_store.rs),
+- [Plugin SDK S3 bootstrap](https://github.com/prisena/prisena/blob/4b1d1a6a83dc261de9bb3ba12e7dfae8b081e07b/crates/prisena-plugin-sdk/src/remote_store.rs),
   [Parquet source guard](../plugins/formats/parquet/native/src/source.rs),
   each plugin's source module/adapter and independent format-leaf contracts.
 

@@ -690,3 +690,51 @@ failure leaves the stored evidence and a reason for unavailable decoded bytes.
 Decoded views have no file-coordinate mapping and are not retained as a Session
 cache. See the [leaf guide](../crates/prisena-avro/README.md) for exact limits
 and deterministic fixtures.
+
+## Combined ORC and Avro development selection
+
+The native development launcher includes all declared plugins by default. To narrow
+the selection to Parquet, ORC and Avro:
+
+```sh
+PRISENA_BUILD_CONFIG=build-configs/format-development.json bun run dev
+```
+
+Choose the format on Start. Their local development acceptance and current
+limits are recorded in the [execution ledger](FORMAT_REINTRODUCTION_PLAN.md).
+
+## Product scope authorization and local acceptance
+
+On 2026-10-21 the owner authorized new local read-only ORC and Avro OCF
+development plugins through the generic path
+([ADR-0184](decisions/0184-reintroduce-orc-and-avro-through-generic-plugins.md)).
+The [execution plan](FORMAT_REINTRODUCTION_PLAN.md) tracks their staged work.
+ORC inspection, bounded Preview and guarded read-only Query are implemented
+in its development selection. Row Index/Bloom Stream details and raw vectors
+also use bounded generic pages. Avro OCF provides bounded Header, Writer
+Schema and Data Block inspection, stored/decoded Bytes, Preview and Query.
+The plan records completed local development acceptance, tested revisions and
+remaining verification/release limits.
+The default product remains Parquet.
+
+## Named development build selections
+
+| Configuration | Recorded selection |
+| --- | --- |
+| `format-development.json` | `parquet`, `orc` and `avro`, Query, Parquet Generate and `testControls`; combined local acceptance |
+
+## Required reading before changing ORC or Avro
+
+**ORC/Avro reintroduction:** ADR-0184 authorizes new local read-only
+development plugins through the generic path. Read
+`docs/FORMAT_REINTRODUCTION_PLAN.md` before working on them; its stages
+distinguish planned scope from implemented and natively verified behavior.
+
+## Required checked-reader source and harness gates
+
+- **Checked readers:** ADR-0186 and ADR-0187 select inventoried snapshots of
+`orc-rust` and `arrow-avro` through root Cargo patches. Preserve their complete
+source inventories, exact patches and upstream manifests/licenses; run
+`orc-source:check` / `avro-source:check` and each independent locked `checks/`
+harness when changing their checked APIs or leaf handoffs. Only the admitted
+synchronous paths have application authority; the source guides state limits.

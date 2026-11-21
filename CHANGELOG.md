@@ -12,6 +12,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Route shared format navigation through the generated catalog. Verify
+  maintained Markdown links and Architecture and Plugins line budgets in
+  `verify-local.sh`.
+
 - Link the Worker adapter, native lifecycle and diagnostics contracts from
   the plugin guide. Move source-bound checkpoints to their owning guides.
 
@@ -1719,14 +1723,14 @@ interfaces are still experimental.
 
 - Verify finite HDFS mixed-peer presence: two ordinary and two GSS clients finish
   real oracle reads, retain four established connections in two passive censuses,
-  then all20 owned children exit normally. The [source-bound ledger](spikes/hdfs-dn-coexistence/integration/dual-listener/overlap/VERIFICATION.md)
+  then all20 owned children exit normally. The [source-bound ledger](https://github.com/prisena/prisena/blob/4b1d1a6a83dc261de9bb3ba12e7dfae8b081e07b/spikes/hdfs-dn-coexistence/integration/dual-listener/overlap/VERIFICATION.md)
   records the409ms phase and exact sources/runtime/cleanup. Shared-resource
   concurrency, restart, full credential/source/native and application gates remain open.
 
 - Verify finite ordinary HDFS TCP reuse through two complete first-block reads,
   actual worker identity, both PID-owned socket inodes and normal owned shutdown.
   Preserve the new fixture's failed-first A–C and successful D in its
-  [ledger](spikes/hdfs-dn-coexistence/integration/dual-listener/tcp-reuse/VERIFICATION.md),
+  [ledger](https://github.com/prisena/prisena/blob/4b1d1a6a83dc261de9bb3ba12e7dfae8b081e07b/spikes/hdfs-dn-coexistence/integration/dual-listener/tcp-reuse/VERIFICATION.md),
   including the explicit bounded observer-census correction. Native NN20,
   full credential/source/funding, concurrency/restart and application HDFS remain open.
 
@@ -1739,7 +1743,7 @@ interfaces are still experimental.
   ordinary Java write/close/readback and positioned reads, seven same-connection
   GSS block READ/ACKs, exact runtime class origins and normal owned shutdown.
   Preserve failed-first bootstrap/configuration results in the
-  [normal ledger](spikes/hdfs-dn-coexistence/integration/dual-listener/normal/VERIFICATION.md).
+  [normal ledger](https://github.com/prisena/prisena/blob/4b1d1a6a83dc261de9bb3ba12e7dfae8b081e07b/spikes/hdfs-dn-coexistence/integration/dual-listener/normal/VERIFICATION.md).
   Native NN20, ordinary TCP reuse, complete credential/source/funding and
   application HDFS remain unfinished; this historical Java cohort is not shipping.
 

@@ -4,7 +4,8 @@ Before changing dependencies, capture, adapters or acceptance, read the
 [Hudi plan](../../../docs/HUDI_PLUGIN_PLAN.md). The
 [native adapter guide](native/README.md) describes admitted source profiles.
 Read the [Hudi leaf guide](../../../crates/prisena-hudi/README.md) before changing
-parsing, selection or source quotes.
+parsing, selection or source quotes. Follow the [required reading](#required-reading-before-changing-hudi)
+for Preview staging and nested frame funding.
 
 ## Architecture integration checkpoints
 
@@ -82,3 +83,79 @@ recovery with original-account/Task/pool retirement. Later actual source752c
 Some/closed-Worker and matched-App/native evidence qualifies the finite scope;
 83 adds separate BrowserMock appearance evidence. The
 [Hudi plan](../../../docs/HUDI_PLUGIN_PLAN.md) retains each source and explicit limit.
+
+## Local development scope and native evidence
+
+The local Hudi development source now declares Open, Data Preview and read-only
+Query through that same plugin path ([execution plan](../../../docs/HUDI_PLUGIN_PLAN.md)),
+and draws each held base file's Parquet footer pages (`hudi.physical`; Rust,
+Host and confined checks, no native acceptance yet).
+Open retains bounded properties/raw metadata and, for a narrow v6 COW profile,
+a frozen held-member recipe; it reads no Parquet rows. Candidate Preview and SQL
+validate the latest captured schema and checked physical subset per operation.
+Current c0/f7 qualification is recorded in [the source record](../../../docs/research/hudi-mainf7-integration-verification-20261028.md); the finite local v6 COW/MOR scope has passed automated checks, native acceptance and final scoped review.
+The [prior main66f checkpoint](../../../docs/research/hudi-cow-mor-integration-verification-20261028.md) retains its752c/83 execution, source and artifact labels.
+
+Scoped native acceptance at `4fc02769` covers active
+metadata only ([record](../../../docs/research/hudi-active-metadata-native-verification-20261027.md));
+the earlier properties-only `c64fb874` record remains separate. No Hudi write or
+Generate capability is planned.
+
+## Product scope and recorded work
+
+On 2026-10-26 the owner requested a local read-only Hudi development plugin
+through the current generic path
+([ADR-0213](../../../docs/decisions/0213-reintroduce-local-read-only-hudi-plugin.md)).
+The [Hudi execution plan](../../../docs/HUDI_PLUGIN_PLAN.md) separates Open/metadata,
+COW snapshot Preview/SQL, MOR merging and fresh integrated acceptance.
+Current development source declares Open, Data Preview and read-only Query.
+Open presents literal local `hoodie.properties`, bounded active filename/raw
+pages and a frozen held-member recipe for the narrow v6 COW profile; it reads
+no Parquet rows. Candidate Preview/SQL validate the actual latest captured
+schema and checked physical subset for each operation. A nonempty recipe page
+offers a Rows block without inferred columns or total; empty or unsupported
+recipes refuse row operations. Current c0/f7 qualification is recorded in [the source record](../../../docs/research/hudi-mainf7-integration-verification-20261028.md); the finite local v6 COW/MOR scope has passed automated checks, native acceptance and final scoped review.
+The [prior main66f checkpoint](../../../docs/research/hudi-cow-mor-integration-verification-20261028.md) retains its752c/83 execution, source and artifact labels.
+
+
+The MOR source connects candidate Open, original-P metadata/schema admission
+and a full original-W typed-delete/legacy-overwrite snapshot to the same
+Preview/SQL factory. Complete input selection precedes every original output
+row. Native source213 update/delete/cancel/revision/retention/normal-Quit checks
+and the narrower94 delta retain their separate source/artifact labels.
+
+Inspection adds paged COW declarations/observations and a latest declared
+logical-schema TreeTable with original Raw links. Existing generic blocks and
+one bounded whole-result encoder serve these pages. The 375 real Worker
+recordings have independent audit0; exact scopes and remaining gates are in
+[the source record](../../../docs/research/hudi-cow-mor-integration-verification-20261028.md).
+The active metadata-only native qualification at `4fc02769`
+([record](../../../docs/research/hudi-active-metadata-native-verification-20261027.md)) and older
+properties-only `c64fb874` qualification
+([record](../../../docs/research/hudi-properties-native-verification-20261026.md)) keep their
+original scopes. Neither qualifies the COW row candidate. Writes, Generate,
+remote stores, catalogs and default inclusion are deferred.
+
+## Product role and supported workflow
+
+| Plugin | Capabilities | Recorded product role |
+| --- | --- | --- |
+| `hudi` | Open, held base-file Parquet footer pages, finite COW/MOR Preview (and each COW file slice's own rows, 2026-10-28) and read-only Query | `hudi-development.json`; the footer pages (2026-10-28) have Rust, Host and confined checks only; per-operation source/schema/physical/funding admission. [Currentc0/f7 qualification](../../../docs/research/hudi-mainf7-integration-verification-20261028.md) has passed current checks and scoped final review; prior752c/83 acceptance stays separate. Writes/Generate/unlisted profiles remain unavailable |
+
+## Named development build selections
+
+| Configuration | Recorded selection |
+| --- | --- |
+| `hudi-development.json` | `parquet` and finite local Hudi v6 COW/MOR Open/Preview/Query. Currentc0/f7 checks are [complete and reviewed](../../../docs/research/hudi-mainf7-integration-verification-20261028.md); prior752c/83 acceptance stays source-labelled. Held base-file footer pages (`hudi.physical`, 2026-10-28) came later and have Rust, Host and confined checks only. Generate is Parquet-only; development controls remain selected |
+
+## Required reading before changing Hudi
+
+**Hudi reintroduction:** ADR-0213 authorizes a new local read-only plugin.
+Snapshot, Preview and Query admission remain separate.
+Before changing Hudi dependencies, capture, adapters or acceptance, read
+`docs/HUDI_PLUGIN_PLAN.md`; before changing leaf parsing, selection or storage
+quotes, read `crates/prisena-hudi/README.md`. The source-neutral leaf grants no
+source or row authority. Before changing Preview staging or nested frame
+funding, read `plugins/formats/hudi/native/PREVIEW_FUNDING.md` and
+`crates/prisena-plugin-sdk/NESTED_ROWS_FUNDING.md`. Acceptance stays
+source-bound in the Hudi plan.

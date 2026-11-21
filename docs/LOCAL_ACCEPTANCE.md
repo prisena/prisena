@@ -572,8 +572,10 @@ it is not run.
 
 ### Preparation
 
-Run every command from the repository root unless it changes directory
-itself, and with Prisena quit unless a step says otherwise.
+The [archived owner-session checkout](https://github.com/prisena/prisena/tree/4b1d1a6a83dc261de9bb3ba12e7dfae8b081e07b)
+contains the S3 and FTPS harnesses for this historical checklist. Run its
+commands from the root of that checkout unless a step changes directory.
+Quit Prisena before each command unless the step says otherwise.
 
 **Record** for the result comment: `git rev-parse HEAD`; `sw_vers` and the
 hardware; the build selection (`bun run dev` uses
@@ -758,7 +760,7 @@ whether to allow access to removable or network volumes; allow it and note it
 in the record.
 
 **S3 fixture** (WP3, WP7, WP9). The
-[programmable loopback endpoint](../spikes/storage-browser-s3-fixture/README.md)
+[programmable loopback endpoint](https://github.com/prisena/prisena/blob/4b1d1a6a83dc261de9bb3ba12e7dfae8b081e07b/spikes/storage-browser-s3-fixture/README.md)
 serves every S3 step; keep it running in its own terminal from Block 1 to
 Block 6:
 
@@ -833,7 +835,7 @@ can run again, so `docker stop` and `docker start` keep the accounts, the
 fixtures and the current host key.
 
 **FTPS servers** (WP11b): the WP11a cohort of WP11b's preamble
-([harness README](../spikes/storage-browser-ftp/README.md)). `up` also needs
+([harness README](https://github.com/prisena/prisena/blob/4b1d1a6a83dc261de9bb3ba12e7dfae8b081e07b/spikes/storage-browser-ftp/README.md)). `up` also needs
 Rust and, on its first run, network access to build the spike binary and
 three images (Pure-FTPd from source). Run it once now, from
 `spikes/storage-browser-ftp/`, as `python3 -I harness/run.py up` and then
@@ -1295,7 +1297,7 @@ are D8 values adopted under the owner's delegated authorization (2026-10-31), re
    `<EncodingType>url</EncodingType>` added to its `ListBucketResult` (the
    opt-in S3 Driver refuses a compatible-endpoint page without that echo), or
    the `wp3` bucket of the
-   [S3 fixture](../spikes/storage-browser-s3-fixture/README.md), which echoes
+   [S3 fixture](https://github.com/prisena/prisena/blob/4b1d1a6a83dc261de9bb3ba12e7dfae8b081e07b/spikes/storage-browser-s3-fixture/README.md), which echoes
    it. With a listing already dispatched, synchronously close the Root, then repeat
    with Window close, while another Window remains interactive. Require no
    late rows and no new dispatch after stop. Repeat with explicit previous
@@ -3548,7 +3550,7 @@ acceptance is claimed; private-API compatibility remains a macOS-update gate.
 ## High-refresh experiment, 2026-10-09
 
 Scoped native verification of the debug-only
-[high-refresh experiment](BUILD.md#experimental-native-high-refresh), based on
+[high-refresh experiment](BUILD.md#native-high-refresh), based on
 `3b9d7072` plus the uncommitted implementation. This is callback scheduling
 evidence, not compositor FPS, an energy baseline or release acceptance.
 
