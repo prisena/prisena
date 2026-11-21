@@ -1,5 +1,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use datafusion::arrow::array::Int32Array;
 use prisena_core::SelectedHostErrorCode;
 use prisena_format_plugin_contract::{
     CapabilityDirectoryInvalidationV1, StartupAdmissionDiagnosticCode,
@@ -321,16 +322,16 @@ fn spawned_worker_memory_ceiling_unset_overhead() {
     ordinary_fixture::fixture(&table, "normal");
 
     let mut failures = Vec::new();
-    for (plugin, sql, count) in [
+    for (plugin, sql, expected) in [
         (
             "parquet",
             "SELECT COUNT(*) AS pairs, MIN(a.vendor_id) AS first_vendor FROM data a JOIN data b ON a.vendor_id = b.vendor_id",
-            12_000_000,
+            [12_000_000, 1],
         ),
         (
             "delta",
-            "SELECT COUNT(*) AS triples, SUM((a.id + b.id + c.id) % 17) AS total FROM data a JOIN data b ON a.id % 4 = b.id % 4 JOIN data c ON b.id % 4 = c.id % 4",
-            13_567_951,
+            "SELECT COUNT(*) AS pairs, SUM((a.id + b.value) % 17) AS total FROM data a CROSS JOIN generate_series(0, 20000) b(value)",
+            [12_020_601, 96_164_727],
         ),
     ] {
         let workload = |binary: &Path| {
@@ -360,16 +361,34 @@ fn spawned_worker_memory_ceiling_unset_overhead() {
                 }
             });
             let (result, query) = timed(pid, || {
-                hosted.claim_function_query_with(&format!("{plugin}.query"), &session, sql, "off")
+                hosted.claim_function_query(&format!("{plugin}.query"), &session, sql)
             });
             let (_, _, batches) = decode_frame(&result.frame);
-            let actual = batches[0]
-                .column(0)
+            let [count, aggregate] = batches[0].columns() else {
+                panic!("expected a count and an aggregate");
+            };
+            assert_eq!(batches[0].num_rows(), 1);
+            let count = count
                 .as_any()
                 .downcast_ref::<Int64Array>()
                 .unwrap()
                 .value(0);
-            assert_eq!(actual, count);
+            let aggregate = if plugin == "delta" {
+                aggregate
+                    .as_any()
+                    .downcast_ref::<Int64Array>()
+                    .unwrap()
+                    .value(0)
+            } else {
+                i64::from(
+                    aggregate
+                        .as_any()
+                        .downcast_ref::<Int32Array>()
+                        .unwrap()
+                        .value(0),
+                )
+            };
+            assert_eq!([count, aggregate], expected);
             [open, preview, query]
         };
         let mut changes = [
@@ -378,12 +397,27 @@ fn spawned_worker_memory_ceiling_unset_overhead() {
             [Vec::new(), Vec::new()],
         ];
         for pair in 0..12 {
-            let (a, b) = if pair % 2 == 0 {
-                (workload(&plain), workload(&counted))
-            } else {
-                let b = workload(&counted);
-                (workload(&plain), b)
-            };
+            // Each phase is short enough for Host scheduling to dominate
+            // a single reading. Sum five independent workflows per pair.
+            let mut totals = [[[0_u64; 2]; 3]; 2];
+            for repeat in 0..5 {
+                let (a, b) = if (pair + repeat) % 2 == 0 {
+                    (workload(&plain), workload(&counted))
+                } else {
+                    let b = workload(&counted);
+                    (workload(&plain), b)
+                };
+                for (total, samples) in totals.iter_mut().zip([a, b]) {
+                    for (total, sample) in total
+                        .iter_mut()
+                        .flatten()
+                        .zip(samples.into_iter().flatten())
+                    {
+                        *total += sample;
+                    }
+                }
+            }
+            let [a, b] = totals;
             eprintln!("unset-measurement {plugin} {pair} {a:?} {b:?}");
             if pair != 0 {
                 for (phase, change) in changes.iter_mut().enumerate() {
