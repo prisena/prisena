@@ -91,7 +91,7 @@ bun run format-plugins:check
 ```
 
 and commit the declaration with all of the tracked generated outputs together
-(`src/formats/frontend/manifests.generated.ts`,
+(`docs/FORMAT_CATALOG.md`, `src/formats/frontend/manifests.generated.ts`,
 `src/formats/frontend/plugins.generated.ts`, `src/buildSelection.ts`,
 `src/formats/generator/bundled.generated.ts`,
 `crates/prisena-default-worker/src/plugin_factories.generated.rs` and each
