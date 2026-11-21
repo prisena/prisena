@@ -13,9 +13,9 @@ use zeroize::Zeroizing;
 
 use super::{HdfsBackend, HdfsKeytabSource, HdfsVaultKeytab};
 use crate::{
-    AuthenticationMethod, EntryKind, LIST_DIRECTORY_ENVELOPE, LimitAxis, ListRequest,
-    NegotiatedProtection, Protection, RemoteLocator, RequestScope, StatKind, StatRequest,
-    StorageAccess, StorageFailure, StorageSessionHandle, StorageSessionKey,
+    AuthenticationMethod, CallAdmission, EntryKind, IoContext, LIST_DIRECTORY_ENVELOPE, LimitAxis,
+    ListRequest, NegotiatedProtection, Protection, RemoteLocator, RequestScope, StatKind,
+    StatRequest, StorageAccess, StorageFailure, StorageSessionHandle, StorageSessionKey,
 };
 
 const REALM: &str = "PRISENA.TEST";
@@ -205,6 +205,43 @@ fn expected_protection() -> NegotiatedProtection {
         data_node: None,
         data_node_cipher: None,
     }
+}
+
+fn wrong_client_key(source: &FixtureCredentials) -> Arc<FixtureCredentials> {
+    let HdfsAuthenticationV2::Kerberos {
+        client_principal, ..
+    } = source.configuration.authentication()
+    else {
+        unreachable!();
+    };
+    let enctype = expected_protection().ticket_encryption_type.unwrap();
+    assert!(matches!(enctype, 18 | 20));
+    let mut entry = Vec::new();
+    entry.extend_from_slice(&1u16.to_be_bytes());
+    for part in [REALM, "client"] {
+        entry.extend_from_slice(&(part.len() as u16).to_be_bytes());
+        entry.extend_from_slice(part.as_bytes());
+    }
+    entry.extend_from_slice(&1u32.to_be_bytes());
+    entry.extend_from_slice(&0u32.to_be_bytes());
+    entry.push(1);
+    entry.extend_from_slice(&enctype.to_be_bytes());
+    entry.extend_from_slice(&32u16.to_be_bytes());
+    entry.extend_from_slice(&[0x31; 32]);
+    let mut raw = Zeroizing::new(vec![5, 2]);
+    raw.extend_from_slice(&(entry.len() as i32).to_be_bytes());
+    raw.extend_from_slice(&entry);
+    let payload = NativeHdfsCredential::new(client_principal, raw)
+        .unwrap()
+        .into_vault_payload()
+        .unwrap();
+    Arc::new(FixtureCredentials {
+        key: source.key.clone(),
+        configuration: source.configuration.clone(),
+        record_binding: source.record_binding.clone(),
+        payload,
+        reads: AtomicUsize::new(0),
+    })
 }
 
 #[tokio::test]
@@ -448,4 +485,202 @@ async fn locking_during_vault_lookup_fences_the_pending_kerberos_exchange() {
     assert_eq!(live.usage.sign_ins, 1);
     assert_eq!(live.negotiated_protection, Some(expected_protection()));
     storage.finish_operation(next_scope.operation);
+}
+
+#[tokio::test]
+#[ignore = "requires the isolated stock Hadoop Kerberos NameNode fixture"]
+async fn auth_paused_drains_the_original_binding_and_explicit_check_recovers_it() {
+    let (key, configuration, source) = fixture(
+        "connection.paused",
+        MinimumProtectionV2::FollowCluster,
+        "binding.fixture",
+    );
+    let storage = Arc::new(StorageAccess::new().unwrap());
+    let backend =
+        || HdfsBackend::for_kerberos(key.clone(), &configuration, source.clone()).unwrap();
+    let active = storage.session(key.clone(), backend).unwrap();
+    let admitted = scope(&storage, active);
+    assert_eq!(
+        storage
+            .stat(stat(admitted, StatKind::Entry))
+            .await
+            .unwrap()
+            .usage
+            .sign_ins,
+        1
+    );
+
+    let older_success = storage
+        .check_candidate(key.clone(), backend())
+        .await
+        .unwrap();
+    let rejected =
+        HdfsBackend::for_kerberos(key.clone(), &configuration, wrong_client_key(&source)).unwrap();
+    let mut failure = storage
+        .check_candidate(key.clone(), rejected)
+        .await
+        .err()
+        .unwrap();
+    let unauthorized = StorageFailure::Unauthorized {
+        method_mismatch: false,
+    };
+    assert_eq!(failure.reason, unauthorized);
+    assert!(failure.usage.wire_bytes > 0);
+    assert_eq!(storage.session(key.clone(), backend).unwrap(), active);
+
+    // The native owner confirms the rejected Check against its original selection.
+    assert!(failure.confirm_hdfs_authentication_rejection());
+    assert_eq!(older_success.promote().unwrap_err().reason, unauthorized);
+    let draining = storage.list(list(admitted)).await.unwrap();
+    assert_eq!(draining.usage.sign_ins, 0);
+    assert_eq!(draining.negotiated_protection, Some(expected_protection()));
+    assert_eq!(
+        storage
+            .begin_operation(active, LIST_DIRECTORY_ENVELOPE, None)
+            .unwrap_err()
+            .reason,
+        unauthorized
+    );
+    storage.finish_operation(admitted.operation);
+    assert_eq!(
+        storage.session(key.clone(), backend).unwrap_err().reason,
+        unauthorized
+    );
+    let mut same_binding = key.clone();
+    same_binding.connection_revision = "revision.other".to_owned();
+    same_binding.trust_epoch += 1;
+    assert_eq!(
+        storage.session(same_binding, backend).unwrap_err().reason,
+        unauthorized
+    );
+
+    storage.set_vault_locked(true);
+    storage.set_vault_locked(false);
+    assert_eq!(
+        storage.session(key.clone(), backend).unwrap_err().reason,
+        unauthorized
+    );
+
+    let mut replacement = key.clone();
+    replacement.credential_binding = "binding.replacement".to_owned();
+    let replacement_source = Arc::new(FixtureCredentials {
+        key: replacement.clone(),
+        configuration: configuration.clone(),
+        record_binding: replacement.credential_binding.clone(),
+        payload: source.payload.clone(),
+        reads: AtomicUsize::new(0),
+    });
+    let replacement_backend =
+        HdfsBackend::for_kerberos(replacement.clone(), &configuration, replacement_source).unwrap();
+    let other = storage
+        .session(replacement, || replacement_backend)
+        .unwrap();
+    let other_scope = scope(&storage, other);
+    storage.finish_operation(other_scope.operation);
+    assert_eq!(
+        storage.session(key.clone(), backend).unwrap_err().reason,
+        unauthorized
+    );
+
+    let check = storage
+        .check_candidate(key.clone(), backend())
+        .await
+        .unwrap();
+    assert_eq!(check.reply().usage.sign_ins, 1);
+    let recovered = check.promote().unwrap();
+    assert_eq!(storage.session(key.clone(), backend).unwrap(), recovered);
+    let browse = scope(&storage, recovered);
+    assert_eq!(storage.list(list(browse)).await.unwrap().usage.sign_ins, 0);
+    storage.finish_operation(browse.operation);
+    assert_eq!(source.reads.load(Ordering::Relaxed), 3);
+}
+
+#[tokio::test]
+#[ignore = "requires the isolated stock Hadoop Kerberos NameNode fixture"]
+async fn an_older_rejected_check_cannot_pause_a_newer_verified_check() {
+    let (key, configuration, source) = fixture(
+        "connection.ordered",
+        MinimumProtectionV2::FollowCluster,
+        "binding.fixture",
+    );
+    let storage = Arc::new(StorageAccess::new().unwrap());
+    let bad =
+        HdfsBackend::for_kerberos(key.clone(), &configuration, wrong_client_key(&source)).unwrap();
+    let mut rejected = storage
+        .check_candidate(key.clone(), bad)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(
+        rejected.reason,
+        StorageFailure::Unauthorized {
+            method_mismatch: false
+        }
+    );
+    let good = || HdfsBackend::for_kerberos(key.clone(), &configuration, source.clone()).unwrap();
+    let active = storage
+        .check_candidate(key.clone(), good())
+        .await
+        .unwrap()
+        .promote()
+        .unwrap();
+    assert!(!rejected.confirm_hdfs_authentication_rejection());
+    assert_eq!(storage.session(key.clone(), good).unwrap(), active);
+    let browse = scope(&storage, active);
+    assert_eq!(storage.list(list(browse)).await.unwrap().usage.sign_ins, 0);
+    storage.finish_operation(browse.operation);
+}
+
+#[tokio::test]
+#[ignore = "requires the disposable stock fixture keytab"]
+async fn an_ordinary_credential_rejection_pauses_before_another_keytab_read() {
+    let (key, configuration, source) = fixture(
+        "connection.rejected",
+        MinimumProtectionV2::FollowCluster,
+        "binding.foreign",
+    );
+    let storage = StorageAccess::new().unwrap();
+    let backend =
+        || HdfsBackend::for_kerberos(key.clone(), &configuration, source.clone()).unwrap();
+    let session = storage.session(key.clone(), backend).unwrap();
+    for retire_operation in [true, false] {
+        let pending = scope(&storage, session);
+        let admission = CallAdmission::default();
+        let io = IoContext::new(
+            storage.sessions.operation(pending).unwrap(),
+            tokio_util::sync::CancellationToken::new(),
+            storage.sign_ins.clone(),
+            Some(admission.clone()),
+        );
+        assert!(io.checkpoint().is_ok());
+        if retire_operation {
+            storage.cancel_operation(pending.operation);
+        } else {
+            admission.withdraw_before_dispatch();
+        }
+        assert!(!storage.sessions.pause_hdfs_authentication(
+            &key,
+            crate::next_id().unwrap(),
+            Some(&io)
+        ));
+        storage.finish_operation(pending.operation);
+    }
+    assert_eq!(storage.session(key.clone(), backend).unwrap(), session);
+    let pending = scope(&storage, session);
+    let failure = storage
+        .stat(stat(pending, StatKind::Entry))
+        .await
+        .unwrap_err();
+    let unauthorized = StorageFailure::Unauthorized {
+        method_mismatch: false,
+    };
+    assert_eq!(failure.reason, unauthorized);
+    assert_eq!(failure.usage.sign_ins, 1);
+    assert_eq!(failure.usage.physical_attempts, 0);
+    storage.finish_operation(pending.operation);
+    assert_eq!(
+        storage.session(key.clone(), backend).unwrap_err().reason,
+        unauthorized
+    );
+    assert_eq!(source.reads.load(Ordering::Relaxed), 1);
 }

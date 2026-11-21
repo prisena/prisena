@@ -115,11 +115,20 @@ impl KerberosSession {
             Some(permit) => permit.clone(),
             None => io.sign_in().await?,
         };
-        let fresh = tokio::select! {
+        let result = tokio::select! {
             biased;
             _ = self.drained.cancelled() => return Err(StorageFailure::CredentialUnavailable),
-            result = self.sign_in(io, operation, &sign_in) => result?,
+            result = self.sign_in(io, operation, &sign_in) => result,
         };
+        if matches!(
+            result,
+            Err(StorageFailure::Unauthorized {
+                method_mismatch: false
+            })
+        ) {
+            io.pause_rejected_hdfs_authentication(&sign_in)?;
+        }
+        let fresh = result?;
         let mut cached = lock(&self.cached);
         if self.drained.is_cancelled() {
             return Err(StorageFailure::CredentialUnavailable);

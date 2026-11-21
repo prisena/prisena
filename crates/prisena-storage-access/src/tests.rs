@@ -104,7 +104,9 @@ async fn vault_lock_drains_existing_sessions_and_denies_new_admission_until_unlo
         StorageFailure::CredentialUnavailable
     );
     assert_eq!(
-        access.sessions.promote_check(candidate),
+        access
+            .sessions
+            .promote_check(candidate, crate::AuthenticationMethod::Simple, None),
         Err(StorageFailure::CredentialUnavailable)
     );
     assert_eq!(

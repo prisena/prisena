@@ -32,7 +32,7 @@ pub use budget::{
     PROCESS_RANGE_BUFFER_BYTES, QUERY_ENVELOPE, RangeBytes, RangeReply, SIGN_IN_WINDOW,
     SIGN_INS_PER_CONNECTION, SignInPermit,
 };
-pub use check::SessionCheck;
+pub use check::{SessionCheck, SessionCheckFailure};
 pub use contract::*;
 
 const IO_THREADS: usize = 2;
@@ -155,6 +155,12 @@ impl StorageAccess {
     #[cfg(feature = "hdfs")]
     pub fn revoke_connection(&self, connection: &str) {
         self.sessions.revoke_connection(connection);
+    }
+
+    /// Retire the former Binding's authentication decision after replacement.
+    #[cfg(feature = "hdfs-kerberos")]
+    pub fn forget_replaced_hdfs_binding(&self, old: &StorageSessionKey) {
+        self.sessions.forget_hdfs_authentication(old);
     }
 
     pub fn invalidate_trust_for_key(&self, key: &StorageSessionKey) {

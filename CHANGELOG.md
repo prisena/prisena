@@ -59,6 +59,9 @@ interfaces are still experimental.
 - Preserve fixed SDK explanations for held-source I/O, result encoding,
   local runtime setup and funded Rows admission.
 
+- Pause HDFS Storage Session admission for the rejected Kerberos Binding and
+  reopen it through a successful explicit Connection Check.
+
 - Reuse Kerberos TGT and NameNode tickets in the metadata-only Storage Access
   backend, refreshing expired tickets for later operations and discarding the
   cache when the Session drains.

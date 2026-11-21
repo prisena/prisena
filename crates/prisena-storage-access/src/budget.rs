@@ -257,6 +257,8 @@ impl SignInLimiter {
 #[derive(Clone)]
 pub struct SignInPermit {
     _permit: Arc<OwnedSemaphorePermit>,
+    #[cfg(feature = "hdfs-kerberos")]
+    pub(crate) attempt: u64,
 }
 
 #[derive(Clone)]
@@ -300,6 +302,22 @@ impl IoContext {
     #[cfg(feature = "hdfs-kerberos")]
     pub(crate) fn session_key(&self) -> &crate::StorageSessionKey {
         &self.operation.session.key
+    }
+
+    #[cfg(feature = "hdfs-kerberos")]
+    pub(crate) fn operation(&self) -> &Operation {
+        &self.operation
+    }
+
+    #[cfg(feature = "hdfs-kerberos")]
+    pub(crate) fn pause_rejected_hdfs_authentication(
+        &self,
+        permit: &SignInPermit,
+    ) -> Result<(), StorageFailure> {
+        self.checkpoint()?;
+        self.operation
+            .pause_rejected_hdfs_authentication(permit.attempt, self);
+        Ok(())
     }
 
     pub fn checkpoint(&self) -> Result<(), StorageFailure> {
@@ -368,10 +386,16 @@ impl IoContext {
         };
         self.checkpoint()?;
         session.authorize_sign_in(|| {
+            #[cfg(feature = "hdfs-kerberos")]
+            let attempt = crate::next_id()?;
             self.sign_ins.attempt(&session.key.connection_id)?;
             lock(&self.accounting).usage.sign_ins += 1;
+            #[cfg(feature = "hdfs-kerberos")]
+            self.operation.record_sign_in(attempt);
             Ok(SignInPermit {
                 _permit: Arc::new(permit),
+                #[cfg(feature = "hdfs-kerberos")]
+                attempt,
             })
         })
     }

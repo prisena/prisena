@@ -1339,8 +1339,15 @@ Draining discards the cached client, closes its idle socket and stops pending
 sign-in. A physical Vault lookup holds its sign-in permit through return,
 including after the caller stops waiting. A connected operation keeps its
 original ticket expiry. Kerberos
-file witnesses and ranges are refused at the backend. Native Settings and
-Vault activation and Binding-wide `AuthPaused` are tracked in
+file witnesses and ranges are refused at the backend. A credential rejection
+on an active backend pauses ordinary admission for the exact Binding and drains
+its active instances. A failed provisional Check leaves that decision to the
+Host after its original owner and revision checks. Promotion of a verified
+Kerberos Check clears the pause. Both decisions carry the original sign-in
+attempt number, so a delayed Check cannot overwrite a newer decision. An
+ordinary rejection also requires its exact operation to still be live. A
+replacement Binding starts independently.
+Native Settings and Vault activation are tracked in
 [#1151](https://github.com/prisena/prisena/issues/1151).
 
 ### Revision Witness and result publication
