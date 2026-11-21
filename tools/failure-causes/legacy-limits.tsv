@@ -9,4 +9,3 @@ plugins/formats/duckdb/native	39
 plugins/formats/hudi/native	205
 plugins/formats/iceberg/native	198
 plugins/formats/paimon/native	128
-plugins/formats/parquet/native	17
