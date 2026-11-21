@@ -14,7 +14,7 @@ use tokio::net::TcpStream;
 mod tests;
 
 use crate::{
-    Failure, LimitReason, Operation, Result, UnsupportedSource,
+    Failure, LimitReason, NameNodeObservation, Operation, Result, UnsupportedSource,
     metadata::{self, DirectoryListing, Entry, LocatedFile, ObservationOrigin, ServerDefaults},
     proto::{self, Budget, Builder, Message},
 };
@@ -332,6 +332,7 @@ impl NameNodeClient {
             }
             let result = result?;
             operation.checkpoint_request()?;
+            operation.observe_name_node(self.observe_connection(&connection)?);
             if self.pool.is_some()
                 && let Some(next_call) = connection.next_call.checked_add(1)
             {
@@ -356,6 +357,29 @@ impl NameNodeClient {
             }
             result => result,
         }
+    }
+
+    fn observe_connection(&self, connection: &Connection) -> Result<NameNodeObservation> {
+        #[cfg(not(feature = "kerberos"))]
+        let _ = connection;
+        #[cfg(feature = "kerberos")]
+        if let Some(tickets) = &self.tickets {
+            let (_, service, _) = kerberos_identity(&self.configuration)?;
+            let protection = connection
+                .sasl
+                .as_ref()
+                .ok_or(Failure::Protocol)?
+                .protection()
+                .map_err(|_| Failure::Protocol)?;
+            let ticket_encryption_type =
+                u16::try_from(tickets.service_enctype()).map_err(|_| Failure::Protocol)?;
+            return Ok(NameNodeObservation::Kerberos {
+                service_principal: service.as_str().to_owned(),
+                ticket_encryption_type,
+                protection,
+            });
+        }
+        Ok(NameNodeObservation::Simple)
     }
 }
 

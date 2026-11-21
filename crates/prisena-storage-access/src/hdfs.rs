@@ -8,8 +8,8 @@ use std::{ffi::OsString, sync::Arc};
 
 use prisena_hdfs_contract::{HdfsAbsolutePath, HdfsConnectionConfigV2, MinimumProtectionV2};
 use prisena_hdfs_nn::{
-    ByteReservation, Failure, LocatedFile, NameNodeClient, Operation, OperationScope,
-    ProtocolBudget, ProtocolBytes, ServerDefaults,
+    ByteReservation, Failure, LocatedFile, NameNodeClient, NameNodeObservation, NameNodeProtection,
+    Operation, OperationScope, ProtocolBudget, ProtocolBytes, ServerDefaults,
 };
 
 use crate::{
@@ -52,8 +52,10 @@ impl HdfsBackend {
             .check_server_defaults(&mut operation)
             .await
             .map_err(storage_failure)?;
-        let observed = simple_protection(false);
-        if self.minimum_protection != MinimumProtectionV2::FollowCluster {
+        let observed = observed_name_node(&operation)?;
+        if observed.authentication == AuthenticationMethod::Simple
+            && self.minimum_protection != MinimumProtectionV2::FollowCluster
+        {
             return Err(StorageFailure::ProtectionInsufficient(Some(observed)));
         }
         io.observe_protection(observed.clone());
@@ -109,7 +111,7 @@ impl HdfsBackend {
         } else {
             None
         };
-        io.observe_protection(simple_protection(false));
+        io.observe_protection(observed_name_node(&operation)?);
         Ok(DirectoryBatch {
             inspected_entries: inspected_entries as u32,
             entries: entries
@@ -182,7 +184,7 @@ impl HdfsBackend {
                 }
             }
         };
-        io.observe_protection(simple_protection(false));
+        io.observe_protection(observed_name_node(&operation)?);
         Ok(value)
     }
 
@@ -350,6 +352,45 @@ fn simple_protection(data_node_read: bool) -> NegotiatedProtection {
         ticket_encryption_type: None,
         name_node: Protection::None,
         data_node: data_node_read.then_some(Protection::None),
+        data_node_cipher: None,
+    }
+}
+
+fn observed_name_node(operation: &Operation) -> Result<NegotiatedProtection, StorageFailure> {
+    Ok(
+        match operation
+            .name_node_observation()
+            .ok_or(StorageFailure::Protocol)?
+        {
+            NameNodeObservation::Simple => simple_protection(false),
+            NameNodeObservation::Kerberos {
+                service_principal,
+                ticket_encryption_type,
+                protection,
+            } => kerberos_protection(
+                *protection,
+                Some(service_principal.clone()),
+                Some(*ticket_encryption_type),
+            ),
+        },
+    )
+}
+
+fn kerberos_protection(
+    protection: NameNodeProtection,
+    service_principal: Option<String>,
+    ticket_encryption_type: Option<u16>,
+) -> NegotiatedProtection {
+    NegotiatedProtection {
+        authentication: AuthenticationMethod::Kerberos,
+        service_principal,
+        ticket_encryption_type,
+        name_node: match protection {
+            NameNodeProtection::Authentication => Protection::Authentication,
+            NameNodeProtection::Integrity => Protection::Integrity,
+            NameNodeProtection::Privacy => Protection::Privacy,
+        },
+        data_node: None,
         data_node_cipher: None,
     }
 }
@@ -523,8 +564,11 @@ fn storage_failure(error: Failure) -> StorageFailure {
             HdfsUnsupported::Symlink => UnsupportedSource::Symlink,
             HdfsUnsupported::UnderConstruction => UnsupportedSource::UnderConstruction,
         }),
-        Failure::ProtectionInsufficient | Failure::KerberosProtectionInsufficient(_) => {
-            StorageFailure::ProtectionInsufficient(None)
+        Failure::ProtectionInsufficient => StorageFailure::ProtectionInsufficient(None),
+        Failure::KerberosProtectionInsufficient(protection) => {
+            StorageFailure::ProtectionInsufficient(Some(kerberos_protection(
+                protection, None, None,
+            )))
         }
         Failure::UnsupportedConfiguration => StorageFailure::UnsupportedConfiguration,
         Failure::UnsupportedDataProtection => StorageFailure::UnsupportedDataProtection,

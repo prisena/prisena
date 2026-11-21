@@ -13,6 +13,24 @@ use tokio::{
     net::{TcpListener, TcpStream},
 };
 
+#[test]
+fn a_kerberos_minimum_refusal_reports_only_the_verified_offer() {
+    let failure = storage_failure(Failure::KerberosProtectionInsufficient(
+        NameNodeProtection::Integrity,
+    ));
+    assert_eq!(
+        failure,
+        StorageFailure::ProtectionInsufficient(Some(NegotiatedProtection {
+            authentication: AuthenticationMethod::Kerberos,
+            service_principal: None,
+            ticket_encryption_type: None,
+            name_node: Protection::Integrity,
+            data_node: None,
+            data_node_cipher: None,
+        }))
+    );
+}
+
 fn configuration(host: &str, port: u16, user: &str) -> HdfsConnectionConfigV2 {
     HdfsConnectionConfigV2::new(
         HdfsAuthenticationInputV2::Simple { user_name: user },

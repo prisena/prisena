@@ -13,7 +13,7 @@ use tokio::{
     time,
 };
 
-use crate::{Failure, LimitReason, Result, resolver};
+use crate::{Failure, LimitReason, NameNodeObservation, Result, resolver};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const REQUEST_WINDOW: Duration = Duration::from_secs(15);
@@ -130,6 +130,7 @@ pub struct Operation {
     budget: Budget,
     cancellation: Cancellation,
     usage: OperationUsage,
+    name_node_observation: Option<NameNodeObservation>,
     request_deadline: Option<Instant>,
     request_attempts_left: u32,
 }
@@ -166,6 +167,7 @@ impl Operation {
             budget,
             cancellation,
             usage: OperationUsage::default(),
+            name_node_observation: None,
             request_deadline: None,
             request_attempts_left: 0,
         }
@@ -173,6 +175,15 @@ impl Operation {
 
     pub fn usage(&self) -> OperationUsage {
         self.usage
+    }
+
+    /// Facts recorded by the most recent successfully decoded NameNode RPC.
+    pub fn name_node_observation(&self) -> Option<&NameNodeObservation> {
+        self.name_node_observation.as_ref()
+    }
+
+    pub(crate) fn observe_name_node(&mut self, observation: NameNodeObservation) {
+        self.name_node_observation = Some(observation);
     }
 
     pub(crate) fn scope(&self) -> &OperationScope {

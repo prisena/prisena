@@ -8,8 +8,8 @@ use prisena_hdfs_contract::{
     HdfsConnectionConfigV2, MinimumProtectionV2, NameNodeInputV2,
 };
 use prisena_hdfs_nn::{
-    Cancellation, EntryKind, Failure, NameNodeClient, NameNodeProtection, Operation,
-    OperationLimits,
+    Cancellation, EntryKind, Failure, NameNodeClient, NameNodeObservation, NameNodeProtection,
+    Operation, OperationLimits,
 };
 use tokio::io::AsyncReadExt;
 use tokio::net::{TcpListener, TcpStream};
@@ -144,11 +144,17 @@ async fn stock_name_node_serves_negotiated_sasl_rpcs() {
     .unwrap();
     let client =
         NameNodeClient::for_kerberos_session(&connection, tickets.share_tickets()).unwrap();
+    let observed = NameNodeObservation::Kerberos {
+        service_principal: SERVICE.to_owned(),
+        ticket_encryption_type: u16::try_from(tickets.tickets().service_enctype()).unwrap(),
+        protection: expected,
+    };
     let active_cancel = Cancellation::default();
     let mut rpc = operation(active_cancel.clone());
     let root = HdfsAbsolutePath::new("/").unwrap();
     let metadata = client.get_file_info(&mut rpc, &root).await.unwrap();
     assert_eq!(metadata.kind, EntryKind::Directory);
+    assert_eq!(rpc.name_node_observation(), Some(&observed));
     let first_socket = connection_to(node).unwrap();
     assert!(
         client
@@ -166,6 +172,7 @@ async fn stock_name_node_serves_negotiated_sasl_rpcs() {
             .encrypt_data_transfer()
     );
     assert_eq!(rpc.usage().logical_requests, 3);
+    assert_eq!(rpc.name_node_observation(), Some(&observed));
     assert_eq!(rpc.usage().physical_attempts, 3);
     assert!(rpc.usage().wire_bytes_received > 0);
     assert_eq!(connection_to(node), Some(first_socket));
@@ -176,6 +183,7 @@ async fn stock_name_node_serves_negotiated_sasl_rpcs() {
         client.get_file_info(&mut failing, &missing).await,
         Err(Failure::NotFound)
     );
+    assert!(failing.name_node_observation().is_none());
 
     if expected != NameNodeProtection::Privacy {
         let restricted = NameNodeClient::for_kerberos_session(
@@ -189,6 +197,7 @@ async fn stock_name_node_serves_negotiated_sasl_rpcs() {
             Err(Failure::KerberosProtectionInsufficient(expected))
         );
         assert_eq!(rpc.usage().physical_attempts, 1);
+        assert!(rpc.name_node_observation().is_none());
     }
 
     // The owned fixture controller can pause the stock NameNode after SUCCESS.
