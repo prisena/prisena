@@ -4185,3 +4185,78 @@ new f985 App/Worker and confined tests, and the [native workflow](research/delta
 The table plan records the 4d6/0bf feature-matrix composition and the
 published integration. Dated source checkpoints retain their original
 scope. [Integration PR #738](https://github.com/prisena/prisena/pull/738)
+
+## Same-Open ordinary factory product scope
+
+Delta/Iceberg ordinary local factories implement finite same-Open row closure,
+generic Document Rows, registered read-only SQL and actual central-Task
+Preview. Original-account encoding W and source-free result ownership stay
+separate from physical source W. Compiler/frontend components at661 are
+complete with explicit source-equivalence bindings. Scoped finite local
+read-only native verification completes at f985, and the full feature matrix
+passes by explicit source composition; final PR review/publication remains pending. The [current table status](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27)
+owns exact supported profiles, unavailable detail and remaining acceptance.
+
+## Product scope authorization and earlier checkpoints
+
+On 2026-10-22 the owner approved local read-only Delta Lake and Iceberg
+development plugins through the same generic path
+([ADR-0188](decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md)).
+Delta has accepted bounded metadata with JSON and checked checkpoint replay. Its [ordinary row source candidate](research/delta-ordinary-row-factory-source-20261026.md) now declares finite Preview/SQL and a genuine Rows Document through the existing checked source; its finite ordinary local workflow now has scoped native verification at f985; the feature matrix passes by explicit source composition; final review/publication remains pending. Earlier Iceberg native acceptance covers the intermediate selected-JSON slice.
+Its normal factory source now selects current-Snapshot list/manifest metadata
+for its supported V1/V2 profiles, with explicit Null/raw-Deflate admission and
+labelled unqualified-V1/V2 JSON compatibility. Other compiled codecs still
+refuse without fallback; exact component reuse and a new f985 App/Worker chain are recorded separately.
+That ordinary-Open path has scoped f985 native verification with its recorded
+component/App/closed-Worker bindings. The feature matrix passes by explicit source composition; final PR review/publication remains open. Historical JSON
+automated checks on main6fa21acf passed at984db983 and confined/functional native
+checks at paired source305cd0f5. A separate third cohort at that pair passes
+native400×270 presentation and normal cleanup. Fresh37454827/main638 also
+passes a new paired build, confined Parquet7/Iceberg2 and scoped selected-JSON/
+Parquet native smoke. The earlier full/minimum observations keep their source
+bindings. Captured raw
+windows keep at most 8 KiB of original source as UTF-8 JSON or explicitly
+labelled continuous hex of at most 16 KiB, preserving source offsets and UTF-8
+boundaries. The [scoped native record](research/iceberg-json-native-verification-20261024.md)
+records all three themes, source-change behavior, Parquet regression and normal
+File/Run/FD/Quit cleanup and the separately completed native400×270 cohort.
+Historical automated runs keep their original bindings. Manifest metadata
+interpretation and delete/Preview/SQL paths are implemented on finite profiles;
+the finite f985 native workflow is complete, with passing feature-matrix composition and final review/publication still open. Historical CDF rows, table-member
+Page/Bytes/physical Preview, ORC/Avro child details and out-of-profile row
+families remain explicitly unavailable. The
+[checkpoint metadata native acceptance](research/delta-checkpoint-native-acceptance-20261022.md)
+is source-bound. The [migration plan](TABLE_FORMAT_PLUGIN_PLAN.md) distinguishes
+these historical checkpoints from the completed finite f985 ordinary local
+workflow. The feature matrix passes by explicit source composition;
+independent final review and publication remain pending. Remote stores, catalogs, Generate and default inclusion are deferred.
+
+An earlier Delta checked-source checkpoint had a contiguous-
+JSON slice for up to64 original commits,32KiB aggregate logs and16 final active
+Adds with the same flat schema/nullable String partition/NoDV profile. It uses
+real original Add version/physical-line provenance and the current metadata/
+Version; that initial checkpoint enabled no declared rows or Some profile.
+The current ordinary implementation and its Some callbacks are recorded above.
+Checkpoint/DV/mapping/evolution and full P4 were still outstanding at that
+historical checkpoint. Current finite support and remaining unsupported families
+are recorded in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md); the feature
+matrix passes by explicit source composition, with final review/publication pending.
+
+## Required reading before changing Delta or Iceberg
+
+**Delta/Iceberg migration:** ADR-0188 authorizes local read-only development
+plugins. Before changing their dependencies, directory recognition/source
+authority, adapters or acceptance, read `docs/TABLE_FORMAT_PLUGIN_PLAN.md`.
+Read this plan and the [plugin guide](PLUGINS.md) before changing activation,
+funding or supported source and profile boundaries.
+Archived V1 code remains reference material; the plan separates approved
+scope, implementation and verified native behavior. The
+[Delta leaf guide](../crates/prisena-delta/README.md) owns its optional checkpoint
+API and feature-mode checks; native Delta enables it, while isolated leaf
+tests must select checkpoints explicitly.
+Before changing Iceberg JSON admission, projections or source selection, read
+the [Iceberg leaf guide](../crates/prisena-iceberg/README.md). JSON-only metadata
+does not admit manifest/data/delete reads or complete a read-only plugin;
+native acceptance is recorded separately in the table plan. Raw windows retain
+at most 8 KiB of original source as UTF-8 JSON or labelled continuous hex;
+the hex Code representation is at most 16 KiB.

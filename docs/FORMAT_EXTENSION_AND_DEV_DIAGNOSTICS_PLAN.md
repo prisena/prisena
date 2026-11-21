@@ -88,7 +88,7 @@ next branch from updated `main`.
 | M2 | [#1070](https://github.com/prisena/prisena/issues/1070) Add the SDK soft checkpoint | P2 | M1 | Pending |
 | M3 | [#1071](https://github.com/prisena/prisena/issues/1071) Pilot the ceiling on Delta `delta.cdf.v1` | P2 | M1, M2 | Pending |
 | M4 | [#1072](https://github.com/prisena/prisena/issues/1072) Migrate eligible table profiles one plugin at a time | P3 | M3 go decision | Pending |
-| K1 | [#1073](https://github.com/prisena/prisena/issues/1073) Move acceptance ledgers to format guides and generate the format list | P2 | E2a | [Format catalog](FORMAT_CATALOG.md) generated and [architecture evidence](ARCHITECTURE.md#format-specific-implementations-and-evidence) routed. [Plugin contract routes](PLUGINS.md) and the owning evidence guides are in place. Navigation cleanup and document checks pending. |
+| K1 | [#1073](https://github.com/prisena/prisena/issues/1073) Move acceptance ledgers to format guides and generate the format list | P2 | E2a | [Catalog, evidence routes and documentation gate](#k1-format-guides-and-documentation-checks) |
 
 
 ## O6 failure-code inventory
@@ -1442,6 +1442,34 @@ The locked workspace passed 3,696 tests across 90 executions and all-target
 Clippy with warnings denied. The cause gate passed with 1,036 reviewed
 exceptions. The second batch is complete, with all 693 legacy sites in the
 four table plugins.
+
+### K1 format guides and documentation checks
+
+The [format catalog](FORMAT_CATALOG.md) is generated with the plugin
+registration. It links the declared capabilities, Functions, named
+configurations and owning guides. The scaffold audit checks the catalog
+against both the original and extended declaration lists.
+
+The [Architecture](ARCHITECTURE.md#format-specific-implementations-and-evidence)
+and [plugin guides](PLUGINS.md) route their original headings to the moved
+records and contracts. Format-specific prerequisites are in their owning
+guides. The documentation gate checks current guide links and requires
+at most 2,000 lines in Plugins and 3,500 in Architecture. It runs through
+`bun run docs:check` and `verify-local.sh`.
+
+The docs gate checked 1,872 relative links in 114 guides at `f3769710c`.
+Plugins was 1,720 lines and Architecture was 3,078. In a disposable
+checkout, invalid links and both over-budget guides stopped
+`verify-local.sh` before the frontend build. A scaffold added one
+plugin-specific guide and changed only the generated catalog among the
+shared Markdown files.
+
+The full Extension Probe at `eb626e89b` passed five locked Worker
+selections and opened the scaffold through the confined CLI in 416.07
+seconds. The resulting report held the Worker Epoch, Session and
+Overview. The catalog was one of the 18 allowed changes. The test used
+its own target and removed it on completion. Later documentation-gate
+changes preserved the probe's source, generation and Worker inputs.
 
 ## Verification and risks
 

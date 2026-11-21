@@ -1,9 +1,9 @@
 # Delta Lake format plugin
 
 Before changing local source recognition, dependencies, adapters or acceptance,
-read the [table format plan](../../../docs/TABLE_FORMAT_PLUGIN_PLAN.md).
+read the [table format plan](../../../docs/TABLE_FORMAT_PLUGIN_PLAN.md#required-reading-before-changing-delta-or-iceberg).
 The [Delta leaf guide](../../../crates/prisena-delta/README.md) owns checkpoint
-replay and the optional feature checks. For provider selection or checked
+replay and the optional feature checks. Follow the [provider change gates](#provider-selection-and-required-pre-change-checks) for the checked handoff. For provider selection or checked
 handoffs, read the [pinned provider source guide](../../../third_party/deltalake-core/README.prisena.md).
 
 ## Development failure evidence
@@ -57,3 +57,65 @@ added. Historical CDF rows remain explicitly unsupported; an optional
 restoration would require historical members and official CDF Task/C/P/W.
 Source/tests are UNCOMPILED_UNRUN until the actual integrated Worker and native
 gates pass.
+
+## Selecting Delta in development
+
+To select only Parquet and the Delta development plugin, use
+`PRISENA_BUILD_CONFIG=build-configs/delta-development.json bun run dev` and
+choose **Delta Lake table** on Start. The
+[table migration ledger](../../../docs/TABLE_FORMAT_PLUGIN_PLAN.md) separates delivered
+earlier metadata acceptance from the scoped f985 ordinary local read-only verification and the passing feature-matrix composition; final review/publication remains pending; it records native checkpoint verification separately.
+
+## Finite mapping, CDF and held footer scope
+
+The finite Delta implementation includes flat NoDV Name/Id mapping, nullable-add
+and stable-ID rename through the original official provider/read plan. Compiled
+components, scoped f985 native verification, passing feature-matrix composition
+and pending final review/publication are separated in the
+[table plan](../../../docs/TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27).
+Captured action/CDF pages preserve original Version/ordinal and checkpoint
+gaps; historical CDF payload rows remain unsupported. Held Parquet footer pages
+retain declared evidence only. Table-member Page/Bytes/physical Preview and
+ORC/Avro child detail remain unavailable; Delta captured-metadata Bytes and
+legal standalone file inspection retain their own contracts.
+
+## Format support summary
+
+| Format | Recorded scope |
+| --- | --- |
+| Delta Lake (local table directory) | `delta-development.json`: earlier metadata has scoped native acceptance; finite ordinary Document Rows, Preview/SQL and held Parquet footer workflows have scoped native verification at f985; action/CDF declarations retain their separate coverage and limits. The full feature matrix passes by explicit source composition; final PR review/publication remains pending; [current status and limits](../../../docs/TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) |
+
+## Product role and supported workflow
+
+| Plugin | Capabilities | Recorded product role |
+| --- | --- | --- |
+| `delta` | Bounded JSON/checkpoint metadata, finite ordinary Document Rows/Preview/SQL, action/CDF declarations and held Parquet footer inspection | Local read-only development (`delta-development.json`); finite ordinary workflows natively verified at f985; [exact coverage, passing matrix composition and remaining final review/publication](../../../docs/TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) |
+
+## Named development build selections
+
+| Configuration | Recorded selection |
+| --- | --- |
+| `delta-development.json` | `parquet` and finite local read-only `delta`: Document Rows, bounded logical Preview and held Parquet footer inspection; read-only SQL is advertised when Query is enabled. Scoped native workflow is verified at f985 and the full feature matrix passes by explicit source composition; final review/publication remains pending. Generate remains Parquet-only; `testControls` support development Query checks |
+
+## Provider selection and required pre-change checks
+
+- **Delta provider selection (ADR-0194/0195/0207/0209/0211):** native Delta now
+selects exact inventoried deltalake-core 1.1.2 through the root Cargo patch,
+with defaults disabled and explicit datafusion/rustls. The metadata-only path
+does not invoke it; the ordinary checked row binder does. Dependency/SDK
+adoption merged in [#724](https://github.com/prisena/prisena/pull/724). See the
+[verification record](../../../docs/research/delta-provider-dependency-adoption-verification-20261024.md).
+Before changing this selection or its checked handoffs, read its
+[source guide](../../../third_party/deltalake-core/README.prisena.md) and run its
+source/cohort/locked harness gates, including the optional checked-data
+feature, when changing provider routing, typed reconciled-seed import,
+NoStats policy, metadata activity or owned physical handoffs. The typed seed
+is process-only and requires complete caller admission and original payment;
+its finite fixture allowance is not a production constructor bound.
+Preserve original manifests/licenses, complete inventory and exact patch.
+The [table plan](../../../docs/TABLE_FORMAT_PLUGIN_PLAN.md) separates dependency/SDK
+adoption from row admission. The finite ordinary local path has scoped native
+verification at f985; Preview and held-footer callbacks use actual Some
+profiles. Before changing Rows funding or result ownership, read the table
+plan and [source scope](../../../docs/research/delta-ordinary-row-factory-source-20261026.md).
+Fixture allowances do not grant new source/profile authority.

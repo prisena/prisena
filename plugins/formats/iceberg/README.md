@@ -1,11 +1,11 @@
 # Iceberg format plugin
 
 Before changing local source recognition, dependencies, adapters or acceptance,
-read the [table format plan](../../../docs/TABLE_FORMAT_PLUGIN_PLAN.md).
+read the [table format plan](../../../docs/TABLE_FORMAT_PLUGIN_PLAN.md#required-reading-before-changing-delta-or-iceberg).
 Use the [Iceberg leaf guide](../../../crates/prisena-iceberg/README.md) for JSON
 admission, projections and source selection and the
 [pinned source guide](../../../third_party/iceberg-rust/README.prisena.md) for
-normalization and reader injection.
+normalization and reader injection. Follow the [source and dependency checks](#source-and-dependency-policy-before-changes) for those changes.
 
 ## Open encoding and retained request checkpoints
 
@@ -120,3 +120,95 @@ new native acceptance or completion of table migration.
 
 The implemented normal Iceberg Complete path still requires metadata-native
 C/process/backend, ABI/closed-Worker and actual native acceptance before adoption.
+
+## Selecting Iceberg and earlier native checkpoints
+
+To select only Parquet and the Iceberg development plugin, use
+`PRISENA_BUILD_CONFIG=build-configs/iceberg-development.json bun run dev`,
+choose **Iceberg table**, then select the table root and exact metadata JSON
+member. It never discovers a latest file. The normal factory source selects
+Complete current-Snapshot metadata for the supported V1/V2 source-quote profiles;
+that path follows only its local referenced list/manifests under the explicit
+Null/raw-Deflate Complete policy and fails without a JSON fallback on bad
+references or unsupported codecs. Compiled codec features do not grant admission. Unqualified V1/V2 retain labelled JSON
+declarations. This ordinary-Open behavior and finite logical Preview/SQL now
+have compiled components; the [table plan](../../../docs/TABLE_FORMAT_PLUGIN_PLAN.md)
+records completed f985 artifact/closed-Worker/native qualification and the passing feature-matrix composition; final review/publication remains pending.
+The finite path is now [natively verified](../../../docs/research/delta-iceberg-local-read-only-native-verification-20261027.md); row families outside the checked profile remain explicitly unavailable.
+Captured-JSON windows preserve at most 8 KiB of original source as UTF-8 JSON
+or explicitly labelled continuous hex (at most 16 KiB) when text cannot display
+legal DEL/C1 control bytes. Source byte offsets and UTF-8 boundaries are retained.
+Automated checks on main6fa21acf pass at984db983. The paired application from
+305cd0f5 passes confined and functional native checks: explicit selected metadata,
+paged declarations/raw bytes, System/light/dark hex, source-change handling and
+File/Run/FD/normal-Quit cleanup. A separate third cohort at the same305cd0f5
+pair passes native400×270 presentation and normal cleanup. A fresh build at
+37454827 on main638 passes both confined commands and a new selected-member/
+UTF-8-and-hex/Parquet COUNT/Plan/Profile/retained-Run/normal-Quit smoke; that
+new smoke does not reassign the earlier full/minimum observations to its source.
+The [scoped record](../../../docs/research/iceberg-json-native-verification-20261024.md)
+separates these selected-JSON observations and historical automated runs; they
+do not accept the newer Complete factory source. Full read-only Iceberg support
+now has scoped native verification of its finite ordinary local workflows.
+The normal implementation connects same-Open finite row descriptors, generic
+Rows, registered SQL and central-Task Preview with Some profiles and original
+encoding/result ownership. The feature matrix passes by explicit source
+composition; final review/publication remains open;
+historical selected-JSON and dependency acceptance keep their own sources.
+
+## Format support summary
+
+| Format | Recorded scope |
+| --- | --- |
+| Iceberg (local root and selected metadata JSON) | `iceberg-development.json`: finite current-Snapshot Complete Null/raw-Deflate metadata, logical Preview/SQL and held Parquet footer workflows have scoped native verification at f985. Delete/evolution semantics retain their separate test coverage and limits. Labelled JSON compatibility remains; the full feature matrix passes by explicit source composition; final PR review/publication remains pending. [Current status and limits](../../../docs/TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) |
+
+## Product role and supported workflow
+
+| Plugin | Capabilities | Recorded product role |
+| --- | --- | --- |
+| `iceberg` | Finite current-Snapshot Complete Null/raw-Deflate metadata, labelled JSON compatibility, ordinary Document Rows/Preview/SQL and held Parquet footer inspection; no latest discovery | Local read-only development (`iceberg-development.json`); finite ordinary workflows natively verified at f985; [exact coverage, unavailable families, passing matrix composition and remaining final review/publication](../../../docs/TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) |
+
+## Named development build selections
+
+| Configuration | Recorded selection |
+| --- | --- |
+| `iceberg-development.json` | `parquet` and finite local read-only `iceberg`: current-Snapshot Complete metadata, labelled JSON compatibility, Document Rows, bounded logical Preview and held Parquet footer inspection; read-only SQL is advertised when Query is enabled. Scoped native workflow is verified at f985 and the full feature matrix passes by explicit source composition; final review/publication remains pending. Generate remains Parquet-only; `testControls` support development Query checks |
+
+## Raw metadata window and source-bound build verification
+
+Iceberg raw projections keep at most 8 KiB of original source per UTF-8 window.
+Representable windows display original JSON; legal DEL/C1 bytes that Code cannot
+represent use explicitly labelled continuous hex, at most 16 KiB, with the same
+source offsets/boundaries. The 22 automated gates at 267f430b remain historical
+for that revision. The corrected raw follow-up passes all 23 listed commands:
+workspace at 8dc8fbb6, and style/remaining checks at test-only a9ec61e9 as bound
+in the migration ledger. The workspace suite was not rerun after the equivalent
+test iterator change. Recorded checks on main6fa21acf at984db983 pass workspace1548
+(24 existing ignored), strict Clippy, the26 Worker matrix, wire/registration and
+format gates. A new paired build from305cd0f5 passes confined/functional native,
+three-theme hex and normal cleanup. A later third process cohort at that same
+pair passes native400×270 presentation and normal cleanup. A fresh ordinary
+37454827/main638 build succeeds in206.375s and passes confined Parquet7/
+Iceberg2 and scoped selected-member/raw/Parquet/retained-Run/normal-Quit smoke.
+The source-bound record pins the two distinct pairs; this fresh smoke does not
+replace the earlier305 minimum measurement or historical984 automated gates.
+The [source-bound record](../../../docs/research/iceberg-json-native-verification-20261024.md)
+keeps those identities and historical runs separate.
+
+## Source and dependency policy before changes
+
+- **Iceberg source/dependency policy (ADR-0208/0212):** root Git-source patches
+select the complete official core/provider inventories under
+`third_party/iceberg-rust` and `third_party/datafusion-iceberg`. Read their
+[source guide](../../../third_party/iceberg-rust/README.prisena.md) before changing
+selection, checked-record normalization, inheritance or reader injection.
+Preserve exact Git archives, full source/mode inventories, original manifests/
+licenses and exact patches; run source/cohort/locked test/strict gates.
+Independent fixture results do not qualify the application feature/artifact
+cohort, Complete provenance, P/W or rows. Finite ordinary Complete capture,
+same-capture Rows/Preview/SQL and held-footer inspection have scoped native
+verification at f985. Before changing activation, source or result ownership,
+read the table plan and Query funding/source section of the plugin guide;
+preserve their exact source/artifact/closed-Worker/native bindings. The
+passing feature-matrix composition, pending final review/publication and
+unsupported families remain explicit there.

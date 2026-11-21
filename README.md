@@ -6,65 +6,13 @@ Prisena helps data engineers understand the files behind their pipelines.
 Inspect storage structure, preview records, run read-only SQL, and follow a
 query from its execution plan to its Arrow output in one macOS application.
 
-**Parquet is the only format in the default product.** ORC, Avro, CSV,
-Paimon, Iceberg, Delta Lake and Hudi were removed from the tree under
-[ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md);
-their source is preserved on the Git branch `archive/v1-formats-20260926`. CSV, ORC, Avro OCF, Delta Lake and Iceberg have since returned as explicit development plugins
-through the generic Inspection Document path, with no frontend modules of
-their own. They are not part of the default product.
+**Parquet is the only format in the default product.** The [format catalog](docs/FORMAT_CATALOG.md) links development selections and supported profiles.
 
 The native development launcher (`bun run dev`, `npm run dev` or `./run-dev.sh`)
-selects all nine current plugins through
+selects all declared plugins through
 [`all-formats-development.json`](build-configs/all-formats-development.json).
 An explicit `PRISENA_BUILD_CONFIG` selects a different profile. Each plugin's
 supported sources, limits and recorded native acceptance still apply.
-
-The local read-only Paimon development plugin follows [its execution plan](docs/PAIMON_PLUGIN_PLAN.md)
-under [ADR-0214](docs/decisions/0214-reintroduce-local-read-only-paimon-plugin.md).
-`paimon-development.json` adds retained inspection of the selected Snapshot,
-exact schemas, manifest metadata, active-file identities, index declarations and
-captured bytes. Metadata has [fresh scoped native acceptance](docs/research/paimon-metadata-main-integration-acceptance-20261026.md)
-at `2af3261e`. Finite ordinary-append SQL has scoped component, confined Worker
-and [paired native Query acceptance](docs/research/paimon-append-query-native-acceptance-20261027.md)
-at `ed2a1203`; that acceptance remains bound to its append source/artifacts.
-The normal entry point now implements finite primary-key MOR and the narrower
-DV profile. The ordinary declaration now includes logical Preview beside metadata inspection
-and read-only Query. Its [finite local native acceptance](docs/research/paimon-finite-local-read-only-native-acceptance-20261027.md)
-at `4719ae70` closes the listed append/PK/DV, Preview/Query and lifecycle scope,
-including the512 MiB/K1 operational profile. Source-labelled Rust, wire, confined
-and paired App evidence remain separate. Unlisted profiles and release
-distribution are not qualified; Parquet remains the default product. The [adapter guide](plugins/formats/paimon/native/README.md)
-states the exact supported profiles, refusals and qualification limits.
-
-The local Hudi development source now declares Open, Data Preview and read-only
-Query through that same plugin path ([execution plan](docs/HUDI_PLUGIN_PLAN.md)),
-and draws each held base file's Parquet footer pages (`hudi.physical`; Rust,
-Host and confined checks, no native acceptance yet).
-Open retains bounded properties/raw metadata and, for a narrow v6 COW profile,
-a frozen held-member recipe; it reads no Parquet rows. Candidate Preview and SQL
-validate the latest captured schema and checked physical subset per operation.
-Current c0/f7 qualification is recorded in [the source record](docs/research/hudi-mainf7-integration-verification-20261028.md); the finite local v6 COW/MOR scope has passed automated checks, native acceptance and final scoped review.
-The [prior main66f checkpoint](docs/research/hudi-cow-mor-integration-verification-20261028.md) retains its752c/83 execution, source and artifact labels.
-
-Scoped native acceptance at `4fc02769` covers active
-metadata only ([record](docs/research/hudi-active-metadata-native-verification-20261027.md));
-the earlier properties-only `c64fb874` record remains separate. No Hudi write or
-Generate capability is planned.
-
-The explicit local read-only `duckdb-development.json` selection supports
-Host-leased DuckDB catalog inspection, selected-table Preview and multi-table
-SQL through the shared DataFusion executor. Whole stored base tables need
-supported primitive columns and no generated expression; views remain metadata.
-[ADR-0218](docs/decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md)
-accepts only the qualified local development native C++ funding exception;
-managed values, source ownership and actual Job account-zero remain enforced.
-The [verification record](docs/research/duckdb-local-readonly-development-verification-20261027.md) separates the signed ARM workflow at
-`5f7b5c47`, integrated automation at `cf2f1997` and final `cf2f1997b94702d893e80ba73150305c37620d65` gates.
-Native heap/RSS/read volume are unmeasured. Intel has compile/link-only evidence;
-macOS 26 execution and release/product promotion remain separate. Parquet stays
-the default; DuckDB writes, Generate, remote sources and arbitrary DuckDB SQL
-are absent. The earlier [metadata record](docs/research/duckdb-metadata-native-verification-20261027.md)
-remains bound to `b99d1001`.
 
 > [!NOTE]
 > Prisena is under active development. Current support means local Parquet
@@ -135,80 +83,10 @@ bounded window while reporting totals from the completed execution.
 
 ## Format support
 
-ORC and Avro OCF use the generic path in explicit development selections.
-The [execution plan](docs/FORMAT_REINTRODUCTION_PLAN.md) separates implemented
-capabilities from native acceptance. The default product remains Parquet.
-
-| Format | Current status |
-| --- | --- |
-| Parquet (`.parquet`, `.pq`, or a local file with no extension and `PAR1` magic) | Inspection, Preview, Introspect, SQL, and test-data generation enabled by default |
-| CSV (`.csv`, `.tsv`) | Development configuration only: Open under `csv-standard-v1`, Overview, Schema and sample rows pages, and SQL; no generation |
-| ORC (`.orc`) | `orc-development.json`: bounded local inspection, Schema, Stripe/Column/Stream pages, Row Index/Bloom details, raw Stream Bytes, Preview and read-only SQL through the checked reader; no generation or remote reading |
-| Avro OCF (`.avro`) | `avro-development.json`: bounded Header, Writer Schema and Data Block inspection, stored/decoded Block Bytes, Preview and read-only SQL; local only, no generation |
-| Delta Lake (local table directory) | `delta-development.json`: earlier metadata has scoped native acceptance; finite ordinary Document Rows, Preview/SQL and held Parquet footer workflows have scoped native verification at f985; action/CDF declarations retain their separate coverage and limits. The full feature matrix passes by explicit source composition; final PR review/publication remains pending; [current status and limits](docs/TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) |
-| Iceberg (local root and selected metadata JSON) | `iceberg-development.json`: finite current-Snapshot Complete Null/raw-Deflate metadata, logical Preview/SQL and held Parquet footer workflows have scoped native verification at f985. Delete/evolution semantics retain their separate test coverage and limits. Labelled JSON compatibility remains; the full feature matrix passes by explicit source composition; final PR review/publication remains pending. [Current status and limits](docs/TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) |
-
-Paimon (`paimon-development.json`) offers Open, Metadata Preview, finite logical
-Data Preview and read-only Query through five declared Functions. Append/PK/DV
-profiles and explicit refusals are owned by the [adapter guide](plugins/formats/paimon/native/README.md).
-Its [current Rust and ordinary-child results](docs/research/paimon-production-pk-query-verification-20261027.md#ordinary-preview-and-current-main-verification--2026-10-27)
-are paired with [finite native acceptance](docs/research/paimon-finite-local-read-only-native-acceptance-20261027.md)
-of the512 MiB local development profile at `4719ae70`. Parquet remains the only default product.
-To select only Parquet and Paimon, start with
-`PRISENA_BUILD_CONFIG=build-configs/paimon-development.json bun run dev` and
-choose **Paimon table**, then its local table root.
-
 The [generated format catalog](docs/FORMAT_CATALOG.md) lists declarations,
 Functions, build selections and each plugin's guide. The Workbench presents
 the Inspection Document each Worker returns. The
 [Product Map](docs/PRODUCT_MAP.md) owns current product scope.
-
-The native development launcher includes all declared plugins by default. To narrow
-the selection to Parquet, ORC and Avro:
-
-```sh
-PRISENA_BUILD_CONFIG=build-configs/format-development.json bun run dev
-```
-
-Choose the format on Start. Their local development acceptance and current
-limits are recorded in the [execution ledger](docs/FORMAT_REINTRODUCTION_PLAN.md).
-To select only Parquet and the Delta development plugin, use
-`PRISENA_BUILD_CONFIG=build-configs/delta-development.json bun run dev` and
-choose **Delta Lake table** on Start. The
-[table migration ledger](docs/TABLE_FORMAT_PLUGIN_PLAN.md) separates delivered
-earlier metadata acceptance from the scoped f985 ordinary local read-only verification and the passing feature-matrix composition; final review/publication remains pending; it records native checkpoint verification separately.
-To select only Parquet and the Iceberg development plugin, use
-`PRISENA_BUILD_CONFIG=build-configs/iceberg-development.json bun run dev`,
-choose **Iceberg table**, then select the table root and exact metadata JSON
-member. It never discovers a latest file. The normal factory source selects
-Complete current-Snapshot metadata for the supported V1/V2 source-quote profiles;
-that path follows only its local referenced list/manifests under the explicit
-Null/raw-Deflate Complete policy and fails without a JSON fallback on bad
-references or unsupported codecs. Compiled codec features do not grant admission. Unqualified V1/V2 retain labelled JSON
-declarations. This ordinary-Open behavior and finite logical Preview/SQL now
-have compiled components; the [table plan](docs/TABLE_FORMAT_PLUGIN_PLAN.md)
-records completed f985 artifact/closed-Worker/native qualification and the passing feature-matrix composition; final review/publication remains pending.
-The finite path is now [natively verified](docs/research/delta-iceberg-local-read-only-native-verification-20261027.md); row families outside the checked profile remain explicitly unavailable.
-Captured-JSON windows preserve at most 8 KiB of original source as UTF-8 JSON
-or explicitly labelled continuous hex (at most 16 KiB) when text cannot display
-legal DEL/C1 control bytes. Source byte offsets and UTF-8 boundaries are retained.
-Automated checks on main6fa21acf pass at984db983. The paired application from
-305cd0f5 passes confined and functional native checks: explicit selected metadata,
-paged declarations/raw bytes, System/light/dark hex, source-change handling and
-File/Run/FD/normal-Quit cleanup. A separate third cohort at the same305cd0f5
-pair passes native400×270 presentation and normal cleanup. A fresh build at
-37454827 on main638 passes both confined commands and a new selected-member/
-UTF-8-and-hex/Parquet COUNT/Plan/Profile/retained-Run/normal-Quit smoke; that
-new smoke does not reassign the earlier full/minimum observations to its source.
-The [scoped record](docs/research/iceberg-json-native-verification-20261024.md)
-separates these selected-JSON observations and historical automated runs; they
-do not accept the newer Complete factory source. Full read-only Iceberg support
-now has scoped native verification of its finite ordinary local workflows.
-The normal implementation connects same-Open finite row descriptors, generic
-Rows, registered SQL and central-Task Preview with Some profiles and original
-encoding/result ownership. The feature matrix passes by explicit source
-composition; final review/publication remains open;
-historical selected-JSON and dependency acceptance keep their own sources.
 
 ## Requirements
 
@@ -239,7 +117,7 @@ bun run dev
 `./run-dev.sh` directly; no separate frontend dependency install is needed.
 The launcher checks the native prerequisites, selects Bun 1.4.2, prepares the
 pinned Rust toolchain, synchronizes frontend dependencies with `bun.lock`,
-and builds the Worker with all nine current format plugins, Query, Parquet
+and builds the Worker with all declared format plugins, Query, Parquet
 Generate and development test controls. Set `PRISENA_BUILD_CONFIG=<path>` to
 choose another profile. The Tauri hook uses that same selection, then
 generates the app icon and starts the frontend dev server and native Host. See
@@ -385,15 +263,3 @@ native-smoke checklist for a given change.
 Version `0.1.0` is a development build. No license file has been selected;
 redistribution and an open-source release require an explicit license decision
 from the repository owner. Third-party material retains its own licenses.
-
-
-The finite Delta implementation includes flat NoDV Name/Id mapping, nullable-add
-and stable-ID rename through the original official provider/read plan. Compiled
-components, scoped f985 native verification, passing feature-matrix composition
-and pending final review/publication are separated in the
-[table plan](docs/TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27).
-Captured action/CDF pages preserve original Version/ordinal and checkpoint
-gaps; historical CDF payload rows remain unsupported. Held Parquet footer pages
-retain declared evidence only. Table-member Page/Bytes/physical Preview and
-ORC/Avro child detail remain unavailable; Delta captured-metadata Bytes and
-legal standalone file inspection retain their own contracts.
