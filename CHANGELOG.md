@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Retain fixed shared Worker explanations for Query configuration, result
+  encoding and Run Evidence staging failures.
+
 - Preserve fixed SDK explanations for held-source I/O, result encoding,
   local runtime setup and funded Rows admission.
 

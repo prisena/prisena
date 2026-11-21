@@ -125,11 +125,12 @@ impl FormatWorkerAdapter for AssembledAdapter {
             .query
             .as_ref()
             .ok_or_else(|| AdapterFailure::new("queryDeclarationMissing", "query"))?;
-        prisena_format_plugin_contract::validate_query_settings_v1(query, settings)
-            .map_err(|_| AdapterFailure::new("querySettingsInvalid", "settings"))?;
-        crate::query_engine::DataFusionSettings::decode(settings, self.query_settings)
-            .map(|settings| settings.executor_threads)
-            .map_err(|_| AdapterFailure::new("querySettingsInvalid", "settings"))
+        crate::query_engine::DataFusionSettings::validate_and_decode(
+            query,
+            settings,
+            self.query_settings,
+        )
+        .map(|settings| settings.executor_threads)
     }
 
     fn execute(

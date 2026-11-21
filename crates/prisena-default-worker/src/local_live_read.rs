@@ -59,7 +59,12 @@ pub(crate) fn execute(
     let runtime = prisena_plugin_sdk::plugin_support::query_runtime(
         prepared.profile.execution.executor_threads,
     )
-    .map_err(|_| AdapterFailure::new("runtimeUnavailable", "local-live-read"))?;
+    .map_err(|mut failure| {
+        // Keep the actual runtime constructor's origin and bounded detail.
+        "runtimeUnavailable".clone_into(&mut failure.code);
+        "local-live-read".clone_into(&mut failure.subject);
+        failure
+    })?;
     run_with_actual_runtime(adapter, prepared, job, context, account, runtime)
 }
 

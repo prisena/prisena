@@ -81,7 +81,7 @@ next branch from updated `main`.
 | O2 | [#1063](https://github.com/prisena/prisena/issues/1063) Move Query Failure Origin to the engine mapping site | P0 | — | [Verified on macOS arm64](#o2-query-failure-origin-verification) |
 | O3 | [#1064](https://github.com/prisena/prisena/issues/1064) Add panic messages, Development Notes and CLI stderr inheritance | P1 | S0, O1 | [CLI stderr inheritance](#o3-cli-worker-stderr) and [confined and native Workbench diagnostics](#o3-development-notes-and-panic-messages) verified |
 | O4 | [#1065](https://github.com/prisena/prisena/issues/1065) Report CLI operation times and stages | P1 | — | [CLI step timing verified](#o4-cli-step-timing) |
-| O5 | [#1066](https://github.com/prisena/prisena/issues/1066) Retire `legacy` discard sites in batches | P2 | O1 | [Regional ceilings and CSV](#o5-regional-ceilings-and-csv), [Avro](FORMAT_REINTRODUCTION_PLAN.md#avro-legacy-cause-reductions), [Parquet](#o5-parquet-cause-reductions), [DuckDB](DUCKDB_PLUGIN_PLAN.md#duckdb-legacy-cause-reductions) and [SDK](#o5-sdk-cause-reductions) |
+| O5 | [#1066](https://github.com/prisena/prisena/issues/1066) Retire `legacy` discard sites in batches | P2 | O1 | [Regional ceilings and CSV](#o5-regional-ceilings-and-csv), [Avro](FORMAT_REINTRODUCTION_PLAN.md#avro-legacy-cause-reductions), [Parquet](#o5-parquet-cause-reductions), [DuckDB](DUCKDB_PLUGIN_PLAN.md#duckdb-legacy-cause-reductions), [SDK](#o5-sdk-cause-reductions) and [shared Worker](#o5-shared-worker-cause-reductions) |
 | O6 | [#1067](https://github.com/prisena/prisena/issues/1067) Generate a failure-code inventory and check product copy | P1 | — | Pending |
 | M0 | [#1068](https://github.com/prisena/prisena/issues/1068) Measure process memory and write ADR-0296 | P2 | — | Pending |
 | M1 | [#1069](https://github.com/prisena/prisena/issues/1069) Add the hard limit, Host watchdog and `workerMemoryLimit` failure | P2 | M0 | Pending ADR acceptance |
@@ -1285,6 +1285,52 @@ detail gating. The four table probes checked the artifact hash and their
 existing source and account checks. The paired CSV CLI returned
 `csvContractViolation (header)` for the duplicate-header fixture. The cause
 gate passed with 1,100 reviewed exceptions and 945 legacy sites.
+
+## O5 shared Worker cause reductions
+
+Query admission and execution share the same settings validation and decoder.
+The Worker retains fixed explanations for typed settings and construction
+failures at those boundaries. The local LiveRead wrapper keeps the runtime
+constructor's bounded explanation and Origin. Query Results trim and encode
+with their original value owners, and their failure mappers use static
+explanations. Run Evidence keeps its budget and claim order and classifies
+writer refusals by type. The non-shipping lifecycle adapter uses the SDK's
+result serialization and local cause mappings for its fixture Jobs.
+
+| Region | Legacy | Classification | Cancellation | Funded static |
+| --- | --- | --- | --- | --- |
+| Shared Worker | 28 → 0 | 4 → 16 | 0 → 0 | 0 → 2 |
+| Repository | 945 → 917 | 74 → 86 | 4 → 4 | 77 → 79 |
+
+At `079cfbc67`, the 77 lifecycle Worker tests and strict Clippy passed with
+`developer-detail` enabled. The new settings test distinguishes declared value
+refusal from engine setting refusal while checking the original code and
+subject. All 2,561 Bun tests passed with access to Xcode's system services.
+TypeScript, wire, declaration generation and the Host dependency graph checks
+passed.
+
+The complete Worker gate passed 39 selections, 6,036 tests across 72
+executions and strict Clippy. The first run reported one
+`deltaSourceValidationFailed` on the baseline Preview in the table Revision
+test. The same test binary passed 25 exact repeats and five full selection
+repeats. The complete rerun at the same source passed, and the first failure's
+cause remains unconfirmed.
+
+The confined `all-formats-development` Worker at `079cfbc67` had SHA-256
+`5aebb65280a08265d91b2018fee28a91b2cc59d162ebc0167011ae6975aef56a`.
+It passed 12 paired probes, including all four table failure probes, Parquet
+Open, Preview and Query, public planning refusals, eligible local detail and
+Worker Log origins. The paired CSV CLI kept `csvContractViolation (header)`.
+The default product Worker at the same source had SHA-256
+`f7c9b4b8e85c7fe7ffe3d5a8857ea8af9cc3d911dcecfc110cb0cb6d2d39c228` and
+passed two Query probes for public planning diagnostics and developer detail
+gating.
+
+The locked workspace passed 3,693 tests across 90 executions and all-target
+Clippy with warnings denied. The cause gate passed with 1,086 reviewed
+exceptions and 917 legacy sites. The first batch is complete. The second
+batch covers 108 Host and 116 runtime legacy sites. The four table plugins
+carry the remaining 693.
 
 ## Verification and risks
 

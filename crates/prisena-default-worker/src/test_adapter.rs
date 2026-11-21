@@ -15,9 +15,10 @@ use prisena_format_plugin_contract::{
     QueryProfileIdentityV1, QuerySettingDescriptorV1, QuerySourceBindingKindV1, Sha256Digest,
 };
 use prisena_format_worker_runtime::{
-    AdapterFailure, AdapterJob, AdapterReadPolicy, AdapterResult, GenerationExecution,
-    GenerationOutputIdentity, GenerationPlan, GenerationStaging, GenerationWrittenOutput,
-    JobExecutionContext, RetainedProjectionRequest, execute_generation_job,
+    AdapterFailure, AdapterJob, AdapterReadPolicy, AdapterResult, DeveloperDetailStorage,
+    GenerationExecution, GenerationOutputIdentity, GenerationPlan, GenerationStaging,
+    GenerationWrittenOutput, JobExecutionContext, RetainedProjectionRequest,
+    execute_generation_job,
 };
 use prisena_generator::{GenerationSpec, OutputFormat, ScaleFactor};
 use prisena_plugin_sdk::adapter::{
@@ -27,6 +28,8 @@ use prisena_plugin_sdk::catalog::{
     AdapterContribution, AdapterFunctionDeclaration, AdapterOperationDeclaration,
     OperationProfiles, PrivateProfileDeclaration, PrivateProfileKind,
 };
+use prisena_plugin_sdk::failure::ResultFailureExt;
+use prisena_plugin_sdk::plugin_support::encode;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -151,7 +154,7 @@ impl DefaultFormatAdapter for LifecycleTestAdapter {
             return Err(AdapterFailure::new("sessionOwnerMismatch", "session"));
         }
         context.report_progress("running", 1, Some(1));
-        let private_result = serde_json::to_vec(&serde_json::json!({
+        let private_result = encode(&serde_json::json!({
             "operationKey": job.operation_key,
             "value": request.value,
             "revision": session.revision,
@@ -162,8 +165,7 @@ impl DefaultFormatAdapter for LifecycleTestAdapter {
                 "cellCharacters": job.result_policy.cell_characters,
                 "payloadBytes": job.result_policy.payload_bytes,
             },
-        }))
-        .map_err(|_| AdapterFailure::new("privateResult", "serialization"))?;
+        }))?;
         Ok(AdapterResult {
             private_result: private_result.into(),
             published_session_id: None,
@@ -213,7 +215,7 @@ impl DefaultFormatAdapter for LifecycleTestAdapter {
             .get(&request.session_id)
             .ok_or_else(|| AdapterFailure::new("unknownSession", "session"))?;
         let private_result = match projection {
-            LifecycleProjectionRequest::Overview => serde_json::to_vec(&serde_json::json!({
+            LifecycleProjectionRequest::Overview => encode(&serde_json::json!({
                 "kind": "overview",
                 "revision": session.revision,
                 "overview": session.overview,
@@ -236,8 +238,7 @@ impl DefaultFormatAdapter for LifecycleTestAdapter {
                 limit,
                 session.projection_limit,
             ),
-        }
-        .map_err(|_| AdapterFailure::new("privateResult", "serialization"))?;
+        }?;
         Ok(AdapterResult {
             private_result: private_result.into(),
             published_session_id: None,
@@ -279,8 +280,12 @@ impl LifecycleTestAdapter {
         spec: GenerationSpec,
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure> {
-        spec.validate()
-            .map_err(|_| AdapterFailure::new("invalidGenerationRequest", "generation"))?;
+        spec.validate().map_failure_with_cause(
+            "invalidGenerationRequest",
+            "generation",
+            &context,
+            DeveloperDetailStorage::Owned,
+        )?;
         let plan = GenerationPlan {
             outputs: spec
                 .tables
@@ -306,7 +311,16 @@ impl LifecycleTestAdapter {
                     &mut staging.create_file(&output.relative_output_path)?,
                     &bytes,
                 )
-                .map_err(|_| AdapterFailure::new("writeFailed", "generationOutput"))?;
+                .map_err(|error| {
+                    let explanation = match error.kind() {
+                        std::io::ErrorKind::WriteZero => {
+                            "The staged output stopped accepting bytes"
+                        }
+                        _ => "The staged output could not be written",
+                    };
+                    AdapterFailure::new("writeFailed", "generationOutput")
+                        .with_static_developer_detail(explanation)
+                })?;
                 let byte_count = bytes.len() as u64;
                 acknowledged_rows = acknowledged_rows.saturating_add(rows);
                 context.report_generation_progress(
@@ -329,12 +343,11 @@ impl LifecycleTestAdapter {
                     relative_open_path: output.relative_open_path.clone(),
                 });
             }
-            let private_result = serde_json::to_vec(&serde_json::json!({
+            let private_result = encode(&serde_json::json!({
                 "kind": "lifecycleGeneration",
                 "outputCount": outputs.len(),
                 "complete": true,
-            }))
-            .map_err(|_| AdapterFailure::new("privateResult", "serialization"))?;
+            }))?;
             Ok(GenerationExecution {
                 private_result,
                 outputs,
@@ -395,7 +408,7 @@ impl LifecycleTestAdapter {
             .collect::<Vec<_>>();
         let overview = request.value.clone();
         let provider = lifecycle_provider(request.structure_items)?;
-        let private_result = serde_json::to_vec(&serde_json::json!({
+        let private_result = encode(&serde_json::json!({
             "operationKey": job.operation_key,
             "value": request.value,
             "revision": revision,
@@ -406,8 +419,7 @@ impl LifecycleTestAdapter {
             },
             "appliedOpenBudget": applied_policy,
             "retainedAccount": retained_account(retained_bytes),
-        }))
-        .map_err(|_| AdapterFailure::new("privateResult", "serialization"))?;
+        }))?;
 
         let window_id = job
             .owner
@@ -553,11 +565,11 @@ fn projection_page(
     offset: usize,
     limit: usize,
     applied_limit: usize,
-) -> Result<Vec<u8>, serde_json::Error> {
+) -> Result<Vec<u8>, AdapterFailure> {
     let limit = limit.clamp(1, applied_limit.max(1));
     let end = offset.saturating_add(limit).min(items.len());
     let page = items.get(offset..end).unwrap_or_default();
-    serde_json::to_vec(&serde_json::json!({
+    encode(&serde_json::json!({
         "kind": kind,
         "revision": revision,
         "items": page,

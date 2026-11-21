@@ -115,6 +115,26 @@ pub(crate) struct DataFusionQueryOutput {
 }
 
 impl DataFusionSettings {
+    pub(crate) fn validate_and_decode(
+        query: &QueryImplementationDeclarationV1,
+        snapshot: &QuerySettingsSnapshotV1,
+        declared: &[DeclaredQuerySetting],
+    ) -> Result<Self, AdapterFailure> {
+        validate_query_settings_v1(query, snapshot).map_err(|error| {
+            let explanation = match error.subject {
+                "query-settings-json" => "The Query settings could not be encoded",
+                "query-setting-value" => "A Query setting violates its declared type or bounds",
+                _ => "The Query settings do not match the operation's declaration",
+            };
+            AdapterFailure::new("querySettingsInvalid", "settings")
+                .with_static_developer_detail(explanation)
+        })?;
+        Self::decode(snapshot, declared).map_err(|reason| {
+            AdapterFailure::new("querySettingsInvalid", "settings")
+                .with_static_developer_detail(reason)
+        })
+    }
+
     /// The engine's own settings and the `declared` settings of the plugin
     /// whose Query this is; every one must be in the snapshot, and nothing else.
     pub(crate) fn decode(
@@ -229,10 +249,8 @@ pub(crate) fn execute_query_job(
         .query_settings
         .clone()
         .ok_or_else(|| AdapterFailure::new("querySettingsMissing", "settings"))?;
-    validate_query_settings_v1(query, &engine_settings)
-        .map_err(|_| AdapterFailure::new("querySettingsInvalid", "settings"))?;
-    let mut settings = DataFusionSettings::decode(&engine_settings, query_settings)
-        .map_err(|_| AdapterFailure::new("querySettingsInvalid", "settings"))?;
+    let mut settings =
+        DataFusionSettings::validate_and_decode(query, &engine_settings, query_settings)?;
     job.query_resources.get_or_insert_with(|| {
         prisena_format_plugin_contract::QueryResourceSnapshotV1 {
             execution_weight: settings.executor_threads,
@@ -261,7 +279,19 @@ pub(crate) fn execute_query_job(
                 query.table_layout,
             )
         })
-        .map_err(|_| AdapterFailure::new("queryExecutionFailed", "datafusion"))?;
+        .map_err(|error| {
+            use datafusion::error::DataFusionError;
+
+            let explanation = match error {
+                DataFusionError::Configuration(_) => {
+                    "DataFusion could not apply the Query settings"
+                }
+                DataFusionError::IoError(_) => "A required I/O operation failed during Query setup",
+                _ => "DataFusion could not create the Query execution context",
+            };
+            AdapterFailure::new("queryExecutionFailed", "datafusion")
+                .with_static_developer_detail(explanation)
+        })?;
     context.check_cancelled()?;
     // Verify the real prepared Task's typed bridge before lending the original
     // Job/account. No new account/Task or replacement runtime is constructed.
@@ -476,8 +506,24 @@ pub(crate) fn execute_query_job(
         let frame = frame?;
         // A succeeded Run keeps its runtime metrics only at its capture claim,
         // which the reader's cancel races (ADR-0180 decision 11).
-        let evidence = evidence(&|| context.keep_run_capture())
-            .map_err(|_| AdapterFailure::new("runEvidenceUnavailable", "query"))?;
+        let evidence = evidence(&|| context.keep_run_capture()).map_err(|error| {
+            let explanation = match error {
+                EvidenceWriteError::RunBudget { .. } => "The Run Evidence metrics budget is spent",
+                EvidenceWriteError::StagingFull { .. } => {
+                    "The Worker Run Evidence staging limit is full"
+                }
+                EvidenceWriteError::PlanTooLarge => "The Run Evidence plan phases are too large",
+                EvidenceWriteError::HeadAlreadyWritten => {
+                    "The Run Evidence segment already has its head"
+                }
+                EvidenceWriteError::HeadMissing => "The Run Evidence segment has no head",
+                EvidenceWriteError::Allocation => {
+                    "A complete Run Evidence record could not be staged"
+                }
+            };
+            AdapterFailure::new("runEvidenceUnavailable", "query")
+                .with_static_developer_detail(explanation)
+        })?;
         drop(capture);
         let query_run = run_envelope(
             &job,
@@ -745,7 +791,12 @@ fn write_run_evidence(
                 run_metrics_mib,
                 counts.observations,
             ),
-            Err(_) => QueryCaptureOutcomeV1::NotKept {
+            Err(
+                EvidenceWriteError::PlanTooLarge
+                | EvidenceWriteError::HeadAlreadyWritten
+                | EvidenceWriteError::HeadMissing
+                | EvidenceWriteError::Allocation,
+            ) => QueryCaptureOutcomeV1::NotKept {
                 reason: QueryCaptureNotKeptReasonV1::FreezeFailed,
                 budget: None,
                 budget_mib: None,
@@ -903,16 +954,17 @@ fn prepare_query_context(
     memory: Option<QueryMemoryAccount>,
 ) -> Result<PreparedQueryContext, QueryFailure> {
     prepare_query_context_for_layout(settings, memory, QueryTableLayoutV1::DataWithMetadata)
+        .map_err(|error| {
+            QueryFailure::Execution(format!("Could not configure DataFusion: {error}"))
+        })
 }
 
 fn prepare_query_context_for_layout(
     settings: &DataFusionSettings,
     memory: Option<QueryMemoryAccount>,
     layout: QueryTableLayoutV1,
-) -> Result<PreparedQueryContext, QueryFailure> {
-    let context = build_context_with_resources(settings, memory, layout).map_err(|error| {
-        QueryFailure::Execution(format!("Could not configure DataFusion: {error}"))
-    })?;
+) -> datafusion::error::Result<PreparedQueryContext> {
+    let context = build_context_with_resources(settings, memory, layout)?;
     let task_context = context.task_ctx();
     Ok(PreparedQueryContext {
         context,
@@ -1209,7 +1261,11 @@ impl SettledQuery {
         tables: Vec<String>,
     ) -> Result<Self, AdapterFailure> {
         let defect = || AdapterFailure::new("queryExecutionFailed", "datafusion");
-        let output = output.map_err(|_| defect())?;
+        let output = output.map_err(|_| {
+            AdapterFailure::new("queryExecutionFailed", "datafusion").with_static_developer_detail(
+                "The Query Results retainer was unavailable during settlement",
+            )
+        })?;
         let plan = match &output {
             RunOutput::Succeeded(execution) => &execution.plan_evidence,
             RunOutput::Ended(plan) => plan,
@@ -1772,20 +1828,19 @@ fn encode_query_frame(
     let first = header(&output)?;
     let allowance = body_allowance(&first, facts.payload_limit_bytes)
         .ok_or_else(|| AdapterFailure::new("resultTooLarge", "result"))?;
-    let fits = output
-        .execution
-        .retained
-        .trim_to(allowance)
-        .map_err(|_| AdapterFailure::new("privateResult", "arrow"))?;
+    let fits = output.execution.retained.trim_to(allowance).map_err(|_| {
+        AdapterFailure::new("privateResult", "arrow").with_static_developer_detail(
+            "Arrow could not trim the Query Results to their byte allowance",
+        )
+    })?;
     if !fits {
         return Err(AdapterFailure::new("resultTooLarge", "result"));
     }
     let header = header(&output)?;
-    let stream = output
-        .execution
-        .retained
-        .encode()
-        .map_err(|_| AdapterFailure::new("privateResult", "arrow"))?;
+    let stream = output.execution.retained.encode().map_err(|_| {
+        AdapterFailure::new("privateResult", "arrow")
+            .with_static_developer_detail("Arrow could not encode the retained Query Results")
+    })?;
     let bytes = encode_frame(&header, &stream, facts.payload_limit_bytes)?;
     let execution = &output.execution;
     Ok(QueryFrame {
@@ -2178,6 +2233,52 @@ mod tests {
             DataFusionSettings::decode(&next, &[PUSHDOWN]),
             Err("missing-executor-threads")
         );
+    }
+
+    #[cfg(feature = "lifecycle-test-adapter")]
+    #[test]
+    fn settings_refusals_keep_the_validation_stage_and_public_labels() {
+        let adapter = crate::test_adapter::LifecycleTestAdapter::default();
+        let contribution = adapter.contribution(&crate::native_platform());
+        let query = contribution
+            .operations
+            .iter()
+            .find_map(|operation| operation.operation.query.as_ref())
+            .unwrap();
+        let snapshot = prisena_format_plugin_contract::default_query_settings_v1(query);
+        let mut invalid = snapshot.clone();
+        let threads = invalid
+            .values
+            .iter_mut()
+            .find(|setting| setting.key() == "queryEngine.executorThreads")
+            .unwrap();
+        *threads = QuerySettingValueV1::Integer {
+            key: "queryEngine.executorThreads".into(),
+            value: 0,
+        };
+        let reserved_layout = DeclaredQuerySetting {
+            engine_keys: &["datafusion.catalog.information_schema"],
+            ..PUSHDOWN
+        };
+        for (snapshot, declared, reason) in [
+            (
+                &invalid,
+                &[][..],
+                "A Query setting violates its declared type or bounds",
+            ),
+            (&snapshot, &[reserved_layout][..], "reserved-layout-setting"),
+        ] {
+            let failure =
+                DataFusionSettings::validate_and_decode(query, snapshot, declared).unwrap_err();
+            let expected = AdapterFailure::new("querySettingsInvalid", "settings")
+                .with_static_developer_detail(reason);
+            assert_eq!(failure, expected);
+            assert_eq!(
+                failure.developer_detail().map(|detail| detail.message()),
+                expected.developer_detail().map(|detail| detail.message()),
+            );
+            assert!(!failure.owns_developer_detail());
+        }
     }
 
     /// A plugin-declared setting as the Parquet plugin declares its filter
