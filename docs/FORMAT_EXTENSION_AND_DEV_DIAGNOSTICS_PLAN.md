@@ -1382,6 +1382,30 @@ cancellation and paid resource refusals at their owning boundaries.
 | Runtime | 116 → 0 | 12 → 74 | 3 → 5 | 0 → 14 |
 | Repository | 809 → 693 | 182 → 244 | 4 → 6 | 79 → 93 |
 
+At `74958d0d1`, the standalone runtime passed 246 unit tests and one doc
+test with Developer Detail, and 243 unit tests and one doc test in the
+product feature mode. The Generation regression checks actual missing
+readback, the fixed cleanup cause's precedence over a distinct primary
+failure, and preservation of the moved directory. The blocking task panic
+case checks fixed detail and the Worker shutdown signal. Strict runtime
+Clippy, 52 Bun Generator tests, wire and the Host dependency graph passed.
+
+The full Worker gate at the same source passed 39 selections, 6,036 tests
+across 72 executions and warnings-denied Clippy.
+
+The confined `all-formats-development` Worker passed 13 probes, including
+a real Parquet Generate with five rows in its authorized output directory.
+Its SHA-256 was `1483d4b9446ed0dba876723eec7d9e5a5469d6b3a84ab07a10c694aa3298bdd8`.
+The paired CSV CLI kept `csvContractViolation (header)`. The product Worker
+passed four Generate, Query and epoch probes and two Host startup and
+shutdown tests. Its SHA-256 was
+`a6eaf04cbb355a1ce5e4b5dfbeba9ba4c37e56f308ceab18f13b621b047c9a7a`.
+
+The locked workspace passed 3,696 tests across 90 executions and all-target
+Clippy with warnings denied. The cause gate passed with 1,036 reviewed
+exceptions. The second batch is complete, with all 693 legacy sites in the
+four table plugins.
+
 ## Verification and risks
 
 - Compare the test inventory across E1 for each selection. Require an explicit
