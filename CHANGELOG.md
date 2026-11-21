@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Preserve fixed reasons for Iceberg retained JSON, held footer, Complete
+  Document encoding and funded Preview and Query failures.
+
 - Preserve fixed Hudi Preview, source verification and Document encoding
   reasons at their original failure boundaries.
 

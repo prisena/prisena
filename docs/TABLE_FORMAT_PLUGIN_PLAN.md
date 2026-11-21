@@ -60,6 +60,27 @@ Source inventory and cohort checks passed with the exact published and
 checked source identities. The cause gate matched 1,025 reviewed exceptions
 and left 531 legacy sites across the three remaining table plugins.
 
+## Iceberg legacy cause reductions
+
+Retained JSON distinguishes invalid from incomplete UTF-8. Held footer
+requests distinguish malformed, incomplete and schema-invalid JSON. Footer
+encoding still reports the original receiver refusal first. Complete Open
+and retained projection encoding borrow a fixed explanation from the
+already paid encoding failure. Preview identifies its actual context,
+encoding profile or funding refusal. Final Query verification keeps the
+first source or funding failure and uses a fixed reason for the final
+verification fallback. All Operation codes and subjects keep their
+established labels.
+
+| Region | Legacy | Classification | Cancellation | Funded static |
+| --- | --- | --- | --- | --- |
+| Iceberg | 198 → 0 | 0 → 53 | 0 → 1 | 15 → 145 |
+| Repository | 326 → 128 | 293 → 346 | 6 → 7 | 394 → 524 |
+
+The independent classified file-read fixture names its existing recorded
+read tuple to satisfy strict Clippy. It keeps the original assertions and
+both checked source inventories.
+
 ## Current integration status — 2026-10-27
 
 Finite ordinary local Delta Lake and Iceberg inspection, Document Rows,
