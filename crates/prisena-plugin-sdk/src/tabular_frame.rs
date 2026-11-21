@@ -17,6 +17,8 @@
 use prisena_format_worker_runtime::AdapterFailure;
 use serde::Serialize;
 
+use crate::plugin_support::serialization_failure;
+
 #[cfg(any(test, feature = "test-support"))]
 pub const QUERY_RUN_RESULT_SCHEMA: &str = prisena_model::query_result::QUERY_RUN_RESULT_SCHEMA_V3;
 
@@ -26,8 +28,7 @@ const LENGTH_PREFIX_BYTES: u64 = 4;
 
 /// Serialize one frame header, refusing one over the fixed ceiling.
 pub fn encode_header(header: &impl Serialize) -> Result<Vec<u8>, AdapterFailure> {
-    let bytes = serde_json::to_vec(header)
-        .map_err(|_| AdapterFailure::new("privateResult", "serialization"))?;
+    let bytes = serde_json::to_vec(header).map_err(|error| serialization_failure(&error))?;
     if bytes.len() > MAX_FRAME_HEADER_BYTES {
         return Err(AdapterFailure::new("resultTooLarge", "result-header"));
     }
@@ -137,5 +138,32 @@ mod tests {
             encode_header(&serde_json::json!({ "text": oversized })).unwrap_err(),
             AdapterFailure::new("resultTooLarge", "result-header")
         );
+    }
+
+    #[test]
+    fn serialization_failures_classify_the_value_without_keeping_its_text() {
+        struct Unserializable;
+
+        impl Serialize for Unserializable {
+            fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+                Err(serde::ser::Error::custom(
+                    "private value from the serializer",
+                ))
+            }
+        }
+
+        let expected = AdapterFailure::new("privateResult", "serialization")
+            .with_static_developer_detail("A private result value could not be serialized");
+        for failure in [
+            encode_header(&Unserializable).unwrap_err(),
+            crate::plugin_support::encode(&Unserializable).unwrap_err(),
+        ] {
+            assert_eq!(failure, expected);
+            assert_eq!(
+                failure.developer_detail().map(|detail| detail.message()),
+                expected.developer_detail().map(|detail| detail.message()),
+            );
+            assert!(!failure.owns_developer_detail());
+        }
     }
 }

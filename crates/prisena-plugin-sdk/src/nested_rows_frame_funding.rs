@@ -892,11 +892,14 @@ pub fn encode_staged_rows_frame_with_source_funding(
     payload_limit_bytes: u64,
     writer: &mut impl std::io::Write,
 ) -> Result<(), AdapterFailure> {
-    let q = staged_rows_frame_quote(&schema, batches, &window, bounds)
-        .map_err(|_| AdapterFailure::new("resourceLimit", "nested-rows-encoding-input"))?;
-    let _source = work
-        .reserve(q.scratch_bytes())
-        .map_err(|_| AdapterFailure::new("resourceLimit", "nested-rows-encoding"))?;
+    let q = staged_rows_frame_quote(&schema, batches, &window, bounds).map_err(|error| {
+        AdapterFailure::new("resourceLimit", "nested-rows-encoding-input")
+            .with_static_developer_detail(error.message())
+    })?;
+    let _source = work.reserve(q.scratch_bytes()).map_err(|error| {
+        AdapterFailure::new("resourceLimit", "nested-rows-encoding")
+            .with_static_developer_detail(error.message())
+    })?;
     encode_rows_frame_from_iter_to_writer(
         schema.clone(),
         batches.iter().cloned().map(Ok),

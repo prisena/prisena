@@ -123,3 +123,13 @@ shortfall of theirs. They also check canonical frame identity and refusal of
 each fault past the caps without allocating. A target request that keeps room
 for 4096 entries is copied within its price. SDK 183/0 and 185/0 with all
 features; strict Clippy in both modes.
+
+2026-11-21 (O5): the nested and flat encoders borrow the existing static
+`FundingError` text on quote and reservation refusal. The shared frame writer
+borrows a fixed explanation for each failed write stage. Both use the inline
+static detail variant of the existing `AdapterFailure` and add zero requested
+bytes to the failure family. The destination still offers Arrow the fixed
+WriteZero marker and the receiver retains the original write failure. At
+`14b52abb7`, all 201 SDK unit tests passed with the runtime's `developer-detail`
+feature enabled. The suite exercised original payment, exact and one-byte-short
+refusals, destination failure, allocation sums and peaks, and refunds.

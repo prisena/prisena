@@ -81,7 +81,7 @@ next branch from updated `main`.
 | O2 | [#1063](https://github.com/prisena/prisena/issues/1063) Move Query Failure Origin to the engine mapping site | P0 | — | [Verified on macOS arm64](#o2-query-failure-origin-verification) |
 | O3 | [#1064](https://github.com/prisena/prisena/issues/1064) Add panic messages, Development Notes and CLI stderr inheritance | P1 | S0, O1 | [CLI stderr inheritance](#o3-cli-worker-stderr) and [confined and native Workbench diagnostics](#o3-development-notes-and-panic-messages) verified |
 | O4 | [#1065](https://github.com/prisena/prisena/issues/1065) Report CLI operation times and stages | P1 | — | [CLI step timing verified](#o4-cli-step-timing) |
-| O5 | [#1066](https://github.com/prisena/prisena/issues/1066) Retire `legacy` discard sites in batches | P2 | O1 | [Regional ceilings and CSV](#o5-regional-ceilings-and-csv), [Avro](FORMAT_REINTRODUCTION_PLAN.md#avro-legacy-cause-reductions), [Parquet](#o5-parquet-cause-reductions) and [DuckDB](DUCKDB_PLUGIN_PLAN.md#duckdb-legacy-cause-reductions) |
+| O5 | [#1066](https://github.com/prisena/prisena/issues/1066) Retire `legacy` discard sites in batches | P2 | O1 | [Regional ceilings and CSV](#o5-regional-ceilings-and-csv), [Avro](FORMAT_REINTRODUCTION_PLAN.md#avro-legacy-cause-reductions), [Parquet](#o5-parquet-cause-reductions), [DuckDB](DUCKDB_PLUGIN_PLAN.md#duckdb-legacy-cause-reductions) and [SDK](#o5-sdk-cause-reductions) |
 | O6 | [#1067](https://github.com/prisena/prisena/issues/1067) Generate a failure-code inventory and check product copy | P1 | — | Pending |
 | M0 | [#1068](https://github.com/prisena/prisena/issues/1068) Measure process memory and write ADR-0296 | P2 | — | Pending |
 | M1 | [#1069](https://github.com/prisena/prisena/issues/1069) Add the hard limit, Host watchdog and `workerMemoryLimit` failure | P2 | M0 | Pending ADR acceptance |
@@ -1246,6 +1246,45 @@ cancellation and Revision drift. The fixture checks exercised the usual
 provider and writer paths. The added schema and readback failure mappings
 were reviewed at their construction sites. The cause gate passed at 1,115
 exceptions and 1,040 legacy sites.
+
+## O5 SDK cause reductions
+
+The SDK classifies held-source I/O and local executor failures using fixed
+explanations. A failed read still rechecks the held descriptor and returns
+the Revision failure first. Private JSON and Rows framing identify the
+failed representation or write stage. The result sink retains its original
+failure. Flat and nested Rows reuse the allocation-free `FundingError`
+messages for the original quote and working reservation. The ledger
+records the remaining intentional classifications and paid refusals at
+their existing boundaries. Source and Session checks and the P/W quotes
+and reservations retain their original order.
+
+| Region | Legacy | Classification | Cancellation | Funded static |
+| --- | --- | --- | --- | --- |
+| SDK | 56 → 0 | 2 → 12 | 0 → 0 | 0 → 32 |
+| Repository | 1,001 → 945 | 64 → 74 | 4 → 4 | 45 → 77 |
+
+The SDK's 201 unit tests at `14b52abb7` passed with the runtime's
+`developer-detail` feature enabled. They include a held-descriptor truncation
+during capture, private serialization refusal, and the flat and nested Rows
+allocation and refusal tests. The fixed details add no allocation to the Rows
+invoices. [Encoder payment derivation](../crates/prisena-plugin-sdk/NESTED_ROWS_FUNDING.md#executed-component-gates-and-remaining-acceptance)
+
+The 39 Worker selections at the same source passed 6,036 tests across 72
+executions and strict Clippy. Strict SDK Clippy also passed with the runtime's
+`developer-detail` feature. Test and development builds omitted debug symbols
+in the stage's disposable Cargo target. The rerun allowing macOS source sandbox
+extensions passed the 120 Paimon adapter tests, including the 11 tests that had
+been refused the extension in the command sandbox.
+
+The paired `all-formats-development` Worker at the same source had SHA-256
+`8e1735480953c7043a3615d3b99a4255e639eb07cc3d05a2714cebc7711d6f83`.
+It passed ten confined probes covering Avro, Delta, DuckDB, Hudi, Iceberg,
+ORC, Paimon and Parquet, including Parquet Open, Preview, Query and failure
+detail gating. The four table probes checked the artifact hash and their
+existing source and account checks. The paired CSV CLI returned
+`csvContractViolation (header)` for the duplicate-header fixture. The cause
+gate passed with 1,100 reviewed exceptions and 945 legacy sites.
 
 ## Verification and risks
 

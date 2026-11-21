@@ -62,15 +62,34 @@ impl PreparedLocalContext {
                     DiskManagerBuilder::default().with_mode(DiskManagerMode::Disabled),
                 )
                 .build_arc()
-                .map_err(|_| AdapterFailure::new("localExecutionFailed", "datafusion"))?;
+                .map_err(|_| {
+                    AdapterFailure::new("localExecutionFailed", "datafusion")
+                        .with_static_developer_detail(
+                            "DataFusion could not build the local environment with disk spill disabled",
+                        )
+                })?;
             Ok::<_, AdapterFailure>(SessionContext::new_with_config_rt(
                 self.config.clone(),
                 environment,
             ))
         })?;
         let task_context = session.task_ctx();
-        let origin = CentralDefaultOrigin::capture(&session, &task_context, runtime)
-            .map_err(|_| AdapterFailure::new("localExecutionInvalid", "default-origin"))?;
+        let origin =
+            CentralDefaultOrigin::capture(&session, &task_context, runtime).map_err(|error| {
+                let explanation = match error {
+                    LocalContextOriginError::StateBusy => {
+                        "The original local execution state is busy"
+                    }
+                    LocalContextOriginError::NotOriginalResources => {
+                        "The local execution context does not have its original resources"
+                    }
+                    LocalContextOriginError::NotOriginalDefaultRules => {
+                        "The local execution context did not supply the expected default rules"
+                    }
+                };
+                AdapterFailure::new("localExecutionInvalid", "default-origin")
+                    .with_static_developer_detail(explanation)
+            })?;
         let result = run(LocalLiveReadContext {
             session: &session,
             task_context: &task_context,

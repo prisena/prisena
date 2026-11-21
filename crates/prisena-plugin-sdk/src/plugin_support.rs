@@ -6,6 +6,8 @@
 //! reuses), Query profile identities, source-authority failure mapping and
 //! the per-Job runtime.
 
+use std::io;
+
 use prisena_format_plugin_contract::{
     InspectionTargetKindV1, OperationAuthorityKindV1, OperationClassV1, OperationDeclarationV1,
     QueryEvidenceBindingV1, QueryEvidenceDeclarationV1, QueryEvidenceKindV1, QueryExecutionLocusV1,
@@ -39,14 +41,26 @@ pub fn decode<T: for<'de> Deserialize<'de>>(
 }
 
 pub fn encode(value: &impl Serialize) -> Result<Vec<u8>, AdapterFailure> {
-    serde_json::to_vec(value).map_err(|_| AdapterFailure::new("privateResult", "serialization"))
+    serde_json::to_vec(value).map_err(|error| serialization_failure(&error))
+}
+
+#[track_caller]
+pub(crate) fn serialization_failure(error: &serde_json::Error) -> AdapterFailure {
+    use serde_json::error::Category;
+
+    let explanation = match error.classify() {
+        Category::Io => "The private result could not be written",
+        Category::Data => "A private result value could not be serialized",
+        Category::Syntax | Category::Eof => "The private result's JSON could not be encoded",
+    };
+    AdapterFailure::new("privateResult", "serialization").with_static_developer_detail(explanation)
 }
 
 pub fn current_thread_runtime(subject: &str) -> Result<tokio::runtime::Runtime, AdapterFailure> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|_| AdapterFailure::new("runtimeUnavailable", subject))
+        .map_err(|error| runtime_unavailable(subject, &error))
 }
 
 /// A Query owns this runtime until execution, cancellation and cleanup finish.
@@ -56,7 +70,17 @@ pub fn query_runtime(threads: u64) -> Result<tokio::runtime::Runtime, AdapterFai
     query_runtime_builder(threads)?
         .enable_all()
         .build()
-        .map_err(|_| AdapterFailure::new("runtimeUnavailable", "query"))
+        .map_err(|error| runtime_unavailable("query", &error))
+}
+
+#[track_caller]
+fn runtime_unavailable(subject: &str, error: &io::Error) -> AdapterFailure {
+    let explanation = match error.kind() {
+        io::ErrorKind::WouldBlock => "The operating system could not supply runtime resources",
+        io::ErrorKind::PermissionDenied => "The operating system denied runtime initialization",
+        _ => "Tokio could not construct the operation runtime",
+    };
+    AdapterFailure::new("runtimeUnavailable", subject).with_static_developer_detail(explanation)
 }
 
 fn query_runtime_builder(threads: u64) -> Result<tokio::runtime::Builder, AdapterFailure> {

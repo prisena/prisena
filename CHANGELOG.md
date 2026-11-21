@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Preserve fixed SDK explanations for held-source I/O, result encoding,
+  local runtime setup and funded Rows admission.
+
 - Document the stock SIMPLE paired macOS run-sheet, the live HDFS security
   boundary, the opt-in Parquet scope and the first native acceptance.
   Archive the earlier controlled DataNode, Reader, accounting and

@@ -482,11 +482,14 @@ pub fn encode_rows_frame_with_source_funding(
     payload_limit_bytes: u64,
     writer: &mut impl std::io::Write,
 ) -> Result<(), AdapterFailure> {
-    let quote = flat_rows_frame_quote(&schema, &window)
-        .map_err(|_| AdapterFailure::new("unsupported", "rows-encoding-profile"))?;
-    let _payment = work
-        .reserve(quote.scratch_bytes())
-        .map_err(|_| AdapterFailure::new("resourceLimit", "rows-encoding"))?;
+    let quote = flat_rows_frame_quote(&schema, &window).map_err(|error| {
+        AdapterFailure::new("unsupported", "rows-encoding-profile")
+            .with_static_developer_detail(error.message())
+    })?;
+    let _payment = work.reserve(quote.scratch_bytes()).map_err(|error| {
+        AdapterFailure::new("resourceLimit", "rows-encoding")
+            .with_static_developer_detail(error.message())
+    })?;
     let checked = batches.map(|batch| {
         let batch = batch?;
         if !typed_batch(&batch, &schema) {

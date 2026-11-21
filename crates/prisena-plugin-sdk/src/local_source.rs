@@ -74,12 +74,14 @@ impl LocalSource {
     fn observe_descriptor(file: Arc<File>, path: PathBuf) -> Result<Self, AdapterFailure> {
         let metadata = file
             .metadata()
-            .map_err(|_| AdapterFailure::new("sourceReadFailed", "source"))?;
+            .map_err(|error| descriptor_io_failure(&error))?;
         if !metadata.is_file() {
             return Err(AdapterFailure::new("sourceChanged", "revision"));
         }
-        let witness = file_witness(&metadata)
-            .map_err(|_| AdapterFailure::new("sourceUnavailable", "mtime"))?;
+        let witness = file_witness(&metadata).map_err(|_| {
+            AdapterFailure::new("sourceUnavailable", "mtime")
+                .with_static_developer_detail("The held source's modification time is unavailable")
+        })?;
         Ok(Self {
             file,
             path,
@@ -144,7 +146,7 @@ impl LocalSource {
         let metadata = self
             .file
             .metadata()
-            .map_err(|_| AdapterFailure::new("sourceReadFailed", "source"))?;
+            .map_err(|error| descriptor_io_failure(&error))?;
         match file_witness(&metadata) {
             Ok(witness) if witness == self.witness => Ok(()),
             _ => Err(AdapterFailure::new("sourceChanged", "revision")),
@@ -178,7 +180,7 @@ impl LocalSource {
             let offset = (index * CAPTURE_CHUNK_BYTES) as u64;
             self.file
                 .read_exact_at(chunk, offset)
-                .map_err(|_| self.read_failure())?;
+                .map_err(|error| self.read_failure(&error))?;
         }
         self.ensure_unchanged()?;
         Ok(bytes)
@@ -197,7 +199,7 @@ impl LocalSource {
         let mut bytes = vec![0; length];
         self.file
             .read_exact_at(&mut bytes, range.start)
-            .map_err(|_| self.read_failure())?;
+            .map_err(|error| self.read_failure(&error))?;
         self.ensure_unchanged()?;
         Ok(Bytes::from(bytes))
     }
@@ -236,10 +238,28 @@ impl LocalSource {
     }
 
     /// A failed read is `sourceChanged` when the object changed under it.
-    fn read_failure(&self) -> AdapterFailure {
-        self.ensure_unchanged()
-            .err()
-            .unwrap_or_else(|| AdapterFailure::new("sourceReadFailed", "source"))
+    #[track_caller]
+    fn read_failure(&self, error: &io::Error) -> AdapterFailure {
+        match self.ensure_unchanged() {
+            Err(failure) => failure,
+            Ok(()) => descriptor_io_failure(error),
+        }
+    }
+}
+
+#[track_caller]
+fn descriptor_io_failure(error: &io::Error) -> AdapterFailure {
+    AdapterFailure::new("sourceReadFailed", "source")
+        .with_static_developer_detail(local_source_io_detail(error))
+}
+
+pub(crate) fn local_source_io_detail(error: &io::Error) -> &'static str {
+    match error.kind() {
+        io::ErrorKind::UnexpectedEof => "The held local source ended before the read finished",
+        io::ErrorKind::PermissionDenied => {
+            "The operating system denied access to the held local source"
+        }
+        _ => "An I/O operation on the held local source failed",
     }
 }
 
@@ -526,6 +546,20 @@ pub(crate) mod tests {
         ] {
             assert_eq!(code(failure), "sourceChanged:revision");
         }
+    }
+
+    #[test]
+    fn a_short_read_during_capture_keeps_the_revision_failure() {
+        let path = scratch("truncate-during-read", b"id\n1\n");
+        let source = observed(&path);
+        let writer = File::options().write(true).open(&path).unwrap();
+        let failure = source
+            .read_whole(&mut || {
+                writer.set_len(0).unwrap();
+                Ok(())
+            })
+            .unwrap_err();
+        assert_eq!(code(failure), "sourceChanged:revision");
     }
 
     #[test]
