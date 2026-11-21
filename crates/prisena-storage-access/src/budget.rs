@@ -252,10 +252,11 @@ impl SignInLimiter {
     }
 }
 
-/// Hold through the sign-in exchange. The backend manages the connection and
-/// credential it acquired and decides whether the exchange ended cleanly.
+/// Hold through the sign-in exchange and any blocking credential lookup
+/// that survives its async waiter. Clones share the one counted permit.
+#[derive(Clone)]
 pub struct SignInPermit {
-    _permit: OwnedSemaphorePermit,
+    _permit: Arc<OwnedSemaphorePermit>,
 }
 
 #[derive(Clone)]
@@ -357,6 +358,10 @@ impl IoContext {
         let permit = tokio::select! {
             biased;
             reason = self.stopped() => return Err(reason),
+            _ = session.wait_until_draining() => {
+                self.checkpoint()?;
+                return Err(StorageFailure::CredentialUnavailable);
+            }
             permit = session.sign_in.clone().acquire_owned() => {
                 permit.map_err(|_| StorageFailure::Internal)?
             }
@@ -365,7 +370,9 @@ impl IoContext {
         session.authorize_sign_in(|| {
             self.sign_ins.attempt(&session.key.connection_id)?;
             lock(&self.accounting).usage.sign_ins += 1;
-            Ok(SignInPermit { _permit: permit })
+            Ok(SignInPermit {
+                _permit: Arc::new(permit),
+            })
         })
     }
 

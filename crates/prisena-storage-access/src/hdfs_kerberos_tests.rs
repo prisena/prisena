@@ -52,6 +52,25 @@ struct HeldKeytabSource {
     release: Mutex<mpsc::Receiver<()>>,
 }
 
+impl HeldKeytabSource {
+    fn new(
+        fixture: Arc<FixtureCredentials>,
+    ) -> (
+        Arc<Self>,
+        tokio::sync::oneshot::Receiver<()>,
+        mpsc::Sender<()>,
+    ) {
+        let (entered, wait_for_lookup) = tokio::sync::oneshot::channel();
+        let (release_lookup, release) = mpsc::channel();
+        let source = Arc::new(Self {
+            fixture,
+            entered: Mutex::new(Some(entered)),
+            release: Mutex::new(release),
+        });
+        (source, wait_for_lookup, release_lookup)
+    }
+}
+
 impl HdfsKeytabSource for HeldKeytabSource {
     fn read_keytab(
         &self,
@@ -369,29 +388,64 @@ async fn locking_during_vault_lookup_fences_the_pending_kerberos_exchange() {
         MinimumProtectionV2::FollowCluster,
         "binding.fixture",
     );
-    let (entered, wait_for_lookup) = tokio::sync::oneshot::channel();
-    let (release_lookup, release) = mpsc::channel();
-    let source = Arc::new(HeldKeytabSource {
-        fixture,
-        entered: Mutex::new(Some(entered)),
-        release: Mutex::new(release),
-    });
+    let (source, wait_for_lookup, release_lookup) = HeldKeytabSource::new(fixture.clone());
     let storage = Arc::new(StorageAccess::new().unwrap());
     let backend = HdfsBackend::for_kerberos(key.clone(), &configuration, source).unwrap();
-    let session = storage.session(key, || backend).unwrap();
-    let pending = scope(&storage, session);
-    let waiting = storage.clone();
-    let task = tokio::spawn(async move { waiting.stat(stat(pending, StatKind::Entry)).await });
+    let checking = storage.clone();
+    let check_key = key.clone();
+    let task = tokio::spawn(async move { checking.check_candidate(check_key, backend).await });
     tokio::time::timeout(Duration::from_secs(3), wait_for_lookup)
         .await
         .unwrap()
         .unwrap();
     storage.set_vault_locked(true);
+    storage.set_vault_locked(false);
+
+    let start_waiter = || {
+        let (source, wait_for_lookup, release_lookup) = HeldKeytabSource::new(fixture.clone());
+        let backend = HdfsBackend::for_kerberos(key.clone(), &configuration, source).unwrap();
+        let session = storage.session(key.clone(), || backend).unwrap();
+        let pending = scope(&storage, session);
+        let waiting = storage.clone();
+        let task = tokio::spawn(async move { waiting.stat(stat(pending, StatKind::Entry)).await });
+        (task, pending, wait_for_lookup, release_lookup)
+    };
+    let (queued, queued_scope, mut queued_lookup, _queued_release) = start_waiter();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), &mut queued_lookup)
+            .await
+            .is_err()
+    );
+    storage.set_vault_locked(true);
+    let refused = tokio::time::timeout(Duration::from_secs(2), queued)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(refused.reason, StorageFailure::CredentialUnavailable);
+    assert_eq!(refused.usage.sign_ins, 0);
+    storage.finish_operation(queued_scope.operation);
+
+    storage.set_vault_locked(false);
+    let (next, next_scope, mut next_lookup, next_release) = start_waiter();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), &mut next_lookup)
+            .await
+            .is_err()
+    );
     release_lookup.send(()).unwrap();
-    let stopped = task.await.unwrap().unwrap_err();
+    let stopped = task.await.unwrap().err().unwrap();
     assert_eq!(stopped.reason, StorageFailure::CredentialUnavailable);
     assert_eq!(stopped.usage.sign_ins, 1);
     assert_eq!(stopped.usage.physical_attempts, 0);
     assert_eq!(stopped.usage.wire_bytes, 0);
-    storage.finish_operation(pending.operation);
+    tokio::time::timeout(Duration::from_secs(3), next_lookup)
+        .await
+        .unwrap()
+        .unwrap();
+    next_release.send(()).unwrap();
+    let live = next.await.unwrap().unwrap();
+    assert_eq!(live.usage.sign_ins, 1);
+    assert_eq!(live.negotiated_protection, Some(expected_protection()));
+    storage.finish_operation(next_scope.operation);
 }

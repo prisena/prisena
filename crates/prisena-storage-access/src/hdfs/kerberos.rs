@@ -111,14 +111,14 @@ impl KerberosSession {
         if let Some(expired) = expired {
             expired.client.drain();
         }
-        let _permit = match check_permit {
-            Some(_) => None,
-            None => Some(io.sign_in().await?),
+        let sign_in = match check_permit {
+            Some(permit) => permit.clone(),
+            None => io.sign_in().await?,
         };
         let fresh = tokio::select! {
             biased;
             _ = self.drained.cancelled() => return Err(StorageFailure::CredentialUnavailable),
-            result = self.sign_in(io, operation) => result?,
+            result = self.sign_in(io, operation, &sign_in) => result?,
         };
         let mut cached = lock(&self.cached);
         if self.drained.is_cancelled() {
@@ -133,19 +133,25 @@ impl KerberosSession {
         &self,
         io: &IoContext,
         operation: &mut Operation,
+        sign_in: &SignInPermit,
     ) -> Result<CachedNameNode, StorageFailure> {
         let configuration = Arc::clone(&self.configuration);
         let key = self.key.clone();
         let credentials = Arc::clone(&self.credentials);
         let drained = self.drained.clone();
+        let lookup_permit = sign_in.clone();
         let record = io
             .run_blocking(move |_| {
+                let _lookup_permit = lookup_permit;
                 if drained.is_cancelled() {
                     return Err(StorageFailure::CredentialUnavailable);
                 }
                 credentials.read_keytab(&key, &configuration)
             })
             .await?;
+        if self.drained.is_cancelled() {
+            return Err(StorageFailure::CredentialUnavailable);
+        }
         if record.binding_id != self.key.credential_binding {
             return Err(authentication_failed());
         }
@@ -203,17 +209,13 @@ fn authentication_failed() -> StorageFailure {
 
 fn acquisition_failure(error: AcquisitionFailure) -> StorageFailure {
     match error {
-        AcquisitionFailure::Configuration | AcquisitionFailure::Kdc(KdcFailure::Policy) => {
-            StorageFailure::UnsupportedConfiguration
-        }
+        AcquisitionFailure::Configuration
+        | AcquisitionFailure::Kdc(
+            KdcFailure::Policy | KdcFailure::ServiceUnknown | KdcFailure::Encryption,
+        ) => StorageFailure::UnsupportedConfiguration,
         AcquisitionFailure::CredentialBinding
         | AcquisitionFailure::Keytab(_)
-        | AcquisitionFailure::Kdc(
-            KdcFailure::ClientRejected
-            | KdcFailure::ServiceUnknown
-            | KdcFailure::Encryption
-            | KdcFailure::KdcRejected,
-        ) => authentication_failed(),
+        | AcquisitionFailure::Kdc(KdcFailure::ClientRejected) => authentication_failed(),
         AcquisitionFailure::Operation(reason) => storage_failure(reason),
         AcquisitionFailure::Kdc(KdcFailure::Clock) => StorageFailure::CredentialExpired,
         AcquisitionFailure::Kdc(KdcFailure::Canceled) => StorageFailure::Canceled,
@@ -222,6 +224,8 @@ fn acquisition_failure(error: AcquisitionFailure) -> StorageFailure {
             StorageFailure::Limit(LimitAxis::ProtocolInput)
         }
         AcquisitionFailure::Kdc(KdcFailure::Transport) => StorageFailure::EndpointUnavailable,
-        AcquisitionFailure::Kdc(KdcFailure::Protocol) => StorageFailure::Protocol,
+        AcquisitionFailure::Kdc(KdcFailure::KdcRejected | KdcFailure::Protocol) => {
+            StorageFailure::Protocol
+        }
     }
 }

@@ -1336,7 +1336,9 @@ actual expiry. A later operation refreshes an expired generation beside any
 older operation that still holds its original client. Check uses its existing
 sign-in permit and transfers a successfully checked instance on promotion.
 Draining discards the cached client, closes its idle socket and stops pending
-sign-in. A connected operation keeps its original ticket expiry. Kerberos
+sign-in. A physical Vault lookup holds its sign-in permit through return,
+including after the caller stops waiting. A connected operation keeps its
+original ticket expiry. Kerberos
 file witnesses and ranges are refused at the backend. Native Settings and
 Vault activation and Binding-wide `AuthPaused` are tracked in
 [#1151](https://github.com/prisena/prisena/issues/1151).
