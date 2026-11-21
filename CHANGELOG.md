@@ -12,6 +12,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Show bounded Development Notes and unclassified panic messages in the
+  Worker Log for verified local development callbacks. Keep the original
+  Job outcome, panic payload ownership and Window-scoped export.
+
 - Check new-format scaffolding with an isolated Extension Probe and
   run the first Worker gate in five selections for a clean plugin addition.
 

@@ -51,6 +51,8 @@ pub mod session_admission;
 pub mod session_store;
 pub mod tabular_frame;
 
+pub use prisena_format_worker_runtime::development_note;
+
 /// Existing public leaf types for in-crate Host/Worker probes. No Job/source
 /// authority constructor or default application surface is added.
 #[cfg(feature = "test-support")]

@@ -16,7 +16,7 @@ use std::path::Path;
 const PARQUET_OPEN: &str = "parquet.open.v1";
 
 fn spawn_range_worker() -> HostedPlugin {
-    let hosted = HostedPlugin::spawn("parquet");
+    let hosted = HostedPlugin::spawn_with_detail("parquet", true);
     assert!(
         hosted.connection.operation_declarations().any(|operation| {
             operation.operation_key == PARQUET_OPEN
@@ -78,6 +78,11 @@ fn spawned_worker_loopback_reads_cancels_and_refuses_source_drift() {
         open_comparable(remote_open),
     );
     assert_paired_reads(&hosted, &local, &remote);
+    for session in [&local, &remote] {
+        super::spawned_worker::development_log::assert_local_and_remote_logs_are_withheld(
+            &hosted, session,
+        );
+    }
 
     let held = hosted.submit_query(&remote, "/* prisena-test:hold */ SELECT trip_id FROM data");
     hosted.wait_for(&held, |snapshot| {

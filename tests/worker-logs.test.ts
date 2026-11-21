@@ -50,3 +50,22 @@ test("a log page rejects a replacement epoch, reversed rows and nonadvancing cur
     await expect(readWorkerLog(request, returning(reply))).rejects.toThrow();
   }
 });
+
+test("development notes preserve escaped evidence and require scope and classification", async () => {
+  const note = {
+    kind: "developmentNote" as const,
+    sequence: "10",
+    operation: "parquet.query.v1",
+    jobId: "host-job-7",
+    developerDetail: { message: "first\\nsecond", truncated: false, unclassified: true },
+  };
+  const withNote = { ...page, records: [note] };
+  expect(await readWorkerLog(request, returning(withNote))).toEqual(withNote);
+  for (const invalid of [
+    { ...note, operation: undefined },
+    { ...note, developerDetail: undefined },
+    { ...note, developerDetail: { ...note.developerDetail, unclassified: false } },
+  ]) {
+    await expect(readWorkerLog(request, returning({ ...page, records: [invalid] }))).rejects.toThrow();
+  }
+});

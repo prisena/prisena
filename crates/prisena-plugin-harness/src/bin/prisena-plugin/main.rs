@@ -163,6 +163,17 @@ fn run_with_report(
             Some(&hosted.workbench),
             !hosted.connection.is_live(),
         );
+        if options.developer_detail {
+            report.development_log = report::development_log(
+                &supervisor,
+                report.worker.as_ref().expect("supervised Worker binding"),
+                &hosted.workbench,
+                report
+                    .failure
+                    .as_ref()
+                    .and_then(|failure| failure.worker_log.as_ref()),
+            );
+        }
     }
     // Drop fences the Workbench and drains/reaps the selected Worker before
     // the caller can observe the report or use its exit code.
@@ -262,6 +273,10 @@ fn run_session(
     for action in &options.steps {
         *scope = Scope::default();
         report.steps.push(session.step(action, scope)?);
+    }
+    if options.developer_detail {
+        report.development_log =
+            report::development_log(supervisor, &worker, &hosted.workbench, None);
     }
     *scope = Scope {
         stage: "release",

@@ -57915,7 +57915,7 @@ return errors === 0;
 export const validateWorkerLogWindowV1 = validate1056 as unknown as WireValidator<WorkerLogWindowV1>;
 const schema449 = {"additionalProperties":false,"properties":{"attempt":{"maxLength":20,"pattern":"^(0|[1-9][0-9]{0,19})$","type":"string"},"coverageGap":{"type":"boolean"},"epochReference":{"pattern":"^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._:+-]{0,95}$","type":"string"},"hasMore":{"type":"boolean"},"latestAttempt":{"maxLength":20,"pattern":"^(0|[1-9][0-9]{0,19})$","type":"string"},"lostRecords":{"maxLength":20,"pattern":"^(0|[1-9][0-9]{0,19})$","type":"string"},"nextSequence":{"maxLength":20,"pattern":"^(0|[1-9][0-9]{0,19})$","type":"string"},"previousAttempt":{"maxLength":20,"pattern":"^(0|[1-9][0-9]{0,19})$","type":"string"},"records":{"items":{"$ref":"#/definitions/WorkerLogRowV1"},"maxItems":64,"type":"array"},"transportUnavailable":{"type":"boolean"}},"required":["attempt","coverageGap","hasMore","latestAttempt","lostRecords","nextSequence","records","transportUnavailable"],"type":"object"};
 const schema450 = {"additionalProperties":false,"properties":{"code":{"maxLength":96,"type":"string"},"developerDetail":{"$ref":"#/definitions/DeveloperDetailV1"},"hostKillRequested":{"type":"boolean"},"jobId":{"pattern":"^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$","type":"string"},"kind":{"$ref":"#/definitions/WorkerLogKindV1"},"operation":{"maxLength":128,"type":"string"},"origin":{"maxLength":160,"pattern":"^(crates/|plugins/formats/)([A-Za-z0-9][A-Za-z0-9._+-]*/)*[A-Za-z0-9][A-Za-z0-9._+-]*\\.rs:[1-9][0-9]*:[1-9][0-9]*$","type":"string"},"sequence":{"maxLength":20,"pattern":"^(0|[1-9][0-9]{0,19})$","type":"string"},"subject":{"maxLength":96,"type":"string"}},"required":["kind","sequence"],"type":"object"};
-const schema451 = {"enum":["confined","started","startFailed","connectionLost","exited","failure","panic"],"type":"string"};
+const schema451 = {"enum":["confined","started","startFailed","connectionLost","exited","failure","panic","developmentNote"],"type":"string"};
 
 function validate1059(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -57924,7 +57924,7 @@ if(typeof data !== "string"){
 validate1059.errors = [wireIssue(instancePath,"type",{type: "string"})];
 return false;
 }
-if(!(((((((data === "confined") || (data === "started")) || (data === "startFailed")) || (data === "connectionLost")) || (data === "exited")) || (data === "failure")) || (data === "panic"))){
+if(!((((((((data === "confined") || (data === "started")) || (data === "startFailed")) || (data === "connectionLost")) || (data === "exited")) || (data === "failure")) || (data === "panic")) || (data === "developmentNote"))){
 validate1059.errors = [wireIssue(instancePath,"enum",{allowedValues: schema451.enum})];
 return false;
 }
