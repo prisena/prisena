@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Classify DuckDB's paid Query refusal paths and retain fixed Developer Detail
+  for catalog admission and drain failures.
+
 - Preserve eligible local Parquet Open, Query and Generate causes and
   classify the existing projection and read-limit refusals.
 
