@@ -16,8 +16,8 @@ use std::time::Instant;
 #[cfg(feature = "generate")]
 use prisena_format_plugin_contract::InspectionTargetShapeV1;
 use prisena_format_worker_runtime::{
-    AdapterFailure, AdapterJob, AdapterResult, AdapterSourceAuthority, JobExecutionContext,
-    RetainedProjectionRequest,
+    AdapterFailure, AdapterJob, AdapterResult, AdapterSourceAuthority, DeveloperDetailStorage,
+    JobExecutionContext, RetainedProjectionRequest,
 };
 #[cfg(feature = "generate")]
 use prisena_format_worker_runtime::{
@@ -46,11 +46,12 @@ use prisena_plugin_sdk::document_support::{
     decode_bytes_request, decode_rows_request, encode_bytes_window, encode_open_document,
     encode_outline_children, page_result,
 };
+use prisena_plugin_sdk::failure::ResultFailureExt;
 use prisena_plugin_sdk::operation_scope::{OpenScope, bind_session_source};
 use prisena_plugin_sdk::plugin_support::{current_thread_runtime, decode, encode, query_revision};
 use prisena_plugin_sdk::session_admission::SessionAdmission;
 use prisena_plugin_sdk::session_store::SessionStore;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use crate::declaration::ParquetFunctions;
 use crate::document::{
@@ -65,7 +66,8 @@ use crate::source::{
 #[cfg(feature = "generate")]
 use crate::support::{PARQUET_FILE, WorkerGenerationObserver, generation_failure};
 use crate::support::{
-    PreviewLabels, WorkerCaptureControl, encode_preview_rows, resolve_open_budget,
+    PreviewLabels, WorkerCaptureControl, encode_preview_rows, failure_with_local_detail,
+    resolve_open_budget,
 };
 
 #[cfg(feature = "remote-sources")]
@@ -292,7 +294,11 @@ impl ParquetFunctions for ParquetAdapter {
             page.offset,
             session.window(page.limit),
         )
-        .map_err(|_| AdapterFailure::new("invalidProjection", "parquet"))?;
+        .map_err(|_| {
+            AdapterFailure::new("invalidProjection", "parquet").with_static_developer_detail(
+                "The requested Row Group is outside the retained Parquet structure",
+            )
+        })?;
         if page.outline {
             let (nodes, more) = column_chunk_outline(&window);
             encode_outline_children(nodes, more).map(AdapterResult::payload)
@@ -323,7 +329,12 @@ impl ParquetFunctions for ParquetAdapter {
                     page.offset,
                     session.window(page.limit),
                 )
-                .map_err(|_| AdapterFailure::new("invalidProjection", "parquet"))?;
+                .map_err(|_| {
+                    AdapterFailure::new("invalidProjection", "parquet")
+                        .with_static_developer_detail(
+                            "The requested Column Chunk has no retained Page inventory",
+                        )
+                })?;
                 if outline {
                     let (nodes, more) = page_outline(&chunk, &window);
                     encode_outline_children(nodes, more).map(AdapterResult::payload)
@@ -343,7 +354,12 @@ impl ParquetFunctions for ParquetAdapter {
     ) -> Result<AdapterResult, AdapterFailure> {
         let session = self.sessions.get(&request.session_id, "session")?;
         let quick_look = decode::<QuickLookRequest>(&request.private_request, "quickLook")?;
-        encode_leaf(quick_look_account(&session.subject, &quick_look)).map(AdapterResult::payload)
+        let account = quick_look_account(&session.subject, &quick_look).map_err(|_| {
+            AdapterFailure::new("invalidProjection", "parquet").with_static_developer_detail(
+                "Quick Look could not be produced from the retained Parquet structure",
+            )
+        })?;
+        encode(&account).map(AdapterResult::payload)
     }
 }
 
@@ -499,14 +515,25 @@ impl ParquetAdapter {
             open.measure(WorkerTimingStage::OpenDocument, Instant::now(), || {
                 overview.session_id = open.session_id().to_owned();
                 let overview_bytes = serde_json::to_vec(&overview)
-                    .map_err(|_| AdapterFailure::new("privateResult", "overview"))?
+                    .map_failure_with_cause(
+                        "privateResult",
+                        "overview",
+                        &context,
+                        DeveloperDetailStorage::Owned,
+                    )?
                     .len() as u64;
                 let retained_bytes = subject
                     .retained_bytes()
                     .checked_add(overview_bytes)
                     .ok_or_else(|| AdapterFailure::new("retainedAccountOverflow", "session"))?;
-                let arrow_schema = parquet_arrow_schema(&subject)
-                    .map_err(|_| AdapterFailure::new("parquetCaptureFailed", "arrow-schema"))?;
+                let arrow_schema = parquet_arrow_schema(&subject).map_err(|reason| {
+                    failure_with_local_detail(
+                        "parquetCaptureFailed",
+                        "arrow-schema",
+                        &context,
+                        &reason,
+                    )
+                })?;
                 let private_result = encode_open_document(
                     document_overview(&overview, &arrow_schema, &metadata_tables(&subject)),
                     open_document(
@@ -681,8 +708,12 @@ impl ParquetAdapter {
         spec: GenerationSpec,
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure> {
-        spec.validate_parquet()
-            .map_err(|_| AdapterFailure::new("invalidGenerationRequest", "generation"))?;
+        spec.validate_parquet().map_failure_with_cause(
+            "invalidGenerationRequest",
+            "generation",
+            &context,
+            DeveloperDetailStorage::Owned,
+        )?;
         let plan = GenerationPlan {
             outputs: spec
                 .tables
@@ -823,11 +854,17 @@ impl prisena_format_worker_runtime::GenerationExecutor for ParquetGenerationExec
                 file: Arc::new(staging.open_file(&declared.relative_open_path)?),
                 path: target.open_relative_path.clone(),
             };
-            let (subject, overview) =
-                prisena_parquet::inspect_opened_parquet_file(readback, 0, &open_policy)
-                    .map_err(|_| AdapterFailure::new("generatedReadbackFailed", "generation"))?;
-            ensure_unchanged(&subject)
-                .map_err(|_| AdapterFailure::new("generatedReadbackFailed", "generation"))?;
+            let (subject, overview) = prisena_parquet::inspect_opened_parquet_file(
+                readback,
+                0,
+                &open_policy,
+            )
+            .map_err(|reason| {
+                failure_with_local_detail("generatedReadbackFailed", "generation", context, &reason)
+            })?;
+            ensure_unchanged(&subject).map_err(|reason| {
+                failure_with_local_detail("generatedReadbackFailed", "generation", context, &reason)
+            })?;
             if overview.row_count != target.row_count {
                 return Err(AdapterFailure::new(
                     "generatedReadbackMismatch",
@@ -1186,10 +1223,6 @@ fn column_chunk(
         .ok()
         .and_then(|page| page.items.into_iter().find(|chunk| chunk.ordinal == column))
         .ok_or_else(|| AdapterFailure::new("invalidProjection", "column-chunk"))
-}
-
-fn encode_leaf<T: Serialize>(value: Result<T, String>) -> Result<Vec<u8>, AdapterFailure> {
-    encode(&value.map_err(|_| AdapterFailure::new("invalidProjection", "parquet"))?)
 }
 
 #[cfg(test)]
