@@ -354,10 +354,27 @@ impl ParquetFunctions for ParquetAdapter {
     ) -> Result<AdapterResult, AdapterFailure> {
         let session = self.sessions.get(&request.session_id, "session")?;
         let quick_look = decode::<QuickLookRequest>(&request.private_request, "quickLook")?;
-        let account = quick_look_account(&session.subject, &quick_look).map_err(|_| {
-            AdapterFailure::new("invalidProjection", "parquet").with_static_developer_detail(
-                "Quick Look could not be produced from the retained Parquet structure",
-            )
+        let account = quick_look_account(&session.subject, &quick_look).map_err(|reason| {
+            let failure = AdapterFailure::new("invalidProjection", "parquet");
+            let detail = match reason.as_str() {
+                reason if reason.starts_with("Row group ") => {
+                    "The requested Quick Look Row Group is outside the retained Parquet structure"
+                }
+                reason if reason.starts_with("Column chunk ") => {
+                    "The requested Quick Look Column Chunk is outside the retained Parquet structure"
+                }
+                reason if reason.starts_with("A Quick Look row filter may be at most ") => {
+                    "The Quick Look row filter exceeds its UTF-8 byte limit"
+                }
+                "A Quick Look row filter that is empty is not a subject; ask for the whole target instead" => {
+                    "An empty Quick Look row filter is invalid. Request the whole target."
+                }
+                "A Quick Look Account crossed more cells than this projection can count" => {
+                    "The Quick Look contains more cells than one projection can count"
+                }
+                _ => return failure,
+            };
+            failure.with_static_developer_detail(detail)
         })?;
         encode(&account).map(AdapterResult::payload)
     }
