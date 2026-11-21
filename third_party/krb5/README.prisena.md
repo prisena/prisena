@@ -17,6 +17,13 @@ and encrypted AS reply remain restricted to keys actually present in the
 admitted new keytab version. A service ticket's expiry is bounded by the TGS
 request and the TGT's expiry. [MIT enctype selection](https://web.mit.edu/kerberos/krb5-latest/doc/admin/enctypes.html#enctypes-in-requests) · [RFC 4120 §3.3.3](https://www.rfc-editor.org/rfc/rfc4120.html#section-3.3.3)
 
+An opaque stock ticket owner can start GSSAPI for its exact, still-valid
+client and NameNode service. The initial token's bound uses the service
+session key's actual enctype. The AP-REP must use that key's type and echo
+the authenticator's time. An acceptor subkey uses one of the four admitted
+AES types and its exact width. A refused reply leaves the context terminal.
+[RFC 4121 context establishment](https://www.rfc-editor.org/rfc/rfc4121.html#section-4.1)
+
 The published version, archive, original manifests, licenses and cryptographic
 implementations retain their identities. `source-inventory.json` and
 `checked-client.patch` cover this maintained source. The restored v8 tree and

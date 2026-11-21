@@ -7,6 +7,7 @@ use super::{CheckedError, MAX_CONTROL_BYTES, MAX_SERVICE_TICKET_BYTES, principal
 #[cfg(feature = "prisena-host-acquisition")]
 use crate::client::Credentials;
 use crate::client::Principal;
+use crate::profile::Enctype;
 
 type Result<T> = core::result::Result<T, CheckedError>;
 fn sum(values: &[usize]) -> Result<usize> {
@@ -48,13 +49,19 @@ fn principal(value: &Principal) -> Result<usize> {
         field(tlv(component_bytes)?)?,
     ])?)
 }
-fn encryption_key() -> Result<usize> {
-    tlv(sum(&[field(integer(20)?)?, field(tlv(32)?)?])?)
+fn encryption_key(profile: Enctype) -> Result<usize> {
+    tlv(sum(&[
+        field(integer(profile.as_i32() as u64)?)?,
+        field(tlv(profile.ke_len())?)?,
+    ])?)
 }
-fn encrypted_data(cipher_bytes: usize) -> Result<usize> {
-    tlv(sum(&[field(integer(20)?)?, field(tlv(cipher_bytes)?)?])?)
+fn encrypted_data(profile: Enctype, cipher_bytes: usize) -> Result<usize> {
+    tlv(sum(&[
+        field(integer(profile.as_i32() as u64)?)?,
+        field(tlv(cipher_bytes)?)?,
+    ])?)
 }
-fn authenticator(client: &Principal, gss: bool) -> Result<usize> {
+fn authenticator(client: &Principal, gss: bool, profile: Enctype) -> Result<usize> {
     let checksum = tlv(sum(&[
         field(integer(if gss { 0x8003 } else { 20 })?)?,
         field(tlv(24)?)?,
@@ -70,23 +77,23 @@ fn authenticator(client: &Principal, gss: bool) -> Result<usize> {
     if gss {
         bytes = sum(&[
             bytes,
-            field(encryption_key()?)?,
+            field(encryption_key(profile)?)?,
             field(integer(0x3fff_ffff)?)?,
         ])?;
     }
     application_sequence(&[bytes])
 }
-fn ap_req(ticket_bytes: usize, authenticator_plain: usize) -> Result<usize> {
+fn ap_req(ticket_bytes: usize, authenticator_plain: usize, profile: Enctype) -> Result<usize> {
     if ticket_bytes == 0 || ticket_bytes > MAX_SERVICE_TICKET_BYTES {
         return Err(CheckedError::Bounds);
     }
-    let ciphertext = sum(&[authenticator_plain, 16, 24])?;
+    let ciphertext = sum(&[authenticator_plain, profile.overhead()])?;
     application_sequence(&[
         field(integer(5)?)?,
         field(integer(14)?)?,
         field(tlv(5)?)?,
         field(ticket_bytes)?,
-        field(encrypted_data(ciphertext)?)?,
+        field(encrypted_data(profile, ciphertext)?)?,
     ])
 }
 fn fit(bytes: usize) -> Result<usize> {
@@ -96,11 +103,15 @@ fn fit(bytes: usize) -> Result<usize> {
     Ok(bytes)
 }
 /// Bound the complete GSS initial token before entropy, key derivation or encode.
-pub(crate) fn gss_initial(client: &Principal, ticket_bytes: usize) -> Result<usize> {
+pub(crate) fn gss_initial(
+    client: &Principal,
+    ticket_bytes: usize,
+    profile: Enctype,
+) -> Result<usize> {
     fit(tlv(sum(&[
         11,
         2,
-        ap_req(ticket_bytes, authenticator(client, true)?)?,
+        ap_req(ticket_bytes, authenticator(client, true, profile)?, profile)?,
     ])?)?)
 }
 
@@ -159,6 +170,7 @@ pub(crate) fn tgs_request(tgt: &Credentials, server: &Principal) -> Result<usize
     {
         return Err(CheckedError::Algorithm);
     }
-    let ap = ap_req(tgt.ticket.len(), authenticator(&tgt.client, false)?)?;
+    let profile = Enctype::Aes256CtsHmacSha384192;
+    let ap = ap_req(tgt.ticket.len(), authenticator(&tgt.client, false, profile)?, profile)?;
     kdc_request(request_body(None, server)?, pa_entry(1, ap)?)
 }

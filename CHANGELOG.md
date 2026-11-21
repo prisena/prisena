@@ -39,6 +39,9 @@ interfaces are still experimental.
 - Preserve fixed SDK explanations for held-source I/O, result encoding,
   local runtime setup and funded Rows admission.
 
+- Start checked NameNode GSS contexts from Host-owned tickets for all four AES
+  enctypes, with bounded initial tokens and terminal AP-REP validation.
+
 - Bind HDFS keytab login to the original Credential Binding and use bounded
   TCP exchanges to try the configured KDCs in order.
 

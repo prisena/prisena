@@ -328,12 +328,27 @@ async fn isolated_mit_kdc_issues_tickets_for_each_aes_profile() {
         assert_eq!(acquired.tickets().service_session_enctype(), enctype);
         let now = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
-            .unwrap()
-            .as_secs() as i64;
-        assert!(acquired.tickets().expires_at() > now);
+            .unwrap();
+        let now = CheckedTime::new(now.as_secs() as i64, now.subsec_micros()).unwrap();
+        assert!(acquired.tickets().expires_at() > now.seconds());
         assert_eq!(sign_in.usage().logical_requests, rounds);
         assert_eq!(sign_in.usage().physical_attempts, 4 + rounds);
         assert_eq!(sign_in.usage().source_bytes, 0);
+        let client = Principal::new(1, [name.as_str()], REALM);
+        let service_principal = Principal::new(
+            2,
+            [format!("nn{enctype}"), "node.prisena.test".into()],
+            REALM,
+        );
+        let acceptor = krb5::Keytab::load(directory.join(format!("nn{enctype}.keytab"))).unwrap();
+        assert_stock_gss(
+            acquired.tickets(),
+            &client,
+            &service_principal,
+            &acceptor,
+            now,
+            enctype,
+        );
 
         let inventory = keytab::parse_keytab_v2(&raw).unwrap();
         let selected_key = inventory.entry(selected.selected_ordinal).unwrap();
@@ -378,4 +393,59 @@ async fn isolated_mit_kdc_issues_tickets_for_each_aes_profile() {
         assert_eq!(unknown_service.usage().physical_attempts, 4 + rounds);
     }
     unavailable.shutdown().await;
+}
+
+fn assert_stock_gss(
+    tickets: &stock::Tickets,
+    client: &Principal,
+    service: &Principal,
+    keytab: &krb5::Keytab,
+    now: CheckedTime,
+    enctype: i32,
+) {
+    let (mut initiator, request) = tickets.start_name_node_gss(client, service, now).unwrap();
+    let (acceptor, reply) = krb5::KerberosContext::accept_token(keytab, &request).unwrap();
+    assert_eq!(acceptor.client_principal, client.to_string());
+    assert_eq!(acceptor.service_principal, service.to_string());
+    initiator.step(&reply).unwrap();
+    assert!(initiator.is_established());
+    let initiator_tokens = initiator.per_message_tokens().unwrap();
+    let acceptor_tokens = acceptor.per_message_tokens().unwrap();
+    let profile = initiator_tokens.crypto().enctype();
+    assert_eq!(profile.as_i32(), enctype);
+    let integrity = initiator_tokens
+        .emit_wrap_unsealed(initiator.send_seq(), b"test", 0)
+        .unwrap();
+    assert_eq!(
+        acceptor_tokens
+            .verify_wrap_unsealed(&integrity)
+            .unwrap()
+            .message,
+        b"test"
+    );
+    let privacy = acceptor_tokens
+        .emit_wrap(initiator.recv_seq().unwrap(), b"test")
+        .unwrap();
+    assert_eq!(initiator_tokens.unwrap(&privacy).unwrap().message, b"test");
+    assert_eq!(integrity.len(), 16 + 4 + profile.checksum_len());
+    assert_eq!(privacy.len(), 32 + 4 + profile.overhead());
+
+    let expired = CheckedTime::new(tickets.expires_at(), 0).unwrap();
+    assert_eq!(
+        tickets.start_name_node_gss(client, service, expired).err(),
+        Some(Failure::Clock)
+    );
+    let foreign = Principal::new(2, ["nn", "unrelated.prisena.test"], &service.realm);
+    assert_eq!(
+        tickets.start_name_node_gss(client, &foreign, now).err(),
+        Some(Failure::Protocol)
+    );
+
+    let (mut terminal, request) = tickets.start_name_node_gss(client, service, now).unwrap();
+    let (_, reply) = krb5::KerberosContext::accept_token(keytab, &request).unwrap();
+    let mut trailing = reply.clone();
+    trailing.push(0);
+    assert!(terminal.step(&trailing).is_err());
+    assert!(terminal.step(&reply).is_err());
+    assert!(!terminal.is_established());
 }

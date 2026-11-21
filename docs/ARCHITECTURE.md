@@ -1706,6 +1706,10 @@ then uses the operation's deadline and request, attempt and wire-byte limits
 for TCP exchanges to the configured KDCs in order. A complete reply fixes the
 numeric peer for the rest of that login. A partial reply failure ends the login
 under ADR-0245 D-H7. The provider checks the complete reply before publication.
+The Host ticket owner can start a bounded GSS context for the exact client and
+NameNode service, using the actual AES service-session key. The NameNode's
+SASL negotiation and RPC protection are tracked in
+[#1149](https://github.com/prisena/prisena/issues/1149).
 Native keytab input and Storage Session
 activation follow in [#1150](https://github.com/prisena/prisena/issues/1150) and
 [#1151](https://github.com/prisena/prisena/issues/1151).

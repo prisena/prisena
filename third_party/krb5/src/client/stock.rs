@@ -18,7 +18,7 @@ use super::{
 
 pub use crate::checked::CheckedTime;
 
-const ENCTYPES: [i32; 4] = [20, 19, 18, 17];
+pub(crate) const ENCTYPES: [i32; 4] = [20, 19, 18, 17];
 
 /// The largest complete KDC body on this route, excluding the TCP prefix.
 pub const MAX_MESSAGE_BYTES: usize = kdc_wire::MAX_MESSAGE;
@@ -110,6 +110,22 @@ impl Tickets {
     /// The actual NameNode session key's type.
     pub fn service_session_enctype(&self) -> i32 {
         self.service.0.session_key.enctype()
+    }
+
+    /// Build an initial GSSAPI token for the exact NameNode service and client.
+    /// Both tickets must remain live at the caller's wall clock. The context
+    /// can verify the acceptor reply and derive the message keys.
+    pub fn start_name_node_gss(
+        &self,
+        client: &Principal,
+        service: &Principal,
+        now: CheckedTime,
+    ) -> Result<(crate::InitiatorContext, Vec<u8>), Failure> {
+        if now.seconds() >= self.expires_at() {
+            return Err(Failure::Clock);
+        }
+        admit(&self.service.0, client, service, now)?;
+        crate::InitiatorContext::new_stock(&self.service.0, now).map_err(|_| Failure::Protocol)
     }
 }
 

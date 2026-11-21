@@ -415,10 +415,6 @@ pub(crate) fn text(bytes: &[u8]) -> Result<&str> {
     text_shape(text)?;
     Ok(text)
 }
-fn encrypted_data(bytes: &[u8]) -> Result<()> {
-    encrypted_data_for(bytes, &[ENCTYPE]).map(|_| ())
-}
-
 pub(crate) fn encrypted_data_for(bytes: &[u8], allowed: &[i32]) -> Result<i32> {
     let fields = fields::<3>(unwrap(bytes, 0x30)?)?;
     let enctype = i32::try_from(integer(required(&fields, 0)?)?)
@@ -475,8 +471,8 @@ pub(crate) fn preflight_ticket_for(
     encrypted_data_for(required(&fields, 3)?, allowed)
 }
 
-pub(crate) fn preflight_ap_rep(token: &[u8]) -> crate::client::Result<()> {
-    fn check(token: &[u8]) -> Result<()> {
+pub(crate) fn preflight_ap_rep(token: &[u8], session_enctype: i32) -> crate::client::Result<()> {
+    fn check(token: &[u8], session_enctype: i32) -> Result<()> {
         if token.is_empty() || token.len() > MAX_CONTROL_BYTES {
             return Err(CheckedError::Bounds);
         }
@@ -489,12 +485,12 @@ pub(crate) fn preflight_ap_rep(token: &[u8]) -> crate::client::Result<()> {
         if integer(required(&fields, 0)?)? != 5 || integer(required(&fields, 1)?)? != 15 {
             return Err(CheckedError::Encoding);
         }
-        encrypted_data(required(&fields, 2)?)
+        encrypted_data_for(required(&fields, 2)?, &[session_enctype]).map(|_| ())
     }
-    check(token).map_err(Into::into)
+    check(token, session_enctype).map_err(Into::into)
 }
-pub(crate) fn preflight_ap_rep_plain(plain: &[u8]) -> crate::client::Result<()> {
-    fn check(plain: &[u8]) -> Result<()> {
+pub(crate) fn preflight_ap_rep_plain(plain: &[u8], enctypes: &[i32]) -> crate::client::Result<()> {
+    fn check(plain: &[u8], enctypes: &[i32]) -> Result<()> {
         if plain.is_empty() || plain.len() > MAX_CONTROL_BYTES {
             return Err(CheckedError::Bounds);
         }
@@ -508,8 +504,12 @@ pub(crate) fn preflight_ap_rep_plain(plain: &[u8]) -> crate::client::Result<()> 
         }
         if let Some(key) = fields[2] {
             let key = self::fields::<2>(unwrap(key, 0x30)?)?;
-            if integer(required(&key, 0)?)? != 20
-                || unwrap(required(&key, 1)?, 4)?.len() != KEY_BYTES
+            let enctype = i32::try_from(integer(required(&key, 0)?)?)
+                .map_err(|_| CheckedError::Algorithm)?;
+            let profile = crate::profile::Enctype::from_i32(enctype)
+                .map_err(|_| CheckedError::Algorithm)?;
+            if !enctypes.contains(&enctype)
+                || unwrap(required(&key, 1)?, 4)?.len() != profile.ke_len()
             {
                 return Err(CheckedError::Algorithm);
             }
@@ -517,5 +517,5 @@ pub(crate) fn preflight_ap_rep_plain(plain: &[u8]) -> crate::client::Result<()> 
         u32::try_from(integer(required(&fields, 3)?)?).map_err(|_| CheckedError::Bounds)?;
         Ok(())
     }
-    check(plain).map_err(Into::into)
+    check(plain, enctypes).map_err(Into::into)
 }

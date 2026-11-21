@@ -314,7 +314,7 @@
 +}
 --- /dev/null
 +++ b/README.prisena.md
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,107 @@
 +# Inventoried Kerberos provider
 +
 +## Stock HDFS acquisition
@@ -333,6 +333,13 @@
 +and encrypted AS reply remain restricted to keys actually present in the
 +admitted new keytab version. A service ticket's expiry is bounded by the TGS
 +request and the TGT's expiry. [MIT enctype selection](https://web.mit.edu/kerberos/krb5-latest/doc/admin/enctypes.html#enctypes-in-requests) · [RFC 4120 §3.3.3](https://www.rfc-editor.org/rfc/rfc4120.html#section-3.3.3)
++
++An opaque stock ticket owner can start GSSAPI for its exact, still-valid
++client and NameNode service. The initial token's bound uses the service
++session key's actual enctype. The AP-REP must use that key's type and echo
++the authenticator's time. An acceptor subkey uses one of the four admitted
++AES types and its exact width. A refused reply leaves the context terminal.
++[RFC 4121 context establishment](https://www.rfc-editor.org/rfc/rfc4121.html#section-4.1)
 +
 +The published version, archive, original manifests, licenses and cryptographic
 +implementations retain their identities. `source-inventory.json` and
@@ -39681,10 +39688,6 @@
 +    text_shape(text)?;
 +    Ok(text)
 +}
-+fn encrypted_data(bytes: &[u8]) -> Result<()> {
-+    encrypted_data_for(bytes, &[ENCTYPE]).map(|_| ())
-+}
-+
 +pub(crate) fn encrypted_data_for(bytes: &[u8], allowed: &[i32]) -> Result<i32> {
 +    let fields = fields::<3>(unwrap(bytes, 0x30)?)?;
 +    let enctype = i32::try_from(integer(required(&fields, 0)?)?)
@@ -39741,8 +39744,8 @@
 +    encrypted_data_for(required(&fields, 3)?, allowed)
 +}
 +
-+pub(crate) fn preflight_ap_rep(token: &[u8]) -> crate::client::Result<()> {
-+    fn check(token: &[u8]) -> Result<()> {
++pub(crate) fn preflight_ap_rep(token: &[u8], session_enctype: i32) -> crate::client::Result<()> {
++    fn check(token: &[u8], session_enctype: i32) -> Result<()> {
 +        if token.is_empty() || token.len() > MAX_CONTROL_BYTES {
 +            return Err(CheckedError::Bounds);
 +        }
@@ -39755,12 +39758,12 @@
 +        if integer(required(&fields, 0)?)? != 5 || integer(required(&fields, 1)?)? != 15 {
 +            return Err(CheckedError::Encoding);
 +        }
-+        encrypted_data(required(&fields, 2)?)
++        encrypted_data_for(required(&fields, 2)?, &[session_enctype]).map(|_| ())
 +    }
-+    check(token).map_err(Into::into)
++    check(token, session_enctype).map_err(Into::into)
 +}
-+pub(crate) fn preflight_ap_rep_plain(plain: &[u8]) -> crate::client::Result<()> {
-+    fn check(plain: &[u8]) -> Result<()> {
++pub(crate) fn preflight_ap_rep_plain(plain: &[u8], enctypes: &[i32]) -> crate::client::Result<()> {
++    fn check(plain: &[u8], enctypes: &[i32]) -> Result<()> {
 +        if plain.is_empty() || plain.len() > MAX_CONTROL_BYTES {
 +            return Err(CheckedError::Bounds);
 +        }
@@ -39774,8 +39777,12 @@
 +        }
 +        if let Some(key) = fields[2] {
 +            let key = self::fields::<2>(unwrap(key, 0x30)?)?;
-+            if integer(required(&key, 0)?)? != 20
-+                || unwrap(required(&key, 1)?, 4)?.len() != KEY_BYTES
++            let enctype = i32::try_from(integer(required(&key, 0)?)?)
++                .map_err(|_| CheckedError::Algorithm)?;
++            let profile = crate::profile::Enctype::from_i32(enctype)
++                .map_err(|_| CheckedError::Algorithm)?;
++            if !enctypes.contains(&enctype)
++                || unwrap(required(&key, 1)?, 4)?.len() != profile.ke_len()
 +            {
 +                return Err(CheckedError::Algorithm);
 +            }
@@ -39783,11 +39790,11 @@
 +        u32::try_from(integer(required(&fields, 3)?)?).map_err(|_| CheckedError::Bounds)?;
 +        Ok(())
 +    }
-+    check(plain).map_err(Into::into)
++    check(plain, enctypes).map_err(Into::into)
 +}
 --- /dev/null
 +++ b/src/checked/encoded_size.rs
-@@ -0,0 +1,164 @@
+@@ -0,0 +1,176 @@
 +//! Checked, allocation-free encoded-size bounds for the selected finite path.
 +//! These are frame combination bounds, not smaller service Ticket field limits
 +//! or a whole-allocator charge. Dynamic nonce/sequence/microsecond INTEGERs use
@@ -39797,6 +39804,7 @@
 +#[cfg(feature = "prisena-host-acquisition")]
 +use crate::client::Credentials;
 +use crate::client::Principal;
++use crate::profile::Enctype;
 +
 +type Result<T> = core::result::Result<T, CheckedError>;
 +fn sum(values: &[usize]) -> Result<usize> {
@@ -39838,13 +39846,19 @@
 +        field(tlv(component_bytes)?)?,
 +    ])?)
 +}
-+fn encryption_key() -> Result<usize> {
-+    tlv(sum(&[field(integer(20)?)?, field(tlv(32)?)?])?)
++fn encryption_key(profile: Enctype) -> Result<usize> {
++    tlv(sum(&[
++        field(integer(profile.as_i32() as u64)?)?,
++        field(tlv(profile.ke_len())?)?,
++    ])?)
 +}
-+fn encrypted_data(cipher_bytes: usize) -> Result<usize> {
-+    tlv(sum(&[field(integer(20)?)?, field(tlv(cipher_bytes)?)?])?)
++fn encrypted_data(profile: Enctype, cipher_bytes: usize) -> Result<usize> {
++    tlv(sum(&[
++        field(integer(profile.as_i32() as u64)?)?,
++        field(tlv(cipher_bytes)?)?,
++    ])?)
 +}
-+fn authenticator(client: &Principal, gss: bool) -> Result<usize> {
++fn authenticator(client: &Principal, gss: bool, profile: Enctype) -> Result<usize> {
 +    let checksum = tlv(sum(&[
 +        field(integer(if gss { 0x8003 } else { 20 })?)?,
 +        field(tlv(24)?)?,
@@ -39860,23 +39874,23 @@
 +    if gss {
 +        bytes = sum(&[
 +            bytes,
-+            field(encryption_key()?)?,
++            field(encryption_key(profile)?)?,
 +            field(integer(0x3fff_ffff)?)?,
 +        ])?;
 +    }
 +    application_sequence(&[bytes])
 +}
-+fn ap_req(ticket_bytes: usize, authenticator_plain: usize) -> Result<usize> {
++fn ap_req(ticket_bytes: usize, authenticator_plain: usize, profile: Enctype) -> Result<usize> {
 +    if ticket_bytes == 0 || ticket_bytes > MAX_SERVICE_TICKET_BYTES {
 +        return Err(CheckedError::Bounds);
 +    }
-+    let ciphertext = sum(&[authenticator_plain, 16, 24])?;
++    let ciphertext = sum(&[authenticator_plain, profile.overhead()])?;
 +    application_sequence(&[
 +        field(integer(5)?)?,
 +        field(integer(14)?)?,
 +        field(tlv(5)?)?,
 +        field(ticket_bytes)?,
-+        field(encrypted_data(ciphertext)?)?,
++        field(encrypted_data(profile, ciphertext)?)?,
 +    ])
 +}
 +fn fit(bytes: usize) -> Result<usize> {
@@ -39886,11 +39900,15 @@
 +    Ok(bytes)
 +}
 +/// Bound the complete GSS initial token before entropy, key derivation or encode.
-+pub(crate) fn gss_initial(client: &Principal, ticket_bytes: usize) -> Result<usize> {
++pub(crate) fn gss_initial(
++    client: &Principal,
++    ticket_bytes: usize,
++    profile: Enctype,
++) -> Result<usize> {
 +    fit(tlv(sum(&[
 +        11,
 +        2,
-+        ap_req(ticket_bytes, authenticator(client, true)?)?,
++        ap_req(ticket_bytes, authenticator(client, true, profile)?, profile)?,
 +    ])?)?)
 +}
 +
@@ -39949,7 +39967,8 @@
 +    {
 +        return Err(CheckedError::Algorithm);
 +    }
-+    let ap = ap_req(tgt.ticket.len(), authenticator(&tgt.client, false)?)?;
++    let profile = Enctype::Aes256CtsHmacSha384192;
++    let ap = ap_req(tgt.ticket.len(), authenticator(&tgt.client, false, profile)?, profile)?;
 +    kdc_request(request_body(None, server)?, pa_entry(1, ap)?)
 +}
 --- a/src/client.rs
@@ -41697,7 +41716,7 @@
 +}
 --- /dev/null
 +++ b/src/client/stock.rs
-@@ -0,0 +1,374 @@
+@@ -0,0 +1,390 @@
 +//! Checked, caller-transported Kerberos acquisition for stock HDFS.
 +
 +use std::future::Future;
@@ -41718,7 +41737,7 @@
 +
 +pub use crate::checked::CheckedTime;
 +
-+const ENCTYPES: [i32; 4] = [20, 19, 18, 17];
++pub(crate) const ENCTYPES: [i32; 4] = [20, 19, 18, 17];
 +
 +/// The largest complete KDC body on this route, excluding the TCP prefix.
 +pub const MAX_MESSAGE_BYTES: usize = kdc_wire::MAX_MESSAGE;
@@ -41810,6 +41829,22 @@
 +    /// The actual NameNode session key's type.
 +    pub fn service_session_enctype(&self) -> i32 {
 +        self.service.0.session_key.enctype()
++    }
++
++    /// Build an initial GSSAPI token for the exact NameNode service and client.
++    /// Both tickets must remain live at the caller's wall clock. The context
++    /// can verify the acceptor reply and derive the message keys.
++    pub fn start_name_node_gss(
++        &self,
++        client: &Principal,
++        service: &Principal,
++        now: CheckedTime,
++    ) -> Result<(crate::InitiatorContext, Vec<u8>), Failure> {
++        if now.seconds() >= self.expires_at() {
++            return Err(Failure::Clock);
++        }
++        admit(&self.service.0, client, service, now)?;
++        crate::InitiatorContext::new_stock(&self.service.0, now).map_err(|_| Failure::Protocol)
 +    }
 +}
 +
@@ -42099,14 +42134,40 @@
  
  /// RFC 2743 / RFC 4121 §4.1.1.1 context flags.
  pub const GSS_C_DELEG_FLAG: u32 = 1;
-@@ -102,9 +103,39 @@
+@@ -102,9 +103,86 @@
      acceptor_seq: Option<u32>,
      flags: u32,
      established: bool,
-+    strict20: bool,
++    admission: ContextAdmission,
 +    failed: bool,
  }
  
++#[derive(Clone, Copy, Debug)]
++enum ContextAdmission {
++    General,
++    #[cfg(feature = "prisena-checked")]
++    Legacy20,
++    #[cfg(feature = "prisena-stock-hdfs")]
++    StockAes,
++}
++
++impl ContextAdmission {
++    fn enctypes(self) -> Option<&'static [i32]> {
++        match self {
++            Self::General => None,
++            #[cfg(feature = "prisena-checked")]
++            Self::Legacy20 => Some(&[20]),
++            #[cfg(feature = "prisena-stock-hdfs")]
++            Self::StockAes => Some(&crate::stock::ENCTYPES),
++        }
++    }
++
++    fn allows(self, enctype: i32) -> bool {
++        self.enctypes()
++            .is_none_or(|allowed| allowed.contains(&enctype))
++    }
++}
++
  impl InitiatorContext {
 +    /// Start the Prisena checked service-only path using the caller's exact time.
 +    /// This performs no KDC, cache, profile or identity discovery.
@@ -42116,17 +42177,38 @@
 +        now: crate::checked::CheckedTime,
 +    ) -> Result<(Self, Vec<u8>)> {
 +        creds.validate_at(now)?;
-+        crate::checked::encoded_size::gss_initial(
-+            &creds.credentials().client,
-+            creds.credentials().ticket.len(),
-+        )?;
++        Self::new_bounded(creds.credentials(), now, ContextAdmission::Legacy20)
++    }
++
++    #[cfg(feature = "prisena-stock-hdfs")]
++    pub(crate) fn new_stock(
++        creds: &Credentials,
++        now: crate::checked::CheckedTime,
++    ) -> Result<(Self, Vec<u8>)> {
++        Self::new_bounded(creds, now, ContextAdmission::StockAes)
++    }
++
++    #[cfg(feature = "prisena-checked")]
++    fn new_bounded(
++        creds: &Credentials,
++        now: crate::checked::CheckedTime,
++        admission: ContextAdmission,
++    ) -> Result<(Self, Vec<u8>)> {
++        let profile = crate::profile::Enctype::from_i32(creds.session_key.enctype())
++            .map_err(|_| crate::checked::CheckedError::Algorithm)?;
++        crate::checked::encoded_size::gss_initial(&creds.client, creds.ticket.len(), profile)?;
++        let flags = GSS_C_MUTUAL_FLAG
++            | GSS_C_REPLAY_FLAG
++            | GSS_C_SEQUENCE_FLAG
++            | GSS_C_CONF_FLAG
++            | GSS_C_INTEG_FLAG;
 +        let (context, bytes) = Self::with_options_at(
-+            creds.credentials(),
-+            62,
++            creds,
++            flags,
 +            InitOptions::default(),
 +            now.seconds(),
 +            now.microseconds(),
-+            true,
++            admission,
 +        )?;
 +        if bytes.is_empty() || bytes.len() > crate::checked::MAX_CONTROL_BYTES {
 +            return Err(ClientError::Protocol(
@@ -42139,7 +42221,7 @@
      /// Build the initial context token for `creds` (a service ticket).
      ///
      /// `flags` are `GSS_C_*_FLAG`s. `GSS_C_DELEG_FLAG` is dropped here, as
-@@ -143,6 +174,31 @@
+@@ -143,6 +221,30 @@
          flags: u32,
          opts: InitOptions<'_>,
      ) -> Result<(Self, Vec<u8>)> {
@@ -42152,7 +42234,7 @@
 +            opts,
 +            d.as_secs() as i64,
 +            d.subsec_micros(),
-+            false,
++            ContextAdmission::General,
 +        )
 +    }
 +
@@ -42162,16 +42244,15 @@
 +        opts: InitOptions<'_>,
 +        ctime: i64,
 +        cusec: u32,
-+        strict20: bool,
++        admission: ContextAdmission,
 +    ) -> Result<(Self, Vec<u8>)> {
-+        if strict20 && (creds.session_key.enctype() != 20 || creds.session_key.bytes().len() != 32)
-+        {
++        if !admission.allows(creds.session_key.enctype()) {
 +            return Err(ClientError::Protocol("checked session key policy".into()));
 +        }
          let forwarded = opts.delegate;
          let cbt = flags & GSS_C_CHANNEL_BOUND_FLAG != 0;
          let flags = match forwarded {
-@@ -150,20 +206,20 @@
+@@ -150,20 +252,20 @@
              None => flags & !GSS_C_DELEG_FLAG,
          } & !GSS_C_CHANNEL_BOUND_FLAG;
          // (MIT keeps GSS_C_CHANNEL_BOUND_FLAG off the wire.)
@@ -42198,7 +42279,7 @@
              &creds.client,
              Some((
                  CKSUMTYPE_GSSAPI,
-@@ -174,7 +230,7 @@
+@@ -174,7 +276,7 @@
              Some(&subkey),
              Some(seq_number),
              cbt.then(cbt_authorization_data),
@@ -42207,21 +42288,21 @@
          let enc_auth = creds.session_key.encrypt(KU_AP_REQ_AUTH, &authenticator)?;
          let mutual = flags & GSS_C_MUTUAL_FLAG != 0;
          let mut ap_options = if mutual { AP_OPTS_MUTUAL_REQUIRED } else { 0 };
-@@ -198,6 +254,8 @@
+@@ -198,6 +300,8 @@
              acceptor_seq: None,
              flags,
              established: !mutual,
-+            strict20,
++            admission,
 +            failed: false,
          };
          Ok((ctx, frame(TOK_AP_REQ, &ap_req)))
      }
-@@ -205,10 +263,28 @@
+@@ -205,10 +309,28 @@
      /// Process the acceptor's reply token (the AP-REP, when mutual
      /// authentication was requested).
      pub fn step(&mut self, token: &[u8]) -> Result<()> {
 +        let result = self.step_inner(token);
-+        if self.strict20 && result.is_err() {
++        if self.admission.enctypes().is_some() && result.is_err() {
 +            self.failed = true;
 +            return Err(ClientError::Protocol(
 +                "checked context reply refused".into(),
@@ -42240,18 +42321,18 @@
              ));
 +        }
 +        #[cfg(feature = "prisena-checked")]
-+        if self.strict20 {
-+            crate::checked::preflight_ap_rep(token)?;
++        if self.admission.enctypes().is_some() {
++            crate::checked::preflight_ap_rep(token, self.session_key.enctype())?;
          }
          let (tok_id, inner) = unframe(token)?;
          match tok_id {
-@@ -227,10 +303,19 @@
+@@ -227,10 +349,19 @@
                  "AP-REP pvno/msg-type mismatch".into(),
              ));
          }
 -        let (_, cipher) = decode_encrypted_data(f.get(2)?)?;
 +        let (reply_enctype, cipher) = decode_encrypted_data(f.get(2)?)?;
-+        if self.strict20 && reply_enctype != 20 {
++        if self.admission.enctypes().is_some() && reply_enctype != self.session_key.enctype() {
 +            return Err(ClientError::Protocol(
 +                "checked AP-REP encryption policy".into(),
 +            ));
@@ -42261,22 +42342,21 @@
 -        let plain = self.session_key.decrypt(KU_AP_REP_ENC_PART, &cipher)?;
 +        let plain = Zeroizing::new(self.session_key.decrypt(KU_AP_REP_ENC_PART, &cipher)?);
 +        #[cfg(feature = "prisena-checked")]
-+        if self.strict20 {
-+            crate::checked::preflight_ap_rep_plain(&plain)?;
++        if let Some(enctypes) = self.admission.enctypes() {
++            crate::checked::preflight_ap_rep_plain(&plain, enctypes)?;
 +        }
          let p = Fields::parse_tagged("EncAPRepPart", app(27), &plain)?;
  
          // The echo of our own ctime/cusec is the acceptor's proof that it
-@@ -240,7 +325,17 @@
+@@ -240,7 +371,16 @@
                  "AP-REP does not echo the authenticator's ctime/cusec (KRB_AP_ERR_MUT_FAIL)".into(),
              ));
          }
 -        self.acceptor_subkey = p.opt(2).map(decode_key).transpose()?;
 +        let acceptor_subkey = p.opt(2).map(decode_key).transpose()?;
-+        if self.strict20
-+            && acceptor_subkey
-+                .as_ref()
-+                .is_some_and(|key| key.enctype() != 20 || key.bytes().len() != 32)
++        if acceptor_subkey
++            .as_ref()
++            .is_some_and(|key| !self.admission.allows(key.enctype()))
 +        {
 +            return Err(ClientError::Protocol(
 +                "checked acceptor subkey policy".into(),
@@ -42286,7 +42366,7 @@
          self.acceptor_seq = p.opt(3).map(|mut r| r.u32()).transpose()?;
          self.established = true;
          Ok(())
-@@ -249,7 +344,7 @@
+@@ -249,7 +389,7 @@
      /// True once the context is complete: after the AP-REQ without
      /// `GSS_C_MUTUAL_FLAG`, or after a verified AP-REP with it.
      pub fn is_established(&self) -> bool {
@@ -42295,7 +42375,7 @@
      }
  
      /// The flags actually requested (`GSS_C_DELEG_FLAG` only when
-@@ -279,13 +374,16 @@
+@@ -279,13 +419,16 @@
      /// otherwise our own subkey (RFC 4121 §2). The ticket session key is
      /// never used here because the initiator always sends a subkey.
      pub fn per_message_tokens(&self) -> Result<PerMessageTokens<ContextKey>> {
@@ -42307,7 +42387,7 @@
              Some(k) => (k, true),
              None => (&self.subkey, false),
          };
-+        if self.strict20 && (key.enctype() != 20 || key.bytes().len() != 32) {
++        if !self.admission.allows(key.enctype()) {
 +            return Err(ClientError::Protocol("checked message key policy".into()));
 +        }
          let ck = ContextKey::new(key.enctype(), key.bytes())
