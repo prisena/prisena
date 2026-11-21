@@ -1246,7 +1246,7 @@ fn output_io_detail(error: impl Into<io::Error>) -> &'static str {
 #[track_caller]
 fn changed_destination() -> AdapterFailure {
     AdapterFailure::new("destinationChanged", "outputDirectory")
-        .with_static_developer_detail("The output directory does not match its authorized state")
+        .with_static_developer_detail("The output does not match its required identity or state")
 }
 
 fn name_conflict() -> AdapterFailure {

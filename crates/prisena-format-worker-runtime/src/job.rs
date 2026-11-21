@@ -4101,8 +4101,8 @@ impl JobRuntime {
         prepared.map_err(|error| {
             // Preparation leaves envelope serialization refusal to finalization.
             // A failed task join breaks an invariant, and the result may already
-            // be published (a Session, a Generation's outputs). Stop the Worker
-            // before reporting a terminal failure that could leave them behind.
+            // be published (a Session, a Generation's outputs). Signal Worker
+            // shutdown before reporting a failure that could leave them behind.
             self.worker_shutdown.cancel();
             let explanation = if error.is_panic() {
                 "The blocking task panicked while preparing the Worker result"
