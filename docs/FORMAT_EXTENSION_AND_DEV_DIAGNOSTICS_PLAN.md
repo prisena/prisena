@@ -84,7 +84,7 @@ next branch from updated `main`.
 | O5 | [#1066](https://github.com/prisena/prisena/issues/1066) Retire `legacy` discard sites in batches | P2 | O1 | [Regional ceilings and CSV](#o5-regional-ceilings-and-csv), [Avro](FORMAT_REINTRODUCTION_PLAN.md#avro-legacy-cause-reductions), [Parquet](#o5-parquet-cause-reductions), [DuckDB](DUCKDB_PLUGIN_PLAN.md#duckdb-legacy-cause-reductions), [SDK](#o5-sdk-cause-reductions), [shared Worker](#o5-shared-worker-cause-reductions), [Host](#o5-host-cause-reductions), [runtime](#o5-runtime-cause-reductions), [Delta](TABLE_FORMAT_PLUGIN_PLAN.md#delta-legacy-cause-reductions), [Hudi](HUDI_PLUGIN_PLAN.md#hudi-legacy-cause-reductions), [Iceberg](TABLE_FORMAT_PLUGIN_PLAN.md#iceberg-legacy-cause-reductions) and [Paimon and completion](PAIMON_PLUGIN_PLAN.md#paimon-legacy-cause-reductions) |
 | O6 | [#1067](https://github.com/prisena/prisena/issues/1067) Generate a failure-code inventory and check product copy | P1 | — | [Generated inventory and drift gate](#o6-failure-code-inventory) and [default product copy](#o6-default-product-failure-copy) |
 | M0 | [#1068](https://github.com/prisena/prisena/issues/1068) Measure process memory and write ADR-0296 | P2 | — | Measurements recorded. [ADR-0296](decisions/0296-pilot-a-development-worker-memory-ceiling.md) accepted by the owner on 2026-11-22 for the Delta development trial. |
-| M1 | [#1069](https://github.com/prisena/prisena/issues/1069) Add the hard limit, Host watchdog and `workerMemoryLimit` failure | P2 | M0 | Epoch hard limit and footprint supervision in the explicit Delta development selection |
+| M1 | [#1069](https://github.com/prisena/prisena/issues/1069) Add the hard limit, Host watchdog and `workerMemoryLimit` failure | P2 | M0 | [Verified epoch hard limit and footprint supervision](#m1-delta-development-worker-memory-ceiling) in the explicit Delta development selection |
 | M2 | [#1070](https://github.com/prisena/prisena/issues/1070) Add the SDK soft checkpoint | P2 | M1 | Pending |
 | M3 | [#1071](https://github.com/prisena/prisena/issues/1071) Pilot the ceiling on Delta `delta.cdf.v1` | P2 | M1, M2 | Pending |
 | M4 | [#1072](https://github.com/prisena/prisena/issues/1072) Migrate eligible table profiles one plugin at a time | P3 | M3 go decision | Pending |
@@ -1470,6 +1470,77 @@ seconds. The resulting report held the Worker Epoch, Session and
 Overview. The catalog was one of the 18 allowed changes. The test used
 its own target and removed it on completion. Later documentation-gate
 changes preserved the probe's source, generation and Worker inputs.
+
+### M1 Delta development Worker memory ceiling
+
+The paired builds at `c244665a559522830391babe000682c335bcca19` used
+arm64 macOS 27.0.1 (26A434), Rust 1.98.1 and Build Identity
+`79e40987b9398896`. The Host confirms the 64 MiB Rust request ceiling
+before the first Job and samples the opted-in epoch at a requested 2 ms
+interval with a 96 MiB footprint trigger. The shared atomic failure record
+preserves a refused Rust request even when the ordinary failure-log
+reader stalls. The allocator test finishes its refusal with zero calls to
+the backing allocator while the peer performs no reads.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Release `delta-memory-ceiling-development` Worker | `7acef08aa2aa1f0e211c810f64f0023e1c80a43abf759cd013ffa977822417c0` |
+| Release `delta-development` Worker | `370e23be9866ef9833a4e0b4ca3ed44260a1205aeb65fb02b1d29dc9bfe10ad5` |
+| Release `default` Worker | `64076bfc9e5fa08a4e4ffdc8ea01eb89901435d8a4c1b6f07f2e4fe124d34625` |
+| Ad hoc signed test App Host, dev profile | `52c48cc094c77d01ad40adfa790fca7aa9d278735bffec5499a4cc32afdfc5b8` |
+| App's ad hoc signed Worker from the Release pilot | `8c6df75b91aa73ebc79b4dd4db93ebf13355336adc5d83b1fe5fbf36c02daef5` |
+
+Ten paired confined runs exercised native C pressure and both Rust refusal
+paths. The highest observed footprint for each C burst was 0.52 to
+16.59 MiB above the trigger, within the 64 MiB trial margin. The 20 Rust
+refusals published an admitted request peak between 63,752,967 and
+63,753,129 bytes. Each pressure stop retired its own epoch, marked Sessions
+lost in two Workbenches, and let the Parquet Worker continue serving Query.
+Retry preserved the old epoch's failure and ran an ordinary 601-row
+Delta Query in the new epoch. The first directory listener was held
+during the C pressure check to exercise independent watchdog supervision.
+
+The signed native App reproduced the three pressure paths. A C stop in
+one Window invalidated the other Window's Session while its delivered
+601-row result remained visible. Failure details opened the exact old
+epoch's Worker Log with `physical-footprint` and signal 9 or
+`rust-requests` and signal 6 in the corresponding runs. Format Workers
+showed both configured thresholds and their measurement domains. Retry and
+reopen returned the 601-row result again. Separate presentation checks
+covered Dark, the 400×270 minimum window and the Browser Mock panel.
+[Native smoke steps](LOCAL_ACCEPTANCE.md#delta-development-worker-memory-ceiling)
+
+The ordinary Delta and default Parquet selections passed 14 and 12
+paired confined checks respectively, including actual Sort spill
+and associated diagnostic records from each Worker. Both Release Delta
+selections were admitted with the ceiling unset for the timing comparison
+below. Each phase used 11 alternating paired observations after one
+warm-up. An observation sums five independent workflows. Each workflow
+opens a source, previews 100 rows and claims its Query result. Worker
+CPU comes from Libproc, and elapsed time covers the Host operation.
+
+| Operation | Median paired CPU change | Median paired elapsed change |
+| --- | ---: | ---: |
+| Parquet Open | +0.20% | −0.08% |
+| Parquet Preview | −0.53% | +0.61% |
+| Parquet Query | +0.64% | +1.63% |
+| Delta Open | +0.45% | +1.36% |
+| Delta Preview | −2.04% | −1.31% |
+| Delta Query | −0.43% | +0.48% |
+
+The prior three-way Delta self-join intermittently refused in both
+unconfigured builds during qualification. The timing check uses the same
+601-row fixture with a single table scan and generated series, and validates
+the count of 12,020,601 and modular sum of 96,164,727 in every sample. The
+paired medians are within the 4% CPU and 3% elapsed thresholds.
+[Paired checks](../crates/prisena-default-worker/src/host_query_tests/spawned_worker/memory_ceiling.rs)
+
+The frontend passed 2,577 tests and 35 rendered selection checks. Both
+the product and pilot bundles exclude Browser Mock recordings. The Host
+graph checks passed on both macOS targets, all 114 wire schemas match their
+generated outputs, and the failure-cause ledger has zero legacy sites.
+The 40-selection Worker gate passed 6,303 tests across 73 executions and
+all-target Clippy with warnings denied.
 
 ## Verification and risks
 
