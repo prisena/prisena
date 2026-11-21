@@ -36,6 +36,9 @@ interfaces are still experimental.
 - Preserve fixed SDK explanations for held-source I/O, result encoding,
   local runtime setup and funded Rows admission.
 
+- Restore the pinned `krb5 1.0.0` source and verify version 2 keytabs for the
+  configured HDFS principal and AES enctypes 17–20.
+
 - Restore Host-owned credential protection and native AppKit controls in the
   remote development selection, using the pinned SQLCipher 4.19.0 source.
 

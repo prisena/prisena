@@ -17,6 +17,7 @@ members = [
     "crates/prisena-delta",
     "crates/prisena-duckdb",
     "crates/prisena-generator",
+    "crates/prisena-hdfs-auth",
     "crates/prisena-hdfs-contract",
     "crates/prisena-hdfs-dn",
     "crates/prisena-hdfs-file-observation",
@@ -61,6 +62,8 @@ deltalake-core = { version = "=1.1.2", default-features = false, features = ["da
 # ADR-0212: exact official Iceberg source identities and inventoried patches.
 iceberg = { git = "https://github.com/apache/iceberg-rust", rev = "5b82ab99aeaf50bf4f5b3b776ac9cd6380a5f3e3", default-features = false }
 iceberg-datafusion = { git = "https://github.com/apache/datafusion-iceberg", rev = "b641e5ebe9e92967499ae7e440ba10d7797712df", default-features = false }
+# ADR-0232/0297: the owner-approved inventoried Kerberos provider.
+krb5 = { version = "=1.0.0", default-features = false }
 # The S3 transport is a feature of the crate that reads remote sources
 # (`prisena-plugin-sdk/remote` enables `aws`), not of every user.
 object_store = { version = "=0.13.2", default-features = false }
@@ -81,6 +84,9 @@ tower = { version = "=0.5.3", features = ["util"] }
 [patch.crates-io]
 # ADR-0152 selects the immutable fork's bundled SQLCipher and OpenSSL source.
 libsqlite3-sys = { git = "https://github.com/prisena/rusqlite.git", rev = "c78cf9e63d8a0d53fd97c79446fcc4923a2f4f4a" }
+
+# Keep the complete published krb5 inventory and reviewed patch together.
+krb5 = { path = "third_party/krb5" }
 
 # ADR-0186 admits only this inventoried snapshot's checked reader API for
 # application ORC rows. The engine/Arrow cohort remains registry-pinned.

@@ -1695,6 +1695,12 @@ before replacing the old record or rebinding its Mounts. The separately
 versioned portable V7 format continues to carry legacy records. Export of a
 V2 record requires a portable format version that can represent it.
 
+The [HDFS authentication leaf](../crates/prisena-hdfs-auth/README.md) checks the
+complete borrowed keytab for an explicit client principal. It validates AES
+enctypes 17–20 at the highest matching key version and returns selection metadata
+for the later Host login and native keytab stages. The test graph exercises the
+restored, inventoried `krb5 =1.0.0` source with default features disabled.
+
 ## Storage Browser
 
 ### SIMPLE HDFS on the remote development selection
