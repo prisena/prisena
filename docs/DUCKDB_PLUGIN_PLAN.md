@@ -86,6 +86,36 @@ The plugin generator, Host graph, wire, Rust format and failure-cause
 checks passed. All 2,544 Bun tests passed and the frontend build excluded
 Browser Mock recordings.
 
+## DuckDB legacy cause reductions
+
+Query catalog construction distinguishes a rejected catalog representation
+from a managed admission refusal using fixed Developer Detail. The Job
+authorization and held Revision checks keep priority. Query drain uses fixed
+explanations for registry access and producer drain failures through the
+existing stop, wait and final witness sequence. The ledger records the
+intentional catalog classifications and the funded Query refusals at the
+original P/W quotation, reservation, registry and retirement sites.
+
+| Region | Legacy | Classification | Cancellation | Funded static |
+| --- | --- | --- | --- | --- |
+| DuckDB | 39 → 0 | 0 → 8 | 0 → 0 | 0 → 30 |
+| Repository | 1,040 → 1,001 | 56 → 64 | 4 → 4 | 15 → 45 |
+
+The four DuckDB-only Worker selections at `639cb43a2` passed 529 tests
+across eight executions and strict Clippy, including original funding
+and release checks. The exact cached native inventory and a build's
+4,120 extracted DuckDB core files passed `native/check_source.py` under
+`crates/prisena-duckdb`. The confined development CLI opened a copy of the
+tracked fixture, projected schemas, previewed two rows and returned count 3
+from a join across three schema-qualified relations. The Worker SHA-256
+was `cde5ea4d1a11f5f445935b6cc6cd6a4089877dc63404246c0f040120101881eb`.
+The paired failure probe retained `duckdbNativeOpen (duckdb)` and
+`invalidRequest (duckdb-table)` with their original diagnostic or fixed
+explanation, origin and owning Job and Worker Epoch. The catalog and drain
+invariant explanations were reviewed at their mapping sites. The normal
+catalog preflight and successful drain did not trigger those failure paths.
+The cause gate passed with 1,114 exceptions and 1,001 legacy sites.
+
 ## Outcome and limits
 
 Open a local DuckDB database, browse its schemas, base tables, columns and
