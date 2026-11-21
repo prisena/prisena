@@ -122,6 +122,7 @@ def main():
     parser.add_argument("--stage", required=True, type=Path)
     parser.add_argument("--rounds", default=11, type=int)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--counted-worker", type=Path)
     args = parser.parse_args()
     assert 1 <= args.rounds <= 31
     stage = args.stage.resolve()
@@ -136,7 +137,7 @@ def main():
     ]
     copies = [
         ("plain", stage / "binaries/worker-m0-memory-probe"),
-        ("counted", stage / "binaries/worker-m0-counted"),
+        ("counted", args.counted_worker.resolve() if args.counted_worker else stage / "binaries/worker-m0-counted"),
     ]
     manifest = {
         "timebase": sampler.timebase,

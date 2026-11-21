@@ -16,6 +16,9 @@
 #define BATCH_BYTES (4 * MIB)
 #define MAX_BATCHES 128
 #define THRESHOLD_INCREASE (128 * MIB)
+#ifndef M0_ABSOLUTE_THRESHOLD_MIB
+#define M0_ABSOLUTE_THRESHOLD_MIB 0
+#endif
 
 struct progress {
     _Atomic unsigned start;
@@ -83,7 +86,9 @@ static int trial(unsigned interval_ms, unsigned index, size_t page_size) {
     struct rusage_info_v4 before = {0};
     struct rusage_info_v4 observed = {0};
     const int baseline_status = sample(child, &before);
-    const uint64_t threshold = before.ri_phys_footprint + THRESHOLD_INCREASE;
+    const uint64_t threshold = M0_ABSOLUTE_THRESHOLD_MIB
+        ? (uint64_t)M0_ABSOLUTE_THRESHOLD_MIB * MIB
+        : before.ri_phys_footprint + THRESHOLD_INCREASE;
     uint64_t sampled_at = 0, previous_at = nanos(), interval_at_detection = 0;
     uint64_t touched_at_detection = 0;
     unsigned observations = 0;
