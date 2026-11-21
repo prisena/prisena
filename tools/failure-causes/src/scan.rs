@@ -8,9 +8,12 @@ use syn::{
     Attribute, Block, Expr, FnArg, ImplItem, Item, Meta, Pat, Signature, Token, TraitItem, Type,
 };
 
+pub(super) mod failure_codes;
+
 pub(super) struct Source {
     pub path: String,
     pub module: Vec<String>,
+    pub attributes: Vec<Attribute>,
     pub items: Vec<Item>,
 }
 
@@ -51,6 +54,7 @@ struct Body<'a> {
     symbol: String,
     owner: Option<String>,
     origin_only: bool,
+    parent_attributes: Vec<&'a Attribute>,
     attributes: &'a [Attribute],
     signature: &'a Signature,
     block: &'a Block,
@@ -99,7 +103,13 @@ impl Body<'_> {
     }
 }
 
-fn bodies<'a>(path: &'a str, module: &[String], items: &'a [Item], output: &mut Vec<Body<'a>>) {
+fn bodies<'a>(
+    path: &'a str,
+    module: &[String],
+    items: &'a [Item],
+    inherited: &[&'a Attribute],
+    output: &mut Vec<Body<'a>>,
+) {
     let prefix = module[1..].join("::");
     for item in items {
         match item {
@@ -109,6 +119,7 @@ fn bodies<'a>(path: &'a str, module: &[String], items: &'a [Item], output: &mut 
                 symbol: symbol(&prefix, &function.sig.ident.to_string()),
                 owner: None,
                 origin_only: false,
+                parent_attributes: inherited.to_vec(),
                 attributes: &function.attrs,
                 signature: &function.sig,
                 block: &function.block,
@@ -140,6 +151,11 @@ fn bodies<'a>(path: &'a str, module: &[String], items: &'a [Item], output: &mut 
                             ),
                             owner: owner.clone(),
                             origin_only: false,
+                            parent_attributes: inherited
+                                .iter()
+                                .copied()
+                                .chain(&implementation.attrs)
+                                .collect(),
                             attributes: &function.attrs,
                             signature: &function.sig,
                             block: &function.block,
@@ -165,6 +181,11 @@ fn bodies<'a>(path: &'a str, module: &[String], items: &'a [Item], output: &mut 
                             // Trait defaults are part of the Origin rule. Keep
                             // the existing discarded-cause ledger's scope.
                             origin_only: true,
+                            parent_attributes: inherited
+                                .iter()
+                                .copied()
+                                .chain(&definition.attrs)
+                                .collect(),
                             attributes: &function.attrs,
                             signature: &function.sig,
                             block,
@@ -176,7 +197,12 @@ fn bodies<'a>(path: &'a str, module: &[String], items: &'a [Item], output: &mut 
                 if let Some((_, items)) = &child.content {
                     let mut namespace = module.to_vec();
                     namespace.push(child.ident.to_string());
-                    bodies(path, &namespace, items, output);
+                    let attributes = inherited
+                        .iter()
+                        .copied()
+                        .chain(&child.attrs)
+                        .collect::<Vec<_>>();
+                    bodies(path, &namespace, items, &attributes, output);
                 }
             }
             _ => {}
@@ -214,31 +240,37 @@ pub(super) fn production(attributes: &[Attribute]) -> bool {
 }
 
 fn cfg_without_tests(condition: &Meta) -> Option<bool> {
-    match condition {
-        Meta::Path(path) if path.is_ident("test") => Some(false),
-        Meta::List(list) => {
-            let args = list
-                .parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
-                .ok()?;
-            let mut values = args.iter().map(cfg_without_tests);
-            if list.path.is_ident("not") && args.len() == 1 {
-                return Some(!values.next()??);
-            }
-            if list.path.is_ident("all") || list.path.is_ident("any") {
-                let decisive = list.path.is_ident("any");
-                let mut unknown = false;
-                for value in values {
-                    if value == Some(decisive) {
-                        return value;
-                    }
-                    unknown |= value.is_none();
-                }
-                return (!unknown).then_some(!decisive);
-            }
-            None
-        }
-        _ => None,
+    cfg_value(condition, &|condition| {
+        matches!(condition, Meta::Path(path) if path.is_ident("test")).then_some(false)
+    })
+}
+
+fn cfg_value(condition: &Meta, leaf: &impl Fn(&Meta) -> Option<bool>) -> Option<bool> {
+    let Meta::List(list) = condition else {
+        return leaf(condition);
+    };
+    let args = list
+        .parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
+        .ok()?;
+    if list.path.is_ident("not") && args.len() == 1 {
+        return cfg_value(&args[0], leaf).map(|value| !value);
     }
+    let decisive = if list.path.is_ident("any") {
+        true
+    } else if list.path.is_ident("all") {
+        false
+    } else {
+        return None;
+    };
+    let mut unknown = false;
+    for condition in &args {
+        let value = cfg_value(condition, leaf);
+        if value == Some(decisive) {
+            return value;
+        }
+        unknown |= value.is_none();
+    }
+    (!unknown).then_some(!decisive)
 }
 
 fn expression_is_production(expr: &Expr) -> bool {
@@ -265,7 +297,7 @@ struct Helpers {
 }
 
 impl Helpers {
-    fn new(bodies: &[Body<'_>]) -> Self {
+    fn index(bodies: &[Body<'_>]) -> Self {
         let mut helpers = Self {
             by_name: BTreeMap::new(),
             discarded: BTreeSet::new(),
@@ -284,6 +316,11 @@ impl Helpers {
                 helpers.receivers.insert(index);
             }
         }
+        helpers
+    }
+
+    fn new(bodies: &[Body<'_>]) -> Self {
+        let mut helpers = Self::index(bodies);
         // An input dropped by a helper also counts as dropped when a caller
         // passes it straight through. Repeat until the known set stops growing.
         loop {
@@ -316,39 +353,7 @@ impl Helpers {
     }
 
     fn resolve(&self, body: &Body<'_>, path: &syn::Path) -> Option<usize> {
-        if path.leading_colon.is_some() {
-            return None;
-        }
-        let mut key = body.module.clone();
-        let mut components = path
-            .segments
-            .iter()
-            .map(|part| part.ident.to_string())
-            .peekable();
-        match components.peek().map(String::as_str) {
-            Some("crate") => {
-                key.truncate(1);
-                components.next();
-            }
-            Some("self") => {
-                components.next();
-            }
-            Some("Self") => {
-                key.push(body.owner.clone()?);
-                components.next();
-            }
-            Some("super") => {
-                while components.peek().is_some_and(|name| name == "super") {
-                    if key.len() <= 1 {
-                        return None;
-                    }
-                    key.pop();
-                    components.next();
-                }
-            }
-            _ => {}
-        }
-        key.extend(components);
+        let key = relative_key(&body.module, body.owner.as_deref(), path)?;
         self.by_name.get(&key).copied().flatten()
     }
 
@@ -358,6 +363,43 @@ impl Helpers {
         key.push(name.to_string());
         self.by_name.get(&key).copied().flatten()
     }
+}
+
+fn relative_key(module: &[String], owner: Option<&str>, path: &syn::Path) -> Option<Vec<String>> {
+    if path.leading_colon.is_some() {
+        return None;
+    }
+    let mut key = module.to_vec();
+    let mut components = path
+        .segments
+        .iter()
+        .map(|part| part.ident.to_string())
+        .peekable();
+    match components.peek().map(String::as_str) {
+        Some("crate") => {
+            key.truncate(1);
+            components.next();
+        }
+        Some("self") => {
+            components.next();
+        }
+        Some("Self") => {
+            key.push(owner?.to_owned());
+            components.next();
+        }
+        Some("super") => {
+            while components.peek().is_some_and(|name| name == "super") {
+                if key.len() <= 1 {
+                    return None;
+                }
+                key.pop();
+                components.next();
+            }
+        }
+        _ => {}
+    }
+    key.extend(components);
+    Some(key)
 }
 
 fn expr_path(expr: &Expr) -> Option<&syn::Path> {
@@ -526,11 +568,23 @@ fn macro_arguments(
     }
 }
 
-pub(super) fn findings(sources: &[Source]) -> Findings {
+fn function_bodies(sources: &[Source]) -> Vec<Body<'_>> {
     let mut scans = Vec::new();
     for source in sources {
-        bodies(&source.path, &source.module, &source.items, &mut scans);
+        let inherited = source.attributes.iter().collect::<Vec<_>>();
+        bodies(
+            &source.path,
+            &source.module,
+            &source.items,
+            &inherited,
+            &mut scans,
+        );
     }
+    scans
+}
+
+pub(super) fn findings(sources: &[Source]) -> Findings {
+    let scans = function_bodies(sources);
     let helpers = Helpers::new(&scans);
     let mut findings = Findings::default();
     let mut multiplicity = BTreeMap::new();

@@ -1,0 +1,6061 @@
+{
+  "schemaVersion": "prisena-failure-code-inventory-v1",
+  "productSelection": "build-configs/default.json",
+  "codes": [
+    {
+      "code": "adapterPanic",
+      "occurrences": 5,
+      "subjects": [
+        "operation",
+        "projection"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "adapterState",
+      "occurrences": 15,
+      "subjects": [
+        "iceberg-footer",
+        "iceberg-metadata",
+        "iceberg-preview",
+        "session"
+      ],
+      "crates": [
+        "prisena-default-worker",
+        "prisena-plugin-iceberg",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "adapterUnavailable",
+      "occurrences": 1,
+      "subjects": [
+        "operation"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "allocationFailed",
+      "occurrences": 1,
+      "subjects": [
+        "iceberg-footer"
+      ],
+      "crates": [
+        "prisena-plugin-iceberg"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "avroReadFailed",
+      "occurrences": 2,
+      "subjects": [],
+      "crates": [
+        "prisena-plugin-avro"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "canceled",
+      "occurrences": 4,
+      "subjects": [
+        "job",
+        "paimon-query",
+        "result",
+        "source"
+      ],
+      "crates": [
+        "prisena-format-plugin-contract",
+        "prisena-format-worker-runtime",
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter",
+        "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "capacityExceeded",
+      "occurrences": 6,
+      "subjects": [
+        "generation-sequence",
+        "query-resource-policy",
+        "submission",
+        "worker-capacity",
+        "worker-groups",
+        "workspace-root-id"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "host"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "captureBoundExceeded",
+      "occurrences": 1,
+      "subjects": [
+        "structure"
+      ],
+      "crates": [
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "captureRejected",
+      "occurrences": 1,
+      "subjects": [
+        "open"
+      ],
+      "crates": [
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "catalogLimitExceeded",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "cleanupFailed",
+      "occurrences": 3,
+      "subjects": [
+        "outputDepth",
+        "outputEntries",
+        "outputStaging"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "confinementUnavailable",
+      "occurrences": 2,
+      "subjects": [
+        "sandbox",
+        "scratch"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "connectionRevisionRevoked",
+      "occurrences": 7,
+      "subjects": [
+        "paimon-query",
+        "source"
+      ],
+      "crates": [
+        "prisena-format-plugin-contract",
+        "prisena-format-worker-runtime",
+        "prisena-plugin-paimon",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter",
+        "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "credentialExpired",
+      "occurrences": 3,
+      "subjects": [
+        "credential",
+        "paimon-query"
+      ],
+      "crates": [
+        "prisena-format-plugin-contract",
+        "prisena-format-worker-runtime",
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter",
+        "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "credentialTimeout",
+      "occurrences": 1,
+      "subjects": [
+        "credential"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "credentialUnavailable",
+      "occurrences": 2,
+      "subjects": [
+        "credential"
+      ],
+      "crates": [
+        "prisena-format-plugin-contract",
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter",
+        "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "csvContractViolation",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-plugin-csv"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "deltaBudgetExceeded",
+      "occurrences": 7,
+      "subjects": [
+        "action",
+        "checkpoint",
+        "delta-physical-footer",
+        "log-entries",
+        "log-name",
+        "metadata",
+        "native-input-storage",
+        "whole-DV-file"
+      ],
+      "crates": [
+        "prisena-plugin-delta"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "deltaCheckedQueryRefused",
+      "occurrences": 2,
+      "subjects": [],
+      "crates": [
+        "prisena-plugin-delta"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "deltaInvalidMetadata",
+      "occurrences": 13,
+      "subjects": [
+        "DV-source-descriptor",
+        "DV-source-index",
+        "action",
+        "active-source-index",
+        "checkpoint",
+        "checkpoint-hint-binding",
+        "log-listing",
+        "metadata",
+        "metadata-member-role",
+        "original-DV-path",
+        "selected-recipe"
+      ],
+      "crates": [
+        "prisena-plugin-delta"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "deltaPhysicalFooterRefused",
+      "occurrences": 2,
+      "subjects": [],
+      "crates": [
+        "prisena-plugin-delta"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "deltaPreviewRefused",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-plugin-delta"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "deltaProjectionBudgetExceeded",
+      "occurrences": 1,
+      "subjects": [
+        "action-cdf-model"
+      ],
+      "crates": [
+        "prisena-plugin-delta"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "deltaRowsUnsupported",
+      "occurrences": 2,
+      "subjects": [],
+      "crates": [
+        "prisena-plugin-delta"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "deltaUnsupported",
+      "occurrences": 1,
+      "subjects": [
+        "action",
+        "checkpoint",
+        "metadata"
+      ],
+      "crates": [
+        "prisena-plugin-delta"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "descriptionUnserializable",
+      "occurrences": 1,
+      "subjects": [
+        "description"
+      ],
+      "crates": [
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "destinationChanged",
+      "occurrences": 1,
+      "subjects": [
+        "outputDirectory"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "detailUnavailable",
+      "occurrences": 1,
+      "subjects": [
+        "orc-bloom-utf8"
+      ],
+      "crates": [
+        "prisena-plugin-orc"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "directoryUnavailable",
+      "occurrences": 1,
+      "subjects": [
+        "outputDirectory"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "duckdbBudgetExceeded",
+      "occurrences": 7,
+      "subjects": [
+        "duckdb"
+      ],
+      "crates": [
+        "prisena-plugin-duckdb"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "duckdbDeadlineExceeded",
+      "occurrences": 2,
+      "subjects": [
+        "duckdb-rows"
+      ],
+      "crates": [
+        "prisena-plugin-duckdb"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "duckdbQueryAdmissionFailed",
+      "occurrences": 1,
+      "subjects": [
+        "duckdb"
+      ],
+      "crates": [
+        "prisena-plugin-duckdb"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "duckdbQueryCatalogUnrepresentable",
+      "occurrences": 1,
+      "subjects": [
+        "complete DuckDB Query catalog"
+      ],
+      "crates": [
+        "prisena-plugin-duckdb"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "duplicateFunction",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "duplicateInspectionOwner",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "duplicateOperation",
+      "occurrences": 3,
+      "subjects": [
+        "qualified-operation"
+      ],
+      "crates": [
+        "prisena-core",
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "host",
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "duplicateProfile",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "duplicateSession",
+      "occurrences": 4,
+      "subjects": [
+        "session"
+      ],
+      "crates": [
+        "prisena-default-worker",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "duplicateWorker",
+      "occurrences": 2,
+      "subjects": [
+        "worker-group"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "host"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "emptyAdapter",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "executionTimeout",
+      "occurrences": 1,
+      "subjects": [
+        "operation"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "fieldProjectionTooLarge",
+      "occurrences": 1,
+      "subjects": [
+        "paimon-use-captured-original-metadata"
+      ],
+      "crates": [
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "fileReadLeaseDeadlineExceeded",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-format-plugin-host"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "fileReadLeaseIo",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-format-plugin-host"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "fileReadLeaseLockUnavailable",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-format-plugin-host"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "fileReadLeaseRequiredSiblingPresent",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-format-plugin-host"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "fileReadLeaseSourceChanged",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-format-plugin-host"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "fileReadLeaseSourceTooLarge",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-format-plugin-host"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "fileReadLeaseUnsupportedLock",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-format-plugin-host"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "fileReadLeaseWrongType",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-format-plugin-host"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "finalWitnessMismatch",
+      "occurrences": 1,
+      "subjects": [
+        "revision"
+      ],
+      "crates": [
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "fixtureDifferentRoot",
+      "occurrences": 1,
+      "subjects": [
+        "held-open"
+      ],
+      "crates": [
+        "prisena-plugin-delta"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "fixtureDuplicateOpen",
+      "occurrences": 1,
+      "subjects": [
+        "held-open"
+      ],
+      "crates": [
+        "prisena-plugin-delta"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "fixtureMissingOpen",
+      "occurrences": 1,
+      "subjects": [
+        "held-open"
+      ],
+      "crates": [
+        "prisena-plugin-delta"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "fixtureNoStrictClosure",
+      "occurrences": 2,
+      "subjects": [
+        "held-open",
+        "same-session-probe"
+      ],
+      "crates": [
+        "prisena-plugin-delta"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "fixtureResultMemory",
+      "occurrences": 2,
+      "subjects": [
+        "fixture"
+      ],
+      "crates": [
+        "prisena-plugin-delta",
+        "prisena-plugin-iceberg"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "fixtureResultWrite",
+      "occurrences": 2,
+      "subjects": [
+        "fixture"
+      ],
+      "crates": [
+        "prisena-plugin-delta",
+        "prisena-plugin-iceberg"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "fixtureState",
+      "occurrences": 2,
+      "subjects": [
+        "held-open"
+      ],
+      "crates": [
+        "prisena-plugin-delta"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "generatedReadbackMismatch",
+      "occurrences": 1,
+      "subjects": [
+        "generation"
+      ],
+      "crates": [
+        "prisena-plugin-parquet"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "generationOutputMismatch",
+      "occurrences": 3,
+      "subjects": [
+        "generation"
+      ],
+      "crates": [
+        "prisena-plugin-parquet"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "hudiBudgetExceeded",
+      "occurrences": 14,
+      "subjects": [
+        "document-quote",
+        "hudi-physical-footer",
+        "hudi-properties",
+        "mor-candidate"
+      ],
+      "crates": [
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "hudiCowCaptureRefused",
+      "occurrences": 1,
+      "subjects": [
+        "hudi-properties"
+      ],
+      "crates": [
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "hudiCowRecipeUnavailable",
+      "occurrences": 1,
+      "subjects": [
+        "captured-metadata-only"
+      ],
+      "crates": [
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "hudiDocumentEvidenceMismatch",
+      "occurrences": 4,
+      "subjects": [
+        "captured-metadata"
+      ],
+      "crates": [
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "hudiDocumentLimit",
+      "occurrences": 4,
+      "subjects": [],
+      "crates": [
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "hudiEmptySchemaUnadmitted",
+      "occurrences": 2,
+      "subjects": [
+        "no-physical-member"
+      ],
+      "crates": [
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "hudiFinalVerificationFailed",
+      "occurrences": 1,
+      "subjects": [
+        "blocking-task"
+      ],
+      "crates": [
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "hudiInvalidPolicy",
+      "occurrences": 1,
+      "subjects": [
+        "hudi-properties"
+      ],
+      "crates": [
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "hudiInvalidProperties",
+      "occurrences": 1,
+      "subjects": [
+        "hudi-properties"
+      ],
+      "crates": [
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "hudiMorCandidateUnavailable",
+      "occurrences": 2,
+      "subjects": [
+        "hudi-properties"
+      ],
+      "crates": [
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "hudiPhysicalFooterRefused",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "hudiPhysicalResultRefused",
+      "occurrences": 1,
+      "subjects": [
+        "hudi-physical-footer"
+      ],
+      "crates": [
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "hudiPreviewAllocationFailed",
+      "occurrences": 1,
+      "subjects": [
+        "staging"
+      ],
+      "crates": [
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "hudiPreviewBudgetExceeded",
+      "occurrences": 2,
+      "subjects": [
+        "slice-window"
+      ],
+      "crates": [
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "hudiPreviewEncodingUnsupported",
+      "occurrences": 1,
+      "subjects": [
+        "bounded-nested-profile"
+      ],
+      "crates": [
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "hudiPreviewExecutionFailed",
+      "occurrences": 1,
+      "subjects": [
+        "datafusion"
+      ],
+      "crates": [
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "hudiPreviewRefused",
+      "occurrences": 5,
+      "subjects": [
+        "slice-ordinal",
+        "slice-profile",
+        "slice-window"
+      ],
+      "crates": [
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "hudiPreviewResultUnavailable",
+      "occurrences": 1,
+      "subjects": [
+        "result-receiver"
+      ],
+      "crates": [
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "hudiPreviewUnwindUnavailable",
+      "occurrences": 1,
+      "subjects": [
+        "local-account"
+      ],
+      "crates": [
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "hudiQueryAllocationFailed",
+      "occurrences": 1,
+      "subjects": [
+        "source-storage"
+      ],
+      "crates": [
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "hudiQueryBudgetExceeded",
+      "occurrences": 3,
+      "subjects": [
+        "native-policy",
+        "source-storage",
+        "storage"
+      ],
+      "crates": [
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "hudiQueryRefused",
+      "occurrences": 1,
+      "subjects": [
+        "checked-cow"
+      ],
+      "crates": [
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "hudiRuntimeMismatch",
+      "occurrences": 1,
+      "subjects": [
+        "query-runtime"
+      ],
+      "crates": [
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "hudiSourceBindingMismatch",
+      "occurrences": 2,
+      "subjects": [
+        "held-input",
+        "query-source"
+      ],
+      "crates": [
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "hudiSourceByteLimit",
+      "occurrences": 1,
+      "subjects": [
+        "data-bytes",
+        "metadata-bytes",
+        "total-bytes"
+      ],
+      "crates": [
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "hudiSourceClosed",
+      "occurrences": 2,
+      "subjects": [
+        "query-source"
+      ],
+      "crates": [
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "hudiSourceReadFailed",
+      "occurrences": 1,
+      "subjects": [
+        "held-member"
+      ],
+      "crates": [
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "hudiTimelineCaptureRefused",
+      "occurrences": 1,
+      "subjects": [
+        "hudi-active-timeline"
+      ],
+      "crates": [
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "hudiUnsupportedProperties",
+      "occurrences": 1,
+      "subjects": [
+        "hudi-properties"
+      ],
+      "crates": [
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "hudiValidationAlreadyClaimed",
+      "occurrences": 1,
+      "subjects": [
+        "query"
+      ],
+      "crates": [
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "icebergBudgetExceeded",
+      "occurrences": 9,
+      "subjects": [
+        "document-quote",
+        "iceberg-metadata",
+        "legacy-quote"
+      ],
+      "crates": [
+        "prisena-plugin-iceberg"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "icebergCaptureProbeRefused",
+      "occurrences": 1,
+      "subjects": [
+        "probe"
+      ],
+      "crates": [
+        "prisena-plugin-iceberg"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "icebergCheckedQueryRefused",
+      "occurrences": 1,
+      "subjects": [
+        "local-source-profile"
+      ],
+      "crates": [
+        "prisena-plugin-iceberg"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "icebergInvalidMetadata",
+      "occurrences": 3,
+      "subjects": [
+        "captured-utf8",
+        "iceberg-metadata",
+        "legacy-quote"
+      ],
+      "crates": [
+        "prisena-plugin-iceberg"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "icebergPhysicalFooterRefused",
+      "occurrences": 1,
+      "subjects": [
+        "checked-footer"
+      ],
+      "crates": [
+        "prisena-plugin-iceberg"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "icebergRowsUnavailable",
+      "occurrences": 1,
+      "subjects": [
+        "iceberg-metadata"
+      ],
+      "crates": [
+        "prisena-plugin-iceberg"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "icebergSourceValidationFailed",
+      "occurrences": 1,
+      "subjects": [
+        "iceberg-query"
+      ],
+      "crates": [
+        "prisena-plugin-iceberg"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "icebergUnsupported",
+      "occurrences": 2,
+      "subjects": [
+        "iceberg-metadata"
+      ],
+      "crates": [
+        "prisena-plugin-iceberg"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "incoherentIndexDetail",
+      "occurrences": 1,
+      "subjects": [
+        "orc-bloom"
+      ],
+      "crates": [
+        "prisena-plugin-orc"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "incompleteOutput",
+      "occurrences": 1,
+      "subjects": [
+        "generationOutput"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "invalidArguments",
+      "occurrences": 8,
+      "subjects": [
+        "connection-epoch",
+        "descriptor",
+        "diagnostic-generation",
+        "duplicate-descriptor",
+        "encoding",
+        "optional-lanes",
+        "plugin",
+        "shape"
+      ],
+      "crates": [
+        "prisena-default-worker",
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "invalidAuthority",
+      "occurrences": 50,
+      "subjects": [
+        "browser-entry",
+        "browser-owner",
+        "generation-authority",
+        "generation-open-path",
+        "generation-operation",
+        "generation-output-changed",
+        "generation-output-kind",
+        "generation-output-path",
+        "generation-output-size",
+        "generation-output-symlink",
+        "generation-selection-required",
+        "generation-semantic-route-required",
+        "local-source",
+        "local-workspace-root",
+        "open-operation",
+        "open-source",
+        "opening-owner",
+        "opening-source",
+        "output-directory",
+        "output-directory-changed",
+        "published-source",
+        "range-source",
+        "recognizer",
+        "source",
+        "source-operation",
+        "worker-epoch",
+        "workspace-root"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "host"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "invalidByteWindow",
+      "occurrences": 9,
+      "subjects": [
+        "avro-block",
+        "avro-block-decoded",
+        "orc-stream",
+        "page-bytes"
+      ],
+      "crates": [
+        "prisena-plugin-avro",
+        "prisena-plugin-orc",
+        "prisena-plugin-parquet"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "invalidCatalog",
+      "occurrences": 12,
+      "subjects": [
+        "generation-result-envelope",
+        "open-target-kind",
+        "query-declaration",
+        "query-run-envelope",
+        "session-query",
+        "session-query-overlap",
+        "unexpected-generation-result",
+        "unexpected-query-run",
+        "unexpected-query-settings",
+        "worker-catalog",
+        "worker-job-policy"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "host"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "invalidDescriptor",
+      "occurrences": 7,
+      "subjects": [
+        "close-on-exec",
+        "family",
+        "inspection",
+        "socket",
+        "socket-type",
+        "table-limit",
+        "unexpected-inherited"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "invalidDigest",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "invalidDocument",
+      "occurrences": 5,
+      "subjects": [],
+      "crates": [
+        "prisena-plugin-delta",
+        "prisena-plugin-hudi",
+        "prisena-plugin-paimon",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "invalidEnvironment",
+      "occurrences": 2,
+      "subjects": [
+        "nonempty",
+        "working-directory"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "invalidFileReadLeasePath",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-format-plugin-host"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "invalidFileReadLeasePolicy",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-format-plugin-host"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "invalidGenerationRequest",
+      "occurrences": 3,
+      "subjects": [
+        "generation"
+      ],
+      "crates": [
+        "prisena-default-worker",
+        "prisena-format-worker-runtime",
+        "prisena-plugin-parquet"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "invalidGenerationResultEnvelope",
+      "occurrences": 4,
+      "subjects": [
+        "generation",
+        "serialization"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "invalidIdentifier",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "invalidIdentity",
+      "occurrences": 13,
+      "subjects": [
+        "generation",
+        "generation-output-path",
+        "open-request",
+        "owner",
+        "published-session",
+        "query-function",
+        "source-operation",
+        "window",
+        "worker-epoch",
+        "worker-group",
+        "worker-request"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "host"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "invalidOpenBudget",
+      "occurrences": 4,
+      "subjects": [
+        "csv",
+        "parquet",
+        "session"
+      ],
+      "crates": [
+        "prisena-plugin-csv",
+        "prisena-plugin-parquet"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "invalidOperationCatalog",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "invalidPluginTarget",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "invalidProjection",
+      "occurrences": 10,
+      "subjects": [
+        "column-chunk",
+        "page",
+        "parquet",
+        "row-group",
+        "row-groups",
+        "schema-field",
+        "schema-outline"
+      ],
+      "crates": [
+        "prisena-plugin-parquet"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "invalidQueryDeclaration",
+      "occurrences": 1,
+      "subjects": [
+        "query"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "invalidQueryRunEnvelope",
+      "occurrences": 3,
+      "subjects": [
+        "query",
+        "serialization"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "invalidReadPolicy",
+      "occurrences": 21,
+      "subjects": [
+        "deadline",
+        "delta-listing",
+        "remote",
+        "retention",
+        "source"
+      ],
+      "crates": [
+        "prisena-plugin-avro",
+        "prisena-plugin-delta",
+        "prisena-plugin-duckdb",
+        "prisena-plugin-hudi",
+        "prisena-plugin-iceberg",
+        "prisena-plugin-orc",
+        "prisena-plugin-paimon",
+        "prisena-plugin-parquet",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "invalidReadRange",
+      "occurrences": 6,
+      "subjects": [
+        "source",
+        "table-input"
+      ],
+      "crates": [
+        "prisena-plugin-parquet",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "invalidRequest",
+      "occurrences": 21,
+      "subjects": [
+        "avro-block",
+        "avro-block-detail",
+        "avro-blocks",
+        "avro-header",
+        "avro-schema",
+        "avro-schema-json",
+        "delta-file",
+        "delta-files",
+        "duckdb-catalog",
+        "duckdb-open",
+        "duckdb-preview",
+        "duckdb-table",
+        "iceberg-function",
+        "iceberg-raw",
+        "iceberg-section",
+        "orc-index-entry",
+        "orc-stream-detail",
+        "orc-stripes",
+        "paimon-field"
+      ],
+      "crates": [
+        "prisena-generator",
+        "prisena-plugin-avro",
+        "prisena-plugin-delta",
+        "prisena-plugin-duckdb",
+        "prisena-plugin-iceberg",
+        "prisena-plugin-orc",
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter",
+        "generation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "invalidRowsWindow",
+      "occurrences": 1,
+      "subjects": [
+        "paimon-preview"
+      ],
+      "crates": [
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "invalidSessionPublication",
+      "occurrences": 1,
+      "subjects": [
+        "session"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "invalidSource",
+      "occurrences": 2,
+      "subjects": [
+        "member"
+      ],
+      "crates": [
+        "prisena-plugin-parquet"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "invalidState",
+      "occurrences": 27,
+      "subjects": [
+        "evidence-interrupted",
+        "evidence-segment",
+        "generation-publication",
+        "open-attachment",
+        "open-attachment-required",
+        "open-deadline",
+        "opening-closed",
+        "query-semantic-route-required",
+        "range-verification",
+        "session-closed",
+        "session-reference",
+        "window-closed",
+        "worker-job-policy-pending",
+        "worker-state"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "host"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "invalidWindow",
+      "occurrences": 21,
+      "subjects": [
+        "avro-schema-json",
+        "duckdb-catalog",
+        "duckdb-preview",
+        "iceberg-metadata",
+        "iceberg-preview",
+        "iceberg-raw",
+        "orc-inventory",
+        "orc-stream-detail"
+      ],
+      "crates": [
+        "prisena-plugin-avro",
+        "prisena-plugin-delta",
+        "prisena-plugin-duckdb",
+        "prisena-plugin-iceberg",
+        "prisena-plugin-orc",
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "invalidWorkerConfiguration",
+      "occurrences": 1,
+      "subjects": [
+        "compiled-catalog"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "linkedOutput",
+      "occurrences": 2,
+      "subjects": [
+        "generationOutput"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "localExecutionFailed",
+      "occurrences": 1,
+      "subjects": [
+        "datafusion"
+      ],
+      "crates": [
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "localExecutionInvalid",
+      "occurrences": 11,
+      "subjects": [
+        "account",
+        "default-origin",
+        "hudi-physical-footer",
+        "paimon-physical-footer",
+        "paimon-preview"
+      ],
+      "crates": [
+        "prisena-default-worker",
+        "prisena-plugin-hudi",
+        "prisena-plugin-paimon",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "localExecutionRequired",
+      "occurrences": 6,
+      "subjects": [
+        "delta-physical-footer",
+        "delta-preview",
+        "iceberg-footer",
+        "iceberg-preview",
+        "paimon-physical-footer",
+        "paimon-preview"
+      ],
+      "crates": [
+        "prisena-plugin-delta",
+        "prisena-plugin-iceberg",
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "localExecutionUnavailable",
+      "occurrences": 3,
+      "subjects": [
+        "account",
+        "hudi-physical-footer",
+        "hudi-preview"
+      ],
+      "crates": [
+        "prisena-default-worker",
+        "prisena-plugin-hudi"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "localProfileInvalid",
+      "occurrences": 2,
+      "subjects": [
+        "execution",
+        "memory"
+      ],
+      "crates": [
+        "prisena-default-worker",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "manifestMismatch",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "missingGenerationResultEnvelope",
+      "occurrences": 1,
+      "subjects": [
+        "generation"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "missingOutput",
+      "occurrences": 1,
+      "subjects": [
+        "generationOutput"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "missingOutputAuthority",
+      "occurrences": 1,
+      "subjects": [
+        "generation"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "missingOwner",
+      "occurrences": 11,
+      "subjects": [
+        "window"
+      ],
+      "crates": [
+        "prisena-default-worker",
+        "prisena-plugin-delta",
+        "prisena-plugin-duckdb",
+        "prisena-plugin-hudi",
+        "prisena-plugin-iceberg",
+        "prisena-plugin-paimon",
+        "prisena-plugin-parquet",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "missingQueryRunEnvelope",
+      "occurrences": 1,
+      "subjects": [
+        "query"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "missingQueryTarget",
+      "occurrences": 2,
+      "subjects": [
+        "query"
+      ],
+      "crates": [
+        "prisena-default-worker",
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "missingSession",
+      "occurrences": 10,
+      "subjects": [
+        "avro",
+        "duckdb-preview",
+        "iceberg-preview",
+        "orc",
+        "query",
+        "same-session-probe",
+        "session"
+      ],
+      "crates": [
+        "prisena-default-worker",
+        "prisena-plugin-avro",
+        "prisena-plugin-delta",
+        "prisena-plugin-duckdb",
+        "prisena-plugin-iceberg",
+        "prisena-plugin-orc",
+        "prisena-plugin-parquet",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "missingSessionPublication",
+      "occurrences": 1,
+      "subjects": [
+        "session"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "missingSessionSource",
+      "occurrences": 1,
+      "subjects": [
+        "source"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "nameConflict",
+      "occurrences": 1,
+      "subjects": [
+        "outputChild"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "noCompiledPlugin",
+      "occurrences": 1,
+      "subjects": [
+        "plugins"
+      ],
+      "crates": [
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "objectUnavailable",
+      "occurrences": 1,
+      "subjects": [
+        "source"
+      ],
+      "crates": [
+        "prisena-format-plugin-contract"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "openBudgetOverflow",
+      "occurrences": 6,
+      "subjects": [
+        "session",
+        "worker"
+      ],
+      "crates": [
+        "prisena-default-worker",
+        "prisena-plugin-csv",
+        "prisena-plugin-parquet",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "openDeadlineExceeded",
+      "occurrences": 17,
+      "subjects": [
+        "avro",
+        "delta",
+        "duckdb",
+        "hudi",
+        "iceberg",
+        "open",
+        "orc",
+        "paimon",
+        "source",
+        "table-input"
+      ],
+      "crates": [
+        "prisena-core",
+        "prisena-default-worker",
+        "prisena-plugin-avro",
+        "prisena-plugin-delta",
+        "prisena-plugin-duckdb",
+        "prisena-plugin-hudi",
+        "prisena-plugin-iceberg",
+        "prisena-plugin-orc",
+        "prisena-plugin-paimon",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter",
+        "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "openResultReceiverRequired",
+      "occurrences": 1,
+      "subjects": [
+        "delta-document"
+      ],
+      "crates": [
+        "prisena-plugin-delta"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "openSourceByteLimit",
+      "occurrences": 4,
+      "subjects": [
+        "csv",
+        "open",
+        "source"
+      ],
+      "crates": [
+        "prisena-plugin-csv",
+        "prisena-plugin-parquet",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "operationCancelled",
+      "occurrences": 1,
+      "subjects": [
+        "range-job"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "host"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "operationInFlight",
+      "occurrences": 3,
+      "subjects": [
+        "generation",
+        "worker-deadline"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "host"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "operationRuntime",
+      "occurrences": 3,
+      "subjects": [
+        "configuration",
+        "shutdown",
+        "thread"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "operationUnavailable",
+      "occurrences": 3,
+      "subjects": [
+        "iceberg-footer",
+        "iceberg-metadata",
+        "iceberg-preview"
+      ],
+      "crates": [
+        "prisena-plugin-iceberg"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "orcIndexWorkingLimit",
+      "occurrences": 2,
+      "subjects": [
+        "orc-stream-detail"
+      ],
+      "crates": [
+        "prisena-plugin-orc"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "orcInspectionFailed",
+      "occurrences": 1,
+      "subjects": [
+        "metadata"
+      ],
+      "crates": [
+        "prisena-plugin-orc"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "orcRowsUnavailable",
+      "occurrences": 1,
+      "subjects": [
+        "orc-rows"
+      ],
+      "crates": [
+        "prisena-plugin-orc"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "orcStreamDetailFailed",
+      "occurrences": 1,
+      "subjects": [
+        "orc-stream-detail"
+      ],
+      "crates": [
+        "prisena-plugin-orc"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "outputAuthorityMismatch",
+      "occurrences": 1,
+      "subjects": [
+        "outputAuthority"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "outputDepthExceeded",
+      "occurrences": 2,
+      "subjects": [
+        "generationOutput"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "outputEntriesExceeded",
+      "occurrences": 2,
+      "subjects": [
+        "generationOutput"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "outputExists",
+      "occurrences": 1,
+      "subjects": [
+        "generationOutput"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "outputIdentityMismatch",
+      "occurrences": 1,
+      "subjects": [
+        "generationOutput"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "outputSizeInvalid",
+      "occurrences": 4,
+      "subjects": [
+        "generationOutput"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "outputSizeMismatch",
+      "occurrences": 1,
+      "subjects": [
+        "generationOutput"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "outputTypeMismatch",
+      "occurrences": 4,
+      "subjects": [
+        "generationOutput"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "ownerMismatch",
+      "occurrences": 58,
+      "subjects": [
+        "generation-result-correlation",
+        "job",
+        "open-source",
+        "opening-owner",
+        "output-directory",
+        "published-session",
+        "qualified-operation",
+        "query-run-correlation",
+        "query-run-state",
+        "query-session",
+        "result-not-fetched",
+        "result-not-validated",
+        "result-reference",
+        "session-attachment",
+        "session-binding",
+        "session-handle",
+        "session-open-operation",
+        "session-open-provider",
+        "source-worker",
+        "submission",
+        "window",
+        "worker-result-reference",
+        "workspace-root"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "host"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "paimonAllPartitionRowsUnsupported",
+      "occurrences": 1,
+      "subjects": [
+        "paimon-query"
+      ],
+      "crates": [
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "paimonAllocationFailed",
+      "occurrences": 2,
+      "subjects": [
+        "append-held-closure",
+        "pk-held-closure"
+      ],
+      "crates": [
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "paimonBudgetExceeded",
+      "occurrences": 2,
+      "subjects": [
+        "paimon-physical-footer"
+      ],
+      "crates": [
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "paimonCaptureLimit",
+      "occurrences": 1,
+      "subjects": [
+        "append-held-closure"
+      ],
+      "crates": [
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "paimonDataMemberAlias",
+      "occurrences": 3,
+      "subjects": [
+        "data-file",
+        "metadata-file",
+        "metadata-path"
+      ],
+      "crates": [
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "paimonInvalidBinding",
+      "occurrences": 4,
+      "subjects": [
+        "paimon-query"
+      ],
+      "crates": [
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "paimonInvalidMetadata",
+      "occurrences": 5,
+      "subjects": [
+        "append-binding-coherence",
+        "append-held-closure",
+        "pk-binding-coherence",
+        "pk-held-closure"
+      ],
+      "crates": [
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "paimonPhysicalFooterRefused",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "paimonPhysicalResultRefused",
+      "occurrences": 1,
+      "subjects": [
+        "paimon-physical-footer"
+      ],
+      "crates": [
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "paimonPhysicalSchemaMismatch",
+      "occurrences": 2,
+      "subjects": [
+        "paimon-preview",
+        "paimon-query"
+      ],
+      "crates": [
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "paimonPreviewBudget",
+      "occurrences": 1,
+      "subjects": [
+        "paimon-preview"
+      ],
+      "crates": [
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "paimonPreviewFileUnavailable",
+      "occurrences": 2,
+      "subjects": [
+        "paimon-preview",
+        "paimon-query"
+      ],
+      "crates": [
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "paimonPreviewResultRefused",
+      "occurrences": 1,
+      "subjects": [
+        "paimon-preview"
+      ],
+      "crates": [
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "paimonPreviewValueOwner",
+      "occurrences": 1,
+      "subjects": [
+        "paimon-preview"
+      ],
+      "crates": [
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "paimonQueryAllocation",
+      "occurrences": 8,
+      "subjects": [
+        "paimon-query"
+      ],
+      "crates": [
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "paimonQueryBudget",
+      "occurrences": 2,
+      "subjects": [
+        "paimon-query"
+      ],
+      "crates": [
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "paimonQueryLifecycle",
+      "occurrences": 3,
+      "subjects": [
+        "paimon-query"
+      ],
+      "crates": [
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "paimonQueryReadLimit",
+      "occurrences": 1,
+      "subjects": [
+        "paimon-query"
+      ],
+      "crates": [
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "paimonRowsUnavailable",
+      "occurrences": 1,
+      "subjects": [
+        "paimon-query"
+      ],
+      "crates": [
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "paimonUnsupported",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "parquetCaptureFailed",
+      "occurrences": 1,
+      "subjects": [
+        "open"
+      ],
+      "crates": [
+        "prisena-plugin-parquet"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "payloadTooLarge",
+      "occurrences": 2,
+      "subjects": [
+        "job-request",
+        "private-payload"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "host"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "permissionDenied",
+      "occurrences": 3,
+      "subjects": [
+        "source-fenced",
+        "worker-owner"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "host"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "previewFailed",
+      "occurrences": 6,
+      "subjects": [
+        "avro-projection",
+        "csv",
+        "orc-rows"
+      ],
+      "crates": [
+        "prisena-plugin-avro",
+        "prisena-plugin-csv",
+        "prisena-plugin-orc"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "previewRecordLimit",
+      "occurrences": 2,
+      "subjects": [
+        "avro",
+        "avro-prefix-scan"
+      ],
+      "crates": [
+        "prisena-plugin-avro"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "privateResult",
+      "occurrences": 11,
+      "subjects": [
+        "arrow",
+        "orc-preview-columns",
+        "overview",
+        "rows-annotations",
+        "rows-frame",
+        "serialization"
+      ],
+      "crates": [
+        "prisena-default-worker",
+        "prisena-plugin-hudi",
+        "prisena-plugin-orc",
+        "prisena-plugin-parquet",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "privateSchemaMismatch",
+      "occurrences": 14,
+      "subjects": [
+        "generation",
+        "hudi-open",
+        "hudi-physical-footer",
+        "pages",
+        "projection",
+        "request",
+        "schema"
+      ],
+      "crates": [
+        "prisena-default-worker",
+        "prisena-plugin-delta",
+        "prisena-plugin-hudi",
+        "prisena-plugin-iceberg",
+        "prisena-plugin-paimon",
+        "prisena-plugin-parquet",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "profileDigestMismatch",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "profileKindMismatch",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "projectionContextUnavailable",
+      "occurrences": 1,
+      "subjects": [
+        "iceberg"
+      ],
+      "crates": [
+        "prisena-plugin-iceberg"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "providerBuildFailed",
+      "occurrences": 4,
+      "subjects": [
+        "mem-table",
+        "orc-rows",
+        "record-batch"
+      ],
+      "crates": [
+        "prisena-default-worker",
+        "prisena-plugin-orc"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "publicationStateInvalid",
+      "occurrences": 1,
+      "subjects": [
+        "publication"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "publicationStateUnknown",
+      "occurrences": 2,
+      "subjects": [
+        "publication"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "publicationUnavailable",
+      "occurrences": 1,
+      "subjects": [
+        "publication"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "queryAccountInvalid",
+      "occurrences": 14,
+      "subjects": [
+        "binding",
+        "delta-physical-footer",
+        "delta-query",
+        "hudi-physical-footer",
+        "iceberg-query",
+        "local-binding",
+        "paimon-physical-footer",
+        "paimon-query"
+      ],
+      "crates": [
+        "prisena-default-worker",
+        "prisena-plugin-delta",
+        "prisena-plugin-duckdb",
+        "prisena-plugin-hudi",
+        "prisena-plugin-iceberg",
+        "prisena-plugin-paimon",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "queryBudgetOverflow",
+      "occurrences": 1,
+      "subjects": [
+        "delta-query"
+      ],
+      "crates": [
+        "prisena-plugin-delta"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "queryCatalogInvalid",
+      "occurrences": 2,
+      "subjects": [
+        "query"
+      ],
+      "crates": [
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "queryContextInvalid",
+      "occurrences": 1,
+      "subjects": [
+        "iceberg-preview"
+      ],
+      "crates": [
+        "prisena-plugin-iceberg"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "queryDeclarationMissing",
+      "occurrences": 2,
+      "subjects": [
+        "query"
+      ],
+      "crates": [
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "queryDrainFailed",
+      "occurrences": 3,
+      "subjects": [
+        "avro",
+        "duckdb"
+      ],
+      "crates": [
+        "prisena-plugin-avro",
+        "prisena-plugin-duckdb"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "queryExecutionBudgetExceeded",
+      "occurrences": 1,
+      "subjects": [
+        "query-resource-policy"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "queryExecutionFailed",
+      "occurrences": 6,
+      "subjects": [
+        "datafusion"
+      ],
+      "crates": [
+        "prisena-default-worker",
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "queryInjectedFailure",
+      "occurrences": 1,
+      "subjects": [
+        "query"
+      ],
+      "crates": [
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "queryMemoryExhausted",
+      "occurrences": 30,
+      "subjects": [
+        "delta-physical-footer",
+        "delta-query-metadata",
+        "delta-query-planning",
+        "delta-query-provenance",
+        "delta-query-validation",
+        "hudi-physical-footer",
+        "hudi-query-metadata",
+        "iceberg-footer",
+        "iceberg-preview-encoding",
+        "iceberg-preview-planning",
+        "iceberg-query",
+        "iceberg-query-planning",
+        "iceberg-scan-return",
+        "paimon-physical-footer",
+        "paimon-preview",
+        "paimon-query",
+        "paimon-query-metadata"
+      ],
+      "crates": [
+        "prisena-default-worker",
+        "prisena-plugin-delta",
+        "prisena-plugin-hudi",
+        "prisena-plugin-iceberg",
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "queryMemoryOvercommitted",
+      "occurrences": 1,
+      "subjects": [
+        "query-resource-policy"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "queryPlanningFailed",
+      "occurrences": 2,
+      "subjects": [
+        "sql"
+      ],
+      "crates": [
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "queryProviderFailed",
+      "occurrences": 1,
+      "subjects": [
+        "avro"
+      ],
+      "crates": [
+        "prisena-plugin-avro"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "queryResourcePolicyDraining",
+      "occurrences": 1,
+      "subjects": [
+        "query-resource-policy"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "querySettingsInvalid",
+      "occurrences": 4,
+      "subjects": [
+        "executorThreads",
+        "settings"
+      ],
+      "crates": [
+        "prisena-default-worker",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "querySettingsMissing",
+      "occurrences": 1,
+      "subjects": [
+        "settings"
+      ],
+      "crates": [
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "querySourceClosed",
+      "occurrences": 1,
+      "subjects": [
+        "duckdb"
+      ],
+      "crates": [
+        "prisena-plugin-duckdb"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "queryTableInvalid",
+      "occurrences": 1,
+      "subjects": [
+        "query"
+      ],
+      "crates": [
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "queryTableLayoutMismatch",
+      "occurrences": 1,
+      "subjects": [
+        "query"
+      ],
+      "crates": [
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "readByteLimit",
+      "occurrences": 3,
+      "subjects": [
+        "source",
+        "source-bytes",
+        "wire-bytes"
+      ],
+      "crates": [
+        "prisena-format-plugin-contract",
+        "prisena-plugin-parquet"
+      ],
+      "categories": [
+        "adapter",
+        "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "readDeadlineExceeded",
+      "occurrences": 7,
+      "subjects": [
+        "source"
+      ],
+      "crates": [
+        "prisena-format-plugin-contract",
+        "prisena-format-worker-runtime",
+        "prisena-plugin-parquet",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter",
+        "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "readRangeLimit",
+      "occurrences": 2,
+      "subjects": [
+        "range-length",
+        "source"
+      ],
+      "crates": [
+        "prisena-format-plugin-contract",
+        "prisena-plugin-parquet"
+      ],
+      "categories": [
+        "adapter",
+        "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "readRequestLimit",
+      "occurrences": 4,
+      "subjects": [
+        "logical-requests",
+        "physical-attempts",
+        "sign-in-attempts",
+        "source"
+      ],
+      "crates": [
+        "prisena-format-plugin-contract",
+        "prisena-plugin-parquet"
+      ],
+      "categories": [
+        "adapter",
+        "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "referenceNotFound",
+      "occurrences": 13,
+      "subjects": [
+        "generation-open-path",
+        "generation-output",
+        "published-generation",
+        "worker-reference"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "host"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "requestConflict",
+      "occurrences": 7,
+      "subjects": [
+        "evidence-chunk-order",
+        "job-conflict",
+        "output-name",
+        "source-authority",
+        "worker-epoch-binding",
+        "worker-job-policy-revision"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "host"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "resourceLimit",
+      "occurrences": 8,
+      "subjects": [
+        "directory-entries",
+        "job-range-queue",
+        "nested-rows-encoding",
+        "nested-rows-encoding-input",
+        "process-range-queue",
+        "protocol-input",
+        "range-buffer",
+        "rows-encoding"
+      ],
+      "crates": [
+        "prisena-format-plugin-contract",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter",
+        "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "resultBoundsMismatch",
+      "occurrences": 2,
+      "subjects": [
+        "paimon-preview",
+        "paimon-preview-batches"
+      ],
+      "crates": [
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "resultMemoryAccountingFault",
+      "occurrences": 1,
+      "subjects": [
+        "result"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "resultMemoryCapacity",
+      "occurrences": 1,
+      "subjects": [
+        "result"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "resultMemoryInvalid",
+      "occurrences": 1,
+      "subjects": [
+        "result"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "resultPreparationFailed",
+      "occurrences": 1,
+      "subjects": [
+        "result"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "resultReceiverUnavailable",
+      "occurrences": 4,
+      "subjects": [
+        "hudi-physical-footer",
+        "iceberg-preview",
+        "paimon-physical-footer",
+        "paimon-preview"
+      ],
+      "crates": [
+        "prisena-plugin-hudi",
+        "prisena-plugin-iceberg",
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "resultTooLarge",
+      "occurrences": 27,
+      "subjects": [
+        "delta-document",
+        "delta-page",
+        "duckdb-document",
+        "hudi-document",
+        "hudi-physical-footer",
+        "iceberg-document",
+        "iceberg-footer",
+        "iceberg-preview",
+        "orc-stream-detail",
+        "paimon-document",
+        "paimon-physical-footer",
+        "result",
+        "result-envelope",
+        "result-header",
+        "rows",
+        "rows-columns"
+      ],
+      "crates": [
+        "prisena-default-worker",
+        "prisena-format-worker-runtime",
+        "prisena-plugin-delta",
+        "prisena-plugin-duckdb",
+        "prisena-plugin-hudi",
+        "prisena-plugin-iceberg",
+        "prisena-plugin-orc",
+        "prisena-plugin-paimon",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "retainedAccountOverflow",
+      "occurrences": 5,
+      "subjects": [
+        "session",
+        "worker"
+      ],
+      "crates": [
+        "prisena-default-worker",
+        "prisena-plugin-parquet",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "runEvidenceAlreadyStaged",
+      "occurrences": 1,
+      "subjects": [
+        "query"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "runEvidenceForeign",
+      "occurrences": 1,
+      "subjects": [
+        "query"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "runEvidenceUnavailable",
+      "occurrences": 4,
+      "subjects": [
+        "query"
+      ],
+      "crates": [
+        "prisena-default-worker",
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "runtimeUnavailable",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "sessionAdmissionMismatch",
+      "occurrences": 3,
+      "subjects": [
+        "session"
+      ],
+      "crates": [
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "sessionOwnerMismatch",
+      "occurrences": 7,
+      "subjects": [
+        "delta-query",
+        "duckdb-query",
+        "iceberg-query",
+        "paimon-query",
+        "session"
+      ],
+      "crates": [
+        "prisena-default-worker",
+        "prisena-plugin-delta",
+        "prisena-plugin-duckdb",
+        "prisena-plugin-iceberg",
+        "prisena-plugin-paimon",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "sessionPublicationAllocation",
+      "occurrences": 1,
+      "subjects": [
+        "session"
+      ],
+      "crates": [
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "sessionPublicationStorage",
+      "occurrences": 1,
+      "subjects": [
+        "session"
+      ],
+      "crates": [
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "sessionPublicationUnsealed",
+      "occurrences": 1,
+      "subjects": [
+        "session"
+      ],
+      "crates": [
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "sessionRetentionAuditMismatch",
+      "occurrences": 1,
+      "subjects": [
+        "session"
+      ],
+      "crates": [
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "sessionRetentionLimit",
+      "occurrences": 10,
+      "subjects": [
+        "avro",
+        "csv",
+        "delta",
+        "duckdb",
+        "open",
+        "orc",
+        "paimon"
+      ],
+      "crates": [
+        "prisena-default-worker",
+        "prisena-plugin-avro",
+        "prisena-plugin-csv",
+        "prisena-plugin-delta",
+        "prisena-plugin-duckdb",
+        "prisena-plugin-orc",
+        "prisena-plugin-paimon",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "sessionSourceMismatch",
+      "occurrences": 10,
+      "subjects": [
+        "delta-physical-footer",
+        "delta-preview",
+        "delta-query",
+        "paimon-physical-footer",
+        "paimon-preview",
+        "paimon-query",
+        "same-session-probe"
+      ],
+      "crates": [
+        "prisena-plugin-delta",
+        "prisena-plugin-duckdb",
+        "prisena-plugin-paimon",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "sessionUnavailable",
+      "occurrences": 6,
+      "subjects": [
+        "hudi-physical-footer",
+        "paimon-physical-footer",
+        "paimon-preview"
+      ],
+      "crates": [
+        "prisena-plugin-hudi",
+        "prisena-plugin-paimon"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "shutdownMismatch",
+      "occurrences": 1,
+      "subjects": [
+        "startup"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "sourceAuthenticationFailed",
+      "occurrences": 2,
+      "subjects": [
+        "authentication-method",
+        "credential"
+      ],
+      "crates": [
+        "prisena-format-plugin-contract",
+        "prisena-format-plugin-host"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "sourceChanged",
+      "occurrences": 53,
+      "subjects": [
+        "checkpoint-hint",
+        "data-member",
+        "delta-physical-extent",
+        "delta-physical-footer",
+        "delta-physical-revision",
+        "delta-query",
+        "duckdb",
+        "hudi-cow",
+        "hudi-cow-recipe",
+        "hudi-physical-binding",
+        "hudi-physical-extent",
+        "hudi-physical-footer",
+        "hudi-physical-revision",
+        "hudi-query-binding",
+        "iceberg-footer",
+        "iceberg-footer-extent",
+        "iceberg-footer-revision",
+        "iceberg-query",
+        "log-member",
+        "metadata-member",
+        "paimon-data-size",
+        "paimon-metadata-member",
+        "paimon-physical-extent",
+        "paimon-physical-footer",
+        "paimon-physical-revision",
+        "paimon-query",
+        "revision",
+        "selected-member",
+        "source",
+        "table-input"
+      ],
+      "crates": [
+        "prisena-core",
+        "prisena-format-plugin-contract",
+        "prisena-format-worker-runtime",
+        "prisena-plugin-delta",
+        "prisena-plugin-duckdb",
+        "prisena-plugin-hudi",
+        "prisena-plugin-iceberg",
+        "prisena-plugin-paimon",
+        "prisena-plugin-parquet",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter",
+        "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "sourceDrainFailed",
+      "occurrences": 1,
+      "subjects": [
+        "orc-query"
+      ],
+      "crates": [
+        "prisena-plugin-orc"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "sourceExtentLimit",
+      "occurrences": 1,
+      "subjects": [
+        "avro-document"
+      ],
+      "crates": [
+        "prisena-plugin-avro"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "sourceFenced",
+      "occurrences": 1,
+      "subjects": [
+        "source"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "sourceOutsideScope",
+      "occurrences": 21,
+      "subjects": [
+        "DV-source-role",
+        "checkpoint-member",
+        "delta-data-role",
+        "delta-input",
+        "delta-json-input",
+        "paimon-query",
+        "source",
+        "table-input"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime",
+        "prisena-plugin-delta",
+        "prisena-plugin-paimon",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "sourcePermissionDenied",
+      "occurrences": 1,
+      "subjects": [
+        "source"
+      ],
+      "crates": [
+        "prisena-format-plugin-contract"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "sourcePolicyMismatch",
+      "occurrences": 1,
+      "subjects": [
+        "duckdb-read-lease"
+      ],
+      "crates": [
+        "prisena-plugin-duckdb"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "sourceProtectionInsufficient",
+      "occurrences": 1,
+      "subjects": [
+        "protection"
+      ],
+      "crates": [
+        "prisena-format-plugin-contract"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "sourceProtocolError",
+      "occurrences": 4,
+      "subjects": [
+        "range-channel",
+        "source"
+      ],
+      "crates": [
+        "prisena-format-plugin-contract",
+        "prisena-format-worker-runtime",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter",
+        "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "sourceReadFailed",
+      "occurrences": 12,
+      "subjects": [
+        "avro",
+        "hudi-physical-footer",
+        "iceberg-footer",
+        "orc-metadata",
+        "paimon-physical-footer",
+        "paimon-query",
+        "source",
+        "table-input"
+      ],
+      "crates": [
+        "prisena-plugin-avro",
+        "prisena-plugin-hudi",
+        "prisena-plugin-iceberg",
+        "prisena-plugin-orc",
+        "prisena-plugin-paimon",
+        "prisena-plugin-parquet",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "sourceReleased",
+      "occurrences": 4,
+      "subjects": [
+        "paimon-query",
+        "source"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime",
+        "prisena-plugin-paimon",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "sourceRootMismatch",
+      "occurrences": 1,
+      "subjects": [
+        "same-session-probe"
+      ],
+      "crates": [
+        "prisena-plugin-delta"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "sourceTreeByteLimit",
+      "occurrences": 5,
+      "subjects": [
+        "source"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "sourceTreeDepthLimit",
+      "occurrences": 2,
+      "subjects": [
+        "source"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "sourceTreeEntryLimit",
+      "occurrences": 1,
+      "subjects": [
+        "source"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "sourceTreeInvalidPolicy",
+      "occurrences": 1,
+      "subjects": [
+        "source"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "sourceTreeNameLimit",
+      "occurrences": 2,
+      "subjects": [
+        "source"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "sourceTreeNotFound",
+      "occurrences": 1,
+      "subjects": [
+        "source"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "sourceTreePathLimit",
+      "occurrences": 2,
+      "subjects": [
+        "source"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "sourceTrustChanged",
+      "occurrences": 1,
+      "subjects": [
+        "source"
+      ],
+      "crates": [
+        "prisena-format-plugin-contract"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "sourceUnavailable",
+      "occurrences": 32,
+      "subjects": [
+        "avro",
+        "delta-query",
+        "hudi-physical-footer",
+        "iceberg-preview",
+        "mtime",
+        "orc",
+        "paimon-physical-footer",
+        "paimon-preview",
+        "paimon-query",
+        "range-channel",
+        "range-supply",
+        "same-session-probe",
+        "source",
+        "storage-access",
+        "table-input",
+        "table-root",
+        "throttled"
+      ],
+      "crates": [
+        "prisena-format-plugin-contract",
+        "prisena-format-worker-runtime",
+        "prisena-plugin-avro",
+        "prisena-plugin-csv",
+        "prisena-plugin-delta",
+        "prisena-plugin-hudi",
+        "prisena-plugin-iceberg",
+        "prisena-plugin-orc",
+        "prisena-plugin-paimon",
+        "prisena-plugin-parquet",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter",
+        "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "stagingConflict",
+      "occurrences": 1,
+      "subjects": [
+        "outputStaging"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "startupMismatch",
+      "occurrences": 2,
+      "subjects": [
+        "request"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "startupProtocol",
+      "occurrences": 9,
+      "subjects": [
+        "frame-bound",
+        "json",
+        "read",
+        "request",
+        "write"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "symlinkOutput",
+      "occurrences": 2,
+      "subjects": [
+        "generationOutput"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "tableInputAllocation",
+      "occurrences": 4,
+      "subjects": [
+        "table-input"
+      ],
+      "crates": [
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "tableInputCaptureLimit",
+      "occurrences": 1,
+      "subjects": [
+        "table-input"
+      ],
+      "crates": [
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "tableInputDescriptorLimit",
+      "occurrences": 2,
+      "subjects": [
+        "table-input"
+      ],
+      "crates": [
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "tableInputDuplicateListing",
+      "occurrences": 1,
+      "subjects": [
+        "table-input"
+      ],
+      "crates": [
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "tableInputEntryLimit",
+      "occurrences": 2,
+      "subjects": [
+        "table-input"
+      ],
+      "crates": [
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "tableInputInvalidPolicy",
+      "occurrences": 1,
+      "subjects": [
+        "table-input"
+      ],
+      "crates": [
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "tableInputListingLimit",
+      "occurrences": 2,
+      "subjects": [
+        "table-input"
+      ],
+      "crates": [
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "tableInputMemberLimit",
+      "occurrences": 2,
+      "subjects": [
+        "table-input"
+      ],
+      "crates": [
+        "prisena-plugin-delta",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "tableInputMetadataLimit",
+      "occurrences": 3,
+      "subjects": [
+        "table-input"
+      ],
+      "crates": [
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "tableInputPathLimit",
+      "occurrences": 1,
+      "subjects": [
+        "table-input"
+      ],
+      "crates": [
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "tableMetadataNotCaptured",
+      "occurrences": 1,
+      "subjects": [
+        "table-input"
+      ],
+      "crates": [
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "targetKindMismatch",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "testProbeState",
+      "occurrences": 2,
+      "subjects": [
+        "iceberg"
+      ],
+      "crates": [
+        "prisena-plugin-iceberg"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "uncallableFunction",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "unexpectedGenerationResultEnvelope",
+      "occurrences": 1,
+      "subjects": [
+        "operation"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "unexpectedOutput",
+      "occurrences": 3,
+      "subjects": [
+        "generationOutput"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "unexpectedQueryRunEnvelope",
+      "occurrences": 1,
+      "subjects": [
+        "operation"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "unexpectedRunEvidence",
+      "occurrences": 1,
+      "subjects": [
+        "operation"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "unexpectedSessionPublication",
+      "occurrences": 1,
+      "subjects": [
+        "session"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "unknownBlock",
+      "occurrences": 1,
+      "subjects": [
+        "avro"
+      ],
+      "crates": [
+        "prisena-plugin-avro"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "unknownColumn",
+      "occurrences": 1,
+      "subjects": [
+        "orc"
+      ],
+      "crates": [
+        "prisena-plugin-orc"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "unknownFunction",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "unknownIndexEntry",
+      "occurrences": 3,
+      "subjects": [
+        "orc"
+      ],
+      "crates": [
+        "prisena-plugin-orc"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "unknownOperation",
+      "occurrences": 5,
+      "subjects": [
+        "operation",
+        "qualified-operation",
+        "session-query"
+      ],
+      "crates": [
+        "prisena-core",
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "adapter",
+        "host"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "unknownPlugin",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "unknownProfile",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-default-worker"
+      ],
+      "categories": [
+        "workerStartup"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "unknownSession",
+      "occurrences": 4,
+      "subjects": [
+        "session"
+      ],
+      "crates": [
+        "prisena-default-worker",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "unknownStream",
+      "occurrences": 1,
+      "subjects": [
+        "orc"
+      ],
+      "crates": [
+        "prisena-plugin-orc"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "unknownStripe",
+      "occurrences": 1,
+      "subjects": [
+        "orc"
+      ],
+      "crates": [
+        "prisena-plugin-orc"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "unknownTableMember",
+      "occurrences": 1,
+      "subjects": [
+        "table-input"
+      ],
+      "crates": [
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "unknownWorker",
+      "occurrences": 0,
+      "subjects": [],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "host"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "unsupported",
+      "occurrences": 15,
+      "subjects": [
+        "delta-projection-memory",
+        "iceberg-preview-encoding-profile",
+        "local-live-read",
+        "paimon-preview",
+        "projection",
+        "query",
+        "rows-encoding-array",
+        "rows-encoding-profile",
+        "same-session-probe"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime",
+        "prisena-plugin-delta",
+        "prisena-plugin-iceberg",
+        "prisena-plugin-paimon",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "unsupportedDetailView",
+      "occurrences": 3,
+      "subjects": [
+        "orc-bloom",
+        "orc-index",
+        "orc-row-index"
+      ],
+      "crates": [
+        "prisena-plugin-orc"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "unsupportedMultiLink",
+      "occurrences": 1,
+      "subjects": [],
+      "crates": [
+        "prisena-format-plugin-host"
+      ],
+      "categories": [
+        "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "unsupportedOperation",
+      "occurrences": 1,
+      "subjects": [
+        "delta-local-read"
+      ],
+      "crates": [
+        "prisena-plugin-delta"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "unsupportedOutputMember",
+      "occurrences": 1,
+      "subjects": [
+        "generationOutput"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "unsupportedRows",
+      "occurrences": 1,
+      "subjects": [
+        "duckdb-columns"
+      ],
+      "crates": [
+        "prisena-plugin-duckdb"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "unsupportedSource",
+      "occurrences": 16,
+      "subjects": [
+        "avro-local-file",
+        "csv-local-file",
+        "delta-local-table-root",
+        "duckdb-local-leased-file",
+        "encryption-zone",
+        "erasure-coded",
+        "hudi-physical-footer",
+        "hudi-properties",
+        "hudi-query-local-table",
+        "iceberg-metadata",
+        "orc-local-file",
+        "paimon-local-table-root",
+        "source",
+        "symlink",
+        "under-construction"
+      ],
+      "crates": [
+        "prisena-format-plugin-contract",
+        "prisena-format-plugin-host",
+        "prisena-plugin-avro",
+        "prisena-plugin-csv",
+        "prisena-plugin-delta",
+        "prisena-plugin-duckdb",
+        "prisena-plugin-hudi",
+        "prisena-plugin-iceberg",
+        "prisena-plugin-orc",
+        "prisena-plugin-paimon",
+        "prisena-plugin-parquet"
+      ],
+      "categories": [
+        "adapter",
+        "operation"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "unsupportedStreamDetail",
+      "occurrences": 2,
+      "subjects": [
+        "orc-stream-detail"
+      ],
+      "crates": [
+        "prisena-plugin-orc"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": false
+    },
+    {
+      "code": "workerEpochFailed",
+      "occurrences": 12,
+      "subjects": [
+        "session-epoch",
+        "session-owner",
+        "session-query-owner",
+        "worker",
+        "worker-epoch"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "host"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "workerFailure",
+      "occurrences": 4,
+      "subjects": [
+        "host-state",
+        "identity",
+        "worker-policy-handshake",
+        "workspace-state"
+      ],
+      "crates": [
+        "prisena-core"
+      ],
+      "categories": [
+        "host"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "workerRetentionLimit",
+      "occurrences": 2,
+      "subjects": [
+        "open"
+      ],
+      "crates": [
+        "prisena-default-worker",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "workerSessionLimit",
+      "occurrences": 2,
+      "subjects": [
+        "open"
+      ],
+      "crates": [
+        "prisena-default-worker",
+        "prisena-plugin-sdk"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "workerShuttingDown",
+      "occurrences": 1,
+      "subjects": [
+        "result"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
+      "code": "writeFailed",
+      "occurrences": 3,
+      "subjects": [
+        "generationOutput"
+      ],
+      "crates": [
+        "prisena-default-worker",
+        "prisena-generator"
+      ],
+      "categories": [
+        "adapter",
+        "generation"
+      ],
+      "defaultProduct": true
+    }
+  ],
+  "unresolved": [
+    {
+      "file": "crates/prisena-core/src/host.rs",
+      "symbol": "host::<SelectedHostError as From < WorkerConnectionError >>::from",
+      "category": "operation",
+      "defaultProduct": true,
+      "fields": [
+        "code"
+      ],
+      "expression": "prisena_format_plugin_contract :: OperationFailureV1 { code : code . into () , subject : \"source\" . into () , diagnostic : None , detail_omitted : false , .. Default :: default () }"
+    },
+    {
+      "file": "crates/prisena-core/src/host.rs",
+      "symbol": "host::<SelectedHostError as From < WorkerConnectionError >>::from",
+      "category": "host",
+      "defaultProduct": true,
+      "fields": [
+        "code",
+        "subject"
+      ],
+      "expression": "Self :: new (code , subject)"
+    },
+    {
+      "file": "crates/prisena-core/src/host.rs",
+      "symbol": "host::Workbench::prepare_routed_job",
+      "category": "host",
+      "defaultProduct": true,
+      "fields": [
+        "subject"
+      ],
+      "expression": "SelectedHostError :: new (SelectedHostErrorCode :: OperationInFlight , & authority . generation_id ,)"
+    },
+    {
+      "file": "crates/prisena-core/src/host.rs",
+      "symbol": "host::worker_identity_failure",
+      "category": "host",
+      "defaultProduct": true,
+      "fields": [
+        "subject"
+      ],
+      "expression": "SelectedHostError :: new (SelectedHostErrorCode :: WorkerEpochFailed , subject)"
+    },
+    {
+      "file": "crates/prisena-core/src/range_job.rs",
+      "symbol": "range_job::range_error",
+      "category": "host",
+      "defaultProduct": true,
+      "fields": [
+        "subject"
+      ],
+      "expression": "SelectedHostError { code : SelectedHostErrorCode :: InvalidAuthority , subject : operation_failure . subject . clone () , operation_failure : Some (Box :: new (operation_failure)) , }"
+    },
+    {
+      "file": "crates/prisena-core/src/source_authority.rs",
+      "symbol": "source_authority::authority_error",
+      "category": "host",
+      "defaultProduct": true,
+      "fields": [
+        "subject"
+      ],
+      "expression": "SelectedHostError :: new (SelectedHostErrorCode :: InvalidAuthority , subject)"
+    },
+    {
+      "file": "crates/prisena-core/src/workspace_root/hdfs.rs",
+      "symbol": "workspace_root::hdfs::selected_hdfs_error",
+      "category": "host",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "SelectedHostError :: new (SelectedHostErrorCode :: InvalidAuthority , subject)"
+    },
+    {
+      "file": "crates/prisena-default-worker/src/lib.rs",
+      "symbol": "<NativeWorkerError as From < CatalogError >>::from",
+      "category": "workerStartup",
+      "defaultProduct": true,
+      "fields": [
+        "code",
+        "subject"
+      ],
+      "expression": "Self :: new (catalog_error_code (error . code) , error . subject)"
+    },
+    {
+      "file": "crates/prisena-default-worker/src/lib.rs",
+      "symbol": "ServedPlugin::describe",
+      "category": "workerStartup",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "NativeWorkerError :: new (\"invalidPluginTarget\" , self . id ())"
+    },
+    {
+      "file": "crates/prisena-default-worker/src/lib.rs",
+      "symbol": "run_native_plugin",
+      "category": "workerStartup",
+      "defaultProduct": true,
+      "fields": [
+        "subject"
+      ],
+      "expression": "NativeWorkerError :: new (\"unknownPlugin\" , plugin_id)"
+    },
+    {
+      "file": "crates/prisena-default-worker/src/process.rs",
+      "symbol": "process::run",
+      "category": "workerStartup",
+      "defaultProduct": true,
+      "fields": [
+        "code",
+        "subject"
+      ],
+      "expression": "NativeWorkerError :: new (error . code () , error . subject ())"
+    },
+    {
+      "file": "crates/prisena-default-worker/src/query_engine.rs",
+      "symbol": "query_engine::table_query_failure",
+      "category": "adapter",
+      "defaultProduct": true,
+      "fields": [
+        "code",
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (code , subject)"
+    },
+    {
+      "file": "crates/prisena-default-worker/src/query_engine.rs",
+      "symbol": "query_engine::test_controls::run",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "code",
+        "subject"
+      ],
+      "expression": "tokio :: select ! { biased ; _ = context . cancelled () => Err (AdapterFailure :: canceled ()) , _ = tokio :: time :: sleep (MAXIMUM_HOLD) => { Err (AdapterFailure :: new (\"queryHoldExpired\" , \"query\")) } }"
+    },
+    {
+      "file": "crates/prisena-format-plugin-contract/src/failure.rs",
+      "symbol": "failure::OperationFailureV1::from_wire",
+      "category": "operation",
+      "defaultProduct": true,
+      "fields": [
+        "code",
+        "subject"
+      ],
+      "expression": "Self { code : code . into () , subject : subject . into () , diagnostic : value . diagnostic . as_ref () . map (OperationDiagnosticV1 :: from_wire) . transpose () ? , detail_omitted : value . detail_omitted , origin : value . origin . clone () , developer_detail : value . developer_detail . as_ref ("
+    },
+    {
+      "file": "crates/prisena-format-plugin-host/src/range_service.rs",
+      "symbol": "range_service::range_job_failure",
+      "category": "operation",
+      "defaultProduct": true,
+      "fields": [
+        "code",
+        "subject"
+      ],
+      "expression": "OperationFailureV1 { code : code . into () , subject : subject . into () , .. Default :: default () }"
+    },
+    {
+      "file": "crates/prisena-format-worker-runtime/src/generation.rs",
+      "symbol": "generation::invalid",
+      "category": "adapter",
+      "defaultProduct": true,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"invalidGenerationRequest\" , subject)"
+    },
+    {
+      "file": "crates/prisena-format-worker-runtime/src/job.rs",
+      "symbol": "job::AdapterFailure::from_cause",
+      "category": "adapter",
+      "defaultProduct": true,
+      "fields": [
+        "code",
+        "subject"
+      ],
+      "expression": "Self :: new (code , subject)"
+    },
+    {
+      "file": "crates/prisena-format-worker-runtime/src/job.rs",
+      "symbol": "job::AdapterFailure::into_operation_failure",
+      "category": "operation",
+      "defaultProduct": true,
+      "fields": [
+        "code",
+        "subject"
+      ],
+      "expression": "prisena_format_plugin_contract :: OperationFailureV1 { code : self . code , subject : self . subject , diagnostic , detail_omitted : false , origin , developer_detail , developer_detail_omitted : false , }"
+    },
+    {
+      "file": "crates/prisena-format-worker-runtime/src/local_tree.rs",
+      "symbol": "local_tree::failure",
+      "category": "adapter",
+      "defaultProduct": true,
+      "fields": [
+        "code"
+      ],
+      "expression": "AdapterFailure :: new (code , \"source\")"
+    },
+    {
+      "file": "crates/prisena-plugin-sdk/src/document_support.rs",
+      "symbol": "document_support::decode_bytes_request",
+      "category": "adapter",
+      "defaultProduct": true,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"privateSchemaMismatch\" , subject)"
+    },
+    {
+      "file": "crates/prisena-plugin-sdk/src/document_support.rs",
+      "symbol": "document_support::decode_rows_request",
+      "category": "adapter",
+      "defaultProduct": true,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"privateSchemaMismatch\" , subject)"
+    },
+    {
+      "file": "crates/prisena-plugin-sdk/src/document_support.rs",
+      "symbol": "document_support::invalid",
+      "category": "adapter",
+      "defaultProduct": true,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"invalidDocument\" , error . code)"
+    },
+    {
+      "file": "crates/prisena-plugin-sdk/src/failure.rs",
+      "symbol": "failure::<Result < T , E > as ResultFailureExt < T >>::map_failure_with_cause",
+      "category": "adapter",
+      "defaultProduct": true,
+      "fields": [
+        "code",
+        "subject"
+      ],
+      "expression": "AdapterFailure :: from_cause (code , subject , context , storage , & cause ,)"
+    },
+    {
+      "file": "crates/prisena-plugin-sdk/src/local_table.rs",
+      "symbol": "local_table::failure",
+      "category": "adapter",
+      "defaultProduct": true,
+      "fields": [
+        "code"
+      ],
+      "expression": "AdapterFailure :: new (code , \"table-input\")"
+    },
+    {
+      "file": "crates/prisena-plugin-sdk/src/operation_scope.rs",
+      "symbol": "operation_scope::LiveReadScope < 'job >::start_local",
+      "category": "adapter",
+      "defaultProduct": true,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"missingSession\" , subject)"
+    },
+    {
+      "file": "crates/prisena-plugin-sdk/src/operation_scope.rs",
+      "symbol": "operation_scope::bind_session_source",
+      "category": "adapter",
+      "defaultProduct": true,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"sessionSourceMismatch\" , subject)"
+    },
+    {
+      "file": "crates/prisena-plugin-sdk/src/operation_scope.rs",
+      "symbol": "operation_scope::bind_session_source",
+      "category": "adapter",
+      "defaultProduct": true,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"sourceUnavailable\" , subject)"
+    },
+    {
+      "file": "crates/prisena-plugin-sdk/src/operation_scope.rs",
+      "symbol": "operation_scope::with_local_file_session",
+      "category": "adapter",
+      "defaultProduct": true,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"sessionSourceMismatch\" , subject)"
+    },
+    {
+      "file": "crates/prisena-plugin-sdk/src/plugin_support.rs",
+      "symbol": "plugin_support::decode",
+      "category": "adapter",
+      "defaultProduct": true,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"privateSchemaMismatch\" , subject)"
+    },
+    {
+      "file": "crates/prisena-plugin-sdk/src/plugin_support.rs",
+      "symbol": "plugin_support::runtime_unavailable",
+      "category": "adapter",
+      "defaultProduct": true,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"runtimeUnavailable\" , subject)"
+    },
+    {
+      "file": "crates/prisena-plugin-sdk/src/range_source.rs",
+      "symbol": "range_source::range_failure",
+      "category": "adapter",
+      "defaultProduct": true,
+      "fields": [
+        "code",
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (code , subject)"
+    },
+    {
+      "file": "crates/prisena-plugin-sdk/src/session_store.rs",
+      "symbol": "session_store::SessionStore < S >::find",
+      "category": "adapter",
+      "defaultProduct": true,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"adapterState\" , subject)"
+    },
+    {
+      "file": "crates/prisena-plugin-sdk/src/session_store.rs",
+      "symbol": "session_store::SessionStore < S >::find",
+      "category": "adapter",
+      "defaultProduct": true,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"unknownSession\" , subject)"
+    },
+    {
+      "file": "crates/prisena-plugin-sdk/src/session_store.rs",
+      "symbol": "session_store::SessionStore < S >::owned",
+      "category": "adapter",
+      "defaultProduct": true,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"sessionOwnerMismatch\" , subject)"
+    },
+    {
+      "file": "plugins/formats/avro/native/src/document.rs",
+      "symbol": "document::window",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"invalidWindow\" , subject)"
+    },
+    {
+      "file": "plugins/formats/avro/native/src/lib.rs",
+      "symbol": "format_failure",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"avroReadFailed\" , subject)"
+    },
+    {
+      "file": "plugins/formats/avro/native/src/lib.rs",
+      "symbol": "format_failure",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"avroReadFailed\" , subject)"
+    },
+    {
+      "file": "plugins/formats/csv/native/src/lib.rs",
+      "symbol": "parse_csv",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"csvContractViolation\" , violation . rule)"
+    },
+    {
+      "file": "plugins/formats/delta/native/src/checked_query_binding.rs",
+      "symbol": "checked_rows::checked_query_binding::bind",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"deltaRowsUnsupported\" , reason)"
+    },
+    {
+      "file": "plugins/formats/delta/native/src/checked_query_binding.rs",
+      "symbol": "checked_rows::checked_query_binding::binding_failure",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"deltaCheckedQueryRefused\" , subject)"
+    },
+    {
+      "file": "plugins/formats/delta/native/src/checked_query_binding.rs",
+      "symbol": "checked_rows::checked_query_binding::binding_failure",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"deltaCheckedQueryRefused\" , subject)"
+    },
+    {
+      "file": "plugins/formats/delta/native/src/document.rs",
+      "symbol": "document::failure",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"invalidWindow\" , subject)"
+    },
+    {
+      "file": "plugins/formats/delta/native/src/document_actions.rs",
+      "symbol": "document_actions::invalid",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"invalidWindow\" , subject)"
+    },
+    {
+      "file": "plugins/formats/delta/native/src/document_projection.rs",
+      "symbol": "document_projection::Model < 'a >::encode",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"invalidDocument\" , e . code)"
+    },
+    {
+      "file": "plugins/formats/delta/native/src/footer_document.rs",
+      "symbol": "checked_rows::footer_inspection::document::refused",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"deltaPhysicalFooterRefused\" , subject)"
+    },
+    {
+      "file": "plugins/formats/delta/native/src/footer_inspection.rs",
+      "symbol": "checked_rows::footer_inspection::refused",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"deltaPhysicalFooterRefused\" , subject)"
+    },
+    {
+      "file": "plugins/formats/delta/native/src/input.rs",
+      "symbol": "input::input_failure",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "code",
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (code , subject)"
+    },
+    {
+      "file": "plugins/formats/delta/native/src/lib.rs",
+      "symbol": "budget_failure",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "diagnostic (\"deltaBudgetExceeded\" , subject , message)"
+    },
+    {
+      "file": "plugins/formats/delta/native/src/lib.rs",
+      "symbol": "diagnostic",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "code",
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (code , subject)"
+    },
+    {
+      "file": "plugins/formats/delta/native/src/lib.rs",
+      "symbol": "leaf_failure",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "code",
+        "subject"
+      ],
+      "expression": "diagnostic (code , subject , & message)"
+    },
+    {
+      "file": "plugins/formats/delta/native/src/lib.rs",
+      "symbol": "request",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"privateSchemaMismatch\" , subject)"
+    },
+    {
+      "file": "plugins/formats/delta/native/src/preview.rs",
+      "symbol": "checked_rows::preview::execute",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"deltaRowsUnsupported\" , reason)"
+    },
+    {
+      "file": "plugins/formats/delta/native/src/preview.rs",
+      "symbol": "checked_rows::preview::refused",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"deltaPreviewRefused\" , subject)"
+    },
+    {
+      "file": "plugins/formats/delta/native/src/query_execution.rs",
+      "symbol": "checked_rows::query_execution::Scope::failure_with_cause",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "code",
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (code , subject)"
+    },
+    {
+      "file": "plugins/formats/duckdb/native/src/lib.rs",
+      "symbol": "DuckDbAdapter::session_for_read",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"sessionSourceMismatch\" , subject)"
+    },
+    {
+      "file": "plugins/formats/duckdb/native/src/lib.rs",
+      "symbol": "failure",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "code"
+      ],
+      "expression": "AdapterFailure :: new (code , \"duckdb\")"
+    },
+    {
+      "file": "plugins/formats/duckdb/native/src/lib.rs",
+      "symbol": "leaf_failure",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "code"
+      ],
+      "expression": "AdapterFailure :: new (error . code . as_str () , \"duckdb\")"
+    },
+    {
+      "file": "plugins/formats/hudi/native/src/cow_capture/mor.rs",
+      "symbol": "cow_capture::mor::unavailable",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"hudiMorCandidateUnavailable\" , axis)"
+    },
+    {
+      "file": "plugins/formats/hudi/native/src/document_encoding.rs",
+      "symbol": "document::encoding::encode_open",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"invalidDocument\" , e . code)"
+    },
+    {
+      "file": "plugins/formats/hudi/native/src/document_encoding.rs",
+      "symbol": "document::encoding::limited",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"hudiDocumentLimit\" , axis)"
+    },
+    {
+      "file": "plugins/formats/hudi/native/src/document_evidence.rs",
+      "symbol": "document::evidence::limited",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"hudiDocumentLimit\" , subject)"
+    },
+    {
+      "file": "plugins/formats/hudi/native/src/document_evidence.rs",
+      "symbol": "document::evidence::refused",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"hudiDocumentEvidenceMismatch\" , subject)"
+    },
+    {
+      "file": "plugins/formats/hudi/native/src/document_mor_evidence.rs",
+      "symbol": "document::mor_evidence::limit",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"hudiDocumentLimit\" , s)"
+    },
+    {
+      "file": "plugins/formats/hudi/native/src/document_mor_evidence.rs",
+      "symbol": "document::mor_evidence::mismatch",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"hudiDocumentEvidenceMismatch\" , s)"
+    },
+    {
+      "file": "plugins/formats/hudi/native/src/document_schema.rs",
+      "symbol": "document::schema::limited",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"hudiDocumentLimit\" , axis)"
+    },
+    {
+      "file": "plugins/formats/hudi/native/src/document_schema.rs",
+      "symbol": "document::schema::mismatch",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"hudiDocumentEvidenceMismatch\" , axis)"
+    },
+    {
+      "file": "plugins/formats/hudi/native/src/footer.rs",
+      "symbol": "footer::refused",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"hudiPhysicalFooterRefused\" , subject)"
+    },
+    {
+      "file": "plugins/formats/hudi/native/src/lib.rs",
+      "symbol": "failure",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "code"
+      ],
+      "expression": "AdapterFailure :: new (code , \"hudi-properties\")"
+    },
+    {
+      "file": "plugins/formats/hudi/native/src/preview.rs",
+      "symbol": "preview::budget",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"hudiPreviewBudgetExceeded\" , subject)"
+    },
+    {
+      "file": "plugins/formats/hudi/native/src/preview.rs",
+      "symbol": "preview::refused",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"hudiPreviewRefused\" , subject)"
+    },
+    {
+      "file": "plugins/formats/hudi/native/src/row_source/query.rs",
+      "symbol": "row_source::query::<Guard as QueryTableGuard>::source_failure",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "code",
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (code , axis)"
+    },
+    {
+      "file": "plugins/formats/hudi/native/src/row_source/query.rs",
+      "symbol": "row_source::query::physical_failure",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "code",
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (code , axis)"
+    },
+    {
+      "file": "plugins/formats/hudi/native/src/row_source/query.rs",
+      "symbol": "row_source::query::schema_failure",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "code",
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (code , subject)"
+    },
+    {
+      "file": "plugins/formats/iceberg/native/src/footer_inspection.rs",
+      "symbol": "footer_inspection::refused",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"icebergPhysicalFooterRefused\" , if subject . len () <= 96 { subject } else { \"checked-footer\" } ,)"
+    },
+    {
+      "file": "plugins/formats/iceberg/native/src/lib.rs",
+      "symbol": "failure",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "code"
+      ],
+      "expression": "AdapterFailure :: new (code , \"iceberg-metadata\")"
+    },
+    {
+      "file": "plugins/formats/iceberg/native/src/lib.rs",
+      "symbol": "request",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"privateSchemaMismatch\" , subject)"
+    },
+    {
+      "file": "plugins/formats/iceberg/native/src/ordinary_rows.rs",
+      "symbol": "ordinary_rows::failure",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"queryMemoryExhausted\" , subject)"
+    },
+    {
+      "file": "plugins/formats/orc/native/src/rows.rs",
+      "symbol": "rows::failure",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "code"
+      ],
+      "expression": "AdapterFailure :: new (code , \"orc-rows\")"
+    },
+    {
+      "file": "plugins/formats/orc/native/src/stream_detail.rs",
+      "symbol": "stream_detail::fail",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "code"
+      ],
+      "expression": "AdapterFailure :: new (code , \"orc-stream-detail\")"
+    },
+    {
+      "file": "plugins/formats/paimon/native/src/append_preview.rs",
+      "symbol": "append_preview::collect",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (code , subject)"
+    },
+    {
+      "file": "plugins/formats/paimon/native/src/append_read.rs",
+      "symbol": "append_read::ReadScope::source_failure",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "code"
+      ],
+      "expression": "framework (code)"
+    },
+    {
+      "file": "plugins/formats/paimon/native/src/append_read.rs",
+      "symbol": "append_read::framework",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "code"
+      ],
+      "expression": "AdapterFailure :: new (code , QUERY_SUBJECT)"
+    },
+    {
+      "file": "plugins/formats/paimon/native/src/append_read.rs",
+      "symbol": "append_read::read_failure",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "code"
+      ],
+      "expression": "framework (code)"
+    },
+    {
+      "file": "plugins/formats/paimon/native/src/document.rs",
+      "symbol": "document::failure",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"invalidWindow\" , subject)"
+    },
+    {
+      "file": "plugins/formats/paimon/native/src/document.rs",
+      "symbol": "document::open",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"invalidDocument\" , error . code)"
+    },
+    {
+      "file": "plugins/formats/paimon/native/src/document.rs",
+      "symbol": "document::project",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"invalidDocument\" , error . code)"
+    },
+    {
+      "file": "plugins/formats/paimon/native/src/footer.rs",
+      "symbol": "footer::refused",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"paimonPhysicalFooterRefused\" , subject)"
+    },
+    {
+      "file": "plugins/formats/paimon/native/src/input.rs",
+      "symbol": "input::invalid",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "super :: diagnostic (\"paimonInvalidMetadata\" , subject , \"Paimon metadata does not form a complete consistent selected-Snapshot recipe.\" ,)"
+    },
+    {
+      "file": "plugins/formats/paimon/native/src/input.rs",
+      "symbol": "input::unsupported",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "super :: diagnostic (\"paimonUnsupported\" , subject , \"This metadata dependency is outside the admitted local Paimon profile.\" ,)"
+    },
+    {
+      "file": "plugins/formats/paimon/native/src/lib.rs",
+      "symbol": "budget_failure",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "diagnostic (\"paimonBudgetExceeded\" , subject , message)"
+    },
+    {
+      "file": "plugins/formats/paimon/native/src/lib.rs",
+      "symbol": "diagnostic",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "code",
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (code , subject)"
+    },
+    {
+      "file": "plugins/formats/paimon/native/src/lib.rs",
+      "symbol": "request",
+      "category": "adapter",
+      "defaultProduct": false,
+      "fields": [
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (\"privateSchemaMismatch\" , subject)"
+    },
+    {
+      "file": "plugins/formats/parquet/native/src/source.rs",
+      "symbol": "source::WorkerParquetReader::failure_or",
+      "category": "adapter",
+      "defaultProduct": true,
+      "fields": [
+        "code",
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (code , subject)"
+    },
+    {
+      "file": "plugins/formats/parquet/native/src/support.rs",
+      "symbol": "support::<WorkerGenerationObserver < '_ > as GenerationObserver>::checkpoint",
+      "category": "generation",
+      "defaultProduct": true,
+      "fields": [
+        "code"
+      ],
+      "expression": "GenerationError :: new (& failure . code , failure . subject)"
+    },
+    {
+      "file": "plugins/formats/parquet/native/src/support.rs",
+      "symbol": "support::failure_with_local_detail",
+      "category": "adapter",
+      "defaultProduct": true,
+      "fields": [
+        "code",
+        "subject"
+      ],
+      "expression": "AdapterFailure :: new (code , subject)"
+    },
+    {
+      "file": "plugins/formats/parquet/native/src/support.rs",
+      "symbol": "support::generation_failure",
+      "category": "adapter",
+      "defaultProduct": true,
+      "fields": [
+        "code"
+      ],
+      "expression": "AdapterFailure :: new (& error . code , \"generation\")"
+    }
+  ],
+  "probableTypos": []
+}

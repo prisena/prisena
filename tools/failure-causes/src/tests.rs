@@ -4,6 +4,7 @@ fn source(path: &str, module: &[&str], rust: &str) -> Source {
     Source {
         path: path.into(),
         module: module.iter().map(|name| (*name).into()).collect(),
+        attributes: Vec::new(),
         items: syn::parse_file(rust).unwrap().items,
     }
 }
@@ -199,11 +200,12 @@ fn an_external_test_module_is_excluded_even_with_a_production_filename() {
         Path::new("src"),
         Path::new("src"),
         &["worker".into()],
+        &[],
         &file.items,
         &mut followed,
     );
     assert_eq!(followed.len(), 1);
-    assert_eq!(followed[0].0, Path::new("src/capture.rs"));
+    assert_eq!(followed[0].path, Path::new("src/capture.rs"));
 }
 
 #[test]
