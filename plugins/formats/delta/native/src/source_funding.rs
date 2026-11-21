@@ -4,6 +4,7 @@ use super::{
     ConstructorDiagnostics, ConstructorError, HeldTableInput, constructor_add,
     constructor_candidate_refusal, constructor_sum,
 };
+use prisena_format_worker_runtime::AdapterFailure;
 use prisena_plugin_sdk::local_table::query_reads::QueryTableReads;
 
 /// Source-owned SDK requests beside C, all from one original planning owner.
@@ -65,21 +66,38 @@ pub struct FundedQueryInput {
 pub enum QueryInputFailure {
     Constructor(ConstructorError),
     Ranges(super::range_reader::RangeError),
+    ReadAdmission(&'static str),
+}
+impl QueryInputFailure {
+    pub(super) fn read_admission(failure: AdapterFailure) -> Self {
+        let explanation = match failure.code.as_str() {
+            "canceled" => "The Delta Query was canceled before source binding",
+            "sourceUnavailable" => "The Delta Query has no admitted source",
+            "sourceReleased" => "The held Delta source was released before Query binding",
+            "connectionRevisionRevoked" => "The source's Connection Revision was revoked",
+            "sourceOutsideScope" => "The Delta Query source falls outside its admitted scope",
+            "sourceChanged" => "The held Delta source changed before Query binding",
+            _ => "The Delta Query source refused a read attempt",
+        };
+        Self::ReadAdmission(explanation)
+    }
 }
 impl std::fmt::Display for QueryInputFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Constructor(error) => std::fmt::Display::fmt(error, f),
             Self::Ranges(error) => std::fmt::Display::fmt(error, f),
+            Self::ReadAdmission(explanation) => f.write_str(explanation),
         }
     }
 }
 impl std::error::Error for QueryInputFailure {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(match self {
-            Self::Constructor(error) => error,
-            Self::Ranges(error) => error,
-        })
+        match self {
+            Self::Constructor(error) => Some(error),
+            Self::Ranges(error) => Some(error),
+            Self::ReadAdmission(_) => None,
+        }
     }
 }
 impl HeldTableInput {
@@ -439,7 +457,7 @@ impl HeldTableInput {
         request
             .context
             .authorize_read_attempt()
-            .map_err(|_| error("ordinary Query source is not live"))?;
+            .map_err(QueryInputFailure::read_admission)?;
         planning
             .validate_resource_context(request.task_context)
             .map_err(|cause| QueryInputFailure::Constructor(ConstructorError::Funding(cause)))?;

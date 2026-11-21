@@ -4,6 +4,7 @@ use super::{
     DeltaAdapter, HeldTableInput,
     query_execution::CheckedQuery,
     query_validation::{prepaid_validation, take_validation},
+    source_funding::QueryInputFailure,
 };
 use prisena_format_worker_runtime::AdapterFailure;
 use prisena_plugin_sdk::{
@@ -190,10 +191,17 @@ impl Drop for Guard {
 
 // Preserve the original bounded source/Job category while converting to the
 // runtime DTO. This walk borrows paid causes; it never renders a path or SQL.
+#[track_caller]
 pub(super) fn binding_failure(
     error: &(dyn std::error::Error + 'static),
     subject: &'static str,
 ) -> AdapterFailure {
+    if let Some(QueryInputFailure::ReadAdmission(explanation)) =
+        error.downcast_ref::<QueryInputFailure>()
+    {
+        return AdapterFailure::new("deltaCheckedQueryRefused", subject)
+            .with_static_developer_detail(explanation);
+    }
     let mut cause = error;
     loop {
         if let Some(original) = cause.downcast_ref::<super::SourceFailure>() {
@@ -220,4 +228,32 @@ pub(super) fn binding_failure(
         cause = next;
     }
     AdapterFailure::new("deltaCheckedQueryRefused", subject)
+}
+
+#[cfg(test)]
+#[test]
+fn read_admission_preserves_fixed_detail_under_the_original_query_labels() {
+    for (original, explanation) in [
+        (
+            AdapterFailure::canceled(),
+            "The Delta Query was canceled before source binding",
+        ),
+        (
+            AdapterFailure::new("sourceReleased", "source"),
+            "The held Delta source was released before Query binding",
+        ),
+    ] {
+        let failure = binding_failure(
+            &QueryInputFailure::read_admission(original),
+            "original-input",
+        );
+        let expected = AdapterFailure::new("deltaCheckedQueryRefused", "original-input")
+            .with_static_developer_detail(explanation);
+        assert_eq!(failure, expected);
+        assert_eq!(
+            failure.developer_detail().map(|detail| detail.message()),
+            expected.developer_detail().map(|detail| detail.message())
+        );
+        assert!(!failure.owns_developer_detail());
+    }
 }

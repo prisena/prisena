@@ -254,26 +254,30 @@ fn source_developer_detail(cause: &DataFusionError) -> Option<&'static str> {
             DataFusionError::Shared(inner) => inner,
             DataFusionError::Context(_, inner) | DataFusionError::Diagnostic(_, inner) => inner,
             DataFusionError::ResourcesExhausted(_) => {
-                return Some("Managed resources refused the Delta source request");
+                return Some("Managed resources refused the Delta operation");
             }
             DataFusionError::External(error) => {
-                let failure = error.downcast_ref::<Failure>()?;
-                return Some(match failure.cause.as_ref() {
-                    Some(NativeFailureCause::Dv(_)) => "A held Delta deletion vector was refused",
-                    Some(NativeFailureCause::Funding(_)) => {
-                        "The original Delta source allowance refused the request"
-                    }
-                    Some(NativeFailureCause::Layout(_)) => {
-                        "The Delta source storage layout could not be quoted"
-                    }
-                    Some(NativeFailureCause::Constructor(_)) => {
-                        "The checked Delta source could not be constructed"
-                    }
-                    Some(NativeFailureCause::Range(_)) => {
-                        "A held Delta member read or verification was refused"
-                    }
-                    None => failure.site,
-                });
+                if let Some(failure) = error.downcast_ref::<Failure>() {
+                    return Some(match failure.cause.as_ref() {
+                        Some(NativeFailureCause::Dv(_)) => {
+                            "A held Delta deletion vector was refused"
+                        }
+                        Some(NativeFailureCause::Funding(_)) => {
+                            "The original Delta source allowance refused the request"
+                        }
+                        Some(NativeFailureCause::Layout(_)) => {
+                            "The Delta source storage layout could not be quoted"
+                        }
+                        Some(NativeFailureCause::Constructor(_)) => {
+                            "The checked Delta source could not be constructed"
+                        }
+                        Some(NativeFailureCause::Range(_)) => {
+                            "A held Delta member access operation was refused"
+                        }
+                        None => failure.site,
+                    });
+                }
+                &error.downcast_ref::<FileFailure>()?.cause
             }
             _ => return None,
         };
@@ -2218,6 +2222,10 @@ mod value_payment_tests {
             (DataFusionError::Shared(a), DataFusionError::Shared(b)) => assert!(Arc::ptr_eq(a, b)),
             _ => panic!("same original first-error identity required"),
         }
+        assert_eq!(
+            source_developer_detail(&native_error),
+            Some("The original Delta source allowance refused the request"),
+        );
         let forwarded = payment.range_error(
             &first,
             super::super::range_reader::RangeError::Checkpoint(DataFusionError::Shared(
@@ -2285,7 +2293,7 @@ mod value_payment_tests {
         let wrapped = DataFusionError::Context("synthetic wrapper text".into(), Box::new(budget()));
         assert_eq!(
             source_developer_detail(&wrapped),
-            Some("Managed resources refused the Delta source request"),
+            Some("Managed resources refused the Delta operation"),
         );
 
         let opaque =
