@@ -1,3 +1,9 @@
+> **Proposed partial exception — 2026-11-21.** [ADR-0296](0296-pilot-a-development-worker-memory-ceiling.md)
+> would allow an M4 profile to omit quotes for enumerated caller temporaries
+> around the read. The shared read loop, tickets, read errors and original
+> buffer and alias payments stay within this record. The full accepted
+> contract applies through M3.
+
 # ADR-0200: Fund classified held-member reads from original Query owners
 
 - **Date:** 2026-10-23

@@ -51,7 +51,7 @@ their per-allocation guarantees from process heap, footprint and thread use.
 
 | Decision | Direction | Status |
 | --- | --- | --- |
-| D7 | Pilot a development-only Worker Memory Ceiling. Combine a Worker allocator hard limit, Host footprint watchdog and SDK soft checkpoints. Test Delta `delta.cdf.v1` before deciding whether to migrate other table profiles. | Direction accepted. M0 measures limits and records failure semantics and superseded clauses in ADR-0296. Retain all prepayment until that ADR is accepted. |
+| D7 | Pilot a development-only Worker Memory Ceiling. Combine a Worker allocator hard limit, Host footprint watchdog and SDK soft checkpoints. Test Delta `delta.cdf.v1` before deciding whether to migrate other table profiles. | Direction accepted. M0 records [measured limits](research/worker-memory-m0-measurements-20261121.md) and [proposed ADR-0296](decisions/0296-pilot-a-development-worker-memory-ceiling.md). Retain all prepayment through M1 and M2. |
 | D8 | Split the largest shared files. | Deferred in [#1016](https://github.com/prisena/prisena/issues/1016). |
 | D9 | Admit bounded, labelled Unclassified Detail for eligible local development failures and panics. | Accepted in [ADR-0295](decisions/0295-admit-unclassified-local-development-diagnostics.md). O1 and O3 deliver it. |
 | D10 | Carry first-party Development Notes on the diagnostic channel. Allow explicit stderr inheritance in the harness CLI. | Accepted in ADR-0295. O3 delivers it. |
@@ -83,7 +83,7 @@ next branch from updated `main`.
 | O4 | [#1065](https://github.com/prisena/prisena/issues/1065) Report CLI operation times and stages | P1 | — | [CLI step timing verified](#o4-cli-step-timing) |
 | O5 | [#1066](https://github.com/prisena/prisena/issues/1066) Retire `legacy` discard sites in batches | P2 | O1 | [Regional ceilings and CSV](#o5-regional-ceilings-and-csv), [Avro](FORMAT_REINTRODUCTION_PLAN.md#avro-legacy-cause-reductions), [Parquet](#o5-parquet-cause-reductions), [DuckDB](DUCKDB_PLUGIN_PLAN.md#duckdb-legacy-cause-reductions), [SDK](#o5-sdk-cause-reductions), [shared Worker](#o5-shared-worker-cause-reductions), [Host](#o5-host-cause-reductions), [runtime](#o5-runtime-cause-reductions), [Delta](TABLE_FORMAT_PLUGIN_PLAN.md#delta-legacy-cause-reductions), [Hudi](HUDI_PLUGIN_PLAN.md#hudi-legacy-cause-reductions), [Iceberg](TABLE_FORMAT_PLUGIN_PLAN.md#iceberg-legacy-cause-reductions) and [Paimon and completion](PAIMON_PLUGIN_PLAN.md#paimon-legacy-cause-reductions) |
 | O6 | [#1067](https://github.com/prisena/prisena/issues/1067) Generate a failure-code inventory and check product copy | P1 | — | [Generated inventory and drift gate](#o6-failure-code-inventory) and [default product copy](#o6-default-product-failure-copy) |
-| M0 | [#1068](https://github.com/prisena/prisena/issues/1068) Measure process memory and write ADR-0296 | P2 | — | Pending |
+| M0 | [#1068](https://github.com/prisena/prisena/issues/1068) Measure process memory and write ADR-0296 | P2 | — | Measurements recorded. [ADR-0296](decisions/0296-pilot-a-development-worker-memory-ceiling.md) proposed for owner acceptance. |
 | M1 | [#1069](https://github.com/prisena/prisena/issues/1069) Add the hard limit, Host watchdog and `workerMemoryLimit` failure | P2 | M0 | Pending ADR acceptance |
 | M2 | [#1070](https://github.com/prisena/prisena/issues/1070) Add the SDK soft checkpoint | P2 | M1 | Pending |
 | M3 | [#1071](https://github.com/prisena/prisena/issues/1071) Pilot the ceiling on Delta `delta.cdf.v1` | P2 | M1, M2 | Pending |
@@ -1466,8 +1466,8 @@ four table plugins.
   uses first-party producers and keeps Delta constructor diagnostics free of
   tracing subscribers.
 - A Worker hard stop invalidates all its Window-owned Sessions. The Rust
-  allocator cannot account for C/C++ memory. M0 must measure native
-  footprint and assess the limits of watchdog sampling. Scope the production
+  allocator covers Rust requests. [M0 measures native footprint and
+  watchdog overshoot](research/worker-memory-m0-measurements-20261121.md). Scope the production
   allocator to the Worker binary and retain the existing test allocators.
 - Each accounting change needs source-bound confined and native verification
   in the affected format's plan. Require the Delta go decision before M4.
