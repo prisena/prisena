@@ -13,6 +13,11 @@ use crate::{SelectedHostError, SelectedHostErrorCode};
 mod hdfs;
 #[cfg(feature = "hdfs")]
 pub use hdfs::{HdfsConnectionBinding, HdfsWorkspaceMount};
+#[cfg(feature = "hdfs-kerberos")]
+pub use prisena_storage_access::{
+    StorageFailure, StorageSessionKey,
+    hdfs::{HdfsKeytabSource, HdfsVaultKeytab},
+};
 
 macro_rules! count_browser_io {
     ($op:ident) => {

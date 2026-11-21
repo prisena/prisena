@@ -22,6 +22,9 @@ impl BrowserOpenSource {
         if entry.binding.as_ref().map(storage_key).as_ref() != Some(&mount.connection.key) {
             return Err(range_error(StorageFailure::Revoked));
         }
+        if mount.connection.uses_kerberos() {
+            return Err(range_error(StorageFailure::UnsupportedDataProtection));
+        }
         let unsupported = || range_error(StorageFailure::PermissionDenied);
         let path = std::str::from_utf8(entry.locator.bytes()).map_err(|_| unsupported())?;
         let path = HdfsAbsolutePath::new(path).map_err(|_| unsupported())?;

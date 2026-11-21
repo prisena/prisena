@@ -136,11 +136,15 @@ pub(crate) fn install_application_settings<R: Runtime>(app: &mut App<R>) -> Resu
     };
     #[cfg(prisena_remote_sources)]
     {
+        let host = app.state::<crate::SelectedHostState>();
         let vault = crate::credential_vault::CredentialVaultState::new(
             state.directory.as_deref(),
             Arc::clone(&state.startup),
-            app.state::<crate::SelectedHostState>().inner().clone(),
+            host.inner().clone(),
         );
+        host.process()
+            .install_hdfs_keytab_source(vault.hdfs_keytab_source())
+            .map_err(|_| "vaultUnavailable".to_owned())?;
         tauri::async_runtime::block_on(vault.initialize_storage_lock())?;
         app.manage(vault);
     }

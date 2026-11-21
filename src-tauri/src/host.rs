@@ -600,6 +600,9 @@ impl SelectedHostState {
             match HdfsConnectionBinding::select(current, &record.connection_id) {
                 Ok(next) if old.key != next.key => {
                     let _ = self.inner.process.drain_remote_storage_session(&old.key);
+                    if old.key.credential_binding != next.key.credential_binding {
+                        let _ = self.inner.process.forget_replaced_hdfs_binding(&old.key);
+                    }
                 }
                 Err(_) => {
                     let _ = self

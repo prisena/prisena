@@ -13,6 +13,8 @@ use serde::ser::SerializeStruct;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 mod v2;
+#[cfg(feature = "hdfs-kerberos")]
+pub use prisena_hdfs_contract::HdfsConnectionConfigV2;
 pub use v2::HdfsConnectionSettingsV2;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]

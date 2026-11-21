@@ -1107,6 +1107,23 @@ impl ProcessWorkbenchRuntime {
         Ok(())
     }
 
+    #[cfg(feature = "hdfs-kerberos")]
+    pub fn install_hdfs_keytab_source(
+        &self,
+        source: Arc<dyn prisena_storage_access::hdfs::HdfsKeytabSource>,
+    ) -> Result<(), SelectedHostError> {
+        lock(&self.range_sources)?.install_hdfs_keytab_source(source)
+    }
+
+    #[cfg(feature = "hdfs-kerberos")]
+    pub fn forget_replaced_hdfs_binding(
+        &self,
+        key: &prisena_storage_access::StorageSessionKey,
+    ) -> Result<(), SelectedHostError> {
+        lock(&self.range_sources)?.forget_replaced_hdfs_binding(key);
+        Ok(())
+    }
+
     #[cfg(feature = "hdfs")]
     pub fn drain_remote_storage_session(
         &self,

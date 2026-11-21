@@ -1,10 +1,11 @@
 use prisena_hdfs_contract::{HdfsAbsolutePath, HdfsAuthenticationV2, HdfsConnectionConfigV2};
 use prisena_storage_access::{
     EntryKind, LIST_DIRECTORY_ENVELOPE, ListRequest, RemoteLocator, RequestScope, SessionCheck,
-    StatKind, StatRequest, StorageAccess, StorageFailure, StorageSessionKey, hdfs::HdfsBackend,
+    SessionCheckFailure, StatKind, StatRequest, StorageAccess, StorageFailure, StorageSessionKey,
 };
 
-use crate::application_settings::{CredentialSource, MountedRootScopeV1, SettingsSnapshot};
+use crate::application_settings::{MountedRootScopeV1, SettingsSnapshot};
+use crate::connection_registry::supports_hdfs_metadata;
 use crate::{
     ProcessWorkbenchRuntime,
     hdfs_checks::{HdfsCheckFailure, HdfsCheckOutcome},
@@ -20,7 +21,7 @@ pub struct HdfsConnectionBinding {
 }
 
 impl HdfsConnectionBinding {
-    /// Prepare only the exact saved, admitted SIMPLE Connection Revision.
+    /// Prepare the exact saved Connection Revision for HDFS metadata access.
     pub fn select(
         snapshot: &SettingsSnapshot,
         connection_id: &str,
@@ -35,10 +36,7 @@ impl HdfsConnectionBinding {
             .hdfs_v2()
             .map(|settings| settings.config())
             .ok_or_else(|| selected_hdfs_error("hdfs-config"))?;
-        if !matches!(config.authentication(), HdfsAuthenticationV2::Simple { .. })
-            || config.name_nodes().len() != 1
-            || connection.credential_binding.source != (CredentialSource::Anonymous {})
-        {
+        if !supports_hdfs_metadata(config, &connection.credential_binding.source) {
             return Err(selected_hdfs_error("hdfs-config"));
         }
         Ok(Self {
@@ -62,19 +60,23 @@ impl HdfsConnectionBinding {
         }
     }
 
+    pub fn uses_kerberos(&self) -> bool {
+        matches!(
+            self.configuration.authentication(),
+            HdfsAuthenticationV2::Kerberos { .. }
+        )
+    }
+
     pub async fn check_candidate(
         &self,
         process: &ProcessWorkbenchRuntime,
-    ) -> Result<SessionCheck, HdfsCheckOutcome> {
+    ) -> Result<SessionCheck, SessionCheckFailure> {
         let storage = process
             .storage_access()
-            .map_err(|_| HdfsCheckOutcome::refused(HdfsCheckFailure::Unavailable))?;
-        let backend =
-            HdfsBackend::for_check(&self.configuration).map_err(HdfsCheckOutcome::from_storage)?;
+            .map_err(|_| StorageFailure::Internal)?;
         storage
-            .check_candidate(self.key.clone(), backend)
+            .check_hdfs_connection(self.key.clone(), &self.configuration)
             .await
-            .map_err(|error| HdfsCheckOutcome::from_storage(error.reason))
     }
 }
 
@@ -115,9 +117,8 @@ impl HdfsWorkspaceMount {
             let storage = process
                 .storage_access()
                 .map_err(|_| StorageFailure::Internal)?;
-            let backend = HdfsBackend::new(&self.connection.configuration)?;
             let session = storage
-                .session(self.connection.key.clone(), || backend)
+                .hdfs_metadata_session(self.connection.key.clone(), &self.connection.configuration)
                 .map_err(|error| error.reason)?;
             let id = storage
                 .begin_operation(session, LIST_DIRECTORY_ENVELOPE, None)

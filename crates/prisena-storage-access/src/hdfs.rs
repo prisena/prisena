@@ -14,6 +14,8 @@ mod tests;
 
 use std::{ffi::OsString, sync::Arc};
 
+#[cfg(feature = "hdfs-kerberos")]
+use prisena_hdfs_contract::HdfsAuthenticationV2;
 use prisena_hdfs_contract::{HdfsAbsolutePath, HdfsConnectionConfigV2, MinimumProtectionV2};
 use prisena_hdfs_nn::{
     ByteReservation, Failure, KerberosNameNodeFacts, LocatedFile, NameNodeClient,
@@ -25,11 +27,71 @@ use crate::{
     AuthenticationMethod, Backend, BackendFuture, ByteAllowance, DirectoryBatch, EntryKind,
     EntryObservation, EntryStat, HdfsEntryFacts, IoContext, LimitAxis, ListContinuation,
     ListRequest, MAX_DIRECTORY_ENTRIES, NegotiatedProtection, Protection, ReadRangeRequest,
-    RemoteLocator, RevisionWitness, SignInPermit, StatKind, StatRequest, StorageFailure,
-    UnsupportedSource,
+    RemoteLocator, RevisionWitness, SessionCheck, SessionCheckFailure, SignInPermit, StatKind,
+    StatRequest, StorageAccess, StorageError, StorageFailure, StorageSessionHandle,
+    StorageSessionKey, UnsupportedSource,
 };
 
 const MAX_VISIBLE_HDFS_ENTRIES: usize = 5_000;
+
+impl StorageAccess {
+    /// Install the process's native, Settings-owned keytab resolver once.
+    #[cfg(feature = "hdfs-kerberos")]
+    pub fn install_hdfs_keytab_source(
+        &self,
+        source: Arc<dyn HdfsKeytabSource>,
+    ) -> Result<(), StorageFailure> {
+        self.hdfs_keytabs
+            .set(source)
+            .map_err(|_| StorageFailure::Internal)
+    }
+
+    /// Select a session for listing and stat under the original HDFS settings.
+    pub fn hdfs_metadata_session(
+        &self,
+        key: StorageSessionKey,
+        configuration: &HdfsConnectionConfigV2,
+    ) -> Result<StorageSessionHandle, StorageError> {
+        let backend = self.hdfs_metadata_backend(&key, configuration, false)?;
+        self.session(key, || backend)
+    }
+
+    /// Check a fresh session for the exact configured HDFS authentication.
+    pub async fn check_hdfs_connection(
+        self: &Arc<Self>,
+        key: StorageSessionKey,
+        configuration: &HdfsConnectionConfigV2,
+    ) -> Result<SessionCheck, SessionCheckFailure> {
+        let backend = self.hdfs_metadata_backend(&key, configuration, true)?;
+        self.check_candidate(key, backend).await
+    }
+
+    fn hdfs_metadata_backend(
+        &self,
+        key: &StorageSessionKey,
+        configuration: &HdfsConnectionConfigV2,
+        checking: bool,
+    ) -> Result<HdfsBackend, StorageFailure> {
+        #[cfg(feature = "hdfs-kerberos")]
+        if matches!(
+            configuration.authentication(),
+            HdfsAuthenticationV2::Kerberos { .. }
+        ) {
+            let source = self
+                .hdfs_keytabs
+                .get()
+                .ok_or(StorageFailure::CredentialUnavailable)?;
+            return HdfsBackend::for_kerberos(key.clone(), configuration, Arc::clone(source));
+        }
+        #[cfg(not(feature = "hdfs-kerberos"))]
+        let _ = key;
+        if checking {
+            HdfsBackend::for_check(configuration)
+        } else {
+            HdfsBackend::new(configuration)
+        }
+    }
+}
 
 /// Construct with the admitted Connection Revision's validated configuration.
 pub struct HdfsBackend {

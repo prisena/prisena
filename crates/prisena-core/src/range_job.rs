@@ -13,6 +13,8 @@ use prisena_format_plugin_contract::grpc_wire::{
 use prisena_format_plugin_host::{
     HostChannelJob, HostRangeService, RangeServiceEnd, WorkerConnectionError, range_job_failure,
 };
+#[cfg(feature = "hdfs-kerberos")]
+use prisena_storage_access::hdfs::HdfsKeytabSource;
 use prisena_storage_access::{
     BoundFile, LIVE_READ_ENVELOPE, OPEN_ENVELOPE, OperationEnvelope, QUERY_ENVELOPE, RemoteLocator,
     RequestScope, RevisionWitness, StatKind, StatRequest, StorageAccess, StorageError,
@@ -139,6 +141,8 @@ pub(crate) struct RangeSources {
     storage: Option<Arc<StorageAccess>>,
     vault_locked: bool,
     sources: Vec<Weak<RangeIdentity>>,
+    #[cfg(feature = "hdfs-kerberos")]
+    hdfs_keytabs: Option<Arc<dyn HdfsKeytabSource>>,
 }
 
 impl RangeSources {
@@ -149,8 +153,31 @@ impl RangeSources {
         let storage =
             Arc::new(StorageAccess::new().map_err(|_| range_error(StorageFailure::Internal))?);
         storage.set_vault_locked(self.vault_locked);
+        #[cfg(feature = "hdfs-kerberos")]
+        if let Some(source) = self.hdfs_keytabs.take() {
+            storage
+                .install_hdfs_keytab_source(source)
+                .map_err(range_error)?;
+        }
         self.storage = Some(storage.clone());
         Ok(storage)
+    }
+
+    #[cfg(feature = "hdfs-kerberos")]
+    pub(crate) fn install_hdfs_keytab_source(
+        &mut self,
+        source: Arc<dyn HdfsKeytabSource>,
+    ) -> Result<(), SelectedHostError> {
+        if let Some(storage) = &self.storage {
+            return storage
+                .install_hdfs_keytab_source(source)
+                .map_err(range_error);
+        }
+        if self.hdfs_keytabs.is_some() {
+            return Err(range_error(StorageFailure::Internal));
+        }
+        self.hdfs_keytabs = Some(source);
+        Ok(())
     }
 
     pub(crate) fn set_vault_locked(&mut self, locked: bool) {
@@ -218,6 +245,13 @@ impl RangeSources {
     pub(crate) fn drain_session(&self, key: &StorageSessionKey) {
         if let Some(storage) = &self.storage {
             storage.drain_session_key(key);
+        }
+    }
+
+    #[cfg(feature = "hdfs-kerberos")]
+    pub(crate) fn forget_replaced_hdfs_binding(&self, key: &StorageSessionKey) {
+        if let Some(storage) = &self.storage {
+            storage.forget_replaced_hdfs_binding(key);
         }
     }
 

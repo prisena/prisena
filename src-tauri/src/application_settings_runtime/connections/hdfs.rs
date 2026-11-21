@@ -220,7 +220,12 @@ pub(crate) async fn check_hdfs_connection<R: Runtime>(
                     Err(error) => HdfsCheckOutcome::from_storage(error.reason),
                 }
             }
-            Err(refused) => refused,
+            Err(mut refused) => {
+                if original.uses_kerberos() {
+                    refused.confirm_hdfs_authentication_rejection();
+                }
+                HdfsCheckOutcome::from_storage(refused.reason)
+            }
         });
         Ok(outcome)
     };

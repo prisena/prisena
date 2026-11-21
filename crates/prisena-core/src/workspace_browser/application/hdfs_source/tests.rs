@@ -485,7 +485,7 @@ async fn hdfs_browser_reuses_sessions_and_preserves_the_original_call_on_rebind(
     );
     fixture.rebind(&edited, private.clone());
     assert!(
-        matches!(private.connection.check_candidate(&fixture.process).await,
+        matches!(private.connection.check_candidate(&fixture.process).await.map_err(|error| HdfsCheckOutcome::from_storage(error.reason)),
         Err(HdfsCheckOutcome::Refused { reason: HdfsCheckFailure::ProtectionInsufficient,
             protection: Some(protection) }) if matches!(protection.name_node, HdfsLinkProtection::None))
     );

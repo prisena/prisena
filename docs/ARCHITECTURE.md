@@ -1,7 +1,7 @@
 # Architecture
 
 > The default product uses the macOS filesystem. The opt-in development build
-> uses the Host Storage Access Layer for stock SIMPLE HDFS.
+> uses the Host Storage Access Layer for stock HDFS.
 > [Storage Access Layer](#storage-access-layer) · [Storage Browser](STORAGE_BROWSER.md)
 
 Prisena is a macOS data engineering application under development. This
@@ -1338,8 +1338,8 @@ sign-in permit and transfers a successfully checked instance on promotion.
 Draining discards the cached client, closes its idle socket and stops pending
 sign-in. A physical Vault lookup holds its sign-in permit through return,
 including after the caller stops waiting. A connected operation keeps its
-original ticket expiry. Kerberos
-file witnesses and ranges are refused at the backend. A credential rejection
+original ticket expiry. Kerberos file witnesses and ranges are refused at the
+backend. A credential rejection
 on an active backend pauses ordinary admission for the exact Binding and drains
 its active instances. A failed provisional Check leaves that decision to the
 Host after its original owner and revision checks. Promotion of a verified
@@ -1347,8 +1347,13 @@ Kerberos Check clears the pause. Both decisions carry the original sign-in
 attempt number, so a delayed Check cannot overwrite a newer decision. An
 ordinary rejection also requires its exact operation to still be live. A
 replacement Binding starts independently.
-Native Settings and Vault activation are tracked in
-[#1151](https://github.com/prisena/prisena/issues/1151).
+The opt-in Host installs a weak native resolver on its Storage Access Layer.
+It rechecks the Connection Revision, Binding, trust epoch and immutable
+configuration while holding the Settings owner, then reads the exact record
+from the unlocked Vault. The resolver retains no Vault or Workbench authority
+after its native owner retires. Explicit Check confirms the original owner
+and selection before applying a candidate outcome. Root Check and the HDFS
+Driver use the same metadata Session selector. [HDFS Connections](HDFS_CONNECTIONS.md)
 
 ### Revision Witness and result publication
 
@@ -1613,7 +1618,6 @@ reports the authenticated service, ticket enctype and verified offered level
 without a completed RPC or DataNode observation.
 The plaintext DataNode driver admits observations from the SIMPLE profile.
 [Stock NameNode RPC verification](https://github.com/prisena/prisena/issues/1149)
-Storage Session activation follows in [#1151](https://github.com/prisena/prisena/issues/1151).
 
 The native keytab payload uses the archived `PSHK` version 1 layout and owns
 its bytes in zeroizing storage. The Settings planner prepares a fresh Vault

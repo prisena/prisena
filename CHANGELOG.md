@@ -59,6 +59,9 @@ interfaces are still experimental.
 - Preserve fixed SDK explanations for held-source I/O, result encoding,
   local runtime setup and funded Rows admission.
 
+- Enable stock Kerberos Connection and Path Checks and directory browsing in
+  the macOS development selection through the native Vault resolver.
+
 - Pause HDFS Storage Session admission for the rejected Kerberos Binding and
   reopen it through a successful explicit Connection Check.
 

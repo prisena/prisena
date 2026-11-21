@@ -50,6 +50,8 @@ pub struct StorageAccess {
     ranges: Arc<RangeScheduler>,
     sign_ins: Arc<SignInLimiter>,
     idle_timeout: Duration,
+    #[cfg(feature = "hdfs-kerberos")]
+    hdfs_keytabs: std::sync::OnceLock<Arc<dyn hdfs::HdfsKeytabSource>>,
 }
 
 impl StorageAccess {
@@ -71,6 +73,8 @@ impl StorageAccess {
             ranges: Arc::default(),
             sign_ins: Arc::default(),
             idle_timeout,
+            #[cfg(feature = "hdfs-kerberos")]
+            hdfs_keytabs: std::sync::OnceLock::new(),
         })
     }
 

@@ -14,7 +14,7 @@ crate-type = ["rlib"]
 
 [features]
 development-loopback = ["prisena-core/development-loopback"]
-remote-sources = ["prisena-core/hdfs", "dep:prisena-credential-vault", "dep:prisena-hdfs-auth"]
+remote-sources = ["prisena-core/hdfs-kerberos", "dep:prisena-credential-vault", "dep:prisena-hdfs-auth"]
 
 [build-dependencies]
 serde_json = "1"
