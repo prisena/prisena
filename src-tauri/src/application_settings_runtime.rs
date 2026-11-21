@@ -32,7 +32,9 @@ fn settings_unavailable() -> String {
     "localSettingsUnavailable".to_owned()
 }
 
-fn ready_settings(startup: &mut Option<SettingsStartup>) -> Result<&mut NativeSettings, String> {
+pub(crate) fn ready_settings(
+    startup: &mut Option<SettingsStartup>,
+) -> Result<&mut NativeSettings, String> {
     match startup {
         Some(SettingsStartup::Ready(settings) | SettingsStartup::FirstRun(settings)) => {
             Ok(settings)

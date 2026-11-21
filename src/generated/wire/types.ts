@@ -1040,6 +1040,12 @@ export type HdfsCheckOutcome = ({
 });
 export type HdfsConnectionSettings = (HdfsConnectionSettingsV1 | HdfsConnectionSettingsV2);
 export type HdfsDataCipher = ("tripleDes" | "aesCtr");
+export type HdfsKeytabSaveResponse = ({
+    readonly kind: "canceled";
+} | {
+    readonly kind: "saved";
+    readonly response: ConnectionMutationResponse;
+});
 export type HdfsLinkProtection = ("none" | "authentication" | "integrity" | "privacy");
 /**
  * The native application's latest status of the saved WebView frame policy. This is a runtime observation, never a stored preference or proof of a particular callback or display refresh rate.
@@ -2117,6 +2123,7 @@ export interface WireRoots {
     readonly HdfsCheckCancelResponse: HdfsCheckCancelResponse;
     readonly HdfsConnectionCheckRequest: HdfsConnectionCheckRequest;
     readonly HdfsConnectionCheckResponse: HdfsConnectionCheckResponse;
+    readonly HdfsKeytabSaveResponse: HdfsKeytabSaveResponse;
     readonly HdfsRootCheckRequest: HdfsRootCheckRequest;
     readonly HdfsRootCheckResponse: HdfsRootCheckResponse;
     readonly LocalOpenSourceCancelRequest: LocalOpenSourceCancelRequest;

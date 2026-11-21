@@ -5281,6 +5281,7 @@ dependencies = [
  "prisena-credential-vault",
  "prisena-format-plugin-host",
  "prisena-format-worker-runtime",
+ "prisena-hdfs-auth",
  "rustix",
  "serde",
  "serde_json",

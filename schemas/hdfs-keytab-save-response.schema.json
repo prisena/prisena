@@ -1,0 +1,975 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "AddressModeDto": {
+      "enum": [
+        "ip",
+        "hostname"
+      ],
+      "type": "string"
+    },
+    "Addressing": {
+      "enum": [
+        "pathStyle",
+        "virtualHostedStyle"
+      ],
+      "type": "string"
+    },
+    "AuthenticationDto": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "simple"
+              ],
+              "type": "string"
+            },
+            "userName": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "userName"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "clientPrincipal": {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            },
+            "kdcEndpoints": {
+              "items": {
+                "$ref": "#/definitions/EndpointDto"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "type": "array"
+            },
+            "kind": {
+              "enum": [
+                "kerberos"
+              ],
+              "type": "string"
+            },
+            "realm": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "clientPrincipal",
+            "kdcEndpoints",
+            "kind",
+            "realm"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ConnectionAccess": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "config": {
+              "$ref": "#/definitions/S3ConnectionAccess"
+            },
+            "protocol": {
+              "enum": [
+                "s3"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "config",
+            "protocol"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "config": {
+              "$ref": "#/definitions/HdfsConnectionSettings"
+            },
+            "protocol": {
+              "enum": [
+                "hdfs"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "config",
+            "protocol"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "V7: SFTP over SSH (WP10b). Its credential is always vault-static.",
+          "properties": {
+            "config": {
+              "$ref": "#/definitions/SftpConnectionSettingsV1"
+            },
+            "protocol": {
+              "enum": [
+                "sftp"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "config",
+            "protocol"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "V8: FTP over TLS only (WP11b, D7): explicit or implicit FTPS, never plaintext or anonymous. Its credential is always vault-static.",
+          "properties": {
+            "config": {
+              "$ref": "#/definitions/FtpsConnectionSettingsV1"
+            },
+            "protocol": {
+              "enum": [
+                "ftps"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "config",
+            "protocol"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ConnectionAvailability": {
+      "enum": [
+        "unchecked",
+        "updateRequired",
+        "unsupported"
+      ],
+      "type": "string"
+    },
+    "ConnectionEndpoint": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "awsRegional"
+              ],
+              "type": "string"
+            },
+            "region": {
+              "pattern": "^[\\s\\S]+$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "region"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "baseUrl": {
+              "pattern": "^[\\s\\S]+$",
+              "type": "string"
+            },
+            "defaultBucketRegion": {
+              "pattern": "^[\\s\\S]+$",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "custom"
+              ],
+              "type": "string"
+            },
+            "signingRegion": {
+              "pattern": "^[\\s\\S]+$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "baseUrl",
+            "defaultBucketRegion",
+            "kind",
+            "signingRegion"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ConnectionMutationResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "changed": {
+          "type": "boolean"
+        },
+        "connectionId": {
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "type": "string"
+        },
+        "registry": {
+          "$ref": "#/definitions/ConnectionRegistrySnapshot"
+        }
+      },
+      "required": [
+        "changed",
+        "connectionId",
+        "registry"
+      ],
+      "type": "object"
+    },
+    "ConnectionProjection": {
+      "additionalProperties": false,
+      "properties": {
+        "access": {
+          "$ref": "#/definitions/ConnectionAccess"
+        },
+        "availability": {
+          "$ref": "#/definitions/ConnectionAvailability"
+        },
+        "connectionId": {
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "type": "string"
+        },
+        "connectionRevision": {
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "type": "string"
+        },
+        "credentialBindingId": {
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "type": "string"
+        },
+        "credentialSource": {
+          "$ref": "#/definitions/CredentialSource"
+        },
+        "displayName": {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string"
+        },
+        "presentationOrder": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "access",
+        "availability",
+        "connectionId",
+        "connectionRevision",
+        "credentialBindingId",
+        "credentialSource",
+        "displayName",
+        "presentationOrder"
+      ],
+      "type": "object"
+    },
+    "ConnectionRegistrySnapshot": {
+      "additionalProperties": false,
+      "description": "A committed, non-secret registry projection without runtime access authority.",
+      "properties": {
+        "connections": {
+          "items": {
+            "$ref": "#/definitions/ConnectionProjection"
+          },
+          "maxItems": 256,
+          "type": "array"
+        },
+        "documentRevision": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mountedRoots": {
+          "items": {
+            "$ref": "#/definitions/MountedRootProjection"
+          },
+          "maxItems": 1024,
+          "type": "array"
+        }
+      },
+      "required": [
+        "connections",
+        "documentRevision",
+        "mountedRoots"
+      ],
+      "type": "object"
+    },
+    "CredentialSource": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "vaultStatic"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "anonymous"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "DataNodeMappingDto": {
+      "additionalProperties": false,
+      "properties": {
+        "advertisedEndpoint": {
+          "$ref": "#/definitions/EndpointDto"
+        },
+        "connectEndpoint": {
+          "$ref": "#/definitions/EndpointDto"
+        },
+        "servicePrincipal": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "advertisedEndpoint",
+        "connectEndpoint",
+        "servicePrincipal"
+      ],
+      "type": "object"
+    },
+    "EndpointDto": {
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "port": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "host",
+        "port"
+      ],
+      "type": "object"
+    },
+    "FtpsConnectionSettingsV1": {
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "maxLength": 253,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/definitions/FtpsModeV1"
+        },
+        "port": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "schemaVersion": {
+          "format": "uint32",
+          "maximum": 1,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "username": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._@\\\\][A-Za-z0-9._@\\\\-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "host",
+        "mode",
+        "port",
+        "schemaVersion",
+        "username"
+      ],
+      "type": "object"
+    },
+    "FtpsModeV1": {
+      "description": "How the TLS session starts. Both protect credentials from the first byte that carries them; neither falls back to plaintext.",
+      "oneOf": [
+        {
+          "description": "`AUTH TLS` on a plain control connection (RFC 4217), usually port 21.",
+          "enum": [
+            "explicit"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "TLS from the first byte, usually port 990.",
+          "enum": [
+            "implicit"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "FtpsMountedRootSettingsV1": {
+      "additionalProperties": false,
+      "properties": {
+        "absolutePath": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "absolutePath"
+      ],
+      "type": "object"
+    },
+    "HdfsConnectionSettings": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/HdfsConnectionSettingsV1"
+        },
+        {
+          "$ref": "#/definitions/HdfsConnectionSettingsV2"
+        }
+      ]
+    },
+    "HdfsConnectionSettingsV1": {
+      "additionalProperties": false,
+      "properties": {
+        "clientPrincipal": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        },
+        "dataNodeMappings": {
+          "items": {
+            "$ref": "#/definitions/DataNodeMappingDto"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "type": "array"
+        },
+        "kdcEndpoints": {
+          "items": {
+            "$ref": "#/definitions/EndpointDto"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "type": "array"
+        },
+        "nameNode": {
+          "$ref": "#/definitions/ServiceDto"
+        },
+        "protection": {
+          "$ref": "#/definitions/ProtectionPresetV1"
+        },
+        "realm": {
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "schemaVersion": {
+          "format": "uint32",
+          "maximum": 1,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "clientPrincipal",
+        "dataNodeMappings",
+        "kdcEndpoints",
+        "nameNode",
+        "protection",
+        "realm",
+        "schemaVersion"
+      ],
+      "type": "object"
+    },
+    "HdfsConnectionSettingsV2": {
+      "additionalProperties": false,
+      "properties": {
+        "authentication": {
+          "$ref": "#/definitions/AuthenticationDto"
+        },
+        "dataNodeAddressMode": {
+          "$ref": "#/definitions/AddressModeDto"
+        },
+        "dataNodeAllowlist": {
+          "items": {
+            "$ref": "#/definitions/EndpointDto"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "type": "array"
+        },
+        "dataNodeMappings": {
+          "items": {
+            "$ref": "#/definitions/MappingDto"
+          },
+          "maxItems": 64,
+          "type": "array"
+        },
+        "minimumProtection": {
+          "$ref": "#/definitions/MinimumProtectionDto"
+        },
+        "nameNodes": {
+          "items": {
+            "$ref": "#/definitions/NameNodeDto"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "type": "array"
+        },
+        "schemaVersion": {
+          "format": "uint32",
+          "maximum": 2,
+          "minimum": 2,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "authentication",
+        "dataNodeAddressMode",
+        "minimumProtection",
+        "nameNodes",
+        "schemaVersion"
+      ],
+      "type": "object"
+    },
+    "HdfsMountedRootSettingsV1": {
+      "additionalProperties": false,
+      "properties": {
+        "absolutePath": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "absolutePath"
+      ],
+      "type": "object"
+    },
+    "MappingDto": {
+      "additionalProperties": false,
+      "properties": {
+        "advertisedEndpoint": {
+          "$ref": "#/definitions/EndpointDto"
+        },
+        "connectEndpoint": {
+          "$ref": "#/definitions/EndpointDto"
+        }
+      },
+      "required": [
+        "advertisedEndpoint",
+        "connectEndpoint"
+      ],
+      "type": "object"
+    },
+    "MinimumProtectionDto": {
+      "enum": [
+        "followCluster",
+        "integrityRequired",
+        "privacyRequired"
+      ],
+      "type": "string"
+    },
+    "MountedRootProjection": {
+      "additionalProperties": false,
+      "properties": {
+        "connectionId": {
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "type": "string"
+        },
+        "displayName": {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string"
+        },
+        "mountId": {
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "type": "string"
+        },
+        "root": {
+          "$ref": "#/definitions/MountedRootScopeV1"
+        }
+      },
+      "required": [
+        "connectionId",
+        "displayName",
+        "mountId",
+        "root"
+      ],
+      "type": "object"
+    },
+    "MountedRootScopeV1": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "config": {
+              "$ref": "#/definitions/S3MountedRootV1"
+            },
+            "protocol": {
+              "enum": [
+                "s3"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "config",
+            "protocol"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "config": {
+              "$ref": "#/definitions/HdfsMountedRootSettingsV1"
+            },
+            "protocol": {
+              "enum": [
+                "hdfs"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "config",
+            "protocol"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "V7: one absolute server path of an SFTP Connection.",
+          "properties": {
+            "config": {
+              "$ref": "#/definitions/SftpMountedRootSettingsV1"
+            },
+            "protocol": {
+              "enum": [
+                "sftp"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "config",
+            "protocol"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "V8: one absolute server path of an FTPS Connection.",
+          "properties": {
+            "config": {
+              "$ref": "#/definitions/FtpsMountedRootSettingsV1"
+            },
+            "protocol": {
+              "enum": [
+                "ftps"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "config",
+            "protocol"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "NameNodeDto": {
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": {
+          "$ref": "#/definitions/EndpointDto"
+        },
+        "servicePrincipal": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "endpoint"
+      ],
+      "type": "object"
+    },
+    "ProtectionPresetV1": {
+      "enum": [
+        "aes256Sha2GssapiPrivacyV1"
+      ],
+      "type": "string"
+    },
+    "RegionBinding": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "fixed"
+              ],
+              "type": "string"
+            },
+            "region": {
+              "pattern": "^[\\s\\S]+$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "region"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "connectionDefault"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "S3ConnectionAccess": {
+      "additionalProperties": false,
+      "properties": {
+        "addressing": {
+          "$ref": "#/definitions/Addressing"
+        },
+        "endpoint": {
+          "$ref": "#/definitions/ConnectionEndpoint"
+        },
+        "transport": {
+          "$ref": "#/definitions/TransportSecurity"
+        }
+      },
+      "required": [
+        "addressing",
+        "endpoint",
+        "transport"
+      ],
+      "type": "object"
+    },
+    "S3MountedRootV1": {
+      "additionalProperties": false,
+      "properties": {
+        "bucket": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "prefix": {
+          "type": "string"
+        },
+        "regionBinding": {
+          "$ref": "#/definitions/RegionBinding"
+        }
+      },
+      "required": [
+        "bucket",
+        "prefix",
+        "regionBinding"
+      ],
+      "type": "object"
+    },
+    "ServiceDto": {
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": {
+          "$ref": "#/definitions/EndpointDto"
+        },
+        "servicePrincipal": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "endpoint",
+        "servicePrincipal"
+      ],
+      "type": "object"
+    },
+    "SftpAuthenticationMethodV1": {
+      "description": "The only authentication methods D6 admits. The secret itself lives in the vault; this non-secret choice decides which native sheet collects it.",
+      "oneOf": [
+        {
+          "enum": [
+            "password"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Ed25519 or ECDSA in OpenSSH format, optionally passphrase-protected.",
+          "enum": [
+            "openSshPrivateKey"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "SftpConnectionSettingsV1": {
+      "additionalProperties": false,
+      "properties": {
+        "authentication": {
+          "$ref": "#/definitions/SftpAuthenticationMethodV1"
+        },
+        "host": {
+          "maxLength": 253,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "type": "string"
+        },
+        "port": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "schemaVersion": {
+          "format": "uint32",
+          "maximum": 1,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "username": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._@\\\\][A-Za-z0-9._@\\\\-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "authentication",
+        "host",
+        "port",
+        "schemaVersion",
+        "username"
+      ],
+      "type": "object"
+    },
+    "SftpMountedRootSettingsV1": {
+      "additionalProperties": false,
+      "properties": {
+        "absolutePath": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "absolutePath"
+      ],
+      "type": "object"
+    },
+    "TransportSecurity": {
+      "enum": [
+        "httpsSystemTrust",
+        "httpCleartext"
+      ],
+      "type": "string"
+    }
+  },
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "canceled"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "saved"
+          ],
+          "type": "string"
+        },
+        "response": {
+          "$ref": "#/definitions/ConnectionMutationResponse"
+        }
+      },
+      "required": [
+        "kind",
+        "response"
+      ],
+      "type": "object"
+    }
+  ],
+  "title": "HdfsKeytabSaveResponse",
+  "x-prisena-direction": "output"
+}

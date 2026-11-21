@@ -5,17 +5,21 @@ use super::{
     projected_application_settings, ready_settings, settings_unavailable,
 };
 use prisena_core::application_settings::{
-    NativeSettings, SettingsApplyError, SettingsRecoveryError, SettingsStartup,
+    ConnectionAccess, CredentialSource, NativeSettings, SettingsApplyError, SettingsRecoveryError,
+    SettingsStartup,
 };
 use prisena_core::connection_registry::{
-    self, ConnectionMutationError, ConnectionMutationRequest, ConnectionMutationResponse,
-    ConnectionRegistryChanged, ConnectionRegistryRuntime, ConnectionRegistrySnapshot,
+    self, ConnectionMutation, ConnectionMutationError, ConnectionMutationRequest,
+    ConnectionMutationResponse, ConnectionRegistryChanged, ConnectionRegistryRuntime,
+    ConnectionRegistrySnapshot,
 };
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
 const CONNECTION_REGISTRY_CHANGED_EVENT: &str = "prisena://connection-registry/changed";
 
 pub(crate) mod hdfs;
+#[cfg(target_os = "macos")]
+pub(crate) mod hdfs_keytab;
 pub(crate) mod portable;
 
 #[tauri::command]
@@ -55,20 +59,46 @@ pub(crate) async fn apply_connection_mutation<R: Runtime>(
 ) -> Result<ConnectionMutationResponse, String> {
     let startup = state.startup.clone();
     let effects = host.inner().clone();
-    let result = tauri::async_runtime::spawn_blocking(move || {
+    let (mut result, retired) = tauri::async_runtime::spawn_blocking(move || {
         let mut startup = startup.blocking_lock();
         let settings = ready_settings(&mut startup)?;
         let previous = settings.snapshot().clone();
+        let retired = match &request.mutation {
+            ConnectionMutation::DeleteConnection { connection_id, .. } => previous
+                .connections()
+                .iter()
+                .find(|record| &record.connection_id == connection_id)
+                .filter(|record| {
+                    matches!(&record.access, ConnectionAccess::Hdfs(_))
+                        && matches!(
+                            record.credential_binding.source,
+                            CredentialSource::VaultStatic {}
+                        )
+                })
+                .map(|record| {
+                    (
+                        record.connection_id.clone(),
+                        record.credential_binding.binding_id.clone(),
+                    )
+                }),
+            _ => None,
+        };
         let outcome = connection_registry::apply_connection_mutation(settings, request)
             .map_err(mutation_error)?;
         if outcome.changed {
             effects.reconcile_hdfs_settings(&previous, settings.snapshot());
         }
-        Ok::<_, String>(outcome)
+        Ok::<_, String>((outcome, retired))
     })
     .await
     .map_err(|_| "connectionMutationFailed".to_owned())??;
     if result.changed {
+        if let Some((connection, binding)) = retired {
+            let vault = app.state::<crate::credential_vault::CredentialVaultState>();
+            if let Ok(Some(registry)) = vault.retire_hdfs_keytab(connection, binding).await {
+                result.registry = registry;
+            }
+        }
         publish_registry_change(
             &app,
             &state,
@@ -149,7 +179,7 @@ pub(super) fn emit_connection_registry_changed<R: Runtime>(
     );
 }
 
-async fn publish_registry_change<R: Runtime>(
+pub(crate) async fn publish_registry_change<R: Runtime>(
     app: &AppHandle<R>,
     state: &ApplicationSettingsState,
     host: &crate::SelectedHostState,
@@ -173,7 +203,7 @@ async fn publish_registry_change<R: Runtime>(
     }
 }
 
-fn mutation_error(error: ConnectionMutationError) -> String {
+pub(crate) fn mutation_error(error: ConnectionMutationError) -> String {
     match error {
         ConnectionMutationError::Settings(SettingsApplyError::StaleDocumentRevision { .. }) => {
             "staleSettingsDocumentRevision"

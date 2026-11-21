@@ -1599,6 +1599,16 @@ A committed replacement retains a cleanup tombstone for
 the old Vault row. Retain the staged encrypted row after a write error while
 either Settings mirror can reference it. [HDFS credential adapter](../crates/prisena-hdfs-auth/README.md)
 
+The native save command binds the picker and transaction to the invoking
+Window's Workbench. After descriptor-backed file validation, the Settings
+owner checks the prepared action, stages the new encrypted row, rechecks the
+Window and commits both Settings mirrors. The registry publishes the new
+Revision and Binding after commit. Cleanup follows the exact durable
+tombstones and checks both mirrors before deleting a Vault row. A later
+unlocked owner can reclaim unreferenced native HDFS staging rows and retry
+cleanup. The Connections form for this command is tracked in
+[#1150](https://github.com/prisena/prisena/issues/1150).
+
 ## Storage Browser
 
 The [Storage Browser guide](STORAGE_BROWSER.md) owns the observation contract, Drivers, IPC and Scheduler.

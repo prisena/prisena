@@ -17,6 +17,8 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State, WebviewWindow};
 use tokio::sync::{Mutex as AsyncMutex, MutexGuard as AsyncMutexGuard};
 use zeroize::Zeroizing;
 
+mod hdfs;
+
 const CHANGED: &str = "prisena://credential-vault/changed";
 const DEFAULT_WARNING: &str = "Anyone with a copy of the credential database can decrypt it using Prisena's public default key. Existing tasks keep credentials they already received.";
 
@@ -86,12 +88,20 @@ impl CredentialVaultState {
 
     /// Check an existing Vault before the first Storage Session can start.
     pub(crate) async fn initialize_storage_lock(&self) -> Result<(), String> {
-        self.with_access(|access| {
+        self.with_access(|access, startup| {
             let missing = access.directory.as_ref().is_some_and(|directory| {
                 fs::symlink_metadata(directory)
                     .is_err_and(|error| error.kind() == ErrorKind::NotFound)
             });
             let locked = !missing && blocks_storage_admission(access.projection());
+            if !missing
+                && !locked
+                && let Ok(settings) = crate::application_settings_runtime::ready_settings(startup)
+                && let Ok(owner) = access.open()
+                && owner.status().state == VaultState::Unlocked
+            {
+                hdfs::retry_pending(settings, owner);
+            }
             access.set_storage_lock(locked)
         })
         .await
@@ -117,27 +127,105 @@ impl CredentialVaultState {
         Ok(())
     }
 
+    pub(crate) fn reserve_keytab_presentation(
+        &self,
+    ) -> Result<tokio::sync::OwnedMutexGuard<()>, String> {
+        Arc::clone(&self.presentation)
+            .try_lock_owned()
+            .map_err(|_| "vaultBusy".to_owned())
+    }
+
+    pub(crate) async fn require_unlocked_for_keytab(&self) -> Result<(), String> {
+        self.with_access(|access, _| match access.open()?.status().state {
+            VaultState::Unlocked => Ok(()),
+            VaultState::Uninitialized => Err(safe_error(VaultError::Uninitialized)),
+            VaultState::Locked => Err(safe_error(VaultError::Locked)),
+        })
+        .await?
+        .ok_or_else(|| "vaultUnavailable".to_owned())
+    }
+
+    pub(crate) async fn commit_hdfs_keytab(
+        &self,
+        prepared: prisena_core::connection_registry::PreparedHdfsKeytabMutation,
+        credential: prisena_hdfs_auth::NativeHdfsCredential,
+        owner_is_live: impl FnMut() -> bool + Send + 'static,
+    ) -> Result<prisena_core::connection_registry::ConnectionMutationResponse, String> {
+        self.with_access(move |access, startup| {
+            let settings = crate::application_settings_runtime::ready_settings(startup)?;
+            let previous = settings.snapshot().clone();
+            let outcome = hdfs::save(
+                settings,
+                access.open()?,
+                prepared,
+                credential,
+                owner_is_live,
+            )?;
+            access
+                .host
+                .reconcile_hdfs_settings(&previous, settings.snapshot());
+            Ok(outcome)
+        })
+        .await?
+        .ok_or_else(|| "vaultUnavailable".to_owned())
+    }
+
+    pub(crate) async fn retire_hdfs_keytab(
+        &self,
+        connection: String,
+        binding: String,
+    ) -> Result<Option<prisena_core::connection_registry::ConnectionRegistrySnapshot>, String> {
+        self.with_access(move |access, startup| {
+            let settings = crate::application_settings_runtime::ready_settings(startup)?;
+            hdfs::complete_cleanup(settings, access.open()?, &connection, &binding)?;
+            Ok(
+                prisena_core::connection_registry::ConnectionRegistrySnapshot::from_settings(
+                    settings.snapshot(),
+                ),
+            )
+        })
+        .await
+    }
+
+    async fn retry_hdfs_cleanup(&self) -> Result<Option<u64>, String> {
+        self.with_access(|access, startup| {
+            let settings = crate::application_settings_runtime::ready_settings(startup)?;
+            let owner = access.open()?;
+            if owner.status().state != VaultState::Unlocked {
+                return Ok(None);
+            }
+            let before = settings.snapshot().document_revision();
+            hdfs::retry_pending(settings, owner);
+            let after = settings.snapshot().document_revision();
+            Ok((before != after).then_some(after))
+        })
+        .await
+        .map(Option::flatten)
+    }
+
     async fn with_access<T: Send + 'static>(
         &self,
-        work: impl FnOnce(&mut VaultAccess) -> Result<T, String> + Send + 'static,
+        work: impl FnOnce(&mut VaultAccess, &mut Option<SettingsStartup>) -> Result<T, String>
+        + Send
+        + 'static,
     ) -> Result<Option<T>, String> {
         let access = Arc::clone(&self.access);
         let settings = Arc::clone(&self.settings);
         tauri::async_runtime::spawn_blocking(move || {
-            let startup = settings.blocking_lock();
+            let mut startup = settings.blocking_lock();
             let mut access = access.lock().map_err(|_| "vaultUnavailable".to_owned())?;
             if !vault_settings_owned(startup.as_ref()) {
                 access.retire_unowned()?;
                 return Ok(None);
             }
-            work(&mut access).map(Some)
+            work(&mut access, &mut startup).map(Some)
         })
         .await
         .map_err(|_| "vaultUnavailable".to_owned())?
     }
 
     async fn projection(&self) -> CredentialVaultProjection {
-        self.with_access(|access| {
+        self.with_access(|access, _| {
             let projection = access.projection();
             access.set_storage_lock(blocks_storage_admission(projection))?;
             Ok(projection)
@@ -153,7 +241,7 @@ impl CredentialVaultState {
         work: impl FnOnce(&mut VaultOwner) -> Result<(), VaultError> + Send + 'static,
         notify: impl FnOnce(CredentialVaultProjection) + Send + 'static,
     ) -> Result<(), String> {
-        self.with_access(move |access| {
+        self.with_access(move |access, _| {
             let owner = access.open()?;
             let result = work(owner).map_err(safe_error);
             let projection = projection_of(owner);
@@ -451,7 +539,25 @@ pub(crate) async fn manage_credential_vault<R: Runtime>(
         .presentation
         .try_lock()
         .map_err(|_| "vaultBusy".to_owned())?;
+    let retries_keytab_cleanup = matches!(
+        action,
+        CredentialVaultAction::Initialize
+            | CredentialVaultAction::Unlock
+            | CredentialVaultAction::RetryCleanup
+    );
     let canceled = state.perform(&window, action).await?;
+    if !canceled
+        && retries_keytab_cleanup
+        && let Ok(Some(revision)) = state.retry_hdfs_cleanup().await
+    {
+        let app = window.app_handle();
+        let settings = app.state::<crate::application_settings_runtime::ApplicationSettingsState>();
+        let formats = app.state::<crate::format_plugin_runtime::FormatPluginRuntime>();
+        crate::application_settings_runtime::connections::publish_registry_change(
+            app, &settings, &host, &formats, revision,
+        )
+        .await;
+    }
     Ok(CredentialVaultOutcome {
         canceled,
         vault: state.projection().await,
@@ -475,7 +581,7 @@ mod tests {
         work: impl FnOnce(&mut VaultOwner) -> Result<T, VaultError> + Send + 'static,
     ) -> Result<T, String> {
         state
-            .with_access(|access| work(access.open()?).map_err(safe_error))
+            .with_access(|access, _| work(access.open()?).map_err(safe_error))
             .await?
             .ok_or_else(|| "vaultUnavailable".to_owned())
     }
