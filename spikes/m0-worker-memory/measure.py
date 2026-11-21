@@ -91,7 +91,7 @@ def run(cli, binary, fixture, name, statements, sampler, raw):
         raise RuntimeError(f"{name} {binary.name} returned {status}, see {raw}")
     report = json.loads(raw.with_suffix(".stdout.json").read_text())
     steps = report["steps"]
-    assert [step["kind"] for step in steps] == ["open", "rows", "sql"], [step["kind"] for step in steps]
+    assert [step["kind"] for step in steps] == ["open", "rows", "query"], [step["kind"] for step in steps]
     assert len(marker_lines) == 6, marker_lines
     operation_rows = []
     for index, phase in enumerate(PHASE_LABELS):
@@ -132,7 +132,7 @@ def main():
         ("parquet", Path("test-data/prisena-demo.parquet").resolve(), {
             "preview": '{"scope":{"kind":"file"}}', "sql": PARQUET_QUERY,
         }),
-        ("delta", stage / "delta-fixture/delta", {"preview": "{}", "sql": DELTA_QUERY}),
+        ("delta", stage / "delta-fixture", {"preview": "{}", "sql": DELTA_QUERY}),
     ]
     copies = [
         ("plain", stage / "binaries/worker-m0-memory-probe"),
