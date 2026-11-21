@@ -756,13 +756,11 @@ pub fn encode_rows_frame_from_iter(
 ) -> Result<Vec<u8>, AdapterFailure> {
     let (header, retained, maximum) =
         prepare_rows_frame(schema, &mut batches, window, payload_limit_bytes)?;
-    encode_frame(
-        &header,
-        &retained
-            .encode()
-            .map_err(|_| AdapterFailure::new("privateResult", "arrow"))?,
-        maximum,
-    )
+    let ipc = retained.encode().map_err(|_| {
+        AdapterFailure::new("privateResult", "arrow")
+            .with_static_developer_detail("Arrow could not encode the retained Rows")
+    })?;
+    encode_frame(&header, &ipc, maximum)
 }
 
 /// Same bounded one-pass Rows retention and header, writing the final binary
@@ -788,11 +786,15 @@ pub fn encode_rows_frame_from_iter_to_writer(
     writer
         .write_all(&length.to_be_bytes())
         .and_then(|()| writer.write_all(&header))
-        .map_err(|_| AdapterFailure::new("privateResult", "rows-frame"))?;
-    retained
-        .encode_to(&mut *writer)
-        .map(|_| ())
-        .map_err(|_| AdapterFailure::new("privateResult", "arrow"))
+        .map_err(|_| {
+            AdapterFailure::new("privateResult", "rows-frame")
+                .with_static_developer_detail("The Rows frame header could not be written")
+        })?;
+    retained.encode_to(&mut *writer).map(|_| ()).map_err(|_| {
+        AdapterFailure::new("privateResult", "arrow").with_static_developer_detail(
+            "Arrow could not write the retained Rows to the result sink",
+        )
+    })
 }
 
 fn prepare_rows_frame(

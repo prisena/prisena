@@ -20,7 +20,7 @@ use prisena_format_worker_runtime::{
     LocalSourceDirectory, LocalSourceDirectoryListing, LocalSourceTreeLimits, LocalSourceWitness,
 };
 
-use crate::local_source::LocalSource;
+use crate::local_source::{LocalSource, local_source_io_detail};
 use crate::plugin_support::source_access_failure;
 
 #[path = "table_member_reads.rs"]
@@ -492,7 +492,10 @@ fn member_witness(source: &LocalSource) -> Result<LocalSourceWitness, AdapterFai
         .descriptor()
         .metadata()
         .map(|metadata| witness(&metadata))
-        .map_err(|_| failure("sourceUnavailable"))
+        .map_err(|error| {
+            failure("sourceUnavailable")
+                .with_static_developer_detail(local_source_io_detail(&error))
+        })
 }
 fn gate(access: &dyn SourceAccess, check: Check<'_>) -> Result<(), AdapterFailure> {
     access.check()?;
