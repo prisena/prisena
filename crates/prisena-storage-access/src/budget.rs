@@ -296,6 +296,11 @@ impl IoContext {
         self.operation.id.deadline()
     }
 
+    #[cfg(feature = "hdfs-kerberos")]
+    pub(crate) fn session_key(&self) -> &crate::StorageSessionKey {
+        &self.operation.session.key
+    }
+
     pub fn checkpoint(&self) -> Result<(), StorageFailure> {
         if let Some(reason) = self.operation.stop_reason() {
             return Err(reason);

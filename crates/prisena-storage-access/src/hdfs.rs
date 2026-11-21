@@ -1,5 +1,13 @@
-//! Stock SIMPLE HDFS through one Host Storage Session.
+//! Stock HDFS through one Host Storage Session.
 
+#[cfg(feature = "hdfs-kerberos")]
+mod kerberos;
+#[cfg(feature = "hdfs-kerberos")]
+pub use kerberos::{HdfsKeytabSource, HdfsVaultKeytab};
+
+#[cfg(all(test, feature = "hdfs-kerberos"))]
+#[path = "hdfs_kerberos_tests.rs"]
+mod kerberos_tests;
 #[cfg(test)]
 #[path = "hdfs_tests.rs"]
 mod tests;
@@ -17,39 +25,86 @@ use crate::{
     AuthenticationMethod, Backend, BackendFuture, ByteAllowance, DirectoryBatch, EntryKind,
     EntryObservation, EntryStat, HdfsEntryFacts, IoContext, LimitAxis, ListContinuation,
     ListRequest, MAX_DIRECTORY_ENTRIES, NegotiatedProtection, Protection, ReadRangeRequest,
-    RemoteLocator, RevisionWitness, StatKind, StatRequest, StorageFailure, UnsupportedSource,
+    RemoteLocator, RevisionWitness, SignInPermit, StatKind, StatRequest, StorageFailure,
+    UnsupportedSource,
 };
 
 const MAX_VISIBLE_HDFS_ENTRIES: usize = 5_000;
 
 /// Construct with the admitted Connection Revision's validated configuration.
 pub struct HdfsBackend {
-    namenode: NameNodeClient,
+    namenode: HdfsNameNode,
     minimum_protection: MinimumProtectionV2,
+}
+
+enum HdfsNameNode {
+    Simple(Arc<NameNodeClient>),
+    #[cfg(feature = "hdfs-kerberos")]
+    Kerberos(kerberos::KerberosSession),
 }
 
 impl HdfsBackend {
     pub fn new(configuration: &HdfsConnectionConfigV2) -> Result<Self, StorageFailure> {
+        let client = NameNodeClient::for_storage_session(configuration).map_err(storage_failure)?;
         Ok(Self {
-            namenode: NameNodeClient::for_storage_session(configuration)
-                .map_err(storage_failure)?,
+            namenode: HdfsNameNode::Simple(Arc::new(client)),
             minimum_protection: configuration.minimum_protection(),
         })
     }
 
     pub fn for_check(configuration: &HdfsConnectionConfigV2) -> Result<Self, StorageFailure> {
+        let client = NameNodeClient::for_storage_check(configuration).map_err(storage_failure)?;
         Ok(Self {
-            namenode: NameNodeClient::for_storage_check(configuration).map_err(storage_failure)?,
+            namenode: HdfsNameNode::Simple(Arc::new(client)),
             minimum_protection: configuration.minimum_protection(),
         })
+    }
+
+    /// Construct a metadata-only Kerberos backend for an exact Storage Session.
+    #[cfg(feature = "hdfs-kerberos")]
+    pub fn for_kerberos(
+        key: crate::StorageSessionKey,
+        configuration: &HdfsConnectionConfigV2,
+        credentials: Arc<dyn HdfsKeytabSource>,
+    ) -> Result<Self, StorageFailure> {
+        let session = kerberos::KerberosSession::new(key, configuration, credentials)?;
+        Ok(Self {
+            namenode: HdfsNameNode::Kerberos(session),
+            minimum_protection: configuration.minimum_protection(),
+        })
+    }
+
+    async fn namenode(
+        &self,
+        io: &IoContext,
+        operation: &mut Operation,
+        check_permit: Option<&SignInPermit>,
+    ) -> Result<Arc<NameNodeClient>, StorageFailure> {
+        #[cfg(not(feature = "hdfs-kerberos"))]
+        let _ = (io, operation, check_permit);
+        match &self.namenode {
+            HdfsNameNode::Simple(client) => Ok(Arc::clone(client)),
+            #[cfg(feature = "hdfs-kerberos")]
+            HdfsNameNode::Kerberos(session) => session.client(io, operation, check_permit).await,
+        }
+    }
+
+    fn file_reader(&self) -> Result<&NameNodeClient, StorageFailure> {
+        match &self.namenode {
+            HdfsNameNode::Simple(client) => Ok(client),
+            #[cfg(feature = "hdfs-kerberos")]
+            HdfsNameNode::Kerberos(_) => Err(StorageFailure::UnsupportedDataProtection),
+        }
     }
 
     async fn check_connection(
         &self,
         io: IoContext,
+        sign_in: &SignInPermit,
     ) -> Result<NegotiatedProtection, StorageFailure> {
         let mut operation = protocol_operation(&io, 1);
-        self.namenode
+        self.namenode(&io, &mut operation, Some(sign_in))
+            .await?
             .check_server_defaults(&mut operation)
             .await
             .map_err(|error| name_node_failure(error, &operation))?;
@@ -93,7 +148,8 @@ impl HdfsBackend {
             .map_err(|_| StorageFailure::Protocol)?;
         let mut operation = protocol_operation(&io, 1);
         let listing = self
-            .namenode
+            .namenode(&io, &mut operation, None)
+            .await?
             .get_listing_bounded(&mut operation, &path, after, inspect)
             .await
             .map_err(|error| name_node_failure(error, &operation))?;
@@ -144,7 +200,8 @@ impl HdfsBackend {
         let value = match request.kind {
             StatKind::Entry => {
                 let entry = self
-                    .namenode
+                    .namenode(&io, &mut operation, None)
+                    .await?
                     .get_file_info(&mut operation, &path)
                     .await
                     .map_err(|error| name_node_failure(error, &operation))?;
@@ -155,6 +212,7 @@ impl HdfsBackend {
                 }
             }
             StatKind::FileWitness => {
+                let client = self.file_reader()?;
                 let mut retained = io.hdfs_state().file.lock().await;
                 io.checkpoint()?;
                 if retained
@@ -164,15 +222,14 @@ impl HdfsBackend {
                     return Err(StorageFailure::PermissionDenied);
                 }
                 let witness = if retained.is_none() && io.can_read_source() {
-                    let original = self.prepare_file(path, &mut operation).await?;
+                    let original = Self::prepare_file(client, path, &mut operation).await?;
                     let witness = original.witness.clone();
                     *retained = Some(Arc::new(original));
                     witness
                 } else {
                     // Each explicit observation after the first checks the
                     // current closed-file identity without replacing its read source.
-                    let current = self
-                        .namenode
+                    let current = client
                         .get_located_file_info(&mut operation, &path, false)
                         .await
                         .map_err(|error| name_node_failure(error, &operation))?;
@@ -190,17 +247,15 @@ impl HdfsBackend {
     }
 
     async fn prepare_file(
-        &self,
+        client: &NameNodeClient,
         path: HdfsAbsolutePath,
         operation: &mut Operation,
     ) -> Result<ReadSource, StorageFailure> {
-        let file = self
-            .namenode
+        let file = client
             .get_located_file_info(operation, &path, true)
             .await
             .map_err(|error| name_node_failure(error, operation))?;
-        let defaults = self
-            .namenode
+        let defaults = client
             .get_server_defaults(operation)
             .await
             .map_err(|error| name_node_failure(error, operation))?;
@@ -218,6 +273,7 @@ impl HdfsBackend {
         request: ReadRangeRequest,
         io: IoContext,
     ) -> Result<Box<[u8]>, StorageFailure> {
+        let client = self.file_reader()?;
         let path = absolute_path(&request.file.locator)?;
         if !matches!(request.file.witness, RevisionWitness::Hdfs(_)) {
             return Err(StorageFailure::PermissionDenied);
@@ -235,7 +291,7 @@ impl HdfsBackend {
                 }
                 Arc::clone(original)
             } else {
-                let original = self.prepare_file(path, &mut operation).await?;
+                let original = Self::prepare_file(client, path, &mut operation).await?;
                 if original.witness != request.file.witness {
                     return Err(StorageFailure::SourceChanged);
                 }
@@ -271,12 +327,20 @@ impl Backend for HdfsBackend {
         Box::pin(self.read(request, io))
     }
 
-    fn check(&self, io: IoContext) -> BackendFuture<'_, NegotiatedProtection> {
-        Box::pin(self.check_connection(io))
+    fn check<'a>(
+        &'a self,
+        io: IoContext,
+        sign_in: &'a SignInPermit,
+    ) -> BackendFuture<'a, NegotiatedProtection> {
+        Box::pin(self.check_connection(io, sign_in))
     }
 
     fn drain(&self) {
-        self.namenode.drain();
+        match &self.namenode {
+            HdfsNameNode::Simple(client) => client.drain(),
+            #[cfg(feature = "hdfs-kerberos")]
+            HdfsNameNode::Kerberos(session) => session.drain(),
+        }
     }
 }
 
@@ -286,6 +350,8 @@ pub(crate) struct OperationState {
     directory: tokio::sync::Mutex<Option<ListingScope>>,
     file: tokio::sync::Mutex<Option<Arc<ReadSource>>>,
     protection: std::sync::Mutex<Option<NegotiatedProtection>>,
+    #[cfg(feature = "hdfs-kerberos")]
+    kerberos_client: tokio::sync::Mutex<Option<Arc<NameNodeClient>>>,
 }
 
 impl OperationState {
@@ -295,8 +361,7 @@ impl OperationState {
 
     pub(crate) fn observe_protection(&self, observation: &NegotiatedProtection) {
         let mut protection = crate::lock(&self.protection);
-        // The SIMPLE backend admits one protection profile. A later
-        // NameNode-only observation cannot erase an observed DataNode leg.
+        // A later NameNode-only observation cannot erase an observed DataNode leg.
         if protection.is_none() || observation.data_node.is_some() {
             *protection = Some(observation.clone());
         }

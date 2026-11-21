@@ -5,7 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use std::pin::Pin;
 use std::time::Instant;
 
-use crate::IoContext;
+use crate::{IoContext, SignInPermit};
 
 pub const MAX_DIRECTORY_ENTRIES: u32 = 10_000;
 const MAX_LOCATOR_BYTES: usize = 4_096;
@@ -391,8 +391,13 @@ pub trait Backend: Send + Sync + 'static {
     fn stat(&self, request: StatRequest, io: IoContext) -> BackendFuture<'_, EntryStat>;
     fn read_range(&self, request: ReadRangeRequest, io: IoContext) -> BackendFuture<'_, Box<[u8]>>;
 
-    /// Perform an explicit Connection Check on its provisional instance.
-    fn check(&self, _io: IoContext) -> BackendFuture<'_, NegotiatedProtection> {
+    /// Perform an explicit Connection Check on its provisional instance, using
+    /// the sign-in already counted for this Check.
+    fn check<'a>(
+        &'a self,
+        _io: IoContext,
+        _sign_in: &'a SignInPermit,
+    ) -> BackendFuture<'a, NegotiatedProtection> {
         Box::pin(async { Err(StorageFailure::UnsupportedConfiguration) })
     }
 

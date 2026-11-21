@@ -1327,6 +1327,20 @@ new work with `CredentialUnavailable` across all Storage Sessions, including
 SIMPLE's credential-free Binding. Lock drains open instances and unlock
 allows new instances. Admitted operations keep their original envelope.
 
+The `hdfs-kerberos` Storage Access feature admits metadata from one Kerberos
+NameNode. Its backend resolves the original labelled Vault record on the
+layer's blocking pool, validates the stored keytab for the configured client
+and signs in under the operation's envelope. The Session owns the resulting
+TGT and service ticket and requests up to ten minutes, subject to the KDC's
+actual expiry. A later operation refreshes an expired generation beside any
+older operation that still holds its original client. Check uses its existing
+sign-in permit and transfers a successfully checked instance on promotion.
+Draining discards the cached client, closes its idle socket and stops pending
+sign-in. A connected operation keeps its original ticket expiry. Kerberos
+file witnesses and ranges are refused at the backend. Native Settings and
+Vault activation and Binding-wide `AuthPaused` are tracked in
+[#1151](https://github.com/prisena/prisena/issues/1151).
+
 ### Revision Witness and result publication
 
 **A3 implementation.** The process creates one Storage Access Layer when

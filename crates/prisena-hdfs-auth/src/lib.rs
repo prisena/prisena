@@ -9,7 +9,9 @@ mod credential;
 #[allow(dead_code, reason = "preserve the exact reviewed production parser")]
 mod keytab;
 
-pub use acquisition::{AcquiredTickets, AcquisitionFailure, BoundKeytab, KdcPeer, acquire};
+pub use acquisition::{
+    AcquiredTickets, AcquisitionFailure, BoundKeytab, KdcFailure, KdcPeer, acquire,
+};
 pub use credential::{
     HdfsCredentialError, HdfsKeytabView, NativeHdfsCredential, borrow_vault_keytab,
 };
