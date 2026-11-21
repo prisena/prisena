@@ -160,8 +160,8 @@ mod tests {
         ] {
             assert_eq!(failure, expected);
             assert_eq!(
-                failure.developer_detail().map(|detail| detail.message),
-                expected.developer_detail().map(|detail| detail.message),
+                failure.developer_detail().map(|detail| detail.message()),
+                expected.developer_detail().map(|detail| detail.message()),
             );
             assert!(!failure.owns_developer_detail());
         }
