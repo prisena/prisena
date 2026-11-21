@@ -80,8 +80,20 @@ pub struct NativeSettings {
     _lifetime_lock: File,
     snapshot: SettingsSnapshot,
     write_state: SettingsWriteState,
+    #[cfg(feature = "hdfs-kerberos")]
+    commit_fence: Option<IndeterminateCommitFence>,
     #[cfg(test)]
     commit_failpoint: SettingsCommitFailpoint,
+}
+
+#[cfg(feature = "hdfs-kerberos")]
+struct IndeterminateCommitFence(Box<dyn FnOnce() + Send + Sync>);
+
+#[cfg(feature = "hdfs-kerberos")]
+impl std::fmt::Debug for IndeterminateCommitFence {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("IndeterminateCommitFence")
+    }
 }
 
 /// An exclusive settings owner that cannot interpret a future document.
@@ -915,6 +927,8 @@ impl NativeSettings {
                     _lifetime_lock: lifetime_lock,
                     snapshot: *snapshot,
                     write_state: SettingsWriteState::Writable,
+                    #[cfg(feature = "hdfs-kerberos")]
+                    commit_fence: None,
                     #[cfg(test)]
                     commit_failpoint: SettingsCommitFailpoint::None,
                 }));
@@ -956,6 +970,8 @@ impl NativeSettings {
                 _lifetime_lock: lifetime_lock,
                 snapshot: SettingsSnapshot::empty(),
                 write_state: SettingsWriteState::Writable,
+                #[cfg(feature = "hdfs-kerberos")]
+                commit_fence: None,
                 #[cfg(test)]
                 commit_failpoint: SettingsCommitFailpoint::None,
             }));
@@ -1048,8 +1064,28 @@ impl NativeSettings {
             Err(SettingsCommitError::BeforeCommit(error)) => Err(SettingsApplyError::Io(error)),
             Err(SettingsCommitError::AfterCommit(error)) => {
                 self.write_state = SettingsWriteState::CommitIndeterminate;
+                #[cfg(feature = "hdfs-kerberos")]
+                if let Some(fence) = self.commit_fence.take() {
+                    (fence.0)();
+                }
                 Err(SettingsApplyError::CommitIndeterminate(error))
             }
+        }
+    }
+
+    pub fn is_commit_indeterminate(&self) -> bool {
+        self.write_state == SettingsWriteState::CommitIndeterminate
+    }
+
+    #[cfg(feature = "hdfs-kerberos")]
+    pub fn fence_indeterminate_commit_with(
+        &mut self,
+        fence: impl FnOnce() + Send + Sync + 'static,
+    ) {
+        if self.is_commit_indeterminate() {
+            fence();
+        } else {
+            self.commit_fence = Some(IndeterminateCommitFence(Box::new(fence)));
         }
     }
 
@@ -1068,7 +1104,7 @@ impl NativeSettings {
         expected_document_revision: u64,
         mutation: SettingsMutation,
     ) -> Result<Option<(SettingsDocument, Vec<u8>)>, SettingsApplyError> {
-        if self.write_state == SettingsWriteState::CommitIndeterminate {
+        if self.is_commit_indeterminate() {
             return Err(SettingsApplyError::CommitIndeterminate(io::Error::other(
                 "application settings writes remain frozen after an indeterminate commit",
             )));
@@ -1229,6 +1265,8 @@ impl RecoverableSettings {
                 _lifetime_lock: lifetime_lock,
                 snapshot,
                 write_state: SettingsWriteState::Writable,
+                #[cfg(feature = "hdfs-kerberos")]
+                commit_fence: None,
                 #[cfg(test)]
                 commit_failpoint: SettingsCommitFailpoint::None,
             }),
@@ -2936,6 +2974,34 @@ mod tests {
             _ => panic!("the valid V1 primary must be ready"),
         };
         settings.commit_failpoint = SettingsCommitFailpoint::AfterPrimaryReplace;
+        #[cfg(feature = "hdfs-kerberos")]
+        let (storage, key, config, session, _process) = {
+            use prisena_storage_access::StorageSessionKey;
+
+            let process = std::sync::Arc::new(crate::ProcessWorkbenchRuntime::default());
+            let storage = process.storage_access().unwrap();
+            let key = StorageSessionKey {
+                connection_id: "connection.disposable".to_owned(),
+                connection_revision: "revision.disposable".to_owned(),
+                credential_binding: "binding.disposable".to_owned(),
+                trust_epoch: 0,
+            };
+            let config: crate::hdfs_settings::HdfsConnectionSettingsV2 =
+                serde_json::from_value(serde_json::json!({
+                    "schemaVersion": 2,
+                    "authentication":{"kind":"simple","userName":"reader"},
+                    "nameNodes": [{"endpoint":{"host":"fixture.example.test","port":8020}}],
+                }))
+                .unwrap();
+            let session = storage
+                .hdfs_metadata_session(key.clone(), config.config())
+                .unwrap();
+            let effects = std::sync::Arc::clone(&process);
+            settings.fence_indeterminate_commit_with(move || {
+                effects.revoke_remote_settings_authority()
+            });
+            (storage, key, config, session, process)
+        };
 
         let error = settings
             .apply(
@@ -2948,6 +3014,24 @@ mod tests {
             .expect_err("a post-commit failure must be indeterminate");
 
         assert!(matches!(error, SettingsApplyError::CommitIndeterminate(_)));
+        #[cfg(feature = "hdfs-kerberos")]
+        {
+            use prisena_storage_access::StorageFailure;
+
+            assert_eq!(
+                storage.session_key(session).unwrap_err().reason,
+                StorageFailure::Revoked
+            );
+            storage.set_vault_locked(true);
+            storage.set_vault_locked(false);
+            assert_eq!(
+                storage
+                    .hdfs_metadata_session(key, config.config())
+                    .unwrap_err()
+                    .reason,
+                StorageFailure::Revoked
+            );
+        }
         assert_eq!(settings.snapshot().document_revision(), 18);
         assert_eq!(settings.snapshot().credential_cleanup_tombstone_count(), 1);
         assert!(matches!(

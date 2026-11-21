@@ -632,7 +632,7 @@ export const en = {
   "connections.hdfs.check.privacy": "Privacy",
   "connections.hdfs.check.unobserved": "Unobserved",
   "connections.hdfs.check.unencrypted": "Unencrypted link",
-  "connections.hdfs.check.endpointUnavailable": "Could not reach the NameNode.",
+  "connections.hdfs.check.endpointUnavailable": "Could not reach the configured NameNode or a required KDC.",
   "connections.hdfs.check.vaultUnavailable": "Check credential protection in Connections, then try again.",
   "connections.hdfs.check.authenticationMethod": "The NameNode uses a different authentication method from this Connection.",
   "connections.hdfs.check.unauthorized": "The configured HDFS credential was rejected.",

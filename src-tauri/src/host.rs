@@ -503,6 +503,19 @@ impl SelectedHostState {
     }
 
     #[cfg(prisena_remote_sources)]
+    pub(crate) fn attach_remote_settings_fence(
+        &self,
+        settings: &mut prisena_core::application_settings::NativeSettings,
+    ) {
+        let process = Arc::downgrade(&self.inner.process);
+        settings.fence_indeterminate_commit_with(move || {
+            if let Some(process) = process.upgrade() {
+                process.revoke_remote_settings_authority();
+            }
+        });
+    }
+
+    #[cfg(prisena_remote_sources)]
     pub(crate) fn bind_hdfs_workspace<R: Runtime>(
         &self,
         window: &WebviewWindow<R>,

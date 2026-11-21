@@ -120,6 +120,7 @@ export function storageBrowserProtocol(root: Pick<WorkspaceRoot, "remote">): Sto
     case "sshPinnedHostKey": return "sftp";
     case "ftpsPinnedCertificate": return "ftps";
     case "hdfsGssapiPrivacy":
+    case "hdfsKerberos":
     case "hdfsSimple": return "hdfs";
     default: return undefined;
   }
@@ -137,7 +138,7 @@ export function rootKindLabel(root: Pick<WorkspaceRoot, "remote">): MessageKey {
 /** Presentation eligibility only; native still admits the source and consent. */
 export function storageBrowserOpensFiles(root: Pick<WorkspaceRoot, "remote">): boolean {
   if (!root.remote) return true;
-  if (root.remote.transport === "hdfsGssapiPrivacy") return false;
+  if (root.remote.transport === "hdfsGssapiPrivacy" || root.remote.transport === "hdfsKerberos") return false;
   return root.remote.fileOpen.kind === "direct"
     || (root.remote.fileOpen.kind === "copy" && storageBrowserProtocol(root) !== undefined);
 }

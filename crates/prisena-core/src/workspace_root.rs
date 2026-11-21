@@ -115,6 +115,8 @@ pub enum RemoteRootTransport {
     FtpsPinnedCertificate,
     /// HDFS SIMPLE without transport protection.
     HdfsSimple,
+    /// HDFS Kerberos with NameNode protection observed at runtime.
+    HdfsKerberos,
     /// HDFS mutual GSSAPI with the configured enctype-20 privacy policy.
     HdfsGssapiPrivacy,
 }

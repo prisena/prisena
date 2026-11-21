@@ -143,6 +143,8 @@ pub(crate) struct RangeSources {
     sources: Vec<Weak<RangeIdentity>>,
     #[cfg(feature = "hdfs-kerberos")]
     hdfs_keytabs: Option<Arc<dyn HdfsKeytabSource>>,
+    #[cfg(feature = "hdfs-kerberos")]
+    settings_authority_revoked: bool,
 }
 
 impl RangeSources {
@@ -153,6 +155,10 @@ impl RangeSources {
         let storage =
             Arc::new(StorageAccess::new().map_err(|_| range_error(StorageFailure::Internal))?);
         storage.set_vault_locked(self.vault_locked);
+        #[cfg(feature = "hdfs-kerberos")]
+        if self.settings_authority_revoked {
+            storage.revoke_settings_authority();
+        }
         #[cfg(feature = "hdfs-kerberos")]
         if let Some(source) = self.hdfs_keytabs.take() {
             storage
@@ -187,10 +193,23 @@ impl RangeSources {
         }
     }
 
+    #[cfg(feature = "hdfs-kerberos")]
+    pub(crate) fn revoke_settings_authority(&mut self) {
+        self.settings_authority_revoked = true;
+        self.fence_sources(|_| true, StorageFailure::Revoked);
+        if let Some(storage) = &self.storage {
+            storage.revoke_settings_authority();
+        }
+    }
+
     pub(crate) fn bind(
         &mut self,
         mut selection: RemoteRangeSelection,
     ) -> Result<Arc<RangeBinding>, SelectedHostError> {
+        #[cfg(feature = "hdfs-kerberos")]
+        if self.settings_authority_revoked {
+            return Err(range_error(StorageFailure::Revoked));
+        }
         self.sources.retain(|source| source.strong_count() > 0);
         for identity in self.sources.iter().filter_map(Weak::upgrade) {
             if identity.selection.session_key == selection.session_key

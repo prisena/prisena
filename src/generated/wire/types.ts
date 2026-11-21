@@ -1772,7 +1772,7 @@ export type RemoteRootFileOpen = ({
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "RemoteRootTransport".
  */
-export type RemoteRootTransport = (("httpsSystemTrust" | "httpCleartext") | "sshPinnedHostKey" | "ftpsPinnedCertificate" | "hdfsSimple" | "hdfsGssapiPrivacy");
+export type RemoteRootTransport = (("httpsSystemTrust" | "httpCleartext") | "sshPinnedHostKey" | "ftpsPinnedCertificate" | "hdfsSimple" | "hdfsKerberos" | "hdfsGssapiPrivacy");
 /**
  * One line of the segment. Byte order in the segment: `head`, `planPhase` × 4, `operator` × …, `observation` × …, `summary` × …, `end`. Struct variants only: schemars renders internally tagged newtype variants as `allOf`, which a closed object cannot express.
  *

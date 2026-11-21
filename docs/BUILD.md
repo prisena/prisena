@@ -1,7 +1,7 @@
 # Building Prisena
 
 > The default product reads local filesystem sources. The opt-in remote
-> development selection enables SIMPLE HDFS. Earlier controlled HDFS, S3,
+> development selection enables stock HDFS. Earlier controlled HDFS, S3,
 > SFTP and FTPS stages belong to the paused implementation.
 > [Build selection](#selection)
 

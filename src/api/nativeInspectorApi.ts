@@ -1164,6 +1164,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       const target = validateWire(await host<unknown>("describe_browser_selection", { selection }), validateBrowserOpenTarget, "Browser Open target");
       const root = decodeWorkspaceRoot(await host<unknown>("get_window_workspace_root"));
       if (root.rootId !== target.root) throw new Error("storageBrowserEntryChanged");
+      if (root.remote?.fileOpen.kind === "none") throw new Error("storageBrowserOpenUnavailable");
       const hdfs = root.remote?.transport === "hdfsSimple";
       let formatId: FormatId;
       if (hdfs) {

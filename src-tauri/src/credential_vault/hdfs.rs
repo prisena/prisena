@@ -50,9 +50,12 @@ impl HdfsKeytabSource for VaultHdfsKeytabs {
             .upgrade()
             .ok_or(StorageFailure::CredentialUnavailable)?;
         let mut startup = settings.blocking_lock();
-        let snapshot = ready_settings(&mut startup)
-            .map_err(|_| StorageFailure::CredentialUnavailable)?
-            .snapshot();
+        let settings =
+            ready_settings(&mut startup).map_err(|_| StorageFailure::CredentialUnavailable)?;
+        if settings.is_commit_indeterminate() {
+            return Err(StorageFailure::Revoked);
+        }
+        let snapshot = settings.snapshot();
         let current = HdfsConnectionBinding::select(snapshot, &key.connection_id)
             .map_err(|_| StorageFailure::Revoked)?;
         if current.key != *key

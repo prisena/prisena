@@ -1116,6 +1116,14 @@ impl ProcessWorkbenchRuntime {
     }
 
     #[cfg(feature = "hdfs-kerberos")]
+    pub fn revoke_remote_settings_authority(&self) {
+        self.range_sources
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .revoke_settings_authority();
+    }
+
+    #[cfg(feature = "hdfs-kerberos")]
     pub fn forget_replaced_hdfs_binding(
         &self,
         key: &prisena_storage_access::StorageSessionKey,

@@ -43482,7 +43482,7 @@ validate859.errors = vErrors;
 return errors === 0;
 }
 
-const schema361 = {"oneOf":[{"enum":["httpsSystemTrust","httpCleartext"],"type":"string"},{"enum":["sshPinnedHostKey"],"type":"string"},{"enum":["ftpsPinnedCertificate"],"type":"string"},{"enum":["hdfsSimple"],"type":"string"},{"enum":["hdfsGssapiPrivacy"],"type":"string"}]};
+const schema361 = {"oneOf":[{"enum":["httpsSystemTrust","httpCleartext"],"type":"string"},{"enum":["sshPinnedHostKey"],"type":"string"},{"enum":["ftpsPinnedCertificate"],"type":"string"},{"enum":["hdfsSimple"],"type":"string"},{"enum":["hdfsKerberos"],"type":"string"},{"enum":["hdfsGssapiPrivacy"],"type":"string"}]};
 
 function validate861(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -43620,7 +43620,7 @@ vErrors.push(err8);
 }
 errors++;
 }
-if(!(data === "hdfsGssapiPrivacy")){
+if(!(data === "hdfsKerberos")){
 const err9 = wireIssue(instancePath,"enum",{allowedValues: schema361.oneOf[4].enum});
 if(vErrors === null){
 vErrors = [err9];
@@ -43640,17 +43640,49 @@ if(_valid0){
 valid0 = true;
 passing0 = 4;
 }
-}
-}
-}
-}
-if(!valid0){
-const err10 = wireIssue(instancePath,"oneOf",{passingSchemas: passing0});
+const _errs11 = errors;
+if(typeof data !== "string"){
+const err10 = wireIssue(instancePath,"type",{type: "string"});
 if(vErrors === null){
 vErrors = [err10];
 }
 else {
 vErrors.push(err10);
+}
+errors++;
+}
+if(!(data === "hdfsGssapiPrivacy")){
+const err11 = wireIssue(instancePath,"enum",{allowedValues: schema361.oneOf[5].enum});
+if(vErrors === null){
+vErrors = [err11];
+}
+else {
+vErrors.push(err11);
+}
+errors++;
+}
+var _valid0 = _errs11 === errors;
+if(_valid0 && valid0){
+valid0 = false;
+passing0 = [passing0, 5];
+}
+else {
+if(_valid0){
+valid0 = true;
+passing0 = 5;
+}
+}
+}
+}
+}
+}
+if(!valid0){
+const err12 = wireIssue(instancePath,"oneOf",{passingSchemas: passing0});
+if(vErrors === null){
+vErrors = [err12];
+}
+else {
+vErrors.push(err12);
 }
 errors++;
 validate861.errors = vErrors;

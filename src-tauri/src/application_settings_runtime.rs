@@ -116,6 +116,11 @@ pub(crate) fn install_application_settings<R: Runtime>(app: &mut App<R>) -> Resu
     let mut startup = directory
         .as_ref()
         .and_then(|path| NativeSettings::open(path).ok());
+    #[cfg(prisena_remote_sources)]
+    if let Ok(settings) = ready_settings(&mut startup) {
+        app.state::<crate::SelectedHostState>()
+            .attach_remote_settings_fence(settings);
+    }
     #[cfg(target_os = "macos")]
     {
         let high_refresh_rate = ready_settings(&mut startup).is_ok_and(|settings| {
