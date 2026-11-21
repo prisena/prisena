@@ -726,10 +726,11 @@ without Query.
 
 The optional boolean `remoteSources` defaults to false. Setting it to true
 enables the Connections Activity and derives the Host's `remote-sources`
-feature for HDFS settings, Check, browsing and Open. It also selects the
-Worker's `remote-sources` feature. A selected Parquet plugin then
-admits Range Channel operations. The loopback development configuration sets
-it. The default product configuration omits it. A catalog with range
+feature for HDFS settings, Check, browsing, Open and the native Credential
+Vault. The Vault's SQLCipher crate is an optional dependency of the macOS
+Host. The flag also selects the Worker's `remote-sources` feature. A selected
+Parquet plugin then admits Range Channel operations. The loopback development
+configuration sets it. A catalog with range
 authority runs with Developer Detail, Unclassified Detail, panic messages
 and Development Notes disabled across its Worker.
 [Plugin source admission](PLUGINS.md#remote-range-sources)

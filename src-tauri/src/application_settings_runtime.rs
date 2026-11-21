@@ -81,6 +81,10 @@ impl LocalExecutionSettings {
 
 pub(crate) fn install_application_settings<R: Runtime>(app: &mut App<R>) {
     let directory = app.path().app_config_dir().ok();
+    #[cfg(prisena_remote_sources)]
+    app.manage(crate::credential_vault::CredentialVaultState::new(
+        directory.as_deref(),
+    ));
     let mut startup = directory
         .as_ref()
         .and_then(|path| NativeSettings::open(path).ok());

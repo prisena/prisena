@@ -2043,6 +2043,10 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
         #[cfg(prisena_remote_sources)]
         application_settings_runtime::connections::get_connection_registry,
         #[cfg(prisena_remote_sources)]
+        crate::credential_vault::get_credential_vault,
+        #[cfg(prisena_remote_sources)]
+        crate::credential_vault::manage_credential_vault,
+        #[cfg(prisena_remote_sources)]
         application_settings_runtime::connections::apply_connection_mutation,
         #[cfg(prisena_remote_sources)]
         application_settings_runtime::connections::recover_connection_registry,

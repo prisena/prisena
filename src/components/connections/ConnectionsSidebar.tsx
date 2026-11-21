@@ -3,11 +3,13 @@ import { isTauri } from "../../api/realm";
 import type { ConnectionMutation, ConnectionProjection, ConnectionRegistryRuntime, ConnectionRegistrySnapshot, MountedRootProjection, PortableSettingsTransferResponse } from "../../generated/wire/types";
 import { useI18n, type MessageKey } from "../../i18n";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+import { CredentialVaultControls } from "./CredentialVaultControls";
 import { HdfsConnectionForm, HdfsMountedRootForm } from "./HdfsConnectionForm";
 import { HdfsCheckResult } from "./HdfsCheckResult";
 import { HdfsRootCheckResult } from "./HdfsRootCheckResult";
 import type { ConnectionsRoute } from "./connectionsState";
 import { useConnectionsRegistry } from "./useConnectionsRegistry";
+import { useCredentialVault } from "./useCredentialVault";
 import { useHdfsChecks } from "./useHdfsChecks";
 
 const PROTOCOL_LABELS: Record<ConnectionProjection["access"]["protocol"], MessageKey> = {
@@ -117,11 +119,18 @@ export function ConnectionsSidebar({ visible, openingRoot, openMountedRoot }: {
       </div>
     </header>
     <div className="connections-sidebar__body" ref={body}>
+      {visible && <VaultSection native={!browser} busy={busy} />}
       {state.failure && <p className="connections-sidebar__notice is-error" role="alert">{t(state.failure)}</p>}
       {content}
     </div>
     {browser && <footer className="connections-sidebar__footer">{t("connections.browserPreview")}</footer>}
   </div>;
+}
+
+function VaultSection({ native, busy }: { native: boolean; busy: boolean }) {
+  const vault = useCredentialVault();
+  return <CredentialVaultControls vault={vault.vault} native={native} busy={busy || vault.busy}
+    failure={vault.failure} notice={vault.notice} onManage={vault.manage} onRefresh={vault.refresh} />;
 }
 
 function PortableSettings({ registry, disabled, transfer, result }: {

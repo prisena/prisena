@@ -14,7 +14,7 @@ crate-type = ["rlib"]
 
 [features]
 development-loopback = ["prisena-core/development-loopback"]
-remote-sources = ["prisena-core/hdfs"]
+remote-sources = ["prisena-core/hdfs", "dep:prisena-credential-vault"]
 
 [build-dependencies]
 serde_json = "1"
@@ -25,6 +25,7 @@ tauri-build = { version = "2", features = [] }
 # Format Worker; this crate owns only the Tauri command facade, the native
 # pickers, and the app lifecycle.
 prisena-core = { path = "../crates/prisena-core" }
+prisena-credential-vault = { path = "../crates/prisena-credential-vault", optional = true }
 prisena-format-plugin-host = { path = "../crates/prisena-format-plugin-host" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

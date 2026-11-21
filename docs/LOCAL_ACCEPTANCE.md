@@ -31,6 +31,21 @@ contracts are the [plugin guide](PLUGINS.md) (composition, frontend
 availability, native authority/lifetime and startup) and the
 [credential vault](CREDENTIAL_VAULT.md).
 
+## Credential Vault development smoke
+
+Use the macOS `loopback-development.json` selection with a unique app
+identifier and disposable credentials. Open **Connections → Credential
+protection**. Check that setup uses an owner-Window AppKit sheet and that
+canceling it keeps the original Vault status. Exercise master-password setup,
+lock, restart and unlock. A wrong password keeps the Vault locked and retains
+the existing encrypted database. Check the weak-protection warning before
+selecting the public default key, and check the cleanup state when changing
+protection or archiving the old vault. Ordinary SIMPLE HDFS and local Parquet
+inspection can run with a locked Vault. Quit the isolated test app and remove
+its disposable profile.
+[Credential Vault](CREDENTIAL_VAULT.md) ·
+[Build selection](BUILD.md#selection)
+
 ## Stock SIMPLE HDFS native acceptance
 
 The repository owner runs this first paired macOS acceptance with the stock

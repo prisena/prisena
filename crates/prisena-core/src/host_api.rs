@@ -1423,6 +1423,54 @@ impl From<PreferenceMutationRequest> for PreferenceMutation {
     }
 }
 
+/// The protection modes offered by the native Vault.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum CredentialVaultMode {
+    MasterPassword,
+    DefaultKey,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum CredentialVaultStateKind {
+    Uninitialized,
+    Locked,
+    Unlocked,
+    Unavailable,
+}
+
+/// Non-secret state shared by the two Vault commands and the change event.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CredentialVaultProjection {
+    pub state: CredentialVaultStateKind,
+    #[schemars(default)]
+    pub mode: Option<CredentialVaultMode>,
+    pub cleanup_required: bool,
+}
+
+/// One management intent. Passwords and confirmations are handled natively.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum CredentialVaultAction {
+    Initialize,
+    Unlock,
+    Lock,
+    ChangePassword,
+    EnableMasterPassword,
+    UseDefaultKey,
+    Reset,
+    RetryCleanup,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CredentialVaultOutcome {
+    pub canceled: bool,
+    pub vault: CredentialVaultProjection,
+}
+
 // ---------------------------------------------------------------------------
 // Workspace windows
 // ---------------------------------------------------------------------------

@@ -19,8 +19,9 @@ use prisena_core::hdfs_checks::{
     OpenHdfsMountedRootRequest,
 };
 use prisena_core::host_api::{
-    BrowserOpenTarget, BrowserSourceRequest, EditorWindowScreenPoint, EditorWindowTabOffset,
-    EngineOptionView, FocusWorkspaceWindowRequest, FormatDispatchRequest, FormatDispatchResponse,
+    BrowserOpenTarget, BrowserSourceRequest, CredentialVaultAction, CredentialVaultOutcome,
+    CredentialVaultProjection, EditorWindowScreenPoint, EditorWindowTabOffset, EngineOptionView,
+    FocusWorkspaceWindowRequest, FormatDispatchRequest, FormatDispatchResponse,
     FormatGenerationRequest, FormatJobEvent, FormatJobEvidenceChunkEnvelope, FormatJobIdRequest,
     FormatJobReceipt, FormatJobResultEnvelope, FormatJobResultRequest, FormatQueryRequest,
     LocalOpenSourceCancelRequest, LocalOpenSourceCancelResponse, LocalOpenSourceRequest,
@@ -148,6 +149,9 @@ pub fn roots() -> Vec<Root> {
         Root::input::<ConnectionMutationRequest>(),
         Root::output::<ConnectionMutationResponse>(),
         Root::output::<ConnectionRegistryChanged>(),
+        Root::input::<CredentialVaultAction>(),
+        Root::output::<CredentialVaultProjection>(),
+        Root::output::<CredentialVaultOutcome>(),
         Root::input::<HdfsConnectionCheckRequest>(),
         Root::output::<HdfsConnectionCheckResponse>(),
         Root::input::<HdfsRootCheckRequest>(),
