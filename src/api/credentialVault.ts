@@ -20,7 +20,7 @@ export function decodeCredentialVault(raw: unknown): CredentialVaultProjection {
 }
 
 export async function readCredentialVault(): Promise<CredentialVaultProjection> {
-  if (!isTauri()) return { state: "uninitialized", mode: null, cleanupRequired: false };
+  if (!isTauri()) return { state: "uninitialized", mode: null, cleanupRequired: false, keytabCleanupPending: false };
   return decodeCredentialVault(await invoke<unknown>("get_credential_vault"));
 }
 

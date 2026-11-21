@@ -52,11 +52,22 @@ pub(crate) async fn get_connection_registry(
 #[tauri::command]
 pub(crate) async fn apply_connection_mutation<R: Runtime>(
     app: AppHandle<R>,
-    state: State<'_, ApplicationSettingsState>,
-    host: State<'_, crate::SelectedHostState>,
-    format_plugins: State<'_, crate::format_plugin_runtime::FormatPluginRuntime>,
     request: ConnectionMutationRequest,
 ) -> Result<ConnectionMutationResponse, String> {
+    // The native producer finishes retirement and publishes the committed
+    // revision even if the invoking WebView is closed during the write.
+    tauri::async_runtime::spawn(commit_connection_mutation(app, request))
+        .await
+        .map_err(|_| "connectionMutationFailed".to_owned())?
+}
+
+async fn commit_connection_mutation<R: Runtime>(
+    app: AppHandle<R>,
+    request: ConnectionMutationRequest,
+) -> Result<ConnectionMutationResponse, String> {
+    let state = app.state::<ApplicationSettingsState>();
+    let host = app.state::<crate::SelectedHostState>();
+    let format_plugins = app.state::<crate::format_plugin_runtime::FormatPluginRuntime>();
     let startup = state.startup.clone();
     let effects = host.inner().clone();
     let (mut result, retired) = tauri::async_runtime::spawn_blocking(move || {
@@ -95,7 +106,7 @@ pub(crate) async fn apply_connection_mutation<R: Runtime>(
     if result.changed {
         if let Some((connection, binding)) = retired {
             let vault = app.state::<crate::credential_vault::CredentialVaultState>();
-            if let Ok(Some(registry)) = vault.retire_hdfs_keytab(connection, binding).await {
+            if let Ok(Some(registry)) = vault.retire_hdfs_keytab(&app, connection, binding).await {
                 result.registry = registry;
             }
         }

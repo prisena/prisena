@@ -127,9 +127,7 @@ impl CredentialVaultState {
         Ok(())
     }
 
-    pub(crate) fn reserve_keytab_presentation(
-        &self,
-    ) -> Result<tokio::sync::OwnedMutexGuard<()>, String> {
+    pub(crate) fn reserve_presentation(&self) -> Result<tokio::sync::OwnedMutexGuard<()>, String> {
         Arc::clone(&self.presentation)
             .try_lock_owned()
             .map_err(|_| "vaultBusy".to_owned())
@@ -145,13 +143,14 @@ impl CredentialVaultState {
         .ok_or_else(|| "vaultUnavailable".to_owned())
     }
 
-    pub(crate) async fn commit_hdfs_keytab(
+    pub(crate) async fn commit_hdfs_keytab<R: Runtime>(
         &self,
+        app: &AppHandle<R>,
         prepared: prisena_core::connection_registry::PreparedHdfsKeytabMutation,
         credential: prisena_hdfs_auth::NativeHdfsCredential,
         owner_is_live: impl FnMut() -> bool + Send + 'static,
     ) -> Result<prisena_core::connection_registry::ConnectionMutationResponse, String> {
-        self.with_access(move |access, startup| {
+        self.with_hdfs_mutation(app, move |access, startup| {
             let settings = crate::application_settings_runtime::ready_settings(startup)?;
             let previous = settings.snapshot().clone();
             let host = access.host.clone();
@@ -168,12 +167,13 @@ impl CredentialVaultState {
         .ok_or_else(|| "vaultUnavailable".to_owned())
     }
 
-    pub(crate) async fn retire_hdfs_keytab(
+    pub(crate) async fn retire_hdfs_keytab<R: Runtime>(
         &self,
+        app: &AppHandle<R>,
         connection: String,
         binding: String,
     ) -> Result<Option<prisena_core::connection_registry::ConnectionRegistrySnapshot>, String> {
-        self.with_access(move |access, startup| {
+        self.with_hdfs_mutation(app, move |access, startup| {
             let settings = crate::application_settings_runtime::ready_settings(startup)?;
             hdfs::complete_cleanup(settings, access.open()?, &connection, &binding)?;
             Ok(
@@ -185,8 +185,11 @@ impl CredentialVaultState {
         .await
     }
 
-    async fn retry_hdfs_cleanup(&self) -> Result<Option<u64>, String> {
-        self.with_access(|access, startup| {
+    async fn retry_hdfs_cleanup<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+    ) -> Result<Option<u64>, String> {
+        self.with_hdfs_mutation(app, |access, startup| {
             let settings = crate::application_settings_runtime::ready_settings(startup)?;
             let owner = access.open()?;
             if owner.status().state != VaultState::Unlocked {
@@ -199,6 +202,24 @@ impl CredentialVaultState {
         })
         .await
         .map(Option::flatten)
+    }
+
+    async fn with_hdfs_mutation<R: Runtime, T: Send + 'static>(
+        &self,
+        app: &AppHandle<R>,
+        work: impl FnOnce(&mut VaultAccess, &mut Option<SettingsStartup>) -> Result<T, String>
+        + Send
+        + 'static,
+    ) -> Result<Option<T>, String> {
+        let app = app.clone();
+        self.with_access(move |access, startup| {
+            let outcome = work(access, startup);
+            // Publish the settled state under both owner locks, even on error
+            // or when the invoking Window no longer awaits the result.
+            let _ = app.emit(CHANGED, access.projection(startup.as_ref()));
+            outcome
+        })
+        .await
     }
 
     async fn with_access<T: Send + 'static>(
@@ -409,6 +430,7 @@ const UNAVAILABLE: CredentialVaultProjection = CredentialVaultProjection {
     state: CredentialVaultStateKind::Unavailable,
     mode: None,
     cleanup_required: false,
+    keytab_cleanup_pending: false,
 };
 
 fn blocks_storage_admission(projection: CredentialVaultProjection) -> bool {
@@ -439,7 +461,8 @@ fn projection_of(
             VaultState::Unlocked => CredentialVaultStateKind::Unlocked,
         },
         mode: status.mode.map(vault_mode),
-        cleanup_required: status.cleanup_required || keytab_cleanup_pending,
+        cleanup_required: status.cleanup_required,
+        keytab_cleanup_pending,
     }
 }
 
@@ -542,10 +565,7 @@ pub(crate) async fn manage_credential_vault<R: Runtime>(
     action: CredentialVaultAction,
 ) -> Result<CredentialVaultOutcome, String> {
     host.source_workbench(&window)?;
-    let _presentation = state
-        .presentation
-        .try_lock()
-        .map_err(|_| "vaultBusy".to_owned())?;
+    let presentation = state.reserve_presentation()?;
     let retries_keytab_cleanup = matches!(
         action,
         CredentialVaultAction::Initialize
@@ -553,17 +573,24 @@ pub(crate) async fn manage_credential_vault<R: Runtime>(
             | CredentialVaultAction::RetryCleanup
     );
     let canceled = state.perform(&window, action).await?;
-    if !canceled
-        && retries_keytab_cleanup
-        && let Ok(Some(revision)) = state.retry_hdfs_cleanup().await
-    {
-        let app = window.app_handle();
-        let settings = app.state::<crate::application_settings_runtime::ApplicationSettingsState>();
-        let formats = app.state::<crate::format_plugin_runtime::FormatPluginRuntime>();
-        crate::application_settings_runtime::connections::publish_registry_change(
-            app, &settings, &host, &formats, revision,
-        )
-        .await;
+    if !canceled && retries_keytab_cleanup {
+        let app = window.app_handle().clone();
+        let vault = state.inner().clone();
+        tauri::async_runtime::spawn(async move {
+            let _presentation = presentation;
+            if let Ok(Some(revision)) = vault.retry_hdfs_cleanup(&app).await {
+                let settings =
+                    app.state::<crate::application_settings_runtime::ApplicationSettingsState>();
+                let host = app.state::<crate::SelectedHostState>();
+                let formats = app.state::<crate::format_plugin_runtime::FormatPluginRuntime>();
+                crate::application_settings_runtime::connections::publish_registry_change(
+                    &app, &settings, &host, &formats, revision,
+                )
+                .await;
+            }
+        })
+        .await
+        .map_err(|_| "vaultUnavailable".to_owned())?;
     }
     Ok(CredentialVaultOutcome {
         canceled,

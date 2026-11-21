@@ -15427,7 +15427,7 @@ return errors === 0;
 
 export const validateCredentialVaultOutcome = validate365 as unknown as WireValidator<CredentialVaultOutcome>;
 const schema141 = {"additionalProperties":false,"properties":{"canceled":{"type":"boolean"},"vault":{"$ref":"#/definitions/CredentialVaultProjection"}},"required":["canceled","vault"],"type":"object"};
-const schema142 = {"additionalProperties":false,"properties":{"cleanupRequired":{"type":"boolean"},"mode":{"anyOf":[{"$ref":"#/definitions/CredentialVaultMode"},{"type":"null"}]},"state":{"$ref":"#/definitions/CredentialVaultStateKind"}},"required":["cleanupRequired","mode","state"],"type":"object"};
+const schema142 = {"additionalProperties":false,"properties":{"cleanupRequired":{"type":"boolean"},"keytabCleanupPending":{"type":"boolean"},"mode":{"anyOf":[{"$ref":"#/definitions/CredentialVaultMode"},{"type":"null"}]},"state":{"$ref":"#/definitions/CredentialVaultStateKind"}},"required":["cleanupRequired","keytabCleanupPending","mode","state"],"type":"object"};
 const schema143 = {"enum":["masterPassword","defaultKey"],"type":"string"};
 
 function validate367(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -15469,14 +15469,14 @@ let errors = 0;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
-if((((data.cleanupRequired === undefined) && (missing0 = "cleanupRequired")) || ((data.mode === undefined) && (missing0 = "mode"))) || ((data.state === undefined) && (missing0 = "state"))){
+if(((((data.cleanupRequired === undefined) && (missing0 = "cleanupRequired")) || ((data.keytabCleanupPending === undefined) && (missing0 = "keytabCleanupPending"))) || ((data.mode === undefined) && (missing0 = "mode"))) || ((data.state === undefined) && (missing0 = "state"))){
 validate366.errors = [wireIssue(instancePath,"required",{missingProperty: missing0})];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((key0 === "cleanupRequired") || (key0 === "mode")) || (key0 === "state"))){
+if(!((((key0 === "cleanupRequired") || (key0 === "keytabCleanupPending")) || (key0 === "mode")) || (key0 === "state"))){
 validate366.errors = [wireIssue(instancePath,"additionalProperties",{additionalProperty: key0})];
 return false;
 break;
@@ -15495,21 +15495,33 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.mode !== undefined){
-let data1 = data.mode;
+if(data.keytabCleanupPending !== undefined){
 const _errs4 = errors;
-const _errs5 = errors;
-let valid1 = false;
+if(typeof data.keytabCleanupPending !== "boolean"){
+validate366.errors = [wireIssue(instancePath+"/keytabCleanupPending","type",{type: "boolean"})];
+return false;
+}
+var valid0 = _errs4 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.mode !== undefined){
+let data2 = data.mode;
 const _errs6 = errors;
-if(!(validate367(data1, {instancePath:instancePath+"/mode",parentData:data,parentDataProperty:"mode",rootData}))){
+const _errs7 = errors;
+let valid1 = false;
+const _errs8 = errors;
+if(!(validate367(data2, {instancePath:instancePath+"/mode",parentData:data,parentDataProperty:"mode",rootData}))){
 vErrors = vErrors === null ? validate367.errors : vErrors.concat(validate367.errors);
 errors = vErrors.length;
 }
-var _valid0 = _errs6 === errors;
+var _valid0 = _errs8 === errors;
 valid1 = valid1 || _valid0;
 if(!valid1){
-const _errs7 = errors;
-if(data1 !== null){
+const _errs9 = errors;
+if(data2 !== null){
 const err0 = wireIssue(instancePath+"/mode","type",{type: "null"});
 if(vErrors === null){
 vErrors = [err0];
@@ -15519,7 +15531,7 @@ vErrors.push(err0);
 }
 errors++;
 }
-var _valid0 = _errs7 === errors;
+var _valid0 = _errs9 === errors;
 valid1 = valid1 || _valid0;
 }
 if(!valid1){
@@ -15535,32 +15547,33 @@ validate366.errors = vErrors;
 return false;
 }
 else {
-errors = _errs5;
+errors = _errs7;
 if(vErrors !== null){
-if(_errs5){
-vErrors.length = _errs5;
+if(_errs7){
+vErrors.length = _errs7;
 }
 else {
 vErrors = null;
 }
 }
 }
-var valid0 = _errs4 === errors;
+var valid0 = _errs6 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.state !== undefined){
-const _errs9 = errors;
+const _errs11 = errors;
 if(!(validate369(data.state, {instancePath:instancePath+"/state",parentData:data,parentDataProperty:"state",rootData}))){
 vErrors = vErrors === null ? validate369.errors : vErrors.concat(validate369.errors);
 errors = vErrors.length;
 }
-var valid0 = _errs9 === errors;
+var valid0 = _errs11 === errors;
 }
 else {
 var valid0 = true;
+}
 }
 }
 }
@@ -15641,14 +15654,14 @@ let errors = 0;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
-if((((data.cleanupRequired === undefined) && (missing0 = "cleanupRequired")) || ((data.mode === undefined) && (missing0 = "mode"))) || ((data.state === undefined) && (missing0 = "state"))){
+if(((((data.cleanupRequired === undefined) && (missing0 = "cleanupRequired")) || ((data.keytabCleanupPending === undefined) && (missing0 = "keytabCleanupPending"))) || ((data.mode === undefined) && (missing0 = "mode"))) || ((data.state === undefined) && (missing0 = "state"))){
 validate372.errors = [wireIssue(instancePath,"required",{missingProperty: missing0})];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((key0 === "cleanupRequired") || (key0 === "mode")) || (key0 === "state"))){
+if(!((((key0 === "cleanupRequired") || (key0 === "keytabCleanupPending")) || (key0 === "mode")) || (key0 === "state"))){
 validate372.errors = [wireIssue(instancePath,"additionalProperties",{additionalProperty: key0})];
 return false;
 break;
@@ -15667,21 +15680,33 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.mode !== undefined){
-let data1 = data.mode;
+if(data.keytabCleanupPending !== undefined){
 const _errs4 = errors;
-const _errs5 = errors;
-let valid1 = false;
+if(typeof data.keytabCleanupPending !== "boolean"){
+validate372.errors = [wireIssue(instancePath+"/keytabCleanupPending","type",{type: "boolean"})];
+return false;
+}
+var valid0 = _errs4 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.mode !== undefined){
+let data2 = data.mode;
 const _errs6 = errors;
-if(!(validate367(data1, {instancePath:instancePath+"/mode",parentData:data,parentDataProperty:"mode",rootData}))){
+const _errs7 = errors;
+let valid1 = false;
+const _errs8 = errors;
+if(!(validate367(data2, {instancePath:instancePath+"/mode",parentData:data,parentDataProperty:"mode",rootData}))){
 vErrors = vErrors === null ? validate367.errors : vErrors.concat(validate367.errors);
 errors = vErrors.length;
 }
-var _valid0 = _errs6 === errors;
+var _valid0 = _errs8 === errors;
 valid1 = valid1 || _valid0;
 if(!valid1){
-const _errs7 = errors;
-if(data1 !== null){
+const _errs9 = errors;
+if(data2 !== null){
 const err0 = wireIssue(instancePath+"/mode","type",{type: "null"});
 if(vErrors === null){
 vErrors = [err0];
@@ -15691,7 +15716,7 @@ vErrors.push(err0);
 }
 errors++;
 }
-var _valid0 = _errs7 === errors;
+var _valid0 = _errs9 === errors;
 valid1 = valid1 || _valid0;
 }
 if(!valid1){
@@ -15707,32 +15732,33 @@ validate372.errors = vErrors;
 return false;
 }
 else {
-errors = _errs5;
+errors = _errs7;
 if(vErrors !== null){
-if(_errs5){
-vErrors.length = _errs5;
+if(_errs7){
+vErrors.length = _errs7;
 }
 else {
 vErrors = null;
 }
 }
 }
-var valid0 = _errs4 === errors;
+var valid0 = _errs6 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.state !== undefined){
-const _errs9 = errors;
+const _errs11 = errors;
 if(!(validate369(data.state, {instancePath:instancePath+"/state",parentData:data,parentDataProperty:"state",rootData}))){
 vErrors = vErrors === null ? validate369.errors : vErrors.concat(validate369.errors);
 errors = vErrors.length;
 }
-var valid0 = _errs9 === errors;
+var valid0 = _errs11 === errors;
 }
 else {
 var valid0 = true;
+}
 }
 }
 }

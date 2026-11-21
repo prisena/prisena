@@ -5,8 +5,8 @@ import { CredentialVaultControls } from "../src/components/connections/Credentia
 import type { CredentialVaultProjection } from "../src/generated/wire/types";
 import { I18nProvider } from "../src/i18n";
 
-const master: CredentialVaultProjection = { state: "unlocked", mode: "masterPassword", cleanupRequired: false };
-const uninitialized: CredentialVaultProjection = { state: "uninitialized", mode: null, cleanupRequired: false };
+const master: CredentialVaultProjection = { state: "unlocked", mode: "masterPassword", cleanupRequired: false, keytabCleanupPending: false };
+const uninitialized: CredentialVaultProjection = { state: "uninitialized", mode: null, cleanupRequired: false, keytabCleanupPending: false };
 
 describe("Vault commands and projection", () => {
   test("only accepts coherent non-secret protection status", () => {
@@ -18,6 +18,7 @@ describe("Vault commands and projection", () => {
       { ...master, mode: "defaultKey", state: "locked" },
       { ...uninitialized, mode: "masterPassword" },
       { ...master, cleanupRequired: 0 },
+      { ...master, keytabCleanupPending: 0 },
     ]) expect(() => decodeCredentialVault(invalid)).toThrow();
   });
 
@@ -73,5 +74,18 @@ describe("Credential protection controls", () => {
     const cleanup = renderVault({ ...master, cleanupRequired: true });
     expect(cleanup).toContain("Retry old-copy cleanup");
     expect(cleanup).not.toContain("Master password · protected");
+  });
+
+  test("shows pending keytab cleanup with the current protection mode", () => {
+    const pending = { ...master, keytabCleanupPending: true };
+    const unlocked = renderVault(pending);
+    expect(unlocked).toContain("Master password · protected");
+    expect(unlocked).toContain("A revoked credential still requires cleanup in the vault.");
+    expect(unlocked).toContain("Retry credential cleanup");
+    expect(unlocked).not.toContain("previous protection mode");
+    const locked = renderVault({ ...pending, state: "locked" });
+    expect(locked).toContain("A revoked credential still requires cleanup in the vault.");
+    expect(locked).toContain("Unlock…");
+    expect(locked).not.toContain("Retry credential cleanup");
   });
 });

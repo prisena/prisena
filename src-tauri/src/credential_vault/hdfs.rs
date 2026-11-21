@@ -422,6 +422,97 @@ mod tests {
         assert!(!cleanup_pending(settings.snapshot(), &vault));
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn locked_revocation_and_retry_publish_the_settled_vault_status() {
+        use super::super::{CHANGED, CredentialVaultState};
+        use std::sync::{Arc, mpsc};
+        use tauri::Listener;
+        use tauri::test::{mock_builder, mock_context, noop_assets};
+        use tokio::sync::Mutex;
+
+        const PASSWORD: &[u8] = b"disposable-event-fixture-password";
+        let directory = tempfile::tempdir().unwrap();
+        let startup = NativeSettings::open(directory.path()).unwrap();
+        let state = CredentialVaultState::new(
+            Some(directory.path()),
+            Arc::new(Mutex::new(Some(startup))),
+            Default::default(),
+        );
+        let (connection, binding) = state
+            .with_access(|access, startup| {
+                let settings = crate::application_settings_runtime::ready_settings(startup)?;
+                let vault = access.open()?;
+                vault
+                    .initialize(Some(Zeroizing::new(PASSWORD.to_vec())))
+                    .unwrap();
+                let request = plan(settings, None);
+                let prepared = credential(&request, 0x51);
+                let created = save(settings, vault, request, prepared, || true, |_| {})?;
+                let active = &created.registry.connections[0];
+                vault.lock().unwrap();
+                settings
+                    .apply(
+                        settings.snapshot().document_revision(),
+                        SettingsMutation::DeleteConnection {
+                            connection_id: active.connection_id.clone(),
+                            expected_connection_revision: active.connection_revision.clone(),
+                        },
+                    )
+                    .unwrap();
+                Ok((
+                    active.connection_id.clone(),
+                    active.credential_binding_id.clone(),
+                ))
+            })
+            .await
+            .unwrap()
+            .unwrap();
+        let app = mock_builder().build(mock_context(noop_assets())).unwrap();
+        let (send, events) = mpsc::channel();
+        app.listen(CHANGED, move |event| {
+            send.send(serde_json::from_str::<Value>(event.payload()).unwrap())
+                .unwrap();
+        });
+        assert_eq!(
+            state
+                .retire_hdfs_keytab(app.handle(), connection, binding)
+                .await
+                .unwrap_err(),
+            "vaultLocked"
+        );
+        assert_eq!(
+            events.try_recv().unwrap(),
+            json!({
+                "state": "locked", "mode": "masterPassword", "cleanupRequired": false,
+                "keytabCleanupPending": true,
+            })
+        );
+        state
+            .with_access(|access, _| {
+                access
+                    .open()?
+                    .unlock(Zeroizing::new(PASSWORD.to_vec()))
+                    .unwrap();
+                Ok(())
+            })
+            .await
+            .unwrap();
+        assert!(
+            state
+                .retry_hdfs_cleanup(app.handle())
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert_eq!(
+            events.try_recv().unwrap(),
+            json!({
+                "state": "unlocked", "mode": "masterPassword", "cleanupRequired": false,
+                "keytabCleanupPending": false,
+            })
+        );
+    }
+
     #[test]
     fn retry_acknowledges_a_missing_legacy_row_and_preserves_a_present_foreign_row() {
         let directory = tempfile::tempdir().unwrap();

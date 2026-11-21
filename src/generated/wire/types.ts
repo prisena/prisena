@@ -2681,6 +2681,7 @@ export interface CredentialVaultOutcome {
  */
 export interface CredentialVaultProjection {
     readonly cleanupRequired: boolean;
+    readonly keytabCleanupPending: boolean;
     readonly mode: (CredentialVaultMode | null);
     readonly state: CredentialVaultStateKind;
 }

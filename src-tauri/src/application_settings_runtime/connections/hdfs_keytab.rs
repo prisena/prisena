@@ -68,7 +68,7 @@ pub(crate) async fn save_hdfs_keytab<R: Runtime>(
                 .is_ok_and(|current| Arc::ptr_eq(&current, &workbench))
     };
     let vault = vault.inner().clone();
-    let presentation = vault.reserve_keytab_presentation()?;
+    let presentation = vault.reserve_presentation()?;
     let startup = state.startup.clone();
     let prepared = tauri::async_runtime::spawn_blocking(move || {
         let mut startup = startup.blocking_lock();
@@ -90,7 +90,7 @@ pub(crate) async fn save_hdfs_keytab<R: Runtime>(
     tauri::async_runtime::spawn(async move {
         let _presentation = presentation;
         let response = vault
-            .commit_hdfs_keytab(prepared, credential, owner_is_live)
+            .commit_hdfs_keytab(&app, prepared, credential, owner_is_live)
             .await?;
         let state = app.state::<ApplicationSettingsState>();
         let host = app.state::<crate::SelectedHostState>();

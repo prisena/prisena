@@ -38,7 +38,7 @@ export function useCredentialVault() {
       if (mounted.current && request === sequence.current) setVault(updated);
     } catch {
       if (mounted.current && request === sequence.current) {
-        setVault({ state: "unavailable", mode: null, cleanupRequired: false });
+        setVault({ state: "unavailable", mode: null, cleanupRequired: false, keytabCleanupPending: false });
       }
     }
   }, []);

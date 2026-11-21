@@ -10,8 +10,10 @@ Vault work holds the Settings owner through each storage operation. Losing
 that owner during settings recovery closes the Vault and its Storage Sessions.
 Native AppKit sheets receive passwords and confirmations for the requesting
 Workbench Window. The WebView sends an action and receives protection state,
-mode and cleanup status. Successful and failed storage mutations publish the
-current non-secret status so other open Connections views can refresh.
+mode and cleanup status. Old copies left by a protection change and pending
+keytab revocations are reported separately. Successful and failed storage
+mutations publish the current non-secret status so other open Connections
+views can refresh.
 
 Set up with a master password, which requires unlocking after restart or
 manual lock. Lock closes idle connections and gates new Storage Session
