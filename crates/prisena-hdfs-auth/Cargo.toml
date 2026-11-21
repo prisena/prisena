@@ -1,0 +1,14 @@
+[package]
+name = "prisena-hdfs-auth"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91"
+description = "Bounded Kerberos authentication for the Prisena HDFS Host"
+publish = false
+authors = ["Prisena contributors"]
+
+[dependencies]
+prisena-hdfs-contract = { path = "../prisena-hdfs-contract" }
+
+[dev-dependencies]
+krb5.workspace = true

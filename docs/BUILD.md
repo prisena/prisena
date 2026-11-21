@@ -21,6 +21,14 @@ Arrow/Parquet 60 is a separate, incompatible engine migration. See
 [ADR-0161](decisions/0161-upgrade-the-published-engine-and-toolchains.md) and
 [ADR-0209](decisions/0209-adopt-inventoried-delta-provider-for-local-nodv-rows.md).
 
+### Kerberos provider for stock HDFS
+
+The root lockfile selects the restored `krb5 =1.0.0` snapshot from `71f2d41a1`
+with default features disabled. The [HDFS authentication guide](../crates/prisena-hdfs-auth/README.md)
+records the source and locked keytab checks. The adapter's test graph uses the
+provider to check AES key dimensions. The application still uses stock SIMPLE
+HDFS in the remote development selection while Host login is under development.
+
 ### HDFS pure Rust client route — staged implementation
 
 These checkpoints describe the paused controlled-cluster implementation.
