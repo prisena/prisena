@@ -238,6 +238,23 @@ fn assert_safe_numbers(value: &serde_json::Value) {
 }
 
 #[test]
+fn oversized_decoded_field_keeps_primary_failure_and_fixed_projection_detail() {
+    let source = "a".repeat(MAX_DECODED_PROJECTION_BYTES);
+    let failure = json_bytes(&source).unwrap_err();
+    let expected = AdapterFailure::new(
+        "fieldProjectionTooLarge",
+        "paimon-use-captured-original-metadata",
+    )
+    .with_static_developer_detail("The decoded Paimon field exceeds the projection byte limit");
+    assert_eq!(failure, expected);
+    assert_eq!(
+        failure.developer_detail().map(|value| value.message()),
+        expected.developer_detail().map(|value| value.message()),
+    );
+    assert!(!failure.owns_developer_detail());
+}
+
+#[test]
 fn open_and_all_retained_sections_validate_without_query_or_invented_table_facts() {
     let i = inspection();
     let overview = overview_value();

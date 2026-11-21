@@ -23,6 +23,7 @@ use prisena_plugin_sdk::adapter::{
 use prisena_plugin_sdk::document_support::{
     encode_document_page, encode_open_document, encode_outline_children,
 };
+use prisena_plugin_sdk::local_context::LocalContextOriginError;
 use prisena_plugin_sdk::local_table::{FrozenTableInput, TableInputCapture};
 use prisena_plugin_sdk::plugin::PluginSessions;
 use prisena_plugin_sdk::plugin_support::decode;
@@ -66,6 +67,18 @@ const MIB: u64 = 1024 * 1024;
 const SEMANTIC_WORKING: u64 = 64 * MIB;
 const TRANSIENT_WORKING: u64 = 8 * MIB;
 const RETAINED_CEILING: u64 = 64 * MIB;
+
+fn local_context_detail(error: LocalContextOriginError) -> &'static str {
+    match error {
+        LocalContextOriginError::StateBusy => "The original local execution state is busy",
+        LocalContextOriginError::NotOriginalResources => {
+            "Local execution does not hold its original resources"
+        }
+        LocalContextOriginError::NotOriginalDefaultRules => {
+            "Local execution does not hold the expected default rules"
+        }
+    }
+}
 
 /// What the Open could not settle, one plain sentence each (D19): which
 /// reads it withholds and why first, when it does, then the Snapshot the

@@ -112,8 +112,27 @@ fn slice_arc_bytes<T>(count: usize) -> Result<usize, AdapterFailure> {
         .map(|(layout, _)| layout.pad_to_align().size())
         .map_err(|_| overflow())
 }
-fn funding(_: FundingError) -> AdapterFailure {
-    framework("queryMemoryExhausted")
+pub(super) fn funding_detail(error: FundingError) -> &'static str {
+    match error {
+        FundingError::ResourceContext => "The operation is outside the original execution context",
+        FundingError::Capacity => "The operation exceeds its original funding capacity",
+        FundingError::Arithmetic => "The original funding calculation overflowed",
+        FundingError::Accounting => "The original funding account could not be reconciled",
+        FundingError::ControlStorage => "The original funding could not cover its fixed controls",
+        FundingError::Platform => "This platform does not support the checked funding profile",
+    }
+}
+pub(super) fn pool_admission_detail(error: DataFusionError) -> &'static str {
+    match error {
+        DataFusionError::ResourcesExhausted(_) => {
+            "The original execution pool refused the Paimon reservation"
+        }
+        _ => "Paimon could not admit the original execution funding",
+    }
+}
+#[track_caller]
+fn funding(error: FundingError) -> AdapterFailure {
+    framework("queryMemoryExhausted").with_static_developer_detail(funding_detail(error))
 }
 fn copied(value: &str) -> Result<String, AdapterFailure> {
     let mut output = String::new();
@@ -158,7 +177,9 @@ fn fallback_bytes() -> Result<usize, AdapterFailure> {
     add(arc_bytes::<DataFusionError>()?, size_of::<StaticError>())
 }
 fn make_fallback(planning: &QueryPlanningOwner) -> Result<Arc<DataFusionError>, AdapterFailure> {
-    let storage = planning.reserve(fallback_bytes()?).map_err(funding)?;
+    let storage = planning
+        .reserve(fallback_bytes()?)
+        .map_err(|error| funding(error))?;
     Ok(Arc::new(DataFusionError::External(Box::new(StaticError {
         _storage: storage,
     }))))
@@ -200,7 +221,7 @@ fn make_schema(
 ) -> Result<Arc<SchemaOwner>, AdapterFailure> {
     let storage = planning
         .reserve(schema_bytes(schema, columns)?)
-        .map_err(funding)?;
+        .map_err(|error| funding(error))?;
     let fallback = make_fallback(planning)?;
     let mut fields: Vec<FieldRef> = Vec::new();
     fields
@@ -280,8 +301,12 @@ impl ReadScope {
         Some(framework(code))
     }
 
-    fn explain(&self, fallback: &'static str) -> AdapterFailure {
-        self.source_failure().unwrap_or_else(|| framework(fallback))
+    #[track_caller]
+    fn explain(&self, fallback: &'static str, detail: &'static str) -> AdapterFailure {
+        match self.source_failure() {
+            Some(failure) => failure,
+            None => framework(fallback).with_static_developer_detail(detail),
+        }
     }
 }
 impl Drop for ReadScope {
@@ -362,18 +387,27 @@ async fn final_fence(scope: Arc<ReadScope>) -> Result<(), AdapterFailure> {
         .drain
         .get()
         .ok_or_else(|| framework("paimonQueryLifecycle"))?;
-    drain
-        .close_and_wait()
-        .await
-        .map_err(|_| scope.explain("queryDrainFailed"))?;
-    let closing = scope
-        .reads
-        .close()
-        .map_err(|_| scope.explain("sourceReadFailed"))?;
-    let quiet = closing
-        .wait()
-        .await
-        .map_err(|_| scope.explain("sourceReadFailed"))?;
+    drain.close_and_wait().await.map_err(|_| {
+        scope.explain(
+            "queryDrainFailed",
+            "The Paimon producer registration is unavailable during drain",
+        )
+    })?;
+    let closing = scope.reads.close().map_err(|_| {
+        scope.explain(
+            "sourceReadFailed",
+            "The Paimon source is closed to the final verification claim",
+        )
+    })?;
+    let quiet = closing.wait().await.map_err(|error| {
+        let detail = if error.refusal() == Some(TableReadRefusal::Accounting) {
+            "The Paimon source could not account for completed reads"
+        } else {
+            "The original Paimon source reads could not finish draining"
+        };
+        drop(error);
+        scope.explain("sourceReadFailed", detail)
+    })?;
     quiet
         .verify_final(&scope.session.source, &scope.context)
         .map_err(|error| read_failure(&error))?;
@@ -437,7 +471,7 @@ impl TableProvider for Provider {
 fn declaration_bytes<F>(
     _: impl Fn(ScopeLink, Arc<SchemaOwner>, Weak<TaskContext>) -> F,
 ) -> Result<usize, AdapterFailure> {
-    funded_task_source_declaration_bytes::<F>().map_err(funding)
+    funded_task_source_declaration_bytes::<F>().map_err(|error| funding(error))
 }
 fn planning_bytes(
     session: &PaimonSession,
@@ -458,7 +492,7 @@ pub(super) fn planning_bytes_for_shape(
     columns: &[ColumnBinding],
     source_revision_bytes: usize,
 ) -> Result<usize, AdapterFailure> {
-    let mut bytes = QueryPlanningOwner::control_bytes().map_err(funding)?;
+    let mut bytes = QueryPlanningOwner::control_bytes().map_err(|error| funding(error))?;
     for term in [
         schema_bytes(schema, columns)?,
         fallback_bytes()?,
@@ -528,10 +562,10 @@ pub(super) fn bind(
         .ok_or_else(|| framework("paimonQueryLifecycle"))?;
     let [snapshots, schemas, manifests, files] = metadata.values;
     let values = combined_value_owner([data, snapshots, schemas, manifests, files], &planning)
-        .map_err(funding)?;
+        .map_err(|error| funding(error))?;
     let payment = planning
         .reserve(arc_bytes::<MetadataGuard>()?)
-        .map_err(funding)?;
+        .map_err(|error| funding(error))?;
     table.guard = Arc::new(MetadataGuard {
         inner: table.guard,
         values,
@@ -651,7 +685,7 @@ pub(super) fn bind_with_planning<T>(
             add(arc_bytes::<ReadScope>()?, arc_bytes::<ScopePayment>()?)?,
             future_bytes(final_fence),
         )?)
-        .map_err(funding)?;
+        .map_err(|error| funding(error))?;
     let scope_payment = Arc::new(ScopePayment {
         _storage: scope_storage,
     });
@@ -678,7 +712,10 @@ pub(super) fn bind_with_planning<T>(
             Arc::downgrade(request.task_context),
         ),
     )
-    .map_err(|_| scope.explain("paimonQueryAdmissionFailed"))?;
+    .map_err(|error| {
+        let detail = pool_admission_detail(error);
+        scope.explain("paimonQueryAdmissionFailed", detail)
+    })?;
     scope
         .drain
         .set(source.drain.clone())
@@ -686,7 +723,7 @@ pub(super) fn bind_with_planning<T>(
     let direct_source = source.clone();
     let partition_storage = planning
         .reserve(arc_bytes::<Partition>()?)
-        .map_err(funding)?;
+        .map_err(|error| funding(error))?;
     let partition: Arc<dyn PartitionStream> = Arc::new(Partition {
         source,
         schema: Arc::clone(&schema),
@@ -697,7 +734,7 @@ pub(super) fn bind_with_planning<T>(
             arc_bytes::<Provider>()?,
             size_of::<Arc<dyn PartitionStream>>(),
         )?)
-        .map_err(funding)?;
+        .map_err(|error| funding(error))?;
     let mut partitions = Vec::new();
     partitions
         .try_reserve_exact(1)
@@ -721,7 +758,7 @@ pub(super) fn bind_with_planning<T>(
                 REVISION_ID_BYTES,
             )?,
         )?)
-        .map_err(funding)?;
+        .map_err(|error| funding(error))?;
     let source_revision = copied(&scope.session.overview.source_revision)?;
     let revision_id = revision_id(&source_revision)?;
     let guard = Arc::new(Guard {
@@ -748,8 +785,10 @@ fn prepare_planning<T>(
     total: usize,
     initialize: impl FnOnce(&QueryPlanningOwner) -> Result<T, AdapterFailure>,
 ) -> Result<(QueryPlanningOwner, T), AdapterFailure> {
-    let planning =
-        QueryPlanningOwner::admit(task, total).map_err(|_| framework("queryMemoryExhausted"))?;
+    let planning = QueryPlanningOwner::admit(task, total).map_err(|error| {
+        let detail = pool_admission_detail(error);
+        framework("queryMemoryExhausted").with_static_developer_detail(detail)
+    })?;
     let preparation = initialize(&planning)?;
     Ok((planning, preparation))
 }
@@ -978,7 +1017,7 @@ impl PhysicalControl for Control {
     }
 }
 fn working_bytes() -> Result<usize, AdapterFailure> {
-    let mut bytes = funded_source_execution_control_bytes().map_err(funding)?;
+    let mut bytes = funded_source_execution_control_bytes().map_err(|error| funding(error))?;
     for term in [
         usize::try_from(PhysicalLimits::default().max_working_bytes).map_err(|_| overflow())?,
         CALLBACK_BYTES,
@@ -1074,7 +1113,7 @@ fn pk_state_bytes() -> Result<usize, AdapterFailure> {
 fn pk_working_bytes(pk: &super::pk_sources::Bindings) -> Result<usize, AdapterFailure> {
     let columns = pk_columns(&pk.base)?;
     let selected = &columns[..pk.base.columns.len()];
-    let mut bytes = funded_source_execution_control_bytes().map_err(funding)?;
+    let mut bytes = funded_source_execution_control_bytes().map_err(|error| funding(error))?;
     for term in [
         usize::try_from(PhysicalLimits::default().max_working_bytes).map_err(|_| overflow())?,
         CALLBACK_BYTES,
