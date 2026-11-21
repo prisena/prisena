@@ -24,18 +24,22 @@ final source validation borrow fixed explanations from recognized engine
 and Delta-owned errors. Opaque causes use the fixed Preview or validation
 stage explanation. Retained JSON distinguishes malformed from incomplete
 UTF-8, and Preview and the held footer classify actual local context
-identity failures. The ledger records the remaining fixed refusals at the
-original constructor, projection, source and alias boundaries.
+identity failures. Ordinary Query admission classifies the original Job's
+read refusal under the current binding labels. The ledger records the
+remaining fixed refusals at the original constructor, projection, source
+and alias boundaries.
 
 | Region | Legacy | Classification | Cancellation | Funded static |
 | --- | --- | --- | --- | --- |
-| Delta | 162 → 0 | 0 → 27 | 0 → 0 | 0 → 125 |
-| Repository | 693 → 531 | 244 → 271 | 6 → 6 | 93 → 218 |
+| Delta | 162 → 0 | 0 → 26 | 0 → 0 | 0 → 125 |
+| Repository | 693 → 531 | 244 → 270 | 6 → 6 | 93 → 218 |
 
 The independent provider harness lock records three existing application
 dependency edges. The contract crate uses `chrono 0.4.45`, and the physical
 Parquet admission crate uses `arrow-buffer 59.3.0` and `miniz_oxide 0.8.9`.
 The offline comparison matched all package identities, sources and checksums.
+The typed seed fixture copies the captured Add's optional tags into the
+kernel descriptor.
 
 ## Current integration status — 2026-10-27
 
