@@ -4,8 +4,7 @@ use prisena_core::application_settings::{
     ConnectionAccess, NativeSettings, SettingsMutation, SettingsSnapshot,
 };
 use prisena_core::connection_registry::{
-    ConnectionMutationResponse, ConnectionRegistrySnapshot, HDFS_KEYTAB_BINDING_PREFIX,
-    PreparedHdfsKeytabMutation,
+    ConnectionMutationResponse, HDFS_KEYTAB_BINDING_PREFIX, PreparedHdfsKeytabMutation,
 };
 use prisena_credential_vault::VaultOwner;
 use prisena_hdfs_auth::NativeHdfsCredential;
@@ -48,7 +47,7 @@ pub(super) fn save(
         try_remove_unreferenced(settings, vault, &binding);
         return Err("connectionOwnerUnavailable".to_owned());
     }
-    let mut outcome = match prepared.commit(settings) {
+    let outcome = match prepared.commit(settings) {
         Ok(outcome) => outcome,
         Err(error) => {
             try_remove_unreferenced(settings, vault, &binding);
@@ -58,7 +57,6 @@ pub(super) fn save(
     on_committed(settings.snapshot());
     if let Some(previous) = previous {
         let _ = complete_cleanup(settings, vault, &outcome.connection_id, &previous);
-        outcome.registry = ConnectionRegistrySnapshot::from_settings(settings.snapshot());
     }
     let _ = sweep_staged(settings, vault);
     Ok(outcome)
@@ -271,6 +269,7 @@ mod tests {
         let second_binding = second.binding_id().to_owned();
         let client = second.client().clone();
         let replacement = credential(&second, 0x52);
+        let previous_document_revision = settings.snapshot().document_revision();
         let changed = save(
             &mut settings,
             &mut vault,
@@ -281,6 +280,14 @@ mod tests {
         )
         .unwrap();
         let active = &changed.registry.connections[0];
+        assert_eq!(
+            changed.registry.document_revision,
+            previous_document_revision + 1
+        );
+        assert_eq!(
+            settings.snapshot().document_revision(),
+            previous_document_revision + 2
+        );
         assert_eq!(active.credential_binding_id, second_binding);
         assert_ne!(active.connection_revision, connection.connection_revision);
         assert!(vault.read(&first_binding).unwrap().is_none());

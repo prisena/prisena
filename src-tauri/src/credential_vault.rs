@@ -2,6 +2,7 @@
 
 use crate::application_settings_runtime::vault_settings_owned;
 use prisena_core::application_settings::SettingsStartup;
+use prisena_core::connection_registry::{ConnectionMutationResponse, PreparedHdfsKeytabMutation};
 use prisena_core::host_api::{
     CredentialVaultAction, CredentialVaultMode, CredentialVaultOutcome, CredentialVaultProjection,
     CredentialVaultStateKind,
@@ -9,6 +10,7 @@ use prisena_core::host_api::{
 use prisena_credential_vault::{
     MAX_PASSWORD_BYTES, ProtectionMode, VaultError, VaultOwner, VaultState,
 };
+use prisena_hdfs_auth::NativeHdfsCredential;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -146,22 +148,23 @@ impl CredentialVaultState {
     pub(crate) async fn commit_hdfs_keytab<R: Runtime>(
         &self,
         app: &AppHandle<R>,
-        prepared: prisena_core::connection_registry::PreparedHdfsKeytabMutation,
-        credential: prisena_hdfs_auth::NativeHdfsCredential,
+        prepared: PreparedHdfsKeytabMutation,
+        credential: NativeHdfsCredential,
         owner_is_live: impl FnMut() -> bool + Send + 'static,
-    ) -> Result<prisena_core::connection_registry::ConnectionMutationResponse, String> {
+    ) -> Result<(ConnectionMutationResponse, u64), String> {
         self.with_hdfs_mutation(app, move |access, startup| {
             let settings = crate::application_settings_runtime::ready_settings(startup)?;
             let previous = settings.snapshot().clone();
             let host = access.host.clone();
-            hdfs::save(
+            let response = hdfs::save(
                 settings,
                 access.open()?,
                 prepared,
                 credential,
                 owner_is_live,
                 |committed| host.reconcile_hdfs_settings(&previous, committed),
-            )
+            )?;
+            Ok((response, settings.snapshot().document_revision()))
         })
         .await?
         .ok_or_else(|| "vaultUnavailable".to_owned())
@@ -172,15 +175,11 @@ impl CredentialVaultState {
         app: &AppHandle<R>,
         connection: String,
         binding: String,
-    ) -> Result<Option<prisena_core::connection_registry::ConnectionRegistrySnapshot>, String> {
+    ) -> Result<Option<u64>, String> {
         self.with_hdfs_mutation(app, move |access, startup| {
             let settings = crate::application_settings_runtime::ready_settings(startup)?;
             hdfs::complete_cleanup(settings, access.open()?, &connection, &binding)?;
-            Ok(
-                prisena_core::connection_registry::ConnectionRegistrySnapshot::from_settings(
-                    settings.snapshot(),
-                ),
-            )
+            Ok(settings.snapshot().document_revision())
         })
         .await
     }

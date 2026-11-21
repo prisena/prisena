@@ -89,20 +89,13 @@ pub(crate) async fn save_hdfs_keytab<R: Runtime>(
     // The committed owner's publication survives a canceled WebView waiter.
     tauri::async_runtime::spawn(async move {
         let _presentation = presentation;
-        let response = vault
+        let (response, current_revision) = vault
             .commit_hdfs_keytab(&app, prepared, credential, owner_is_live)
             .await?;
         let state = app.state::<ApplicationSettingsState>();
         let host = app.state::<crate::SelectedHostState>();
         let formats = app.state::<crate::format_plugin_runtime::FormatPluginRuntime>();
-        publish_registry_change(
-            &app,
-            &state,
-            &host,
-            &formats,
-            response.registry.document_revision,
-        )
-        .await;
+        publish_registry_change(&app, &state, &host, &formats, current_revision).await;
         Ok(HdfsKeytabSaveResponse::Saved { response })
     })
     .await

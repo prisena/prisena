@@ -9,9 +9,8 @@ use prisena_core::application_settings::{
     SettingsStartup,
 };
 use prisena_core::connection_registry::{
-    self, ConnectionMutation, ConnectionMutationError, ConnectionMutationRequest,
-    ConnectionMutationResponse, ConnectionRegistryChanged, ConnectionRegistryRuntime,
-    ConnectionRegistrySnapshot,
+    self, ConnectionMutationError, ConnectionMutationRequest, ConnectionMutationResponse,
+    ConnectionRegistryChanged, ConnectionRegistryRuntime, ConnectionRegistrySnapshot,
 };
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
@@ -56,70 +55,75 @@ pub(crate) async fn apply_connection_mutation<R: Runtime>(
 ) -> Result<ConnectionMutationResponse, String> {
     // The native producer finishes retirement and publishes the committed
     // revision even if the invoking WebView is closed during the write.
-    tauri::async_runtime::spawn(commit_connection_mutation(app, request))
-        .await
-        .map_err(|_| "connectionMutationFailed".to_owned())?
+    tauri::async_runtime::spawn(async move {
+        let (response, current_revision) = commit_connection_mutation(&app, request).await?;
+        if response.changed {
+            let state = app.state::<ApplicationSettingsState>();
+            let host = app.state::<crate::SelectedHostState>();
+            let formats = app.state::<crate::format_plugin_runtime::FormatPluginRuntime>();
+            publish_registry_change(&app, &state, &host, &formats, current_revision).await;
+        }
+        Ok(response)
+    })
+    .await
+    .map_err(|_| "connectionMutationFailed".to_owned())?
 }
 
 async fn commit_connection_mutation<R: Runtime>(
-    app: AppHandle<R>,
+    app: &AppHandle<R>,
     request: ConnectionMutationRequest,
-) -> Result<ConnectionMutationResponse, String> {
+) -> Result<(ConnectionMutationResponse, u64), String> {
     let state = app.state::<ApplicationSettingsState>();
     let host = app.state::<crate::SelectedHostState>();
-    let format_plugins = app.state::<crate::format_plugin_runtime::FormatPluginRuntime>();
     let startup = state.startup.clone();
     let effects = host.inner().clone();
-    let (mut result, retired) = tauri::async_runtime::spawn_blocking(move || {
+    let (result, retired) = tauri::async_runtime::spawn_blocking(move || {
         let mut startup = startup.blocking_lock();
         let settings = ready_settings(&mut startup)?;
         let previous = settings.snapshot().clone();
-        let retired = match &request.mutation {
-            ConnectionMutation::DeleteConnection { connection_id, .. } => previous
+        let outcome = connection_registry::apply_connection_mutation(settings, request)
+            .map_err(mutation_error)?;
+        let retired = if outcome.changed {
+            let current = settings.snapshot();
+            effects.reconcile_hdfs_settings(&previous, current);
+            previous
                 .connections()
                 .iter()
-                .find(|record| &record.connection_id == connection_id)
+                .find(|record| record.connection_id == outcome.connection_id)
                 .filter(|record| {
                     matches!(&record.access, ConnectionAccess::Hdfs(_))
                         && matches!(
                             record.credential_binding.source,
                             CredentialSource::VaultStatic {}
                         )
+                        && !current.connections().iter().any(|active| {
+                            active.connection_id == record.connection_id
+                                && active.credential_binding == record.credential_binding
+                        })
                 })
                 .map(|record| {
                     (
                         record.connection_id.clone(),
                         record.credential_binding.binding_id.clone(),
                     )
-                }),
-            _ => None,
+                })
+        } else {
+            None
         };
-        let outcome = connection_registry::apply_connection_mutation(settings, request)
-            .map_err(mutation_error)?;
-        if outcome.changed {
-            effects.reconcile_hdfs_settings(&previous, settings.snapshot());
-        }
         Ok::<_, String>((outcome, retired))
     })
     .await
     .map_err(|_| "connectionMutationFailed".to_owned())??;
-    if result.changed {
-        if let Some((connection, binding)) = retired {
-            let vault = app.state::<crate::credential_vault::CredentialVaultState>();
-            if let Ok(Some(registry)) = vault.retire_hdfs_keytab(&app, connection, binding).await {
-                result.registry = registry;
-            }
+    // The response echoes the caller's single mutation. Cleanup can own a
+    // later Settings revision and announces it through the change event.
+    let mut current_revision = result.registry.document_revision;
+    if let Some((connection, binding)) = retired {
+        let vault = app.state::<crate::credential_vault::CredentialVaultState>();
+        if let Ok(Some(revision)) = vault.retire_hdfs_keytab(app, connection, binding).await {
+            current_revision = revision;
         }
-        publish_registry_change(
-            &app,
-            &state,
-            &host,
-            &format_plugins,
-            result.registry.document_revision,
-        )
-        .await;
     }
-    Ok(result)
+    Ok((result, current_revision))
 }
 
 #[tauri::command]
@@ -234,4 +238,90 @@ pub(crate) fn mutation_error(error: ConnectionMutationError) -> String {
         ConnectionMutationError::PortableSettings(error) => return portable::portable_error(error),
     }
     .to_owned()
+}
+
+#[cfg(test)]
+#[test]
+fn hdfs_revoke_and_legacy_update_keep_their_own_commit_revision() {
+    use crate::credential_vault::CredentialVaultState;
+    use prisena_core::application_settings::{
+        ConnectionRecord, CredentialBinding, SettingsMutation,
+    };
+    use prisena_credential_vault::VaultOwner;
+    use serde_json::json;
+    use std::sync::Arc;
+    use tauri::test::{mock_builder, mock_context, noop_assets};
+    use tokio::sync::Mutex;
+
+    for mutation in [
+        json!({"kind":"deleteConnection","connectionId":"connection.fixture","expectedConnectionRevision":"revision.fixture"}),
+        json!({
+            "kind":"updateHdfsConnection", "connectionId":"connection.fixture",
+            "expectedConnectionRevision":"revision.fixture", "displayName":"Updated fixture",
+            "config":{"schemaVersion":2,"authentication":{"kind":"simple","userName":"reader"},
+                "nameNodes":[{"endpoint":{"host":"nn.example.test","port":8020}}]},
+        }),
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        let mut startup = Some(NativeSettings::open(directory.path()).unwrap());
+        let settings = ready_settings(&mut startup).unwrap();
+        let binding = "binding.fixture";
+        settings.apply(0, SettingsMutation::CreateConnection {
+            connection: ConnectionRecord {
+                connection_id: "connection.fixture".to_owned(),
+                connection_revision: "revision.fixture".to_owned(),
+                display_name: "Fixture".to_owned(),
+                presentation_order: 0,
+                access: serde_json::from_value(json!({"protocol":"hdfs","config":{
+                    "schemaVersion":1,"realm":"EXAMPLE.TEST","clientPrincipal":"reader@EXAMPLE.TEST",
+                    "kdcEndpoints":[{"host":"kdc.example.test","port":88}],
+                    "nameNode":{"endpoint":{"host":"nn.example.test","port":8020},"servicePrincipal":"hdfs/nn@EXAMPLE.TEST"},
+                    "dataNodeMappings":[{"advertisedEndpoint":{"host":"dn.example.test","port":9866},
+                        "connectEndpoint":{"host":"127.0.0.1","port":19866},"servicePrincipal":"hdfs/dn@EXAMPLE.TEST"}],
+                    "protection":"aes256Sha2GssapiPrivacyV1",
+                }})).unwrap(),
+                credential_binding: CredentialBinding { binding_id: binding.to_owned(), source: CredentialSource::VaultStatic {} },
+                host_key_trust: None,
+                certificate_trust: None,
+            },
+        }).unwrap();
+        let revision = settings.snapshot().document_revision();
+        let mut vault = VaultOwner::open(&directory.path().join("credential-vault")).unwrap();
+        vault.initialize(None).unwrap();
+        vault
+            .insert(binding, b"disposable legacy HDFS row")
+            .unwrap();
+        drop(vault);
+
+        let startup = Arc::new(Mutex::new(startup));
+        let host = crate::SelectedHostState::default();
+        let app = mock_builder()
+            .manage(ApplicationSettingsState {
+                directory: Some(directory.path().to_path_buf()),
+                startup: startup.clone(),
+                hdfs_checks: Default::default(),
+            })
+            .manage(CredentialVaultState::new(
+                Some(directory.path()),
+                startup.clone(),
+                host.clone(),
+            ))
+            .manage(host)
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let request = serde_json::from_value(
+            json!({"expectedDocumentRevision":revision,"mutation":mutation}),
+        )
+        .unwrap();
+        let (receipt, current_revision) =
+            tauri::async_runtime::block_on(commit_connection_mutation(app.handle(), request))
+                .unwrap();
+        assert_eq!(receipt.registry.document_revision, revision + 1);
+        assert!(receipt.changed);
+        assert_eq!(current_revision, revision + 2);
+        let mut current = startup.blocking_lock();
+        let snapshot = ready_settings(&mut current).unwrap().snapshot();
+        assert_eq!(snapshot.document_revision(), revision + 2);
+        assert_eq!(snapshot.credential_cleanup_tombstone_count(), 0);
+    }
 }
