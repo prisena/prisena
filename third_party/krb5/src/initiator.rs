@@ -103,8 +103,34 @@ pub struct InitiatorContext {
     acceptor_seq: Option<u32>,
     flags: u32,
     established: bool,
-    strict20: bool,
+    admission: ContextAdmission,
     failed: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum ContextAdmission {
+    General,
+    #[cfg(feature = "prisena-checked")]
+    Legacy20,
+    #[cfg(feature = "prisena-stock-hdfs")]
+    StockAes,
+}
+
+impl ContextAdmission {
+    fn enctypes(self) -> Option<&'static [i32]> {
+        match self {
+            Self::General => None,
+            #[cfg(feature = "prisena-checked")]
+            Self::Legacy20 => Some(&[20]),
+            #[cfg(feature = "prisena-stock-hdfs")]
+            Self::StockAes => Some(&crate::stock::ENCTYPES),
+        }
+    }
+
+    fn allows(self, enctype: i32) -> bool {
+        self.enctypes()
+            .is_none_or(|allowed| allowed.contains(&enctype))
+    }
 }
 
 impl InitiatorContext {
@@ -116,17 +142,38 @@ impl InitiatorContext {
         now: crate::checked::CheckedTime,
     ) -> Result<(Self, Vec<u8>)> {
         creds.validate_at(now)?;
-        crate::checked::encoded_size::gss_initial(
-            &creds.credentials().client,
-            creds.credentials().ticket.len(),
-        )?;
+        Self::new_bounded(creds.credentials(), now, ContextAdmission::Legacy20)
+    }
+
+    #[cfg(feature = "prisena-stock-hdfs")]
+    pub(crate) fn new_stock(
+        creds: &Credentials,
+        now: crate::checked::CheckedTime,
+    ) -> Result<(Self, Vec<u8>)> {
+        Self::new_bounded(creds, now, ContextAdmission::StockAes)
+    }
+
+    #[cfg(feature = "prisena-checked")]
+    fn new_bounded(
+        creds: &Credentials,
+        now: crate::checked::CheckedTime,
+        admission: ContextAdmission,
+    ) -> Result<(Self, Vec<u8>)> {
+        let profile = crate::profile::Enctype::from_i32(creds.session_key.enctype())
+            .map_err(|_| crate::checked::CheckedError::Algorithm)?;
+        crate::checked::encoded_size::gss_initial(&creds.client, creds.ticket.len(), profile)?;
+        let flags = GSS_C_MUTUAL_FLAG
+            | GSS_C_REPLAY_FLAG
+            | GSS_C_SEQUENCE_FLAG
+            | GSS_C_CONF_FLAG
+            | GSS_C_INTEG_FLAG;
         let (context, bytes) = Self::with_options_at(
-            creds.credentials(),
-            62,
+            creds,
+            flags,
             InitOptions::default(),
             now.seconds(),
             now.microseconds(),
-            true,
+            admission,
         )?;
         if bytes.is_empty() || bytes.len() > crate::checked::MAX_CONTROL_BYTES {
             return Err(ClientError::Protocol(
@@ -183,7 +230,7 @@ impl InitiatorContext {
             opts,
             d.as_secs() as i64,
             d.subsec_micros(),
-            false,
+            ContextAdmission::General,
         )
     }
 
@@ -193,10 +240,9 @@ impl InitiatorContext {
         opts: InitOptions<'_>,
         ctime: i64,
         cusec: u32,
-        strict20: bool,
+        admission: ContextAdmission,
     ) -> Result<(Self, Vec<u8>)> {
-        if strict20 && (creds.session_key.enctype() != 20 || creds.session_key.bytes().len() != 32)
-        {
+        if !admission.allows(creds.session_key.enctype()) {
             return Err(ClientError::Protocol("checked session key policy".into()));
         }
         let forwarded = opts.delegate;
@@ -254,7 +300,7 @@ impl InitiatorContext {
             acceptor_seq: None,
             flags,
             established: !mutual,
-            strict20,
+            admission,
             failed: false,
         };
         Ok((ctx, frame(TOK_AP_REQ, &ap_req)))
@@ -264,7 +310,7 @@ impl InitiatorContext {
     /// authentication was requested).
     pub fn step(&mut self, token: &[u8]) -> Result<()> {
         let result = self.step_inner(token);
-        if self.strict20 && result.is_err() {
+        if self.admission.enctypes().is_some() && result.is_err() {
             self.failed = true;
             return Err(ClientError::Protocol(
                 "checked context reply refused".into(),
@@ -283,8 +329,8 @@ impl InitiatorContext {
             ));
         }
         #[cfg(feature = "prisena-checked")]
-        if self.strict20 {
-            crate::checked::preflight_ap_rep(token)?;
+        if self.admission.enctypes().is_some() {
+            crate::checked::preflight_ap_rep(token, self.session_key.enctype())?;
         }
         let (tok_id, inner) = unframe(token)?;
         match tok_id {
@@ -304,7 +350,7 @@ impl InitiatorContext {
             ));
         }
         let (reply_enctype, cipher) = decode_encrypted_data(f.get(2)?)?;
-        if self.strict20 && reply_enctype != 20 {
+        if self.admission.enctypes().is_some() && reply_enctype != self.session_key.enctype() {
             return Err(ClientError::Protocol(
                 "checked AP-REP encryption policy".into(),
             ));
@@ -313,8 +359,8 @@ impl InitiatorContext {
         // key, never a subkey.
         let plain = Zeroizing::new(self.session_key.decrypt(KU_AP_REP_ENC_PART, &cipher)?);
         #[cfg(feature = "prisena-checked")]
-        if self.strict20 {
-            crate::checked::preflight_ap_rep_plain(&plain)?;
+        if let Some(enctypes) = self.admission.enctypes() {
+            crate::checked::preflight_ap_rep_plain(&plain, enctypes)?;
         }
         let p = Fields::parse_tagged("EncAPRepPart", app(27), &plain)?;
 
@@ -326,10 +372,9 @@ impl InitiatorContext {
             ));
         }
         let acceptor_subkey = p.opt(2).map(decode_key).transpose()?;
-        if self.strict20
-            && acceptor_subkey
-                .as_ref()
-                .is_some_and(|key| key.enctype() != 20 || key.bytes().len() != 32)
+        if acceptor_subkey
+            .as_ref()
+            .is_some_and(|key| !self.admission.allows(key.enctype()))
         {
             return Err(ClientError::Protocol(
                 "checked acceptor subkey policy".into(),
@@ -381,7 +426,7 @@ impl InitiatorContext {
             Some(k) => (k, true),
             None => (&self.subkey, false),
         };
-        if self.strict20 && (key.enctype() != 20 || key.bytes().len() != 32) {
+        if !self.admission.allows(key.enctype()) {
             return Err(ClientError::Protocol("checked message key policy".into()));
         }
         let ck = ContextKey::new(key.enctype(), key.bytes())

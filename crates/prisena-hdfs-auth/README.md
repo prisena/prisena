@@ -48,14 +48,23 @@ The ignored `isolated_mit_kdc_issues_tickets_for_each_aes_profile` test uses
 for the corresponding enctype, require preauthentication, and export
 `client17.keytab` through `client20.keytab`. Give each corresponding
 `nn17/node.prisena.test` through `nn20/node.prisena.test` a key and the MIT
-`session_enctypes` string for the same enctype. Set `krbtgt/PRISENA.TEST` to
+`session_enctypes` string for the same enctype. Export their service keytabs as
+`nn17.keytab` through `nn20.keytab`. Set `krbtgt/PRISENA.TEST` to
 issue enctype 18 session keys. Add an enctype 18 `client-no-preauth` with
-preauthentication optional and export `client-no-preauth.keytab`. The test
+preauthentication optional and export `client-no-preauth.keytab`. Add
+`nn-mixed/node.prisena.test` with an enctype 20 key and enctype 17 session
+keys, and export `nn-mixed.keytab`. The test
 verifies the four service ticket and session key types, the independent TGT
 session type, expiry, wrong-key refusal with or without required preauthentication,
 and unknown-service refusal through the Host TCP adapter. Four endpoints close
 before replying so the test can verify the configured order, the winning peer
 and its reuse across the remaining exchanges.
+
+With those tickets and a fixture GSS acceptor the test checks mutual
+authentication, independent ticket and session enctypes, integrity and privacy
+token lengths, exact service identity, unique authenticator times, expiry at
+reply admission and terminal refusal of malformed AP-REP. The NameNode SASL negotiation
+and RPC path are tracked in [#1149](https://github.com/prisena/prisena/issues/1149).
 
 ```sh
 cargo test --locked -p prisena-hdfs-auth isolated_mit_kdc_issues_tickets_for_each_aes_profile -- --ignored

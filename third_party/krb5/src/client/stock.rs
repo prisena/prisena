@@ -3,12 +3,14 @@
 use std::future::Future;
 use std::io;
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use crate::acceptor::{EncType, Keytab, ServiceKey};
 use crate::checked::principal_shape;
 use crate::net::Net;
 use crate::profile::Enctype;
+use crate::token::{ContextKey, PerMessageTokens};
 
 use super::{
     ClientError, Credentials, KDC_ERR_C_PRINCIPAL_UNKNOWN, KDC_ERR_ETYPE_NOSUPP,
@@ -18,7 +20,8 @@ use super::{
 
 pub use crate::checked::CheckedTime;
 
-const ENCTYPES: [i32; 4] = [20, 19, 18, 17];
+pub(crate) const ENCTYPES: [i32; 4] = [20, 19, 18, 17];
+const MICROS_PER_SECOND: u64 = 1_000_000;
 
 /// The largest complete KDC body on this route, excluding the TCP prefix.
 pub const MAX_MESSAGE_BYTES: usize = kdc_wire::MAX_MESSAGE;
@@ -89,6 +92,7 @@ pub struct KeytabKey<'a> {
 pub struct Tickets {
     tgt: PrivateCredential,
     service: PrivateCredential,
+    last_authenticator_micros: AtomicU64,
 }
 
 impl Tickets {
@@ -110,6 +114,105 @@ impl Tickets {
     /// The actual NameNode session key's type.
     pub fn service_session_enctype(&self) -> i32 {
         self.service.0.session_key.enctype()
+    }
+
+    /// Build an initial GSSAPI token for the exact NameNode service and client.
+    /// Both tickets must remain live at the caller's wall clock. The context
+    /// can verify the acceptor reply and derive the message keys.
+    pub fn start_name_node_gss(
+        &self,
+        client: &Principal,
+        service: &Principal,
+        now: CheckedTime,
+    ) -> Result<(NameNodeGssExchange, Vec<u8>), Failure> {
+        let expires_at = self.expires_at();
+        if now.seconds() >= expires_at {
+            return Err(Failure::Clock);
+        }
+        admit(&self.service.0, client, service, now)?;
+        let observed = now.seconds() as u64 * MICROS_PER_SECOND + u64::from(now.microseconds());
+        // AP-REQs sharing a service ticket need distinct timestamps, even when
+        // concurrent callers read the same microsecond from the wall clock.
+        let previous = self
+            .last_authenticator_micros
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |latest| {
+                latest
+                    .checked_add(1)
+                    .map(|next| observed.max(next))
+                    .filter(|next| next / MICROS_PER_SECOND < expires_at as u64)
+            })
+            .map_err(|_| Failure::Clock)?;
+        let micros = observed.max(previous + 1);
+        let authenticator = CheckedTime::new(
+            (micros / MICROS_PER_SECOND) as i64,
+            (micros % MICROS_PER_SECOND) as u32,
+        )
+        .map_err(|_| Failure::Clock)?;
+        let (initiator, message) =
+            crate::InitiatorContext::new_stock(&self.service.0, authenticator)
+                .map_err(|_| Failure::Protocol)?;
+        Ok((
+            NameNodeGssExchange {
+                initiator,
+                expires_at,
+            },
+            message,
+        ))
+    }
+}
+
+/// An outstanding NameNode AP-REQ, bound to the originating ticket expiry.
+pub struct NameNodeGssExchange {
+    initiator: crate::InitiatorContext,
+    expires_at: i64,
+}
+
+impl NameNodeGssExchange {
+    /// Verify the AP-REP once, using the caller's current wall clock.
+    pub fn accept(mut self, token: &[u8], now: CheckedTime) -> Result<NameNodeGssContext, Failure> {
+        if now.seconds() >= self.expires_at {
+            return Err(Failure::Clock);
+        }
+        self.initiator.step(token).map_err(|_| Failure::Protocol)?;
+        let tokens = self
+            .initiator
+            .per_message_tokens()
+            .map_err(|_| Failure::Protocol)?;
+        let receive_sequence = self.initiator.recv_seq().ok_or(Failure::Protocol)?;
+        Ok(NameNodeGssContext {
+            tokens,
+            send_sequence: self.initiator.send_seq(),
+            receive_sequence,
+            expires_at: self.expires_at,
+        })
+    }
+}
+
+/// Mutually authenticated NameNode message protection and initial sequences.
+pub struct NameNodeGssContext {
+    tokens: PerMessageTokens<ContextKey>,
+    send_sequence: u64,
+    receive_sequence: u64,
+    expires_at: i64,
+}
+
+impl NameNodeGssContext {
+    /// Initial initiator sequence for protected messages.
+    pub fn send_sequence(&self) -> u64 {
+        self.send_sequence
+    }
+
+    /// Initial acceptor sequence for protected messages.
+    pub fn receive_sequence(&self) -> u64 {
+        self.receive_sequence
+    }
+
+    /// Borrow the message protection for one action while the tickets are live.
+    pub fn tokens_at(&self, now: CheckedTime) -> Result<&PerMessageTokens<ContextKey>, Failure> {
+        if now.seconds() >= self.expires_at {
+            return Err(Failure::Clock);
+        }
+        Ok(&self.tokens)
     }
 }
 
@@ -210,6 +313,7 @@ pub async fn acquire<I: KdcIo>(
     Ok(Tickets {
         tgt,
         service: service_ticket,
+        last_authenticator_micros: AtomicU64::new(0),
     })
 }
 
