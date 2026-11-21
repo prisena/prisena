@@ -14,12 +14,21 @@ that version must have its exact width and occur once. Preference is 20, 19,
 The parser matches `crates/prisena-hdfs-auth/src/keytab.rs` at `71f2d41a1`.
 [`keytab-source.json`](keytab-source.json) records its derivation from the
 earlier prototype. The inventoried `krb5 =1.0.0` source is selected for the
-provider key-shape and checked acquisition tests. The provider's stock profile
-borrows the current keys, acquires one exact same-realm NameNode service
-ticket, and keeps it with the TGT in an opaque Host owner. Host transport and
-native input are tracked in
-[#1148](https://github.com/prisena/prisena/issues/1148) and
-[#1150](https://github.com/prisena/prisena/issues/1150).
+Host adapter. `acquire` checks the original Credential Binding against the
+borrowed Vault record before using its keys. It borrows every admitted AES key
+at the current version and acquires one exact same-realm NameNode service
+ticket. The opaque Host ticket owner carries the TGT and original Binding ID.
+Native Vault input and Storage Session activation follow in
+[#1150](https://github.com/prisena/prisena/issues/1150) and
+[#1151](https://github.com/prisena/prisena/issues/1151).
+
+The adapter uses the original HDFS operation for its deadline, cancellation and
+request, attempt and wire-byte limits. Each exchange tries the configured KDCs
+and their frozen numeric addresses in order. TCP I/O and early socket closure
+can advance to the next address. A complete reply or invalid framing ends that
+exchange. The four-byte prefix, reply cap and remaining wire allowance are
+checked before allocating the reply body. Terminal failures retain the fixed
+provider category or the original HDFS operation reason.
 
 From the repository root, verify the published crate inventory and run the
 locked adapter checks.
@@ -42,7 +51,9 @@ issue enctype 18 session keys. Add an enctype 18 `client-no-preauth` with
 preauthentication optional and export `client-no-preauth.keytab`. The test
 verifies the four service ticket and session key types, the independent TGT
 session type, expiry, wrong-key refusal with or without required preauthentication,
-and unknown-service refusal through the provider's caller-supplied exchange.
+and unknown-service refusal through the Host TCP adapter. It places four
+unavailable endpoints before the fixture to exercise the configured order and
+measure attempts against the same operation.
 
 ```sh
 cargo test --locked -p prisena-hdfs-auth isolated_mit_kdc_issues_tickets_for_each_aes_profile -- --ignored

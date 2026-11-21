@@ -15,7 +15,8 @@ pub use connection::{
 };
 pub use connection_v2::{
     DataNodeAddressModeV2, DataNodeMappingInputV2, DataNodeMappingV2, HdfsAuthenticationInputV2,
-    HdfsAuthenticationV2, HdfsConnectionConfigV2, MinimumProtectionV2, NameNodeInputV2, NameNodeV2,
+    HdfsAuthenticationV2, HdfsConnectionConfigV2, MAX_KDC_ENDPOINTS, MinimumProtectionV2,
+    NameNodeInputV2, NameNodeV2,
 };
 
 /// A non-secret user-input validation failure.

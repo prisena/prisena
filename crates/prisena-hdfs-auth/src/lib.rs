@@ -4,8 +4,11 @@
 use core::fmt;
 use prisena_hdfs_contract::Principal;
 
+mod acquisition;
 #[allow(dead_code, reason = "preserve the exact reviewed production parser")]
 mod keytab;
+
+pub use acquisition::{AcquiredTickets, AcquisitionFailure, BoundKeytab, acquire};
 
 const AES_KEY_LENGTHS: [(i32, usize); 4] = [(20, 32), (19, 16), (18, 32), (17, 16)];
 
@@ -64,6 +67,25 @@ pub fn confirm_keytab(
     client: &Principal,
     raw_keytab: &[u8],
 ) -> Result<KeyConfirmation, AuthFailure> {
+    current_keytab(client, raw_keytab).map(|admitted| admitted.confirmation)
+}
+
+#[derive(Clone, Copy)]
+struct CurrentKey<'a> {
+    ordinal: usize,
+    enctype: i32,
+    bytes: &'a [u8],
+}
+
+struct CurrentKeytab<'a> {
+    confirmation: KeyConfirmation,
+    keys: [Option<CurrentKey<'a>>; AES_KEY_LENGTHS.len()],
+}
+
+fn current_keytab<'a>(
+    client: &Principal,
+    raw_keytab: &'a [u8],
+) -> Result<CurrentKeytab<'a>, AuthFailure> {
     validate_client(client)?;
     let inventory = keytab::parse_keytab_v2(raw_keytab).map_err(|_| AuthFailure::KeytabFormat)?;
     let mut current_kvno = None;
@@ -104,20 +126,28 @@ pub fn confirm_keytab(
         if candidates[position].is_some() {
             return Err(AuthFailure::CurrentKeyAmbiguous);
         }
-        candidates[position] = Some(KeyConfirmation {
+        candidates[position] = Some(CurrentKey {
+            ordinal,
+            enctype,
+            bytes: entry.key_bytes(),
+        });
+    }
+    let preferred = candidates
+        .iter()
+        .flatten()
+        .next()
+        .ok_or(AuthFailure::CurrentKeyMissing)?;
+    Ok(CurrentKeytab {
+        confirmation: KeyConfirmation {
             raw_bytes: raw_keytab.len(),
             inventory_entries: inventory.entry_count(),
             current_kvno,
-            selected_ordinal: ordinal,
-            enctype,
-            key_bytes: length,
-        });
-    }
-    candidates
-        .into_iter()
-        .flatten()
-        .next()
-        .ok_or(AuthFailure::CurrentKeyMissing)
+            selected_ordinal: preferred.ordinal,
+            enctype: preferred.enctype,
+            key_bytes: preferred.bytes.len(),
+        },
+        keys: candidates,
+    })
 }
 
 fn validate_client(client: &Principal) -> Result<(), AuthFailure> {
