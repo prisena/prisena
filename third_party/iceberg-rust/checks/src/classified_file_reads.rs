@@ -14,9 +14,11 @@ use iceberg::{Error, ErrorKind};
 use parquet::arrow::ArrowWriter;
 use parquet::arrow::async_reader::AsyncFileReader;
 
+type ReadCall = (ReadPurpose, Range<u64>);
+
 struct Classified {
     bytes: Bytes,
-    calls: Arc<Mutex<Vec<(ReadPurpose, Range<u64>)>>>,
+    calls: Arc<Mutex<Vec<ReadCall>>>,
     unclassified: Arc<AtomicUsize>,
     fail_metadata: Arc<AtomicBool>,
     pending_metadata: Arc<AtomicBool>,

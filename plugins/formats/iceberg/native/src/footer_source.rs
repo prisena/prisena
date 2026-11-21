@@ -90,7 +90,7 @@ impl<'a> Funding<'a> {
     ) -> Result<Self, RangeError> {
         actual
             .with_current_default_state(|_| ())
-            .map_err(|_| RangeError::Refused("Actual local callback required"))?;
+            .map_err(|error| RangeError::Refused(crate::local_context_detail(error)))?;
         let account = current
             .local_execution
             .as_ref()

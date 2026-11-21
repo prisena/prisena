@@ -62,6 +62,7 @@ struct Request {
     column: Option<u32>,
     revision: String,
 }
+#[track_caller]
 fn refused(subject: &'static str) -> AdapterFailure {
     AdapterFailure::new(
         "icebergPhysicalFooterRefused",
@@ -71,6 +72,17 @@ fn refused(subject: &'static str) -> AdapterFailure {
             "checked-footer"
         },
     )
+}
+#[track_caller]
+fn request_failure(error: serde_json::Error) -> AdapterFailure {
+    let detail = if error.is_eof() {
+        "The Iceberg footer request ended before the JSON was complete"
+    } else if error.is_data() {
+        "The Iceberg footer request fields do not match its private schema"
+    } else {
+        "The Iceberg footer request could not be decoded"
+    };
+    refused("private-request").with_static_developer_detail(detail)
 }
 fn failure(error: &(dyn std::error::Error + 'static)) -> AdapterFailure {
     use crate::row_runtime::ranges::RangeError;
@@ -86,11 +98,13 @@ fn failure(error: &(dyn std::error::Error + 'static)) -> AdapterFailure {
         {
             return AdapterFailure::new("queryMemoryExhausted", "iceberg-footer");
         }
-        if matches!(e.downcast_ref::<RangeError>(), Some(RangeError::Cancelled)) {
-            return AdapterFailure::canceled();
-        }
-        if let Some(RangeError::Binding(original)) = e.downcast_ref::<RangeError>() {
-            return original.original().clone();
+        match e.downcast_ref::<RangeError>() {
+            Some(RangeError::Cancelled) => return AdapterFailure::canceled(),
+            Some(RangeError::Binding(original)) => return original.original().clone(),
+            Some(RangeError::Refused(reason)) => {
+                return refused("checked-footer").with_static_developer_detail(reason);
+            }
+            _ => {}
         }
         if let Some(read) = e.downcast_ref::<TableReadError>() {
             if let Some(original) = read.adapter_failure() {
@@ -242,7 +256,7 @@ pub(crate) fn execute(
         .reserve(decode_quote(job.private_request.len())?)
         .map_err(|e| failure(&e))?;
     let request: Request =
-        serde_json::from_slice(&job.private_request).map_err(|_| refused("private-request"))?;
+        serde_json::from_slice(&job.private_request).map_err(|error| request_failure(error))?;
     if !revision_matches(&request.revision, session.revision()) {
         return Err(
             AdapterFailure::new("sourceChanged", "iceberg-footer-revision")
@@ -323,8 +337,16 @@ pub(crate) fn execute(
         let mut writer = receiver
             .writer(&context, permit, size)
             .map_err(|e| memory(e.error()))?;
-        serde_json::to_writer(&mut writer, &value)
-            .map_err(|_| writer.failure().map_or_else(|| refused("encode"), memory))?;
+        serde_json::to_writer(&mut writer, &value).map_err(|_| {
+            writer.failure().map_or_else(
+                || {
+                    refused("encode").with_static_developer_detail(
+                        "Could not serialize the Iceberg footer page as JSON",
+                    )
+                },
+                memory,
+            )
+        })?;
         if let Some(e) = writer.failure() {
             return Err(memory(e));
         }

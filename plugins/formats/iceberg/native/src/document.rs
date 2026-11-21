@@ -429,9 +429,18 @@ pub(super) fn section(
         ],
     ))
 }
+#[track_caller]
+fn invalid_captured_utf8(error: std::str::Utf8Error) -> AdapterFailure {
+    let detail = if error.error_len().is_some() {
+        "Captured Iceberg metadata contains an invalid UTF-8 sequence"
+    } else {
+        "Captured Iceberg metadata ends in an incomplete UTF-8 sequence"
+    };
+    AdapterFailure::new("icebergInvalidMetadata", "captured-utf8")
+        .with_static_developer_detail(detail)
+}
 pub(super) fn raw(bytes: &[u8], offset: u32) -> Result<Page, AdapterFailure> {
-    let text = std::str::from_utf8(bytes)
-        .map_err(|_| AdapterFailure::new("icebergInvalidMetadata", "captured-utf8"))?;
+    let text = std::str::from_utf8(bytes).map_err(|error| invalid_captured_utf8(error))?;
     let start = offset as usize;
     if start > text.len() || !text.is_char_boundary(start) || (start == text.len() && start != 0) {
         return Err(AdapterFailure::new("invalidWindow", "iceberg-raw")
@@ -643,8 +652,7 @@ pub(crate) fn legacy_dimensions(
     Ok(out)
 }
 pub(crate) fn legacy_raw_code_bytes(bytes: &[u8], offset: u32) -> Result<usize, AdapterFailure> {
-    let text = std::str::from_utf8(bytes)
-        .map_err(|_| AdapterFailure::new("icebergInvalidMetadata", "captured-utf8"))?;
+    let text = std::str::from_utf8(bytes).map_err(|error| invalid_captured_utf8(error))?;
     let start = offset as usize;
     if start > text.len() || !text.is_char_boundary(start) || (start == text.len() && start != 0) {
         return Err(AdapterFailure::new("invalidWindow", "iceberg-raw"));

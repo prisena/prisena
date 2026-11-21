@@ -60,6 +60,51 @@ Source inventory and cohort checks passed with the exact published and
 checked source identities. The cause gate matched 1,025 reviewed exceptions
 and left 531 legacy sites across the three remaining table plugins.
 
+## Iceberg legacy cause reductions
+
+Retained JSON distinguishes invalid from incomplete UTF-8. Held footer
+requests describe incomplete JSON, schema refusals and general decode
+failures. Footer encoding still reports the original receiver refusal first. Complete Open
+and retained projection encoding borrow a fixed explanation from the
+already paid encoding failure. Preview identifies its actual context,
+encoding profile or funding refusal. Final Query verification keeps the
+first source or funding failure and uses a fixed reason for the final
+verification fallback. All Operation codes and subjects keep their
+established labels.
+
+| Region | Legacy | Classification | Cancellation | Funded static |
+| --- | --- | --- | --- | --- |
+| Iceberg | 198 → 0 | 0 → 53 | 0 → 1 | 15 → 145 |
+| Repository | 326 → 128 | 293 → 346 | 6 → 7 | 394 → 524 |
+
+The independent classified file-read fixture names its existing recorded
+read tuple to satisfy strict Clippy. It keeps the original assertions and
+both checked source inventories.
+
+At native source `83df45e9b`, the four Iceberg scoped Worker selections
+passed 1,031 tests across ten executions and strict Clippy. The focused
+footer request test passed with Developer Detail enabled. It covers the
+Serde enum decoder's general refusal for a boolean Role and the distinct
+incomplete JSON and schema refusal cases.
+
+The paired Iceberg development Worker at the same source had SHA-256
+`2ea0aa0b93aa2e60dde2fad272ecf38f0564036482ca7c5c1d26e0896fd5fed1`.
+All four A3c confined tests passed on macOS 27.0.1 arm64. They exercised
+the established Open, Raw, footer, Preview and Query failures, explicit
+metadata selection, exact Raw bytes and ordinary Rows, SQL and held
+footers. The tests checked Job, Session and Epoch attribution, account
+retirement, Revision recovery and process reap.
+
+Both bounded JSON leaf modes passed 29 tests and strict Clippy. The
+official source verifier matched the exact archives, 456 Core and 106
+Provider entries, and the recorded 37-file and five-file patches. The
+cohort gate checked the independent P1 graph against 46 exact application
+engine packages. The locked offline harness passed 61 Null and 62 native
+Deflate tests and strict Clippy in both modes. The Complete OCF gate
+checked 54 and 60 actual artifacts from the respective source-stamped
+builds. The f985 acceptance below keeps its original source and artifact
+binding.
+
 ## Current integration status — 2026-10-27
 
 Finite ordinary local Delta Lake and Iceberg inspection, Document Rows,

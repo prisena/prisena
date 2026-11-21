@@ -262,8 +262,12 @@ pub(crate) fn bind(
         return Err(AdapterFailure::new("sessionOwnerMismatch", "iceberg-query"));
     }
     let held = row_session(adapter, id, Some(&request.window_id), "iceberg-query")?;
-    let planning = QueryPlanningOwner::admit(request.task_context, policy.planning)
-        .map_err(|_| AdapterFailure::new("queryMemoryExhausted", "iceberg-query-planning"))?;
+    let planning =
+        QueryPlanningOwner::admit(request.task_context, policy.planning).map_err(|error| {
+            let detail = pool_admission_detail(error);
+            AdapterFailure::new("queryMemoryExhausted", "iceberg-query-planning")
+                .with_static_developer_detail(detail)
+        })?;
     // Native strings only. Hex temporary, format request history, exact clone
     // and real wrapper Arc are prepaid. Framework Run copies remain separate.
     let revision_len = "iceberg-captured-sha256:".len() + 64;
@@ -274,7 +278,9 @@ pub(crate) fn bind(
         m::arc(Layout::new::<Guard>()).map_err(|_| failure("provenance"))?,
     ])
     .map_err(|_| failure("provenance"))?;
-    let provenance = planning.reserve(q).map_err(|_| failure("provenance"))?;
+    let provenance = planning.reserve(q).map_err(|error| {
+        failure("provenance").with_static_developer_detail(funding_detail(error))
+    })?;
     let source_revision = format!(
         "iceberg-captured-sha256:{}",
         prisena_model::document::hex_of(&held.revision())
@@ -314,8 +320,30 @@ pub(crate) fn bind(
         guard,
     })
 }
+#[track_caller]
 fn failure(subject: &'static str) -> AdapterFailure {
     AdapterFailure::new("queryMemoryExhausted", subject)
+}
+pub(crate) fn pool_admission_detail(error: datafusion::error::DataFusionError) -> &'static str {
+    match error {
+        datafusion::error::DataFusionError::ResourcesExhausted(_) => {
+            "The original execution pool refused the Iceberg reservation"
+        }
+        _ => "Iceberg could not admit the original execution funding",
+    }
+}
+pub(crate) fn funding_detail(
+    error: prisena_plugin_sdk::query_funding::FundingError,
+) -> &'static str {
+    use prisena_plugin_sdk::query_funding::FundingError;
+    match error {
+        FundingError::ResourceContext => "The operation is outside the original execution context",
+        FundingError::Capacity => "The operation exceeds its original funding capacity",
+        FundingError::Arithmetic => "The original funding calculation overflowed",
+        FundingError::Accounting => "The original funding account could not be reconciled",
+        FundingError::ControlStorage => "The original funding could not cover its fixed controls",
+        FundingError::Platform => "This platform does not support the checked funding profile",
+    }
 }
 pub(crate) fn binding_failure(error: &(dyn std::error::Error + 'static)) -> AdapterFailure {
     let mut at = Some(error);
