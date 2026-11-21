@@ -319,10 +319,14 @@ cargo run -p prisena-parquet --locked --example generate_demo_parquet -- \
 ## Storage Browser
 
 The Explorer uses the bounded Storage Browser for directories selected through
-the macOS filesystem picker. The paused S3, HDFS, SFTP and FTPS implementations
-live on `remote-storage-development`. [ADR-0293](docs/decisions/0293-maintain-local-filesystem-on-main.md)
-Their restart on `main` is decided and not implemented; see the
-[restart plan](docs/research/remote-storage-restart-plan-20261119.md).
+the macOS filesystem picker. The opt-in `loopback-development.json` selection
+also supports SIMPLE HDFS with one NameNode and unprotected transfer. Add a
+Connection and mounted path, check and browse the directory, then use **Open**
+or **Open As** on an ordinary replicated Parquet file. It supports Preview,
+Page detail, Page bytes and single-file read-only SQL. The automated fixture
+uses stock Hadoop 3.5.0. Paired native acceptance is tracked in the run-sheet.
+[HDFS Connections](docs/HDFS_CONNECTIONS.md) ·
+[Native run-sheet](docs/LOCAL_ACCEPTANCE.md#stock-simple-hdfs-native-acceptance)
 
 ## Current limitations
 
@@ -331,7 +335,9 @@ Their restart on `main` is decided and not implemented; see the
 - Parquet is the only default format. CSV is a development format without
   recorded native UI acceptance; the other formats removed under ADR-0155 are
   not on the current roadmap.
-- Application sources on `main` are local files and directories.
+- The default build uses local files and directories. Kerberos, protected
+  HDFS transfer and HA, other remote protocols and remote table formats are
+  deferred. [Remote reading scope](docs/HDFS_REMOTE_READING.md#reading-scope)
 - Open Tabs, Sessions, Roots and Run history are held in memory and are not
   restored after quitting. The Tool layout and its sizes, the main window's
   frame and view choices such as the Quick Look's colouring are remembered

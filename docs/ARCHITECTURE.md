@@ -1,13 +1,12 @@
 # Architecture
 
-> [ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md) defines the
-> current local filesystem scope of `main`. Apart from the planned contract in
-> [Storage Access Layer](#storage-access-layer), sections describing remote
-> sources, stages, build selections or acceptance are historical records of
-> the paused branch.
+> The default product uses the macOS filesystem. The opt-in development build
+> uses the Host Storage Access Layer for stock SIMPLE HDFS. The earlier S3,
+> SFTP, FTPS and controlled HDFS sections record the paused branch.
+> [Storage Access Layer](#storage-access-layer)
 
 Prisena is a macOS data engineering application under development. This
-page maps the current local filesystem architecture. The
+page maps the local and opt-in remote source architecture. The
 [default build](../build-configs/default.json) selects the full `parquet`
 plugin for inspection, read-only SQL and Parquet test-data generation.
 [ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
@@ -1179,9 +1178,9 @@ Q2).
 
 ## Storage Access Layer
 
-**A1–A5 implemented.** `prisena-storage-access` owns sessions, operation
+`prisena-storage-access` owns sessions, operation
 envelopes and the non-networked loopback backend. The Host serves reading
-Jobs on the [Range Channel](PLUGINS.md#remote-range-sources-planned), and Core
+Jobs on the [Range Channel](PLUGINS.md#remote-range-sources), and Core
 verifies the source before supply and before publishing success. An
 opt-in Parquet catalog uses the Range Channel for Open and later reading
 Jobs. The loopback development selection fixes the picked file's parent
@@ -1189,8 +1188,11 @@ directory by descriptor and reads the selected name through the access
 layer. The first observation checks the picked file's device and inode
 against a descriptor held from the picker. An explicit Open Latest
 observes the current file at that name. The default Storage Browser uses the
-Local Driver. The remote development selection adds the SIMPLE HDFS Driver
-and Connection and Mounted Root Checks.
+Local Driver. The remote development selection adds the SIMPLE HDFS Driver,
+Connection and Path Checks and single-file Parquet Open, Preview, Page reads
+and SQL. The automated tests use a stock Hadoop SIMPLE fixture.
+[HDFS reading](HDFS_REMOTE_READING.md) ·
+[Stock fixture](../spikes/hdfs-app-acceptance/README.md)
 
 On 2026-11-19 the owner decided to target stock
 HDFS clusters, to build one storage access layer before any remote protocol
@@ -1209,7 +1211,7 @@ Each group of statements below names its source:
   recommendations. The owner may correct any of them.
 - **A D1 recommendation.** These are implementation contracts proposed by
   [#1079](https://github.com/prisena/prisena/issues/1079), here and in the
-  [plugin guide](PLUGINS.md#remote-range-sources-planned). The owner has not
+  [plugin guide](PLUGINS.md#remote-range-sources). The owner has not
   reviewed them individually and may revise them.
 
 ### Host interface and dependencies
@@ -1495,7 +1497,7 @@ through the layer, under the Job's original authority:
 
 1. **Start observation.** Core submits the Job without any network call. The
    Worker reports when the Job has taken its class slot (see
-   [the plugin guide](PLUGINS.md#remote-range-sources-planned)). The Job
+   [the plugin guide](PLUGINS.md#remote-range-sources)). The Job
    watch then starts the envelope clock and asks Core for the start
    observation. An Open derives its witness from it. A later Job compares it
    with the retained witness and fails with `sourceChanged` on a mismatch.
@@ -3087,6 +3089,10 @@ owner remains retained through asynchronous preparation and is consumed only
 by begin; preparation refusal cannot silently drop it.
 
 ### HDFS
+
+This section records earlier controlled-cluster implementation checkpoints.
+Current HDFS discovery uses Storage Access.
+[HDFS Connections](HDFS_CONNECTIONS.md#check-and-browse-hdfs)
 
 WP-H1 supplies the native `NamespaceDriver`; HD-5 adds its production
 `NativeRuntime`/`NativeNameNode`. HD-6 connects them through

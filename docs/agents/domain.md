@@ -155,49 +155,24 @@ records the separately gated source-free local LiveRead result owner and shared
 encoding companion. Its former Proposed ID0224 was renumbered to0229 after
 main allocated0224 to the Accepted HDFS policy. The accepted bodies and the
 historical proposal body are preserved; this numbering update enables no profile.
-[ADR-0220](../decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md)
-preserves the historical Rust/MIT route and surviving initial-cohort/dual-privacy policy.
-Before changing HDFS client/provider selection, source delivery or protection, read
-[ADR-0232](../decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md), the current pure Rust route, and the owning HDFS guides.
-Exact dependency, algorithm/source and native qualification remain gated.
-[ADR-0221](../decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md) retains
-the native keytab/vault and explicit-principal policy, original Binding,
-non-refreshing Generation, lock/revocation and retained-evidence constraints.
-[ADR-0224](../decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md),
-accepted through the owner's direct 2026-10-27 reply, partially supersedes its
-TOKEN-only delivery/server-cancellation/proof route with Host-acquired exact
-NN/DN service credentials and an operator-installed controlled DataNode cohort.
-Read both before changing HDFS credential acquisition, expiry, delegation or
-cleanup. The earlier canonical ADR bytes remain verbatim below the partial-
-supersession preface; the proposal snapshot has a later acceptance preface.
-Current proof is GSS-only, not mixed-client validation. [ADR-0225](../decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md)
-selects the recommended 20-only algorithm policy under standing owner delegation;
-its exact coherent qualification remains required. [ADR-0226](../decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md)
-selects bounded ordinary-file observed-witness validation; source qualification
-remains open. [ADR-0227](../decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md) selects the configuration/activation
-contract; its implementation/native gates and handoff #760 remain open.
-[ADR-0228](../decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md)
-and [HDFS Reader](../HDFS_READER.md) select the per-Job credential role, explicit
-post-confinement delivery, cross-role funding and Host-correlated actual exit/
-reap receipt. They partially refine ADR-0155/0167/0224/0226 without rewriting
-earlier bodies; role/acquisition/loading/native gates remain unimplemented. Token-only task #769
-is off the selected route, not passed; research/component checks create no root
-dependency, production deployment authority or application/native capability.
 
-[ADR-0230](../decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md) and [Controlled DataNode](../HDFS_CONTROLLED_DATANODE.md) select separate stock/GSS listeners, fixed GSS READ_BLOCK dispatch, explicit endpoint mapping and shared server resource/startup/shutdown ownership. They preserve the client20-only/no-fallback and Reader contracts; the new server cohort is unimplemented and unqualified.
+## HDFS and remote storage
 
-[ADR-0231](../decisions/0231-maintain-controlled-java-cohorts-for-hdfs.md) records the
-owner-accepted long-term controlled Java-base/paired-module/DataNode maintenance
-route. Its exact delivery baseline and startup/update/coexistence/runtime/native
-gates remain open; no experimental runtime or application capability is adopted.
-
-[ADR-0297](../decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md),
+Before changing client or provider selection, source authority, protection or
+budgets, read the [restart plan](../research/remote-storage-restart-plan-20261119.md)
+and [ADR-0297](../decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md),
 [ADR-0298](../decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md)
-and [ADR-0299](../decisions/0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md)
-record the owner's 2026-11-19 direction for restarting remote storage. They
-supersede the controlled DataNode, Reader and per-allocation accounting records
-above: ADR-0225, ADR-0228, ADR-0230, ADR-0231, ADR-0248, ADR-0249 and ADR-0252,
-and parts of ADR-0140, ADR-0220, ADR-0224, ADR-0226, ADR-0227, ADR-0232,
-ADR-0235, ADR-0245, ADR-0250 and ADR-0293. Before any HDFS or remote storage work, read them and the
-[restart plan](../research/remote-storage-restart-plan-20261119.md). The HDFS
-guides describe the paused design until they are rewritten. Nothing is implemented.
+and [ADR-0299](../decisions/0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md).
+The current opt-in selection implements the SIMPLE path. Use the owning guides
+for settings and Checks, the Storage Access Layer, file authority and live
+reads. The run-sheet defines the owner acceptance gate.
+[HDFS Connections](../HDFS_CONNECTIONS.md) ·
+[Storage Access Layer](../ARCHITECTURE.md#storage-access-layer) ·
+[HDFS reading](../HDFS_REMOTE_READING.md) ·
+[Native run-sheet](../LOCAL_ACCEPTANCE.md#stock-simple-hdfs-native-acceptance)
+
+The earlier controlled DataNode, Reader and allocation-accounting decisions
+and evidence are preserved in the decision index and the paused implementation
+record.
+[Decision index](../../DESIGN_DECISION.md) ·
+[Historical HDFS plan](../research/HDFS_IMPLEMENTATION_PLAN.md)

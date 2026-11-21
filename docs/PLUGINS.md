@@ -1,10 +1,9 @@
 # Format plugins
 
-> [ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md) defines the
-> current local filesystem scope of `main`. Apart from the planned contract in
-> [remote range sources](#remote-range-sources-planned), sections describing
-> remote sources, stages, build selections or acceptance are historical
-> records of the paused branch.
+> The default catalog reads local filesystem sources. The opt-in development
+> catalog also serves SIMPLE HDFS Parquet through the Host Range Channel. The
+> earlier remote plugin and Reader records describe the paused branch.
+> [Remote range sources](#remote-range-sources)
 
 This guide owns the contracts for Prisena's format plugins: what a plugin is, the Rust
 adapter contract, the Inspection Document it publishes, its optional frontend
@@ -59,7 +58,7 @@ plans. [ORC and Avro](FORMAT_REINTRODUCTION_PLAN.md), [Delta and Iceberg](TABLE_
 [Paimon](PAIMON_PLUGIN_PLAN.md), [Hudi](HUDI_PLUGIN_PLAN.md), [DuckDB](DUCKDB_PLUGIN_PLAN.md)
 
 The historical Reader role belongs to the paused remote-storage branch.
-[HDFS Reader record](HDFS_READER.md)
+[HDFS Reader record](research/HDFS_READER.md)
 
 Capability subsets and several plugins of one format are covered by synthetic
 declarations in the frontend and Worker catalog tests.
@@ -98,7 +97,7 @@ also include a `README.md` with its own authoring and verification notes.
 | `targetShape` | `file` or `directory`: whether a target, and a generated output, is one file or one directory tree |
 | `capabilities` | Unique subset of `open`, `metadataPreview`, `dataPreview`, `query`, `generate`; `open` is mandatory |
 | `functions` | An object from each Function id to its class, at most 128 entries in sorted order. Ids are `<formatId>.<kebab-name>` of at most 96 bytes whose snake-case form is not a Rust keyword or a `PluginSessions` method |
-| `sources` | At least one source for Open, LiveRead and Query. Declare distinct entries in the order `localFile`, `localDirectory`, `remoteRange`. Range authority requires a file target and an [opt-in build](#remote-range-sources-planned). |
+| `sources` | At least one source for Open, LiveRead and Query. Declare distinct entries in the order `localFile`, `localDirectory`, `remoteRange`. Range authority requires a file target and an [opt-in build](#remote-range-sources). |
 | `recognition` | File: `extensions` (1–16 unique lowercase extensions, at most 24 bytes each) plus optional `magic.start`/`magic.end` (printable ASCII or lowercase hex, 1–64 bytes) and `magic.extensionless`. Directory: only `directory.markers`, 1–4 literal `{path, kind: "file" \| "directory"}` predicates, all required; see Recognition below |
 | `open` | `label` and `hint` use the application or declared plugin catalog. `icon` is a Workbench icon, `order` is unique (0–65535), and `picker` is `file`, `directory` or `tableWithMetadata`. Optional `start` gives a label and help. Optional `progress` names the metadata capture unit with a label, detail and icon. |
 | `frontend` | Optional `{entry, moduleExport}`: a `.ts`/`.tsx` file under the plugin's `frontend/`, named relative to the plugin directory (`frontend/parquet.ts`), that exports it |
@@ -2851,7 +2850,7 @@ bulk lane's `FetchResult`. Neither side keeps a submission ledger.
 - **Requests.** `JobRequest`s are numbered in increasing order: submit,
   credentials, Range Channel supply, cancel, acknowledge, discard and
   release. A request other than submit may name only a Job this channel
-  submitted. For [Range Channel supply](#remote-range-sources-planned) the
+  submitted. For [Range Channel supply](#remote-range-sources) the
   Worker claims the SCM_RIGHTS descriptor before applying the request's
   ordering, Job ownership or supply admission checks.
 - **Answers.** The Worker answers each request with one `JobAck`, in request
@@ -2940,17 +2939,20 @@ channel:
 python3 scripts/probe-plugin-runtime.py --stages channel --output target/probes/channel.json
 ```
 
-### Remote range sources (planned)
+<a name="remote-range-sources-planned"></a>
+
+### Remote range sources
 
 **A2–A5 implemented.** The paired Worker protocol v4 carries the range scope,
 readiness and supply. The Worker owns its endpoint for each reading Job and
 retains the observed facts with its Open Session. The Host's range service
 uses the Storage Access Layer, and Core checks the witness before publishing.
-The v12 declaration, SDK and Parquet backing support range reads in the
-[loopback development selection](BUILD.md#selection). The contract comes from
+The v12 declaration, SDK and Parquet backing support loopback and stock
+SIMPLE HDFS in the remote development selection. The contract comes from
 [ADR-0298](decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md),
 [ADR-0299](decisions/0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md)
 and [D1](https://github.com/prisena/prisena/issues/1079).
+[Build selection](BUILD.md#selection) · [HDFS reading](HDFS_REMOTE_READING.md)
 
 ADR-0298 items 4 to 6 and ADR-0299 items 2 and 3 decide this much: one
 remote range kind, introduced by a new declaration schema version; one Range

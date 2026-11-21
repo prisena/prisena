@@ -1,24 +1,11 @@
 # Product Map
 
-**Current source scope (2026-11-16).** Main maintains the macOS local filesystem
-paths. The remote implementation and its acceptance history belong to
-`remote-storage-development`. [ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md)
-
-**Remote storage restart (decided 2026-11-19; not implemented).** Remote storage
-will return to `main` in stages: unmodified HDFS clusters first, then S3, SFTP
-and FTPS, all read through one Storage Access Layer in the Host. See
-[ADR-0297](decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md),
-[ADR-0298](decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md),
-[ADR-0299](decisions/0299-bound-remote-reads-by-operation-envelopes-and-process-limits.md)
-and the [restart plan](research/remote-storage-restart-plan-20261119.md). The
-remote entries under "Deferred work and limits" describe the paused design.
-
 Prisena is a macOS data engineering application under development. Its current
-supported workflow is local Parquet inspection, read-only SQL and Parquet
-test-data generation. This page describes the product as of 2026-09-27; the
-[Architecture](ARCHITECTURE.md) page describes its implementation boundaries,
-and `docs/SIMPLIFICATION_PLAN.md` tracks the [ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
-phases that are still changing the plugin path, Query and governance.
+default product is local Parquet inspection, read-only SQL and Parquet
+test-data generation. The opt-in remote development selection adds stock
+SIMPLE HDFS through the Host Storage Access Layer.
+[Architecture](ARCHITECTURE.md) ·
+[Remote storage restart plan](research/remote-storage-restart-plan-20261119.md)
 
 The earlier accumulated product map, historical acceptance criteria and
 superseded proposals — including every mention of ORC, Avro, CSV-as-a-format,
@@ -193,10 +180,15 @@ shows Overview, Schema and Sample rows pages, reads a rows window only on
 request and runs read-only SQL. It offers no Generate, is not part of the
 default product and has no recorded native UI acceptance.
 
-Remote S3-compatible Connections and a contained Parquet reader exist, but
-remote release and distribution remain separate unaccepted gates. The product
-assumes one trusted local user; it is not a multi-user service or a
-hostile-code sandbox.
+The product assumes one trusted local user. In the opt-in
+`loopback-development.json` build, a SIMPLE Connection with one NameNode has
+Connection and Path Checks and mounted-directory browsing. Regular closed
+replicated Parquet files with unprotected transfer support Open, Open As,
+Preview, Page detail, Page bytes and single-file read-only SQL. The app shows
+the authentication and protection it observed. Stock Hadoop 3.5.0 has automated fixture
+evidence. The owner run-sheet tracks the paired native gate.
+[HDFS Connections](HDFS_CONNECTIONS.md) ·
+[Native run-sheet](LOCAL_ACCEPTANCE.md#stock-simple-hdfs-native-acceptance)
 
 ## Current user journey
 
@@ -214,19 +206,16 @@ flowchart LR
   Output --> Open
 ```
 
-A picker-open creates an independent File Tab and Inspection Session. Ordinary
-Explorer activation focuses an already-open exact Revision, gives a live
-Session that only Run Tabs still reference its File Tab back, or opens a new
-one; explicit fresh actions always open a new Session. A Workspace Root is bounded
-source discovery, not a dataset or owner of the resulting Tabs. Selecting a
-second local or remote path opens another owning Window or focuses its existing
-owner. Closing or refreshing the Root leaves open work intact.
+A native file picker or Explorer Open creates a File Tab and Inspection
+Session for the authorized source. Selecting another local directory opens a
+Window or focuses that directory's owner. A Workspace Root scopes discovery.
+Closing or refreshing it leaves the resulting Tabs and their Sessions intact.
 
-Local/S3 discovery now uses the bounded Storage Browser exclusively (WP-L).
-The former entry-listing/recognition/Open commands and Explorer fallback are
-removed. The original selected Root descriptor and mounted S3 AccessLease stay
-native and shared with the Browser handoff; HDFS/SFTP/FTPS retain explicit
-protocol opt-in and their separate source/native gates.
+The bounded Storage Browser owns local discovery and opt-in HDFS discovery.
+Opening a saved HDFS Mount in the current Window replaces its Explorer Root.
+For an opened HDFS file, the Host Storage Access Layer freezes its file
+witness for later live reads.
+[Native HDFS reading](HDFS_REMOTE_READING.md)
 
 ## Inspection and query evidence
 
@@ -449,9 +438,10 @@ or independently versioned public SDK.
 
 The native settings owner stores appearance, editor, Query, Open budget,
 evidence, Worker Job and plugin preferences. A local preference change
-preserves existing saved Connection sections in the settings document.
-Remote storage development and its acceptance records live on
-`remote-storage-development`. [ADR-0293](decisions/0293-maintain-local-filesystem-on-main.md)
+preserves saved Connection sections. HDFS V2 uses settings schema 9 while
+any V2 Connection exists. The opt-in editor preserves legacy records until
+the user explicitly replaces or removes them.
+[HDFS settings compatibility](HDFS_CONNECTIONS.md#configuration-and-durable-identity)
 
 ## Deferred work and limits
 
@@ -475,14 +465,10 @@ The following are not current product capabilities or accepted guarantees:
   arbitrarily large Plan artifacts.
 - OS sandboxing, race-free local filesystem containment, a whole-application
   memory ceiling or a release performance SLA.
-- SFTP and FTPS reading beyond Open Copy. The explicit Open Copy of
-  [ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md)
-  (WP12, under the owner's 2026-10-31 delegation) is implemented on the opt-in
-  path only and awaits owner native acceptance. Not available: live SFTP
-  range reading (deferred until ADR-0242's revisit conditions hold), live
-  FTPS range reading (not qualified), files above the 512 MiB copy limit,
-  directories and tables, formats other than Parquet, resumed transfers,
-  shared or persistent copies, and Open Copy on the default path.
+- S3, SFTP and FTPS Drivers are due for restoration through the Storage
+  Access Layer. The earlier S3 data plane and SFTP/FTPS Open Copy evidence
+  belong to the paused branch.
+  [Remote storage stages](research/remote-storage-restart-plan-20261119.md#7-分阶段计划)
 - Whole-directory sort, search, exact counts and revisiting beyond the
   Storage Browser's resident window. Decided, not yet implemented (WP13,
   [ADR-0243](decisions/0243-keep-storage-browser-directories-window-only-until-measured-demand.md)):
@@ -499,19 +485,11 @@ The following are not current product capabilities or accepted guarantees:
   no Open. Remote table Open, directory or table download copies and Catalog
   integration (Hive Metastore, Glue, Iceberg REST, Unity) are not adopted; a
   future Catalog needs its own record satisfying C1–C6.
-- HDFS application browsing is an opt-in implementation awaiting its own native
-  qualification. HD-6 wires HD-5's Runtime, typed Root Check, original-activation
-  continuation and synchronous Mount edit fences; files still cannot open.
-  HD-3's limited native Connection Check records remain separately scoped
-  ([ADR-0245](decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md),
-  under the owner's 2026-10-31 delegation): Check and browsing run in the Host
-  on the opt-in path once the Host credential and protection gates (Stage C1)
-  hold; opening one Parquet file then goes through the per-Job Reader once its
-  gates (C2, Stage F) hold. Without explicit protocol opt-in, HDFS rows stay
-  saved but unavailable. Opening needs an operator-installed controlled Hadoop 3.5.0
-  DataNode cohort, whose restart and rolling upgrade are not qualified
-  ([#826](https://github.com/prisena/prisena/issues/826)). HDFS Preview and SQL
-  (Stages G and H) remain unscheduled.
+- Kerberos and Vault keytab import, protected NameNode RPC and DataNode
+  transfer, and HA are accepted stages for HDFS. Erasure-coded files,
+  encryption-zone files, symlinks and under-construction files are refused.
+  ViewFS, WebHDFS and writes are outside the HDFS scope.
+  [HDFS reading scope](HDFS_REMOTE_READING.md#reading-scope)
 
 Cancellation and cross-Session/plugin concurrency are implemented. They remain
 bounded by per-plugin policy and cooperative dependency behavior; the default

@@ -12,6 +12,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Document the stock SIMPLE paired macOS run-sheet, the live HDFS security
+  boundary, the opt-in Parquet scope and the first native acceptance.
+  Archive the earlier controlled DataNode, Reader, accounting and
+  implementation records.
+
 - Classify DuckDB's paid Query refusal paths and retain fixed Developer Detail
   for catalog admission and drain failures.
 
