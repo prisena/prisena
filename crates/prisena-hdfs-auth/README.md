@@ -64,7 +64,9 @@ With those tickets and a fixture GSS acceptor the test checks mutual
 authentication, independent ticket and session enctypes, integrity and privacy
 token lengths, exact service identity, unique authenticator times, expiry at
 reply admission and terminal refusal of malformed AP-REP. The NameNode SASL negotiation
-and RPC path are tracked in [#1149](https://github.com/prisena/prisena/issues/1149).
+tests exercise all three protection levels, including signed offers and
+minimum-protection refusal, sequence checks, per-enctype limits and expiry. The
+stock Hadoop RPC path is tracked in [#1149](https://github.com/prisena/prisena/issues/1149).
 
 ```sh
 cargo test --locked -p prisena-hdfs-auth isolated_mit_kdc_issues_tickets_for_each_aes_profile -- --ignored

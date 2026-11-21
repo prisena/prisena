@@ -14,4 +14,5 @@ prisena-hdfs-nn = { path = "../prisena-hdfs-nn" }
 tokio = { version = "=1.53.1", default-features = false, features = ["net", "sync"] }
 
 [dev-dependencies]
+prisena-hdfs-nn = { path = "../prisena-hdfs-nn", features = ["kerberos"] }
 tokio = { version = "=1.53.1", default-features = false, features = ["io-util", "macros", "rt", "time"] }

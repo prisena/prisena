@@ -1,8 +1,12 @@
-//! The bounded GSSAPI offer parser from the archived NameNode client. A
-//! future authentication provider supplies the Kerberos exchange.
+//! Bounded NameNode GSSAPI negotiation and negotiated application protection.
 use crate::{
     Failure, LimitReason, Result,
     proto::{self, Budget, Builder, Message, Value},
+};
+
+mod layer;
+pub use layer::{
+    LayerSelection, NameNodeProtection, RecordLimits, SaslFailure, SaslLayer, select_layer,
 };
 
 /// Select an offered GSSAPI identity only when it agrees with the explicit
