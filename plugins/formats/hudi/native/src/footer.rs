@@ -672,9 +672,10 @@ pub(super) fn execute(
     if job.private_request.len() > MAX_REQUEST_BYTES {
         return Err(refused("request-size"));
     }
-    actual
-        .with_current_default_state(|_| ())
-        .map_err(|_| AdapterFailure::new("localExecutionInvalid", SUBJECT))?;
+    actual.with_current_default_state(|_| ()).map_err(|error| {
+        AdapterFailure::new("localExecutionInvalid", SUBJECT)
+            .with_static_developer_detail(crate::local_context_detail(error))
+    })?;
     job.local_execution
         .as_ref()
         .filter(|account| account.belongs_to(&job.job_id, &job.worker_group_id, &job.process_epoch))

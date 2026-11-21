@@ -25,6 +25,7 @@ use prisena_hudi::{
 use prisena_model::DataTypeFamily;
 use prisena_model::document::{DocumentOverviewV1, TableColumn, ValueKind};
 use prisena_plugin_sdk::document_support::{columns_hint, hint_kind, withheld_caveat};
+use prisena_plugin_sdk::local_context::LocalContextOriginError;
 use prisena_plugin_sdk::local_table::{FrozenTableInput, TableInputCapture, TableInputLimits};
 use prisena_plugin_sdk::plugin::PluginSessions;
 use prisena_plugin_sdk::plugin_support::decode;
@@ -57,6 +58,18 @@ const OFFSET_DIGITS: usize = usize::MAX.ilog10() as usize + 1;
 const UNICODE_PREFIX: &str = "Malformed properties Unicode escape at original source byte ";
 const SURROGATE_PREFIX: &str = "Unpaired UTF-16 surrogate at original source byte ";
 const SURROGATE_SUFFIX: &str = " is outside the scalar-only properties profile";
+
+fn local_context_detail(error: LocalContextOriginError) -> &'static str {
+    match error {
+        LocalContextOriginError::StateBusy => "The original local execution state is busy",
+        LocalContextOriginError::NotOriginalResources => {
+            "Local execution does not hold its original resources"
+        }
+        LocalContextOriginError::NotOriginalDefaultRules => {
+            "Local execution does not hold the expected default rules"
+        }
+    }
+}
 
 /// The leaf excludes the caller's E. Price the actual SDK first-failure family:
 /// one returned error and one cached clone can overlap, each with code/subject
