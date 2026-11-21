@@ -1302,6 +1302,36 @@ result serialization and local cause mappings for its fixture Jobs.
 | Shared Worker | 28 → 0 | 4 → 16 | 0 → 0 | 0 → 2 |
 | Repository | 945 → 917 | 74 → 86 | 4 → 4 | 77 → 79 |
 
+At `079cfbc67`, the 77 lifecycle Worker tests and strict Clippy passed with
+`developer-detail` enabled. The new settings test distinguishes declared value
+refusal from engine setting refusal while checking the original code and
+subject. All 2,561 Bun tests passed with access to Xcode's system services.
+TypeScript, wire, declaration generation and the Host dependency graph checks
+passed.
+
+The complete Worker gate passed 39 selections, 6,036 tests across 72
+executions and strict Clippy. The first run reported one
+`deltaSourceValidationFailed` on the baseline Preview in the table Revision
+test. The same test binary passed 25 exact repeats and five full selection
+repeats. The complete rerun at the same source passed, and the first failure's
+cause remains unconfirmed.
+
+The confined `all-formats-development` Worker at `079cfbc67` had SHA-256
+`5aebb65280a08265d91b2018fee28a91b2cc59d162ebc0167011ae6975aef56a`.
+It passed 12 paired probes, including all four table failure probes, Parquet
+Open, Preview and Query, public planning refusals, eligible local detail and
+Worker Log origins. The paired CSV CLI kept `csvContractViolation (header)`.
+The default product Worker at the same source had SHA-256
+`f7c9b4b8e85c7fe7ffe3d5a8857ea8af9cc3d911dcecfc110cb0cb6d2d39c228` and
+passed two Query probes for public planning diagnostics and developer detail
+gating.
+
+The locked workspace passed 3,693 tests across 90 executions and all-target
+Clippy with warnings denied. The cause gate passed with 1,086 reviewed
+exceptions and 917 legacy sites. The first batch is complete. The second
+batch covers 108 Host and 116 runtime legacy sites. The four table plugins
+carry the remaining 693.
+
 ## Verification and risks
 
 - Compare the test inventory across E1 for each selection. Require an explicit
