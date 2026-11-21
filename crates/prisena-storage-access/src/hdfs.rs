@@ -505,6 +505,7 @@ fn storage_failure(error: Failure) -> StorageFailure {
         }
         Failure::PermissionDenied => StorageFailure::PermissionDenied,
         Failure::CredentialUnavailable => StorageFailure::CredentialUnavailable,
+        Failure::CredentialExpired => StorageFailure::CredentialExpired,
         Failure::AuthenticationMethod => StorageFailure::Unauthorized {
             method_mismatch: true,
         },
@@ -520,7 +521,9 @@ fn storage_failure(error: Failure) -> StorageFailure {
             HdfsUnsupported::Symlink => UnsupportedSource::Symlink,
             HdfsUnsupported::UnderConstruction => UnsupportedSource::UnderConstruction,
         }),
-        Failure::ProtectionInsufficient => StorageFailure::ProtectionInsufficient(None),
+        Failure::ProtectionInsufficient | Failure::KerberosProtectionInsufficient(_) => {
+            StorageFailure::ProtectionInsufficient(None)
+        }
         Failure::UnsupportedConfiguration => StorageFailure::UnsupportedConfiguration,
         Failure::UnsupportedDataProtection => StorageFailure::UnsupportedDataProtection,
         Failure::Limit(axis) => StorageFailure::Limit(match axis {

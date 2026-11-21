@@ -42,6 +42,9 @@ interfaces are still experimental.
 - Preserve fixed SDK explanations for held-source I/O, result encoding,
   local runtime setup and funded Rows admission.
 
+- Use the stock Kerberos NameNode's negotiated authentication, integrity or
+  privacy stream for bounded, correlated read-only RPCs.
+
 - Negotiate authentication, integrity and privacy from signed NameNode SASL
   offers and enforce the configured minimum and negotiated record bounds.
 

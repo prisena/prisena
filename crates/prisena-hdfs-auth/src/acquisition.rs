@@ -1,5 +1,6 @@
 use core::fmt;
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use krb5::stock::{self, CheckedTime, Failure as KdcFailure, KdcIo, KeytabKey, Tickets};
@@ -25,7 +26,7 @@ pub struct BoundKeytab<'a> {
 /// The original Binding and the tickets acquired for its exact Connection.
 pub struct AcquiredTickets {
     binding_id: String,
-    tickets: Tickets,
+    tickets: Arc<Tickets>,
     kdc: KdcPeer,
 }
 
@@ -36,6 +37,11 @@ impl AcquiredTickets {
 
     pub fn tickets(&self) -> &Tickets {
         &self.tickets
+    }
+
+    /// Share the opaque native tickets with the Connection's NameNode client.
+    pub fn share_tickets(&self) -> Arc<Tickets> {
+        Arc::clone(&self.tickets)
     }
 
     pub fn answering_kdc(&self) -> KdcPeer {
@@ -152,7 +158,7 @@ pub async fn acquire(
         .ok_or(AcquisitionFailure::Kdc(KdcFailure::Protocol))?;
     Ok(AcquiredTickets {
         binding_id: binding_id.to_owned(),
-        tickets,
+        tickets: Arc::new(tickets),
         kdc,
     })
 }
