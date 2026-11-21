@@ -82,13 +82,29 @@ next branch from updated `main`.
 | O3 | [#1064](https://github.com/prisena/prisena/issues/1064) Add panic messages, Development Notes and CLI stderr inheritance | P1 | S0, O1 | [CLI stderr inheritance](#o3-cli-worker-stderr) and [confined and native Workbench diagnostics](#o3-development-notes-and-panic-messages) verified |
 | O4 | [#1065](https://github.com/prisena/prisena/issues/1065) Report CLI operation times and stages | P1 | — | [CLI step timing verified](#o4-cli-step-timing) |
 | O5 | [#1066](https://github.com/prisena/prisena/issues/1066) Retire `legacy` discard sites in batches | P2 | O1 | [Regional ceilings and CSV](#o5-regional-ceilings-and-csv), [Avro](FORMAT_REINTRODUCTION_PLAN.md#avro-legacy-cause-reductions), [Parquet](#o5-parquet-cause-reductions), [DuckDB](DUCKDB_PLUGIN_PLAN.md#duckdb-legacy-cause-reductions), [SDK](#o5-sdk-cause-reductions), [shared Worker](#o5-shared-worker-cause-reductions), [Host](#o5-host-cause-reductions), [runtime](#o5-runtime-cause-reductions), [Delta](TABLE_FORMAT_PLUGIN_PLAN.md#delta-legacy-cause-reductions), [Hudi](HUDI_PLUGIN_PLAN.md#hudi-legacy-cause-reductions), [Iceberg](TABLE_FORMAT_PLUGIN_PLAN.md#iceberg-legacy-cause-reductions) and [Paimon and completion](PAIMON_PLUGIN_PLAN.md#paimon-legacy-cause-reductions) |
-| O6 | [#1067](https://github.com/prisena/prisena/issues/1067) Generate a failure-code inventory and check product copy | P1 | — | Pending |
+| O6 | [#1067](https://github.com/prisena/prisena/issues/1067) Generate a failure-code inventory and check product copy | P1 | — | [Generated inventory and drift gate](#o6-failure-code-inventory) |
 | M0 | [#1068](https://github.com/prisena/prisena/issues/1068) Measure process memory and write ADR-0296 | P2 | — | Pending |
 | M1 | [#1069](https://github.com/prisena/prisena/issues/1069) Add the hard limit, Host watchdog and `workerMemoryLimit` failure | P2 | M0 | Pending ADR acceptance |
 | M2 | [#1070](https://github.com/prisena/prisena/issues/1070) Add the SDK soft checkpoint | P2 | M1 | Pending |
 | M3 | [#1071](https://github.com/prisena/prisena/issues/1071) Pilot the ceiling on Delta `delta.cdf.v1` | P2 | M1, M2 | Pending |
 | M4 | [#1072](https://github.com/prisena/prisena/issues/1072) Migrate eligible table profiles one plugin at a time | P3 | M3 go decision | Pending |
 | K1 | [#1073](https://github.com/prisena/prisena/issues/1073) Move acceptance ledgers to format guides and generate the format list | P2 | E2a | Pending |
+
+
+## O6 failure-code inventory
+
+The Rust scanner generates the code inventory and TypeScript default product
+list. It follows recognized failure constructors, scoped forwarding functions,
+known typed label producers and static Rust expressions. It reports unresolved
+code and subject expressions separately. The application uses the existing
+string failure fields.
+
+The gate resolves 340 codes, 210 in the default product, and reports 110
+unresolved constructions, including dynamic Subject values. A disposable Parquet producer with
+`invalidArgumentz` caused both generated files to fail the drift check.
+The same run reported its one-edit distance from `invalidArguments`.
+Reverting the probe restored the passing check.
+[Generated inventory](../schemas/failure-codes.json)
 
 ## Measures
 
