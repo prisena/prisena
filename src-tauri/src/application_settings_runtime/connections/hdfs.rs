@@ -1,4 +1,5 @@
 use prisena_core::{
+    application_settings::{SettingsSnapshot, SettingsStartup},
     hdfs_checks::{
         HdfsCheckCancelRequest, HdfsCheckCancelResponse, HdfsCheckFailure, HdfsCheckOutcome,
         HdfsConnectionCheckRequest, HdfsConnectionCheckResponse, HdfsRootCheckRequest,
@@ -17,6 +18,13 @@ use tokio::sync::oneshot;
 use super::{ApplicationSettingsState, ready_settings};
 use crate::SelectedHostState;
 
+fn hdfs_settings_snapshot(
+    startup: &mut Option<SettingsStartup>,
+) -> Result<Option<&SettingsSnapshot>, String> {
+    let settings = ready_settings(startup)?;
+    Ok((!settings.is_commit_indeterminate()).then(|| settings.snapshot()))
+}
+
 #[tauri::command]
 pub(crate) async fn open_hdfs_mounted_root<R: Runtime>(
     owner_window: WebviewWindow<R>,
@@ -25,7 +33,8 @@ pub(crate) async fn open_hdfs_mounted_root<R: Runtime>(
     request: OpenHdfsMountedRootRequest,
 ) -> Result<WorkspaceRootSummary, String> {
     let mut startup = state.startup.lock().await;
-    let snapshot = ready_settings(&mut startup)?.snapshot();
+    let snapshot = hdfs_settings_snapshot(&mut startup)?
+        .ok_or_else(|| "connectionCommitIndeterminate".to_owned())?;
     if snapshot.document_revision() != request.expected_document_revision {
         return Err("staleSettingsDocumentRevision".to_owned());
     }
@@ -197,7 +206,9 @@ pub(crate) async fn check_hdfs_connection<R: Runtime>(
     let probe = async {
         let original = {
             let mut startup = state.startup.lock().await;
-            let snapshot = ready_settings(&mut startup)?.snapshot();
+            let Some(snapshot) = hdfs_settings_snapshot(&mut startup)? else {
+                return Ok::<_, String>(lease.complete(changed_settings));
+            };
             HdfsConnectionBinding::select(snapshot, &request.connection_id)
                 .map_err(|_| "unsupportedConnectionProtocol".to_owned())?
         };
@@ -206,7 +217,9 @@ pub(crate) async fn check_hdfs_connection<R: Runtime>(
         }
         let checked = original.check_candidate(host.process()).await;
         let mut startup = state.startup.lock().await;
-        let snapshot = ready_settings(&mut startup)?.snapshot();
+        let Some(snapshot) = hdfs_settings_snapshot(&mut startup)? else {
+            return Ok(lease.complete(changed_settings));
+        };
         if !HdfsConnectionBinding::select(snapshot, &request.connection_id)
             .is_ok_and(|current| current.key == original.key)
         {
@@ -255,7 +268,9 @@ pub(crate) async fn check_hdfs_mounted_root<R: Runtime>(
     let probe = async {
         let mount = {
             let mut startup = state.startup.lock().await;
-            let snapshot = ready_settings(&mut startup)?.snapshot();
+            let Some(snapshot) = hdfs_settings_snapshot(&mut startup)? else {
+                return Ok::<_, String>(lease.complete(changed_settings));
+            };
             if snapshot.document_revision() != request.expected_document_revision {
                 return Ok::<_, String>(lease.complete(changed_settings));
             }
@@ -270,12 +285,14 @@ pub(crate) async fn check_hdfs_mounted_root<R: Runtime>(
         }
         let outcome = mount.check_root(host.process()).await;
         let mut startup = state.startup.lock().await;
-        let snapshot = ready_settings(&mut startup)?.snapshot();
+        let snapshot = hdfs_settings_snapshot(&mut startup)?;
         Ok(lease.complete(|| {
-            if snapshot.document_revision() != request.expected_document_revision {
-                changed_settings()
-            } else {
+            if snapshot.is_some_and(|snapshot| {
+                snapshot.document_revision() == request.expected_document_revision
+            }) {
                 outcome
+            } else {
+                changed_settings()
             }
         }))
     };

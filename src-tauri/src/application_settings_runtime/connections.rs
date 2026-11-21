@@ -161,7 +161,7 @@ pub(crate) async fn recover_connection_registry<R: Runtime>(
             }
             Err(error) => {
                 if matches!(&error, SettingsRecoveryError::CommitIndeterminate(_)) {
-                    effects.process().revoke_remote_settings_authority();
+                    effects.revoke_remote_settings_authority();
                 }
                 *startup = NativeSettings::open(directory).ok();
                 if let Ok(settings) = ready_settings(&mut startup) {

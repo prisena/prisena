@@ -507,12 +507,31 @@ impl SelectedHostState {
         &self,
         settings: &mut prisena_core::application_settings::NativeSettings,
     ) {
-        let process = Arc::downgrade(&self.inner.process);
+        let host = Arc::downgrade(&self.inner);
         settings.fence_indeterminate_commit_with(move || {
-            if let Some(process) = process.upgrade() {
-                process.revoke_remote_settings_authority();
+            if let Some(inner) = host.upgrade() {
+                Self { inner }.revoke_remote_settings_authority();
             }
         });
+    }
+
+    #[cfg(prisena_remote_sources)]
+    pub(crate) fn revoke_remote_settings_authority(&self) {
+        self.inner.process.revoke_remote_settings_authority();
+        let workbenches: Vec<_> = self
+            .inner
+            .windows
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .workbenches
+            .values()
+            .cloned()
+            .collect();
+        for workbench in workbenches {
+            if let Some(browser) = workbench.existing_storage_browser() {
+                browser.revoke_hdfs_settings_authority();
+            }
+        }
     }
 
     #[cfg(prisena_remote_sources)]

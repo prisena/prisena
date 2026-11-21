@@ -12,6 +12,20 @@ use crate::{
 mod tests;
 
 impl ApplicationBrowser {
+    /// Retire the mounted HDFS Binding's authority and keep its observations.
+    pub fn revoke_hdfs_settings_authority(&self) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(binding) = state.binding.clone()
+            && let Some(Engine::Hdfs(browser)) = &mut state.engine
+        {
+            browser.revoke(&binding);
+            self.wake.notify_one();
+        }
+    }
+
     /// A final native owner check and its short publication must share a lock
     /// with document replacement and Window retirement.
     pub fn with_current_document<T>(
