@@ -361,6 +361,13 @@ async fn isolated_mit_kdc_issues_tickets_for_each_aes_profile() {
             now,
             session_enctype,
         );
+        assert_sasl_layers(
+            acquired.tickets(),
+            &client,
+            &service_principal,
+            &acceptor,
+            now,
+        );
 
         let inventory = keytab::parse_keytab_v2(&raw).unwrap();
         let selected_key = inventory.entry(selected.selected_ordinal).unwrap();
@@ -467,5 +474,115 @@ fn assert_stock_gss(
     assert_eq!(
         terminal.accept(&trailing, now).err(),
         Some(Failure::Protocol)
+    );
+}
+
+fn assert_sasl_layers(
+    tickets: &stock::Tickets,
+    client: &Principal,
+    service: &Principal,
+    keytab: &krb5::Keytab,
+    now: CheckedTime,
+) {
+    use prisena_hdfs_contract::MinimumProtectionV2;
+    use prisena_hdfs_nn::sasl::{NameNodeProtection, SaslFailure, select_layer};
+
+    let establish = || {
+        let (exchange, request) = tickets.start_name_node_gss(client, service, now).unwrap();
+        let (acceptor, reply) = krb5::KerberosContext::accept_token(keytab, &request).unwrap();
+        (exchange.accept(&reply, now).unwrap(), acceptor)
+    };
+    for (offer, protection, minimum) in [
+        (
+            [1, 0, 0, 0],
+            NameNodeProtection::Authentication,
+            MinimumProtectionV2::FollowCluster,
+        ),
+        (
+            [3, 0, 1, 0],
+            NameNodeProtection::Integrity,
+            MinimumProtectionV2::IntegrityRequired,
+        ),
+        (
+            [7, 0, 1, 0],
+            NameNodeProtection::Privacy,
+            MinimumProtectionV2::PrivacyRequired,
+        ),
+    ] {
+        let (context, acceptor) = establish();
+        let send = context.send_sequence();
+        let receive = context.receive_sequence();
+        let peer = acceptor.per_message_tokens().unwrap();
+        let offer = peer.emit_wrap_unsealed(receive, &offer, 0).unwrap();
+        let (pending, selection) = select_layer(context, &offer, minimum, now).unwrap();
+        let selected = peer.verify_wrap_unsealed(&selection).unwrap();
+        assert_eq!(selected.seq, send);
+        assert_eq!(selected.message[0], protection as u8);
+        let mut layer = pending.confirm(&[0x10, 0], now).unwrap();
+        assert_eq!(layer.protection().unwrap(), protection);
+        if protection == NameNodeProtection::Authentication {
+            assert_eq!(selected.message, [1, 0, 0, 0]);
+            assert_eq!(layer.limits().unwrap(), None);
+            layer.checkpoint(now).unwrap();
+            let expired = CheckedTime::new(tickets.expires_at(), 0).unwrap();
+            assert_eq!(
+                layer.checkpoint(expired),
+                Err(SaslFailure::CredentialExpired)
+            );
+            assert_eq!(layer.checkpoint(now), Err(SaslFailure::Closed));
+            continue;
+        }
+        let limits = layer.limits().unwrap().unwrap();
+        let overhead = match protection {
+            NameNodeProtection::Integrity => 16 + peer.crypto().enctype().checksum_len(),
+            NameNodeProtection::Privacy => 32 + peer.crypto().enctype().overhead(),
+            NameNodeProtection::Authentication => unreachable!(),
+        };
+        assert_eq!(limits.send_plaintext, 256 - overhead);
+        assert_eq!(limits.receive_token, 1024 * 1024 + overhead);
+        assert_eq!(
+            &selected.message[1..],
+            &(limits.receive_token as u32).to_be_bytes()[1..]
+        );
+        let request = layer.wrap(b"test", now).unwrap();
+        let (verified, reply) = if protection == NameNodeProtection::Integrity {
+            (
+                peer.verify_wrap_unsealed(&request).unwrap(),
+                peer.emit_wrap_unsealed(receive + 1, b"reply", 0).unwrap(),
+            )
+        } else {
+            (
+                peer.unwrap(&request).unwrap(),
+                peer.emit_wrap(receive + 1, b"reply").unwrap(),
+            )
+        };
+        assert_eq!(verified.seq, send + 1);
+        assert_eq!(verified.message, b"test");
+        assert_eq!(layer.unwrap(&reply, now).unwrap(), b"reply");
+        assert_eq!(layer.unwrap(&reply, now), Err(SaslFailure::Protocol));
+        assert_eq!(layer.checkpoint(now), Err(SaslFailure::Closed));
+    }
+
+    let (context, acceptor) = establish();
+    let peer = acceptor.per_message_tokens().unwrap();
+    let offer = peer
+        .emit_wrap_unsealed(context.receive_sequence(), &[1, 0, 0, 0], 0)
+        .unwrap();
+    assert_eq!(
+        select_layer(context, &offer, MinimumProtectionV2::PrivacyRequired, now).err(),
+        Some(SaslFailure::ProtectionInsufficient(
+            NameNodeProtection::Authentication
+        ))
+    );
+    let (context, acceptor) = establish();
+    let peer = acceptor.per_message_tokens().unwrap();
+    let offer = peer
+        .emit_wrap_unsealed(context.receive_sequence(), &[7, 0, 1, 0], 0)
+        .unwrap();
+    let (pending, _) =
+        select_layer(context, &offer, MinimumProtectionV2::FollowCluster, now).unwrap();
+    assert_eq!(
+        pending.confirm(&[0x10, 3], now).err(),
+        Some(SaslFailure::Protocol)
     );
 }

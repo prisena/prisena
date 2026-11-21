@@ -6,7 +6,20 @@ version 9, the SIMPLE user context and one correlated request. The four
 methods are `getListing`, `getFileInfo`, `getLocatedFileInfo` and
 `getServerDefaults`. A NameNode that requires Kerberos returns a distinct
 authentication-method failure. The optional `kerberos` feature compiles the
-bounded GSSAPI offer parser for the future authentication implementation.
+bounded GSSAPI offer parser and SASL security layer.
+
+The SASL layer checks the signed offer and chooses the strongest offered
+protection in order of privacy, integrity and authentication. It applies the
+configured minimum before returning the signed selection. The NameNode must
+send a valid SASL success message before application records are admitted.
+Authentication has no application security layer. Integrity and privacy
+derive their record overhead from the effective GSS message key. Sends are
+capped at 16 KiB plaintext and the peer's advertised limit. Receives advertise
+and enforce the exact token size for 1 MiB plaintext. The layer verifies each
+incoming sequence and retires on an invalid record. The stock NameNode RPC
+transport follows in [#1149](https://github.com/prisena/prisena/issues/1149).
+[RFC 4752](https://www.rfc-editor.org/rfc/rfc4752.html#section-3) ·
+[ADR-0250](../../docs/decisions/0250-bound-namenode-application-receive-records.md)
 
 The RPC frame has an 8 MiB ceiling. Directory decoding bounds the entry
 count and checks Hadoop's signed-byte name order. Readable file observations

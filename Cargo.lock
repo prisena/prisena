@@ -5544,6 +5544,7 @@ name = "prisena-hdfs-nn"
 version = "0.1.0"
 dependencies = [
  "getrandom 0.3.4",
+ "krb5",
  "prisena-hdfs-contract",
  "prisena-hdfs-file-observation",
  "tokio",

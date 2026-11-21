@@ -42,6 +42,9 @@ interfaces are still experimental.
 - Preserve fixed SDK explanations for held-source I/O, result encoding,
   local runtime setup and funded Rows admission.
 
+- Negotiate authentication, integrity and privacy from signed NameNode SASL
+  offers and enforce the configured minimum and negotiated record bounds.
+
 - Start checked NameNode GSS contexts from Host-owned tickets for all four AES
   enctypes, with bounded initial tokens and terminal AP-REP validation.
 

@@ -1708,7 +1708,9 @@ numeric peer for the rest of that login. A partial reply failure ends the login
 under ADR-0245 D-H7. The provider checks the complete reply before publication.
 The Host ticket owner can start a bounded GSS context for the exact client and
 NameNode service, using the actual AES service-session key. The NameNode's
-SASL negotiation and RPC protection are tracked in
+SASL layer selects the strongest verified offer, applies the configured minimum
+and sizes protected records from the actual GSS message key. The stock RPC
+transport is tracked in
 [#1149](https://github.com/prisena/prisena/issues/1149).
 Native keytab input and Storage Session
 activation follow in [#1150](https://github.com/prisena/prisena/issues/1150) and
