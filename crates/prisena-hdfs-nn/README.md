@@ -19,8 +19,9 @@ capped at 16 KiB plaintext and the peer's advertised limit. Receives advertise
 and enforce the exact token size for 1 MiB plaintext. The layer verifies each
 incoming sequence and retires on an invalid record. The RPC client reassembles
 one correlated application reply within the 8 MiB logical ceiling. Cancellation,
-an expired ticket or a failed exchange retires the socket. The oracle for stock
-NameNode RPC compatibility is [#1149](https://github.com/prisena/prisena/issues/1149).
+an expired ticket or a failed exchange retires the socket. A protected RPC
+derives file metadata and errors from the authenticated inner reply. Stock
+NameNode verification is recorded in [#1149](https://github.com/prisena/prisena/issues/1149).
 [RFC 4752](https://www.rfc-editor.org/rfc/rfc4752.html#section-3) ·
 [ADR-0250](../../docs/decisions/0250-bound-namenode-application-receive-records.md)
 
@@ -68,8 +69,12 @@ level and start with an empty filesystem. Set `PRISENA_TEST_NAMENODE_ADDRESS`
 and `PRISENA_TEST_KDC_ADDRESS` to the loopback addresses,
 `PRISENA_TEST_KDC_KEYTABS` to a private fixture directory containing
 `client.keytab`, and `PRISENA_TEST_NAMENODE_PROTECTION` to the configured
-level. The test exercises three read-only RPCs, the lower protection refusal
-where applicable, and socket closure when a separate handshake is canceled.
+level. The test exercises three read-only RPCs on the same connection, missing
+file and minimum-protection refusals, handshake cancellation and ticket expiry.
+The owned fixture controller can also pause the NameNode during a post-SASL
+RPC and verify cancellation. In that run, `PRISENA_TEST_NAMENODE_CONTROL`
+names the private fixture directory and the controller acknowledges
+`pause-request` with `paused`, then resumes on `resume-request`.
 
 ```sh
 cargo test --locked -p prisena-hdfs-auth stock_name_node_serves_negotiated_sasl_rpcs -- --ignored

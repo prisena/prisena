@@ -506,9 +506,11 @@ fn storage_failure(error: Failure) -> StorageFailure {
         Failure::PermissionDenied => StorageFailure::PermissionDenied,
         Failure::CredentialUnavailable => StorageFailure::CredentialUnavailable,
         Failure::CredentialExpired => StorageFailure::CredentialExpired,
-        Failure::AuthenticationMethod => StorageFailure::Unauthorized {
-            method_mismatch: true,
-        },
+        Failure::AuthenticationMethod | Failure::KerberosAuthenticationMethod => {
+            StorageFailure::Unauthorized {
+                method_mismatch: true,
+            }
+        }
         Failure::AccessToken => StorageFailure::Unauthorized {
             method_mismatch: false,
         },

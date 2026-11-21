@@ -1,4 +1,4 @@
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use krb5::{
     Principal,
@@ -6,6 +6,7 @@ use krb5::{
 };
 use prisena_hdfs_contract::MinimumProtectionV2;
 use tokio::net::TcpStream;
+use tokio::time::Instant;
 
 use super::{SaslFailure, SaslLayer, select_kerberos_offer, select_layer};
 use crate::{
@@ -38,12 +39,6 @@ pub(crate) async fn open(
     let server = components.next().ok_or(Failure::InvalidRequest)?;
     let client = Principal::new(1, client.components(), client.realm());
     let service = Principal::new(2, service.components(), service.realm());
-    let (exchange, initial) = tickets
-        .start_name_node_gss(&client, &service, wall_clock()?)
-        .map_err(|error| match error {
-            ProviderFailure::Clock => Failure::CredentialExpired,
-            _ => Failure::Protocol,
-        })?;
     operation.write_all(stream, PREAMBLE).await?;
     send(operation, stream, NEGOTIATE, None, None).await?;
     let frame = read_frame(operation, stream, MAX_HANDSHAKE_FRAME).await?;
@@ -52,12 +47,18 @@ pub(crate) async fn open(
     if negotiation.need_uint(2)? == SUCCESS {
         // A SIMPLE peer accepts the SASL preamble and returns SUCCESS without a GSS exchange.
         super::layer::validate_success(offer.body()).map_err(sasl_failure)?;
-        return Err(Failure::AuthenticationMethod);
+        return Err(Failure::KerberosAuthenticationMethod);
     }
     let selected =
         select_kerberos_offer(offer.body(), protocol, server).map_err(|error| match error {
-            Failure::UnsupportedConfiguration => Failure::AuthenticationMethod,
+            Failure::UnsupportedConfiguration => Failure::KerberosAuthenticationMethod,
             other => other,
+        })?;
+    let (exchange, initial) = tickets
+        .start_name_node_gss(&client, &service, wall_clock()?)
+        .map_err(|error| match error {
+            ProviderFailure::Clock => Failure::CredentialExpired,
+            _ => Failure::Protocol,
         })?;
     send(operation, stream, INITIATE, Some(&initial), Some(&selected)).await?;
 
@@ -103,6 +104,7 @@ pub(crate) async fn write_rpc(
     for chunk in plaintext.chunks(limits.send_plaintext) {
         operation.checkpoint_request()?;
         let wrapped = layer.wrap(chunk, wall_clock()?).map_err(sasl_failure)?;
+        checkpoint(layer)?;
         send(operation, stream, WRAP, Some(&wrapped), None).await?;
     }
     Ok(())
@@ -118,6 +120,7 @@ pub(crate) async fn read_rpc(
     let Some(limits) = layer.limits().map_err(sasl_failure)? else {
         checkpoint(layer)?;
         let frame = read_frame(operation, stream, proto::MAX_LOGICAL).await?;
+        checkpoint(layer)?;
         return parse_response(frame, 0, client, call);
     };
     let maximum = limits.receive_token + APPLICATION_FRAME_OVERHEAD;
@@ -197,7 +200,21 @@ fn token(message: &[u8], expected_state: u64) -> Result<&[u8]> {
     fields.need_bytes(3)
 }
 
-pub(crate) fn wall_clock() -> Result<CheckedTime> {
+pub(crate) fn ticket_deadline(tickets: &Tickets) -> Result<Instant> {
+    let monotonic_now = Instant::now();
+    let now = wall_clock()?;
+    let seconds = u64::try_from(tickets.expires_at() - now.seconds())
+        .map_err(|_| Failure::CredentialExpired)?;
+    let remaining = Duration::from_secs(seconds)
+        .checked_sub(Duration::from_micros(u64::from(now.microseconds())))
+        .filter(|time| !time.is_zero())
+        .ok_or(Failure::CredentialExpired)?;
+    monotonic_now
+        .checked_add(remaining)
+        .ok_or(Failure::Protocol)
+}
+
+fn wall_clock() -> Result<CheckedTime> {
     let now = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .map_err(|_| Failure::Protocol)?;

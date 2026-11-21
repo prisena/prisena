@@ -219,11 +219,33 @@ impl NameNodeClient {
         decode: impl FnOnce(&[u8], &Operation) -> Result<T>,
     ) -> Result<T> {
         #[cfg(feature = "kerberos")]
-        if let Some(tickets) = &self.tickets
-            && crate::sasl::wall_clock()?.seconds() >= tickets.expires_at()
-        {
-            return Err(Failure::CredentialExpired);
+        if let Some(tickets) = &self.tickets {
+            operation.checkpoint()?;
+            let result = match crate::sasl::ticket_deadline(tickets) {
+                Ok(deadline) => tokio::time::timeout_at(
+                    deadline,
+                    self.exchange_request(operation, method, request, decode),
+                )
+                .await
+                .unwrap_or(Err(Failure::CredentialExpired)),
+                Err(error) => Err(error),
+            };
+            if matches!(&result, Err(Failure::CredentialExpired)) {
+                self.drain();
+            }
+            return result;
         }
+        self.exchange_request(operation, method, request, decode)
+            .await
+    }
+
+    async fn exchange_request<T>(
+        &self,
+        operation: &mut Operation,
+        method: &str,
+        request: Vec<u8>,
+        decode: impl FnOnce(&[u8], &Operation) -> Result<T>,
+    ) -> Result<T> {
         operation.begin_logical_request()?;
         let (user, endpoint) = self.identity()?;
         let addresses = operation.freeze_endpoint(endpoint).await?;
@@ -299,13 +321,17 @@ impl NameNodeClient {
             // The connection stays local until the entire RPC and its result pass.
             // Cancellation or any transport or decode failure drops this socket.
             connection.write_rpc(operation, &outgoing).await?;
-            let response = connection.read_rpc(operation).await?;
-            let result = decode(response.body(), operation)?;
-            operation.checkpoint_request()?;
+            let result = connection
+                .read_rpc(operation)
+                .await
+                .and_then(|response| decode(response.body(), operation));
             #[cfg(feature = "kerberos")]
             if let Some(layer) = &mut connection.sasl {
+                operation.checkpoint_request()?;
                 crate::sasl::checkpoint(layer)?;
             }
+            let result = result?;
+            operation.checkpoint_request()?;
             if self.pool.is_some()
                 && let Some(next_call) = connection.next_call.checked_add(1)
             {
@@ -714,6 +740,10 @@ fn response_header(raw: &[u8], client: &[u8], expected_call: i32, header_only: b
     let call = header.need_uint(1)?;
     let status = header.need_uint(2)?;
     let detail = header.uint(6)?;
+    // Hadoop semantic errors belong to the authenticated inner RPC reply.
+    if expected_call == SASL_CALL_ID && status != 0 {
+        return Err(Failure::Protocol);
+    }
     if status > 2
         || header.bytes(10)?.is_some()
         || header.uint(3)?.is_some_and(|value| value > u32::MAX as u64)

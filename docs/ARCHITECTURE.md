@@ -1713,6 +1713,8 @@ and sizes protected records from the actual GSS message key. The Kerberos
 NameNode client uses the negotiated stream for its correlated RPCs. It bounds
 record reads and application reply reassembly under the same operation, and
 retires the connection on failed authentication, invalid records or expiry.
+Protected metadata and file errors require an authenticated inner reply.
+The plaintext DataNode driver admits observations from the SIMPLE profile.
 [Stock NameNode RPC verification](https://github.com/prisena/prisena/issues/1149)
 Native keytab input and Storage Session
 activation follow in [#1150](https://github.com/prisena/prisena/issues/1150) and

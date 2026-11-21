@@ -66,6 +66,7 @@ pub enum Failure {
     Io,
     Eof,
     AuthenticationMethod,
+    KerberosAuthenticationMethod,
     CredentialUnavailable,
     CredentialExpired,
     PermissionDenied,
@@ -105,8 +106,10 @@ impl std::fmt::Display for Failure {
             Self::Io => formatter.write_str("HDFS transport I/O failed"),
             Self::Eof => formatter.write_str("HDFS connection ended before the complete response"),
             Self::AuthenticationMethod => {
-                formatter.write_str("NameNode refused the configured authentication method")
+                formatter.write_str("NameNode requires Kerberos for this connection")
             }
+            Self::KerberosAuthenticationMethod => formatter
+                .write_str("NameNode does not offer the configured Kerberos authentication"),
             Self::PermissionDenied => formatter.write_str("HDFS permission denied"),
             Self::CredentialUnavailable => formatter.write_str(
                 "HDFS NameNode connection cannot be renewed while the Storage Session drains",
