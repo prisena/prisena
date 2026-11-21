@@ -1349,6 +1349,24 @@ retirement rules apply.
 | Host | 108 → 0 | 17 → 113 | 0 → 0 | 0 → 0 |
 | Repository | 917 → 809 | 86 → 182 | 4 → 4 | 79 → 79 |
 
+The locked all-features Host suite passed 172 tests on the base and 173 at
+`af236b784`. The new startup framing test checks syntax, schema and
+incomplete JSON causes with `InvalidData` and fixed messages. Strict Host
+Clippy and the engine-free Host dependency graph passed.
+
+The full Worker gate passed all 39 selections, 6,036 tests across 72
+executions and warnings-denied Clippy at the same source. The macOS suite
+used a disposable Cargo target and test scratch directory.
+
+At `af236b784`, the confined `all-formats-development` Worker passed 12
+paired probes, and the CSV CLI kept `csvContractViolation (header)`. Its
+SHA-256 was `7086f8f8553b414e0e8f02ccfa977c8f03079fad4b925a1ec1ae7668cef57920`.
+The default product Worker passed three Query and epoch Retry probes and
+two real Host availability and shutdown tests. Its SHA-256 was
+`c8ba1bbb0c5637a665a45c5c9a6d4be084c5f04a9e5b4b544cdb1aa66118760b`.
+The reviewers checked OS startup causes at the mapping sites. The cause
+gate passed with 1,074 exceptions and 809 legacy sites.
+
 ## Verification and risks
 
 - Compare the test inventory across E1 for each selection. Require an explicit
