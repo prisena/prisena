@@ -1,3 +1,9 @@
+> **Proposed partial exception — 2026-11-21.** [ADR-0296](0296-pilot-a-development-worker-memory-ceiling.md)
+> would allow an M4 Preview profile to omit prior payment for enumerated
+> operation-local decoder or staging scratch. Original retained owners,
+> join, account zero and terminal retirement stay within this record. The
+> full accepted contract applies through M3.
+
 # ADR-0204: Retire local LiveRead accounts before terminal capacity
 
 - **Date:** 2026-10-23

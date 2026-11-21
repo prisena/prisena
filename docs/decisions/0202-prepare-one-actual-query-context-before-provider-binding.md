@@ -1,3 +1,9 @@
+> **Proposed partial exception — 2026-11-21.** [ADR-0296](0296-pilot-a-development-worker-memory-ceiling.md)
+> would allow an M4 profile to omit prior P for enumerated construction
+> temporaries dropped before provider ownership passes to Query. The actual
+> context, published source control payment, stop and join stay within this
+> record. The full accepted contract applies through M3.
+
 # ADR-0202: Prepare one actual Query context before provider binding
 
 - **Date:** 2026-10-23

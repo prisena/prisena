@@ -1,3 +1,9 @@
+> **Proposed partial exception — 2026-11-21.** [ADR-0296](0296-pilot-a-development-worker-memory-ceiling.md)
+> would allow an M4 profile to omit original P/W quotes and leases for
+> enumerated operation-local adapter scratch. Original pools, shared controls
+> and paid source/value/error aliases stay within this record. The full
+> accepted contract applies through M3.
+
 > **Partial exception on 2026-10-28:** [ADR-0218](0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md)
 > permits only the qualified local `duckdb-development` native C++ decoder/source-
 > payload boundary to remain outside original P/W. Every managed Rust/Arrow/

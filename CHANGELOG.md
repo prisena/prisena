@@ -12,6 +12,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Measure allocator overhead and watchdog overshoot for the development
+  Worker Memory Ceiling. Record the proposed Delta CDF pilot limits and
+  acceptance criteria in [ADR-0296](docs/decisions/0296-pilot-a-development-worker-memory-ceiling.md).
+
 - Show actionable English failure copy for the default product. Failure
   details retain the original Code, Subject and Origin.
 
