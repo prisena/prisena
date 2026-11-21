@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Link the Worker adapter, native lifecycle and diagnostics contracts from
+  the plugin guide. Move source-bound checkpoints to their owning guides.
+
 - Route format implementation records to their owning guides and move Storage
   Browser architecture to its dedicated guide.
 

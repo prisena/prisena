@@ -481,11 +481,11 @@ does not create a new native acceptance.
 - `docs/BUILD.md` owns build/dev commands, selection, and the build identity.
 - Read [Plugin authoring](docs/PLUGIN_AUTHORING.md) when adding, testing or
   diagnosing a Format Plugin.
-- `docs/PLUGINS.md` owns the declaration schema, the
-  adapter contract, the Inspection Document, generated outputs, the frontend
-  contribution and the native lifecycle (admission, the Hello, Jobs, results
-  and retirement, Sessions, recognition). It replaced the five
-  `FORMAT_PLUGIN_*` guides on 2026-09-28.
+- `docs/PLUGINS.md` owns declarations, generated outputs, Inspection Documents,
+  frontend contributions and recognition. Its headings route to the matching
+  [Worker adapter and resources](docs/PLUGIN_WORKER.md),
+  [native lifecycle](docs/PLUGIN_NATIVE_LIFECYCLE.md) and
+  [diagnostics](docs/PLUGIN_DIAGNOSTICS.md) contracts.
 - `docs/APP_ICON_SPEC.md` is a specification, not current behavior.
   `docs/SEMANTIC_MARK_SYSTEM.md` owns every other mark: the source graph,
   namespaces, colour derivation, bindings and generated outputs. A change to a

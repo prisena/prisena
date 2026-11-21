@@ -51,3 +51,26 @@ payments remain separate; the profile is not a whole-process/RSS bound.
 Paired Preview/Query and lifecycle acceptance at `4719ae70` closes the listed
 finite P4/P5/P6 scope. The engine-free wire crate owns Open, retained projection
 and the closed empty Preview request; window fields remain shared.
+
+## Development failure evidence
+
+Paimon describes classified local Open, retained Raw, held footer, Preview
+and Query refusals. Preview carries the existing static availability reason.
+[Paimon failure evidence](../../../docs/DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#a3c-paimon-failure-evidence)
+
+## Local LiveRead qualification
+
+The finite Paimon Preview profile is Some (512 MiB/K1,
+thread1/partition1/batch256) and has [source/artifact-bound local development
+acceptance at4719](../../../docs/research/paimon-finite-local-read-only-native-acceptance-20261027.md).
+Its named requested-Layout, payment families and actual backend identities are
+qualified for that finite plugin scope, not allocator internals or RSS. This
+per-plugin operational adoption is owned by ADR-0214 and the plan under the
+accepted ADR-0204 capacity mechanism. ADR-0206's historical Proposed status/body
+remain unchanged; that earlier None checkpoint is not the current Paimon status.
+
+## Shared source-binding verification
+
+The selected Paimon cohort has [source-bound shared component results](../../../docs/research/paimon-production-pk-query-verification-20261027.md#earlier-source-bound-results-and-preserved-failures)
+at `30bb6e41` / `46c138f4`. These do not activate an adapter, Some profile, Rows or factory or
+qualify native adoption.
