@@ -1262,7 +1262,7 @@ impl SettledQuery {
     ) -> Result<Self, AdapterFailure> {
         let defect = || AdapterFailure::new("queryExecutionFailed", "datafusion");
         let output = output.map_err(|_| {
-            defect().with_static_developer_detail(
+            AdapterFailure::new("queryExecutionFailed", "datafusion").with_static_developer_detail(
                 "The Query Results retainer was unavailable during settlement",
             )
         })?;

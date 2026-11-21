@@ -61,8 +61,8 @@ pub(crate) fn execute(
     )
     .map_err(|mut failure| {
         // Keep the actual runtime constructor's origin and bounded detail.
-        failure.code = "runtimeUnavailable".into();
-        failure.subject = "local-live-read".into();
+        "runtimeUnavailable".clone_into(&mut failure.code);
+        "local-live-read".clone_into(&mut failure.subject);
         failure
     })?;
     run_with_actual_runtime(adapter, prepared, job, context, account, runtime)
