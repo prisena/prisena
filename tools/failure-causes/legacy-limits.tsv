@@ -1,0 +1,13 @@
+# Region	Legacy ceiling
+# A region without a row has a ceiling of zero.
+crates/prisena-default-worker	28
+crates/prisena-format-plugin-host	108
+crates/prisena-format-worker-runtime	116
+crates/prisena-plugin-sdk	56
+plugins/formats/avro/native	4
+plugins/formats/delta/native	162
+plugins/formats/duckdb/native	39
+plugins/formats/hudi/native	205
+plugins/formats/iceberg/native	198
+plugins/formats/paimon/native	128
+plugins/formats/parquet/native	17

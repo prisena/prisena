@@ -4270,9 +4270,15 @@ stale entry. If a move keeps the same behavior, map the old row to the new
 one in review. Prefer carrying the cause. When intentional, document a
 public classification (`classification`), a cancellation
 (`cancellation`), or a funded path's fixed refusal (`funded-static`).
-`legacy` records the existing producer audit queue. Adding or removing an
-unrelated entry cannot satisfy another site. To inspect source locations
-and the two expressions, use
+`legacy` records the existing producer audit queue. Each region's ceiling
+must match its remaining `legacy` count. Lower the ceiling in the same
+change that removes a site. An unlisted region has a ceiling of zero. The
+check reads the reviewed ledger at the local `origin/main` ref and rejects
+any increase. Fetch `origin/main` before reviewing a topic branch.
+[Regional ceilings](../tools/failure-causes/legacy-limits.tsv)
+
+Adding or removing an unrelated entry cannot satisfy another site. To
+inspect source locations and the two expressions, use
 `cargo run --locked -p prisena-failure-causes -- inspect`.
 
 ### Run a plugin from the terminal

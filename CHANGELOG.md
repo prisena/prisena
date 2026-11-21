@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Check the remaining `legacy` cause counts against regional ceilings and
+  preserve the eligible local cause if CSV Preview reader construction fails.
+
 - Show bounded Development Notes and unclassified panic messages in the
   Worker Log for verified local development callbacks. Keep the original
   Job outcome, panic payload ownership and Window-scoped export.

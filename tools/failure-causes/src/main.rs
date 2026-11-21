@@ -1,11 +1,13 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use syn::{Expr, Item, Lit, Meta};
 
+mod legacy_limits;
 mod scan;
+use legacy_limits::LegacyCounts;
 use scan::{Finding, Source, production};
 
 const BASELINE: &str = "tools/failure-causes/baseline.tsv";
@@ -44,10 +46,9 @@ fn run() -> Result<(), String> {
                 };
                 eprintln!("{}:{}: {} {problem}", site.path, site.line, site.symbol,);
             }
-            check(
-                &findings.discarded_causes,
-                &read(&root, Path::new(BASELINE))?,
-            )?;
+            let baseline = read(&root, Path::new(BASELINE))?;
+            let legacy_counts = check(&findings.discarded_causes, &baseline)?;
+            legacy_limits::check(&root, &legacy_counts)?;
             if findings.missing_track_caller.is_empty() {
                 Ok(())
             } else {
@@ -61,8 +62,14 @@ fn run() -> Result<(), String> {
     }
 }
 
-fn check(findings: &[Finding], baseline: &str) -> Result<(), String> {
-    let mut reviewed = BTreeMap::new();
+struct ExceptionLedger<'a> {
+    sites: BTreeSet<String>,
+    legacy_counts: LegacyCounts<'a>,
+}
+
+fn parse_baseline(baseline: &str) -> Result<ExceptionLedger<'_>, String> {
+    let mut sites = BTreeSet::new();
+    let mut legacy_counts = LegacyCounts::new();
     for (index, line) in baseline.lines().enumerate() {
         if line.is_empty() || line.starts_with('#') {
             continue;
@@ -79,17 +86,29 @@ fn check(findings: &[Finding], baseline: &str) -> Result<(), String> {
         {
             return Err(format!("{BASELINE}:{} invalid exception", index + 1));
         }
-        if reviewed
-            .insert(format!("{path}\t{symbol}\t{site}"), *class)
-            .is_some()
-        {
+        if !sites.insert(format!("{path}\t{symbol}\t{site}")) {
             return Err(format!("{BASELINE}:{} duplicate exception", index + 1));
         }
+        if *class == "legacy" {
+            let region = legacy_limits::region_of(path)
+                .ok_or_else(|| format!("{BASELINE}:{} unknown legacy source region", index + 1))?;
+            *legacy_counts.entry(region).or_default() += 1;
+        }
     }
+    Ok(ExceptionLedger {
+        sites,
+        legacy_counts,
+    })
+}
 
+fn check<'a>(findings: &[Finding], baseline: &'a str) -> Result<LegacyCounts<'a>, String> {
+    let ExceptionLedger {
+        mut sites,
+        legacy_counts,
+    } = parse_baseline(baseline)?;
     let mut unreviewed = 0;
     for finding in findings {
-        if reviewed.remove(&finding.key).is_none() {
+        if !sites.remove(&finding.key) {
             eprintln!(
                 "new discarded cause at {}:{} in {}\n  {} → {}\n  {}",
                 finding.path(),
@@ -102,20 +121,20 @@ fn check(findings: &[Finding], baseline: &str) -> Result<(), String> {
             unreviewed += 1;
         }
     }
-    for key in reviewed.keys() {
+    for key in &sites {
         eprintln!("stale exception: {key}");
     }
-    if unreviewed != 0 || !reviewed.is_empty() {
+    if unreviewed != 0 || !sites.is_empty() {
         return Err(format!(
             "{unreviewed} unreviewed and {} stale sites. Preserve the cause or review the exact site in {BASELINE}.",
-            reviewed.len()
+            sites.len()
         ));
     }
     println!(
         "failure-causes: {} discarded-cause sites match reviewed exceptions",
         findings.len()
     );
-    Ok(())
+    Ok(legacy_counts)
 }
 
 fn sources(root: &Path) -> Result<Vec<Source>, String> {
