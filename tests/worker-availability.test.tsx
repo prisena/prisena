@@ -133,6 +133,7 @@ describe("Worker Availability summary", () => {
     let markup = renderPanel(retryable.store, retryable.state);
     expect(buttonsNamed(markup, "Retry Worker")).toHaveLength(1);
     expect(markup).not.toContain('aria-disabled="true"');
+    expect(markup).toContain("Prisena could not communicate with the Format Worker.");
     expect(markup).toContain("workerProtocolFailure · parquet");
     expect(openingTag(markup, "aria-label", "parquet")).toContain('data-entry-reference="worker-entry-test"');
     expect(markup).toContain("Directory revision 1");
@@ -179,6 +180,7 @@ describe("Worker Availability summary", () => {
     markup = renderPanel(root.store, root.state);
     const rootNotice = textOf(elementWith(markup, "role", "status"));
     expect(rootNotice).toContain("Installation unavailable");
+    expect(rootNotice).toContain("Prisena could not find its Format Worker.");
     expect(rootNotice).toContain("missingWorkerArtifact · prisena-default-worker");
     expect(markup).toContain("compiles no format Worker");
 

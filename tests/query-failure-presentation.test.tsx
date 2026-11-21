@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QueryEditor } from "../src/components/query/QueryViews";
 import { I18nProvider } from "../src/i18n";
 import { FormatJobFailure } from "../src/api/formatOperation";
+import { operationFailureFromError } from "../src/api/operationFailure";
 import { inspectorApi } from "../src/api";
 import { executeSessionQuery } from "../src/workbench/queryExecution";
 import { createInspectorWorkspaceState } from "../src/workbench/workspaceReducer";
@@ -159,4 +160,29 @@ test("the next submission clears a refusal and keeps the earlier Run", () => {
   expect(state.sessions.source.error).toBeNull();
   expect(state.tabs[older.id]).toBe(older);
   expect(state.sessions.source.runs.at(-1)?.displayOrdinal).toBe(2);
+});
+
+test("Worker loss keeps native code, subject and Origin in Failure details", () => {
+  const origin = "crates/prisena-core/src/host.rs:120:9";
+  const job = new FormatJobFailure("job", "failed", "workerEpochFailed", "worker-epoch", undefined, false, false, { origin });
+  const host = JSON.stringify({
+    code: "workerEpochFailed",
+    subject: "worker-epoch",
+    operationFailure: { code: "workerEpochFailed", subject: "worker-epoch", origin, detailOmitted: false },
+  });
+
+  for (const error of [job, host]) {
+    const converted = operationFailureFromError(error);
+    expect(converted).toMatchObject({
+      code: "workerLost",
+      originalCode: "workerEpochFailed",
+      subject: "worker-epoch",
+      origin,
+    });
+    const markup = render(converted);
+    expect(markup).toContain("<code>workerEpochFailed</code>");
+    expect(markup).toContain("<code>worker-epoch</code>");
+    expect(markup).toContain("<code>" + origin + "</code>");
+    expect(markup).not.toContain("<code>workerLost</code>");
+  }
 });

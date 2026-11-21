@@ -16,10 +16,26 @@ import {
   type WorkerAvailabilityStatus,
 } from "../../formats/frontend";
 import { useI18n, type MessageKey } from "../../i18n";
+import { failureMessageKey } from "../../i18n/failureCopy";
+import type { StartupAdmissionDiagnostic } from "../../generated/wire/types";
 import { Popover } from "../overlays/Popover";
 import { Tag, type TagTone } from "../primitives/Tag";
 import { useWorkerAvailabilityPanel, type WorkerLogTarget } from "./workerAvailabilityPanel";
 import { WorkerLogPane } from "./WorkerLogPane";
+
+function WorkerDiagnostic({ diagnostic, pluginId }: {
+  diagnostic: StartupAdmissionDiagnostic;
+  pluginId?: string;
+}) {
+  const { t } = useI18n();
+  const key = failureMessageKey(diagnostic.code, pluginId);
+  return (
+    <p className="worker-availability__entry-explanation">
+      {key !== undefined && <>{t(key)}<br /></>}
+      <code>{t("workerAvailability.diagnostic", { code: diagnostic.code, subject: diagnostic.subject })}</code>
+    </p>
+  );
+}
 
 export type WorkerAvailabilityTone = "ready" | "busy" | "failed" | "fault" | "muted";
 
@@ -289,15 +305,9 @@ export function WorkerAvailabilityPanel({
           <div className="worker-availability__notice" role="status" data-root-notice={realm.phase === "faulted" ? "syncFault" : root?.status}>
             <h3>{rootNotice.title}</h3>
             <p>{rootNotice.body}</p>
-            {root !== null && root.diagnostics.length > 0 && (
-              <p>
-                {root.diagnostics.slice(0, 3).map((diagnostic) => (
-                  <code key={`${diagnostic.code}:${diagnostic.subject}`}>
-                    {t("workerAvailability.diagnostic", { code: diagnostic.code, subject: diagnostic.subject })}
-                  </code>
-                ))}
-              </p>
-            )}
+            {root?.diagnostics.slice(0, 3).map((diagnostic) => (
+              <WorkerDiagnostic key={diagnostic.code + ":" + diagnostic.subject} diagnostic={diagnostic} />
+            ))}
             {rootNotice.refresh && (
               <div className="worker-availability__entry-actions">
                 <button
@@ -402,12 +412,10 @@ function WorkerAvailabilityRow({
         <span>{formatCount === 1 ? t("workerAvailability.formatsOne") : t("workerAvailability.formatsMany", { count: count(formatCount) })}</span>
         <span>{t("workerAvailability.functionsMany", { count: count(functionCount) })}</span>
         <span>{entry.epochReference === undefined ? t("workerAvailability.noEpoch") : t("workerAvailability.epoch", { epoch: entry.epochReference })}</span>
-        {entry.diagnostics.slice(0, 3).map((diagnostic) => (
-          <code key={`${diagnostic.code}:${diagnostic.subject}`}>
-            {t("workerAvailability.diagnostic", { code: diagnostic.code, subject: diagnostic.subject })}
-          </code>
-        ))}
       </p>
+      {entry.diagnostics.slice(0, 3).map((diagnostic) => (
+        <WorkerDiagnostic key={diagnostic.code + ":" + diagnostic.subject} diagnostic={diagnostic} pluginId={entry.pluginId} />
+      ))}
       {explanation !== null && (
         <p className="worker-availability__entry-explanation">{explanation}</p>
       )}

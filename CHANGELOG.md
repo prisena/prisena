@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Show actionable English failure copy for the default product. Failure
+  details retain the original Code, Subject and Origin.
+
 - Generate a checked failure-code inventory from Rust producers and derive
   the default product subset from its build selection.
 
