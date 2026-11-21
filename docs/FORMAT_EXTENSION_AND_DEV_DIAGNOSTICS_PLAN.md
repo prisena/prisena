@@ -1132,10 +1132,20 @@ and omitted developer text.
 The mocked export verified the selected attempt and Epoch and displayed
 the saved confirmation.
 
-The development Workbench started with a disposable application identifier
-and the paired Worker. The default product Workbench and its paired Worker
-also built with a separate identifier. The on-screen checks and export are
-pending access to the locked Mac.
+The native Open check at `5831a8131` used the paired development Workbench
+and Worker in a disposable ad-hoc-signed app. Opening the four-byte `PAR1`
+fixture displayed `parquetCaptureFailed (open)`, a Job, the original mapper
+at `plugins/formats/parquet/native/src/lib.rs:485:52`, and Developer Detail.
+After moving the failed Tab to an Editor Window, Failure Details and the
+Worker Log showed the same Job and origin. The JSON saved through the
+native dialog had schema `prisena-worker-log-v1` and the on-screen Epoch,
+Job, failure code, origin and Developer Detail. Its SHA-256 was
+`871a47a9043bce55b4a9d71f62cd0fa2d01f42ee62ee665cd1fbeaf7e64fc69c`.
+
+The default product Workbench and its Worker are packaged under a separate
+application identifier. The Mac locked after the Open check and before the
+clipboard contents, Query diagnostics, Note and panic, and product
+Workbench cases could be checked.
 
 ## O4 CLI step timing
 
