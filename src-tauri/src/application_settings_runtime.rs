@@ -10,8 +10,6 @@ use prisena_core::application_settings::{
 use prisena_core::host_api::{EngineOptionView, LocalPluginDefaultView, PreferenceMutationRequest};
 use prisena_format_plugin_host::FrozenHostJobPolicy;
 use prisena_format_plugin_host::contract::WorkerOpenReadPolicyV1;
-#[cfg(prisena_remote_sources)]
-use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::{App, AppHandle, Emitter, Manager, Runtime, State, WebviewWindow};
@@ -82,18 +80,15 @@ impl LocalExecutionSettings {
 }
 
 #[cfg(prisena_remote_sources)]
-fn vault_settings_directory<'a>(
-    directory: Option<&'a Path>,
-    startup: Option<&SettingsStartup>,
-) -> Option<&'a Path> {
-    match startup {
+pub(crate) fn vault_settings_owned(startup: Option<&SettingsStartup>) -> bool {
+    matches!(
+        startup,
         Some(
             SettingsStartup::Ready(_)
-            | SettingsStartup::FirstRun(_)
-            | SettingsStartup::RecoveryRequired(_),
-        ) => directory,
-        _ => None,
-    }
+                | SettingsStartup::FirstRun(_)
+                | SettingsStartup::RecoveryRequired(_),
+        )
+    )
 }
 
 #[cfg(all(test, prisena_remote_sources))]
@@ -102,19 +97,16 @@ fn vault_admission_uses_the_existing_settings_owner() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path();
     let first = NativeSettings::open(path).unwrap();
-    assert_eq!(
-        vault_settings_directory(Some(path), Some(&first)),
-        Some(path)
-    );
+    assert!(vault_settings_owned(Some(&first)));
     let second = NativeSettings::open(path).unwrap();
     assert!(matches!(second, SettingsStartup::SecondProcessLock));
-    assert_eq!(vault_settings_directory(Some(path), Some(&second)), None);
+    assert!(!vault_settings_owned(Some(&second)));
     drop(first);
 
     std::fs::write(path.join("application-settings.json"), b"invalid").unwrap();
     let damaged = NativeSettings::open(path).unwrap();
     assert!(matches!(damaged, SettingsStartup::Damaged(_)));
-    assert_eq!(vault_settings_directory(Some(path), Some(&damaged)), None);
+    assert!(!vault_settings_owned(Some(&damaged)));
 }
 
 pub(crate) fn install_application_settings<R: Runtime>(app: &mut App<R>) -> Result<(), String> {
@@ -122,15 +114,6 @@ pub(crate) fn install_application_settings<R: Runtime>(app: &mut App<R>) -> Resu
     let mut startup = directory
         .as_ref()
         .and_then(|path| NativeSettings::open(path).ok());
-    #[cfg(prisena_remote_sources)]
-    {
-        let vault = crate::credential_vault::CredentialVaultState::new(
-            vault_settings_directory(directory.as_deref(), startup.as_ref()),
-            app.state::<crate::SelectedHostState>().inner().clone(),
-        );
-        tauri::async_runtime::block_on(vault.initialize_storage_lock())?;
-        app.manage(vault);
-    }
     #[cfg(target_os = "macos")]
     {
         let high_refresh_rate = ready_settings(&mut startup).is_ok_and(|settings| {
@@ -149,6 +132,16 @@ pub(crate) fn install_application_settings<R: Runtime>(app: &mut App<R>) -> Resu
         #[cfg(prisena_remote_sources)]
         hdfs_checks: connections::hdfs::Checks::default(),
     };
+    #[cfg(prisena_remote_sources)]
+    {
+        let vault = crate::credential_vault::CredentialVaultState::new(
+            state.directory.as_deref(),
+            Arc::clone(&state.startup),
+            app.state::<crate::SelectedHostState>().inner().clone(),
+        );
+        tauri::async_runtime::block_on(vault.initialize_storage_lock())?;
+        app.manage(vault);
+    }
     app.manage(state.clone());
     let handle = app.handle().clone();
     tauri::async_runtime::spawn(async move {

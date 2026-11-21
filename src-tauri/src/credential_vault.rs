@@ -1,5 +1,7 @@
 //! Process-wide Vault management. Passwords stay in native AppKit sheets.
 
+use crate::application_settings_runtime::vault_settings_owned;
+use prisena_core::application_settings::SettingsStartup;
 use prisena_core::host_api::{
     CredentialVaultAction, CredentialVaultMode, CredentialVaultOutcome, CredentialVaultProjection,
     CredentialVaultStateKind,
@@ -11,7 +13,8 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use tauri::{Emitter, Manager, Runtime, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, Runtime, State, WebviewWindow};
+use tokio::sync::{Mutex as AsyncMutex, MutexGuard as AsyncMutexGuard};
 use zeroize::Zeroizing;
 
 const CHANGED: &str = "prisena://credential-vault/changed";
@@ -49,22 +52,35 @@ impl VaultAccess {
             .set_storage_vault_locked(locked)
             .map_err(|_| "vaultUnavailable".to_owned())
     }
+
+    fn retire_unowned(&mut self) -> Result<(), String> {
+        let fenced = self.set_storage_lock(true);
+        self.owner = None;
+        fenced
+    }
 }
 
+#[derive(Clone)]
 pub(crate) struct CredentialVaultState {
     access: Arc<Mutex<VaultAccess>>,
-    presentation: tokio::sync::Mutex<()>,
+    settings: Arc<AsyncMutex<Option<SettingsStartup>>>,
+    presentation: Arc<AsyncMutex<()>>,
 }
 
 impl CredentialVaultState {
-    pub(crate) fn new(settings_directory: Option<&Path>, host: crate::SelectedHostState) -> Self {
+    pub(crate) fn new(
+        settings_directory: Option<&Path>,
+        settings: Arc<AsyncMutex<Option<SettingsStartup>>>,
+        host: crate::SelectedHostState,
+    ) -> Self {
         Self {
             access: Arc::new(Mutex::new(VaultAccess {
                 directory: settings_directory.map(|path| path.join("credential-vault")),
                 owner: None,
                 host,
             })),
-            presentation: tokio::sync::Mutex::new(()),
+            settings,
+            presentation: Arc::new(AsyncMutex::new(())),
         }
     }
 
@@ -79,16 +95,42 @@ impl CredentialVaultState {
             access.set_storage_lock(locked)
         })
         .await
+        .map(|_| ())
+    }
+
+    /// Retire the cached Vault when Settings recovery loses file ownership.
+    /// The caller holds the same Settings guard as all Vault work.
+    pub(crate) fn reconcile_settings_owner<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        startup: &AsyncMutexGuard<'_, Option<SettingsStartup>>,
+    ) -> Result<(), String> {
+        if vault_settings_owned(startup.as_ref()) {
+            return Ok(());
+        }
+        let mut access = self
+            .access
+            .lock()
+            .map_err(|_| "vaultUnavailable".to_owned())?;
+        access.retire_unowned()?;
+        let _ = app.emit(CHANGED, UNAVAILABLE);
+        Ok(())
     }
 
     async fn with_access<T: Send + 'static>(
         &self,
         work: impl FnOnce(&mut VaultAccess) -> Result<T, String> + Send + 'static,
-    ) -> Result<T, String> {
+    ) -> Result<Option<T>, String> {
         let access = Arc::clone(&self.access);
+        let settings = Arc::clone(&self.settings);
         tauri::async_runtime::spawn_blocking(move || {
+            let startup = settings.blocking_lock();
             let mut access = access.lock().map_err(|_| "vaultUnavailable".to_owned())?;
-            work(&mut access)
+            if !vault_settings_owned(startup.as_ref()) {
+                access.retire_unowned()?;
+                return Ok(None);
+            }
+            work(&mut access).map(Some)
         })
         .await
         .map_err(|_| "vaultUnavailable".to_owned())?
@@ -101,6 +143,8 @@ impl CredentialVaultState {
             Ok(projection)
         })
         .await
+        .ok()
+        .flatten()
         .unwrap_or(UNAVAILABLE)
     }
 
@@ -119,7 +163,8 @@ impl CredentialVaultState {
             notify(projection);
             result
         })
-        .await
+        .await?
+        .ok_or_else(|| "vaultUnavailable".to_owned())
     }
 
     async fn update_owner<R: Runtime>(
@@ -416,6 +461,14 @@ pub(crate) async fn manage_credential_vault<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use prisena_core::application_settings::NativeSettings;
+
+    fn fixture_state(directory: &Path) -> CredentialVaultState {
+        let settings = Arc::new(AsyncMutex::new(Some(
+            NativeSettings::open(directory).unwrap(),
+        )));
+        CredentialVaultState::new(Some(directory), settings, Default::default())
+    }
 
     async fn own<T: Send + 'static>(
         state: &CredentialVaultState,
@@ -423,17 +476,15 @@ mod tests {
     ) -> Result<T, String> {
         state
             .with_access(|access| work(access.open()?).map_err(safe_error))
-            .await
+            .await?
+            .ok_or_else(|| "vaultUnavailable".to_owned())
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn completed_unlock_notifies_even_when_its_waiter_is_canceled() {
         use std::sync::atomic::{AtomicUsize, Ordering};
         let directory = tempfile::tempdir().unwrap();
-        let state = Arc::new(CredentialVaultState::new(
-            Some(directory.path()),
-            Default::default(),
-        ));
+        let state = fixture_state(directory.path());
         own(&state, |owner| {
             owner.initialize(Some(Zeroizing::new(
                 b"synthetic unlock notification password".to_vec(),
@@ -511,7 +562,7 @@ mod tests {
     async fn opens_lazily_and_refreshes_after_a_second_process_releases_the_owner() {
         let settings = tempfile::tempdir().unwrap();
         let directory = settings.path().join("credential-vault");
-        let state = CredentialVaultState::new(Some(settings.path()), Default::default());
+        let state = fixture_state(settings.path());
         state.initialize_storage_lock().await.unwrap();
         assert!(!directory.exists());
 
@@ -525,5 +576,35 @@ mod tests {
         let recovered = state.projection().await;
         assert_eq!(recovered.state, CredentialVaultStateKind::Uninitialized);
         assert_eq!(recovered.mode, None);
+    }
+
+    #[tokio::test]
+    async fn a_cached_vault_cannot_outlive_lost_settings_ownership() {
+        let directory = tempfile::tempdir().unwrap();
+        let state = fixture_state(directory.path());
+        own(&state, |owner| owner.initialize(None)).await.unwrap();
+        assert_eq!(
+            state.projection().await.state,
+            CredentialVaultStateKind::Unlocked
+        );
+
+        let mut startup = state.settings.lock().await;
+        drop(startup.take());
+        let other_settings = NativeSettings::open(directory.path()).unwrap();
+        let secondary = NativeSettings::open(directory.path()).unwrap();
+        assert!(matches!(secondary, SettingsStartup::SecondProcessLock));
+        *startup = Some(secondary);
+        drop(startup);
+
+        assert_eq!(
+            state
+                .with_owner_notified(|_| panic!("lost the Settings owner"), |_| {})
+                .await,
+            Err("vaultUnavailable".to_owned())
+        );
+        assert_eq!(state.projection().await, UNAVAILABLE);
+        let vault = VaultOwner::open(&directory.path().join("credential-vault")).unwrap();
+        assert_eq!(vault.status().state, VaultState::Unlocked);
+        drop(other_settings);
     }
 }

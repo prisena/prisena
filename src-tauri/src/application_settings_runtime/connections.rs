@@ -11,7 +11,7 @@ use prisena_core::connection_registry::{
     self, ConnectionMutationError, ConnectionMutationRequest, ConnectionMutationResponse,
     ConnectionRegistryChanged, ConnectionRegistryRuntime, ConnectionRegistrySnapshot,
 };
-use tauri::{AppHandle, Emitter, Runtime, State};
+use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
 const CONNECTION_REGISTRY_CHANGED_EVENT: &str = "prisena://connection-registry/changed";
 
@@ -91,6 +91,11 @@ pub(crate) async fn recover_connection_registry<R: Runtime>(
 ) -> Result<(), String> {
     let startup = state.startup.clone();
     let directory = state.directory.clone().ok_or_else(settings_unavailable)?;
+    let vault = app
+        .state::<crate::credential_vault::CredentialVaultState>()
+        .inner()
+        .clone();
+    let recover_app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let mut startup = startup.blocking_lock();
         let Some(SettingsStartup::RecoveryRequired(settings)) = startup.as_ref() else {
@@ -109,6 +114,7 @@ pub(crate) async fn recover_connection_registry<R: Runtime>(
             }
             Err(error) => {
                 *startup = NativeSettings::open(directory).ok();
+                vault.reconcile_settings_owner(&recover_app, &startup)?;
                 Err(match error {
                     SettingsRecoveryError::PrimaryChanged => "settingsRecoveryPrimaryChanged",
                     SettingsRecoveryError::CommitIndeterminate(_) => {

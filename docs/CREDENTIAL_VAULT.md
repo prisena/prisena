@@ -6,6 +6,8 @@ application settings directory, after acquiring the Settings owner. It checks
 an existing Vault at startup before enabling Storage Sessions. A fresh profile
 opens the private Vault directory on its first protection status read or
 management request and retains the file ownership lock for its lifetime.
+Vault work holds the Settings owner through each storage operation. Losing
+that owner during settings recovery closes the Vault and its Storage Sessions.
 Native AppKit sheets receive passwords and confirmations for the requesting
 Workbench Window. The WebView sends an action and receives protection state,
 mode and cleanup status. Successful and failed storage mutations publish the
