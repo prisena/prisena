@@ -1,6 +1,6 @@
 //! Bounded live Preview and Block detail/byte reads over a Session descriptor.
 
-use datafusion::arrow::datatypes::Schema;
+use datafusion::arrow::error::ArrowError;
 use prisena_avro::AvroReadBudget;
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext,
@@ -8,12 +8,12 @@ use prisena_format_worker_runtime::{
 use prisena_model::document::{BYTE_WINDOW_BYTES, MAX_ROWS_COLUMNS, byte_window_length};
 use prisena_plugin_sdk::document_support::{
     RowsWindow, bounded_utf8, decode_bytes_request, decode_rows_request, encode_bytes_window,
-    encode_document_page, encode_rows_frame_from_iter,
+    encode_document_page, encode_rows_frame_from_iter, rows_schema_prefix,
 };
+use prisena_plugin_sdk::operation_scope::LiveReadScope;
 use serde::Deserialize;
-use std::sync::Arc;
 
-use super::{AvroAdapter, AvroSession, document, format_failure, read_checkpoint, result};
+use super::{AvroAdapter, AvroSession, document, format_failure, read_checkpoint};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -94,7 +94,7 @@ pub(super) fn block_bytes(
 ) -> Result<AdapterResult, AdapterFailure> {
     let marker: serde_json::Value = super::decode(&job.private_request, "avro-block-bytes")?;
     let session = adapter.session_for_job(&job)?;
-    context.authorize_read_attempt()?;
+    let read = LiveReadScope::start(&context)?;
     let private_result = if marker.get("detail").is_some() {
         let request: BlockDetailRequest = super::decode(&job.private_request, "avro-block-detail")?;
         if !request.detail {
@@ -161,10 +161,8 @@ pub(super) fn block_bytes(
             }
         }
     };
-    context.admit_read_completion()?;
-    session.source.ensure_unchanged()?;
-    context.check_cancelled()?;
-    Ok(result(private_result))
+    read.complete(|| session.source.ensure_unchanged())?;
+    Ok(AdapterResult::payload(private_result))
 }
 
 pub(super) fn preview(
@@ -175,14 +173,8 @@ pub(super) fn preview(
     let (_, window) = decode_rows_request::<EmptyRequest>(&job.private_request, "avro-preview")?;
     let session = adapter.session_for_job(&job)?;
     let source_schema = session.schema()?;
-    context.authorize_read_attempt()?;
-    let indices = (0..source_schema.fields().len().min(MAX_ROWS_COLUMNS)).collect::<Vec<_>>();
-    let schema = Arc::new(Schema::new(
-        indices
-            .iter()
-            .map(|&i| source_schema.field(i).clone())
-            .collect::<Vec<_>>(),
-    ));
+    let read = LiveReadScope::start(&context)?;
+    let (schema, indices) = rows_schema_prefix(&source_schema);
     let offset = window.offset.min(session.inspection.total_rows);
     let keep = window
         .limit
@@ -208,53 +200,24 @@ pub(super) fn preview(
         move || read_checkpoint(&control),
     )
     .map_err(|message| {
-        session
-            .source
-            .ensure_unchanged()
-            .err()
-            .or_else(|| context.authorize_read_attempt().err())
+        read.source_failure(&session.source)
             .unwrap_or_else(|| format_failure(&message, "preview"))
     })?;
-    let mut reader = reader;
-    let mut skip = offset;
-    let mut remaining = keep;
-    let read_context = context.clone();
-    let read_source = session.source.clone();
-    let batches = std::iter::from_fn(move || {
-        if remaining == 0 {
-            return None;
-        }
-        loop {
-            if let Err(failure) = read_context.authorize_read_attempt() {
-                remaining = 0;
-                return Some(Err(failure));
-            }
-            let batch = match reader.next()? {
-                Ok(batch) => batch,
-                Err(error) => {
-                    remaining = 0;
-                    return Some(Err(read_source
-                        .ensure_unchanged()
-                        .err()
-                        .or_else(|| read_context.authorize_read_attempt().err())
-                        .unwrap_or_else(|| format_failure(&error.to_string(), "preview"))));
+    let batches = read
+        .read_checked_window(reader, offset, keep, &session.source, |error| {
+            format_failure(&error.to_string(), "preview")
+        })
+        .map(|batch| {
+            batch?.project(&indices).map_err(|cause| {
+                let failure = AdapterFailure::new("previewFailed", "avro-projection");
+                match cause {
+                    ArrowError::SchemaError(_) => failure.with_static_developer_detail(
+                        "A decoded batch did not contain the admitted Preview columns",
+                    ),
+                    _ => failure,
                 }
-            };
-            let rows = batch.num_rows() as u64;
-            if skip >= rows {
-                skip -= rows;
-                continue;
-            }
-            let take = (rows - skip).min(remaining);
-            let output = batch
-                .slice(skip as usize, take as usize)
-                .project(&indices)
-                .map_err(|_| AdapterFailure::new("previewFailed", "avro-projection"));
-            remaining -= take;
-            skip = 0;
-            return Some(output);
-        }
-    });
+            })
+        });
     let mut warnings = vec!["Record totals are declared by captured Block framing. A Preview validates only the decoded prefix needed for this window.".into()];
     if source_schema.fields().len() > MAX_ROWS_COLUMNS {
         warnings.push(format!(
@@ -268,21 +231,15 @@ pub(super) fn preview(
     let private_result = encode_rows_frame_from_iter(
         schema,
         batches,
-        RowsWindow {
+        RowsWindow::whole_source(
             offset,
-            limit: window.limit,
-            total: Some(session.inspection.total_rows),
-            scope: &[],
-            unavailable: None,
-            total_columns: source_schema.fields().len() as u64,
-            annotations: &[],
-            notes: &[],
-            warnings: &warnings,
-        },
+            window.limit,
+            session.inspection.total_rows,
+            source_schema.fields().len() as u64,
+            &warnings,
+        ),
         job.result_policy.payload_bytes,
     )?;
-    context.admit_read_completion()?;
-    session.source.ensure_unchanged()?;
-    context.check_cancelled()?;
-    Ok(result(private_result))
+    read.complete(|| session.source.ensure_unchanged())?;
+    Ok(AdapterResult::payload(private_result))
 }

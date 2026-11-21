@@ -16,6 +16,27 @@ interfaces are still experimental.
   boundary and the opt-in Parquet scope. Archive the earlier controlled
   DataNode, Reader, accounting and implementation records.
 
+- Check new-format scaffolding with an isolated Extension Probe and
+  run the first Worker gate in five selections for a clean plugin addition.
+
+- Add `bun run plugin:new` to scaffold a local file or directory plugin
+  with an SDK adapter, sample, Driver and optional source-metadata Query.
+
+- Use the SDK's source-reference check and result constructors in DuckDB.
+  Keep the Host lease and original Covered Session admission.
+
+- Use the SDK's Parquet result constructors, source-reference binding and
+  generated Session release.
+
+- Use the single-file SDK defaults in ORC while retaining its checked source,
+  its bounded index reads and its first source failure during Query.
+
+- Use the local-file SDK defaults and streaming Preview window in the Avro
+  adapter. Share Query producer draining, Session release and result encoding.
+
+- Use SDK defaults for CSV Session binding, bounded Preview windows, the
+  descriptor-backed Query table, Document construction and Session release.
+
 - Add a digest-pinned stock Hadoop SIMPLE fixture for automated browsing,
   cross-block reads, Parquet parity and source-change checks.
 

@@ -73,10 +73,10 @@ next branch from updated `main`.
 | E2a | [#1055](https://github.com/prisena/prisena/issues/1055) Generate or derive per-format registration | P1 | E1 | [Native Cargo registration](#e2a-native-cargo-registration) and [derived build selections](#e2a-derived-build-selections) verified |
 | E4 | [#1056](https://github.com/prisena/prisena/issues/1056) Add common conformance by operation class | P1 | E1 | [Request data and preflight](#e4-conformance-request-data), [standalone-file revisions](#e4-standalone-file-revisions), [Open and file cancellation](#e4-open-and-standalone-liveread-cancellation), [directory cancellation and Session ownership](#e4-directory-cancellation-and-session-ownership), [held member revisions and row windows](#e4-held-member-revisions-and-row-windows), [seeded file fixtures and cold matrix timings](#e4-seeded-file-fixtures), and [named exceptions](#e4-named-conformance-exceptions) verified |
 | E2b | [#1057](https://github.com/prisena/prisena/issues/1057) Move Browser Mock recording to plugins and provide a default recorder | P1 | E2a, E4 | [Generated registration and CSV recording](#e2b-csv-recording-registration), [Avro recording](#e2b-avro-recording), [ORC recording](#e2b-orc-recording), [Parquet recording](#e2b-parquet-recording), [DuckDB recording](#e2b-duckdb-recording), [Paimon recording](#e2b-paimon-recording), [Hudi recording](#e2b-hudi-recording), [Iceberg recording](#e2b-iceberg-recording), [Delta recording](#e2b-delta-recording) and the [Driver-based recorder](#e2b-driver-based-recording) verified |
-| E3a | [#1058](https://github.com/prisena/prisena/issues/1058) Establish the SDK single-file defaults with CSV | P1 | E1 | Pending |
-| E3b | [#1059](https://github.com/prisena/prisena/issues/1059) Adopt defaults in Avro and ORC, and applicable parts in Parquet and DuckDB | P1 | E3a | Pending |
-| E2c | [#1060](https://github.com/prisena/prisena/issues/1060) Add `bun run plugin:new` | P1 | E2a, E2b, E3a | Pending |
-| E2d | [#1061](https://github.com/prisena/prisena/issues/1061) Add the Extension Probe and gate for new plugins | P1 | E2c | Pending |
+| E3a | [#1058](https://github.com/prisena/prisena/issues/1058) Establish the SDK single-file defaults with CSV | P1 | E1 | [CSV and the single-file SDK path](#e3a-single-file-sdk-defaults) |
+| E3b | [#1059](https://github.com/prisena/prisena/issues/1059) Adopt defaults in Avro and ORC, and applicable parts in Parquet and DuckDB | P1 | E3a | [Avro](FORMAT_REINTRODUCTION_PLAN.md#avro-sdk-defaults), [ORC](FORMAT_REINTRODUCTION_PLAN.md#orc-sdk-defaults), [Parquet](#e3b-parquet-sdk-defaults) and [DuckDB](DUCKDB_PLUGIN_PLAN.md#e3b-session-and-result-defaults) |
+| E2c | [#1060](https://github.com/prisena/prisena/issues/1060) Add `bun run plugin:new` | P1 | E2a, E2b, E3a | [Scaffold and verification](#e2c-plugin-scaffold) |
+| E2d | [#1061](https://github.com/prisena/prisena/issues/1061) Add the Extension Probe and gate for new plugins | P1 | E2c | [Extension Probe verified](#e2d-extension-probe) |
 | O1 | [#1062](https://github.com/prisena/prisena/issues/1062) Preserve eligible cause text and classify common planning failures | P0 | S0 | [Public planning diagnostics](#o1-public-planning-diagnostics) and [local Unclassified Detail](#o1-local-unclassified-query-detail) verified |
 | O2 | [#1063](https://github.com/prisena/prisena/issues/1063) Move Query Failure Origin to the engine mapping site | P0 | — | [Verified on macOS arm64](#o2-query-failure-origin-verification) |
 | O3 | [#1064](https://github.com/prisena/prisena/issues/1064) Add panic messages, Development Notes and CLI stderr inheritance | P1 | S0, O1 | [CLI stderr inheritance verified](#o3-cli-worker-stderr). Panic messages and Development Notes pending |
@@ -735,6 +735,196 @@ with 6,023 test passes across 72 processes. The integrated source
 picker, 17 regular CSV/Paimon conformance tests and strict Clippy.
 All 2,543 Bun tests passed, and the frontend build confirmed that
 `dist/` contains no Browser Mock recording.
+
+## E2c plugin scaffold
+
+[PR #1140](https://github.com/prisena/prisena/pull/1140) adds
+`bun run plugin:new` to write a plugin declaration, native crate, messages,
+conformance Driver, sample and README. The checked-in templates use the SDK
+Open scope, Session store and result helpers. File targets publish observed
+descriptor facts. Directory targets recognize a fixed file marker and
+report its observed facts beside the directory path. A Query-enabled
+scaffold exposes one retained source byte-size fact.
+
+The command uses the existing registration writer and resolves the
+Cargo lockfile. It checks argument and destination conflicts before
+installing a plugin and removes its files on registration or resolution
+failure.
+
+The isolated worktree at `633190082` created the `demo` file scaffold
+in 1.02 seconds and opened it in 8.53 seconds with the warmed Cargo
+target. The CLI returned a Worker Epoch, Session and Overview with the
+fixture's exact size, Revision and modification time. The generated
+adapter had 80 lines. Its status inventory contained the seven plugin
+files, sample fixture, eight generated registration files and
+`Cargo.lock`. The frontend built with just `demo` selected and excluded
+recording assets.
+
+The 196-line directory Query scaffold at `897b921fa` opened an observed
+28-byte marker and returned count 1 from its byte-size predicate. The
+CLI took 129.51 seconds on the cold target. Its 15 conformance checks
+covered in-place mutation and replacing the held marker, and strict
+adapter Clippy passed. The 168-line file Query scaffold at `633190082`
+also returned count 1 and passed 15 conformance checks.
+
+In the disposable worktree, an injected failure after Cargo first
+resolved the generated package made the command return an error.
+Recovery removed the generated plugin, sample and registration and
+preserved the simulated independent package update. The seven new Bun
+tests passed, as did the complete 2,551-test suite and the frontend build.
+
+The current `bun run default-worker:check --plugin demo` gate used the full
+matrix for the new registration. All 43 Worker selections and strict
+Clippy passed, covering 6,298 tests across 78 test processes in 2,661.15
+seconds. The generated fixtures and registration changes were cleared from
+the verification checkout after the run.
+
+## E2d Extension Probe
+
+The probe creates a transient plugin from the existing scaffold in a
+clean worktree with a private comparison ref and Cargo target. It
+audits path ownership and reconstructs both versions of the shared
+generated outputs. A handwritten change outside the plugin is reported
+by path. The normal `verify-local.sh` sequence is also available with
+`--slow`, which runs the probe at the end.
+
+On macOS arm64 at `d28018933`, `bun run extension-probe:check` passed in
+355.48 seconds on its disposable Cargo target. The gate ran locked builds,
+tests and strict Clippy for `plugin-extension-probe` alone, with `query`,
+with `generate`, with both, and in
+`plugin-parquet,plugin-extension-probe,query,generate`. The confined CLI
+returned a Worker Epoch, Session and Overview for the generated sample.
+The 17 changed paths were seven plugin files, its sample, eight generated
+registration files and `Cargo.lock`. The temporary repository, worktree,
+target and test scratch were removed, and the caller's target and build
+directories retained their exact contents.
+
+An isolated edit to the selected frontend bundle checker was rejected by
+path. The audit also rejected handwritten text outside the generated Cargo
+block, a staged version of that edit hidden by a clean worktree copy,
+executable and symlink replacements of generated output, and a sample
+already present at the comparison base. Staging the actual generated output
+passed. Edits in the SDK, runtime and contract selected the full Worker
+matrix. The first cold run exposed a negative conformance test that assumed
+the first selected plugin had a Driver case to remove. The rerun verified
+the same rejection after the test selected a Driver that had a case.
+
+All 2,560 Bun tests passed. The frontend build excluded Browser Mock
+recordings, and the generated registration and engine-free Host gates passed.
+
+## E3a single-file SDK defaults
+
+[PR #1135](https://github.com/prisena/prisena/pull/1135) applies the ordinary
+single-file binding to CSV Preview and Query, with a bounded
+batch window with a final Revision fence, the DataFusion file provider
+and local Query guard, validated Document results, a retained-byte estimate,
+and generated Session release. Its leaf owns the validated inference scan
+and returns only a rule and approved explanation for CSV contract failures.
+Funded adapters use their own source and payment contracts.
+
+Measured before the in-crate test module, the handwritten CSV adapter goes
+from 1,046 physical lines to 597. Direct `JobExecutionContext` method calls
+go from two to zero. The retained estimate still uses the previous CSV
+allowances and multiplier.
+
+Real recordings from `952dbf01c` and `a6823d3e1` compared all ten CSV
+Browser Mock files. Eight were byte-identical, including Open, Schema, Rows
+and both Query Runs. The executed plan, observations and summaries in the
+normal Query evidence differed only in elapsed durations and timestamps.
+That segment went from 15,733 to 15,726 bytes. Its envelope changed only
+in the derived byte count.
+
+| Failure | CSV Origin before | Origin after |
+| --- | --- | --- |
+| `missingSession` on Preview | CSV Preview callback | `operation_scope.rs`, `LiveReadScope::start_local` |
+| `sourceUnavailable` on Preview or Query | CSV Session binding | `operation_scope.rs`, `with_local_file_session` |
+| `sessionSourceMismatch` on Preview or Query | CSV Session binding | `operation_scope.rs`, `with_local_file_session` |
+| `csvContractViolation` on Open | CSV's encoding and parser-error mapping sites | CSV's combined typed validation mapper |
+| `previewFailed` on batch decode | CSV's decode and Revision mapping site | CSV's decode-failure closure passed to the SDK |
+
+The codes and subjects are the existing ones. Session ownership refusals
+come from `SessionStore`, source changes from `LocalSource`, cancellations
+from the actual Job and engine refusals from the shared engine mapper.
+CSV classifies the typed batch cause into a fixed Developer Detail in
+development builds. The failure gate removes two obsolete discard
+exceptions for batch decoding and BOM detection.
+
+The scope now clamps an offset beyond a known total to an empty window at
+the end. Query setup and its guard share the same checked descriptor. Each
+physical file scan gets a fresh DataFusion source and independent metrics.
+An SDK test runs two scans over the same table, observes them separately,
+and verifies their projected rows and row counts.
+
+On macOS arm64 at `a6823d3e1`, the CSV-only Host suites passed 77 tests
+without Query and 79 with Query. Both SDK feature modes passed 197 unit
+tests each, plus eight CSV leaf tests and ten adapter unit tests. Both
+`confined_csv_` probes passed against a Worker built with
+`build-configs/csv-development.json`, SHA-256
+`ae232fe53a43d5c9c010ea87e310bd322b3ac6b09062867aab1bdf2998103967`.
+The CLI round-trip returned the same Open, Schema and Preview and a Query
+count of 2. A Preview at offset 500 returned an empty window at offset 2.
+A self-join returned count 2. The duplicate Header, non-UTF-8 BOM, invalid
+Open budget, unknown table and cast execution refusals kept their codes,
+subjects and diagnostic text from the baseline.
+
+The generated declaration, Host graph, frontend selection, wire, build
+and failure-cause gates passed. The Bun suite passed 2,544 tests.
+`bun run default-worker:check --plugin csv` selected the full matrix for
+the shared SDK change. All 39 Worker selections and warnings-denied Clippy
+checks passed. The matrix ran 6,032 tests across 72 test processes in
+2,431 seconds with the stage's existing Cargo target.
+
+## E3b Parquet SDK defaults
+
+[PR #1138](https://github.com/prisena/prisena/pull/1138) uses the shared
+payload and Page results and generated Session release in Parquet. The
+SDK matches the actual Job grant to the owned Session's source
+reference. Parquet's reader then checks the local descriptor Revision or
+the Range Channel's length and Revision and applies its existing Job budget.
+The revision-bound reader remains the Query guard and supplies its recorded
+read failures. Its range admission and completion, byte accounting and
+Row Group capture progress continue through the format's own controls.
+
+Handwritten production code in `lib.rs`, `source.rs`, `support.rs` and
+`document.rs` goes from 5,987 physical lines to 5,966. The reader uses the
+same 17 direct `JobExecutionContext` calls including clones, or 14 without.
+The missing and mismatched source-reference failures now originate in
+`bind_session_source`. The failure-cause gate records the same projection
+and Revision refusals under the rewritten expressions.
+
+Compiled recordings at `7bc506d36` and `e93f86c93` matched 96 of 100
+files byte for byte, including the Results and partial Query event.
+The remaining differences were observed in the normal, partial and
+not-kept Query evidence.
+
+| Recording | Observed difference |
+| --- | --- |
+| Collected Query | Duration and timestamp fields changed. The executed plan grew from 52,252 to 52,263 bytes. The segment and its envelope count moved from 360,611 to 360,652 bytes. |
+| Partial Query | Duration and timestamp fields changed. The executed plan moved from 48,635 to 48,634 bytes. The segment stayed at 334,901 bytes. |
+| Not-kept Query | The timing text moved the original plan size from 5,048,674 to 5,048,937 bytes. Both kept 1,048,576 bytes and their normalized captured prefixes agreed. |
+
+The paired failed-Open recordings agreed after replacing only the actual
+Host Job and Worker entry and epoch identities and the mapper's line
+number (`lib.rs:505:52` to `lib.rs:485:52`). The Avro, ORC and CSV
+recordings also differed only in timings and derived counts.
+
+The SDK passed 199 unit tests in each feature mode at `e93f86c93`, and the
+Parquet adapter passed 22 with all features. Parquet-only Host runs passed
+81 tests without Query and 148 with it. Two Range Channel loopback tests
+matched descriptor-backed Open, Preview, Page and SQL outcomes and read
+limits. Both paired Parquet probes passed against the development Worker
+with SHA-256
+`56d4ae4fad316dd8ceb148e3ef32c11616a4de4c8fd9dc053a0faca268740034`.
+The native CLI opened the fixture, projected Row Groups, previewed three
+rows and returned count 6,000. CSV returned two rows and count 2 and passed
+both confined probes.
+
+The generated plugin, Host graph, frontend selection, wire and
+failure-cause gates passed. The frontend build excluded the recordings
+and all 2,544 Bun tests passed.
+`bun run default-worker:check --plugin parquet` used the full matrix
+because the SDK changed. All 39 Worker selections and warnings-denied
+Clippy checks passed at `e93f86c93`, with 6,034 tests across 72 processes.
 
 ## O2 Query Failure Origin verification
 

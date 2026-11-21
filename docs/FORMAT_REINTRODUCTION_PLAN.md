@@ -360,6 +360,120 @@ The ORC failure test also passed on the same paired build. On 2026-11-17
 the 15 Avro adapter tests, 57 Avro-selected Worker unit tests, strict
 Clippy and the Arrow Avro source inventory check passed.
 
+## ORC SDK defaults
+
+[PR #1137](https://github.com/prisena/prisena/pull/1137) binds ORC's local
+source and its owning Session through the SDK and uses the common
+retention estimate, result constructors and generated release.
+Open reports its measured capture through the Open scope and supplies the
+existing checked capture, policy and format-specific refusals.
+
+Preview admits the read in `LiveReadScope` and streams the shared batch
+window into the bounded encoder. The checked ORC reader keeps its per-source
+and per-delivery gates. Early EOF within the admitted window still fails.
+Preview checks completion and the final Revision after the reader drops.
+Stream detail uses the scope's range read between its existing bounded
+component checks, and Stream Bytes preserves its own read checkpoints.
+
+The shared local Query guard drains the actual blocking producers before
+calling ORC's final read fence. ORC retains the original source checks and
+its first recorded source refusal, ahead of a later observed Revision failure.
+
+Measured across handwritten production code in `lib.rs`, `rows.rs`,
+`document.rs` and `stream_detail.rs`, the adapter goes from 2,770 physical
+lines to 2,675. Direct `JobExecutionContext` calls go from 20 to 9 including
+clones, and from 18 to 6 without clones.
+
+Both SDK feature modes passed 199 tests at `c9db44ea2`. A new regression
+requires admission before the descriptor read and again before delivering
+its bytes. The ORC leaf and adapter passed 40 and 27 tests. The ORC-only
+Host runs passed 67 without Query and 68 with Query.
+
+Real recordings at `e2b1ae55c` and `c9db44ea2` matched 42 of 43 ORC files
+byte for byte. The normal Query evidence kept its 9,146-byte length and
+changed only durations and timestamps. The Avro regression matched 20 of
+21 files with timing differences in one same-length evidence segment.
+CSV matched eight of ten files. The normal Query timing changed the
+evidence from 15,733 to 15,726 bytes and changed its derived count.
+
+The paired `orc-development.json` Worker had SHA-256
+`5552831180b7f33ee7ceb978085aa030a75386838a1996f0cabd22c7f2474c70`.
+The CLI opened the fixture, projected its schema, previewed two rows and
+returned count 4. The paired corrupt Open and out-of-scope Stream probes
+kept their classifications. Avro and CSV passed their paired CLI flows
+and confined probes. ORC Session source refusals now originate at the
+SDK binding. The prior drain and projection classifications may carry
+fixed Developer Detail, and the failure-cause gate passed with those
+two obsolete discard entries removed.
+
+The independent ORC source verifier checked 60 published files, 18
+patches and four added files. All 26 locked reader tests and both strict
+source and harness Clippy commands passed. The frontend build, 2,544
+Bun tests, plugin and frontend selection, Host graph and wire gates passed.
+`bun run default-worker:check --plugin orc` used the full matrix because
+the SDK changed. All 39 Worker selections and warnings-denied Clippy
+checks passed at `c9db44ea2`, with 6,034 tests across 72 test processes.
+
+## Avro SDK defaults
+
+[PR #1136](https://github.com/prisena/prisena/pull/1136) uses the SDK's
+ordinary local-file Session binding, retained-byte estimator, Document
+result helpers and generated Session release in Avro. The
+capture and checked row schema are still Avro's, under the existing OCF
+reader and memory budgets.
+
+Preview uses a `LiveReadScope` that streams one bounded batch window into
+the existing incremental Rows encoder. Admission is checked before each
+batch. If a decoder fails, a changed Revision or a failed read admission
+takes precedence. Preview still asks the checked decoder for the exact
+admitted prefix. It finishes the source checks after the encoder returns.
+The Block Bytes and detail paths use the shared read start and completion
+gates around their existing reads, codec checks and encoding.
+
+The local Query scope validates the retained row schema before read admission.
+The format supplies the checked blocking provider and its drain. The guard
+stops and joins its producers before the final read admission and Revision
+check. Revision and read admission failures take precedence over the
+provider's recorded failure. The provider continues to pay its working
+allowance before starting its reader.
+
+Measured across the handwritten `lib.rs`, `reads.rs`, `query.rs` and
+`document.rs`, the adapter goes from 1,909 physical lines to 1,805.
+Direct `JobExecutionContext` calls drop from 33 to 15 including clones, or
+from 27 to 11 counting only context operations.
+
+The Session source-refusal Origin now points at the SDK binding.
+The adapter still maps decoder failures and the blocking drain failure.
+The drain and batch projection preserve their code and subject and can
+include a fixed Developer Detail in development builds. The
+failure-cause check passed with the two obsolete discard exceptions removed.
+
+Real Browser Mock recordings at `cea233623` and `d90343041` matched
+20 of 21 Avro files byte for byte. Only the executed plan timing and
+observation and summary timestamps varied in one evidence segment.
+Both versions of that segment were 20,142 bytes. The SDK change was also
+tested against the CSV recordings from E3a. Eight of ten files were
+byte-identical. Timing changed the normal Query evidence from 15,726 to
+15,733 bytes and the derived count in its envelope.
+
+The Avro-only Host suites at `d90343041` passed 73 tests without Query
+and 75 with Query. Both SDK feature modes passed 198 unit tests each.
+The Avro leaf and adapter passed 21 and 15 tests. The paired
+`avro-development.json` Worker had SHA-256
+`48d4e413ea555b3c75d15e020bfee530396d512577af782cda6dcff2d0d43b14`.
+The CLI opened the fixture, projected its schema, previewed two rows
+and returned count 3. Its truncated Header and the paired failure probe's
+out-of-scope Block retained the existing classifications. The CSV CLI
+returned two rows and count 2. Both confined CSV probes passed.
+
+The source inventory verified 30 published Arrow Avro files and seven
+patched source files. All 26 tests in the independent locked harness
+passed, as did strict Clippy for the source and harness. The frontend
+build, Bun's 2,544 tests, build selection, Host graph and wire gates passed.
+`bun run default-worker:check --plugin avro` used the full matrix because
+the SDK changed. All 39 Worker selections and warnings-denied Clippy
+checks passed at `d90343041`, with 6,033 tests across 72 test processes.
+
 ## Completion on 2026-10-21
 
 P5/P6 merged in [PR #691](https://github.com/prisena/prisena/pull/691) as

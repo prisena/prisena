@@ -27,6 +27,15 @@ struct Retained<S> {
     ownership: AdmissionOwnership,
 }
 
+/// Estimate an ordinary retained Session from its inline value and the
+/// plugin's allowances for separately retained storage. Saturation keeps
+/// overflow above any admitted Session budget.
+pub fn estimate_retained_session<S>(heap_bytes: impl IntoIterator<Item = u64>) -> u64 {
+    heap_bytes
+        .into_iter()
+        .fold(std::mem::size_of::<S>() as u64, u64::saturating_add)
+}
+
 pub struct SessionStore<S> {
     sessions: Mutex<BTreeMap<String, Retained<S>>>,
     admission: Arc<SessionAdmission>,
@@ -453,6 +462,12 @@ mod tests {
             window_id: Some(window.into()),
             owner_id: Some(id.into()),
         }
+    }
+
+    #[test]
+    fn ordinary_estimates_count_inline_and_each_heap_allowance() {
+        assert_eq!(estimate_retained_session::<[u8; 16]>([2, 6]), 24);
+        assert_eq!(estimate_retained_session::<[u8; 16]>([u64::MAX]), u64::MAX);
     }
 
     #[test]

@@ -144,7 +144,7 @@ fn corpus() -> Vec<u8> {
 /// Validate, infer and assemble the Open's document and Schema page.
 fn open_mutant(bytes: Vec<u8>) -> Result<(), AdapterFailure> {
     let budget = CsvOpenBudget::default();
-    let ParsedCsv {
+    let InferredCsv {
         dialect,
         overview,
         columns,
@@ -164,7 +164,7 @@ fn open_mutant(bytes: Vec<u8>) -> Result<(), AdapterFailure> {
         source_revision: revision.clone(),
         file_size: Some(stamp.bytes),
         modified_at: Some("2026-10-03T00:00:00.000Z".into()),
-        warnings: warnings.clone(),
+        warnings,
         query_columns: query_columns(&schema),
         query_tables: Vec::new(),
         query_catalog: None,
@@ -181,17 +181,14 @@ fn open_mutant(bytes: Vec<u8>) -> Result<(), AdapterFailure> {
         columns,
         schema,
     };
-    encode_open_document(
-        document_overview.clone(),
-        open_document(OpenFacts {
-            overview: &document_overview,
-            session: &session,
-            bom: overview.bom,
-            record_ending: overview.record_ending,
-            warnings: &warnings,
-        }),
-    )?;
-    encode_document_page(schema_page(&session))?;
+    let document = open_document(
+        &session,
+        &document_overview,
+        overview.bom,
+        overview.record_ending,
+    );
+    encode_open_document(document_overview, document)?;
+    page_result(schema_page(&session))?;
     Ok(())
 }
 

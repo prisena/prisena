@@ -133,6 +133,7 @@ export interface PluginManifest {
     readonly adapter: string;
     readonly privatePayloadRevision: number;
     readonly fileReadLease: PluginFileReadLease | null;
+    readonly sessionStore: boolean;
   };
 }
 
@@ -167,6 +168,7 @@ const PLUGIN_PARTS = new Set([
   FRONTEND_DIRECTORY,
   GENERATOR_DIRECTORY,
   MESSAGES_DIRECTORY,
+  "README.md",
 ]);
 const MESSAGE_CATALOG = "src/i18n/en.ts";
 const ICON_BINDINGS = "src/generated/semanticMarks.ts";
@@ -208,12 +210,12 @@ export function wirePackage(pluginId: string): string {
   return `${nativePackage(pluginId)}-wire`;
 }
 
-const PLUGIN_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+export const PLUGIN_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 const IDENTIFIER = /^[a-z][A-Za-z0-9]{0,63}$/;
 /** A format id prefixes Function ids and `<function>.vN` operation keys, which are lowercase wire identifiers. */
 const FORMAT_ID = /^[a-z][a-z0-9]{0,63}$/;
 const FUNCTION_NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
-const EXTENSION = /^\.[a-z0-9][a-z0-9_-]{0,22}$/;
+export const EXTENSION = /^\.[a-z0-9][a-z0-9_-]{0,22}$/;
 const MESSAGE_KEY = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+$/;
 const TS_IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]{0,95}$/;
 const RUST_TYPE = /^[A-Z][A-Za-z0-9]{0,95}$/;
@@ -508,7 +510,9 @@ export function parseManifest(value: unknown, label = "plugin.json"): PluginMani
   if (targetShape === "directory" && sources.includes("localFile") && !sources.includes("localDirectory")) {
     fail(`${id} directory recognition needs localDirectory for local access`);
   }
-  const nativeRaw = closedRecord(raw.native, `${id} native`, ["adapter"], ["fileReadLease", "privatePayloadRevision"]);
+  const nativeRaw = closedRecord(raw.native, `${id} native`, ["adapter"], ["fileReadLease", "privatePayloadRevision", "sessionStore"]);
+  const sessionStore = nativeRaw.sessionStore === undefined ? false : nativeRaw.sessionStore;
+  if (typeof sessionStore !== "boolean") fail(`${id} native.sessionStore must be a boolean`);
   const privatePayloadRevision = nativeRaw.privatePayloadRevision === undefined
     ? 1 : nativeRaw.privatePayloadRevision;
   if (typeof privatePayloadRevision !== "number" || !Number.isInteger(privatePayloadRevision)
@@ -556,7 +560,7 @@ export function parseManifest(value: unknown, label = "plugin.json"): PluginMani
     queryTableLayout: raw.queryTableLayout === undefined ? "dataWithMetadata"
       : oneOf(raw.queryTableLayout, QUERY_TABLE_LAYOUTS, `${id} queryTableLayout`),
     levels: levels(raw.levels, id, open.icon),
-    native: { adapter: text(nativeRaw.adapter, `${id} native.adapter`, RUST_TYPE), privatePayloadRevision, fileReadLease },
+    native: { adapter: text(nativeRaw.adapter, `${id} native.adapter`, RUST_TYPE), privatePayloadRevision, fileReadLease, sessionStore },
   };
   validateCapabilityRules(manifest);
   return manifest;
@@ -1085,7 +1089,7 @@ function rustString(value: string): string {
   return `"${escaped}"`;
 }
 
-function pascalCase(id: string): string {
+export function pascalCase(id: string): string {
   return id.split("-").map((part) => part[0]!.toUpperCase() + part.slice(1)).join("");
 }
 
@@ -1210,6 +1214,20 @@ function renderDeclaration(manifest: PluginManifest): string {
     .filter((signature) => signature !== null)
     .join("\n\n");
   output += "\n}\n\n";
+
+  if (manifest.native.sessionStore) {
+    output += "/// Implement the two release methods for an adapter's SessionStore.\n"
+      + '#[allow(unused_macros, reason = "the generated callback test includes this wrapper with its own Session owner")]\n'
+      + "macro_rules! impl_session_store {\n($adapter:ty) => {\n"
+      + "impl prisena_plugin_sdk::plugin::PluginSessions for $adapter {\n"
+      + "fn release_session(&self, session_id: &str) {\n"
+      + "prisena_plugin_sdk::session_store::SessionStore::release_session(&self.sessions, session_id);\n}\n\n"
+      + "fn release_owner(&self, owner: &prisena_format_plugin_contract::grpc_wire::OwnerReference) {\n"
+      + "prisena_plugin_sdk::session_store::SessionStore::release_owner(&self.sessions, owner);\n}\n}\n"
+      + "};\n}\n"
+      + '#[allow(unused_imports, reason = "the generated callback test uses its own Session owner")]\n'
+      + "pub(crate) use impl_session_store;\n\n";
+  }
   output += `/// Serves a [\`${names.functions}\`] implementation as the declared operations.\n`;
   output += `pub(crate) struct ${names.plugin}<T>(pub(crate) T);\n\n`;
   output += "/// The adapter the Worker serves for this plugin.\n";
@@ -1270,7 +1288,7 @@ function renderWorkerFactories(manifests: readonly PluginManifest[]): string {
   return rustfmt(output, OUTPUTS.workerFactories);
 }
 
-function rustfmt(source: string, path: string): string {
+export function rustfmt(source: string, path: string): string {
   const result = spawnSync("rustfmt", ["--edition", "2024", "--emit", "stdout"], { input: source, encoding: "utf8" });
   if (result.error) fail(`rustfmt could not start: ${result.error.message}`);
   if (result.status !== 0) fail(`rustfmt rejected the generated ${path}: ${result.stderr}`);

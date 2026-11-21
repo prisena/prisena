@@ -19,12 +19,21 @@ use std::path::Path;
 use std::sync::Arc;
 
 use arrow_array::{ArrayRef, RecordBatch, StringArray};
-use arrow_schema::{DataType, Field, Schema, SchemaRef};
+use arrow_schema::{ArrowError, DataType, Field, Schema, SchemaRef};
 use prisena_capture::{CaptureRuntime, RetainedAudit};
 use prisena_model::CommandResult;
 use serde::Serialize;
 
 pub const CSV_CONTRACT_ID: &str = "csv-standard-v1";
+
+/// Select a fixed explanation for a typed decoder error that may carry rows.
+pub fn row_decode_detail(error: &ArrowError) -> &'static str {
+    match error {
+        ArrowError::CsvError(_) | ArrowError::ParseError(_) => "A CSV record could not be parsed",
+        ArrowError::IoError(_, _) => "The CSV decoder could not read a record",
+        _ => "The CSV decoder could not produce a batch",
+    }
+}
 
 /// Delimiters the contract detects, in tie-breaking order.
 pub const DELIMITER_CANDIDATES: [u8; 4] = *b",\t;|";

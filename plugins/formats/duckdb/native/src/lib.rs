@@ -22,6 +22,7 @@ use prisena_plugin_sdk::document_support::{
     decode_rows_request, encode_document_page, encode_open_document,
 };
 use prisena_plugin_sdk::local_source::LocalSource;
+use prisena_plugin_sdk::operation_scope::bind_session_source;
 use prisena_plugin_sdk::plugin::PluginSessions;
 use prisena_plugin_sdk::plugin_support::{decode, source_access_failure};
 use prisena_plugin_sdk::session_admission::SessionAdmission;
@@ -89,15 +90,13 @@ impl DuckDbAdapter {
     ) -> Result<Arc<CoveredSession<DuckDbSession>>, AdapterFailure> {
         let window = window.ok_or_else(|| AdapterFailure::new("missingOwner", "window"))?;
         let session = self.sessions.owned(id, Some(window), subject)?;
-        let authority =
-            authority.ok_or_else(|| AdapterFailure::new("sourceUnavailable", subject))?;
-        if authority.is_remote()
-            || authority.local_form() != Some(AdapterLocalSourceForm::StandaloneFile)
-            || authority.source_reference() != session.source_reference
-        {
+        let (authority, source) = bind_session_source(authority, subject, || {
+            (session.source_reference.as_str(), &session.source)
+        })?;
+        if authority.local_form() != Some(AdapterLocalSourceForm::StandaloneFile) {
             return Err(AdapterFailure::new("sessionSourceMismatch", subject));
         }
-        session.source.ensure_unchanged()?;
+        source.ensure_unchanged()?;
         Ok(session)
     }
 }
@@ -366,12 +365,7 @@ impl DuckdbFunctions for DuckDbAdapter {
         runtime.check_live().map_err(capture_failure)?;
         context.admit_read_completion()?;
         self.sessions.publish_covered(publication)?;
-        Ok(AdapterResult {
-            private_result: private_result.into(),
-            published_session_id: Some(id),
-            query_run: None,
-            generation_result: None,
-        })
+        Ok(AdapterResult::published_session(private_result, id))
     }
     fn preview(
         &self,
@@ -405,12 +399,7 @@ impl DuckdbFunctions for DuckDbAdapter {
             &|| context.authorize_read_attempt(),
             &|| context.admit_read_completion(),
         )?;
-        Ok(AdapterResult {
-            private_result: private_result.into(),
-            published_session_id: None,
-            query_run: None,
-            generation_result: None,
-        })
+        Ok(AdapterResult::payload(private_result))
     }
 
     fn query(
@@ -469,12 +458,7 @@ impl DuckdbFunctions for DuckDbAdapter {
             encode_document_page(document::project(&session, own)?)?,
             2 * MIB,
         )?;
-        Ok(AdapterResult {
-            private_result: private_result.into(),
-            published_session_id: None,
-            query_run: None,
-            generation_result: None,
-        })
+        Ok(AdapterResult::payload(private_result))
     }
 }
 impl PluginSessions for DuckDbAdapter {

@@ -2,6 +2,14 @@
 
 set -euo pipefail
 
+slow=false
+if [[ $# -eq 1 && "$1" == "--slow" ]]; then
+  slow=true
+elif [[ $# -ne 0 ]]; then
+  printf '%s\n' 'Usage: ./verify-local.sh [--slow]' >&2
+  exit 2
+fi
+
 repository_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 smoke_dir="$(mktemp -d "${TMPDIR:-/tmp}/prisena-local-checks.XXXXXX")"
 trap 'rm -rf "$smoke_dir"' EXIT
@@ -47,6 +55,11 @@ echo "== Worker binary for the default build configuration =="
 
 echo "== Disposable Parquet fixture verification =="
 (cd "$repository_dir" && cargo run -p prisena-parquet --locked --example generate_demo_parquet -- "$smoke_dir/prisena-demo.parquet")
+
+if [[ "$slow" == true ]]; then
+  echo "== Extension Probe =="
+  (cd "$repository_dir" && bun run extension-probe:check)
+fi
 
 echo "== Diff check =="
 (cd "$repository_dir" && git diff --check)

@@ -42,7 +42,8 @@
     "moduleExport": "avroMessages"
   },
   "native": {
-    "adapter": "AvroAdapter"
+    "adapter": "AvroAdapter",
+    "sessionStore": true
   },
   "levels": [
     {

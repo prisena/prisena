@@ -1,0 +1,6 @@
+let reference = authority.source_reference().to_owned();
+let retained = estimate_retained_session::<Session>([
+    reference.capacity() as u64,
+    source.retained_bytes() - std::mem::size_of::<LocalSource>() as u64,
+]);
+open.publish(&self.sessions, retained, Session { reference, source }, bytes)

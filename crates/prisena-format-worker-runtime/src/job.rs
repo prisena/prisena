@@ -275,6 +275,29 @@ pub struct AdapterResult {
     pub generation_result: Option<GenerationResultEnvelopeV1>,
 }
 
+impl AdapterResult {
+    /// Encoded private bytes, such as a retained Page or a LiveRead Rows frame.
+    pub fn payload(private_result: impl Into<AdapterPayload>) -> Self {
+        Self {
+            private_result: private_result.into(),
+            published_session_id: None,
+            query_run: None,
+            generation_result: None,
+        }
+    }
+
+    /// An Open response naming a Session the adapter has already published.
+    pub fn published_session(
+        private_result: impl Into<AdapterPayload>,
+        session_id: String,
+    ) -> Self {
+        Self {
+            published_session_id: Some(session_id),
+            ..Self::payload(private_result)
+        }
+    }
+}
+
 /// A successful adapter result with what its finalization computes from the
 /// result alone: the SHA-256 of its exact bytes and the JSON its envelope is
 /// carried as. It is prepared on the blocking pool before `finish_execution`
@@ -6039,6 +6062,22 @@ mod tests {
     mod range_channel_tests;
 
     use super::*;
+
+    #[test]
+    fn adapter_payload_results_keep_the_bytes_and_explicit_session() {
+        let bytes = AdapterPayload::from(b"document".to_vec());
+        let address = bytes.as_ref().as_ptr();
+        let result = AdapterResult::payload(bytes);
+        assert_eq!(result.private_result.as_ref(), b"document");
+        assert_eq!(result.private_result.as_ref().as_ptr(), address);
+        assert!(result.published_session_id.is_none());
+        assert!(result.query_run.is_none() && result.generation_result.is_none());
+
+        let result = AdapterResult::published_session(result.private_result, "session-1".into());
+        assert_eq!(result.private_result.as_ref(), b"document");
+        assert_eq!(result.published_session_id.as_deref(), Some("session-1"));
+        assert!(result.query_run.is_none() && result.generation_result.is_none());
+    }
 
     #[test]
     fn failure_origin_is_the_first_party_construction_site() {

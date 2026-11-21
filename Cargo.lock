@@ -5593,8 +5593,6 @@ dependencies = [
 name = "prisena-plugin-csv"
 version = "0.1.0"
 dependencies = [
- "async-trait",
- "chrono",
  "datafusion",
  "prisena-csv",
  "prisena-format-plugin-contract",
