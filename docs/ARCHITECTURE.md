@@ -1605,9 +1605,10 @@ Revision and Binding after commit. Cleanup follows the exact durable
 tombstones and checks both mirrors before deleting a Vault row. A later
 unlocked owner can reclaim unreferenced native HDFS staging rows and retry
 cleanup. The Vault status includes pending keytab cleanup, including a retired
-row awaiting acknowledgement. The Connections form retains the original
-Settings revision while it asks for Vault setup or unlock and sends only the
-non-secret HDFS V2 request to the native picker. [HDFS Connections](HDFS_CONNECTIONS.md)
+row awaiting acknowledgement. The Connections form sends one non-secret HDFS
+V2 request. The native producer validates it before Vault setup or unlock,
+then rechecks the original revision and Window before the picker. Any cleanup
+triggered by that unlock settles after the save attempt. [HDFS Connections](HDFS_CONNECTIONS.md)
 
 ## Storage Browser
 

@@ -25,7 +25,6 @@ import {
   validateHdfsRootCheckResponse,
   validatePortableSettingsTransferResponse,
 } from "../generated/wire/validators";
-import { manageCredentialVault, readCredentialVault } from "./credentialVault";
 import { decodeWorkspaceRoot } from "./decode";
 import { isTauri } from "./realm";
 import { utf8ByteLength, validateWire, WireValidationError } from "./wire";
@@ -55,16 +54,6 @@ export async function saveHdfsKeytab(request: ConnectionMutationRequest): Promis
     throw new Error("invalidConnectionSettings");
   }
   const expected = mutation.config.authentication;
-  const vault = await readCredentialVault();
-  if (vault.state === "unavailable") throw new Error("vaultUnavailable");
-  if (vault.state !== "unlocked") {
-    const outcome = await manageCredentialVault(vault.state === "locked" ? "unlock" : "initialize");
-    if (outcome.canceled) return { kind: "canceled" };
-    if (outcome.vault.state !== "unlocked") throw new Error("vaultUnavailable");
-  }
-
-  // Keep the original request through native Vault setup. If a concurrent
-  // write advanced Settings, the Host refuses it before opening the picker.
   const raw = await invoke<unknown>("save_hdfs_keytab", { request });
   return validateWire(raw, validateHdfsKeytabSaveResponse, "HDFS keytab save", {
     check(value) {

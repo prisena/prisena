@@ -224,8 +224,9 @@ file and reopen the edit form to inspect the settings.
 
 Replace the keytab and verify both Settings mirrors store a new Revision and
 Binding. Lock the master-password Vault, delete the Connection and verify
-another Window shows pending cleanup. Unlock to complete cleanup and verify
-that the warning clears in both Windows. Quit the isolated app and remove the
+another Window shows pending cleanup. Start a fresh import while locked.
+Unlock from that form, complete the save, and verify that the warning clears
+in both Windows after the new Connection commits. Quit the isolated app and remove the
 disposable profile. This run covers local credential input and revocation.
 [HDFS Connections](HDFS_CONNECTIONS.md) · [Credential Vault](CREDENTIAL_VAULT.md#hdfs-keytabs)
 

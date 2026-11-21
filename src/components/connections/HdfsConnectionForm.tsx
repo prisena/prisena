@@ -63,6 +63,7 @@ export function HdfsConnectionForm({ connection, documentRevision, disabled, bus
     connect: draftEndpoint(mapping.connectEndpoint),
   })));
   const nextRowId = useRef(64);
+  const addKdc = useRef<HTMLButtonElement>(null);
 
   const stale = revision !== documentRevision;
   const kerberos = authentication === "kerberos";
@@ -128,10 +129,13 @@ export function HdfsConnectionForm({ connection, documentRevision, disabled, bus
             return <fieldset key={row.id} className="connections-sidebar__hdfs-row">
               <legend>{t("connections.hdfsKdcRow", number)}</legend>
               <EndpointFields value={row.endpoint} onChange={(endpoint) => setKdcs((rows) => rows.map((item) => item.id === row.id ? { ...item, endpoint } : item))} />
-              {kdcs.length > 1 && <button type="button" onClick={() => setKdcs((rows) => rows.filter((item) => item.id !== row.id))}>{t("connections.hdfsRemoveKdc", number)}</button>}
+              {kdcs.length > 1 && <button type="button" onClick={() => {
+                setKdcs((rows) => rows.filter((item) => item.id !== row.id));
+                requestAnimationFrame(() => addKdc.current?.focus());
+              }}>{t("connections.hdfsRemoveKdc", number)}</button>}
             </fieldset>;
           })}
-          <button type="button" disabled={kdcs.length >= 8} onClick={() => {
+          <button type="button" ref={addKdc} disabled={kdcs.length >= 8} onClick={() => {
             const id = nextRowId.current++;
             setKdcs((rows) => [...rows, { id, endpoint: { host: "", port: "88" } }]);
           }}>{t("connections.hdfsAddKdc")}</button>

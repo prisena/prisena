@@ -24,6 +24,13 @@ mod hdfs;
 const CHANGED: &str = "prisena://credential-vault/changed";
 const DEFAULT_WARNING: &str = "Anyone with a copy of the credential database can decrypt it using Prisena's public default key. Existing tasks keep credentials they already received.";
 
+#[cfg(target_os = "macos")]
+pub(crate) enum KeytabVaultReadiness {
+    AlreadyUnlocked,
+    NewlyUnlocked,
+    Canceled,
+}
+
 struct VaultAccess {
     directory: Option<PathBuf>,
     owner: Option<VaultOwner>,
@@ -135,14 +142,24 @@ impl CredentialVaultState {
             .map_err(|_| "vaultBusy".to_owned())
     }
 
-    pub(crate) async fn require_unlocked_for_keytab(&self) -> Result<(), String> {
-        self.with_access(|access, _| match access.open()?.status().state {
-            VaultState::Unlocked => Ok(()),
-            VaultState::Uninitialized => Err(safe_error(VaultError::Uninitialized)),
-            VaultState::Locked => Err(safe_error(VaultError::Locked)),
+    #[cfg(target_os = "macos")]
+    pub(crate) async fn unlock_for_keytab<R: Runtime>(
+        &self,
+        window: &WebviewWindow<R>,
+    ) -> Result<KeytabVaultReadiness, String> {
+        let action = match self.projection().await.state {
+            CredentialVaultStateKind::Unlocked => return Ok(KeytabVaultReadiness::AlreadyUnlocked),
+            CredentialVaultStateKind::Unavailable => return Err("vaultUnavailable".to_owned()),
+            CredentialVaultStateKind::Uninitialized => CredentialVaultAction::Initialize,
+            CredentialVaultStateKind::Locked => CredentialVaultAction::Unlock,
+        };
+        Ok(if self.perform(window, action).await? {
+            KeytabVaultReadiness::Canceled
+        } else {
+            // The caller holds a prepared Settings revision. Retry deferred
+            // cleanup after that action settles so this unlock cannot stale it.
+            KeytabVaultReadiness::NewlyUnlocked
         })
-        .await?
-        .ok_or_else(|| "vaultUnavailable".to_owned())
     }
 
     pub(crate) async fn commit_hdfs_keytab<R: Runtime>(
@@ -184,7 +201,7 @@ impl CredentialVaultState {
         .await
     }
 
-    async fn retry_hdfs_cleanup<R: Runtime>(
+    pub(crate) async fn retry_hdfs_cleanup<R: Runtime>(
         &self,
         app: &AppHandle<R>,
     ) -> Result<Option<u64>, String> {

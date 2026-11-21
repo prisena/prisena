@@ -74,35 +74,14 @@ describe("Vault commands and projection", () => {
 });
 
 describe("HDFS keytab handoff", () => {
-  test("cancellation of Vault setup ends the native request before the picker", async () => {
-    const calls: string[] = [];
+  test("native save receives one original settings request and returns cancellation", async () => {
+    const calls: Array<{ command: string; args: unknown }> = [];
     await withNativeInvoke((command, args) => {
-      calls.push(command);
-      if (command === "get_credential_vault") return uninitialized;
-      expect(command).toBe("manage_credential_vault");
-      expect(args).toEqual({ action: "initialize" });
-      return { canceled: true, vault: uninitialized };
-    }, async () => {
-      expect(await saveHdfsKeytab(keytabRequest)).toEqual({ kind: "canceled" });
-      expect(calls).toEqual(["get_credential_vault", "manage_credential_vault"]);
-    });
-  });
-
-  test("unlock passes the original settings request to the native picker", async () => {
-    const calls: string[] = [];
-    await withNativeInvoke((command, args) => {
-      calls.push(command);
-      if (command === "get_credential_vault") return { ...master, state: "locked" };
-      if (command === "manage_credential_vault") {
-        expect(args).toEqual({ action: "unlock" });
-        return { canceled: false, vault: master };
-      }
-      expect(command).toBe("save_hdfs_keytab");
-      expect(args).toEqual({ request: keytabRequest });
+      calls.push({ command, args });
       return { kind: "canceled" };
     }, async () => {
       expect(await saveHdfsKeytab(keytabRequest)).toEqual({ kind: "canceled" });
-      expect(calls).toEqual(["get_credential_vault", "manage_credential_vault", "save_hdfs_keytab"]);
+      expect(calls).toEqual([{ command: "save_hdfs_keytab", args: { request: keytabRequest } }]);
     });
   });
 
@@ -112,7 +91,7 @@ describe("HDFS keytab handoff", () => {
         registry: { documentRevision: 8, connections: [keyedConnection], mountedRoots: [] } },
     } satisfies HdfsKeytabSaveResponse;
     let receipt: unknown = saved;
-    await withNativeInvoke((command) => command === "get_credential_vault" ? master : receipt, async () => {
+    await withNativeInvoke(() => receipt, async () => {
       expect(await saveHdfsKeytab(keytabRequest)).toEqual(saved);
       receipt = { ...saved, response: { ...saved.response, registry: { ...saved.response.registry, documentRevision: 9 } } };
       await expect(saveHdfsKeytab(keytabRequest)).rejects.toThrow();

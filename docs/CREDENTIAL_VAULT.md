@@ -35,14 +35,15 @@ and local storage for the later credential entry and access stages.
 
 ## HDFS keytabs
 
-The first Kerberos save asks for Vault setup or unlock if needed. The invoking
-Workbench Window confirms the exact client and chooses the keytab in a macOS
-file picker. The Host checks the complete file for the configured principal
+The Host validates the Kerberos save request before asking for Vault setup or
+unlock. The invoking Workbench Window confirms the exact client and chooses
+the keytab in a macOS file picker. The Host checks the complete file for that principal
 and admits supported AES keys at its highest key version. It stores an encrypted
 copy under a fresh Binding. The WebView receives configuration and status.
 Replacement and deletion revoke the previous Binding through committed Settings.
-If cleanup is pending, the unlocked Vault retries it and publishes the final
-status to other Windows. [HDFS Connections](HDFS_CONNECTIONS.md) ·
+If the save prompted for an unlock, the Vault retries earlier cleanup after
+the save attempt settles and publishes the final status to other Windows.
+[HDFS Connections](HDFS_CONNECTIONS.md) ·
 [Native acceptance](LOCAL_ACCEPTANCE.md#native-hdfs-keytab-import)
 
 > The protocol workflows and earlier acceptance sections below are historical

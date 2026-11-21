@@ -421,10 +421,28 @@ mod tests {
         assert!(cleanup_pending(settings.snapshot(), &vault));
         drop(vault);
 
+        // An import that opens this Vault must be able to commit its original
+        // revision before the older revocation is acknowledged.
+        let next = plan(&settings, None);
+        let next_binding = next.binding_id().to_owned();
+        let next_credential = credential(&next, 0x52);
+        let before = settings.snapshot().document_revision();
         let mut vault = VaultOwner::open(&directory.path().join("credential-vault")).unwrap();
         vault.unlock(Zeroizing::new(PASSWORD.to_vec())).unwrap();
+        let saved = save(
+            &mut settings,
+            &mut vault,
+            next,
+            next_credential,
+            || true,
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(saved.registry.document_revision, before + 1);
         retry_pending(&mut settings, &mut vault);
         assert!(vault.read(&binding).unwrap().is_none());
+        assert!(vault.read(&next_binding).unwrap().is_some());
+        assert_eq!(settings.snapshot().document_revision(), before + 2);
         assert_eq!(settings.snapshot().credential_cleanup_tombstone_count(), 0);
         assert!(!cleanup_pending(settings.snapshot(), &vault));
     }

@@ -563,7 +563,7 @@ export const en = {
   "connections.hdfsEndpointValue": "{host}:{port}",
   "connections.editMountNamed": "Edit mounted path {name}",
   "connections.forgetMountNamed": "Forget mounted path {name}",
-  "connections.connectionSettingsInvalid": "Check the Connection name, endpoints and mounted path against the required format and limits.",
+  "connections.connectionSettingsInvalid": "Check the name, endpoints, and any realm, principals or path against the required format and limits.",
   "connections.invalidSavedName": "Use up to 256 UTF-8 bytes with no leading or trailing whitespace or control characters.",
   "connections.invalidHdfsUser": "Use up to 255 UTF-8 bytes with no control characters.",
   "connections.invalidHdfsRealm": "Use 1 to 255 non-control ASCII characters.",
