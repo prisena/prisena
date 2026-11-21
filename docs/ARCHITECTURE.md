@@ -1701,8 +1701,14 @@ enctypes 17–20 at the highest matching key version and returns selection metad
 for Host login and native keytab input. The test graph exercises the checked
 stock profile of the inventoried `krb5 =1.0.0` source. It binds one explicit
 client and NameNode service in the same realm and admits both tickets to an
-opaque Host owner. The Host KDC transport and Credential Binding are tracked
-in [#1148](https://github.com/prisena/prisena/issues/1148).
+opaque Host owner. The Host adapter checks the original Credential Binding,
+then uses the operation's deadline and request, attempt and wire-byte limits
+for TCP exchanges to the configured KDCs in order. A complete reply fixes the
+numeric peer for the rest of that login. A partial reply failure ends the login
+under ADR-0245 D-H7. The provider checks the complete reply before publication.
+Native keytab input and Storage Session
+activation follow in [#1150](https://github.com/prisena/prisena/issues/1150) and
+[#1151](https://github.com/prisena/prisena/issues/1151).
 
 ## Storage Browser
 

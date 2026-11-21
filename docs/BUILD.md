@@ -25,9 +25,9 @@ Arrow/Parquet 60 is a separate, incompatible engine migration. See
 
 The root lockfile selects the restored `krb5 =1.0.0` snapshot from `71f2d41a1`
 with default features disabled. The [HDFS authentication guide](../crates/prisena-hdfs-auth/README.md)
-records the source and locked keytab checks. The adapter's test graph checks
-all four AES types through the borrowed keytab and explicit same-realm AS/TGS
-entry points. The application still uses stock SIMPLE
+records the source and locked checks. The Host adapter exercises all four AES
+types with a borrowed keytab, the original Credential Binding and bounded TCP
+in the isolated MIT KDC fixture. The application still uses stock SIMPLE
 HDFS in the remote development selection while Host login is under development.
 
 ### HDFS pure Rust client route — staged implementation

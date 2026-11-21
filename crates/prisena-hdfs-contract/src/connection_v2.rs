@@ -5,6 +5,9 @@
 
 use crate::{Endpoint, EndpointInput, Principal, ValidationError, connection::service_principal};
 
+/// Maximum explicit endpoints for one Kerberos realm.
+pub const MAX_KDC_ENDPOINTS: usize = 8;
+
 #[derive(Clone, Copy, Debug)]
 pub enum HdfsAuthenticationInputV2<'a> {
     Simple {
@@ -217,7 +220,7 @@ fn validate_authentication(
             if !crate::principal::valid_realm(realm) {
                 return Err(ValidationError::InvalidRealm);
             }
-            if !(1..=8).contains(&kdc_endpoints.len()) {
+            if !(1..=MAX_KDC_ENDPOINTS).contains(&kdc_endpoints.len()) {
                 return Err(ValidationError::KdcEndpointCount);
             }
             let client_principal = Principal::new(client_principal)?;

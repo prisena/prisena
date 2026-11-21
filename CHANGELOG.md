@@ -39,6 +39,9 @@ interfaces are still experimental.
 - Preserve fixed SDK explanations for held-source I/O, result encoding,
   local runtime setup and funded Rows admission.
 
+- Bind HDFS keytab login to the original Credential Binding and use bounded
+  TCP exchanges to try the configured KDCs in order.
+
 - Verify the stock HDFS provider's same-realm ticket exchanges and fixed
   refusal reasons for AES enctypes 17–20 against an isolated MIT KDC.
 

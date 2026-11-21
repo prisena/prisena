@@ -14,7 +14,7 @@ use crate::{Failure, Operation, Result};
 
 const DNS_THREADS: usize = 2;
 const DNS_TIMEOUT: Duration = Duration::from_secs(5);
-const MAX_DNS_ADDRESSES: usize = 8;
+pub(crate) const MAX_DNS_ADDRESSES: usize = 8;
 
 struct Lookup {
     endpoint: Endpoint,

@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use prisena_hdfs_contract::Endpoint;
+use prisena_hdfs_contract::{Endpoint, MAX_KDC_ENDPOINTS};
 use tokio::{
     net::{TcpSocket, TcpStream},
     sync::{Mutex, watch},
@@ -18,6 +18,7 @@ use crate::{Failure, LimitReason, Result, resolver};
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const REQUEST_WINDOW: Duration = Duration::from_secs(15);
 const MAX_REQUEST_ATTEMPTS: u32 = 3;
+const MAX_KDC_ATTEMPTS: u32 = (MAX_KDC_ENDPOINTS * resolver::MAX_DNS_ADDRESSES) as u32;
 const MAX_FROZEN_ENDPOINTS: usize = 1_024;
 const IO_CHUNK_BYTES: usize = 64 * 1024;
 
@@ -130,7 +131,7 @@ pub struct Operation {
     cancellation: Cancellation,
     usage: OperationUsage,
     request_deadline: Option<Instant>,
-    request_attempts: u32,
+    request_attempts_left: u32,
 }
 
 impl Operation {
@@ -166,7 +167,7 @@ impl Operation {
             cancellation,
             usage: OperationUsage::default(),
             request_deadline: None,
-            request_attempts: 0,
+            request_attempts_left: 0,
         }
     }
 
@@ -211,6 +212,22 @@ impl Operation {
     }
 
     pub fn begin_logical_request(&mut self) -> Result<()> {
+        let attempts = match self.budget {
+            Budget::Standalone(_) => MAX_REQUEST_ATTEMPTS,
+            Budget::Host {
+                maximum_attempts, ..
+            } => maximum_attempts,
+        };
+        self.begin_request(attempts)
+    }
+
+    /// Start one KDC exchange with room for a single pass through the ordered
+    /// endpoints and their frozen addresses, subject to the original bound.
+    pub fn begin_kdc_exchange(&mut self) -> Result<()> {
+        self.begin_request(MAX_KDC_ATTEMPTS)
+    }
+
+    fn begin_request(&mut self, attempts: u32) -> Result<()> {
         self.checkpoint()?;
         match &self.budget {
             Budget::Standalone(limits)
@@ -223,7 +240,7 @@ impl Operation {
         }
         self.usage.logical_requests += 1;
         self.request_deadline = Some(Instant::now() + REQUEST_WINDOW);
-        self.request_attempts = 0;
+        self.request_attempts_left = attempts;
         Ok(())
     }
 
@@ -317,7 +334,7 @@ impl Operation {
                 budget.attempt()?;
             }
             self.usage.physical_attempts += 1;
-            self.request_attempts += 1;
+            self.request_attempts_left -= 1;
             time::timeout(CONNECT_TIMEOUT, socket.connect(address))
                 .await
                 .map_err(|_| Failure::Connect)?
@@ -339,18 +356,12 @@ impl Operation {
             budget.attempt()?;
         }
         self.usage.physical_attempts += 1;
-        self.request_attempts += 1;
+        self.request_attempts_left -= 1;
         Ok(())
     }
 
     pub(crate) fn remaining_request_attempts(&self) -> u32 {
-        let maximum = match self.budget {
-            Budget::Standalone(_) => MAX_REQUEST_ATTEMPTS,
-            Budget::Host {
-                maximum_attempts, ..
-            } => maximum_attempts,
-        };
-        maximum.saturating_sub(self.request_attempts)
+        self.request_attempts_left
     }
 
     fn check_attempt(&self) -> Result<()> {

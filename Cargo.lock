@@ -5518,6 +5518,8 @@ version = "0.1.0"
 dependencies = [
  "krb5",
  "prisena-hdfs-contract",
+ "prisena-hdfs-nn",
+ "tokio",
 ]
 
 [[package]]

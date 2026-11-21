@@ -200,134 +200,182 @@ fn rejects_invalid_acquisition_before_dispatching_key_material() {
     assert_eq!(io.exchanges.load(Ordering::Relaxed), 0);
 }
 
-#[test]
+#[tokio::test]
 #[ignore = "requires a disposable MIT KDC with one client and service per AES type"]
-fn isolated_mit_kdc_issues_tickets_for_each_aes_profile() {
-    use std::io::{Read, Write};
-    use std::net::{SocketAddr, TcpStream};
+async fn isolated_mit_kdc_issues_tickets_for_each_aes_profile() {
+    use std::net::SocketAddr;
     use std::path::PathBuf;
     use std::time::{Instant, SystemTime};
 
-    struct FixtureKdc {
-        address: SocketAddr,
-        deadline: Instant,
-    }
+    use prisena_hdfs_contract::{
+        DataNodeAddressModeV2, EndpointInput, HdfsAuthenticationInputV2, HdfsConnectionConfigV2,
+        MinimumProtectionV2, NameNodeInputV2,
+    };
+    use prisena_hdfs_nn::{Cancellation, Operation, OperationLimits};
+    use tokio::io::AsyncReadExt;
+    use tokio::net::TcpListener;
+    use tokio::task::JoinSet;
 
-    impl KdcIo for FixtureKdc {
-        fn checkpoint(&self) -> Result<CheckedTime, Failure> {
-            if Instant::now() >= self.deadline {
-                return Err(Failure::Deadline);
-            }
-            let now = SystemTime::now()
-                .duration_since(SystemTime::UNIX_EPOCH)
-                .map_err(|_| Failure::Clock)?;
-            CheckedTime::new(now.as_secs() as i64, now.subsec_micros()).map_err(|_| Failure::Clock)
-        }
-
-        async fn exchange(&self, request: &[u8], limit: usize) -> Result<Vec<u8>, Failure> {
-            self.checkpoint()?;
-            let timeout = Duration::from_secs(1);
-            let mut stream = TcpStream::connect_timeout(&self.address, timeout)
-                .map_err(|_| Failure::Transport)?;
-            stream
-                .set_read_timeout(Some(timeout))
-                .map_err(|_| Failure::Transport)?;
-            stream
-                .set_write_timeout(Some(timeout))
-                .map_err(|_| Failure::Transport)?;
-            let length = u32::try_from(request.len()).map_err(|_| Failure::Limit)?;
-            stream
-                .write_all(&length.to_be_bytes())
-                .map_err(|_| Failure::Transport)?;
-            stream.write_all(request).map_err(|_| Failure::Transport)?;
-            let mut prefix = [0; 4];
-            stream
-                .read_exact(&mut prefix)
-                .map_err(|_| Failure::Transport)?;
-            let length = u32::from_be_bytes(prefix) as usize;
-            if !(1..=limit).contains(&length) {
-                return Err(Failure::Limit);
-            }
-            let mut reply = vec![0; length];
-            stream
-                .read_exact(&mut reply)
-                .map_err(|_| Failure::Transport)?;
-            self.checkpoint()?;
-            Ok(reply)
-        }
-    }
+    use crate::{AcquisitionFailure, BoundKeytab, KdcPeer, acquire, confirm_keytab, keytab};
 
     const REALM: &str = "PRISENA.TEST";
+    const BINDING: &str = "fixture.binding";
+    const LIFETIME: Duration = Duration::from_secs(600);
+
+    fn config(
+        endpoints: &[EndpointInput<'_>],
+        client: &str,
+        service: &str,
+    ) -> HdfsConnectionConfigV2 {
+        HdfsConnectionConfigV2::new(
+            HdfsAuthenticationInputV2::Kerberos {
+                realm: REALM,
+                client_principal: &format!("{client}@{REALM}"),
+                kdc_endpoints: endpoints,
+            },
+            &[NameNodeInputV2 {
+                endpoint: EndpointInput {
+                    host: "node.prisena.test",
+                    port: 8020,
+                },
+                service_principal: Some(&format!("{service}/node.prisena.test@{REALM}")),
+            }],
+            MinimumProtectionV2::FollowCluster,
+            DataNodeAddressModeV2::Ip,
+            None,
+            &[],
+        )
+        .unwrap()
+    }
+
+    fn operation() -> Operation {
+        Operation::new(
+            OperationLimits {
+                deadline: Instant::now() + Duration::from_secs(10),
+                logical_requests: 9,
+                physical_attempts: 64,
+                source_bytes: 0,
+                wire_bytes: 256 * 1024,
+            },
+            Cancellation::default(),
+        )
+    }
+
     let address: SocketAddr = std::env::var("PRISENA_TEST_KDC_ADDRESS")
         .unwrap()
         .parse()
         .unwrap();
-    assert!(address.ip().is_loopback());
+    assert_eq!(address.ip(), std::net::Ipv4Addr::LOCALHOST);
     let directory = PathBuf::from(std::env::var_os("PRISENA_TEST_KDC_KEYTABS").unwrap());
-    let io = FixtureKdc {
-        address,
-        deadline: Instant::now() + Duration::from_secs(10),
-    };
-    let clients = [17, 18, 19, 20].map(|enctype| (enctype, format!("client{enctype}")));
-    for (enctype, name) in clients
+    // Four endpoints close each new connection to force a complete ordered pass.
+    let mut unavailable = JoinSet::new();
+    let mut ports = Vec::new();
+    for _ in 0..4 {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        ports.push(listener.local_addr().unwrap().port());
+        unavailable.spawn(async move {
+            loop {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let length = stream.read_u32().await.unwrap() as usize;
+                assert!(length <= MAX_MESSAGE_BYTES);
+                stream.read_exact(&mut vec![0; length]).await.unwrap();
+            }
+        });
+    }
+    let unused = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoints: Vec<_> = ports
         .into_iter()
-        .chain([(18, "client-no-preauth".into())])
+        .chain([address.port(), unused.local_addr().unwrap().port()])
+        .map(|port| EndpointInput {
+            host: "127.0.0.1",
+            port,
+        })
+        .collect();
+    let clients = [17, 18, 19, 20].map(|enctype| (enctype, format!("client{enctype}"), 3));
+    for (enctype, name, rounds) in clients
+        .into_iter()
+        .chain([(18, "client-no-preauth".into(), 2)])
     {
         let raw = std::fs::read(directory.join(format!("{name}.keytab"))).unwrap();
         let expected_client =
             prisena_hdfs_contract::Principal::from_parts(&[&name], REALM).unwrap();
-        let selected = super::confirm_keytab(&expected_client, &raw).unwrap();
+        let selected = confirm_keytab(&expected_client, &raw).unwrap();
         assert_eq!(selected.enctype, enctype);
-        let inventory = super::keytab::parse_keytab_v2(&raw).unwrap();
-        let selected_key = inventory.entry(selected.selected_ordinal).unwrap();
-        let keys = [KeytabKey {
-            enctype,
-            bytes: selected_key.key_bytes(),
-        }];
-        let client = Principal::new(1, [name.as_str()], REALM);
-        let service = Principal::new(
-            2,
-            [format!("nn{enctype}"), "node.prisena.test".into()],
-            REALM,
-        );
-        let tickets = run(stock::acquire(
-            &io,
-            &client,
+        let service = config(&endpoints, &name, &format!("nn{enctype}"));
+        let mut sign_in = operation();
+        let acquired = acquire(
             &service,
-            selected.current_kvno,
-            &keys,
-            Duration::from_secs(600),
-        ))
+            BINDING,
+            BoundKeytab {
+                binding_id: BINDING,
+                bytes: &raw,
+            },
+            &mut sign_in,
+            LIFETIME,
+        )
+        .await
         .unwrap_or_else(|reason| panic!("enctype {enctype} acquisition failed: {reason}"));
-        assert_eq!(tickets.tgt_session_enctype(), 18);
-        assert_eq!(tickets.service_enctype(), enctype);
-        assert_eq!(tickets.service_session_enctype(), enctype);
-        assert!(tickets.expires_at() > io.checkpoint().unwrap().seconds());
+        assert_eq!(acquired.binding_id(), BINDING);
+        assert_eq!(
+            acquired.answering_kdc(),
+            KdcPeer {
+                endpoint_ordinal: 5,
+                address
+            }
+        );
+        assert_eq!(acquired.tickets().tgt_session_enctype(), 18);
+        assert_eq!(acquired.tickets().service_enctype(), enctype);
+        assert_eq!(acquired.tickets().service_session_enctype(), enctype);
+        let now = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        assert!(acquired.tickets().expires_at() > now);
+        assert_eq!(sign_in.usage().logical_requests, rounds);
+        assert_eq!(sign_in.usage().physical_attempts, 4 + rounds);
+        assert_eq!(sign_in.usage().source_bytes, 0);
 
-        let wrong_bytes = [0; 32];
-        let wrong_keys = [KeytabKey {
-            enctype,
-            bytes: &wrong_bytes[..selected.key_bytes],
-        }];
-        let rejected = run(stock::acquire(
-            &io,
-            &client,
+        let inventory = keytab::parse_keytab_v2(&raw).unwrap();
+        let selected_key = inventory.entry(selected.selected_ordinal).unwrap();
+        let key_offset = selected_key.key_bytes().as_ptr().addr() - raw.as_ptr().addr();
+        let mut wrong_keytab = raw.clone();
+        wrong_keytab[key_offset] ^= 1;
+        let mut invalid = operation();
+        let rejected = acquire(
             &service,
-            selected.current_kvno,
-            &wrong_keys,
-            Duration::from_secs(600),
-        ));
-        assert_eq!(rejected.err(), Some(Failure::ClientRejected));
+            BINDING,
+            BoundKeytab {
+                binding_id: BINDING,
+                bytes: &wrong_keytab,
+            },
+            &mut invalid,
+            LIFETIME,
+        )
+        .await;
+        assert_eq!(
+            rejected.err(),
+            Some(AcquisitionFailure::Kdc(Failure::ClientRejected))
+        );
+        assert_eq!(invalid.usage().physical_attempts, 4 + rounds - 1);
 
-        let missing = Principal::new(2, ["missing", "node.prisena.test"], REALM);
-        let rejected = run(stock::acquire(
-            &io,
-            &client,
+        let missing = config(&endpoints, &name, "missing");
+        let mut unknown_service = operation();
+        let rejected = acquire(
             &missing,
-            selected.current_kvno,
-            &keys,
-            Duration::from_secs(600),
-        ));
-        assert_eq!(rejected.err(), Some(Failure::ServiceUnknown));
+            BINDING,
+            BoundKeytab {
+                binding_id: BINDING,
+                bytes: &raw,
+            },
+            &mut unknown_service,
+            LIFETIME,
+        )
+        .await;
+        assert_eq!(
+            rejected.err(),
+            Some(AcquisitionFailure::Kdc(Failure::ServiceUnknown))
+        );
+        assert_eq!(unknown_service.usage().physical_attempts, 4 + rounds);
     }
+    unavailable.shutdown().await;
 }
