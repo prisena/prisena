@@ -16,7 +16,8 @@ use prisena_csv::infer::{
 };
 use prisena_csv::{CSV_CONTRACT_ID, CsvDialect, CsvOpenBudget, CsvOverview, row_decode_detail};
 use prisena_format_worker_runtime::{
-    AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, RetainedProjectionRequest,
+    AdapterFailure, AdapterJob, AdapterResult, DeveloperDetailStorage, JobExecutionContext,
+    RetainedProjectionRequest,
 };
 use prisena_model::DataTypeFamily;
 use prisena_model::document::{
@@ -31,6 +32,7 @@ use prisena_plugin_sdk::document_support::{
     operation_of, page_result, properties, query_columns, root_tree_row, rows_schema_prefix,
     table_column, warnings,
 };
+use prisena_plugin_sdk::failure::ResultFailureExt;
 use prisena_plugin_sdk::local_query::{LocalQueryScope, local_file_table};
 use prisena_plugin_sdk::local_source::LocalSource;
 use prisena_plugin_sdk::operation_scope::{LiveReadScope, OpenScope};
@@ -499,7 +501,12 @@ impl CsvFunctions for CsvAdapter {
             .with_batch_size(READ_BATCH_ROWS)
             .with_projection(projection)
             .build(BufReader::new(session.source.reader()))
-            .map_err(|_| AdapterFailure::new("previewFailed", "csv"))?;
+            .map_failure_with_cause(
+                "previewFailed",
+                "csv",
+                &context,
+                DeveloperDetailStorage::Owned,
+            )?;
         let warnings = if session.columns.len() > MAX_ROWS_COLUMNS {
             vec![format!(
                 "This window carries the first {MAX_ROWS_COLUMNS} of {} columns.",
