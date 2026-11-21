@@ -1294,9 +1294,11 @@ the ceiling allocator.
 
 The Host samples the exact supervised child's current physical footprint
 with public macOS Libproc at a requested interval of 2 ms. A reading above
-96 MiB triggers a process-group stop. Retry waits for the old process to
-be reaped, then starts a fresh epoch. The allocator stop and watchdog stop
-both report `workerMemoryLimit` to affected Jobs and to the old epoch's
+96 MiB requests a process-group stop and fences work while the Host reaps
+the child. The footprint cause requires a requested signal and the
+supervised child's SIGKILL exit status. The ordinary exit classification
+applies to other statuses. Retry waits for cleanup and starts a fresh
+epoch. The allocator stop and confirmed footprint stop both report `workerMemoryLimit` to affected Jobs and to the old epoch's
 Worker Log. The failure retains its exact epoch if directory invalidation
 arrives before the Job event. All Sessions of that epoch are lost across
 Windows. A completed and delivered Run keeps its results.

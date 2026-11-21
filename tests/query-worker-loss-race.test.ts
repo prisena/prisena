@@ -294,6 +294,19 @@ test("a Results fetch the Host refuses as workerEpochFailed fails the Run as wor
   expect(runTabOf(workspaceRef.current, JOB)?.execution).toBe(runTabOf(state, JOB)?.execution);
 });
 
+test("a memory refusal during Results fetch retains the captured epoch for Worker Log", async () => {
+  const { outcome, state } = await settledBy(async () => {
+    throw new Error("workerMemoryLimit (physical-footprint)", {
+      cause: '{"code":"workerMemoryLimit","subject":"physical-footprint"}',
+    });
+  });
+  expect(outcome).toBe("failed");
+  expect(runTabOf(state, JOB)?.execution).toMatchObject({
+    state: "failed",
+    failure: { code: "workerMemoryLimit", subject: "physical-footprint", worker: WORKER },
+  });
+});
+
 test("only a Host refusal naming the Worker's epoch reads as workerLost", () => {
   expect(operationFailureFromError("workerEpochFailed")).toMatchObject({ code: "workerLost", subject: null });
   expect(operationFailureFromError(new Error("workerEpochFailed (worker-epoch)",

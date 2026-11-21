@@ -109,6 +109,7 @@ pub fn process_rusage(pid: libc::pid_t) -> Option<libc::rusage_info_v4> {
 /// runtime's one native startup admission. A single word serializes arming
 /// with outstanding reservations made by earlier bootstrap allocations.
 pub mod allocator {
+    use std::ptr::null_mut;
     use std::sync::OnceLock;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -121,86 +122,114 @@ pub mod allocator {
     const LIMIT: usize =
         WorkerMemoryCeilingV1::DeltaDevelopment.rust_request_limit_bytes() as usize;
 
-    struct Account(AtomicUsize);
+    struct Account {
+        outstanding: AtomicUsize,
+        record: OnceLock<WorkerMemoryRecord>,
+    }
 
     impl Account {
-        fn arm(&self) -> usize {
-            self.0.fetch_or(ARMED, Ordering::AcqRel) & USED
+        const fn new() -> Self {
+            Self {
+                outstanding: AtomicUsize::new(0),
+                record: OnceLock::new(),
+            }
         }
 
-        fn reserve(&self, bytes: usize) -> Option<(bool, usize)> {
-            let mut value = self.0.load(Ordering::Relaxed);
+        fn arm(&self, record: WorkerMemoryRecord) -> bool {
+            if self.record.set(record).is_err() {
+                return false;
+            }
+            let used = self.outstanding.fetch_or(ARMED, Ordering::AcqRel) & USED;
+            if let Some(record) = self.record.get() {
+                record.record_rust_peak(used as u64);
+                if used > LIMIT {
+                    record.record_rust_limit();
+                }
+            }
+            true
+        }
+
+        fn active(&self) -> bool {
+            self.outstanding.load(Ordering::Acquire) & ARMED != 0
+        }
+
+        fn reserve(&self, bytes: usize) -> bool {
+            let mut value = self.outstanding.load(Ordering::Relaxed);
             loop {
                 let armed = value & ARMED != 0;
-                let used = (value & USED).checked_add(bytes)?;
-                if used > if armed { LIMIT } else { USED } {
-                    return None;
-                }
-                match self.0.compare_exchange_weak(
+                let limit = if armed { LIMIT } else { USED };
+                let Some(used) = (value & USED)
+                    .checked_add(bytes)
+                    .filter(|used| *used <= limit)
+                else {
+                    if armed
+                        && self.active()
+                        && let Some(record) = self.record.get()
+                    {
+                        // Publish before every null return. Concurrent
+                        // declining callers write the same fixed record.
+                        record.record_rust_limit();
+                    }
+                    return false;
+                };
+                match self.outstanding.compare_exchange_weak(
                     value,
                     (value & ARMED) | used,
-                    Ordering::Relaxed,
+                    if armed {
+                        Ordering::Acquire
+                    } else {
+                        Ordering::Relaxed
+                    },
                     Ordering::Relaxed,
                 ) {
-                    Ok(_) => return Some((armed, used)),
+                    Ok(_) => {
+                        if armed && let Some(record) = self.record.get() {
+                            record.record_rust_peak(used as u64);
+                        }
+                        return true;
+                    }
                     Err(actual) => value = actual,
                 }
             }
         }
 
+        fn allocate(&self, bytes: usize, backing: impl FnOnce() -> *mut u8) -> *mut u8 {
+            if !self.reserve(bytes) {
+                return null_mut();
+            }
+            let allocation = backing();
+            if allocation.is_null() {
+                self.release(bytes);
+            }
+            allocation
+        }
+
         fn release(&self, bytes: usize) {
-            self.0.fetch_sub(bytes, Ordering::Relaxed);
+            self.outstanding.fetch_sub(bytes, Ordering::Relaxed);
         }
     }
 
-    static ACCOUNT: Account = Account(AtomicUsize::new(0));
-    static RECORD: OnceLock<WorkerMemoryRecord> = OnceLock::new();
+    static ACCOUNT: Account = Account::new();
 
     /// Called once before any Job can be accepted. The binary has counted
     /// its Rust bootstrap requests from the start of the process.
     pub fn arm(record: WorkerMemoryRecord) -> bool {
-        if RECORD.set(record).is_err() {
-            return false;
-        }
-        let used = ACCOUNT.arm();
-        if let Some(record) = RECORD.get() {
-            record.record_rust_peak(used as u64);
-            if used > LIMIT {
-                record.record_rust_limit();
-            }
-        }
-        true
+        ACCOUNT.arm(record)
     }
 
     pub fn active() -> bool {
-        ACCOUNT.0.load(Ordering::Acquire) & ARMED != 0
+        ACCOUNT.active()
     }
 
     pub fn limit_refused() -> bool {
-        RECORD
+        ACCOUNT
+            .record
             .get()
             .is_some_and(WorkerMemoryRecord::rust_limit_recorded)
     }
 
-    pub fn reserve(bytes: usize) -> bool {
-        match ACCOUNT.reserve(bytes) {
-            Some((armed, used)) => {
-                if armed && let Some(record) = RECORD.get() {
-                    record.record_rust_peak(used as u64);
-                }
-                true
-            }
-            None => {
-                if active()
-                    && let Some(record) = RECORD.get()
-                {
-                    // Every rejecting caller publishes the same fixed word
-                    // before returning null, including in a concurrent abort.
-                    record.record_rust_limit();
-                }
-                false
-            }
-        }
+    pub fn allocate(bytes: usize, backing: impl FnOnce() -> *mut u8) -> *mut u8 {
+        ACCOUNT.allocate(bytes, backing)
     }
 
     pub fn release(bytes: usize) {
@@ -209,19 +238,66 @@ pub mod allocator {
 
     #[cfg(test)]
     mod tests {
+        use std::cell::Cell;
+        use std::fs::OpenOptions;
+        use std::sync::mpsc;
+        use std::time::Duration;
+
         use super::*;
 
         #[test]
-        fn charges_bootstrap_and_refuses_growth_without_changing_the_counter() {
-            let account = Account(AtomicUsize::new(0));
-            assert_eq!(account.reserve(LIMIT - 10), Some((false, LIMIT - 10)));
-            assert_eq!(account.arm(), LIMIT - 10);
-            assert_eq!(account.reserve(10), Some((true, LIMIT)));
-            assert_eq!(account.reserve(1), None);
-            assert_eq!(account.reserve(usize::MAX), None);
-            assert_eq!(account.0.load(Ordering::Relaxed), ARMED | LIMIT);
-            account.release(10);
-            assert_eq!(account.reserve(10), Some((true, LIMIT)));
+        fn fatal_refusal_does_not_call_the_backing_allocator_or_wait_for_the_reader() {
+            let filename = std::env::temp_dir().join(format!(
+                "prisena-memory-account-test-{}",
+                std::process::id()
+            ));
+            let file = OpenOptions::new()
+                .create_new(true)
+                .read(true)
+                .write(true)
+                .open(&filename)
+                .unwrap();
+            std::fs::remove_file(filename).unwrap();
+            file.set_len(WorkerMemoryRecord::BYTES).unwrap();
+            // Each peer owns its mapping. The receiver deliberately makes
+            // no reads until the allocator has completed its refusal.
+            let receiver = unsafe { WorkerMemoryRecord::map(&file) }.unwrap();
+            let publisher = unsafe { WorkerMemoryRecord::map(&file) }.unwrap();
+            let account = Account::new();
+            assert!(account.reserve(LIMIT - 16));
+            assert!(account.arm(publisher));
+            assert!(account.reserve(16));
+            assert!(!receiver.rust_limit_recorded());
+
+            let (finished, wait) = mpsc::sync_channel(1);
+            let thread = std::thread::spawn(move || {
+                let calls = Cell::new(0);
+                let refused = account
+                    .allocate(1, || {
+                        calls.set(calls.get() + 1);
+                        null_mut()
+                    })
+                    .is_null();
+                let charged = account.outstanding.load(Ordering::Relaxed) & USED;
+                finished.send((refused, calls.get(), charged)).unwrap();
+            });
+            assert_eq!(
+                wait.recv_timeout(Duration::from_secs(2)).unwrap(),
+                (true, 0, LIMIT)
+            );
+            assert!(receiver.rust_limit_recorded());
+            assert_eq!(receiver.rust_peak_bytes(), Some(LIMIT as u64));
+            thread.join().unwrap();
+        }
+
+        #[test]
+        fn a_failed_backing_allocation_refunds_its_reserved_growth() {
+            let account = Account::new();
+            account.reserve(33);
+            assert!(account.allocate(27, null_mut).is_null());
+            assert_eq!(account.outstanding.load(Ordering::Relaxed), 33);
+            account.release(33);
+            assert_eq!(account.outstanding.load(Ordering::Relaxed), 0);
         }
     }
 }

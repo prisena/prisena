@@ -1,3 +1,4 @@
+#[cfg(feature = "worker-memory-ceiling")]
 use prisena_worker_diagnostics::worker_memory::WorkerMemoryRecord;
 use std::collections::BTreeSet;
 use std::ffi::OsString;
@@ -118,9 +119,12 @@ pub fn run_native_worker_process(
     }
     inherited.extend(descriptors.worker_memory);
     reject_unexpected_inherited_fds(&inherited)?;
-    let memory_record = descriptors
+    let memory_file = descriptors
         .worker_memory
-        .map(map_worker_memory)
+        .map(|fd| {
+            set_close_on_exec(fd)?;
+            Ok::<_, NativeWorkerProcessError>(unsafe { File::from_raw_fd(fd) })
+        })
         .transpose()?;
     // From here the process reaches nothing but its descriptors, its own
     // scratch directory and the system's base services (ADR-0167).
@@ -168,7 +172,7 @@ pub fn run_native_worker_process(
         write_json_frame(&mut startup, &hello)?;
         return Err(NativeWorkerProcessError::new("startupMismatch", "request"));
     }
-    install_worker_memory(&request, memory_record)?;
+    install_worker_memory(&request, memory_file)?;
     let runtime = GrpcWorkerRuntime::with_adapter(
         operation_control,
         operation_data,
@@ -380,30 +384,26 @@ fn parse_descriptors(
     Ok(parsed)
 }
 
-fn map_worker_memory(fd: i32) -> Result<WorkerMemoryRecord, NativeWorkerProcessError> {
-    set_close_on_exec(fd)?;
-    let file = unsafe { File::from_raw_fd(fd) };
-    // This is the distinct descriptor inherited for this launch. Both
-    // paired executables access the unlinked file only through this mapping.
-    unsafe { WorkerMemoryRecord::map(&file) }.map_err(|error| {
-        let subject = match error.kind() {
-            io::ErrorKind::InvalidData => "worker-memory-format",
-            io::ErrorKind::PermissionDenied => "worker-memory-permission",
-            _ => "worker-memory-map",
-        };
-        NativeWorkerProcessError::new("invalidDescriptor", subject)
-    })
-}
-
 fn install_worker_memory(
     request: &WorkerStartupRequestV2,
-    record: Option<WorkerMemoryRecord>,
+    file: Option<File>,
 ) -> Result<(), NativeWorkerProcessError> {
     let mismatch = || NativeWorkerProcessError::new("startupMismatch", "worker-memory");
-    match (request.memory_ceiling, record) {
+    match (request.memory_ceiling, file) {
         (None, None) => Ok(()),
         #[cfg(feature = "worker-memory-ceiling")]
-        (Some(_), Some(record)) if request.plugin_id == "delta" => {
+        (Some(_), Some(file)) if request.plugin_id == "delta" => {
+            // This follows the paired Host's startup admission. Its private
+            // launch creates and unlinks the fixed record, and both peers
+            // agree to access it only through the atomic mapping.
+            let record = unsafe { WorkerMemoryRecord::map(&file) }.map_err(|error| {
+                let subject = match error.kind() {
+                    io::ErrorKind::InvalidData => "worker-memory-format",
+                    io::ErrorKind::PermissionDenied => "worker-memory-permission",
+                    _ => "worker-memory-map",
+                };
+                NativeWorkerProcessError::new("invalidDescriptor", subject)
+            })?;
             if prisena_worker_diagnostics::worker_memory::allocator::arm(record) {
                 Ok(())
             } else {

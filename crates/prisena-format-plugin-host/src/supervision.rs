@@ -107,25 +107,40 @@ impl StartedWorker {
 
     /// Poll only while the supervisor owns this attempt's ProcessHandle.
     pub(crate) fn monitor_live(&mut self) -> bool {
-        if self.memory_ceiling.is_none() {
+        let Some(memory) = &self.memory_ceiling else {
             return self.is_live();
-        }
-        if !self.is_live() {
+        };
+        // WNOHANG is the only wait here. Reaping also resolves a pending
+        // watchdog decision before directory or Job failure classification.
+        if !self.process.is_running().unwrap_or(false) {
             return false;
         }
-        if let (Some(memory), Some(pid)) = (&self.memory_ceiling, self.process.pid)
+        if memory.watchdog_pending() {
+            return true;
+        }
+        if !self.connection.is_live() || !control_is_idle(&self.control).unwrap_or(false) {
+            return false;
+        }
+        if let Some(pid) = self.process.pid
             && memory.sample_exceeds_trigger(pid)
         {
+            if !self.process.is_running().unwrap_or(false) {
+                return false;
+            }
             memory.request_watchdog_stop(|| self.process.signal_group());
         }
-        self.connection.is_live()
+        true
     }
 
     /// Drain the operation lanes, then send the correlated Shutdown frame and
     /// reap the process within the fixed deadlines. Any failure kills the
     /// process group instead.
     pub(crate) fn shutdown(mut self) -> Result<(), ()> {
-        if self.connection.memory_limit_source().is_some() {
+        if self
+            .memory_ceiling
+            .as_ref()
+            .is_some_and(|memory| memory.retiring())
+        {
             self.abort();
             return Err(());
         }
@@ -536,6 +551,11 @@ impl ProcessHandle {
                 io::Error::new(io::ErrorKind::NotFound, "worker exit was not observed")
             });
         };
+        if let Some(memory) = self.log.as_ref().and_then(|log| log.memory())
+            && memory.watchdog_pending()
+        {
+            memory.sample_exceeds_trigger(pid);
+        }
         let mut status = 0;
         loop {
             let result = unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) };
@@ -553,7 +573,9 @@ impl ProcessHandle {
                 }
                 if error.raw_os_error() == Some(libc::ECHILD) {
                     self.pid = None;
-                    return Err(error);
+                }
+                if let Some(memory) = self.log.as_ref().and_then(|log| log.memory()) {
+                    memory.observe_exit(None);
                 }
                 return Err(error);
             }
@@ -586,7 +608,7 @@ impl ProcessHandle {
     fn kill_group_and_reap(&mut self) {
         if let Some(pid) = self.pid {
             if let Some(memory) = self.log.as_ref().and_then(|log| log.memory())
-                && memory.cause().is_some()
+                && memory.retiring()
             {
                 memory.sample_exceeds_trigger(pid);
             }
@@ -597,7 +619,7 @@ impl ProcessHandle {
         if let Some(pid) = self.pid {
             let mut status = 0;
             if let Some(memory) = self.log.as_ref().and_then(|log| log.memory())
-                && memory.cause().is_some()
+                && memory.retiring()
             {
                 memory.sample_exceeds_trigger(pid);
             }
@@ -616,6 +638,9 @@ impl ProcessHandle {
                 }
             }
         }
+        if let Some(memory) = self.log.as_ref().and_then(|log| log.memory()) {
+            memory.observe_exit(None);
+        }
         if let Err(error) = self.cleanup_scratch() {
             eprintln!("prisena format worker: reaped scratch cleanup incomplete ({error})");
         }
@@ -624,8 +649,14 @@ impl ProcessHandle {
     fn observe_exit(&mut self, status: libc::c_int) {
         self.pid = None;
         self.wait_status = Some(status);
-        if let (Some(log), Some(exit)) = (&self.log, WorkerExit::from_wait_status(status)) {
-            log.observe_exit(exit, self.host_kill_requested);
+        if let Some(log) = &self.log {
+            let exit = WorkerExit::from_wait_status(status);
+            if let Some(memory) = log.memory() {
+                memory.observe_exit(exit);
+            }
+            if let Some(exit) = exit {
+                log.observe_exit(exit, self.host_kill_requested);
+            }
         }
     }
 

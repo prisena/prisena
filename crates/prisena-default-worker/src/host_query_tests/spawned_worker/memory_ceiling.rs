@@ -1,6 +1,8 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use prisena_core::SelectedHostErrorCode;
 use prisena_format_plugin_contract::{
-    StartupAdmissionDiagnosticCode,
+    CapabilityDirectoryInvalidationV1, StartupAdmissionDiagnosticCode,
     worker_memory::{WorkerMemoryCeilingV1, WorkerMemoryLimitSource},
 };
 
@@ -12,13 +14,14 @@ use super::*;
 const DELTA_OPEN: &str = "delta.open.v1";
 const DELTA_QUERY: &str = "delta.query";
 
-fn spawn_delta(enabled: bool) -> HostedPlugin {
+fn spawn_delta(enabled: bool, configure: impl FnOnce(&FormatCapabilitySupervisor)) -> HostedPlugin {
     let binary = worker_binary();
     let description =
         prisena_format_plugin_host::describe_worker_binary(&binary, &native_platform());
     assert!(description.is_usable(), "{}", description.message());
     let supervisor =
         FormatCapabilitySupervisor::with_development_policy(description, true, enabled);
+    configure(&supervisor);
     let selection = supervisor
         .resolve_operation_for_provider(&plugin_provider_id("delta"), DELTA_OPEN)
         .unwrap();
@@ -88,7 +91,31 @@ fn spawned_worker_memory_ceiling_retires_only_the_pressured_epoch() {
     let source = Source::new();
     let table = source.root.join("memory-ceiling");
     ordinary_fixture::fixture(&table, "normal");
-    let hosted = spawn_delta(true);
+    let (release_ready_notice, delayed_notice) = std::sync::mpsc::sync_channel::<()>(1);
+    let delayed_notice = Mutex::new(delayed_notice);
+    let listener_held = Arc::new(AtomicBool::new(false));
+    let listener_state = Arc::clone(&listener_held);
+    let hosted = spawn_delta(true, |supervisor| {
+        // The initial entry has a starting and then a ready publication.
+        // Hold the ready listener while the first bounded native Query grows.
+        let ready_revision = supervisor
+            .read_directory()
+            .unwrap()
+            .revision
+            .parse::<u64>()
+            .unwrap()
+            + 2;
+        supervisor.set_directory_listener(move |notice: CapabilityDirectoryInvalidationV1| {
+            if notice.revision.parse::<u64>().ok() == Some(ready_revision) {
+                listener_state.store(true, Ordering::Release);
+                let _ = delayed_notice
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(10));
+                listener_state.store(false, Ordering::Release);
+            }
+        });
+    });
     let supervisor = &hosted.spawned().supervisor;
     let peer = hosted
         .process
@@ -120,9 +147,9 @@ fn spawned_worker_memory_ceiling_retires_only_the_pressured_epoch() {
 
     let limit = WorkerMemoryCeilingV1::DeltaDevelopment;
     for (index, (directive, cause)) in [
+        (NATIVE_DIRECTIVE, WorkerMemoryLimitSource::PhysicalFootprint),
         (RUST_DIRECTIVE, WorkerMemoryLimitSource::RustRequests),
         (FALLIBLE_DIRECTIVE, WorkerMemoryLimitSource::RustRequests),
-        (NATIVE_DIRECTIVE, WorkerMemoryLimitSource::PhysicalFootprint),
     ]
     .into_iter()
     .enumerate()
@@ -151,6 +178,12 @@ fn spawned_worker_memory_ceiling_retires_only_the_pressured_epoch() {
             "off",
         );
         observed_limit(&hosted.workbench, &job, cause);
+        if index == 0 {
+            // The watchdog must observe the stop while its Ready listener
+            // is still waiting. No future invalidation uses this gate.
+            assert!(listener_held.load(Ordering::Acquire));
+            release_ready_notice.send(()).unwrap();
+        }
 
         let failed = wait_for_entry(hosted.spawned(), |entry| {
             entry.status == WorkerAvailabilityStatusV1::Failed
@@ -252,7 +285,7 @@ fn spawned_worker_memory_ceiling_is_unset_without_opt_in() {
     let source = Source::new();
     let table = source.root.join("memory-disabled");
     ordinary_fixture::fixture(&table, "normal");
-    let hosted = spawn_delta(false);
+    let hosted = spawn_delta(false, |_| {});
     let session = open_delta(&hosted.workbench, &table, "memory-unconfigured");
     assert!(directory_entry(hosted.spawned()).memory_ceiling.is_none());
     let query = hosted.claim_function_query(

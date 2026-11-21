@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 use prisena_format_plugin_contract::{
@@ -307,7 +307,8 @@ impl FormatCapabilitySupervisor {
             WorkerLaunchOptions {
                 developer_detail,
                 delta_memory_ceiling,
-                ..WorkerLaunchOptions::default()
+                #[cfg(feature = "harness-inherit-stderr")]
+                caller_stderr: None,
             },
         )
     }
@@ -1211,14 +1212,17 @@ fn complete_launch(
                     entry.recovery = WorkerRecoveryStateV1::None;
                     entry.diagnostics.clear();
                     entry.state_revision = entry.state_revision.saturating_add(1);
-                    monitor = Some(Duration::from_millis(
-                        inner
-                            .launch
-                            .memory_policy(&entry.plugin_id)
-                            .map_or(PROCESS_LOSS_MONITOR_MILLIS, |policy| {
-                                policy.sampling_interval_millis()
-                            }),
-                    ));
+                    if let Some(policy) = inner.launch.memory_policy(&entry.plugin_id) {
+                        spawn_monitor(
+                            Arc::clone(inner),
+                            index,
+                            attempt,
+                            Duration::from_millis(policy.sampling_interval_millis()),
+                        );
+                        spawn_memory_reports(Arc::clone(inner), index, attempt);
+                    } else {
+                        monitor = Some(Duration::from_millis(PROCESS_LOSS_MONITOR_MILLIS));
+                    }
                 }
                 Err(failure) => {
                     entry.memory_reading = entry.memory().map(MemoryCeiling::reading);
@@ -1260,7 +1264,6 @@ fn complete_launch(
 /// makes the entry retryable.
 fn spawn_monitor(inner: Arc<SupervisorInner>, index: usize, attempt: u64, interval: Duration) {
     std::thread::spawn(move || {
-        let mut next_memory_report = Instant::now();
         loop {
             std::thread::sleep(interval);
             let mut state = lock(&inner.state);
@@ -1277,25 +1280,6 @@ fn spawn_monitor(inner: Arc<SupervisorInner>, index: usize, attempt: u64, interv
                 .as_mut()
                 .is_some_and(StartedWorker::monitor_live)
             {
-                // The sampler is private to the Host. Publish changing peaks
-                // at a coarse rate through the existing directory revision.
-                let event =
-                    if entry.memory_reading.is_some() && Instant::now() >= next_memory_report {
-                        next_memory_report = Instant::now() + MEMORY_REPORT_INTERVAL;
-                        let reading = entry.memory().map(MemoryCeiling::reading);
-                        if reading != entry.memory_reading {
-                            entry.memory_reading = reading;
-                            Some(commit(&mut state))
-                        } else {
-                            None
-                        }
-                    } else {
-                        None
-                    };
-                drop(state);
-                if let Some(event) = event {
-                    emit(&inner, event);
-                }
                 continue;
             }
             let started = entry.started.take();
@@ -1336,6 +1320,33 @@ fn spawn_monitor(inner: Arc<SupervisorInner>, index: usize, attempt: u64, interv
             emit(&inner, event);
             spawn_cleanup(Arc::clone(&inner), index, attempt, started);
             return;
+        }
+    });
+}
+
+// Directory listeners run synchronously. Keep peak reporting off the
+// sampling thread, with one bounded reporter per enabled epoch.
+fn spawn_memory_reports(inner: Arc<SupervisorInner>, index: usize, attempt: u64) {
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(MEMORY_REPORT_INTERVAL);
+            let mut state = lock(&inner.state);
+            if state.stopping {
+                return;
+            }
+            let Some(entry) = state.entries.get_mut(index) else {
+                return;
+            };
+            if entry.attempt != attempt || entry.status != WorkerAvailabilityStatusV1::Ready {
+                return;
+            }
+            let reading = entry.memory().map(MemoryCeiling::reading);
+            if reading != entry.memory_reading {
+                entry.memory_reading = reading;
+                let event = commit(&mut state);
+                drop(state);
+                emit(&inner, event);
+            }
         }
     });
 }

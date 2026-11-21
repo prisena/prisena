@@ -3,8 +3,8 @@
 use std::fs::File;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Condvar, Mutex};
 
 use prisena_format_plugin_contract::worker_memory::{
     WorkerMemoryCeilingV1, WorkerMemoryLimitSource, WorkerMemoryReadingV1,
@@ -12,14 +12,22 @@ use prisena_format_plugin_contract::worker_memory::{
 use prisena_worker_diagnostics::worker_memory::{WorkerMemoryRecord, process_rusage};
 
 use crate::scratch_directory::ScratchDirectory;
+use crate::worker_log::WorkerExit;
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum WatchdogStop {
+    Unrequested,
+    SignalRequested,
+    FootprintStop,
+    OtherExit,
+}
 
 pub(crate) struct MemoryCeiling {
     policy: WorkerMemoryCeilingV1,
     record: WorkerMemoryRecord,
     footprint_peak: AtomicU64,
-    // Synchronize the watchdog's short signal syscall and its cause with
-    // business-lane readers that can observe EOF as soon as the signal lands.
-    watchdog_signaled: Mutex<bool>,
+    watchdog: Mutex<WatchdogStop>,
+    watchdog_settled: Condvar,
 }
 
 impl MemoryCeiling {
@@ -53,7 +61,8 @@ impl MemoryCeiling {
                 policy,
                 record,
                 footprint_peak: AtomicU64::new(0),
-                watchdog_signaled: Mutex::new(false),
+                watchdog: Mutex::new(WatchdogStop::Unrequested),
+                watchdog_settled: Condvar::new(),
             },
             file,
         ))
@@ -73,26 +82,60 @@ impl MemoryCeiling {
     }
 
     pub(crate) fn request_watchdog_stop(&self, signal: impl FnOnce() -> bool) {
-        let mut requested = self
-            .watchdog_signaled
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if !*requested && !self.record.rust_limit_recorded() {
-            *requested = signal();
+        let mut watchdog = self.watchdog.lock().unwrap_or_else(|e| e.into_inner());
+        if *watchdog == WatchdogStop::Unrequested && !self.record.rust_limit_recorded() && signal()
+        {
+            *watchdog = WatchdogStop::SignalRequested;
         }
     }
 
+    pub(crate) fn watchdog_pending(&self) -> bool {
+        *self.watchdog.lock().unwrap_or_else(|e| e.into_inner()) == WatchdogStop::SignalRequested
+    }
+
+    pub(crate) fn retiring(&self) -> bool {
+        self.record.rust_limit_recorded()
+            || matches!(
+                *self.watchdog.lock().unwrap_or_else(|e| e.into_inner()),
+                WatchdogStop::SignalRequested | WatchdogStop::FootprintStop
+            )
+    }
+
+    pub(crate) fn observe_exit(&self, exit: Option<WorkerExit>) {
+        let mut watchdog = self.watchdog.lock().unwrap_or_else(|e| e.into_inner());
+        if *watchdog == WatchdogStop::SignalRequested {
+            *watchdog = if exit == Some(WorkerExit::Signal(libc::SIGKILL)) {
+                WatchdogStop::FootprintStop
+            } else {
+                WatchdogStop::OtherExit
+            };
+            self.watchdog_settled.notify_all();
+        }
+    }
+
+    /// Business callers may observe EOF before the reaper sees the exit.
+    /// Only the pressured epoch's loss classification waits for that decision.
+    pub(crate) fn confirmed_cause(&self) -> Option<WorkerMemoryLimitSource> {
+        let watchdog = self.watchdog.lock().unwrap_or_else(|e| e.into_inner());
+        let watchdog = self
+            .watchdog_settled
+            .wait_while(watchdog, |stop| *stop == WatchdogStop::SignalRequested)
+            .unwrap_or_else(|e| e.into_inner());
+        self.cause_for(*watchdog)
+    }
+
     pub(crate) fn cause(&self) -> Option<WorkerMemoryLimitSource> {
-        if *self
-            .watchdog_signaled
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-        {
-            Some(WorkerMemoryLimitSource::PhysicalFootprint)
-        } else if self.record.rust_limit_recorded() {
-            Some(WorkerMemoryLimitSource::RustRequests)
-        } else {
-            None
+        self.cause_for(*self.watchdog.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    fn cause_for(&self, watchdog: WatchdogStop) -> Option<WorkerMemoryLimitSource> {
+        match watchdog {
+            WatchdogStop::SignalRequested => None,
+            WatchdogStop::FootprintStop => Some(WorkerMemoryLimitSource::PhysicalFootprint),
+            WatchdogStop::Unrequested | WatchdogStop::OtherExit => self
+                .record
+                .rust_limit_recorded()
+                .then_some(WorkerMemoryLimitSource::RustRequests),
         }
     }
 
@@ -103,6 +146,35 @@ impl MemoryCeiling {
             rust_request_peak_bytes: self.record.rust_peak_bytes(),
             footprint_trigger_bytes: self.policy.footprint_trigger_bytes(),
             footprint_peak_bytes: (footprint_peak != 0).then_some(footprint_peak),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn watchdog_cause_requires_the_wait_status_of_the_owned_child() {
+        let scratch = ScratchDirectory::create().unwrap();
+        for (observed_exit, expected) in [
+            (Some(WorkerExit::Status(0)), None),
+            (Some(WorkerExit::Signal(libc::SIGABRT)), None),
+            (None, None),
+            (
+                Some(WorkerExit::Signal(libc::SIGKILL)),
+                Some(WorkerMemoryLimitSource::PhysicalFootprint),
+            ),
+        ] {
+            let (ceiling, _) =
+                MemoryCeiling::create(WorkerMemoryCeilingV1::DeltaDevelopment, &scratch).unwrap();
+            ceiling.request_watchdog_stop(|| true);
+            assert!(ceiling.retiring());
+            assert!(ceiling.watchdog_pending());
+            assert_eq!(ceiling.cause(), None);
+            ceiling.observe_exit(observed_exit);
+            assert!(!ceiling.watchdog_pending());
+            assert_eq!(ceiling.confirmed_cause(), expected);
         }
     }
 }

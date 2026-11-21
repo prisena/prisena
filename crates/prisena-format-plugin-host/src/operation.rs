@@ -611,6 +611,13 @@ impl<T: AsyncWrite + Unpin> AsyncWrite for CountedIo<T> {
 }
 
 impl ConnectionInner {
+    fn memory_error(&self) -> Option<WorkerConnectionError> {
+        self.memory_ceiling
+            .get()
+            .and_then(|memory| memory.confirmed_cause())
+            .map(WorkerConnectionError::WorkerMemoryLimit)
+    }
+
     fn retire_lanes(&self) {
         self.monitor_stop.cancel();
         // Business retirement also ends diagnostic participation. Retained
@@ -647,27 +654,21 @@ impl WorkerConnection {
     pub fn is_live(&self) -> bool {
         self.inner.live.load(Ordering::Acquire)
             && !self.inner.closing.load(Ordering::Acquire)
-            && self.memory_limit_source().is_none()
-    }
-
-    pub fn memory_limit_source(&self) -> Option<WorkerMemoryLimitSource> {
-        self.inner
-            .memory_ceiling
-            .get()
-            .and_then(|memory| memory.cause())
+            && self
+                .inner
+                .memory_ceiling
+                .get()
+                .is_none_or(|memory| !memory.retiring())
     }
 
     fn lost_error(&self) -> WorkerConnectionError {
-        self.memory_limit_source().map_or(
-            WorkerConnectionError::WorkerLost,
-            WorkerConnectionError::WorkerMemoryLimit,
-        )
+        self.inner
+            .memory_error()
+            .unwrap_or(WorkerConnectionError::WorkerLost)
     }
 
     fn check_memory_limit(&self) -> Result<(), WorkerConnectionError> {
-        self.memory_limit_source().map_or(Ok(()), |source| {
-            Err(WorkerConnectionError::WorkerMemoryLimit(source))
-        })
+        self.inner.memory_error().map_or(Ok(()), Err)
     }
 
     pub(crate) fn attach_memory(&self, memory: &Arc<MemoryCeiling>) {
@@ -1881,25 +1882,32 @@ impl WorkerConnection {
         let mut validator = TransferValidator::default();
         let mut bytes = Vec::new();
         loop {
-            let remaining = remaining_transfer(deadline)?;
-            let projected = self
+            let remaining = remaining_transfer(deadline)
+                .map_err(|error| self.inner.memory_error().unwrap_or(error))?;
+            let reading = self
                 .inner
                 .runtime
                 .block_on(async { tokio::time::timeout(remaining, stream.message()).await })
-                .map_err(|_| WorkerConnectionError::TransferTimeout)?
-                .map_err(|status| self.projection_status(status))?;
+                .map_err(|_| WorkerConnectionError::TransferTimeout);
+            if !matches!(&reading, Ok(Ok(_))) {
+                self.check_memory_limit()?;
+            }
+            let projected = reading?.map_err(|status| self.projection_status(status))?;
             let Some(projected) = projected else {
                 break;
             };
             let Some(chunk) = projected.transfer else {
+                self.check_memory_limit()?;
                 self.fail_protocol();
                 return Err(WorkerConnectionError::ProtocolFailure.into());
             };
             if chunk.transfer_id.as_deref() != Some(transfer_id.as_str()) {
+                self.check_memory_limit()?;
                 self.fail_protocol();
                 return Err(WorkerConnectionError::ProtocolFailure.into());
             }
             if validator.observe(&chunk, &self.inner.call_context).is_err() {
+                self.check_memory_limit()?;
                 self.fail_protocol();
                 return Err(WorkerConnectionError::ProtocolFailure.into());
             }
@@ -1908,12 +1916,14 @@ impl WorkerConnection {
                 .checked_add(chunk.payload.len())
                 .is_none_or(|length| length > declaration.max_response_bytes as usize)
             {
+                self.check_memory_limit()?;
                 self.fail_protocol();
                 return Err(WorkerConnectionError::ProtocolFailure.into());
             }
             bytes.extend_from_slice(&chunk.payload);
         }
         if validator.finish().is_err() {
+            self.check_memory_limit()?;
             self.fail_protocol();
             return Err(WorkerConnectionError::ProtocolFailure.into());
         }
@@ -2257,12 +2267,13 @@ impl HostResultStream {
         if self.finished {
             return Ok(None);
         }
-        let remaining = remaining_transfer(self.deadline)?;
+        let remaining =
+            remaining_transfer(self.deadline).map_err(|error| self.interruption(error))?;
         let chunk = self
             .runtime
             .block_on(async { tokio::time::timeout(remaining, self.stream.message()).await })
-            .map_err(|_| WorkerConnectionError::TransferTimeout)?
-            .map_err(map_bulk_status)?;
+            .map_err(|_| self.interruption(WorkerConnectionError::TransferTimeout))?
+            .map_err(|status| self.interruption(map_bulk_status(status)))?;
         let Some(chunk) = chunk else {
             let validator = self
                 .validator
@@ -2299,10 +2310,18 @@ impl HostResultStream {
         Ok(Some(chunk.payload))
     }
 
+    fn interruption(&self, error: WorkerConnectionError) -> WorkerConnectionError {
+        self.inner
+            .upgrade()
+            .and_then(|inner| inner.memory_error())
+            .unwrap_or(error)
+    }
+
     fn fail(&self, error: WorkerConnectionError) -> WorkerConnectionError {
         if let Some(inner) = self.inner.upgrade() {
             inner.live.store(false, Ordering::Release);
             inner.retire_lanes();
+            return inner.memory_error().unwrap_or(error);
         }
         error
     }
