@@ -1,4 +1,6 @@
 use std::collections::HashMap;
+#[cfg(feature = "hdfs-kerberos")]
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
@@ -22,6 +24,8 @@ struct Registry {
     sessions: HashMap<StorageSessionHandle, Arc<Session>>,
     operations: HashMap<OperationId, Arc<Operation>>,
     sign_in_gates: HashMap<StorageSessionKey, Weak<Semaphore>>,
+    #[cfg(feature = "hdfs-kerberos")]
+    auth_paused: HashMap<String, HashSet<String>>,
 }
 
 impl Sessions {
@@ -35,6 +39,7 @@ impl Sessions {
         {
             let mut entries = lock(&self.0);
             entries.authorize_admission()?;
+            entries.authorize_binding(&key)?;
             if let Some(handle) = entries.reusable(&key, idle_timeout) {
                 return Ok(handle);
             }
@@ -42,6 +47,7 @@ impl Sessions {
         let backend = Box::new(make_backend());
         let mut entries = lock(&self.0);
         entries.authorize_admission()?;
+        entries.authorize_binding(&key)?;
         if let Some(handle) = entries.reusable(&key, idle_timeout) {
             return Ok(handle);
         }
@@ -120,7 +126,11 @@ impl Sessions {
         Ok(handle)
     }
 
-    pub(crate) fn promote_check(&self, handle: StorageSessionHandle) -> Result<(), StorageFailure> {
+    pub(crate) fn promote_check(
+        &self,
+        handle: StorageSessionHandle,
+        authentication: crate::AuthenticationMethod,
+    ) -> Result<(), StorageFailure> {
         let previous = {
             let mut entries = lock(&self.0);
             entries.authorize_admission()?;
@@ -139,6 +149,12 @@ impl Sessions {
                 }
                 state.phase = Phase::Active;
             }
+            #[cfg(feature = "hdfs-kerberos")]
+            if authentication == crate::AuthenticationMethod::Kerberos {
+                entries.forget_auth_pause(&candidate.key);
+            }
+            #[cfg(not(feature = "hdfs-kerberos"))]
+            let _ = authentication;
             candidate.changed.notify_waiters();
             let previous = entries
                 .active
@@ -178,6 +194,9 @@ impl Sessions {
             .get(&handle)
             .ok_or(StorageFailure::Revoked)?
             .clone();
+        if !checking {
+            entries.authorize_binding(&session.key)?;
+        }
         let id = OperationId {
             serial: next_id()?,
             deadline,
@@ -192,6 +211,8 @@ impl Sessions {
             lifecycle: Mutex::default(),
             #[cfg(feature = "hdfs")]
             hdfs: std::sync::OnceLock::new(),
+            #[cfg(feature = "hdfs-kerberos")]
+            registry: Arc::downgrade(self),
         });
         let stopped = operation.stopped.clone();
         entries.operations.insert(id, operation);
@@ -296,6 +317,51 @@ impl Sessions {
         session.backend.drain();
     }
 
+    #[cfg(feature = "hdfs-kerberos")]
+    pub(crate) fn pause_hdfs_authentication(
+        &self,
+        key: &StorageSessionKey,
+        active: Option<StorageSessionHandle>,
+    ) {
+        let draining = {
+            let mut entries = lock(&self.0);
+            if let Some(attempt) = active
+                && entries.active.get(key) != Some(&attempt)
+            {
+                return;
+            }
+            entries
+                .auth_paused
+                .entry(key.connection_id.clone())
+                .or_default()
+                .insert(key.credential_binding.clone());
+            let handles: Vec<_> = entries
+                .active
+                .extract_if(|candidate, _| {
+                    candidate.connection_id == key.connection_id
+                        && candidate.credential_binding == key.credential_binding
+                })
+                .map(|(_, handle)| handle)
+                .collect();
+            let draining: Vec<_> = handles
+                .into_iter()
+                .filter_map(|handle| entries.sessions.get(&handle).cloned())
+                .collect();
+            for session in &draining {
+                session.set_phase(Phase::Draining);
+            }
+            draining
+        };
+        for session in draining {
+            session.backend.drain();
+        }
+    }
+
+    #[cfg(feature = "hdfs-kerberos")]
+    pub(crate) fn forget_hdfs_authentication_pause(&self, key: &StorageSessionKey) {
+        lock(&self.0).forget_auth_pause(key);
+    }
+
     pub(crate) fn close(&self, handle: StorageSessionHandle, reason: StorageFailure) {
         self.close_matching(|session| session.handle == handle, reason);
     }
@@ -310,6 +376,8 @@ impl Sessions {
             |session| session.key.connection_id == connection,
             StorageFailure::Revoked,
         );
+        #[cfg(feature = "hdfs-kerberos")]
+        lock(&self.0).auth_paused.remove(connection);
     }
 
     fn close_matching(&self, matches: impl Fn(&Session) -> bool, reason: StorageFailure) {
@@ -364,6 +432,32 @@ impl Registry {
             return Err(StorageFailure::CredentialUnavailable);
         }
         Ok(())
+    }
+
+    fn authorize_binding(&self, key: &StorageSessionKey) -> Result<(), StorageFailure> {
+        #[cfg(feature = "hdfs-kerberos")]
+        if self
+            .auth_paused
+            .get(&key.connection_id)
+            .is_some_and(|paused| paused.contains(&key.credential_binding))
+        {
+            return Err(StorageFailure::Unauthorized {
+                method_mismatch: false,
+            });
+        }
+        #[cfg(not(feature = "hdfs-kerberos"))]
+        let _ = key;
+        Ok(())
+    }
+
+    #[cfg(feature = "hdfs-kerberos")]
+    fn forget_auth_pause(&mut self, key: &StorageSessionKey) {
+        if let Some(paused) = self.auth_paused.get_mut(&key.connection_id) {
+            paused.remove(&key.credential_binding);
+            if paused.is_empty() {
+                self.auth_paused.remove(&key.connection_id);
+            }
+        }
     }
 
     fn reusable(
@@ -520,6 +614,8 @@ pub(crate) struct Operation {
     lifecycle: Mutex<OperationLifecycle>,
     #[cfg(feature = "hdfs")]
     pub(crate) hdfs: std::sync::OnceLock<crate::hdfs::OperationState>,
+    #[cfg(feature = "hdfs-kerberos")]
+    registry: Weak<Sessions>,
 }
 
 #[derive(Default)]
@@ -600,5 +696,14 @@ impl Drop for Operation {
             hdfs.retire(clean);
         }
         self.session.end();
+    }
+}
+
+#[cfg(feature = "hdfs-kerberos")]
+impl Operation {
+    pub(crate) fn pause_rejected_hdfs_authentication(&self) {
+        if let Some(registry) = self.registry.upgrade() {
+            registry.pause_hdfs_authentication(&self.session.key, Some(self.session.handle));
+        }
     }
 }

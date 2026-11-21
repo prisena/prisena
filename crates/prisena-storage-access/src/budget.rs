@@ -302,6 +302,13 @@ impl IoContext {
         &self.operation.session.key
     }
 
+    #[cfg(feature = "hdfs-kerberos")]
+    pub(crate) fn pause_rejected_hdfs_authentication(&self) -> Result<(), StorageFailure> {
+        self.checkpoint()?;
+        self.operation.pause_rejected_hdfs_authentication();
+        Ok(())
+    }
+
     pub fn checkpoint(&self) -> Result<(), StorageFailure> {
         if let Some(reason) = self.operation.stop_reason() {
             return Err(reason);

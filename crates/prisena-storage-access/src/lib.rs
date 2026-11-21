@@ -157,6 +157,19 @@ impl StorageAccess {
         self.sessions.revoke_connection(connection);
     }
 
+    /// Record a credential rejection from an explicit Kerberos Check after
+    /// the Host verifies the original Window, Settings and Binding.
+    #[cfg(feature = "hdfs-kerberos")]
+    pub fn pause_rejected_hdfs_binding(&self, key: &StorageSessionKey) {
+        self.sessions.pause_hdfs_authentication(key, None);
+    }
+
+    /// Forget the former Binding's pause after a committed credential replacement.
+    #[cfg(feature = "hdfs-kerberos")]
+    pub fn forget_replaced_hdfs_binding_pause(&self, old: &StorageSessionKey) {
+        self.sessions.forget_hdfs_authentication_pause(old);
+    }
+
     pub fn invalidate_trust_for_key(&self, key: &StorageSessionKey) {
         self.sessions.close_key(key, StorageFailure::TrustChanged);
     }

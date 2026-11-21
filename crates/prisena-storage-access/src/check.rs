@@ -20,7 +20,10 @@ impl SessionCheck {
     /// The owner calls this only after verifying the current Connection key.
     pub fn promote(mut self) -> Result<StorageSessionHandle, StorageError> {
         let handle = self.candidate.handle.ok_or(StorageFailure::Revoked)?;
-        self.candidate.storage.sessions.promote_check(handle)?;
+        self.candidate
+            .storage
+            .sessions
+            .promote_check(handle, self.reply.value.authentication)?;
         self.candidate.handle = None;
         Ok(handle)
     }
