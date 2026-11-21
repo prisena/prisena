@@ -148,7 +148,7 @@ fn native_keytab_settings_plan_replaces_the_binding_only_after_commit() {
     let directory = tempfile::tempdir().unwrap();
     let mut settings = open(directory.path());
     let prepared = prepare_hdfs_keytab_mutation(
-        settings.snapshot(),
+        &settings,
         keytab_request(
             0,
             json!({
@@ -175,7 +175,7 @@ fn native_keytab_settings_plan_replaces_the_binding_only_after_commit() {
             }),
         )
     };
-    let candidate = prepare_hdfs_keytab_mutation(settings.snapshot(), replacement()).unwrap();
+    let candidate = prepare_hdfs_keytab_mutation(&settings, replacement()).unwrap();
     assert_ne!(candidate.binding_id(), first_binding);
     assert_eq!(settings.snapshot().credential_cleanup_tombstone_count(), 0);
     settings.commit_failpoint = SettingsCommitFailpoint::AfterBackupSync;
@@ -190,7 +190,7 @@ fn native_keytab_settings_plan_replaces_the_binding_only_after_commit() {
         created.registry
     );
 
-    let candidate = prepare_hdfs_keytab_mutation(settings.snapshot(), replacement()).unwrap();
+    let candidate = prepare_hdfs_keytab_mutation(&settings, replacement()).unwrap();
     let staged_binding = candidate.binding_id().to_owned();
     let committed_replacement = candidate.commit(&mut settings).unwrap();
     let second = &committed_replacement.registry.connections[0];
@@ -213,11 +213,25 @@ fn native_keytab_plan_rejects_simple_and_a_changed_settings_snapshot() {
     let simple_request =
         || json!({"kind":"createHdfsConnection", "displayName":"Simple", "config":simple()});
     assert!(matches!(
-        prepare_hdfs_keytab_mutation(settings.snapshot(), keytab_request(0, simple_request())),
+        prepare_hdfs_keytab_mutation(&settings, keytab_request(0, simple_request())),
         Err(ConnectionMutationError::UnsupportedProtocol)
     ));
+    assert!(matches!(
+        prepare_hdfs_keytab_mutation(
+            &settings,
+            keytab_request(
+                0,
+                json!({
+                    "kind":"createHdfsConnection", "displayName":"", "config":kerberos(),
+                })
+            )
+        ),
+        Err(ConnectionMutationError::Settings(
+            SettingsApplyError::InvalidMutation
+        ))
+    ));
     let prepared = prepare_hdfs_keytab_mutation(
-        settings.snapshot(),
+        &settings,
         keytab_request(
             0,
             json!({
@@ -228,7 +242,7 @@ fn native_keytab_plan_rejects_simple_and_a_changed_settings_snapshot() {
     .unwrap();
     change(&mut settings, 0, simple_request()).unwrap();
     assert!(matches!(
-        prepared.ensure_current(settings.snapshot()),
+        prepared.ensure_current(&settings),
         Err(ConnectionMutationError::Settings(
             SettingsApplyError::StaleDocumentRevision { .. }
         ))
@@ -247,11 +261,21 @@ fn indeterminate_native_keytab_commit_keeps_a_recoverable_binding_reference() {
     let directory = tempfile::tempdir().unwrap();
     let mut settings = open(directory.path());
     let prepared = prepare_hdfs_keytab_mutation(
-        settings.snapshot(),
+        &settings,
         keytab_request(
             0,
             json!({
                 "kind":"createHdfsConnection", "displayName":"Kerberos", "config":kerberos(),
+            }),
+        ),
+    )
+    .unwrap();
+    let second = prepare_hdfs_keytab_mutation(
+        &settings,
+        keytab_request(
+            0,
+            json!({
+                "kind":"createHdfsConnection", "displayName":"Second", "config":kerberos(),
             }),
         ),
     )
@@ -265,6 +289,12 @@ fn indeterminate_native_keytab_commit_keeps_a_recoverable_binding_reference() {
         ))
     ));
     assert!(settings.snapshot().connections().is_empty());
+    assert!(matches!(
+        second.ensure_current(&settings),
+        Err(ConnectionMutationError::Settings(
+            SettingsApplyError::CommitIndeterminate(_)
+        ))
+    ));
     assert_eq!(
         committed(directory.path())["connections"][0]["credentialBinding"]["bindingId"],
         binding

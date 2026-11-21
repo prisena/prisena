@@ -263,10 +263,14 @@ impl PreparedHdfsKeytabMutation {
     }
 
     /// Check the owner snapshot again after native file selection and before writing the Vault.
-    pub fn ensure_current(
-        &self,
-        snapshot: &SettingsSnapshot,
-    ) -> Result<(), ConnectionMutationError> {
+    pub fn ensure_current(&self, settings: &NativeSettings) -> Result<(), ConnectionMutationError> {
+        self.check_identity(settings.snapshot())?;
+        settings
+            .validate_mutation(self.expected_document_revision, &self.mutation)
+            .map_err(ConnectionMutationError::Settings)
+    }
+
+    fn check_identity(&self, snapshot: &SettingsSnapshot) -> Result<(), ConnectionMutationError> {
         ensure_document_revision(snapshot, self.expected_document_revision)?;
         if let Some((revision, binding)) = &self.previous {
             let current = snapshot
@@ -288,7 +292,7 @@ impl PreparedHdfsKeytabMutation {
         self,
         settings: &mut NativeSettings,
     ) -> Result<ConnectionMutationResponse, ConnectionMutationError> {
-        self.ensure_current(settings.snapshot())?;
+        self.check_identity(settings.snapshot())?;
         commit_connection_mutation(
             settings,
             self.expected_document_revision,
@@ -301,11 +305,12 @@ impl PreparedHdfsKeytabMutation {
 /// Prepare one explicit native keytab action for a single Kerberos NameNode.
 /// The client identity comes from the checked Connection configuration.
 pub fn prepare_hdfs_keytab_mutation(
-    snapshot: &SettingsSnapshot,
+    settings: &NativeSettings,
     request: ConnectionMutationRequest,
 ) -> Result<PreparedHdfsKeytabMutation, ConnectionMutationError> {
     use ConnectionMutationError as Error;
 
+    let snapshot = settings.snapshot();
     let expected_document_revision = request.expected_document_revision;
     ensure_document_revision(snapshot, expected_document_revision)?;
     let (previous, display_name, config) = match request.mutation {
@@ -364,7 +369,7 @@ pub fn prepare_hdfs_keytab_mutation(
     } else {
         create_hdfs_mutation(snapshot, display_name, config, binding)?
     };
-    Ok(PreparedHdfsKeytabMutation {
+    let prepared = PreparedHdfsKeytabMutation {
         expected_document_revision,
         connection_id,
         previous: previous.map(|record| {
@@ -376,7 +381,9 @@ pub fn prepare_hdfs_keytab_mutation(
         binding_id,
         client,
         mutation,
-    })
+    };
+    prepared.ensure_current(settings)?;
+    Ok(prepared)
 }
 
 /// Replaces desired configuration with fresh local identities and keeps all

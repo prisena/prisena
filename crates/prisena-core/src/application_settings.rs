@@ -987,39 +987,14 @@ impl NativeSettings {
         expected_document_revision: u64,
         mutation: SettingsMutation,
     ) -> Result<MutationReceipt, SettingsApplyError> {
-        if self.write_state == SettingsWriteState::CommitIndeterminate {
-            return Err(SettingsApplyError::CommitIndeterminate(io::Error::other(
-                "application settings writes remain frozen after an indeterminate commit",
-            )));
-        }
-        let actual_document_revision = self.snapshot.document_revision;
-        if expected_document_revision != actual_document_revision {
-            return Err(SettingsApplyError::StaleDocumentRevision {
-                expected: expected_document_revision,
-                actual: actual_document_revision,
-            });
-        }
-
-        let mut candidate = self.snapshot.clone().into_document();
-        if !apply_settings_mutation(&mut candidate, mutation)? {
+        let Some((candidate, serialized)) =
+            self.mutation_candidate(expected_document_revision, mutation)?
+        else {
             return Ok(MutationReceipt {
-                document_revision: actual_document_revision,
+                document_revision: self.snapshot.document_revision,
                 changed: false,
             });
-        }
-        candidate.schema_version = minimum_schema_version(&candidate.connections);
-        candidate.document_revision = actual_document_revision
-            .checked_add(1)
-            .ok_or(SettingsApplyError::DocumentRevisionExhausted)?;
-        if !is_valid_settings_document(&candidate) {
-            return Err(SettingsApplyError::InvalidMutation);
-        }
-        let serialized =
-            serde_json::to_vec(&candidate).map_err(|_| SettingsApplyError::InvalidMutation)?;
-        if serialized.len() as u64 > MAX_SETTINGS_BYTES {
-            return Err(SettingsApplyError::InvalidMutation);
-        }
-
+        };
         let commit_failpoint = {
             #[cfg(test)]
             {
@@ -1044,6 +1019,53 @@ impl NativeSettings {
                 Err(SettingsApplyError::CommitIndeterminate(error))
             }
         }
+    }
+
+    /// Check the same candidate admission as a commit before native credential staging.
+    pub(crate) fn validate_mutation(
+        &self,
+        expected_document_revision: u64,
+        mutation: &SettingsMutation,
+    ) -> Result<(), SettingsApplyError> {
+        self.mutation_candidate(expected_document_revision, mutation.clone())
+            .map(|_| ())
+    }
+
+    fn mutation_candidate(
+        &self,
+        expected_document_revision: u64,
+        mutation: SettingsMutation,
+    ) -> Result<Option<(SettingsDocument, Vec<u8>)>, SettingsApplyError> {
+        if self.write_state == SettingsWriteState::CommitIndeterminate {
+            return Err(SettingsApplyError::CommitIndeterminate(io::Error::other(
+                "application settings writes remain frozen after an indeterminate commit",
+            )));
+        }
+        let actual_document_revision = self.snapshot.document_revision;
+        if expected_document_revision != actual_document_revision {
+            return Err(SettingsApplyError::StaleDocumentRevision {
+                expected: expected_document_revision,
+                actual: actual_document_revision,
+            });
+        }
+
+        let mut candidate = self.snapshot.clone().into_document();
+        if !apply_settings_mutation(&mut candidate, mutation)? {
+            return Ok(None);
+        }
+        candidate.schema_version = minimum_schema_version(&candidate.connections);
+        candidate.document_revision = actual_document_revision
+            .checked_add(1)
+            .ok_or(SettingsApplyError::DocumentRevisionExhausted)?;
+        if !is_valid_settings_document(&candidate) {
+            return Err(SettingsApplyError::InvalidMutation);
+        }
+        let serialized =
+            serde_json::to_vec(&candidate).map_err(|_| SettingsApplyError::InvalidMutation)?;
+        if serialized.len() as u64 > MAX_SETTINGS_BYTES {
+            return Err(SettingsApplyError::InvalidMutation);
+        }
+        Ok(Some((candidate, serialized)))
     }
 }
 
