@@ -92,7 +92,14 @@ fn pass(
         drop(encoded);
         return Err(AdapterFailure::new("resultTooLarge", "hudi-document"));
     }
-    encoded.map_err(|_| AdapterFailure::new("privateResult", "serialization"))?;
+    encoded.map_err(|error| {
+        let explanation = match error.classify() {
+            serde_json::error::Category::Io => "The Hudi Inspection Document could not be written",
+            _ => "The Hudi Inspection Document could not be encoded as JSON",
+        };
+        AdapterFailure::new("privateResult", "serialization")
+            .with_static_developer_detail(explanation)
+    })?;
     Ok(writer.bytes)
 }
 fn allocate_output(expected: usize) -> Result<Vec<u8>, AdapterFailure> {

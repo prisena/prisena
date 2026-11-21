@@ -1,4 +1,36 @@
 use super::*;
+
+#[test]
+fn preview_failures_use_fixed_typed_or_stage_details() {
+    let guard = prisena_plugin_sdk::adapter::UnguardedTable;
+    let fallback = "The Hudi Preview stream failed while producing a batch";
+    let budget = DataFusionError::Context(
+        "synthetic engine context".into(),
+        Box::new(DataFusionError::ResourcesExhausted(
+            "synthetic budget detail".into(),
+        )),
+    );
+    let opaque =
+        DataFusionError::External(Box::new(std::io::Error::other("synthetic provider detail")));
+    for (cause, explanation) in [
+        (
+            budget,
+            "Managed resources refused the Hudi Preview operation",
+        ),
+        (opaque, fallback),
+    ] {
+        let failure = preview_execution_failure(&guard, cause, fallback);
+        let expected = AdapterFailure::new("hudiPreviewExecutionFailed", "datafusion")
+            .with_static_developer_detail(explanation);
+        assert_eq!(failure, expected);
+        assert_eq!(
+            failure.developer_detail().map(|detail| detail.message()),
+            expected.developer_detail().map(|detail| detail.message())
+        );
+        assert!(!failure.owns_developer_detail());
+    }
+}
+
 #[test]
 fn only_the_explicit_preview_operation_gets_the_finite_profile() {
     let Some(profile) = profile(OPERATION) else {

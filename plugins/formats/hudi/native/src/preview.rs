@@ -7,6 +7,7 @@
 use crate::HudiAdapter;
 use crate::document::{SliceRequest, SliceWindow};
 use arrow_array::RecordBatch;
+use datafusion::error::DataFusionError;
 use datafusion::physical_plan::{ExecutionPlan, SendableRecordBatchStream, execute_stream};
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, LocalExecutionResourceProfile,
@@ -63,6 +64,7 @@ struct Request {
     slice: Option<usize>,
 }
 
+#[track_caller]
 fn refused(subject: &'static str) -> AdapterFailure {
     AdapterFailure::new("hudiPreviewRefused", subject)
 }
@@ -127,8 +129,8 @@ impl Attempt {
         drop(self.plan.take());
     }
     #[track_caller]
-    fn engine_failure(&self) -> AdapterFailure {
-        preview_execution_failure(self.table.guard.as_ref())
+    fn engine_failure(&self, cause: DataFusionError, fallback: &'static str) -> AdapterFailure {
+        preview_execution_failure(self.table.guard.as_ref(), cause, fallback)
     }
 }
 impl Drop for Attempt {
@@ -138,12 +140,36 @@ impl Drop for Attempt {
 }
 
 #[track_caller]
-fn preview_execution_failure(guard: &dyn QueryTableGuard) -> AdapterFailure {
+fn preview_execution_failure(
+    guard: &dyn QueryTableGuard,
+    cause: DataFusionError,
+    fallback: &'static str,
+) -> AdapterFailure {
+    let explanation = preview_developer_detail(&cause).unwrap_or(fallback);
+    // The native error must release its original owners before the guard
+    // returns the owning source failure or the fixed execution refusal.
+    drop(cause);
     // Prefer the original SDK, Job or native cause.
     if let Some(failure) = guard.source_failure() {
         return failure;
     }
     AdapterFailure::new("hudiPreviewExecutionFailed", "datafusion")
+        .with_static_developer_detail(explanation)
+}
+
+fn preview_developer_detail(cause: &DataFusionError) -> Option<&'static str> {
+    let mut current = cause;
+    for _ in 0..16 {
+        current = match current {
+            DataFusionError::Shared(inner) => inner,
+            DataFusionError::Context(_, inner) | DataFusionError::Diagnostic(_, inner) => inner,
+            DataFusionError::ResourcesExhausted(_) => {
+                return Some("Managed resources refused the Hudi Preview operation");
+            }
+            _ => return None,
+        };
+    }
+    None
 }
 
 struct Batches<'a> {
@@ -165,8 +191,11 @@ impl Iterator for Batches<'_> {
                 _ = self.context.cancelled() => Some(Err(AdapterFailure::canceled())),
                 next = poll_fn(|cx| self.stream.as_mut().poll_next(cx)) => {
                     next.map(|result| result.map_err(|error| {
-                        drop(error);
-                        preview_execution_failure(self.guard)
+                        preview_execution_failure(
+                            self.guard,
+                            error,
+                            "The Hudi Preview stream failed while producing a batch",
+                        )
                     }))
                 },
             }
@@ -351,9 +380,10 @@ pub(super) fn execute(
         rows: limit,
     });
     context.check_cancelled()?;
-    actual
-        .with_current_default_state(|_| ())
-        .map_err(|_| refused("actual-context-origin"))?;
+    actual.with_current_default_state(|_| ()).map_err(|error| {
+        refused("actual-context-origin")
+            .with_static_developer_detail(crate::local_context_detail(error))
+    })?;
     let session_id = job
         .session_id
         .as_deref()
@@ -412,23 +442,24 @@ pub(super) fn execute(
             .read_table(Arc::clone(&attempt.table.provider))
             .and_then(|dataframe| dataframe.limit(offset, Some(limit)))
             .map_err(|error| {
-                drop(error);
-                attempt.engine_failure()
+                attempt.engine_failure(error, "The Hudi Preview frame could not be prepared")
             })?;
         let (snapshot, logical) = dataframe.into_parts();
         // Authenticate the ordinary owning read_table Snapshot before immutable
         // planning. Do not swap planners/rules/maps or reconstruct its context.
         actual
             .validate_snapshot_origin(&snapshot)
-            .map_err(|_| refused("snapshot-origin"))?;
+            .map_err(|error| {
+                refused("snapshot-origin")
+                    .with_static_developer_detail(crate::local_context_detail(error))
+            })?;
         let plan = actual.runtime.block_on(async {
             tokio::select! {
                 biased;
                 _ = context.cancelled() => Err(AdapterFailure::canceled()),
                 planned = snapshot.create_physical_plan(&logical) => {
                     planned.map_err(|error| {
-                        drop(error);
-                        attempt.engine_failure()
+                        attempt.engine_failure(error, "DataFusion could not plan Hudi Preview")
                     })
                 },
             }
@@ -444,8 +475,7 @@ pub(super) fn execute(
                 .runtime
                 .block_on(async { execute_stream(plan, Arc::clone(actual.task_context)) })
                 .map_err(|error| {
-                    drop(error);
-                    attempt.engine_failure()
+                    attempt.engine_failure(error, "The Hudi Preview batch stream could not start")
                 })?,
         );
         let stream = attempt.stream.as_mut().ok_or_else(|| refused("stream"))?;
