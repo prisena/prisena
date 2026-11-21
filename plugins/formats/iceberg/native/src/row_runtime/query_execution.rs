@@ -67,13 +67,13 @@ fn final_validation_detail(error: &RangeError) -> &'static str {
     };
     match read.refusal() {
         Some(TableReadRefusal::Closed) => {
-            "The Iceberg source already closed its final verification"
+            "The Iceberg source stopped accepting the final verification claim"
         }
         Some(TableReadRefusal::Accounting) => {
             "The Iceberg source could not account for completed reads"
         }
         Some(TableReadRefusal::VerificationBusy) => {
-            "The final Iceberg source verification could not acquire the held descriptors"
+            "Another verification is already using the held Iceberg input"
         }
         Some(TableReadRefusal::Funding(_)) => {
             "The original funding refused final Iceberg source verification"

@@ -319,6 +319,7 @@ pub(crate) fn bind(
         guard,
     })
 }
+#[track_caller]
 fn failure(subject: &'static str) -> AdapterFailure {
     AdapterFailure::new("queryMemoryExhausted", subject)
 }

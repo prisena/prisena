@@ -10,7 +10,7 @@ use prisena_plugin_sdk::adapter::{LocalLiveReadContext, QueryTableGuard};
 use prisena_plugin_sdk::document_support::{
     MAX_ROWS_RESPONSE_BYTES, RowsWindow, decode_rows_request,
 };
-use prisena_plugin_sdk::query_funding::{QueryEncodingScope, QueryPlanningOwner};
+use prisena_plugin_sdk::query_funding::{FundingError, QueryEncodingScope, QueryPlanningOwner};
 use prisena_plugin_sdk::rows_frame_funding::{
     encode_rows_frame_with_source_funding, flat_rows_frame_quote,
 };
@@ -169,8 +169,14 @@ pub(crate) fn execute(
         let schema = provider.schema();
         let window = frame_window(request.offset, request.limit, schema.fields().len());
         let quote = flat_rows_frame_quote(&schema, &window).map_err(|error| {
+            let detail = match error {
+                FundingError::ControlStorage => {
+                    "The Iceberg Preview schema or window is outside the supported encoding profile"
+                }
+                _ => funding_detail(error),
+            };
             AdapterFailure::new("unsupported", "iceberg-preview-encoding-profile")
-                .with_static_developer_detail(funding_detail(error))
+                .with_static_developer_detail(detail)
         })?;
         let mut encoding_scope =
             QueryEncodingScope::bind(&planning, actual.task_context, quote.working_bytes())

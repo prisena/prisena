@@ -62,6 +62,7 @@ struct Request {
     column: Option<u32>,
     revision: String,
 }
+#[track_caller]
 fn refused(subject: &'static str) -> AdapterFailure {
     AdapterFailure::new(
         "icebergPhysicalFooterRefused",
@@ -72,6 +73,7 @@ fn refused(subject: &'static str) -> AdapterFailure {
         },
     )
 }
+#[track_caller]
 fn request_failure(error: serde_json::Error) -> AdapterFailure {
     let detail = if error.is_eof() {
         "The Iceberg footer request ended before the JSON was complete"
@@ -253,7 +255,8 @@ pub(crate) fn execute(
     let decode_payment = funding
         .reserve(decode_quote(job.private_request.len())?)
         .map_err(|e| failure(&e))?;
-    let request: Request = serde_json::from_slice(&job.private_request).map_err(request_failure)?;
+    let request: Request =
+        serde_json::from_slice(&job.private_request).map_err(|error| request_failure(error))?;
     if !revision_matches(&request.revision, session.revision()) {
         return Err(
             AdapterFailure::new("sourceChanged", "iceberg-footer-revision")

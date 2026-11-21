@@ -29,9 +29,7 @@ impl FailureClass<'_> {
             Self::Capture(CaptureFailure::DeadlineExceeded { .. }) => {
                 AdapterFailure::new("openDeadlineExceeded", "iceberg")
             }
-            Self::Capture(_) | Self::Budget => {
-                AdapterFailure::new("icebergBudgetExceeded", "iceberg-metadata")
-            }
+            Self::Capture(_) | Self::Budget => budget_failure(),
             Self::Unsupported => crate::failure(
                 "icebergUnsupported",
                 "The selected metadata or referenced manifest is outside the supported local metadata profile",
@@ -240,6 +238,11 @@ fn projection_error<E>(error: &crate::document_complete::ProjectionFailure<E>) -
         _ => FailureClass::Budget.outcome(),
     }
 }
+#[track_caller]
+fn budget_failure() -> AdapterFailure {
+    AdapterFailure::new("icebergBudgetExceeded", "iceberg-metadata")
+}
+#[track_caller]
 fn encoding_failure(cause: &crate::document_complete::EncodingCause) -> AdapterFailure {
     use crate::document_complete::EncodingCause;
     let detail = match cause {
@@ -250,9 +253,7 @@ fn encoding_failure(cause: &crate::document_complete::EncodingCause) -> AdapterF
         }
         EncodingCause::Json(_) => "Could not serialize the validated Iceberg Document as JSON",
     };
-    FailureClass::Budget
-        .outcome()
-        .with_static_developer_detail(detail)
+    budget_failure().with_static_developer_detail(detail)
 }
 fn memory_error(error: prisena_format_worker_runtime::PayloadMemoryError) -> AdapterFailure {
     use prisena_format_worker_runtime::PayloadMemoryError;
