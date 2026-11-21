@@ -11,9 +11,9 @@
       "sha256": "00435b38c8cffca573b4871da8018e90d3a50cc85817a75dcb97888ea22c017a"
     },
     "README.prisena.md": {
-      "bytes": 6870,
+      "bytes": 7137,
       "mode": "0644",
-      "sha256": "3e3f19870e94b36240b608931f9c3efa375c33728f27bcb8cc922ad73ca3c528"
+      "sha256": "2c133d890942342d96c8ed82900b71b112acffdecc0152cbdbf15875fc70970d"
     },
     "RNG_SOURCE.prisena.json": {
       "bytes": 2634,
@@ -121,9 +121,9 @@
       "sha256": "3936bd6d8904abbf360402dffb37ee9e92c344c91432b5de5b661f8bc4568c7c"
     },
     "src/client/stock.rs": {
-      "bytes": 12960,
+      "bytes": 16113,
       "mode": "0644",
-      "sha256": "e74bd0c4d55cd4c1f404b02423ef587ce1eb7e505b6ec5f9f7a5844dd253efc5"
+      "sha256": "e48e565c8ae29595b615663f31096172224e8cdae57defc02cecf621e45273f4"
     },
     "verify-source.py": {
       "bytes": 5790,
@@ -138,9 +138,9 @@
     "version": "1.0.0"
   },
   "patch": {
-    "bytes": 1505237,
+    "bytes": 1508748,
     "mode": "0644",
-    "sha256": "29b7a7610973f4cff4be10d118d06e5dcf4204c960c1398a9811362de3b14891"
+    "sha256": "fc25798a76dac3b32e0ef96b9ce2163395d6e8014d480a4e528147f1ba949232"
   },
   "published": {
     ".cargo_vcs_info.json": {

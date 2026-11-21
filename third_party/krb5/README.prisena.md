@@ -21,8 +21,11 @@ An opaque stock ticket owner can start GSSAPI for its exact, still-valid
 client and NameNode service. The initial token's bound uses the service
 session key's actual enctype. The AP-REP must use that key's type and echo
 the authenticator's time. An acceptor subkey uses one of the four admitted
-AES types and its exact width. A refused reply leaves the context terminal.
-[RFC 4121 context establishment](https://www.rfc-editor.org/rfc/rfc4121.html#section-4.1)
+AES types and its exact width. The ticket owner allocates a distinct
+authenticator time for each use. The pending exchange is consumed when a
+reply is checked, and the original expiry is checked at reply admission and
+before borrowing message protection.
+[RFC 4120 authenticators](https://www.rfc-editor.org/rfc/rfc4120.html#section-3.2.3) · [RFC 4121 context establishment](https://www.rfc-editor.org/rfc/rfc4121.html#section-4.1)
 
 The published version, archive, original manifests, licenses and cryptographic
 implementations retain their identities. `source-inventory.json` and
