@@ -31997,7 +31997,7 @@ return errors === 0;
 export const validateHdfsConnectionCheckResponse = validate643 as unknown as WireValidator<HdfsConnectionCheckResponse>;
 const schema254 = {"additionalProperties":false,"properties":{"connectionId":{"type":"string"},"connectionRevision":{"type":"string"},"outcome":{"$ref":"#/definitions/HdfsCheckOutcome"}},"required":["connectionId","connectionRevision","outcome"],"type":"object"};
 const schema255 = {"oneOf":[{"additionalProperties":false,"properties":{"kind":{"enum":["verified"],"type":"string"},"protection":{"$ref":"#/definitions/HdfsProtectionFacts"}},"required":["kind","protection"],"type":"object"},{"additionalProperties":false,"properties":{"kind":{"enum":["refused"],"type":"string"},"protection":{"$ref":"#/definitions/HdfsProtectionFacts"},"reason":{"$ref":"#/definitions/HdfsCheckFailure"}},"required":["kind","reason"],"type":"object"}],"type":"object","required":["kind"],"properties":{"kind":{"type":"string"}},"discriminator":{"propertyName":"kind"}};
-const schema256 = {"enum":["canceled","deadline","endpointUnavailable","permissionDenied","authenticationMethod","unauthorized","notFound","notDirectory","checkRateLimit","limit","protectionInsufficient","unsupported","settingsChanged","protocol","unavailable"],"type":"string"};
+const schema256 = {"enum":["canceled","deadline","endpointUnavailable","credentialUnavailable","permissionDenied","authenticationMethod","unauthorized","notFound","notDirectory","checkRateLimit","limit","protectionInsufficient","unsupported","settingsChanged","protocol","unavailable"],"type":"string"};
 
 function validate647(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -32006,7 +32006,7 @@ if(typeof data !== "string"){
 validate647.errors = [wireIssue(instancePath,"type",{type: "string"})];
 return false;
 }
-if(!(((((((((((((((data === "canceled") || (data === "deadline")) || (data === "endpointUnavailable")) || (data === "permissionDenied")) || (data === "authenticationMethod")) || (data === "unauthorized")) || (data === "notFound")) || (data === "notDirectory")) || (data === "checkRateLimit")) || (data === "limit")) || (data === "protectionInsufficient")) || (data === "unsupported")) || (data === "settingsChanged")) || (data === "protocol")) || (data === "unavailable"))){
+if(!((((((((((((((((data === "canceled") || (data === "deadline")) || (data === "endpointUnavailable")) || (data === "credentialUnavailable")) || (data === "permissionDenied")) || (data === "authenticationMethod")) || (data === "unauthorized")) || (data === "notFound")) || (data === "notDirectory")) || (data === "checkRateLimit")) || (data === "limit")) || (data === "protectionInsufficient")) || (data === "unsupported")) || (data === "settingsChanged")) || (data === "protocol")) || (data === "unavailable"))){
 validate647.errors = [wireIssue(instancePath,"enum",{allowedValues: schema256.enum})];
 return false;
 }

@@ -1451,9 +1451,11 @@ can be rejected, so this Binding-wide state begins with the Kerberos stage.
 A method mismatch is refused per operation, as the configuration subsection
 below says.
 
-**D1 recommendation.** A build without a Vault can perform SIMPLE operations
-using its credential-free Binding. Once Vault Lock is available, apply its
-application-wide session admission rule to every Storage Session.
+**K1 implementation.** The opt-in Host applies the stored Vault state before
+the first Storage Session can start. A locked or unavailable Vault refuses
+new work with `CredentialUnavailable` across all Storage Sessions, including
+SIMPLE's credential-free Binding. Lock drains open instances and unlock
+allows new instances. Admitted operations keep their original envelope.
 
 ### Revision Witness and result publication
 

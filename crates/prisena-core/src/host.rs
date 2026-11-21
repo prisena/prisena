@@ -1101,6 +1101,12 @@ impl ProcessWorkbenchRuntime {
         lock(&self.range_sources)?.storage()
     }
 
+    /// Record native Vault state even before the process's first Storage Session.
+    pub fn set_storage_vault_locked(&self, locked: bool) -> Result<(), SelectedHostError> {
+        lock(&self.range_sources)?.set_vault_locked(locked);
+        Ok(())
+    }
+
     #[cfg(feature = "hdfs")]
     pub fn drain_remote_storage_session(
         &self,

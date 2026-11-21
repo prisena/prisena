@@ -4,7 +4,11 @@ use prisena_core::host_api::{
     CredentialVaultAction, CredentialVaultMode, CredentialVaultOutcome, CredentialVaultProjection,
     CredentialVaultStateKind,
 };
-use prisena_credential_vault::{ProtectionMode, VaultError, VaultOwner, VaultState};
+use prisena_credential_vault::{
+    MAX_PASSWORD_BYTES, ProtectionMode, VaultError, VaultOwner, VaultState,
+};
+use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager, Runtime, State, WebviewWindow};
@@ -16,6 +20,35 @@ const DEFAULT_WARNING: &str = "Anyone with a copy of the credential database can
 struct VaultAccess {
     directory: Option<PathBuf>,
     owner: Option<VaultOwner>,
+    host: crate::SelectedHostState,
+}
+
+impl VaultAccess {
+    fn open(&mut self) -> Result<&mut VaultOwner, String> {
+        if self.owner.is_none() {
+            let directory = self
+                .directory
+                .as_deref()
+                .ok_or_else(|| "vaultUnavailable".to_owned())?;
+            self.owner = Some(VaultOwner::open(directory).map_err(safe_error)?);
+        }
+        self.owner
+            .as_mut()
+            .ok_or_else(|| "vaultUnavailable".to_owned())
+    }
+
+    fn projection(&mut self) -> CredentialVaultProjection {
+        self.open()
+            .map(|owner| projection_of(owner))
+            .unwrap_or(UNAVAILABLE)
+    }
+
+    fn set_storage_lock(&self, locked: bool) -> Result<(), String> {
+        self.host
+            .process()
+            .set_storage_vault_locked(locked)
+            .map_err(|_| "vaultUnavailable".to_owned())
+    }
 }
 
 pub(crate) struct CredentialVaultState {
@@ -24,48 +57,51 @@ pub(crate) struct CredentialVaultState {
 }
 
 impl CredentialVaultState {
-    pub(crate) fn new(settings_directory: Option<&Path>) -> Self {
+    pub(crate) fn new(settings_directory: Option<&Path>, host: crate::SelectedHostState) -> Self {
         Self {
             access: Arc::new(Mutex::new(VaultAccess {
                 directory: settings_directory.map(|path| path.join("credential-vault")),
                 owner: None,
+                host,
             })),
             presentation: tokio::sync::Mutex::new(()),
         }
     }
 
-    async fn with_owner<T: Send + 'static>(
+    /// Check an existing Vault before the first Storage Session can start.
+    pub(crate) async fn initialize_storage_lock(&self) -> Result<(), String> {
+        self.with_access(|access| {
+            let missing = access.directory.as_ref().is_some_and(|directory| {
+                fs::symlink_metadata(directory)
+                    .is_err_and(|error| error.kind() == ErrorKind::NotFound)
+            });
+            let locked = !missing && blocks_storage_admission(access.projection());
+            access.set_storage_lock(locked)
+        })
+        .await
+    }
+
+    async fn with_access<T: Send + 'static>(
         &self,
-        work: impl FnOnce(&mut VaultOwner) -> Result<T, VaultError> + Send + 'static,
+        work: impl FnOnce(&mut VaultAccess) -> Result<T, String> + Send + 'static,
     ) -> Result<T, String> {
         let access = Arc::clone(&self.access);
         tauri::async_runtime::spawn_blocking(move || {
             let mut access = access.lock().map_err(|_| "vaultUnavailable".to_owned())?;
-            if access.owner.is_none() {
-                let directory = access
-                    .directory
-                    .as_deref()
-                    .ok_or_else(|| "vaultUnavailable".to_owned())?;
-                access.owner = Some(VaultOwner::open(directory).map_err(safe_error)?);
-            }
-            let owner = access
-                .owner
-                .as_mut()
-                .ok_or_else(|| "vaultUnavailable".to_owned())?;
-            work(owner).map_err(safe_error)
+            work(&mut access)
         })
         .await
         .map_err(|_| "vaultUnavailable".to_owned())?
     }
 
     async fn projection(&self) -> CredentialVaultProjection {
-        self.with_owner(|owner| Ok(projection_of(owner)))
-            .await
-            .unwrap_or(CredentialVaultProjection {
-                state: CredentialVaultStateKind::Unavailable,
-                mode: None,
-                cleanup_required: false,
-            })
+        self.with_access(|access| {
+            let projection = access.projection();
+            access.set_storage_lock(blocks_storage_admission(projection))?;
+            Ok(projection)
+        })
+        .await
+        .unwrap_or(UNAVAILABLE)
     }
 
     async fn with_owner_notified(
@@ -73,11 +109,14 @@ impl CredentialVaultState {
         work: impl FnOnce(&mut VaultOwner) -> Result<(), VaultError> + Send + 'static,
         notify: impl FnOnce(CredentialVaultProjection) + Send + 'static,
     ) -> Result<(), String> {
-        self.with_owner(move |owner| {
-            let result = work(owner);
+        self.with_access(move |access| {
+            let owner = access.open()?;
+            let result = work(owner).map_err(safe_error);
+            let projection = projection_of(owner);
+            access.set_storage_lock(blocks_storage_admission(projection))?;
             // The blocking producer publishes under its owner lock so a late
             // response or dropped waiter cannot hide or reorder a mutation.
-            notify(projection_of(owner));
+            notify(projection);
             result
         })
         .await
@@ -235,6 +274,19 @@ impl CredentialVaultState {
     }
 }
 
+const UNAVAILABLE: CredentialVaultProjection = CredentialVaultProjection {
+    state: CredentialVaultStateKind::Unavailable,
+    mode: None,
+    cleanup_required: false,
+};
+
+fn blocks_storage_admission(projection: CredentialVaultProjection) -> bool {
+    matches!(
+        projection.state,
+        CredentialVaultStateKind::Locked | CredentialVaultStateKind::Unavailable
+    )
+}
+
 fn projection_of(owner: &VaultOwner) -> CredentialVaultProjection {
     let status = owner.status();
     CredentialVaultProjection {
@@ -277,6 +329,9 @@ fn take_password(
     let value = fields
         .get_mut(index)
         .ok_or_else(|| "vaultInvalidPassword".to_owned())?;
+    if value.len() > MAX_PASSWORD_BYTES {
+        return Err("vaultInvalidPassword".to_owned());
+    }
     let result = Zeroizing::new(value.as_bytes().to_vec());
     use zeroize::Zeroize;
     value.zeroize();
@@ -293,7 +348,7 @@ fn confirmed_password(
     }
     if fields
         .get(password)
-        .is_none_or(|v| v.chars().count() < 12 || v.len() > 1024)
+        .is_none_or(|v| v.len() > MAX_PASSWORD_BYTES || v.chars().count() < 12)
     {
         return Err("vaultInvalidPassword".to_owned());
     }
@@ -362,20 +417,31 @@ pub(crate) async fn manage_credential_vault<R: Runtime>(
 mod tests {
     use super::*;
 
+    async fn own<T: Send + 'static>(
+        state: &CredentialVaultState,
+        work: impl FnOnce(&mut VaultOwner) -> Result<T, VaultError> + Send + 'static,
+    ) -> Result<T, String> {
+        state
+            .with_access(|access| work(access.open()?).map_err(safe_error))
+            .await
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn completed_unlock_notifies_even_when_its_waiter_is_canceled() {
         use std::sync::atomic::{AtomicUsize, Ordering};
         let directory = tempfile::tempdir().unwrap();
-        let state = Arc::new(CredentialVaultState::new(Some(directory.path())));
-        state
-            .with_owner(|owner| {
-                owner.initialize(Some(Zeroizing::new(
-                    b"synthetic unlock notification password".to_vec(),
-                )))
-            })
-            .await
-            .unwrap();
-        state.with_owner(|owner| owner.lock()).await.unwrap();
+        let state = Arc::new(CredentialVaultState::new(
+            Some(directory.path()),
+            Default::default(),
+        ));
+        own(&state, |owner| {
+            owner.initialize(Some(Zeroizing::new(
+                b"synthetic unlock notification password".to_vec(),
+            )))
+        })
+        .await
+        .unwrap();
+        own(&state, |owner| owner.lock()).await.unwrap();
         let (entered, started) = tokio::sync::oneshot::channel();
         let (release, blocked) = std::sync::mpsc::sync_channel(1);
         let notifications = Arc::new(AtomicUsize::new(0));
@@ -445,7 +511,8 @@ mod tests {
     async fn opens_lazily_and_refreshes_after_a_second_process_releases_the_owner() {
         let settings = tempfile::tempdir().unwrap();
         let directory = settings.path().join("credential-vault");
-        let state = CredentialVaultState::new(Some(settings.path()));
+        let state = CredentialVaultState::new(Some(settings.path()), Default::default());
+        state.initialize_storage_lock().await.unwrap();
         assert!(!directory.exists());
 
         let other_owner = VaultOwner::open(&directory).unwrap();

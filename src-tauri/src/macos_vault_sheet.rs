@@ -6,6 +6,7 @@ use objc2_app_kit::{
     NSSecureTextField, NSTextField, NSView, NSWindow,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+use prisena_credential_vault::MAX_PASSWORD_BYTES;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{
@@ -126,22 +127,21 @@ pub(crate) async fn present<R: Runtime>(
             let completion = RcBlock::new(move |response| {
                 SHEETS.with(|sheets| sheets.borrow_mut().remove(&id));
                 let answer = if response == NSAlertFirstButtonReturn {
-                    VaultAnswer::Accepted(
-                        fields
-                            .iter()
-                            .map(|f| Zeroizing::new(f.stringValue().to_string()))
-                            .collect(),
-                    )
+                    fields
+                        .iter()
+                        .map(|field| read_password(&field.stringValue()))
+                        .collect::<Result<Vec<_>, _>>()
+                        .map(VaultAnswer::Accepted)
                 } else if has_alternative && response == NSAlertSecondButtonReturn {
-                    VaultAnswer::Alternative
+                    Ok(VaultAnswer::Alternative)
                 } else {
-                    VaultAnswer::Canceled
+                    Ok(VaultAnswer::Canceled)
                 };
                 for field in &fields {
                     field.setStringValue(&NSString::from_str(""));
                 }
                 if let Some(sender) = sender.borrow_mut().take() {
-                    let _ = sender.send(Ok(answer));
+                    let _ = sender.send(answer);
                 }
             });
             SHEETS.with(|sheets| sheets.borrow_mut().insert(id, alert.clone()));
@@ -153,6 +153,38 @@ pub(crate) async fn present<R: Runtime>(
         .map_err(|_| "vaultSheetUnavailable".to_owned())?
 }
 
+fn read_password(value: &NSString) -> Result<Zeroizing<String>, String> {
+    let units = value.len_utf16();
+    if units > MAX_PASSWORD_BYTES {
+        return Err("vaultInvalidPassword".to_owned());
+    }
+    let bytes = value.len();
+    if bytes > MAX_PASSWORD_BYTES || (bytes == 0 && units != 0) {
+        return Err("vaultInvalidPassword".to_owned());
+    }
+    Ok(Zeroizing::new(value.to_string()))
+}
+
 fn rect(x: f64, y: f64, width: f64, height: f64) -> NSRect {
     NSRect::new(NSPoint::new(x, y), NSSize::new(width, height))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checks_the_native_utf8_bound_before_converting_passwords() {
+        let maximum = NSString::from_str(&"é".repeat(MAX_PASSWORD_BYTES / 2));
+        assert_eq!(read_password(&maximum).unwrap().len(), MAX_PASSWORD_BYTES);
+        for too_long in [
+            "a".repeat(MAX_PASSWORD_BYTES + 1),
+            "é".repeat(MAX_PASSWORD_BYTES / 2 + 1),
+        ] {
+            assert_eq!(
+                read_password(&NSString::from_str(&too_long)).unwrap_err(),
+                "vaultInvalidPassword"
+            );
+        }
+    }
 }

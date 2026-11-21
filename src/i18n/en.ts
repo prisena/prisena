@@ -632,6 +632,7 @@ export const en = {
   "connections.hdfs.check.unobserved": "Unobserved",
   "connections.hdfs.check.unencrypted": "Unencrypted link",
   "connections.hdfs.check.endpointUnavailable": "Could not reach the NameNode.",
+  "connections.hdfs.check.vaultUnavailable": "Check credential protection in Connections, then try again.",
   "connections.hdfs.check.authenticationMethod": "The NameNode requires Kerberos authentication.",
   "connections.hdfs.check.unauthorized": "The NameNode refused authentication.",
   "connections.hdfs.check.rateLimit": "Check limit reached for this Connection. Try again after the one-minute window.",

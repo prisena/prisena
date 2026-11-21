@@ -17,6 +17,7 @@ pub(crate) struct Sessions(Mutex<Registry>);
 
 #[derive(Default)]
 struct Registry {
+    vault_locked: bool,
     active: HashMap<StorageSessionKey, StorageSessionHandle>,
     sessions: HashMap<StorageSessionHandle, Arc<Session>>,
     operations: HashMap<OperationId, Arc<Operation>>,
@@ -31,11 +32,16 @@ impl Sessions {
         make_backend: impl FnOnce() -> B,
         idle_timeout: Duration,
     ) -> Result<StorageSessionHandle, StorageFailure> {
-        if let Some(handle) = lock(&self.0).reusable(&key, idle_timeout) {
-            return Ok(handle);
+        {
+            let mut entries = lock(&self.0);
+            entries.authorize_admission()?;
+            if let Some(handle) = entries.reusable(&key, idle_timeout) {
+                return Ok(handle);
+            }
         }
         let backend = Box::new(make_backend());
         let mut entries = lock(&self.0);
+        entries.authorize_admission()?;
         if let Some(handle) = entries.reusable(&key, idle_timeout) {
             return Ok(handle);
         }
@@ -50,6 +56,7 @@ impl Sessions {
         idle_timeout: Duration,
     ) -> Result<StorageSessionHandle, StorageFailure> {
         let entries = lock(&self.0);
+        entries.authorize_admission()?;
         self.insert_session(
             runtime,
             entries,
@@ -116,6 +123,7 @@ impl Sessions {
     pub(crate) fn promote_check(&self, handle: StorageSessionHandle) -> Result<(), StorageFailure> {
         let previous = {
             let mut entries = lock(&self.0);
+            entries.authorize_admission()?;
             let candidate = entries
                 .sessions
                 .get(&handle)
@@ -123,6 +131,9 @@ impl Sessions {
                 .clone();
             {
                 let mut state = lock(&candidate.state);
+                if state.phase == Phase::Draining {
+                    return Err(StorageFailure::CredentialUnavailable);
+                }
                 if state.phase != Phase::Checking || state.operations != 0 {
                     return Err(StorageFailure::Protocol);
                 }
@@ -161,6 +172,7 @@ impl Sessions {
         }
 
         let mut entries = lock(&self.0);
+        entries.authorize_admission()?;
         let session = entries
             .sessions
             .get(&handle)
@@ -235,6 +247,26 @@ impl Sessions {
         let operation = lock(&self.0).operations.remove(&id);
         if let Some(operation) = operation {
             operation.finish();
+        }
+    }
+
+    pub(crate) fn set_vault_locked(&self, locked: bool) {
+        let mut entries = lock(&self.0);
+        if entries.vault_locked == locked {
+            return;
+        }
+        entries.vault_locked = locked;
+        if !locked {
+            return;
+        }
+        entries.active.clear();
+        let draining: Vec<_> = entries.sessions.values().cloned().collect();
+        for session in &draining {
+            session.set_phase(Phase::Draining);
+        }
+        drop(entries);
+        for session in draining {
+            session.backend.drain();
         }
     }
 
@@ -327,6 +359,13 @@ impl Sessions {
 }
 
 impl Registry {
+    fn authorize_admission(&self) -> Result<(), StorageFailure> {
+        if self.vault_locked {
+            return Err(StorageFailure::CredentialUnavailable);
+        }
+        Ok(())
+    }
+
     fn reusable(
         &mut self,
         key: &StorageSessionKey,

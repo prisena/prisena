@@ -111,6 +111,7 @@ impl HdfsCheckOutcome {
                 StorageFailure::Canceled => HdfsCheckFailure::Canceled,
                 StorageFailure::Deadline => HdfsCheckFailure::Deadline,
                 StorageFailure::EndpointUnavailable => HdfsCheckFailure::EndpointUnavailable,
+                StorageFailure::CredentialUnavailable => HdfsCheckFailure::CredentialUnavailable,
                 StorageFailure::PermissionDenied => HdfsCheckFailure::PermissionDenied,
                 StorageFailure::Unauthorized {
                     method_mismatch: true,
@@ -143,6 +144,7 @@ pub enum HdfsCheckFailure {
     Canceled,
     Deadline,
     EndpointUnavailable,
+    CredentialUnavailable,
     PermissionDenied,
     AuthenticationMethod,
     Unauthorized,

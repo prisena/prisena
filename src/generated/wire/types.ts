@@ -1029,7 +1029,7 @@ export type FormatPayloadKind = ("json" | "binary");
 export type FtpsModeV1 = ("explicit" | "implicit");
 export type GenerationOutputDispositionV1 = ("notPublished" | "published" | "unknown");
 export type HdfsAuthenticationMethod = ("simple" | "kerberos");
-export type HdfsCheckFailure = ("canceled" | "deadline" | "endpointUnavailable" | "permissionDenied" | "authenticationMethod" | "unauthorized" | "notFound" | "notDirectory" | "checkRateLimit" | "limit" | "protectionInsufficient" | "unsupported" | "settingsChanged" | "protocol" | "unavailable");
+export type HdfsCheckFailure = ("canceled" | "deadline" | "endpointUnavailable" | "credentialUnavailable" | "permissionDenied" | "authenticationMethod" | "unauthorized" | "notFound" | "notDirectory" | "checkRateLimit" | "limit" | "protectionInsufficient" | "unsupported" | "settingsChanged" | "protocol" | "unavailable");
 export type HdfsCheckOutcome = ({
     readonly kind: "verified";
     readonly protection: HdfsProtectionFacts;

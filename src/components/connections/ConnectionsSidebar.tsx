@@ -119,7 +119,8 @@ export function ConnectionsSidebar({ visible, openingRoot, openMountedRoot }: {
       </div>
     </header>
     <div className="connections-sidebar__body" ref={body}>
-      {visible && <VaultSection native={!browser} busy={busy} />}
+      {visible && (runtime?.kind === "ready" || runtime?.kind === "recoveryRequired") &&
+        <VaultSection native={!browser} busy={busy} />}
       {state.failure && <p className="connections-sidebar__notice is-error" role="alert">{t(state.failure)}</p>}
       {content}
     </div>

@@ -122,6 +122,12 @@ impl StorageAccess {
         self.sessions.end(operation, StorageFailure::Canceled);
     }
 
+    /// Vault Lock drains every instance, including a provisional Check.
+    /// Operations already admitted retain their original scope until retirement.
+    pub fn set_vault_locked(&self, locked: bool) {
+        self.sessions.set_vault_locked(locked);
+    }
+
     /// Fence new work and sign-ins on an existing session while admitted
     /// operations drain. Core owns permission to reuse the Connection's key.
     pub fn drain_session(&self, session: StorageSessionHandle) {

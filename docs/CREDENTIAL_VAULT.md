@@ -2,7 +2,9 @@
 
 The remote development selection enables **Credential protection** in
 Connections. The macOS Host owns one process-wide Vault under the
-application settings directory. It opens the Vault on a status read or
+application settings directory, after acquiring the Settings owner. It checks
+an existing Vault at startup before enabling Storage Sessions. A fresh profile
+opens the private Vault directory on its first protection status read or
 management request and retains the file ownership lock for its lifetime.
 Native AppKit sheets receive passwords and confirmations for the requesting
 Workbench Window. The WebView sends an action and receives protection state,
@@ -10,7 +12,9 @@ mode and cleanup status. Successful and failed storage mutations publish the
 current non-secret status so other open Connections views can refresh.
 
 Set up with a master password, which requires unlocking after restart or
-manual lock. Choosing the public default key requires a separate native
+manual lock. Lock closes idle connections and gates new Storage Session
+operations. Admitted Jobs finish under their original authority.
+Choosing the public default key requires a separate native
 confirmation. The warning remains visible because any holder of the database
 can decrypt it using that key. Management includes changing protection,
 retrying old-copy cleanup and archiving the old encrypted database on reset.

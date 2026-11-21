@@ -81,8 +81,10 @@ finish before the interface reports full master-password protection.
 Native AppKit sheets collect master passwords and confirmations for the
 requesting Workbench Window. WebView commands and events carry management
 intents and safe status. Later stages connect native service credential
-input and protocol acquisition. Manual lock ends new Vault reads. Already
-acquired copies retain their original lifetimes. Forgotten-password reset
+input and protocol acquisition. Manual lock ends new Vault reads and Storage
+Session admission. It closes idle connections and lets admitted Jobs retire
+their connections. Already acquired copies retain their original lifetimes.
+Forgotten-password reset
 archives the old ciphertext for re-entry. Old backups retain their original
 protection. Mode changes use a verified staged database and durable manifest
 publication. File ownership, bounds, no-follow checks and the process lock are
