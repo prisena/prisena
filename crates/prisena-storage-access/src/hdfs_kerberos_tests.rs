@@ -13,9 +13,9 @@ use zeroize::Zeroizing;
 
 use super::{HdfsBackend, HdfsKeytabSource, HdfsVaultKeytab};
 use crate::{
-    AuthenticationMethod, EntryKind, LIST_DIRECTORY_ENVELOPE, LimitAxis, ListRequest,
-    NegotiatedProtection, Protection, RemoteLocator, RequestScope, StatKind, StatRequest,
-    StorageAccess, StorageFailure, StorageSessionHandle, StorageSessionKey,
+    AuthenticationMethod, CallAdmission, EntryKind, IoContext, LIST_DIRECTORY_ENVELOPE, LimitAxis,
+    ListRequest, NegotiatedProtection, Protection, RemoteLocator, RequestScope, StatKind,
+    StatRequest, StorageAccess, StorageFailure, StorageSessionHandle, StorageSessionKey,
 };
 
 const REALM: &str = "PRISENA.TEST";
@@ -643,14 +643,28 @@ async fn an_ordinary_credential_rejection_pauses_before_another_keytab_read() {
     let backend =
         || HdfsBackend::for_kerberos(key.clone(), &configuration, source.clone()).unwrap();
     let session = storage.session(key.clone(), backend).unwrap();
-    let canceled = scope(&storage, session);
-    let late = storage.sessions.operation(canceled).unwrap();
-    storage.cancel_operation(canceled.operation);
-    late.pause_rejected_hdfs_authentication(
-        crate::next_id().unwrap(),
-        &tokio_util::sync::CancellationToken::new(),
-    );
-    drop(late);
+    for retire_operation in [true, false] {
+        let pending = scope(&storage, session);
+        let admission = CallAdmission::default();
+        let io = IoContext::new(
+            storage.sessions.operation(pending).unwrap(),
+            tokio_util::sync::CancellationToken::new(),
+            storage.sign_ins.clone(),
+            Some(admission.clone()),
+        );
+        assert!(io.checkpoint().is_ok());
+        if retire_operation {
+            storage.cancel_operation(pending.operation);
+        } else {
+            admission.withdraw_before_dispatch();
+        }
+        assert!(!storage.sessions.pause_hdfs_authentication(
+            &key,
+            crate::next_id().unwrap(),
+            Some(&io)
+        ));
+        storage.finish_operation(pending.operation);
+    }
     assert_eq!(storage.session(key.clone(), backend).unwrap(), session);
     let pending = scope(&storage, session);
     let failure = storage

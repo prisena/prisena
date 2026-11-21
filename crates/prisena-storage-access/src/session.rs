@@ -8,6 +8,8 @@ use tokio::runtime::Handle;
 use tokio::sync::{Notify, Semaphore};
 use tokio_util::sync::CancellationToken;
 
+#[cfg(feature = "hdfs-kerberos")]
+use crate::IoContext;
 use crate::budget::{OperationBudget, RangeCapacity};
 use crate::{
     Backend, OperationEnvelope, OperationId, RequestScope, StorageFailure, StorageSessionHandle,
@@ -335,19 +337,19 @@ impl Sessions {
         &self,
         key: &StorageSessionKey,
         attempt: u64,
-        owner: Option<(&Operation, &CancellationToken)>,
+        owner: Option<&IoContext>,
     ) -> bool {
         let draining = {
             let mut entries = lock(&self.0);
-            if let Some((operation, canceled)) = owner {
+            if let Some(owner) = owner {
                 // Operation retirement and this publication share the registry guard.
+                let operation = owner.operation();
                 let registered = entries
                     .operations
                     .get(&operation.id)
                     .is_some_and(|current| std::ptr::eq(current.as_ref(), operation));
                 if !registered
-                    || canceled.is_cancelled()
-                    || operation.stop_reason().is_some()
+                    || owner.checkpoint().is_err()
                     || entries.active.get(key) != Some(&operation.session.handle)
                 {
                     return false;
@@ -764,13 +766,9 @@ impl Operation {
         (attempt != 0).then_some(attempt)
     }
 
-    pub(crate) fn pause_rejected_hdfs_authentication(
-        &self,
-        attempt: u64,
-        canceled: &CancellationToken,
-    ) {
+    pub(crate) fn pause_rejected_hdfs_authentication(&self, attempt: u64, owner: &IoContext) {
         if let Some(registry) = self.registry.upgrade() {
-            registry.pause_hdfs_authentication(&self.session.key, attempt, Some((self, canceled)));
+            registry.pause_hdfs_authentication(&self.session.key, attempt, Some(owner));
         }
     }
 }

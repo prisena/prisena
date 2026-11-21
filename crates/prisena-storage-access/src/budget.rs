@@ -305,13 +305,18 @@ impl IoContext {
     }
 
     #[cfg(feature = "hdfs-kerberos")]
+    pub(crate) fn operation(&self) -> &Operation {
+        &self.operation
+    }
+
+    #[cfg(feature = "hdfs-kerberos")]
     pub(crate) fn pause_rejected_hdfs_authentication(
         &self,
         permit: &SignInPermit,
     ) -> Result<(), StorageFailure> {
         self.checkpoint()?;
         self.operation
-            .pause_rejected_hdfs_authentication(permit.attempt, &self.canceled);
+            .pause_rejected_hdfs_authentication(permit.attempt, self);
         Ok(())
     }
 
