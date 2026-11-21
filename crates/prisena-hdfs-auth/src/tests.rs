@@ -209,3 +209,86 @@ fn refuses_partial_and_unbounded_input_even_after_a_valid_entry() {
         Err(AuthFailure::KeytabFormat)
     );
 }
+
+#[test]
+fn vault_payload_keeps_the_archived_pshk_layout_and_exact_client() {
+    use zeroize::Zeroizing;
+
+    let client = configured_client();
+    let raw = keytab(&[entry(19, 16)]);
+    let credential = NativeHdfsCredential::new(&client, Zeroizing::new(raw.clone())).unwrap();
+    assert_eq!(credential.client(), &client);
+    let payload = credential.into_vault_payload().unwrap();
+    let spelling = client.as_str().as_bytes();
+    let expected = [
+        &b"PSHK\x01"[..],
+        &(spelling.len() as u32).to_be_bytes(),
+        &(raw.len() as u32).to_be_bytes(),
+        spelling,
+        &raw,
+    ]
+    .concat();
+    assert_eq!(payload.as_slice(), expected);
+    let view = borrow_vault_keytab(&client, &payload).unwrap();
+    assert_eq!(view.keytab(), raw);
+    assert_eq!(view.confirmation(), confirm_keytab(&client, &raw).unwrap());
+
+    let different =
+        Principal::from_parts(&["read/student", "campus@east"], "EXAMPLE.test").unwrap();
+    assert_eq!(
+        borrow_vault_keytab(&different, &payload).err(),
+        Some(HdfsCredentialError::ClientMismatch)
+    );
+}
+
+#[test]
+fn vault_envelope_refuses_wrong_version_trailing_bytes_and_invalid_keytab() {
+    use zeroize::Zeroizing;
+
+    let client = configured_client();
+    let original = NativeHdfsCredential::new(&client, Zeroizing::new(keytab(&[entry(18, 32)])))
+        .unwrap()
+        .into_vault_payload()
+        .unwrap();
+    let mut other_version = original.clone();
+    other_version[4] = 2;
+    let mut trailing = original.clone();
+    trailing.push(0);
+    let mut declared = original.clone();
+    declared[9..13].copy_from_slice(&u32::MAX.to_be_bytes());
+    for invalid in [other_version, trailing, declared] {
+        assert_eq!(
+            borrow_vault_keytab(&client, &invalid).err(),
+            Some(HdfsCredentialError::InvalidEnvelope)
+        );
+    }
+    let mut invalid_keytab = original;
+    invalid_keytab[13 + client.as_str().len()] = 0;
+    assert_eq!(
+        borrow_vault_keytab(&client, &invalid_keytab).err(),
+        Some(HdfsCredentialError::Keytab(AuthFailure::KeytabFormat))
+    );
+}
+
+#[test]
+fn native_payload_bounds_the_full_keytab_before_encoding() {
+    use zeroize::Zeroizing;
+
+    let client = configured_client();
+    let mut raw = keytab(&[entry(17, 16)]);
+    raw.resize(MAX_HDFS_KEYTAB_BYTES, 0);
+    let credential = NativeHdfsCredential::new(&client, Zeroizing::new(raw.clone())).unwrap();
+    let payload = credential.into_vault_payload().unwrap();
+    assert_eq!(
+        borrow_vault_keytab(&client, &payload)
+            .unwrap()
+            .keytab()
+            .len(),
+        MAX_HDFS_KEYTAB_BYTES
+    );
+    raw.push(0);
+    assert_eq!(
+        NativeHdfsCredential::new(&client, Zeroizing::new(raw)).err(),
+        Some(HdfsCredentialError::Keytab(AuthFailure::KeytabFormat))
+    );
+}

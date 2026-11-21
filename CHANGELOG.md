@@ -46,6 +46,9 @@ interfaces are still experimental.
 - Preserve fixed SDK explanations for held-source I/O, result encoding,
   local runtime setup and funded Rows admission.
 
+- Restore the native HDFS Vault payload format and prepare keytab imports and
+  replacements against the original Settings and Connection identities.
+
 - Use the stock Kerberos NameNode's negotiated authentication, integrity or
   privacy stream for bounded, correlated read-only RPCs.
 

@@ -8,7 +8,7 @@ use crate::application_settings::{
 use crate::hdfs_settings::{
     HdfsConnectionSettings, HdfsConnectionSettingsV2, HdfsMountedRootSettingsV1,
 };
-use prisena_hdfs_contract::HdfsAuthenticationV2;
+use prisena_hdfs_contract::{HdfsAuthenticationV2, Principal};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -241,6 +241,144 @@ pub enum ConnectionMutationError {
     PortableSettings(PortableSettingsError),
 }
 
+/// Non-secret settings changes for one native keytab import or replacement.
+/// The Host inserts the validated Vault payload under `binding_id` before
+/// committing these settings. This preparation does not change either store.
+pub struct PreparedHdfsKeytabMutation {
+    expected_document_revision: u64,
+    connection_id: String,
+    previous: Option<(String, CredentialBinding)>,
+    binding_id: String,
+    client: Principal,
+    mutation: SettingsMutation,
+}
+
+impl PreparedHdfsKeytabMutation {
+    pub fn client(&self) -> &Principal {
+        &self.client
+    }
+
+    pub fn binding_id(&self) -> &str {
+        &self.binding_id
+    }
+
+    /// Check the owner snapshot again after native file selection and before writing the Vault.
+    pub fn ensure_current(
+        &self,
+        snapshot: &SettingsSnapshot,
+    ) -> Result<(), ConnectionMutationError> {
+        ensure_document_revision(snapshot, self.expected_document_revision)?;
+        if let Some((revision, binding)) = &self.previous {
+            let current = snapshot
+                .connections()
+                .iter()
+                .find(|record| record.connection_id == self.connection_id)
+                .ok_or(ConnectionMutationError::UnknownConnection)?;
+            ensure_connection_revision(current, revision)?;
+            if &current.credential_binding != binding {
+                return Err(ConnectionMutationError::StaleConnectionRevision);
+            }
+        }
+        Ok(())
+    }
+
+    /// Publish the prepared settings after storing the new Vault row durably.
+    /// A write error can leave the staged Binding in a recoverable mirror.
+    pub fn commit(
+        self,
+        settings: &mut NativeSettings,
+    ) -> Result<ConnectionMutationResponse, ConnectionMutationError> {
+        self.ensure_current(settings.snapshot())?;
+        commit_connection_mutation(
+            settings,
+            self.expected_document_revision,
+            self.connection_id,
+            self.mutation,
+        )
+    }
+}
+
+/// Prepare one explicit native keytab action for a single Kerberos NameNode.
+/// The client identity comes from the checked Connection configuration.
+pub fn prepare_hdfs_keytab_mutation(
+    snapshot: &SettingsSnapshot,
+    request: ConnectionMutationRequest,
+) -> Result<PreparedHdfsKeytabMutation, ConnectionMutationError> {
+    use ConnectionMutationError as Error;
+
+    let expected_document_revision = request.expected_document_revision;
+    ensure_document_revision(snapshot, expected_document_revision)?;
+    let (previous, display_name, config) = match request.mutation {
+        ConnectionMutation::CreateHdfsConnection {
+            display_name,
+            config,
+        } => (None, display_name, config),
+        ConnectionMutation::UpdateHdfsConnection {
+            connection_id,
+            expected_connection_revision,
+            display_name,
+            config,
+        } => {
+            let current = snapshot
+                .connections()
+                .iter()
+                .find(|record| record.connection_id == connection_id)
+                .ok_or(Error::UnknownConnection)?;
+            ensure_connection_revision(current, &expected_connection_revision)?;
+            if !matches!(&current.access, ConnectionAccess::Hdfs(_)) {
+                return Err(Error::UnsupportedProtocol);
+            }
+            (Some(current), display_name, config)
+        }
+        _ => return Err(Error::UnsupportedProtocol),
+    };
+    let (
+        HdfsAuthenticationV2::Kerberos {
+            client_principal, ..
+        },
+        [_],
+    ) = (
+        config.config().authentication(),
+        config.config().name_nodes(),
+    )
+    else {
+        return Err(Error::UnsupportedProtocol);
+    };
+    let client = client_principal.clone();
+    let binding_id = native_identity("binding")?;
+    let binding = CredentialBinding {
+        binding_id: binding_id.clone(),
+        source: CredentialSource::VaultStatic {},
+    };
+    let (connection_id, mutation) = if let Some(current) = previous {
+        let connection_id = current.connection_id.clone();
+        let mutation = SettingsMutation::ReplaceConnectionAccess {
+            connection_id: connection_id.clone(),
+            expected_connection_revision: current.connection_revision.clone(),
+            connection_revision: native_identity("revision")?,
+            display_name: Some(display_name),
+            access: ConnectionAccess::Hdfs(HdfsConnectionSettings::V2(config)),
+            credential_binding: binding,
+        };
+        (connection_id, mutation)
+    } else {
+        create_hdfs_mutation(snapshot, display_name, config, binding)?
+    };
+    Ok(PreparedHdfsKeytabMutation {
+        expected_document_revision,
+        connection_id,
+        previous: previous.map(|record| {
+            (
+                record.connection_revision.clone(),
+                record.credential_binding.clone(),
+            )
+        }),
+        binding_id,
+        client,
+        mutation,
+    })
+}
+
 /// Replaces desired configuration with fresh local identities and keeps all
 /// existing cleanup obligations under the same settings commit.
 pub fn import_portable_settings(
@@ -330,26 +468,7 @@ pub fn apply_connection_mutation(
             config,
         } => {
             require_simple_single_namenode(&config)?;
-            let connection_id = native_identity("connection")?;
-            let presentation_order = snapshot
-                .connections()
-                .iter()
-                .map(|item| item.presentation_order)
-                .max()
-                .map_or(0, |last| last.saturating_add(1));
-            let mutation = SettingsMutation::CreateConnection {
-                connection: ConnectionRecord {
-                    connection_id: connection_id.clone(),
-                    display_name,
-                    presentation_order,
-                    connection_revision: native_identity("revision")?,
-                    access: ConnectionAccess::Hdfs(HdfsConnectionSettings::V2(config)),
-                    credential_binding: anonymous_binding()?,
-                    host_key_trust: None,
-                    certificate_trust: None,
-                },
-            };
-            (connection_id, mutation)
+            create_hdfs_mutation(snapshot, display_name, config, anonymous_binding()?)?
         }
         ConnectionMutation::UpdateHdfsConnection {
             connection_id,
@@ -441,9 +560,46 @@ pub fn apply_connection_mutation(
             )
         }
     };
+    commit_connection_mutation(settings, expected, connection_id, mutation)
+}
+
+fn create_hdfs_mutation(
+    snapshot: &SettingsSnapshot,
+    display_name: String,
+    config: HdfsConnectionSettingsV2,
+    credential_binding: CredentialBinding,
+) -> Result<(String, SettingsMutation), ConnectionMutationError> {
+    let connection_id = native_identity("connection")?;
+    let presentation_order = snapshot
+        .connections()
+        .iter()
+        .map(|connection| connection.presentation_order)
+        .max()
+        .map_or(0, |last| last.saturating_add(1));
+    let mutation = SettingsMutation::CreateConnection {
+        connection: ConnectionRecord {
+            connection_id: connection_id.clone(),
+            display_name,
+            presentation_order,
+            connection_revision: native_identity("revision")?,
+            access: ConnectionAccess::Hdfs(HdfsConnectionSettings::V2(config)),
+            credential_binding,
+            host_key_trust: None,
+            certificate_trust: None,
+        },
+    };
+    Ok((connection_id, mutation))
+}
+
+fn commit_connection_mutation(
+    settings: &mut NativeSettings,
+    expected: u64,
+    connection_id: String,
+    mutation: SettingsMutation,
+) -> Result<ConnectionMutationResponse, ConnectionMutationError> {
     let receipt = settings
         .apply(expected, mutation)
-        .map_err(Error::Settings)?;
+        .map_err(ConnectionMutationError::Settings)?;
     Ok(ConnectionMutationResponse {
         registry: ConnectionRegistrySnapshot::from_settings(settings.snapshot()),
         changed: receipt.changed(),

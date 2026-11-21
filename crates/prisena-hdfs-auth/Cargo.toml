@@ -12,6 +12,7 @@ krb5 = { workspace = true, features = ["prisena-stock-hdfs"] }
 prisena-hdfs-contract = { path = "../prisena-hdfs-contract" }
 prisena-hdfs-nn = { path = "../prisena-hdfs-nn" }
 tokio = { version = "=1.53.1", default-features = false, features = ["net", "sync"] }
+zeroize = "=1.9.0"
 
 [dev-dependencies]
 prisena-hdfs-nn = { path = "../prisena-hdfs-nn", features = ["kerberos"] }
