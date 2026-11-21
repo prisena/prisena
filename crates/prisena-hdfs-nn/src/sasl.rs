@@ -5,9 +5,10 @@ use crate::{
 };
 
 mod layer;
-pub use layer::{
-    LayerSelection, NameNodeProtection, RecordLimits, SaslFailure, SaslLayer, select_layer,
-};
+mod rpc;
+pub use crate::NameNodeProtection;
+pub use layer::{LayerSelection, RecordLimits, SaslFailure, SaslLayer, select_layer};
+pub(crate) use rpc::{open, read_rpc, ticket_deadline, ticket_time, write_rpc};
 
 /// Select an offered GSSAPI identity only when it agrees with the explicit
 /// service components. The returned protobuf contains no credential bytes.
@@ -20,7 +21,7 @@ pub fn select_kerberos_offer(frame: &[u8], protocol: &str, server: &str) -> Resu
     fields.verify(&[1, 2, 3, 4], &[4], false, &mut budget)?;
     if fields.uint(1)?.is_some_and(|value| value != 0)
         || fields.need_uint(2)? != 1
-        || fields.bytes(3)?.is_some()
+        || fields.bytes(3)?.is_some_and(|token| !token.is_empty())
     {
         return Err(Failure::Protocol);
     }

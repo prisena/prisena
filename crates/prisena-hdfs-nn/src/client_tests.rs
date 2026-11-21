@@ -353,6 +353,41 @@ async fn uncorrelated_and_oversized_replies_stop_before_metadata_admission() {
     assert_eq!(usage.wire_bytes_received, 4);
 }
 
+#[test]
+fn sasl_envelopes_cannot_publish_hadoop_application_failures() {
+    let client = [2u8; 16];
+    for (class, expected) in [
+        ("java.io.FileNotFoundException", Failure::NotFound),
+        (
+            "org.apache.hadoop.security.AccessControlException",
+            Failure::PermissionDenied,
+        ),
+        (
+            "org.apache.hadoop.fs.UnresolvedLinkException",
+            Failure::UnsupportedSource(UnsupportedSource::Symlink),
+        ),
+    ] {
+        let mut outer = Builder::new();
+        outer.uint(1, u64::from(SASL_CALL_ID as u32)).unwrap();
+        outer.uint(2, 1).unwrap();
+        outer.text(4, class).unwrap();
+        assert_eq!(
+            response_header(&outer.finish(), &[], SASL_CALL_ID, true),
+            Err(Failure::Protocol)
+        );
+
+        let mut inner = Builder::new();
+        inner.uint(1, u64::from(CALL_ID as u32)).unwrap();
+        inner.uint(2, 1).unwrap();
+        inner.text(4, class).unwrap();
+        inner.bytes(7, &client).unwrap();
+        assert_eq!(
+            response_header(&inner.finish(), &client, CALL_ID, true),
+            Err(expected)
+        );
+    }
+}
+
 #[tokio::test]
 async fn cancellation_of_a_waiting_rpc_keeps_the_attempt_and_sent_bytes() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

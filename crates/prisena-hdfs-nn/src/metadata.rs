@@ -1,5 +1,5 @@
 //! Bounded metadata from stock ClientProtocol replies.
-use prisena_hdfs_contract::HdfsConnectionConfigV2;
+use prisena_hdfs_contract::{HdfsAuthenticationV2, HdfsConnectionConfigV2};
 use prisena_hdfs_file_observation::{
     BlockShapeSlot, LocatedFileShape, ShapeError, ShapeErrorKind, WireError, WireErrorKind,
     closed_shape_scratch, observe_closed_file, preflight_located_file_body,
@@ -89,6 +89,12 @@ impl LocatedFile {
             || !self.origin.operation.same_operation(operation.scope())
         {
             return Err(Failure::InvalidRequest);
+        }
+        if !matches!(
+            self.origin.connection.authentication(),
+            HdfsAuthenticationV2::Simple { .. }
+        ) {
+            return Err(Failure::UnsupportedConfiguration);
         }
         if defaults.encrypt_data_transfer {
             return Err(Failure::UnsupportedDataProtection);
@@ -487,5 +493,72 @@ fn boolean(value: u64) -> Result<bool> {
         0 => Ok(false),
         1 => Ok(true),
         _ => Err(Failure::Protocol),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Cancellation, OperationLimits};
+    use prisena_hdfs_contract::{
+        DataNodeAddressModeV2, EndpointInput, HdfsAuthenticationInputV2, MinimumProtectionV2,
+        NameNodeInputV2,
+    };
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn kerberos_observations_do_not_admit_plaintext_data_node_reads() {
+        let endpoint = EndpointInput {
+            host: "127.0.0.1",
+            port: 8020,
+        };
+        let configuration = Arc::new(
+            HdfsConnectionConfigV2::new(
+                HdfsAuthenticationInputV2::Kerberos {
+                    realm: "EXAMPLE.TEST",
+                    client_principal: "reader@EXAMPLE.TEST",
+                    kdc_endpoints: &[endpoint],
+                },
+                &[NameNodeInputV2 {
+                    endpoint,
+                    service_principal: Some("nn/localhost@EXAMPLE.TEST"),
+                }],
+                MinimumProtectionV2::FollowCluster,
+                DataNodeAddressModeV2::Ip,
+                None,
+                &[],
+            )
+            .unwrap(),
+        );
+        let operation = Operation::new(
+            OperationLimits {
+                deadline: Instant::now() + Duration::from_secs(1),
+                logical_requests: 1,
+                physical_attempts: 1,
+                source_bytes: 0,
+                wire_bytes: 0,
+            },
+            Cancellation::default(),
+        );
+        let file = LocatedFile {
+            origin: ObservationOrigin::new(&configuration, &operation),
+            entry: Entry {
+                name: "file".into(),
+                kind: EntryKind::File,
+                length: 0,
+                modified_ms: 0,
+                permission: 0o600,
+                file_id: Some(1),
+            },
+            blocks: Vec::new(),
+        };
+        let defaults = ServerDefaults {
+            origin: ObservationOrigin::new(&configuration, &operation),
+            encrypt_data_transfer: false,
+        };
+        assert_eq!(
+            file.plaintext_configuration(&defaults, &operation).err(),
+            Some(Failure::UnsupportedConfiguration)
+        );
     }
 }

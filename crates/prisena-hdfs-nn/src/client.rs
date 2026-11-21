@@ -1,3 +1,5 @@
+#[cfg(feature = "kerberos")]
+use krb5::stock::Tickets;
 use prisena_hdfs_contract::{
     Endpoint, HdfsAbsolutePath, HdfsAuthenticationV2, HdfsConnectionConfigV2, MinimumProtectionV2,
 };
@@ -20,15 +22,18 @@ use crate::{
 const PROTOCOL: &str = "org.apache.hadoop.hdfs.protocol.ClientProtocol";
 const SIMPLE_PREAMBLE: &[u8; 7] = b"hrpc\x09\x00\x00";
 const CONNECTION_CONTEXT_ID: i32 = -3;
+pub(crate) const SASL_CALL_ID: i32 = -33;
 const AUTHORIZATION_FAILED_ID: u64 = u32::MAX as u64;
 const CALL_ID: i32 = 1;
 const MAX_SERVER_TEXT: usize = 4096;
 
-/// A SIMPLE single-NameNode access context. Sockets and DNS results live under
+/// A single-NameNode access context. Sockets and DNS results live under
 /// the caller's operation. The Connection configuration grants no path scope.
 pub struct NameNodeClient {
     configuration: Arc<HdfsConnectionConfigV2>,
     pool: Option<Arc<ConnectionPool>>,
+    #[cfg(feature = "kerberos")]
+    tickets: Option<Arc<Tickets>>,
 }
 
 impl NameNodeClient {
@@ -38,6 +43,8 @@ impl NameNodeClient {
         Ok(Self {
             configuration: Arc::new(config.clone()),
             pool: None,
+            #[cfg(feature = "kerberos")]
+            tickets: None,
         })
     }
 
@@ -54,6 +61,22 @@ impl NameNodeClient {
         Ok(Self {
             configuration: Arc::new(config.clone()),
             pool: Some(Arc::new(ConnectionPool::default())),
+            #[cfg(feature = "kerberos")]
+            tickets: None,
+        })
+    }
+
+    /// Use Host-owned Kerberos tickets for one configured NameNode.
+    #[cfg(feature = "kerberos")]
+    pub fn for_kerberos_session(
+        config: &HdfsConnectionConfigV2,
+        tickets: Arc<Tickets>,
+    ) -> Result<Self> {
+        kerberos_identity(config)?;
+        Ok(Self {
+            configuration: Arc::new(config.clone()),
+            pool: Some(Arc::new(ConnectionPool::default())),
+            tickets: Some(tickets),
         })
     }
 
@@ -137,7 +160,7 @@ impl NameNodeClient {
     }
 
     pub async fn get_server_defaults(&self, operation: &mut Operation) -> Result<ServerDefaults> {
-        require_plaintext(&self.configuration)?;
+        self.check_protection()?;
         self.observe_server_defaults(operation).await
     }
 
@@ -167,8 +190,25 @@ impl NameNodeClient {
         request: Vec<u8>,
         decode: impl FnOnce(&[u8], &Operation) -> Result<T>,
     ) -> Result<T> {
-        require_plaintext(&self.configuration)?;
+        self.check_protection()?;
         self.exchange(operation, method, request, decode).await
+    }
+
+    fn check_protection(&self) -> Result<()> {
+        #[cfg(feature = "kerberos")]
+        if self.tickets.is_some() {
+            return Ok(());
+        }
+        require_plaintext(&self.configuration)
+    }
+
+    fn identity(&self) -> Result<(&str, &Endpoint)> {
+        #[cfg(feature = "kerberos")]
+        if self.tickets.is_some() {
+            let (client, _, endpoint) = kerberos_identity(&self.configuration)?;
+            return Ok((client.as_str(), endpoint));
+        }
+        simple_identity(&self.configuration)
     }
 
     async fn exchange<T>(
@@ -178,8 +218,36 @@ impl NameNodeClient {
         request: Vec<u8>,
         decode: impl FnOnce(&[u8], &Operation) -> Result<T>,
     ) -> Result<T> {
+        #[cfg(feature = "kerberos")]
+        if let Some(tickets) = &self.tickets {
+            operation.checkpoint()?;
+            let result = match crate::sasl::ticket_deadline(tickets) {
+                Ok(deadline) => tokio::time::timeout_at(
+                    deadline,
+                    self.exchange_request(operation, method, request, decode),
+                )
+                .await
+                .unwrap_or(Err(Failure::CredentialExpired)),
+                Err(error) => Err(error),
+            };
+            if matches!(&result, Err(Failure::CredentialExpired)) {
+                self.drain();
+            }
+            return result;
+        }
+        self.exchange_request(operation, method, request, decode)
+            .await
+    }
+
+    async fn exchange_request<T>(
+        &self,
+        operation: &mut Operation,
+        method: &str,
+        request: Vec<u8>,
+        decode: impl FnOnce(&[u8], &Operation) -> Result<T>,
+    ) -> Result<T> {
         operation.begin_logical_request()?;
-        let (user, endpoint) = simple_identity(&self.configuration)?;
+        let (user, endpoint) = self.identity()?;
         let addresses = operation.freeze_endpoint(endpoint).await?;
         let scope = operation.scope().clone();
         let loan = scope.namenode();
@@ -212,32 +280,57 @@ impl NameNodeClient {
                 }
                 let mut client_id = [0; 16];
                 getrandom::fill(&mut client_id).map_err(|_| Failure::Io)?;
-                let outgoing = encode_call(Some(user), &client_id, CALL_ID, method, &request)?;
+                let simple_user = Some(user);
+                #[cfg(feature = "kerberos")]
+                let simple_user = simple_user.filter(|_| self.tickets.is_none());
+                let outgoing = encode_call(simple_user, &client_id, CALL_ID, method, &request)?;
                 operation.check_wire_bytes(outgoing.len())?;
                 let (stream, peer) =
                     connect(operation, &addresses, self.pool.as_ref().map(|_| loan)).await?;
-                (
-                    Connection {
-                        stream,
-                        peer,
-                        client_id,
-                        next_call: CALL_ID,
-                    },
-                    outgoing,
-                )
+                let connection = Connection {
+                    stream,
+                    peer,
+                    client_id,
+                    next_call: CALL_ID,
+                    #[cfg(feature = "kerberos")]
+                    sasl: None,
+                };
+                #[cfg(feature = "kerberos")]
+                let mut connection = connection;
+                #[cfg(feature = "kerberos")]
+                if let Some(tickets) = &self.tickets {
+                    let (client, service, _) = kerberos_identity(&self.configuration)?;
+                    connection.sasl = Some(
+                        crate::sasl::open(
+                            operation,
+                            &connection.stream,
+                            tickets,
+                            client,
+                            service,
+                            self.configuration.minimum_protection(),
+                        )
+                        .await?,
+                    );
+                    let mut context = Vec::new();
+                    append_context(&mut context, user, &client_id)?;
+                    connection.write_rpc(operation, &context).await?;
+                }
+                (connection, outgoing)
             };
 
             // The connection stays local until the entire RPC and its result pass.
             // Cancellation or any transport or decode failure drops this socket.
-            operation.write_all(&connection.stream, &outgoing).await?;
-            let response = read_response(
-                operation,
-                &connection.stream,
-                &connection.client_id,
-                connection.next_call,
-            )
-            .await?;
-            let result = decode(response.body(), operation)?;
+            connection.write_rpc(operation, &outgoing).await?;
+            let result = connection
+                .read_rpc(operation)
+                .await
+                .and_then(|response| decode(response.body(), operation));
+            #[cfg(feature = "kerberos")]
+            if let Some(tickets) = &self.tickets {
+                operation.checkpoint_request()?;
+                crate::sasl::ticket_time(tickets)?;
+            }
+            let result = result?;
             operation.checkpoint_request()?;
             if self.pool.is_some()
                 && let Some(next_call) = connection.next_call.checked_add(1)
@@ -423,6 +516,33 @@ struct Connection {
     peer: SocketAddr,
     client_id: [u8; 16],
     next_call: i32,
+    #[cfg(feature = "kerberos")]
+    sasl: Option<crate::sasl::SaslLayer>,
+}
+
+impl Connection {
+    async fn write_rpc(&mut self, operation: &mut Operation, bytes: &[u8]) -> Result<()> {
+        #[cfg(feature = "kerberos")]
+        if let Some(layer) = &mut self.sasl {
+            return crate::sasl::write_rpc(operation, &self.stream, layer, bytes).await;
+        }
+        operation.write_all(&self.stream, bytes).await
+    }
+
+    async fn read_rpc(&mut self, operation: &mut Operation) -> Result<Response> {
+        #[cfg(feature = "kerberos")]
+        if let Some(layer) = &mut self.sasl {
+            return crate::sasl::read_rpc(
+                operation,
+                &self.stream,
+                layer,
+                &self.client_id,
+                self.next_call,
+            )
+            .await;
+        }
+        read_response(operation, &self.stream, &self.client_id, self.next_call).await
+    }
 }
 
 async fn connect(
@@ -462,6 +582,29 @@ fn simple_identity(config: &HdfsConnectionConfigV2) -> Result<(&str, &Endpoint)>
     Ok((user_name, node.endpoint()))
 }
 
+#[cfg(feature = "kerberos")]
+fn kerberos_identity(
+    config: &HdfsConnectionConfigV2,
+) -> Result<(
+    &prisena_hdfs_contract::Principal,
+    &prisena_hdfs_contract::Principal,
+    &Endpoint,
+)> {
+    let (
+        HdfsAuthenticationV2::Kerberos {
+            client_principal, ..
+        },
+        [node],
+    ) = (config.authentication(), config.name_nodes())
+    else {
+        return Err(Failure::UnsupportedConfiguration);
+    };
+    let service = node
+        .service_principal()
+        .ok_or(Failure::UnsupportedConfiguration)?;
+    Ok((client_principal, service, node.endpoint()))
+}
+
 fn require_plaintext(config: &HdfsConnectionConfigV2) -> Result<()> {
     if config.minimum_protection() != MinimumProtectionV2::FollowCluster {
         return Err(Failure::ProtectionInsufficient);
@@ -478,19 +621,8 @@ fn encode_call(
 ) -> Result<Vec<u8>> {
     let mut outgoing = Vec::new();
     if let Some(user) = user {
-        let mut identity = Builder::new();
-        identity.text(1, user)?;
-        let mut context = Builder::new();
-        context.bytes(2, &identity.finish())?;
-        context.text(3, PROTOCOL)?;
-        let mut context_frame = Vec::new();
-        proto::append_delimited(
-            &mut context_frame,
-            &request_header(CONNECTION_CONTEXT_ID, -1, client)?,
-        )?;
-        proto::append_delimited(&mut context_frame, &context.finish())?;
         outgoing.extend_from_slice(SIMPLE_PREAMBLE);
-        append_frame(&mut outgoing, &context_frame)?;
+        append_context(&mut outgoing, user, client)?;
     }
 
     let mut header = Builder::new();
@@ -506,7 +638,22 @@ fn encode_call(
     Ok(outgoing)
 }
 
-fn append_frame(outgoing: &mut Vec<u8>, frame: &[u8]) -> Result<()> {
+fn append_context(outgoing: &mut Vec<u8>, user: &str, client: &[u8; 16]) -> Result<()> {
+    let mut identity = Builder::new();
+    identity.text(1, user)?;
+    let mut context = Builder::new();
+    context.bytes(2, &identity.finish())?;
+    context.text(3, PROTOCOL)?;
+    let mut frame = Vec::new();
+    proto::append_delimited(
+        &mut frame,
+        &request_header(CONNECTION_CONTEXT_ID, -1, client)?,
+    )?;
+    proto::append_delimited(&mut frame, &context.finish())?;
+    append_frame(outgoing, &frame)
+}
+
+pub(crate) fn append_frame(outgoing: &mut Vec<u8>, frame: &[u8]) -> Result<()> {
     outgoing
         .try_reserve_exact(4 + frame.len())
         .map_err(|_| Failure::Allocation)?;
@@ -515,7 +662,7 @@ fn append_frame(outgoing: &mut Vec<u8>, frame: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn request_header(call: i32, retry: i32, client: &[u8; 16]) -> Result<Vec<u8>> {
+pub(crate) fn request_header(call: i32, retry: i32, client: &[u8]) -> Result<Vec<u8>> {
     let mut header = Builder::new();
     header.uint(1, 2)?;
     header.uint(2, 0)?;
@@ -525,13 +672,13 @@ fn request_header(call: i32, retry: i32, client: &[u8; 16]) -> Result<Vec<u8>> {
     Ok(header.finish())
 }
 
-struct Response {
+pub(crate) struct Response {
     frame: Vec<u8>,
     body_start: usize,
 }
 
 impl Response {
-    fn body(&self) -> &[u8] {
+    pub(crate) fn body(&self) -> &[u8] {
         &self.frame[self.body_start..]
     }
 }
@@ -542,13 +689,22 @@ async fn read_response(
     client: &[u8; 16],
     call: i32,
 ) -> Result<Response> {
+    let frame = read_frame(operation, stream, proto::MAX_LOGICAL).await?;
+    parse_response(frame, 0, client, call)
+}
+
+pub(crate) async fn read_frame(
+    operation: &mut Operation,
+    stream: &TcpStream,
+    maximum: usize,
+) -> Result<Vec<u8>> {
     let mut prefix = [0; 4];
     operation.read_exact(stream, &mut prefix).await?;
     let length = u32::from_be_bytes(prefix) as usize;
     if length == 0 {
         return Err(Failure::Protocol);
     }
-    if length > proto::MAX_LOGICAL {
+    if length > maximum {
         return Err(Failure::Limit(LimitReason::ProtocolInput));
     }
     operation.check_wire_bytes(length)?;
@@ -558,7 +714,15 @@ async fn read_response(
         .map_err(|_| Failure::Allocation)?;
     frame.resize(length, 0);
     operation.read_exact(stream, &mut frame).await?;
-    let mut position = 0;
+    Ok(frame)
+}
+
+pub(crate) fn parse_response(
+    frame: Vec<u8>,
+    mut position: usize,
+    client: &[u8],
+    call: i32,
+) -> Result<Response> {
     let header = proto::delimited(&frame, &mut position)?;
     response_header(header, client, call, position == frame.len())?;
     let body = proto::delimited(&frame, &mut position)?;
@@ -569,18 +733,17 @@ async fn read_response(
     Ok(Response { frame, body_start })
 }
 
-fn response_header(
-    raw: &[u8],
-    client: &[u8; 16],
-    expected_call: i32,
-    header_only: bool,
-) -> Result<()> {
+fn response_header(raw: &[u8], client: &[u8], expected_call: i32, header_only: bool) -> Result<()> {
     let header = Message(raw);
     let mut budget = Budget::default();
     header.verify(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10], &[], false, &mut budget)?;
     let call = header.need_uint(1)?;
     let status = header.need_uint(2)?;
     let detail = header.uint(6)?;
+    // Hadoop semantic errors belong to the authenticated inner RPC reply.
+    if expected_call == SASL_CALL_ID && status != 0 {
+        return Err(Failure::Protocol);
+    }
     if status > 2
         || header.bytes(10)?.is_some()
         || header.uint(3)?.is_some_and(|value| value > u32::MAX as u64)
@@ -619,9 +782,10 @@ fn response_header(
             },
         );
     }
-    if call != expected_call as u64
+    let expected_retry = u64::from(expected_call == SASL_CALL_ID);
+    if call != u64::from(expected_call as u32)
         || reply_client.is_some_and(|id| id != client)
-        || retry.is_some_and(|retry| retry != 0)
+        || retry.is_some_and(|retry| retry != expected_retry)
     {
         return Err(Failure::Protocol);
     }

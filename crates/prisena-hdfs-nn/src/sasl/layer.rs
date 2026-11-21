@@ -4,19 +4,12 @@ use krb5::stock::{CheckedTime, Failure as ProviderFailure, NameNodeGssContext};
 use krb5::token::{ContextKey, HEADER_LEN, PerMessageTokens};
 use prisena_hdfs_contract::MinimumProtectionV2;
 
+use crate::NameNodeProtection;
 use crate::proto::{Budget, Message};
 
 const MAX_SEND_PLAINTEXT: usize = 16 * 1024;
 const MAX_RECEIVE_PLAINTEXT: usize = 1024 * 1024;
 const MAX_CONTROL_TOKEN: usize = 64 * 1024;
-
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-#[repr(u8)]
-pub enum NameNodeProtection {
-    Authentication = 1,
-    Integrity = 2,
-    Privacy = 4,
-}
 
 impl NameNodeProtection {
     pub fn satisfies(self, minimum: MinimumProtectionV2) -> bool {
@@ -75,27 +68,32 @@ pub struct LayerSelection(ProtectionLayer);
 
 impl LayerSelection {
     pub fn confirm(self, message: &[u8], now: CheckedTime) -> Result<SaslLayer, SaslFailure> {
-        if message.len() > MAX_CONTROL_TOKEN {
-            return Err(SaslFailure::RecordLimit);
-        }
-        let fields = Message(message);
-        fields
-            .verify(&[1, 2, 3], &[], false, &mut Budget::default())
-            .map_err(|_| SaslFailure::Protocol)?;
-        let version = fields.uint(1).map_err(|_| SaslFailure::Protocol)?;
-        let state = fields.need_uint(2).map_err(|_| SaslFailure::Protocol)?;
-        let token = fields.bytes(3).map_err(|_| SaslFailure::Protocol)?;
-        if version.is_some_and(|value| value != 0)
-            || state != 0
-            || token.is_some_and(|bytes| !bytes.is_empty())
-        {
-            return Err(SaslFailure::Protocol);
-        }
+        validate_success(message)?;
         live_tokens(&self.0.context, now)?;
         Ok(SaslLayer {
             active: Some(self.0),
         })
     }
+}
+
+pub(super) fn validate_success(message: &[u8]) -> Result<(), SaslFailure> {
+    if message.len() > MAX_CONTROL_TOKEN {
+        return Err(SaslFailure::RecordLimit);
+    }
+    let fields = Message(message);
+    fields
+        .verify(&[1, 2, 3], &[], false, &mut Budget::default())
+        .map_err(|_| SaslFailure::Protocol)?;
+    let version = fields.uint(1).map_err(|_| SaslFailure::Protocol)?;
+    let state = fields.need_uint(2).map_err(|_| SaslFailure::Protocol)?;
+    let token = fields.bytes(3).map_err(|_| SaslFailure::Protocol)?;
+    if version.is_some_and(|value| value != 0)
+        || state != 0
+        || token.is_some_and(|bytes| !bytes.is_empty())
+    {
+        return Err(SaslFailure::Protocol);
+    }
+    Ok(())
 }
 
 /// Check the integrity-protected RFC 4752 offer and return the strongest

@@ -18,6 +18,15 @@ pub use operation::{
     ProtocolBudget, ProtocolBytes,
 };
 
+/// The NameNode protection selected after Kerberos mutual authentication.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[repr(u8)]
+pub enum NameNodeProtection {
+    Authentication = 1,
+    Integrity = 2,
+    Privacy = 4,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LimitReason {
     LogicalRequests,
@@ -57,13 +66,16 @@ pub enum Failure {
     Io,
     Eof,
     AuthenticationMethod,
+    KerberosAuthenticationMethod,
     CredentialUnavailable,
+    CredentialExpired,
     PermissionDenied,
     NotFound,
     NotDirectory,
     NotFile,
     UnsupportedSource(UnsupportedSource),
     ProtectionInsufficient,
+    KerberosProtectionInsufficient(NameNodeProtection),
     UnsupportedDataProtection,
     AccessToken,
     ReplicaUnavailable,
@@ -85,20 +97,26 @@ impl std::fmt::Display for Failure {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::InvalidRequest => formatter.write_str("invalid HDFS request"),
-            Self::UnsupportedConfiguration => formatter
-                .write_str("HDFS requires SIMPLE and one configured NameNode in this stage"),
+            Self::UnsupportedConfiguration => formatter.write_str(
+                "HDFS requires one configured NameNode and an admitted authentication method",
+            ),
             Self::Canceled => formatter.write_str("HDFS operation canceled"),
             Self::Deadline => formatter.write_str("HDFS deadline exceeded"),
             Self::Connect => formatter.write_str("HDFS endpoint unavailable"),
             Self::Io => formatter.write_str("HDFS transport I/O failed"),
             Self::Eof => formatter.write_str("HDFS connection ended before the complete response"),
-            Self::AuthenticationMethod => formatter.write_str(
-                "NameNode requires Kerberos instead of configured SIMPLE authentication",
-            ),
+            Self::AuthenticationMethod => {
+                formatter.write_str("NameNode requires Kerberos for this connection")
+            }
+            Self::KerberosAuthenticationMethod => formatter
+                .write_str("NameNode does not offer the configured Kerberos authentication"),
             Self::PermissionDenied => formatter.write_str("HDFS permission denied"),
             Self::CredentialUnavailable => formatter.write_str(
                 "HDFS NameNode connection cannot be renewed while the Storage Session drains",
             ),
+            Self::CredentialExpired => {
+                formatter.write_str("HDFS NameNode Kerberos credentials expired")
+            }
             Self::NotFound => formatter.write_str("HDFS entry not found"),
             Self::NotDirectory => formatter.write_str("HDFS entry is no longer a directory"),
             Self::NotFile => formatter.write_str("HDFS entry is not a regular file"),
@@ -107,6 +125,12 @@ impl std::fmt::Display for Failure {
             }
             Self::ProtectionInsufficient => {
                 formatter.write_str("unprotected HDFS transport is below the required protection")
+            }
+            Self::KerberosProtectionInsufficient(protection) => {
+                write!(
+                    formatter,
+                    "HDFS NameNode offered {protection:?} below the required protection"
+                )
             }
             Self::UnsupportedDataProtection => {
                 formatter.write_str("HDFS DataNode transfer requires encryption")

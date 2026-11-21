@@ -1,12 +1,13 @@
 # HDFS NameNode client
 
-The H2 NameNode client consumes the shared `HdfsConnectionConfigV2` with
-SIMPLE authentication and one NameNode. Each read-only RPC sends Hadoop IPC
-version 9, the SIMPLE user context and one correlated request. The four
-methods are `getListing`, `getFileInfo`, `getLocatedFileInfo` and
-`getServerDefaults`. A NameNode that requires Kerberos returns a distinct
-authentication-method failure. The optional `kerberos` feature compiles the
-bounded GSSAPI offer parser and SASL security layer.
+The client consumes the shared `HdfsConnectionConfigV2` with one NameNode.
+It uses Hadoop IPC version 9 and keeps one correlated RPC in flight per
+connection. The four methods are `getListing`, `getFileInfo`,
+`getLocatedFileInfo` and `getServerDefaults`. SIMPLE sends the configured user
+context. With the `kerberos` feature, `for_kerberos_session` uses the Host's
+opaque tickets to authenticate the configured client and NameNode service and
+negotiates SASL on that connection. A mismatched authentication method has a
+fixed refusal.
 
 The SASL layer checks the signed offer and chooses the strongest offered
 protection in order of privacy, integrity and authentication. It applies the
@@ -16,8 +17,11 @@ Authentication has no application security layer. Integrity and privacy
 derive their record overhead from the effective GSS message key. Sends are
 capped at 16 KiB plaintext and the peer's advertised limit. Receives advertise
 and enforce the exact token size for 1 MiB plaintext. The layer verifies each
-incoming sequence and retires on an invalid record. The stock NameNode RPC
-transport follows in [#1149](https://github.com/prisena/prisena/issues/1149).
+incoming sequence and retires on an invalid record. The RPC client reassembles
+one correlated application reply within the 8 MiB logical ceiling. Cancellation,
+an expired ticket or a failed exchange retires the socket. A protected RPC
+derives file metadata and errors from the authenticated inner reply. Stock
+NameNode verification is recorded in [#1149](https://github.com/prisena/prisena/issues/1149).
 [RFC 4752](https://www.rfc-editor.org/rfc/rfc4752.html#section-3) ·
 [ADR-0250](../../docs/decisions/0250-bound-namenode-application-receive-records.md)
 
@@ -55,4 +59,23 @@ Host Storage Access Layer and H7 owns stock-cluster application acceptance.
 cargo test --locked -p prisena-hdfs-nn --no-default-features
 cargo test --locked -p prisena-hdfs-nn --features kerberos
 cargo clippy --locked -p prisena-hdfs-nn --all-targets --all-features -- -D warnings
+```
+
+`stock_name_node_serves_negotiated_sasl_rpcs` uses an isolated stock Hadoop
+3.5.0 NameNode and KDC with loopback publications. Configure `PRISENA.TEST`,
+`hdfs/namenode.prisena.test@PRISENA.TEST`, and `client@PRISENA.TEST`. Set
+Kerberos authentication, enable block access tokens, choose a protection
+level and start with an empty filesystem. Set `PRISENA_TEST_NAMENODE_ADDRESS`
+and `PRISENA_TEST_KDC_ADDRESS` to the loopback addresses,
+`PRISENA_TEST_KDC_KEYTABS` to a private fixture directory containing
+`client.keytab`, and `PRISENA_TEST_NAMENODE_PROTECTION` to the configured
+level. The test exercises three read-only RPCs on the same connection, missing
+file and minimum-protection refusals, handshake cancellation and ticket expiry.
+The owned fixture controller can also pause the NameNode during a post-SASL
+RPC and verify cancellation. In that run, `PRISENA_TEST_NAMENODE_CONTROL`
+names the private fixture directory and the controller acknowledges
+`pause-request` with `paused`, then resumes on `resume-request`.
+
+```sh
+cargo test --locked -p prisena-hdfs-auth stock_name_node_serves_negotiated_sasl_rpcs -- --ignored
 ```
