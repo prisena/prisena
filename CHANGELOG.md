@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Route format implementation records to their owning guides and move Storage
+  Browser architecture to its dedicated guide.
+
 - Generate the format catalog from plugin declarations and named build
   selections, with links to each plugin's guide.
 
