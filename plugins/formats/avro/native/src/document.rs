@@ -378,10 +378,11 @@ pub(super) fn open(session: &AvroSession, overview: &DocumentOverviewV1) -> Insp
                 tone: None,
                 provenance: None,
             }],
-            Err(message) => vec![warning(
-                &format!("Record reading is unavailable for this writer schema: {message}"),
-                "Row schema",
-            )],
+            Err(message) => {
+                let explanation =
+                    format!("Record reading is unavailable for this writer schema: {message}");
+                vec![warning(&explanation, "Row schema")]
+            }
         },
     ));
     InspectionDocumentV1::new(overview.source_name.clone(), outline, pages)
