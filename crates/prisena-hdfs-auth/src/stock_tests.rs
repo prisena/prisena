@@ -494,7 +494,7 @@ fn assert_sasl_layers(
     };
     for (offer, protection, minimum) in [
         (
-            [1, 0, 0, 0],
+            [1, 1, 0, 0],
             NameNodeProtection::Authentication,
             MinimumProtectionV2::FollowCluster,
         ),
@@ -544,29 +544,39 @@ fn assert_sasl_layers(
             &selected.message[1..],
             &(limits.receive_token as u32).to_be_bytes()[1..]
         );
-        let request = layer.wrap(b"test", now).unwrap();
+        let sent = vec![b's'; limits.send_plaintext];
+        let request = layer.wrap(&sent, now).unwrap();
+        assert_eq!(request.len(), 256);
+        let received = vec![b'r'; 1024 * 1024];
         let (verified, reply) = if protection == NameNodeProtection::Integrity {
             (
                 peer.verify_wrap_unsealed(&request).unwrap(),
-                peer.emit_wrap_unsealed(receive + 1, b"reply", 0).unwrap(),
+                peer.emit_wrap_unsealed(receive + 1, &received, 0).unwrap(),
             )
         } else {
             (
                 peer.unwrap(&request).unwrap(),
-                peer.emit_wrap(receive + 1, b"reply").unwrap(),
+                peer.emit_wrap(receive + 1, &received).unwrap(),
             )
         };
         assert_eq!(verified.seq, send + 1);
-        assert_eq!(verified.message, b"test");
-        assert_eq!(layer.unwrap(&reply, now).unwrap(), b"reply");
-        assert_eq!(layer.unwrap(&reply, now), Err(SaslFailure::Protocol));
+        assert_eq!(verified.message, sent);
+        assert_eq!(reply.len(), limits.receive_token);
+        assert_eq!(layer.unwrap(&reply, now).unwrap(), received);
+        if protection == NameNodeProtection::Integrity {
+            let mut oversized = reply;
+            oversized.push(0);
+            assert_eq!(layer.unwrap(&oversized, now), Err(SaslFailure::RecordLimit));
+        } else {
+            assert_eq!(layer.unwrap(&reply, now), Err(SaslFailure::Protocol));
+        }
         assert_eq!(layer.checkpoint(now), Err(SaslFailure::Closed));
     }
 
     let (context, acceptor) = establish();
     let peer = acceptor.per_message_tokens().unwrap();
     let offer = peer
-        .emit_wrap_unsealed(context.receive_sequence(), &[1, 0, 0, 0], 0)
+        .emit_wrap_unsealed(context.receive_sequence(), &[1, 1, 0, 0], 0)
         .unwrap();
     assert_eq!(
         select_layer(context, &offer, MinimumProtectionV2::PrivacyRequired, now).err(),

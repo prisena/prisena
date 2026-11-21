@@ -21,6 +21,10 @@ transport follows in [#1149](https://github.com/prisena/prisena/issues/1149).
 [RFC 4752](https://www.rfc-editor.org/rfc/rfc4752.html#section-3) ·
 [ADR-0250](../../docs/decisions/0250-bound-namenode-application-receive-records.md)
 
+Stock OpenJDK includes a receive size in authentication-only offers. The
+client accepts the signed offer and selects authentication with a zero receive
+size. [OpenJDK GSSAPI server](https://github.com/openjdk/jdk17u/blob/20a272cada273ceeec432dc027ddb62a93304143/src/jdk.security.jgss/share/classes/com/sun/security/sasl/gsskerb/GssKrb5Server.java#L207-L235)
+
 The RPC frame has an 8 MiB ceiling. Directory decoding bounds the entry
 count and checks Hadoop's signed-byte name order. Readable file observations
 require a nonzero File ID and retain bounded block and replica identities.

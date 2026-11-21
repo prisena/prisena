@@ -169,13 +169,12 @@ fn choose_layer(
     if !protection.satisfies(minimum) {
         return Err(SaslFailure::ProtectionInsufficient(protection));
     }
-    let peer_max = u32::from_be_bytes([0, offer[1], offer[2], offer[3]]) as usize;
     if protection == NameNodeProtection::Authentication {
-        if offer[0] == NameNodeProtection::Authentication as u8 && peer_max != 0 {
-            return Err(SaslFailure::Protocol);
-        }
+        // Stock OpenJDK also sends its default receive size in auth-only
+        // offers. There is no application security layer to use that value.
         return Ok((protection, None, overhead));
     }
+    let peer_max = u32::from_be_bytes([0, offer[1], offer[2], offer[3]]) as usize;
     let send_plaintext = peer_max
         .checked_sub(overhead)
         .filter(|&size| size > 0)
@@ -285,6 +284,10 @@ mod tests {
             Ok((NameNodeProtection::Authentication, None, 0))
         );
         assert_eq!(
+            choose_layer([1, 1, 0, 0], follow, 28, 60),
+            Ok((NameNodeProtection::Authentication, None, 0))
+        );
+        assert_eq!(
             choose_layer([3, 0, 1, 0], follow, 28, 60),
             Ok((
                 NameNodeProtection::Integrity,
@@ -327,7 +330,7 @@ mod tests {
             Err(SaslFailure::RecordLimit)
         );
         assert_eq!(
-            choose_layer([1, 0, 0, 1], MinimumProtectionV2::FollowCluster, 28, 60),
+            choose_layer([0x80, 0, 0, 1], MinimumProtectionV2::FollowCluster, 28, 60),
             Err(SaslFailure::Protocol)
         );
     }
