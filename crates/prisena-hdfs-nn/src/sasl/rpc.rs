@@ -39,7 +39,9 @@ pub(crate) async fn open(
     let server = components.next().ok_or(Failure::InvalidRequest)?;
     let client = Principal::new(1, client.components(), client.realm());
     let service = Principal::new(2, service.components(), service.realm());
-    operation.write_all(stream, PREAMBLE).await?;
+    operation
+        .write_all_checked(stream, PREAMBLE, || ticket_time(tickets).map(|_| ()))
+        .await?;
     send(operation, stream, tickets, NEGOTIATE, None, None).await?;
     let offer = receive_control(operation, stream, tickets).await?;
     let negotiation = Message(offer.body());
@@ -112,15 +114,17 @@ pub(crate) async fn write_rpc(
     plaintext: &[u8],
 ) -> Result<()> {
     let Some(limits) = layer.limits().map_err(sasl_failure)? else {
-        checkpoint(layer)?;
-        return operation.write_all(stream, plaintext).await;
+        return operation
+            .write_all_checked(stream, plaintext, || checkpoint(layer))
+            .await;
     };
     for chunk in plaintext.chunks(limits.send_plaintext) {
         operation.checkpoint_request()?;
         let wrapped = layer.wrap(chunk, wall_clock()?).map_err(sasl_failure)?;
         let frame = sasl_packet(WRAP, Some(&wrapped), None)?;
-        checkpoint(layer)?;
-        operation.write_all(stream, &frame).await?;
+        operation
+            .write_all_checked(stream, &frame, || checkpoint(layer))
+            .await?;
     }
     Ok(())
 }
@@ -191,8 +195,9 @@ async fn send(
     auth: Option<&[u8]>,
 ) -> Result<()> {
     let frame = sasl_packet(state, token, auth)?;
-    ticket_time(tickets)?;
-    operation.write_all(stream, &frame).await
+    operation
+        .write_all_checked(stream, &frame, || ticket_time(tickets).map(|_| ()))
+        .await
 }
 
 fn sasl_packet(state: u64, token: Option<&[u8]>, auth: Option<&[u8]>) -> Result<Vec<u8>> {

@@ -431,12 +431,23 @@ impl Operation {
     }
 
     pub async fn write_all(&mut self, stream: &TcpStream, input: &[u8]) -> Result<()> {
+        self.write_all_checked(stream, input, || Ok(())).await
+    }
+
+    /// Check the caller's credential after readiness and before each actual write.
+    pub(crate) async fn write_all_checked(
+        &mut self,
+        stream: &TcpStream,
+        input: &[u8],
+        mut check_credential: impl FnMut() -> Result<()>,
+    ) -> Result<()> {
         let mut wire = self.reserve(ProtocolBytes::Wire, input.len() as u64)?;
         let mut position = 0;
         while position < input.len() {
             self.wait(stream.writable())
                 .await?
                 .map_err(|_| Failure::Io)?;
+            check_credential()?;
             let end = input.len().min(position + IO_CHUNK_BYTES);
             match stream.try_write(&input[position..end]) {
                 Ok(0) => return Err(Failure::Eof),
@@ -534,5 +545,59 @@ mod tests {
         drop(accepted.unwrap());
         assert_eq!(operation.usage().logical_requests, 2);
         assert_eq!(operation.usage().physical_attempts, 4);
+    }
+
+    #[tokio::test]
+    async fn credential_is_checked_before_every_socket_write() {
+        use tokio::io::AsyncReadExt;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let endpoint = Endpoint::new("127.0.0.1", address.port()).unwrap();
+        let mut operation = Operation::new(
+            OperationLimits {
+                deadline: Instant::now() + Duration::from_secs(5),
+                logical_requests: 1,
+                physical_attempts: 1,
+                source_bytes: 0,
+                wire_bytes: 128 * 1024,
+            },
+            Cancellation::default(),
+        );
+        operation.begin_logical_request().unwrap();
+        operation.freeze_endpoint(&endpoint).await.unwrap();
+        let (connected, accepted) = tokio::join!(operation.connect(address), listener.accept());
+        let connected = connected.unwrap();
+        let (mut accepted, _) = accepted.unwrap();
+        let input = vec![b'a'; IO_CHUNK_BYTES + 1];
+        let mut checks = 0;
+        let (sent, received) = tokio::join!(
+            async {
+                let result = operation
+                    .write_all_checked(&connected, &input, || {
+                        checks += 1;
+                        if checks > 1 {
+                            return Err(Failure::CredentialExpired);
+                        }
+                        Ok(())
+                    })
+                    .await;
+                drop(connected);
+                result
+            },
+            async {
+                let mut bytes = Vec::new();
+                tokio::time::timeout(Duration::from_secs(2), accepted.read_to_end(&mut bytes))
+                    .await
+                    .unwrap()
+                    .unwrap();
+                bytes
+            },
+        );
+        assert_eq!(sent, Err(Failure::CredentialExpired));
+        assert_eq!(checks, 2);
+        assert!(!received.is_empty());
+        assert!(received.len() <= IO_CHUNK_BYTES);
+        assert_eq!(operation.usage().wire_bytes_sent, received.len() as u64);
     }
 }
