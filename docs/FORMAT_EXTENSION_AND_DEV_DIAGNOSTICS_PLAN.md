@@ -1264,6 +1264,28 @@ and reservations retain their original order.
 | SDK | 56 → 0 | 2 → 12 | 0 → 0 | 0 → 32 |
 | Repository | 1,001 → 945 | 64 → 74 | 4 → 4 | 45 → 77 |
 
+The SDK's 201 unit tests at `14b52abb7` passed with the runtime's
+`developer-detail` feature enabled. They include a held-descriptor truncation
+during capture, private serialization refusal, and the flat and nested Rows
+allocation and refusal tests. The fixed details add no allocation to the Rows
+invoices. [Encoder payment derivation](../crates/prisena-plugin-sdk/NESTED_ROWS_FUNDING.md#executed-component-gates-and-remaining-acceptance)
+
+The 39 Worker selections at the same source passed 6,036 tests across 72
+executions and strict Clippy. Strict SDK Clippy also passed with the runtime's
+`developer-detail` feature. Test and development builds omitted debug symbols
+in the stage's disposable Cargo target. The rerun allowing macOS source sandbox
+extensions passed the 120 Paimon adapter tests, including the 11 tests that had
+been refused the extension in the command sandbox.
+
+The paired `all-formats-development` Worker at the same source had SHA-256
+`8e1735480953c7043a3615d3b99a4255e639eb07cc3d05a2714cebc7711d6f83`.
+It passed ten confined probes covering Avro, Delta, DuckDB, Hudi, Iceberg,
+ORC, Paimon and Parquet, including Parquet Open, Preview, Query and failure
+detail gating. The four table probes checked the artifact hash and their
+existing source and account checks. The paired CSV CLI returned
+`csvContractViolation (header)` for the duplicate-header fixture. The cause
+gate passed with 1,100 reviewed exceptions and 945 legacy sites.
+
 ## Verification and risks
 
 - Compare the test inventory across E1 for each selection. Require an explicit
