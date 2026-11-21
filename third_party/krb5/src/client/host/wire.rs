@@ -59,20 +59,6 @@ fn principal(bytes: &[u8], expected: &Principal) -> Result<()> {
     }
     Ok(())
 }
-fn encrypted(bytes: &[u8]) -> Result<()> {
-    let f = fields::<3>(unwrap(bytes, 0x30)?)?;
-    if integer(required(&f, 0)?)? != 20 {
-        return Err(CheckedError::Algorithm);
-    }
-    if let Some(kvno) = f[1] {
-        u32::try_from(integer(kvno)?).map_err(|_| CheckedError::Bounds)?;
-    }
-    let cipher = unwrap(required(&f, 2)?, 4)?;
-    if cipher.len() < 40 || cipher.len() > MAX_MESSAGE {
-        return Err(CheckedError::Bounds);
-    }
-    Ok(())
-}
 fn enctype_info(bytes: &[u8], info2: bool) -> Result<()> {
     complete(bytes)?;
     let mut cursor = Cursor {
@@ -104,7 +90,7 @@ fn enctype_info(bytes: &[u8], info2: bool) -> Result<()> {
     }
     Ok(())
 }
-fn padata(bytes: &[u8], incoming: bool) -> Result<()> {
+fn padata(bytes: &[u8], incoming: bool, enctypes: &[i32]) -> Result<()> {
     complete(bytes)?;
     let mut cursor = Cursor {
         bytes: unwrap(bytes, 0x30)?,
@@ -143,7 +129,9 @@ fn padata(bytes: &[u8], incoming: bool) -> Result<()> {
                     return Err(CheckedError::Bounds);
                 }
             }
-            2 if !incoming => encrypted(value)?,
+            2 if !incoming => {
+                checked::encrypted_data_for(value, enctypes)?;
+            }
             2 | 136 if incoming => {
                 if !value.is_empty() {
                     return Err(CheckedError::Encoding);
@@ -157,7 +145,18 @@ fn padata(bytes: &[u8], incoming: bool) -> Result<()> {
             149 if incoming => {
                 complete(value)?;
                 let c = fields::<2>(unwrap(value, 0x30)?)?;
-                if integer(required(&c, 0)?)? != 20 || unwrap(required(&c, 1)?, 4)?.len() != 24 {
+                let kind = integer(required(&c, 0)?)?;
+                let checksum = unwrap(required(&c, 1)?, 4)?;
+                let enctype = match kind {
+                    15 => 17,
+                    16 => 18,
+                    19 => 19,
+                    20 => 20,
+                    _ => return Err(CheckedError::Algorithm),
+                };
+                let profile = crate::profile::Enctype::from_i32(enctype)
+                    .map_err(|_| CheckedError::Algorithm)?;
+                if !enctypes.contains(&enctype) || checksum.len() != profile.checksum_len() {
                     return Err(CheckedError::Algorithm);
                 }
             }
@@ -170,9 +169,9 @@ fn padata(bytes: &[u8], incoming: bool) -> Result<()> {
                 }
                 flags(required(&a, 2)?)?;
                 // Its Ticket is separately checked against the expected TGT by
-                // the request preflight. Authentication encryption is type20.
+                // the request preflight.
                 required(&a, 3)?;
-                encrypted(required(&a, 4)?)?;
+                checked::encrypted_data_for(required(&a, 4)?, enctypes)?;
             }
             _ => return Err(CheckedError::Encoding),
         }
@@ -202,6 +201,8 @@ pub(super) fn request(
     service: &Principal,
     tgt: &Principal,
     as_request: bool,
+    enctypes: &[i32],
+    exchange_keys: &[i32],
 ) -> Result<()> {
     complete(bytes)?;
     let message = if as_request { 10 } else { 12 };
@@ -213,7 +214,7 @@ pub(super) fn request(
         return Err(CheckedError::Encoding);
     }
     if let Some(pa) = f[3] {
-        padata(pa, false)?;
+        padata(pa, false, exchange_keys)?;
         if !as_request {
             let mut cursor = Cursor {
                 bytes: unwrap(pa, 0x30)?,
@@ -227,7 +228,7 @@ pub(super) fn request(
                 return Err(CheckedError::Encoding);
             }
             let a = fields::<5>(unwrap(unwrap(unwrap(required(&p, 2)?, 4)?, 0x6e)?, 0x30)?)?;
-            checked::preflight_ticket(required(&a, 3)?, tgt)?;
+            checked::preflight_ticket_for(required(&a, 3)?, tgt, enctypes)?;
         }
     } else if !as_request {
         return Err(CheckedError::Encoding);
@@ -260,8 +261,14 @@ pub(super) fn request(
     let mut list = Cursor {
         bytes: unwrap(required(&body, 8)?, 0x30)?,
     };
-    let (tag, number) = list.next()?;
-    if tag != 2 || number != [20] || !list.bytes.is_empty() {
+    for enctype in enctypes {
+        let (tag, number) = list.next()?;
+        let enctype = u8::try_from(*enctype).map_err(|_| CheckedError::Algorithm)?;
+        if tag != 2 || number != [enctype] {
+            return Err(CheckedError::Algorithm);
+        }
+    }
+    if !list.bytes.is_empty() {
         return Err(CheckedError::Algorithm);
     }
     Ok(())
@@ -272,7 +279,9 @@ pub(super) fn reply(
     client: &Principal,
     service: &Principal,
     as_reply: bool,
-) -> Result<()> {
+    ticket_enctypes: &[i32],
+    exchange_keys: &[i32],
+) -> Result<Option<i32>> {
     complete(bytes)?;
     if bytes.first() == Some(&0x7e) {
         let f = fields::<13>(unwrap(unwrap(bytes, 0x7e)?, 0x30)?)?;
@@ -288,7 +297,7 @@ pub(super) fn reply(
         if integer(required(&f, 5)?)? >= 1_000_000 {
             return Err(CheckedError::Encoding);
         }
-        u32::try_from(integer(required(&f, 6)?)?).map_err(|_| CheckedError::Bounds)?;
+        let code = i32::try_from(integer(required(&f, 6)?)?).map_err(|_| CheckedError::Bounds)?;
         if let Some(realm) = f[7]
             && text(realm)? != client.realm
         {
@@ -303,9 +312,9 @@ pub(super) fn reply(
             return Err(CheckedError::Bounds);
         }
         if let Some(data) = f[12] {
-            padata(unwrap(data, 4)?, true)?;
+            padata(unwrap(data, 4)?, true, exchange_keys)?;
         }
-        return Ok(());
+        return Ok(Some(code));
     }
     let message = if as_reply { 11 } else { 13 };
     let f = fields::<7>(unwrap(unwrap(bytes, 0x60 | message)?, 0x30)?)?;
@@ -313,17 +322,18 @@ pub(super) fn reply(
         return Err(CheckedError::Encoding);
     }
     if let Some(pa) = f[2] {
-        padata(pa, true)?;
+        padata(pa, true, exchange_keys)?;
     }
     if text(required(&f, 3)?)? != client.realm {
         return Err(CheckedError::Identity);
     }
     principal(required(&f, 4)?, client)?;
-    checked::preflight_ticket(required(&f, 5)?, service)?;
-    encrypted(required(&f, 6)?)
+    checked::preflight_ticket_for(required(&f, 5)?, service, ticket_enctypes)?;
+    checked::encrypted_data_for(required(&f, 6)?, exchange_keys)?;
+    Ok(None)
 }
 
-pub(super) fn plain(bytes: &[u8], service: &Principal, _as_reply: bool) -> Result<()> {
+pub(super) fn plain(bytes: &[u8], service: &Principal, enctypes: &[i32]) -> Result<()> {
     complete(bytes)?;
     // RFC 4120 section5.4.2 permits the historical EncTGSRepPart tag in
     // either AS-REP or TGS-REP. Accept only the two identical-schema KDC
@@ -335,7 +345,9 @@ pub(super) fn plain(bytes: &[u8], service: &Principal, _as_reply: bool) -> Resul
     };
     let f = fields::<13>(unwrap(unwrap(bytes, app)?, 0x30)?)?;
     let key = fields::<2>(unwrap(required(&f, 0)?, 0x30)?)?;
-    if integer(required(&key, 0)?)? != 20 || unwrap(required(&key, 1)?, 4)?.len() != 32 {
+    let enctype = i32::try_from(integer(required(&key, 0)?)?).map_err(|_| CheckedError::Algorithm)?;
+    let profile = crate::profile::Enctype::from_i32(enctype).map_err(|_| CheckedError::Algorithm)?;
+    if !enctypes.contains(&enctype) || unwrap(required(&key, 1)?, 4)?.len() != profile.ke_len() {
         return Err(CheckedError::Algorithm);
     }
     let mut last = Cursor {
@@ -376,7 +388,7 @@ pub(super) fn plain(bytes: &[u8], service: &Principal, _as_reply: bool) -> Resul
     }
     principal(required(&f, 10)?, service)?;
     if let Some(pa) = f[12] {
-        padata(pa, true)?;
+        padata(pa, true, enctypes)?;
     }
     Ok(())
 }

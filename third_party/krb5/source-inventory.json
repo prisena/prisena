@@ -11,9 +11,9 @@
       "sha256": "00435b38c8cffca573b4871da8018e90d3a50cc85817a75dcb97888ea22c017a"
     },
     "README.prisena.md": {
-      "bytes": 4899,
+      "bytes": 5957,
       "mode": "0644",
-      "sha256": "5a1dd3550eccb75107a99044c0aaea50c2bd8df406c86085c9c91344426443ac"
+      "sha256": "30dbba08e0f05663bfb472f6882feb48ce42abdb821b28d84c918e244f2a7126"
     },
     "RNG_SOURCE.prisena.json": {
       "bytes": 2634,
@@ -101,9 +101,9 @@
       "sha256": "5a128c0594fb4c18f6bb3ac62e4d35125bb056b77c497fe2e616c7d681d53eab"
     },
     "src/checked.rs": {
-      "bytes": 19360,
+      "bytes": 19921,
       "mode": "0644",
-      "sha256": "a6e5c3bf30caade50202f51cb03e8cc172298b841c8f82732229ba0b40c5fc61"
+      "sha256": "940e5adf0a6b24ed20747e397ddb40bfdb3c81c67c3c0b55da2a7542b353e842"
     },
     "src/checked/encoded_size.rs": {
       "bytes": 5772,
@@ -111,14 +111,19 @@
       "sha256": "a2e7b5f93aae9b6d14c988b654fd4baf4017b624c061462467eff8ff4e13db4e"
     },
     "src/client/host.rs": {
-      "bytes": 40648,
+      "bytes": 40517,
       "mode": "0644",
-      "sha256": "07c5f62f61e01c24a7fa580f216fc98f92d20e51a1c099ddeead619a24998c40"
+      "sha256": "4ed996ed141d58a2a7148af0b86e7485838a25bec52cb8e26de2dbde01e0bcd3"
     },
     "src/client/host/wire.rs": {
-      "bytes": 12956,
+      "bytes": 13733,
       "mode": "0644",
-      "sha256": "228c049f0ff03941b1556bfba24a369419e5deb635376d1d3659e9ee58766c79"
+      "sha256": "e5c1ac4bd02d3ae33fb9f3fb857fbcfbe950a0c69510a6e95e935aa4da129f15"
+    },
+    "src/client/stock.rs": {
+      "bytes": 11415,
+      "mode": "0644",
+      "sha256": "de20a4d6b2a5252d0fc4d52386bf4c332139f429431b8550aadd2e7801c67819"
     },
     "verify-source.py": {
       "bytes": 5790,
@@ -133,9 +138,9 @@
     "version": "1.0.0"
   },
   "patch": {
-    "bytes": 1482565,
+    "bytes": 1498332,
     "mode": "0644",
-    "sha256": "866e8c971774de9171d8ffea198b3b780d43b7f9a2d3ec6e1dd52dbd7fac8ec6"
+    "sha256": "07c2810982755cd2d59b12bc27b389d6372319dbd73ba037c549f9bf24be6534"
   },
   "published": {
     ".cargo_vcs_info.json": {
@@ -188,9 +193,9 @@
     },
     "Cargo.toml": {
       "maintained": {
-        "bytes": 3516,
+        "bytes": 3622,
         "mode": "0644",
-        "sha256": "26b76a99e3c8d29be5aef31d663559e6339217713528245a39be805b1d89b066"
+        "sha256": "2d5c20d7475e9d47e10ce25448064e1443fd3e6c8f4fb55925b9955aed5eabd4"
       },
       "original": {
         "bytes": 3238,
@@ -464,9 +469,9 @@
     },
     "src/client.rs": {
       "maintained": {
-        "bytes": 126638,
+        "bytes": 127695,
         "mode": "0644",
-        "sha256": "4e543236ce6d77a2b8cadceba3fef61a2c6557d7b81baabb5cb069d98cbac4b9"
+        "sha256": "6a6b955594309dee82666394283abd2e7982d461be8f5628fb475bfcc20f1209"
       },
       "original": {
         "bytes": 122613,
@@ -800,9 +805,9 @@
     },
     "src/lib.rs": {
       "maintained": {
-        "bytes": 9463,
+        "bytes": 9525,
         "mode": "0644",
-        "sha256": "accbf3d46ae583ae12db16246dff1ab559da932f5fa3a27f61831c5f8e8c90ab"
+        "sha256": "cca37a4be2d6ad39096f3144135686fef06adfa701fb99e31df30fab9fa394f9"
       },
       "original": {
         "bytes": 9343,
@@ -836,9 +841,9 @@
     },
     "src/net.rs": {
       "maintained": {
-        "bytes": 7907,
+        "bytes": 8014,
         "mode": "0644",
-        "sha256": "a0cd1abcf8cb7456149f7dedc37e37a6b293e8e0490d5afcc6e70710402cbe6b"
+        "sha256": "b41f4ca849f4b13aa118732e6526d34d94e82ccec2a4e0de98918d4f377759c8"
       },
       "original": {
         "bytes": 6475,

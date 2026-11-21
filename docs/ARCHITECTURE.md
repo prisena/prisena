@@ -1698,8 +1698,11 @@ V2 record requires a portable format version that can represent it.
 The [HDFS authentication leaf](../crates/prisena-hdfs-auth/README.md) checks the
 complete borrowed keytab for an explicit client principal. It validates AES
 enctypes 17–20 at the highest matching key version and returns selection metadata
-for the later Host login and native keytab stages. The test graph exercises the
-restored, inventoried `krb5 =1.0.0` source with default features disabled.
+for Host login and native keytab input. The test graph exercises the checked
+stock profile of the inventoried `krb5 =1.0.0` source. It binds one explicit
+client and NameNode service in the same realm and admits both tickets to an
+opaque Host owner. The Host KDC transport and Credential Binding are tracked
+in [#1148](https://github.com/prisena/prisena/issues/1148).
 
 ## Storage Browser
 

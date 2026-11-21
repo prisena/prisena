@@ -36,6 +36,9 @@ interfaces are still experimental.
 - Preserve fixed SDK explanations for held-source I/O, result encoding,
   local runtime setup and funded Rows admission.
 
+- Verify the stock HDFS provider's same-realm ticket exchanges and fixed
+  refusal reasons for AES enctypes 17–20 against an isolated MIT KDC.
+
 - Restore the pinned `krb5 1.0.0` source and verify version 2 keytabs for the
   configured HDFS principal and AES enctypes 17–20.
 

@@ -1,16 +1,18 @@
 --- a/Cargo.toml
 +++ b/Cargo.toml
-@@ -50,6 +50,9 @@
+@@ -50,6 +50,11 @@
  ]
  
  [features]
 +prisena-checked = []
 +prisena-enctype20-kdc = []
-+prisena-host-acquisition = ["prisena-checked", "prisena-enctype20-kdc"]
++prisena-host-acquisition = ["prisena-checked", "prisena-enctype20-kdc", "prisena-kdc-hooks"]
++prisena-kdc-hooks = []
++prisena-stock-hdfs = ["prisena-checked", "prisena-kdc-hooks"]
  pkinit = [
      "spake-nist",
      "dep:crypto-bigint",
-@@ -78,6 +81,7 @@
+@@ -78,6 +83,7 @@
  
  [dependencies.aes]
  version = "0.9"
@@ -18,7 +20,7 @@
  
  [dependencies.chrono]
  version = "0.4"
-@@ -99,6 +103,7 @@
+@@ -99,6 +105,7 @@
  
  [dependencies.hmac]
  version = "0.13"
@@ -26,7 +28,7 @@
  
  [dependencies.p256]
  version = "0.14"
-@@ -145,6 +150,7 @@
+@@ -145,6 +152,7 @@
  
  [dependencies.sha2]
  version = "0.11"
@@ -34,7 +36,7 @@
  
  [dependencies.thiserror]
  version = "1.0"
-@@ -161,6 +167,11 @@
+@@ -161,6 +169,11 @@
  
  [dependencies.tracing]
  version = "0.1"
@@ -312,8 +314,28 @@
 +}
 --- /dev/null
 +++ b/README.prisena.md
-@@ -0,0 +1,75 @@
-+# Controlled pure Rust provider — service capsule and MSRV correction v8
+@@ -0,0 +1,95 @@
++# Inventoried Kerberos provider
++
++## Stock HDFS acquisition
++
++The `prisena-stock-hdfs` feature extends the original checked KDC schemas to
++AES enctypes 17–20 using the existing cryptographic profiles. It checks one
++explicit client and same-realm NameNode service, validates reply structures
++within 64 KiB before materialization and keeps both tickets behind an opaque
++Host owner. The Host supplies the checked clock, TCP exchanges and the original
++operation limits. The stock entry point uses no profile, cache, DNS or referral
++lookup. The historical checked acquisition feature retains its enctype 20
++policy. The two entry points share structural validation and have separate
++credential ownership.
++
++The published version, archive, original manifests, licenses and cryptographic
++implementations retain their identities. `source-inventory.json` and
++`checked-client.patch` cover this maintained source. The restored v8 tree and
++its exact inventory and patch are available at the
++[restoration merge](https://github.com/prisena/prisena/tree/9538978a8b097db91ebe0cda03b9b2715a7b9435/third_party/krb5).
++
++## Archived controlled provider v8
 +
 +The complete published krb5 1.0.0 archive of 143 files, original manifests/licenses,
 +opaque tests/testdata and existing histories remain intact. The maintained
@@ -39236,7 +39258,7 @@
              principal,
 --- /dev/null
 +++ b/src/checked.rs
-@@ -0,0 +1,505 @@
+@@ -0,0 +1,521 @@
 +//! Prisena's finite, service-only credential import and initiator boundary.
 +//!
 +//! The caller must authenticate and authorize the supplied Host/KDC metadata.
@@ -39655,20 +39677,36 @@
 +    Ok(text)
 +}
 +fn encrypted_data(bytes: &[u8]) -> Result<()> {
++    encrypted_data_for(bytes, &[ENCTYPE]).map(|_| ())
++}
++
++pub(crate) fn encrypted_data_for(bytes: &[u8], allowed: &[i32]) -> Result<i32> {
 +    let fields = fields::<3>(unwrap(bytes, 0x30)?)?;
-+    if integer(required(&fields, 0)?)? != 20 {
++    let enctype = i32::try_from(integer(required(&fields, 0)?)?)
++        .map_err(|_| CheckedError::Algorithm)?;
++    if !allowed.contains(&enctype) {
 +        return Err(CheckedError::Algorithm);
 +    }
++    let profile = crate::profile::Enctype::from_i32(enctype).map_err(|_| CheckedError::Algorithm)?;
 +    if let Some(version) = fields[1] {
 +        u32::try_from(integer(version)?).map_err(|_| CheckedError::Bounds)?;
 +    }
 +    let cipher = unwrap(required(&fields, 2)?, 4)?;
-+    if cipher.len() < 40 || cipher.len() > MAX_CONTROL_BYTES {
++    if !(profile.overhead()..=MAX_CONTROL_BYTES).contains(&cipher.len()) {
 +        return Err(CheckedError::Bounds);
 +    }
-+    Ok(())
++    Ok(enctype)
 +}
++
 +pub(crate) fn preflight_ticket(ticket: &[u8], service: &Principal) -> Result<()> {
++    preflight_ticket_for(ticket, service, &[ENCTYPE]).map(|_| ())
++}
++
++pub(crate) fn preflight_ticket_for(
++    ticket: &[u8],
++    service: &Principal,
++    allowed: &[i32],
++) -> Result<i32> {
 +    let fields = fields::<4>(unwrap(unwrap(ticket, 0x61)?, 0x30)?)?;
 +    if integer(required(&fields, 0)?)? != 5 {
 +        return Err(CheckedError::Encoding);
@@ -39695,7 +39733,7 @@
 +    if !cursor.bytes.is_empty() {
 +        return Err(CheckedError::Identity);
 +    }
-+    encrypted_data(required(&fields, 3)?)
++    encrypted_data_for(required(&fields, 3)?, allowed)
 +}
 +
 +pub(crate) fn preflight_ap_rep(token: &[u8]) -> crate::client::Result<()> {
@@ -39911,7 +39949,7 @@
 +}
 --- a/src/client.rs
 +++ b/src/client.rs
-@@ -18,13 +18,15 @@
+@@ -18,17 +18,24 @@
  
  use crate::acceptor::Keytab;
  use crate::ccache::{CCache, CacheError, CacheName, same_principal};
@@ -39925,10 +39963,30 @@
  pub mod fuzz;
 +#[cfg(feature = "prisena-host-acquisition")]
 +pub mod host;
++#[cfg(any(feature = "prisena-host-acquisition", feature = "prisena-stock-hdfs"))]
++#[path = "client/host/wire.rs"]
++mod kdc_wire;
  pub(crate) mod krbcred;
  pub mod otp;
  mod s4u;
-@@ -314,7 +316,7 @@
+ pub mod spake;
++#[cfg(feature = "prisena-stock-hdfs")]
++pub mod stock;
+ mod u2u;
+ mod xrealm;
+ use crate::config::{self, ClientDefaults, ConfigError, Krb5Conf};
+@@ -145,6 +152,10 @@
+     /// signature, or the client's own identity.
+     #[error("PKINIT: {0}")]
+     Pkinit(String),
++    /// Fixed refusal from the checked stock HDFS acquisition path.
++    #[cfg(feature = "prisena-stock-hdfs")]
++    #[error(transparent)]
++    StockHdfs(#[from] stock::Failure),
+ }
+ 
+ impl From<der::DerError> for ClientError {
+@@ -314,7 +325,7 @@
  // ----------------------------------------------------------- credentials
  
  /// A ticket and the session key that goes with it.
@@ -39937,10 +39995,21 @@
  #[non_exhaustive]
  pub struct Credentials {
      /// The client the ticket was issued to.
-@@ -341,6 +343,17 @@
+@@ -341,6 +352,28 @@
      pub renew_till: Option<i64>,
  }
  
++#[cfg(any(feature = "prisena-host-acquisition", feature = "prisena-stock-hdfs"))]
++struct PrivateCredential(Credentials);
++
++#[cfg(any(feature = "prisena-host-acquisition", feature = "prisena-stock-hdfs"))]
++impl Drop for PrivateCredential {
++    fn drop(&mut self) {
++        use zeroize::Zeroize;
++        self.0.ticket.zeroize();
++    }
++}
++
 +impl fmt::Debug for Credentials {
 +    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
 +        formatter
@@ -39955,7 +40024,7 @@
  impl Credentials {
      /// The server named inside the ticket (Ticket.realm, Ticket.sname),
      /// which for a ticket obtained by referral names the realm the service
-@@ -588,10 +601,9 @@
+@@ -588,10 +621,9 @@
              kdc_options & KDC_OPT_RENEWABLE != 0,
              self.rtime,
              creds.renew_till,
@@ -39969,7 +40038,7 @@
          }
          Ok(())
      }
-@@ -630,7 +642,7 @@
+@@ -630,7 +662,7 @@
      conf: Krb5Conf,
      resolver: Option<Resolver>,
      /// Other realms' KDCs given explicitly, ahead of `conf` and DNS.
@@ -39978,7 +40047,7 @@
      /// A TGT to armor AS requests with (FAST), and whether FAST is
      /// required from the first request or taken up when the KDC offers it.
      fast_armor: Option<Credentials>,
-@@ -665,7 +677,7 @@
+@@ -665,7 +697,7 @@
              proxiable: false,
              conf: Krb5Conf::empty(),
              resolver: None,
@@ -39987,33 +40056,34 @@
              fast_armor: None,
              fast_required: false,
              spake_groups: vec![spake::SpakeGroup::Edwards25519],
-@@ -1520,8 +1532,24 @@
+@@ -1520,8 +1552,25 @@
          s4u: &S4u<'_>,
      ) -> Result<TgsReply> {
          let kdc = self.for_realm_with(net, realm).await?;
-+        #[cfg(feature = "prisena-host-acquisition")]
++        #[cfg(feature = "prisena-kdc-hooks")]
 +        net.checked_tgs_dimensions(tgt, server)?;
 +        #[cfg(feature = "prisena-enctype20-kdc")]
-+        if kdc.tgs_enctypes.as_slice() != [20] {
++        if !net.is_stock_hdfs() && kdc.tgs_enctypes.as_slice() != [20] {
 +            return protocol("checked TGS requested enctype policy");
 +        }
 +        #[cfg(feature = "prisena-enctype20-kdc")]
-+        if tgt.session_key.enctype() != 20
-+            || tgt.session_key.bytes().len() != 32
-+            || tgt.ticket_enctype != 20
++        if !net.is_stock_hdfs()
++            && (tgt.session_key.enctype() != 20
++                || tgt.session_key.bytes().len() != 32
++                || tgt.ticket_enctype != 20)
 +        {
 +            return protocol("checked TGS input key policy");
 +        }
-+        #[cfg(feature = "prisena-host-acquisition")]
++        #[cfg(feature = "prisena-kdc-hooks")]
 +        let (now, usec) = net.client_time()?;
-+        #[cfg(not(feature = "prisena-host-acquisition"))]
++        #[cfg(not(feature = "prisena-kdc-hooks"))]
          let (now, usec) = now();
 -        let nonce = random_nonce();
 +        let nonce = random_nonce()?;
          // MIT's FLAGS2OPTS: the TGT's forwardable, proxiable, may-postdate
          // and renewable flags carry over as options (KDC_TKT_COMMON_MASK).
          let kdc_options = kdc_options | (tgt.flags & KDC_TKT_COMMON_MASK);
-@@ -1606,13 +1634,17 @@
+@@ -1606,13 +1655,17 @@
              S4u::Proxy { evidence, .. } => Some(&evidence.client),
              S4u::User(_) => None,
          };
@@ -40033,135 +40103,143 @@
 +            ));
 +        }
 +        #[cfg(feature = "prisena-enctype20-kdc")]
-+        if rep.enc_etype != 20 || rep.ticket_enctype != 20 {
++        if !net.is_stock_hdfs() && (rep.enc_etype != 20 || rep.ticket_enctype != 20) {
 +            return protocol("checked TGS reply encryption policy");
          }
          let ticket_server = rep.ticket_server.clone();
          let mut reply_padata = rep.padata.clone();
-@@ -1634,7 +1666,15 @@
+@@ -1634,7 +1687,17 @@
                  .session_key
                  .decrypt(KU_TGS_REP_ENC_PART_SESSION, &rep.cipher)?,
          };
-+        #[cfg(feature = "prisena-host-acquisition")]
++        #[cfg(feature = "prisena-kdc-hooks")]
 +        let plain = zeroize::Zeroizing::new(plain);
-+        #[cfg(feature = "prisena-host-acquisition")]
++        #[cfg(feature = "prisena-kdc-hooks")]
 +        net.checked_plain_reply(&plain)?;
          let mut creds = rep.into_credentials(&plain, nonce)?;
 +        #[cfg(feature = "prisena-enctype20-kdc")]
-+        if creds.session_key.enctype() != 20 || creds.session_key.bytes().len() != 32 {
++        if !net.is_stock_hdfs()
++            && (creds.session_key.enctype() != 20 || creds.session_key.bytes().len() != 32)
++        {
 +            return protocol("checked TGS reply session key policy");
 +        }
  
          // MIT's check_reply_server: the ticket and the encrypted part must
          // agree, and a different server than the one asked for is allowed
-@@ -1742,6 +1782,10 @@
+@@ -1742,6 +1805,10 @@
          secret: Secret<'_>,
          enctypes: Vec<i32>,
      ) -> Result<(Credentials, AsInfo)> {
 +        #[cfg(feature = "prisena-enctype20-kdc")]
-+        if enctypes.as_slice() != [20] {
++        if !net.is_stock_hdfs() && enctypes.as_slice() != [20] {
 +            return protocol("checked AS requested enctype policy");
 +        }
          let krbtgt = server.clone();
          #[allow(unused_mut)]
          let mut kdc_options = self.as_options();
-@@ -1779,11 +1823,19 @@
+@@ -1779,11 +1846,19 @@
                      .fast_armor
                      .as_ref()
                      .expect("armored only with an armor");
-+                #[cfg(feature = "prisena-host-acquisition")]
++                #[cfg(feature = "prisena-kdc-hooks")]
 +                let (now, usec) = net.client_time()?;
-+                #[cfg(not(feature = "prisena-host-acquisition"))]
++                #[cfg(not(feature = "prisena-kdc-hooks"))]
                  let (now, usec) = now();
                  armor = Some(fast::Armor::from_tgt(tgt, now, usec)?);
              }
-+            #[cfg(feature = "prisena-host-acquisition")]
++            #[cfg(feature = "prisena-kdc-hooks")]
 +            let (now, usec) = net.client_time()?;
-+            #[cfg(not(feature = "prisena-host-acquisition"))]
++            #[cfg(not(feature = "prisena-kdc-hooks"))]
              let (now, usec) = now();
 -            let nonce = random_nonce();
-+            #[cfg(feature = "prisena-host-acquisition")]
++            #[cfg(feature = "prisena-kdc-hooks")]
 +            net.checked_as_dimensions(client, &krbtgt, &preauth, info_pa)?;
 +            let nonce = random_nonce()?;
              let times = self.as_times(now);
              let body = self.req_body_with(
                  Some(client),
-@@ -1894,6 +1946,9 @@
+@@ -1894,6 +1969,9 @@
                          && info_pa
                          && !restarted
                      {
 +                        // The controlled Host path reports fixed diagnostics only; an
 +                        // arbitrary tracing subscriber has no bounded owner payment.
-+                        #[cfg(not(feature = "prisena-host-acquisition"))]
++                        #[cfg(not(feature = "prisena-kdc-hooks"))]
                          debug!("KDC refused PA-REQ-ENC-PA-REP; retrying without it");
                          info_pa = false;
                          restarted = true;
-@@ -2022,6 +2077,9 @@
+@@ -2022,6 +2100,9 @@
                      let key = derive_key(&secret, client, &info)?;
                      preauth = match &armor {
                          None => {
 +                            // Keep this selected path free of unbounded subscriber
 +                            // callbacks. Protocol behavior and fixed diagnostics remain.
-+                            #[cfg(not(feature = "prisena-host-acquisition"))]
++                            #[cfg(not(feature = "prisena-kdc-hooks"))]
                              debug!(
                                  etype = info.etype,
                                  "pre-authenticating with PA-ENC-TIMESTAMP"
-@@ -2061,6 +2119,10 @@
+@@ -2061,6 +2142,10 @@
                  }
              };
  
 +            #[cfg(feature = "prisena-enctype20-kdc")]
-+            if rep.enc_etype != 20 || rep.ticket_enctype != 20 {
++            if !net.is_stock_hdfs() && (rep.enc_etype != 20 || rep.ticket_enctype != 20) {
 +                return protocol("checked AS reply encryption policy");
 +            }
              let fast_rep = match &armor {
                  None => None,
                  Some(a) => {
-@@ -2147,6 +2209,10 @@
+@@ -2147,6 +2232,14 @@
                      key = Key::cf2(sk, "strengthenkey", &long_term, "replykey")?;
                  }
              }
 +            #[cfg(feature = "prisena-enctype20-kdc")]
-+            if key.enctype() != 20 || key.bytes().len() != 32 {
++            if !net.is_stock_hdfs() && (key.enctype() != 20 || key.bytes().len() != 32) {
 +                return protocol("checked AS reply key policy");
++            }
++            #[cfg(feature = "prisena-stock-hdfs")]
++            if net.is_stock_hdfs() && rep.enc_etype != key.enctype() {
++                return Err(stock::Failure::Protocol.into());
 +            }
              let plain = key
                  .decrypt(KU_AS_REP_ENC_PART, &rep.cipher)
                  .map_err(|e| match secret {
-@@ -2156,6 +2222,10 @@
+@@ -2156,6 +2249,10 @@
                      ))),
                      _ => ClientError::Crypto(e),
                  })?;
-+            #[cfg(feature = "prisena-host-acquisition")]
++            #[cfg(feature = "prisena-kdc-hooks")]
 +            let plain = zeroize::Zeroizing::new(plain);
-+            #[cfg(feature = "prisena-host-acquisition")]
++            #[cfg(feature = "prisena-kdc-hooks")]
 +            net.checked_plain_reply(&plain)?;
              let fast_avail = verify_enc_pa_rep(&plain, &key, &req)?;
              let mut rep = rep;
              if let Some((_, _, client)) = fast_rep {
-@@ -2163,6 +2233,10 @@
+@@ -2163,6 +2260,12 @@
                  rep.client = client;
              }
              let creds = rep.into_credentials(&plain, nonce)?;
 +            #[cfg(feature = "prisena-enctype20-kdc")]
-+            if creds.session_key.enctype() != 20 || creds.session_key.bytes().len() != 32 {
++            if !net.is_stock_hdfs()
++                && (creds.session_key.enctype() != 20 || creds.session_key.bytes().len() != 32)
++            {
 +                return protocol("checked AS reply session key policy");
 +            }
              times.check_as_reply(&creds, kdc_options)?;
              #[cfg(feature = "pkinit")]
              if anonymous {
-@@ -2266,6 +2340,10 @@
+@@ -2266,6 +2369,10 @@
      /// octets (1465), TCP first for a larger one, and over TCP only if a
      /// UDP reply is `KRB_ERR_RESPONSE_TOO_BIG`.
      async fn exchange<N: Net>(&self, net: &N, req: &[u8]) -> Result<Vec<u8>> {
-+        #[cfg(feature = "prisena-host-acquisition")]
++        #[cfg(feature = "prisena-kdc-hooks")]
 +        if let Some(reply) = net.checked_direct(req).await? {
 +            return Ok(reply);
 +        }
          let reply = self.send(net, req, self.use_udp).await?;
          if reply.via_udp && is_too_big(&reply.data) {
              debug!(realm = %self.realm, "KDC reply too big for UDP; retrying over TCP");
-@@ -2520,7 +2598,7 @@
+@@ -2520,7 +2627,7 @@
  
  // ------------------------------------------------------------- encoding
  
@@ -40170,7 +40248,7 @@
      let d = SystemTime::now()
          .duration_since(UNIX_EPOCH)
          .unwrap_or_default();
-@@ -2528,8 +2606,12 @@
+@@ -2528,8 +2635,12 @@
  }
  
  /// Nonces stay below 2^31: some KDCs read them as Int32.
@@ -40187,7 +40265,7 @@
  fn encode_pa_data(padata: &[(i32, Vec<u8>)]) -> Vec<u8> {
 --- /dev/null
 +++ b/src/client/host.rs
-@@ -0,0 +1,997 @@
+@@ -0,0 +1,988 @@
 +//! Single-use, Host-only, externally driven keytab AS/TGS acquisition candidate.
 +//!
 +//! The caller owns actual numeric KDC sockets, pending IO, absolute deadline,
@@ -40196,9 +40274,8 @@
 +//! is supported: the Host must await `run`, never use the old blocking facade.
 +//! Reservation callbacks are prepayment seams, not a complete allocator proof.
 +
-+mod wire;
-+
-+use super::{Credentials, KdcClient, Principal};
++use super::{Credentials, KdcClient, Principal, PrivateCredential};
++use super::kdc_wire as wire;
 +use crate::acceptor::{EncType, Keytab, ServiceKey};
 +use crate::checked::{CheckedError, CheckedServiceCredential, CheckedTime, ServiceCredentialParts};
 +use crate::net::Net;
@@ -40208,7 +40285,6 @@
 +use std::net::SocketAddr;
 +use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 +use std::time::{Duration, Instant};
-+use zeroize::Zeroize;
 +
 +/// Maximum exact service members; no TGT is returned as a member.
 +pub const MAX_SERVICES: usize = 65;
@@ -40503,13 +40579,6 @@
 +        self.progress
 +    }
 +}
-+struct PrivateCredential(Credentials);
-+impl Drop for PrivateCredential {
-+    fn drop(&mut self) {
-+        self.0.ticket.zeroize();
-+    }
-+}
-+
 +struct HostNet<'a, I: HostIo> {
 +    io: &'a I,
 +    client: &'a Principal,
@@ -40711,7 +40780,7 @@
 +            .expected_service()
 +            .map_err(|failure| self.public_error(failure))?;
 +        let is_as = self.stage.load(Ordering::Acquire) == 0;
-+        wire::request(request, self.client, expected, &self.tgt, is_as).map_err(|error| {
++        wire::request(request, self.client, expected, &self.tgt, is_as, &[20], &[20]).map_err(|error| {
 +            self.public_error_at(
 +                HostFailure::Protocol,
 +                FailureCheckpoint::RequestPreflight,
@@ -40787,7 +40856,7 @@
 +                None,
 +            ));
 +        }
-+        wire::reply(body, self.client, expected, is_as).map_err(|error| {
++        wire::reply(body, self.client, expected, is_as, &[20], &[20]).map_err(|error| {
 +            self.public_error_at(
 +                HostFailure::Protocol,
 +                FailureCheckpoint::OuterReplyPreflight,
@@ -40842,7 +40911,7 @@
 +        let expected = self
 +            .expected_service()
 +            .map_err(|failure| self.public_error(failure))?;
-+        wire::plain(reply, expected, self.stage.load(Ordering::Acquire) == 0).map_err(|error| {
++        wire::plain(reply, expected, &[20]).map_err(|error| {
 +            self.public_error_at(
 +                HostFailure::Protocol,
 +                FailureCheckpoint::DecryptedReplyPreflight,
@@ -41187,7 +41256,7 @@
 +}
 --- /dev/null
 +++ b/src/client/host/wire.rs
-@@ -0,0 +1,382 @@
+@@ -0,0 +1,394 @@
 +//! Allocation-free preflight of the selected Host KDC request/reply schemas.
 +use crate::Principal;
 +use crate::checked::{self, CheckedError, Cursor, fields, integer, required, text, unwrap};
@@ -41249,20 +41318,6 @@
 +    }
 +    Ok(())
 +}
-+fn encrypted(bytes: &[u8]) -> Result<()> {
-+    let f = fields::<3>(unwrap(bytes, 0x30)?)?;
-+    if integer(required(&f, 0)?)? != 20 {
-+        return Err(CheckedError::Algorithm);
-+    }
-+    if let Some(kvno) = f[1] {
-+        u32::try_from(integer(kvno)?).map_err(|_| CheckedError::Bounds)?;
-+    }
-+    let cipher = unwrap(required(&f, 2)?, 4)?;
-+    if cipher.len() < 40 || cipher.len() > MAX_MESSAGE {
-+        return Err(CheckedError::Bounds);
-+    }
-+    Ok(())
-+}
 +fn enctype_info(bytes: &[u8], info2: bool) -> Result<()> {
 +    complete(bytes)?;
 +    let mut cursor = Cursor {
@@ -41294,7 +41349,7 @@
 +    }
 +    Ok(())
 +}
-+fn padata(bytes: &[u8], incoming: bool) -> Result<()> {
++fn padata(bytes: &[u8], incoming: bool, enctypes: &[i32]) -> Result<()> {
 +    complete(bytes)?;
 +    let mut cursor = Cursor {
 +        bytes: unwrap(bytes, 0x30)?,
@@ -41333,7 +41388,9 @@
 +                    return Err(CheckedError::Bounds);
 +                }
 +            }
-+            2 if !incoming => encrypted(value)?,
++            2 if !incoming => {
++                checked::encrypted_data_for(value, enctypes)?;
++            }
 +            2 | 136 if incoming => {
 +                if !value.is_empty() {
 +                    return Err(CheckedError::Encoding);
@@ -41347,7 +41404,18 @@
 +            149 if incoming => {
 +                complete(value)?;
 +                let c = fields::<2>(unwrap(value, 0x30)?)?;
-+                if integer(required(&c, 0)?)? != 20 || unwrap(required(&c, 1)?, 4)?.len() != 24 {
++                let kind = integer(required(&c, 0)?)?;
++                let checksum = unwrap(required(&c, 1)?, 4)?;
++                let enctype = match kind {
++                    15 => 17,
++                    16 => 18,
++                    19 => 19,
++                    20 => 20,
++                    _ => return Err(CheckedError::Algorithm),
++                };
++                let profile = crate::profile::Enctype::from_i32(enctype)
++                    .map_err(|_| CheckedError::Algorithm)?;
++                if !enctypes.contains(&enctype) || checksum.len() != profile.checksum_len() {
 +                    return Err(CheckedError::Algorithm);
 +                }
 +            }
@@ -41360,9 +41428,9 @@
 +                }
 +                flags(required(&a, 2)?)?;
 +                // Its Ticket is separately checked against the expected TGT by
-+                // the request preflight. Authentication encryption is type20.
++                // the request preflight.
 +                required(&a, 3)?;
-+                encrypted(required(&a, 4)?)?;
++                checked::encrypted_data_for(required(&a, 4)?, enctypes)?;
 +            }
 +            _ => return Err(CheckedError::Encoding),
 +        }
@@ -41392,6 +41460,8 @@
 +    service: &Principal,
 +    tgt: &Principal,
 +    as_request: bool,
++    enctypes: &[i32],
++    exchange_keys: &[i32],
 +) -> Result<()> {
 +    complete(bytes)?;
 +    let message = if as_request { 10 } else { 12 };
@@ -41403,7 +41473,7 @@
 +        return Err(CheckedError::Encoding);
 +    }
 +    if let Some(pa) = f[3] {
-+        padata(pa, false)?;
++        padata(pa, false, exchange_keys)?;
 +        if !as_request {
 +            let mut cursor = Cursor {
 +                bytes: unwrap(pa, 0x30)?,
@@ -41417,7 +41487,7 @@
 +                return Err(CheckedError::Encoding);
 +            }
 +            let a = fields::<5>(unwrap(unwrap(unwrap(required(&p, 2)?, 4)?, 0x6e)?, 0x30)?)?;
-+            checked::preflight_ticket(required(&a, 3)?, tgt)?;
++            checked::preflight_ticket_for(required(&a, 3)?, tgt, enctypes)?;
 +        }
 +    } else if !as_request {
 +        return Err(CheckedError::Encoding);
@@ -41450,8 +41520,14 @@
 +    let mut list = Cursor {
 +        bytes: unwrap(required(&body, 8)?, 0x30)?,
 +    };
-+    let (tag, number) = list.next()?;
-+    if tag != 2 || number != [20] || !list.bytes.is_empty() {
++    for enctype in enctypes {
++        let (tag, number) = list.next()?;
++        let enctype = u8::try_from(*enctype).map_err(|_| CheckedError::Algorithm)?;
++        if tag != 2 || number != [enctype] {
++            return Err(CheckedError::Algorithm);
++        }
++    }
++    if !list.bytes.is_empty() {
 +        return Err(CheckedError::Algorithm);
 +    }
 +    Ok(())
@@ -41462,7 +41538,9 @@
 +    client: &Principal,
 +    service: &Principal,
 +    as_reply: bool,
-+) -> Result<()> {
++    ticket_enctypes: &[i32],
++    exchange_keys: &[i32],
++) -> Result<Option<i32>> {
 +    complete(bytes)?;
 +    if bytes.first() == Some(&0x7e) {
 +        let f = fields::<13>(unwrap(unwrap(bytes, 0x7e)?, 0x30)?)?;
@@ -41478,7 +41556,7 @@
 +        if integer(required(&f, 5)?)? >= 1_000_000 {
 +            return Err(CheckedError::Encoding);
 +        }
-+        u32::try_from(integer(required(&f, 6)?)?).map_err(|_| CheckedError::Bounds)?;
++        let code = i32::try_from(integer(required(&f, 6)?)?).map_err(|_| CheckedError::Bounds)?;
 +        if let Some(realm) = f[7]
 +            && text(realm)? != client.realm
 +        {
@@ -41493,9 +41571,9 @@
 +            return Err(CheckedError::Bounds);
 +        }
 +        if let Some(data) = f[12] {
-+            padata(unwrap(data, 4)?, true)?;
++            padata(unwrap(data, 4)?, true, exchange_keys)?;
 +        }
-+        return Ok(());
++        return Ok(Some(code));
 +    }
 +    let message = if as_reply { 11 } else { 13 };
 +    let f = fields::<7>(unwrap(unwrap(bytes, 0x60 | message)?, 0x30)?)?;
@@ -41503,17 +41581,18 @@
 +        return Err(CheckedError::Encoding);
 +    }
 +    if let Some(pa) = f[2] {
-+        padata(pa, true)?;
++        padata(pa, true, exchange_keys)?;
 +    }
 +    if text(required(&f, 3)?)? != client.realm {
 +        return Err(CheckedError::Identity);
 +    }
 +    principal(required(&f, 4)?, client)?;
-+    checked::preflight_ticket(required(&f, 5)?, service)?;
-+    encrypted(required(&f, 6)?)
++    checked::preflight_ticket_for(required(&f, 5)?, service, ticket_enctypes)?;
++    checked::encrypted_data_for(required(&f, 6)?, exchange_keys)?;
++    Ok(None)
 +}
 +
-+pub(super) fn plain(bytes: &[u8], service: &Principal, _as_reply: bool) -> Result<()> {
++pub(super) fn plain(bytes: &[u8], service: &Principal, enctypes: &[i32]) -> Result<()> {
 +    complete(bytes)?;
 +    // RFC 4120 section5.4.2 permits the historical EncTGSRepPart tag in
 +    // either AS-REP or TGS-REP. Accept only the two identical-schema KDC
@@ -41525,7 +41604,9 @@
 +    };
 +    let f = fields::<13>(unwrap(unwrap(bytes, app)?, 0x30)?)?;
 +    let key = fields::<2>(unwrap(required(&f, 0)?, 0x30)?)?;
-+    if integer(required(&key, 0)?)? != 20 || unwrap(required(&key, 1)?, 4)?.len() != 32 {
++    let enctype = i32::try_from(integer(required(&key, 0)?)?).map_err(|_| CheckedError::Algorithm)?;
++    let profile = crate::profile::Enctype::from_i32(enctype).map_err(|_| CheckedError::Algorithm)?;
++    if !enctypes.contains(&enctype) || unwrap(required(&key, 1)?, 4)?.len() != profile.ke_len() {
 +        return Err(CheckedError::Algorithm);
 +    }
 +    let mut last = Cursor {
@@ -41566,9 +41647,355 @@
 +    }
 +    principal(required(&f, 10)?, service)?;
 +    if let Some(pa) = f[12] {
-+        padata(pa, true)?;
++        padata(pa, true, enctypes)?;
 +    }
 +    Ok(())
++}
+--- /dev/null
++++ b/src/client/stock.rs
+@@ -0,0 +1,343 @@
++//! Checked, caller-transported Kerberos acquisition for stock HDFS.
++
++use std::future::Future;
++use std::io;
++use std::net::SocketAddr;
++use std::time::Duration;
++
++use crate::acceptor::{EncType, Keytab, ServiceKey};
++use crate::checked::principal_shape;
++use crate::net::Net;
++use crate::profile::Enctype;
++
++use super::{
++    ClientError, Credentials, KDC_ERR_C_PRINCIPAL_UNKNOWN, KDC_ERR_ETYPE_NOSUPP,
++    KDC_ERR_PREAUTH_FAILED, KDC_ERR_PREAUTH_REQUIRED, KDC_ERR_S_PRINCIPAL_UNKNOWN, KRB_AP_ERR_SKEW,
++    KdcClient, Principal, PrivateCredential, kdc_wire, same_principal,
++};
++
++pub use crate::checked::CheckedTime;
++
++const ENCTYPES: [i32; 4] = [20, 19, 18, 17];
++
++/// The largest complete KDC body on this route, excluding the TCP prefix.
++pub const MAX_MESSAGE_BYTES: usize = kdc_wire::MAX_MESSAGE;
++
++/// Fixed acquisition failures with no KDC text, principal or secret data.
++#[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
++pub enum Failure {
++    /// The supplied principals, keys or lifetime are outside the admitted profile.
++    #[error("invalid HDFS Kerberos acquisition request")]
++    Policy,
++    /// The KDC rejected the client or could not verify the client key.
++    #[error("HDFS Kerberos client credentials refused")]
++    ClientRejected,
++    /// The configured service was not found by the KDC.
++    #[error("HDFS Kerberos service principal unavailable")]
++    ServiceUnknown,
++    /// No offered AES enctype could be used.
++    #[error("HDFS Kerberos has no supported encryption type")]
++    Encryption,
++    /// The clock or ticket times prevent the acquisition.
++    #[error("HDFS Kerberos clock or ticket validity refused")]
++    Clock,
++    /// The KDC returned an error outside the more specific categories.
++    #[error("HDFS Kerberos KDC refused the request")]
++    KdcRejected,
++    /// The Host canceled or revoked the operation.
++    #[error("HDFS Kerberos acquisition canceled")]
++    Canceled,
++    /// The original operation deadline elapsed.
++    #[error("HDFS Kerberos acquisition deadline exceeded")]
++    Deadline,
++    /// A transport budget or message-size check was exhausted.
++    #[error("HDFS Kerberos acquisition limit exceeded")]
++    Limit,
++    /// The Host could not complete the exchange with a configured KDC.
++    #[error("HDFS Kerberos KDC transport failed")]
++    Transport,
++    /// The reply violated the checked KDC protocol or exact identities.
++    #[error("HDFS Kerberos protocol validation failed")]
++    Protocol,
++}
++
++/// The Host owns and bounds the configured KDC TCP exchanges. The provider
++/// uses one AS sequence of at most eight exchanges and one exact TGS exchange.
++pub trait KdcIo: Sync {
++    /// Check the original operation's lifetime and return the trusted wall clock.
++    fn checkpoint(&self) -> Result<CheckedTime, Failure>;
++
++    /// Exchange one checked request body for one complete response body.
++    /// The Host owns endpoint selection, the absolute deadline, the TCP prefix,
++    /// and the reply allocation limit. The provider starts no network tasks.
++    fn exchange<'a>(
++        &'a self,
++        request: &'a [u8],
++        max_reply_bytes: usize,
++    ) -> impl Future<Output = Result<Vec<u8>, Failure>> + Send + 'a;
++}
++
++/// One key borrowed from the Host's admitted current keytab version.
++pub struct KeytabKey<'a> {
++    /// Exact AES enctype from the admitted keytab entry.
++    pub enctype: i32,
++    /// Exact-width borrowed key octets.
++    pub bytes: &'a [u8],
++}
++
++/// Opaque Host-owned tickets for one service and its same-realm TGT.
++pub struct Tickets {
++    tgt: PrivateCredential,
++    service: PrivateCredential,
++}
++
++impl Tickets {
++    /// The first expiry across both tickets, in Unix seconds.
++    pub fn expires_at(&self) -> i64 {
++        self.tgt.0.endtime.min(self.service.0.endtime)
++    }
++
++    /// The actual NameNode ticket's visible encryption type.
++    pub fn service_enctype(&self) -> i32 {
++        self.service.0.ticket_enctype
++    }
++
++    /// The actual NameNode session key's type.
++    pub fn service_session_enctype(&self) -> i32 {
++        self.service.0.session_key.enctype()
++    }
++}
++
++/// Obtain the explicit client's TGT and one exact same-realm service ticket.
++/// The Host checks the original Credential Binding before supplying the keys
++/// and owns the endpoint authority.
++pub async fn acquire<I: KdcIo>(
++    io: &I,
++    client: &Principal,
++    service: &Principal,
++    kvno: u32,
++    keys: &[KeytabKey<'_>],
++    lifetime: Duration,
++) -> Result<Tickets, Failure> {
++    principal_shape(client).map_err(|_| Failure::Policy)?;
++    principal_shape(service).map_err(|_| Failure::Policy)?;
++    if client.name_type != 1
++        || !(1..=3).contains(&service.name_type)
++        || service.realm != client.realm
++        || service.components.len() != 2
++        || [client, service]
++            .iter()
++            .any(|value| matches!(value.components[0].as_str(), "krbtgt" | "WELLKNOWN"))
++        || kvno == 0
++        || !(1..=ENCTYPES.len()).contains(&keys.len())
++        || lifetime.subsec_nanos() != 0
++        || !(1..=86400).contains(&lifetime.as_secs())
++    {
++        return Err(Failure::Policy);
++    }
++    for (index, entry) in keys.iter().enumerate() {
++        let profile = Enctype::from_i32(entry.enctype).map_err(|_| Failure::Policy)?;
++        if profile.ke_len() != entry.bytes.len()
++            || keys[..index].iter().any(|old| old.enctype == entry.enctype)
++        {
++            return Err(Failure::Policy);
++        }
++    }
++    io.checkpoint()?;
++    let tgt_principal = Principal::krbtgt(&client.realm);
++    // Only the exact admitted identity is present in this temporary keytab.
++    let client_name = client.name();
++    let mut owned_keys = Vec::with_capacity(keys.len());
++    for entry in keys {
++        let kind = EncType::from_i32(entry.enctype).ok_or(Failure::Policy)?;
++        owned_keys.push(ServiceKey::new(
++            client_name.clone(),
++            client.realm.clone(),
++            kvno,
++            kind,
++            entry.bytes.to_vec(),
++        ));
++    }
++    let keytab = Keytab::from_keys(owned_keys);
++    let offered: Vec<i32> = ENCTYPES
++        .into_iter()
++        .filter(|enctype| keys.iter().any(|entry| entry.enctype == *enctype))
++        .collect();
++    let kdc = KdcClient::new(client.realm.clone(), core::iter::empty::<String>())
++        .with_tkt_enctypes(&offered)
++        .with_tgs_enctypes(&ENCTYPES)
++        .with_udp(false)
++        .with_spake_groups(&[])
++        .with_lifetime(lifetime);
++    let as_net = CheckedKdc {
++        io,
++        client,
++        service: &tgt_principal,
++        tgt: &tgt_principal,
++        is_as: true,
++        offered: &offered,
++        exchange_keys: &offered,
++    };
++    let tgt = PrivateCredential(
++        kdc.login_with_keytab_on(&as_net, client, &keytab)
++            .await
++            .map_err(classify)?,
++    );
++    drop(keytab);
++    admit(&tgt.0, client, &tgt_principal, io.checkpoint()?)?;
++
++    let tgs_net = CheckedKdc {
++        io,
++        client,
++        service,
++        tgt: &tgt_principal,
++        is_as: false,
++        offered: &ENCTYPES,
++        exchange_keys: &[tgt.0.session_key.enctype()],
++    };
++    // Use the one-realm exchange with canonicalization and referral paths off.
++    let service_ticket = PrivateCredential(
++        kdc.tgs_to(&tgs_net, &client.realm, &tgt.0, service, 0)
++            .await
++            .map_err(classify)?,
++    );
++    let now = io.checkpoint()?;
++    admit(&tgt.0, client, &tgt_principal, now)?;
++    admit(&service_ticket.0, client, service, now)?;
++    Ok(Tickets {
++        tgt,
++        service: service_ticket,
++    })
++}
++
++fn admit(
++    credential: &Credentials,
++    client: &Principal,
++    service: &Principal,
++    now: CheckedTime,
++) -> Result<(), Failure> {
++    if !same_principal(&credential.client, client) || !same_principal(&credential.server, service) {
++        return Err(Failure::Protocol);
++    }
++    let start = credential.starttime.unwrap_or(credential.authtime);
++    if credential.authtime < 0
++        || start < credential.authtime
++        || start > now.seconds()
++        || credential.endtime <= now.seconds()
++    {
++        return Err(Failure::Clock);
++    }
++    Ok(())
++}
++
++fn classify(error: ClientError) -> Failure {
++    match error {
++        ClientError::StockHdfs(failure) => failure,
++        ClientError::NoKey(_) => Failure::Encryption,
++        _ => Failure::Protocol,
++    }
++}
++
++struct CheckedKdc<'a, I> {
++    io: &'a I,
++    client: &'a Principal,
++    service: &'a Principal,
++    tgt: &'a Principal,
++    is_as: bool,
++    offered: &'a [i32],
++    exchange_keys: &'a [i32],
++}
++
++impl<I: KdcIo> Net for CheckedKdc<'_, I> {
++    type Udp = ();
++    type Tcp = ();
++
++    fn is_stock_hdfs(&self) -> bool {
++        true
++    }
++
++    fn client_time(&self) -> super::Result<(i64, u32)> {
++        let now = self.io.checkpoint()?;
++        Ok((now.seconds(), now.microseconds()))
++    }
++
++    async fn checked_direct(&self, request: &[u8]) -> super::Result<Option<Vec<u8>>> {
++        self.io.checkpoint()?;
++        kdc_wire::request(
++            request,
++            self.client,
++            self.service,
++            self.tgt,
++            self.is_as,
++            self.offered,
++            self.exchange_keys,
++        )
++        .map_err(|_| Failure::Protocol)?;
++        let reply = self.io.exchange(request, MAX_MESSAGE_BYTES).await?;
++        self.io.checkpoint()?;
++        if reply.len() > MAX_MESSAGE_BYTES {
++            return Err(Failure::Limit.into());
++        }
++        let error = kdc_wire::reply(
++            &reply,
++            self.client,
++            self.service,
++            self.is_as,
++            &ENCTYPES,
++            self.exchange_keys,
++        )
++        .map_err(|_| Failure::Protocol)?;
++        if let Some(code) = error {
++            let failure = match code {
++                KDC_ERR_PREAUTH_REQUIRED if self.is_as => return Ok(Some(reply)),
++                KDC_ERR_S_PRINCIPAL_UNKNOWN => Failure::ServiceUnknown,
++                KDC_ERR_ETYPE_NOSUPP => Failure::Encryption,
++                KRB_AP_ERR_SKEW => Failure::Clock,
++                KDC_ERR_C_PRINCIPAL_UNKNOWN | KDC_ERR_PREAUTH_FAILED | 18 | 23 => {
++                    Failure::ClientRejected
++                }
++                _ => Failure::KdcRejected,
++            };
++            return Err(failure.into());
++        }
++        Ok(Some(reply))
++    }
++
++    fn checked_plain_reply(&self, reply: &[u8]) -> super::Result<()> {
++        self.io.checkpoint()?;
++        kdc_wire::plain(reply, self.service, self.offered).map_err(|_| Failure::Protocol)?;
++        Ok(())
++    }
++
++    async fn resolve(&self, _: &str) -> io::Result<Vec<SocketAddr>> {
++        no_socket()
++    }
++    async fn udp(&self, _: SocketAddr) -> io::Result<()> {
++        no_socket()
++    }
++    async fn send(&self, _: &(), _: &[u8]) -> io::Result<()> {
++        no_socket()
++    }
++    async fn recv(&self, _: &(), _: &mut [u8], _: Duration) -> io::Result<usize> {
++        no_socket()
++    }
++    fn udp_local(&self, _: &()) -> io::Result<SocketAddr> {
++        no_socket()
++    }
++    async fn connect(&self, _: SocketAddr, _: Duration) -> io::Result<()> {
++        no_socket()
++    }
++    async fn write_all(&self, _: &mut (), _: &[u8], _: Duration) -> io::Result<()> {
++        no_socket()
++    }
++    async fn read_exact(&self, _: &mut (), _: &mut [u8], _: Duration) -> io::Result<()> {
++        no_socket()
++    }
++    fn tcp_local(&self, _: &()) -> io::Result<SocketAddr> {
++        no_socket()
++    }
++}
++
++fn no_socket<T>() -> io::Result<T> {
++    Err(io::Error::from(io::ErrorKind::PermissionDenied))
 +}
 --- a/src/dns.rs
 +++ b/src/dns.rs
@@ -41864,7 +42291,7 @@
  
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -117,11 +117,15 @@
+@@ -117,11 +117,17 @@
  pub mod acceptor;
  pub mod bindings; // GSS-API channel bindings (RFC 4121 §4.1.1.2, RFC 5929)
  pub mod ccache; // FILE: and DIR: credential caches, MIT format
@@ -41877,17 +42304,24 @@
  pub mod initiator;
 +#[cfg(feature = "prisena-host-acquisition")]
 +pub use client::host;
++#[cfg(feature = "prisena-stock-hdfs")]
++pub use client::stock;
  pub mod kadmin; // kadmind's kadm5 RPC protocol: what kadmin does
  mod kdf; // RFC 3961 §5.1 DR/DK, RFC 3962 §4, RFC 8009 §3
  pub mod key;
 --- a/src/net.rs
 +++ b/src/net.rs
-@@ -15,6 +15,45 @@
+@@ -15,6 +15,50 @@
  
  /// Connected UDP sockets and TCP streams, with a timeout on each wait.
  pub(crate) trait Net: Sync {
++    #[cfg(any(feature = "prisena-stock-hdfs", feature = "prisena-enctype20-kdc"))]
++    fn is_stock_hdfs(&self) -> bool {
++        false
++    }
++
 +    /// Optional externally owned checked KDC exchange; never a fallback socket.
-+    #[cfg(feature = "prisena-host-acquisition")]
++    #[cfg(feature = "prisena-kdc-hooks")]
 +    fn checked_direct(
 +        &self,
 +        _request: &[u8],
@@ -41895,18 +42329,18 @@
 +        ready(Ok(None))
 +    }
 +    /// The selected Host route supplies its own checked clock.
-+    #[cfg(feature = "prisena-host-acquisition")]
++    #[cfg(feature = "prisena-kdc-hooks")]
 +    fn client_time(&self) -> crate::client::Result<(i64, u32)> {
 +        Ok(crate::client::now())
 +    }
 +    /// Borrowed plaintext preflight before selected KDC materialization.
-+    #[cfg(feature = "prisena-host-acquisition")]
++    #[cfg(feature = "prisena-kdc-hooks")]
 +    fn checked_plain_reply(&self, _reply: &[u8]) -> crate::client::Result<()> {
 +        Ok(())
 +    }
 +
 +    /// Selected Host preflight before AS body/request encoding.
-+    #[cfg(feature = "prisena-host-acquisition")]
++    #[cfg(feature = "prisena-kdc-hooks")]
 +    fn checked_as_dimensions(
 +        &self,
 +        _client: &crate::client::Principal,
@@ -41917,7 +42351,7 @@
 +        Ok(())
 +    }
 +    /// Selected Host preflight before TGS Authenticator/AP-REQ/request encoding.
-+    #[cfg(feature = "prisena-host-acquisition")]
++    #[cfg(feature = "prisena-kdc-hooks")]
 +    fn checked_tgs_dimensions(
 +        &self,
 +        _tgt: &crate::client::Credentials,

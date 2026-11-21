@@ -27,10 +27,15 @@ mod fast;
 pub mod fuzz;
 #[cfg(feature = "prisena-host-acquisition")]
 pub mod host;
+#[cfg(any(feature = "prisena-host-acquisition", feature = "prisena-stock-hdfs"))]
+#[path = "client/host/wire.rs"]
+mod kdc_wire;
 pub(crate) mod krbcred;
 pub mod otp;
 mod s4u;
 pub mod spake;
+#[cfg(feature = "prisena-stock-hdfs")]
+pub mod stock;
 mod u2u;
 mod xrealm;
 use crate::config::{self, ClientDefaults, ConfigError, Krb5Conf};
@@ -147,6 +152,10 @@ pub enum ClientError {
     /// signature, or the client's own identity.
     #[error("PKINIT: {0}")]
     Pkinit(String),
+    /// Fixed refusal from the checked stock HDFS acquisition path.
+    #[cfg(feature = "prisena-stock-hdfs")]
+    #[error(transparent)]
+    StockHdfs(#[from] stock::Failure),
 }
 
 impl From<der::DerError> for ClientError {
@@ -341,6 +350,17 @@ pub struct Credentials {
     /// The latest the ticket can be renewed to, in seconds since the epoch,
     /// if it is renewable.
     pub renew_till: Option<i64>,
+}
+
+#[cfg(any(feature = "prisena-host-acquisition", feature = "prisena-stock-hdfs"))]
+struct PrivateCredential(Credentials);
+
+#[cfg(any(feature = "prisena-host-acquisition", feature = "prisena-stock-hdfs"))]
+impl Drop for PrivateCredential {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.0.ticket.zeroize();
+    }
 }
 
 impl fmt::Debug for Credentials {
@@ -1532,22 +1552,23 @@ impl KdcClient {
         s4u: &S4u<'_>,
     ) -> Result<TgsReply> {
         let kdc = self.for_realm_with(net, realm).await?;
-        #[cfg(feature = "prisena-host-acquisition")]
+        #[cfg(feature = "prisena-kdc-hooks")]
         net.checked_tgs_dimensions(tgt, server)?;
         #[cfg(feature = "prisena-enctype20-kdc")]
-        if kdc.tgs_enctypes.as_slice() != [20] {
+        if !net.is_stock_hdfs() && kdc.tgs_enctypes.as_slice() != [20] {
             return protocol("checked TGS requested enctype policy");
         }
         #[cfg(feature = "prisena-enctype20-kdc")]
-        if tgt.session_key.enctype() != 20
-            || tgt.session_key.bytes().len() != 32
-            || tgt.ticket_enctype != 20
+        if !net.is_stock_hdfs()
+            && (tgt.session_key.enctype() != 20
+                || tgt.session_key.bytes().len() != 32
+                || tgt.ticket_enctype != 20)
         {
             return protocol("checked TGS input key policy");
         }
-        #[cfg(feature = "prisena-host-acquisition")]
+        #[cfg(feature = "prisena-kdc-hooks")]
         let (now, usec) = net.client_time()?;
-        #[cfg(not(feature = "prisena-host-acquisition"))]
+        #[cfg(not(feature = "prisena-kdc-hooks"))]
         let (now, usec) = now();
         let nonce = random_nonce()?;
         // MIT's FLAGS2OPTS: the TGT's forwardable, proxiable, may-postdate
@@ -1643,7 +1664,7 @@ impl KdcClient {
             ));
         }
         #[cfg(feature = "prisena-enctype20-kdc")]
-        if rep.enc_etype != 20 || rep.ticket_enctype != 20 {
+        if !net.is_stock_hdfs() && (rep.enc_etype != 20 || rep.ticket_enctype != 20) {
             return protocol("checked TGS reply encryption policy");
         }
         let ticket_server = rep.ticket_server.clone();
@@ -1666,13 +1687,15 @@ impl KdcClient {
                 .session_key
                 .decrypt(KU_TGS_REP_ENC_PART_SESSION, &rep.cipher)?,
         };
-        #[cfg(feature = "prisena-host-acquisition")]
+        #[cfg(feature = "prisena-kdc-hooks")]
         let plain = zeroize::Zeroizing::new(plain);
-        #[cfg(feature = "prisena-host-acquisition")]
+        #[cfg(feature = "prisena-kdc-hooks")]
         net.checked_plain_reply(&plain)?;
         let mut creds = rep.into_credentials(&plain, nonce)?;
         #[cfg(feature = "prisena-enctype20-kdc")]
-        if creds.session_key.enctype() != 20 || creds.session_key.bytes().len() != 32 {
+        if !net.is_stock_hdfs()
+            && (creds.session_key.enctype() != 20 || creds.session_key.bytes().len() != 32)
+        {
             return protocol("checked TGS reply session key policy");
         }
 
@@ -1783,7 +1806,7 @@ impl KdcClient {
         enctypes: Vec<i32>,
     ) -> Result<(Credentials, AsInfo)> {
         #[cfg(feature = "prisena-enctype20-kdc")]
-        if enctypes.as_slice() != [20] {
+        if !net.is_stock_hdfs() && enctypes.as_slice() != [20] {
             return protocol("checked AS requested enctype policy");
         }
         let krbtgt = server.clone();
@@ -1823,17 +1846,17 @@ impl KdcClient {
                     .fast_armor
                     .as_ref()
                     .expect("armored only with an armor");
-                #[cfg(feature = "prisena-host-acquisition")]
+                #[cfg(feature = "prisena-kdc-hooks")]
                 let (now, usec) = net.client_time()?;
-                #[cfg(not(feature = "prisena-host-acquisition"))]
+                #[cfg(not(feature = "prisena-kdc-hooks"))]
                 let (now, usec) = now();
                 armor = Some(fast::Armor::from_tgt(tgt, now, usec)?);
             }
-            #[cfg(feature = "prisena-host-acquisition")]
+            #[cfg(feature = "prisena-kdc-hooks")]
             let (now, usec) = net.client_time()?;
-            #[cfg(not(feature = "prisena-host-acquisition"))]
+            #[cfg(not(feature = "prisena-kdc-hooks"))]
             let (now, usec) = now();
-            #[cfg(feature = "prisena-host-acquisition")]
+            #[cfg(feature = "prisena-kdc-hooks")]
             net.checked_as_dimensions(client, &krbtgt, &preauth, info_pa)?;
             let nonce = random_nonce()?;
             let times = self.as_times(now);
@@ -1948,7 +1971,7 @@ impl KdcClient {
                     {
                         // The controlled Host path reports fixed diagnostics only; an
                         // arbitrary tracing subscriber has no bounded owner payment.
-                        #[cfg(not(feature = "prisena-host-acquisition"))]
+                        #[cfg(not(feature = "prisena-kdc-hooks"))]
                         debug!("KDC refused PA-REQ-ENC-PA-REP; retrying without it");
                         info_pa = false;
                         restarted = true;
@@ -2079,7 +2102,7 @@ impl KdcClient {
                         None => {
                             // Keep this selected path free of unbounded subscriber
                             // callbacks. Protocol behavior and fixed diagnostics remain.
-                            #[cfg(not(feature = "prisena-host-acquisition"))]
+                            #[cfg(not(feature = "prisena-kdc-hooks"))]
                             debug!(
                                 etype = info.etype,
                                 "pre-authenticating with PA-ENC-TIMESTAMP"
@@ -2120,7 +2143,7 @@ impl KdcClient {
             };
 
             #[cfg(feature = "prisena-enctype20-kdc")]
-            if rep.enc_etype != 20 || rep.ticket_enctype != 20 {
+            if !net.is_stock_hdfs() && (rep.enc_etype != 20 || rep.ticket_enctype != 20) {
                 return protocol("checked AS reply encryption policy");
             }
             let fast_rep = match &armor {
@@ -2210,8 +2233,12 @@ impl KdcClient {
                 }
             }
             #[cfg(feature = "prisena-enctype20-kdc")]
-            if key.enctype() != 20 || key.bytes().len() != 32 {
+            if !net.is_stock_hdfs() && (key.enctype() != 20 || key.bytes().len() != 32) {
                 return protocol("checked AS reply key policy");
+            }
+            #[cfg(feature = "prisena-stock-hdfs")]
+            if net.is_stock_hdfs() && rep.enc_etype != key.enctype() {
+                return Err(stock::Failure::Protocol.into());
             }
             let plain = key
                 .decrypt(KU_AS_REP_ENC_PART, &rep.cipher)
@@ -2222,9 +2249,9 @@ impl KdcClient {
                     ))),
                     _ => ClientError::Crypto(e),
                 })?;
-            #[cfg(feature = "prisena-host-acquisition")]
+            #[cfg(feature = "prisena-kdc-hooks")]
             let plain = zeroize::Zeroizing::new(plain);
-            #[cfg(feature = "prisena-host-acquisition")]
+            #[cfg(feature = "prisena-kdc-hooks")]
             net.checked_plain_reply(&plain)?;
             let fast_avail = verify_enc_pa_rep(&plain, &key, &req)?;
             let mut rep = rep;
@@ -2234,7 +2261,9 @@ impl KdcClient {
             }
             let creds = rep.into_credentials(&plain, nonce)?;
             #[cfg(feature = "prisena-enctype20-kdc")]
-            if creds.session_key.enctype() != 20 || creds.session_key.bytes().len() != 32 {
+            if !net.is_stock_hdfs()
+                && (creds.session_key.enctype() != 20 || creds.session_key.bytes().len() != 32)
+            {
                 return protocol("checked AS reply session key policy");
             }
             times.check_as_reply(&creds, kdc_options)?;
@@ -2340,7 +2369,7 @@ impl KdcClient {
     /// octets (1465), TCP first for a larger one, and over TCP only if a
     /// UDP reply is `KRB_ERR_RESPONSE_TOO_BIG`.
     async fn exchange<N: Net>(&self, net: &N, req: &[u8]) -> Result<Vec<u8>> {
-        #[cfg(feature = "prisena-host-acquisition")]
+        #[cfg(feature = "prisena-kdc-hooks")]
         if let Some(reply) = net.checked_direct(req).await? {
             return Ok(reply);
         }
