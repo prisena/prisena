@@ -81,7 +81,7 @@ next branch from updated `main`.
 | O2 | [#1063](https://github.com/prisena/prisena/issues/1063) Move Query Failure Origin to the engine mapping site | P0 | — | [Verified on macOS arm64](#o2-query-failure-origin-verification) |
 | O3 | [#1064](https://github.com/prisena/prisena/issues/1064) Add panic messages, Development Notes and CLI stderr inheritance | P1 | S0, O1 | [CLI stderr inheritance](#o3-cli-worker-stderr) and [confined and native Workbench diagnostics](#o3-development-notes-and-panic-messages) verified |
 | O4 | [#1065](https://github.com/prisena/prisena/issues/1065) Report CLI operation times and stages | P1 | — | [CLI step timing verified](#o4-cli-step-timing) |
-| O5 | [#1066](https://github.com/prisena/prisena/issues/1066) Retire `legacy` discard sites in batches | P2 | O1 | Pending |
+| O5 | [#1066](https://github.com/prisena/prisena/issues/1066) Retire `legacy` discard sites in batches | P2 | O1 | [Regional ceilings and CSV](#o5-regional-ceilings-and-csv) verified. Other regions pending |
 | O6 | [#1067](https://github.com/prisena/prisena/issues/1067) Generate a failure-code inventory and check product copy | P1 | — | Pending |
 | M0 | [#1068](https://github.com/prisena/prisena/issues/1068) Measure process memory and write ADR-0296 | P2 | — | Pending |
 | M1 | [#1069](https://github.com/prisena/prisena/issues/1069) Add the hard limit, Host watchdog and `workerMemoryLimit` failure | P2 | M0 | Pending ADR acceptance |
@@ -1188,6 +1188,33 @@ A format selection refusal also carried wall time. The paired Build Identity
 was `42fbf5e6a9375ecf`. Eight CLI unit tests, five paired native tests,
 including the existing v1 assertions, and strict CLI Clippy passed. The CLI
 retains the report's 1 MiB JSON limit and observes the existing Job channel.
+
+## O5 regional ceilings and CSV
+
+`failure-causes:check` requires each region's ceiling to match its current
+legacy count and rejects increases against the reviewed ledger at local
+`origin/main`. New regions start at zero. On the `fc4cbd7c9` base, ORC's
+legacy count was already zero. In the real gate, temporarily changing a
+shared Worker exception to `legacy` failed at 29 against its ceiling of 28.
+Raising the ceiling to 29 still failed against `origin/main`. Restoring the
+reviewed files passed with 1,124 exceptions, including 1,061 legacy sites.
+
+CSV Preview uses the SDK's local cause mapper for reader construction.
+It retains `previewFailed (csv)` and the existing decode and Revision
+paths. The pinned Arrow CSV builder returns `Ok` after constructing its
+decoder, so the confined smoke could not directly reach the constructor's
+error mapper. The actual CSV Open, Schema and Preview succeeded, and the
+duplicate-header fixture retained `csvContractViolation (header)`.
+
+| Region | Legacy | Classification | Cancellation | Funded static |
+| --- | --- | --- | --- | --- |
+| CSV | 1 → 0 | 0 → 0 | 0 → 0 | 0 → 0 |
+| Repository | 1,062 → 1,061 | 45 → 45 | 3 → 3 | 15 → 15 |
+
+The CSV-only Worker gate ran the four scoped selections at `c358d0149`.
+All 519 tests across eight executions and strict Clippy passed. The paired
+CSV native CLI smoke, 11 failure-cause tests, checker Clippy and Rust
+format passed.
 
 ## Verification and risks
 
