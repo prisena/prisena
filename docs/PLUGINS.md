@@ -3242,6 +3242,15 @@ without a Worker observation. A diagnostic has a closed `stage` (`planning`, `ex
 truncation ends at a character boundary. Controls other than tab, CR and LF
 refuse detail. Omitted detail and present detail cannot coexist.
 
+The failure-code inventory records codes, statically readable subjects,
+producer crates and constructor categories. Its separate unresolved list
+identifies expressions that need source review. The default product subset
+follows the selected plugins and known Cargo conditions for macOS. It includes
+possible labels from value expressions whose branches cannot be distinguished
+in the scan. Regenerate with `bun run failure-codes:write` after changing a producer. The check
+reports a code appearing once when another code is one edit away.
+[Generated failure-code inventory](../schemas/failure-codes.json)
+
 Query detail can come from typed DataFusion SQL-parser or SchemaError leaves.
 The producer unwraps at most 16 Context/Diagnostic/Shared wrappers or
 singleton collections, excluding wrapper prose and backtraces. The shared

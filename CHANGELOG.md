@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Generate a checked failure-code inventory from Rust producers and derive
+  the default product subset from its build selection.
+
 - Retain fixed Paimon reasons for funded Query and Preview setup, source
   retirement, bounded field projection and held footer failures. Finish
   removing legacy cause-discard exceptions.

@@ -382,6 +382,7 @@ Run commands from the repository root unless the command changes directory.
 | `bun run worker:build` | Build the Worker binary alone |
 | `bun run format-plugins:write` / `:check` | Regenerate / verify generated plugin registration from `plugin.json` |
 | `bun run wire:write` / `wire:check` | Regenerate / verify `schemas/` and `src/generated/wire/` from the Rust wire types |
+| `bun run failure-codes:write` / `:check` | Regenerate / verify the failure-code inventory and default product list |
 | `bun run plugin-imports:check` | Plugin import-boundary gate |
 | `bun run frontend-selection:check` | Selected-bundle inclusion/exclusion gate |
 | `bun run format-host:check` | Engine-free Host and schema-export dependency gate (`cargo tree`) |
@@ -453,6 +454,10 @@ does not create a new native acceptance.
   `src/generated/wire/validators.ts` from `scripts/generate-types.ts` reading
   them; run `bun run wire:write` after changing a Rust wire type and commit all
   three with it (`wire:check` and the `prisena-schemas` tests fail on drift).
+- Failure codes and subjects generate `schemas/failure-codes.json` and
+  `src/generated/failureCodes.ts`. After changing a failure producer, run
+  `bun run failure-codes:write` and commit both outputs with it. See
+  [Operation failures](docs/PLUGINS.md#operation-failures) for scan coverage.
 - `test-data/mock/documents/` holds real Worker replies recorded by the
   ignored `record_browser_mock_payloads` test; re-record rather than edit them.
   They never ship: `scripts/check-dist-assets.ts` fails a build output that

@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use syn::{Expr, Item, Lit, Meta};
+use syn::{Attribute, Expr, Item, Lit, Meta};
 
 mod legacy_limits;
 mod scan;
@@ -14,20 +14,31 @@ const BASELINE: &str = "tools/failure-causes/baseline.tsv";
 const CLASSES: &[&str] = &["legacy", "classification", "cancellation", "funded-static"];
 
 fn main() -> ExitCode {
-    match run() {
+    let command = std::env::args().nth(1);
+    let command = command.as_deref();
+    let tool = if matches!(command, Some("codes-check" | "codes-write")) {
+        "failure-codes"
+    } else {
+        "failure-causes"
+    };
+    match run(command) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("failure-causes: {error}");
+            eprintln!("{tool}: {error}");
             ExitCode::FAILURE
         }
     }
 }
 
-fn run() -> Result<(), String> {
+fn run(command: Option<&str>) -> Result<(), String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let sources = sources(&root)?;
+    if let Some(command @ ("codes-check" | "codes-write")) = command {
+        let sources = sources(&root, true)?;
+        return scan::failure_codes::generate(&root, &sources, command == "codes-write");
+    }
+    let sources = sources(&root, false)?;
     let findings = scan::findings(&sources);
-    match std::env::args().nth(1).as_deref() {
+    match command {
         Some("inspect") => {
             for finding in findings.discarded_causes {
                 println!(
@@ -58,7 +69,7 @@ fn run() -> Result<(), String> {
                 ))
             }
         }
-        _ => Err("expected check or inspect".into()),
+        _ => Err("expected check, inspect, codes-check or codes-write".into()),
     }
 }
 
@@ -137,7 +148,7 @@ fn check<'a>(findings: &[Finding], baseline: &'a str) -> Result<LegacyCounts<'a>
     Ok(legacy_counts)
 }
 
-fn sources(root: &Path) -> Result<Vec<Source>, String> {
+fn sources(root: &Path, include_application: bool) -> Result<Vec<Source>, String> {
     let mut roots: Vec<_> = [
         "crates/prisena-format-plugin-host",
         "crates/prisena-format-worker-runtime",
@@ -147,6 +158,17 @@ fn sources(root: &Path) -> Result<Vec<Source>, String> {
     .into_iter()
     .map(PathBuf::from)
     .collect();
+    if include_application {
+        roots.extend(
+            [
+                "crates/prisena-core",
+                "crates/prisena-format-plugin-contract",
+                "crates/prisena-generator",
+                "src-tauri",
+            ]
+            .map(PathBuf::from),
+        );
+    }
     let plugins = fs::read_dir(root.join("plugins/formats")).map_err(|error| error.to_string())?;
     for entry in plugins {
         let entry = entry.map_err(|error| error.to_string())?;
@@ -166,9 +188,12 @@ fn sources(root: &Path) -> Result<Vec<Source>, String> {
             if root.join(&relative).is_file() {
                 walk(
                     root,
-                    &relative,
-                    &src,
-                    vec![package_key.clone()],
+                    ModuleFile {
+                        path: relative,
+                        directory: src,
+                        module: vec![package_key.clone()],
+                        attributes: Vec::new(),
+                    },
                     &mut visited,
                     &mut sources,
                 )?;
@@ -183,36 +208,50 @@ fn read(root: &Path, relative: &Path) -> Result<String, String> {
         .map_err(|error| format!("{}: {error}", relative.display()))
 }
 
+struct ModuleFile {
+    path: PathBuf,
+    directory: PathBuf,
+    module: Vec<String>,
+    attributes: Vec<Attribute>,
+}
+
 fn walk(
     root: &Path,
-    path: &Path,
-    module_dir: &Path,
-    module: Vec<String>,
+    file: ModuleFile,
     visited: &mut BTreeSet<PathBuf>,
     output: &mut Vec<Source>,
 ) -> Result<(), String> {
-    if path.to_string_lossy().ends_with(".generated.rs") || !visited.insert(path.to_owned()) {
+    let ModuleFile {
+        path,
+        directory,
+        module,
+        mut attributes,
+    } = file;
+    if path.to_string_lossy().ends_with(".generated.rs") || !visited.insert(path.clone()) {
         return Ok(());
     }
-    let source = syn::parse_file(&read(root, path)?)
+    let source = syn::parse_file(&read(root, &path)?)
         .map_err(|error| format!("{}:{}: {error}", path.display(), error.span().start().line))?;
     if production(&source.attrs) {
+        attributes.extend(source.attrs);
         let mut children = Vec::new();
         external_modules(
             root,
             path.parent().unwrap(),
-            module_dir,
+            &directory,
             &module,
+            &attributes,
             &source.items,
             &mut children,
         );
         output.push(Source {
             path: path.display().to_string(),
             module,
+            attributes,
             items: source.items,
         });
-        for (child, directory, module) in children {
-            walk(root, &child, &directory, module, visited, output)?;
+        for child in children {
+            walk(root, child, visited, output)?;
         }
     }
     Ok(())
@@ -225,8 +264,9 @@ fn external_modules(
     path_attr_dir: &Path,
     module_dir: &Path,
     module: &[String],
+    attributes: &[Attribute],
     items: &[Item],
-    output: &mut Vec<(PathBuf, PathBuf, Vec<String>)>,
+    output: &mut Vec<ModuleFile>,
 ) {
     for item in items {
         let Item::Mod(child) = item else { continue };
@@ -237,12 +277,15 @@ fn external_modules(
         let subdirectory = module_dir.join(&name);
         let mut child_module = module.to_vec();
         child_module.push(name.clone());
+        let mut child_attributes = attributes.to_vec();
+        child_attributes.extend(child.attrs.iter().cloned());
         if let Some((_, items)) = &child.content {
             external_modules(
                 root,
                 &subdirectory,
                 &subdirectory,
                 &child_module,
+                &child_attributes,
                 items,
                 output,
             );
@@ -260,18 +303,24 @@ fn external_modules(
                 _ => None,
             })
         {
-            output.push((
-                file.clone(),
-                file.parent().unwrap().to_owned(),
-                child_module,
-            ));
+            output.push(ModuleFile {
+                directory: file.parent().unwrap().to_owned(),
+                path: file,
+                module: child_module,
+                attributes: child_attributes,
+            });
         } else {
             for file in [
                 module_dir.join(format!("{name}.rs")),
                 subdirectory.join("mod.rs"),
             ] {
                 if root.join(&file).is_file() {
-                    output.push((file, subdirectory, child_module));
+                    output.push(ModuleFile {
+                        path: file,
+                        directory: subdirectory,
+                        module: child_module,
+                        attributes: child_attributes,
+                    });
                     break;
                 }
             }

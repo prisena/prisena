@@ -28,6 +28,8 @@
     "plugin-imports:check": "node scripts/ci/check-plugin-import-boundaries.mjs",
     "plugin-imports:test": "node --test scripts/ci/check-plugin-import-boundaries.test.mjs",
     "failure-causes:check": "cargo run --quiet --locked -p prisena-failure-causes -- check",
+    "failure-codes:write": "cargo run --quiet --locked -p prisena-failure-causes -- codes-write",
+    "failure-codes:check": "cargo run --quiet --locked -p prisena-failure-causes -- codes-check",
     "format-host:check": "scripts/check-host-graph.sh",
     "orc-source:check": "python3 third_party/orc-rust/verify-source.py",
     "avro-source:check": "python3 third_party/arrow-avro/verify-source.py",

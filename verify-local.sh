@@ -29,6 +29,9 @@ fi
 echo "== Discarded failure causes =="
 (cd "$repository_dir" && bun run failure-causes:check)
 
+echo "== Generated failure codes =="
+(cd "$repository_dir" && bun run failure-codes:check)
+
 echo "== Frontend build =="
 (cd "$repository_dir" && bun run build)
 
