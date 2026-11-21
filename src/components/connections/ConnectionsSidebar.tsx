@@ -122,6 +122,7 @@ export function ConnectionsSidebar({ visible, openingRoot, openMountedRoot }: {
       {visible && (runtime?.kind === "ready" || runtime?.kind === "recoveryRequired") &&
         <VaultSection native={!browser} busy={busy} />}
       {state.failure && <p className="connections-sidebar__notice is-error" role="alert">{t(state.failure)}</p>}
+      {state.notice && <p className="connections-sidebar__notice" role="status">{t(state.notice)}</p>}
       {content}
     </div>
     {browser && <footer className="connections-sidebar__footer">{t("connections.browserPreview")}</footer>}
@@ -248,6 +249,9 @@ function ConnectionDetail({ connection, mounts, documentRevision, latestDocument
   const config = access.protocol === "hdfs" ? access.config : undefined;
   const node = config && ("nameNodes" in config ? config.nameNodes[0]?.endpoint : config.nameNode.endpoint);
   const user = config && "authentication" in config && config.authentication.kind === "simple" ? config.authentication.userName : undefined;
+  const kerberos = config && "nameNodes" in config && config.nameNodes.length === 1 && config.authentication.kind === "kerberos"
+    ? { client: config.authentication.clientPrincipal, service: config.nameNodes[0].servicePrincipal }
+    : undefined;
   const checked = checks.connection?.connectionId === connectionId && checks.connection.connectionRevision === connectionRevision
     ? checks.connection : undefined;
   const pending = checks.pending?.connectionId === connectionId ? checks.pending : undefined;
@@ -258,14 +262,16 @@ function ConnectionDetail({ connection, mounts, documentRevision, latestDocument
         <div><dt>{t("connections.protocol")}</dt><dd>{t(PROTOCOL_LABELS[access.protocol])}</dd></div>
         {node && <div><dt>{t("connections.hdfsNameNode")}</dt><dd className="connections-sidebar__long-value">{t("connections.hdfsEndpointValue", { host: node.host.includes(":") ? "[" + node.host + "]" : node.host, port: node.port })}</dd></div>}
         {user && <div><dt>{t("connections.hdfsUserName")}</dt><dd className="connections-sidebar__long-value">{user}</dd></div>}
+        {kerberos && <div><dt>{t("connections.hdfsClientPrincipal")}</dt><dd className="connections-sidebar__long-value">{kerberos.client}</dd></div>}
+        {kerberos?.service && <div><dt>{t("connections.hdfsServicePrincipal")}</dt><dd className="connections-sidebar__long-value">{kerberos.service}</dd></div>}
       </dl>
       {!supported && <div className={upgrade ? "connections-sidebar__notice is-warning" : "connections-sidebar__notice"}>
-        <span>{t(upgrade ? "connections.hdfsUpdateRequired" : "connections.unsupportedProtocol")}</span>
+        <span>{t(upgrade ? "connections.hdfsUpdateRequired" : kerberos ? "connections.hdfsKerberosSaved" : "connections.unsupportedProtocol")}</span>
       </div>}
       <div className="connections-sidebar__actions">
         {supported && <button type="button" className="is-primary" disabled={busy}
           onClick={() => void checks.run({ kind: "connection", connectionId, connectionRevision })}>{t("connections.check")}</button>}
-        {(supported || upgrade) && <button type="button" className={upgrade ? "is-primary" : undefined} disabled={busy}
+        {(supported || upgrade || kerberos) && <button type="button" className={upgrade ? "is-primary" : undefined} disabled={busy}
           onClick={() => go({ kind: "access", connectionId })}>{t(upgrade ? "connections.hdfsUpgrade" : "connections.editHdfs")}</button>}
         <button type="button" disabled={busy} onClick={() => go({ kind: "delete", connectionId })}>{t("connections.delete")}</button>
       </div>

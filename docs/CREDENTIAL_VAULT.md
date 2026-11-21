@@ -33,6 +33,18 @@ and local storage for the later credential entry and access stages.
 [Source approval](https://github.com/prisena/prisena/issues/1092#issuecomment-7061787575) ·
 [Local acceptance](LOCAL_ACCEPTANCE.md#credential-vault-development-smoke)
 
+## HDFS keytabs
+
+The first Kerberos save asks for Vault setup or unlock if needed. The invoking
+Workbench Window confirms the exact client and chooses the keytab in a macOS
+file picker. The Host checks the complete file for the configured principal
+and admits supported AES keys at its highest key version. It stores an encrypted
+copy under a fresh Binding. The WebView receives configuration and status.
+Replacement and deletion revoke the previous Binding through committed Settings.
+If cleanup is pending, the unlocked Vault retries it and publishes the final
+status to other Windows. [HDFS Connections](HDFS_CONNECTIONS.md) ·
+[Native acceptance](LOCAL_ACCEPTANCE.md#native-hdfs-keytab-import)
+
 > The protocol workflows and earlier acceptance sections below are historical
 > records from `remote-storage-development`.
 

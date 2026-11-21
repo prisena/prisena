@@ -1586,9 +1586,7 @@ retires the connection on failed authentication, invalid records or expiry.
 Protected metadata and file errors require an authenticated inner reply.
 The plaintext DataNode driver admits observations from the SIMPLE profile.
 [Stock NameNode RPC verification](https://github.com/prisena/prisena/issues/1149)
-Native keytab input and Storage Session
-activation follow in [#1150](https://github.com/prisena/prisena/issues/1150) and
-[#1151](https://github.com/prisena/prisena/issues/1151).
+Storage Session activation follows in [#1151](https://github.com/prisena/prisena/issues/1151).
 
 The native keytab payload uses the archived `PSHK` version 1 layout and owns
 its bytes in zeroizing storage. The Settings planner prepares a fresh Vault
@@ -1607,8 +1605,9 @@ Revision and Binding after commit. Cleanup follows the exact durable
 tombstones and checks both mirrors before deleting a Vault row. A later
 unlocked owner can reclaim unreferenced native HDFS staging rows and retry
 cleanup. The Vault status includes pending keytab cleanup, including a retired
-row awaiting acknowledgement. The Connections form for this command is tracked in
-[#1150](https://github.com/prisena/prisena/issues/1150).
+row awaiting acknowledgement. The Connections form retains the original
+Settings revision while it asks for Vault setup or unlock and sends only the
+non-secret HDFS V2 request to the native picker. [HDFS Connections](HDFS_CONNECTIONS.md)
 
 ## Storage Browser
 

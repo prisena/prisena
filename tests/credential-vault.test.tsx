@@ -1,12 +1,47 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { saveHdfsKeytab } from "../src/api/connections";
 import { decodeCredentialVault, manageCredentialVault, readCredentialVault } from "../src/api/credentialVault";
 import { CredentialVaultControls } from "../src/components/connections/CredentialVaultControls";
-import type { CredentialVaultProjection } from "../src/generated/wire/types";
+import { HdfsConnectionForm } from "../src/components/connections/HdfsConnectionForm";
+import type { ConnectionMutationRequest, ConnectionProjection, CredentialVaultProjection, HdfsConnectionSettingsV2, HdfsKeytabSaveResponse } from "../src/generated/wire/types";
 import { I18nProvider } from "../src/i18n";
 
 const master: CredentialVaultProjection = { state: "unlocked", mode: "masterPassword", cleanupRequired: false, keytabCleanupPending: false };
 const uninitialized: CredentialVaultProjection = { state: "uninitialized", mode: null, cleanupRequired: false, keytabCleanupPending: false };
+
+const kerberos: HdfsConnectionSettingsV2 = {
+  schemaVersion: 2,
+  authentication: {
+    kind: "kerberos", realm: "EXAMPLE.TEST", clientPrincipal: "reader@EXAMPLE.TEST",
+    kdcEndpoints: [{ host: "first.example.test", port: 88 }, { host: "second.example.test", port: 1088 }],
+  },
+  nameNodes: [{ endpoint: { host: "nn.example.test", port: 8020 }, servicePrincipal: "hdfs/nn.example.test@EXAMPLE.TEST" }],
+  minimumProtection: "integrityRequired",
+  dataNodeAddressMode: "ip",
+};
+const keyedConnection: ConnectionProjection = {
+  connectionId: "connection.fixture", connectionRevision: "revision.new", displayName: "Kerberos fixture", presentationOrder: 0,
+  credentialBindingId: "hdfs-keytab.fixture", credentialSource: { kind: "vaultStatic" }, availability: "unsupported",
+  access: { protocol: "hdfs", config: kerberos },
+};
+const keytabRequest: ConnectionMutationRequest = {
+  expectedDocumentRevision: 7,
+  mutation: { kind: "updateHdfsConnection", connectionId: keyedConnection.connectionId,
+    expectedConnectionRevision: "revision.old", displayName: keyedConnection.displayName, config: kerberos },
+};
+
+async function withNativeInvoke(invoke: (command: string, args: unknown) => unknown, run: () => Promise<void>) {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: { __TAURI_INTERNALS__: { invoke: async (command: string, args: unknown) => invoke(command, args) } },
+  });
+  try { await run(); } finally {
+    if (previous) Object.defineProperty(globalThis, "window", previous);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+}
 
 describe("Vault commands and projection", () => {
   test("only accepts coherent non-secret protection status", () => {
@@ -23,26 +58,83 @@ describe("Vault commands and projection", () => {
   });
 
   test("the native management call sends only the selected action", async () => {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
     const calls: Array<{ command: string; args: unknown }> = [];
-    Object.defineProperty(globalThis, "window", {
-      configurable: true,
-      value: { __TAURI_INTERNALS__: { invoke: async (command: string, args: unknown) => {
-        calls.push({ command, args });
-        return command === "get_credential_vault" ? master : { canceled: true, vault: master };
-      } } },
-    });
-    try {
+    await withNativeInvoke((command, args) => {
+      calls.push({ command, args });
+      return command === "get_credential_vault" ? master : { canceled: true, vault: master };
+    }, async () => {
       expect(await readCredentialVault()).toEqual(master);
       expect(await manageCredentialVault("changePassword")).toEqual({ canceled: true, vault: master });
       expect(calls).toEqual([
         { command: "get_credential_vault", args: {} },
         { command: "manage_credential_vault", args: { action: "changePassword" } },
       ]);
-    } finally {
-      if (previous) Object.defineProperty(globalThis, "window", previous);
-      else Reflect.deleteProperty(globalThis, "window");
-    }
+    });
+  });
+});
+
+describe("HDFS keytab handoff", () => {
+  test("cancellation of Vault setup ends the native request before the picker", async () => {
+    const calls: string[] = [];
+    await withNativeInvoke((command, args) => {
+      calls.push(command);
+      if (command === "get_credential_vault") return uninitialized;
+      expect(command).toBe("manage_credential_vault");
+      expect(args).toEqual({ action: "initialize" });
+      return { canceled: true, vault: uninitialized };
+    }, async () => {
+      expect(await saveHdfsKeytab(keytabRequest)).toEqual({ kind: "canceled" });
+      expect(calls).toEqual(["get_credential_vault", "manage_credential_vault"]);
+    });
+  });
+
+  test("unlock passes the original settings request to the native picker", async () => {
+    const calls: string[] = [];
+    await withNativeInvoke((command, args) => {
+      calls.push(command);
+      if (command === "get_credential_vault") return { ...master, state: "locked" };
+      if (command === "manage_credential_vault") {
+        expect(args).toEqual({ action: "unlock" });
+        return { canceled: false, vault: master };
+      }
+      expect(command).toBe("save_hdfs_keytab");
+      expect(args).toEqual({ request: keytabRequest });
+      return { kind: "canceled" };
+    }, async () => {
+      expect(await saveHdfsKeytab(keytabRequest)).toEqual({ kind: "canceled" });
+      expect(calls).toEqual(["get_credential_vault", "manage_credential_vault", "save_hdfs_keytab"]);
+    });
+  });
+
+  test("decodes the original commit receipt and refuses another revision or principal", async () => {
+    const saved = {
+      kind: "saved", response: { changed: true, connectionId: keyedConnection.connectionId,
+        registry: { documentRevision: 8, connections: [keyedConnection], mountedRoots: [] } },
+    } satisfies HdfsKeytabSaveResponse;
+    let receipt: unknown = saved;
+    await withNativeInvoke((command) => command === "get_credential_vault" ? master : receipt, async () => {
+      expect(await saveHdfsKeytab(keytabRequest)).toEqual(saved);
+      receipt = { ...saved, response: { ...saved.response, registry: { ...saved.response.registry, documentRevision: 9 } } };
+      await expect(saveHdfsKeytab(keytabRequest)).rejects.toThrow();
+      receipt = { ...saved, response: { ...saved.response, registry: { ...saved.response.registry, connections: [{
+        ...keyedConnection,
+        access: { protocol: "hdfs", config: { ...kerberos, authentication: { ...kerberos.authentication, clientPrincipal: "other@EXAMPLE.TEST" } } },
+      }] } } };
+      await expect(saveHdfsKeytab(keytabRequest)).rejects.toThrow();
+      receipt = { kind: "canceled", path: "/local/file" };
+      await expect(saveHdfsKeytab(keytabRequest)).rejects.toThrow();
+    });
+  });
+
+  test("reopens the explicit Kerberos identity with both KDCs in stored order", () => {
+    const form = renderToStaticMarkup(<I18nProvider><HdfsConnectionForm connection={keyedConnection}
+      documentRevision={8} disabled={false} busy={false} submit={() => {}} /></I18nProvider>);
+    expect(form).toContain('value="reader@EXAMPLE.TEST"');
+    expect(form).toContain('value="hdfs/nn.example.test@EXAMPLE.TEST"');
+    expect(form.indexOf('value="first.example.test"')).toBeLessThan(form.indexOf('value="second.example.test"'));
+    expect(form).toContain("Import keytab and save");
+    expect(form).not.toContain('type="file"');
+    expect(form).not.toContain("SIMPLE user name");
   });
 });
 

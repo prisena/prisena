@@ -211,6 +211,24 @@ deletion. The Browser Mock exercised the sidebar in Light and Dark at
 400×270, including the V1 upgrade and mounted-path editor.
 [HDFS Connections](HDFS_CONNECTIONS.md)
 
+## Native HDFS keytab import
+
+Use the remote development selection with a dedicated app identifier and two
+disposable keytabs for the same explicit principal. Keep a keytab for a different
+principal to check rejection. In **Connections**, create a single-NameNode HDFS
+V2 Connection with **Kerberos**, a realm, both principals and ordered KDC
+endpoints. Cancel Vault setup, native principal confirmation and the file
+picker in separate attempts. Each cancel leaves the Connection unchanged.
+Choose the wrong-principal file and verify refusal. Save with the matching
+file and reopen the edit form to inspect the settings.
+
+Replace the keytab and verify both Settings mirrors store a new Revision and
+Binding. Lock the master-password Vault, delete the Connection and verify
+another Window shows pending cleanup. Unlock to complete cleanup and verify
+that the warning clears in both Windows. Quit the isolated app and remove the
+disposable profile. This run covers local credential input and revocation.
+[HDFS Connections](HDFS_CONNECTIONS.md) · [Credential Vault](CREDENTIAL_VAULT.md#hdfs-keytabs)
+
 ## SIMPLE HDFS directory browsing and Checks
 
 On macOS, run the remote development selection under a dedicated app

@@ -8,6 +8,7 @@ import type {
   HdfsCheckCancelRequest,
   HdfsConnectionCheckRequest,
   HdfsConnectionCheckResponse,
+  HdfsKeytabSaveResponse,
   HdfsRootCheckRequest,
   HdfsRootCheckResponse,
   OpenHdfsMountedRootRequest,
@@ -20,9 +21,11 @@ import {
   validateConnectionRegistryRuntime,
   validateHdfsCheckCancelResponse,
   validateHdfsConnectionCheckResponse,
+  validateHdfsKeytabSaveResponse,
   validateHdfsRootCheckResponse,
   validatePortableSettingsTransferResponse,
 } from "../generated/wire/validators";
+import { manageCredentialVault, readCredentialVault } from "./credentialVault";
 import { decodeWorkspaceRoot } from "./decode";
 import { isTauri } from "./realm";
 import { utf8ByteLength, validateWire, WireValidationError } from "./wire";
@@ -41,14 +44,41 @@ export async function readConnectionRegistry(): Promise<ConnectionRegistryRuntim
 export async function applyConnectionMutation(request: ConnectionMutationRequest): Promise<ConnectionMutationResponse> {
   const raw = await invoke<unknown>("apply_connection_mutation", { request });
   return validateWire(raw, validateConnectionMutationResponse, "Connection mutation result", {
+    check(value) { checkMutationResult(value, request, "Connection mutation result"); },
+  });
+}
+
+export async function saveHdfsKeytab(request: ConnectionMutationRequest): Promise<HdfsKeytabSaveResponse> {
+  const { mutation } = request;
+  if ((mutation.kind !== "createHdfsConnection" && mutation.kind !== "updateHdfsConnection")
+    || mutation.config.authentication.kind !== "kerberos") {
+    throw new Error("invalidConnectionSettings");
+  }
+  const expected = mutation.config.authentication;
+  const vault = await readCredentialVault();
+  if (vault.state === "unavailable") throw new Error("vaultUnavailable");
+  if (vault.state !== "unlocked") {
+    const outcome = await manageCredentialVault(vault.state === "locked" ? "unlock" : "initialize");
+    if (outcome.canceled) return { kind: "canceled" };
+    if (outcome.vault.state !== "unlocked") throw new Error("vaultUnavailable");
+  }
+
+  // Keep the original request through native Vault setup. If a concurrent
+  // write advanced Settings, the Host refuses it before opening the picker.
+  const raw = await invoke<unknown>("save_hdfs_keytab", { request });
+  return validateWire(raw, validateHdfsKeytabSaveResponse, "HDFS keytab save", {
     check(value) {
-      checkSnapshot(value.registry);
-      const { expectedDocumentRevision, mutation } = request;
-      const current = value.registry.connections.find((connection) => connection.connectionId === value.connectionId);
-      if (value.registry.documentRevision !== expectedDocumentRevision + Number(value.changed)
-        || ("connectionId" in mutation && value.connectionId !== mutation.connectionId)
-        || (mutation.kind === "deleteConnection" ? current !== undefined : current === undefined)) {
-        throw new WireValidationError("Connection mutation result", "does not echo the request");
+      if (value.kind === "canceled") return;
+      const current = checkMutationResult(value.response, request, "HDFS keytab save");
+      const config = current?.access.protocol === "hdfs" ? current.access.config : undefined;
+      const saved = config && "nameNodes" in config ? config : undefined;
+      const auth = saved?.authentication;
+      const node = mutation.config.nameNodes[0];
+      if (!value.response.changed || current?.credentialSource.kind !== "vaultStatic"
+        || auth?.kind !== "kerberos" || auth.realm !== expected.realm || auth.clientPrincipal !== expected.clientPrincipal
+        || saved?.nameNodes.length !== 1 || saved.nameNodes[0].servicePrincipal !== node.servicePrincipal
+        || (mutation.kind === "updateHdfsConnection" && current.connectionRevision === mutation.expectedConnectionRevision)) {
+        throw new WireValidationError("HDFS keytab save", "does not echo the committed keytab action");
       }
     },
   });
@@ -134,4 +164,16 @@ function checkSnapshot(registry: ConnectionRegistrySnapshot): void {
       || connections.get(mount.connectionId)?.access.protocol !== mount.root.protocol)) {
     throw new WireValidationError("Connection registry", "has inconsistent identities or out-of-bound values");
   }
+}
+
+function checkMutationResult(value: ConnectionMutationResponse, request: ConnectionMutationRequest, label: string) {
+  checkSnapshot(value.registry);
+  const { expectedDocumentRevision, mutation } = request;
+  const current = value.registry.connections.find((connection) => connection.connectionId === value.connectionId);
+  if (value.registry.documentRevision !== expectedDocumentRevision + Number(value.changed)
+    || ("connectionId" in mutation && value.connectionId !== mutation.connectionId)
+    || (mutation.kind === "deleteConnection" ? current !== undefined : current === undefined)) {
+    throw new WireValidationError(label, "does not echo the request");
+  }
+  return current;
 }
