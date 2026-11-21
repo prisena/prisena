@@ -416,20 +416,36 @@ pub(crate) fn text(bytes: &[u8]) -> Result<&str> {
     Ok(text)
 }
 fn encrypted_data(bytes: &[u8]) -> Result<()> {
+    encrypted_data_for(bytes, &[ENCTYPE]).map(|_| ())
+}
+
+pub(crate) fn encrypted_data_for(bytes: &[u8], allowed: &[i32]) -> Result<i32> {
     let fields = fields::<3>(unwrap(bytes, 0x30)?)?;
-    if integer(required(&fields, 0)?)? != 20 {
+    let enctype = i32::try_from(integer(required(&fields, 0)?)?)
+        .map_err(|_| CheckedError::Algorithm)?;
+    if !allowed.contains(&enctype) {
         return Err(CheckedError::Algorithm);
     }
+    let profile = crate::profile::Enctype::from_i32(enctype).map_err(|_| CheckedError::Algorithm)?;
     if let Some(version) = fields[1] {
         u32::try_from(integer(version)?).map_err(|_| CheckedError::Bounds)?;
     }
     let cipher = unwrap(required(&fields, 2)?, 4)?;
-    if cipher.len() < 40 || cipher.len() > MAX_CONTROL_BYTES {
+    if !(profile.overhead()..=MAX_CONTROL_BYTES).contains(&cipher.len()) {
         return Err(CheckedError::Bounds);
     }
-    Ok(())
+    Ok(enctype)
 }
+
 pub(crate) fn preflight_ticket(ticket: &[u8], service: &Principal) -> Result<()> {
+    preflight_ticket_for(ticket, service, &[ENCTYPE]).map(|_| ())
+}
+
+pub(crate) fn preflight_ticket_for(
+    ticket: &[u8],
+    service: &Principal,
+    allowed: &[i32],
+) -> Result<i32> {
     let fields = fields::<4>(unwrap(unwrap(ticket, 0x61)?, 0x30)?)?;
     if integer(required(&fields, 0)?)? != 5 {
         return Err(CheckedError::Encoding);
@@ -456,7 +472,7 @@ pub(crate) fn preflight_ticket(ticket: &[u8], service: &Principal) -> Result<()>
     if !cursor.bytes.is_empty() {
         return Err(CheckedError::Identity);
     }
-    encrypted_data(required(&fields, 3)?)
+    encrypted_data_for(required(&fields, 3)?, allowed)
 }
 
 pub(crate) fn preflight_ap_rep(token: &[u8]) -> crate::client::Result<()> {

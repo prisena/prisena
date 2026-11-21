@@ -126,6 +126,8 @@ pub mod dns; // KDC discovery: URI and SRV records, stub resolver
 pub mod initiator;
 #[cfg(feature = "prisena-host-acquisition")]
 pub use client::host;
+#[cfg(feature = "prisena-stock-hdfs")]
+pub use client::stock;
 pub mod kadmin; // kadmind's kadm5 RPC protocol: what kadmin does
 mod kdf; // RFC 3961 §5.1 DR/DK, RFC 3962 §4, RFC 8009 §3
 pub mod key;

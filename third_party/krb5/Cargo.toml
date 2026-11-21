@@ -52,7 +52,9 @@ rustdoc-args = [
 [features]
 prisena-checked = []
 prisena-enctype20-kdc = []
-prisena-host-acquisition = ["prisena-checked", "prisena-enctype20-kdc"]
+prisena-host-acquisition = ["prisena-checked", "prisena-enctype20-kdc", "prisena-kdc-hooks"]
+prisena-kdc-hooks = []
+prisena-stock-hdfs = ["prisena-checked", "prisena-kdc-hooks"]
 pkinit = [
     "spake-nist",
     "dep:crypto-bigint",

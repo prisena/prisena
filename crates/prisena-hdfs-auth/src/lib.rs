@@ -144,4 +144,6 @@ fn same_client(view: &keytab::KeytabPrincipalView<'_>, expected: &Principal) -> 
 }
 
 #[cfg(test)]
+mod stock_tests;
+#[cfg(test)]
 mod tests;

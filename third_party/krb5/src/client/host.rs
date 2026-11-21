@@ -6,9 +6,8 @@
 //! is supported: the Host must await `run`, never use the old blocking facade.
 //! Reservation callbacks are prepayment seams, not a complete allocator proof.
 
-mod wire;
-
-use super::{Credentials, KdcClient, Principal};
+use super::{Credentials, KdcClient, Principal, PrivateCredential};
+use super::kdc_wire as wire;
 use crate::acceptor::{EncType, Keytab, ServiceKey};
 use crate::checked::{CheckedError, CheckedServiceCredential, CheckedTime, ServiceCredentialParts};
 use crate::net::Net;
@@ -18,7 +17,6 @@ use std::io;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
-use zeroize::Zeroize;
 
 /// Maximum exact service members; no TGT is returned as a member.
 pub const MAX_SERVICES: usize = 65;
@@ -313,13 +311,6 @@ impl<P> ServiceSet<P> {
         self.progress
     }
 }
-struct PrivateCredential(Credentials);
-impl Drop for PrivateCredential {
-    fn drop(&mut self) {
-        self.0.ticket.zeroize();
-    }
-}
-
 struct HostNet<'a, I: HostIo> {
     io: &'a I,
     client: &'a Principal,
@@ -521,7 +512,7 @@ impl<I: HostIo> Net for HostNet<'_, I> {
             .expected_service()
             .map_err(|failure| self.public_error(failure))?;
         let is_as = self.stage.load(Ordering::Acquire) == 0;
-        wire::request(request, self.client, expected, &self.tgt, is_as).map_err(|error| {
+        wire::request(request, self.client, expected, &self.tgt, is_as, &[20], &[20]).map_err(|error| {
             self.public_error_at(
                 HostFailure::Protocol,
                 FailureCheckpoint::RequestPreflight,
@@ -597,7 +588,7 @@ impl<I: HostIo> Net for HostNet<'_, I> {
                 None,
             ));
         }
-        wire::reply(body, self.client, expected, is_as).map_err(|error| {
+        wire::reply(body, self.client, expected, is_as, &[20], &[20], false).map_err(|error| {
             self.public_error_at(
                 HostFailure::Protocol,
                 FailureCheckpoint::OuterReplyPreflight,
@@ -652,7 +643,7 @@ impl<I: HostIo> Net for HostNet<'_, I> {
         let expected = self
             .expected_service()
             .map_err(|failure| self.public_error(failure))?;
-        wire::plain(reply, expected, self.stage.load(Ordering::Acquire) == 0).map_err(|error| {
+        wire::plain(reply, expected, &[20]).map_err(|error| {
             self.public_error_at(
                 HostFailure::Protocol,
                 FailureCheckpoint::DecryptedReplyPreflight,

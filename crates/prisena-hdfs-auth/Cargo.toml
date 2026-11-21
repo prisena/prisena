@@ -11,4 +11,4 @@ authors = ["Prisena contributors"]
 prisena-hdfs-contract = { path = "../prisena-hdfs-contract" }
 
 [dev-dependencies]
-krb5.workspace = true
+krb5 = { workspace = true, features = ["prisena-stock-hdfs"] }

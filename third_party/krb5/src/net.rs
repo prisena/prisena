@@ -15,8 +15,18 @@ use std::time::Duration;
 
 /// Connected UDP sockets and TCP streams, with a timeout on each wait.
 pub(crate) trait Net: Sync {
+    #[cfg(any(feature = "prisena-stock-hdfs", feature = "prisena-enctype20-kdc"))]
+    fn is_stock_hdfs(&self) -> bool {
+        false
+    }
+
+    #[cfg(feature = "prisena-stock-hdfs")]
+    fn as_key_enctypes(&self) -> Option<&[i32]> {
+        None
+    }
+
     /// Optional externally owned checked KDC exchange; never a fallback socket.
-    #[cfg(feature = "prisena-host-acquisition")]
+    #[cfg(feature = "prisena-kdc-hooks")]
     fn checked_direct(
         &self,
         _request: &[u8],
@@ -24,18 +34,18 @@ pub(crate) trait Net: Sync {
         ready(Ok(None))
     }
     /// The selected Host route supplies its own checked clock.
-    #[cfg(feature = "prisena-host-acquisition")]
+    #[cfg(feature = "prisena-kdc-hooks")]
     fn client_time(&self) -> crate::client::Result<(i64, u32)> {
         Ok(crate::client::now())
     }
     /// Borrowed plaintext preflight before selected KDC materialization.
-    #[cfg(feature = "prisena-host-acquisition")]
+    #[cfg(feature = "prisena-kdc-hooks")]
     fn checked_plain_reply(&self, _reply: &[u8]) -> crate::client::Result<()> {
         Ok(())
     }
 
     /// Selected Host preflight before AS body/request encoding.
-    #[cfg(feature = "prisena-host-acquisition")]
+    #[cfg(feature = "prisena-kdc-hooks")]
     fn checked_as_dimensions(
         &self,
         _client: &crate::client::Principal,
@@ -46,7 +56,7 @@ pub(crate) trait Net: Sync {
         Ok(())
     }
     /// Selected Host preflight before TGS Authenticator/AP-REQ/request encoding.
-    #[cfg(feature = "prisena-host-acquisition")]
+    #[cfg(feature = "prisena-kdc-hooks")]
     fn checked_tgs_dimensions(
         &self,
         _tgt: &crate::client::Credentials,
