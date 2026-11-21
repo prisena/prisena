@@ -11,6 +11,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::OsString,
     fs::File,
+    io,
     os::unix::{
         ffi::OsStringExt,
         fs::{MetadataExt, PermissionsExt},
@@ -23,11 +24,11 @@ use std::{
 };
 
 use prisena_format_plugin_contract::{
-    GENERATION_RESULT_ENVELOPE_SCHEMA_V1, GeneratedOutputV1, GenerationOutputDispositionV1,
-    GenerationResultEnvelopeV1, GenerationWorkerBindingV1, InspectionTargetKindV1,
-    InspectionTargetShapeV1, MAX_GENERATED_OUTPUTS, MAX_GENERATION_RESULT_ENVELOPE_BYTES,
-    grpc::valid_wire_id, grpc_wire::DelegatedOutputAuthority, valid_format_identifier,
-    valid_generation_child_name_v1, valid_generation_relative_path_v1,
+    GENERATION_RESULT_ENVELOPE_SCHEMA_V1, GeneratedOutputV1, GenerationContractErrorCodeV1,
+    GenerationOutputDispositionV1, GenerationResultEnvelopeV1, GenerationWorkerBindingV1,
+    InspectionTargetKindV1, InspectionTargetShapeV1, MAX_GENERATED_OUTPUTS,
+    MAX_GENERATION_RESULT_ENVELOPE_BYTES, grpc::valid_wire_id, grpc_wire::DelegatedOutputAuthority,
+    valid_format_identifier, valid_generation_child_name_v1, valid_generation_relative_path_v1,
     validate_generation_result_envelope_v1,
 };
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, RenameFlags};
@@ -131,7 +132,9 @@ impl AdapterOutputAuthority {
     /// The delivered parent is the directory the Host authorized. Where its
     /// path now leads does not matter: the grant writes into this object.
     fn validate_parent(&self) -> Result<(), AdapterFailure> {
-        let metadata = self.parent.metadata().map_err(|_| changed_destination())?;
+        let metadata = self.parent.metadata().map_err(|error| {
+            changed_destination().with_static_developer_detail(output_io_detail(error))
+        })?;
         if !metadata.is_dir()
             || (metadata.dev(), metadata.ino()) != (self.parent_device, self.parent_inode)
         {
@@ -205,7 +208,10 @@ impl GenerationStaging<'_> {
                 OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
                 Mode::empty(),
             )
-            .map_err(|_| AdapterFailure::new("missingOutput", "generationOutput"))?,
+            .map_err(|error| {
+                AdapterFailure::new("missingOutput", "generationOutput")
+                    .with_static_developer_detail(output_io_detail(error))
+            })?,
         );
         if !file.metadata().is_ok_and(|metadata| metadata.is_file()) {
             return Err(AdapterFailure::new(
@@ -549,8 +555,16 @@ pub(crate) fn result_envelope(
 fn validated_result_envelope(
     envelope: GenerationResultEnvelopeV1,
 ) -> Result<GenerationResultEnvelopeV1, AdapterFailure> {
-    let encoded = serde_json::to_vec(&envelope)
-        .map_err(|_| AdapterFailure::new("invalidGenerationResultEnvelope", "serialization"))?;
+    let encoded = serde_json::to_vec(&envelope).map_err(|error| {
+        let explanation = match error.classify() {
+            serde_json::error::Category::Io => {
+                "The Generation result envelope could not be written"
+            }
+            _ => "The Generation result envelope could not be encoded as JSON",
+        };
+        AdapterFailure::new("invalidGenerationResultEnvelope", "serialization")
+            .with_static_developer_detail(explanation)
+    })?;
     if encoded.len() > MAX_GENERATION_RESULT_ENVELOPE_BYTES {
         return Err(AdapterFailure::new("resultTooLarge", "result-envelope"));
     }
@@ -564,7 +578,24 @@ fn validated_result_envelope(
         &envelope.output_authority_id,
         &envelope.directory_name,
     )
-    .map_err(|_| AdapterFailure::new("invalidGenerationResultEnvelope", "generation"))?;
+    .map_err(|error| {
+        let explanation = match error.code {
+            GenerationContractErrorCodeV1::BoundsExceeded => {
+                "The Generation result envelope exceeds its declared limits"
+            }
+            GenerationContractErrorCodeV1::InvalidIdentity => {
+                "The Generation result envelope contains an invalid identity"
+            }
+            GenerationContractErrorCodeV1::InvalidEnvelope => {
+                "The Generation result envelope violates its schema"
+            }
+            GenerationContractErrorCodeV1::RouteMismatch => {
+                "The Generation result envelope does not match its owning Job"
+            }
+        };
+        AdapterFailure::new("invalidGenerationResultEnvelope", "generation")
+            .with_static_developer_detail(explanation)
+    })?;
     Ok(envelope)
 }
 
@@ -595,7 +626,10 @@ impl GenerationOutputTransaction {
         )?;
         let staging_identity =
             rustix::fs::statat(&*parent, staging_name.as_str(), AtFlags::SYMLINK_NOFOLLOW)
-                .map_err(|_| AdapterFailure::new("cleanupFailed", "outputStaging"))?;
+                .map_err(|error| {
+                    AdapterFailure::new("cleanupFailed", "outputStaging")
+                        .with_static_developer_detail(output_io_detail(error))
+                })?;
         let staging_handle = match rustix::fs::openat(
             &*parent,
             staging_name.as_str(),
@@ -671,7 +705,9 @@ impl GenerationOutputTransaction {
             self.staging_name.as_str(),
             AtFlags::SYMLINK_NOFOLLOW,
         )
-        .map_err(|_| changed_destination())?;
+        .map_err(|error| {
+            changed_destination().with_static_developer_detail(output_io_detail(error))
+        })?;
         if !same_directory(&self.staging_identity, &actual) {
             return Err(changed_destination());
         }
@@ -732,7 +768,11 @@ fn cleanup_after_failure(
 ) -> AdapterFailure {
     match transaction.cleanup() {
         Ok(()) => failure,
-        Err(_) => AdapterFailure::new("cleanupFailed", "outputStaging"),
+        Err(mut cleanup) => {
+            "cleanupFailed".clone_into(&mut cleanup.code);
+            "outputStaging".clone_into(&mut cleanup.subject);
+            cleanup
+        }
     }
 }
 
@@ -990,7 +1030,10 @@ fn validate_contained_path(root: &File, relative: &str) -> Result<(), AdapterFai
         name,
         AtFlags::SYMLINK_NOFOLLOW,
     )
-    .map_err(|_| AdapterFailure::new("missingOutput", "generationOutput"))?;
+    .map_err(|error| {
+        AdapterFailure::new("missingOutput", "generationOutput")
+            .with_static_developer_detail(output_io_detail(error))
+    })?;
     if FileType::from_raw_mode(observed.st_mode) == FileType::Symlink {
         return Err(AdapterFailure::new("symlinkOutput", "generationOutput"));
     }
@@ -1028,8 +1071,12 @@ fn walk_to_parent<'a>(
     for component in parents {
         let next = {
             let base = current.as_ref().unwrap_or(root);
-            let observed = rustix::fs::statat(base, component, AtFlags::SYMLINK_NOFOLLOW)
-                .map_err(|_| AdapterFailure::new("missingOutput", "generationOutput"))?;
+            let observed = rustix::fs::statat(base, component, AtFlags::SYMLINK_NOFOLLOW).map_err(
+                |error| {
+                    AdapterFailure::new("missingOutput", "generationOutput")
+                        .with_static_developer_detail(output_io_detail(error))
+                },
+            )?;
             match FileType::from_raw_mode(observed.st_mode) {
                 FileType::Directory => {}
                 FileType::Symlink => {
@@ -1114,8 +1161,9 @@ fn remove_matching_empty_directory(
     name: impl rustix::path::Arg + Copy,
     expected: &rustix::fs::Stat,
 ) -> Result<(), AdapterFailure> {
-    let current = rustix::fs::statat(parent, name, AtFlags::SYMLINK_NOFOLLOW)
-        .map_err(|_| changed_destination())?;
+    let current = rustix::fs::statat(parent, name, AtFlags::SYMLINK_NOFOLLOW).map_err(|error| {
+        changed_destination().with_static_developer_detail(output_io_detail(error))
+    })?;
     if !same_directory(expected, &current) {
         return Err(changed_destination());
     }
@@ -1173,8 +1221,22 @@ fn invalid(subject: &str) -> AdapterFailure {
     AdapterFailure::new("invalidGenerationRequest", subject)
 }
 
-fn directory_failure(_error: impl std::fmt::Display) -> AdapterFailure {
+fn directory_failure(error: impl Into<io::Error>) -> AdapterFailure {
     AdapterFailure::new("directoryUnavailable", "outputDirectory")
+        .with_static_developer_detail(output_io_detail(error))
+}
+
+fn output_io_detail(error: impl Into<io::Error>) -> &'static str {
+    match error.into().kind() {
+        io::ErrorKind::NotFound => "A required output member or directory no longer exists",
+        io::ErrorKind::PermissionDenied => "The operating system denied the output operation",
+        io::ErrorKind::AlreadyExists => "An output member with that name already exists",
+        io::ErrorKind::NotADirectory => "An output parent component is not a directory",
+        io::ErrorKind::DirectoryNotEmpty => "The output directory still contains entries",
+        io::ErrorKind::ReadOnlyFilesystem => "The output filesystem is read-only",
+        io::ErrorKind::StorageFull => "The output filesystem has no space for the operation",
+        _ => "The operating system could not complete the output operation",
+    }
 }
 
 fn changed_destination() -> AdapterFailure {
@@ -1331,6 +1393,40 @@ mod tests {
             b"theirs"
         );
         assert!(!staging.exists());
+    }
+
+    #[test]
+    fn output_io_refusals_keep_their_labels_and_fixed_cause() {
+        let parent = tempfile::tempdir().unwrap();
+        let transaction =
+            GenerationOutputTransaction::create(authority(parent.path(), "missing")).unwrap();
+        let expected = cfg!(feature = "developer-detail")
+            .then_some("A required output member or directory no longer exists");
+
+        let failure = transaction
+            .staging()
+            .open_file("unwritten.parquet")
+            .unwrap_err();
+        assert_eq!(failure.code, "missingOutput");
+        assert_eq!(failure.subject, "generationOutput");
+        assert_eq!(
+            failure.developer_detail().map(|detail| detail.message()),
+            expected
+        );
+        assert!(!failure.owns_developer_detail());
+
+        let moved = parent.path().join("moved-staging");
+        fs::rename(staging_path(&transaction), &moved).unwrap();
+        let cleanup = cleanup_after_failure(&transaction, failure);
+        assert_eq!(cleanup.code, "cleanupFailed");
+        assert_eq!(cleanup.subject, "outputStaging");
+        assert_eq!(
+            cleanup.developer_detail().map(|detail| detail.message()),
+            expected
+        );
+        assert!(!cleanup.owns_developer_detail());
+        drop(transaction);
+        assert!(moved.is_dir());
     }
 
     #[test]

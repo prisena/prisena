@@ -4098,14 +4098,20 @@ impl JobRuntime {
             PreparedResult::prepare(result)
         })
         .await;
-        prepared.map_err(|_| {
+        prepared.map_err(|error| {
             // Preparation keeps an envelope that does not serialize for
             // finalization to fail as before; only a panic ends here. That
             // breaks an invariant, and the result it held may already be
             // published (a Session, a Generation's outputs), so the Worker
             // stops rather than report a failure that leaves them behind.
             self.worker_shutdown.cancel();
+            let explanation = if error.is_panic() {
+                "The Worker result preparation callback panicked"
+            } else {
+                "The Worker result preparation task did not run to completion"
+            };
             AdapterFailure::new("resultPreparationFailed", "result")
+                .with_static_developer_detail(explanation)
         })
     }
 
