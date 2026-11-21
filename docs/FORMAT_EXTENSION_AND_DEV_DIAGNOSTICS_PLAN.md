@@ -81,7 +81,7 @@ next branch from updated `main`.
 | O2 | [#1063](https://github.com/prisena/prisena/issues/1063) Move Query Failure Origin to the engine mapping site | P0 | — | [Verified on macOS arm64](#o2-query-failure-origin-verification) |
 | O3 | [#1064](https://github.com/prisena/prisena/issues/1064) Add panic messages, Development Notes and CLI stderr inheritance | P1 | S0, O1 | [CLI stderr inheritance](#o3-cli-worker-stderr) and [confined and native Workbench diagnostics](#o3-development-notes-and-panic-messages) verified |
 | O4 | [#1065](https://github.com/prisena/prisena/issues/1065) Report CLI operation times and stages | P1 | — | [CLI step timing verified](#o4-cli-step-timing) |
-| O5 | [#1066](https://github.com/prisena/prisena/issues/1066) Retire `legacy` discard sites in batches | P2 | O1 | [Regional ceilings and CSV](#o5-regional-ceilings-and-csv), [Avro](FORMAT_REINTRODUCTION_PLAN.md#avro-legacy-cause-reductions), [Parquet](#o5-parquet-cause-reductions), [DuckDB](DUCKDB_PLUGIN_PLAN.md#duckdb-legacy-cause-reductions), [SDK](#o5-sdk-cause-reductions), [shared Worker](#o5-shared-worker-cause-reductions) and [Host](#o5-host-cause-reductions) |
+| O5 | [#1066](https://github.com/prisena/prisena/issues/1066) Retire `legacy` discard sites in batches | P2 | O1 | [Regional ceilings and CSV](#o5-regional-ceilings-and-csv), [Avro](FORMAT_REINTRODUCTION_PLAN.md#avro-legacy-cause-reductions), [Parquet](#o5-parquet-cause-reductions), [DuckDB](DUCKDB_PLUGIN_PLAN.md#duckdb-legacy-cause-reductions), [SDK](#o5-sdk-cause-reductions), [shared Worker](#o5-shared-worker-cause-reductions), [Host](#o5-host-cause-reductions) and [runtime](#o5-runtime-cause-reductions) |
 | O6 | [#1067](https://github.com/prisena/prisena/issues/1067) Generate a failure-code inventory and check product copy | P1 | — | Pending |
 | M0 | [#1068](https://github.com/prisena/prisena/issues/1068) Measure process memory and write ADR-0296 | P2 | — | Pending |
 | M1 | [#1069](https://github.com/prisena/prisena/issues/1069) Add the hard limit, Host watchdog and `workerMemoryLimit` failure | P2 | M0 | Pending ADR acceptance |
@@ -1366,6 +1366,21 @@ two real Host availability and shutdown tests. Its SHA-256 was
 `c8ba1bbb0c5637a665a45c5c9a6d4be084c5f04a9e5b4b544cdb1aa66118760b`.
 The reviewers checked OS startup causes at the mapping sites. The cause
 gate passed with 1,074 exceptions and 809 legacy sites.
+
+## O5 runtime cause reductions
+
+Generation reports fixed explanations for descriptor I/O and envelope
+validation. A failed cleanup keeps its own mapped cause under the existing
+cleanup code and subject. The original descriptor checks, cleanup order and
+publication claim govern each failure. Blocking result preparation
+distinguishes a panic from another failed task join while retaining the
+Worker shutdown fence. The ledger records the remaining fixed protocol,
+cancellation and paid resource refusals at their owning boundaries.
+
+| Region | Legacy | Classification | Cancellation | Funded static |
+| --- | --- | --- | --- | --- |
+| Runtime | 116 → 0 | 12 → 74 | 3 → 5 | 0 → 14 |
+| Repository | 809 → 693 | 182 → 244 | 4 → 6 | 79 → 93 |
 
 ## Verification and risks
 

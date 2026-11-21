@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Preserve fixed Worker runtime reasons for Generation I/O, result validation
+  and blocking result preparation failures.
+
 - Report bounded I/O and JSON categories in Host Worker startup diagnostics.
 
 - Retain fixed shared Worker explanations for Query configuration, result
