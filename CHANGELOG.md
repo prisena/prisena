@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Preserve fixed Hudi Preview, source verification and Document encoding
+  reasons at their original failure boundaries.
+
 - Retain fixed Delta causes for Preview, held-source validation, Raw UTF-8
   and local execution origin checks.
 

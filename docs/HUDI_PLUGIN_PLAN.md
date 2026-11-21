@@ -18,6 +18,34 @@ The development Worker reports classified local failures with static
 Developer Detail. Raw Properties evidence stays inline in the Open Document.
 [Hudi failure evidence](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#a3c-hudi-failure-evidence)
 
+## Hudi legacy cause reductions
+
+Preview borrows a fixed classification from recognized engine wrappers,
+then drops the owning error before consulting the existing source guard.
+The original source failure keeps priority, and an opaque engine error
+uses its fixed Preview stage. Local Preview and held footer identity checks
+classify the actual context refusal. Blocking verification records its
+fixed task failure. Document encoding keeps its original writer and size
+failures first, followed by the fixed JSON fallback. The ledger records
+the original capture, source, planning, staging, encoding and alias
+refusals at their actual boundaries.
+
+| Region | Legacy | Classification | Cancellation | Funded static |
+| --- | --- | --- | --- | --- |
+| Hudi | 205 → 0 | 0 → 23 | 0 → 0 | 0 → 176 |
+| Repository | 531 → 326 | 270 → 293 | 6 → 6 | 218 → 394 |
+
+The H1 locked cohort built and ran five official-source harness tests at
+`cc5365b59a4fc84051718fbb40abe2dd444ce0ba`, with format and strict Clippy.
+The official fixture checks matched eleven log members from eight ZIPs,
+the original MOR Parquet ZIP and its member declarations, and seventeen
+commit JSON members from ten original ZIPs. The COW source record verified
+all 151 inputs in a copy of its exact `32db7413` tree. Current main already
+differs from that record in the root manifest and lock and four Hudi inputs.
+The O5 diff leaves those six files and the source record byte-identical
+to its base. The current locked Hudi leaf gate passed 283 tests and strict
+Clippy. The earlier c0/f7 native record keeps its original qualification.
+
 ## Outcome and scope
 
 Deliver a local read-only `hudi` development plugin with bounded Inspection
