@@ -12,8 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
-- Restore Host-owned credential protection and native AppKit controls in the
-  remote development selection, using the pinned SQLCipher 4.19.0 source.
+- Retain fixed Paimon reasons for funded Query and Preview setup, source
+  retirement, bounded field projection and held footer failures. Finish
+  removing legacy cause-discard exceptions.
 
 - Preserve fixed reasons for Iceberg retained JSON, held footer, Complete
   Document encoding and funded Preview and Query failures.
@@ -34,6 +35,9 @@ interfaces are still experimental.
 
 - Preserve fixed SDK explanations for held-source I/O, result encoding,
   local runtime setup and funded Rows admission.
+
+- Restore Host-owned credential protection and native AppKit controls in the
+  remote development selection, using the pinned SQLCipher 4.19.0 source.
 
 - Document the stock SIMPLE paired macOS run-sheet, the live HDFS security
   boundary, the opt-in Parquet scope and the first native acceptance.

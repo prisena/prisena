@@ -81,6 +81,16 @@ impl Error {
         )
     }
 }
+#[track_caller]
+fn encoding_quote_failure(error: FundingError) -> AdapterFailure {
+    let detail = match error {
+        FundingError::ControlStorage => {
+            "The Paimon Preview schema or window is outside the supported encoding profile"
+        }
+        _ => append_read::funding_detail(error),
+    };
+    Error::Schema.adapter().with_static_developer_detail(detail)
+}
 fn add(a: usize, b: usize) -> Result<usize, Error> {
     a.checked_add(b).ok_or(Error::Arithmetic)
 }
@@ -599,9 +609,13 @@ impl Collector {
     ) -> Result<PendingEncoding, AdapterFailure> {
         let quote = self
             .encoding_quote_before_source()
-            .map_err(|_| Error::Schema.adapter())?;
-        let scope = QueryEncodingScope::bind(planning, task, quote.working_bytes())
-            .map_err(|_| Error::Funding(FundingError::Capacity).adapter())?;
+            .map_err(|error| encoding_quote_failure(error))?;
+        let scope =
+            QueryEncodingScope::bind(planning, task, quote.working_bytes()).map_err(|error| {
+                Error::Funding(error)
+                    .adapter()
+                    .with_static_developer_detail(append_read::funding_detail(error))
+            })?;
         Ok(PendingEncoding {
             scope,
             working_bytes: quote.working_bytes(),
@@ -671,14 +685,20 @@ impl Completed {
         maximum: u64,
         writer: &mut LiveReadResultWriter,
     ) -> Result<(), AdapterFailure> {
-        let quote = self.encoding_quote().map_err(|_| Error::Schema.adapter())?;
+        let quote = self
+            .encoding_quote()
+            .map_err(|error| encoding_quote_failure(error))?;
         if quote.working_bytes() > pending.working_bytes {
             return Err(Error::Funding(FundingError::Capacity).adapter());
         }
         let work = pending
             .scope
             .enter(planning, actual.task_context)
-            .map_err(|_| Error::Funding(FundingError::Capacity).adapter())?;
+            .map_err(|error| {
+                let detail = append_read::pool_admission_detail(error);
+                AdapterFailure::new("queryMemoryExhausted", "paimon-preview")
+                    .with_static_developer_detail(detail)
+            })?;
         let outcome = self.encode_with_work(&work, maximum, writer);
         drop(work);
         drop(pending);
@@ -751,9 +771,10 @@ pub(super) fn execute_private(
         decode_rows_request::<PaimonPreviewRequest>(&job.private_request, "paimon-preview")?;
     let window = Window::new(request.offset, request.limit, job.result_policy.rows)
         .map_err(Error::adapter)?;
-    actual
-        .with_current_default_state(|_| ())
-        .map_err(|_| AdapterFailure::new("localExecutionInvalid", "paimon-preview"))?;
+    actual.with_current_default_state(|_| ()).map_err(|error| {
+        AdapterFailure::new("localExecutionInvalid", "paimon-preview")
+            .with_static_developer_detail(super::local_context_detail(error))
+    })?;
     let receiver = context
         .live_read_result_receiver()
         .ok_or_else(|| AdapterFailure::new("resultReceiverUnavailable", "paimon-preview"))?;

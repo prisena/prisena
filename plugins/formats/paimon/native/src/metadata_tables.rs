@@ -24,9 +24,9 @@ use prisena_model::document::DocumentQueryTableV1;
 use prisena_paimon::manifest::FileKind;
 use prisena_plugin_sdk::adapter::{MetadataTable, RetainedValueOwner};
 use prisena_plugin_sdk::metadata_table::{
-    FundedMetadataTable, MetadataCell, MetadataColumn, MetadataKind, RetainedRows,
-    combined_value_owner_bytes, describe, funded_metadata_table, funded_metadata_table_bytes,
-    metadata_scan_bytes,
+    FundedMetadataTable, MetadataCell, MetadataColumn, MetadataKind, MetadataTableError,
+    RetainedRows, combined_value_owner_bytes, describe, funded_metadata_table,
+    funded_metadata_table_bytes, metadata_scan_bytes,
 };
 use prisena_plugin_sdk::query_funding::{PlanningLease, QueryPlanningOwner};
 use prisena_plugin_sdk::session_store::CoveredSession;
@@ -129,8 +129,19 @@ fn vector_bytes() -> usize {
     TABLE_COUNT * size_of::<MetadataTable>()
 }
 
+#[track_caller]
 fn failure() -> AdapterFailure {
     AdapterFailure::new("queryMemoryExhausted", "paimon-query-metadata")
+}
+
+#[track_caller]
+fn metadata_table_failure(error: MetadataTableError) -> AdapterFailure {
+    let detail = match error {
+        MetadataTableError::Declaration => "The Paimon metadata table declaration is invalid",
+        MetadataTableError::Rows => "The Paimon metadata rows do not fit the supported scan shape",
+        MetadataTableError::Funding(error) => super::append_read::funding_detail(error),
+    };
+    failure().with_static_developer_detail(detail)
 }
 
 /// The tables' bill on the Query's P, besides the guard that returns their
@@ -152,7 +163,8 @@ pub(crate) fn planning_bytes(
             session: Arc::clone(session),
             table,
         };
-        let scan = metadata_scan_bytes(&rows, batch_size).map_err(|_| failure())?;
+        let scan = metadata_scan_bytes(&rows, batch_size)
+            .map_err(|error| metadata_table_failure(error))?;
         bytes = funded_metadata_table_bytes::<Rows>(columns)
             .ok()
             .and_then(|bind| scan.checked_mul(SCANS)?.checked_add(bind))
@@ -177,11 +189,13 @@ pub(crate) fn bind(
             },
             planning,
         )
-        .map_err(|_| failure())
+        .map_err(|error| metadata_table_failure(error))
     };
     let [snapshots, schemas, manifests, files] = TABLES.map(make);
     let made = [snapshots?, schemas?, manifests?, files?];
-    let vector = planning.reserve(vector_bytes()).map_err(|_| failure())?;
+    let vector = planning.reserve(vector_bytes()).map_err(|error| {
+        failure().with_static_developer_detail(super::append_read::funding_detail(error))
+    })?;
     let mut tables = Vec::new();
     tables
         .try_reserve_exact(TABLE_COUNT)

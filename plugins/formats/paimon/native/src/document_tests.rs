@@ -507,7 +507,17 @@ fn decoded_projection_writer_refuses_before_exceeding_its_cap_and_dv_borrows() {
         MAX_DECODED_PROJECTION_BYTES
     );
     let error = json_bytes(&"x".repeat(MAX_DECODED_PROJECTION_BYTES)).unwrap_err();
-    assert_eq!(error.code, "fieldProjectionTooLarge");
+    let expected = AdapterFailure::new(
+        "fieldProjectionTooLarge",
+        "paimon-use-captured-original-metadata",
+    )
+    .with_static_developer_detail("The decoded Paimon field exceeds the projection byte limit");
+    assert_eq!(error, expected);
+    assert_eq!(
+        error.developer_detail().map(|value| value.message()),
+        expected.developer_detail().map(|value| value.message()),
+    );
+    assert!(!error.owns_developer_detail());
     let mut i = inspection();
     i.indexes[0].entries[0].deletion_vector_ranges = Some(
         (0..4096)
