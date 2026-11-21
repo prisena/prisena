@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Retain Avro's row-schema explanation and classify Query schema mismatch
+  and decoder stop causes at their existing adapter boundaries.
+
 - Check the remaining `legacy` cause counts against regional ceilings and
   preserve the eligible local cause if CSV Preview reader construction fails.
 
