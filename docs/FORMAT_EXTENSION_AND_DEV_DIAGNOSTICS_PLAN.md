@@ -1337,16 +1337,17 @@ carry the remaining 693.
 Worker launch reports the failed setup stage, the OS error category and
 the OS error number when available. Startup and description decoding use
 fixed JSON classifications. They keep peer values outside the launch log.
-The Host keeps the original entropy error during startup nonce and
-descriptor ticket generation. The ledger classifies the remaining fixed
-Host transport, resource, descriptor and observation refusals at their
-existing boundaries. Existing codes, subjects and connection retirement
-rules apply.
+The supervised launch log includes the nonce generator's original entropy
+error. Descriptor ticket generation returns the typed entropy failure to
+the existing pre-Submit classification. The ledger classifies the remaining
+fixed Host transport, resource, descriptor and observation refusals at
+their existing boundaries. Existing codes, subjects and connection
+retirement rules apply.
 
 | Region | Legacy | Classification | Cancellation | Funded static |
 | --- | --- | --- | --- | --- |
-| Host | 108 → 0 | 17 → 112 | 0 → 0 | 0 → 0 |
-| Repository | 917 → 809 | 86 → 181 | 4 → 4 | 79 → 79 |
+| Host | 108 → 0 | 17 → 113 | 0 → 0 | 0 → 0 |
+| Repository | 917 → 809 | 86 → 182 | 4 → 4 | 79 → 79 |
 
 ## Verification and risks
 

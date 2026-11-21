@@ -136,9 +136,8 @@ impl StartedWorker {
     }
 
     fn begin_shutdown(&mut self, deadline: Instant) -> io::Result<String> {
-        let shutdown_nonce = random_nonce().map_err(|error| {
-            io::Error::other(format!("could not create shutdown nonce ({error})"))
-        })?;
+        let shutdown_nonce =
+            random_nonce().map_err(|_| io::Error::other("could not create shutdown nonce"))?;
         let frame = encode_frame(&WorkerStartupShutdownV1 {
             launch_nonce: self.launch_nonce.clone(),
             process_epoch: self.process_epoch.clone(),
