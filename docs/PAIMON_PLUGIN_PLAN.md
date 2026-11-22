@@ -81,8 +81,9 @@ The earlier 4719 Native record keeps its original artifact binding.
 ## Paimon retained projection memory audit
 
 The M4 decision is **no-go** at the original-payment and adapter reduction
-gate. Paimon's only retained function, `paimon.page.v1`, uses the captured
-Session and constructs its Page or Outline directly. The shared encoders
+gate. Paimon's only retained Function, `paimon.page`, runs as
+`paimon.page.v1`, uses the captured Session and constructs its Page or
+Outline directly. The shared encoders
 validate and serialize it into an ordinary Vec. The decoded-field writer's
 `try_reserve_exact` is a Vec capacity request under the existing 256 KiB
 bound. The retained model, validation and output paths acquire zero
@@ -99,7 +100,7 @@ with ordinary ownership of its Vec.
 | Encoded result | Original Vec lifetime and 2 MiB response gate before framing |
 | Open, Preview and Query | Separate capture, LiveRead and Query accounts |
 
-There is no prior model or validation payment to replace on this route.
+The inventory finds zero prior model and validation reservations to replace.
 `lib.rs` and `document.rs` stay at a combined 3,964 lines. The ordinary
 Paimon selection keeps its Worker ceiling unset. This stops the ordered
 rollout before a Paimon candidate, paired A/B performance or enabled
@@ -111,14 +112,23 @@ Paimon pressure outcome can qualify.
 The fixed baseline is `a5f6f3aa252f6b11ac7336788bd9c9d30fa0a2e8` with
 lockfile SHA-256
 `a0f2f8f7a47e9f8c77699ff08577feeb43475bf87895dce6946b8b474240cf96`.
-The selected append fixture uses the actual Snapshot 2 and Zstandard
-OCF manifests. Its ordinary `paimon.page.v1` returned eight frame types
-through the real gRPC adapter, including the Outline. The same eight
+The selected append fixture uses Snapshot 2 and Zstandard OCF manifests,
+Git tree `756e289679c3222ab2d7d79063f500feb838fcfb`. The Host fixture
+helper and native smoke each copy that directory byte for byte.
+[Fixture source](../test-data/paimon-standard-v1/append)
+
+Eight Page and Outline requests to `paimon.page.v1`
+returned frames through the real gRPC adapter. The same eight
 requests returned the original bytes after removing the disposable
 manifest directory. An invalid request gave
 `privateSchemaMismatch (paimon-page)`, and a foreign member gave
-`invalidWindow (paimon-raw-member)`. A foreign Window failed its
-Session ownership check.
+`invalidWindow (paimon-raw-member)`. The Host checks Window and Session
+ownership before dispatch, so a foreign Window with invalid JSON still
+gets `OwnerMismatch (session-handle)`. For a dispatched request the
+adapter decodes JSON, checks the 64-byte field-name bound and resolves
+the Session before selecting a member. A long field name with a foreign
+member gives `invalidRequest (paimon-field)`. The 2 MiB response gate
+runs after Document validation and encoding, before framing.
 
 An observer held four genuine callbacks after they constructed their
 responses. The ledger then reported four operations and zero reserved
@@ -160,8 +170,10 @@ child. The Debug run observed 14,615,176 bytes of peak footprint in
 188 samples, with a 3.043 ms maximum gap. The Release run observed
 13,877,824 bytes in 100 samples, with a 3.025 ms maximum gap.
 
-The independent C allocation child exercises the actual signal and reap
-boundary at the 96 MiB trigger and requested 2 ms interval. Each of
+The independent C allocation child uses the M0 watchdog source
+`437de11c90f70e8e9544fda03baf8b0ce9b5d701` with the 2 ms trial and the
+96 MiB threshold selected. It exercises the actual signal and reap
+boundary. Each of
 these ten trials crosses before its 512 MiB touch cap and stays within
 the 64 MiB margin. These are independent watchdog trials, alongside
 footprint observations of the ordinary Paimon Workers.
@@ -182,10 +194,12 @@ footprint observations of the ordinary Paimon Workers.
 The signed App opened Snapshot 2, listed two Manifests and seven
 captured metadata members, expanded the Outline and drew the selected
 manifest-list's original hexadecimal bytes. Native Query on the same
-table returned four rows for COUNT and showed four Plan phases. The App
+table returned 4 for `SELECT COUNT(*)` and showed four Plan phases. The App
 quit normally.
 
-The strict selected Worker passes 55 in-process tests and three
+The strict native adapter passes 121 tests and warnings-denied Clippy,
+including the exact decoded-field byte boundary. The selected Worker
+passes 55 in-process tests and three
 separate confined checks. The latter cover metadata/navigation and
 source-free retention, ordinary Query and source refusal/recovery, and
 typed failure attribution. The leaf passes 163 plain and 183 static
