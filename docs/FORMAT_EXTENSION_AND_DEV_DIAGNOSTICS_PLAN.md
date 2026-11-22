@@ -87,7 +87,7 @@ next branch from updated `main`.
 | M1 | [#1069](https://github.com/prisena/prisena/issues/1069) Add the hard limit, Host watchdog and `workerMemoryLimit` failure | P2 | M0 | [Verified epoch hard limit and footprint supervision](#m1-delta-development-worker-memory-ceiling) in the explicit Delta development selection |
 | M2 | [#1070](https://github.com/prisena/prisena/issues/1070) Add the SDK soft checkpoint | P2 | M1 | [Verified cooperative refusal and Session recovery](#m2-cooperative-worker-memory-checkpoints) |
 | M3 | [#1071](https://github.com/prisena/prisena/issues/1071) Pilot the ceiling on Delta `delta.cdf.v1` | P2 | M1, M2 | [Go for the named Delta CDF profile](TABLE_FORMAT_PLUGIN_PLAN.md#delta-cdf-worker-memory-pilot) |
-| M4 | [#1072](https://github.com/prisena/prisena/issues/1072) Migrate eligible table profiles one plugin at a time | P3 | M3 go decision | Go for [Delta Actions](TABLE_FORMAT_PLUGIN_PLAN.md#delta-retained-actions-memory-trial), [Preview](TABLE_FORMAT_PLUGIN_PLAN.md#delta-preview-memory-trial) and [Query](TABLE_FORMAT_PLUGIN_PLAN.md#delta-query-memory-trial). The next profile is [Paimon retained projections #1202](https://github.com/prisena/prisena/issues/1202). |
+| M4 | [#1072](https://github.com/prisena/prisena/issues/1072) Migrate eligible table profiles one plugin at a time | P3 | M3 go decision | [Completed at the first no-go](#m4-measured-outcomes). Delta Actions, Preview and Query passed. Paimon retained projections stopped the rollout. |
 | K1 | [#1073](https://github.com/prisena/prisena/issues/1073) Move acceptance ledgers to format guides and generate the format list | P2 | E2a | [Catalog, evidence routes and documentation gate](#k1-format-guides-and-documentation-checks) |
 
 
@@ -144,6 +144,25 @@ Worker protocol failure beside their original Code and Subject.
 | Failure-code copy | About 230 code literals overall, six codes with UI copy | 100% coverage of the inventory for the default product selection, with a drift check. |
 | Table resource limits | Per-allocation prepayment | Measured limits in ADR-0296 and a recorded go or no-go on the Delta pilot. Keep strict accounting when the pilot fails its criteria. |
 | Contract documentation | About 4,330 lines in Plugins and 5,110 in Architecture | At most 2,000 and 3,500 lines respectively. A new format requires zero changes to shared handwritten documentation. |
+
+### M4 measured outcomes
+
+The first no-go stops the ordered rollout under
+[ADR-0296](decisions/0296-pilot-a-development-worker-memory-ceiling.md#m3-go-or-no-go).
+The named Delta development selection keeps its accepted 64 MiB Rust
+request limit, 48 MiB checkpoint and 96 MiB footprint trigger at a
+requested 2 ms sample interval.
+
+| Format | Outcome | Measured adapter lines and ownership |
+| --- | --- | --- |
+| Delta | Go for [CDF](TABLE_FORMAT_PLUGIN_PLAN.md#delta-cdf-worker-memory-pilot), [Actions](TABLE_FORMAT_PLUGIN_PLAN.md#delta-retained-actions-memory-trial), [Preview](TABLE_FORMAT_PLUGIN_PLAN.md#delta-preview-memory-trial) and [Query](TABLE_FORMAT_PLUGIN_PLAN.md#delta-query-memory-trial) | M4 edited files go from 3,788 to 3,771 lines. The original encoded owners, source and retained Run payments keep their separate lifetimes. |
+| Paimon | [No-go for retained projections](PAIMON_PLUGIN_PLAN.md#paimon-retained-projection-memory-audit) | 3,964 lines before and after in the two adapter files on this path. Four active projections hold zero payload-ledger reservations. The ordinary Paimon paths keep the existing bounds and ownership. |
+| Hudi | Ordered trial canceled at the Paimon stop | Retained projections, Preview and Query keep their existing accounting and evidence. [Hudi plan](HUDI_PLUGIN_PLAN.md) |
+| Iceberg | Ordered trial canceled at the Paimon stop | Retained projections, Preview and Query keep their existing accounting and evidence. [Table format plan](TABLE_FORMAT_PLUGIN_PLAN.md) |
+
+The stop cancels the eight later operation families, [#1203](https://github.com/prisena/prisena/issues/1203)
+through [#1210](https://github.com/prisena/prisena/issues/1210) after
+the [#1202 audit](https://github.com/prisena/prisena/issues/1202).
 
 ## E1 build isolation verification
 
