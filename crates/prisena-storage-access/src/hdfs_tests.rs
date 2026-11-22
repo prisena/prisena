@@ -22,6 +22,7 @@ fn a_minimum_refusal_without_rpc_facts_retains_only_the_verified_level() {
         failure,
         StorageFailure::ProtectionInsufficient(Some(NegotiatedProtection {
             authentication: AuthenticationMethod::Kerberos,
+            responding_name_node: None,
             service_principal: None,
             ticket_encryption_type: None,
             name_node: Protection::Integrity,
@@ -581,7 +582,11 @@ async fn the_backend_reuses_the_session_and_keeps_the_original_file_and_counters
     assert_eq!(listed.value.entries[0].name, "a.parquet");
     assert_eq!(listed.usage.logical_requests, 1);
     assert_eq!(listed.usage.physical_attempts, 1);
-    assert_eq!(listed.negotiated_protection, Some(simple_protection(false)));
+    let expected = NegotiatedProtection {
+        responding_name_node: Some(configuration.name_nodes()[0].endpoint().to_string()),
+        ..simple_protection()
+    };
+    assert_eq!(listed.negotiated_protection, Some(expected.clone()));
     let next = storage
         .list(ListRequest {
             continuation: listed.value.continuation,
@@ -640,7 +645,13 @@ async fn the_backend_reuses_the_session_and_keeps_the_original_file_and_counters
     assert_eq!(range.usage.logical_requests, 2);
     assert_eq!(range.usage.physical_attempts, 2);
     assert_eq!(range.usage.source_bytes, 1024);
-    assert_eq!(range.negotiated_protection, Some(simple_protection(true)));
+    assert_eq!(
+        range.negotiated_protection,
+        Some(NegotiatedProtection {
+            data_node: Some(Protection::None),
+            ..expected
+        })
+    );
     let small = ReadRangeRequest {
         offset: 0,
         length: 4,
@@ -1290,9 +1301,13 @@ async fn only_a_successful_check_replaces_the_active_session() {
         .await
         .err()
         .expect("privacy requirement cannot pass a SIMPLE Check");
+    let expected = NegotiatedProtection {
+        responding_name_node: Some(normal.name_nodes()[0].endpoint().to_string()),
+        ..simple_protection()
+    };
     assert_eq!(
         refused.reason,
-        StorageFailure::ProtectionInsufficient(Some(simple_protection(false)))
+        StorageFailure::ProtectionInsufficient(Some(expected.clone()))
     );
     assert_eq!(refused.usage.sign_ins, 1);
     observe_once(&storage, handle, stat).await;
@@ -1301,7 +1316,7 @@ async fn only_a_successful_check_replaces_the_active_session() {
         .check_candidate(key.clone(), HdfsBackend::for_check(&normal).unwrap())
         .await
         .unwrap();
-    assert_eq!(checked.reply().value, simple_protection(false));
+    assert_eq!(checked.reply().value, expected);
     assert_eq!(checked.reply().usage.sign_ins, 1);
     assert_eq!(checked.reply().usage.logical_requests, 1);
     let active = scope(&storage, handle, LIST_DIRECTORY_ENVELOPE);

@@ -28,8 +28,8 @@ the complete `parquet` plugin, the only Parquet plugin; explicit
 [build configurations](../build-configs) add development selections. The [format catalog](FORMAT_CATALOG.md) links the development profiles.
 
 The product assumes one trusted local user. In the opt-in
-`loopback-development.json` build, a single-NameNode SIMPLE or Kerberos
-Connection has Connection and Path Checks and mounted-directory browsing.
+`loopback-development.json` build, a SIMPLE or Kerberos Connection with
+ordered NameNodes has Connection and Path Checks and mounted-directory browsing.
 Regular closed replicated Parquet files support Open, Open As,
 Preview, Page detail, Page bytes and single-file read-only SQL. The app shows
 the authentication and protection it observed. Stock Hadoop 3.5.0 has automated fixture

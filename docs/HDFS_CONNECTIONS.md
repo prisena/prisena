@@ -4,19 +4,20 @@
 
 Set `PRISENA_BUILD_CONFIG=build-configs/loopback-development.json` for the
 native app and open **Connections** from the Activity Bar. Create an HDFS
-Connection with a display name, an authentication method and one explicit
-NameNode host and port. SIMPLE sends the configured user name in cleartext and
+Connection with a display name, an authentication method and one to eight
+ordered NameNode endpoints for the same nameservice. Enter the explicit host
+and port of each NameNode. SIMPLE sends the configured user name in cleartext and
 uses no Vault credential.
 [Build selection](BUILD.md#selection)
 
 For Kerberos, enter the realm, complete client principal, ordered KDC endpoints
-and complete NameNode service principal. **Import keytab and save** opens Vault
+and a complete service principal for each NameNode. **Import keytab and save** opens Vault
 setup or unlock when needed, then a macOS confirmation of the exact client and
 a native file picker. Cancel either step to keep the original Connection. A
 successful save stores the validated keytab locally in the encrypted Vault.
 Editing a saved Kerberos Connection requires a fresh keytab selection. Deleting
 the Connection revokes its Binding immediately and queues cleanup if the Vault
-is locked. The form shows the saved principal and NameNode without starting a
+is locked. The form shows the saved principals and endpoints without starting a
 network operation.
 [Credential Vault](CREDENTIAL_VAULT.md#hdfs-keytabs)
 
@@ -40,7 +41,10 @@ that was refused while the Vault was locked. The Host applies this lock
 across Storage Sessions, including SIMPLE Connections.
 [Credential Vault](CREDENTIAL_VAULT.md)
 
-**Check Connection** starts a fresh session. A successful SIMPLE response
+**Check Connection** starts a fresh session. The client tries another configured
+NameNode on Standby or connection failure, within the operation's attempt and
+deadline limits. A successful Check shows the responding configured endpoint.
+A successful SIMPLE response
 shows **No protection** and an **Unencrypted link** warning. A Kerberos response
 shows the authenticated service principal, service-ticket encryption type and
 the actual authentication, integrity or privacy protection. The DataNode is
@@ -49,7 +53,9 @@ Session and lets admitted work drain. A rejected Kerberos credential pauses
 its Binding until an explicit Check succeeds or the keytab is replaced.
 Other refused or canceled candidates leave the current session in use.
 Each Connection admits four sign-ins per rolling 60 seconds across Checks and
-Kerberos session acquisition. Path checks and browsing reuse live tickets.
+Kerberos session acquisition. A sign-in prepares the exact tickets for each
+distinct configured service under the same operation. Path checks and browsing
+reuse the group until its earliest ticket expires.
 
 **Check Path** stats the saved directory and reads its first listing batch
 under the directory envelope. Its result is tied to the checked settings
@@ -57,7 +63,8 @@ Revision and path. Choose **Open in This Window**, then **Connect** in
 Explorer, to list the mounted directory. Expand directories and refresh
 explicitly. A traversal inspects at most 10,000 entries and displays at most
 5,000. Explorer reports partial coverage when it reaches a bound. File Open,
-Preview and SQL use the SIMPLE profile. Kerberos supports directory metadata.
+Preview and SQL use the same Storage Session for SIMPLE and stock Kerberos.
+The file's Revision records the NameNode endpoint used to prepare its read source.
 [Open a file from Explorer](HDFS_REMOTE_READING.md#open-an-observed-hdfs-file)
 
 An access edit durably saves a new Connection Revision. Explorer retains the
@@ -89,8 +96,8 @@ export with an HDFS V2 record requires a newer portable version.
 
 | Status | Scope |
 | --- | --- |
-| Implemented in the development selection | HDFS V2 SIMPLE or Kerberos with one NameNode, Connection and Path Checks, explicit directory browsing and Parquet file reads. Kerberos keytab import, replacement and revocation through the native Vault. Stock DataNode protection is observed on file reads. |
-| Decided for later stages | HA and XML configuration import. V2 validation preserves saved multiple-NameNode records. S3, SFTP and FTPS keep their saved records pending their own Driver stages. |
+| Implemented in the development selection | HDFS V2 SIMPLE or Kerberos with ordered NameNodes, Connection and Path Checks, explicit directory browsing and Parquet file reads. Kerberos keytab import, replacement and revocation through the native Vault. Stock DataNode protection is observed on file reads. |
+| Decided for later stages | Multi-DataNode replica verification and XML configuration import. S3, SFTP and FTPS keep their saved records pending their own Driver stages. |
 | Outside the supported scope | WebHDFS and gateways, ViewFS, write access and implicit endpoint discovery. |
 
 The first paired native qualification targets the owned stock Hadoop 3.5.0

@@ -10,6 +10,7 @@ type MinimumProtection = NonNullable<HdfsConnectionSettingsV2["minimumProtection
 type AddressMode = NonNullable<HdfsConnectionSettingsV2["dataNodeAddressMode"]>;
 type EndpointDraft = { host: string; port: string };
 type EndpointRow = { id: number; endpoint: EndpointDraft };
+type NameNodeRow = EndpointRow & { servicePrincipal: string };
 type MappingRow = { id: number; advertised: EndpointDraft; connect: EndpointDraft };
 
 const PROTECTION: readonly Option<MinimumProtection>[] = [
@@ -47,13 +48,17 @@ export function HdfsConnectionForm({ connection, documentRevision, disabled, bus
   const [user, setUser] = useState(current?.authentication.kind === "simple" ? current.authentication.userName : "");
   const [realm, setRealm] = useState(savedKerberos?.realm ?? legacy?.realm ?? "");
   const [client, setClient] = useState(savedKerberos?.clientPrincipal ?? legacy?.clientPrincipal ?? "");
-  const [service, setService] = useState(current?.nameNodes[0]?.servicePrincipal ?? legacy?.nameNode.servicePrincipal ?? "");
   const [kdcs, setKdcs] = useState<EndpointRow[]>(() => {
     const saved = savedKerberos?.kdcEndpoints ?? legacy?.kdcEndpoints;
     return saved?.map((endpoint, id) => ({ id, endpoint: draftEndpoint(endpoint) }))
       ?? [{ id: 0, endpoint: { host: "", port: "88" } }];
   });
-  const [node, setNode] = useState(() => draftEndpoint(current?.nameNodes[0]?.endpoint ?? legacy?.nameNode.endpoint));
+  const [nodes, setNodes] = useState<NameNodeRow[]>(() => {
+    const saved = current?.nameNodes ?? (legacy ? [legacy.nameNode] : []);
+    return saved.length > 0 ? saved.map((node, id) => ({
+      id, endpoint: draftEndpoint(node.endpoint), servicePrincipal: node.servicePrincipal ?? "",
+    })) : [{ id: 0, endpoint: draftEndpoint(), servicePrincipal: "" }];
+  });
   const [protection, setProtection] = useState<MinimumProtection>(current?.minimumProtection ?? "followCluster");
   const [mode, setMode] = useState<AddressMode>(current?.dataNodeAddressMode ?? "ip");
   const [allowlist, setAllowlist] = useState<EndpointRow[]>(() => (current?.dataNodeAllowlist ?? []).map((endpoint, id) => ({ id, endpoint: draftEndpoint(endpoint) })));
@@ -64,20 +69,26 @@ export function HdfsConnectionForm({ connection, documentRevision, disabled, bus
   })));
   const nextRowId = useRef(64);
   const addKdc = useRef<HTMLButtonElement>(null);
+  const addNameNode = useRef<HTMLButtonElement>(null);
 
   const stale = revision !== documentRevision;
   const kerberos = authentication === "kerberos";
   const realmValid = /^[\x20-\x7e]{1,255}$/.test(realm);
   const clientValid = fits(client, 1024);
-  const serviceValid = fits(service, 1024);
   const endpoints = kdcs.map((row) => readEndpoint(row.endpoint)).filter(isPresent);
   const [firstKdc, ...otherKdcs] = endpoints;
   const kdcEndpoints: KerberosAuthentication["kdcEndpoints"] | null = firstKdc && endpoints.length === kdcs.length
     ? [firstKdc, ...otherKdcs] : null;
   const auth: Authentication | null = kerberos
-    ? (realmValid && clientValid && serviceValid && kdcEndpoints ? { kind: "kerberos", realm, clientPrincipal: client, kdcEndpoints } : null)
+    ? (realmValid && clientValid && kdcEndpoints ? { kind: "kerberos", realm, clientPrincipal: client, kdcEndpoints } : null)
     : (fits(user, 255) ? { kind: "simple", userName: user } : null);
-  const endpoint = readEndpoint(node);
+  const nameNodes = nodes.map((row) => {
+    const endpoint = readEndpoint(row.endpoint);
+    return endpoint && (!kerberos || fits(row.servicePrincipal, 1024))
+      ? { endpoint, ...(kerberos ? { servicePrincipal: row.servicePrincipal } : {}) }
+      : null;
+  }).filter(isPresent);
+  const [firstNode, ...otherNodes] = nameNodes;
   const allowed = allowlist.map((row) => readEndpoint(row.endpoint)).filter(isPresent);
   const [firstAllowed, ...otherAllowed] = allowed;
   const wireAllowlist: HdfsConnectionSettingsV2["dataNodeAllowlist"] = firstAllowed
@@ -87,11 +98,11 @@ export function HdfsConnectionForm({ connection, documentRevision, disabled, bus
     const connectEndpoint = readEndpoint(row.connect);
     return advertisedEndpoint && connectEndpoint ? { advertisedEndpoint, connectEndpoint } : null;
   });
-  const config: HdfsConnectionSettingsV2 | null = endpoint && auth
+  const config: HdfsConnectionSettingsV2 | null = firstNode && nameNodes.length === nodes.length && auth
     && allowed.length === allowlist.length && overrides.every(isPresent) ? {
       schemaVersion: 2,
       authentication: auth,
-      nameNodes: [{ endpoint, ...(kerberos ? { servicePrincipal: service } : {}) }],
+      nameNodes: [firstNode, ...otherNodes],
       minimumProtection: protection,
       dataNodeAddressMode: mode,
       ...(wireAllowlist ? { dataNodeAllowlist: wireAllowlist } : {}),
@@ -143,10 +154,26 @@ export function HdfsConnectionForm({ connection, documentRevision, disabled, bus
       </fieldset> : <TextField label="connections.hdfsUserName" value={user} onChange={setUser}
         problem={fits(user, 255) ? undefined : "connections.invalidHdfsUser"} />}
       <fieldset className="connections-sidebar__hdfs-group">
-        <legend>{t("connections.hdfsNameNode")}</legend>
-        <EndpointFields value={node} onChange={setNode} />
-        {kerberos && <TextField label="connections.hdfsServicePrincipal" value={service} onChange={setService}
-          problem={serviceValid ? undefined : "connections.invalidHdfsPrincipal"} />}
+        <legend>{t("connections.hdfsNameNodes", { count: formats.number(nodes.length) })}</legend>
+        {nodes.map((row, index) => {
+          const number = { index: formats.number(index + 1) };
+          return <fieldset key={row.id} className="connections-sidebar__hdfs-row">
+            <legend>{t("connections.hdfsNameNodeRow", number)}</legend>
+            <EndpointFields value={row.endpoint}
+              onChange={(endpoint) => setNodes((rows) => rows.map((item) => item.id === row.id ? { ...item, endpoint } : item))} />
+            {kerberos && <TextField label="connections.hdfsServicePrincipal" value={row.servicePrincipal}
+              onChange={(servicePrincipal) => setNodes((rows) => rows.map((item) => item.id === row.id ? { ...item, servicePrincipal } : item))}
+              problem={fits(row.servicePrincipal, 1024) ? undefined : "connections.invalidHdfsPrincipal"} />}
+            {nodes.length > 1 && <button type="button" onClick={() => {
+              setNodes((rows) => rows.filter((item) => item.id !== row.id));
+              requestAnimationFrame(() => addNameNode.current?.focus());
+            }}>{t("connections.hdfsRemoveNameNode", number)}</button>}
+          </fieldset>;
+        })}
+        <button type="button" ref={addNameNode} disabled={nodes.length >= 8} onClick={() => {
+          const id = nextRowId.current++;
+          setNodes((rows) => [...rows, { id, endpoint: draftEndpoint(), servicePrincipal: "" }]);
+        }}>{t("connections.hdfsAddNameNode")}</button>
       </fieldset>
       <details className="connections-sidebar__technical">
         <summary>{t("connections.hdfsAdvanced")}</summary>

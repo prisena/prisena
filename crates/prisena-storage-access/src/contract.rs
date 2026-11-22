@@ -310,6 +310,7 @@ pub enum DataNodeCipher {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct NegotiatedProtection {
     pub authentication: AuthenticationMethod,
+    pub responding_name_node: Option<String>,
     pub service_principal: Option<String>,
     pub ticket_encryption_type: Option<u16>,
     pub name_node: Protection,

@@ -102,6 +102,7 @@ impl StorageAccess {
 pub struct HdfsBackend {
     namenode: HdfsNameNode,
     minimum_protection: MinimumProtectionV2,
+    metadata_attempts: u32,
 }
 
 enum HdfsNameNode {
@@ -123,13 +124,11 @@ impl HdfsBackend {
         configuration: &HdfsConnectionConfigV2,
         client: fn(&HdfsConnectionConfigV2) -> prisena_hdfs_nn::Result<NameNodeClient>,
     ) -> Result<Self, StorageFailure> {
-        if configuration.name_nodes().len() != 1 {
-            return Err(StorageFailure::UnsupportedConfiguration);
-        }
         let client = client(configuration).map_err(storage_failure)?;
         Ok(Self {
             namenode: HdfsNameNode::Simple(Arc::new(client)),
             minimum_protection: configuration.minimum_protection(),
+            metadata_attempts: metadata_attempts(configuration),
         })
     }
 
@@ -144,6 +143,7 @@ impl HdfsBackend {
         Ok(Self {
             namenode: HdfsNameNode::Kerberos(session),
             minimum_protection: configuration.minimum_protection(),
+            metadata_attempts: metadata_attempts(configuration),
         })
     }
 
@@ -167,7 +167,7 @@ impl HdfsBackend {
         io: IoContext,
         sign_in: &SignInPermit,
     ) -> Result<NegotiatedProtection, StorageFailure> {
-        let mut operation = protocol_operation(&io, 1);
+        let mut operation = protocol_operation(&io, self.metadata_attempts);
         self.namenode(&io, &mut operation, Some(sign_in))
             .await?
             .check_server_defaults(&mut operation)
@@ -211,7 +211,7 @@ impl HdfsBackend {
             .map(|cursor| std::str::from_utf8(cursor.cursor()))
             .transpose()
             .map_err(|_| StorageFailure::Protocol)?;
-        let mut operation = protocol_operation(&io, 1);
+        let mut operation = protocol_operation(&io, self.metadata_attempts);
         let listing = self
             .namenode(&io, &mut operation, None)
             .await?
@@ -257,7 +257,7 @@ impl HdfsBackend {
         let mut operation = protocol_operation(
             &io,
             if request.kind == StatKind::Entry {
-                1
+                self.metadata_attempts
             } else {
                 3
             },
@@ -352,7 +352,6 @@ impl HdfsBackend {
             defaults,
             #[cfg(feature = "hdfs-kerberos")]
             key,
-            #[cfg(feature = "hdfs-kerberos")]
             name_node: observed_name_node(operation)?,
         })
     }
@@ -427,7 +426,9 @@ impl HdfsBackend {
         )
         .await
         .map_err(storage_failure)?;
-        io.observe_protection(simple_protection(true));
+        let mut observed = original.name_node.clone();
+        observed.data_node = Some(Protection::None);
+        io.observe_protection(observed);
         Ok(bytes.into_boxed_slice())
     }
 }
@@ -487,7 +488,12 @@ impl OperationState {
     pub(crate) fn observe_protection(&self, observation: &NegotiatedProtection) {
         let mut protection = crate::lock(&self.protection);
         // A later NameNode-only observation cannot erase an observed DataNode leg.
-        if protection.facts.is_none() || observation.data_node.is_some() {
+        if observation.data_node.is_some()
+            || protection
+                .facts
+                .as_ref()
+                .is_none_or(|prior| prior.data_node.is_none())
+        {
             protection.facts = Some(observation.clone());
         }
     }
@@ -534,7 +540,6 @@ struct ReadSource {
     defaults: ServerDefaults,
     #[cfg(feature = "hdfs-kerberos")]
     key: Option<DataEncryptionKey>,
-    #[cfg(feature = "hdfs-kerberos")]
     name_node: NegotiatedProtection,
 }
 
@@ -564,13 +569,14 @@ fn hdfs_facts(entry: &prisena_hdfs_nn::Entry) -> HdfsEntryFacts {
     }
 }
 
-fn simple_protection(data_node_read: bool) -> NegotiatedProtection {
+fn simple_protection() -> NegotiatedProtection {
     NegotiatedProtection {
         authentication: AuthenticationMethod::Simple,
+        responding_name_node: None,
         service_principal: None,
         ticket_encryption_type: None,
         name_node: Protection::None,
-        data_node: data_node_read.then_some(Protection::None),
+        data_node: None,
         data_node_cipher: None,
     }
 }
@@ -596,17 +602,15 @@ fn data_node_protection(
 }
 
 fn observed_name_node(operation: &Operation) -> Result<NegotiatedProtection, StorageFailure> {
-    Ok(
-        match operation
-            .name_node_observation()
-            .ok_or(StorageFailure::Protocol)?
-        {
-            NameNodeObservation::Simple => simple_protection(false),
-            NameNodeObservation::Kerberos(facts) => {
-                kerberos_protection(facts.protection, Some(facts))
-            }
-        },
-    )
+    let mut protection = match operation
+        .name_node_observation()
+        .ok_or(StorageFailure::Protocol)?
+    {
+        NameNodeObservation::Simple => simple_protection(),
+        NameNodeObservation::Kerberos(facts) => kerberos_protection(facts.protection, Some(facts)),
+    };
+    protection.responding_name_node = operation.responding_name_node().map(ToString::to_string);
+    Ok(protection)
 }
 
 fn name_node_failure(error: Failure, operation: &Operation) -> StorageFailure {
@@ -614,9 +618,12 @@ fn name_node_failure(error: Failure, operation: &Operation) -> StorageFailure {
         let facts = operation
             .name_node_minimum_refusal()
             .filter(|facts| facts.protection == protection);
-        return StorageFailure::ProtectionInsufficient(Some(kerberos_protection(
-            protection, facts,
-        )));
+        let mut observed = kerberos_protection(protection, facts);
+        if facts.is_some() {
+            observed.responding_name_node =
+                operation.responding_name_node().map(ToString::to_string);
+        }
+        return StorageFailure::ProtectionInsufficient(Some(observed));
     }
     storage_failure(error)
 }
@@ -627,6 +634,7 @@ fn kerberos_protection(
 ) -> NegotiatedProtection {
     NegotiatedProtection {
         authentication: AuthenticationMethod::Kerberos,
+        responding_name_node: None,
         service_principal: authenticated.map(|facts| facts.service_principal.clone()),
         ticket_encryption_type: authenticated.map(|facts| facts.ticket_encryption_type),
         name_node: match protection {
@@ -716,6 +724,14 @@ impl HdfsFileWitness {
             }
         }
         bytes
+    }
+}
+
+fn metadata_attempts(configuration: &HdfsConnectionConfigV2) -> u32 {
+    if configuration.name_nodes().len() > 1 {
+        3
+    } else {
+        1
     }
 }
 

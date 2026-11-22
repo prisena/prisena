@@ -27,9 +27,9 @@ The root lockfile selects the restored `krb5 =1.0.0` snapshot from `71f2d41a1`
 with default features disabled. The [HDFS authentication guide](../crates/prisena-hdfs-auth/README.md)
 records the source and locked checks. The Host adapter exercises all four AES
 types with a borrowed keytab, the original Credential Binding and bounded TCP
-in the isolated MIT KDC fixture. The remote development selection uses stock
-SIMPLE HDFS and single-NameNode Kerberos Check, browsing and protected
-Parquet range reads.
+in the isolated MIT KDC fixture. The remote development selection checks and
+browses stock SIMPLE and Kerberos HDFS through ordered NameNodes and reads
+protected Parquet ranges.
 [Native protected HDFS run-sheet](LOCAL_ACCEPTANCE.md#stock-kerberos-hdfs-native-file-acceptance)
 
 ### HDFS pure Rust client route — staged implementation

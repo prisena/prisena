@@ -164,6 +164,9 @@ pub enum HdfsCheckFailure {
 pub struct HdfsProtectionFacts {
     pub authentication: HdfsAuthenticationMethod,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 3, max = 261))]
+    pub responding_name_node: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub service_principal: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ticket_encryption_type: Option<u16>,
@@ -204,6 +207,7 @@ impl From<NegotiatedProtection> for HdfsProtectionFacts {
                 AuthenticationMethod::Simple => HdfsAuthenticationMethod::Simple,
                 AuthenticationMethod::Kerberos => HdfsAuthenticationMethod::Kerberos,
             },
+            responding_name_node: protection.responding_name_node,
             service_principal: protection.service_principal,
             ticket_encryption_type: protection.ticket_encryption_type,
             name_node: protection.name_node.into(),

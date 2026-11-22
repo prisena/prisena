@@ -1632,6 +1632,7 @@ function sameHostSourceAccess(expected: HostSessionSourceAccess, actual: HostSes
     case "direct": return actual.kind === "direct";
     case "hdfsRange": return actual.kind === "hdfsRange"
       && expected.protection.authentication === actual.protection.authentication
+      && expected.protection.respondingNameNode === actual.protection.respondingNameNode
       && expected.protection.servicePrincipal === actual.protection.servicePrincipal
       && expected.protection.ticketEncryptionType === actual.protection.ticketEncryptionType
       && expected.protection.nameNode === actual.protection.nameNode

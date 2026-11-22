@@ -27285,7 +27285,7 @@ export const validateFormatJobReceipt = validate559 as unknown as WireValidator<
 const schema214 = {"additionalProperties":false,"properties":{"attachment":{"$ref":"#/definitions/HostSessionAttachment"},"disposition":{"$ref":"#/definitions/FormatAckDisposition"},"publishedGeneration":{"$ref":"#/definitions/PublishedGenerationBinding"}},"required":["disposition"],"type":"object"};
 const schema215 = {"additionalProperties":false,"properties":{"sessionHandle":{"pattern":"^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$","type":"string"},"sourceAccess":{"$ref":"#/definitions/HostSessionSourceAccess"},"sourceReference":{"pattern":"^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$","type":"string"},"worker":{"$ref":"#/definitions/WorkerPresentationBinding"}},"required":["sessionHandle","sourceAccess","sourceReference","worker"],"type":"object"};
 const schema216 = {"oneOf":[{"additionalProperties":false,"properties":{"kind":{"enum":["direct"],"type":"string"}},"required":["kind"],"type":"object"},{"additionalProperties":false,"properties":{"kind":{"enum":["hdfsRange"],"type":"string"},"protection":{"$ref":"#/definitions/HdfsProtectionFacts"}},"required":["kind","protection"],"type":"object"},{"additionalProperties":false,"properties":{"contentRevision":{"maxLength":71,"minLength":71,"pattern":"^sha256:[0-9a-f]{64}$","type":"string"},"kind":{"enum":["capturedCopy"],"type":"string"},"lengthBasis":{"$ref":"#/definitions/HostCopyLengthBasis"},"protocol":{"$ref":"#/definitions/HostCopyProtocol"},"sizeBytes":{"maximum":536870912,"minimum":0,"type":"integer"}},"required":["contentRevision","kind","lengthBasis","protocol","sizeBytes"],"type":"object"}],"type":"object","required":["kind"],"properties":{"kind":{"type":"string"}},"discriminator":{"propertyName":"kind"}};
-const schema217 = {"additionalProperties":false,"properties":{"authentication":{"$ref":"#/definitions/HdfsAuthenticationMethod"},"dataNode":{"$ref":"#/definitions/HdfsLinkProtection"},"dataNodeCipher":{"$ref":"#/definitions/HdfsDataCipher"},"nameNode":{"$ref":"#/definitions/HdfsLinkProtection"},"servicePrincipal":{"type":"string"},"ticketEncryptionType":{"maximum":65535,"minimum":0,"type":"integer"}},"required":["authentication","nameNode"],"type":"object"};
+const schema217 = {"additionalProperties":false,"properties":{"authentication":{"$ref":"#/definitions/HdfsAuthenticationMethod"},"dataNode":{"$ref":"#/definitions/HdfsLinkProtection"},"dataNodeCipher":{"$ref":"#/definitions/HdfsDataCipher"},"nameNode":{"$ref":"#/definitions/HdfsLinkProtection"},"respondingNameNode":{"maxLength":261,"minLength":3,"type":"string"},"servicePrincipal":{"type":"string"},"ticketEncryptionType":{"maximum":65535,"minimum":0,"type":"integer"}},"required":["authentication","nameNode"],"type":"object"};
 const schema218 = {"enum":["simple","kerberos"],"type":"string"};
 
 function validate563(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -27351,7 +27351,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((((key0 === "authentication") || (key0 === "dataNode")) || (key0 === "dataNodeCipher")) || (key0 === "nameNode")) || (key0 === "servicePrincipal")) || (key0 === "ticketEncryptionType"))){
+if(!(((((((key0 === "authentication") || (key0 === "dataNode")) || (key0 === "dataNodeCipher")) || (key0 === "nameNode")) || (key0 === "respondingNameNode")) || (key0 === "servicePrincipal")) || (key0 === "ticketEncryptionType"))){
 validate562.errors = [wireIssue(instancePath,"additionalProperties",{additionalProperty: key0})];
 return false;
 break;
@@ -27406,11 +27406,26 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.servicePrincipal !== undefined){
+if(data.respondingNameNode !== undefined){
+let data4 = data.respondingNameNode;
 const _errs6 = errors;
-if(typeof data.servicePrincipal !== "string"){
-validate562.errors = [wireIssue(instancePath+"/servicePrincipal","type",{type: "string"})];
+if(errors === _errs6){
+if(typeof data4 === "string"){
+if(data4.length > 261){
+validate562.errors = [wireIssue(instancePath+"/respondingNameNode","maxLength",{limit: 261})];
 return false;
+}
+else {
+if(data4.length < 3){
+validate562.errors = [wireIssue(instancePath+"/respondingNameNode","minLength",{limit: 3})];
+return false;
+}
+}
+}
+else {
+validate562.errors = [wireIssue(instancePath+"/respondingNameNode","type",{type: "string"})];
+return false;
+}
 }
 var valid0 = _errs6 === errors;
 }
@@ -27418,31 +27433,44 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.ticketEncryptionType !== undefined){
-let data5 = data.ticketEncryptionType;
+if(data.servicePrincipal !== undefined){
 const _errs8 = errors;
-if(!(((typeof data5 == "number") && (!(data5 % 1) && !isNaN(data5))) && (isFinite(data5)))){
+if(typeof data.servicePrincipal !== "string"){
+validate562.errors = [wireIssue(instancePath+"/servicePrincipal","type",{type: "string"})];
+return false;
+}
+var valid0 = _errs8 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.ticketEncryptionType !== undefined){
+let data6 = data.ticketEncryptionType;
+const _errs10 = errors;
+if(!(((typeof data6 == "number") && (!(data6 % 1) && !isNaN(data6))) && (isFinite(data6)))){
 validate562.errors = [wireIssue(instancePath+"/ticketEncryptionType","type",{type: "integer"})];
 return false;
 }
-if(errors === _errs8){
-if((typeof data5 == "number") && (isFinite(data5))){
-if(data5 > 65535 || isNaN(data5)){
+if(errors === _errs10){
+if((typeof data6 == "number") && (isFinite(data6))){
+if(data6 > 65535 || isNaN(data6)){
 validate562.errors = [wireIssue(instancePath+"/ticketEncryptionType","maximum",{comparison: "<=", limit: 65535})];
 return false;
 }
 else {
-if(data5 < 0 || isNaN(data5)){
+if(data6 < 0 || isNaN(data6)){
 validate562.errors = [wireIssue(instancePath+"/ticketEncryptionType","minimum",{comparison: ">=", limit: 0})];
 return false;
 }
 }
 }
 }
-var valid0 = _errs8 === errors;
+var valid0 = _errs10 === errors;
 }
 else {
 var valid0 = true;
+}
 }
 }
 }

@@ -16,8 +16,10 @@ The parser matches `crates/prisena-hdfs-auth/src/keytab.rs` at `71f2d41a1`.
 earlier prototype. The inventoried `krb5 =1.0.0` source is selected for the
 Host adapter. `acquire` checks the original Credential Binding against the
 borrowed Vault record before using its keys. It borrows every admitted AES key
-at the current version and acquires one exact same-realm NameNode service
-ticket. The opaque Host ticket owner carries the TGT and original Binding ID.
+at the current version and acquires a TGT and exact same-realm service ticket
+for each distinct configured NameNode service. The ordered ticket group uses
+the original Binding ID. Endpoints with the same service share the same opaque
+tickets, and the earliest ticket expiry bounds the group.
 Native Vault input is verified in [#1150](https://github.com/prisena/prisena/issues/1150).
 The remote development selection reuses the ticket owner per Storage Session
 for Check and browsing. [HDFS Connections](../../docs/HDFS_CONNECTIONS.md)

@@ -456,7 +456,7 @@ impl NameNodeClient {
             });
             operation.checkpoint_request()?;
             let result = result?;
-            operation.observe_name_node(self.observe_connection(&connection)?);
+            operation.observe_name_node(endpoint, self.observe_connection(&connection)?);
             if self.pool.is_some()
                 && let Some(next_call) = connection.next_call.checked_add(1)
             {
@@ -470,11 +470,10 @@ impl NameNodeClient {
         if let (Some(tickets), Err(Failure::KerberosProtectionInsufficient(protection))) =
             (self.tickets_for(node), &exchange)
         {
-            operation.refuse_name_node_protection(self.kerberos_facts(
-                node,
-                tickets,
-                *protection,
-            )?);
+            operation.refuse_name_node_protection(
+                endpoint,
+                self.kerberos_facts(node, tickets, *protection)?,
+            );
         }
         if let Err(error) = exchange
             && !error.is_transport_failure()

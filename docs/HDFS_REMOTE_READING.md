@@ -3,10 +3,10 @@
 ## Stock SIMPLE backend
 
 The opt-in HDFS Storage Access backend implements list, stat and bounded
-range reads for a V2 SIMPLE Connection with one NameNode. The Host speaks
-stock Hadoop RPC and uses unprotected `OP_READ_BLOCK`. It keeps the original
-operation's NameNode connection until the call sequence finishes. A clean
-finish can return it to the Storage Session's idle slot. Cancellation, an
+range reads for a V2 SIMPLE Connection. The Host speaks stock Hadoop RPC and
+uses unprotected `OP_READ_BLOCK`. Each operation keeps the responding NameNode
+connection and can switch on Standby or transport failure within its original
+allowance. A clean finish can return it to the Storage Session's idle slot. Cancellation, an
 unclean finish or session expiry closes the corresponding connection.
 [Storage Access Layer](ARCHITECTURE.md#storage-access-layer)
 
@@ -31,10 +31,10 @@ A Vault Lock stops new operations. A previously admitted operation can finish
 with its existing read plan, within its original credential and operation
 deadlines.
 
-The Host records the actual NameNode facts and DataNode protection for
-successful range calls. If a minimum refuses the selected DataNode transfer,
+The Host records the responding NameNode for the prepared read source and the
+DataNode protection for successful range calls. If a minimum refuses the selected DataNode transfer,
 the operation reports the observed protection and withholds the range.
-The operation exposes the protection common to the completed calls.
+The operation exposes the DataNode protection common to the completed calls.
 The managed fixture covers the six ordinary token, AES/CTR and transfer-key
 modes through the Host and a confined Parquet Worker. The native Explorer
 uses the same protected Host read path.
@@ -94,7 +94,7 @@ connections.
 | Status | Scope |
 | --- | --- |
 | Implemented in the development selection | A single ordinary closed replicated HDFS Parquet file on SIMPLE or stock Kerberos with its selected DataNode protection, including SASL and AES/CTR. Open and Open As, explicit Preview and Page reads, and read-only SQL. |
-| Decided for later stages | HA and multi-node qualification. Remote table access will have its own design. |
+| Decided for later stages | Multi-DataNode replica qualification. Remote table access will have its own design. |
 | Outside the supported scope | Erasure-coded files, encryption-zone files, symlinks, and files under construction. Remote writes, WebHDFS, whole-file download as a substitute for HDFS range reads and other remote formats are unavailable. |
 
 The automated stock Hadoop 3.5.0 fixture compares the remote and local Parquet

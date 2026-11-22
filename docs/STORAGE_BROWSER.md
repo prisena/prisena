@@ -21,14 +21,15 @@ The large-directory measurements record how the stock NameNode's reply width
 affects first-window delivery and reachable rows.
 [HDFS directory measurements](research/hdfs-large-directory-measurement-20261122.md)
 
-The Driver takes one dispatch ticket per `list` or `stat` attempt. Each
-NameNode RPC admits one physical attempt per call. Kerberos acquisition counts
-its KDC exchanges under the same operation envelope. The backend returns its
-actual logical requests, attempts, sign-ins and source bytes. The Driver
-records them in `WorkCost`. A transient connection loss can be retried with
-another ticket under the original envelope and Slice. Once connected, any
-redial in that operation uses the same numeric NameNode peer. Clean operations
-return the connection to the session for later directory expansions.
+The Driver takes one dispatch ticket per `list` or `stat` call. Within that
+ticket a NameNode RPC admits one physical attempt with a single configured
+NameNode and up to three with alternatives. A Standby response or a transport
+failure can select another configured NameNode in that allowance. The operation
+freezes each endpoint's addresses before use. Kerberos KDC exchanges count
+under the same operation envelope. The Driver records the actual logical
+requests, attempts, sign-ins and source bytes in `WorkCost`. A Driver-level
+retry uses another ticket under the original envelope and Slice. Clean
+operations return the successful connection for later expansions.
 
 A durable Connection Revision change enters `Rebinding(AwaitingActivation)`
 and retains the Root projection for display. The next explicit browsing
