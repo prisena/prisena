@@ -31,8 +31,9 @@ refusals. H7 owns the separate stock SIMPLE application acceptance.
 
 The opt-in `kerberos` leaf feature provides `read_stock_range`. The original
 NameNode's server defaults choose key mode with its `getDataEncryptionKey`
-reply. The key is scoped to that operation and block pool. Its expiry bounds
-the connection and negotiation waits, and the client checks liveness after
+reply. The key is scoped to that operation and block pool. It has one
+monotonic expiry for all replica attempts and block segments. This bounds
+connection and negotiation waits, and the client checks liveness after
 socket readiness before writing. With key mode off, SIMPLE uses plain transfer.
 Kerberos uses plain transfer for DataNodes whose advertised port is below
 1024 and block tokens for the other DataNodes. Port classification uses

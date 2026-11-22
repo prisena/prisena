@@ -147,9 +147,9 @@ impl<'a> StockProtection<'a> {
         operation: &Operation,
     ) -> Result<Option<sasl::Credentials<'a>>> {
         match self {
-            Self::EncryptionKey { key, file } => Ok(Some(sasl::Credentials::encryption_key(
+            Self::EncryptionKey { key, file } => Ok(Some(sasl::Credentials::EncryptionKey(
                 key.for_block(file, operation, segment.block.pool)?,
-            )?)),
+            ))),
             Self::BlockToken if advertised_port >= 1024 => {
                 Ok(Some(sasl::Credentials::BlockToken(segment.token)))
             }

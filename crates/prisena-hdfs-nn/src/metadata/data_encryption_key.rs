@@ -1,4 +1,4 @@
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use zeroize::Zeroizing;
 
@@ -14,6 +14,7 @@ pub struct DataEncryptionKey {
     nonce: Zeroizing<Vec<u8>>,
     secret: Zeroizing<Vec<u8>>,
     expiry_ms: u64,
+    deadline: Instant,
 }
 
 /// Borrowed credential material for the DataNode handshake.
@@ -23,15 +24,23 @@ pub struct DataEncryptionKeyView<'a> {
     pub nonce: &'a [u8],
     pub secret: &'a [u8],
     expiry_ms: u64,
+    deadline: Instant,
 }
 
 impl DataEncryptionKeyView<'_> {
     pub fn check_live(&self) -> Result<()> {
-        self.remaining_lifetime().map(|_| ())
+        self.check_at(SystemTime::now(), Instant::now())
     }
 
-    pub fn remaining_lifetime(&self) -> Result<Duration> {
-        remaining_at(self.expiry_ms, SystemTime::now())
+    pub fn deadline(&self) -> Instant {
+        self.deadline
+    }
+
+    fn check_at(&self, wall: SystemTime, monotonic: Instant) -> Result<()> {
+        if monotonic >= self.deadline {
+            return Err(Failure::DataEncryptionKeyExpired);
+        }
+        remaining_at(self.expiry_ms, wall).map(|_| ())
     }
 }
 
@@ -55,6 +64,7 @@ impl DataEncryptionKey {
             nonce: &self.nonce,
             secret: &self.secret,
             expiry_ms: self.expiry_ms,
+            deadline: self.deadline,
         };
         view.check_live()?;
         Ok(view)
@@ -107,7 +117,11 @@ pub(crate) fn decode_data_encryption_key(
             return Err(Failure::UnsupportedDataProtection);
         }
     }
-    remaining_at(expiry_ms, SystemTime::now())?;
+    let monotonic_now = Instant::now();
+    let remaining = remaining_at(expiry_ms, SystemTime::now())?;
+    let deadline = monotonic_now
+        .checked_add(remaining)
+        .ok_or(Failure::Protocol)?;
     Ok(DataEncryptionKey {
         origin,
         key_id: i32::from_ne_bytes(key_id.to_ne_bytes()),
@@ -115,13 +129,12 @@ pub(crate) fn decode_data_encryption_key(
         nonce: Zeroizing::new(nonce.to_vec()),
         secret: Zeroizing::new(secret.to_vec()),
         expiry_ms,
+        deadline,
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
-
     use prisena_hdfs_contract::{
         DataNodeAddressModeV2, EndpointInput, HdfsAuthenticationInputV2, MinimumProtectionV2,
         NameNodeInputV2,
@@ -214,6 +227,25 @@ mod tests {
         assert_eq!(remaining_at(1, before), Ok(Duration::from_micros(1)));
         assert_eq!(
             remaining_at(1, UNIX_EPOCH + Duration::from_millis(1)),
+            Err(Failure::DataEncryptionKeyExpired)
+        );
+    }
+
+    #[test]
+    fn an_earlier_wall_time_cannot_extend_the_owned_deadline() {
+        let deadline = Instant::now() + Duration::from_secs(1);
+        let view = DataEncryptionKeyView {
+            key_id: 1,
+            block_pool: "BP-test",
+            nonce: b"fixture",
+            secret: b"secret",
+            expiry_ms: 10_000,
+            deadline,
+        };
+        let earlier_wall = UNIX_EPOCH + Duration::from_millis(1);
+        assert_eq!(view.deadline(), deadline);
+        assert_eq!(
+            view.check_at(earlier_wall, deadline),
             Err(Failure::DataEncryptionKeyExpired)
         );
     }

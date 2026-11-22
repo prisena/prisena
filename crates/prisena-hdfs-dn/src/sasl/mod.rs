@@ -50,36 +50,21 @@ impl Protection {
 
 pub(super) enum Credentials<'a> {
     BlockToken(BlockToken<'a>),
-    EncryptionKey {
-        key: DataEncryptionKeyView<'a>,
-        deadline: Instant,
-    },
+    EncryptionKey(DataEncryptionKeyView<'a>),
 }
 
-impl<'a> Credentials<'a> {
-    pub fn encryption_key(key: DataEncryptionKeyView<'a>) -> Result<Self> {
-        let deadline = Instant::now()
-            .checked_add(key.remaining_lifetime()?)
-            .ok_or(Failure::Protocol)?;
-        Ok(Self::EncryptionKey { key, deadline })
-    }
-
+impl Credentials<'_> {
     pub fn deadline(&self) -> Option<Instant> {
         match self {
             Self::BlockToken(_) => None,
-            Self::EncryptionKey { deadline, .. } => Some(*deadline),
+            Self::EncryptionKey(key) => Some(Instant::from_std(key.deadline())),
         }
     }
 
     pub fn check_live(&self) -> Result<()> {
         match self {
             Self::BlockToken(_) => Ok(()),
-            Self::EncryptionKey { key, deadline } => {
-                if Instant::now() >= *deadline {
-                    return Err(Failure::DataEncryptionKeyExpired);
-                }
-                key.check_live()
-            }
+            Self::EncryptionKey(key) => key.check_live(),
         }
     }
 }
@@ -159,7 +144,7 @@ async fn negotiate_live(
     credentials: Credentials<'_>,
     floor: &mut RetryFloor,
 ) -> Result<(DataNodeProtection, Layer)> {
-    let key_mode = matches!(credentials, Credentials::EncryptionKey { .. });
+    let key_mode = matches!(credentials, Credentials::EncryptionKey(_));
     credentials.check_live()?;
     wire.write_handshake(&MAGIC, &credentials).await?;
     send(wire, b"", false, &credentials).await?;
