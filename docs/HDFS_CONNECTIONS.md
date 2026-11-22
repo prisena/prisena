@@ -97,7 +97,7 @@ export with an HDFS V2 record requires a newer portable version.
 | Status | Scope |
 | --- | --- |
 | Implemented in the development selection | HDFS V2 SIMPLE or Kerberos with ordered NameNodes, Connection and Path Checks, explicit directory browsing and Parquet file reads. Kerberos keytab import, replacement and revocation through the native Vault. Stock DataNode protection is observed on file reads. |
-| Decided for later stages | Multi-DataNode replica verification and XML configuration import. S3, SFTP and FTPS keep their saved records pending their own Driver stages. |
+| Decided for later stages | XML configuration import and paired native HA acceptance. S3, SFTP and FTPS keep their saved records pending their own Driver stages. |
 | Outside the supported scope | WebHDFS and gateways, ViewFS, write access and implicit endpoint discovery. |
 
 The first paired native qualification targets the owned stock Hadoop 3.5.0

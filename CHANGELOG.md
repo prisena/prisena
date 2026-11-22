@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Verify hostname-based reads on stock HDFS after a retained DataNode stops.
+  Prefer the advertised IP within the authorized hostname's DNS answers.
+
 - Enable ordered NameNodes in native HDFS Connections and show the responding
   endpoint in Checks and the file Revision.
 

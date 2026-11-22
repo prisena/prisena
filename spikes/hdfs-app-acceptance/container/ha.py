@@ -2,7 +2,9 @@
 """Run one stock HA nameservice in the disposable Hadoop fixture."""
 
 import argparse
+from contextlib import closing
 import hashlib
+from http.client import HTTPConnection
 import json
 from pathlib import Path
 import re
@@ -11,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.parse import urlencode
 
 if __package__:
     from . import fixture
@@ -239,6 +242,27 @@ def stop_datanode(name):
     raise fixture.FixtureError(f"{name} did not stop")
 
 
+def replica_reads():
+    configuration = ready()
+    query = urlencode({"qry": "Hadoop:service=DataNode,name=DataNodeActivity-*"})
+    counters = {}
+    for name, transfer, http in zip(DATA_NODES, configuration["dataNodePorts"], DATA_NODE_HTTP_PORTS, strict=True):
+        if stopped(name).exists():
+            continue
+        with closing(HTTPConnection("127.0.0.1", http, timeout=3)) as connection:
+            connection.request("GET", f"/jmx?{query}")
+            with connection.getresponse() as reply:
+                fixture.check(reply.status == 200, f"DataNode metrics returned HTTP {reply.status} for {name}")
+                data = reply.read(65_537)
+        fixture.check(len(data) <= 65_536, "DataNode metrics exceed the fixture limit")
+        beans = json.loads(data)["beans"]
+        fixture.check(len(beans) == 1, f"expected one DataNode activity bean for {name}")
+        metrics = beans[0]
+        reads = metrics["ReadsFromLocalClient"] + metrics["ReadsFromRemoteClient"]
+        counters[name] = {"endpoint": f"localhost:{transfer}", "clientReads": reads}
+    return counters
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -247,6 +271,7 @@ def main():
     started.add_argument("--data-nodes", type=int, nargs=len(DATA_NODES), required=True)
     commands.add_parser("verify")
     commands.add_parser("failover")
+    commands.add_parser("replica-reads")
     stop = commands.add_parser("stop-datanode")
     stop.add_argument("name", choices=DATA_NODES)
     args = parser.parse_args()
@@ -254,7 +279,8 @@ def main():
         signal.signal(signal.SIGTERM, fixture.stop)
         serve(args.name_nodes, args.data_nodes)
     else:
-        action = {"verify": verify, "failover": failover, "stop-datanode": stop_datanode}[args.command]
+        action = {"verify": verify, "failover": failover, "stop-datanode": stop_datanode,
+                  "replica-reads": replica_reads}[args.command]
         print(json.dumps(action(args.name) if args.command == "stop-datanode" else action()))
 
 

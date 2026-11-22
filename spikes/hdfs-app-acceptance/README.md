@@ -202,3 +202,24 @@ python3 -I -B spikes/hdfs-app-acceptance/acceptance.py down --profile ha
 ```
 
 The HA fixture's stock-client result is tracked in [#1215](https://github.com/prisena/prisena/issues/1215).
+
+### Prisena read across a replica loss
+
+Build the paired confined Parquet Worker, then run the owned HA scenario.
+
+```sh
+export PRISENA_BUILD_CONFIG="$PWD/build-configs/loopback-development.json"
+worker_features=plugin-parquet,query,generate,query-test-controls,remote-sources
+cargo build --locked -p prisena-default-worker --bin prisena-default-worker \
+  --no-default-features --features "$worker_features"
+python3 -I -B spikes/hdfs-app-acceptance/acceptance.py run --profile ha --prisena-ha-replicas
+```
+
+The Host test admits an actual file witness and stops the first replica in
+its retained block plan. It reads the original range under the same operation
+and verifies the exact bytes, attempt count and final witness. The configured
+allowlist admits the advertised `localhost` endpoints. The fixture reads the
+stock DataNode client-read counters on container loopback to record which live
+peer served the range. The managed run verifies Explorer, Open, Preview,
+Page detail and bytes, and SQL against the same oracle on both sides of the loss.
+[Stock Hadoop counters](https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/metrics/DataNodeMetrics.java) · [#1218](https://github.com/prisena/prisena/issues/1218)
