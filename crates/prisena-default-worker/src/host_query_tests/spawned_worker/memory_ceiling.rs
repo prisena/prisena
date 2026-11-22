@@ -15,13 +15,24 @@ use crate::plugin_host_tests::plugin_delta::{fixtures::Source, ordinary_fixture}
 
 use super::*;
 
+mod cdf_pilot;
+
 const DELTA_OPEN: &str = "delta.open.v1";
 const DELTA_QUERY: &str = "delta.query";
+const DELTA_TIMING_SQL: &str = "SELECT COUNT(*) AS pairs, SUM((a.id + b.value) % 17) AS total FROM data a CROSS JOIN generate_series(0, 20000) b(value)";
+const DELTA_TIMING_RESULT: [i64; 2] = [12_020_601, 96_164_727];
 
 fn spawn_delta(enabled: bool, configure: impl FnOnce(&FormatCapabilitySupervisor)) -> HostedPlugin {
-    let binary = worker_binary();
+    spawn_delta_from(&worker_binary(), enabled, configure)
+}
+
+fn spawn_delta_from(
+    binary: &Path,
+    enabled: bool,
+    configure: impl FnOnce(&FormatCapabilitySupervisor),
+) -> HostedPlugin {
     let description =
-        prisena_format_plugin_host::describe_worker_binary(&binary, &native_platform());
+        prisena_format_plugin_host::describe_worker_binary(binary, &native_platform());
     assert!(description.is_usable(), "{}", description.message());
     let supervisor =
         FormatCapabilitySupervisor::with_development_policy(description, true, enabled);
@@ -425,11 +436,7 @@ fn spawned_worker_memory_ceiling_unset_overhead() {
             "SELECT COUNT(*) AS pairs, MIN(a.vendor_id) AS first_vendor FROM data a JOIN data b ON a.vendor_id = b.vendor_id",
             [12_000_000, 1],
         ),
-        (
-            "delta",
-            "SELECT COUNT(*) AS pairs, SUM((a.id + b.value) % 17) AS total FROM data a CROSS JOIN generate_series(0, 20000) b(value)",
-            [12_020_601, 96_164_727],
-        ),
+        ("delta", DELTA_TIMING_SQL, DELTA_TIMING_RESULT),
     ] {
         let workload = |binary: &Path| {
             let hosted = HostedPlugin(

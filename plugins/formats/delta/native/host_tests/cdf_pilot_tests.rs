@@ -12,6 +12,36 @@ use sha2::{Digest, Sha256};
 
 use super::*;
 
+fn arm_fixture_ceiling() {
+    if std::env::var_os("PRISENA_DELTA_CDF_FIXTURE_CEILING").is_none() {
+        return;
+    }
+    #[cfg(feature = "worker-memory-ceiling")]
+    {
+        use prisena_worker_diagnostics::worker_memory::{WorkerMemoryRecord, allocator};
+        static ARM: std::sync::Once = std::sync::Once::new();
+        ARM.call_once(|| {
+            let path =
+                std::env::temp_dir().join(format!("cdf-test-ceiling-{}", std::process::id()));
+            let file = std::fs::File::options()
+                .read(true)
+                .write(true)
+                .create_new(true)
+                .open(&path)
+                .unwrap();
+            std::fs::remove_file(path).unwrap();
+            file.set_len(WorkerMemoryRecord::BYTES).unwrap();
+            // This test process owns the unlinked file and its sole mapping.
+            // The fixture keeps the library's allocator. The release Worker
+            // separately exercises the real process memory thresholds.
+            let record = unsafe { WorkerMemoryRecord::map(&file) }.unwrap();
+            assert!(allocator::arm(record));
+        });
+    }
+    #[cfg(not(feature = "worker-memory-ceiling"))]
+    panic!("fixture ceiling requires the paired memory-ceiling feature");
+}
+
 fn with_members(count: usize) -> Source {
     let source = cdf_fixture();
     let log = source.log(1);
@@ -59,6 +89,7 @@ fn project(
 
 #[test]
 fn delta_cdf_pilot_compares_pages_and_ordinary_failures() {
+    arm_fixture_ceiling();
     let hosted = HostedPlugin::start("delta");
     let foreign = hosted.process.create_workbench("foreign-cdf").unwrap();
     let evidence =
@@ -192,6 +223,7 @@ impl DefaultFormatAdapter for ObserveCdf {
 
 #[test]
 fn delta_cdf_pilot_observes_four_actual_callbacks_and_last_payload_drop() {
+    arm_fixture_ceiling();
     let fixture = with_members(100);
     let (entered, arrivals) = mpsc::channel();
     let aliases = Arc::new(Mutex::new(Vec::new()));
@@ -237,6 +269,9 @@ fn delta_cdf_pilot_observes_four_actual_callbacks_and_last_payload_drop() {
     assert_eq!(encoded.operations, 4);
     assert_eq!(encoded.leases, 4);
     assert!(encoded.peak >= encoded.reserved);
+    if context.worker_memory_ceiling_active() {
+        assert_eq!(encoded.peak, encoded.reserved);
+    }
     assert!(encoded.reserved >= (results[0].len() * 4) as u64);
     eprintln!("CDF four callbacks {encoded:?}");
     release(&hosted, &session, &fixture.root);
@@ -258,6 +293,7 @@ fn delta_cdf_pilot_observes_four_actual_callbacks_and_last_payload_drop() {
 
 #[test]
 fn delta_cdf_pilot_preserves_the_reply_gate_for_the_same_encoded_page() {
+    arm_fixture_ceiling();
     let fixture = with_members(100);
     let strict = HostedPlugin::start("delta");
     let (session, _) = fixture.open(&strict);
@@ -316,6 +352,7 @@ fn delta_cdf_pilot_honors_a_canceled_call_and_readmits_the_session() {
     use prisena_format_plugin_contract::WorkerJobSettingsV1;
     use prisena_format_worker_runtime::PayloadMemoryError;
 
+    arm_fixture_ceiling();
     let fixture = with_members(1);
     let (entered, arrivals) = mpsc::channel();
     let aliases = Arc::new(Mutex::new(Vec::new()));
@@ -381,4 +418,23 @@ fn delta_cdf_pilot_honors_a_canceled_call_and_readmits_the_session() {
             serde_json::from_slice(&next.join().unwrap().unwrap()).unwrap();
         assert_eq!(rows(&page.page).len(), 1);
     });
+}
+
+#[test]
+#[ignore = "exports the locked CDF pilot fixture to a create-new TMP directory"]
+fn export_delta_cdf_for_native_pilot() {
+    let fixture = with_members(101);
+    crate::host_query_tests::plugin_test_support::export_fixture(
+        &fixture.root,
+        "PRISENA_DELTA_CDF_EXPORT_ROOT",
+        "delta-cdf",
+        &[
+            "_delta_log/00000000000000000000.json",
+            "_delta_log/00000000000000000001.json",
+            "region=east/part-00000.parquet",
+            "region=west/part-00001.parquet",
+        ],
+        json!({"selectedVersion":1,"firstPageMembers":100,"lastPageMembers":1}),
+    )
+    .unwrap();
 }

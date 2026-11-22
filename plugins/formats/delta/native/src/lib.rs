@@ -688,7 +688,7 @@ impl DeltaFunctions for DeltaAdapter {
             .memory
             .as_ref()
             .ok_or_else(|| AdapterFailure::new("unsupported", "delta-projection-memory"))?;
-        let mut model = document_projection::Model::new(memory)?;
+        let mut model = document_projection::Model::for_cdf(memory)?;
         let page = document_actions::cdf(&session.inspection, own, &mut model)?;
         Ok(AdapterResult {
             private_result: model.encode(page)?,
