@@ -43,6 +43,7 @@ tokio = { version = "1", features = ["io-util", "macros", "rt-multi-thread", "sy
 url = "2.5.8"
 
 [dev-dependencies]
+prisena-hdfs-auth = { path = "../prisena-hdfs-auth" }
 prisena-storage-access = { path = "../prisena-storage-access", features = ["loopback"] }
 prisena-format-worker-runtime = { path = "../prisena-format-worker-runtime" }
 tempfile = "3"

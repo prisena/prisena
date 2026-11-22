@@ -98,7 +98,13 @@ The default endpoints are NameNode `127.0.0.1:18020` and KDC
 `127.0.0.1:18088`. Supply `--nn-port` and `--kdc-port` before the subcommand
 to select another pair. `up`, `verify`, `status` and `down` accept
 `--profile kerberos`. `verify` checks the stock service and the seeded path.
-`run` passes the fixture keytab to locked Storage Access tests through a
-private temporary directory, then removes the copied input and the owned
-container. Each `run` starts a fresh test realm.
+`run` passes the fixture keytab to locked Core and Storage Access tests
+through a private temporary directory. Core runs Connection and Path Check,
+expands 20 distinct Explorer directories and exercises lock and unlock while
+an admitted operation retains its loan. The controller checks KDC and NameNode
+counters before the separate Storage Access test. Each Core run expects one
+ticket group for the Check and expansions, then a fresh group after unlock.
+The controller checks the captured test output for fixture key bytes and
+asserts that the runtime cache directory contains only the original input.
+Each `run` starts a fresh realm and removes its copied input and container.
 [Native metadata acceptance](../../docs/LOCAL_ACCEPTANCE.md#stock-kerberos-hdfs-metadata-acceptance)

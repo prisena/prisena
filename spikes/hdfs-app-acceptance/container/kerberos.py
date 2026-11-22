@@ -214,6 +214,23 @@ def verify():
     print(json.dumps({**json.loads(READY.read_text()), "hadoop": "3.5.0"}))
 
 
+def counts():
+    as_issued = 0
+    tgs_issued = 0
+    with (LOGS / "kdc.log").open(encoding="utf-8", errors="replace") as log:
+        for line in log:
+            if CLIENT in line and "ISSUE" in line:
+                as_issued += "AS_REQ" in line
+                tgs_issued += "TGS_REQ" in line
+    directories = {f"src={Path(path).parent}" for path in DIRECTORIES}
+    listed = set()
+    with (LOGS / "namenode.log").open(encoding="utf-8", errors="replace") as log:
+        for line in log:
+            if CLIENT in line and "cmd=listStatus" in line:
+                listed.update(directories.intersection(line.split()))
+    print(json.dumps({"asIssued": as_issued, "tgsIssued": tgs_issued, "directoriesListed": len(listed)}))
+
+
 def stop(*_):
     raise SystemExit(0)
 
@@ -228,12 +245,15 @@ def main():
     startup.add_argument("protection", choices=PROTECTIONS)
     startup.add_argument("enctype", choices=tuple(ALGORITHMS), type=int)
     sub.add_parser("verify")
+    sub.add_parser("counts")
     args = parser.parse_args()
     if args.command == "serve":
         signal.signal(signal.SIGTERM, stop)
         serve(args.name_node_port, args.kdc_port, args.protection, args.enctype)
-    else:
+    elif args.command == "verify":
         verify()
+    else:
+        counts()
 
 
 if __name__ == "__main__":

@@ -29,6 +29,9 @@ use crate::{
 use super::super::tests::{observe, outcome, service};
 use super::*;
 
+#[cfg(feature = "hdfs-kerberos")]
+mod stock_kerberos;
+
 struct Fixture {
     server: Child,
     log: tempfile::NamedTempFile,
@@ -168,6 +171,14 @@ impl BrowserFixture {
     }
 
     fn observe(&mut self, directory: Value) -> Observation {
+        self.observe_with(directory, |_| {})
+    }
+
+    fn observe_with(
+        &mut self,
+        directory: Value,
+        examine: impl Fn(&BrowserEvent) + Send + Sync + 'static,
+    ) -> Observation {
         let (send, events) = mpsc::unbounded_channel();
         let mut request = observe(1);
         request["root"] = self.root.clone().into();
@@ -175,7 +186,10 @@ impl BrowserFixture {
         let reply = self.command(
             BrowserCommandKind::Gesture,
             request,
-            Some(Arc::new(move |event| send.send(event).is_ok())),
+            Some(Arc::new(move |event| {
+                examine(&event);
+                send.send(event).is_ok()
+            })),
         );
         let BrowserReceiptOutcome::Observed { view } = reply else {
             panic!("{reply:?}")

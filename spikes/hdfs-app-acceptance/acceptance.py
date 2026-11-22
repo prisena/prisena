@@ -2,6 +2,7 @@
 """Start, verify, test and remove owned stock HDFS acceptance fixtures."""
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -9,6 +10,7 @@ from pathlib import Path
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -189,15 +191,26 @@ def tests(docker, proof, container, run_id):
     if docker.profile == KERBEROS:
         require_running(docker, container, run_id)
         with tempfile.TemporaryDirectory(prefix="prisena-stock-kerberos-") as directory:
-            docker.export_client_keytab(container, Path(directory) / "client.keytab")
+            runtime = Path(directory)
+            keytab = runtime / "client.keytab"
+            docker.export_client_keytab(container, keytab)
             environment = {**os.environ, "PRISENA_TEST_KDC_ADDRESS": f"127.0.0.1:{proof['kdcPort']}",
                 "PRISENA_TEST_NAMENODE_ADDRESS": f"127.0.0.1:{proof['nameNodePort']}",
                 "PRISENA_TEST_NAMENODE_PROTECTION": proof["protection"],
                 "PRISENA_TEST_NAMENODE_TICKET_ENCTYPE": str(proof["ticketEnctype"]),
-                "PRISENA_TEST_KDC_KEYTABS": directory}
-            subprocess.run(["cargo", "test", "--locked", "-p", "prisena-storage-access",
-                "--features", "hdfs-kerberos,loopback", "stock_kerberos_sessions_reuse_refresh_and_drain_at_the_host_boundary",
-                "--", "--ignored"], cwd=REPO, env=environment, check=True)
+                "PRISENA_TEST_KDC_KEYTABS": directory, "KRB5CCNAME": f"FILE:{runtime}/runtime.ccache"}
+            keytab_bytes = keytab.read_bytes()
+            run_kerberos_test("prisena-core", "hdfs-kerberos",
+                "stock_fixture_kerberos_browser_checks_reuses_and_locks_the_bound_session", environment, keytab_bytes)
+            require_running(docker, container, run_id)
+            counts = docker.fixture(container, "counts")
+            check(counts == {"asIssued": 2, "tgsIssued": 2, "directoriesListed": 20},
+                f"unexpected Kerberos application fixture counters: {counts}")
+            print(json.dumps({"applicationCounters": counts}), flush=True)
+            run_kerberos_test("prisena-storage-access", "hdfs-kerberos,loopback",
+                "stock_kerberos_sessions_reuse_refresh_and_drain_at_the_host_boundary", environment, keytab_bytes)
+            check(set(runtime.iterdir()) == {keytab} and keytab.read_bytes() == keytab_bytes,
+                "Kerberos runtime wrote an unexpected fixture file")
         return
     environment = {**os.environ, "PRISENA_HDFS_FIXTURE_HOST": "127.0.0.1",
         "PRISENA_HDFS_FIXTURE_PORT": str(proof["nameNodePort"]), "PRISENA_HDFS_FIXTURE_USER": proof["reader"],
@@ -209,6 +222,23 @@ def tests(docker, proof, container, run_id):
     subprocess.run(["cargo", "test", "--locked", "-p", "prisena-default-worker", "--lib", "--no-default-features",
         "--features", "plugin-parquet,query,remote-sources", "stock_fixture_hdfs", "--", "--ignored"],
         cwd=REPO, env=environment, check=True)
+
+
+def check_test_output(output, keytab):
+    # The fixture's sole AES key occupies one contiguous 32-byte window.
+    markers = (keytab, *(keytab[offset:offset + 32] for offset in range(len(keytab) - 31)))
+    for marker in markers:
+        check(all(encoded not in output for encoded in (marker, marker.hex().encode("ascii"), base64.b64encode(marker))),
+            "fixture key material appeared in application test output")
+
+
+def run_kerberos_test(package, features, name, environment, keytab):
+    result = subprocess.run(["cargo", "test", "--locked", "-p", package, "--features", features,
+        name, "--", "--ignored"], cwd=REPO, env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    check_test_output(result.stdout, keytab)
+    sys.stdout.buffer.write(result.stdout)
+    sys.stdout.buffer.flush()
+    check(result.returncode == 0, "stock Kerberos fixture tests failed")
 
 
 def run_all(docker, args):

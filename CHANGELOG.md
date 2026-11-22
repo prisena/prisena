@@ -65,6 +65,9 @@ interfaces are still experimental.
 - Preserve fixed SDK explanations for held-source I/O, result encoding,
   local runtime setup and funded Rows admission.
 
+- Verify Kerberos Connection and Path Checks, Explorer ticket reuse and Vault
+  lock recovery across the stock metadata fixture matrix.
+
 - Add a managed stock Kerberos NameNode and KDC fixture for the three
   NameNode protection levels and AES ticket enctypes 18 and 20.
 

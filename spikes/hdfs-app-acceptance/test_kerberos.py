@@ -1,3 +1,6 @@
+import base64
+from contextlib import redirect_stdout
+import io
 import json
 from pathlib import Path
 import stat
@@ -12,6 +15,31 @@ from container import kerberos
 
 
 class KerberosFixtureTests(unittest.TestCase):
+    def test_output_guard_refuses_raw_and_encoded_fixture_keys(self):
+        key = bytes(range(128, 160))
+        keytab = b"\x05\x02synthetic-record" + key
+        acceptance.check_test_output(b"authenticated metadata, no key bytes", keytab)
+        for leaked in (key, key.hex().encode("ascii"), base64.b64encode(key), keytab):
+            with self.subTest(form=len(leaked)), self.assertRaisesRegex(acceptance.FixtureError, "key material appeared"):
+                acceptance.check_test_output(b"unexpected output " + leaked, keytab)
+
+    def test_application_counts_use_only_the_fixture_client_and_distinct_directories(self):
+        with tempfile.TemporaryDirectory() as directory:
+            logs = Path(directory)
+            (logs / "kdc.log").write_text(
+                f"AS_REQ ISSUE {kerberos.SERVICE}\nAS_REQ NEED_PREAUTH {kerberos.CLIENT}\n"
+                f"AS_REQ ISSUE {kerberos.CLIENT}\nTGS_REQ ISSUE {kerberos.CLIENT}\n"
+            )
+            (logs / "namenode.log").write_text(
+                f"ugi={kerberos.SERVICE} cmd=listStatus src=/browse/dir-01\n"
+                f"ugi={kerberos.CLIENT} cmd=listStatus src=/browse/dir-02\n" * 2
+                + f"ugi={kerberos.CLIENT} cmd=listStatus src=/browse/dir-03\n"
+            )
+            output = io.StringIO()
+            with patch.object(kerberos, "LOGS", logs), redirect_stdout(output):
+                kerberos.counts()
+        self.assertEqual(json.loads(output.getvalue()), {"asIssued": 1, "tgsIssued": 1, "directoriesListed": 2})
+
     def test_database_setup_timeout_does_not_report_credentials(self):
         secret = "disposable-test-secret"
         timeout = subprocess.TimeoutExpired(["kdb5_util", "-P", secret], 60)
