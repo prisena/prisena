@@ -55,6 +55,7 @@ fn range_sender_retains_its_socket_through_the_supply_answer() {
     for response in [
         Ok(AckDisposition::Installed),
         Err(WorkerConnectionError::FailedPrecondition),
+        Err(WorkerConnectionError::ControlTimeout),
     ] {
         let (mut host_end, worker_end) = UnixStream::pair().unwrap();
         let (delivery, inbox) = UnixDatagram::pair().unwrap();
@@ -167,24 +168,42 @@ fn a_rejected_range_supply_delivers_one_right_and_keeps_the_connection() {
             ctime_nanoseconds: 0,
         },
     };
+    let facts = RangeSourceFacts {
+        source_length: Some(4),
+        source_name: "fixture.parquet".into(),
+        source_path: "loopback:///fixture.parquet".into(),
+        source_revision: "loopback-0123456789abcdef01234567".into(),
+        modified_at: "1970-01-01T00:00:00Z".into(),
+    };
+    inbox.set_nonblocking(true).unwrap();
+    assert!(matches!(
+        job.supply_ranges(
+            &ready,
+            facts.clone(),
+            storage.clone(),
+            RequestScope { session, operation },
+            file.clone(),
+            tokio_util::sync::CancellationToken::new(),
+            Instant::now(),
+        ),
+        Err(WorkerConnectionError::ControlTimeout)
+    ));
+    assert_eq!(
+        inbox.recv(&mut [0; 32]).unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
     let supplied = job
         .supply_ranges(
             &ready,
-            RangeSourceFacts {
-                source_length: Some(4),
-                source_name: "fixture.parquet".into(),
-                source_path: "loopback:///fixture.parquet".into(),
-                source_revision: "loopback-0123456789abcdef01234567".into(),
-                modified_at: "1970-01-01T00:00:00Z".into(),
-            },
+            facts,
             storage.clone(),
             RequestScope { session, operation },
             file,
             tokio_util::sync::CancellationToken::new(),
+            operation.deadline(),
         )
         .unwrap();
     assert!(supplied.is_none());
-    inbox.set_nonblocking(true).unwrap();
     let mut ticket = [0; 32];
     assert_eq!(inbox.recv(&mut ticket).unwrap(), ticket.len());
     assert_eq!(

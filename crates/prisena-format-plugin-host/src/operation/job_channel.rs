@@ -178,10 +178,23 @@ impl JobChannel {
         retains_unclassified: bool,
         timeout: Duration,
     ) -> Result<Answer, WorkerConnectionError> {
+        let deadline = Instant::now()
+            .checked_add(timeout)
+            .ok_or(WorkerConnectionError::InvalidRequest)?;
+        self.call_until(body, job, retains_unclassified, deadline)
+    }
+
+    fn call_until(
+        &self,
+        body: job_request::Body,
+        job: Option<String>,
+        retains_unclassified: bool,
+        deadline: Instant,
+    ) -> Result<Answer, WorkerConnectionError> {
         let answer = self.request(body, job, retains_unclassified)?;
         match self
             .runtime
-            .block_on(async { tokio::time::timeout(timeout, answer).await })
+            .block_on(async { tokio::time::timeout_at(deadline.into(), answer).await })
         {
             Ok(Ok(answer)) => Ok(answer),
             Ok(Err(_)) => Err(self
@@ -535,6 +548,8 @@ impl HostChannelJob {
     /// The sender's endpoint is retained until acknowledgement or epoch loss,
     /// including a Job cancel that races the send. A stale or refused supply
     /// leaves the terminal to the Worker snapshot.
+    /// The read deadline also bounds descriptor delivery and acknowledgement.
+    #[allow(clippy::too_many_arguments)]
     pub fn supply_ranges(
         &self,
         readiness: &CredentialRequest,
@@ -543,6 +558,7 @@ impl HostChannelJob {
         scope: RequestScope,
         file: BoundFile,
         owner_released: CancellationToken,
+        read_deadline: Instant,
     ) -> Result<Option<HostRangeService>, WorkerConnectionError> {
         if readiness.connection_revision.is_some()
             || readiness.job.as_ref() != Some(&self.job)
@@ -561,14 +577,13 @@ impl HostChannelJob {
             return Ok(None);
         }
         let timeout = self.connection.control_timeout()?;
-        let remaining = scope
-            .operation
-            .deadline()
-            .saturating_duration_since(Instant::now());
+        let deadline = read_deadline.min(scope.operation.deadline());
+        let now_ns = crate::diagnostic_monotonic_ns();
+        let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             return Err(WorkerConnectionError::ControlTimeout);
         }
-        let deadline_ns = crate::diagnostic_monotonic_ns()
+        let deadline_ns = now_ns
             .checked_add(
                 u64::try_from(remaining.as_nanos())
                     .map_err(|_| WorkerConnectionError::InvalidRequest)?,
@@ -601,19 +616,19 @@ impl HostChannelJob {
         };
         let answer = retain_range_end(
             worker_end,
-            |end| self.connection.deliver_range_descriptor(&ticket, end),
+            |end| {
+                self.connection
+                    .deliver_range_descriptor(&ticket, end, deadline)
+            },
             || {
-                let remaining = scope
-                    .operation
-                    .deadline()
-                    .saturating_duration_since(Instant::now());
+                let control_deadline = Instant::now().checked_add(timeout).unwrap_or(deadline);
                 // Always name the right after it entered the descriptor lane.
                 self.channel
-                    .call(
+                    .call_until(
                         job_request::Body::RangeChannel(Box::new(request)),
                         Some(self.job_id.clone()),
                         false,
-                        timeout.min(remaining),
+                        control_deadline.min(deadline),
                     )
                     .inspect_err(|_| self.connection.fail_protocol())
             },

@@ -422,6 +422,13 @@ impl Operation {
         self.data_node_protection
     }
 
+    /// Start a transfer's observations while keeping the operation budget.
+    #[cfg(feature = "kerberos")]
+    pub fn start_data_node_range(&mut self) {
+        self.data_node_protection = None;
+        self.data_node_protection_refusal = None;
+    }
+
     /// Facts from the link that failed its protection admission.
     #[cfg(feature = "kerberos")]
     pub fn data_node_protection_refusal(&self) -> Option<crate::DataNodeProtection> {
@@ -717,6 +724,11 @@ mod tests {
             operation.data_node_protection_refusal(),
             Some(DataNodeProtection::AesCtrPrivacy)
         );
+        operation.begin_logical_request().unwrap();
+        operation.start_data_node_range();
+        assert_eq!(operation.data_node_protection(), None);
+        assert_eq!(operation.data_node_protection_refusal(), None);
+        assert_eq!(operation.usage().logical_requests, 1);
     }
     #[cfg(feature = "kerberos")]
     #[tokio::test]

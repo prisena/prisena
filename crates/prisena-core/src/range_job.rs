@@ -518,6 +518,7 @@ enum Gate {
     Waiting,
     Verified,
     WorkerTerminal,
+    WorkerLost,
     Canceled,
     Failed(StorageFailure),
 }
@@ -597,7 +598,17 @@ impl RangeJob {
             };
             return Ok(Some(snapshot));
         }
-        let mut reading = channel.current()?;
+        let mut reading = match channel.current() {
+            Ok(reading) => reading,
+            Err(WorkerConnectionError::WorkerLost | WorkerConnectionError::ProtocolFailure)
+                if matches!(*gate, Gate::Waiting) =>
+            {
+                // The range watch can own a more precise failure than the
+                // lost control epoch, such as expiry during descriptor supply.
+                channel.snapshot()
+            }
+            Err(error) => return Err(error),
+        };
         if let Some(snapshot) = &mut reading
             && terminal(snapshot)
             && ((snapshot.result.is_some() && self.state.source.hard_failure().is_some())
@@ -621,7 +632,7 @@ impl RangeJob {
         }
         match &*lock(&self.state.gate) {
             Gate::Verified | Gate::WorkerTerminal => Ok(()),
-            Gate::Waiting => Err(SelectedHostError::new(
+            Gate::Waiting | Gate::WorkerLost => Err(SelectedHostError::new(
                 SelectedHostErrorCode::InvalidState,
                 "range-verification",
             )),
@@ -689,30 +700,6 @@ impl RangeCompletionDeadline {
     async fn wait(self) -> StorageFailure {
         tokio::time::sleep_until(self.at.into()).await;
         self.reason()
-    }
-}
-
-#[cfg(test)]
-mod completion_deadline_tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn a_worker_wait_without_io_observes_the_pinned_ticket_cutoff() {
-        let start = Instant::now();
-        let ticket = RangeCompletionDeadline::new(
-            start + Duration::from_secs(5),
-            Some(start + Duration::from_millis(20)),
-        );
-        let outcome = tokio::select! {
-            reason = ticket.wait() => reason,
-            reason = std::future::pending::<StorageFailure>() => reason,
-        };
-        assert_eq!(outcome, StorageFailure::CredentialExpired);
-        let operation = RangeCompletionDeadline::new(
-            start + Duration::from_millis(20),
-            Some(start + Duration::from_secs(5)),
-        );
-        assert_eq!(operation.wait().await, StorageFailure::Deadline);
     }
 }
 
@@ -836,6 +823,7 @@ impl WatchState {
                 *gate = Gate::Failed(reason);
             }
             Stop::DiscardSucceeded => *gate = Gate::Canceled,
+            Stop::WorkerLost => *gate = Gate::WorkerLost,
             _ => {}
         }
         drop(gate);
@@ -951,11 +939,24 @@ impl WatchState {
             if Instant::now() >= supply_deadline {
                 return Err(WorkerConnectionError::ControlTimeout);
             }
-            supply_job.supply_ranges(&ready, facts, storage, scope, file, owner_released)
+            supply_job.supply_ranges(
+                &ready,
+                facts,
+                storage,
+                scope,
+                file,
+                owner_released,
+                completion_deadline.at,
+            )
         })
         .await;
         let channel = match result {
             Ok(Ok(Some(channel))) => Arc::new(channel),
+            Ok(Err(_)) if self.canceled.is_cancelled() => return Stop::Cancel,
+            Ok(Err(_)) if self.owner_released.is_cancelled() => return Stop::Release,
+            _ if Instant::now() >= completion_deadline.at => {
+                return Stop::Fail(completion_deadline.reason());
+            }
             Ok(Ok(None)) => {
                 return self
                     .await_unsupplied_terminal(job, updates, completion_deadline)
@@ -964,17 +965,12 @@ impl WatchState {
             Ok(Err(WorkerConnectionError::WorkerLost | WorkerConnectionError::ProtocolFailure)) => {
                 return Stop::WorkerLost;
             }
-            Ok(Err(_)) if self.canceled.is_cancelled() => return Stop::Cancel,
-            Ok(Err(_)) if self.owner_released.is_cancelled() => return Stop::Release,
             Ok(Err(WorkerConnectionError::ControlTimeout)) if Instant::now() >= supply_deadline => {
                 return Stop::Fail(
                     completion_deadline
                         .expired()
                         .unwrap_or(StorageFailure::Deadline),
                 );
-            }
-            _ if Instant::now() >= completion_deadline.at => {
-                return Stop::Fail(completion_deadline.reason());
             }
             _ => return Stop::Fail(StorageFailure::EndpointUnavailable),
         };
@@ -1177,4 +1173,24 @@ fn dispatch_takes_the_picker_lease_from_the_opening() {
     assert!(lock(&binding.observed).picked_file.is_none());
     drop(job);
     assert!(lock(&binding.observed).picked_file.is_none());
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn a_worker_wait_without_io_observes_the_pinned_ticket_cutoff() {
+    let start = Instant::now();
+    let ticket = RangeCompletionDeadline::new(
+        start + Duration::from_secs(5),
+        Some(start + Duration::from_millis(20)),
+    );
+    let outcome = tokio::select! {
+        reason = ticket.wait() => reason,
+        reason = std::future::pending::<StorageFailure>() => reason,
+    };
+    assert_eq!(outcome, StorageFailure::CredentialExpired);
+    let operation = RangeCompletionDeadline::new(
+        start + Duration::from_millis(20),
+        Some(start + Duration::from_secs(5)),
+    );
+    assert_eq!(operation.wait().await, StorageFailure::Deadline);
 }

@@ -978,20 +978,48 @@ impl WorkerConnection {
         &self,
         ticket: &str,
         socket: &StdUnixStream,
+        deadline: Instant,
     ) -> Result<(), WorkerConnectionError> {
-        if !self.is_live() {
-            return Err(self.lost_error());
-        }
-        let descriptors = self
-            .inner
-            .descriptors
-            .lock()
-            .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
+        let checkpoint = || {
+            if Instant::now() >= deadline {
+                Err(WorkerConnectionError::ControlTimeout)
+            } else if !self.is_live() {
+                Err(self.lost_error())
+            } else {
+                Ok(())
+            }
+        };
+        let descriptors = loop {
+            checkpoint()?;
+            match self.inner.descriptors.try_lock() {
+                Ok(descriptors) => break descriptors,
+                Err(std::sync::TryLockError::Poisoned(_)) => {
+                    return Err(WorkerConnectionError::ProtocolFailure);
+                }
+                Err(std::sync::TryLockError::WouldBlock) => {
+                    std::thread::sleep(
+                        deadline
+                            .saturating_duration_since(Instant::now())
+                            .min(Duration::from_millis(5)),
+                    );
+                }
+            }
+        };
         let lane = descriptors
             .as_ref()
             .ok_or(WorkerConnectionError::FailedPrecondition)?;
-        crate::descriptor_lane::send(lane, ticket, std::os::fd::AsFd::as_fd(socket))
-            .map_err(|_| WorkerConnectionError::ControlTimeout)
+        crate::descriptor_lane::send_checked(
+            lane,
+            ticket,
+            std::os::fd::AsFd::as_fd(socket),
+            checkpoint,
+        )
+        .map_err(|error| match error {
+            crate::descriptor_lane::CheckedSendError::Check(reason) => reason,
+            crate::descriptor_lane::CheckedSendError::Io(_) => {
+                WorkerConnectionError::ControlTimeout
+            }
+        })
     }
 
     pub fn prepare_job(
