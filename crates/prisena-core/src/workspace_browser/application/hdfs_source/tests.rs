@@ -29,6 +29,8 @@ use crate::{
 use super::super::tests::{observe, outcome, service};
 use super::*;
 
+#[cfg(feature = "storage-browser-measurements")]
+mod directory_scale;
 #[cfg(feature = "hdfs-kerberos")]
 mod stock_kerberos;
 
@@ -237,6 +239,15 @@ impl BrowserFixture {
         observation: &mut Observation,
         accepted: impl Fn(&BrowserViewStatus) -> bool,
     ) -> BrowserViewStatus {
+        self.receive_window(observation, |status, _| accepted(status))
+            .await
+    }
+
+    async fn receive_window(
+        &mut self,
+        observation: &mut Observation,
+        accepted: impl Fn(&BrowserViewStatus, &[BrowserEntry]) -> bool,
+    ) -> BrowserViewStatus {
         tokio::time::timeout(Duration::from_secs(8), async {
             loop {
                 let event = observation.events.recv().await.expect("observation ended");
@@ -280,7 +291,7 @@ impl BrowserFixture {
                         None,
                     );
                 }
-                if accepted(&status) {
+                if accepted(&status, &observation.entries) {
                     return status;
                 }
             }
