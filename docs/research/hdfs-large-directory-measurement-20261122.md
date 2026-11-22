@@ -212,10 +212,9 @@ CR 流程适用于观察或 wire 契约的变更。
 [ADR-0298](../decisions/0298-read-remote-sources-through-a-host-storage-access-layer.md#decision) ·
 [ADR-0235](../decisions/0235-freeze-storage-browser-observation-contract.md#decision)
 
-## 推荐与所有者决定
+## 所有者决定
 
-默认配置复测覆盖全部现有 5,000 行前缀。建议采用方案 A，沿用 10,000 条检查
-和 5,000 条可见边界。若有必须翻过可见边界的实际流程，可采用方案 B 继续向前，
-并把每 Slice 请求与每租约驻留开销保留为独立限制。方案 C 适用于明确需要更长
-首段的流程。跨 Slice 声明及数值待所有者在 #1098 决定。
-[#1098](https://github.com/prisena/prisena/issues/1098)
+所有者于 2026-11-22 选择方案 A。单 Slice 观察一个目录，最多检查 10,000 条、
+显示 5,000 条。超限后的下一次显式刷新从目录首项重新列举。该决定适用
+ADR-0235 第 6 条、ADR-0245 D-H4 与 ADR-0243 的 HDFS 观察边界。
+[所有者决定](https://github.com/prisena/prisena/issues/1098#issuecomment-7074568486)
