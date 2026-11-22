@@ -250,6 +250,7 @@ export function openCopyFailureKey(code: string): MessageKey {
  */
 export function browserOpenFailureKey(code: string): MessageKey {
   switch (code) {
+    case "sourceProtectionInsufficient": return "operationFailure.sourceProtectionInsufficient";
     case "resourceLimit":
     case "storageBrowserCapacityUnavailable": return "storageBrowser.openCapacity";
     case "storageBrowserRevoked": return "storageBrowser.openRevoked";

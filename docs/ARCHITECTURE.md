@@ -1253,14 +1253,14 @@ one owned `NegotiatedProtection` value: the authentication method, the
 service principal, the ticket encryption type, the NameNode protection, and
 the DataNode protection and cipher. Connection Check and Session provenance
 read it, and a `ProtectionInsufficient` refusal carries any observed value.
-A pre-contact refusal leaves the observation absent. Neither public failure surface can show it without a
-change of its own. The Storage Browser wire stays unchanged (ADR-0298 item
-7), so a refused browse operation shows `TrustChanged`, whose copy speaks of
-the server's identity. A reading Job's failure has a code and a subject, and
-a Host-written public diagnostic would be a new producer under ADR-0164.
-Until a record extends either surface, the user reads the negotiated values
-in Connection Check. That is narrower than item 6 and is for the owner to
-confirm.
+A pre-contact refusal leaves the observation absent. A refused Browser
+observation uses its existing `TrustChanged` status under ADR-0298 item 7.
+Connection and Path Check report observed link facts. On a file Job's
+minimum-protection refusal, ADR-0297 item 6 authorizes a Host diagnostic
+with the observed NameNode and DataNode protection categories and supported
+cipher. The Host classifies these fixed public values under ADR-0164 and
+uses the existing bounded operation diagnostic. The diagnostic construction
+uses only those categories and the cipher.
 
 ### Storage Session lifecycle
 
