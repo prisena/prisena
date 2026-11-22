@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Start, verify, test and remove the owned stock SIMPLE HDFS fixture."""
+"""Start, verify, test and remove owned stock HDFS acceptance fixtures."""
 
 import argparse
 import hashlib
@@ -9,6 +9,7 @@ from pathlib import Path
 import signal
 import socket
 import subprocess
+import tempfile
 import time
 import uuid
 
@@ -20,6 +21,11 @@ NAME = "prisena-hdfs-simple-acceptance"
 LABEL = "prisena.hdfs.acceptance"
 RUN_LABEL = LABEL + ".run"
 PROFILE = "simple"
+KERBEROS = "kerberos"
+PROFILES = (PROFILE, KERBEROS)
+KERBEROS_NAME = "prisena-hdfs-kerberos-acceptance"
+PROTECTIONS = ("authentication", "integrity", "privacy")
+ENCTYPES = (18, 20)
 ORACLE = REPO / "test-data" / "prisena-demo.parquet"
 ORACLE_SHA = "78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588"
 FIXTURE = ["/usr/bin/python3", "-I", "-B", "/fixture/fixture.py"]
@@ -35,8 +41,11 @@ def check(condition, message):
 
 
 class Docker:
-    def __init__(self, cli):
+    def __init__(self, cli, profile=PROFILE):
         self.cli = cli
+        self.profile = profile
+        self.name = KERBEROS_NAME if profile == KERBEROS else NAME
+        self.program = [*FIXTURE[:3], "/fixture/kerberos.py"] if profile == KERBEROS else FIXTURE
 
     def run(self, *command, timeout=45, checked=True):
         result = subprocess.run([self.cli, *command], stdin=subprocess.DEVNULL,
@@ -45,21 +54,29 @@ class Docker:
             raise FixtureError(f"docker {command[0]} failed: {result.stderr.strip()[-1_000:]}")
         return result
 
-    def owned(self, reference=NAME):
-        result = self.run("container", "inspect", reference, checked=False)
+    def owned(self, reference=None):
+        result = self.run("container", "inspect", reference or self.name, checked=False)
         if result.returncode:
             if "No such container" in result.stderr or "No such object" in result.stderr:
                 return None
             raise FixtureError(f"cannot inspect Docker fixture: {result.stderr.strip()[-500:]}")
         state = json.loads(result.stdout)[0]
-        check(state.get("Name") == "/" + NAME and state["Image"] == IMAGE
-            and (state["Config"].get("Labels") or {}).get(LABEL) == PROFILE,
-            f"{NAME} is owned by another workload")
+        check(state.get("Name") == "/" + self.name and state["Image"] == IMAGE
+            and (state["Config"].get("Labels") or {}).get(LABEL) == self.profile,
+            f"{self.name} is owned by another workload")
         return state
 
     def fixture(self, container, *args):
-        output = self.run("exec", container, *FIXTURE, *args, timeout=60).stdout
+        output = self.run("exec", container, *self.program, *args, timeout=60).stdout
         return json.loads(output)
+
+    def export_client_keytab(self, container, destination):
+        check(self.profile == KERBEROS, "the Kerberos profile owns the fixture keytab")
+        descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "wb") as output:
+            subprocess.run([self.cli, "exec", container, "/bin/cat", "/state/client.keytab"],
+                stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.PIPE, timeout=20, check=True)
+        check(2 <= destination.stat().st_size <= 46_080, "fixture keytab length is outside its bound")
 
 
 def port(value):
@@ -69,9 +86,9 @@ def port(value):
     return n
 
 
-def check_ports(nn_port, dn_port):
-    check(nn_port != dn_port, "NameNode and DataNode ports must differ")
-    for number in (nn_port, dn_port):
+def check_ports(nn_port, service_port):
+    check(nn_port != service_port, "NameNode and fixture service ports must differ")
+    for number in (nn_port, service_port):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
             try:
                 listener.bind(("127.0.0.1", number))
@@ -79,33 +96,42 @@ def check_ports(nn_port, dn_port):
                 raise FixtureError(f"loopback port {number} is unavailable: {error.strerror}") from error
 
 
-def verify_publication(state, nn_port, dn_port):
+def verify_publication(state, nn_port, service_port):
     published = {key: value for key, value in state["NetworkSettings"]["Ports"].items() if value}
     expected = {f"{number}/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(number)}]
-        for number in (nn_port, dn_port)}
-    check(published == expected, "expected only the two SIMPLE ports on loopback")
+        for number in (nn_port, service_port)}
+    check(published == expected, "expected only the two fixture ports on loopback")
 
 
 def up(docker, args, run_id):
-    check(docker.owned() is None, f"{NAME} already exists; use down before up")
+    check(docker.owned() is None, f"{docker.name} already exists; use down before up")
     image = json.loads(docker.run("image", "inspect", IMAGE).stdout)[0]
     check(image["Id"] == IMAGE and image["Os"] == "linux" and image["Architecture"] == "arm64",
         "the cached Hadoop image differs from the pinned ARM64 runtime")
-    check(hashlib.sha256(ORACLE.read_bytes()).hexdigest() == ORACLE_SHA,
-        "the tracked Parquet oracle differs")
-    check_ports(args.nn_port, args.dn_port)
-    print(f"Starting stock SIMPLE HDFS on 127.0.0.1:{args.nn_port}", flush=True)
-    result = docker.run("run", "--detach", "--name", NAME,
-        "--label", f"{LABEL}={PROFILE}", "--label", f"{RUN_LABEL}={run_id}",
+    if docker.profile == KERBEROS:
+        service_port = args.kdc_port
+        profile_args = (args.protection or "privacy", str(args.enctype or 20))
+        options = ("--hostname", "namenode.prisena.test")
+    else:
+        check(args.protection is None and args.enctype is None, "protection and enctype select a Kerberos fixture")
+        check(hashlib.sha256(ORACLE.read_bytes()).hexdigest() == ORACLE_SHA,
+            "the tracked Parquet oracle differs")
+        service_port = args.dn_port
+        profile_args = ()
+        options = ("--mount", f"type=bind,src={ORACLE},dst=/oracle.parquet,readonly")
+    check_ports(args.nn_port, service_port)
+    print(f"Starting stock HDFS {docker.profile} on 127.0.0.1:{args.nn_port}", flush=True)
+    result = docker.run("run", "--detach", "--name", docker.name,
+        "--label", f"{LABEL}={docker.profile}", "--label", f"{RUN_LABEL}={run_id}",
         "--pull", "never", "--init", "--network", "bridge", "--read-only",
         "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", "3g",
         "--tmpfs", "/state:rw,nosuid,nodev,noexec,size=402653184,mode=0700",
         "--tmpfs", "/tmp:rw,nosuid,nodev,size=134217728",
         "--mount", f"type=bind,src={HERE / 'container'},dst=/fixture,readonly",
-        "--mount", f"type=bind,src={ORACLE},dst=/oracle.parquet,readonly",
+        *options,
         "--publish", f"127.0.0.1:{args.nn_port}:{args.nn_port}/tcp",
-        "--publish", f"127.0.0.1:{args.dn_port}:{args.dn_port}/tcp",
-        "--entrypoint", FIXTURE[0], IMAGE, *FIXTURE[1:], "serve", str(args.nn_port), str(args.dn_port))
+        "--publish", f"127.0.0.1:{service_port}:{service_port}/tcp",
+        "--entrypoint", docker.program[0], IMAGE, *docker.program[1:], "serve", str(args.nn_port), str(service_port), *profile_args)
     container = result.stdout.strip()
     deadline = time.monotonic() + 150
     while time.monotonic() < deadline:
@@ -114,31 +140,33 @@ def up(docker, args, run_id):
             log = docker.run("logs", "--tail", "100", container, checked=False)
             raise FixtureError(f"stock fixture exited during setup\n{(log.stdout + log.stderr)[-14_000:]}")
         if docker.run("exec", container, "test", "-f", "/state/ready.json", checked=False).returncode == 0:
-            verify_publication(state, args.nn_port, args.dn_port)
+            verify_publication(state, args.nn_port, service_port)
             return container
         time.sleep(1)
     raise FixtureError("stock fixture setup timed out")
 
 
 def require_running(docker, container=None, run_id=None):
-    state = docker.owned(container or NAME)
-    check(state and state["State"]["Running"], "the SIMPLE fixture is unavailable; run up")
+    state = docker.owned(container or docker.name)
+    check(state and state["State"]["Running"], "the fixture is unavailable; run up")
     if container is not None or run_id is not None:
         check(state["Id"] == container and state["Config"]["Labels"].get(RUN_LABEL) == run_id,
-            "the SIMPLE fixture run changed")
+            "the fixture run changed")
     return state
 
 
 def verify(docker, container=None, run_id=None):
     state = require_running(docker, container, run_id)
     proof = docker.fixture(state["Id"], "verify")
-    verify_publication(state, proof["nameNodePort"], proof["dataNodePort"])
+    check(proof["authentication"] == docker.profile, "the fixture profile differs")
+    service_port = proof["kdcPort"] if docker.profile == KERBEROS else proof["dataNodePort"]
+    verify_publication(state, proof["nameNodePort"], service_port)
     print(json.dumps(proof, indent=2), flush=True)
     return proof
 
 
 def down(docker, run_id=None, container=None):
-    state = docker.owned(container or NAME)
+    state = docker.owned(container or docker.name)
     if state is None:
         return
     if run_id is not None and state["Config"]["Labels"].get(RUN_LABEL) != run_id:
@@ -150,12 +178,25 @@ def down(docker, run_id=None, container=None):
         exit_code = docker.owned(container)["State"]["ExitCode"]
     finally:
         docker.run("rm", "--force", "--volumes", container)
-    check(docker.owned(container) is None, "SIMPLE fixture container was not removed")
-    print(f"Removed {NAME}; container exit {exit_code}", flush=True)
+    check(docker.owned(container) is None, "fixture container was not removed")
+    print(f"Removed {docker.name}, container exit {exit_code}", flush=True)
     return exit_code
 
 
 def tests(docker, proof, container, run_id):
+    if docker.profile == KERBEROS:
+        require_running(docker, container, run_id)
+        with tempfile.TemporaryDirectory(prefix="prisena-stock-kerberos-") as directory:
+            docker.export_client_keytab(container, Path(directory) / "client.keytab")
+            environment = {**os.environ, "PRISENA_TEST_KDC_ADDRESS": f"127.0.0.1:{proof['kdcPort']}",
+                "PRISENA_TEST_NAMENODE_ADDRESS": f"127.0.0.1:{proof['nameNodePort']}",
+                "PRISENA_TEST_NAMENODE_PROTECTION": proof["protection"],
+                "PRISENA_TEST_NAMENODE_TICKET_ENCTYPE": str(proof["ticketEnctype"]),
+                "PRISENA_TEST_KDC_KEYTABS": directory}
+            subprocess.run(["cargo", "test", "--locked", "-p", "prisena-storage-access",
+                "--features", "hdfs-kerberos,loopback", "stock_kerberos_sessions_reuse_refresh_and_drain_at_the_host_boundary",
+                "--", "--ignored"], cwd=REPO, env=environment, check=True)
+        return
     environment = {**os.environ, "PRISENA_HDFS_FIXTURE_HOST": "127.0.0.1",
         "PRISENA_HDFS_FIXTURE_PORT": str(proof["nameNodePort"]), "PRISENA_HDFS_FIXTURE_USER": proof["reader"],
         "PRISENA_HDFS_FIXTURE_PATH": proof["oracle"], "PRISENA_HDFS_FIXTURE_MUTABLE_PATH": proof["mutable"],
@@ -184,17 +225,21 @@ def main():
     parser.add_argument("--docker", default="docker")
     parser.add_argument("--nn-port", type=port, default=18_020)
     parser.add_argument("--dn-port", type=port, default=19_866)
+    parser.add_argument("--kdc-port", type=port, default=18_088)
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("up", "run"):
-        sub.add_parser(name).add_argument("--profile", choices=(PROFILE,), default=PROFILE)
+        profile = sub.add_parser(name)
+        profile.add_argument("--profile", choices=PROFILES, default=PROFILE)
+        profile.add_argument("--protection", choices=PROTECTIONS)
+        profile.add_argument("--enctype", choices=ENCTYPES, type=int)
     for name in ("verify", "status", "down"):
-        sub.add_parser(name)
+        sub.add_parser(name).add_argument("--profile", choices=PROFILES, default=PROFILE)
     mutation = sub.add_parser("mutate")
     mutation.add_argument("action", choices=("append", "rewrite", "delete"))
     mutation.add_argument("--container-id", help=argparse.SUPPRESS)
     mutation.add_argument("--run-id", help=argparse.SUPPRESS)
     args = parser.parse_args()
-    docker = Docker(args.docker)
+    docker = Docker(args.docker, getattr(args, "profile", PROFILE))
     if args.command == "run":
         run_all(docker, args)
     elif args.command == "up":
@@ -210,7 +255,7 @@ def main():
         down(docker)
     elif args.command == "status":
         state = docker.owned()
-        print(json.dumps({"profile": PROFILE, "running": bool(state and state["State"]["Running"])}))
+        print(json.dumps({"profile": docker.profile, "running": bool(state and state["State"]["Running"])}))
     else:
         state = require_running(docker, args.container_id, args.run_id)
         print(json.dumps(docker.fixture(state["Id"], "mutate", args.action)))
