@@ -39,6 +39,9 @@ interfaces are still experimental.
 - Measure HDFS Browser first-window and paging behavior against stock Hadoop
   directories with 10,000, 100,000, and 1,000,000 entries.
 
+- Record the Paimon retained projection audit and close the table memory
+  rollout at its first no-go.
+
 - Use the armed Delta development Worker ceiling for the optimizer's
   temporary filter decisions in Delta Query.
 

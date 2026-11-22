@@ -2682,6 +2682,9 @@ original Query pool and retained value payments govern source reads
 and Results encoding.
 [Worker memory supervision](PLUGIN_NATIVE_LIFECYCLE.md#development-worker-memory-ceiling)
 
+The table memory rollout stopped at the Paimon retained projection audit.
+[Measured outcomes](FORMAT_EXTENSION_AND_DEV_DIAGNOSTICS_PLAN.md#m4-measured-outcomes)
+
 Read-only table extensions cover a subtree at process scope, rather than only
 the format's frozen inventory or one Session. Source release explicitly drops
 its extension and fences subsequent work/publication, but cannot recall an

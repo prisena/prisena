@@ -78,6 +78,122 @@ archive hit a download timeout. Its original source comparison remains
 in the [P1 source probe](../spikes/paimon-reintroduction/SOURCE_PROBE_REPORT.md).
 The earlier 4719 Native record keeps its original artifact binding.
 
+## Paimon retained projection memory audit
+
+The M4 decision is **no-go** at the original-payment and adapter reduction
+gate. Paimon's only retained function, `paimon.page.v1`, uses the captured
+Session and constructs its Page or Outline directly. The shared encoders
+validate and serialize it into an ordinary Vec. The decoded-field writer's
+`try_reserve_exact` is a Vec capacity request under the existing 256 KiB
+bound. The retained model, validation and output paths acquire zero
+projection-ledger leases. The result enters the existing framed transfer
+with ordinary ownership of its Vec.
+[Stage #1202](https://github.com/prisena/prisena/issues/1202) ·
+[ADR-0296](decisions/0296-pilot-a-development-worker-memory-ceiling.md#m3-go-or-no-go)
+
+| Path | Existing bound or owner |
+| --- | --- |
+| Callback admission | Claimed Session, 1 MiB request and four shared callback slots |
+| Page and Outline model | Captured Session, bounded windows and normal Document validation |
+| Decoded-field and original-byte windows | 256 KiB decoded field, 8 KiB original bytes and 16 KiB continuous hex |
+| Encoded result | Original Vec lifetime and 2 MiB response gate before framing |
+| Open, Preview and Query | Separate capture, LiveRead and Query accounts |
+
+There is no prior model or validation payment to replace on this route.
+`lib.rs` and `document.rs` stay at a combined 3,964 lines. The ordinary
+Paimon selection keeps its Worker ceiling unset. This stops the ordered
+rollout before a Paimon candidate, paired A/B performance or enabled
+Paimon pressure outcome can qualify.
+[Measured rollout outcomes](FORMAT_EXTENSION_AND_DEV_DIAGNOSTICS_PLAN.md#m4-measured-outcomes)
+
+### Current-path measurements
+
+The fixed baseline is `a5f6f3aa252f6b11ac7336788bd9c9d30fa0a2e8` with
+lockfile SHA-256
+`a0f2f8f7a47e9f8c77699ff08577feeb43475bf87895dce6946b8b474240cf96`.
+The selected append fixture uses the actual Snapshot 2 and Zstandard
+OCF manifests. Its ordinary `paimon.page.v1` returned eight frame types
+through the real gRPC adapter, including the Outline. The same eight
+requests returned the original bytes after removing the disposable
+manifest directory. An invalid request gave
+`privateSchemaMismatch (paimon-page)`, and a foreign member gave
+`invalidWindow (paimon-raw-member)`. A foreign Window failed its
+Session ownership check.
+
+An observer held four genuine callbacks after they constructed their
+responses. The ledger then reported four operations and zero reserved
+bytes, peak bytes and leases. The four frames arrived unchanged.
+After delivery it had zero operations, bytes and leases. A one-second
+transport deadline canceled the actual gRPC token while the observer
+held the callback. That call returned no frame. After releasing the
+observer, the same Session returned its original bytes and the ledger
+drained. The temporary observations are separate from the adapter source.
+
+### Non-Rust allocations and watchdog
+
+The admitted Paimon Open path uses the caller-owned static Zstandard
+context. The fresh native-minimal certificate reproduced all eleven
+selected C objects byte for byte. The measured context is 95,968 bytes
+and the selected C frame sum is 34,752 bytes within the 64 KiB native
+stack reservation. The native and ASan exercises each complete 6,111
+calls. The initial Xcode artifact used a 27.2 C deployment target and
+the certificate rejected it. The tested Debug Worker uses the selected
+CLT 27.0 SDK and the pinned Apple clang 21.0.0
+(`clang-2100.3.34.2`). The retained projections read captured metadata
+and the admitted Parquet data route uses the uncompressed and Rust Snappy
+subset.
+[Static Zstandard source procedure](research/paimon-zstd-native-qualification-20261026.md)
+
+| Artifact | SHA-256 |
+| --- | --- |
+| CLT Debug Worker | `9f898e5766e4582a0860618b209eaaed55228e741ec6527c1d87e9e759086379` |
+| Ordinary Release Worker | `6fa1ee1c1cf2d79ae5eca32bcee5e9cda5fd5cf3d833de716c52807c86414575` |
+| Selected CLT static archive | `9aa14e01a55eda466e68279577aa1e141dbcfc726147783314f320868c42be3e` |
+| Native-minimal certificate | `d29e0eebee40d6b5c4e6f142900cc3c593246625f181240869f8b47a1bc15cbb` |
+| Signed native Host | `e88c986d0fec7d7d82d68a23ee3829e5edb4eaa92a1972abdc7fbce15637b672` |
+| Signed CLT Worker | `14d966fe80c67376cb3c09768d356471383d649ad742432cb15936f7144a05dd` |
+
+Both ordinary Workers completed eight confined Open, retained page,
+Preview and Query workflows. Each read the four logical rows. The V4
+Libproc sampler requested a 2 ms interval for the exact supervised
+child. The Debug run observed 14,615,176 bytes of peak footprint in
+188 samples, with a 3.043 ms maximum gap. The Release run observed
+13,877,824 bytes in 100 samples, with a 3.025 ms maximum gap.
+
+The independent C allocation child exercises the actual signal and reap
+boundary at the 96 MiB trigger and requested 2 ms interval. Each of
+these ten trials crosses before its 512 MiB touch cap and stays within
+the 64 MiB margin. These are independent watchdog trials, alongside
+footprint observations of the ordinary Paimon Workers.
+
+| Trial | Crossing interval ms | First overshoot MiB | Post-signal lifetime overshoot MiB | Touched at detection → reap MiB |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 3.016 | 6.58 | 6.70 | 100 → 100 |
+| 2 | 3.021 | 40.55 | 40.72 | 132 → 132 |
+| 3 | 3.015 | 47.02 | 47.19 | 140 → 140 |
+| 4 | 3.014 | 43.19 | 43.38 | 136 → 136 |
+| 5 | 3.008 | 37.77 | 37.89 | 132 → 132 |
+| 6 | 3.012 | 45.81 | 45.92 | 140 → 140 |
+| 7 | 3.016 | 48.31 | 48.48 | 140 → 140 |
+| 8 | 3.014 | 33.88 | 33.98 | 128 → 128 |
+| 9 | 2.103 | 1.17 | 1.30 | 92 → 92 |
+| 10 | 2.981 | 3.97 | 4.09 | 96 → 96 |
+
+The signed App opened Snapshot 2, listed two Manifests and seven
+captured metadata members, expanded the Outline and drew the selected
+manifest-list's original hexadecimal bytes. Native Query on the same
+table returned four rows for COUNT and showed four Plan phases. The App
+quit normally.
+
+The strict selected Worker passes 55 in-process tests and three
+separate confined checks. The latter cover metadata/navigation and
+source-free retention, ordinary Query and source refusal/recovery, and
+typed failure attribution. The leaf passes 163 plain and 183 static
+Zstd tests and warnings-denied Clippy. The immutable Avro source,
+97 archived fixture files and locked OCF harness with two tests also
+pass. The named frontend build and live native checks use the
+ordinary Paimon development configuration.
+
 ## Outcome and scope
 
 Deliver a local read-only `paimon` development plugin with bounded inspection,
