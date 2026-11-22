@@ -437,6 +437,10 @@ impl RetainedProjectionContext {
     pub fn checkpoint(&self) -> Result<(), PayloadMemoryError> {
         self.operation.checkpoint()
     }
+    /// The shared ledger, including original leases held by closed callbacks.
+    pub fn memory_usage(&self) -> PayloadMemoryUsage {
+        self.operation.ledger.usage()
+    }
     pub fn reserve(&self, bytes: u64) -> Result<RetainedProjectionPermit, PayloadMemoryError> {
         self.operation
             .reserve(bytes)

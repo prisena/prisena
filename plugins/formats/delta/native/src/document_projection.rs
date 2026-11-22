@@ -273,6 +273,13 @@ impl<'a> Model<'a> {
             .pad_to_align()
             .size();
         let bytes = count.0.checked_add(control).ok_or_else(refusal)?;
+        #[cfg(feature = "test-support")]
+        if std::env::var_os("PRISENA_DELTA_CDF_PAGE_EVIDENCE").is_some() {
+            eprintln!(
+                "CDF model/control reserves {} with one encoded-owner reserve",
+                self.payments.len() + 1
+            );
+        }
         let permit = context.reserve(bytes as u64).map_err(memory)?;
         context.validate_permit(&permit).map_err(memory)?;
         let mut writer = FixedJson {
