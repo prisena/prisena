@@ -523,6 +523,18 @@ when a disposable Delta table is needed.
    verify Format Workers still shows the same ready epoch. Run an ordinary
    Query from that Session and verify the 601-row result.
 
+### Delta CDF memory pilot
+
+Use the same named build with the
+[101-member CDF export](../plugins/formats/delta/native/host_tests/README.md#delta-cdf-pilot-fixture).
+Open it as a Delta Lake table and select **Change data feed**. Verify the
+declared member window shows rows 0–99 of 101. Advance to row 100, then
+return to the first window. The controls show the first and last bounds.
+In a second Window, open the ordinary 601-row fixture and exercise Preview,
+Query and the cooperative refusal above. Return to the CDF Window and
+advance again while the Worker stays ready.
+[Source and artifact record](TABLE_FORMAT_PLUGIN_PLAN.md#delta-cdf-worker-memory-pilot)
+
 ## Storage Browser first-window native capture — 2026-11-04
 
 The [fixed native capture](research/storage-browser-first-window-native-20261104.md)
