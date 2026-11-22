@@ -284,6 +284,8 @@ warnings-denied Clippy. The integrated lockfile SHA-256 is
 
 ## Delta Preview memory trial
 
+The M4 decision is **go** for the named Delta development Preview. It
+covers the operation-local encoder scratch in an armed Worker epoch.
 [Stage #1200](https://github.com/prisena/prisena/issues/1200) applies
 [ADR-0296](decisions/0296-pilot-a-development-worker-memory-ceiling.md)
 and the [ADR-0204 LiveRead contract](decisions/0204-retire-local-live-read-accounts-before-terminal-capacity.md#decision)
@@ -315,7 +317,13 @@ was fixed at `e71d6b68727183daeb83d8e6d0f362f154b06f69` before replacing the
 payments. Both Release builds use the same lockfile and named selection,
 Build Identity `3f3b87f09d2bb980`, arm64 macOS 27.0.1 (26A434) and Rust
 1.98.1. The candidate code was tested at
-`5a82bec6e18e6ce48329dd136b609e7006e777fd`.
+`5a82bec6e18e6ce48329dd136b609e7006e777fd`. The named Release Worker
+rebuild is byte-identical at integrated source
+`3a9280191769271b1a7e99944cabc07d02897f8f` after the Host and frontend
+integration from [#1213](https://github.com/prisena/prisena/pull/1213).
+[The later HDFS fixture merge](https://github.com/prisena/prisena/pull/1222)
+changes the standalone spike and Changelog. The checked application,
+Worker and lockfile inputs are identical at that merge.
 
 | Artifact | SHA-256 |
 | --- | --- |
@@ -368,12 +376,15 @@ Libproc delta. Elapsed time includes the Host operation. The identical-worker
 control has maximum paired median increases of 1.49% CPU and 1.93% elapsed.
 Paired medians satisfy the 4% CPU and 3% elapsed gates.
 
-| Operation | CPU | Elapsed |
+| Operation | Initial CPU / elapsed | Integrated CPU / elapsed |
 | --- | ---: | ---: |
-| Open | +0.37% | +0.32% |
-| Preview | +0.13% | −0.01% |
-| Query | +0.12% | −0.01% |
-| CDF | −0.54% | +0.05% |
+| Open | +0.37% / +0.32% | −2.84% / −0.99% |
+| Preview | +0.13% / −0.01% | −0.48% / −0.41% |
+| Query | +0.12% / −0.01% | −0.45% / −0.33% |
+| CDF | −0.54% / +0.05% | −0.40% / −0.20% |
+
+The integrated Host repeats the confined comparison of all five frames,
+the soft refusal and recovery on the same Delta Session and epoch.
 
 Ten actual C bursts per confined Worker yield maximum observed overshoots
 of 20.06 MiB for strict and 16.44 MiB for candidate. Those runs also cover
@@ -397,17 +408,35 @@ independent Parquet work and Retry. The independent C harness repeats ten
 
 ### Native application
 
-The signed App opened the 601-row uncompressed table and showed the
-0–49, 50–99 and returning 0–49 Preview windows, six logical columns,
-Unicode values and the 4,096-character truncation notice. Format Workers
-showed the first Delta epoch ready with the 64 MiB Rust request limit and
-the 96 MiB footprint trigger. The App quit normally.
+Both signed Apps opened the 601-row uncompressed table and showed the
+0–49, 50–99 and returning 0–49 Preview windows, Unicode values and the
+4,096-character truncation notice. Format Workers showed the first Delta
+epoch ready with the 64 MiB Rust request limit and the 96 MiB footprint
+trigger. Both Apps quit normally.
 [Native Preview smoke](LOCAL_ACCEPTANCE.md#delta-preview-memory-trial)
 
 | Signed artifact | SHA-256 |
 | --- | --- |
-| Debug Host | `2f9bdf4e73dca9276fc9e0ad1ffe4386ca28047b2e9648e2baa3cb2f15518e0e` |
-| Release Worker | `d6f50d32ed51fa7968757e1bfce7e6cfdda2fdfbf2b842091c1e0e1b20f472ac` |
+| Initial Debug Host | `2f9bdf4e73dca9276fc9e0ad1ffe4386ca28047b2e9648e2baa3cb2f15518e0e` |
+| Integrated Debug Host | `03f2257f51290f5447c3dc57875dcdec4db832176aecd4d57570cf42526c603c` |
+| Release Worker in both Apps | `d6f50d32ed51fa7968757e1bfce7e6cfdda2fdfbf2b842091c1e0e1b20f472ac` |
+
+### Automated verification
+
+The complete 40-selection Worker matrix passes 6,357 tests across 73
+executions and warnings-denied Clippy. Delta provider source and cohort
+checks pass, with 43 default and 90 checked-data locked tests and strict
+Clippy for both modes. The integrated locked workspace passes 3,794
+tests across 94 executions and warnings-denied Clippy. The integrated
+frontend build and 121 related Bun tests pass. The Host graph, format
+registration, 114-wire-schema check and both failure ledgers pass.
+
+The first integrated workspace run failed the remote Range Channel
+shutdown test's polling assertion. An isolated repeat waited in the
+fixture's Worker thread join. In a separate build of main at
+`90c1a69a31775f5ef85bbd2b7415281f2385c019`, fifteen of 24 isolated
+trials passed and nine exceeded the eight-second test window. The full
+integrated workspace retry passes, including that test.
 
 ## Delta legacy cause reductions
 

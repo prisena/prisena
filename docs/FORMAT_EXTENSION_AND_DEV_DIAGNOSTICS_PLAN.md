@@ -87,7 +87,7 @@ next branch from updated `main`.
 | M1 | [#1069](https://github.com/prisena/prisena/issues/1069) Add the hard limit, Host watchdog and `workerMemoryLimit` failure | P2 | M0 | [Verified epoch hard limit and footprint supervision](#m1-delta-development-worker-memory-ceiling) in the explicit Delta development selection |
 | M2 | [#1070](https://github.com/prisena/prisena/issues/1070) Add the SDK soft checkpoint | P2 | M1 | [Verified cooperative refusal and Session recovery](#m2-cooperative-worker-memory-checkpoints) |
 | M3 | [#1071](https://github.com/prisena/prisena/issues/1071) Pilot the ceiling on Delta `delta.cdf.v1` | P2 | M1, M2 | [Go for the named Delta CDF profile](TABLE_FORMAT_PLUGIN_PLAN.md#delta-cdf-worker-memory-pilot) |
-| M4 | [#1072](https://github.com/prisena/prisena/issues/1072) Migrate eligible table profiles one plugin at a time | P3 | M3 go decision | [Go for retained Delta Actions](TABLE_FORMAT_PLUGIN_PLAN.md#delta-retained-actions-memory-trial). The next ordered profile is [Delta Preview #1200](https://github.com/prisena/prisena/issues/1200). |
+| M4 | [#1072](https://github.com/prisena/prisena/issues/1072) Migrate eligible table profiles one plugin at a time | P3 | M3 go decision | Go for [Delta Actions](TABLE_FORMAT_PLUGIN_PLAN.md#delta-retained-actions-memory-trial) and [Delta Preview](TABLE_FORMAT_PLUGIN_PLAN.md#delta-preview-memory-trial). The next profile is [Delta Query #1201](https://github.com/prisena/prisena/issues/1201). |
 | K1 | [#1073](https://github.com/prisena/prisena/issues/1073) Move acceptance ledgers to format guides and generate the format list | P2 | E2a | [Catalog, evidence routes and documentation gate](#k1-format-guides-and-documentation-checks) |
 
 
