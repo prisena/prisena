@@ -146,3 +146,22 @@ opt-in Rust DataNode client on all six modes. The harness passes
 the private fixture keytab to the locked test and checks its captured output
 for key bytes. The native application gate is tracked in the DataNode stage.
 [#1093](https://github.com/prisena/prisena/issues/1093)
+
+`--prisena-storage-range` runs the Host Storage Access check for the
+selected mode. It covers the original file witness, per-link observations,
+Vault Lock, cancellation and deadline. `--prisena-host-range` also spawns
+the matching confined Parquet Worker. The latter compares Open, Preview,
+Page detail, Page bytes and SQL against the local oracle and replaces
+`/browse/mutable.parquet` to check the same-length witness change.
+
+```sh
+export PRISENA_BUILD_CONFIG="$PWD/build-configs/loopback-development.json"
+worker_features=plugin-parquet,query,generate,query-test-controls,remote-sources
+cargo build --locked -p prisena-default-worker --bin prisena-default-worker \
+  --no-default-features --features "$worker_features"
+python3 -I -B spikes/hdfs-app-acceptance/acceptance.py \
+  run --profile kerberos-data --data-protection key-aes --prisena-host-range
+```
+
+Set `PRISENA_SMOKE_WORKER` when using a Worker binary outside the test
+target's profile directory.

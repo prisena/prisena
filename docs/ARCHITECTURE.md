@@ -1128,6 +1128,14 @@ and encrypted transfer separately from malformed replies. The Range Channel
 uses its existing `EndpointUnavailable` code for those two stage refusals.
 [HDFS remote reading](HDFS_REMOTE_READING.md#stock-simple-backend)
 
+**Protected HDFS reads.** The `hdfs-kerberos` backend keeps the original
+NameNode credential expiry and the checked file, server defaults and any
+scoped transfer key in the original Storage operation. It records each
+verified DataNode link and its common protection across the operation's
+ranges. The Host Range Channel applies the existing Job-start and final
+closed-file observations to those reads.
+[Protected HDFS range contract](HDFS_REMOTE_READING.md#protected-host-range-reads)
+
 **ADR-0298 items 3 and 7, ADR-0299 item 6 and §9 item 2.** The layer runs in
 the Host, with protocol I/O on its own threads. Storage Browser Drivers
 obtain a Storage Session during preparation. A Workspace Root authorizes

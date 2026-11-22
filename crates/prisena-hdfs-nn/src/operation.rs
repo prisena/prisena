@@ -15,6 +15,12 @@ use tokio::{
 
 use crate::{Failure, KerberosNameNodeFacts, LimitReason, NameNodeObservation, Result, resolver};
 
+#[cfg(feature = "kerberos")]
+use std::{
+    sync::OnceLock,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const REQUEST_WINDOW: Duration = Duration::from_secs(15);
 const MAX_REQUEST_ATTEMPTS: u32 = 3;
@@ -77,6 +83,14 @@ type ResolvedEndpoint = (Endpoint, Result<Vec<SocketAddr>>);
 struct ScopeState {
     entries: Mutex<Vec<ResolvedEndpoint>>,
     namenode: crate::client::NameNodeLoan,
+    #[cfg(feature = "kerberos")]
+    read_ticket: OnceLock<ReadTicketDeadline>,
+}
+
+#[cfg(feature = "kerberos")]
+struct ReadTicketDeadline {
+    monotonic: Instant,
+    unix_seconds: u64,
 }
 
 impl OperationScope {
@@ -92,6 +106,32 @@ impl OperationScope {
 
     pub(crate) fn same_operation(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
+    }
+
+    #[cfg(feature = "kerberos")]
+    pub(crate) fn pin_read_ticket(&self, monotonic: Instant, unix_seconds: u64) {
+        let _ = self.0.read_ticket.set(ReadTicketDeadline {
+            monotonic,
+            unix_seconds,
+        });
+    }
+
+    /// The original read generation's live monotonic deadline, if pinned.
+    #[cfg(feature = "kerberos")]
+    pub fn read_ticket_deadline(&self) -> Result<Option<Instant>> {
+        self.0
+            .read_ticket
+            .get()
+            .map(|ticket| {
+                let now = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_err(|_| Failure::Protocol)?;
+                if Instant::now() >= ticket.monotonic || now.as_secs() >= ticket.unix_seconds {
+                    return Err(Failure::CredentialExpired);
+                }
+                Ok(ticket.monotonic)
+            })
+            .transpose()
     }
 }
 
@@ -153,6 +193,8 @@ pub struct Operation {
     #[cfg(feature = "kerberos")]
     data_node_protection: Option<crate::DataNodeProtection>,
     #[cfg(feature = "kerberos")]
+    data_node_protection_refusal: Option<crate::DataNodeProtection>,
+    #[cfg(feature = "kerberos")]
     verified_source_owner: Option<Arc<()>>,
     request_deadline: Option<Instant>,
     request_attempts_left: u32,
@@ -199,6 +241,8 @@ impl Operation {
             name_node_exchange: None,
             #[cfg(feature = "kerberos")]
             data_node_protection: None,
+            #[cfg(feature = "kerberos")]
+            data_node_protection_refusal: None,
             #[cfg(feature = "kerberos")]
             verified_source_owner: None,
             request_deadline: None,
@@ -255,20 +299,32 @@ impl Operation {
         if let Budget::Host { budget, .. } = &self.budget {
             budget.checkpoint()?;
         }
-        check_live(self.deadline(), &self.cancellation)
+        check_live(self.deadline(), &self.cancellation)?;
+        #[cfg(feature = "kerberos")]
+        self.scope.read_ticket_deadline()?;
+        Ok(())
     }
 
     pub(crate) async fn wait<T>(&self, task: impl Future<Output = T>) -> Result<T> {
         self.checkpoint_request()?;
-        let result = wait_live(self.io_deadline(), &self.cancellation, task).await?;
+        let result = wait_live(self.io_deadline(), &self.cancellation, task).await;
         self.checkpoint_request()?;
-        Ok(result)
+        result
     }
 
     fn io_deadline(&self) -> Instant {
-        self.request_deadline
+        let deadline = self
+            .request_deadline
             .unwrap_or(self.deadline())
-            .min(self.deadline())
+            .min(self.deadline());
+        #[cfg(feature = "kerberos")]
+        let deadline = self
+            .scope
+            .0
+            .read_ticket
+            .get()
+            .map_or(deadline, |ticket| deadline.min(ticket.monotonic));
+        deadline
     }
 
     pub(crate) fn checkpoint_request(&self) -> Result<()> {
@@ -364,6 +420,24 @@ impl Operation {
     #[cfg(feature = "kerberos")]
     pub fn data_node_protection(&self) -> Option<crate::DataNodeProtection> {
         self.data_node_protection
+    }
+
+    /// Start a transfer's observations while keeping the operation budget.
+    #[cfg(feature = "kerberos")]
+    pub fn start_data_node_range(&mut self) {
+        self.data_node_protection = None;
+        self.data_node_protection_refusal = None;
+    }
+
+    /// Facts from the link that failed its protection admission.
+    #[cfg(feature = "kerberos")]
+    pub fn data_node_protection_refusal(&self) -> Option<crate::DataNodeProtection> {
+        self.data_node_protection_refusal
+    }
+
+    #[cfg(feature = "kerberos")]
+    pub fn refuse_data_node_protection(&mut self, observed: crate::DataNodeProtection) {
+        self.data_node_protection_refusal = Some(observed);
     }
 
     /// Preserve the protection common to the DataNode transfers in this range.
@@ -462,8 +536,8 @@ impl Operation {
                 .map_err(|_| Failure::Connect)
         })
         .await;
-        let stream = connected??;
         self.checkpoint_request()?;
+        let stream = connected??;
         if stream.peer_addr().map_err(|_| Failure::Io)? != address {
             return Err(Failure::Protocol);
         }
@@ -623,6 +697,69 @@ async fn wait_live<T>(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "kerberos")]
+    #[test]
+    fn data_node_refusal_is_distinct_from_successful_segment_facts() {
+        use super::*;
+        use crate::DataNodeProtection;
+
+        let mut operation = Operation::new(
+            OperationLimits {
+                deadline: Instant::now() + Duration::from_secs(5),
+                logical_requests: 2,
+                physical_attempts: 2,
+                source_bytes: 16,
+                wire_bytes: 256,
+            },
+            Cancellation::default(),
+        );
+        operation.observe_data_node_protection(DataNodeProtection::TripleDesPrivacy);
+        assert_eq!(operation.data_node_protection_refusal(), None);
+        operation.refuse_data_node_protection(DataNodeProtection::AesCtrPrivacy);
+        assert_eq!(
+            operation.data_node_protection(),
+            Some(DataNodeProtection::TripleDesPrivacy)
+        );
+        assert_eq!(
+            operation.data_node_protection_refusal(),
+            Some(DataNodeProtection::AesCtrPrivacy)
+        );
+        operation.begin_logical_request().unwrap();
+        operation.start_data_node_range();
+        assert_eq!(operation.data_node_protection(), None);
+        assert_eq!(operation.data_node_protection_refusal(), None);
+        assert_eq!(operation.usage().logical_requests, 1);
+    }
+    #[cfg(feature = "kerberos")]
+    #[tokio::test]
+    async fn a_range_wait_ends_at_its_original_scoped_ticket_expiry() {
+        use super::*;
+
+        let now = Instant::now();
+        let limits = OperationLimits {
+            deadline: now + Duration::from_secs(5),
+            logical_requests: 1,
+            physical_attempts: 1,
+            source_bytes: 16,
+            wire_bytes: 256,
+        };
+        let scope = OperationScope::default();
+        let mut operation = Operation::with_budget(
+            scope.clone(),
+            Budget::Standalone(limits),
+            Cancellation::default(),
+        );
+        operation.begin_logical_request().unwrap();
+        scope.pin_read_ticket(Instant::now() + Duration::from_millis(25), u64::MAX);
+        scope.pin_read_ticket(limits.deadline, u64::MAX);
+        assert_eq!(
+            operation.wait(std::future::pending::<()>()).await,
+            Err(Failure::CredentialExpired)
+        );
+        let next =
+            Operation::with_budget(scope, Budget::Standalone(limits), Cancellation::default());
+        assert_eq!(next.checkpoint(), Err(Failure::CredentialExpired));
+    }
     #[cfg(feature = "kerberos")]
     #[test]
     fn data_node_facts_keep_only_protection_common_to_every_transfer() {

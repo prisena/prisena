@@ -17,6 +17,10 @@ const SOURCE_NAME: &str = "remote-demo.parquet";
 const SOURCE_PATH: &str = "loopback:///parity/demo.parquet";
 const SOURCE_MODIFIED: &str = "1970-01-01T00:02:03Z";
 
+#[cfg(target_os = "macos")]
+#[path = "protected_hdfs_range_tests.rs"]
+mod protected_hdfs;
+
 struct MemoryParquet {
     bytes: Arc<[u8]>,
     witness: RevisionWitness,
@@ -237,7 +241,7 @@ fn stock_fixture_hdfs_parquet_matches_local_reads_and_rejects_drift() {
     let preview = json!({ "request": { "scope": { "kind": "file" } }, "offset": 0, "limit": 5 });
     let row_groups = br#"{"offset":0,"limit":2}"#;
     let retained = hosted.project("parquet.row-groups.v1", &old.session_handle, row_groups);
-    mutate_stock_fixture("append");
+    mutate_stock_fixture("simple", "append");
     let error = hosted
         .live_read("parquet.preview.v1", &old.session_handle, preview.clone())
         .unwrap_err();
@@ -250,13 +254,13 @@ fn stock_fixture_hdfs_parquet_matches_local_reads_and_rejects_drift() {
         retained
     );
 
-    mutate_stock_fixture("rewrite");
+    mutate_stock_fixture("simple", "rewrite");
     hosted
         .workbench
         .reopen_session_source(&old.session_handle, "stock-before-rewrite", None)
         .unwrap();
     let (before_rewrite, before) = finish_range_open(&hosted, "stock-before-rewrite", b"{}");
-    mutate_stock_fixture("rewrite");
+    mutate_stock_fixture("simple", "rewrite");
     let error = hosted
         .live_read(
             "parquet.preview.v1",
@@ -281,7 +285,7 @@ fn stock_fixture_hdfs_parquet_matches_local_reads_and_rejects_drift() {
         hosted.preview(&local, json!({"kind":"file"}), 0, 5),
         hosted.preview(&latest.session_handle, json!({"kind":"file"}), 0, 5)
     );
-    mutate_stock_fixture("delete");
+    mutate_stock_fixture("simple", "delete");
     let error = hosted
         .live_read("parquet.preview.v1", &latest.session_handle, preview)
         .unwrap_err();
@@ -289,10 +293,10 @@ fn stock_fixture_hdfs_parquet_matches_local_reads_and_rejects_drift() {
         error.failure.unwrap().code.as_deref(),
         Some("objectUnavailable")
     );
-    mutate_stock_fixture("rewrite");
+    mutate_stock_fixture("simple", "rewrite");
 }
 
-fn mutate_stock_fixture(action: &str) {
+fn mutate_stock_fixture(profile: &str, action: &str) {
     let docker = std::env::var("PRISENA_HDFS_FIXTURE_DOCKER").unwrap_or_else(|_| "docker".into());
     let script = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -311,6 +315,8 @@ fn mutate_stock_fixture(action: &str) {
             &docker,
             "mutate",
             action,
+            "--profile",
+            profile,
             "--container-id",
             &container,
             "--run-id",

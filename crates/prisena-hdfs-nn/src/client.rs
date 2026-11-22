@@ -82,6 +82,20 @@ impl NameNodeClient {
         })
     }
 
+    /// File and range calls within this operation retain the admitted
+    /// generation's expiry, including I/O that goes directly to a DataNode.
+    #[cfg(feature = "kerberos")]
+    pub fn pin_file_read_ticket(&self, operation: &Operation) -> Result<()> {
+        operation.checkpoint()?;
+        if let Some(tickets) = &self.tickets {
+            let deadline = crate::sasl::ticket_deadline(tickets)?.into_std();
+            let expires =
+                u64::try_from(tickets.expires_at()).map_err(|_| Failure::CredentialExpired)?;
+            operation.scope().pin_read_ticket(deadline, expires);
+        }
+        operation.checkpoint()
+    }
+
     /// Close idle connections and prevent a lent connection being returned.
     /// An already admitted call may still complete its exchange.
     pub fn drain(&self) {

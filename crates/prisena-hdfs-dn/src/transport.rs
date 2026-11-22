@@ -35,6 +35,8 @@ pub async fn read_range(
     offset: u64,
     length: usize,
 ) -> Result<Vec<u8>> {
+    #[cfg(feature = "kerberos")]
+    operation.start_data_node_range();
     operation.checkpoint()?;
     let configuration = file.plaintext_configuration(defaults, operation)?;
     read_range_on(
@@ -57,6 +59,7 @@ pub async fn read_token_range(
     offset: u64,
     length: usize,
 ) -> Result<Vec<u8>> {
+    operation.start_data_node_range();
     operation.checkpoint()?;
     let configuration = file.block_token_configuration(defaults, operation)?;
     read_range_on(
@@ -83,6 +86,7 @@ pub async fn read_stock_range(
     offset: u64,
     length: usize,
 ) -> Result<Vec<u8>> {
+    operation.start_data_node_range();
     operation.checkpoint()?;
     let configuration = file.bound_configuration(defaults, operation)?;
     let protection = match (defaults.encrypt_data_transfer(), key) {
@@ -404,10 +408,11 @@ impl BlockStream<'_> {
             }
             (DataNodeProtection::Plaintext, sasl::Layer::Authentication)
         };
-        self.operation.observe_data_node_protection(observed);
-        if !observed.satisfies(minimum) {
+        if !observed.satisfies(minimum) || floor.confirm(observed).is_err() {
+            self.operation.refuse_data_node_protection(observed);
             return Err(Failure::ProtectionInsufficient);
         }
+        self.operation.observe_data_node_protection(observed);
         self.protection = match layer {
             sasl::Layer::Authentication => None,
             sasl::Layer::Aes(layer) => Some(ProtectedStream::Aes(layer)),
