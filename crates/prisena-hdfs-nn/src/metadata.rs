@@ -11,6 +11,13 @@ use crate::{
     proto::{self, Budget, Message},
 };
 
+#[cfg(feature = "kerberos")]
+mod data_encryption_key;
+#[cfg(feature = "kerberos")]
+pub(crate) use data_encryption_key::decode_data_encryption_key;
+#[cfg(feature = "kerberos")]
+pub use data_encryption_key::{DataEncryptionKey, DataEncryptionKeyView};
+
 pub(crate) const MAX_DIRECTORY_ENTRIES: usize = 10_000;
 const MAX_ENTRY_NAME: usize = 255;
 const MAX_TEXT: usize = 4_096;
@@ -57,6 +64,21 @@ pub struct ServerDefaults {
 impl ServerDefaults {
     pub fn encrypt_data_transfer(&self) -> bool {
         self.encrypt_data_transfer
+    }
+
+    #[cfg(feature = "kerberos")]
+    pub(crate) fn admit_encryption_key(
+        &self,
+        connection: &Arc<HdfsConnectionConfigV2>,
+        operation: &Operation,
+    ) -> Result<()> {
+        if !self.origin.matches(connection, operation) {
+            return Err(Failure::InvalidRequest);
+        }
+        if !self.encrypt_data_transfer {
+            return Err(Failure::UnsupportedDataProtection);
+        }
+        Ok(())
     }
 }
 
@@ -115,17 +137,14 @@ impl LocatedFile {
         Ok(configuration)
     }
 
-    fn bound_configuration(
+    /// Bind transfer policy to the NameNode client that observed this file.
+    pub fn bound_configuration(
         &self,
         defaults: &ServerDefaults,
         operation: &Operation,
     ) -> Result<&HdfsConnectionConfigV2> {
-        if !Arc::ptr_eq(&self.origin.connection, &defaults.origin.connection)
-            || !self
-                .origin
-                .operation
-                .same_operation(&defaults.origin.operation)
-            || !self.origin.operation.same_operation(operation.scope())
+        if !self.origin.matches(&defaults.origin.connection, operation)
+            || !defaults.origin.operation.same_operation(operation.scope())
         {
             return Err(Failure::InvalidRequest);
         }
@@ -144,6 +163,11 @@ impl ObservationOrigin {
             connection: Arc::clone(connection),
             operation: operation.scope().clone(),
         }
+    }
+
+    fn matches(&self, connection: &Arc<HdfsConnectionConfigV2>, operation: &Operation) -> bool {
+        Arc::ptr_eq(&self.connection, connection)
+            && self.operation.same_operation(operation.scope())
     }
 }
 

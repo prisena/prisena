@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add stock HDFS DataNode AES/CTR negotiation, NameNode encryption-key
+  mode and privileged-port handling to the opt-in transfer client.
+
 - Implement bounded stock HDFS DataNode block-token authentication, integrity
   and 3DES privacy in the opt-in transfer client.
 

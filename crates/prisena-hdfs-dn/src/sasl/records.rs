@@ -121,6 +121,18 @@ impl Records {
     pub fn unbuffered(&self, bytes: usize) -> usize {
         bytes.saturating_sub(self.buffered.len() - self.position)
     }
+
+    pub(super) fn unwrap_cipher_key(&mut self, bytes: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
+        // The ciphertext contains one AES key and the 3DES record overhead.
+        if bytes.len() > 32 + MAC_BYTES + BLOCK_BYTES + TRAILER_BYTES {
+            return Err(Failure::Limit(LimitReason::ProtocolInput));
+        }
+        let mut key = Zeroizing::new(bytes.to_vec());
+        let length = self.receive.open(&mut key)?;
+        key[length..].zeroize();
+        key.truncate(length);
+        Ok(key)
+    }
 }
 
 struct Direction {
