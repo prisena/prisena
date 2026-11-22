@@ -5,7 +5,7 @@ use des::{
 };
 use hmac::{Mac, SimpleHmac};
 use md5::Md5;
-use prisena_hdfs_nn::Operation;
+use prisena_hdfs_nn::{Operation, VerifiedSourceAllowance};
 use subtle::ConstantTimeEq;
 use tokio::net::TcpStream;
 use zeroize::{Zeroize, Zeroizing};
@@ -62,6 +62,7 @@ impl Records {
         stream: &TcpStream,
         output: &mut [u8],
         source_start: usize,
+        source: &mut VerifiedSourceAllowance,
     ) -> Result<()> {
         let mut written = 0;
         while written < output.len() {
@@ -71,7 +72,7 @@ impl Records {
             let count = (output.len() - written).min(self.buffered.len() - self.position);
             let end = written + count;
             let source_bytes = end.saturating_sub(source_start.max(written));
-            operation.consume_verified_source(source_bytes as u64)?;
+            operation.consume_verified_source(source, source_bytes as u64)?;
             output[written..end]
                 .copy_from_slice(&self.buffered[self.position..self.position + count]);
             self.position += count;
@@ -323,13 +324,14 @@ mod tests {
     async fn incomplete_or_oversized_records_do_not_release_source_bytes() {
         let cancellation = Cancellation::default();
         let (mut operation, stream, mut peer) = connection(cancellation.clone()).await;
+        let mut source = operation.reserve_verified_source(1024).unwrap();
         let mut records = Records::new(&[1; 16], Protection::Integrity, MAX_RECORD_BYTES)
             .unwrap()
             .unwrap();
         peer.write_all(&[0, 0, 0, 64, 0, 0]).await.unwrap();
         let mut output = [0xbb; 8];
         {
-            let pending = records.read_exact(&mut operation, &stream, &mut output, 0);
+            let pending = records.read_exact(&mut operation, &stream, &mut output, 0, &mut source);
             tokio::pin!(pending);
             assert!(
                 tokio::time::timeout(Duration::from_millis(10), &mut pending)
@@ -343,6 +345,7 @@ mod tests {
         assert_eq!(output, [0xbb; 8]);
 
         let (mut operation, stream, mut peer) = connection(Cancellation::default()).await;
+        let mut source = operation.reserve_verified_source(1024).unwrap();
         let mut records = Records::new(&[1; 16], Protection::Privacy, MAX_RECORD_BYTES)
             .unwrap()
             .unwrap();
@@ -351,7 +354,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             records
-                .read_exact(&mut operation, &stream, &mut output, 0)
+                .read_exact(&mut operation, &stream, &mut output, 0, &mut source)
                 .await,
             Err(Failure::Limit(LimitReason::ProtocolInput))
         );

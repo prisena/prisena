@@ -151,7 +151,14 @@ async fn stock_token_ranges_match_the_local_oracle() {
     let client = fixture.connect(MinimumProtectionV2::FollowCluster).await;
     let start = BLOCK_BYTES - 257;
     let count = 1031;
-    let mut read = operation(1536);
+    // Protected records can arrive ahead of the HDFS packet header. Before
+    // issuing a block read, that path admits its largest legal aligned span.
+    let source_cap = if wanted == DataNodeProtection::Authentication {
+        1536
+    } else {
+        BLOCK_BYTES as u64 + 512
+    };
+    let mut read = operation(source_cap);
     let (defaults, file) = fixture.observe(&client, &mut read).await;
     let payload = read_token_range(&mut read, &defaults, &file, start as u64, count)
         .await
@@ -161,7 +168,16 @@ async fn stock_token_ranges_match_the_local_oracle() {
     assert_eq!(read.usage().logical_requests, 4);
     assert_eq!(read.data_node_protection(), Some(wanted));
 
-    let mut refused = operation(1535);
+    let mut full = operation(ORACLE.len() as u64);
+    let (defaults, complete) = fixture.observe(&client, &mut full).await;
+    let payload = read_token_range(&mut full, &defaults, &complete, 0, ORACLE.len())
+        .await
+        .unwrap();
+    assert_eq!(payload, ORACLE);
+    assert_eq!(full.usage().source_bytes, ORACLE.len() as u64);
+    assert_eq!(full.data_node_protection(), Some(wanted));
+
+    let mut refused = operation(source_cap - 1);
     let (defaults, limited) = fixture.observe(&client, &mut refused).await;
     assert_eq!(
         read_token_range(&mut refused, &defaults, &limited, start as u64, count).await,
@@ -189,6 +205,7 @@ async fn stock_token_ranges_match_the_local_oracle() {
             kind: &token.kind,
             service: &token.service,
         },
+        &mut None,
     )
     .await;
     assert!(matches!(

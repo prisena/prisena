@@ -182,6 +182,15 @@ pub struct BlockToken {
     pub service: String,
 }
 
+#[cfg(feature = "kerberos")]
+impl Drop for BlockToken {
+    fn drop(&mut self) {
+        use zeroize::Zeroize as _;
+        self.identifier.zeroize();
+        self.password.zeroize();
+    }
+}
+
 struct ParsedStatus<'a> {
     entry: Entry,
     locations: Option<&'a [u8]>,

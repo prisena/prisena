@@ -99,7 +99,45 @@ fn respond_with(challenge: &[u8], user: &[u8], password: &[u8], cnonce: &[u8]) -
     let client_proof = proof(&session_key, nonce, cnonce, protection, b"AUTHENTICATE");
     let server_proof = proof(&session_key, nonce, cnonce, protection, b"");
 
-    let mut bytes = Zeroizing::new(Vec::with_capacity(MAX_RESPONSE_BYTES));
+    let qop = protection.directive();
+    let nonce_and_qop = b",nc=00000001,qop=";
+    let uri_and_response = b",digest-uri=\"hdfs/0\",response=";
+    let charset = if utf8 {
+        b",charset=utf-8".as_slice()
+    } else {
+        b""
+    };
+    let maxbuf = if protection != Protection::Authentication {
+        b",maxbuf=65536".as_slice()
+    } else {
+        b""
+    };
+    let cipher = if protection == Protection::Privacy {
+        b",cipher=3des".as_slice()
+    } else {
+        b""
+    };
+    let required = b"username=".len()
+        + quoted_size(user)
+        + realm.map_or(0, |_| b",realm=".len() + quoted_size(realm_bytes))
+        + b",nonce=".len()
+        + quoted_size(nonce)
+        + b",cnonce=".len()
+        + quoted_size(cnonce)
+        + nonce_and_qop.len()
+        + qop.len()
+        + uri_and_response.len()
+        + client_proof.len()
+        + charset.len()
+        + maxbuf.len()
+        + cipher.len();
+    if required > MAX_RESPONSE_BYTES {
+        return Err(Failure::Limit(LimitReason::ProtocolInput));
+    }
+    let mut bytes = Zeroizing::new(Vec::new());
+    bytes
+        .try_reserve_exact(required)
+        .map_err(|_| Failure::Allocation)?;
     bytes.extend_from_slice(b"username=");
     quote(&mut bytes, user);
     if realm.is_some() {
@@ -110,22 +148,14 @@ fn respond_with(challenge: &[u8], user: &[u8], password: &[u8], cnonce: &[u8]) -
     quote(&mut bytes, nonce);
     bytes.extend_from_slice(b",cnonce=");
     quote(&mut bytes, cnonce);
-    bytes.extend_from_slice(b",nc=00000001,qop=");
-    bytes.extend_from_slice(protection.directive());
-    bytes.extend_from_slice(b",digest-uri=\"hdfs/0\",response=");
+    bytes.extend_from_slice(nonce_and_qop);
+    bytes.extend_from_slice(qop);
+    bytes.extend_from_slice(uri_and_response);
     bytes.extend_from_slice(&client_proof);
-    if utf8 {
-        bytes.extend_from_slice(b",charset=utf-8");
-    }
-    if protection != Protection::Authentication {
-        bytes.extend_from_slice(b",maxbuf=65536");
-    }
-    if protection == Protection::Privacy {
-        bytes.extend_from_slice(b",cipher=3des");
-    }
-    if bytes.len() > MAX_RESPONSE_BYTES {
-        return Err(Failure::Limit(LimitReason::ProtocolInput));
-    }
+    bytes.extend_from_slice(charset);
+    bytes.extend_from_slice(maxbuf);
+    bytes.extend_from_slice(cipher);
+    debug_assert_eq!(bytes.len(), required);
     Ok(Response {
         bytes,
         protection,
@@ -143,12 +173,20 @@ fn offers(list: &[u8], wanted: &[u8]) -> bool {
 fn quote(buffer: &mut Vec<u8>, bytes: &[u8]) {
     buffer.push(b'"');
     for &byte in bytes {
-        if matches!(byte, b'"' | b'\\') {
+        if needs_escape(byte) {
             buffer.push(b'\\');
         }
         buffer.push(byte);
     }
     buffer.push(b'"');
+}
+
+fn quoted_size(bytes: &[u8]) -> usize {
+    2 + bytes.len() + bytes.iter().filter(|&&byte| needs_escape(byte)).count()
+}
+
+fn needs_escape(byte: u8) -> bool {
+    matches!(byte, b'"' | b'\\')
 }
 
 pub(super) fn hash(parts: &[&[u8]]) -> [u8; 16] {

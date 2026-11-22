@@ -9,7 +9,7 @@ description = "Bounded direct HDFS NameNode RPC client"
 
 [features]
 default = []
-kerberos = ["dep:krb5"]
+kerberos = ["dep:krb5", "dep:zeroize"]
 
 [dependencies]
 krb5 = { workspace = true, features = ["prisena-stock-hdfs"], optional = true }
@@ -17,6 +17,7 @@ prisena-hdfs-contract = { path = "../prisena-hdfs-contract" }
 prisena-hdfs-file-observation = { path = "../prisena-hdfs-file-observation" }
 getrandom = "0.3.4"
 tokio = { version = "=1.53.1", default-features = false, features = ["macros", "net", "sync", "time"] }
+zeroize = { version = "=1.9.0", optional = true }
 
 [dev-dependencies]
 tokio = { version = "=1.53.1", default-features = false, features = ["io-util", "rt", "test-util"] }

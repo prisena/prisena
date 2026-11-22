@@ -45,18 +45,24 @@ impl Protection {
 pub(super) async fn negotiate(
     wire: &mut impl Records,
     token: BlockToken<'_>,
+    selected_floor: &mut Option<DataNodeProtection>,
 ) -> Result<(DataNodeProtection, Option<RecordLayer>)> {
     wire.write(&MAGIC).await?;
     send(wire, b"").await?;
     let challenge = read_message(wire, MAX_HANDSHAKE_BYTES).await?;
     let response = digest::respond(payload(&challenge)?, token)?;
+    let protection = response.protection;
+    let selected = protection.observed();
+    if selected_floor.is_some_and(|earlier| selected < earlier) {
+        return Err(Failure::ProtectionInsufficient);
+    }
+    *selected_floor = Some(selected);
     send(wire, &response.bytes).await?;
     let final_message = read_message(wire, MAX_HANDSHAKE_BYTES).await?;
-    let protection = response.protection;
     let send_limit = response.send_limit;
     let key = response.authenticate(payload(&final_message)?)?;
     let records = RecordLayer::new(&key, protection, send_limit)?;
-    Ok((protection.observed(), records))
+    Ok((selected, records))
 }
 
 async fn send(wire: &mut impl Records, payload: &[u8]) -> Result<()> {
@@ -76,5 +82,79 @@ fn payload(message: &[u8]) -> Result<&[u8]> {
         2 if token_error == 1 => Err(Failure::AccessToken),
         2 if token_error == 0 => Err(Failure::Remote),
         _ => Err(Failure::Protocol),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Cursor, Read};
+
+    use super::*;
+
+    struct ChallengePeer {
+        response: Cursor<Vec<u8>>,
+        writes: usize,
+    }
+
+    impl ChallengePeer {
+        fn challenge(challenge: &[u8]) -> Self {
+            let mut message = Builder::new();
+            message.uint(1, 0).unwrap();
+            message.bytes(2, challenge).unwrap();
+            Self {
+                response: Cursor::new(proto::delimited(&message.finish()).unwrap()),
+                writes: 0,
+            }
+        }
+    }
+
+    impl Records for ChallengePeer {
+        async fn read(&mut self, bytes: &mut [u8]) -> Result<()> {
+            self.response.read_exact(bytes).map_err(|_| Failure::Eof)
+        }
+
+        async fn read_packet_body(&mut self, bytes: &mut [u8], _: usize) -> Result<()> {
+            self.read(bytes).await
+        }
+
+        async fn write(&mut self, _: &[u8]) -> Result<()> {
+            self.writes += 1;
+            Ok(())
+        }
+
+        fn admit_wire(&self, _: usize) -> Result<()> {
+            Ok(())
+        }
+
+        fn admit_source(&self, _: u64) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_replica_cannot_lower_an_offer_selected_before_server_proof() {
+        let mut stronger = ChallengePeer::challenge(
+            br#"nonce="first",qop="auth-conf",cipher="3des",algorithm=md5-sess"#,
+        );
+        let mut weaker =
+            ChallengePeer::challenge(br#"nonce="second",qop="auth",algorithm=md5-sess"#);
+        let token = BlockToken {
+            identifier: b"synthetic-token",
+            password: b"synthetic-password",
+            kind: "HDFS_BLOCK_TOKEN",
+            service: "",
+        };
+        let mut selected = None;
+        assert!(matches!(
+            negotiate(&mut stronger, token, &mut selected).await,
+            Err(Failure::Eof)
+        ));
+        assert_eq!(stronger.writes, 3);
+        assert_eq!(selected, Some(DataNodeProtection::TripleDesPrivacy));
+        assert!(matches!(
+            negotiate(&mut weaker, token, &mut selected).await,
+            Err(Failure::ProtectionInsufficient)
+        ));
+        assert_eq!(weaker.writes, 2);
     }
 }

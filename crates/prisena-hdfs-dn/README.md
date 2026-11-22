@@ -32,8 +32,9 @@ refusals. H7 owns the separate stock SIMPLE application acceptance.
 The opt-in `kerberos` leaf feature provides `read_token_range`. It completes
 stock Hadoop DIGEST-MD5 server proof using the original NameNode's block token
 before the block request. It chooses the strongest offered tier and checks
-the Connection's minimum. A replica retry must meet the protection previously
-established for that segment. Authentication leaves block frames clear.
+the Connection's minimum. A replica retry must meet the protection selected
+from the earlier offer, even if that socket closed before server proof.
+Authentication leaves block frames clear.
 Integrity applies HMAC-MD5. Privacy uses two-key 3DES-CBC and HMAC-MD5.
 The client verifies message type, sequence, padding and MAC before consuming
 protected record contents. Its receive records are bounded at 64 KiB.
@@ -41,10 +42,18 @@ protected record contents. Its receive records are bounded at 64 KiB.
 [RFC 2831](https://www.rfc-editor.org/rfc/rfc2831.html) ·
 [Security scope](../../SECURITY.md#hdfs-simple-and-host-network-authority)
 
+Before issuing a protected block request, the operation reserves the
+segment's largest legal checksum-aligned span. A record may read ahead into
+that span before the packet header reveals the actual stride. The wire
+counter charges the entire record. The source counter charges admitted
+file bytes as the packet decoder consumes them. The original allowance
+reclaims unused capacity when the segment ends or the attempt fails.
+
 The managed fixture checks each of the three token modes with the pinned
 Hadoop 3.5.0 DataNode. A successful 1,031-byte cross-block read matches the
 local oracle and consumes 1,536 checksum-aligned data bytes. It also checks
-the source budget, a wrong token and the observed minimum-protection refusal.
+the full fixture range across multiple protected records, the source budget,
+a wrong token and the observed minimum-protection refusal.
 The app's use of this leaf and its native gate are tracked by #1093.
 [Reproduce the stock transfer tests](../../spikes/hdfs-app-acceptance/README.md#stock-secure-datanode-fixture)
 

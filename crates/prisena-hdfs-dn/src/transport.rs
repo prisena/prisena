@@ -5,9 +5,11 @@ use prisena_hdfs_nn::{DataNodeAddress, LocatedBlock, LocatedFile, Operation, Ser
 use tokio::net::TcpStream;
 
 #[cfg(feature = "kerberos")]
-use crate::{DataNodeProtection, sasl};
+use crate::{DataNodeProtection, MAX_CHECKSUM_STRIDE, sasl};
 #[cfg(feature = "kerberos")]
 use prisena_hdfs_contract::MinimumProtectionV2;
+#[cfg(feature = "kerberos")]
+use prisena_hdfs_nn::VerifiedSourceAllowance;
 
 #[cfg(all(test, feature = "kerberos"))]
 #[path = "stock_token_tests.rs"]
@@ -162,12 +164,10 @@ async fn read_segment(
 ) -> Result<()> {
     operation.begin_logical_request()?;
     let request = read_request(segment)?;
-    #[cfg(feature = "kerberos")]
-    let request = zeroize::Zeroizing::new(request);
     let replicas = freeze_replicas(operation, config, replicas).await?;
     let mut last_failure = Failure::Connect;
     #[cfg(feature = "kerberos")]
-    let mut established = None;
+    let mut selected_floor = None;
     for addresses in replicas {
         for address in addresses {
             operation.check_source_bytes(segment.length)?;
@@ -193,11 +193,19 @@ async fn read_segment(
                     #[cfg(feature = "kerberos")]
                     ReadTransport::BlockToken => {
                         let (observed, layer) =
-                            sasl::negotiate(&mut records, segment.token).await?;
+                            sasl::negotiate(&mut records, segment.token, &mut selected_floor)
+                                .await?;
                         records.operation.observe_data_node_protection(observed);
-                        require_protection(config.minimum_protection(), established, observed)?;
-                        established = Some(observed);
-                        records.protection = layer;
+                        require_protection(config.minimum_protection(), observed)?;
+                        if let Some(layer) = layer {
+                            // A single authenticated record can coalesce a
+                            // packet header and file bytes before its stride
+                            // can be decoded. Fund the entire aligned segment.
+                            let source = records
+                                .operation
+                                .reserve_verified_source(maximum_aligned_source(segment))?;
+                            records.protection = Some(ProtectedStream { layer, source });
+                        }
                     }
                 }
                 records.write(&request).await?;
@@ -270,7 +278,23 @@ struct BlockStream<'a> {
     stream: TcpStream,
     operation: &'a mut Operation,
     #[cfg(feature = "kerberos")]
-    protection: Option<sasl::RecordLayer>,
+    protection: Option<ProtectedStream>,
+}
+
+#[cfg(feature = "kerberos")]
+struct ProtectedStream {
+    layer: sasl::RecordLayer,
+    source: VerifiedSourceAllowance,
+}
+
+#[cfg(feature = "kerberos")]
+fn maximum_aligned_source(segment: Segment<'_>) -> u64 {
+    let slack = (MAX_CHECKSUM_STRIDE - 1) as u64;
+    let start = segment.offset.saturating_sub(slack);
+    let end = (segment.offset + segment.length)
+        .saturating_add(slack)
+        .min(segment.block.length);
+    end - start
 }
 
 impl Records for BlockStream<'_> {
@@ -282,7 +306,14 @@ impl Records for BlockStream<'_> {
         #[cfg(feature = "kerberos")]
         if let Some(protection) = &mut self.protection {
             return protection
-                .read_exact(self.operation, &self.stream, bytes, checksum_bytes)
+                .layer
+                .read_exact(
+                    self.operation,
+                    &self.stream,
+                    bytes,
+                    checksum_bytes,
+                    &mut protection.source,
+                )
                 .await;
         }
         self.operation
@@ -294,6 +325,7 @@ impl Records for BlockStream<'_> {
         #[cfg(feature = "kerberos")]
         if let Some(protection) = &mut self.protection {
             return protection
+                .layer
                 .write_all(self.operation, &self.stream, bytes)
                 .await;
         }
@@ -305,52 +337,31 @@ impl Records for BlockStream<'_> {
         let bytes = self
             .protection
             .as_ref()
-            .map_or(bytes, |layer| layer.unbuffered(bytes));
+            .map_or(bytes, |protection| protection.layer.unbuffered(bytes));
         self.operation.check_wire_bytes(bytes)
     }
 
     fn admit_source(&self, bytes: u64) -> Result<()> {
+        #[cfg(feature = "kerberos")]
+        if let Some(protection) = &self.protection {
+            return protection.source.check(bytes);
+        }
         self.operation.check_source_bytes(bytes)
     }
 }
 
 #[cfg(feature = "kerberos")]
-fn require_protection(
-    minimum: MinimumProtectionV2,
-    established: Option<DataNodeProtection>,
-    observed: DataNodeProtection,
-) -> Result<()> {
+fn require_protection(minimum: MinimumProtectionV2, observed: DataNodeProtection) -> Result<()> {
     let acceptable = match minimum {
         MinimumProtectionV2::FollowCluster => true,
         MinimumProtectionV2::IntegrityRequired => observed >= DataNodeProtection::Integrity,
         MinimumProtectionV2::PrivacyRequired => observed == DataNodeProtection::TripleDesPrivacy,
     };
-    if acceptable && established.is_none_or(|earlier| observed >= earlier) {
+    if acceptable {
         Ok(())
     } else {
         Err(Failure::ProtectionInsufficient)
     }
-}
-
-#[cfg(all(test, feature = "kerberos"))]
-#[test]
-fn a_replica_retry_cannot_lower_established_protection() {
-    assert_eq!(
-        require_protection(
-            MinimumProtectionV2::FollowCluster,
-            Some(DataNodeProtection::TripleDesPrivacy),
-            DataNodeProtection::Integrity,
-        ),
-        Err(Failure::ProtectionInsufficient)
-    );
-    assert_eq!(
-        require_protection(
-            MinimumProtectionV2::FollowCluster,
-            Some(DataNodeProtection::Integrity),
-            DataNodeProtection::TripleDesPrivacy,
-        ),
-        Ok(())
-    );
 }
 
 async fn read_packets(
@@ -443,34 +454,74 @@ pub(crate) async fn read_message(records: &mut impl Records, maximum: usize) -> 
     Err(Failure::Protocol)
 }
 
-fn read_request(segment: Segment<'_>) -> Result<Vec<u8>> {
+#[cfg(feature = "kerberos")]
+type RequestBuffer = zeroize::Zeroizing<Vec<u8>>;
+#[cfg(not(feature = "kerberos"))]
+type RequestBuffer = Vec<u8>;
+
+fn read_request(segment: Segment<'_>) -> Result<RequestBuffer> {
     let mut extended = Builder::new();
     extended.bytes(1, segment.block.pool.as_bytes())?;
     extended.uint(2, segment.block.id)?;
     extended.uint(3, segment.block.generation)?;
     extended.uint(4, segment.block.length)?;
-    let mut token = Builder::new();
-    token.bytes(1, segment.token.identifier)?;
-    token.bytes(2, segment.token.password)?;
-    token.bytes(3, segment.token.kind.as_bytes())?;
-    token.bytes(4, segment.token.service.as_bytes())?;
-    let mut base = Builder::new();
-    base.bytes(1, &extended.finish())?;
-    base.bytes(2, &token.finish())?;
-    let mut client = Builder::new();
-    client.bytes(1, &base.finish())?;
-    client.bytes(2, b"prisena")?;
-    let mut operation = Builder::new();
-    operation.bytes(1, &client.finish())?;
-    operation.uint(2, segment.offset)?;
-    operation.uint(3, segment.length)?;
-    operation.uint(4, 1)?; // sendChecksums
-    let message = proto::delimited(&operation.finish())?;
-    let mut request = Vec::new();
+    let block = extended.finish();
+    let token = [
+        segment.token.identifier,
+        segment.token.password,
+        segment.token.kind.as_bytes(),
+        segment.token.service.as_bytes(),
+    ];
+    let token_size = token.iter().map(|field| bytes_size(field.len())).sum();
+    let base_size = bytes_size(block.len()) + bytes_size(token_size);
+    let client_name = b"prisena";
+    let client_size = bytes_size(base_size) + bytes_size(client_name.len());
+    let message_size = bytes_size(client_size)
+        + 1
+        + varint_size(segment.offset)
+        + 1
+        + varint_size(segment.length)
+        + 2; // sendChecksums field and value
+    if message_size > proto::MAX_MESSAGE_BYTES {
+        return Err(Failure::Limit(LimitReason::ProtocolInput));
+    }
+    let request_size = 3 + varint_size(message_size as u64) + message_size;
+    let mut request = RequestBuffer::default();
     request
-        .try_reserve_exact(3 + message.len())
+        .try_reserve_exact(request_size)
         .map_err(|_| Failure::Allocation)?;
+    // Encode all credential-bearing levels into one pre-sized buffer.
     request.extend_from_slice(&[0, 28, 81]);
-    request.extend_from_slice(&message);
+    proto::push_varint(&mut request, message_size as u64);
+    push_bytes_header(&mut request, 1, client_size);
+    push_bytes_header(&mut request, 1, base_size);
+    push_bytes_header(&mut request, 1, block.len());
+    request.extend_from_slice(&block);
+    push_bytes_header(&mut request, 2, token_size);
+    for (index, field) in token.into_iter().enumerate() {
+        push_bytes_header(&mut request, (index + 1) as u8, field.len());
+        request.extend_from_slice(field);
+    }
+    push_bytes_header(&mut request, 2, client_name.len());
+    request.extend_from_slice(client_name);
+    request.push(2 << 3);
+    proto::push_varint(&mut request, segment.offset);
+    request.push(3 << 3);
+    proto::push_varint(&mut request, segment.length);
+    request.extend_from_slice(&[4 << 3, 1]); // sendChecksums
+    debug_assert_eq!(request.len(), request_size);
     Ok(request)
+}
+
+fn varint_size(value: u64) -> usize {
+    (u64::BITS - value.leading_zeros()).max(1).div_ceil(7) as usize
+}
+
+fn bytes_size(length: usize) -> usize {
+    1 + varint_size(length as u64) + length
+}
+
+fn push_bytes_header(out: &mut Vec<u8>, tag: u8, length: usize) {
+    out.push((tag << 3) | 2);
+    proto::push_varint(out, length as u64);
 }

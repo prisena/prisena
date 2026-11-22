@@ -143,8 +143,10 @@ block requests and payloads in cleartext. Integrity uses truncated HMAC-MD5.
 The admitted SASL privacy cipher is two-key 3DES-CBC alongside HMAC-MD5.
 The approved `md-5 =0.11.0` and `des =0.9.0` crates.io sources are scoped to
 these DataNode protocol operations. The client checks the server proof and
-the Connection minimum before issuing a block request, and keeps the
-established protection floor across replica retries for that segment.
+the Connection minimum before issuing a block request. The selected offer
+sets the floor for replica retries as soon as the response is selected.
+The NameNode's decrypted reply and decoded token and the outgoing token
+request use zeroizing buffers. The request is sized before copying token bytes.
 [ADR-0297](docs/decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md) ·
 [Protocol dependency approval](https://github.com/prisena/prisena/issues/1093#issuecomment-7073914761) ·
 [Historical HDFS security policy](https://github.com/prisena/prisena/blob/4b1d1a6a83dc261de9bb3ba12e7dfae8b081e07b/SECURITY.md#hdfs-keytab-input-and-planned-service-credential-boundary)

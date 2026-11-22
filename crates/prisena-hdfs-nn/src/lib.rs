@@ -13,6 +13,8 @@ pub use metadata::{
     BlockToken, DataNodeAddress, DirectoryListing, Entry, EntryKind, LocatedBlock, LocatedFile,
     ServerDefaults,
 };
+#[cfg(feature = "kerberos")]
+pub use operation::VerifiedSourceAllowance;
 pub use operation::{
     ByteReservation, Cancellation, Operation, OperationLimits, OperationScope, OperationUsage,
     ProtocolBudget, ProtocolBytes,

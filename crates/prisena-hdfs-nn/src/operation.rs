@@ -106,6 +106,25 @@ pub trait ByteReservation: Send {
     fn consumed(&mut self, bytes: u64) -> Result<()>;
 }
 
+/// The original operation's source allowance for one protected block segment.
+#[cfg(feature = "kerberos")]
+pub struct VerifiedSourceAllowance {
+    scope: OperationScope,
+    remaining: u64,
+    reservation: Option<Box<dyn ByteReservation>>,
+}
+
+#[cfg(feature = "kerberos")]
+impl VerifiedSourceAllowance {
+    pub fn check(&self, bytes: u64) -> Result<()> {
+        if bytes > self.remaining {
+            Err(Failure::Limit(LimitReason::SourceBytes))
+        } else {
+            Ok(())
+        }
+    }
+}
+
 /// The Storage Access Layer supplies the live original budget and per-call
 /// usage destination. Each read or write reports actual bytes before yielding.
 pub trait ProtocolBudget: Send + Sync {
@@ -296,14 +315,36 @@ impl Operation {
         Ok(())
     }
 
-    /// Account for authenticated source bytes consumed from a protected
-    /// record. Its raw read has already consumed the separate wire allowance.
+    /// Reserve an aligned segment before its protected records can read ahead.
     #[cfg(feature = "kerberos")]
-    pub fn consume_verified_source(&mut self, bytes: u64) -> Result<()> {
+    pub fn reserve_verified_source(&self, bytes: u64) -> Result<VerifiedSourceAllowance> {
         self.checkpoint_request()?;
-        if let Some(mut reservation) = self.reserve(ProtocolBytes::Source, bytes)? {
+        Ok(VerifiedSourceAllowance {
+            scope: self.scope.clone(),
+            remaining: bytes,
+            reservation: self.reserve(ProtocolBytes::Source, bytes)?,
+        })
+    }
+
+    /// Consume the source portion of a verified record within its segment.
+    #[cfg(feature = "kerberos")]
+    pub fn consume_verified_source(
+        &mut self,
+        allowance: &mut VerifiedSourceAllowance,
+        bytes: u64,
+    ) -> Result<()> {
+        self.checkpoint_request()?;
+        if !self.scope.same_operation(&allowance.scope) {
+            return Err(Failure::InvalidRequest);
+        }
+        allowance.check(bytes)?;
+        if matches!(self.budget, Budget::Standalone(_)) {
+            self.check_source_bytes(bytes)?;
+        }
+        if let Some(reservation) = &mut allowance.reservation {
             reservation.consumed(bytes)?;
         }
+        allowance.remaining -= bytes;
         self.usage.source_bytes += bytes;
         Ok(())
     }
