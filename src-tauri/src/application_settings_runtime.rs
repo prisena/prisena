@@ -116,6 +116,11 @@ pub(crate) fn install_application_settings<R: Runtime>(app: &mut App<R>) -> Resu
     let mut startup = directory
         .as_ref()
         .and_then(|path| NativeSettings::open(path).ok());
+    #[cfg(prisena_remote_sources)]
+    if let Ok(settings) = ready_settings(&mut startup) {
+        app.state::<crate::SelectedHostState>()
+            .attach_remote_settings_fence(settings);
+    }
     #[cfg(target_os = "macos")]
     {
         let high_refresh_rate = ready_settings(&mut startup).is_ok_and(|settings| {
@@ -136,11 +141,15 @@ pub(crate) fn install_application_settings<R: Runtime>(app: &mut App<R>) -> Resu
     };
     #[cfg(prisena_remote_sources)]
     {
+        let host = app.state::<crate::SelectedHostState>();
         let vault = crate::credential_vault::CredentialVaultState::new(
             state.directory.as_deref(),
             Arc::clone(&state.startup),
-            app.state::<crate::SelectedHostState>().inner().clone(),
+            host.inner().clone(),
         );
+        host.process()
+            .install_hdfs_keytab_source(vault.hdfs_keytab_source())
+            .map_err(|_| "vaultUnavailable".to_owned())?;
         tauri::async_runtime::block_on(vault.initialize_storage_lock())?;
         app.manage(vault);
     }

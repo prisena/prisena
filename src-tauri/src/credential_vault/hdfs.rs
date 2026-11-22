@@ -1,17 +1,88 @@
 //! The Settings-owned transaction for native keytab storage.
 
+use std::sync::{Arc, Mutex, Weak};
+
 use prisena_core::application_settings::{
-    ConnectionAccess, NativeSettings, SettingsMutation, SettingsSnapshot,
+    ConnectionAccess, NativeSettings, SettingsMutation, SettingsSnapshot, SettingsStartup,
 };
 use prisena_core::connection_registry::{
     ConnectionMutationResponse, HDFS_KEYTAB_BINDING_PREFIX, PreparedHdfsKeytabMutation,
 };
+use prisena_core::hdfs_settings::HdfsConnectionConfigV2;
+use prisena_core::workspace_root::{
+    HdfsConnectionBinding, HdfsKeytabSource, HdfsVaultKeytab, StorageFailure, StorageSessionKey,
+};
 use prisena_credential_vault::VaultOwner;
 use prisena_hdfs_auth::NativeHdfsCredential;
+use tokio::sync::Mutex as AsyncMutex;
 
 use crate::application_settings_runtime::connections::mutation_error;
+use crate::application_settings_runtime::ready_settings;
 
-use super::safe_error;
+use super::{CredentialVaultState, VaultAccess, safe_error};
+
+struct VaultHdfsKeytabs {
+    settings: Weak<AsyncMutex<Option<SettingsStartup>>>,
+    vault: Weak<Mutex<VaultAccess>>,
+}
+
+impl CredentialVaultState {
+    pub(crate) fn hdfs_keytab_source(&self) -> Arc<dyn HdfsKeytabSource> {
+        Arc::new(VaultHdfsKeytabs {
+            settings: Arc::downgrade(&self.settings),
+            vault: Arc::downgrade(&self.access),
+        })
+    }
+}
+
+impl HdfsKeytabSource for VaultHdfsKeytabs {
+    fn read_keytab(
+        &self,
+        key: &StorageSessionKey,
+        configuration: &HdfsConnectionConfigV2,
+    ) -> Result<HdfsVaultKeytab, StorageFailure> {
+        let settings = self
+            .settings
+            .upgrade()
+            .ok_or(StorageFailure::CredentialUnavailable)?;
+        let vault = self
+            .vault
+            .upgrade()
+            .ok_or(StorageFailure::CredentialUnavailable)?;
+        let mut startup = settings.blocking_lock();
+        let settings =
+            ready_settings(&mut startup).map_err(|_| StorageFailure::CredentialUnavailable)?;
+        if settings.is_commit_indeterminate() {
+            return Err(StorageFailure::Revoked);
+        }
+        let snapshot = settings.snapshot();
+        let current = HdfsConnectionBinding::select(snapshot, &key.connection_id)
+            .map_err(|_| StorageFailure::Revoked)?;
+        if current.key != *key
+            || current.configuration.as_ref() != configuration
+            || !current.uses_kerberos()
+        {
+            return Err(StorageFailure::Revoked);
+        }
+        let mut access = vault
+            .lock()
+            .map_err(|_| StorageFailure::CredentialUnavailable)?;
+        if access.host.process().remote_settings_authority_revoked() {
+            return Err(StorageFailure::Revoked);
+        }
+        let owner = access
+            .open()
+            .map_err(|_| StorageFailure::CredentialUnavailable)?;
+        let payload = owner
+            .read(&key.credential_binding)
+            .map_err(|_| StorageFailure::CredentialUnavailable)?
+            .ok_or(StorageFailure::CredentialUnavailable)?;
+        Ok(HdfsVaultKeytab {
+            binding_id: key.credential_binding.clone(),
+            payload,
+        })
+    }
+}
 
 /// Commit one exact prepared action while the original Window and both
 /// native owners are held. A failed mirror write can still reference the new row.
@@ -240,6 +311,109 @@ mod tests {
         raw.extend_from_slice(&(record.len() as i32).to_be_bytes());
         raw.extend_from_slice(&record);
         NativeHdfsCredential::new(plan.client(), raw).unwrap()
+    }
+
+    #[test]
+    fn native_resolver_reads_only_the_current_unlocked_kerberos_binding() {
+        const PASSWORD: &[u8] = b"disposable-native-resolver-password";
+        let directory = tempfile::tempdir().unwrap();
+        let (mut settings, mut vault) = owners(directory.path());
+        let request = plan(&settings, None);
+        let client = request.client().clone();
+        let prepared = credential(&request, 0x51);
+        let created = save(
+            &mut settings,
+            &mut vault,
+            request,
+            prepared,
+            || true,
+            |_| {},
+        )
+        .unwrap();
+        let binding =
+            HdfsConnectionBinding::select(settings.snapshot(), &created.connection_id).unwrap();
+        vault
+            .enable_master_password(Zeroizing::new(PASSWORD.to_vec()))
+            .unwrap();
+        drop(vault);
+        drop(settings);
+
+        let startup = NativeSettings::open(directory.path()).unwrap();
+        let state = CredentialVaultState::new(
+            Some(directory.path()),
+            Arc::new(AsyncMutex::new(Some(startup))),
+            Default::default(),
+        );
+        let source = state.hdfs_keytab_source();
+        assert_eq!(
+            source
+                .read_keytab(&binding.key, &binding.configuration)
+                .err(),
+            Some(StorageFailure::CredentialUnavailable)
+        );
+        state
+            .access
+            .lock()
+            .unwrap()
+            .open()
+            .unwrap()
+            .unlock(Zeroizing::new(PASSWORD.to_vec()))
+            .unwrap();
+        let exact = source
+            .read_keytab(&binding.key, &binding.configuration)
+            .unwrap();
+        assert_eq!(exact.binding_id, binding.key.credential_binding);
+        assert_eq!(
+            borrow_vault_keytab(&client, &exact.payload)
+                .unwrap()
+                .keytab()
+                .last(),
+            Some(&0x51)
+        );
+
+        let mut wrong_trust = binding.key.clone();
+        wrong_trust.trust_epoch += 1;
+        assert_eq!(
+            source
+                .read_keytab(&wrong_trust, &binding.configuration)
+                .err(),
+            Some(StorageFailure::Revoked)
+        );
+        let mut changed = config();
+        changed["nameNodes"][0]["endpoint"]["port"] = json!(8021);
+        let changed: prisena_core::hdfs_settings::HdfsConnectionSettingsV2 =
+            serde_json::from_value(changed).unwrap();
+        assert_eq!(
+            source.read_keytab(&binding.key, changed.config()).err(),
+            Some(StorageFailure::Revoked)
+        );
+
+        {
+            let mut startup = state.settings.blocking_lock();
+            let settings = ready_settings(&mut startup).unwrap();
+            settings
+                .apply(
+                    settings.snapshot().document_revision(),
+                    SettingsMutation::DeleteConnection {
+                        connection_id: binding.key.connection_id.clone(),
+                        expected_connection_revision: binding.key.connection_revision.clone(),
+                    },
+                )
+                .unwrap();
+        }
+        assert_eq!(
+            source
+                .read_keytab(&binding.key, &binding.configuration)
+                .err(),
+            Some(StorageFailure::Revoked)
+        );
+        drop(state);
+        assert_eq!(
+            source
+                .read_keytab(&binding.key, &binding.configuration)
+                .err(),
+            Some(StorageFailure::CredentialUnavailable)
+        );
     }
 
     #[test]

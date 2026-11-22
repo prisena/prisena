@@ -1,7 +1,7 @@
 # Architecture
 
 > The default product uses the macOS filesystem. The opt-in development build
-> uses the Host Storage Access Layer for stock SIMPLE HDFS.
+> uses the Host Storage Access Layer for stock HDFS.
 > [Storage Access Layer](#storage-access-layer) · [Storage Browser](STORAGE_BROWSER.md)
 
 Prisena is a macOS data engineering application under development. This
@@ -1058,9 +1058,9 @@ directory by descriptor and reads the selected name through the access
 layer. The first observation checks the picked file's device and inode
 against a descriptor held from the picker. An explicit Open Latest
 observes the current file at that name. The default Storage Browser uses the
-Local Driver. The remote development selection adds the SIMPLE HDFS Driver,
-Connection and Path Checks and single-file Parquet Open, Preview, Page reads
-and SQL. The automated tests use a stock Hadoop SIMPLE fixture.
+Local Driver. The remote development selection adds stock HDFS Connection
+and Path Checks and directory browsing. The SIMPLE profile supports
+single-file Parquet Open, Preview, Page reads and SQL.
 [HDFS reading](HDFS_REMOTE_READING.md) ·
 [Stock fixture](../spikes/hdfs-app-acceptance/README.md)
 
@@ -1338,8 +1338,8 @@ sign-in permit and transfers a successfully checked instance on promotion.
 Draining discards the cached client, closes its idle socket and stops pending
 sign-in. A physical Vault lookup holds its sign-in permit through return,
 including after the caller stops waiting. A connected operation keeps its
-original ticket expiry. Kerberos
-file witnesses and ranges are refused at the backend. A credential rejection
+original ticket expiry. Kerberos file witnesses and ranges are refused at the
+backend. A credential rejection
 on an active backend pauses ordinary admission for the exact Binding and drains
 its active instances. A failed provisional Check leaves that decision to the
 Host after its original owner and revision checks. Promotion of a verified
@@ -1347,8 +1347,16 @@ Kerberos Check clears the pause. Both decisions carry the original sign-in
 attempt number, so a delayed Check cannot overwrite a newer decision. An
 ordinary rejection also requires its exact operation to still be live. A
 replacement Binding starts independently.
-Native Settings and Vault activation are tracked in
-[#1151](https://github.com/prisena/prisena/issues/1151).
+The opt-in Host installs a weak native resolver on its Storage Access Layer.
+It rechecks the Connection Revision, Binding, trust epoch and immutable
+configuration while holding the Settings owner, then reads the exact record
+from the unlocked Vault. The resolver retains no Vault or Workbench authority
+after its native owner retires. Explicit Check confirms the original owner
+and selection before applying a candidate outcome. Root Check and the HDFS
+Driver use the same metadata Session selector. [HDFS Connections](HDFS_CONNECTIONS.md)
+An indeterminate Settings commit revokes remote admission and publication
+while the Settings owner is held. The process keeps that fence until restart
+and retains both referenced Vault rows for recovery.
 
 ### Revision Witness and result publication
 
@@ -1512,16 +1520,13 @@ D-H4).
 **D1 recommendation.** A Driver takes one dispatch ticket per `list` or
 `stat` call and reports the call's `OperationUsage` in the `WorkCost` fields
 that have a counterpart: logical requests, physical attempts,
-authentications and source bytes. In the first stage the layer makes one
-physical attempt per Driver call and leaves retries to the Driver, which
-tickets each attempt as it does today. The HA stage settles how failover
-attempts map to tickets before it enables them. A SIMPLE HDFS Root registers
-the credential acquisition `NoCredential`, so the browser core debits no
-sign-in per Slice and the layer's cap is the only sign-in counter. The
-Kerberos stage chooses the value for a ticket-holding session under the same
-rule: the layer debits a sign-in once, and the browser core does not debit
-one per Slice (ADR-0245 D-H5). If no existing value describes that, the
-Kerberos stage proposes the wire change.
+authentications and source bytes. Each NameNode RPC admits one physical attempt
+per Driver call. The Driver tickets its retries. Kerberos KDC exchanges count
+under the same Storage Access operation envelope. The HA stage will qualify how
+failover attempts map to tickets. SIMPLE and Kerberos Roots both use
+`NoCredential` because the browser acquires no credential of its own. The
+Storage Access Layer counts sign-ins once under its per-Connection cap.
+[ADR-0245 D-H5](decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md)
 
 ### HDFS Connection configuration V2
 
@@ -1613,7 +1618,6 @@ reports the authenticated service, ticket enctype and verified offered level
 without a completed RPC or DataNode observation.
 The plaintext DataNode driver admits observations from the SIMPLE profile.
 [Stock NameNode RPC verification](https://github.com/prisena/prisena/issues/1149)
-Storage Session activation follows in [#1151](https://github.com/prisena/prisena/issues/1151).
 
 The native keytab payload uses the archived `PSHK` version 1 layout and owns
 its bytes in zeroizing storage. The Settings planner prepares a fresh Vault

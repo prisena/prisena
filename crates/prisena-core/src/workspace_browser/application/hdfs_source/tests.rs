@@ -349,6 +349,43 @@ fn refused(status: BrowserViewStatus, code: BrowserErrorCode) {
     );
 }
 
+#[cfg(feature = "hdfs-kerberos")]
+#[tokio::test]
+#[ignore = "runs the local Python SIMPLE NameNode fixture"]
+async fn hdfs_settings_authority_revocation_preserves_rows_and_fences_pending_publication() {
+    let server = Fixture::start(None);
+    let port = server.wait_for(|event| event["event"] == "ready").await["port"]
+        .as_u64()
+        .unwrap() as u16;
+    let mut fixture = BrowserFixture::open(mount(
+        port,
+        "revision-fence",
+        "reader",
+        MinimumProtectionV2::FollowCluster,
+    ))
+    .await;
+    let mut root = fixture.observe(json!({ "kind": "root" }));
+    completed(fixture.settle(&mut root).await);
+    let retained = root.entries.clone();
+    let mut pending = fixture.observe(root.child("hold"));
+    server
+        .wait_for(|event| {
+            event["event"] == "request"
+                && event["method"] == "getListing"
+                && event["path"] == "/browse/hold"
+        })
+        .await;
+    fixture.process.revoke_remote_settings_authority();
+    fixture.browser.revoke_hdfs_settings_authority();
+    refused(
+        fixture.settle(&mut pending).await,
+        BrowserErrorCode::Revoked,
+    );
+    assert!(pending.entries.is_empty());
+    refused(fixture.settle(&mut root).await, BrowserErrorCode::Revoked);
+    assert_eq!(root.entries, retained);
+}
+
 #[tokio::test]
 #[ignore = "runs the local Python SIMPLE NameNode fixture"]
 async fn hdfs_browser_reuses_sessions_and_preserves_the_original_call_on_rebind() {
@@ -485,7 +522,7 @@ async fn hdfs_browser_reuses_sessions_and_preserves_the_original_call_on_rebind(
     );
     fixture.rebind(&edited, private.clone());
     assert!(
-        matches!(private.connection.check_candidate(&fixture.process).await,
+        matches!(private.connection.check_candidate(&fixture.process).await.map_err(|error| HdfsCheckOutcome::from_storage(error.reason)),
         Err(HdfsCheckOutcome::Refused { reason: HdfsCheckFailure::ProtectionInsufficient,
             protection: Some(protection) }) if matches!(protection.name_node, HdfsLinkProtection::None))
     );

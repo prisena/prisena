@@ -141,6 +141,7 @@ pub(crate) async fn recover_connection_registry<R: Runtime>(
         .inner()
         .clone();
     let recover_app = app.clone();
+    let effects = host.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let mut startup = startup.blocking_lock();
         let Some(SettingsStartup::RecoveryRequired(settings)) = startup.as_ref() else {
@@ -153,12 +154,19 @@ pub(crate) async fn recover_connection_registry<R: Runtime>(
             return Err("settingsRecoveryNotRequired".to_owned());
         };
         match settings.recover() {
-            Ok(settings) => {
+            Ok(mut settings) => {
+                effects.attach_remote_settings_fence(&mut settings);
                 *startup = Some(SettingsStartup::Ready(settings));
                 Ok(())
             }
             Err(error) => {
+                if matches!(&error, SettingsRecoveryError::CommitIndeterminate(_)) {
+                    effects.revoke_remote_settings_authority();
+                }
                 *startup = NativeSettings::open(directory).ok();
+                if let Ok(settings) = ready_settings(&mut startup) {
+                    effects.attach_remote_settings_fence(settings);
+                }
                 vault.reconcile_settings_owner(&recover_app, &startup)?;
                 Err(match error {
                     SettingsRecoveryError::PrimaryChanged => "settingsRecoveryPrimaryChanged",

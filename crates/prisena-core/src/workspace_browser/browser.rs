@@ -1041,6 +1041,11 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         };
         self.fund_lease(i, extra)?;
         let lease = &mut self.leases[i];
+        // An explicit HDFS refresh rechecks Storage Access. Its Binding-wide
+        // pause may have been lifted by a successful Connection Check.
+        let hdfs_authentication_retry = foreground
+            && purpose == OperationPurpose::InitialEnumeration
+            && lease.traits.completion_rule == CompletionRule::HdfsGenerationClamped;
         if lease.released
             || lease.rebound
             || lease.running.is_some()
@@ -1049,7 +1054,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 matches!(
                     e.code,
                     BrowserErrorCode::Revoked | BrowserErrorCode::TrustChanged
-                ) || e.code == BrowserErrorCode::Unauthorized
+                ) || (e.code == BrowserErrorCode::Unauthorized && !hdfs_authentication_retry)
             })
         {
             return Err(failure(BrowserErrorCode::Cancelled));

@@ -13,6 +13,8 @@ use prisena_format_plugin_contract::grpc_wire::{
 use prisena_format_plugin_host::{
     HostChannelJob, HostRangeService, RangeServiceEnd, WorkerConnectionError, range_job_failure,
 };
+#[cfg(feature = "hdfs-kerberos")]
+use prisena_storage_access::hdfs::HdfsKeytabSource;
 use prisena_storage_access::{
     BoundFile, LIVE_READ_ENVELOPE, OPEN_ENVELOPE, OperationEnvelope, QUERY_ENVELOPE, RemoteLocator,
     RequestScope, RevisionWitness, StatKind, StatRequest, StorageAccess, StorageError,
@@ -139,6 +141,10 @@ pub(crate) struct RangeSources {
     storage: Option<Arc<StorageAccess>>,
     vault_locked: bool,
     sources: Vec<Weak<RangeIdentity>>,
+    #[cfg(feature = "hdfs-kerberos")]
+    hdfs_keytabs: Option<Arc<dyn HdfsKeytabSource>>,
+    #[cfg(feature = "hdfs-kerberos")]
+    settings_authority_revoked: bool,
 }
 
 impl RangeSources {
@@ -149,8 +155,35 @@ impl RangeSources {
         let storage =
             Arc::new(StorageAccess::new().map_err(|_| range_error(StorageFailure::Internal))?);
         storage.set_vault_locked(self.vault_locked);
+        #[cfg(feature = "hdfs-kerberos")]
+        if self.settings_authority_revoked {
+            storage.revoke_settings_authority();
+        }
+        #[cfg(feature = "hdfs-kerberos")]
+        if let Some(source) = self.hdfs_keytabs.take() {
+            storage
+                .install_hdfs_keytab_source(source)
+                .map_err(range_error)?;
+        }
         self.storage = Some(storage.clone());
         Ok(storage)
+    }
+
+    #[cfg(feature = "hdfs-kerberos")]
+    pub(crate) fn install_hdfs_keytab_source(
+        &mut self,
+        source: Arc<dyn HdfsKeytabSource>,
+    ) -> Result<(), SelectedHostError> {
+        if let Some(storage) = &self.storage {
+            return storage
+                .install_hdfs_keytab_source(source)
+                .map_err(range_error);
+        }
+        if self.hdfs_keytabs.is_some() {
+            return Err(range_error(StorageFailure::Internal));
+        }
+        self.hdfs_keytabs = Some(source);
+        Ok(())
     }
 
     pub(crate) fn set_vault_locked(&mut self, locked: bool) {
@@ -160,10 +193,28 @@ impl RangeSources {
         }
     }
 
+    #[cfg(feature = "hdfs-kerberos")]
+    pub(crate) fn revoke_settings_authority(&mut self) {
+        self.settings_authority_revoked = true;
+        self.fence_sources(|_| true, StorageFailure::Revoked);
+        if let Some(storage) = &self.storage {
+            storage.revoke_settings_authority();
+        }
+    }
+
+    #[cfg(feature = "hdfs-kerberos")]
+    pub(crate) fn settings_authority_revoked(&self) -> bool {
+        self.settings_authority_revoked
+    }
+
     pub(crate) fn bind(
         &mut self,
         mut selection: RemoteRangeSelection,
     ) -> Result<Arc<RangeBinding>, SelectedHostError> {
+        #[cfg(feature = "hdfs-kerberos")]
+        if self.settings_authority_revoked {
+            return Err(range_error(StorageFailure::Revoked));
+        }
         self.sources.retain(|source| source.strong_count() > 0);
         for identity in self.sources.iter().filter_map(Weak::upgrade) {
             if identity.selection.session_key == selection.session_key
@@ -218,6 +269,13 @@ impl RangeSources {
     pub(crate) fn drain_session(&self, key: &StorageSessionKey) {
         if let Some(storage) = &self.storage {
             storage.drain_session_key(key);
+        }
+    }
+
+    #[cfg(feature = "hdfs-kerberos")]
+    pub(crate) fn forget_replaced_hdfs_binding(&self, key: &StorageSessionKey) {
+        if let Some(storage) = &self.storage {
+            storage.forget_replaced_hdfs_binding(key);
         }
     }
 

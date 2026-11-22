@@ -13,6 +13,11 @@ use crate::{SelectedHostError, SelectedHostErrorCode};
 mod hdfs;
 #[cfg(feature = "hdfs")]
 pub use hdfs::{HdfsConnectionBinding, HdfsWorkspaceMount};
+#[cfg(feature = "hdfs-kerberos")]
+pub use prisena_storage_access::{
+    StorageFailure, StorageSessionKey,
+    hdfs::{HdfsKeytabSource, HdfsVaultKeytab},
+};
 
 macro_rules! count_browser_io {
     ($op:ident) => {
@@ -110,6 +115,8 @@ pub enum RemoteRootTransport {
     FtpsPinnedCertificate,
     /// HDFS SIMPLE without transport protection.
     HdfsSimple,
+    /// HDFS Kerberos with NameNode protection observed at runtime.
+    HdfsKerberos,
     /// HDFS mutual GSSAPI with the configured enctype-20 privacy policy.
     HdfsGssapiPrivacy,
 }

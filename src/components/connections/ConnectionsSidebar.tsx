@@ -266,7 +266,7 @@ function ConnectionDetail({ connection, mounts, documentRevision, latestDocument
         {kerberos?.service && <div><dt>{t("connections.hdfsServicePrincipal")}</dt><dd className="connections-sidebar__long-value">{kerberos.service}</dd></div>}
       </dl>
       {!supported && <div className={upgrade ? "connections-sidebar__notice is-warning" : "connections-sidebar__notice"}>
-        <span>{t(upgrade ? "connections.hdfsUpdateRequired" : kerberos ? "connections.hdfsKerberosSaved" : "connections.unsupportedProtocol")}</span>
+        <span>{t(upgrade ? "connections.hdfsUpdateRequired" : "connections.unsupportedProtocol")}</span>
       </div>}
       <div className="connections-sidebar__actions">
         {supported && <button type="button" className="is-primary" disabled={busy}

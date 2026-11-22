@@ -1,25 +1,27 @@
 # Storage Browser architecture
 
 > The default product uses the macOS filesystem. The opt-in development build
-> uses the Host Storage Access Layer for stock SIMPLE HDFS. The S3, SFTP,
+> uses the Host Storage Access Layer for stock HDFS. The S3, SFTP,
 > FTPS and controlled HDFS implementation records describe the paused branch.
 > [Storage Access Layer](ARCHITECTURE.md#storage-access-layer)
 
-### SIMPLE HDFS on the remote development selection
+### HDFS on the remote development selection
 
 Selecting a saved HDFS Mount binds the owning Window's Root to its exact
-Connection Revision, anonymous Binding and literal path. The HDFS Engine uses
+Connection Revision, Credential Binding and literal path. The HDFS Engine uses
 the same observation contract and wire as the Local Engine. It registers a
-`NoCredential` Root with explicit and manual-only calibration. A Slice observes
+`NoCredential` Root with explicit and manual-only calibration. The Storage
+Access Layer handles Kerberos sign-ins inside the Host. A Slice observes
 one directory and checks its HDFS File ID before listing. The Storage Access
 operation borrows the Connection's session and freezes the listing envelope
 with the earlier of its deadline and the Slice's own deadline. A cursor stays
 inside that operation. The traversal inspects at most 10,000 entries and
 projects at most 5,000.
 
-The Driver takes one dispatch ticket per `list` or `stat` attempt. The
-Storage Access backend makes at most one physical attempt per call and returns
-its actual logical requests, attempts, sign-ins and source bytes. The Driver
+The Driver takes one dispatch ticket per `list` or `stat` attempt. Each
+NameNode RPC admits one physical attempt per call. Kerberos acquisition counts
+its KDC exchanges under the same operation envelope. The backend returns its
+actual logical requests, attempts, sign-ins and source bytes. The Driver
 records them in `WorkCost`. A transient connection loss can be retried with
 another ticket under the original envelope and Slice. Once connected, any
 redial in that operation uses the same numeric NameNode peer. Clean operations
@@ -33,6 +35,9 @@ lose dispatch authority and old observations cannot publish against the
 rebound Root. Editing the mounted path replaces the process-local Root ID.
 Deletion revokes the Connection's sessions. The Check path and
 protection outcomes are documented in [HDFS Connections](HDFS_CONNECTIONS.md#check-and-browse-hdfs).
+An explicit HDFS refresh checks current Storage Access admission. A successful
+Connection Check can therefore recover an existing `Unauthorized` lease.
+Kerberos Roots publish their own transport and a metadata-only file profile.
 
 ### Observation contract and earlier implementations
 

@@ -50,6 +50,8 @@ pub struct StorageAccess {
     ranges: Arc<RangeScheduler>,
     sign_ins: Arc<SignInLimiter>,
     idle_timeout: Duration,
+    #[cfg(feature = "hdfs-kerberos")]
+    hdfs_keytabs: std::sync::OnceLock<Arc<dyn hdfs::HdfsKeytabSource>>,
 }
 
 impl StorageAccess {
@@ -71,6 +73,8 @@ impl StorageAccess {
             ranges: Arc::default(),
             sign_ins: Arc::default(),
             idle_timeout,
+            #[cfg(feature = "hdfs-kerberos")]
+            hdfs_keytabs: std::sync::OnceLock::new(),
         })
     }
 
@@ -126,6 +130,12 @@ impl StorageAccess {
     /// Operations already admitted retain their original scope until retirement.
     pub fn set_vault_locked(&self, locked: bool) {
         self.sessions.set_vault_locked(locked);
+    }
+
+    /// An indeterminate native Settings commit revokes remote authority until restart.
+    #[cfg(feature = "hdfs-kerberos")]
+    pub fn revoke_settings_authority(&self) {
+        self.sessions.revoke_settings_authority();
     }
 
     /// Fence new work and sign-ins on an existing session while admitted

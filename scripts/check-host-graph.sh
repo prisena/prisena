@@ -56,6 +56,7 @@ check_graph() {
 }
 check_graph prisena-core "" "$host_packages"
 check_graph prisena-core hdfs "$host_packages|$hdfs_packages"
+check_graph prisena-core hdfs-kerberos "$host_packages|$hdfs_packages|prisena-hdfs-auth"
 check_graph prisena "" "$host_packages"
 check_graph prisena tauri/custom-protocol "$host_packages"
 check_graph prisena remote-sources,tauri/custom-protocol "$host_packages|$hdfs_packages|prisena-credential-vault|prisena-hdfs-auth"

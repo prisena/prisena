@@ -1,7 +1,7 @@
 # Building Prisena
 
 > The default product reads local filesystem sources. The opt-in remote
-> development selection enables SIMPLE HDFS. Earlier controlled HDFS, S3,
+> development selection enables stock HDFS. Earlier controlled HDFS, S3,
 > SFTP and FTPS stages belong to the paused implementation.
 > [Build selection](#selection)
 
@@ -27,8 +27,9 @@ The root lockfile selects the restored `krb5 =1.0.0` snapshot from `71f2d41a1`
 with default features disabled. The [HDFS authentication guide](../crates/prisena-hdfs-auth/README.md)
 records the source and locked checks. The Host adapter exercises all four AES
 types with a borrowed keytab, the original Credential Binding and bounded TCP
-in the isolated MIT KDC fixture. The application still uses stock SIMPLE
-HDFS in the remote development selection while Host login is under development.
+in the isolated MIT KDC fixture. The remote development selection uses stock
+SIMPLE HDFS and single-NameNode Kerberos Check and browsing. File reads use
+the SIMPLE profile.
 
 ### HDFS pure Rust client route — staged implementation
 
@@ -745,7 +746,7 @@ Start the loopback selection with
 Choose **File → Open Loopback Parquet…**. The selected file's parent becomes
 the read-only loopback root. The launchers derive the Host's
 `development-loopback` feature when the selection includes Parquet. Use
-Connections to [check or browse a SIMPLE HDFS Mount](HDFS_CONNECTIONS.md#check-and-browse-hdfs).
+Connections to [check or browse an HDFS Mount](HDFS_CONNECTIONS.md#check-and-browse-hdfs).
 
 ```sh
 bun run dev # all current format plugins

@@ -8,7 +8,7 @@ use crate::application_settings::{
 use crate::hdfs_settings::{
     HdfsConnectionSettings, HdfsConnectionSettingsV2, HdfsMountedRootSettingsV1,
 };
-use prisena_hdfs_contract::{HdfsAuthenticationV2, Principal};
+use prisena_hdfs_contract::{HdfsAuthenticationV2, HdfsConnectionConfigV2, Principal};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -97,7 +97,10 @@ impl From<&ConnectionRecord> for ConnectionProjection {
                 ConnectionAvailability::UpdateRequired
             }
             ConnectionAccess::Hdfs(HdfsConnectionSettings::V2(config))
-                if is_simple_single_namenode(config) =>
+                if supports_hdfs_metadata(
+                    config.config(),
+                    &connection.credential_binding.source,
+                ) =>
             {
                 ConnectionAvailability::Unchecked
             }
@@ -668,7 +671,34 @@ fn require_mountable(connection: &ConnectionRecord) -> Result<(), ConnectionMuta
         .access
         .hdfs_v2()
         .ok_or(ConnectionMutationError::UnsupportedProtocol)?;
-    require_simple_single_namenode(config)
+    if supports_hdfs_metadata(config.config(), &connection.credential_binding.source) {
+        Ok(())
+    } else {
+        Err(ConnectionMutationError::UnsupportedProtocol)
+    }
+}
+
+pub(crate) fn supports_hdfs_metadata(
+    configuration: &HdfsConnectionConfigV2,
+    credential: &CredentialSource,
+) -> bool {
+    configuration.name_nodes().len() == 1
+        && matches!(
+            (
+                configuration.authentication(),
+                credential,
+                cfg!(feature = "hdfs-kerberos")
+            ),
+            (
+                HdfsAuthenticationV2::Simple { .. },
+                CredentialSource::Anonymous {},
+                _
+            ) | (
+                HdfsAuthenticationV2::Kerberos { .. },
+                CredentialSource::VaultStatic {},
+                true
+            )
+        )
 }
 
 fn ensure_connection_revision(

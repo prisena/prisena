@@ -28,34 +28,36 @@ mapping. The Host resolves the effective endpoint after this check. With
 integrity** and **Require privacy** refuse its unprotected links.
 [HDFS V2 fields and bounds](ARCHITECTURE.md#hdfs-connection-configuration-v2)
 
-For a SIMPLE Connection, choose **Add Path** to save an absolute HDFS directory. Enter a literal path
+Choose **Add Path** to save an absolute HDFS directory. Enter a literal path
 such as `/browse`. Percent escapes are literal text. Path validation rejects
 parent traversal, reserved namespaces and excess UTF-8 bytes. Saving, loading
 and recovering Connection and Mount settings are local operations.
 
 ## Check and browse HDFS
 
-Check and browsing currently use the SIMPLE profile. Kerberos Connections can
-be saved and edited in preparation for [Storage Session activation](https://github.com/prisena/prisena/issues/1151).
-
 Unlock the Credential Vault before retrying a Check or browsing request
 that was refused while the Vault was locked. The Host applies this lock
 across Storage Sessions, including SIMPLE Connections.
 [Credential Vault](CREDENTIAL_VAULT.md)
 
-**Check Connection** makes a fresh NameNode sign-in. A successful response
-shows observed SIMPLE and **No protection**, with an **Unencrypted link**
-warning. The DataNode is **Unobserved** here. A successful Check replaces the
-current Storage Session and lets its admitted work drain. A refused or
-canceled candidate leaves the current session in use. Each Connection admits
-four Check sign-ins per rolling 60 seconds.
+**Check Connection** starts a fresh session. A successful SIMPLE response
+shows **No protection** and an **Unencrypted link** warning. A Kerberos response
+shows the authenticated service principal, service-ticket encryption type and
+the actual authentication, integrity or privacy protection. The DataNode is
+**Unobserved** in this Check. A successful Check replaces the current Storage
+Session and lets admitted work drain. A rejected Kerberos credential pauses
+its Binding until an explicit Check succeeds or the keytab is replaced.
+Other refused or canceled candidates leave the current session in use.
+Each Connection admits four sign-ins per rolling 60 seconds across Checks and
+Kerberos session acquisition. Path checks and browsing reuse live tickets.
 
 **Check Path** stats the saved directory and reads its first listing batch
 under the directory envelope. Its result is tied to the checked settings
 Revision and path. Choose **Open in This Window**, then **Connect** in
 Explorer, to list the mounted directory. Expand directories and refresh
 explicitly. A traversal inspects at most 10,000 entries and displays at most
-5,000. Explorer reports partial coverage when it reaches a bound.
+5,000. Explorer reports partial coverage when it reaches a bound. File Open,
+Preview and SQL use the SIMPLE profile. Kerberos supports directory metadata.
 [Open a file from Explorer](HDFS_REMOTE_READING.md#open-an-observed-hdfs-file)
 
 An access edit durably saves a new Connection Revision. Explorer retains the
@@ -87,13 +89,14 @@ export with an HDFS V2 record requires a newer portable version.
 
 | Status | Scope |
 | --- | --- |
-| Implemented in the development selection | HDFS V2 SIMPLE with one NameNode, Connection and Path Checks and explicit directory browsing. HDFS V2 single-NameNode Kerberos settings and native keytab import, replacement and revocation. |
-| Decided for later stages | Kerberos Storage Session activation and browsing, stock DataNode transfer protection, HA and XML configuration import. V2 validation preserves saved multiple-NameNode records. S3, SFTP and FTPS keep their saved records pending their own Driver stages. |
+| Implemented in the development selection | HDFS V2 SIMPLE or Kerberos with one NameNode, Connection and Path Checks and explicit directory browsing. Kerberos keytab import, replacement and revocation through the native Vault. File reading through the SIMPLE profile. |
+| Decided for later stages | Kerberos file reads with stock DataNode transfer protection, HA and XML configuration import. V2 validation preserves saved multiple-NameNode records. S3, SFTP and FTPS keep their saved records pending their own Driver stages. |
 | Outside the supported scope | WebHDFS and gateways, ViewFS, write access and implicit endpoint discovery. |
 
 The first paired native qualification targets the owned stock Hadoop 3.5.0
 fixture. Each run-sheet binds its result to the tested source.
 [Native run-sheet](LOCAL_ACCEPTANCE.md#stock-simple-hdfs-native-acceptance) ·
 [Keytab run-sheet](LOCAL_ACCEPTANCE.md#native-hdfs-keytab-import) ·
+[Kerberos metadata acceptance](LOCAL_ACCEPTANCE.md#stock-kerberos-hdfs-metadata-acceptance) ·
 [Restart plan](research/remote-storage-restart-plan-20261119.md) ·
 [Historical Connections guide](https://github.com/prisena/prisena/blob/4b1d1a6a83dc261de9bb3ba12e7dfae8b081e07b/docs/HDFS_CONNECTIONS.md)

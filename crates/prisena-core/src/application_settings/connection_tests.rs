@@ -143,6 +143,46 @@ fn keytab_request(revision: u64, mutation: Value) -> ConnectionMutationRequest {
     .unwrap()
 }
 
+#[cfg(feature = "hdfs-kerberos")]
+#[test]
+fn kerberos_mount_advertises_metadata_without_file_open() {
+    use crate::workspace_root::{
+        HdfsWorkspaceMount, RemoteRootFileOpen, RemoteRootTransport, SelectedWorkspaceRegistry,
+    };
+
+    let directory = tempfile::tempdir().unwrap();
+    let mut settings = open(directory.path());
+    let plan = prepare_hdfs_keytab_mutation(
+        &settings,
+        keytab_request(
+            0,
+            json!({
+                "kind":"createHdfsConnection", "displayName":"Kerberos", "config":kerberos(),
+            }),
+        ),
+    )
+    .unwrap();
+    let created = plan.commit(&mut settings).unwrap();
+    let mounted = change(&mut settings, created.registry.document_revision, json!({
+        "kind":"createHdfsMountedRoot", "connectionId":created.connection_id, "displayName":"Browse", "root":{"absolutePath":"/browse"},
+    })).unwrap();
+    let selected = HdfsWorkspaceMount::select(
+        settings.snapshot(),
+        &mounted.registry.mounted_roots[0].mount_id,
+    )
+    .unwrap();
+    let summary = SelectedWorkspaceRegistry::default()
+        .bind_hdfs(selected)
+        .unwrap();
+    let facts = summary.remote.unwrap();
+    assert_eq!(facts.transport, RemoteRootTransport::HdfsKerberos);
+    assert_eq!(facts.file_open, RemoteRootFileOpen::None);
+    assert_eq!(
+        facts.connection_revision,
+        created.registry.connections[0].connection_revision
+    );
+}
+
 #[test]
 fn native_keytab_settings_plan_replaces_the_binding_only_after_commit() {
     let directory = tempfile::tempdir().unwrap();

@@ -22,6 +22,8 @@ pub(crate) struct Sessions(Mutex<Registry>);
 #[derive(Default)]
 struct Registry {
     vault_locked: bool,
+    #[cfg(feature = "hdfs-kerberos")]
+    settings_authority_revoked: bool,
     active: HashMap<StorageSessionKey, StorageSessionHandle>,
     sessions: HashMap<StorageSessionHandle, Arc<Session>>,
     operations: HashMap<OperationId, Arc<Operation>>,
@@ -306,6 +308,13 @@ impl Sessions {
         }
     }
 
+    #[cfg(feature = "hdfs-kerberos")]
+    pub(crate) fn revoke_settings_authority(&self) {
+        let mut entries = lock(&self.0);
+        entries.settings_authority_revoked = true;
+        Self::close_sessions(entries, |_| true, StorageFailure::Revoked);
+    }
+
     pub(crate) fn drain(&self, handle: StorageSessionHandle) {
         let mut entries = lock(&self.0);
         let Some(session) = entries.sessions.get(&handle).cloned() else {
@@ -405,7 +414,14 @@ impl Sessions {
     }
 
     fn close_matching(&self, matches: impl Fn(&Session) -> bool, reason: StorageFailure) {
-        let mut entries = lock(&self.0);
+        Self::close_sessions(lock(&self.0), matches, reason);
+    }
+
+    fn close_sessions(
+        mut entries: std::sync::MutexGuard<'_, Registry>,
+        matches: impl Fn(&Session) -> bool,
+        reason: StorageFailure,
+    ) {
         let closed: Vec<_> = entries
             .sessions
             .extract_if(|_, session| matches(session))
@@ -452,6 +468,10 @@ impl Sessions {
 
 impl Registry {
     fn authorize_admission(&self) -> Result<(), StorageFailure> {
+        #[cfg(feature = "hdfs-kerberos")]
+        if self.settings_authority_revoked {
+            return Err(StorageFailure::Revoked);
+        }
         if self.vault_locked {
             return Err(StorageFailure::CredentialUnavailable);
         }

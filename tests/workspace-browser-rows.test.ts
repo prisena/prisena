@@ -10,6 +10,7 @@ import {
   rootKindLabel,
   rootSummaryFacts,
   sftpFact,
+  storageBrowserFileAction,
   storageBrowserOpensFiles,
   storageBrowserProtocol,
   type StorageBrowserTreeRow,
@@ -449,6 +450,14 @@ describe("protocol and Open are read from the transport (WP10b review)", () => {
     expect(storageBrowserOpensFiles({ remote: remote("httpsSystemTrust") })).toBe(true);
     expect(storageBrowserOpensFiles({ remote: undefined })).toBe(true);
     expect(en["storageBrowser.summary.sftpNoOpen"]).toContain("temporary copy on this Mac (up to {limit})");
+  });
+
+  test("a Kerberos root keeps HDFS browsing without a file action", () => {
+    const root = { remote: { ...remote("hdfsKerberos"), fileOpen: { kind: "none" } } } as const;
+    expect(storageBrowserProtocol(root)).toBe("hdfs");
+    expect(rootKindLabel(root)).toBe("storageBrowser.hdfs.rootKind");
+    expect(storageBrowserOpensFiles(root)).toBe(false);
+    expect(storageBrowserFileAction(root, entry("file-1", "example.parquet"))).toBeNull();
   });
 
   test("a refused Open reads as words, never as its native code", () => {

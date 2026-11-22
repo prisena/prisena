@@ -19,8 +19,8 @@ borrowed Vault record before using its keys. It borrows every admitted AES key
 at the current version and acquires one exact same-realm NameNode service
 ticket. The opaque Host ticket owner carries the TGT and original Binding ID.
 Native Vault input is verified in [#1150](https://github.com/prisena/prisena/issues/1150).
-The optional Kerberos Storage Access backend reuses the ticket owner per
-Session. Native activation is tracked in [#1151](https://github.com/prisena/prisena/issues/1151).
+The remote development selection reuses the ticket owner per Storage Session
+for Check and browsing. [HDFS Connections](../../docs/HDFS_CONNECTIONS.md)
 
 The native Vault payload preserves the `PSHK` version 1 layout from `71f2d41a1`.
 The four-byte magic and version are followed by two big-endian 32-bit lengths,

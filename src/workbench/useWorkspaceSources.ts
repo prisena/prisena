@@ -293,8 +293,9 @@ export function useWorkspaceSources({
       return true;
     } catch (error) {
       const message = errorMessage(error);
-      dispatch({ type: "workspace-root/selection-failed", error: message === "staleSettingsDocumentRevision"
-        ? t("connections.staleSettingsDocument") : message });
+      const explanation = message === "staleSettingsDocumentRevision" ? t("connections.staleSettingsDocument")
+        : message === "connectionCommitIndeterminate" ? t("connections.connectionCommitIndeterminate") : message;
+      dispatch({ type: "workspace-root/selection-failed", error: explanation });
       return false;
     }
   }, [dispatch, synchronizeWindowWorkspaceRoot, t]);

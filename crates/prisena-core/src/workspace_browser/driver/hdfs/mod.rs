@@ -13,7 +13,7 @@ use std::{
 use prisena_hdfs_contract::{HdfsAbsolutePath, HdfsConnectionConfigV2};
 use prisena_storage_access::{
     CallAdmission, LIST_DIRECTORY_ENVELOPE, LimitAxis, RemoteLocator, RequestScope, StorageAccess,
-    StorageFailure, StorageSessionKey, hdfs::HdfsBackend,
+    StorageFailure, StorageSessionKey,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -103,10 +103,9 @@ impl HdfsDriver {
         }
         let path = mount.root.directory_path(&request.directory)?;
         let locator = remote_locator(&path)?;
-        let backend = HdfsBackend::new(&mount.configuration).map_err(browser_failure)?;
         let session = self
             .storage
-            .session(storage_key(&mount.root.binding), || backend)
+            .hdfs_metadata_session(storage_key(&mount.root.binding), &mount.configuration)
             .map_err(|error| browser_failure(error.reason))?;
         let operation = self
             .storage
