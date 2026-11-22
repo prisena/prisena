@@ -104,3 +104,15 @@ names the private fixture directory and the controller acknowledges
 ```sh
 cargo test --locked -p prisena-hdfs-auth stock_name_node_serves_negotiated_sasl_rpcs -- --ignored
 ```
+
+`stock_namenode_failover_authenticates_the_configured_service_and_honors_the_minimum`
+uses the owned `kerberos` fixture with integrity or privacy and an additional
+`hdfs/unavailable.prisena.test@PRISENA.TEST` service in its disposable KDC.
+Use the same loopback and keytab environment. The test allocates a closed
+first endpoint, acquires each exact service ticket, and verifies the stock
+peer's actual service and protection. It also exercises a misbound ticket
+and, on integrity, a privacy requirement.
+
+```sh
+cargo test --locked -p prisena-hdfs-auth stock_namenode_failover_authenticates -- --ignored
+```
