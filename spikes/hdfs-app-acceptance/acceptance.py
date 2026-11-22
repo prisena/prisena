@@ -25,16 +25,19 @@ RUN_LABEL = LABEL + ".run"
 PROFILE = "simple"
 KERBEROS = "kerberos"
 KERBEROS_DATA = "kerberos-data"
+HA = "ha"
 KERBEROS_PROFILES = (KERBEROS, KERBEROS_DATA)
-PROFILES = (PROFILE, *KERBEROS_PROFILES)
+PROFILES = (PROFILE, *KERBEROS_PROFILES, HA)
 KERBEROS_NAME = "prisena-hdfs-kerberos-acceptance"
 KERBEROS_DATA_NAME = "prisena-hdfs-kerberos-data-acceptance"
+HA_NAME = "prisena-hdfs-ha-acceptance"
+HA_DATA_NODES = ("dn1", "dn2", "dn3")
 PROTECTIONS = ("authentication", "integrity", "privacy")
 DATA_PROFILES = ("token-auth", "token-integrity", "token-privacy", "token-aes", "key-3des", "key-aes")
 ENCTYPES = (18, 20)
 ORACLE = REPO / "test-data" / "prisena-demo.parquet"
 ORACLE_SHA = "78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588"
-FIXTURE = ["/usr/bin/python3", "-I", "-B", "/fixture/fixture.py"]
+FIXTURE_PYTHON = ("/usr/bin/python3", "-I", "-B")
 
 
 class FixtureError(Exception):
@@ -50,8 +53,12 @@ class Docker:
     def __init__(self, cli, profile=PROFILE):
         self.cli = cli
         self.profile = profile
-        self.name = {KERBEROS: KERBEROS_NAME, KERBEROS_DATA: KERBEROS_DATA_NAME}.get(profile, NAME)
-        self.program = [*FIXTURE[:3], "/fixture/kerberos.py"] if profile in KERBEROS_PROFILES else FIXTURE
+        self.name, script = {
+            KERBEROS: (KERBEROS_NAME, "kerberos"),
+            KERBEROS_DATA: (KERBEROS_DATA_NAME, "kerberos"),
+            HA: (HA_NAME, "ha"),
+        }.get(profile, (NAME, "fixture"))
+        self.program = [*FIXTURE_PYTHON, f"/fixture/{script}.py"]
 
     def run(self, *command, timeout=45, checked=True):
         result = subprocess.run([self.cli, *command], stdin=subprocess.DEVNULL,
@@ -93,6 +100,7 @@ def port(value):
 
 
 def check_ports(*ports):
+    check(all(1_024 <= number <= 65_535 for number in ports), "fixture ports must be non-privileged TCP ports")
     check(len(ports) == len(set(ports)), "fixture ports must differ")
     for number in ports:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
@@ -141,6 +149,14 @@ def up(docker, args, run_id):
         ports += (args.dn_port,)
         profile_args += ("--data-node-port", str(args.dn_port),
                          "--data-protection", settings["dataProfile"])
+    serve_args = (str(args.nn_port), str(service_port), *profile_args)
+    memory = "3g"
+    if docker.profile == HA:
+        name_ports = (args.nn_port, args.nn_port + 1)
+        data_ports = tuple(args.dn_port + index for index in range(len(HA_DATA_NODES)))
+        ports = (*name_ports, *data_ports)
+        serve_args = ("--name-nodes", *map(str, name_ports), "--data-nodes", *map(str, data_ports))
+        memory = "8g"
     if docker.profile != KERBEROS:
         check(hashlib.sha256(ORACLE.read_bytes()).hexdigest() == ORACLE_SHA,
             "the tracked Parquet oracle differs")
@@ -152,12 +168,12 @@ def up(docker, args, run_id):
     result = docker.run("run", "--detach", "--name", docker.name,
         "--label", f"{LABEL}={docker.profile}", "--label", f"{RUN_LABEL}={run_id}",
         "--pull", "never", "--init", "--network", "bridge", "--read-only",
-        "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", "3g",
+        "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", memory,
         "--tmpfs", "/state:rw,nosuid,nodev,noexec,size=402653184,mode=0700",
         "--tmpfs", "/tmp:rw,nosuid,nodev,size=134217728",
         "--mount", f"type=bind,src={HERE / 'container'},dst=/fixture,readonly",
         *options, *publication,
-        "--entrypoint", docker.program[0], IMAGE, *docker.program[1:], "serve", str(args.nn_port), str(service_port), *profile_args)
+        "--entrypoint", docker.program[0], IMAGE, *docker.program[1:], "serve", *serve_args)
     container = result.stdout.strip()
     deadline = time.monotonic() + 150
     while time.monotonic() < deadline:
@@ -186,11 +202,18 @@ def verify(docker, container=None, run_id=None):
     proof = docker.fixture(state["Id"], "verify")
     kerberos = docker.profile in KERBEROS_PROFILES
     check(proof["authentication"] == (KERBEROS if kerberos else PROFILE), "the fixture authentication differs")
-    ports = (proof["nameNodePort"], proof["kdcPort"]) if kerberos else (proof["nameNodePort"], proof["dataNodePort"])
-    if docker.profile == KERBEROS_DATA:
-        check(proof.get("dataProfile") in DATA_PROFILES and proof.get("oracleSha256") == ORACLE_SHA,
-              "the secure DataNode oracle proof differs")
-        ports += (proof["dataNodePort"],)
+    if docker.profile == HA:
+        name_ports, data_ports = proof["nameNodePorts"], proof["dataNodePorts"]
+        ports = (*name_ports, *data_ports)
+        check(len(name_ports) == 2 and len(data_ports) == len(HA_DATA_NODES)
+              and len(set(ports)) == len(ports) and proof.get("oracleSha256") == ORACLE_SHA,
+              "the HA topology or oracle proof differs")
+    else:
+        ports = (proof["nameNodePort"], proof["kdcPort"]) if kerberos else (proof["nameNodePort"], proof["dataNodePort"])
+        if docker.profile == KERBEROS_DATA:
+            check(proof.get("dataProfile") in DATA_PROFILES and proof.get("oracleSha256") == ORACLE_SHA,
+                  "the secure DataNode oracle proof differs")
+            ports += (proof["dataNodePort"],)
     verify_publication(state, *ports)
     print(json.dumps(proof, indent=2), flush=True)
     return proof
@@ -311,6 +334,25 @@ def test_data_transfer(docker, proof, container, run_id, scope):
               "stock DataNode test changed the fixture credential directory")
 
 
+def test_ha(docker, before, container, run_id):
+    check(before["activeNameNode"] == "nn1" and before["liveDataNodePorts"] == before["dataNodePorts"],
+          "the HA proof must start with the first NameNode and all replicas")
+    require_running(docker, container, run_id)
+    transition = docker.fixture(container, "failover")
+    check(transition == {"previousActiveNameNode": "nn1", "activeNameNode": "nn2"}, "unexpected HA transition")
+    switched = verify(docker, container, run_id)
+    check(switched["activeNameNode"] == "nn2" and switched["replicasPerBlock"] == before["replicasPerBlock"],
+          "NameNode failover changed the oracle replicas")
+    require_running(docker, container, run_id)
+    stopped = docker.fixture(container, "stop-datanode", HA_DATA_NODES[0])
+    check(stopped == {"stoppedDataNode": HA_DATA_NODES[0], "dataNodePort": before["dataNodePorts"][0]},
+          "HA fixture stopped a different DataNode")
+    degraded = verify(docker, container, run_id)
+    check(degraded["activeNameNode"] == "nn2" and degraded["liveDataNodePorts"] == before["dataNodePorts"][1:]
+          and degraded["replicasPerBlock"] == [2] * len(before["replicasPerBlock"]),
+          "the surviving replicas differ from the verified topology")
+
+
 def run_all(docker, args):
     run_id = uuid.uuid4().hex
     container = None
@@ -325,7 +367,9 @@ def run_all(docker, args):
             expected = kerberos_settings(args, docker.profile == KERBEROS_DATA)
             check(all(proof.get(key) == value for key, value in expected.items()),
                   f"fixture proof differs from the requested settings {expected}")
-        if transfer:
+        if docker.profile == HA:
+            test_ha(docker, proof, container, run_id)
+        elif transfer:
             test_data_transfer(docker, proof, container, run_id, transfer)
         else:
             tests(docker, proof, container, run_id)
@@ -357,6 +401,10 @@ def main():
                                 dest="prisena_transfer", action="store_const", const="host")
     for name in ("verify", "status", "down"):
         sub.add_parser(name).add_argument("--profile", choices=PROFILES, default=PROFILE)
+    sub.add_parser("failover").set_defaults(profile=HA)
+    stop = sub.add_parser("stop-datanode")
+    stop.set_defaults(profile=HA)
+    stop.add_argument("node", choices=HA_DATA_NODES)
     mutation = sub.add_parser("mutate")
     mutation.add_argument("action", choices=("append", "rewrite", "delete"))
     mutation.add_argument("--profile", choices=(PROFILE, KERBEROS_DATA), default=PROFILE)
@@ -380,6 +428,10 @@ def main():
     elif args.command == "status":
         state = docker.owned()
         print(json.dumps({"profile": docker.profile, "running": bool(state and state["State"]["Running"])}))
+    elif args.command in ("failover", "stop-datanode"):
+        state = require_running(docker)
+        node = (args.node,) if args.command == "stop-datanode" else ()
+        print(json.dumps(docker.fixture(state["Id"], args.command, *node)))
     else:
         state = require_running(docker, args.container_id, args.run_id)
         print(json.dumps(docker.fixture(state["Id"], "mutate", args.action)))

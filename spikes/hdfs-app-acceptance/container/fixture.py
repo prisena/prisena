@@ -50,12 +50,12 @@ def xml(properties):
     return ET.tostring(root, encoding="unicode", xml_declaration=True) + "\n"
 
 
-def environment(user="root"):
+def environment(user="root", *, conf=None):
     return {
         **os.environ,
         "HOME": str(STATE),
         "HADOOP_HOME": "/opt/hadoop",
-        "HADOOP_CONF_DIR": str(CONF),
+        "HADOOP_CONF_DIR": str(CONF if conf is None else conf),
         "HADOOP_LOG_DIR": str(LOGS),
         "HADOOP_PID_DIR": str(STATE),
         "HADOOP_HEAPSIZE_MAX": "512m",
@@ -65,14 +65,26 @@ def environment(user="root"):
     }
 
 
-def hdfs(*args, user="root", timeout=60, checked=True):
+def hdfs(*args, user="root", timeout=60, checked=True, conf=None):
     result = subprocess.run(
-        [str(HADOOP / "hdfs"), *args], env=environment(user),
+        [str(HADOOP / "hdfs"), *args], env=environment(user, conf=conf),
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout,
     )
     if checked and result.returncode:
         raise FixtureError(f"HDFS {args[0]} failed: {result.stderr.decode('utf-8', 'replace').strip()[-600:]}")
     return result
+
+
+def stop_processes(processes):
+    for process in processes:
+        if process.poll() is None:
+            process.terminate()
+    for process in processes:
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
 
 
 def write_configuration(nn_port, dn_port):
@@ -165,15 +177,7 @@ def serve(nn_port, dn_port):
             print(f"{log.name}\n{log.read_text(errors='replace')[-6_000:]}", flush=True)
         raise
     finally:
-        for process in processes:
-            if process.poll() is None:
-                process.terminate()
-        for process in processes:
-            try:
-                process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
+        stop_processes(processes)
 
 
 def verify():
