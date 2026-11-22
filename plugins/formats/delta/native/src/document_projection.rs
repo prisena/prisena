@@ -251,22 +251,9 @@ impl<'a> Model<'a> {
         result
             .validate()
             .map_err(|e| AdapterFailure::new("invalidDocument", e.code))?;
-        struct Count(usize);
-        impl io::Write for Count {
-            fn write(&mut self, b: &[u8]) -> io::Result<usize> {
-                self.0 = self
-                    .0
-                    .checked_add(b.len())
-                    .ok_or(io::ErrorKind::FileTooLarge)?;
-                Ok(b.len())
-            }
-            fn flush(&mut self) -> io::Result<()> {
-                Ok(())
-            }
-        }
         // serde's CompactFormatter streams these derived immutable model
         // primitives to Write; this length pass creates no output Vec/String.
-        let mut count = Count(0);
+        let mut count = super::footer_document::EncodedLength(0);
         serde_json::to_writer(&mut count, &result).map_err(|_| refusal())?;
         if count.0 > OUTPUT {
             return Err(AdapterFailure::new("resultTooLarge", "delta-page"));
@@ -287,24 +274,44 @@ impl<'a> Model<'a> {
         }
         let permit = context.reserve(bytes as u64).map_err(memory)?;
         context.validate_permit(&permit).map_err(memory)?;
-        let mut bytes = Vec::new();
-        bytes.try_reserve_exact(count.0).map_err(|_| refusal())?;
-        if bytes.capacity() != count.0 {
+        let mut writer = FixedJson {
+            bytes: Vec::new(),
+            capacity: count.0,
+        };
+        writer
+            .bytes
+            .try_reserve_exact(count.0)
+            .map_err(|_| refusal())?;
+        if writer.bytes.capacity() != count.0 {
             return Err(refusal());
         }
-        bytes.resize(count.0, 0);
-        let mut remaining = bytes.as_mut_slice();
-        serde_json::to_writer(&mut remaining, &result).map_err(|_| refusal())?;
-        if !remaining.is_empty() {
+        serde_json::to_writer(&mut writer, &result).map_err(|_| refusal())?;
+        if writer.bytes.len() != count.0 {
             return Err(refusal());
         }
         context.checkpoint().map_err(memory)?;
         drop(result);
         drop(self);
         Ok(AdapterPayload::from_shared_owner(Arc::new(Encoded {
-            bytes,
+            bytes: writer.bytes,
             _payment: permit,
         })))
+    }
+}
+struct FixedJson {
+    bytes: Vec<u8>,
+    capacity: usize,
+}
+impl io::Write for FixedJson {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.len() > self.capacity - self.bytes.len() {
+            return Err(io::ErrorKind::WriteZero.into());
+        }
+        self.bytes.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }
 struct Encoded {

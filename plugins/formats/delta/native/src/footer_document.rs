@@ -293,8 +293,8 @@ pub(super) fn page<P: Payer<Error = AdapterFailure>>(
     model.envelope(built)
 }
 
-struct Count(usize);
-impl io::Write for Count {
+pub(super) struct EncodedLength(pub(super) usize);
+impl io::Write for EncodedLength {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         self.0 = self
             .0
@@ -310,7 +310,7 @@ impl io::Write for Count {
 /// The page result's encoded length, counted on serde's direct write path
 /// without allocating, for the receiver's exact output quote.
 pub(super) fn encoded_len(value: &DocumentPageResultV1) -> Result<usize, AdapterFailure> {
-    let mut count = Count(0);
+    let mut count = EncodedLength(0);
     serde_json::to_writer(&mut count, value).map_err(|_| refused("encode"))?;
     Ok(count.0)
 }
