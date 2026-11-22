@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Run a disposable MIT KDC and a stock Kerberos Hadoop NameNode."""
+"""Run a disposable MIT KDC and a stock Kerberos Hadoop fixture."""
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -23,12 +24,25 @@ REALM = "PRISENA.TEST"
 HOST = "namenode.prisena.test"
 CLIENT = f"client@{REALM}"
 SERVICE = f"hdfs/{HOST}@{REALM}"
+DATA_SERVICE = f"dn/{HOST}@{REALM}"
 SPNEGO = f"HTTP/{HOST}@{REALM}"
 CLIENT_KEYTAB = STATE / "client.keytab"
 SERVER_KEYTAB = STATE / "server.keytab"
 ROOT = "/browse"
 DIRECTORIES = tuple(f"{ROOT}/dir-{index:02d}/nested" for index in range(1, 21))
 PROTECTIONS = ("authentication", "integrity", "privacy")
+DATA_PROFILES = {
+    "token-auth": ("authentication", False, False),
+    "token-integrity": ("integrity", False, False),
+    "token-privacy": ("privacy", False, False),
+    "token-aes": ("privacy", False, True),
+    "key-3des": ("privacy", True, False),
+    "key-aes": ("privacy", True, True),
+}
+DATA_ORACLE = f"{ROOT}/oracle.parquet"
+LOCAL_ORACLE = Path("/oracle.parquet")
+TLS_KEYSTORE = STATE / "fixture-tls.p12"
+TLS_PASSWORD = "fixture-only"
 ALGORITHMS = {18: "aes256-cts-hmac-sha1-96", 20: "aes256-cts-hmac-sha384-192"}
 
 
@@ -45,7 +59,7 @@ def write_xml(filename, properties):
     ET.ElementTree(root).write(CONF / filename, encoding="utf-8", xml_declaration=True)
 
 
-def write_configuration(nn_port, kdc_port, protection, enctype):
+def write_configuration(nn_port, kdc_port, protection, enctype, dn_port=None, data_protection=None):
     CONF.mkdir(mode=0o700)
     LOGS.mkdir(mode=0o700)
     algorithm = ALGORITHMS[enctype]
@@ -86,7 +100,7 @@ def write_configuration(nn_port, kdc_port, protection, enctype):
         "hadoop.rpc.protection": protection,
         "ipc.client.connect.max.retries": 1,
     })
-    write_xml("hdfs-site.xml", {
+    hdfs_site = {
         "dfs.namenode.rpc-address": f"127.0.0.1:{nn_port}",
         "dfs.namenode.rpc-bind-host": "0.0.0.0",
         "dfs.namenode.name.dir": f"file://{STATE}/namenode",
@@ -101,7 +115,39 @@ def write_configuration(nn_port, kdc_port, protection, enctype):
         "dfs.block.access.token.enable": "true",
         "dfs.encrypt.data.transfer": "false",
         "dfs.namenode.safemode.extension": 0,
-    })
+    }
+    if data_protection is not None:
+        qop, key_mode, aes = DATA_PROFILES[data_protection]
+        hdfs_site.update({
+            "dfs.http.policy": "HTTPS_ONLY",
+            "dfs.namenode.https-address": "127.0.0.1:0",
+            "dfs.datanode.https.address": "127.0.0.1:0",
+            "dfs.datanode.address": f"0.0.0.0:{dn_port}",
+            "dfs.datanode.hostname": "127.0.0.1",
+            "dfs.datanode.ipc.address": "127.0.0.1:0",
+            "dfs.datanode.data.dir": f"file://{STATE}/datanode",
+            "dfs.datanode.kerberos.principal": DATA_SERVICE,
+            "dfs.datanode.keytab.file": SERVER_KEYTAB,
+            "dfs.datanode.round-robin-volume-choosing-policy.additional-available-space": 67_108_864,
+            "dfs.data.transfer.protection": qop,
+            "dfs.encrypt.data.transfer": "true" if key_mode else "false",
+            "dfs.namenode.fs-limits.min-block-size": 16_384,
+            "dfs.blocksize": 65_536,
+            "dfs.replication": 1,
+            "dfs.checksum.type": "CRC32C",
+            "dfs.bytes-per-checksum": 512,
+        })
+        if key_mode:
+            hdfs_site["dfs.encrypt.data.transfer.algorithm"] = "3des"
+        if aes:
+            hdfs_site["dfs.encrypt.data.transfer.cipher.suites"] = "AES/CTR/NoPadding"
+        write_xml("ssl-server.xml", {
+            "ssl.server.keystore.location": TLS_KEYSTORE,
+            "ssl.server.keystore.type": "PKCS12",
+            "ssl.server.keystore.password": TLS_PASSWORD,
+            "ssl.server.keystore.keypassword": TLS_PASSWORD,
+        })
+    write_xml("hdfs-site.xml", hdfs_site)
 
 
 def environment():
@@ -110,6 +156,7 @@ def environment():
         "KRB5CCNAME": f"FILE:{STATE}/service.ccache", "HADOOP_HOME": "/opt/hadoop",
         "HADOOP_CONF_DIR": str(CONF), "HADOOP_LOG_DIR": str(LOGS), "HADOOP_PID_DIR": str(STATE),
         "HADOOP_HEAPSIZE_MAX": "512m", "HDFS_NAMENODE_USER": "root",
+        "HDFS_DATANODE_USER": "root",
         "HADOOP_OPTS": f"-Djava.security.krb5.conf={CONF}/krb5.conf -Djava.net.preferIPv4Stack=true"}
     env.pop("HADOOP_USER_NAME", None)
     return env
@@ -130,11 +177,14 @@ def run(*command, env=None, input_data=None):
     return result.stdout
 
 
-def create_principals(enctype):
+def create_principals(enctype, datanode=False):
     password = secrets.token_hex(24).encode("ascii")
     run("/usr/sbin/kdb5_util", "-r", REALM, "create", "-s", input_data=(password + b"\n") * 2)
     algorithm = ALGORITHMS[enctype]
-    for principal, keytab in ((CLIENT, CLIENT_KEYTAB), (SERVICE, SERVER_KEYTAB), (SPNEGO, SERVER_KEYTAB)):
+    principals = ((CLIENT, CLIENT_KEYTAB), (SERVICE, SERVER_KEYTAB), (SPNEGO, SERVER_KEYTAB))
+    if datanode:
+        principals += ((DATA_SERVICE, SERVER_KEYTAB),)
+    for principal, keytab in principals:
         run("/usr/sbin/kadmin.local", "-r", REALM, "-q", f"addprinc -randkey +requires_preauth -e {algorithm}:normal {principal}")
         run("/usr/sbin/kadmin.local", "-r", REALM, "-q", f"ktadd -norandkey -k {keytab} {principal}")
         if not keytab.is_file() or keytab.stat().st_size == 0:
@@ -159,18 +209,29 @@ def wait_listening(process, port):
     raise FixtureError(f"fixture service did not listen on {port}")
 
 
-def hdfs_as_server(*args):
+def hdfs_with_keytab(principal, keytab, *args):
     with tempfile.TemporaryDirectory(prefix="administration-", dir=STATE) as directory:
         env = {**environment(), "KRB5CCNAME": f"FILE:{directory}/tickets"}
-        run("/usr/bin/kinit", "-k", "-t", str(SERVER_KEYTAB), SERVICE, env=env)
-        return run(str(HADOOP / "hdfs"), "dfs", *args, env=env)
+        run("/usr/bin/kinit", "-k", "-t", str(keytab), principal, env=env)
+        return run(str(HADOOP / "hdfs"), *args, env=env)
 
 
-def serve(nn_port, kdc_port, protection, enctype):
-    if not (1024 <= nn_port <= 65535 and 1024 <= kdc_port <= 65535 and nn_port != kdc_port):
-        raise FixtureError("expected two distinct non-privileged fixture ports")
-    write_configuration(nn_port, kdc_port, protection, enctype)
-    create_principals(enctype)
+def hdfs_as_server(*args):
+    return hdfs_with_keytab(SERVICE, SERVER_KEYTAB, "dfs", *args)
+
+
+def serve(nn_port, kdc_port, protection, enctype, dn_port=None, data_protection=None):
+    ports = (nn_port, kdc_port) if dn_port is None else (nn_port, kdc_port, dn_port)
+    if len(ports) != len(set(ports)) or any(not 1024 <= port <= 65535 for port in ports):
+        raise FixtureError("expected distinct non-privileged fixture ports")
+    if (dn_port is None) != (data_protection is None):
+        raise FixtureError("the DataNode port and data protection mode must be specified together")
+    write_configuration(nn_port, kdc_port, protection, enctype, dn_port, data_protection)
+    create_principals(enctype, datanode=dn_port is not None)
+    if dn_port is not None:
+        run("keytool", "-genkeypair", "-alias", "hdfs", "-keyalg", "RSA", "-keysize", "2048",
+            "-dname", f"CN={HOST}", "-validity", "1", "-storetype", "PKCS12",
+            "-keystore", str(TLS_KEYSTORE), "-storepass", TLS_PASSWORD)
     processes = []
     try:
         kdc = start("kdc-process", "/usr/sbin/krb5kdc", "-n", "-r", REALM, "-P", str(STATE / "kdc.pid"))
@@ -180,11 +241,21 @@ def serve(nn_port, kdc_port, protection, enctype):
         node = start("namenode", str(HADOOP / "hdfs"), "namenode")
         processes.append(node)
         wait_listening(node, nn_port)
+        if dn_port is not None:
+            datanode = start("datanode", str(HADOOP / "hdfs"), "datanode")
+            processes.append(datanode)
+            wait_listening(datanode, dn_port)
+            hdfs_with_keytab(SERVICE, SERVER_KEYTAB, "dfsadmin", "-safemode", "wait")
         hdfs_as_server("-mkdir", "-p", *DIRECTORIES)
+        proof = {"ready": True, "authentication": "kerberos", "protection": protection,
+                 "ticketEnctype": enctype, "nameNodePort": nn_port, "kdcPort": kdc_port,
+                 "clientPrincipal": CLIENT, "servicePrincipal": SERVICE, "root": ROOT,
+                 "directories": len(DIRECTORIES)}
+        if dn_port is not None:
+            hdfs_as_server("-put", str(LOCAL_ORACLE), DATA_ORACLE)
+            proof.update({"dataProfile": data_protection, "dataNodePort": dn_port, "oracle": DATA_ORACLE})
         readiness = STATE / "ready.tmp"
-        readiness.write_text(json.dumps({"ready": True, "authentication": "kerberos", "protection": protection,
-            "ticketEnctype": enctype, "nameNodePort": nn_port, "kdcPort": kdc_port,
-            "clientPrincipal": CLIENT, "servicePrincipal": SERVICE, "root": ROOT, "directories": len(DIRECTORIES)}))
+        readiness.write_text(json.dumps(proof))
         readiness.replace(READY)
         print("Stock Kerberos NameNode and KDC ready", flush=True)
         while all(process.poll() is None for process in processes):
@@ -211,7 +282,16 @@ def verify():
     hdfs_as_server("-test", "-d", DIRECTORIES[-1])
     if not CLIENT_KEYTAB.is_file() or CLIENT_KEYTAB.stat().st_mode & 0o077:
         raise FixtureError("expected a private fixture keytab")
-    print(json.dumps({**json.loads(READY.read_text()), "hadoop": "3.5.0"}))
+    proof = json.loads(READY.read_text())
+    if "dataProfile" in proof:
+        with tempfile.TemporaryDirectory(prefix="oracle-readback-", dir=STATE) as directory:
+            local_copy = Path(directory) / "oracle.parquet"
+            hdfs_with_keytab(CLIENT, CLIENT_KEYTAB, "dfs", "-get", DATA_ORACLE, str(local_copy))
+            digest = hashlib.sha256(local_copy.read_bytes()).hexdigest()
+        if digest != hashlib.sha256(LOCAL_ORACLE.read_bytes()).hexdigest():
+            raise FixtureError("the stock Hadoop client read a different Parquet oracle")
+        proof["oracleSha256"] = digest
+    print(json.dumps({**proof, "hadoop": "3.5.0"}))
 
 
 def counts():
@@ -244,12 +324,15 @@ def main():
     startup.add_argument("kdc_port", type=int)
     startup.add_argument("protection", choices=PROTECTIONS)
     startup.add_argument("enctype", choices=tuple(ALGORITHMS), type=int)
+    startup.add_argument("--data-node-port", type=int)
+    startup.add_argument("--data-protection", choices=tuple(DATA_PROFILES))
     sub.add_parser("verify")
     sub.add_parser("counts")
     args = parser.parse_args()
     if args.command == "serve":
         signal.signal(signal.SIGTERM, stop)
-        serve(args.name_node_port, args.kdc_port, args.protection, args.enctype)
+        serve(args.name_node_port, args.kdc_port, args.protection, args.enctype,
+              args.data_node_port, args.data_protection)
     elif args.command == "verify":
         verify()
     else:
