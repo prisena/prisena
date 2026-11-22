@@ -173,8 +173,10 @@ def serve(name_ports, data_ports):
         fixture.hdfs("dfs", "-mkdir", "-p", f"{fixture.ROOT}/dir-01/nested")
         fixture.hdfs("dfs", "-put", str(fixture.ORACLE), ORACLE)
         fixture.hdfs("dfs", "-setrep", "-w", str(len(DATA_NODES)), ORACLE)
-        fixture.READY.write_text(json.dumps({"nameservice": NAMESERVICE,
+        pending = fixture.READY.with_suffix(".tmp")
+        pending.write_text(json.dumps({"nameservice": NAMESERVICE,
             "nameNodePorts": name_ports, "dataNodePorts": data_ports}), encoding="utf-8")
+        pending.replace(fixture.READY)
         print("Stock HDFS HA ready", flush=True)
         supervise(services)
     except (fixture.FixtureError, subprocess.SubprocessError):
