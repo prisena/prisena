@@ -132,6 +132,7 @@ pub enum Failure {
     Connect,
     Io,
     Eof,
+    Standby,
     AuthenticationMethod,
     KerberosAuthenticationMethod,
     CredentialUnavailable,
@@ -167,13 +168,14 @@ impl std::fmt::Display for Failure {
         match self {
             Self::InvalidRequest => formatter.write_str("invalid HDFS request"),
             Self::UnsupportedConfiguration => formatter.write_str(
-                "HDFS requires one configured NameNode and an admitted authentication method",
+                "HDFS requires configured NameNodes and an admitted authentication method",
             ),
             Self::Canceled => formatter.write_str("HDFS operation canceled"),
             Self::Deadline => formatter.write_str("HDFS deadline exceeded"),
             Self::Connect => formatter.write_str("HDFS endpoint unavailable"),
             Self::Io => formatter.write_str("HDFS transport I/O failed"),
             Self::Eof => formatter.write_str("HDFS connection ended before the complete response"),
+            Self::Standby => formatter.write_str("HDFS NameNode is in Standby"),
             Self::AuthenticationMethod => {
                 formatter.write_str("NameNode requires Kerberos for this connection")
             }

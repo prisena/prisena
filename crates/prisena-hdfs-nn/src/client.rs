@@ -3,7 +3,7 @@ use crate::{KerberosNameNodeFacts, NameNodeProtection};
 #[cfg(feature = "kerberos")]
 use krb5::stock::Tickets;
 use prisena_hdfs_contract::{
-    Endpoint, HdfsAbsolutePath, HdfsAuthenticationV2, HdfsConnectionConfigV2, MinimumProtectionV2,
+    HdfsAbsolutePath, HdfsAuthenticationV2, HdfsConnectionConfigV2, MinimumProtectionV2,
 };
 use std::{
     net::SocketAddr,
@@ -28,19 +28,20 @@ pub(crate) const SASL_CALL_ID: i32 = -33;
 const AUTHORIZATION_FAILED_ID: u64 = u32::MAX as u64;
 const CALL_ID: i32 = 1;
 const MAX_SERVER_TEXT: usize = 4096;
+const STANDBY_EXCEPTION: &str = "org.apache.hadoop.ipc.StandbyException";
 
-/// A single-NameNode access context. Sockets and DNS results live under
-/// the caller's operation. The Connection configuration grants no path scope.
+/// A configured nameservice. Sockets and DNS results are bound to the caller's
+/// operation, and the Connection configuration grants no path scope.
 pub struct NameNodeClient {
     configuration: Arc<HdfsConnectionConfigV2>,
     pool: Option<Arc<ConnectionPool>>,
     #[cfg(feature = "kerberos")]
-    tickets: Option<Arc<Tickets>>,
+    tickets: Option<Box<[Arc<Tickets>]>>,
 }
 
 impl NameNodeClient {
     pub fn new(config: &HdfsConnectionConfigV2) -> Result<Self> {
-        simple_identity(config)?;
+        simple_user(config)?;
         require_plaintext(config)?;
         Ok(Self {
             configuration: Arc::new(config.clone()),
@@ -59,7 +60,7 @@ impl NameNodeClient {
     /// Open a diagnostic client with the exact Connection configuration.
     /// The higher minimum remains in force for ordinary RPCs.
     pub fn for_storage_check(config: &HdfsConnectionConfigV2) -> Result<Self> {
-        simple_identity(config)?;
+        simple_user(config)?;
         Ok(Self {
             configuration: Arc::new(config.clone()),
             pool: Some(Arc::new(ConnectionPool::default())),
@@ -74,20 +75,52 @@ impl NameNodeClient {
         config: &HdfsConnectionConfigV2,
         tickets: Arc<Tickets>,
     ) -> Result<Self> {
-        kerberos_identity(config)?;
+        Self::for_kerberos_nameservice(config, vec![tickets])
+    }
+
+    /// The caller supplies one exact service credential for each configured
+    /// NameNode, in configuration order, under the same admitted generation.
+    #[cfg(feature = "kerberos")]
+    pub fn for_kerberos_nameservice(
+        config: &HdfsConnectionConfigV2,
+        tickets: Vec<Arc<Tickets>>,
+    ) -> Result<Self> {
+        if !matches!(
+            config.authentication(),
+            HdfsAuthenticationV2::Kerberos { .. }
+        ) || config.name_nodes().len() != tickets.len()
+        {
+            return Err(Failure::UnsupportedConfiguration);
+        }
         Ok(Self {
             configuration: Arc::new(config.clone()),
             pool: Some(Arc::new(ConnectionPool::default())),
-            tickets: Some(tickets),
+            tickets: Some(tickets.into_boxed_slice()),
         })
     }
 
-    /// File and range calls within this operation retain the admitted
-    /// generation's expiry, including I/O that goes directly to a DataNode.
     #[cfg(feature = "kerberos")]
-    pub fn pin_file_read_ticket(&self, operation: &Operation) -> Result<()> {
+    fn first_expiring_ticket(&self) -> Option<&Tickets> {
+        self.tickets
+            .as_deref()?
+            .iter()
+            .map(Arc::as_ref)
+            .min_by_key(|ticket| ticket.expires_at())
+    }
+
+    #[cfg(feature = "kerberos")]
+    fn tickets_for(&self, node: usize) -> Option<&Tickets> {
+        self.tickets
+            .as_deref()
+            .map(|tickets| tickets[node].as_ref())
+    }
+
+    /// Pin the admitted generation's expiry to the entire operation. The
+    /// same cutoff applies to NameNode exchanges and direct DataNode I/O.
+    #[cfg(feature = "kerberos")]
+    pub fn pin_ticket_generation(&self, operation: &Operation) -> Result<()> {
         operation.checkpoint()?;
-        if let Some(tickets) = &self.tickets {
+        if let Some(tickets) = self.first_expiring_ticket() {
             let deadline = crate::sasl::ticket_deadline(tickets)?.into_std();
             let expires =
                 u64::try_from(tickets.expires_at()).map_err(|_| Failure::CredentialExpired)?;
@@ -242,13 +275,15 @@ impl NameNodeClient {
         require_plaintext(&self.configuration)
     }
 
-    fn identity(&self) -> Result<(&str, &Endpoint)> {
+    fn user(&self) -> Result<&str> {
         #[cfg(feature = "kerberos")]
-        if self.tickets.is_some() {
-            let (client, _, endpoint) = kerberos_identity(&self.configuration)?;
-            return Ok((client.as_str(), endpoint));
+        if let HdfsAuthenticationV2::Kerberos {
+            client_principal, ..
+        } = self.configuration.authentication()
+        {
+            return Ok(client_principal.as_str());
         }
-        simple_identity(&self.configuration)
+        simple_user(&self.configuration)
     }
 
     async fn exchange<T>(
@@ -260,50 +295,91 @@ impl NameNodeClient {
     ) -> Result<T> {
         operation.begin_name_node_exchange();
         #[cfg(feature = "kerberos")]
-        if let Some(tickets) = &self.tickets {
-            operation.checkpoint()?;
-            let result = match crate::sasl::ticket_deadline(tickets) {
-                Ok(deadline) => tokio::time::timeout_at(
-                    deadline,
-                    self.exchange_request(operation, method, request, decode),
-                )
-                .await
-                .unwrap_or(Err(Failure::CredentialExpired)),
+        if self.tickets.is_some() {
+            let result = match self.pin_ticket_generation(operation) {
+                Ok(()) => {
+                    self.exchange_candidates(operation, method, &request, decode)
+                        .await
+                }
                 Err(error) => Err(error),
             };
             if matches!(&result, Err(Failure::CredentialExpired)) {
                 self.drain();
             }
-            if let Err(Failure::KerberosProtectionInsufficient(protection)) = &result {
-                operation.refuse_name_node_protection(self.kerberos_facts(tickets, *protection)?);
-            }
             return result;
         }
-        self.exchange_request(operation, method, request, decode)
+        self.exchange_candidates(operation, method, &request, decode)
             .await
+    }
+
+    async fn exchange_candidates<T>(
+        &self,
+        operation: &mut Operation,
+        method: &str,
+        request: &[u8],
+        decode: impl FnOnce(&[u8], &Operation) -> Result<T>,
+    ) -> Result<T> {
+        operation.begin_logical_request()?;
+        let scope = operation.scope().clone();
+        let loan = scope.namenode();
+        let (_exchange, preferred) = match &self.pool {
+            Some(pool) => (
+                Some(operation.wait(loan.exchange.lock()).await?),
+                loan.preferred_node(pool)?,
+            ),
+            None => (None, 0),
+        };
+        let count = self.configuration.name_nodes().len();
+        let mut decode = Some(decode);
+        let mut last_failure = Failure::Connect;
+        for offset in 0..count {
+            let node = (preferred + offset) % count;
+            let has_alternative = offset + 1 < count;
+            match self
+                .exchange_request(
+                    operation,
+                    method,
+                    request,
+                    &mut decode,
+                    node,
+                    has_alternative,
+                )
+                .await
+            {
+                Err(error)
+                    if decode.is_some()
+                        && (error == Failure::Standby || error.is_transport_failure()) =>
+                {
+                    operation.checkpoint_request()?;
+                    last_failure = error;
+                    if has_alternative && operation.remaining_request_attempts() == 0 {
+                        return Err(Failure::Limit(LimitReason::PhysicalAttempts));
+                    }
+                }
+                result => return result,
+            }
+        }
+        Err(last_failure)
     }
 
     async fn exchange_request<T>(
         &self,
         operation: &mut Operation,
         method: &str,
-        request: Vec<u8>,
-        decode: impl FnOnce(&[u8], &Operation) -> Result<T>,
+        request: &[u8],
+        decode: &mut Option<impl FnOnce(&[u8], &Operation) -> Result<T>>,
+        node: usize,
+        has_alternative: bool,
     ) -> Result<T> {
-        operation.begin_logical_request()?;
-        let (user, endpoint) = self.identity()?;
+        let user = self.user()?;
+        let endpoint = self.configuration.name_nodes()[node].endpoint();
         let addresses = operation.freeze_endpoint(endpoint).await?;
         let scope = operation.scope().clone();
         let loan = scope.namenode();
-        let _exchange = if self.pool.is_some() {
-            Some(operation.wait(loan.exchange.lock()).await?)
-        } else {
-            None
-        };
         let cached = self
             .pool
             .as_ref()
-            .map(|pool| loan.take(pool, &addresses))
+            .map(|pool| loan.take(pool, node, &addresses))
             .transpose()?
             .flatten();
         let exchange = async {
@@ -313,7 +389,7 @@ impl NameNodeClient {
                     &connection.client_id,
                     connection.next_call,
                     method,
-                    &request,
+                    request,
                 )?;
                 operation.check_wire_bytes(outgoing.len())?;
                 operation.attempt_reused_connection()?;
@@ -323,27 +399,37 @@ impl NameNodeClient {
                     return Err(Failure::CredentialUnavailable);
                 }
                 let mut client_id = [0; 16];
-                getrandom::fill(&mut client_id).map_err(|_| Failure::Io)?;
+                getrandom::fill(&mut client_id).map_err(|_| Failure::Protocol)?;
                 let simple_user = Some(user);
                 #[cfg(feature = "kerberos")]
                 let simple_user = simple_user.filter(|_| self.tickets.is_none());
-                let outgoing = encode_call(simple_user, &client_id, CALL_ID, method, &request)?;
+                let outgoing = encode_call(simple_user, &client_id, CALL_ID, method, request)?;
                 operation.check_wire_bytes(outgoing.len())?;
-                let (stream, peer) =
-                    connect(operation, &addresses, self.pool.as_ref().map(|_| loan)).await?;
+                let (stream, peer) = connect(
+                    operation,
+                    &addresses,
+                    self.pool.as_ref().map(|_| loan),
+                    has_alternative,
+                )
+                .await?;
                 let connection = Connection {
                     stream,
                     peer,
+                    node,
                     client_id,
                     next_call: CALL_ID,
                     #[cfg(feature = "kerberos")]
                     sasl: None,
                 };
-                #[cfg(feature = "kerberos")]
-                let mut connection = connection;
-                #[cfg(feature = "kerberos")]
-                if let Some(tickets) = &self.tickets {
-                    let (client, service, _) = kerberos_identity(&self.configuration)?;
+                (connection, outgoing)
+            };
+
+            #[cfg(feature = "kerberos")]
+            if let Some(tickets) = self.tickets_for(node) {
+                if let Some(layer) = &connection.sasl {
+                    loan.record_protection(layer.protection().map_err(|_| Failure::Protocol)?);
+                } else {
+                    let (client, service) = kerberos_identity(&self.configuration, node)?;
                     connection.sasl = Some(
                         crate::sasl::open(
                             operation,
@@ -351,31 +437,25 @@ impl NameNodeClient {
                             tickets,
                             client,
                             service,
-                            self.configuration.minimum_protection(),
+                            loan.required_protection(self.configuration.minimum_protection()),
+                            |protection| loan.record_protection(protection),
                         )
                         .await?,
                     );
                     let mut context = Vec::new();
-                    append_context(&mut context, user, &client_id)?;
+                    append_context(&mut context, user, &connection.client_id)?;
                     connection.write_rpc(operation, &context).await?;
                 }
-                (connection, outgoing)
-            };
+            }
 
             // The connection stays local until the entire RPC and its result pass.
             // Cancellation or any transport or decode failure drops this socket.
             connection.write_rpc(operation, &outgoing).await?;
-            let result = connection
-                .read_rpc(operation)
-                .await
-                .and_then(|response| decode(response.body(), operation));
-            #[cfg(feature = "kerberos")]
-            if let Some(tickets) = &self.tickets {
-                operation.checkpoint_request()?;
-                crate::sasl::ticket_time(tickets)?;
-            }
-            let result = result?;
+            let result = connection.read_rpc(operation).await.and_then(|response| {
+                decode.take().ok_or(Failure::Protocol)?(response.body(), operation)
+            });
             operation.checkpoint_request()?;
+            let result = result?;
             operation.observe_name_node(self.observe_connection(&connection)?);
             if self.pool.is_some()
                 && let Some(next_call) = connection.next_call.checked_add(1)
@@ -386,6 +466,16 @@ impl NameNodeClient {
             Ok(result)
         }
         .await;
+        #[cfg(feature = "kerberos")]
+        if let (Some(tickets), Err(Failure::KerberosProtectionInsufficient(protection))) =
+            (self.tickets_for(node), &exchange)
+        {
+            operation.refuse_name_node_protection(self.kerberos_facts(
+                node,
+                tickets,
+                *protection,
+            )?);
+        }
         if let Err(error) = exchange
             && !error.is_transport_failure()
             && self.pool.is_some()
@@ -407,7 +497,7 @@ impl NameNodeClient {
         #[cfg(not(feature = "kerberos"))]
         let _ = connection;
         #[cfg(feature = "kerberos")]
-        if let Some(tickets) = &self.tickets {
+        if let Some(tickets) = self.tickets_for(connection.node) {
             let protection = connection
                 .sasl
                 .as_ref()
@@ -415,7 +505,7 @@ impl NameNodeClient {
                 .protection()
                 .map_err(|_| Failure::Protocol)?;
             return self
-                .kerberos_facts(tickets, protection)
+                .kerberos_facts(connection.node, tickets, protection)
                 .map(NameNodeObservation::Kerberos);
         }
         Ok(NameNodeObservation::Simple)
@@ -424,10 +514,11 @@ impl NameNodeClient {
     #[cfg(feature = "kerberos")]
     fn kerberos_facts(
         &self,
+        node: usize,
         tickets: &Tickets,
         protection: NameNodeProtection,
     ) -> Result<KerberosNameNodeFacts> {
-        let (_, service, _) = kerberos_identity(&self.configuration)?;
+        let (_, service) = kerberos_identity(&self.configuration, node)?;
         let ticket_encryption_type =
             u16::try_from(tickets.service_enctype()).map_err(|_| Failure::Protocol)?;
         Ok(KerberosNameNodeFacts {
@@ -468,8 +559,11 @@ pub(crate) struct NameNodeLoan {
 struct LoanState {
     pool: Option<Arc<ConnectionPool>>,
     connection: Option<Connection>,
+    node: usize,
     route: DialRoute,
     retired: bool,
+    #[cfg(feature = "kerberos")]
+    protection: Option<NameNodeProtection>,
 }
 
 enum DialRoute {
@@ -485,9 +579,32 @@ impl Default for DialRoute {
 }
 
 impl NameNodeLoan {
+    fn preferred_node(&self, pool: &Arc<ConnectionPool>) -> Result<usize> {
+        let loan = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if loan.retired {
+            return Err(Failure::Canceled);
+        }
+        if let Some(original) = &loan.pool {
+            return if Arc::ptr_eq(original, pool) {
+                Ok(loan.node)
+            } else {
+                Err(Failure::InvalidRequest)
+            };
+        }
+        let idle = pool
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Ok(idle.idle.as_ref().map_or(0, |connection| connection.node))
+    }
+
     fn take(
         &self,
         pool: &Arc<ConnectionPool>,
+        node: usize,
         addresses: &[SocketAddr],
     ) -> Result<Option<Connection>> {
         let mut loan = self
@@ -501,8 +618,13 @@ impl NameNodeLoan {
             if !Arc::ptr_eq(original, pool) {
                 return Err(Failure::InvalidRequest);
             }
+            if loan.node != node {
+                loan.node = node;
+                loan.connection = None;
+                loan.route = DialRoute::default();
+            }
             if let Some(connection) = loan.connection.take() {
-                if !addresses.contains(&connection.peer) {
+                if connection.node != node || !addresses.contains(&connection.peer) {
                     return Err(Failure::Protocol);
                 }
                 return Ok(Some(connection));
@@ -523,10 +645,11 @@ impl NameNodeLoan {
             return Err(Failure::CredentialUnavailable);
         }
         loan.pool = Some(Arc::clone(pool));
+        loan.node = node;
         let connection = idle
             .idle
             .take()
-            .filter(|connection| addresses.contains(&connection.peer));
+            .filter(|connection| connection.node == node && addresses.contains(&connection.peer));
         if let Some(connection) = &connection {
             loan.route = DialRoute::Pinned(connection.peer);
         }
@@ -555,6 +678,29 @@ impl NameNodeLoan {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .route = route;
+    }
+
+    #[cfg(feature = "kerberos")]
+    fn required_protection(&self, configured: MinimumProtectionV2) -> MinimumProtectionV2 {
+        use MinimumProtectionV2::{FollowCluster, IntegrityRequired, PrivacyRequired};
+        let state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match (configured, state.protection) {
+            (PrivacyRequired, _) | (_, Some(NameNodeProtection::Privacy)) => PrivacyRequired,
+            (IntegrityRequired, _) | (_, Some(NameNodeProtection::Integrity)) => IntegrityRequired,
+            _ => FollowCluster,
+        }
+    }
+
+    #[cfg(feature = "kerberos")]
+    fn record_protection(&self, protection: NameNodeProtection) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.protection = state.protection.max(Some(protection));
     }
 
     fn put(&self, connection: Connection) {
@@ -593,6 +739,7 @@ impl NameNodeLoan {
 struct Connection {
     stream: TcpStream,
     peer: SocketAddr,
+    node: usize,
     client_id: [u8; 16],
     next_call: i32,
     #[cfg(feature = "kerberos")]
@@ -628,12 +775,12 @@ async fn connect(
     operation: &mut Operation,
     addresses: &[SocketAddr],
     loan: Option<&NameNodeLoan>,
+    has_alternative: bool,
 ) -> Result<(TcpStream, SocketAddr)> {
     let mut last_failure = Failure::Connect;
-    for &address in addresses
-        .iter()
-        .take(operation.remaining_request_attempts() as usize)
-    {
+    let remaining = operation.remaining_request_attempts();
+    let reserve = u32::from(has_alternative && remaining > 1);
+    for &address in addresses.iter().take((remaining - reserve) as usize) {
         let (address, try_alternative) = match loan {
             Some(loan) => loan.dial_target(addresses)?,
             None => (address, true),
@@ -652,36 +799,31 @@ async fn connect(
     Err(last_failure)
 }
 
-fn simple_identity(config: &HdfsConnectionConfigV2) -> Result<(&str, &Endpoint)> {
-    let (HdfsAuthenticationV2::Simple { user_name }, [node]) =
-        (config.authentication(), config.name_nodes())
-    else {
+fn simple_user(config: &HdfsConnectionConfigV2) -> Result<&str> {
+    let HdfsAuthenticationV2::Simple { user_name } = config.authentication() else {
         return Err(Failure::UnsupportedConfiguration);
     };
-    Ok((user_name, node.endpoint()))
+    Ok(user_name)
 }
 
 #[cfg(feature = "kerberos")]
 fn kerberos_identity(
     config: &HdfsConnectionConfigV2,
+    node: usize,
 ) -> Result<(
     &prisena_hdfs_contract::Principal,
     &prisena_hdfs_contract::Principal,
-    &Endpoint,
 )> {
-    let (
-        HdfsAuthenticationV2::Kerberos {
-            client_principal, ..
-        },
-        [node],
-    ) = (config.authentication(), config.name_nodes())
+    let HdfsAuthenticationV2::Kerberos {
+        client_principal, ..
+    } = config.authentication()
     else {
         return Err(Failure::UnsupportedConfiguration);
     };
-    let service = node
+    let service = config.name_nodes()[node]
         .service_principal()
         .ok_or(Failure::UnsupportedConfiguration)?;
-    Ok((client_principal, service, node.endpoint()))
+    Ok((client_principal, service))
 }
 
 fn require_plaintext(config: &HdfsConnectionConfigV2) -> Result<()> {
@@ -884,15 +1026,19 @@ fn response_header(raw: &[u8], client: &[u8], expected_call: i32, header_only: b
         return Err(Failure::Protocol);
     }
     let class = class.unwrap_or_default();
-    Err(if class.ends_with("AccessControlException") {
-        Failure::PermissionDenied
-    } else if class.ends_with("FileNotFoundException") {
-        Failure::NotFound
-    } else if class.ends_with("UnresolvedPathException")
-        || class.ends_with("UnresolvedLinkException")
-    {
-        Failure::UnsupportedSource(UnsupportedSource::Symlink)
-    } else {
-        Failure::Remote
-    })
+    Err(
+        if status == 1 && detail == Some(1) && class == STANDBY_EXCEPTION {
+            Failure::Standby
+        } else if class.ends_with("AccessControlException") {
+            Failure::PermissionDenied
+        } else if class.ends_with("FileNotFoundException") {
+            Failure::NotFound
+        } else if class.ends_with("UnresolvedPathException")
+            || class.ends_with("UnresolvedLinkException")
+        {
+            Failure::UnsupportedSource(UnsupportedSource::Symlink)
+        } else {
+            Failure::Remote
+        },
+    )
 }

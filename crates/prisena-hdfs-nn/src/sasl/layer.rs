@@ -68,6 +68,10 @@ struct ProtectionLayer {
 pub struct LayerSelection(ProtectionLayer);
 
 impl LayerSelection {
+    pub(super) fn protection(&self) -> NameNodeProtection {
+        self.0.protection
+    }
+
     pub fn confirm(self, message: &[u8], now: CheckedTime) -> Result<SaslLayer, SaslFailure> {
         validate_success(message)?;
         live_tokens(&self.0.context, now)?;

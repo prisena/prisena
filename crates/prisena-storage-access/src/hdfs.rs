@@ -112,15 +112,21 @@ enum HdfsNameNode {
 
 impl HdfsBackend {
     pub fn new(configuration: &HdfsConnectionConfigV2) -> Result<Self, StorageFailure> {
-        let client = NameNodeClient::for_storage_session(configuration).map_err(storage_failure)?;
-        Ok(Self {
-            namenode: HdfsNameNode::Simple(Arc::new(client)),
-            minimum_protection: configuration.minimum_protection(),
-        })
+        Self::simple_backend(configuration, NameNodeClient::for_storage_session)
     }
 
     pub fn for_check(configuration: &HdfsConnectionConfigV2) -> Result<Self, StorageFailure> {
-        let client = NameNodeClient::for_storage_check(configuration).map_err(storage_failure)?;
+        Self::simple_backend(configuration, NameNodeClient::for_storage_check)
+    }
+
+    fn simple_backend(
+        configuration: &HdfsConnectionConfigV2,
+        client: fn(&HdfsConnectionConfigV2) -> prisena_hdfs_nn::Result<NameNodeClient>,
+    ) -> Result<Self, StorageFailure> {
+        if configuration.name_nodes().len() != 1 {
+            return Err(StorageFailure::UnsupportedConfiguration);
+        }
+        let client = client(configuration).map_err(storage_failure)?;
         Ok(Self {
             namenode: HdfsNameNode::Simple(Arc::new(client)),
             minimum_protection: configuration.minimum_protection(),
@@ -314,7 +320,7 @@ impl HdfsBackend {
         #[cfg(feature = "hdfs-kerberos")]
         if matches!(self.namenode, HdfsNameNode::Kerberos(_)) {
             client
-                .pin_file_read_ticket(operation)
+                .pin_ticket_generation(operation)
                 .map_err(storage_failure)?;
         }
         let file = client
@@ -779,9 +785,11 @@ fn storage_failure(error: Failure) -> StorageFailure {
     match error {
         Failure::Canceled => StorageFailure::Canceled,
         Failure::Deadline => StorageFailure::Deadline,
-        Failure::Connect | Failure::Io | Failure::Eof | Failure::ReplicaUnavailable => {
-            StorageFailure::EndpointUnavailable
-        }
+        Failure::Connect
+        | Failure::Io
+        | Failure::Eof
+        | Failure::Standby
+        | Failure::ReplicaUnavailable => StorageFailure::EndpointUnavailable,
         Failure::PermissionDenied => StorageFailure::PermissionDenied,
         Failure::CredentialUnavailable => StorageFailure::CredentialUnavailable,
         Failure::CredentialExpired | Failure::DataEncryptionKeyExpired => {
