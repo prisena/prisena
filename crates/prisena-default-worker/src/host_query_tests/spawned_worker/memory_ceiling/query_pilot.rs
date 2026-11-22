@@ -38,6 +38,10 @@ fn spawned_workers_match_delta_query_trial_frames() {
             assert_eq!(result.plan_phases().len(), 4);
         }
 
+        let mut sessions = vec![session];
+        sessions.extend((1..4).map(|ordinal| {
+            open_delta(&hosted.workbench, &table, &format!("query-pilot-{ordinal}"))
+        }));
         let settings = WorkerJobSettingsV1 {
             query_concurrency: 2,
             ..WorkerJobSettingsV1::default()
@@ -48,30 +52,36 @@ fn spawned_workers_match_delta_query_trial_frames() {
             .unwrap();
         let policy =
             FrozenHostJobPolicy::new(1, settings, WorkerOpenReadPolicyV1::default()).unwrap();
-        let submit = |sql: &str| {
+        let submit = |session: &str, sql: &str| {
             hosted
                 .workbench
                 .submit_session_query(
                     DELTA_QUERY,
-                    &session,
+                    session,
                     prisena_plugin_harness::query_payload(sql, "off").unwrap(),
                     policy,
                 )
                 .unwrap()
         };
-        let jobs = (0..4).map(|_| submit(RESIDUAL_ROWS)).collect::<Vec<_>>();
+        let jobs = sessions
+            .iter()
+            .map(|session| submit(session, RESIDUAL_ROWS))
+            .collect::<Vec<_>>();
         for job in jobs {
             assert_residual(&hosted.claim_succeeded_query(&job).frame);
         }
 
-        let pressure = submit(&format!("{OVERLAP_DIRECTIVE} SELECT COUNT(*) FROM data"));
+        let pressure = submit(
+            &sessions[0],
+            &format!("{OVERLAP_DIRECTIVE} SELECT COUNT(*) FROM data"),
+        );
         let held = prisena_plugin_harness::wait_for(&hosted.workbench, &pressure, |snapshot| {
             prisena_plugin_harness::is_terminal(snapshot)
                 || snapshot.progress.as_ref().and_then(|p| p.phase.as_deref()) == Some(HELD_PHASE)
         })
         .unwrap();
         assert!(!prisena_plugin_harness::is_terminal(&held));
-        let overlapping = submit(RESIDUAL_ROWS);
+        let overlapping = submit(&sessions[1], RESIDUAL_ROWS);
         let failure = hosted.wait_terminal(&overlapping);
         assert!(failure.result.is_none());
         let failure = failure.failure.unwrap();
@@ -81,7 +91,7 @@ fn spawned_workers_match_delta_query_trial_frames() {
             failure_code(&hosted.wait_terminal(&pressure)).as_deref(),
             Some("operationMemoryLimit")
         );
-        let recovered = hosted.claim_succeeded_query(&submit(RESIDUAL_ROWS));
+        let recovered = hosted.claim_succeeded_query(&submit(&sessions[1], RESIDUAL_ROWS));
         assert_residual(&recovered.frame);
         assert_eq!(
             directory_entry(hosted.spawned()).epoch_reference,
