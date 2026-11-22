@@ -20,7 +20,7 @@ original `#[ignore]` annotation where listed.
 | --- | --- | --- |
 | `document` | — | Complete local JSON recipes, bounded retained evidence and classified Open failures. The checkpoint cancellation uses an SDK adapter observer. |
 | `actions_tests` | — | Original captured actions and declared CDF inventory with retained, source-free routing. |
-| `actions_tests::cdf_pilot` | — | Exact retained page bytes, ordinary refusals, four concurrent callbacks, gRPC cancellation and encoded alias lifetime. |
+| `actions_tests::cdf_pilot` | — | Exact CDF and Actions page bytes, ordinary refusals, four concurrent callbacks, gRPC cancellation and encoded alias lifetime. |
 | `checkpoint_tests` | — | Classic, multipart, V2 JSON/Parquet sidecars, captured bytes, replay, source authority and limits. |
 | `large_version_tests` | Bun, ignored | Actual JavaScript JSON round trip to the Worker. |
 | `row_source_tests` | — | Strict source probe through the actual SDK adapter with generated JSON and V2 sources. |
@@ -43,6 +43,15 @@ PRISENA_DELTA_CDF_EXPORT_ROOT="$fixture_parent/cdf" \
 
 Open `$fixture_parent/cdf` in the named development build.
 [Native workflow](../../../../../docs/LOCAL_ACCEPTANCE.md#delta-cdf-memory-pilot)
+
+## Delta Actions pilot fixture
+
+Use the same locked command and feature selection with
+`PRISENA_DELTA_ACTIONS_EXPORT_ROOT="$fixture_parent/actions"` and
+`export_delta_actions_for_native_pilot`. The export includes 109 captured
+actions across Versions 0 and 1. Version 1 action 4 spans two original byte
+windows. The export manifest records the fixture member hashes.
+[Native Actions workflow](../../../../../docs/LOCAL_ACCEPTANCE.md#delta-retained-actions-memory-trial)
 
 ### Document
 

@@ -162,6 +162,126 @@ all-target Clippy with warnings denied. The first 37 selections passed in
 the initial run. The final three tests and strict checks were rebuilt after
 removing stale Cargo artifacts left by the strict comparison build.
 
+## Delta retained Actions memory trial
+
+The M4 decision is **go** for the original `delta.actions.v1` projection in the
+named Delta development epoch. It shares the armed model and validation
+path with the qualified CDF projection. Unconfigured epochs keep original
+model payments. Open keeps its CaptureRuntime payments. Schema, History,
+Metadata, Files, Raw, Checkpoint, State, Value and Bytes already use their
+own encoding routes and keep those contracts.
+[ADR-0296](decisions/0296-pilot-a-development-worker-memory-ceiling.md) ·
+[Stage #1199](https://github.com/prisena/prisena/issues/1199)
+
+The callback assembles the captured list, detail and byte windows from
+the immutable Session. It uses Rust-owned model and JSON storage. The
+selected Worker also includes the C Zstandard and liblzma codecs, which
+have their own allocation paths when selected reads invoke them. The
+Host footprint watchdog covers the process containing those calls.
+[macOS and codec allocation inventory](research/macos-worker-memory-interfaces-20261121.md)
+
+The strict Release source is `8179d7221f057960b36808dd2e491cf02183ac2f`.
+The candidate implementation was tested at
+`1b85327ff2711c8156d60fa06ef68b368ef97b5a`. Both use the named opt-in
+selection, Build Identity `3f3b87f09d2bb980`, Rust 1.98.1, arm64 macOS
+27.0.1 (26A434) and the same lockfile. The Worker rebuild at
+`1f841b99896367332d0d27c88afd9011fe9d9a9c` is byte-identical after the
+Host integration. The integrated Host moves the Job control wait to an
+absolute deadline and its failure-cause ledger records that same timeout.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Strict Release Worker | `747d601b7e5e94cb4401a3769059dbe00683358fa1f6570f53b5563031df5f75` |
+| Candidate Release Worker | `383d5f2d0703c0595eed5ea4c9b7b1cfcc15560b02f01cc10e6d0acc7a88ec4f` |
+| Paired lockfile | `aa494c3052bf758627b79a11b381b4ffcf33bb3bcb3d558dd581aa6729763c1b` |
+
+The edited adapter sources go from 1,215 to 1,214 lines, including their
+test observation code. The common constructor removes the separate
+strict Actions constructor while retaining the existing strict mode.
+The 100-row list removes 2,242 model and control reserves. The captured
+detail and its second byte window each remove 63. Each page keeps one
+encoded-owner reserve. Four actual concurrent callbacks reduce the
+ledger peak from 2,983,464 to 217,404 bytes, the latter comprising the four
+original encoded leases. Their last aliases return the ledger to zero.
+
+The 0, 1, 100 and 101-member fixtures preserve 12 exact list, detail and
+byte-window replies. The 101-member fixture spans two list windows. Valid
+JSON whitespace inside one captured entry exercises its second byte
+window. All five CDF control replies also match byte for byte. Removing
+the captured log's backing file preserves the retained Action replies.
+Invalid schema, version, identity, ordinal and byte window and foreign
+ownership retain the original failures. A real gRPC timeout cancels its
+original token, mints no reply and readmits the same Session. The same
+54,279-byte page fails the actual response gate at a fixture cap of
+54,278 bytes, after which the smaller next page succeeds.
+
+The encoded result retains the 8 MiB counter ceiling, the 2 MiB reply gate,
+original Vec and Arc control payment and last-alias lifetime. The existing
+four-callback admission, shared payload ledger, request bounds and owning
+Session persist.
+[Projection tests](../plugins/formats/delta/native/host_tests/cdf_pilot_tests.rs)
+
+### Paired and native verification
+
+Each Actions phase uses 11 alternating paired observations after warm-up
+and 64 retained calls per observation. CPU is the supervised Worker's V4
+Libproc delta. Elapsed time includes the Host call and framing. The same
+Worker control stayed within 4% CPU and 3% elapsed, with maximum increases
+of 2.72% and 0.63%.
+
+| Operation | Initial CPU / elapsed | Integrated CPU / elapsed |
+| --- | ---: | ---: |
+| Actions list | −29.72% / −7.68% | −29.15% / −7.98% |
+| Captured detail | −1.66% / −0.02% | −4.67% / −0.92% |
+| Second byte window | −9.48% / −2.50% | −7.93% / −1.93% |
+| Open | +0.70% / −0.56% | +0.05% / +0.58% |
+| Preview | +2.11% / +2.05% | −0.13% / +0.89% |
+| Query | +0.25% / +0.54% | +0.02% / +0.35% |
+| CDF | +0.07% / +0.03% | −0.01% / −0.28% |
+
+The event-timed Open, Preview, Query and CDF comparison uses the M3
+workloads. The confined Actions run completes four healthy calls. A
+concurrent Query holding the soft threshold causes the Actions checkpoint
+to return `operationMemoryLimit (rust-requests)`. The same Session
+subsequently returns its strict bytes. Sudden Rust refusal and C
+footprint stop retire the pressured epoch and Retry restores work.
+[Native Actions timing probe](../plugins/formats/delta/native/host_tests/actions_paired_probe.rs)
+
+Ten real C bursts on the strict and candidate Workers recorded maximum
+observed overshoots of 12.41 and 12.36 MiB. The independent pinned C
+harness quantified crossing and touch progress at the same 96 MiB
+trigger. All ten 2 ms trials crossed before the 512 MiB touch cap and
+fit the 64 MiB overshoot margin through the post-signal reading.
+
+| Trial | Crossing interval ms | First overshoot MiB | Post-signal lifetime overshoot MiB | Touched at detection → reap MiB |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 3.020 | 5.38 | 5.47 | 96 → 96 |
+| 2 | 3.013 | 6.66 | 6.75 | 100 → 100 |
+| 3 | 3.011 | 46.25 | 46.34 | 140 → 140 |
+| 4 | 2.924 | 40.42 | 40.63 | 132 → 132 |
+| 5 | 3.014 | 51.66 | 51.80 | 144 → 144 |
+| 6 | 3.018 | 4.89 | 5.05 | 96 → 96 |
+| 7 | 2.857 | 38.19 | 38.33 | 132 → 132 |
+| 8 | 3.014 | 48.28 | 48.42 | 140 → 140 |
+| 9 | 2.756 | 7.28 | 7.42 | 100 → 100 |
+| 10 | 2.359 | 28.42 | 28.58 | 120 → 120 |
+
+The signed App verified both list windows of 109 Actions, Version 1
+action 4 and the original byte offsets 0 and 8,192. It returned to the
+first byte window and opened the CDF control with the same ready Worker.
+The signed Host SHA-256 was
+`dcb165bf143af7e25ca0b9f53e2143dd8bd9ad0002feb3a4a74e38fa14da1ae7`
+and its signed Worker was
+`f075c71550cb60341d0bf5ee5e07a3173598be4b0887b83e9fcecd92240a9927`.
+[Native Actions smoke](LOCAL_ACCEPTANCE.md#delta-retained-actions-memory-trial)
+
+Delta source and cohort checks, the locked default and checked-data
+provider tests with 43 and 90 passes, and their strict Clippy passed.
+The Delta scoped four-selection gate passed 911 tests across ten
+executions. The gate and the named ceiling selection passed
+warnings-denied Clippy. The integrated lockfile SHA-256 is
+`a0f2f8f7a47e9f8c77699ff08577feeb43475bf87895dce6946b8b474240cf96`.
+
 ## Delta legacy cause reductions
 
 Delta keeps the original Job or held-source failure first. Preview and
