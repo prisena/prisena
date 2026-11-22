@@ -19,7 +19,9 @@ class KerberosFixtureTests(unittest.TestCase):
         key = bytes(range(128, 160))
         keytab = b"\x05\x02synthetic-record" + key
         acceptance.check_test_output(b"authenticated metadata, no key bytes", keytab)
-        for leaked in (key, key.hex().encode("ascii"), base64.b64encode(key), keytab):
+        compact = json.dumps(list(key), separators=(",", ":")).encode("ascii")
+        spaced = json.dumps(list(key)).encode("ascii")
+        for leaked in (key, key.hex().encode("ascii"), base64.b64encode(key), keytab, compact, spaced):
             with self.subTest(form=len(leaked)), self.assertRaisesRegex(acceptance.FixtureError, "key material appeared"):
                 acceptance.check_test_output(b"unexpected output " + leaked, keytab)
 

@@ -228,13 +228,16 @@ def check_test_output(output, keytab):
     # The fixture's sole AES key occupies one contiguous 32-byte window.
     markers = (keytab, *(keytab[offset:offset + 32] for offset in range(len(keytab) - 31)))
     for marker in markers:
-        check(all(encoded not in output for encoded in (marker, marker.hex().encode("ascii"), base64.b64encode(marker))),
+        numbers = [str(byte).encode("ascii") for byte in marker]
+        encoded_markers = (marker, marker.hex().encode("ascii"), base64.b64encode(marker),
+            b",".join(numbers), b", ".join(numbers))
+        check(all(encoded not in output for encoded in encoded_markers),
             "fixture key material appeared in application test output")
 
 
 def run_kerberos_test(package, features, name, environment, keytab):
     result = subprocess.run(["cargo", "test", "--locked", "-p", package, "--features", features,
-        name, "--", "--ignored"], cwd=REPO, env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        name, "--", "--ignored", "--nocapture"], cwd=REPO, env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     check_test_output(result.stdout, keytab)
     sys.stdout.buffer.write(result.stdout)
     sys.stdout.buffer.flush()

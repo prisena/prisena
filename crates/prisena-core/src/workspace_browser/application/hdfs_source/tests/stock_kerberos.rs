@@ -49,12 +49,8 @@ impl FixtureKeytab {
         let json = std::str::from_utf8(bytes).unwrap();
         for key_material in keytab.keytab().windows(32) {
             assert!(
-                !bytes.windows(32).any(|window| window == key_material),
-                "raw fixture key appeared in a public payload"
-            );
-            assert!(
-                !json.contains(&hex::encode(key_material)),
-                "encoded fixture key appeared in a public payload"
+                !exposes_fixture_key(bytes, json, key_material),
+                "fixture key material appeared in a public payload"
             );
         }
         assert!(
@@ -62,6 +58,29 @@ impl FixtureKeytab {
             "fixture keytab path appeared in a public payload"
         );
     }
+}
+
+fn exposes_fixture_key(payload: &[u8], text: &str, key: &[u8]) -> bool {
+    if payload.windows(key.len()).any(|window| window == key) || text.contains(&hex::encode(key)) {
+        return true;
+    }
+    let numbers: Vec<_> = key.iter().map(u8::to_string).collect();
+    text.contains(&numbers.join(",")) || text.contains(&numbers.join(", "))
+}
+
+#[test]
+fn public_payload_guard_detects_decimal_fixture_key_arrays() {
+    let key: Vec<u8> = (128..160).collect();
+    let compact = serde_json::to_string(&key).unwrap();
+    let spaced = format!("{key:?}");
+    for leaked in [compact, spaced] {
+        assert!(exposes_fixture_key(leaked.as_bytes(), &leaked, &key));
+    }
+    assert!(!exposes_fixture_key(
+        b"{\"ticketEncryptionType\":20}",
+        "{\"ticketEncryptionType\":20}",
+        &key
+    ));
 }
 
 fn endpoint(variable: &str) -> SocketAddr {
