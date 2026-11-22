@@ -463,6 +463,16 @@ impl IoContext {
         lock(&self.accounting).negotiated_protection = Some(protection);
     }
 
+    #[cfg(feature = "hdfs-kerberos")]
+    pub(crate) fn observe_data_node(
+        &self,
+        name_node: &crate::NegotiatedProtection,
+        data_node: prisena_hdfs_nn::DataNodeProtection,
+    ) {
+        let protection = self.hdfs_state().observe_data_node(name_node, data_node);
+        lock(&self.accounting).negotiated_protection = Some(protection);
+    }
+
     #[cfg(feature = "hdfs")]
     pub(crate) fn hdfs_state(&self) -> &crate::hdfs::OperationState {
         self.operation

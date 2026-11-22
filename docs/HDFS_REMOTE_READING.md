@@ -19,6 +19,27 @@ original operation envelope, including partial reads. The current profile
 has scripted replica retry coverage and a stock single-DataNode fixture.
 [DataNode client](../crates/prisena-hdfs-dn/README.md)
 
+## Protected Host range reads
+
+The `hdfs-kerberos` Storage Access feature can bind a stock Kerberos file for
+the Host Range Channel. The admitted operation keeps the original ticket
+expiry, closed-file witness and NameNode-issued read plan. A scoped transfer
+key is prepared only when the server defaults select key mode. The original
+expiry also bounds DataNode socket waits and the final NameNode observation.
+A Vault Lock stops new operations. A previously admitted operation can finish
+with its existing read plan, within its original credential and operation
+deadlines.
+
+The Host records the actual NameNode facts and DataNode protection for
+successful range calls. If a minimum refuses the selected DataNode transfer,
+the operation reports the observed protection and withholds the range.
+The operation exposes the protection common to the completed calls.
+The managed fixture covers the six ordinary token, AES/CTR and transfer-key
+modes through the Host and a confined Parquet Worker. The native Explorer
+activation and acceptance are tracked by the next work package.
+[#1193](https://github.com/prisena/prisena/issues/1193) ·
+[#1194](https://github.com/prisena/prisena/issues/1194)
+
 ## Open an observed HDFS file
 
 In the remote development selection, connect a saved HDFS Mount in Explorer.
@@ -72,7 +93,8 @@ connections.
 | Status | Scope |
 | --- | --- |
 | Implemented in the development selection | A single ordinary closed replicated HDFS Parquet file on SIMPLE with unprotected transfer. Open and Open As, explicit Preview and Page reads, and read-only SQL. |
-| Decided for later stages | Kerberos and RPC protection, stock DataNode SASL and encryption, and HA and multi-node qualification. Remote table access will have its own design. |
+| Implemented in the Host and confined test harness | Kerberos stock transfer for replicated Parquet through Storage Access and the Range Channel, including SASL and AES/CTR. |
+| Decided for later stages | Native Kerberos file activation and acceptance, HA and multi-node qualification. Remote table access will have its own design. |
 | Outside the supported scope | Erasure-coded files, encryption-zone files, symlinks, and files under construction. Remote writes, WebHDFS, whole-file download as a substitute for HDFS range reads and other remote formats are unavailable. |
 
 The automated stock Hadoop 3.5.0 fixture compares the remote and local Parquet

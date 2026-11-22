@@ -15,6 +15,12 @@ use tokio::{
 
 use crate::{Failure, KerberosNameNodeFacts, LimitReason, NameNodeObservation, Result, resolver};
 
+#[cfg(feature = "kerberos")]
+use std::{
+    sync::OnceLock,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const REQUEST_WINDOW: Duration = Duration::from_secs(15);
 const MAX_REQUEST_ATTEMPTS: u32 = 3;
@@ -77,6 +83,14 @@ type ResolvedEndpoint = (Endpoint, Result<Vec<SocketAddr>>);
 struct ScopeState {
     entries: Mutex<Vec<ResolvedEndpoint>>,
     namenode: crate::client::NameNodeLoan,
+    #[cfg(feature = "kerberos")]
+    read_ticket: OnceLock<ReadTicketDeadline>,
+}
+
+#[cfg(feature = "kerberos")]
+struct ReadTicketDeadline {
+    monotonic: Instant,
+    unix_seconds: u64,
 }
 
 impl OperationScope {
@@ -92,6 +106,14 @@ impl OperationScope {
 
     pub(crate) fn same_operation(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
+    }
+
+    #[cfg(feature = "kerberos")]
+    pub(crate) fn pin_read_ticket(&self, monotonic: Instant, unix_seconds: u64) {
+        let _ = self.0.read_ticket.set(ReadTicketDeadline {
+            monotonic,
+            unix_seconds,
+        });
     }
 }
 
@@ -255,20 +277,39 @@ impl Operation {
         if let Budget::Host { budget, .. } = &self.budget {
             budget.checkpoint()?;
         }
-        check_live(self.deadline(), &self.cancellation)
+        check_live(self.deadline(), &self.cancellation)?;
+        #[cfg(feature = "kerberos")]
+        if let Some(ticket) = self.scope.0.read_ticket.get() {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_err(|_| Failure::Protocol)?;
+            if Instant::now() >= ticket.monotonic || now.as_secs() >= ticket.unix_seconds {
+                return Err(Failure::CredentialExpired);
+            }
+        }
+        Ok(())
     }
 
     pub(crate) async fn wait<T>(&self, task: impl Future<Output = T>) -> Result<T> {
         self.checkpoint_request()?;
-        let result = wait_live(self.io_deadline(), &self.cancellation, task).await?;
+        let result = wait_live(self.io_deadline(), &self.cancellation, task).await;
         self.checkpoint_request()?;
-        Ok(result)
+        result
     }
 
     fn io_deadline(&self) -> Instant {
-        self.request_deadline
+        let deadline = self
+            .request_deadline
             .unwrap_or(self.deadline())
-            .min(self.deadline())
+            .min(self.deadline());
+        #[cfg(feature = "kerberos")]
+        let deadline = self
+            .scope
+            .0
+            .read_ticket
+            .get()
+            .map_or(deadline, |ticket| deadline.min(ticket.monotonic));
+        deadline
     }
 
     pub(crate) fn checkpoint_request(&self) -> Result<()> {
@@ -462,8 +503,8 @@ impl Operation {
                 .map_err(|_| Failure::Connect)
         })
         .await;
-        let stream = connected??;
         self.checkpoint_request()?;
+        let stream = connected??;
         if stream.peer_addr().map_err(|_| Failure::Io)? != address {
             return Err(Failure::Protocol);
         }
@@ -623,6 +664,36 @@ async fn wait_live<T>(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "kerberos")]
+    #[tokio::test]
+    async fn a_range_wait_ends_at_its_original_scoped_ticket_expiry() {
+        use super::*;
+
+        let now = Instant::now();
+        let limits = OperationLimits {
+            deadline: now + Duration::from_secs(5),
+            logical_requests: 1,
+            physical_attempts: 1,
+            source_bytes: 16,
+            wire_bytes: 256,
+        };
+        let scope = OperationScope::default();
+        let mut operation = Operation::with_budget(
+            scope.clone(),
+            Budget::Standalone(limits),
+            Cancellation::default(),
+        );
+        operation.begin_logical_request().unwrap();
+        scope.pin_read_ticket(Instant::now() + Duration::from_millis(25), u64::MAX);
+        scope.pin_read_ticket(limits.deadline, u64::MAX);
+        assert_eq!(
+            operation.wait(std::future::pending::<()>()).await,
+            Err(Failure::CredentialExpired)
+        );
+        let next =
+            Operation::with_budget(scope, Budget::Standalone(limits), Cancellation::default());
+        assert_eq!(next.checkpoint(), Err(Failure::CredentialExpired));
+    }
     #[cfg(feature = "kerberos")]
     #[test]
     fn data_node_facts_keep_only_protection_common_to_every_transfer() {

@@ -22,6 +22,8 @@ use prisena_hdfs_nn::{
     NameNodeObservation, NameNodeProtection, Operation, OperationScope, ProtocolBudget,
     ProtocolBytes, ServerDefaults,
 };
+#[cfg(feature = "hdfs-kerberos")]
+use prisena_hdfs_nn::{DataEncryptionKey, DataNodeProtection};
 
 use crate::{
     AuthenticationMethod, Backend, BackendFuture, ByteAllowance, DirectoryBatch, EntryKind,
@@ -31,6 +33,9 @@ use crate::{
     StatRequest, StorageAccess, StorageError, StorageFailure, StorageSessionHandle,
     StorageSessionKey, UnsupportedSource,
 };
+
+#[cfg(feature = "hdfs-kerberos")]
+use crate::DataNodeCipher;
 
 const MAX_VISIBLE_HDFS_ENTRIES: usize = 5_000;
 
@@ -122,7 +127,7 @@ impl HdfsBackend {
         })
     }
 
-    /// Construct a metadata-only Kerberos backend for an exact Storage Session.
+    /// Construct a Kerberos backend for an exact Storage Session.
     #[cfg(feature = "hdfs-kerberos")]
     pub fn for_kerberos(
         key: crate::StorageSessionKey,
@@ -148,14 +153,6 @@ impl HdfsBackend {
             HdfsNameNode::Simple(client) => Ok(Arc::clone(client)),
             #[cfg(feature = "hdfs-kerberos")]
             HdfsNameNode::Kerberos(session) => session.client(io, operation, check_permit).await,
-        }
-    }
-
-    fn file_reader(&self) -> Result<&NameNodeClient, StorageFailure> {
-        match &self.namenode {
-            HdfsNameNode::Simple(client) => Ok(client),
-            #[cfg(feature = "hdfs-kerberos")]
-            HdfsNameNode::Kerberos(_) => Err(StorageFailure::UnsupportedDataProtection),
         }
     }
 
@@ -274,7 +271,6 @@ impl HdfsBackend {
                 }
             }
             StatKind::FileWitness => {
-                let client = self.file_reader()?;
                 let mut retained = io.hdfs_state().file.lock().await;
                 io.checkpoint()?;
                 if retained
@@ -283,8 +279,9 @@ impl HdfsBackend {
                 {
                     return Err(StorageFailure::PermissionDenied);
                 }
+                let client = self.namenode(&io, &mut operation, None).await?;
                 let witness = if retained.is_none() && io.can_read_source() {
-                    let original = Self::prepare_file(client, path, &mut operation).await?;
+                    let original = Self::prepare_file(&client, path, &mut operation).await?;
                     let witness = original.witness.clone();
                     *retained = Some(Arc::new(original));
                     witness
@@ -313,6 +310,10 @@ impl HdfsBackend {
         path: HdfsAbsolutePath,
         operation: &mut Operation,
     ) -> Result<ReadSource, StorageFailure> {
+        #[cfg(feature = "hdfs-kerberos")]
+        client
+            .pin_file_read_ticket(operation)
+            .map_err(storage_failure)?;
         let file = client
             .get_located_file_info(operation, &path, true)
             .await
@@ -322,11 +323,26 @@ impl HdfsBackend {
             .await
             .map_err(|error| name_node_failure(error, operation))?;
         let witness = RevisionWitness::Hdfs(HdfsFileWitness::from_file(&file)?);
+        #[cfg(feature = "hdfs-kerberos")]
+        let key = if defaults.encrypt_data_transfer() {
+            Some(
+                client
+                    .get_data_encryption_key(operation, &defaults)
+                    .await
+                    .map_err(|error| name_node_failure(error, operation))?,
+            )
+        } else {
+            None
+        };
         Ok(ReadSource {
             path,
             witness,
             file,
             defaults,
+            #[cfg(feature = "hdfs-kerberos")]
+            key,
+            #[cfg(feature = "hdfs-kerberos")]
+            name_node: observed_name_node(operation)?,
         })
     }
 
@@ -335,7 +351,6 @@ impl HdfsBackend {
         request: ReadRangeRequest,
         io: IoContext,
     ) -> Result<Box<[u8]>, StorageFailure> {
-        let client = self.file_reader()?;
         let path = absolute_path(&request.file.locator)?;
         if !matches!(request.file.witness, RevisionWitness::Hdfs(_)) {
             return Err(StorageFailure::PermissionDenied);
@@ -353,7 +368,8 @@ impl HdfsBackend {
                 }
                 Arc::clone(original)
             } else {
-                let original = Self::prepare_file(client, path, &mut operation).await?;
+                let client = self.namenode(&io, &mut operation, None).await?;
+                let original = Self::prepare_file(&client, path, &mut operation).await?;
                 if original.witness != request.file.witness {
                     return Err(StorageFailure::SourceChanged);
                 }
@@ -362,17 +378,46 @@ impl HdfsBackend {
                 original
             }
         };
-        let bytes = prisena_hdfs_dn::read_range(
-            &mut operation,
-            &original.defaults,
-            &original.file,
-            request.offset,
-            request.length as usize,
-        )
-        .await
-        .map_err(storage_failure)?;
-        io.observe_protection(simple_protection(true));
-        Ok(bytes.into_boxed_slice())
+        #[cfg(feature = "hdfs-kerberos")]
+        {
+            let result = prisena_hdfs_dn::read_stock_range(
+                &mut operation,
+                &original.defaults,
+                &original.file,
+                original.key.as_ref(),
+                request.offset,
+                request.length as usize,
+            )
+            .await;
+            let observed = operation.data_node_protection();
+            let bytes = result.map_err(|error| {
+                if error == Failure::ProtectionInsufficient {
+                    return StorageFailure::ProtectionInsufficient(observed.map(|data_node| {
+                        data_node_protection(original.name_node.clone(), data_node)
+                    }));
+                }
+                storage_failure(error)
+            })?;
+            io.observe_data_node(
+                &original.name_node,
+                observed.ok_or(StorageFailure::Protocol)?,
+            );
+            Ok(bytes.into_boxed_slice())
+        }
+        #[cfg(not(feature = "hdfs-kerberos"))]
+        {
+            let bytes = prisena_hdfs_dn::read_range(
+                &mut operation,
+                &original.defaults,
+                &original.file,
+                request.offset,
+                request.length as usize,
+            )
+            .await
+            .map_err(storage_failure)?;
+            io.observe_protection(simple_protection(true));
+            Ok(bytes.into_boxed_slice())
+        }
     }
 }
 
@@ -411,9 +456,16 @@ pub(crate) struct OperationState {
     protocol: OperationScope,
     directory: tokio::sync::Mutex<Option<ListingScope>>,
     file: tokio::sync::Mutex<Option<Arc<ReadSource>>>,
-    protection: std::sync::Mutex<Option<NegotiatedProtection>>,
+    protection: std::sync::Mutex<ProtectionObservation>,
     #[cfg(feature = "hdfs-kerberos")]
     kerberos_client: tokio::sync::Mutex<Option<Arc<NameNodeClient>>>,
+}
+
+#[derive(Default)]
+struct ProtectionObservation {
+    facts: Option<NegotiatedProtection>,
+    #[cfg(feature = "hdfs-kerberos")]
+    data_node: Option<DataNodeProtection>,
 }
 
 impl OperationState {
@@ -424,13 +476,28 @@ impl OperationState {
     pub(crate) fn observe_protection(&self, observation: &NegotiatedProtection) {
         let mut protection = crate::lock(&self.protection);
         // A later NameNode-only observation cannot erase an observed DataNode leg.
-        if protection.is_none() || observation.data_node.is_some() {
-            *protection = Some(observation.clone());
+        if protection.facts.is_none() || observation.data_node.is_some() {
+            protection.facts = Some(observation.clone());
         }
     }
 
+    #[cfg(feature = "hdfs-kerberos")]
+    pub(crate) fn observe_data_node(
+        &self,
+        name_node: &NegotiatedProtection,
+        data_node: DataNodeProtection,
+    ) -> NegotiatedProtection {
+        let mut protection = crate::lock(&self.protection);
+        let common = protection
+            .data_node
+            .map_or(data_node, |earlier| earlier.common_protection(data_node));
+        protection.data_node = Some(common);
+        protection.facts = Some(data_node_protection(name_node.clone(), common));
+        data_node_protection(name_node.clone(), data_node)
+    }
+
     pub(crate) fn protection(&self) -> Option<NegotiatedProtection> {
-        crate::lock(&self.protection).clone()
+        crate::lock(&self.protection).facts.clone()
     }
 }
 
@@ -445,6 +512,10 @@ struct ReadSource {
     witness: RevisionWitness,
     file: LocatedFile,
     defaults: ServerDefaults,
+    #[cfg(feature = "hdfs-kerberos")]
+    key: Option<DataEncryptionKey>,
+    #[cfg(feature = "hdfs-kerberos")]
+    name_node: NegotiatedProtection,
 }
 
 fn absolute_path(locator: &RemoteLocator) -> Result<HdfsAbsolutePath, StorageFailure> {
@@ -482,6 +553,26 @@ fn simple_protection(data_node_read: bool) -> NegotiatedProtection {
         data_node: data_node_read.then_some(Protection::None),
         data_node_cipher: None,
     }
+}
+
+#[cfg(feature = "hdfs-kerberos")]
+fn data_node_protection(
+    mut base: NegotiatedProtection,
+    observed: DataNodeProtection,
+) -> NegotiatedProtection {
+    let (protection, cipher) = match observed {
+        DataNodeProtection::Plaintext => (Protection::None, None),
+        DataNodeProtection::Authentication => (Protection::Authentication, None),
+        DataNodeProtection::Integrity => (Protection::Integrity, None),
+        DataNodeProtection::TripleDesPrivacy => {
+            (Protection::Privacy, Some(DataNodeCipher::TripleDes))
+        }
+        DataNodeProtection::AesCtrPrivacy => (Protection::Privacy, Some(DataNodeCipher::AesCtr)),
+        DataNodeProtection::MixedPrivacy => (Protection::Privacy, None),
+    };
+    base.data_node = Some(protection);
+    base.data_node_cipher = cipher;
+    base
 }
 
 fn observed_name_node(operation: &Operation) -> Result<NegotiatedProtection, StorageFailure> {

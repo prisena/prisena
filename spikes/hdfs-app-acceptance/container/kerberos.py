@@ -40,6 +40,7 @@ DATA_PROFILES = {
     "key-aes": ("privacy", True, True),
 }
 DATA_ORACLE = f"{ROOT}/oracle.parquet"
+DATA_MUTABLE = f"{ROOT}/mutable.parquet"
 LOCAL_ORACLE = Path("/oracle.parquet")
 TLS_KEYSTORE = STATE / "fixture-tls.p12"
 TLS_PASSWORD = "fixture-only"
@@ -253,7 +254,9 @@ def serve(nn_port, kdc_port, protection, enctype, dn_port=None, data_protection=
                  "directories": len(DIRECTORIES)}
         if dn_port is not None:
             hdfs_as_server("-put", str(LOCAL_ORACLE), DATA_ORACLE)
-            proof.update({"dataProfile": data_protection, "dataNodePort": dn_port, "oracle": DATA_ORACLE})
+            hdfs_as_server("-cp", DATA_ORACLE, DATA_MUTABLE)
+            proof.update({"dataProfile": data_protection, "dataNodePort": dn_port,
+                          "oracle": DATA_ORACLE, "mutable": DATA_MUTABLE})
         readiness = STATE / "ready.tmp"
         readiness.write_text(json.dumps(proof))
         readiness.replace(READY)
@@ -311,6 +314,21 @@ def counts():
     print(json.dumps({"asIssued": as_issued, "tgsIssued": tgs_issued, "directoriesListed": len(listed)}))
 
 
+def mutate(action):
+    if not READY.is_file() or "dataProfile" not in json.loads(READY.read_text()):
+        raise FixtureError("expected the owned secure DataNode fixture")
+    if action == "rewrite":
+        # Replacing identical bytes gives the original witness a new File ID.
+        hdfs_as_server("-put", "-f", str(LOCAL_ORACLE), DATA_MUTABLE)
+    elif action == "delete":
+        hdfs_as_server("-rm", DATA_MUTABLE)
+    else:
+        append = STATE / "append.dat"
+        append.write_bytes(b"fixture append\n")
+        hdfs_as_server("-appendToFile", str(append), DATA_MUTABLE)
+    print(json.dumps({"mutation": action, "path": DATA_MUTABLE}))
+
+
 def stop(*_):
     raise SystemExit(0)
 
@@ -328,6 +346,8 @@ def main():
     startup.add_argument("--data-protection", choices=tuple(DATA_PROFILES))
     sub.add_parser("verify")
     sub.add_parser("counts")
+    mutation = sub.add_parser("mutate")
+    mutation.add_argument("action", choices=("append", "rewrite", "delete"))
     args = parser.parse_args()
     if args.command == "serve":
         signal.signal(signal.SIGTERM, stop)
@@ -335,6 +355,8 @@ def main():
               args.data_node_port, args.data_protection)
     elif args.command == "verify":
         verify()
+    elif args.command == "mutate":
+        mutate(args.action)
     else:
         counts()
 

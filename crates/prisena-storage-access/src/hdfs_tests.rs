@@ -788,27 +788,7 @@ async fn stock_read_stops(
     cancel: bool,
 ) {
     use std::time::{Duration, Instant};
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let proxy_port = listener.local_addr().unwrap().port();
-    let (received, held) = tokio::sync::oneshot::channel();
-    let proxy = tokio::spawn(async move {
-        let (mut application, _) = listener.accept().await.unwrap();
-        let mut stock = TcpStream::connect(("127.0.0.1", data_node_port))
-            .await
-            .unwrap();
-        let (mut application_request, _) = application.split();
-        let (mut stock_reply, mut stock_request) = stock.split();
-        tokio::select! {
-            copied = tokio::io::copy(&mut application_request, &mut stock_request) => {
-                assert!(copied.is_ok_and(|bytes| bytes > 0));
-            }
-            () = async {
-                stock_reply.read_exact(&mut [0]).await.unwrap();
-                received.send(()).unwrap();
-                std::future::pending().await
-            } => unreachable!(),
-        }
-    });
+    let (proxy_port, held, proxy) = hold_stock_data_node_reply(data_node_port).await;
     let storage = Arc::new(StorageAccess::new().unwrap());
     let configuration = stock_configuration(user, namenode_port, data_node_port, Some(proxy_port));
     let session = session(&storage, &configuration);
@@ -864,6 +844,37 @@ async fn stock_read_stops(
         .await
         .unwrap()
         .unwrap();
+}
+
+pub(super) async fn hold_stock_data_node_reply(
+    data_node_port: u16,
+) -> (
+    u16,
+    tokio::sync::oneshot::Receiver<()>,
+    tokio::task::JoinHandle<()>,
+) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let proxy_port = listener.local_addr().unwrap().port();
+    let (received, held) = tokio::sync::oneshot::channel();
+    let proxy = tokio::spawn(async move {
+        let (mut application, _) = listener.accept().await.unwrap();
+        let mut stock = TcpStream::connect(("127.0.0.1", data_node_port))
+            .await
+            .unwrap();
+        let (mut application_request, _) = application.split();
+        let (mut stock_reply, mut stock_request) = stock.split();
+        tokio::select! {
+            copied = tokio::io::copy(&mut application_request, &mut stock_request) => {
+                assert!(copied.is_ok_and(|bytes| bytes > 0));
+            }
+            () = async {
+                stock_reply.read_exact(&mut [0]).await.unwrap();
+                received.send(()).unwrap();
+                std::future::pending().await
+            } => unreachable!(),
+        }
+    });
+    (proxy_port, held, proxy)
 }
 
 #[tokio::test]
