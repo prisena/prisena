@@ -257,11 +257,11 @@ impl HdfsOperation {
             return Ok(self.protocol_end());
         }
         self.batches += 1;
-        let entries = batch
-            .entries
-            .into_iter()
-            .map(listing::project)
-            .collect::<Result<Vec<_>, _>>()?;
+        // The Browser also bounds the allocation capacity of a native batch.
+        let mut entries = Vec::with_capacity(batch.entries.len());
+        for entry in batch.entries {
+            entries.push(listing::project(entry)?);
+        }
         let directory = self
             .directory
             .clone()

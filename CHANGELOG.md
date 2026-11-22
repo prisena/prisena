@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Keep HDFS projection batches within Browser capacity when stock Hadoop
+  returns a full NameNode listing page.
+
 - Measure HDFS Browser first-window and paging behavior against stock Hadoop
   directories with 10,000, 100,000, and 1,000,000 entries.
 

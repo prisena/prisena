@@ -81,6 +81,7 @@ DIRECTORIES.update({
     "/browse/retry": ["recovered.parquet"],
     "/browse/dir-01": ["nested", "part.parquet"],
     "/browse/dir-01/nested": ["events.parquet"],
+    "/full-batch": [f"item-{index:03}.parquet" for index in range(500)],
 })
 FILES = {f"{path}/{name}" for path, names in DIRECTORIES.items() for name in names if name.endswith(".parquet")}
 CONTROL_EXCEPTION = b"org.apache.hadoop.security.AccessControlException"
