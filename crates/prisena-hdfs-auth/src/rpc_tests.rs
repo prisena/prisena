@@ -8,8 +8,9 @@ use prisena_hdfs_contract::{
     HdfsConnectionConfigV2, MinimumProtectionV2, NameNodeInputV2,
 };
 use prisena_hdfs_nn::{
-    Cancellation, EntryKind, Failure, KerberosNameNodeFacts, NameNodeClient, NameNodeObservation,
-    NameNodeProtection, Operation, OperationLimits,
+    ByteReservation, Cancellation, EntryKind, Failure, KerberosNameNodeFacts, NameNodeClient,
+    NameNodeObservation, NameNodeProtection, Operation, OperationLimits, OperationScope,
+    ProtocolBudget, ProtocolBytes,
 };
 use tokio::io::AsyncReadExt;
 use tokio::net::{TcpListener, TcpStream};
@@ -72,6 +73,32 @@ fn operation(cancellation: Cancellation) -> Operation {
         },
         cancellation,
     )
+}
+
+struct FixtureAllowance;
+
+impl ByteReservation for FixtureAllowance {
+    fn consumed(&mut self, _: u64) -> Result<(), Failure> {
+        Ok(())
+    }
+}
+
+impl ProtocolBudget for FixtureAllowance {
+    fn checkpoint(&self) -> Result<(), Failure> {
+        Ok(())
+    }
+
+    fn request(&self) -> Result<(), Failure> {
+        Ok(())
+    }
+
+    fn attempt(&self) -> Result<(), Failure> {
+        Ok(())
+    }
+
+    fn reserve(&self, _: ProtocolBytes, _: u64) -> Result<Box<dyn ByteReservation>, Failure> {
+        Ok(Box::new(Self))
+    }
 }
 
 fn endpoint(variable: &str) -> SocketAddr {
@@ -176,19 +203,30 @@ async fn stock_namenode_failover_authenticates_the_configured_service_and_honors
         ticket_encryption_type: u16::try_from(live_tickets.tickets().service_enctype()).unwrap(),
         protection: expected,
     };
-    let mut rpc = operation(Cancellation::default());
-    client.pin_file_read_ticket(&rpc).unwrap();
+    let scope = OperationScope::default();
+    let mut rpc = Operation::for_storage(
+        scope.clone(),
+        Instant::now() + Duration::from_secs(15),
+        FixtureAllowance,
+        3,
+    );
+    assert_eq!(scope.read_ticket_deadline().unwrap(), None);
     assert_eq!(
         client.get_file_info(&mut rpc, &path).await.unwrap().kind,
         EntryKind::Directory
     );
     assert_eq!(rpc.usage().logical_requests, 1);
     assert_eq!(rpc.usage().physical_attempts, 2);
+    let deadline = scope
+        .read_ticket_deadline()
+        .unwrap()
+        .expect("metadata must pin the original generation");
+    assert!(deadline <= Instant::now() + Duration::from_secs(60));
     assert_eq!(
         rpc.name_node_observation(),
         Some(&NameNodeObservation::Kerberos(facts.clone()))
     );
-    drop(rpc);
+    scope.retire(true);
     client.drain();
 
     let mut rpc = operation(Cancellation::default());

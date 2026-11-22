@@ -783,6 +783,34 @@ async fn a_connection_failure_spends_the_same_request_allowance_on_the_other_nam
 }
 
 #[tokio::test]
+async fn an_untried_peer_reports_the_exhausted_attempt_allowance() {
+    let mut listeners = Vec::new();
+    for _ in 0..4 {
+        listeners.push(TcpListener::bind("127.0.0.1:0").await.unwrap());
+    }
+    let addresses: Vec<_> = listeners
+        .iter()
+        .map(|listener| listener.local_addr().unwrap())
+        .collect();
+    drop(listeners);
+    let path = HdfsAbsolutePath::new("/oracle.parquet").unwrap();
+    for (count, expected) in [
+        (3, Failure::Connect),
+        (4, Failure::Limit(LimitReason::PhysicalAttempts)),
+    ] {
+        let config = simple_nameservice(&addresses[..count], MinimumProtectionV2::FollowCluster);
+        let client = NameNodeClient::new(&config).unwrap();
+        let mut operation = operation(Cancellation::default());
+        assert_eq!(
+            client.get_file_info(&mut operation, &path).await,
+            Err(expected)
+        );
+        assert_eq!(operation.usage().physical_attempts, 3);
+        assert_eq!(operation.usage().logical_requests, 1);
+    }
+}
+
+#[tokio::test]
 async fn permission_refusal_and_unrecognized_standby_lookalikes_do_not_switch_peers() {
     for (class, expected) in [
         (
@@ -844,6 +872,7 @@ async fn stock_ha_fixture_uses_the_active_peer_after_an_exact_standby_reply() {
         .map(|endpoint| endpoint.parse().unwrap())
         .collect();
     assert_eq!(addresses.len(), 2);
+    assert!(addresses.iter().all(|address| address.ip().is_loopback()));
     let path = HdfsAbsolutePath::new("/browse/oracle.parquet").unwrap();
     let standby =
         NameNodeClient::new(&simple(addresses[0], MinimumProtectionV2::FollowCluster)).unwrap();

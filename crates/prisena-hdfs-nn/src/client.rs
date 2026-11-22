@@ -115,10 +115,10 @@ impl NameNodeClient {
             .map(|tickets| tickets[node].as_ref())
     }
 
-    /// File and range calls within this operation retain the admitted
-    /// generation's expiry, including I/O that goes directly to a DataNode.
+    /// Pin the admitted generation's expiry to the entire operation. The
+    /// same cutoff applies to NameNode exchanges and direct DataNode I/O.
     #[cfg(feature = "kerberos")]
-    pub fn pin_file_read_ticket(&self, operation: &Operation) -> Result<()> {
+    pub fn pin_ticket_generation(&self, operation: &Operation) -> Result<()> {
         operation.checkpoint()?;
         if let Some(tickets) = self.first_expiring_ticket() {
             let deadline = crate::sasl::ticket_deadline(tickets)?.into_std();
@@ -295,15 +295,12 @@ impl NameNodeClient {
     ) -> Result<T> {
         operation.begin_name_node_exchange();
         #[cfg(feature = "kerberos")]
-        if let Some(tickets) = self.first_expiring_ticket() {
-            operation.checkpoint()?;
-            let result = match crate::sasl::ticket_deadline(tickets) {
-                Ok(deadline) => tokio::time::timeout_at(
-                    deadline,
-                    self.exchange_candidates(operation, method, &request, decode),
-                )
-                .await
-                .unwrap_or(Err(Failure::CredentialExpired)),
+        if self.tickets.is_some() {
+            let result = match self.pin_ticket_generation(operation) {
+                Ok(()) => {
+                    self.exchange_candidates(operation, method, &request, decode)
+                        .await
+                }
                 Err(error) => Err(error),
             };
             if matches!(&result, Err(Failure::CredentialExpired)) {
@@ -355,8 +352,8 @@ impl NameNodeClient {
                 {
                     operation.checkpoint_request()?;
                     last_failure = error;
-                    if operation.remaining_request_attempts() == 0 {
-                        break;
+                    if has_alternative && operation.remaining_request_attempts() == 0 {
+                        return Err(Failure::Limit(LimitReason::PhysicalAttempts));
                     }
                 }
                 result => return result,
@@ -457,13 +454,8 @@ impl NameNodeClient {
             let result = connection.read_rpc(operation).await.and_then(|response| {
                 decode.take().ok_or(Failure::Protocol)?(response.body(), operation)
             });
-            #[cfg(feature = "kerberos")]
-            if let Some(tickets) = self.first_expiring_ticket() {
-                operation.checkpoint_request()?;
-                crate::sasl::ticket_time(tickets)?;
-            }
-            let result = result?;
             operation.checkpoint_request()?;
+            let result = result?;
             operation.observe_name_node(self.observe_connection(&connection)?);
             if self.pool.is_some()
                 && let Some(next_call) = connection.next_call.checked_add(1)

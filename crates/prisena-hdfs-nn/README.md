@@ -108,6 +108,14 @@ cargo test --locked -p prisena-hdfs-auth stock_name_node_serves_negotiated_sasl_
 `stock_namenode_failover_authenticates_the_configured_service_and_honors_the_minimum`
 uses the owned `kerberos` fixture with integrity or privacy and an additional
 `hdfs/unavailable.prisena.test@PRISENA.TEST` service in its disposable KDC.
+Create the second service inside that owned fixture before running the test.
+
+```sh
+docker exec --env KRB5_CONFIG=/state/conf/krb5.conf \
+  --env KRB5_KDC_PROFILE=/state/conf/kdc.conf prisena-hdfs-kerberos-acceptance \
+  kadmin.local -q 'addprinc -randkey hdfs/unavailable.prisena.test@PRISENA.TEST'
+```
+
 Use the same loopback and keytab environment. The test allocates a closed
 first endpoint, acquires each exact service ticket, and verifies the stock
 peer's actual service and protection. It also exercises a misbound ticket

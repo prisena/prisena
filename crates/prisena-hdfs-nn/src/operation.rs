@@ -643,6 +643,7 @@ impl Operation {
                 .await?
                 .map_err(|_| Failure::Io)?;
             check_credential()?;
+            self.checkpoint_request()?;
             let end = input.len().min(position + IO_CHUNK_BYTES);
             match stream.try_write(&input[position..end]) {
                 Ok(0) => return Err(Failure::Eof),
@@ -759,6 +760,43 @@ mod tests {
         let next =
             Operation::with_budget(scope, Budget::Standalone(limits), Cancellation::default());
         assert_eq!(next.checkpoint(), Err(Failure::CredentialExpired));
+    }
+
+    #[cfg(feature = "kerberos")]
+    #[tokio::test]
+    async fn a_ready_socket_rechecks_the_generation_after_the_peer_credential() {
+        use super::*;
+        use tokio::io::AsyncReadExt;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let endpoint = Endpoint::new("127.0.0.1", address.port()).unwrap();
+        let mut operation = Operation::new(
+            OperationLimits {
+                deadline: Instant::now() + Duration::from_secs(5),
+                logical_requests: 1,
+                physical_attempts: 1,
+                source_bytes: 0,
+                wire_bytes: 256,
+            },
+            Cancellation::default(),
+        );
+        operation.begin_logical_request().unwrap();
+        operation.freeze_endpoint(&endpoint).await.unwrap();
+        let (connected, accepted) = tokio::join!(operation.connect(address), listener.accept());
+        let connected = connected.unwrap();
+        let (mut accepted, _) = accepted.unwrap();
+        let scope = operation.scope().clone();
+        let result = operation
+            .write_all_checked(&connected, b"request", || {
+                scope.pin_read_ticket(Instant::now(), u64::MAX);
+                Ok(())
+            })
+            .await;
+        assert_eq!(result, Err(Failure::CredentialExpired));
+        assert_eq!(operation.usage().wire_bytes_sent, 0);
+        drop(connected);
+        assert_eq!(accepted.read(&mut [0]).await.unwrap(), 0);
     }
     #[cfg(feature = "kerberos")]
     #[test]

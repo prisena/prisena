@@ -249,7 +249,7 @@ pub(crate) fn ticket_deadline(tickets: &Tickets) -> Result<Instant> {
         .ok_or(Failure::Protocol)
 }
 
-pub(crate) fn ticket_time(tickets: &Tickets) -> Result<CheckedTime> {
+fn ticket_time(tickets: &Tickets) -> Result<CheckedTime> {
     let now = wall_clock()?;
     if now.seconds() >= tickets.expires_at() {
         return Err(Failure::CredentialExpired);
