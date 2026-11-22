@@ -121,9 +121,9 @@
       "sha256": "3936bd6d8904abbf360402dffb37ee9e92c344c91432b5de5b661f8bc4568c7c"
     },
     "src/client/stock.rs": {
-      "bytes": 17464,
+      "bytes": 17468,
       "mode": "0644",
-      "sha256": "0cde16c5fc506bde38ac714e3834d7822070c73a12fad54a71abd9a8523acca6"
+      "sha256": "7908f669fbef08cf1d041ca5a461ed6327a7853ec1723eedac29c6d52316ae6a"
     },
     "verify-source.py": {
       "bytes": 5790,
@@ -138,9 +138,9 @@
     "version": "1.0.0"
   },
   "patch": {
-    "bytes": 1510544,
+    "bytes": 1510548,
     "mode": "0644",
-    "sha256": "c29aed6b4ee33ac74f20629974e679d3738170c928e8695bd3041f91d87cc823"
+    "sha256": "855f572d58bcf0a54d8c0889166814694782db889d38d38ab74c3c943f02863e"
   },
   "published": {
     ".cargo_vcs_info.json": {

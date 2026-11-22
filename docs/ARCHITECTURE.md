@@ -1275,8 +1275,8 @@ the original Credential Binding, trust epoch and revocation before using a
 connection. A connection returns to the session only after a clean
 operation. Failure, cancellation or uncertain protocol state retires the
 affected connection. HDFS reuses clean connections. SFTP and FTPS each keep
-a connection per operation until their reuse gates pass. HDFS holds its TGT
-and NameNode service ticket in Host memory. An operation keeps the
+a connection per operation until their reuse gates pass. HDFS holds one TGT
+and its NameNode service tickets in Host memory. An operation keeps the
 Generation it started with through its expiry. Later operations can start on
 a new Generation.
 
@@ -1610,8 +1610,8 @@ complete borrowed keytab for an explicit client principal. It validates AES
 enctypes 17–20 at the highest matching key version and returns selection metadata
 for Host login and native keytab input. The test graph exercises the checked
 stock profile of the inventoried `krb5 =1.0.0` source. It binds one explicit
-client and NameNode service in the same realm and admits both tickets to an
-opaque Host owner. The Host adapter checks the original Credential Binding,
+client and its named services in the same realm and admits their tickets to
+opaque Host owners. The Host adapter checks the original Credential Binding,
 then uses the operation's deadline and request, attempt and wire-byte limits
 for TCP exchanges to the configured KDCs in order. A complete reply fixes the
 numeric peer for the rest of that login. A partial reply failure ends the login

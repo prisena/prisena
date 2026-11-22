@@ -42054,10 +42054,10 @@
 +            .0,
 +    ));
 +    drop(keytab);
-+    admit(&tgt.0, client, &tgt_principal, io.checkpoint()?)?;
 +
 +    let mut tickets = Vec::with_capacity(services.len());
 +    for service in services {
++        admit(&tgt.0, client, &tgt_principal, io.checkpoint()?)?;
 +        let tgs_net = CheckedKdc {
 +            io,
 +            client,
