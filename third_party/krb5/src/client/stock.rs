@@ -3,6 +3,7 @@
 use std::future::Future;
 use std::io;
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -22,6 +23,7 @@ pub use crate::checked::CheckedTime;
 
 pub(crate) const ENCTYPES: [i32; 4] = [20, 19, 18, 17];
 const MICROS_PER_SECOND: u64 = 1_000_000;
+const MAX_SERVICES: usize = 8;
 
 /// The largest complete KDC body on this route, excluding the TCP prefix.
 pub const MAX_MESSAGE_BYTES: usize = kdc_wire::MAX_MESSAGE;
@@ -65,7 +67,8 @@ pub enum Failure {
 }
 
 /// The Host owns and bounds the configured KDC TCP exchanges. The provider
-/// uses one AS sequence of at most eight exchanges and one exact TGS exchange.
+/// uses one AS sequence of at most eight exchanges and an exact TGS exchange
+/// for each admitted service.
 pub trait KdcIo: Sync {
     /// Check the original operation's lifetime and return the trusted wall clock.
     fn checkpoint(&self) -> Result<CheckedTime, Failure>;
@@ -90,7 +93,7 @@ pub struct KeytabKey<'a> {
 
 /// Opaque Host-owned tickets for one service and its same-realm TGT.
 pub struct Tickets {
-    tgt: PrivateCredential,
+    tgt: Arc<PrivateCredential>,
     service: PrivateCredential,
     last_authenticator_micros: AtomicU64,
 }
@@ -227,21 +230,53 @@ pub async fn acquire<I: KdcIo>(
     keys: &[KeytabKey<'_>],
     lifetime: Duration,
 ) -> Result<Tickets, Failure> {
+    acquire_services(
+        io,
+        client,
+        std::slice::from_ref(service),
+        kvno,
+        keys,
+        lifetime,
+    )
+    .await?
+    .pop()
+    .ok_or(Failure::Protocol)
+}
+
+/// Obtain one TGT and the exact same-realm tickets for the ordered services.
+/// The Host owns the original Binding, KDC peer and operation for the group.
+/// Each opaque ticket retains the same original TGT without exposing it.
+pub async fn acquire_services<I: KdcIo>(
+    io: &I,
+    client: &Principal,
+    services: &[Principal],
+    kvno: u32,
+    keys: &[KeytabKey<'_>],
+    lifetime: Duration,
+) -> Result<Vec<Tickets>, Failure> {
     principal_shape(client).map_err(|_| Failure::Policy)?;
-    principal_shape(service).map_err(|_| Failure::Policy)?;
     if client.name_type != 1
-        || !(1..=3).contains(&service.name_type)
-        || service.realm != client.realm
-        || service.components.len() != 2
-        || [client, service]
-            .iter()
-            .any(|value| matches!(value.components[0].as_str(), "krbtgt" | "WELLKNOWN"))
+        || matches!(client.components[0].as_str(), "krbtgt" | "WELLKNOWN")
+        || !(1..=MAX_SERVICES).contains(&services.len())
         || kvno == 0
         || !(1..=ENCTYPES.len()).contains(&keys.len())
         || lifetime.subsec_nanos() != 0
         || !(1..=86400).contains(&lifetime.as_secs())
     {
         return Err(Failure::Policy);
+    }
+    for (index, service) in services.iter().enumerate() {
+        principal_shape(service).map_err(|_| Failure::Policy)?;
+        if !(1..=3).contains(&service.name_type)
+            || service.realm != client.realm
+            || service.components.len() != 2
+            || matches!(service.components[0].as_str(), "krbtgt" | "WELLKNOWN")
+            || services[..index]
+                .iter()
+                .any(|previous| same_principal(previous, service))
+        {
+            return Err(Failure::Policy);
+        }
     }
     for (index, entry) in keys.iter().enumerate() {
         let profile = Enctype::from_i32(entry.enctype).map_err(|_| Failure::Policy)?;
@@ -284,37 +319,43 @@ pub async fn acquire<I: KdcIo>(
         is_as: true,
         exchange_keys: &key_enctypes,
     };
-    let tgt = PrivateCredential(
+    let tgt = Arc::new(PrivateCredential(
         kdc.as_exchange(&as_net, client, Secret::Keytab(&keytab), ENCTYPES.to_vec())
             .await
             .map_err(classify)?
             .0,
-    );
+    ));
     drop(keytab);
     admit(&tgt.0, client, &tgt_principal, io.checkpoint()?)?;
 
-    let tgs_net = CheckedKdc {
-        io,
-        client,
-        service,
-        tgt: &tgt_principal,
-        is_as: false,
-        exchange_keys: &[tgt.0.session_key.enctype()],
-    };
-    // Use the one-realm exchange with canonicalization and referral paths off.
-    let service_ticket = PrivateCredential(
-        kdc.tgs_to(&tgs_net, &client.realm, &tgt.0, service, 0)
-            .await
-            .map_err(classify)?,
-    );
+    let mut tickets = Vec::with_capacity(services.len());
+    for service in services {
+        let tgs_net = CheckedKdc {
+            io,
+            client,
+            service,
+            tgt: &tgt_principal,
+            is_as: false,
+            exchange_keys: &[tgt.0.session_key.enctype()],
+        };
+        // Use the one-realm exchange with canonicalization and referral paths off.
+        let service_ticket = PrivateCredential(
+            kdc.tgs_to(&tgs_net, &client.realm, &tgt.0, service, 0)
+                .await
+                .map_err(classify)?,
+        );
+        tickets.push(Tickets {
+            tgt: Arc::clone(&tgt),
+            service: service_ticket,
+            last_authenticator_micros: AtomicU64::new(0),
+        });
+    }
     let now = io.checkpoint()?;
     admit(&tgt.0, client, &tgt_principal, now)?;
-    admit(&service_ticket.0, client, service, now)?;
-    Ok(Tickets {
-        tgt,
-        service: service_ticket,
-        last_authenticator_micros: AtomicU64::new(0),
-    })
+    for (ticket, service) in tickets.iter().zip(services) {
+        admit(&ticket.service.0, client, service, now)?;
+    }
+    Ok(tickets)
 }
 
 fn admit(

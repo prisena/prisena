@@ -25,7 +25,6 @@ pub struct BoundKeytab<'a> {
 }
 
 /// The original Binding and the tickets acquired for its exact Connection.
-#[derive(Clone)]
 pub struct AcquiredTickets {
     binding_id: String,
     tickets: Arc<Tickets>,
@@ -142,7 +141,7 @@ pub async fn acquire_nameservice(
         })
         .collect();
     let provider_client = provider_principal(1, client_principal);
-    let mut io = TcpKdc {
+    let io = TcpKdc {
         endpoints: kdc_endpoints,
         state: Mutex::new(KdcOperation {
             operation,
@@ -150,45 +149,54 @@ pub async fn acquire_nameservice(
             answering_kdc: None,
         }),
     };
-    let nodes = config.name_nodes();
-    let mut group: Vec<AcquiredTickets> = Vec::with_capacity(nodes.len());
-    for (index, node) in nodes.iter().enumerate() {
+    let mut services = Vec::with_capacity(config.name_nodes().len());
+    let mut service_by_node = Vec::with_capacity(config.name_nodes().len());
+    for node in config.name_nodes() {
         let service = node
             .service_principal()
             .ok_or(AcquisitionFailure::Configuration)?;
-        if let Some(previous) = nodes[..index]
+        let principal = provider_principal(2, service);
+        let index = services
             .iter()
-            .position(|peer| peer.service_principal() == Some(service))
-        {
-            group.push(group[previous].clone());
-            continue;
-        }
-        let result = stock::acquire(
-            &io,
-            &provider_client,
-            &provider_principal(2, service),
-            admitted.confirmation.current_kvno,
-            &keys,
-            lifetime,
-        )
-        .await;
-        let state = io.state.get_mut();
-        let tickets = result.map_err(|failure| {
+            .position(|previous| previous == &principal)
+            .unwrap_or_else(|| {
+                let index = services.len();
+                services.push(principal);
+                index
+            });
+        service_by_node.push(index);
+    }
+    let result = stock::acquire_services(
+        &io,
+        &provider_client,
+        &services,
+        admitted.confirmation.current_kvno,
+        &keys,
+        lifetime,
+    )
+    .await;
+    let state = io.state.into_inner();
+    let tickets: Vec<_> = result
+        .map_err(|failure| {
             state.failure.map_or(
                 AcquisitionFailure::Kdc(failure),
                 AcquisitionFailure::Operation,
             )
-        })?;
-        let kdc = state
-            .answering_kdc
-            .ok_or(AcquisitionFailure::Kdc(KdcFailure::Protocol))?;
-        group.push(AcquiredTickets {
+        })?
+        .into_iter()
+        .map(Arc::new)
+        .collect();
+    let kdc = state
+        .answering_kdc
+        .ok_or(AcquisitionFailure::Kdc(KdcFailure::Protocol))?;
+    Ok(service_by_node
+        .into_iter()
+        .map(|index| AcquiredTickets {
             binding_id: binding_id.to_owned(),
-            tickets: Arc::new(tickets),
+            tickets: Arc::clone(&tickets[index]),
             kdc,
-        });
-    }
-    Ok(group)
+        })
+        .collect())
 }
 
 fn provider_principal(name_type: i32, principal: &Principal) -> krb5::Principal {

@@ -281,15 +281,26 @@ fn wrong_client_key(source: &FixtureCredentials) -> Arc<FixtureCredentials> {
 }
 
 #[tokio::test]
-#[ignore = "uses the owned stock Kerberos fixture with the unavailable test service provisioned"]
+#[ignore = "uses the owned stock Kerberos fixture with the alternate test services provisioned"]
 async fn stock_kerberos_nameservice_shares_the_bound_ticket_group() {
+    let unavailable = "hdfs/unavailable.prisena.test@PRISENA.TEST";
+    check_stock_ticket_group(&[unavailable, SERVICE, SERVICE], 2).await;
+    let extra: Vec<_> = (3..=8)
+        .map(|index| format!("hdfs/peer-{index}.prisena.test@PRISENA.TEST"))
+        .collect();
+    let services: Vec<_> = [unavailable, SERVICE]
+        .into_iter()
+        .chain(extra.iter().map(String::as_str))
+        .collect();
+    check_stock_ticket_group(&services, 8).await;
+}
+
+async fn check_stock_ticket_group(services: &[&str], distinct_services: u64) {
     let (key, singleton, mut source) = fixture(
         "connection.ha",
         MinimumProtectionV2::FollowCluster,
         "binding.fixture",
     );
-    let first = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let duplicate = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let HdfsAuthenticationV2::Kerberos {
         client_principal,
         kdc_endpoints,
@@ -299,6 +310,25 @@ async fn stock_kerberos_nameservice_shares_the_bound_ticket_group() {
     };
     let kdc = &kdc_endpoints[0];
     let live = singleton.name_nodes()[0].endpoint();
+    let mut listeners = Vec::new();
+    let mut nodes = Vec::new();
+    for (index, service) in services.iter().enumerate() {
+        let port = if index == 1 {
+            live.port()
+        } else {
+            let reserved = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = reserved.local_addr().unwrap().port();
+            listeners.push(reserved);
+            port
+        };
+        nodes.push(NameNodeInputV2 {
+            endpoint: EndpointInput {
+                host: live.host(),
+                port,
+            },
+            service_principal: Some(service),
+        });
+    }
     let configuration = HdfsConnectionConfigV2::new(
         HdfsAuthenticationInputV2::Kerberos {
             realm: REALM,
@@ -308,37 +338,14 @@ async fn stock_kerberos_nameservice_shares_the_bound_ticket_group() {
                 port: kdc.port(),
             }],
         },
-        &[
-            NameNodeInputV2 {
-                endpoint: EndpointInput {
-                    host: "127.0.0.1",
-                    port: first.local_addr().unwrap().port(),
-                },
-                service_principal: Some("hdfs/unavailable.prisena.test@PRISENA.TEST"),
-            },
-            NameNodeInputV2 {
-                endpoint: EndpointInput {
-                    host: live.host(),
-                    port: live.port(),
-                },
-                service_principal: Some(SERVICE),
-            },
-            NameNodeInputV2 {
-                endpoint: EndpointInput {
-                    host: "127.0.0.1",
-                    port: duplicate.local_addr().unwrap().port(),
-                },
-                service_principal: Some(SERVICE),
-            },
-        ],
+        &nodes,
         MinimumProtectionV2::FollowCluster,
         DataNodeAddressModeV2::Ip,
         None,
         &[],
     )
     .unwrap();
-    drop(first);
-    drop(duplicate);
+    drop(listeners);
     Arc::get_mut(&mut source).unwrap().configuration = configuration.clone();
     let storage = Arc::new(StorageAccess::new().unwrap());
     storage.install_hdfs_keytab_source(source.clone()).unwrap();
@@ -348,8 +355,15 @@ async fn stock_kerberos_nameservice_shares_the_bound_ticket_group() {
         .unwrap();
     assert_eq!(candidate.reply().value, expected_protection());
     assert_eq!(candidate.reply().usage.sign_ins, 1);
-    assert_eq!(candidate.reply().usage.logical_requests, 7); // Two distinct AS+TGS sequences and one NameNode RPC.
-    assert_eq!(candidate.reply().usage.physical_attempts, 8);
+    // One AS sequence with preauthentication, one TGS per service, one NameNode request.
+    assert_eq!(
+        candidate.reply().usage.logical_requests,
+        3 + distinct_services
+    );
+    assert_eq!(
+        candidate.reply().usage.physical_attempts,
+        4 + distinct_services
+    );
     let session = candidate.promote().unwrap();
 
     for _ in 0..3 {

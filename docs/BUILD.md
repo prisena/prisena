@@ -23,8 +23,10 @@ Arrow/Parquet 60 is a separate, incompatible engine migration. See
 
 ### Kerberos provider for stock HDFS
 
-The root lockfile selects the restored `krb5 =1.0.0` snapshot from `71f2d41a1`
-with default features disabled. The [HDFS authentication guide](../crates/prisena-hdfs-auth/README.md)
+The root lockfile selects the inventoried `krb5 =1.0.0` provider with default
+features disabled. The restored snapshot from `71f2d41a1` uses the approved
+stock patch to acquire one TGT and the exact tickets for an ordered nameservice.
+The [HDFS authentication guide](../crates/prisena-hdfs-auth/README.md)
 records the source and locked checks. The Host adapter exercises all four AES
 types with a borrowed keytab, the original Credential Binding and bounded TCP
 in the isolated MIT KDC fixture. The remote development selection checks and

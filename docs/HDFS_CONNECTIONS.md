@@ -53,8 +53,8 @@ Session and lets admitted work drain. A rejected Kerberos credential pauses
 its Binding until an explicit Check succeeds or the keytab is replaced.
 Other refused or canceled candidates leave the current session in use.
 Each Connection admits four sign-ins per rolling 60 seconds across Checks and
-Kerberos session acquisition. A sign-in prepares the exact tickets for each
-distinct configured service under the same operation. Path checks and browsing
+Kerberos session acquisition. A sign-in obtains one TGT and the exact tickets
+for each distinct configured service through its answering KDC. Path checks and browsing
 reuse the group until its earliest ticket expires.
 
 **Check Path** stats the saved directory and reads its first listing batch
@@ -106,5 +106,6 @@ fixture. Each run-sheet binds its result to the tested source.
 [Keytab run-sheet](LOCAL_ACCEPTANCE.md#native-hdfs-keytab-import) ·
 [Kerberos metadata acceptance](LOCAL_ACCEPTANCE.md#stock-kerberos-hdfs-metadata-acceptance) ·
 [Kerberos file acceptance](LOCAL_ACCEPTANCE.md#stock-kerberos-hdfs-native-file-acceptance) ·
+[HA nameservice smoke](LOCAL_ACCEPTANCE.md#native-hdfs-nameservice-smoke) ·
 [Restart plan](research/remote-storage-restart-plan-20261119.md) ·
 [Historical Connections guide](https://github.com/prisena/prisena/blob/4b1d1a6a83dc261de9bb3ba12e7dfae8b081e07b/docs/HDFS_CONNECTIONS.md)
