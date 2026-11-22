@@ -1,4 +1,4 @@
-//! One retained callback's prior-paid model requests and immutable JSON output.
+//! One callback's model construction and prior-paid immutable JSON output.
 //! No source/Job/Query control or sealed Open account is borrowed here.
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterPayload, PayloadMemoryError, RetainedProjectionContext,
@@ -73,19 +73,25 @@ enum Payment {
 }
 pub(super) struct Model<'a> {
     context: Issuer<'a>,
-    // Real fixed-capacity request is paid by _controls before allocation.
+    // The fixed-capacity request is paid by controls before allocation.
     // Drop the complete permit Vec before that original control payment.
     payments: Vec<Payment>,
-    _controls: Payment,
+    controls: Option<Payment>,
 }
 impl<'a> Model<'a> {
     pub(super) fn new(context: &'a RetainedProjectionContext) -> Result<Self, AdapterFailure> {
-        Self::create(Issuer::Projection(context))
+        Self::create(Issuer::Projection(context), true)
+    }
+    pub(super) fn for_cdf(context: &'a RetainedProjectionContext) -> Result<Self, AdapterFailure> {
+        Self::create(
+            Issuer::Projection(context),
+            !context.worker_memory_ceiling_active(),
+        )
     }
     pub(super) fn for_open(
         context: &'a prisena_capture::CaptureRuntime,
     ) -> Result<Self, AdapterFailure> {
-        Self::create(Issuer::Open(context))
+        Self::create(Issuer::Open(context), true)
     }
     fn checkpoint(context: Issuer<'_>) -> Result<(), AdapterFailure> {
         match context {
@@ -107,7 +113,15 @@ impl<'a> Model<'a> {
             },
         })
     }
-    fn create(context: Issuer<'a>) -> Result<Self, AdapterFailure> {
+    fn create(context: Issuer<'a>, prepaid: bool) -> Result<Self, AdapterFailure> {
+        if !prepaid {
+            Self::checkpoint(context)?;
+            return Ok(Self {
+                context,
+                payments: Vec::new(),
+                controls: None,
+            });
+        }
         // Native bookkeeping is not free framework initialization. Its actual
         // bounded Vec request and fixed first-error mapping family are reserved
         // before allocating, without recursively storing a lease for itself.
@@ -127,10 +141,17 @@ impl<'a> Model<'a> {
         Ok(Self {
             context,
             payments,
-            _controls: controls,
+            controls: Some(controls),
         })
     }
     pub(super) fn pay(&mut self, bytes: usize) -> Result<(), AdapterFailure> {
+        self.pay_quoted(|| Ok(bytes))
+    }
+    fn pay_quoted(
+        &mut self,
+        quote: impl FnOnce() -> Result<usize, AdapterFailure>,
+    ) -> Result<(), AdapterFailure> {
+        let bytes = if self.controls.is_some() { quote()? } else { 0 };
         Self::checkpoint(self.context)?;
         if bytes == 0 {
             return Ok(());
@@ -143,7 +164,7 @@ impl<'a> Model<'a> {
         Ok(())
     }
     pub(super) fn vec<T>(&mut self, capacity: usize) -> Result<Vec<T>, AdapterFailure> {
-        self.pay(Layout::array::<T>(capacity).map_err(|_| refusal())?.size())?;
+        self.pay_quoted(|| Ok(Layout::array::<T>(capacity).map_err(|_| refusal())?.size()))?;
         let mut out = Vec::new();
         out.try_reserve_exact(capacity).map_err(|_| refusal())?;
         if size_of::<T>() != 0 && out.capacity() != capacity {
@@ -159,32 +180,14 @@ impl<'a> Model<'a> {
         Ok(out)
     }
     pub(super) fn formatted(&mut self, args: fmt::Arguments<'_>) -> Result<String, AdapterFailure> {
-        // Only private built-in integer/static-string formatting calls use this
-        // two-pass helper. Count/emit have no user Display callbacks or IO.
-        struct Count(usize);
-        impl fmt::Write for Count {
-            fn write_str(&mut self, s: &str) -> fmt::Result {
-                self.0 = self.0.checked_add(s.len()).ok_or(fmt::Error)?;
-                Ok(())
-            }
-        }
-        let mut count = Count(0);
-        fmt::write(&mut count, args).map_err(|_| refusal())?;
-        self.pay(count.0)?;
-        let mut out = String::new();
-        out.try_reserve_exact(count.0).map_err(|_| refusal())?;
-        struct Fixed<'a>(&'a mut String);
-        impl fmt::Write for Fixed<'_> {
-            fn write_str(&mut self, s: &str) -> fmt::Result {
-                if s.len() > self.0.capacity() - self.0.len() {
-                    return Err(fmt::Error);
-                }
-                self.0.push_str(s);
-                Ok(())
-            }
-        }
-        fmt::write(&mut Fixed(&mut out), args).map_err(|_| refusal())?;
-        Ok(out)
+        // The longest built-in format is an action id with three decimal
+        // integers, each at most twenty bytes on the supported platforms.
+        const FORMAT_BYTES: usize = "action---byte-".len() + 3 * 20;
+        let mut storage = [0; FORMAT_BYTES];
+        let mut remaining = storage.as_mut_slice();
+        io::Write::write_fmt(&mut remaining, args).map_err(|_| refusal())?;
+        let length = FORMAT_BYTES - remaining.len();
+        self.text(std::str::from_utf8(&storage[..length]).map_err(|_| refusal())?)
     }
     pub(super) fn hex(&mut self, bytes: &[u8]) -> Result<String, AdapterFailure> {
         let count = bytes.len().checked_mul(2).ok_or_else(refusal)?;
@@ -199,7 +202,7 @@ impl<'a> Model<'a> {
         Ok(out)
     }
     pub(super) fn boxed<T>(&mut self, value: T) -> Result<Box<T>, AdapterFailure> {
-        self.pay(Layout::new::<T>().size())?;
+        self.pay_quoted(|| Ok(Layout::new::<T>().size()))?;
         Ok(Box::new(value))
     }
     pub(super) fn json_number(&mut self, n: u64) -> Result<Json, AdapterFailure> {
@@ -236,32 +239,21 @@ impl<'a> Model<'a> {
         // Table validation inserts each borrowed column ID in its BTreeSet.
         // Pay its named locked-source node upper per insert. Requests have a
         // distinct serializer scratch family below.
-        let (columns, requests) = validation_requests(&result.page)?;
-        self.pay(columns.checked_mul(COLUMN_NODE).ok_or_else(refusal)?)?;
-        // OperationRef::validate's actual encoded_len uses serde_json::to_vec:
-        // its initial Vec request is128. Our <=3-field private requests contain
-        // only decimal u64/u32 and fixed keys, so encode within128 with no grow.
-        // This is a separate scratch family, not borrowed Map/BTree credit.
-        self.pay(requests.checked_mul(128).ok_or_else(refusal)?)?;
+        if self.controls.is_some() {
+            let (columns, requests) = validation_requests(&result.page)?;
+            self.pay(columns.checked_mul(COLUMN_NODE).ok_or_else(refusal)?)?;
+            // The <=3-field operation requests encode into the initial
+            // 128-byte Vec without growth, with separate scratch credit.
+            self.pay(requests.checked_mul(128).ok_or_else(refusal)?)?;
+        } else {
+            context.checkpoint().map_err(memory)?;
+        }
         result
             .validate()
             .map_err(|e| AdapterFailure::new("invalidDocument", e.code))?;
-        struct Count(usize);
-        impl io::Write for Count {
-            fn write(&mut self, b: &[u8]) -> io::Result<usize> {
-                self.0 = self
-                    .0
-                    .checked_add(b.len())
-                    .ok_or(io::ErrorKind::FileTooLarge)?;
-                Ok(b.len())
-            }
-            fn flush(&mut self) -> io::Result<()> {
-                Ok(())
-            }
-        }
         // serde's CompactFormatter streams these derived immutable model
         // primitives to Write; this length pass creates no output Vec/String.
-        let mut count = Count(0);
+        let mut count = EncodedLength(0);
         serde_json::to_writer(&mut count, &result).map_err(|_| refusal())?;
         if count.0 > OUTPUT {
             return Err(AdapterFailure::new("resultTooLarge", "delta-page"));
@@ -273,12 +265,16 @@ impl<'a> Model<'a> {
             .pad_to_align()
             .size();
         let bytes = count.0.checked_add(control).ok_or_else(refusal)?;
+        #[cfg(feature = "test-support")]
+        if std::env::var_os("PRISENA_DELTA_CDF_PAGE_EVIDENCE").is_some() {
+            eprintln!(
+                "CDF model/control reserves {} with one encoded-owner reserve",
+                self.payments.len() + usize::from(self.controls.is_some())
+            );
+        }
         let permit = context.reserve(bytes as u64).map_err(memory)?;
         context.validate_permit(&permit).map_err(memory)?;
-        let mut writer = FixedJson {
-            bytes: Vec::new(),
-            capacity: count.0,
-        };
+        let mut writer = FixedJson { bytes: Vec::new() };
         writer
             .bytes
             .try_reserve_exact(count.0)
@@ -299,17 +295,30 @@ impl<'a> Model<'a> {
         })))
     }
 }
+pub(super) struct EncodedLength(pub(super) usize);
+impl io::Write for EncodedLength {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0 = self
+            .0
+            .checked_add(bytes.len())
+            .ok_or(io::ErrorKind::FileTooLarge)?;
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 struct FixedJson {
     bytes: Vec<u8>,
-    capacity: usize,
 }
 impl io::Write for FixedJson {
-    fn write(&mut self, b: &[u8]) -> io::Result<usize> {
-        if b.len() > self.capacity - self.bytes.len() {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.len() > self.bytes.capacity() - self.bytes.len() {
             return Err(io::ErrorKind::WriteZero.into());
         }
-        self.bytes.extend_from_slice(b);
-        Ok(b.len())
+        self.bytes.extend_from_slice(bytes);
+        Ok(bytes.len())
     }
     fn flush(&mut self) -> io::Result<()> {
         Ok(())

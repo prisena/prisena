@@ -31,6 +31,15 @@ Historical pre-f985 source checkpoint: the unverified Delta mapped-source contin
 
 The ordinary Delta candidate uses only the runtime-issued local LiveRead result receiver for source-free encoded output, never the Open receiver or a projection context. Original checked source P/W and all Arrow aliases drain before minting; the shared encoding scope funds source scratch independently of the receiver's exact durable Vec/control quote. No plain Vec is extracted. Its Open response likewise retains the actual capacity/owner permit across AdapterResult/framing last aliases. [Source scope and unverified gates](../../../docs/research/delta-ordinary-row-factory-source-20261026.md).
 
+## Delta CDF memory-ceiling pilot
+
+The named Delta memory-ceiling build uses the armed Worker limits for
+`delta.cdf.v1` model and validation scratch. Its encoded result keeps the
+original backing and control payment through the last alias. Ordinary
+Delta keeps strict CDF prepayment. The source-bound trial records the
+measured allocation changes, byte comparisons and native scope.
+[Delta CDF trial](../../../docs/TABLE_FORMAT_PLUGIN_PLAN.md#delta-cdf-worker-memory-pilot)
+
 ## Delta P7-A retained action/CDF projections (source only)
 
 `delta.actions` and `delta.cdf` are ordinary generated retained projections.

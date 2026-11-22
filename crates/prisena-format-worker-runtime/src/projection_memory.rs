@@ -437,6 +437,19 @@ impl RetainedProjectionContext {
     pub fn checkpoint(&self) -> Result<(), PayloadMemoryError> {
         self.operation.checkpoint()
     }
+    /// The shared ledger, including original leases held by closed callbacks.
+    pub fn memory_usage(&self) -> PayloadMemoryUsage {
+        self.operation.ledger.usage()
+    }
+    /// Whether this callback runs in an epoch with the admitted allocator ceiling.
+    pub fn worker_memory_ceiling_active(&self) -> bool {
+        #[cfg(feature = "worker-memory-ceiling")]
+        {
+            prisena_worker_diagnostics::worker_memory::allocator::active()
+        }
+        #[cfg(not(feature = "worker-memory-ceiling"))]
+        false
+    }
     pub fn reserve(&self, bytes: u64) -> Result<RetainedProjectionPermit, PayloadMemoryError> {
         self.operation
             .reserve(bytes)

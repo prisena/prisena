@@ -86,7 +86,7 @@ next branch from updated `main`.
 | M0 | [#1068](https://github.com/prisena/prisena/issues/1068) Measure process memory and write ADR-0296 | P2 | — | Measurements recorded. [ADR-0296](decisions/0296-pilot-a-development-worker-memory-ceiling.md) accepted by the owner on 2026-11-22 for the Delta development trial. |
 | M1 | [#1069](https://github.com/prisena/prisena/issues/1069) Add the hard limit, Host watchdog and `workerMemoryLimit` failure | P2 | M0 | [Verified epoch hard limit and footprint supervision](#m1-delta-development-worker-memory-ceiling) in the explicit Delta development selection |
 | M2 | [#1070](https://github.com/prisena/prisena/issues/1070) Add the SDK soft checkpoint | P2 | M1 | [Verified cooperative refusal and Session recovery](#m2-cooperative-worker-memory-checkpoints) |
-| M3 | [#1071](https://github.com/prisena/prisena/issues/1071) Pilot the ceiling on Delta `delta.cdf.v1` | P2 | M1, M2 | Pending |
+| M3 | [#1071](https://github.com/prisena/prisena/issues/1071) Pilot the ceiling on Delta `delta.cdf.v1` | P2 | M1, M2 | [Go for the named Delta CDF profile](TABLE_FORMAT_PLUGIN_PLAN.md#delta-cdf-worker-memory-pilot) |
 | M4 | [#1072](https://github.com/prisena/prisena/issues/1072) Migrate eligible table profiles one plugin at a time | P3 | M3 go decision | Pending |
 | K1 | [#1073](https://github.com/prisena/prisena/issues/1073) Move acceptance ledgers to format guides and generate the format list | P2 | E2a | [Catalog, evidence routes and documentation gate](#k1-format-guides-and-documentation-checks) |
 

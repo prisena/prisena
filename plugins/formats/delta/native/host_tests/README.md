@@ -20,11 +20,29 @@ original `#[ignore]` annotation where listed.
 | --- | --- | --- |
 | `document` | — | Complete local JSON recipes, bounded retained evidence and classified Open failures. The checkpoint cancellation uses an SDK adapter observer. |
 | `actions_tests` | — | Original captured actions and declared CDF inventory with retained, source-free routing. |
+| `actions_tests::cdf_pilot` | — | Exact retained page bytes, ordinary refusals, four concurrent callbacks, gRPC cancellation and encoded alias lifetime. |
 | `checkpoint_tests` | — | Classic, multipart, V2 JSON/Parquet sidecars, captured bytes, replay, source authority and limits. |
 | `large_version_tests` | Bun, ignored | Actual JavaScript JSON round trip to the Worker. |
 | `row_source_tests` | — | Strict source probe through the actual SDK adapter with generated JSON and V2 sources. |
 | `footer_host_tests` | `query` and macOS | Ordinary live reads and SDK callbacks for held physical Parquet footers. |
 | `normal_rows_tests` and `metadata_table_tests` | `query` and macOS | Real writer fixtures in fresh child test processes. The exact child test name follows `module_path!()`, and the parent requires one passing child test. |
+
+## Delta CDF pilot fixture
+
+Export the 101 captured declarations into a new directory below the system
+temporary directory. The export records the four source members in its
+SHA-256 manifest.
+
+```sh
+fixture_parent="$(mktemp -d)"
+PRISENA_DELTA_CDF_EXPORT_ROOT="$fixture_parent/cdf" \
+  cargo test --locked -p prisena-default-worker --lib --no-default-features \
+    --features plugin-parquet,plugin-delta,query,generate,developer-detail,query-test-controls,worker-memory-ceiling,test-support \
+    export_delta_cdf_for_native_pilot -- --ignored --nocapture
+```
+
+Open `$fixture_parent/cdf` in the named development build.
+[Native workflow](../../../../../docs/LOCAL_ACCEPTANCE.md#delta-cdf-memory-pilot)
 
 ### Document
 
