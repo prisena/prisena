@@ -17,6 +17,11 @@ from acceptance import (
     interrupted, port, require_running,
 )
 
+TEST_COMMAND = (
+    "cargo", "test", "--quiet", "-p", "prisena-core", "--locked",
+    "--features", "hdfs,storage-browser-measurements",
+)
+
 
 class DirectoryScaleDocker(Docker):
     def __init__(self):
@@ -59,9 +64,7 @@ def wait_ready(docker, container, run_id, args):
 
 def sample(args, entries):
     result = subprocess.run(
-        ["cargo", "test", "--quiet", "-p", "prisena-core", "--locked",
-         "--features", "hdfs,storage-browser-measurements", "stock_hdfs_directory_scale",
-         "--", "--ignored", "--nocapture"],
+        [*TEST_COMMAND, "stock_hdfs_directory_scale", "--", "--ignored", "--nocapture"],
         cwd=REPO, env={**os.environ, "PRISENA_HDFS_SCALE_PORT": str(args.port),
                        "PRISENA_HDFS_SCALE_ENTRIES": str(entries)},
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=180,
@@ -78,6 +81,7 @@ def main():
     parser.add_argument("--listing-batch", type=int, choices=(256, 1000), default=1000)
     parser.add_argument("--samples", type=int, choices=range(1, 11), default=5)
     args = parser.parse_args()
+    subprocess.run([*TEST_COMMAND, "--no-run"], cwd=REPO, stdin=subprocess.DEVNULL, check=True)
     docker = DirectoryScaleDocker()
     run_id = uuid.uuid4().hex
     container = None
@@ -105,7 +109,8 @@ def main():
             print(logs.stdout + logs.stderr, file=sys.stderr)
         raise
     finally:
-        down(docker, run_id, container)
+        exit_code = down(docker, run_id, container)
+    check(exit_code == 0, f"stock directory fixture exit {exit_code}")
 
 
 if __name__ == "__main__":

@@ -68,10 +68,10 @@ Offline Image Viewer 从格式化的 FSImage 生成三个目录，目录项为�
 [固定 Hadoop 镜像](../../spikes/hdfs-app-acceptance/README.md#pinned-runtime) ·
 [Offline Image Viewer](https://hadoop.apache.org/docs/r3.5.0/hadoop-project-dist/hadoop-hdfs/HdfsImageViewer.html#ReverseXML_Processor)
 
-- 首屏从创建应用 Browser 和绑定 Root 前计时，到测试消费者收到并确认完整的第一组
-  50 行。无法发布首屏时记录收到的终止状态及其耗时。
-- 翻页从发送当前游标的 `Next` 到新窗口到达并确认。每窗逐行核对名称与顺序，依次
-  翻到前进游标用尽，记录全部翻页耗时及最终覆盖。计时端点为 Core 测试消费者的确认。
+- 首屏从创建应用 Browser 和绑定 Root 前计时，到 Core 测试消费者收到完整的第一组
+  50 行并提交 `Ack`。无法发布首屏时记录收到的终止状态及其耗时。
+- 翻页从发送当前游标的 `Next` 到测试消费者收到新窗口并提交 `Ack`。
+  每窗逐行核对名称与顺序，依次翻到前进游标用尽，记录全部翻页耗时及最终覆盖。
 - Rust 计数分配器从启动 Browser 到最后一页观察结束，记录 Core 堆峰值，包含基线、
   测量消费者和命令处理，单位为活跃的 Rust 请求分配字节。同步记录 Browser
   调度器的峰值预留和最终驻留行。

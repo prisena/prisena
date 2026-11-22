@@ -42,7 +42,7 @@ async fn stock_hdfs_directory_scale() {
     let started = Instant::now();
     let mut fixture = BrowserFixture::open(mounted).await;
     let mut observation = fixture.observe(json!({ "kind": "root" }));
-    let window_rows = baseline::UI_DEFAULT_ROWS as usize;
+    let window_rows = baseline::UI_DEFAULT_ROWS;
     let mut status = fixture
         .receive_window(&mut observation, |status, rows| {
             rows.len() == window_rows || terminal(status)

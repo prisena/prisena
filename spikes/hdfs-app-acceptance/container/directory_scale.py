@@ -108,7 +108,9 @@ def serve(port, page_size):
                   (line.split() for line in output.splitlines())}
         check(actual == {f"/size-{size}": (size + 1, 0) for size in SIZES},
               f"stock NameNode counted different fixture directories: {actual}")
-        READY.write_text(json.dumps({"directoryEntries": list(SIZES), "listingBatch": page_size}))
+        marker = READY.with_suffix(".tmp")
+        marker.write_text(json.dumps({"directoryEntries": list(SIZES), "listingBatch": page_size}))
+        marker.replace(READY)
         raise RuntimeError(f"stock NameNode exited with {process.wait()}")
     except Exception:
         print((LOGS / "namenode.log").read_text(errors="replace")[-5000:], file=sys.stderr)
