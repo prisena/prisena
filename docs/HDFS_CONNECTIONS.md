@@ -89,8 +89,8 @@ export with an HDFS V2 record requires a newer portable version.
 
 | Status | Scope |
 | --- | --- |
-| Implemented in the development selection | HDFS V2 SIMPLE or Kerberos with one NameNode, Connection and Path Checks and explicit directory browsing. Kerberos keytab import, replacement and revocation through the native Vault. File reading through the SIMPLE profile. |
-| Decided for later stages | Kerberos file reads with stock DataNode transfer protection, HA and XML configuration import. V2 validation preserves saved multiple-NameNode records. S3, SFTP and FTPS keep their saved records pending their own Driver stages. |
+| Implemented in the development selection | HDFS V2 SIMPLE or Kerberos with one NameNode, Connection and Path Checks, explicit directory browsing and Parquet file reads. Kerberos keytab import, replacement and revocation through the native Vault. Stock DataNode protection is observed on file reads. |
+| Decided for later stages | HA and XML configuration import. V2 validation preserves saved multiple-NameNode records. S3, SFTP and FTPS keep their saved records pending their own Driver stages. |
 | Outside the supported scope | WebHDFS and gateways, ViewFS, write access and implicit endpoint discovery. |
 
 The first paired native qualification targets the owned stock Hadoop 3.5.0
@@ -98,5 +98,6 @@ fixture. Each run-sheet binds its result to the tested source.
 [Native run-sheet](LOCAL_ACCEPTANCE.md#stock-simple-hdfs-native-acceptance) ·
 [Keytab run-sheet](LOCAL_ACCEPTANCE.md#native-hdfs-keytab-import) ·
 [Kerberos metadata acceptance](LOCAL_ACCEPTANCE.md#stock-kerberos-hdfs-metadata-acceptance) ·
+[Kerberos file acceptance](LOCAL_ACCEPTANCE.md#stock-kerberos-hdfs-native-file-acceptance) ·
 [Restart plan](research/remote-storage-restart-plan-20261119.md) ·
 [Historical Connections guide](https://github.com/prisena/prisena/blob/4b1d1a6a83dc261de9bb3ba12e7dfae8b081e07b/docs/HDFS_CONNECTIONS.md)

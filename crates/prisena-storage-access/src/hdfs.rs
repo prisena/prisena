@@ -51,7 +51,7 @@ impl StorageAccess {
             .map_err(|_| StorageFailure::Internal)
     }
 
-    /// Select a session for listing and stat under the original HDFS settings.
+    /// Select the Storage Session for the original HDFS settings.
     pub fn hdfs_metadata_session(
         &self,
         key: StorageSessionKey,

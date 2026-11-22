@@ -151,6 +151,7 @@ import {
   type PublishedGenerationBinding,
 } from "./formatOperation";
 import { operationFailureFromError } from "./operationFailure";
+import { isStockHdfsTransport } from "../workbench/sourceAccessPresentation";
 import {
   QueryCanceledError,
   QueryFailedWithEvidence,
@@ -602,7 +603,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       if (accepted?.kind === "opening") {
         const expected = accepted.sourceAccess;
         const actual = attachment.sourceAccess;
-        const expectedKind = expected.kind === "direct" && origin.kind === "remote" && origin.facts.transport === "hdfsSimple"
+        const expectedKind = expected.kind === "direct" && origin.kind === "remote" && isStockHdfsTransport(origin.facts.transport)
           ? "hdfsRange" : expected.kind;
         if (attachment.sourceReference !== accepted.sourceReference || expectedKind !== actual.kind
           || (expected.kind === "capturedCopy" && actual.kind === "capturedCopy"
@@ -1165,7 +1166,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       const root = decodeWorkspaceRoot(await host<unknown>("get_window_workspace_root"));
       if (root.rootId !== target.root) throw new Error("storageBrowserEntryChanged");
       if (root.remote?.fileOpen.kind === "none") throw new Error("storageBrowserOpenUnavailable");
-      const hdfs = root.remote?.transport === "hdfsSimple";
+      const hdfs = isStockHdfsTransport(root.remote?.transport);
       let formatId: FormatId;
       if (hdfs) {
         if (target.entry.kind !== "file" || copy) throw new Error("storageBrowserOpenUnavailable");
@@ -1648,7 +1649,8 @@ function attachedSourceAccess(access: HostSessionSourceAccess, origin: SourceOri
   switch (access.kind) {
     case "direct": return origin.kind === "local" ? { kind: "local" } : remoteSourceAccess(origin.facts, overview.sourceRevision);
     case "hdfsRange":
-      if (origin.kind !== "remote" || origin.facts.transport !== "hdfsSimple"
+      if (origin.kind !== "remote" || !isStockHdfsTransport(origin.facts.transport)
+        || access.protection.authentication !== (origin.facts.transport === "hdfsKerberos" ? "kerberos" : "simple")
         || !overview.sourcePath.startsWith("hdfs://") || !/^hdfs-[a-f0-9]{24}$/.test(overview.sourceRevision)) {
         throw new Error("The HDFS attachment disagrees with the opened Document");
       }

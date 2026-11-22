@@ -30,6 +30,7 @@ import {
   type StorageBrowserSelectMode,
 } from "../../workbench/useStorageBrowser";
 import { projectionStaleness } from "../../workbench/workspaceBrowserReducer";
+import { isStockHdfsTransport } from "../../workbench/sourceAccessPresentation";
 import { WorkbenchIcon, type WorkbenchIconName } from "../primitives/WorkbenchIcon";
 import { formatIcon } from "../primitives/targetKindIcon";
 import {
@@ -457,7 +458,7 @@ function StorageBrowserTree({
     const description = actionDescription(action, t, formats);
     const entries: ContextMenuEntry[] = storageBrowserEntryContextMenuEntries({ action, unavailable: rootRemoving || halted, description,
       onOpen: () => openRow(row), t });
-    if (root.remote?.transport === "hdfsSimple" && storageBrowserOpensFiles(root) && row.entry.kind === "file") {
+    if (isStockHdfsTransport(root.remote?.transport) && storageBrowserOpensFiles(root) && row.entry.kind === "file") {
       const choices: ContextMenuEntry[] = remoteRangeFileFormats().flatMap((manifest) => {
         const label = formatLabelKey(manifest.formatId);
         return label === null ? [] : [{ kind: "action", id: `storageBrowser.openAs.${manifest.formatId}`, label: t(label), run() {

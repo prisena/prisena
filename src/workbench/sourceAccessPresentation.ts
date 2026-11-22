@@ -1,6 +1,10 @@
-import type { HdfsLinkProtection, HdfsProtectionFacts, HostCopyLengthBasis, HostCopyProtocol } from "../generated/wire/types";
+import type { HdfsLinkProtection, HdfsProtectionFacts, HostCopyLengthBasis, HostCopyProtocol, RemoteRootFacts } from "../generated/wire/types";
 import type { MessageKey } from "../i18n";
 import type { SourceAccess } from "../types";
+
+export function isStockHdfsTransport(transport: RemoteRootFacts["transport"] | undefined): transport is "hdfsSimple" | "hdfsKerberos" {
+  return transport === "hdfsSimple" || transport === "hdfsKerberos";
+}
 
 /** These labels describe a typed Host copy, never a path or Revision heuristic. */
 export const COPY_ACCESS_LABELS = {

@@ -299,6 +299,83 @@ and copied input. The paired AppKit and SQLCipher acceptance above used
 privacy and AES20. [Managed fixture](../spikes/hdfs-app-acceptance/README.md) ·
 [Matrix PR](https://github.com/prisena/prisena/pull/1186)
 
+## Stock Kerberos HDFS native file acceptance
+
+Use the paired remote development selection and a dedicated app identifier.
+The fixture uses stock Hadoop 3.5.0, NameNode privacy with AES20 and the
+DataNode transfer-key mode with AES/CTR.
+[Pinned fixture](../spikes/hdfs-app-acceptance/README.md#stock-secure-datanode-fixture)
+
+```sh
+python3 -I -B spikes/hdfs-app-acceptance/acceptance.py \
+  up --profile kerberos-data --data-protection key-aes
+python3 -I -B spikes/hdfs-app-acceptance/acceptance.py verify --profile kerberos-data
+test_keytab_dir=$(mktemp -d /private/tmp/prisena-key-aes.XXXXXX)
+(umask 077
+ docker exec prisena-hdfs-kerberos-data-acceptance /bin/cat /state/client.keytab \
+   > "$test_keytab_dir/client.keytab")
+acceptance_id="app.prisena.hdfs-key-aes-$(uuidgen | tr '[:upper:]' '[:lower:]')"
+PRISENA_BUILD_CONFIG=build-configs/loopback-development.json \
+  ./run-dev.sh --config "{\"identifier\":\"$acceptance_id\"}"
+```
+
+1. Create a Kerberos HDFS Connection in the isolated profile. Use
+   `PRISENA.TEST`, `client@PRISENA.TEST`, the fixture NameNode and KDC
+   ports, `hdfs/namenode.prisena.test@PRISENA.TEST`, **Hostname** for
+   the DataNode address and **Require privacy**. Import the temporary keytab
+   through the native Vault flow.
+2. Run **Check Connection** and **Check Path** for `/browse`. Both show the
+   observed NameNode privacy, service and enctype 20. The DataNode is
+   **Unobserved** on these calls. Open the Root in Explorer and connect.
+3. Open `oracle.parquet`. The Session shows Kerberos, NameNode privacy,
+   DataNode privacy and **AES/CTR**. Compare Open and Preview with the local
+   oracle. Run the aggregate from the SIMPLE native run-sheet against both.
+4. Open `mutable.parquet` and replace it with the fixture's identical
+   Parquet contents using `acceptance.py mutate rewrite --profile kerberos-data`.
+   The old Session's next live read reports a source change. **Open Latest**
+   reads the fresh Revision.
+5. Cancel a held SQL Run on the current protected Session. Verify its
+   canceled state and run the aggregate in a new Job.
+6. Use **Require integrity** on a separate test Connection to the same
+   fixture. NameNode Check and Path Check succeed. Opening the file refuses
+   the DataNode transfer and reports the observed AES/CTR mode.
+
+Remove the test Connections, quit the isolated app and stop the fixture with
+`acceptance.py down --profile kerberos-data`. Remove the owned profile and
+private keytab directory. Record the app commit, selection, paired Worker,
+fixture configuration and observed native results.
+[#1194](https://github.com/prisena/prisena/issues/1194)
+
+### Stock Kerberos file result on 2026-11-22
+
+The owner delegated Gate 2 to Codex using Computer Use. The paired debug app
+and Worker were built from `d60e10585257e5987fba632a62348b5d62269872` with
+`build-configs/loopback-development.json` on macOS 27.0.1 arm64. The Worker
+reported build identity `3f3b87f09d2bb980` and protocol v4. The app executable's
+SHA-256 was `8d5210ae9d45a3d51a4669e6fe2c6d4fc27a62d476c70831d595e31d2d7675f7`
+and the bundled Worker's was
+`7a81ffcb33a19a1581adff9f1f9f38c852843aef0e40a074983887b2e5f39b23`.
+The pinned stock Hadoop 3.5.0 fixture used Docker Engine 29.3.1, NameNode
+privacy with enctype 20 and the DataNode AES/CTR transfer-key profile.
+
+Keytab import, Connection Check, Path Check and Explorer browsing passed.
+Both Checks showed the saved service principal, NameNode Privacy and DataNode
+Unobserved. The opened file's Revision showed Kerberos, Privacy for both
+links and AES-CTR. Both the remote and local oracle had 6,000 rows and 12 Row
+Groups. All 18 visible Preview rows matched. The aggregate returned 6,000,
+10,000,000, 10,005,999 and 60,017,997,000 in both places. The oracle SHA-256
+was `78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588`.
+
+After an identical-content rewrite, the old `mutable.parquet` Session
+refused SQL because the source changed. **Open Latest** admitted a different
+Revision. Canceling a held SQL Run on that Session left no Results, and a new
+aggregate on it succeeded. With **Require integrity** on a separate
+Connection, both Checks still passed and showed the DataNode as Unobserved.
+Explorer Open refused the file. Its keyboard-accessible Failure details
+reported the observed NameNode privacy and DataNode privacy with AES/CTR.
+The isolated app exited and its profile, caches, keytab and fixture were
+removed after the run.
+
 ## SIMPLE HDFS directory browsing and Checks
 
 On macOS, run the remote development selection under a dedicated app

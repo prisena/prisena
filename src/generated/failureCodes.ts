@@ -5608,7 +5608,7 @@ export const FAILURE_CODE_INVENTORY = {
         "code",
         "subject"
       ],
-      "expression": "OperationFailureV1 { code : code . into () , subject : subject . into () , .. Default :: default () }"
+      "expression": "OperationFailureV1 { code : code . into () , subject : subject . into () , diagnostic : match reason { ProtectionInsufficient (Some (facts)) => protection_diagnostic (facts) , _ => None , } , .. Default :: default () }"
     },
     {
       "file": "crates/prisena-format-plugin-host/src/supervision.rs",

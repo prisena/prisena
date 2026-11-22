@@ -1,7 +1,7 @@
 # Format plugins
 
 > The default catalog reads local filesystem sources. The opt-in development
-> catalog also serves SIMPLE HDFS Parquet through the Host Range Channel. The
+> catalog also serves stock HDFS Parquet through the Host Range Channel. The
 > earlier remote plugin and Reader records describe the paused branch.
 > [Remote range sources](#remote-range-sources)
 

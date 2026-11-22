@@ -1059,8 +1059,8 @@ layer. The first observation checks the picked file's device and inode
 against a descriptor held from the picker. An explicit Open Latest
 observes the current file at that name. The default Storage Browser uses the
 Local Driver. The remote development selection adds stock HDFS Connection
-and Path Checks and directory browsing. The SIMPLE profile supports
-single-file Parquet Open, Preview, Page reads and SQL.
+and Path Checks and directory browsing. The SIMPLE and Kerberos profiles
+support single-file Parquet Open, Preview, Page reads and SQL.
 [HDFS reading](HDFS_REMOTE_READING.md) ·
 [Stock fixture](../spikes/hdfs-app-acceptance/README.md)
 
@@ -1253,14 +1253,14 @@ one owned `NegotiatedProtection` value: the authentication method, the
 service principal, the ticket encryption type, the NameNode protection, and
 the DataNode protection and cipher. Connection Check and Session provenance
 read it, and a `ProtectionInsufficient` refusal carries any observed value.
-A pre-contact refusal leaves the observation absent. Neither public failure surface can show it without a
-change of its own. The Storage Browser wire stays unchanged (ADR-0298 item
-7), so a refused browse operation shows `TrustChanged`, whose copy speaks of
-the server's identity. A reading Job's failure has a code and a subject, and
-a Host-written public diagnostic would be a new producer under ADR-0164.
-Until a record extends either surface, the user reads the negotiated values
-in Connection Check. That is narrower than item 6 and is for the owner to
-confirm.
+A pre-contact refusal leaves the observation absent. A refused Browser
+observation uses its existing `TrustChanged` status under ADR-0298 item 7.
+Connection and Path Check report observed link facts. On a file Job's
+minimum-protection refusal, ADR-0297 item 6 authorizes a Host diagnostic
+with the observed NameNode and DataNode protection categories and supported
+cipher. The Host classifies these fixed public values under ADR-0164 and
+uses the existing bounded operation diagnostic. The diagnostic construction
+uses only those categories and the cipher.
 
 ### Storage Session lifecycle
 
@@ -1335,8 +1335,9 @@ new work with `CredentialUnavailable` across all Storage Sessions, including
 SIMPLE's credential-free Binding. Lock drains open instances and unlock
 allows new instances. Admitted operations keep their original envelope.
 
-The `hdfs-kerberos` Storage Access feature admits metadata from one Kerberos
-NameNode. Its backend resolves the original labelled Vault record on the
+The `hdfs-kerberos` Storage Access feature admits metadata and protected
+file reads from one Kerberos NameNode. Its backend resolves the original
+labelled Vault record on the
 layer's blocking pool, validates the stored keytab for the configured client
 and signs in under the operation's envelope. The Session owns the resulting
 TGT and service ticket and requests up to ten minutes, subject to the KDC's
@@ -1346,8 +1347,8 @@ sign-in permit and transfers a successfully checked instance on promotion.
 Draining discards the cached client, closes its idle socket and stops pending
 sign-in. A physical Vault lookup holds its sign-in permit through return,
 including after the caller stops waiting. A connected operation keeps its
-original ticket expiry. Kerberos file witnesses and ranges are refused at the
-backend. A credential rejection
+original ticket expiry. An admitted file operation holds the original read
+plan and a private cutoff for the Host and its Range Channel. A credential rejection
 on an active backend pauses ordinary admission for the exact Binding and drains
 its active instances. A failed provisional Check leaves that decision to the
 Host after its original owner and revision checks. Promotion of a verified
