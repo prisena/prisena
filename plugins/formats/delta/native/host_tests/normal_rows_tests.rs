@@ -657,3 +657,5 @@ fn delta_normal_real_decoder_error_and_missing_active_member_never_fallback_then
 mod metadata_table_tests;
 #[path = "preview_pilot_tests.rs"]
 mod preview_pilot_tests;
+#[path = "query_pilot_tests.rs"]
+mod query_pilot_tests;

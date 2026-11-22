@@ -13,6 +13,12 @@ use serde_json::{Value as Json, json};
 
 use super::fixtures::{COMMIT_TIME, ndjson};
 
+#[cfg(feature = "query")]
+pub(crate) const FILTERED_AGGREGATE: &str = "SELECT COUNT(*) AS pairs, SUM((a.id + b.value) % 17) AS total FROM data a CROSS JOIN generate_series(0, 20000) b(value) WHERE a.id >= 0 AND a.id <= 600";
+#[cfg(feature = "query")]
+pub(crate) const RESIDUAL_ROWS: &str =
+    "SELECT id, label FROM data WHERE id >= 100 AND id < 150 ORDER BY id";
+
 pub(crate) fn fixture(root: &Path, case: &str) {
     std::fs::create_dir_all(root.join("_delta_log")).unwrap();
     let schema = Arc::new(Schema::new(vec![

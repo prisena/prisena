@@ -1326,8 +1326,9 @@ peaks and the process can grow between readings or before its stop takes
 effect. Existing source authority, result reservations and allocation
 ownership govern the trial. The named selection has stage-specific scratch
 exceptions for [Delta CDF](TABLE_FORMAT_PLUGIN_PLAN.md#delta-cdf-worker-memory-pilot),
-[Actions](TABLE_FORMAT_PLUGIN_PLAN.md#delta-retained-actions-memory-trial)
-and [Preview Rows](TABLE_FORMAT_PLUGIN_PLAN.md#delta-preview-memory-trial).
+[Actions](TABLE_FORMAT_PLUGIN_PLAN.md#delta-retained-actions-memory-trial),
+[Preview Rows](TABLE_FORMAT_PLUGIN_PLAN.md#delta-preview-memory-trial)
+and [Query filter decisions](TABLE_FORMAT_PLUGIN_PLAN.md#delta-query-memory-trial).
 [Memory ceiling native smoke](LOCAL_ACCEPTANCE.md#delta-development-worker-memory-ceiling)
 
 ### Shutdown and diagnostics

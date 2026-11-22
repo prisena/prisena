@@ -38,7 +38,7 @@ impl fmt::Display for PayloadMemoryError {
 }
 impl std::error::Error for PayloadMemoryError {}
 
-fn worker_memory_ceiling_active() -> bool {
+pub(crate) fn worker_memory_ceiling_active() -> bool {
     #[cfg(feature = "worker-memory-ceiling")]
     {
         prisena_worker_diagnostics::worker_memory::allocator::active()

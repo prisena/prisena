@@ -42,6 +42,9 @@ interfaces are still experimental.
 - Measure HDFS Browser first-window and paging behavior against stock Hadoop
   directories with 10,000, 100,000, and 1,000,000 entries.
 
+- Use the armed Delta development Worker ceiling for the optimizer's
+  temporary filter decisions in Delta Query.
+
 - Use the armed Delta development Worker ceiling for temporary Preview Rows
   encoding. The checked source and fixed output retain their original owners.
 

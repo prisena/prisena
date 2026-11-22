@@ -35,8 +35,22 @@ fn cdf(hosted: &HostedPlugin, session: &str) -> Vec<u8> {
 #[test]
 #[ignore = "requires matched strict and candidate Release Workers and the exported CDF fixture"]
 fn spawned_worker_compares_delta_cdf_pilot_cost() {
+    compare_delta_pilot_cost("CDF", "PRISENA_M3_STRICT_WORKER", DELTA_TIMING_SQL);
+}
+
+#[test]
+#[ignore = "requires matched strict and candidate Release Workers and the exported CDF fixture"]
+fn spawned_worker_compares_delta_query_pilot_cost() {
+    compare_delta_pilot_cost(
+        "Query",
+        "PRISENA_QUERY_STRICT_WORKER",
+        ordinary_fixture::FILTERED_AGGREGATE,
+    );
+}
+
+fn compare_delta_pilot_cost(label: &str, strict_binary_var: &str, sql: &str) {
     let _serial = one_spawned_worker_at_a_time();
-    let strict = PathBuf::from(std::env::var_os("PRISENA_M3_STRICT_WORKER").unwrap());
+    let strict = PathBuf::from(std::env::var_os(strict_binary_var).unwrap());
     let candidate = worker_binary();
     let cdf_root = PathBuf::from(std::env::var_os("PRISENA_DELTA_CDF_EXPORT_ROOT").unwrap());
     let baseline = PathBuf::from(std::env::var_os("PRISENA_M3_STRICT_CDF_PAGE").unwrap());
@@ -86,7 +100,7 @@ fn spawned_worker_compares_delta_cdf_pilot_cost() {
                 .unwrap()
         });
         let (result, query) = timed(pid, || {
-            let job = hosted.submit_function_query(DELTA_QUERY, &session, DELTA_TIMING_SQL);
+            let job = hosted.submit_function_query(DELTA_QUERY, &session, sql);
             await_terminal(&runtime, &hosted, &job);
             hosted.claim_succeeded_query(&job)
         });
@@ -127,7 +141,7 @@ fn spawned_worker_compares_delta_cdf_pilot_cost() {
             }
         }
         let [a, b] = durations;
-        eprintln!("CDF paired timing {pair} {a:?} {b:?}");
+        eprintln!("{label} paired timing {pair} {a:?} {b:?}");
         if pair != 0 {
             for ((phase, plain), changed) in paired.iter_mut().zip(a).zip(b) {
                 for ((ratios, plain), changed) in phase.iter_mut().zip(plain).zip(changed) {
@@ -144,7 +158,7 @@ fn spawned_worker_compares_delta_cdf_pilot_cost() {
         for ((metric, budget), ratios) in [("cpu", 4.0), ("wall", 3.0)].into_iter().zip(ratios) {
             ratios.sort_by(f64::total_cmp);
             let median = ratios[ratios.len() / 2];
-            eprintln!("CDF median {phase} {metric} {median:+.2}%");
+            eprintln!("{label} median {phase} {metric} {median:+.2}%");
             if median > budget {
                 exceeded.push(format!("{phase} {metric} {median:+.2}% exceeds {budget}%"));
             }

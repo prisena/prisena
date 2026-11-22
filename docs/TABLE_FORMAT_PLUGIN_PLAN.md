@@ -438,6 +438,152 @@ fixture's Worker thread join. In a separate build of main at
 trials passed and nine exceeded the eight-second test window. The full
 integrated workspace retry passes, including that test.
 
+## Delta Query memory trial
+
+The M4 decision is **go** for the temporary filter-decision vector in
+the named Delta development Query.
+[Stage #1201](https://github.com/prisena/prisena/issues/1201) tests the
+filter-decision vector in the ordinary `delta.query` provider under
+[ADR-0296](decisions/0296-pilot-a-development-worker-memory-ceiling.md).
+DataFusion 55.1.0's logical filter-pushdown rule reads the vector in its
+local `supported_filters` binding. Every Delta entry is `Unsupported`.
+The rule retains the residual filter and drops its enum vector before
+returning the logical plan. The vector holds only plain filter decisions.
+
+The armed Query exemption removes that vector's P sublease. The exact
+Layout calculation and the 16-invocation mechanism gate still run in
+their original order. The per-kind registry counts the invocation in
+both modes. The original allocation path reserves P before the vector
+in an unset epoch.
+[Delta provider wrapper](../plugins/formats/delta/native/src/query_execution.rs)
+
+The exception is within
+[ADR-0198](decisions/0198-fund-current-query-source-planning-and-execution.md#owned-controls-payloads-and-runtime-boundary)
+and the logical planning lifetime of
+[ADR-0202](decisions/0202-prepare-one-actual-query-context-before-provider-binding.md#decision).
+The original Task, actual Query pool, prepaid provider and validation
+guard, source-driver controls and published rows preserve their original
+P/W ownership. The held-descriptor loop, classified read tickets and
+Bytes and error aliases continue through
+[ADR-0200](decisions/0200-fund-classified-held-member-reads-from-original-query-owners.md#prior-storage-and-owners).
+Required verification, input-wide temporary FD limits, stop and actual
+drain precede the value and account settlement barriers. The original
+value owner stays through last alias and Results encoding.
+[ADR-0222](decisions/0222-retain-original-query-value-owners-through-result-encoding.md)
+
+The native constructor's selected path/seed work uses its aggregate C
+payment. Selected file ordinals share an invoice with the lasting
+iterator control and file ID. The shared result encoder and the runtime
+control stack keep their distinct existing budgets. These families stay
+on their original paths. The checked leaf continues to use uncompressed
+and Rust Snappy data. The named artifact links C Zstandard and liblzma
+for other routes, and the watchdog measures the process footprint.
+[Codec inventory](research/macos-worker-memory-interfaces-20261121.md)
+
+### Strict baseline and ownership observations
+
+The strict source is `99c8bf5eb694bec686937839cf434ab16d99f456`.
+The unchanged accounting probe is bound to
+`512def75b3580fdece3d215a98095c2802dc5dc6`. Both Release builds use the
+named ceiling selection and identical lockfile. The integrated local
+Host is from `beb0ee6b9680e567d484023d6fd362e296c355b4`. Its rebuilt
+Release Worker matches the original candidate bytes after the Host's
+[NameNode failover integration](https://github.com/prisena/prisena/pull/1223).
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Strict Release Worker | `7a9d7b009cfdacadcf55d58eb888593ae8c66322b113144862e501270ecf6b94` |
+| Candidate Release Worker | `89651e17b36299a4f5ff66975e35c484a8652728b1f16f296e82ce2f510eeadb` |
+| Paired lockfile | `a0f2f8f7a47e9f8c77699ff08577feeb43475bf87895dce6946b8b474240cf96` |
+
+The adapter file decreases from 2,318 to 2,314 lines by sharing the
+existing typed error conversion when it reserves P. The runtime adds
+five lines to expose the ceiling for the actual Query. The two
+disposable Queries each make four nonempty filter-decision calls. The
+strict path pays four 2-byte P subleases per Job, as does the candidate
+with an unset ceiling. The armed candidate keeps the four mechanism
+entries and omits those four subleases. Temporary observation code was
+removed before the Release builds. The same actual account in each
+mode measures 150,994,944 bytes at sampled peak, covering original
+48 MiB planning and 96 MiB working reservations.
+
+| Exact Results frame on the fixed file identity | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Filtered aggregate | 51,365 | `3ce0cf5dc62f92374037a62b1e8ecc637322821e69cc035593e57728709abceb` |
+| Residual window | 52,625 | `935f50ac8e94dc150762a00bf3aeb14a159007e2f91f3a53aeb5c0691defd1ff` |
+
+The aggregate returns 12,020,601 and 96,164,727. The residual query
+returns ids 100–149 in order. Both keep four Plan phases, and the
+Run payload survives File closure. The read-only refusal is
+`queryPlanningFailed (sql)`. Real ordinary and DV Query cancellation
+joins the source and readmits the Session. A raw forwarded buffer keeps
+the original W through its last alias. The two confined binaries verify
+both raw frames and four submitted Queries on four Sessions. Two Query
+slots allow an ordinary Query to observe a second Query holding the
+soft threshold. The refused Query leaves the epoch live and recovers the
+same rows on its original Session.
+
+### Cost, watchdog and native acceptance
+
+The event-timed comparison uses 11 alternating pairs after warm-up
+with ten independent workflows per observation. Its Query contains
+both residual predicates and one source scan. The identical-worker
+control peaks at median increases of 0.80% CPU and 0.48% elapsed. All
+paired phases stay within the 4% CPU and 3% elapsed gates.
+
+| Operation | Median CPU change | Median elapsed change |
+| --- | ---: | ---: |
+| Open | −1.74% | −1.36% |
+| Preview | +1.22% | +1.19% |
+| Query | +0.27% | +0.35% |
+| CDF | −0.18% | +0.76% |
+
+Ten actual paired C bursts yield maximum observed overshoots of
+16.48 MiB on strict and 19.94 MiB on candidate. Both Rust refusal paths
+and the C footprint stop retire their epoch, leave the separate Parquet
+Worker live and permit Retry. The independent 2 ms C trials each cross
+the 96 MiB trigger before their 512 MiB touch cap and stay inside the
+64 MiB margin.
+
+| Trial | Crossing interval ms | First overshoot MiB | Post-signal lifetime overshoot MiB | Touched at detection → reap MiB |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 2.462 | 29.02 | 29.05 | 120 → 120 |
+| 2 | 3.016 | 6.70 | 6.86 | 100 → 100 |
+| 3 | 3.023 | 3.16 | 3.30 | 96 → 96 |
+| 4 | 3.009 | 38.38 | 38.52 | 132 → 132 |
+| 5 | 2.686 | 1.11 | 1.20 | 92 → 92 |
+| 6 | 3.009 | 44.97 | 45.09 | 136 → 136 |
+| 7 | 3.012 | 42.55 | 42.67 | 136 → 136 |
+| 8 | 3.015 | 41.83 | 41.95 | 136 → 136 |
+| 9 | 3.014 | 9.22 | 9.38 | 100 → 100 |
+| 10 | 3.008 | 35.08 | 35.19 | 128 → 128 |
+
+The signed App shows 50 matching rows, an ID sum of 6,225 and all four
+Plan phases. A native pressure Run reports
+`operationMemoryLimit (rust-requests)`. The original SQL succeeds again
+on the same Session and ready Worker epoch. The delivered Run remains
+readable after closing its File. The App quits normally.
+[Native Query workflow](LOCAL_ACCEPTANCE.md#delta-query-memory-trial)
+
+| Signed artifact | SHA-256 |
+| --- | --- |
+| Debug Host | `643f258aef8a90f381aaff418b94520d9db450cf7d5b53b1391e106a7da6f2ee` |
+| Release Worker | `0240576a2a863b9c76416b10a1d321f4b8ba53fcece52bdd91acc30c2ed52508` |
+
+The 40-selection Worker matrix passes 6,362 tests across 73 executions
+and warnings-denied Clippy. The locked workspace passes 3,800 tests
+across 94 executions and strict Clippy. The Delta provider passes its
+source and cohort verifiers, 43 default and 90 checked-data locked
+tests, and strict Clippy in both modes. The named frontend build, Host
+graph, format registration, 114-schema check and both failure ledgers
+pass.
+
+Across the three M4 Delta trials the edited adapter sources go from
+3,788 to 3,771 lines. The respective records describe their original
+encoded owners, source and Run payments, and reservations removed.
+[Actions record](#delta-retained-actions-memory-trial) ·
+[Preview record](#delta-preview-memory-trial)
+
 ## Delta legacy cause reductions
 
 Delta keeps the original Job or held-source failure first. Preview and

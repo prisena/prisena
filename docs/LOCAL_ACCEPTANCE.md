@@ -662,6 +662,24 @@ Workers** and verify the ready Delta epoch, 64 MiB Rust request limit and
 96 MiB footprint trigger.
 [Preview source and artifact record](TABLE_FORMAT_PLUGIN_PLAN.md#delta-preview-memory-trial)
 
+### Delta Query memory trial
+
+In the named Delta memory ceiling build, open the ordinary 601-row
+fixture and run the following SQL on its Query page.
+
+```sql
+SELECT COUNT(*) AS matching_rows, SUM(id) AS sum_id
+FROM data WHERE id >= 100 AND id < 150
+```
+
+Check the result of 50 and 6,225 and the four Plan phases. Run the same
+SQL with the `/* prisena-test:memory-soft */` prefix. Expand **Failure
+details** to see `operationMemoryLimit` and subject `rust-requests`.
+Return to the same File, run the original SQL and verify the same result
+and ready Worker epoch. Close the File and verify the delivered Run
+still displays both values.
+[Query source and artifact record](TABLE_FORMAT_PLUGIN_PLAN.md#delta-query-memory-trial)
+
 ## Storage Browser first-window native capture — 2026-11-04
 
 The [fixed native capture](research/storage-browser-first-window-native-20261104.md)
