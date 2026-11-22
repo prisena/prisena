@@ -148,6 +148,14 @@ sets the floor for replica retries as soon as the response is selected.
 The HDFS client's owned RPC reply and decoded token buffers use zeroizing
 storage. The DataNode request is sized before copying token bytes into its
 zeroizing buffer.
+
+For a cluster using the transfer-key mode, the opt-in client obtains the
+scoped key from the original NameNode operation. AES/CTR payload encryption
+uses a directional key exchange authenticated by the stock DIGEST-MD5 record layer.
+The AES/CTR payload stream supplies confidentiality. Its HDFS CRC is a
+corruption check. The DataNode integrity minimum requires keyed payload
+integrity, so it admits the HMAC-MD5 record modes. The DataNode privacy
+minimum admits the 3DES and AES/CTR privacy modes.
 [ADR-0297](docs/decisions/0297-target-stock-hdfs-clusters-and-follow-their-protection.md) ·
 [Protocol dependency approval](https://github.com/prisena/prisena/issues/1093#issuecomment-7073914761) ·
 [Historical HDFS security policy](https://github.com/prisena/prisena/blob/4b1d1a6a83dc261de9bb3ba12e7dfae8b081e07b/SECURITY.md#hdfs-keytab-input-and-planned-service-credential-boundary)

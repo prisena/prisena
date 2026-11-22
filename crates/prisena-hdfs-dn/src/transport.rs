@@ -7,9 +7,9 @@ use tokio::net::TcpStream;
 #[cfg(feature = "kerberos")]
 use crate::{DataNodeProtection, MAX_CHECKSUM_STRIDE, sasl};
 #[cfg(feature = "kerberos")]
-use prisena_hdfs_contract::MinimumProtectionV2;
+use prisena_hdfs_contract::{HdfsAuthenticationV2, MinimumProtectionV2};
 #[cfg(feature = "kerberos")]
-use prisena_hdfs_nn::VerifiedSourceAllowance;
+use prisena_hdfs_nn::{DataEncryptionKey, VerifiedSourceAllowance};
 
 #[cfg(all(test, feature = "kerberos"))]
 #[path = "stock_token_tests.rs"]
@@ -35,13 +35,14 @@ pub async fn read_range(
     offset: u64,
     length: usize,
 ) -> Result<Vec<u8>> {
+    operation.checkpoint()?;
+    let configuration = file.plaintext_configuration(defaults, operation)?;
     read_range_on(
         operation,
-        defaults,
         file,
         offset,
         length,
-        ReadTransport::Plaintext,
+        ReadTransport::Plaintext(configuration),
     )
     .await
 }
@@ -56,38 +57,115 @@ pub async fn read_token_range(
     offset: u64,
     length: usize,
 ) -> Result<Vec<u8>> {
+    operation.checkpoint()?;
+    let configuration = file.block_token_configuration(defaults, operation)?;
     read_range_on(
         operation,
-        defaults,
         file,
         offset,
         length,
-        ReadTransport::BlockToken,
+        ReadTransport::Stock {
+            configuration,
+            protection: StockProtection::BlockToken,
+        },
+    )
+    .await
+}
+
+/// Read with the stock transport policy of the original NameNode observation.
+/// Supply its encryption key when the same server defaults require key mode.
+#[cfg(feature = "kerberos")]
+pub async fn read_stock_range(
+    operation: &mut Operation,
+    defaults: &ServerDefaults,
+    file: &LocatedFile,
+    key: Option<&DataEncryptionKey>,
+    offset: u64,
+    length: usize,
+) -> Result<Vec<u8>> {
+    operation.checkpoint()?;
+    let configuration = file.bound_configuration(defaults, operation)?;
+    let protection = match (defaults.encrypt_data_transfer(), key) {
+        (true, Some(key)) => StockProtection::EncryptionKey { key, file },
+        (true, None) => return Err(Failure::DataEncryptionKeyRefused),
+        (false, Some(_)) => return Err(Failure::InvalidRequest),
+        (false, None) => match configuration.authentication() {
+            HdfsAuthenticationV2::Simple { .. } => StockProtection::Plaintext,
+            HdfsAuthenticationV2::Kerberos { .. } => StockProtection::BlockToken,
+        },
+    };
+    read_range_on(
+        operation,
+        file,
+        offset,
+        length,
+        ReadTransport::Stock {
+            configuration,
+            protection,
+        },
     )
     .await
 }
 
 #[derive(Clone, Copy)]
-enum ReadTransport {
-    Plaintext,
+enum ReadTransport<'a> {
+    Plaintext(&'a HdfsConnectionConfigV2),
     #[cfg(feature = "kerberos")]
+    Stock {
+        configuration: &'a HdfsConnectionConfigV2,
+        protection: StockProtection<'a>,
+    },
+}
+
+impl<'a> ReadTransport<'a> {
+    fn configuration(self) -> &'a HdfsConnectionConfigV2 {
+        match self {
+            Self::Plaintext(configuration) => configuration,
+            #[cfg(feature = "kerberos")]
+            Self::Stock { configuration, .. } => configuration,
+        }
+    }
+}
+
+#[cfg(feature = "kerberos")]
+#[derive(Clone, Copy)]
+enum StockProtection<'a> {
+    Plaintext,
     BlockToken,
+    EncryptionKey {
+        key: &'a DataEncryptionKey,
+        file: &'a LocatedFile,
+    },
+}
+
+#[cfg(feature = "kerberos")]
+impl<'a> StockProtection<'a> {
+    fn credentials(
+        self,
+        advertised_port: u16,
+        segment: Segment<'a>,
+        operation: &Operation,
+    ) -> Result<Option<sasl::Credentials<'a>>> {
+        match self {
+            Self::EncryptionKey { key, file } => Ok(Some(sasl::Credentials::EncryptionKey(
+                key.for_block(file, operation, segment.block.pool)?,
+            ))),
+            Self::BlockToken if advertised_port >= 1024 => {
+                Ok(Some(sasl::Credentials::BlockToken(segment.token)))
+            }
+            Self::BlockToken | Self::Plaintext => Ok(None),
+        }
+    }
 }
 
 async fn read_range_on(
     operation: &mut Operation,
-    defaults: &ServerDefaults,
     file: &LocatedFile,
     offset: u64,
     length: usize,
-    transport: ReadTransport,
+    transport: ReadTransport<'_>,
 ) -> Result<Vec<u8>> {
     operation.checkpoint()?;
-    let config = match transport {
-        ReadTransport::Plaintext => file.plaintext_configuration(defaults, operation)?,
-        #[cfg(feature = "kerberos")]
-        ReadTransport::BlockToken => file.block_token_configuration(defaults, operation)?,
-    };
     if !(1..=MAX_RANGE_BYTES).contains(&length) {
         return Err(Failure::InvalidRequest);
     }
@@ -116,15 +194,7 @@ async fn read_range_on(
         let segment_end = block_end.min(end);
         let segment = segment_for(block, position, segment_end);
         let target = &mut output[(position - offset) as usize..(segment_end - offset) as usize];
-        read_segment(
-            operation,
-            config,
-            block.replicas(),
-            segment,
-            target,
-            transport,
-        )
-        .await?;
+        read_segment(operation, block.replicas(), segment, target, transport).await?;
         position = segment_end;
         if position == end {
             operation.checkpoint()?;
@@ -156,22 +226,29 @@ fn segment_for(block: &LocatedBlock, start: u64, end: u64) -> Segment<'_> {
 
 async fn read_segment(
     operation: &mut Operation,
-    config: &HdfsConnectionConfigV2,
     replicas: &[DataNodeAddress],
     segment: Segment<'_>,
     output: &mut [u8],
-    transport: ReadTransport,
+    transport: ReadTransport<'_>,
 ) -> Result<()> {
     operation.begin_logical_request()?;
     let request = read_request(segment)?;
-    let replicas = freeze_replicas(operation, config, replicas).await?;
+    let configuration = transport.configuration();
+    let replicas = freeze_replicas(operation, configuration, replicas).await?;
     let mut last_failure = Failure::Connect;
     #[cfg(feature = "kerberos")]
-    let mut selected_floor = None;
-    for addresses in replicas {
-        for address in addresses {
+    let mut floor = sasl::RetryFloor::default();
+    for replica in replicas {
+        for address in replica.addresses {
             operation.check_source_bytes(segment.length)?;
             operation.check_wire_bytes(request.len())?;
+            #[cfg(feature = "kerberos")]
+            let credentials = match transport {
+                ReadTransport::Plaintext(_) => None,
+                ReadTransport::Stock { protection, .. } => {
+                    protection.credentials(replica.advertised_port, segment, operation)?
+                }
+            };
             let stream = match operation.connect(address).await {
                 Ok(stream) => stream,
                 Err(error) if error.is_transport_failure() => {
@@ -188,25 +265,16 @@ async fn read_segment(
                 protection: None,
             };
             let result = async {
-                match transport {
-                    ReadTransport::Plaintext => {}
-                    #[cfg(feature = "kerberos")]
-                    ReadTransport::BlockToken => {
-                        let (observed, layer) =
-                            sasl::negotiate(&mut records, segment.token, &mut selected_floor)
-                                .await?;
-                        records.operation.observe_data_node_protection(observed);
-                        require_protection(config.minimum_protection(), observed)?;
-                        if let Some(layer) = layer {
-                            // A single authenticated record can coalesce a
-                            // packet header and file bytes before its stride
-                            // can be decoded. Fund the entire aligned segment.
-                            let source = records
-                                .operation
-                                .reserve_verified_source(maximum_aligned_source(segment))?;
-                            records.protection = Some(ProtectedStream { layer, source });
-                        }
-                    }
+                #[cfg(feature = "kerberos")]
+                if let ReadTransport::Stock { .. } = transport {
+                    records
+                        .start_stock(
+                            credentials,
+                            configuration.minimum_protection(),
+                            segment,
+                            &mut floor,
+                        )
+                        .await?;
                 }
                 records.write(&request).await?;
                 read_packets(&mut records, segment, output).await
@@ -229,12 +297,18 @@ async fn read_segment(
     Err(last_failure)
 }
 
+struct FrozenReplica {
+    addresses: Vec<SocketAddr>,
+    #[cfg(feature = "kerberos")]
+    advertised_port: u16,
+}
+
 async fn freeze_replicas(
     operation: &mut Operation,
     config: &HdfsConnectionConfigV2,
     replicas: &[DataNodeAddress],
-) -> Result<Vec<Vec<SocketAddr>>> {
-    let mut frozen: Vec<Vec<SocketAddr>> = Vec::new();
+) -> Result<Vec<FrozenReplica>> {
+    let mut frozen: Vec<FrozenReplica> = Vec::new();
     for replica in replicas {
         let host = match config.data_node_address_mode() {
             DataNodeAddressModeV2::Ip => Cow::Owned(replica.ip.to_string()),
@@ -254,9 +328,17 @@ async fn freeze_replicas(
         }
         match operation.freeze_endpoint(connect).await {
             Ok(mut addresses) => {
-                addresses.retain(|address| !frozen.iter().any(|replica| replica.contains(address)));
+                addresses.retain(|address| {
+                    !frozen
+                        .iter()
+                        .any(|replica| replica.addresses.contains(address))
+                });
                 if !addresses.is_empty() {
-                    frozen.push(addresses);
+                    frozen.push(FrozenReplica {
+                        addresses,
+                        #[cfg(feature = "kerberos")]
+                        advertised_port: replica.port,
+                    });
                 }
             }
             Err(Failure::Connect) => {}
@@ -282,9 +364,49 @@ struct BlockStream<'a> {
 }
 
 #[cfg(feature = "kerberos")]
-struct ProtectedStream {
-    layer: sasl::RecordLayer,
-    source: VerifiedSourceAllowance,
+enum ProtectedStream {
+    Digest {
+        layer: Box<sasl::RecordLayer>,
+        source: VerifiedSourceAllowance,
+    },
+    Aes(sasl::AesStream),
+}
+
+#[cfg(feature = "kerberos")]
+impl BlockStream<'_> {
+    async fn start_stock(
+        &mut self,
+        credentials: Option<sasl::Credentials<'_>>,
+        minimum: MinimumProtectionV2,
+        segment: Segment<'_>,
+        floor: &mut sasl::RetryFloor,
+    ) -> Result<()> {
+        let (observed, layer) = if let Some(credentials) = credentials {
+            sasl::negotiate(self, credentials, floor).await?
+        } else {
+            if !floor.permits_plaintext() {
+                return Err(Failure::ProtectionInsufficient);
+            }
+            (DataNodeProtection::Plaintext, sasl::Layer::Authentication)
+        };
+        self.operation.observe_data_node_protection(observed);
+        if !observed.satisfies(minimum) {
+            return Err(Failure::ProtectionInsufficient);
+        }
+        self.protection = match layer {
+            sasl::Layer::Authentication => None,
+            sasl::Layer::Aes(layer) => Some(ProtectedStream::Aes(layer)),
+            sasl::Layer::Digest(layer) => {
+                // A record can carry data before its packet exposes the
+                // checksum stride. Admit the whole aligned segment first.
+                let source = self
+                    .operation
+                    .reserve_verified_source(maximum_aligned_source(segment))?;
+                Some(ProtectedStream::Digest { layer, source })
+            }
+        };
+        Ok(())
+    }
 }
 
 #[cfg(feature = "kerberos")]
@@ -304,63 +426,51 @@ impl Records for BlockStream<'_> {
 
     async fn read_packet_body(&mut self, bytes: &mut [u8], checksum_bytes: usize) -> Result<()> {
         #[cfg(feature = "kerberos")]
-        if let Some(protection) = &mut self.protection {
-            return protection
-                .layer
-                .read_exact(
-                    self.operation,
-                    &self.stream,
-                    bytes,
-                    checksum_bytes,
-                    &mut protection.source,
-                )
+        if let Some(ProtectedStream::Digest { layer, source }) = &mut self.protection {
+            return layer
+                .read_exact(self.operation, &self.stream, bytes, checksum_bytes, source)
                 .await;
         }
         self.operation
             .read_frame(&self.stream, bytes, checksum_bytes)
-            .await
+            .await?;
+        #[cfg(feature = "kerberos")]
+        if let Some(ProtectedStream::Aes(cipher)) = &mut self.protection {
+            cipher.decrypt(bytes)?;
+        }
+        Ok(())
     }
 
     async fn write(&mut self, bytes: &[u8]) -> Result<()> {
         #[cfg(feature = "kerberos")]
         if let Some(protection) = &mut self.protection {
-            return protection
-                .layer
-                .write_all(self.operation, &self.stream, bytes)
-                .await;
+            return match protection {
+                ProtectedStream::Digest { layer, .. } => {
+                    layer.write_all(self.operation, &self.stream, bytes).await
+                }
+                ProtectedStream::Aes(cipher) => {
+                    cipher.write_all(self.operation, &self.stream, bytes).await
+                }
+            };
         }
         self.operation.write_all(&self.stream, bytes).await
     }
 
     fn admit_wire(&self, bytes: usize) -> Result<()> {
         #[cfg(feature = "kerberos")]
-        let bytes = self
-            .protection
-            .as_ref()
-            .map_or(bytes, |protection| protection.layer.unbuffered(bytes));
+        let bytes = match &self.protection {
+            Some(ProtectedStream::Digest { layer, .. }) => layer.unbuffered(bytes),
+            _ => bytes,
+        };
         self.operation.check_wire_bytes(bytes)
     }
 
     fn admit_source(&self, bytes: u64) -> Result<()> {
         #[cfg(feature = "kerberos")]
-        if let Some(protection) = &self.protection {
-            return protection.source.check(bytes);
+        if let Some(ProtectedStream::Digest { source, .. }) = &self.protection {
+            return source.check(bytes);
         }
         self.operation.check_source_bytes(bytes)
-    }
-}
-
-#[cfg(feature = "kerberos")]
-fn require_protection(minimum: MinimumProtectionV2, observed: DataNodeProtection) -> Result<()> {
-    let acceptable = match minimum {
-        MinimumProtectionV2::FollowCluster => true,
-        MinimumProtectionV2::IntegrityRequired => observed >= DataNodeProtection::Integrity,
-        MinimumProtectionV2::PrivacyRequired => observed == DataNodeProtection::TripleDesPrivacy,
-    };
-    if acceptable {
-        Ok(())
-    } else {
-        Err(Failure::ProtectionInsufficient)
     }
 }
 

@@ -552,10 +552,82 @@ async fn hostname_mapping_is_applied_before_the_effective_allowlist_and_resoluti
     assert!(
         allowed
             .iter()
-            .flatten()
+            .flat_map(|replica| &replica.addresses)
             .all(|address| address.ip().is_loopback() && address.port() == 19866)
     );
     assert_eq!(operation.usage().physical_attempts, 0);
+}
+
+#[cfg(feature = "kerberos")]
+#[tokio::test]
+async fn privileged_reported_port_uses_the_mapped_endpoint_without_sasl() {
+    let nn = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let dn = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let effective_port = dn.local_addr().unwrap().port();
+    assert!(effective_port >= 1024);
+    let advertised_port = 1023;
+    let configuration = HdfsConnectionConfigV2::new(
+        HdfsAuthenticationInputV2::Simple {
+            user_name: "reader",
+        },
+        &[NameNodeInputV2 {
+            endpoint: EndpointInput {
+                host: "127.0.0.1",
+                port: nn.local_addr().unwrap().port(),
+            },
+            service_principal: None,
+        }],
+        MinimumProtectionV2::FollowCluster,
+        DataNodeAddressModeV2::Ip,
+        Some(&[EndpointInput {
+            host: "127.0.0.1",
+            port: effective_port,
+        }]),
+        &[DataNodeMappingInputV2 {
+            advertised_endpoint: EndpointInput {
+                host: "127.0.0.1",
+                port: advertised_port,
+            },
+            connect_endpoint: EndpointInput {
+                host: "127.0.0.1",
+                port: effective_port,
+            },
+        }],
+    )
+    .unwrap();
+    let nn_task = tokio::spawn(name_node(
+        nn,
+        vec![vec![SocketAddr::from(([127, 0, 0, 1], advertised_port))]],
+        false,
+    ));
+    let data = samples(18);
+    // The scripted peer requires the OP_READ_BLOCK preamble as its first bytes.
+    let dn_task = tokio::spawn(data_node(dn, 101, 0, 512, data.clone(), TransferEnd::Ack));
+    let mut operation = operation(3, 512);
+    let (defaults, file) = file_on_name_node(&configuration, &mut operation).await;
+    let configuration = file.bound_configuration(&defaults, &operation).unwrap();
+    assert_eq!(
+        read_range_on(
+            &mut operation,
+            &file,
+            0,
+            512,
+            ReadTransport::Stock {
+                configuration,
+                protection: StockProtection::BlockToken
+            },
+        )
+        .await
+        .unwrap(),
+        data[..512]
+    );
+    assert_eq!(
+        operation.data_node_protection(),
+        Some(DataNodeProtection::Plaintext)
+    );
+    assert_eq!(operation.usage().physical_attempts, 3);
+    nn_task.await.unwrap();
+    dn_task.await.unwrap();
 }
 
 #[tokio::test]

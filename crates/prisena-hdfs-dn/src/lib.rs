@@ -10,7 +10,7 @@ mod transport;
 pub use prisena_hdfs_nn::{DataNodeProtection, Failure, LimitReason, Result};
 pub use transport::read_range;
 #[cfg(feature = "kerberos")]
-pub use transport::read_token_range;
+pub use transport::{read_stock_range, read_token_range};
 
 pub const MAX_RANGE_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_PACKET_HEADER_BYTES: usize = 256;

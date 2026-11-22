@@ -14,6 +14,8 @@ pub use metadata::{
     ServerDefaults,
 };
 #[cfg(feature = "kerberos")]
+pub use metadata::{DataEncryptionKey, DataEncryptionKeyView};
+#[cfg(feature = "kerberos")]
 pub use operation::VerifiedSourceAllowance;
 pub use operation::{
     ByteReservation, Cancellation, Operation, OperationLimits, OperationScope, OperationUsage,
@@ -30,11 +32,51 @@ pub enum NameNodeProtection {
 }
 
 /// DataNode protection established on the stock block-transfer connection.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DataNodeProtection {
+    Plaintext,
     Authentication,
     Integrity,
     TripleDesPrivacy,
+    AesCtrPrivacy,
+    MixedPrivacy,
+}
+
+impl DataNodeProtection {
+    fn privacy(self) -> bool {
+        matches!(
+            self,
+            Self::TripleDesPrivacy | Self::AesCtrPrivacy | Self::MixedPrivacy
+        )
+    }
+
+    fn integrity(self) -> bool {
+        matches!(self, Self::Integrity | Self::TripleDesPrivacy)
+    }
+
+    pub fn satisfies(self, minimum: prisena_hdfs_contract::MinimumProtectionV2) -> bool {
+        use prisena_hdfs_contract::MinimumProtectionV2;
+        match minimum {
+            MinimumProtectionV2::FollowCluster => true,
+            MinimumProtectionV2::IntegrityRequired => self.integrity(),
+            MinimumProtectionV2::PrivacyRequired => self.privacy(),
+        }
+    }
+
+    #[cfg(feature = "kerberos")]
+    fn common_protection(self, other: Self) -> Self {
+        if self == other {
+            self
+        } else if self == Self::Plaintext || other == Self::Plaintext {
+            Self::Plaintext
+        } else if self.privacy() && other.privacy() {
+            Self::MixedPrivacy
+        } else if self.integrity() && other.integrity() {
+            Self::Integrity
+        } else {
+            Self::Authentication
+        }
+    }
 }
 
 /// Public authentication facts from a complete NameNode RPC.
@@ -103,6 +145,8 @@ pub enum Failure {
     KerberosProtectionInsufficient(NameNodeProtection),
     UnsupportedDataProtection,
     AccessToken,
+    DataEncryptionKeyExpired,
+    DataEncryptionKeyRefused,
     ReplicaUnavailable,
     Remote,
     Protocol,
@@ -161,6 +205,8 @@ impl std::fmt::Display for Failure {
                 formatter.write_str("HDFS DataNode transfer requires encryption")
             }
             Self::AccessToken => formatter.write_str("HDFS block token refused"),
+            Self::DataEncryptionKeyExpired => formatter.write_str("HDFS data-transfer key expired"),
+            Self::DataEncryptionKeyRefused => formatter.write_str("HDFS data-transfer key refused"),
             Self::ReplicaUnavailable => {
                 formatter.write_str("HDFS DataNode replica could not serve the block")
             }
