@@ -244,6 +244,32 @@ System, light and dark appearance and keyboard access at 400×270 were
 checked in the app. [Acceptance PR](https://github.com/prisena/prisena/pull/1177)
 [HDFS Connections](HDFS_CONNECTIONS.md) · [Credential Vault](CREDENTIAL_VAULT.md#hdfs-keytabs)
 
+## Stock Kerberos HDFS metadata acceptance
+
+Use the remote development selection, an isolated app profile and a stock
+Kerberos NameNode. Import the disposable client keytab and add `/browse` as a
+mounted path. Connect in Explorer before running Connection Check. Expand the
+test directories and compare the KDC and NameNode aggregate counters.
+
+Temporarily deny ticket issuance to the disposable client. Run **Check
+Connection** and refresh that same Explorer Root. Re-enable issuance and
+refresh once more before Check. A successful explicit Check should then let
+the same Root refresh. Compare the Connection and Path Check details. Lock
+the Vault, confirm that a fresh Path Check is refused, and retry after unlock.
+
+The 2026-11-22 Computer Use run used `4589ed37b` on macOS 27.0.1 arm64 with
+`loopback-development.json` and Worker identity `e84406e8bde238b8`. The stock
+Hadoop 3.5.0 privacy fixture listed 20 distinct child directories. The KDC
+issued one TGT and one service ticket for those expansions. After the test
+KDC rejected the client, the existing Root retained its rows. Refresh after
+restoring the client made zero KDC exchanges until an explicit Check recovered
+the same Binding. Connection and Path Check showed the exact NameNode service,
+enctype 20, privacy and an unobserved DataNode. The locked Path Check refused
+and unlock allowed a new ticket group. The app exited and its profile,
+keytabs and fixture container were removed.
+[Acceptance PR](https://github.com/prisena/prisena/pull/1182) ·
+[HDFS Connections](HDFS_CONNECTIONS.md)
+
 ## SIMPLE HDFS directory browsing and Checks
 
 On macOS, run the remote development selection under a dedicated app
