@@ -40,6 +40,10 @@ Delta keeps strict CDF prepayment. The source-bound trial records the
 measured allocation changes, byte comparisons and native scope.
 [Delta CDF trial](../../../docs/TABLE_FORMAT_PLUGIN_PLAN.md#delta-cdf-worker-memory-pilot)
 
+The armed build also uses this model path for `delta.actions.v1` lists,
+details and original byte windows. The retained output keeps its
+original encoded owner. [Actions trial](../../../docs/TABLE_FORMAT_PLUGIN_PLAN.md#delta-retained-actions-memory-trial)
+
 ## Delta P7-A retained action/CDF projections (source only)
 
 `delta.actions` and `delta.cdf` are ordinary generated retained projections.
