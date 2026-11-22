@@ -346,6 +346,36 @@ private keytab directory. Record the app commit, selection, paired Worker,
 fixture configuration and observed native results.
 [#1194](https://github.com/prisena/prisena/issues/1194)
 
+### Stock Kerberos file result on 2026-11-22
+
+The owner delegated Gate 2 to Codex using Computer Use. The paired debug app
+and Worker were built from `d60e10585257e5987fba632a62348b5d62269872` with
+`build-configs/loopback-development.json` on macOS 27.0.1 arm64. The Worker
+reported build identity `3f3b87f09d2bb980` and protocol v4. The app executable's
+SHA-256 was `8d5210ae9d45a3d51a4669e6fe2c6d4fc27a62d476c70831d595e31d2d7675f7`
+and the bundled Worker's was
+`7a81ffcb33a19a1581adff9f1f9f38c852843aef0e40a074983887b2e5f39b23`.
+The pinned stock Hadoop 3.5.0 fixture used Docker Engine 29.3.1, NameNode
+privacy with enctype 20 and the DataNode AES/CTR transfer-key profile.
+
+Keytab import, Connection Check, Path Check and Explorer browsing passed.
+Both Checks showed the saved service principal, NameNode Privacy and DataNode
+Unobserved. The opened file's Revision showed Kerberos, Privacy for both
+links and AES-CTR. Both the remote and local oracle had 6,000 rows and 12 Row
+Groups. All 18 visible Preview rows matched. The aggregate returned 6,000,
+10,000,000, 10,005,999 and 60,017,997,000 in both places. The oracle SHA-256
+was `78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588`.
+
+After an identical-content rewrite, the old `mutable.parquet` Session
+refused SQL because the source changed. **Open Latest** admitted a different
+Revision. Canceling a held SQL Run on that Session left no Results, and a new
+aggregate on it succeeded. With **Require integrity** on a separate
+Connection, both Checks still passed and showed the DataNode as Unobserved.
+Explorer Open refused the file. Its keyboard-accessible Failure details
+reported the observed NameNode privacy and DataNode privacy with AES/CTR.
+The isolated app exited and its profile, caches, keytab and fixture were
+removed after the run.
+
 ## SIMPLE HDFS directory browsing and Checks
 
 On macOS, run the remote development selection under a dedicated app
