@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add a stock two-NameNode, three-DataNode Hadoop fixture with verified
+  NameNode failover and replicated Parquet reads after a DataNode stops.
+
 - Enable protected stock Kerberos HDFS Open, Preview and SQL from native
   Explorer. Show observed DataNode protection and cipher for file reads.
 

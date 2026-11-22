@@ -165,3 +165,39 @@ python3 -I -B spikes/hdfs-app-acceptance/acceptance.py \
 
 Set `PRISENA_SMOKE_WORKER` when using a Worker binary outside the test
 target's profile directory.
+
+## Stock HA and replica fixture
+
+The `ha` profile runs one SIMPLE nameservice, `prisena-ha`, on the same
+pinned Hadoop 3.5.0 image. The fixture runs two stock NameNode JVMs, three
+JournalNodes with Quorum Journal Manager, and three DataNodes with independent
+storage. Its NameNode RPC endpoints are `127.0.0.1:18020` and `127.0.0.1:18021`.
+The DataNodes advertise `localhost` with transfer ports 19866 through 19868.
+Only those five ports are published on host loopback. The ports starting at
+`--nn-port` and `--dn-port` select different consecutive pairs and triples.
+[Hadoop 3.5.0 HA with Quorum Journal Manager](https://hadoop.apache.org/docs/r3.5.0/hadoop-project-dist/hadoop-hdfs/HDFSHighAvailabilityWithQJM.html)
+
+```sh
+python3 -I -B spikes/hdfs-app-acceptance/acceptance.py run --profile ha
+```
+
+The managed run uses Hadoop's official client before and after moving Active
+from `nn1` to `nn2`, then again after stopping `dn1`. It verifies the `/browse`
+listing, `/browse/oracle.parquet`'s SHA-256, and the live replica count of every
+block. The run removes its own fixture on success or failure.
+
+To keep the fixture alive for a client test, start it and drive the same
+operations explicitly. The `failover` command demotes the current Active
+before promoting its peer. `stop-datanode` returns when the selected JVM exits.
+`verify` then waits for the NameNode's live replica report.
+
+```sh
+python3 -I -B spikes/hdfs-app-acceptance/acceptance.py up --profile ha
+python3 -I -B spikes/hdfs-app-acceptance/acceptance.py verify --profile ha
+python3 -I -B spikes/hdfs-app-acceptance/acceptance.py failover
+python3 -I -B spikes/hdfs-app-acceptance/acceptance.py stop-datanode dn1
+python3 -I -B spikes/hdfs-app-acceptance/acceptance.py verify --profile ha
+python3 -I -B spikes/hdfs-app-acceptance/acceptance.py down --profile ha
+```
+
+The HA fixture's stock-client result is tracked in [#1215](https://github.com/prisena/prisena/issues/1215).
