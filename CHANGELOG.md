@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Implement bounded stock HDFS DataNode block-token authentication, integrity
+  and 3DES privacy in the opt-in transfer client.
+
 - Add stock Hadoop fixture profiles for secure DataNode block tokens, AES/CTR,
   and transfer encryption keys, verified against the fixed Parquet oracle.
 

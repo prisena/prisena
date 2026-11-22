@@ -3,6 +3,7 @@ use core::fmt;
 use krb5::stock::{CheckedTime, Failure as ProviderFailure, NameNodeGssContext};
 use krb5::token::{ContextKey, HEADER_LEN, PerMessageTokens};
 use prisena_hdfs_contract::MinimumProtectionV2;
+use zeroize::Zeroizing;
 
 use crate::NameNodeProtection;
 use crate::proto::{Budget, Message};
@@ -232,7 +233,11 @@ impl SaslLayer {
         Ok(token)
     }
 
-    pub fn unwrap(&mut self, token: &[u8], now: CheckedTime) -> Result<Vec<u8>, SaslFailure> {
+    pub fn unwrap(
+        &mut self,
+        token: &[u8],
+        now: CheckedTime,
+    ) -> Result<Zeroizing<Vec<u8>>, SaslFailure> {
         let mut active = self.active.take().ok_or(SaslFailure::Closed)?;
         let tokens = live_tokens(&active.context, now)?;
         let limits = active.limits.ok_or(SaslFailure::Protocol)?;
@@ -245,10 +250,11 @@ impl SaslLayer {
             NameNodeProtection::Privacy => tokens.unwrap(token),
         }
         .map_err(|_| SaslFailure::Protocol)?;
+        let message = Zeroizing::new(verified.message);
         if verified.seq != active.receive_sequence {
             return Err(SaslFailure::Protocol);
         }
-        if verified.message.is_empty() || verified.message.len() > MAX_RECEIVE_PLAINTEXT {
+        if message.is_empty() || message.len() > MAX_RECEIVE_PLAINTEXT {
             return Err(SaslFailure::RecordLimit);
         }
         active.receive_sequence = active
@@ -256,7 +262,7 @@ impl SaslLayer {
             .checked_add(1)
             .ok_or(SaslFailure::Protocol)?;
         self.active = Some(active);
-        Ok(verified.message)
+        Ok(message)
     }
 }
 

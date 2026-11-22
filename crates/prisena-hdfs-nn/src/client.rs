@@ -713,8 +713,13 @@ pub(crate) fn request_header(call: i32, retry: i32, client: &[u8]) -> Result<Vec
     Ok(header.finish())
 }
 
+#[cfg(feature = "kerberos")]
+type ResponseBuffer = zeroize::Zeroizing<Vec<u8>>;
+#[cfg(not(feature = "kerberos"))]
+type ResponseBuffer = Vec<u8>;
+
 pub(crate) struct Response {
-    frame: Vec<u8>,
+    frame: ResponseBuffer,
     body_start: usize,
 }
 
@@ -738,7 +743,7 @@ pub(crate) async fn read_frame(
     operation: &mut Operation,
     stream: &TcpStream,
     maximum: usize,
-) -> Result<Vec<u8>> {
+) -> Result<ResponseBuffer> {
     let mut prefix = [0; 4];
     operation.read_exact(stream, &mut prefix).await?;
     let length = u32::from_be_bytes(prefix) as usize;
@@ -749,7 +754,7 @@ pub(crate) async fn read_frame(
         return Err(Failure::Limit(LimitReason::ProtocolInput));
     }
     operation.check_wire_bytes(length)?;
-    let mut frame = Vec::new();
+    let mut frame = ResponseBuffer::default();
     frame
         .try_reserve_exact(length)
         .map_err(|_| Failure::Allocation)?;
@@ -759,7 +764,7 @@ pub(crate) async fn read_frame(
 }
 
 pub(crate) fn parse_response(
-    frame: Vec<u8>,
+    frame: ResponseBuffer,
     mut position: usize,
     client: &[u8],
     call: i32,

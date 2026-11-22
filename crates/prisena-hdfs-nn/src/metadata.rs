@@ -81,6 +81,45 @@ impl LocatedFile {
         defaults: &ServerDefaults,
         operation: &Operation,
     ) -> Result<&HdfsConnectionConfigV2> {
+        let configuration = self.bound_configuration(defaults, operation)?;
+        if !matches!(
+            configuration.authentication(),
+            HdfsAuthenticationV2::Simple { .. }
+        ) {
+            return Err(Failure::UnsupportedConfiguration);
+        }
+        if defaults.encrypt_data_transfer {
+            return Err(Failure::UnsupportedDataProtection);
+        }
+        Ok(configuration)
+    }
+
+    /// Bind a stock block-token read to observations from the same Kerberos
+    /// NameNode client and operation.
+    #[cfg(feature = "kerberos")]
+    pub fn block_token_configuration(
+        &self,
+        defaults: &ServerDefaults,
+        operation: &Operation,
+    ) -> Result<&HdfsConnectionConfigV2> {
+        let configuration = self.bound_configuration(defaults, operation)?;
+        if !matches!(
+            configuration.authentication(),
+            HdfsAuthenticationV2::Kerberos { .. }
+        ) {
+            return Err(Failure::UnsupportedConfiguration);
+        }
+        if defaults.encrypt_data_transfer {
+            return Err(Failure::UnsupportedDataProtection);
+        }
+        Ok(configuration)
+    }
+
+    fn bound_configuration(
+        &self,
+        defaults: &ServerDefaults,
+        operation: &Operation,
+    ) -> Result<&HdfsConnectionConfigV2> {
         if !Arc::ptr_eq(&self.origin.connection, &defaults.origin.connection)
             || !self
                 .origin
@@ -89,15 +128,6 @@ impl LocatedFile {
             || !self.origin.operation.same_operation(operation.scope())
         {
             return Err(Failure::InvalidRequest);
-        }
-        if !matches!(
-            self.origin.connection.authentication(),
-            HdfsAuthenticationV2::Simple { .. }
-        ) {
-            return Err(Failure::UnsupportedConfiguration);
-        }
-        if defaults.encrypt_data_transfer {
-            return Err(Failure::UnsupportedDataProtection);
         }
         Ok(&self.origin.connection)
     }
@@ -150,6 +180,15 @@ pub struct BlockToken {
     pub password: Vec<u8>,
     pub kind: String,
     pub service: String,
+}
+
+#[cfg(feature = "kerberos")]
+impl Drop for BlockToken {
+    fn drop(&mut self) {
+        use zeroize::Zeroize as _;
+        self.identifier.zeroize();
+        self.password.zeroize();
+    }
 }
 
 struct ParsedStatus<'a> {
