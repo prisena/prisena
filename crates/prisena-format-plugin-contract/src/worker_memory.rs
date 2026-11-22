@@ -22,6 +22,10 @@ impl WorkerMemoryCeilingV1 {
         }
     }
 
+    pub const fn rust_request_soft_limit_bytes(self) -> u64 {
+        self.rust_request_limit_bytes() * 3 / 4
+    }
+
     pub const fn sampling_interval_millis(self) -> u64 {
         match self {
             Self::DeltaDevelopment => 2,

@@ -53,6 +53,7 @@ fn capture_memory(error: prisena_capture::CaptureFailure) -> AdapterFailure {
 fn memory(error: PayloadMemoryError) -> AdapterFailure {
     match error {
         PayloadMemoryError::Canceled => AdapterFailure::canceled(),
+        PayloadMemoryError::OperationMemoryLimit => AdapterFailure::operation_memory_limit(),
         _ => refusal(),
     }
 }

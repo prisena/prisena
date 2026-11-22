@@ -33,6 +33,7 @@ impl Drop for Stop {
 fn memory(error: PayloadMemoryError) -> AdapterFailure {
     match error {
         PayloadMemoryError::Canceled => AdapterFailure::canceled(),
+        PayloadMemoryError::OperationMemoryLimit => AdapterFailure::operation_memory_limit(),
         PayloadMemoryError::Capacity => AdapterFailure::new("resultTooLarge", "iceberg-preview"),
         PayloadMemoryError::Closed | PayloadMemoryError::Shutdown => {
             AdapterFailure::new("operationUnavailable", "iceberg-preview")

@@ -2491,6 +2491,20 @@
       "defaultProduct": true
     },
     {
+      "code": "operationMemoryLimit",
+      "occurrences": 1,
+      "subjects": [
+        "rust-requests"
+      ],
+      "crates": [
+        "prisena-format-worker-runtime"
+      ],
+      "categories": [
+        "adapter"
+      ],
+      "defaultProduct": true
+    },
+    {
       "code": "operationRuntime",
       "occurrences": 3,
       "subjects": [
@@ -3391,8 +3405,9 @@
     },
     {
       "code": "queryInjectedFailure",
-      "occurrences": 2,
+      "occurrences": 3,
       "subjects": [
+        "memory-probe",
         "query"
       ],
       "crates": [
@@ -4451,7 +4466,7 @@
     },
     {
       "code": "sourceUnavailable",
-      "occurrences": 32,
+      "occurrences": 31,
       "subjects": [
         "avro",
         "delta-query",
@@ -5674,6 +5689,16 @@
         "subject"
       ],
       "expression": "prisena_format_plugin_contract :: OperationFailureV1 { code : self . code , subject : self . subject , diagnostic , detail_omitted : false , origin , developer_detail , developer_detail_omitted : false , }"
+    },
+    {
+      "file": "crates/prisena-format-worker-runtime/src/job.rs",
+      "symbol": "job::payload_memory_failure",
+      "category": "adapter",
+      "defaultProduct": true,
+      "fields": [
+        "code"
+      ],
+      "expression": "AdapterFailure :: new (code , \"result\")"
     },
     {
       "file": "crates/prisena-format-worker-runtime/src/local_tree.rs",

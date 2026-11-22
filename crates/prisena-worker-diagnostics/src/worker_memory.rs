@@ -122,6 +122,8 @@ pub mod allocator {
     const USED: usize = DISABLED - 1;
     const LIMIT: usize =
         WorkerMemoryCeilingV1::DeltaDevelopment.rust_request_limit_bytes() as usize;
+    const SOFT_LIMIT: usize =
+        WorkerMemoryCeilingV1::DeltaDevelopment.rust_request_soft_limit_bytes() as usize;
 
     struct Account {
         outstanding: AtomicUsize,
@@ -167,6 +169,12 @@ pub mod allocator {
 
         fn active(&self) -> bool {
             self.outstanding.load(Ordering::Acquire) & ARMED != 0
+        }
+
+        #[inline]
+        fn soft_limit_reached(&self) -> bool {
+            let value = self.outstanding.load(Ordering::Relaxed);
+            value & ARMED != 0 && value & USED >= SOFT_LIMIT
         }
 
         fn reserve(&self, bytes: usize) -> bool {
@@ -267,6 +275,12 @@ pub mod allocator {
         ACCOUNT.active()
     }
 
+    /// Observe the Worker-wide outstanding Rust requests at a work checkpoint.
+    #[inline]
+    pub fn soft_limit_reached() -> bool {
+        ACCOUNT.soft_limit_reached()
+    }
+
     pub fn limit_refused() -> bool {
         ACCOUNT
             .record
@@ -365,6 +379,25 @@ pub mod allocator {
             account.release(LIMIT + 1);
             assert!(!account.active());
             assert_eq!(account.outstanding.load(Ordering::Relaxed), DISABLED);
+        }
+
+        #[test]
+        fn soft_limit_observes_current_requests_only_in_an_armed_epoch() {
+            let account = Account::new();
+            assert!(account.reserve(SOFT_LIMIT - 1));
+            assert!(!account.soft_limit_reached());
+            account.outstanding.fetch_or(ARMED, Ordering::Relaxed);
+            assert!(!account.soft_limit_reached());
+            assert!(account.reserve(1));
+            assert!(account.soft_limit_reached());
+            account.release(1);
+            assert!(!account.soft_limit_reached());
+
+            let unconfigured = Account::new();
+            assert!(unconfigured.reserve(SOFT_LIMIT));
+            assert!(!unconfigured.soft_limit_reached());
+            assert!(unconfigured.disable());
+            assert!(!unconfigured.soft_limit_reached());
         }
     }
 }

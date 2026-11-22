@@ -1179,7 +1179,7 @@ fn settle_query_attempt(
     let late_cancel = || {
         settings
             .cancellation
-            .is_some_and(|context| context.check_cancelled().is_err())
+            .is_some_and(JobExecutionContext::is_cancelled)
     };
     let out_of_time = || Instant::now() >= capture_deadline;
     let stop: &dyn Fn() -> bool = if end == RunEnd::Succeeded {

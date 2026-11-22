@@ -34,7 +34,7 @@ impl LiveReadResultReceiver {
         {
             return Err(PayloadMemoryError::Foreign);
         }
-        self.checkpoint()
+        self.operation.check_liveness()
     }
     /// The original dispatch's immutable output policy. The producer must also
     /// obey its row/cell/batch bounds using the existing typed Rows encoder.
@@ -195,7 +195,9 @@ impl LiveReadResultWriter {
             return Err(io::Error::from(match error {
                 PayloadMemoryError::Capacity => io::ErrorKind::WriteZero,
                 // Write::write_all retries Interrupted indefinitely; stop instead.
-                PayloadMemoryError::Canceled => io::ErrorKind::Other,
+                PayloadMemoryError::Canceled | PayloadMemoryError::OperationMemoryLimit => {
+                    io::ErrorKind::Other
+                }
                 _ => io::ErrorKind::BrokenPipe,
             }));
         }

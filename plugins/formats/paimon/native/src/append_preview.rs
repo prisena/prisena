@@ -745,6 +745,7 @@ fn file_unavailable() -> AdapterFailure {
 fn memory(error: PayloadMemoryError) -> AdapterFailure {
     match error {
         PayloadMemoryError::Canceled => AdapterFailure::canceled(),
+        PayloadMemoryError::OperationMemoryLimit => AdapterFailure::operation_memory_limit(),
         _ => AdapterFailure::new("paimonPreviewResultRefused", "paimon-preview"),
     }
 }

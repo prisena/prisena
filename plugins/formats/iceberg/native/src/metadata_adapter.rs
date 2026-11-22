@@ -260,6 +260,7 @@ fn memory_error(error: prisena_format_worker_runtime::PayloadMemoryError) -> Ada
     match error {
         PayloadMemoryError::Capacity => FailureClass::Budget.outcome(),
         PayloadMemoryError::Canceled => AdapterFailure::canceled(),
+        PayloadMemoryError::OperationMemoryLimit => AdapterFailure::operation_memory_limit(),
         PayloadMemoryError::Closed | PayloadMemoryError::Shutdown => {
             AdapterFailure::new("operationUnavailable", "iceberg-metadata")
         }

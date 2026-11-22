@@ -175,6 +175,7 @@ fn physical_failure(error: PhysicalError<Cause>) -> AdapterFailure {
 fn memory(error: PayloadMemoryError) -> AdapterFailure {
     match error {
         PayloadMemoryError::Canceled => AdapterFailure::canceled(),
+        PayloadMemoryError::OperationMemoryLimit => AdapterFailure::operation_memory_limit(),
         _ => AdapterFailure::new("hudiPhysicalResultRefused", SUBJECT),
     }
 }

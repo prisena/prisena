@@ -7,7 +7,10 @@ use prisena_format_plugin_contract::{
     worker_memory::{WorkerMemoryCeilingV1, WorkerMemoryLimitSource},
 };
 
-use crate::memory_limit_probe::{FALLIBLE_DIRECTIVE, NATIVE_DIRECTIVE, RUST_DIRECTIVE};
+use crate::memory_limit_probe::{
+    FALLIBLE_DIRECTIVE, HELD_PHASE, NATIVE_DIRECTIVE, OVERLAP_DIRECTIVE, RUST_DIRECTIVE,
+    SOFT_DIRECTIVE,
+};
 use crate::plugin_host_tests::plugin_delta::{fixtures::Source, ordinary_fixture};
 
 use super::*;
@@ -202,7 +205,7 @@ fn spawned_worker_memory_ceiling_retires_only_the_pressured_epoch() {
         let requested_peak = reading.rust_request_peak_bytes.unwrap();
         assert!(requested_peak <= limit.rust_request_limit_bytes());
         if cause == WorkerMemoryLimitSource::RustRequests {
-            assert!(requested_peak > limit.rust_request_limit_bytes() - 4 * 1024 * 1024);
+            assert!(requested_peak < limit.rust_request_soft_limit_bytes());
         } else {
             let peak = reading.footprint_peak_bytes.unwrap();
             assert!(peak > limit.footprint_trigger_bytes());
@@ -280,6 +283,98 @@ fn spawned_worker_memory_ceiling_retires_only_the_pressured_epoch() {
 }
 
 #[test]
+#[ignore = "requires the paired Delta memory-ceiling development Worker"]
+fn spawned_worker_soft_limit_refuses_checking_operations_and_preserves_the_session() {
+    let _serial = one_spawned_worker_at_a_time();
+    let source = Source::new();
+    let table = source.root.join("memory-soft-limit");
+    ordinary_fixture::fixture(&table, "normal");
+    let hosted = spawn_delta(true, |_| {});
+    let session = open_delta(&hosted.workbench, &table, "memory-soft-limit");
+    let ready = directory_entry(hosted.spawned());
+    let projection = || {
+        hosted.workbench.project_retained(
+            "delta.cdf.v1",
+            &session,
+            PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
+        )
+    };
+    let expected = projection().unwrap().into_bytes();
+    let submit = |directive| {
+        hosted.submit_function_query(
+            DELTA_QUERY,
+            &session,
+            &format!("{directive} SELECT COUNT(*) FROM data"),
+        )
+    };
+    let assert_soft_limit = |snapshot: JobSnapshot| {
+        assert_eq!(state(&snapshot), JobState::Failed);
+        assert!(snapshot.result.is_none());
+        let failure = snapshot.failure.unwrap();
+        assert_eq!(failure.code.as_deref(), Some("operationMemoryLimit"));
+        assert_eq!(failure.subject.as_deref(), Some("rust-requests"));
+    };
+
+    let gradual = submit(SOFT_DIRECTIVE);
+    assert_soft_limit(hosted.wait_terminal(&gradual));
+    assert_eq!(projection().unwrap().into_bytes(), expected);
+
+    let overlapping = submit(OVERLAP_DIRECTIVE);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let snapshot = hosted.workbench.poll_job(&overlapping).unwrap().unwrap();
+        assert!(
+            !prisena_plugin_harness::is_terminal(&snapshot),
+            "{snapshot:?}"
+        );
+        if snapshot.progress.as_ref().and_then(|p| p.phase.as_deref()) == Some(HELD_PHASE) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the pressure phase was not reported"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let failure = projection().unwrap_err().operation_failure.unwrap();
+    assert_eq!(failure.code, "operationMemoryLimit");
+    assert_eq!(failure.subject, "rust-requests");
+    let failure = hosted
+        .live_read(
+            "delta.preview.v1",
+            &session,
+            serde_json::json!({"request": {}, "offset": 0, "limit": 1}),
+        )
+        .unwrap_err();
+    assert_soft_limit(*failure);
+    assert_soft_limit(hosted.wait_terminal(&overlapping));
+
+    let observed = wait_for_entry(hosted.spawned(), |entry| {
+        entry
+            .memory_ceiling
+            .and_then(|reading| reading.rust_request_peak_bytes)
+            .is_some_and(|peak| {
+                peak >= WorkerMemoryCeilingV1::DeltaDevelopment.rust_request_soft_limit_bytes()
+            })
+    });
+    assert_eq!(observed.epoch_reference, ready.epoch_reference);
+    assert_eq!(observed.status, WorkerAvailabilityStatusV1::Ready);
+    assert!(observed.last_memory_limit.is_none());
+    assert!(hosted.connection.is_live());
+    assert_eq!(
+        hosted
+            .workbench
+            .session_presentation(&session)
+            .unwrap()
+            .state,
+        SessionPresentationState::Live
+    );
+    assert_eq!(projection().unwrap().into_bytes(), expected);
+    let query = hosted.claim_function_query(DELTA_QUERY, &session, "SELECT COUNT(*) FROM data");
+    assert_delta_count(&query.frame);
+}
+
+#[test]
 #[ignore = "requires a matching Delta development Worker; ceiling left unset"]
 fn spawned_worker_memory_ceiling_is_unset_without_opt_in() {
     let _serial = one_spawned_worker_at_a_time();
@@ -289,12 +384,14 @@ fn spawned_worker_memory_ceiling_is_unset_without_opt_in() {
     let hosted = spawn_delta(false, |_| {});
     let session = open_delta(&hosted.workbench, &table, "memory-unconfigured");
     assert!(directory_entry(hosted.spawned()).memory_ceiling.is_none());
-    let query = hosted.claim_function_query(
-        DELTA_QUERY,
-        &session,
-        &format!("{FALLIBLE_DIRECTIVE} SELECT COUNT(*) FROM data"),
-    );
-    assert_delta_count(&query.frame);
+    for directive in [FALLIBLE_DIRECTIVE, SOFT_DIRECTIVE, OVERLAP_DIRECTIVE] {
+        let query = hosted.claim_function_query(
+            DELTA_QUERY,
+            &session,
+            &format!("{directive} SELECT COUNT(*) FROM data"),
+        );
+        assert_delta_count(&query.frame);
+    }
 }
 
 fn timed<T>(pid: libc::pid_t, work: impl FnOnce() -> T) -> (T, [u64; 2]) {

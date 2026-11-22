@@ -3,6 +3,7 @@
 use std::ptr::NonNull;
 use std::time::Duration;
 
+use prisena_format_plugin_contract::worker_memory::WorkerMemoryCeilingV1;
 use prisena_format_worker_runtime::{AdapterFailure, JobExecutionContext};
 use prisena_worker_diagnostics::worker_memory::allocator;
 
@@ -14,6 +15,9 @@ const CHUNKS: usize = 64;
 pub(crate) const RUST_DIRECTIVE: &str = "/* prisena-test:memory-rust */";
 pub(crate) const FALLIBLE_DIRECTIVE: &str = "/* prisena-test:memory-fallible */";
 pub(crate) const NATIVE_DIRECTIVE: &str = "/* prisena-test:memory-native */";
+pub(crate) const SOFT_DIRECTIVE: &str = "/* prisena-test:memory-soft */";
+pub(crate) const OVERLAP_DIRECTIVE: &str = "/* prisena-test:memory-soft-hold */";
+pub(crate) const HELD_PHASE: &str = "memory-pressure-held";
 
 pub(crate) fn pressure(sql: &str, context: &JobExecutionContext) -> Result<(), AdapterFailure> {
     if !allocator::active() {
@@ -23,7 +27,9 @@ pub(crate) fn pressure(sql: &str, context: &JobExecutionContext) -> Result<(), A
     let rust = sql.starts_with(RUST_DIRECTIVE);
     let fallible = sql.starts_with(FALLIBLE_DIRECTIVE);
     let native = sql.starts_with(NATIVE_DIRECTIVE);
-    if !(rust || fallible || native) {
+    let soft = sql.starts_with(SOFT_DIRECTIVE);
+    let overlap = sql.starts_with(OVERLAP_DIRECTIVE);
+    if !(rust || fallible || native || soft || overlap) {
         return Ok(());
     }
     context.report_progress("memory-pressure", 0, None);
@@ -51,23 +57,30 @@ pub(crate) fn pressure(sql: &str, context: &JobExecutionContext) -> Result<(), A
         // Keep the committed pages briefly if the sampler has not seen them.
         std::thread::sleep(Duration::from_millis(50));
         std::hint::black_box(&chunks);
-    } else {
+    } else if soft || overlap {
         let mut chunks = Vec::<Vec<u8>>::with_capacity(CHUNKS);
         for _ in 0..CHUNKS {
-            context.check_cancelled()?;
-            // Reserve without committing pages so these refusals exercise
-            // the Rust request counter without relying on a footprint stop.
-            if fallible {
-                let mut chunk = Vec::new();
-                if chunk.try_reserve_exact(CHUNK).is_err() {
-                    break;
-                }
-                chunks.push(chunk);
-            } else {
-                chunks.push(Vec::with_capacity(CHUNK));
+            chunks.push(Vec::with_capacity(CHUNK));
+            if overlap && allocator::soft_limit_reached() {
+                context.report_progress(HELD_PHASE, 0, None);
+                // Hold the reservation across another actual adapter call.
+                std::thread::sleep(Duration::from_secs(2));
             }
+            context.check_cancelled()?;
         }
         std::hint::black_box(&chunks);
+    } else {
+        // One request jumps over both thresholds between checkpoints.
+        let bytes = WorkerMemoryCeilingV1::DeltaDevelopment.rust_request_limit_bytes() as usize + 1;
+        let mut chunk = Vec::<u8>::new();
+        if fallible {
+            if chunk.try_reserve_exact(bytes).is_ok() {
+                return Err(AdapterFailure::new("queryInjectedFailure", "memory-probe"));
+            }
+        } else {
+            chunk.reserve_exact(bytes);
+        }
+        std::hint::black_box(&chunk);
     }
     // The fallible path may continue the SQL. The latched refusal still
     // fences the epoch and prevents its result from being published.

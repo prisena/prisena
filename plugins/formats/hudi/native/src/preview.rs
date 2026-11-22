@@ -239,6 +239,7 @@ fn quote_failure(error: FundingError) -> AdapterFailure {
 fn receiver_failure(error: PayloadMemoryError) -> AdapterFailure {
     match error {
         PayloadMemoryError::Canceled => AdapterFailure::canceled(),
+        PayloadMemoryError::OperationMemoryLimit => AdapterFailure::operation_memory_limit(),
         PayloadMemoryError::Capacity => budget("result-storage"),
         PayloadMemoryError::Closed | PayloadMemoryError::Shutdown => {
             AdapterFailure::new("hudiPreviewResultUnavailable", "result-receiver")

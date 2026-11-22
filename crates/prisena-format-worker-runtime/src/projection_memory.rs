@@ -18,6 +18,7 @@ pub enum PayloadMemoryError {
     Capacity,
     Closed,
     Canceled,
+    OperationMemoryLimit,
     Shutdown,
     Foreign,
     Invariant,
@@ -28,6 +29,7 @@ impl fmt::Display for PayloadMemoryError {
             Self::Capacity => "native payload memory capacity is full",
             Self::Closed => "native payload callback is closed",
             Self::Canceled => "native payload call was canceled",
+            Self::OperationMemoryLimit => "Worker operation memory limit reached",
             Self::Shutdown => "native payload Worker is shutting down",
             Self::Foreign => "native payload permit belongs to another operation",
             Self::Invariant => "native payload memory accounting fault",
@@ -300,6 +302,15 @@ struct PayloadOperation {
 }
 impl PayloadOperation {
     fn checkpoint(&self) -> Result<(), PayloadMemoryError> {
+        self.check_liveness()?;
+        #[cfg(feature = "worker-memory-ceiling")]
+        if prisena_worker_diagnostics::worker_memory::allocator::soft_limit_reached() {
+            return Err(PayloadMemoryError::OperationMemoryLimit);
+        }
+        Ok(())
+    }
+
+    fn check_liveness(&self) -> Result<(), PayloadMemoryError> {
         self.ledger.update(|state| {
             if state.fault {
                 return Err(PayloadMemoryError::Invariant);
@@ -379,7 +390,7 @@ impl PayloadOperation {
         {
             return Err(PayloadMemoryError::Foreign);
         }
-        self.checkpoint()
+        self.check_liveness()
     }
     fn limit_bytes(&self) -> u64 {
         self.ledger.limit
