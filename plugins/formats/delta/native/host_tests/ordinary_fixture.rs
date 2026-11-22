@@ -7,6 +7,7 @@ use datafusion::arrow::array::{BinaryArray, BooleanArray, Int32Array, Int64Array
 use datafusion::arrow::datatypes::{DataType, Field, Schema};
 use datafusion::arrow::record_batch::RecordBatch;
 use datafusion::parquet::arrow::ArrowWriter;
+use datafusion::parquet::basic::Compression;
 use datafusion::parquet::file::properties::WriterProperties;
 use serde_json::{Value as Json, json};
 
@@ -28,6 +29,8 @@ pub(crate) fn fixture(root: &Path, case: &str) {
             Arc::new(StringArray::from_iter((0..601).map(|n| {
                 if n % 7 == 0 {
                     None
+                } else if case == "preview-pilot" && n == 3 {
+                    Some("真🐙".repeat(2100))
                 } else {
                     Some(format!("row-{n} · 真实"))
                 }
@@ -48,16 +51,14 @@ pub(crate) fn fixture(root: &Path, case: &str) {
     .unwrap();
     let mut bytes = Vec::new();
     {
-        let mut writer = ArrowWriter::try_new(
-            &mut bytes,
-            schema,
-            Some(
-                WriterProperties::builder()
-                    .set_max_row_group_row_count(Some(61))
-                    .build(),
-            ),
-        )
-        .unwrap();
+        let properties = WriterProperties::builder().set_max_row_group_row_count(Some(61));
+        let properties = if case == "preview-pilot" {
+            properties.set_compression(Compression::SNAPPY)
+        } else {
+            properties
+        };
+        let mut writer =
+            ArrowWriter::try_new(&mut bytes, schema, Some(properties.build())).unwrap();
         writer.write(&batch).unwrap();
         writer.close().unwrap();
     }
