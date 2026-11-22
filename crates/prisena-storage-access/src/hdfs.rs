@@ -262,7 +262,7 @@ impl HdfsBackend {
                 3
             },
         );
-        let value = match request.kind {
+        let (value, protection) = match request.kind {
             StatKind::Entry => {
                 let entry = self
                     .namenode(&io, &mut operation, None)
@@ -270,11 +270,12 @@ impl HdfsBackend {
                     .get_file_info(&mut operation, &path)
                     .await
                     .map_err(|error| name_node_failure(error, &operation))?;
-                EntryStat {
+                let value = EntryStat {
                     kind: entry_kind(entry.kind),
                     witness: None,
                     hdfs: Some(hdfs_facts(&entry)),
-                }
+                };
+                (value, observed_name_node(&operation)?)
             }
             StatKind::FileWitness => {
                 let mut retained = io.hdfs_state().file.lock().await;
@@ -286,11 +287,12 @@ impl HdfsBackend {
                     return Err(StorageFailure::PermissionDenied);
                 }
                 let client = self.namenode(&io, &mut operation, None).await?;
-                let witness = if retained.is_none() && io.can_read_source() {
+                let (witness, protection) = if retained.is_none() && io.can_read_source() {
                     let original = self.prepare_file(&client, path, &mut operation).await?;
                     let witness = original.witness.clone();
+                    let protection = original.name_node.clone();
                     *retained = Some(Arc::new(original));
-                    witness
+                    (witness, protection)
                 } else {
                     // Each explicit observation after the first checks the
                     // current closed-file identity without replacing its read source.
@@ -298,16 +300,20 @@ impl HdfsBackend {
                         .get_located_file_info(&mut operation, &path, false)
                         .await
                         .map_err(|error| name_node_failure(error, &operation))?;
-                    RevisionWitness::Hdfs(HdfsFileWitness::from_file(&current)?)
+                    (
+                        RevisionWitness::Hdfs(HdfsFileWitness::from_file(&current)?),
+                        observed_name_node(&operation)?,
+                    )
                 };
-                EntryStat {
+                let value = EntryStat {
                     kind: EntryKind::File,
                     witness: Some(witness),
                     hdfs: None,
-                }
+                };
+                (value, protection)
             }
         };
-        io.observe_protection(observed_name_node(&operation)?);
+        io.observe_protection(protection);
         Ok(value)
     }
 
@@ -327,6 +333,7 @@ impl HdfsBackend {
             .get_located_file_info(operation, &path, true)
             .await
             .map_err(|error| name_node_failure(error, operation))?;
+        let name_node = observed_name_node(operation)?;
         let defaults = client
             .get_server_defaults(operation)
             .await
@@ -352,7 +359,7 @@ impl HdfsBackend {
             defaults,
             #[cfg(feature = "hdfs-kerberos")]
             key,
-            name_node: observed_name_node(operation)?,
+            name_node,
         })
     }
 

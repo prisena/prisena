@@ -594,6 +594,7 @@ export const en = {
   "connections.hdfsAddKdc": "Add KDC endpoint",
   "connections.hdfsRemoveKdc": "Remove KDC {index}",
   "connections.hdfsNameNode": "NameNode",
+  "connections.hdfs.fileWitnessNameNode": "File witness NameNode",
   "connections.hdfsNameNodes": "NameNode endpoints ({count}/8)",
   "connections.hdfsNameNodeRow": "NameNode {index}",
   "connections.hdfsAddNameNode": "Add NameNode",

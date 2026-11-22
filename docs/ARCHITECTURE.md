@@ -1336,12 +1336,11 @@ SIMPLE's credential-free Binding. Lock drains open instances and unlock
 allows new instances. Admitted operations keep their original envelope.
 
 The `hdfs-kerberos` Storage Access feature admits metadata and protected
-file reads from one Kerberos NameNode. Its backend resolves the original
-labelled Vault record on the
-layer's blocking pool, validates the stored keytab for the configured client
-and signs in under the operation's envelope. The Session owns the resulting
-TGT and service ticket and requests up to ten minutes, subject to the KDC's
-actual expiry. A later operation refreshes an expired generation beside any
+file reads through the configured NameNodes. Its backend resolves the original
+labelled Vault record on the layer's blocking pool, validates the stored keytab
+for the configured client and signs in under the operation's envelope. The
+Session owns the exact service tickets and requests up to ten minutes, subject
+to the KDC's actual expiry. A later operation refreshes an expired generation beside any
 older operation that still holds its original client. Check uses its existing
 sign-in permit and transfers a successfully checked instance on promotion.
 Draining discards the cached client, closes its idle socket and stops pending
@@ -1546,10 +1545,10 @@ Connection's Minimum Protection Requirement. DataNode addresses come from
 the NameNode with optional restrictions and mappings. The development selection
 uses ordered, explicit endpoints for one nameservice. A correlated Standby
 reply or transport failure can advance to another configured endpoint. The
-client uses its original attempt and time allowances. Kerberos acquires one
-ticket pair per distinct configured service through the original Binding.
-The operation keeps the earliest expiry across those tickets. Checks and
-file preparation record the responding configured endpoint.
+client uses its original attempt and time allowances. Kerberos acquires the
+exact service tickets through the original Binding. The operation keeps the
+earliest expiry across those tickets. Checks record the responding configured
+endpoint, and file preparation records the endpoint that issued the witness.
 
 **D1 recommendation.** `authentication.kind` is explicit. When the NameNode
 offers the other method the operation is refused with `Unauthorized`,

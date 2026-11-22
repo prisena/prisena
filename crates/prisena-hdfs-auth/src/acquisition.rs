@@ -142,6 +142,14 @@ pub async fn acquire_nameservice(
         })
         .collect();
     let provider_client = provider_principal(1, client_principal);
+    let mut io = TcpKdc {
+        endpoints: kdc_endpoints,
+        state: Mutex::new(KdcOperation {
+            operation,
+            failure: None,
+            answering_kdc: None,
+        }),
+    };
     let nodes = config.name_nodes();
     let mut group: Vec<AcquiredTickets> = Vec::with_capacity(nodes.len());
     for (index, node) in nodes.iter().enumerate() {
@@ -155,14 +163,6 @@ pub async fn acquire_nameservice(
             group.push(group[previous].clone());
             continue;
         }
-        let io = TcpKdc {
-            endpoints: kdc_endpoints,
-            state: Mutex::new(KdcOperation {
-                operation: &mut *operation,
-                failure: None,
-                answering_kdc: None,
-            }),
-        };
         let result = stock::acquire(
             &io,
             &provider_client,
@@ -172,7 +172,7 @@ pub async fn acquire_nameservice(
             lifetime,
         )
         .await;
-        let state = io.state.into_inner();
+        let state = io.state.get_mut();
         let tickets = result.map_err(|failure| {
             state.failure.map_or(
                 AcquisitionFailure::Kdc(failure),

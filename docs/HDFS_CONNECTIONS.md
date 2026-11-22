@@ -64,7 +64,7 @@ Explorer, to list the mounted directory. Expand directories and refresh
 explicitly. A traversal inspects at most 10,000 entries and displays at most
 5,000. Explorer reports partial coverage when it reaches a bound. File Open,
 Preview and SQL use the same Storage Session for SIMPLE and stock Kerberos.
-The file's Revision records the NameNode endpoint used to prepare its read source.
+The file's Revision records the NameNode that issued its file witness.
 [Open a file from Explorer](HDFS_REMOTE_READING.md#open-an-observed-hdfs-file)
 
 An access edit durably saves a new Connection Revision. Explorer retains the

@@ -328,7 +328,9 @@ The following are not current product capabilities or accepted guarantees:
   future Catalog needs its own record satisfying C1–C6.
 - The remote development selection uses Kerberos Storage Sessions for Check,
   browsing and protected range reads, with keytabs in the native Vault.
-  HA is an accepted later stage for HDFS. Erasure-coded files,
+  HDFS tries explicitly ordered NameNodes within the operation envelope.
+  Multi-DataNode replica qualification and configuration import are staged separately.
+  Erasure-coded files,
   encryption-zone files, symlinks and under-construction files are refused.
   ViewFS, WebHDFS and writes are outside the HDFS scope.
   [HDFS reading scope](HDFS_REMOTE_READING.md#reading-scope)

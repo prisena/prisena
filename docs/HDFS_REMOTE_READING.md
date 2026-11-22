@@ -31,8 +31,8 @@ A Vault Lock stops new operations. A previously admitted operation can finish
 with its existing read plan, within its original credential and operation
 deadlines.
 
-The Host records the responding NameNode for the prepared read source and the
-DataNode protection for successful range calls. If a minimum refuses the selected DataNode transfer,
+The Host records the NameNode that issued the file witness and the DataNode
+protection for successful range calls. If a minimum refuses the selected DataNode transfer,
 the operation reports the observed protection and withholds the range.
 The operation exposes the DataNode protection common to the completed calls.
 The managed fixture covers the six ordinary token, AES/CTR and transfer-key

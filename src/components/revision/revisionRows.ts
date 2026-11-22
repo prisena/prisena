@@ -104,7 +104,7 @@ export function revisionInputRows(
         ? { kind: "missing", label: t("connections.hdfs.check.unobserved") }
         : { kind: "text", value: t(HDFS_PROTECTION_LABELS[facts.dataNode]) } },
     ];
-    if (facts.respondingNameNode !== undefined) rows.unshift({ term: t("connections.hdfs.check.respondingNameNode"),
+    if (facts.respondingNameNode !== undefined) rows.unshift({ term: t("connections.hdfs.fileWitnessNameNode"),
       value: { kind: "code", value: facts.respondingNameNode } });
     if (hasUnencryptedHdfsLink(facts)) rows.push({ term: t("revision.transport"),
       value: { kind: "status", label: t("connections.hdfs.check.unencrypted"), tone: "warning" } });
