@@ -9,6 +9,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 if __package__:
@@ -201,8 +202,11 @@ def verify():
     listing = fixture.hdfs("dfs", "-ls", fixture.ROOT, user="reader").stdout
     fixture.check(ORACLE.encode() in listing and f"{fixture.ROOT}/dir-01".encode() in listing,
                   "the stock client did not list the seeded directory")
-    content = fixture.hdfs("dfs", "-cat", ORACLE, user="reader").stdout
-    fixture.check(hashlib.sha256(content).hexdigest() == fixture.ORACLE_SHA, "read oracle differs from the tracked file")
+    with tempfile.TemporaryDirectory(prefix="ha-oracle-", dir=fixture.STATE) as directory:
+        downloaded = Path(directory) / "oracle.parquet"
+        fixture.hdfs("dfs", "-get", ORACLE, str(downloaded), user="reader")
+        fixture.check(hashlib.sha256(downloaded.read_bytes()).hexdigest() == fixture.ORACLE_SHA,
+                      "read oracle differs from the tracked file")
     blocks = fixture.hdfs("fsck", ORACLE, "-files", "-blocks", "-locations").stdout
     replicas = [int(count) for count in re.findall(rb"\bLive_repl=(\d+)\b", blocks)]
     fixture.check(replicas and all(count == len(live) for count in replicas),

@@ -1,6 +1,8 @@
 from contextlib import redirect_stdout
+from hashlib import sha256
 import io
 from pathlib import Path
+from subprocess import CompletedProcess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -57,6 +59,38 @@ class HaFixtureTests(unittest.TestCase):
             with self.assertRaisesRegex(ha.fixture.FixtureError, "demotion failed"):
                 ha.failover()
         command.assert_called_once_with("haadmin", "-transitionToStandby", "nn1", timeout=10)
+
+    def test_oracle_verification_uses_file_bytes_even_when_hadoop_logs_to_stdout(self):
+        oracle = b"PAR1 owned test bytes PAR1"
+        digest = sha256(oracle).hexdigest()
+        noise = b"WARN test fixture DataNode was unavailable\n"
+
+        def hdfs(*command, **kwargs):
+            if command[:2] == ("dfs", "-ls"):
+                output = b"/browse/dir-01\n/browse/oracle.parquet\n"
+            elif command[:2] == ("dfs", "-cat"):
+                output = noise + oracle
+            elif command[:2] == ("dfs", "-get"):
+                Path(command[-1]).write_bytes(oracle)
+                output = noise
+            elif command[0] == "fsck":
+                output = b"Live_repl=3\n"
+            else:
+                self.fail(f"Unexpected Hadoop command: {command!r}")
+            return CompletedProcess(command, 0, stdout=output)
+
+        with tempfile.TemporaryDirectory() as directory:
+            with (
+                patch.object(ha, "ready", return_value={"dataNodePorts": [19866, 19867, 19868]}),
+                patch.object(ha, "wait_for_replicas"),
+                patch.object(ha, "active_namenode", return_value="nn2"),
+                patch.object(ha.fixture, "STATE", Path(directory)),
+                patch.object(ha.fixture, "ORACLE_SHA", digest),
+                patch.object(ha.fixture, "hdfs", side_effect=hdfs),
+                patch.object(ha.subprocess, "run", return_value=CompletedProcess([], 0, stdout=b"Hadoop 3.5.0\n")),
+            ):
+                self.assertEqual(ha.verify()["oracleSha256"], digest)
+                self.assertEqual(list(Path(directory).iterdir()), [])
 
     def test_derived_transfer_ports_cannot_wrap_past_the_tcp_range(self):
         with self.assertRaisesRegex(acceptance.FixtureError, "non-privileged TCP ports"):

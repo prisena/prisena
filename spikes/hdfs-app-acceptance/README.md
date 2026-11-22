@@ -184,7 +184,8 @@ python3 -I -B spikes/hdfs-app-acceptance/acceptance.py run --profile ha
 The managed run uses Hadoop's official client before and after moving Active
 from `nn1` to `nn2`, then again after stopping `dn1`. It verifies the `/browse`
 listing, `/browse/oracle.parquet`'s SHA-256, and the live replica count of every
-block. The run removes its own fixture on success or failure.
+block. It hashes the temporary file written by the stock client so retry
+diagnostics stay separate. The run removes its own fixture on success or failure.
 
 To keep the fixture alive for a client test, start it and drive the same
 operations explicitly. The `failover` command demotes the current Active
