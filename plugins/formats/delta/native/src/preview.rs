@@ -5,12 +5,13 @@ use super::{DeltaAdapter, HeldTableInput, checked_query_binding, query_execution
 use deltalake_core::datafusion::{dataframe::DataFrame, physical_plan::execute_stream};
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, LocalExecutionResourceProfile,
+    PayloadMemoryError,
 };
 use prisena_plugin_sdk::{
     adapter::{LocalExecutionOptions, LocalLiveReadContext, LocalLiveReadProfile},
     document_support::{MAX_ROWS_RESPONSE_BYTES, RowsWindow, decode_rows_request},
-    query_funding::{QueryEncodingScope, QueryPlanningOwner},
-    rows_frame_funding::{encode_rows_frame_with_source_funding, flat_rows_frame_quote},
+    query_funding::QueryPlanningOwner,
+    rows_frame_funding::LocalFlatRowsFrame,
 };
 use serde::Deserialize;
 
@@ -166,32 +167,27 @@ pub(crate) fn execute(
                     .preview_failure(&cause, "plan", "DataFusion could not plan Delta Preview")
             })?;
         let schema = plan.schema();
-        let total_columns = schema.fields().len() as u64;
         let rows_window = RowsWindow {
             offset: window.offset,
             limit: window.limit,
             total: None,
             scope: &[],
             unavailable: None,
-            total_columns,
+            total_columns: schema.fields().len() as u64,
             annotations: &[],
             notes: &[],
             warnings: &[],
         };
-        // Derive the complete temporary encoding invoice from this actual
-        // source-paid schema/window. The separate physical-source W96 ceiling
-        // pays none of it; this same original Task must also admit the new W.
-        let encoding_quote =
-            flat_rows_frame_quote(&schema, &rows_window).map_err(|_| refused("encoding-quote"))?;
-        let mut encoding = QueryEncodingScope::bind(
+        // ADR-0296 covers only private Rows encoder scratch in this armed
+        // Preview. The checked source and fixed result writer own their bytes.
+        let encoding = LocalFlatRowsFrame::prepare(
+            receiver,
+            schema,
+            rows_window,
             &planning,
             actual.task_context,
-            encoding_quote.working_bytes(),
-        )
-        .map_err(|_| refused("encoding-scope"))?;
-        let encoding_working = encoding
-            .enter(&planning, actual.task_context)
-            .map_err(|_| refused("encoding-working"))?;
+            refused,
+        )?;
         let mut stream =
             execute_stream(plan.clone(), actual.task_context.clone()).map_err(|cause| {
                 query.0.preview_failure(
@@ -214,24 +210,16 @@ pub(crate) fn execute(
                     })
                 })
         });
-        encode_rows_frame_with_source_funding(
-            &encoding_working,
-            schema,
-            batches,
-            rows_window,
-            maximum,
-            &mut writer,
-        )?;
+        encoding.write(batches, maximum, &mut writer)?;
         // All encoder scratch/retained Arrow, source stream, plan and frame
         // aliases drop on this stack before the source's final join below.
         Ok(())
     })();
-    let outcome = outcome.map_err(|error| {
-        if writer.failure() == Some(prisena_format_worker_runtime::PayloadMemoryError::Canceled) {
-            AdapterFailure::canceled()
-        } else {
-            error
-        }
+    let outcome = outcome.map_err(|error| match writer.failure() {
+        Some(
+            reason @ (PayloadMemoryError::Canceled | PayloadMemoryError::OperationMemoryLimit),
+        ) => crate::document_rows::receiver_failure(reason),
+        _ => error,
     });
     query.0.request_stop();
     let validation = actual.runtime.block_on(query.0.validation_future());

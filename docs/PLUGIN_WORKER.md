@@ -728,6 +728,13 @@ this entrance keep their separate original payments. This closed <=16-column
 encoder source implementation and its tests are uncompiled/unrun; it supplies no
 normal plugin capability, whole P/W, allocator/cohort or native qualification.
 
+The [Delta Preview memory trial](TABLE_FORMAT_PLUGIN_PLAN.md#delta-preview-memory-trial)
+uses the same flat quote and batch checks. In an armed epoch the private
+Rows retainer, cell truncation, header, IPC and temporary encoder errors
+use the Worker ceiling. The fixed result sink, source planning and decode
+reservations keep their original owners. A write that reaches the soft
+threshold returns its typed refusal through normal source stop and drain.
+
 The additive `funded_task_table_blocking_batch_source` passes its four-argument
 factory `(batch_size, checkpoint, original_W, &actual_TaskContext_Arc)` only
 inside the actual funded blocking execution. Its pure

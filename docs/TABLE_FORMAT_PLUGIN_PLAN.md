@@ -282,6 +282,162 @@ executions. The gate and the named ceiling selection passed
 warnings-denied Clippy. The integrated lockfile SHA-256 is
 `a0f2f8f7a47e9f8c77699ff08577feeb43475bf87895dce6946b8b474240cf96`.
 
+## Delta Preview memory trial
+
+The M4 decision is **go** for the named Delta development Preview. It
+covers the operation-local encoder scratch in an armed Worker epoch.
+[Stage #1200](https://github.com/prisena/prisena/issues/1200) applies
+[ADR-0296](decisions/0296-pilot-a-development-worker-memory-ceiling.md)
+and the [ADR-0204 LiveRead contract](decisions/0204-retire-local-live-read-accounts-before-terminal-capacity.md#decision)
+to `delta.preview.v1`.
+
+The eligible allocation family is the flat Rows encoder's temporary
+retainer, row slices, UTF-8 and Binary cell truncation, column and header
+models, IPC measurement and final IPC scratch, FlatBuffers, and bounded
+temporary encoding errors. The encoded result carries only the fixed
+writer's original Vec and permit-backed Arc. Source buffers and original
+Arrow and read-error aliases keep their separate P/W leases. Preview uses
+the same execution Task and physical plan, Required source verification,
+stop and actual join. The runtime seals the original LiveRead account at
+zero before returning either slot.
+
+The [physical codec gate](../crates/prisena-parquet-admission/src/physical/pages.rs)
+admits uncompressed and Rust Snappy data on this Delta source route.
+The Rows writer uses uncompressed Arrow IPC. The named build links C
+Zstandard and liblzma for other codec routes. Native synchronization
+controls retain their original reservations. The Host watchdog covers
+the whole Worker footprint, including allocations beyond the Rust
+counter. [Codec inventory](research/macos-worker-memory-interfaces-20261121.md)
+
+### Source, allocation and frames
+
+The strict Release source is `60cd900c055859c28bfcb03cd11baf62d8009d61`.
+The [strict probe](../plugins/formats/delta/native/host_tests/preview_pilot_tests.rs)
+was fixed at `e71d6b68727183daeb83d8e6d0f362f154b06f69` before replacing the
+payments. Both Release builds use the same lockfile and named selection,
+Build Identity `3f3b87f09d2bb980`, arm64 macOS 27.0.1 (26A434) and Rust
+1.98.1. The candidate code was tested at
+`5a82bec6e18e6ce48329dd136b609e7006e777fd`. The named Release Worker
+rebuild is byte-identical at integrated source
+`3a9280191769271b1a7e99944cabc07d02897f8f` after the Host and frontend
+integration from [#1213](https://github.com/prisena/prisena/pull/1213).
+[The later HDFS fixture merge](https://github.com/prisena/prisena/pull/1222)
+changes the standalone spike and Changelog. The checked application,
+Worker and lockfile inputs are identical at that merge.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Strict Release Worker | `ed4dcaad50f87a5218718b5b81d537968b20e502c5409a6ad86377f8ef8c640b` |
+| Candidate Release Worker | `f320c0299ba56076c1018c1de47392d17df10e2c20ffb4809fbd9ceb7832d917` |
+| Paired lockfile | `a0f2f8f7a47e9f8c77699ff08577feeb43475bf87895dce6946b8b474240cf96` |
+
+The Delta adapter's Preview source shrinks from 255 to 243 lines. The
+shared SDK grows by 83 lines to reuse the same admission, batch checks and
+encoder. The Worker runtime grows by eight to expose the epoch reading
+through the actual LiveRead receiver. The armed path removes one W pool
+reservation and one scratch sublease per Preview. It keeps the exact flat
+quote for admission and eliminates its duplicate calculation. The unset
+path keeps the original W and scratch sublease.
+
+Four overlapping submitted jobs honor the single actual Delta Preview
+slot and complete on the same Session. For a 100-row window each strict
+LocalLiveRead account peaks at 216,720,289 bytes. The armed candidate peaks
+at 150,994,944 bytes, a reduction of 65,725,345 bytes of reservation.
+The unset candidate reproduces the strict peaks. The result holds its
+2,097,368-byte permit through the last alias, after the LocalLiveRead
+account has drained. These figures come from separate ledgers.
+
+The Snappy fixture has 601 rows and long Unicode and Binary cells. The
+strict and candidate outputs match across the following actual confined
+Preview frames. The 1 MiB policy keeps exactly rows 0–73 and marks the
+window byte-limited.
+
+| Window | Frame bytes | SHA-256 |
+| --- | ---: | --- |
+| 100 rows at offset 0 | 1,403,356 | `bbc3ff1ff41f95155a66accd4b421752e160ae51b5484b6a45ca7235d3c7436f` |
+| 3 rows at offset 99 | 18,776 | `9daf0425fdcf17b68e601e8b4b0a8260907945df32d7ab54a97c92f11f04c079` |
+| Last row at offset 600 | 2,395 | `e72f2889dd24e452e966f1919869548062988ef8e616ee43c25710591c8d560a` |
+| Empty window at offset 601 | 985 | `1f186f76fd7bd1c8e41aea1df41bf8c511e2f79380cec276ea952ca8bc8bc76d` |
+| 1 MiB policy at offset 0 | 1,041,882 | `c76928218f740451fbb8273da287f2d6a57d3682ab6710c63586fee4ec247540` |
+
+Malformed private requests keep `privateSchemaMismatch (delta-preview)`.
+Limits above 100 take `invalidDocument (documentLimitExceeded)` before
+private request decoding. Existing tests exercise ordinary cancellation,
+changed source Revision, bad physical footer, missing member and recovery.
+A concurrent Query at the soft threshold refuses Preview with
+`operationMemoryLimit (rust-requests)` and leaves the same Session and epoch
+readable. The sink preserves that classification at a write checkpoint.
+
+### Paired cost and watchdog
+
+The event-timed workflow uses one warm-up and 11 alternating pairs with ten
+independent workflows per observation. CPU uses the supervised Worker's V4
+Libproc delta. Elapsed time includes the Host operation. The identical-worker
+control has maximum paired median increases of 1.49% CPU and 1.93% elapsed.
+Paired medians satisfy the 4% CPU and 3% elapsed gates.
+
+| Operation | Initial CPU / elapsed | Integrated CPU / elapsed |
+| --- | ---: | ---: |
+| Open | +0.37% / +0.32% | −2.84% / −0.99% |
+| Preview | +0.13% / −0.01% | −0.48% / −0.41% |
+| Query | +0.12% / −0.01% | −0.45% / −0.33% |
+| CDF | −0.54% / +0.05% | −0.40% / −0.20% |
+
+The integrated Host repeats the confined comparison of all five frames,
+the soft refusal and recovery on the same Delta Session and epoch.
+
+Ten actual C bursts per confined Worker yield maximum observed overshoots
+of 20.06 MiB for strict and 16.44 MiB for candidate. Those runs also cover
+both Rust refusal paths, confirmed epoch retirement across Windows,
+independent Parquet work and Retry. The independent C harness repeats ten
+2 ms trials at the 96 MiB trigger. Every crossing appears before the
+512 MiB touch cap and fits the 64 MiB margin through the post-signal reading.
+
+| Trial | Crossing interval ms | First overshoot MiB | Post-signal lifetime overshoot MiB | Touched at detection → reap MiB |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 3.012 | 47.30 | 47.63 | 140 → 140 |
+| 2 | 3.019 | 1.52 | 1.52 | 96 → 96 |
+| 3 | 2.247 | 35.11 | 35.28 | 128 → 128 |
+| 4 | 3.024 | 2.97 | 3.08 | 96 → 96 |
+| 5 | 3.023 | 1.03 | 1.11 | 92 → 92 |
+| 6 | 2.776 | 4.02 | 4.27 | 96 → 96 |
+| 7 | 3.022 | 7.05 | 7.23 | 100 → 100 |
+| 8 | 3.016 | 6.80 | 6.95 | 100 → 100 |
+| 9 | 3.049 | 42.86 | 43.05 | 136 → 136 |
+| 10 | 3.009 | 5.14 | 5.31 | 96 → 96 |
+
+### Native application
+
+Both signed Apps opened the 601-row uncompressed table and showed the
+0–49, 50–99 and returning 0–49 Preview windows, Unicode values and the
+4,096-character truncation notice. Format Workers showed the first Delta
+epoch ready with the 64 MiB Rust request limit and the 96 MiB footprint
+trigger. Both Apps quit normally.
+[Native Preview smoke](LOCAL_ACCEPTANCE.md#delta-preview-memory-trial)
+
+| Signed artifact | SHA-256 |
+| --- | --- |
+| Initial Debug Host | `2f9bdf4e73dca9276fc9e0ad1ffe4386ca28047b2e9648e2baa3cb2f15518e0e` |
+| Integrated Debug Host | `03f2257f51290f5447c3dc57875dcdec4db832176aecd4d57570cf42526c603c` |
+| Release Worker in both Apps | `d6f50d32ed51fa7968757e1bfce7e6cfdda2fdfbf2b842091c1e0e1b20f472ac` |
+
+### Automated verification
+
+The complete 40-selection Worker matrix passes 6,357 tests across 73
+executions and warnings-denied Clippy. Delta provider source and cohort
+checks pass, with 43 default and 90 checked-data locked tests and strict
+Clippy for both modes. The integrated locked workspace passes 3,794
+tests across 94 executions and warnings-denied Clippy. The integrated
+frontend build and 121 related Bun tests pass. The Host graph, format
+registration, 114-wire-schema check and both failure ledgers pass.
+
+The first integrated workspace run failed the remote Range Channel
+shutdown test's polling assertion. An isolated repeat waited in the
+fixture's Worker thread join. In a separate build of main at
+`90c1a69a31775f5ef85bbd2b7415281f2385c019`, fifteen of 24 isolated
+trials passed and nine exceeded the eight-second test window. The full
+integrated workspace retry passes, including that test.
+
 ## Delta legacy cause reductions
 
 Delta keeps the original Job or held-source failure first. Preview and
