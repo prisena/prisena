@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add stock Hadoop fixture profiles for secure DataNode block tokens, AES/CTR,
+  and transfer encryption keys, verified against the fixed Parquet oracle.
+
 - Keep HDFS projection batches within Browser capacity when stock Hadoop
   returns a full NameNode listing page.
 
