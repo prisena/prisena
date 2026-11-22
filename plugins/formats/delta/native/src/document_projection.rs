@@ -79,10 +79,9 @@ pub(super) struct Model<'a> {
     controls: Option<Payment>,
 }
 impl<'a> Model<'a> {
-    pub(super) fn new(context: &'a RetainedProjectionContext) -> Result<Self, AdapterFailure> {
-        Self::create(Issuer::Projection(context), true)
-    }
-    pub(super) fn for_cdf(context: &'a RetainedProjectionContext) -> Result<Self, AdapterFailure> {
+    pub(super) fn for_retained(
+        context: &'a RetainedProjectionContext,
+    ) -> Result<Self, AdapterFailure> {
         Self::create(
             Issuer::Projection(context),
             !context.worker_memory_ceiling_active(),
@@ -268,7 +267,7 @@ impl<'a> Model<'a> {
         #[cfg(feature = "test-support")]
         if std::env::var_os("PRISENA_DELTA_CDF_PAGE_EVIDENCE").is_some() {
             eprintln!(
-                "CDF model/control reserves {} with one encoded-owner reserve",
+                "Retained model/control reserves {} with one encoded-owner reserve",
                 self.payments.len() + usize::from(self.controls.is_some())
             );
         }
