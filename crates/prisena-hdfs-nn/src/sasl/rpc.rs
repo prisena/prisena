@@ -149,11 +149,9 @@ pub(crate) async fn read_rpc(
         checkpoint(layer)?;
         let frame = read_frame(operation, stream, maximum).await?;
         let wrapped = parse_response(frame, 0, &[], SASL_CALL_ID)?;
-        let fragment = Zeroizing::new(
-            layer
-                .unwrap(token(wrapped.body(), WRAP)?, wall_clock()?)
-                .map_err(sasl_failure)?,
-        );
+        let fragment = layer
+            .unwrap(token(wrapped.body(), WRAP)?, wall_clock()?)
+            .map_err(sasl_failure)?;
         if append_reply_fragment(&mut plaintext, &fragment)? {
             return parse_response(plaintext, 4, client, call);
         }

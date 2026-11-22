@@ -109,7 +109,7 @@ pub trait ByteReservation: Send {
 /// The original operation's source allowance for one protected block segment.
 #[cfg(feature = "kerberos")]
 pub struct VerifiedSourceAllowance {
-    scope: OperationScope,
+    operation: Arc<()>,
     remaining: u64,
     reservation: Option<Box<dyn ByteReservation>>,
 }
@@ -152,6 +152,8 @@ pub struct Operation {
     name_node_exchange: Option<NameNodeExchange>,
     #[cfg(feature = "kerberos")]
     data_node_protection: Option<crate::DataNodeProtection>,
+    #[cfg(feature = "kerberos")]
+    verified_source_owner: Option<Arc<()>>,
     request_deadline: Option<Instant>,
     request_attempts_left: u32,
 }
@@ -197,6 +199,8 @@ impl Operation {
             name_node_exchange: None,
             #[cfg(feature = "kerberos")]
             data_node_protection: None,
+            #[cfg(feature = "kerberos")]
+            verified_source_owner: None,
             request_deadline: None,
             request_attempts_left: 0,
         }
@@ -317,12 +321,16 @@ impl Operation {
 
     /// Reserve an aligned segment before its protected records can read ahead.
     #[cfg(feature = "kerberos")]
-    pub fn reserve_verified_source(&self, bytes: u64) -> Result<VerifiedSourceAllowance> {
+    pub fn reserve_verified_source(&mut self, bytes: u64) -> Result<VerifiedSourceAllowance> {
         self.checkpoint_request()?;
+        let reservation = self.reserve(ProtocolBytes::Source, bytes)?;
+        let operation = self
+            .verified_source_owner
+            .get_or_insert_with(|| Arc::new(()));
         Ok(VerifiedSourceAllowance {
-            scope: self.scope.clone(),
+            operation: Arc::clone(operation),
             remaining: bytes,
-            reservation: self.reserve(ProtocolBytes::Source, bytes)?,
+            reservation,
         })
     }
 
@@ -334,7 +342,11 @@ impl Operation {
         bytes: u64,
     ) -> Result<()> {
         self.checkpoint_request()?;
-        if !self.scope.same_operation(&allowance.scope) {
+        if !self
+            .verified_source_owner
+            .as_ref()
+            .is_some_and(|operation| Arc::ptr_eq(operation, &allowance.operation))
+        {
             return Err(Failure::InvalidRequest);
         }
         allowance.check(bytes)?;
@@ -611,6 +623,38 @@ async fn wait_live<T>(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "kerberos")]
+    #[test]
+    fn source_allowance_cannot_charge_another_call_with_the_same_scope() {
+        use super::*;
+
+        let scope = OperationScope::default();
+        let limits = OperationLimits {
+            deadline: Instant::now() + Duration::from_secs(5),
+            logical_requests: 1,
+            physical_attempts: 1,
+            source_bytes: 16,
+            wire_bytes: 256,
+        };
+        let mut first = Operation::with_budget(
+            scope.clone(),
+            Budget::Standalone(limits),
+            Cancellation::default(),
+        );
+        let mut second =
+            Operation::with_budget(scope, Budget::Standalone(limits), Cancellation::default());
+        first.begin_logical_request().unwrap();
+        second.begin_logical_request().unwrap();
+        let mut original = first.reserve_verified_source(16).unwrap();
+        let _other = second.reserve_verified_source(16).unwrap();
+        assert_eq!(
+            second.consume_verified_source(&mut original, 8),
+            Err(Failure::InvalidRequest)
+        );
+        assert_eq!(second.usage().source_bytes, 0);
+        first.consume_verified_source(&mut original, 8).unwrap();
+        assert_eq!(first.usage().source_bytes, 8);
+    }
     use super::*;
     use tokio::net::TcpListener;
 
