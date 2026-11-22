@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Use the armed Delta development Worker limits for CDF model and validation
+  scratch, with the original encoded-owner payment and reply gate.
+
 - Measure HDFS Browser first-window and paging behavior against stock Hadoop
   directories with 10,000, 100,000, and 1,000,000 entries.
 

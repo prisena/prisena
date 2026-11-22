@@ -17,6 +17,148 @@ accounting contracts.
 [Delta failure evidence](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#a3c-delta-failure-evidence) ·
 [Iceberg failure evidence](DIAGNOSABILITY_AND_PLUGIN_AUTONOMY_PLAN.md#a3c-iceberg-failure-evidence)
 
+## Delta CDF Worker memory pilot
+
+The M3 decision is **go** for the named Delta development CDF profile.
+The explicit Delta memory-ceiling selection admits the CDF model and
+validation scratch through the process limits. The exception applies to
+`delta.cdf.v1` in an armed epoch. Ordinary Delta uses the strict CDF path.
+The Actions projection and Open continue to pay their original model
+requests. [ADR-0296](decisions/0296-pilot-a-development-worker-memory-ceiling.md)
+
+### Source and artifacts
+
+The strict Release Worker comes from `ac21a3dc684d0cc8f8105d03a32e7df156891035`.
+The candidate was rebuilt byte-identically after integration at
+`27c25e905918df25dfc9bee37b04fb2e072e7d6e`. The first comparison used
+the same lockfile, named Delta memory-ceiling selection and Release flags
+for both Workers. The final integration adds a Host-only HDFS test dependency.
+Both Workers use Build Identity `3f3b87f09d2bb980), Rust 1.98.1 and
+arm64 macOS 27.0.1 (26A434).
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Strict Release Worker | `8aa8b240a7bea4f2bbf05cb5e0b39b3c380716aec0bc363a6b2446d46c001aa8` |
+| Candidate Release Worker | `7f12a5690c66bd88e1fd84685b8ec6733f41093fa7f65e3dedcf82b97942ced1` |
+| Original paired lockfile | `beb1fe86111ba7de0cbcfde6a69e32213356a4ab59c9933634c59c750c4228dd` |
+| Integrated lockfile | `bf82916510ae9db8ec1243aeae307e4f1a04ce92b1999c828513814354f139bc` |
+| Signed native Host at `777553c73ef3496596f9725cd3d9fdd795402dd5` | `10fcb3301b108cad985bd21a92ace0b52196b0f04ff0a6219d95d8aef9a9bd62` |
+| Its signed Release sidecar | `b0c655e6796895df6592acb41bd25b9a85d12996af069d3630af3dfffb6b4d77` |
+| 101-member fixture, Version 1 JSON log | `71263628db0fe43a3bceea4b19980079239e8e077b37bcbc247c5d5d63266e51` |
+| 101-member fixture, first CDF reply | `1ca8601a3fe547dd925d61598db44be836b8a24e319d015e26acf45d210c7d52` |
+| 101-member fixture, last CDF reply | `61be1d895aaccd89349b14386f1882ffe959596cb02910e36b05f842ffb6b815` |
+
+The three edited adapter files have 1,586 lines, down from 1,591 in the
+strict source. `document_projection.rs` is 367 → 376, `lib.rs` is
+839 → 839 and `footer_document.rs` is 385 → 371. The total includes the
+test observation code inside the adapter. The test drivers live in their
+Host test modules.
+
+### Allocation and result checks
+
+The candidate removes the allocation and lease of the 2,528-slot model
+payment table. The strict fixture made 50, 76, 2,452 and 2,456 model and
+control reserves on the first pages of 0, 1, 100 and 101 members. The last
+page of the 101-member fixture made 80. Each corresponding scoped
+candidate page made zero model and control reserves and retained the
+single encoded-owner reserve.
+
+Four admitted concurrent callbacks for the 100-member fixture reached a
+strict ledger peak of 12,240,528 bytes and a candidate peak of 6,372,100
+bytes. The latter consisted of four original encoded-owner leases. The
+fifth call received `CapacityExceeded (worker-capacity)`. The source
+descriptors retired with the owning Session while the four result aliases
+kept their separate leases. The last alias drops returned the ledger to
+zero.
+
+Exact reply bytes match for all five measured pages, including escaped
+paths and the second page. An additional read after removing the backing
+log returned the original bytes from the captured Session. Invalid
+requests, invalid windows and foreign ownership kept their refusal order
+and subjects. A canceled gRPC call reached the original call token,
+returned its ledger to zero and allowed another call from that Session.
+At a fixture reply cap of 1,592,952 bytes, the same 1,592,953-byte encoded
+page reached the real reply gate and refused. The smaller next page
+remained readable. The existing large-Version Bun round trip through Raw
+and Bytes passed with the shared formatter.
+
+The callback retains its declared request and reply caps, 100-row window,
+source-free Session authority and shared admission. The encoded result
+retains the 8 MiB counting ceiling, the 2 MiB transport gate and original
+payment for its fixed Vec and Arc controls through the last framing alias.
+The existing Job and Session limits, Open CaptureRuntime payments and
+Query and Preview source and account contracts govern their own work.
+[Fixture and lifetime tests](../plugins/formats/delta/native/host_tests/cdf_pilot_tests.rs)
+
+### Confined pressure and paired cost
+
+Four concurrent CDF calls returned the exact page in each confined Release
+artifact. With a second operation holding the soft threshold, a CDF
+checkpoint refused with `operationMemoryLimit` and the same Session
+remained readable. Sudden Rust allocations and C pressure retired the
+pressured epoch with `workerMemoryLimit` and Retry restored work. Ten
+candidate C bursts had observed footprint overshoot of 0.19 to 12.89 MiB.
+
+The independent C trace used the pinned M0 harness and 96 MiB trigger.
+Each 2 ms trial observed crossing before the 512 MiB touch cap and reaped
+its child. All ten post-signal readings were available. The two overshoot
+series fit the 64 MiB trial margin.
+[C trace source](https://github.com/prisena/prisena/blob/437de11c90f70e8e9544fda03baf8b0ce9b5d701/spikes/m0-worker-memory/watchdog.c)
+
+| Trial | Crossing interval ms | First overshoot MiB | Post-signal lifetime overshoot MiB | Touched at detection → reap MiB |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 3.022 | 3.61 | 3.78 | 96 → 96 |
+| 2 | 3.018 | 40.22 | 40.38 | 132 → 132 |
+| 3 | 3.014 | 15.50 | 15.69 | 108 → 108 |
+| 4 | 2.558 | 28.95 | 29.09 | 120 → 120 |
+| 5 | 3.015 | 41.27 | 41.41 | 132 → 132 |
+| 6 | 2.860 | 14.83 | 14.94 | 108 → 108 |
+| 7 | 3.013 | 27.02 | 27.02 | 120 → 120 |
+| 8 | 2.481 | 32.97 | 33.16 | 124 → 124 |
+| 9 | 3.018 | 7.91 | 8.03 | 100 → 100 |
+| 10 | 3.014 | 41.66 | 41.77 | 132 → 136 |
+
+The final timings use the Job event channel for Open, Preview and Query.
+Each round has 11 alternating pairs after warm-up, with 10 workflows per
+side in a pair. Elapsed time covers the Host operation and CPU uses V4
+Libproc. Both rounds qualify against 4% CPU and 3% elapsed time.
+
+| Operation | Initial CPU / elapsed | Integrated CPU / elapsed |
+| --- | ---: | ---: |
+| Open | +0.96% / +1.35% | +2.19% / +0.13% |
+| Preview | +2.52% / +1.82% | +1.65% / +0.64% |
+| Query | +0.87% / +0.90% | +0.55% / +0.99% |
+| CDF | −3.77% / −0.22% | −4.44% / −1.76% |
+
+The earlier zero-filled writer increased CDF CPU by 7.52% and the final
+path kept the fixed-capacity writer from the strict encoder. A test-harness
+run that polled in 5 ms steps reported Open wall time +3.67%. The
+event-based same-Worker control encountered one strict Preview source
+validation refusal. Its repeat completed timing and measured CDF wall
++3.68% with identical artifacts. These runs record the source refusal and
+scheduling variation alongside the two matched strict/candidate rounds.
+[Paired probe](../crates/prisena-default-worker/src/host_query_tests/spawned_worker/memory_ceiling/cdf_pilot.rs)
+
+The signed App opened the 101-member fixture, displayed the first 100 and
+the final member, and returned to the first window. A second Window
+displayed ordinary Preview and the 601-row Query. After a cooperative
+refusal, both the ordinary Query and CDF navigation continued on the ready
+Worker. The integrated provider inventory, cohort, locked default and
+checked-data runs passed 43 and 90 tests with warnings denied in both
+modes.
+[Native smoke](LOCAL_ACCEPTANCE.md#delta-cdf-memory-pilot)
+
+The first full Worker matrix recorded one `deltaSourceValidationFailed`
+in the existing composed ordinary Delta Query test. That test passed 12
+isolated repetitions on each of the candidate and strict main artifacts.
+The strict composed run passed 453 tests at
+`1a0276433be1d24c5646238a55ad04714a28b292`.
+
+All 40 Worker selections passed 6,331 tests across 73 executions and
+all-target Clippy with warnings denied. The first 37 selections passed in
+the initial run. The final three tests and strict checks were rebuilt after
+removing stale Cargo artifacts left by the strict comparison build.
+
 ## Delta legacy cause reductions
 
 Delta keeps the original Job or held-source failure first. Preview and

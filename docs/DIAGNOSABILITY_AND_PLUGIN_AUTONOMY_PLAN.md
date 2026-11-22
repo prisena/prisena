@@ -129,7 +129,7 @@ Approved Worker observations ──▶ independent diagnostic channel ───�
 | B4b | Development Worker restart with the same admitted catalog | Host lifecycle | A5, B2 | Complete. Confined and paired App Retry verified |
 | C1 | SDK operation scopes, adopted by CSV and Parquet | SDK interface | A6, B3 through Parquet, B4a | Complete. Four Open adopters and scoped fence checks |
 | C2a | Study the trade-offs of resource accounting tiers | documents | — | audit and pilot criteria recorded |
-| C2b | One Delta retained projection pilot | to be decided | C2a, D7 | Superseded by M3 in the [follow-up plan](FORMAT_EXTENSION_AND_DEV_DIAGNOSTICS_PLAN.md#delivery-stages). M0 proposes the pilot criteria in [ADR-0296](decisions/0296-pilot-a-development-worker-memory-ceiling.md) |
+| C2b | One Delta retained projection pilot | P2 | C2a, D7 | Superseded by [M3's Delta CDF trial](TABLE_FORMAT_PLUGIN_PLAN.md#delta-cdf-worker-memory-pilot) under [ADR-0296](decisions/0296-pilot-a-development-worker-memory-ceiling.md) |
 | C3 | Author guide and contract links | documents | A6, B4b, C1 | Complete. Guide and clean-checkout examples verified |
 | C4 | Split `job.rs`, `prisena-core/src/host.rs` and `operation.rs` | none | D8 | deferred |
 
@@ -1526,9 +1526,9 @@ result after cleanup. The regression passed all four CSV Worker selections.
   records a coarser tier would supersede. Describe each guarantee a change
   would remove. Seatbelt restricts access, and the Worker process has no
   hard heap, RSS or native call limit under that profile.
-- M3 succeeds C2b with an experiment on Delta's retained `delta.cdf.v1`
-  callback. M0 provides the [proposed criteria](decisions/0296-pilot-a-development-worker-memory-ceiling.md#m3-go-or-no-go).
-  M1 and M2 precede the pilot.
+- M3 succeeds C2b with the trial of Delta's retained `delta.cdf.v1`
+  callback using the M1 and M2 limits.
+  [Source-bound measurements](TABLE_FORMAT_PLUGIN_PLAN.md#delta-cdf-worker-memory-pilot)
 - M4 succeeds C2c with one table plugin and one operation family at a
   time, after a recorded M3 go decision.
 
