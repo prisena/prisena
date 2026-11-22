@@ -578,12 +578,16 @@ impl HostChannelJob {
         }
         let timeout = self.connection.control_timeout()?;
         let deadline = read_deadline.min(scope.operation.deadline());
-        let now_ns = crate::diagnostic_monotonic_ns();
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
+        if Instant::now() >= deadline {
             return Err(WorkerConnectionError::ControlTimeout);
         }
-        let deadline_ns = now_ns
+        // The Worker range envelope uses the operation deadline. The Host
+        // separately ends its credential-bound control waits by deadline.
+        let remaining = scope
+            .operation
+            .deadline()
+            .saturating_duration_since(Instant::now());
+        let deadline_ns = crate::diagnostic_monotonic_ns()
             .checked_add(
                 u64::try_from(remaining.as_nanos())
                     .map_err(|_| WorkerConnectionError::InvalidRequest)?,
