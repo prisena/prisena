@@ -2673,6 +2673,9 @@ The opt-in Delta development Worker adds a per-epoch 64 MiB Rust
 allocation-request ceiling and a Host watchdog for physical footprint.
 The Host binds the fixed refusal record and its process observations to
 the supervised epoch. Cleanup and Retry use that same epoch boundary.
+Delta Preview in this selection uses the ceiling for its operation-local
+Rows encoder scratch. The runtime joins the work, seals the original
+LiveRead account at zero and retires it before returning capacity.
 [Worker memory supervision](PLUGIN_NATIVE_LIFECYCLE.md#development-worker-memory-ceiling)
 
 Read-only table extensions cover a subtree at process scope, rather than only

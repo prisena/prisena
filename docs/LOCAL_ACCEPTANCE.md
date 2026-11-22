@@ -545,6 +545,16 @@ through its **Captured action** link. Verify byte offset 0, select
 feed** to read its initial member window on the same ready Worker.
 [Actions measurements](TABLE_FORMAT_PLUGIN_PLAN.md#delta-retained-actions-memory-trial)
 
+### Delta Preview memory trial
+
+Open the ordinary 601-row fixture with the named Delta memory ceiling
+build. Select **Preview data** and check rows 0–49, the six logical
+columns, the value `row-1 · 真实` and the 4,096-character truncation
+notice. Advance to rows 50–99 and return to rows 0–49. Open **Format
+Workers** and verify the ready Delta epoch, 64 MiB Rust request limit and
+96 MiB footprint trigger.
+[Preview source and artifact record](TABLE_FORMAT_PLUGIN_PLAN.md#delta-preview-memory-trial)
+
 ## Storage Browser first-window native capture — 2026-11-04
 
 The [fixed native capture](research/storage-browser-first-window-native-20261104.md)
