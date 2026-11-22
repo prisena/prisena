@@ -12,6 +12,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Measure HDFS Browser first-window and paging behavior against stock Hadoop
+  directories with 10,000, 100,000, and 1,000,000 entries.
+
 - Check the Delta development Worker’s 48 MiB Rust request threshold at
   existing work checkpoints. Refused operations keep their Sessions live.
 

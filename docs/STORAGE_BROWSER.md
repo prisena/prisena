@@ -17,6 +17,9 @@ operation borrows the Connection's session and freezes the listing envelope
 with the earlier of its deadline and the Slice's own deadline. A cursor stays
 inside that operation. The traversal inspects at most 10,000 entries and
 projects at most 5,000.
+The large-directory measurements record how the stock NameNode's reply width
+affects first-window delivery and reachable rows.
+[HDFS directory measurements](research/hdfs-large-directory-measurement-20261122.md)
 
 The Driver takes one dispatch ticket per `list` or `stat` attempt. Each
 NameNode RPC admits one physical attempt per call. Kerberos acquisition counts
