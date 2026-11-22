@@ -166,6 +166,30 @@ impl NameNodeClient {
         self.observe_server_defaults(operation).await
     }
 
+    /// Obtain the data-transfer key inside the operation that observed the
+    /// NameNode's encryption mode.
+    #[cfg(feature = "kerberos")]
+    pub async fn get_data_encryption_key(
+        &self,
+        operation: &mut Operation,
+        defaults: &ServerDefaults,
+    ) -> Result<metadata::DataEncryptionKey> {
+        operation.checkpoint()?;
+        defaults.admit_encryption_key(&self.configuration, operation)?;
+        self.call(
+            operation,
+            "getDataEncryptionKey",
+            Vec::new(),
+            |body, operation| {
+                metadata::decode_data_encryption_key(
+                    body,
+                    ObservationOrigin::new(&self.configuration, operation),
+                )
+            },
+        )
+        .await
+    }
+
     /// The explicit Check observes the offered NameNode link. Its owner must
     /// evaluate minimum protection before admitting the candidate session.
     pub async fn check_server_defaults(&self, operation: &mut Operation) -> Result<ServerDefaults> {

@@ -4,9 +4,9 @@ use md5::{Digest, Md5};
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
-use crate::{BlockToken, Failure, LimitReason, Result};
+use crate::{Failure, LimitReason, Result};
 
-use super::{MAX_RECORD_BYTES, Protection};
+use super::{Credentials, MAX_RECORD_BYTES, Protection};
 
 const URI: &[u8] = b"hdfs/0";
 const NONCE_COUNT: &[u8] = b"00000001";
@@ -35,16 +35,33 @@ impl Response {
     }
 }
 
-pub(super) fn respond(challenge: &[u8], token: BlockToken<'_>) -> Result<Response> {
-    if token.identifier.is_empty()
-        || token.password.is_empty()
-        || token.identifier.len() > MAX_CHALLENGE_BYTES
-        || token.password.len() > MAX_CHALLENGE_BYTES
-    {
-        return Err(Failure::AccessToken);
-    }
-    let user = Zeroizing::new(STANDARD.encode(token.identifier));
-    let password = Zeroizing::new(STANDARD.encode(token.password));
+pub(super) fn respond(challenge: &[u8], credentials: &Credentials<'_>) -> Result<Response> {
+    let (user, secret) = match credentials {
+        Credentials::BlockToken(token) => {
+            if token.identifier.is_empty()
+                || token.password.is_empty()
+                || token.identifier.len() > MAX_CHALLENGE_BYTES
+                || token.password.len() > MAX_CHALLENGE_BYTES
+            {
+                return Err(Failure::AccessToken);
+            }
+            (
+                Zeroizing::new(STANDARD.encode(token.identifier)),
+                token.password,
+            )
+        }
+        Credentials::EncryptionKey(key) => {
+            let nonce = Zeroizing::new(STANDARD.encode(key.nonce));
+            let user = Zeroizing::new(format!(
+                "{} {} {}",
+                key.key_id,
+                key.block_pool,
+                nonce.as_str()
+            ));
+            (user, key.secret)
+        }
+    };
+    let password = Zeroizing::new(STANDARD.encode(secret));
     let mut random = [0; 24];
     getrandom::fill(&mut random).map_err(|_| Failure::Io)?;
     respond_with(

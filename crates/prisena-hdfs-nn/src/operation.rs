@@ -366,12 +366,12 @@ impl Operation {
         self.data_node_protection
     }
 
-    /// Preserve the weakest observed DataNode protection across this range.
+    /// Preserve the protection common to the DataNode transfers in this range.
     #[cfg(feature = "kerberos")]
     pub fn observe_data_node_protection(&mut self, observed: crate::DataNodeProtection) {
         self.data_node_protection = Some(
             self.data_node_protection
-                .map_or(observed, |current| current.min(observed)),
+                .map_or(observed, |current| current.common_protection(observed)),
         );
     }
 
@@ -556,7 +556,7 @@ impl Operation {
     }
 
     /// Check the caller's credential after readiness and before each actual write.
-    pub(crate) async fn write_all_checked(
+    pub async fn write_all_checked(
         &mut self,
         stream: &TcpStream,
         input: &[u8],
@@ -623,6 +623,22 @@ async fn wait_live<T>(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "kerberos")]
+    #[test]
+    fn data_node_facts_keep_only_protection_common_to_every_transfer() {
+        use crate::DataNodeProtection::*;
+        use prisena_hdfs_contract::MinimumProtectionV2;
+
+        assert!(AesCtrPrivacy.satisfies(MinimumProtectionV2::PrivacyRequired));
+        assert!(!AesCtrPrivacy.satisfies(MinimumProtectionV2::IntegrityRequired));
+        assert_eq!(
+            TripleDesPrivacy.common_protection(AesCtrPrivacy),
+            MixedPrivacy
+        );
+        assert_eq!(MixedPrivacy.common_protection(Integrity), Authentication);
+        assert_eq!(TripleDesPrivacy.common_protection(Integrity), Integrity);
+        assert_eq!(AesCtrPrivacy.common_protection(Plaintext), Plaintext);
+    }
     #[cfg(feature = "kerberos")]
     #[test]
     fn source_allowance_cannot_charge_another_call_with_the_same_scope() {

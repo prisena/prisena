@@ -498,7 +498,7 @@ async fn encrypted_transfer_advertisement_never_dials_plaintext() {
 
 #[tokio::test]
 async fn hostname_mapping_is_applied_before_the_effective_allowlist_and_resolution() {
-    let config = |allowed_host| {
+    let config = |allowed_host, effective_port| {
         HdfsConnectionConfigV2::new(
             HdfsAuthenticationInputV2::Simple {
                 user_name: "reader",
@@ -514,7 +514,7 @@ async fn hostname_mapping_is_applied_before_the_effective_allowlist_and_resoluti
             DataNodeAddressModeV2::Hostname,
             Some(&[EndpointInput {
                 host: allowed_host,
-                port: 19866,
+                port: effective_port,
             }]),
             &[DataNodeMappingInputV2 {
                 advertised_endpoint: EndpointInput {
@@ -523,7 +523,7 @@ async fn hostname_mapping_is_applied_before_the_effective_allowlist_and_resoluti
                 },
                 connect_endpoint: EndpointInput {
                     host: "localhost",
-                    port: 19866,
+                    port: effective_port,
                 },
             }],
         )
@@ -538,24 +538,137 @@ async fn hostname_mapping_is_applied_before_the_effective_allowlist_and_resoluti
     assert!(
         freeze_replicas(
             &mut operation,
-            &config("advertised.example.test"),
+            &config("advertised.example.test", 19866),
             std::slice::from_ref(&replica)
         )
         .await
         .unwrap()
         .is_empty()
     );
-    let allowed = freeze_replicas(&mut operation, &config("LOCALHOST"), &[replica])
-        .await
-        .unwrap();
+    let allowed = freeze_replicas(
+        &mut operation,
+        &config("LOCALHOST", 19866),
+        std::slice::from_ref(&replica),
+    )
+    .await
+    .unwrap();
     assert_eq!(allowed.len(), 1);
     assert!(
         allowed
             .iter()
-            .flatten()
+            .flat_map(|replica| &replica.addresses)
             .all(|address| address.ip().is_loopback() && address.port() == 19866)
     );
     assert_eq!(operation.usage().physical_attempts, 0);
+    #[cfg(feature = "kerberos")]
+    {
+        let mapped_low = freeze_replicas(&mut operation, &config("LOCALHOST", 1023), &[replica])
+            .await
+            .unwrap();
+        assert_eq!(mapped_low.len(), 1);
+        assert!(
+            mapped_low[0]
+                .addresses
+                .iter()
+                .all(|address| address.port() == 1023)
+        );
+        let segment = Segment {
+            block: Block {
+                pool: "BP-test",
+                id: 1,
+                generation: 1,
+                length: 512,
+            },
+            token: BlockToken {
+                identifier: b"id",
+                password: b"password",
+                kind: "",
+                service: "",
+            },
+            offset: 0,
+            length: 512,
+        };
+        assert!(matches!(
+            StockProtection::BlockToken.credentials(
+                mapped_low[0].advertised_port,
+                segment,
+                &operation
+            ),
+            Ok(Some(sasl::Credentials::BlockToken(_)))
+        ));
+    }
+}
+
+#[cfg(feature = "kerberos")]
+#[tokio::test]
+async fn privileged_reported_port_uses_the_mapped_endpoint_without_sasl() {
+    let nn = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let dn = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let effective_port = dn.local_addr().unwrap().port();
+    assert!(effective_port >= 1024);
+    let advertised_port = 1023;
+    let configuration = HdfsConnectionConfigV2::new(
+        HdfsAuthenticationInputV2::Simple {
+            user_name: "reader",
+        },
+        &[NameNodeInputV2 {
+            endpoint: EndpointInput {
+                host: "127.0.0.1",
+                port: nn.local_addr().unwrap().port(),
+            },
+            service_principal: None,
+        }],
+        MinimumProtectionV2::FollowCluster,
+        DataNodeAddressModeV2::Ip,
+        Some(&[EndpointInput {
+            host: "127.0.0.1",
+            port: effective_port,
+        }]),
+        &[DataNodeMappingInputV2 {
+            advertised_endpoint: EndpointInput {
+                host: "127.0.0.1",
+                port: advertised_port,
+            },
+            connect_endpoint: EndpointInput {
+                host: "127.0.0.1",
+                port: effective_port,
+            },
+        }],
+    )
+    .unwrap();
+    let nn_task = tokio::spawn(name_node(
+        nn,
+        vec![vec![SocketAddr::from(([127, 0, 0, 1], advertised_port))]],
+        false,
+    ));
+    let data = samples(18);
+    // The scripted peer requires the OP_READ_BLOCK preamble as its first bytes.
+    let dn_task = tokio::spawn(data_node(dn, 101, 0, 512, data.clone(), TransferEnd::Ack));
+    let mut operation = operation(3, 512);
+    let (defaults, file) = file_on_name_node(&configuration, &mut operation).await;
+    let configuration = file.bound_configuration(&defaults, &operation).unwrap();
+    assert_eq!(
+        read_range_on(
+            &mut operation,
+            &file,
+            0,
+            512,
+            ReadTransport::Stock {
+                configuration,
+                protection: StockProtection::BlockToken
+            },
+        )
+        .await
+        .unwrap(),
+        data[..512]
+    );
+    assert_eq!(
+        operation.data_node_protection(),
+        Some(DataNodeProtection::Plaintext)
+    );
+    assert_eq!(operation.usage().physical_attempts, 3);
+    nn_task.await.unwrap();
+    dn_task.await.unwrap();
 }
 
 #[tokio::test]

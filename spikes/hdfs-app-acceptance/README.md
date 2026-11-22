@@ -141,8 +141,8 @@ the DataNode mode is omitted. The controller accepts `--nn-port`, `--kdc-port`
 and `--dn-port` before the subcommand. `up`, `verify`, `status` and `down`
 can also select `--profile kerberos-data`. Use `run` for one reproducible
 stock-client proof with automatic cleanup. Its proof records the configured
-mode and the Parquet digest. Add `--prisena-token-transfer` to exercise the
-opt-in Rust DataNode client on the three token SASL modes. The harness passes
+mode and the Parquet digest. Add `--prisena-transfer` to exercise the
+opt-in Rust DataNode client on all six modes. The harness passes
 the private fixture keytab to the locked test and checks its captured output
 for key bytes. The native application gate is tracked in the DataNode stage.
 [#1093](https://github.com/prisena/prisena/issues/1093)

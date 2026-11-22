@@ -12,8 +12,8 @@ interfaces are still experimental.
 
 ## Unreleased
 
-- Use the armed Delta development Worker limits for CDF model and validation
-  scratch, with the original encoded-owner payment and reply gate.
+- Add stock HDFS DataNode AES/CTR negotiation, NameNode encryption-key
+  mode and privileged-port handling to the opt-in transfer client.
 
 - Implement bounded stock HDFS DataNode block-token authentication, integrity
   and 3DES privacy in the opt-in transfer client.
@@ -26,6 +26,9 @@ interfaces are still experimental.
 
 - Measure HDFS Browser first-window and paging behavior against stock Hadoop
   directories with 10,000, 100,000, and 1,000,000 entries.
+
+- Use the armed Delta development Worker limits for CDF model and validation
+  scratch, with the original encoded-owner payment and reply gate.
 
 - Check the Delta development Worker’s 48 MiB Rust request threshold at
   existing work checkpoints. Refused operations keep their Sessions live.

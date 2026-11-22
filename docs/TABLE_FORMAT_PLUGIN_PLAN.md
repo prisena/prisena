@@ -44,7 +44,7 @@ bytes.
 | Candidate Release Worker | `7f12a5690c66bd88e1fd84685b8ec6733f41093fa7f65e3dedcf82b97942ced1` |
 | Original paired lockfile | `beb1fe86111ba7de0cbcfde6a69e32213356a4ab59c9933634c59c750c4228dd` |
 | Integrated lockfile | `bf82916510ae9db8ec1243aeae307e4f1a04ce92b1999c828513814354f139bc` |
-| Delivery lockfile | `69efb3703073e709918123f50691ee84a16ed490e716c2b37cffadcf8271b093` |
+| Delivery lockfile | `aa494c3052bf758627b79a11b381b4ffcf33bb3bcb3d558dd581aa6729763c1b` |
 | Signed native Host at `777553c73ef3496596f9725cd3d9fdd795402dd5` | `10fcb3301b108cad985bd21a92ace0b52196b0f04ff0a6219d95d8aef9a9bd62` |
 | Its signed Release sidecar | `b0c655e6796895df6592acb41bd25b9a85d12996af069d3630af3dfffb6b4d77` |
 | 101-member fixture, Version 1 JSON log | `71263628db0fe43a3bceea4b19980079239e8e077b37bcbc247c5d5d63266e51` |
